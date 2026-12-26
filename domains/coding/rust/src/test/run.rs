@@ -67,6 +67,8 @@ pub struct RunArgs {
     pub only_tests: Vec<String>,
     /// The verify report to add this run's test count to.
     pub report: Option<PathBuf>,
+    /// The run proves one unit or one branch: a heavy one takes a build seat, not the machine-wide suite seat.
+    pub shared: bool,
 }
 
 /// One child process: no shell, the caller's environment plus `env`, without what the host set when `scrub`.
@@ -556,7 +558,7 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
 /// queue is switched off (`FGOS_FULL_SUITE_QUEUE=off`); else a seat of the `full-suite` queue under the state root:
 /// the queue lock itself for [`Seat::Suite`], one of the build seats beside it (`full-suite-<k>.lock`) for
 /// [`Seat::Build`]. Both are kernel locks, so a holder that dies frees its seat at once. A wait says who holds what.
-pub fn full_suite_queue(seat: Seat) -> Result<Hold, String> {
+pub fn full_suite_queue(seat: Seat, wait_file: Option<&Path>) -> Result<Hold, String> {
     use fgos_holder_lock::lock_path;
     if std::env::var(QUEUE_SWITCH_ENV).as_deref() == Ok("off")
         || std::env::var(QUEUE_HELD_ENV).as_deref() == Ok("1")
@@ -572,8 +574,8 @@ pub fn full_suite_queue(seat: Seat) -> Result<Hold, String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     match seat {
-        Seat::Suite => suite_seat(&path),
-        Seat::Build { wait } => Ok(build_seat(&path, wait)),
+        Seat::Suite => suite_seat(&path, wait_file),
+        Seat::Build { wait } => Ok(build_seat(&path, wait, wait_file)),
     }
 }
 
@@ -596,8 +598,19 @@ fn holder_pids(resources: &[fgos_holder_lock::Resource]) -> String {
     }
 }
 
+/// Names in the ticket's progress file what this run waits for; `None` clears it.
+fn note_wait(wait_file: Option<&Path>, waiting_on: Option<String>) {
+    let Some(path) = wait_file else { return };
+    let mut fields = serde_json::Map::new();
+    fields.insert(
+        "waitingOn".to_owned(),
+        waiting_on.map_or(Value::Null, Value::from),
+    );
+    fgos_run_supervisor::ticket_progress::record_at(path, &fields);
+}
+
 /// Seat 0, the queue lock, waited for in rounds of [`QUEUE_POLL`].
-fn suite_seat(path: &Path) -> Result<Hold, String> {
+fn suite_seat(path: &Path, wait_file: Option<&Path>) -> Result<Hold, String> {
     use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
     let resource = Resource::new("full-suite", path);
     let mut announced: Option<String> = None;
@@ -608,7 +621,12 @@ fn suite_seat(path: &Path) -> Result<Hold, String> {
             Wait::Ms(QUEUE_POLL.as_millis() as u64),
             fgos_holder_lock::DEFAULT_KILL_WAIT_MS,
         ) {
-            Acquire::Acquired(handle) => return Ok(Box::new(handle)),
+            Acquire::Acquired(handle) => {
+                if announced.is_some() {
+                    note_wait(wait_file, None);
+                }
+                return Ok(Box::new(handle));
+            }
             Acquire::Unavailable { detail, .. } => {
                 return Err(format!(
                     "lock-driver-unavailable: {detail} -- the full-suite queue needs it; set {QUEUE_SWITCH_ENV}=off to run without queuing."
@@ -621,6 +639,10 @@ fn suite_seat(path: &Path) -> Result<Hold, String> {
                 let holder = holder_pids(std::slice::from_ref(&resource));
                 if announced.as_deref() != Some(holder.as_str()) {
                     eprintln!("coding test: another full-suite run holds the machine-wide queue ({holder}) -- waiting. Set {QUEUE_SWITCH_ENV}=off to skip the queue.");
+                    note_wait(
+                        wait_file,
+                        Some(format!("queued for the full-suite lock held by {holder}")),
+                    );
                     announced = Some(holder);
                 }
             }
@@ -631,7 +653,7 @@ fn suite_seat(path: &Path) -> Result<Hold, String> {
 /// The first free build seat, tried every [`QUEUE_POLL`] for at most `wait`. Fails open: with no seat by then, or
 /// no lock driver, the build runs without one and says so. An interrupt while waiting is recorded for the run's exit
 /// and answers no seat; the run then starts no cargo child.
-fn build_seat(suite: &Path, wait: std::time::Duration) -> Hold {
+fn build_seat(suite: &Path, wait: std::time::Duration, wait_file: Option<&Path>) -> Hold {
     use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
     let seats: Vec<Resource> = (1..CARGO_SLOTS)
         .map(|k| {
@@ -646,7 +668,12 @@ fn build_seat(suite: &Path, wait: std::time::Duration) -> Hold {
     loop {
         for seat in &seats {
             match acquire(seat, Mode::Ex, Wait::Try, 0) {
-                Acquire::Acquired(handle) => return Box::new(handle),
+                Acquire::Acquired(handle) => {
+                    if announced {
+                        note_wait(wait_file, None);
+                    }
+                    return Box::new(handle);
+                }
                 Acquire::Unavailable { detail, .. } => {
                     eprintln!("coding test: no build slot (lock-driver-unavailable: {detail}) -- building without one.");
                     return Box::new(());
@@ -670,6 +697,13 @@ fn build_seat(suite: &Path, wait: std::time::Duration) -> Hold {
                 "coding test: waiting for a build slot, {} running ({}). Set {QUEUE_SWITCH_ENV}=off to skip the queue.",
                 seats.len(),
                 holder_pids(&seats)
+            );
+            note_wait(
+                wait_file,
+                Some(format!(
+                    "queued for a build seat, all held: {}",
+                    holder_pids(&seats)
+                )),
             );
             announced = true;
         }
@@ -868,8 +902,17 @@ pub fn run(
     print!("{}", render_text(plan));
     let shape = job_shape(plan, args, &ports.root, ports.toolchains);
     let waited = Instant::now();
+    // A unit's or a branch's proof never holds the machine alone: it shares the build seats, so one plan does not
+    // stop behind another's. A release and a run that certifies the trunk keep the suite seat.
+    let asked = if args.shared {
+        Seat::Build {
+            wait: BUILD_SEAT_WAIT,
+        }
+    } else {
+        Seat::Suite
+    };
     let hold = if shape.heavy() {
-        Some((ports.queue)(Seat::Suite).map_err(|detail| Refusal {
+        Some((ports.queue)(asked).map_err(|detail| Refusal {
             code: "queue-unavailable",
             detail,
         })?)

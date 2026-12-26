@@ -300,6 +300,7 @@ fn light_plan(run: &[&str]) -> PlanOutcome {
 
 fn args(record: bool, rest: &[&str]) -> RunArgs {
     RunArgs {
+        shared: false,
         base: "main".into(),
         only: None,
         record,
@@ -583,6 +584,7 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     // With no cargo child the record is the whole run's, without CPU seconds, and no standard run.
     take_inbox(&root);
     let node_only = RunArgs {
+        shared: false,
         only: Some("node".into()),
         ..args(false, &[])
     };
@@ -603,6 +605,17 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     assert!(records[0].seconds >= line["nodeSeconds"].as_f64().unwrap() - 0.001);
     assert_eq!(records[0].cpu_seconds, None);
     assert!(!records[0].standard);
+    // A heavy run that proves one unit or branch takes a build seat, never the machine-wide suite seat, and its children
+    // still do not queue again.
+    log.borrow_mut().clear();
+    specs.borrow_mut().clear();
+    let shared = RunArgs {
+        shared: true,
+        ..args(false, &[])
+    };
+    assert_eq!(run(&full_plan(120), &shared, &settings(), &ports), Ok(0));
+    assert_eq!(*log.borrow(), ["build-seat", "runner", "cargo", "release"]);
+    assert_eq!(env_of(&specs.borrow()[0], QUEUE_HELD_ENV), Some("1"));
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -682,6 +695,7 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
             toolchains: &both(),
         };
         let asked = RunArgs {
+            shared: false,
             only: Some("rust".into()),
             only_tests: strings(&["m::t"]),
             report: None,
@@ -929,6 +943,7 @@ fn a_run_reports_how_many_tests_ran_for_the_verify_contract_and_a_project_with_n
             toolchains: &both(),
         };
         let asked = RunArgs {
+            shared: false,
             report: Some(report.clone()),
             ..args(false, &[])
         };
@@ -1109,7 +1124,7 @@ fn wait_for(path: &Path, seconds: u64) -> bool {
 #[test]
 fn a_nested_heavy_run_under_a_held_or_disabled_queue_takes_no_lock() {
     if let Ok(state) = std::env::var(QUEUE_ROLE_ENV) {
-        let _hold = full_suite_queue(Seat::Suite).unwrap();
+        let _hold = full_suite_queue(Seat::Suite, None).unwrap();
         fs::write(Path::new(&state).join("taken"), "").unwrap();
         std::thread::sleep(Duration::from_secs(20));
         return;
@@ -1185,7 +1200,7 @@ fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_furth
                 wait: Duration::from_millis(ms.parse().unwrap()),
             },
         };
-        let _hold = full_suite_queue(seat).unwrap();
+        let _hold = full_suite_queue(seat, None).unwrap();
         fs::write(Path::new(state).join(format!("taken-{tag}")), "").unwrap();
         std::thread::sleep(Duration::from_secs(30));
         return;
@@ -1353,6 +1368,7 @@ fn a_whole_run_given_failing_names_runs_only_those_tests() {
     let narrowed = |names: &[&str]| {
         calls.borrow_mut().clear();
         let asked = RunArgs {
+            shared: false,
             only_tests: strings(names),
             report: None,
             ..args(false, &[])
