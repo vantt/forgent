@@ -22,3 +22,4 @@ On an activated release carrying 28d303d2ed, `fgos backlog set plan:<scratch dir
 # Notes
 
 Owner of the proof: secretary. It can be done by whoever activates the next rc on this machine.
+Live proof 2026-12-26: release sha256:77447add2c23d84376715f2e38c75a88f8ea941a83d1e98d440610619bb10269 refused ready with plan-contract-failed (rule: blockedBy must be a list of plan directory names) and accepted the valid plan; report plans/261226-1019-ready-refuses-broken-plan-live-proof/reports/live-proof.txt.
