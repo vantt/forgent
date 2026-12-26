@@ -563,6 +563,28 @@ fn a_keeper_run_gives_back_a_gone_planners_claim_once_its_plan_left_its_hands() 
     assert_eq!(world.claim_ref(dir), None, "{report}");
 }
 
+// The pin sits on the row only: its discussion address carries none of its own.
+#[test]
+fn a_row_pinned_elsewhere_refuses_the_claim_of_its_discussion_address() {
+    let world = World::new("pin");
+    data(&world.a.run(&[
+        "backlog",
+        "set",
+        &world.item,
+        "--host",
+        &world.b.id,
+        "--json",
+    ]));
+    let pinned = format!("held-other-machine:{}", world.b.id);
+    let out = world.a.discover(&world.item);
+    assert!(!out.status.success(), "{}", said(&out));
+    assert!(said(&out).contains(&pinned), "{}", said(&out));
+    let refused = world.a.claim_head(&world.item, "head:shaper-door");
+    assert_eq!(refused["code"], pinned, "{refused}");
+    assert_eq!(world.claim_ref(&world.item), None);
+    assert_eq!(world.a.started(), 0);
+}
+
 #[test]
 fn a_shaper_claim_excludes_the_other_machine_until_its_discussion_is_paused() {
     let world = World::new("shaper");
