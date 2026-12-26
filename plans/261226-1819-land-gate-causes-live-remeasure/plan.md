@@ -48,18 +48,19 @@ fails and who owns it, and row `p-ro7m75gfcx` closes as done. No product code ch
 `measure-land-gate-causes.py` in this directory reads what the machine already keeps, and the lead runs it and writes the
 report. It takes a few seconds and writes nothing.
 
-**The machine is fg-server**, and the plan is pinned to it when it is set ready (`--host fg-server-sqs7es`). Verify records and friction stay on the machine that made them. The baseline (8 records, 2
-and 1 friction) was measured on fg-server. fg-server2 has never recorded either friction class, so its 0 proves nothing.
+**The machine is fg-server**, and the plan is pinned to it when it is set ready (`--host fg-server-sqs7es`).
+Verify records and friction stay on the machine that made them. The baseline (8 records, 2 and 1 friction) was measured
+on fg-server. fg-server2 has never recorded either friction class, so its 0 proves nothing.
 The numbers of fg-server2 are already taken, in `reports/fg-server2.txt`, and go into the report as a second sample.
 
 **The window opens at the last fix**, commit `90c20c1c6e`, 2026-12-18 21:25 UTC, which is 2026-12-19 04:25 local (D2). It
 closes when the lead runs the script. For each red record the script also says whether its commit contains that fix.
 
 **"Passes alone" is read, not judged.** `fgos coding test run` runs failing tests once more, alone, and keeps the result
-in `.fgos/runtime/test-affected-runs.jsonl`. The script finds the line of each red record by its commit. A verify
-whose failures all passed alone is green, so the script counts those apart, and a red record never says "passes alone". It
-says "cannot tell" where nothing that stayed red was rerun: the code did not compile, the run was stopped, more than 10 targets failed, or the run is
-older than the rerun of Rust tests (`35f0524e58`, 2026-12-25).
+in `.fgos/runtime/test-affected-runs.jsonl`. The script finds the line of each red record by its commit. A verify whose failures all passed alone
+is green, so the script counts those apart, and a red record never says "passes alone". It says "cannot tell" where
+nothing that stayed red was rerun: the code did not compile, the run was stopped, more than 10 targets failed, or the run
+is older than the rerun of Rust tests (`35f0524e58`, 2026-12-25).
 
 Rejected: measuring on fg-server2 only, because the friction half of the row would be empty. Rejected: "a later run of the
 branch was green" as the sign of a flake, because the branch usually changed in between.
@@ -111,27 +112,28 @@ Reader: a fresh agent started for this check, which did not write the plan and w
 Worst case: the count of red verifies on fg-server is not below 5 (fg-server2 alone has 19 of 38), so the row closes only
 because the report names what is left and why; it would not show that verifies got better.
 Not checked: anything on fg-server: how many records, logs and frictions it holds, and whether a confined lead there can
-read `.fgos/runtime/head-tickets`; the lead's permission for the pre-land verify from inside a head (9 leads did it on
-fg-server2); that the baseline came from fg-server, which rests on the session that closed plan 1525 and on fg-server2
+read `.fgos/runtime/head-tickets`; the lead's permission for the pre-land verify: `fgos can-i` asked outside a head
+answered `deny`, though 9 verifies asked by leads completed on fg-server2; that the baseline came from fg-server, which rests on the session that closed plan 1525 and on fg-server2
 having no older record.
 
 | finding | disposition |
 |---|---|
 | A red record can never truly say "passes alone", because a run whose failures all pass alone is green; the script could still print it for a record with a side that was not rerun | accepted: such a record says "cannot tell", and passes alone is its own number; criterion 2 and Approach say so |
 | The "text file busy" pattern missed the forms that a Rust panic and Node print | accepted: the pattern has all three forms |
-| The Verify command passed on reports with empty sections or without the fg-server friction lines | accepted: `check-report.py` replaces it; a complete sample passed and five incomplete ones failed |
+| The Verify command passed on reports with empty sections without the friction lines, or with only the output of fg-server2 | accepted: `check-report.py` replaces it; a complete sample passed and five incomplete ones failed |
 | The pin to fg-server was only prose | accepted: the pin is written when the plan is set ready, after the owner approves it |
 | The text said that only Rust tests are rerun | accepted: Node tests too, since before the window |
 | A friction class with a new name could make a condition look met | accepted: phase step 2 adds such frictions to the count, by name |
 | Logs of verify calls that ended refused were skipped | accepted: the script reads them, 15 logs instead of 9 |
+| On the recheck: a failing target that was never rerun was listed without a mark; two statements in this section were incomplete | accepted: the script marks it `(not rerun)`, and the section is corrected |
 
 ## Risks and rollback
 
 - "Red at tests" may well not be below 5: fg-server2 alone has 19. The row still closes, because its Done when accepts a
   report that names what is left and why.
 - A lower count of flakes is not all due to the fixes. A test that fails once and passes alone no longer makes a verify
-  red: Node tests since before the window, Rust tests since 2026-12-25. The report says so and gives the script's count of verifies that were green only for that
-  reason.
+  red: Node tests since before the window, Rust tests since 2026-12-25. The report says
+  so and gives the script's count of verifies that were green only for that reason.
 - A second verify of the same tree, base and checks replaces the first record, so some reds are missing. The baseline
   has the same gap.
 - Rollback: `git revert` of the report's land commit.

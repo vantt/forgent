@@ -1,5 +1,5 @@
 machine: fg-server2
-run at: 2026-12-26T11:24:15Z; window opens: 2026-12-18T21:25:24Z
+run at: 2026-12-26T11:25:29Z; window opens: 2026-12-18T21:25:24Z
 verify records: 38, green 18, red at tests 19 (50%), red elsewhere 1   [baseline: 8, green 2, red at tests 5 (62%), red elsewhere 1]
 
 red at tests, one line each:
@@ -16,23 +16,23 @@ red at tests, one line each:
     test/setup/git-mutation-census.test.mjs
     test/setup/instruction-projections.test.mjs
 - 2026-12-22T09:18 7e7c7a1e9e has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
-    -p fgos --bin fgos
-    -p fgos-human-gate --test all
+    -p fgos --bin fgos (not rerun)
+    -p fgos-human-gate --test all (not rerun)
 - 2026-12-23T09:41 f6dd2086b4 has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
 - 2026-12-23T09:58 4fb3fd8db3 has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
-    -p fgos-run-supervisor --lib
+    -p fgos-run-supervisor --lib (not rerun)
 - 2026-12-24T07:10 1e9cca2c6c has the fixes: yes; log kept: no; fails alone too
     test/setup/git-mutation-census.test.mjs
 - 2026-12-24T09:01 175b8cf13b has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
-    -p fgos --test all
-    -p fgos-coding --test all
-    -p fgos-git --lib
-    -p fgos-observe --test all
-    -p fgos-run-supervisor --test all
-    -p fgos-workflow --test case_state
+    -p fgos --test all (not rerun)
+    -p fgos-coding --test all (not rerun)
+    -p fgos-git --lib (not rerun)
+    -p fgos-observe --test all (not rerun)
+    -p fgos-run-supervisor --test all (not rerun)
+    -p fgos-workflow --test case_state (not rerun)
 - 2026-12-24T10:53 824afb48d0 has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
-    -p fgos-host-runtime --test all
-    -p fgos-supervision --test all
+    -p fgos-host-runtime --test all (not rerun)
+    -p fgos-supervision --test all (not rerun)
 - 2026-12-25T12:30 dbaf11ed6c has the fixes: yes; log kept: yes; fails alone too
     -p fgos --test all
 - 2026-12-25T15:32 1eb4db2dc9 has the fixes: yes; log kept: yes; cannot tell: nothing that stayed red was rerun

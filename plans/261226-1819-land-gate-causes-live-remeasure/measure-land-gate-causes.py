@@ -75,8 +75,8 @@ def judge(record):
     reruns = [again for _, again in sides if again]
     flaky = {n for x in reruns for n in x.get("flaky", [])}
     names = [n for x in reruns for n in x.get("files", x.get("targets", []))]
-    names += [n for n in run.get("cargoFailedTargets") or [] if n not in names]
     label = [n + (" (passed alone)" if n in flaky else "") for n in names]
+    label += [n + " (not rerun)" for n in run.get("cargoFailedTargets") or [] if n not in names]
     if any(status and again and again["status"] for status, again in sides):
         return "fails alone too", label
     return "cannot tell: nothing that stayed red was rerun", label
