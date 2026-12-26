@@ -1,5 +1,5 @@
 machine: fg-server2
-run at: 2026-12-26T11:20:30Z; window opens: 2026-12-18T21:25:24Z
+run at: 2026-12-26T11:24:15Z; window opens: 2026-12-18T21:25:24Z
 verify records: 38, green 18, red at tests 19 (50%), red elsewhere 1   [baseline: 8, green 2, red at tests 5 (62%), red elsewhere 1]
 
 red at tests, one line each:
@@ -15,27 +15,27 @@ red at tests, one line each:
     test/config/verify-regenerate-formats-rust.test.mjs
     test/setup/git-mutation-census.test.mjs
     test/setup/instruction-projections.test.mjs
-- 2026-12-22T09:18 7e7c7a1e9e has the fixes: yes; log kept: no; cannot tell: nothing was rerun
+- 2026-12-22T09:18 7e7c7a1e9e has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
     -p fgos --bin fgos
     -p fgos-human-gate --test all
-- 2026-12-23T09:41 f6dd2086b4 has the fixes: yes; log kept: no; cannot tell: nothing was rerun
-- 2026-12-23T09:58 4fb3fd8db3 has the fixes: yes; log kept: no; cannot tell: nothing was rerun
+- 2026-12-23T09:41 f6dd2086b4 has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
+- 2026-12-23T09:58 4fb3fd8db3 has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
     -p fgos-run-supervisor --lib
 - 2026-12-24T07:10 1e9cca2c6c has the fixes: yes; log kept: no; fails alone too
     test/setup/git-mutation-census.test.mjs
-- 2026-12-24T09:01 175b8cf13b has the fixes: yes; log kept: no; cannot tell: nothing was rerun
+- 2026-12-24T09:01 175b8cf13b has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
     -p fgos --test all
     -p fgos-coding --test all
     -p fgos-git --lib
     -p fgos-observe --test all
     -p fgos-run-supervisor --test all
     -p fgos-workflow --test case_state
-- 2026-12-24T10:53 824afb48d0 has the fixes: yes; log kept: no; cannot tell: nothing was rerun
+- 2026-12-24T10:53 824afb48d0 has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
     -p fgos-host-runtime --test all
     -p fgos-supervision --test all
 - 2026-12-25T12:30 dbaf11ed6c has the fixes: yes; log kept: yes; fails alone too
     -p fgos --test all
-- 2026-12-25T15:32 1eb4db2dc9 has the fixes: yes; log kept: yes; cannot tell: nothing was rerun
+- 2026-12-25T15:32 1eb4db2dc9 has the fixes: yes; log kept: yes; cannot tell: nothing that stayed red was rerun
 - 2026-12-25T17:43 ffc67c7469 has the fixes: yes; log kept: yes; fails alone too
     -p fgos --test all
 - 2026-12-25T19:40 24d1ef125d has the fixes: yes; log kept: no; fails alone too
@@ -74,11 +74,11 @@ red at tests, one line each:
     -p fgos --test questions_head
     -p fgos --test supervision_verbs
     -p fgos-mailbox --test all
-alone: passes alone 0, fails alone too 13, cannot tell 6
+alone: fails alone too 13, cannot tell 6
 green only because of the rerun alone: 1 66a4c05174
 
 the three fixed causes, in the logs of verify calls in the window:
-logs read: 9
+logs read: 15
 cause text file busy: 0 
 cause mailbox_body state root: 0 
 cause addon digest race: 0 
