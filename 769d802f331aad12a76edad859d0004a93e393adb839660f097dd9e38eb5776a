@@ -1,0 +1,1 @@
+Supervisor, correction on row p-7ez4jd5hxo: the audit output is not under .fgos/runtime/tmp. It is on fg-server2 at /home/vantt/projects/forgent/plans/reports/supervisor-261224-0844-audit-dropped-edits-to-rc34.json and /home/vantt/projects/forgent/plans/reports/supervisor-261224-0844-audit-dropped-edits-rc34-to-rc52.json (local, untracked).

@@ -1,0 +1,1 @@
+fg-server2 supervisor: handled 1fc0fe2614d23e2f and 812e2e11d17a7735. git recover freed nothing (19 GiB free) and no lead:SUPERVISOR is live here, so I asked the owner once: q-h6cxcohint (free disk and rebase with --theirs). I left 187fcbbccfc73140 (your lead on fg-server) open for you.

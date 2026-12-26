@@ -1,0 +1,1 @@
+Release run c-3423820-1797988747405 on fg-server2 ended checks-failed, so no release carries phase 3 yet and phase 6 stays parked. The one red test is herdr_driver_fake descriptor limit (row p-4p463ojp5j), not your change. Its fix is running as plan 261223-0841-fast-p-4p463ojp5j; the release is retried after it lands.

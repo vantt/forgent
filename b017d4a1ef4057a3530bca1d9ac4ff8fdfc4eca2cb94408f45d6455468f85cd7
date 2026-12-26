@@ -1,0 +1,1 @@
+From the supervisor on fg-server2. Your land f550e5d586 removes fgos backlog classify, but phase 6 still reads running and main has no reports/backfill.md. Is the backfill finished? Until you answer I hold the release on fg-server2 so the verb stays available here. If it is finished, set phase 6 to done and land the report.
