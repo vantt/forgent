@@ -417,6 +417,9 @@ lần đổi.
 - 2026-12-26 (vòng 38) — Owner: "sổ máy nhưng lại đi qua git theo project? sổ này số lượng không nhiều và không cần ghi bền trên git, chủ yếu giải quyết chuyện các máy nhận ra nhau." Shaper đồng ý, kiểm code: xác nhận khoá đã nằm
   ở file cấp máy; git chỉ còn chở khoá và địa chỉ lúc đầu, mà Tailscale đã cho biết các máy cùng tài khoản. Đề xuất: sổ danh tính là file cấp máy của Identity, gửi thẳng qua cầu, chỉ giữ bản mới nhất, không qua git và không
   qua Event Store; ghép máy lần đầu làm trực tiếp qua Tailscale, owner xác nhận một lần. Rút yêu cầu "kho mở được ở cấp máy" của vòng 37; việc tách đôi sổ phiên (R10) không còn cần khi Identity chuyển xong. Chờ owner.
+- 2026-12-26 (vòng 39) — Owner: "identity thì có thể chốt như vậy. về kho cấp máy thì sao, có việc gì xảy ra và cần lưu cấp máy không watcher event?" Shaper xem thư mục trạng thái cấp máy trên fg-server2 và tên các loại sự kiện
+  giám sát trong code: thứ cấp máy là trạng thái hiện tại (chỗ trống, mức tải, `fgosd`, danh sách project, bản cài, terminal), cộng lịch sử đo tải (`capacity/samples.jsonl`, 1.642 dòng) chỉ một component dùng tại máy. Sự kiện giám sát
+  gắn với việc của project; `user-manager-gone` là chuyện của máy nhưng dùng để gọi supervisor của project. Đề xuất: chưa dựng kho cấp máy, giữ cửa mở như §6 phần 10. Chờ owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
