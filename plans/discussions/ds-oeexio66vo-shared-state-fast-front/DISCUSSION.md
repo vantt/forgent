@@ -11,7 +11,7 @@ discussion: open
 
 ## Hand-off
 
-Cho planner, chỉ dùng khi owner đã chọn `Approve` cho thiết kế (Q7 đã rút ở vòng 31; câu duyệt mới sẽ thay).
+Cho planner, chỉ dùng khi owner đã chọn `Approve` cho thiết kế (câu hỏi `discussion:ds-oeexio66vo-shared-state-fast-front#Q8`, thay Q7 đã rút ở vòng 31).
 
 - **Kết quả:** Event Store là cơ sở dữ liệu của hệ đang chạy: đọc, ghi ở tốc độ máy tại chỗ, đồng bộ trong vài giây giữa N máy đã ghép, giữ bền trên git theo lô cho sổ được chọn (§2, §6).
 - **Ràng buộc:** không mất dữ liệu đã trả lời "xong"; không máy trưởng; kho không biết nghĩa của sổ, không giành quyền giữa các máy; lõi không phụ thuộc khoá, cầu, git; dữ liệu cũ vẫn đọc được; chỉ giảm nhịp git sau khi cầu ổn định (`p-67622caw26`).
@@ -23,7 +23,7 @@ Cho planner, chỉ dùng khi owner đã chọn `Approve` cho thiết kế (Q7 đ
 ## 1. Trạng thái hiện tại
 
 Vòng 14 (2026-12-26): owner đổi sứ mệnh Event Store (§2): cơ sở dữ liệu của hệ đang chạy, đồng bộ nhanh liên tục giữa các máy, git chỉ giữ bền cho những sổ được chọn và bị dùng ít nhất có thể.
-Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Vòng 31: thêm §6 phần 10, nhiều project trên một đường nối; rút câu duyệt Q7. Bước kế tiếp: owner xác nhận phần 10, rồi hỏi duyệt lại.
+Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Vòng 31: thêm §6 phần 10, nhiều project trên một đường nối; rút câu duyệt Q7. Vòng 32: phần 10 gộp vào câu duyệt Q8. Đang chờ: owner trả lời Q8.
 
 ## 2. Mục tiêu & đề bài
 
@@ -289,6 +289,7 @@ Bốn phần, viết đầy đủ ở §6. Vòng 8 thêm phần đầu tiên, "g
 | Q2 | Ba tầng có nhanh thật không? | cố vấn: không đáng làm lúc này, xem "Ý kiến cố vấn" |
 | Q5 | Sổ nào lên git, sổ nào chỉ đồng bộ giữa các máy, sổ nào ở tại máy? | owner sửa một dòng ở vòng 15 (nhật ký keeper: mọi máy, không git), không phản đối phần còn lại; xác nhận trong câu duyệt cuối. Bảng ở "Theo sứ mệnh mới" |
 | Q6 | Các máy chưa ghép thì sổ "không lên git" đi đường nào? | owner chia ba trường hợp (vòng 21): một máy thì không ghép; hai máy làm đồng thời thì bắt buộc ghép; hai máy không đồng thời: shaper đề xuất bàn giao qua git, xem §6 phần 9. Rút đề xuất "chưa ghép thì mọi sổ qua git" |
+| Q8 | Duyệt thiết kế ở §6, gồm phần 10 và các quyết định cũ bị thay? | hỏi qua kho câu hỏi ở vòng 32, thay Q7 |
 | Q3 | "Không mất": đề xuất giữ như nay. Trả lời khi đã ghi chắc xuống đĩa của máy này; sống qua tiến trình chết và máy tắt đột ngột; **không** sống qua hỏng ổ đĩa trước lần đẩy kế tiếp lên origin. Bắt chờ máy thứ hai giữ bản sao thì mỗi lần ghi thêm ít nhất một lượt mạng | giả định, chờ owner xác nhận khi duyệt thiết kế |
 
 ### Ý kiến cố vấn về ba tầng (vòng 1)
@@ -399,6 +400,8 @@ lần đổi.
 - 2026-12-26 (vòng 31) — Owner, trước khi duyệt: `fgosd` nối máy với máy trong cụm, dữ liệu của nhiều project đi chung một đường; phần chung của cụm phía trên cần phân biệt máy và project; "vậy store có liên quan gì
   không?" Shaper đọc code: cầu đã gắn mã project vào từng gói và chỉ gửi tới máy có project đó; kho là một cho mỗi bản clone. Bản thiết kế viết "máy" ở chỗ phải là bản clone hoặc máy có project. Thêm §6 phần 10 và
   tiêu chí 12, rút Q7.
+- 2026-12-26 (vòng 32) — Phiên mới tiếp quản. Shaper kiểm lại phần 10 trong code: gói qua cầu mang mã project, cầu chỉ nhận và giao cho máy có project đó, giới hạn hàng chờ và nhịp gửi tính theo máy
+  (`packages/message-bus/rust/service/src/decide.rs`). Gộp phần 10 vào một câu duyệt duy nhất, Q8, để owner không phải trả lời hai lần.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -485,7 +488,7 @@ một nhưng vẫn ghi sổ cũ; mọi máy lên bản mới rồi mới ghi s�
 
 Điều gì cần sống qua máy khác thì phải nằm ở sổ lên git (việc, câu hỏi, quyết định), không nằm trong thư hay mục giám sát.
 
-**10. Nhiều project trên một đường nối (đề xuất vòng 31, chờ owner).** Ba tầng, mỗi tầng biết một điều:
+**10. Nhiều project trên một đường nối (đề xuất vòng 31, xác nhận trong câu duyệt Q8).** Ba tầng, mỗi tầng biết một điều:
 
 | Tầng | Biết gì | Không biết gì |
 |---|---|---|
