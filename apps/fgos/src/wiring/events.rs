@@ -1,7 +1,7 @@
-//! The host provider behind `fgos events sync|status|seal|export|revert-conversion`: it resolves the clone's store authority
-//! through the Store's own door (`fgos_store::resolve`), runs the one crate operation the verb names
-//! and shapes the answer. It decides nothing about the store: sealing, publishing, status and export are the
-//! crate's; the `store` config section is the config crate's; the main checkout is Git's.
+//! The host provider behind `fgos events sync|status|seal|export|revert-conversion`: it opens the clone's store
+//! through the one door (`fgos_store_open`), runs the one operation the verb names and shapes the answer. It decides
+//! nothing about the store: sealing, publishing, status and export are the store's; the `store` config section is the
+//! config crate's; the main checkout is Git's.
 //!
 //! A detached seal or publish child (`detached`, the registry's `storeChild` shapes) reads its repository
 //! through the same door but never creates a state root its owner tore down: a root that is gone answers
@@ -9,8 +9,8 @@
 //! repository's config answers `{ skipped: "repository config changing" }`: nobody waits for it and the next trigger
 //! redoes its work.
 //!
-//! `revert-conversion` is the one verb that goes through the new store's door: it takes a converted clone back to
-//! the form of files, which the other four then serve.
+//! A clone whose store is still in the form of files is refused as `store-not-converted`; `revert-conversion` is the
+//! way back from the database to that form.
 //!
 //! Failures keep the Node CLI's text and exit: a verb's own validation is a categorised refusal (exit 4), every
 //! other failure prints `fgos: <message>` and exits with the table's unexpected status. A failed child leaves one
@@ -30,20 +30,12 @@ use fgos_host_runtime::{
     OperationId, OperationProvider, OperationRequest, ProviderDescriptor, ProviderError,
     ProviderLifecycle, ProviderOutcome,
 };
-use fgos_store::{
-    cursor::Cursor,
-    diagnostics,
-    errors::{is_config_race, Error as StoreError, ErrorCode},
-    export::{export_jsonl, ExportRequest},
-    fsio::OsFileSystem,
-    identity::StoreIdentity,
-    layout::{Layout, StreamId},
-    lifecycle,
-    locks::{acquire_seal, SealGuard},
-    refspec,
-    resolve::{self, ResolveError},
-    seal::{seal_checkpointed, SealRequest, Sealed},
-    sync::{sync_guarded, SyncRequest, Synced},
+use fgos_store_core::{
+    error::{Error as StoreError, ErrorCode},
+    ledger::LedgerId,
+};
+use fgos_store_open::{
+    is_config_race, refspec, OpenError, OpenStore, ResolveError, Sealed, SyncRequest, Synced,
 };
 use serde_json::{json, Value};
 
@@ -248,40 +240,33 @@ fn state_root_gone() -> Value {
     json!({"skipped": "state root gone"})
 }
 
-/// The authority of one resolved clone: everything an operation of the verb needs. The diagnostic facts are not
-/// part of it: they scan the whole Git ledger, so only the verbs that report status read them (`facts_of`).
+/// One resolved clone: what every operation of the verb needs. The diagnostic facts are not part of it: they scan the
+/// whole Git ledger, so only the verbs that report status read them (`facts_of`).
 struct Open {
     driver: std::sync::Arc<fgos_git::GitDriver>,
     repo: std::sync::Arc<RepoHandle>,
-    machine: String,
-    layout: Layout,
+    root: PathBuf,
     trusted_main: PathBuf,
     config: StoreConfig,
     /// The remote the verb acts on.
     remote: String,
-    /// The seal lock, when `open` was asked to take it before anything else.
-    seal: Option<SealGuard>,
 }
 
-/// What `open` found: a detached child whose state root is gone, a seal lock another process holds (only when asked
-/// to take it), or the clone.
+/// What `open` found: a detached child whose state root is gone, or the clone.
 #[allow(clippy::large_enum_variant)]
 enum Opened {
     Gone,
-    Busy,
     Ready(Box<Open>),
 }
 
-/// The store of the project at `root`, in the order the Node CLI reads it: the state root a detached child
-/// must find, the main checkout, the repository and its layout, the seal lock when `seal_first` asks for it (a try:
-/// held is `Busy`, and nothing else was read), the `store` section (strict: a refused file is an error here),
-/// the publication remote's mappings, then the machine id.
+/// The clone of the project at `root`, in the order the Node CLI reads it: the state root a detached child must find,
+/// the main checkout, the repository, the `store` section (strict: a refused file is an error here), the publication
+/// remote's mappings, then the machine id.
 fn open(
     root: &Path,
     detached: bool,
     remote: Option<&str>,
     env: &Environment,
-    seal_first: bool,
 ) -> Result<Opened, Refused> {
     let state = env.state_root.as_path();
     let hint = resolve_invocation_root(&RootRequest {
@@ -292,26 +277,17 @@ fn open(
     })
     .map_err(|refusal| failed(refusal.message))?
     .root;
-    let repo = match resolve::resolve_repo(root, state, &hint, detached) {
+    let repo = match fgos_store_open::resolve_repo(root, state, &hint, detached) {
         Ok((_, repo)) => repo,
         Err(ResolveError::StateRootGone) => return Ok(Opened::Gone),
         Err(other) => return Err(resolve_failure(other)),
-    };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).map_err(store_failure)?;
-    let seal = if seal_first {
-        match acquire_seal(&layout, &[], 0, true).map_err(store_failure)? {
-            Some(guard) => Some(guard),
-            None => return Ok(Opened::Busy),
-        }
-    } else {
-        None
     };
     let trusted_main = repo.trusted_main_root().to_path_buf();
     let config =
         StoreConfig::read_project(&trusted_main, env.lookup, true).map_err(config_failure)?;
     let remote = remote.map_or_else(|| config.remote.clone(), str::to_owned);
     refspec::mappings(&config.remote).map_err(store_failure)?;
-    let resolved = match resolve::resolve(root, state, &trusted_main, detached) {
+    let resolved = match fgos_store_open::resolve(root, state, &trusted_main, detached) {
         Ok(resolved) => resolved,
         Err(ResolveError::StateRootGone) => return Ok(Opened::Gone),
         Err(other) => return Err(resolve_failure(other)),
@@ -319,19 +295,37 @@ fn open(
     Ok(Opened::Ready(Box::new(Open {
         driver: resolved.driver,
         repo: resolved.repo,
-        machine: resolved.machine,
-        layout,
+        root: root.to_owned(),
         trusted_main,
         config,
         remote,
-        seal,
     })))
+}
+
+/// The store of the resolved clone, on the state root the request reads.
+fn store_of(open: &Open, env: &Environment, writing: bool) -> Result<OpenStore, Refused> {
+    let mut setup = store_host::setup().map_err(store_failure)?;
+    setup.state_root = Some(env.state_root.clone());
+    let store = if writing {
+        fgos_store_open::open_for_writing(&open.root, setup, fgos_store_open::Writer::named("fgos"))
+    } else {
+        fgos_store_open::open_for_reading(&open.root, setup)
+    }
+    .map_err(open_refusal)?;
+    store.ok_or_else(|| failed(ErrorCode::StoreNoRepository.to_string()))
+}
+
+fn open_refusal(error: OpenError) -> Refused {
+    match error {
+        OpenError::NeedsRebuild(e) | OpenError::Failed(e) => store_failure(e),
+        other => failed(other.to_string()),
+    }
 }
 
 /// The diagnostic facts of the verb's remote: a whole-ledger read, so only `events status` and an explicit sync
 /// (which reports status) pay it.
 fn facts_of(open: &Open, env: &Environment) -> Result<Value, Refused> {
-    diagnostics::facts(&open.driver, &open.repo, &env.state_root, &open.remote)
+    fgos_store_open::facts(&open.driver, &open.repo, &env.state_root, &open.remote)
         .map_err(store_failure)
 }
 
@@ -344,62 +338,35 @@ fn sealed_json(result: Sealed) -> Value {
 }
 
 fn ensure_platform() -> Result<(), Refused> {
-    if lifecycle::platform_supported() {
+    if fgos_store_open::platform_supported() {
         Ok(())
     } else {
-        Err(failed(lifecycle::UNSUPPORTED_PLATFORM))
+        Err(failed(fgos_store_open::UNSUPPORTED_PLATFORM))
     }
 }
 
-fn status_of(open: &Open, remote: &str) -> Result<Value, Refused> {
-    diagnostics::status(
-        &open.driver,
-        &open.repo,
-        &open.layout,
-        &open.machine,
-        remote,
-    )
-    .map_err(store_failure)
+fn status_of(store: &OpenStore, remote: &str) -> Result<Value, Refused> {
+    store.status(remote).map_err(store_failure)
 }
 
-/// An opportunistic sync arrives holding the seal lock `open` tried first; an explicit one reads the facts, then
-/// waits for the lock. Both hand the held lock to the one guarded sync.
+/// An explicit sync reads the facts, waits for a publisher and answers the status; an opportunistic one leaves when
+/// another process publishes.
 fn sync_verb(
-    mut open: Open,
+    open: &Open,
     no_push: bool,
     opportunistic: bool,
     env: &Environment,
 ) -> Result<Value, Refused> {
-    let guard = match open.seal.take() {
-        Some(guard) => guard,
-        None => {
-            facts_of(&open, env)?;
-            acquire_seal(&open.layout, &[], 0, false)
-                .map_err(store_failure)?
-                .expect("waited seal")
-        }
-    };
-    let open = &open;
-    let run = || {
-        sync_guarded(
-            &open.driver,
-            &open.repo,
-            SyncRequest {
-                layout: &open.layout,
-                machine: &open.machine,
-                remote: &open.remote,
-                no_push,
-                opportunistic,
-                held_ranks: &[],
-                hot_lock_depth: 0,
-            },
-            guard,
-            &OsFileSystem,
-        )
+    let mut store = store_of(open, env, true)?;
+    let request = SyncRequest {
+        remote: &open.remote,
+        no_push,
+        opportunistic,
     };
     if !opportunistic {
-        let mut answer = synced_json(run().map_err(store_failure)?);
-        answer["status"] = status_of(open, &open.remote)?;
+        facts_of(open, env)?;
+        let mut answer = synced_json(store.sync(request).map_err(store_failure)?);
+        answer["status"] = status_of(&store, &open.remote)?;
         return Ok(answer);
     }
     // The background publish of a command's end trigger returns no status (it walks every ref and nobody reads
@@ -409,13 +376,10 @@ fn sync_verb(
     let started_sec = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
-    match run() {
+    match store.sync(request) {
         Ok(result) => Ok(synced_json(result)),
         Err(error) => {
-            let maintenance = diagnostics::maintenance(&open.layout).map_err(store_failure)?;
-            let recorded = maintenance["lastAttempt"]["time"]
-                .as_u64()
-                .is_some_and(|time| time >= started_sec);
+            let recorded = store.sync_record().map_err(store_failure)?.time >= started_sec;
             if recorded {
                 Ok(json!({"error": error.code.to_string()}))
             } else {
@@ -426,7 +390,7 @@ fn sync_verb(
 }
 
 fn status_verb(open: &Open, env: &Environment) -> Result<Value, Refused> {
-    let mut answer = status_of(open, &open.remote)?;
+    let mut answer = status_of(&store_of(open, env, false)?, &open.remote)?;
     let facts = &facts_of(open, env)?;
     let strings = |key: &str| -> Vec<&str> {
         facts[key]
@@ -465,40 +429,30 @@ fn resolve_lexically(base: &Path, path: &Path) -> PathBuf {
     out
 }
 
-fn seal_verb(open: &Open, stream: &StreamId, history: Option<&str>) -> Result<Value, Refused> {
+/// `--history` is accepted and checked for the callers of the older form; a seal of the database reads no history
+/// checkpoint.
+fn seal_verb(
+    open: &Open,
+    env: &Environment,
+    stream: &LedgerId,
+    history: Option<&str>,
+) -> Result<Value, Refused> {
     let cache_dir = format!(
         "{}{}",
         open.trusted_main.join(".fgos").join("cache").display(),
         std::path::MAIN_SEPARATOR
     );
-    let checkpoint = match history {
-        None => None,
-        Some(history) => {
-            let given = Path::new(history);
-            let resolved = resolve_lexically(&open.trusted_main, given);
-            if !given.is_absolute() || !resolved.to_string_lossy().starts_with(&cache_dir) {
-                return Err(history_refusal(&cache_dir));
-            }
-            Some(resolved)
+    if let Some(history) = history {
+        let given = Path::new(history);
+        let resolved = resolve_lexically(&open.trusted_main, given);
+        if !given.is_absolute() || !resolved.to_string_lossy().starts_with(&cache_dir) {
+            return Err(history_refusal(&cache_dir));
         }
-    };
-    match seal_checkpointed(
-        &open.driver,
-        &open.repo,
-        SealRequest {
-            layout: &open.layout,
-            machine: &open.machine,
-            stream,
-            held_ranks: &[],
-            hot_lock_depth: 0,
-            opportunistic: false,
-        },
-        &OsFileSystem,
-        checkpoint.as_deref(),
-    ) {
+    }
+    match store_of(open, env, true)?.seal(Some(stream), &open.config.remote, false) {
         Ok(sealed) => Ok(sealed_json(sealed)),
-        // Still busy after the bounded wait: the holder, or the next seal, certifies the backlog.
-        Err(error) if error.code.to_string() == "store-lock-timeout" => Ok(json!({"busy": true})),
+        // Still busy after the bounded wait: the holder, or the next seal, takes what is left.
+        Err(error) if error.code == ErrorCode::StoreLockTimeout => Ok(json!({"busy": true})),
         Err(error) => Err(store_failure(error)),
     }
 }
@@ -511,58 +465,23 @@ fn history_refusal(cache_dir: &str) -> Refused {
 
 fn export_verb(
     open: &Open,
-    root: &Path,
+    env: &Environment,
     out: &str,
     stream: Option<&str>,
     since: Option<&str>,
 ) -> Result<Value, Refused> {
-    let streams: Vec<String> = match stream {
-        Some(stream) => vec![stream.to_owned()],
-        None => status_of(open, &open.config.remote)?["streams"]
-            .as_array()
-            .map(|rows| {
-                rows.iter()
-                    .filter_map(|row| row["stream"].as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default(),
-    };
-    let since = match since {
-        None => Value::Null,
-        Some(text) => serde_json::from_str::<Value>(text)
-            .map_err(|_| validation("events export --since must be a cursor as JSON"))?,
-    };
-    let out = resolve_lexically(root, Path::new(out));
-    let streams = streams
-        .iter()
-        .map(|name| StreamId::parse(name).map_err(store_failure))
-        .collect::<Result<Vec<_>, _>>()?;
-    let origin = if open.layout.store().exists() {
-        StoreIdentity::open(&open.layout, &open.machine)
-            .map_err(store_failure)?
-            .store_id
-    } else {
-        String::new()
-    };
-    let since = if since.is_null() {
-        Cursor::default()
-    } else {
-        let line = fgos_store::envelope::line(&since).map_err(store_failure)?;
-        Cursor::parse(&line).map_err(store_failure)?
-    };
-    export_jsonl(
-        open.driver.as_ref(),
-        &open.repo,
-        ExportRequest {
-            layout: &open.layout,
-            origin: &origin,
-            machine: &open.machine,
-            streams: &streams,
-            since: &since,
-            out: &out,
-        },
-    )
-    .map_err(store_failure)
+    if let Some(text) = since {
+        serde_json::from_str::<Value>(text)
+            .map_err(|_| validation("events export --since must be a cursor as JSON"))?;
+    }
+    let out = resolve_lexically(&open.root, Path::new(out));
+    let ledger = stream
+        .map(LedgerId::parse)
+        .transpose()
+        .map_err(store_failure)?;
+    store_of(open, env, false)?
+        .export(ledger.as_ref().map(std::slice::from_ref), since, &out)
+        .map_err(store_failure)
 }
 
 /// Runs one request: its own validation first, then the store. A detached child is background work nobody waits
@@ -615,12 +534,12 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
                 .filter(|name| is_stream_name(name))
                 .ok_or_else(|| validation("events seal requires --stream <name>"))?;
             ensure_platform()?;
-            let open = match open(&request.root, request.detached, None, env, false)? {
+            let open = match open(&request.root, request.detached, None, env)? {
                 Opened::Ready(open) => *open,
-                _ => return Ok(state_root_gone()),
+                Opened::Gone => return Ok(state_root_gone()),
             };
-            let stream = StreamId::parse(stream).map_err(store_failure)?;
-            seal_verb(&open, &stream, history.as_deref())
+            let stream = LedgerId::parse(stream).map_err(store_failure)?;
+            seal_verb(&open, env, &stream, history.as_deref())
         }
         Verb::Export { out, stream, since } => {
             let out = out
@@ -628,17 +547,11 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
                 .filter(|out| !out.is_empty())
                 .ok_or_else(|| failed("events export requires --out <dir>"))?;
             ensure_platform()?;
-            let open = match open(&request.root, request.detached, None, env, false)? {
+            let open = match open(&request.root, request.detached, None, env)? {
                 Opened::Ready(open) => *open,
-                _ => return Ok(state_root_gone()),
+                Opened::Gone => return Ok(state_root_gone()),
             };
-            export_verb(
-                &open,
-                &request.root,
-                out,
-                stream.as_deref(),
-                since.as_deref(),
-            )
+            export_verb(&open, env, out, stream.as_deref(), since.as_deref())
         }
         Verb::Sync {
             remote,
@@ -646,30 +559,16 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
             opportunistic,
         } => {
             ensure_platform()?;
-            match open(
-                &request.root,
-                request.detached,
-                remote.as_deref(),
-                env,
-                *opportunistic,
-            )? {
-                Opened::Ready(open) => sync_verb(*open, *no_push, *opportunistic, env),
-                // The publisher already running holds the lock: this child read nothing and leaves.
-                Opened::Busy => Ok(synced_json(Synced::busy())),
+            match open(&request.root, request.detached, remote.as_deref(), env)? {
+                Opened::Ready(open) => sync_verb(&open, *no_push, *opportunistic, env),
                 Opened::Gone => Ok(state_root_gone()),
             }
         }
         Verb::Status { remote } => {
             ensure_platform()?;
-            let open = match open(
-                &request.root,
-                request.detached,
-                remote.as_deref(),
-                env,
-                false,
-            )? {
+            let open = match open(&request.root, request.detached, remote.as_deref(), env)? {
                 Opened::Ready(open) => *open,
-                _ => return Ok(state_root_gone()),
+                Opened::Gone => return Ok(state_root_gone()),
             };
             status_verb(&open, env)
         }
@@ -873,7 +772,7 @@ mod tests {
         // Both shapes the race reaches the verb in: the resolve door's operation error and the store's.
         let git = || OperationError {
             code: fgos_git::ResultCode::Refused,
-            cause: fgos_store::errors::CONFIG_CHANGED_DURING_READ.into(),
+            cause: fgos_store_open::CONFIG_CHANGED_DURING_READ.into(),
             retryable: false,
             operation_id: None,
             receipt: None,
@@ -987,8 +886,8 @@ mod tests {
             lookup: &lookup,
         };
         let git = repo.join(".git");
-        let layout = Layout::from_common_dir(Some(&git)).unwrap();
-        fgos_store::locks::prepare_directories(&layout.root).unwrap();
+        let layout = fgos_store_open::Layout::new(&git).unwrap();
+        fgos_store_open::prepare_directories(&layout).unwrap();
         let corrupt = git.join("fgos/git/operations/corrupt");
         std::fs::create_dir_all(&corrupt).unwrap();
         std::fs::create_dir_all(git.join("fgos/git/compacted")).unwrap();
@@ -1009,7 +908,12 @@ mod tests {
             "the fixture breaks the facts: {}",
             status.message
         );
-        let _held = acquire_seal(&layout, &[], 0, false).unwrap().unwrap();
+        let _held = fgos_holder_lock::acquire(
+            &fgos_store_open::publication_lock(&layout.common_dir),
+            fgos_holder_lock::Mode::Ex,
+            fgos_holder_lock::Wait::Ms(1_000),
+        )
+        .unwrap();
         let sync = request(
             Verb::Sync {
                 remote: None,

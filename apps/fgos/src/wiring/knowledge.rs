@@ -22,9 +22,9 @@ use fgos_host_runtime::{
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
     ProviderOutcome, VerbAnswer,
 };
-use fgos_store::append::EventInput;
-use fgos_store::errors::ErrorCode;
-use fgos_store::layout::StreamId;
+use fgos_store_core::order::Positions;
+use fgos_store_core::ports::ledger::{Decision, EventInput, Ledger, Written as LedgerWritten};
+use fgos_store_open::CloneLedger;
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
@@ -34,7 +34,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use fgos_store::clone::{self as store_clone, StoreClone};
+use super::store_host::{self, StoreClone};
 
 /// The verbs that record a registry event.
 pub const OPERATION_ID: &str = "knowledge.write";
@@ -228,16 +228,15 @@ fn opt(arg: Option<Arg>) -> Option<Value> {
 // ---------------------------------------------------------------------------------------------
 // The project stream, as the registry's log
 
-/// The registry's log over the `project` stream of one clone. A read remembers the cover it read and the work
+/// The registry's log over the `project` stream of one clone. A read remembers how far it read and the work
 /// items added so far; the append after it is refused as stale when the stream moved. The backlog rows are read
 /// from the work-item record once, the first time a handoff names an id the stream did not add.
 struct ProjectLog<'a> {
-    clone: &'a StoreClone,
     root: &'a Path,
     rows: OnceCell<Result<BTreeSet<String>, String>>,
-    stream: StreamId,
+    ledger: RefCell<CloneLedger>,
     writer: String,
-    cover: RefCell<BTreeMap<String, u64>>,
+    read_to: RefCell<Positions>,
     items: RefCell<HashSet<String>>,
 }
 
@@ -252,17 +251,21 @@ fn log_failure(code: &str, detail: impl Into<String>) -> LogFailure {
 
 impl KnowledgeLog for ProjectLog<'_> {
     fn read(&self) -> Result<Vec<KnowledgeEvent>, LogFailure> {
-        let read = self
-            .clone
-            .read_stream(&self.stream)
-            .map_err(|e| log_failure("store-open-failed", e))?;
+        let opening = |e: String| log_failure("store-open-failed", e);
+        let legacy = fgos_store_open::legacy_events(self.root, None)
+            .map_err(|e| opening(e.to_string()))?;
+        let reading = self
+            .ledger
+            .borrow()
+            .read(&Positions::new())
+            .map_err(|e| opening(e.to_string()))?;
         let of = |event: &Value| KnowledgeEvent {
             event_type: event["type"].as_str().unwrap_or_default().to_owned(),
             payload: event.get("payload").cloned().unwrap_or(Value::Null),
             ts: event["ts"].as_str().unwrap_or_default().to_owned(),
         };
-        let mut events: Vec<KnowledgeEvent> = read.legacy.iter().map(|e| of(&e.event)).collect();
-        events.extend(read.sequence.iter().map(|e| KnowledgeEvent {
+        let mut events: Vec<KnowledgeEvent> = legacy.iter().map(|e| of(&e.event)).collect();
+        events.extend(reading.events.iter().map(|e| KnowledgeEvent {
             event_type: e.event_type.clone(),
             payload: e.payload.clone(),
             ts: e.ts.clone(),
@@ -272,7 +275,7 @@ impl KnowledgeLog for ProjectLog<'_> {
             .filter(|e| e.event_type == "work.add")
             .filter_map(|e| e.payload["id"].as_str().map(str::to_owned))
             .collect();
-        *self.cover.borrow_mut() = read.cursor.cover.into_iter().collect();
+        *self.read_to.borrow_mut() = reading.positions;
         Ok(events)
     }
 
@@ -283,18 +286,34 @@ impl KnowledgeLog for ProjectLog<'_> {
             payload,
             ts: ts.to_owned(),
         };
-        let appended = self
-            .clone
-            .append_after(&self.stream, &self.writer, &self.cover.borrow(), input)
-            .map_err(|e| match e.code {
-                ErrorCode::StaleCursor => log_failure(STALE, e.detail),
-                _ => log_failure("store-append-failed", e.to_string()),
-            })?;
-        let stored =
-            appended.events.into_iter().next().ok_or_else(|| {
-                log_failure("store-append-failed", "the store acknowledged no event")
-            })?;
-        serde_json::to_value(stored).map_err(|e| log_failure("store-append-failed", e.to_string()))
+        let refused = |e: String| log_failure("store-append-failed", e);
+        let read_to = self.read_to.borrow().clone();
+        // Judged against what was read: any later event of the stream means it is judged again.
+        let written = self
+            .ledger
+            .borrow_mut()
+            .append_after(&read_to, &mut |newer| {
+                Ok(if newer.is_empty() {
+                    Decision::Write(vec![input.clone()])
+                } else {
+                    Decision::Changed("the stream moved".into())
+                })
+            })
+            .map_err(|e| refused(e.to_string()))?;
+        let ack = match written {
+            LedgerWritten::Appended(ack) => ack,
+            LedgerWritten::Changed(why) => return Err(log_failure(STALE, why)),
+        };
+        let stored = self
+            .ledger
+            .borrow()
+            .read(&read_to)
+            .map_err(|e| refused(e.to_string()))?
+            .events
+            .into_iter()
+            .find(|e| e.origin == ack.origin && e.seq == ack.first_seq)
+            .ok_or_else(|| refused("the store acknowledged no event".into()))?;
+        serde_json::to_value(stored).map_err(|e| refused(e.to_string()))
     }
 }
 
@@ -333,8 +352,8 @@ pub(super) struct Registry {
 
 impl Registry {
     pub(super) fn open(root: &Path) -> Result<Self, CategorisedRefusal> {
-        let clone = store_clone::open(root)
-            .map_err(|f| CategorisedRefusal::unexpected(format!("{}: {}", f.reason, f.detail)))?
+        let clone = store_host::clone_at(root)
+            .map_err(CategorisedRefusal::unexpected)?
             .ok_or_else(|| {
                 validation(format!(
                     "{} is not in a repository: the knowledge registry has no store",
@@ -348,14 +367,16 @@ impl Registry {
     }
 
     fn log(&self) -> Result<ProjectLog<'_>, CategorisedRefusal> {
+        let writer = fgos_identity::resolve::resolve_current().id.to_string();
+        let ledger = store_host::ledger(&self.root, STREAM, &writer)
+            .map_err(|e| CategorisedRefusal::unexpected(e.to_string()))?
+            .ok_or_else(|| CategorisedRefusal::unexpected("store-no-repository"))?;
         Ok(ProjectLog {
-            clone: &self.clone,
             root: &self.root,
             rows: OnceCell::new(),
-            stream: StreamId::parse(STREAM)
-                .map_err(|e| CategorisedRefusal::unexpected(format!("{e:?}")))?,
-            writer: fgos_identity::resolve::resolve_current().id.to_string(),
-            cover: RefCell::default(),
+            ledger: RefCell::new(ledger),
+            writer,
+            read_to: RefCell::default(),
             items: RefCell::default(),
         })
     }

@@ -1538,7 +1538,7 @@ fn pair_digest(view: &View, from: &str, to: &str) -> String {
             .to_owned()
     };
     let text = format!("{from}\n{}\n{to}\n{}", title(from), title(to));
-    fgos_store::envelope::sha256(text.as_bytes())
+    fgos_store_core::envelope::sha256(text.as_bytes())
 }
 
 /// Marks each proposed edge of `item` in the shown facts `stale` when either row's text moved since it was written.
@@ -1880,15 +1880,19 @@ impl<'a> GitClaims<'a> {
         reference: &fgos_git::RefName,
         serve: impl FnOnce(&fgos_git::PublicationPort<'_>) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
-        let layout = fgos_store::layout::Layout::from_common_dir(Some(self.repo.common_dir()))
+        let layout = fgos_store_open::Layout::new(self.repo.common_dir())
             .map_err(|e| Refusal::new("claim-git-unavailable").with("detail", e.to_string()))?;
         // The fact of a claim is appended after its ref is published: a clone whose first Store write it is gets the
         // Store's directories here.
-        fgos_store::locks::prepare_directories(&layout.root)
+        fgos_store_open::prepare_directories(&layout)
             .map_err(|e| Refusal::new("claim-git-unavailable").with("detail", e.to_string()))?;
         let scope = fgos_holder_lock::LockScope::seeded(self.held()?)
             .map_err(|e| Refusal::new("lock-busy").with("detail", e.to_string()))?;
-        self.finish_retired(&scope, reference, &layout.seal_lock())?;
+        self.finish_retired(
+            &scope,
+            reference,
+            &fgos_store_open::publication_lock(&layout.common_dir).path,
+        )?;
         let resource =
             fgos_git::ref_lock(&self.repo, ORIGIN_FAMILIES, reference).map_err(claim_git_error)?;
         scope

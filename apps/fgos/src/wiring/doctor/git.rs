@@ -20,8 +20,8 @@ use fgos_git::{
     granted_fetch_mappings, publication_fetch_mappings, GitDriver, Inspect, RepositoryConfig,
     ResolveRepo,
 };
-use fgos_store::errors::{Error as StoreError, ErrorCode};
-use fgos_store::{identity::StoreIdentity, layout::Layout, refspec, resolve};
+use fgos_store_core::error::{Error as StoreError, ErrorCode};
+use fgos_store_open::{refspec, Layout, Record, ResolveError};
 use serde_json::{json, Value};
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
@@ -757,8 +757,8 @@ fn unjudged(problem: String) -> Identity {
 }
 
 fn common_dir_identity_of(run: &Run) -> Identity {
-    let resolved = resolve::resolve_repo(run.root, &run.state_root, run.root, false);
-    if matches!(resolved, Err(resolve::ResolveError::NoRepository)) {
+    let resolved = fgos_store_open::resolve_repo(run.root, &run.state_root, run.root, false);
+    if matches!(resolved, Err(ResolveError::NoRepository)) {
         return Identity::Sound("info: not a Git repository".to_owned());
     }
     // Only Linux keeps a record and compares these names: a macOS store records a volume UUID.
@@ -786,16 +786,16 @@ fn common_dir_identity_of(run: &Run) -> Identity {
             );
         }
     };
-    let layout = match Layout::from_common_dir(Some(common)) {
+    let layout = match Layout::new(common) {
         Ok(layout) => layout,
         Err(error) => return unjudged(error.to_string()),
     };
-    let store = match StoreIdentity::recorded(&layout) {
+    let store = match Record::read(&layout) {
         Ok(store) => store,
         Err(error) => {
             return unjudged(format!(
                 "the store identity {} cannot be read: {error}",
-                layout.store().display()
+                layout.record().display()
             ));
         }
     };
@@ -880,7 +880,7 @@ fn common_dir_identity_of(run: &Run) -> Identity {
         );
     };
     let trusted_main = repo.trusted_main_root();
-    let machine = match resolve::resolve(run.root, &run.state_root, trusted_main, false) {
+    let machine = match fgos_store_open::resolve(run.root, &run.state_root, trusted_main, false) {
         Ok(resolved) => resolved.machine,
         Err(error) => {
             let error = resolve_message(&error);
@@ -1375,23 +1375,23 @@ mod tests {
 
     /// The store's own line for a refusal, `<code>: <text>`, which the row and the fix print.
     #[cfg(target_os = "linux")]
-    fn refusal(code: fgos_store::errors::ErrorCode, text: &str) -> String {
-        fgos_store::errors::Error::new(code, text).to_string()
+    fn refusal(code: fgos_store_core::error::ErrorCode, text: &str) -> String {
+        fgos_store_core::error::Error::new(code, text).to_string()
     }
 
     #[cfg(target_os = "linux")]
     fn unrecorded_line() -> String {
         refusal(
-            fgos_store::errors::ErrorCode::StoreRefspecMissing,
-            fgos_store::refspec::MAPPINGS_UNRECORDED,
+            fgos_store_core::error::ErrorCode::StoreRefspecMissing,
+            fgos_store_open::refspec::MAPPINGS_UNRECORDED,
         )
     }
 
     #[cfg(target_os = "linux")]
     fn moved_line() -> String {
         refusal(
-            fgos_store::errors::ErrorCode::StoreRemoteChanged,
-            fgos_store::refspec::REMOTE_URL_CHANGED,
+            fgos_store_core::error::ErrorCode::StoreRemoteChanged,
+            fgos_store_open::refspec::REMOTE_URL_CHANGED,
         )
     }
 
@@ -1618,7 +1618,7 @@ mod tests {
         assert!(message(&row_of(&f, "git-repository-config"))
             .contains("the required fetch mapping is missing"));
         assert!(message(&row_of(&f, "git-repository-config"))
-            .contains(fgos_store::refspec::MAPPING_MISSING));
+            .contains(fgos_store_open::refspec::MAPPING_MISSING));
         // A clone set up before the mail-body mirror existed carries only the event and legacy mappings.
         f.git(&[
             "config",
@@ -2204,7 +2204,7 @@ mod tests {
 
     /// The store write every event append starts with.
     #[cfg(target_os = "linux")]
-    fn write_store(f: &Fixture, machine: &str) -> Result<(), fgos_store::errors::Error> {
+    fn write_store(f: &Fixture, machine: &str) -> Result<(), fgos_store_core::error::Error> {
         StoreIdentity::initialize_under_append_lock(&layout(f), machine, "2026-01-01T00:00:00.000Z")
             .map(drop)
     }

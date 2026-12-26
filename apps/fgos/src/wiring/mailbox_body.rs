@@ -19,7 +19,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::mailbox_remote::{ago, WIRE_MAX_BODY_BYTES};
-use fgos_store::clone::{self as store_clone, StoreClone};
+use super::store_host::{self, StoreClone};
 
 /// What the mirror holds for one mail header.
 #[derive(Debug, PartialEq, Eq)]
@@ -87,9 +87,7 @@ fn try_fetch(main: &Path, remote: &str) -> Result<(), String> {
 
 /// The clone of `main`, whose driver carries this family; `timeout` bounds each of its transfers.
 fn open_clone(main: &Path, timeout: Option<Duration>) -> Result<StoreClone, String> {
-    let clone = store_clone::open(main)
-        .map_err(|f| format!("{}: {}", f.reason, f.detail))?
-        .ok_or_else(|| "not a repository".to_owned())?;
+    let clone = store_host::clone_at(main)?.ok_or_else(|| "not a repository".to_owned())?;
     let mut driver = clone.driver.with_ref_families(FAMILIES);
     if let Some(timeout) = timeout {
         driver = driver.with_transfer_timeout(timeout);
@@ -105,9 +103,9 @@ fn body_remote(clone: &StoreClone, remote: &str) -> Result<(RefName, RemoteGrant
     }
     let reference = RefName::parse(&format!("{}{}", FAMILY.prefix, clone.machine))
         .map_err(|e| e.to_string())?;
-    let pinned_url = fgos_store::refspec::pinned_url(&clone.driver, &clone.repo, remote)
+    let pinned_url = fgos_store_open::refspec::pinned_url(&clone.driver, &clone.repo, remote)
         .map_err(|e| e.to_string())?;
-    let retired = clone.layout.seal_lock();
+    let retired = fgos_store_open::publication_lock(&clone.layout.common_dir).path;
     let failed = |e: OperationError| format!("body transfer recovery: {e:?}");
     if fgos_git::has_retired_chains(&clone.repo, FAMILIES, &reference, &retired).map_err(failed)? {
         fgos_git::drain_ref_chains(
@@ -717,8 +715,7 @@ impl<'a> BodyMirror<'a> {
             return Ok(Resolved::Malformed);
         }
         if self.clone.is_none() {
-            let opened =
-                store_clone::open(self.main).map_err(|f| format!("{}: {}", f.reason, f.detail))?;
+            let opened = store_host::clone_at(self.main)?;
             self.clone = Some(opened);
         }
         let clone = self.clone.as_ref().and_then(Option::as_ref);

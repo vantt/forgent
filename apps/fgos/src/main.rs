@@ -249,13 +249,12 @@ fn drain_ref_chains(
         fgos_git::ResolveRepo::Repository(repo) => repo,
         _ => return Err("not a repository".into()),
     };
-    let layout = fgos_store::layout::Layout::from_common_dir(Some(repo.common_dir()))
-        .map_err(|e| e.to_string())?;
+    let layout = fgos_store_open::Layout::new(repo.common_dir()).map_err(|e| e.to_string())?;
     fgos_git::drain_ref_chains(
         &driver,
         &repo,
         REF_FAMILIES,
-        &layout.seal_lock(),
+        &fgos_store_open::publication_lock(&layout.common_dir).path,
         None,
         DRAIN_LOCK_WAIT_MS,
     )

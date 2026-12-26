@@ -27,7 +27,7 @@ use fgos_mailbox::hook::shell::{self, BoundHead, ClaimAt, GateState, ShellInput,
 use fgos_mailbox::hook::{Adapter, HookEvent};
 use fgos_mailbox::record::Paths;
 use fgos_mailbox_core::{Cli, Timestamp, WriterKey};
-use fgos_store::layout::Layout;
+use fgos_store_open::Layout;
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -313,12 +313,12 @@ fn start_sync(fgos_dir: &Path, paths: &Paths, cross: &CrossMachine) {
     if !std::fs::symlink_metadata(&git_dir).is_ok_and(|meta| meta.is_dir()) {
         return;
     }
-    let Ok(layout) = Layout::from_common_dir(Some(&git_dir)) else {
+    let Ok(layout) = Layout::new(&git_dir) else {
         return;
     };
     let fenced =
         std::fs::symlink_metadata(main.join(".fgos/events")).is_ok_and(|meta| meta.is_file());
-    if !fenced && std::fs::symlink_metadata(layout.store()).is_err() {
+    if !fenced && std::fs::symlink_metadata(layout.record()).is_err() {
         return;
     }
     let taken = paths.take_stamp();

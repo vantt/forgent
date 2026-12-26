@@ -30,8 +30,6 @@ use fgos_mailbox_core::{
 };
 use fgos_process::facts::judge_here;
 use fgos_process::mapped::spawn_detached;
-use fgos_store::clone as store_clone;
-use fgos_store::sync::sync_status;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -180,8 +178,10 @@ fn run(args: &[OsString]) {
 /// sync record says so for the sync as a whole and for its fetch. `None` for a fetch that failed,
 /// went to another remote, or never ran.
 fn last_fetch_started(dir: &Path, remote: &str) -> Option<u64> {
-    let clone = store_clone::open(dir).ok()??;
-    let record = sync_status(&clone.layout).ok()?;
+    let record = super::store_host::open_for_reading(dir)
+        .ok()??
+        .sync_record()
+        .ok()?;
     record
         .last_fetch
         .filter(|fetch| fetch.error.is_none() && fetch.remote == remote)

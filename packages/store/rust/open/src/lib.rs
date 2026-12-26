@@ -3,6 +3,7 @@
 //! A program's entry calls [`open_for_reading`] or [`open_for_writing`] with a directory of a clone; the store finds
 //! its database, record, lock and durable place by itself and hands out the ledger port of the core. No component
 //! depends on this crate.
+mod clone_ledger;
 mod convert;
 mod door;
 mod durable;
@@ -27,6 +28,7 @@ mod status;
 mod sync;
 mod transfer;
 
+pub use clone_ledger::{open_failure, CloneLedger, SetupOf};
 pub use convert::{convert, import_copy, Conversion, ConvertStep, Converted, Imported};
 pub use door::{
     open_for_reading, open_for_writing, OpenError, OpenStore, OpenedLedger, Setup, Writer,

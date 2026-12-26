@@ -1,9 +1,14 @@
 //! What this program hands the store it opens: the declarations each owner keeps beside its component, and the one
 //! command the installer runs after it activated this release.
 
+use fgos_git::{GitDriver, RepoHandle};
 use fgos_store_core::{declaration::Declarations, error::Error};
-use fgos_store_open::{convert, store_status, Conversion, Setup, StoreForm};
+use fgos_store_open::{
+    convert, open_failure, store_status, CloneLedger, Conversion, Layout, OpenError, OpenStore,
+    ResolveError, Setup, StoreForm, Writer,
+};
 use serde_json::json;
+use std::path::Path;
 
 /// The declaration documents, each kept by the component whose events it declares.
 const DECLARATIONS: &[&str] = &[
@@ -27,6 +32,47 @@ pub fn setup() -> Result<Setup, Error> {
         declarations,
         ..Setup::default()
     })
+}
+
+/// What a caller that keeps refs of its own beside the store needs of the clone a directory is in.
+pub struct StoreClone {
+    pub driver: GitDriver,
+    pub repo: RepoHandle,
+    pub layout: Layout,
+    pub machine: String,
+}
+
+/// The clone `dir` is in, converted or not; `None` outside a repository.
+pub fn clone_at(dir: &Path) -> Result<Option<StoreClone>, String> {
+    let state = fgos_holder_lock::state_root().0;
+    let failed = |e: ResolveError| format!("store-open-failed: {e:?}");
+    let resolved = match fgos_store_open::resolve(dir, &state, dir, false) {
+        Ok(resolved) => resolved,
+        Err(ResolveError::NoRepository) => return Ok(None),
+        Err(e) => return Err(failed(e)),
+    };
+    let layout = Layout::new(resolved.repo.common_dir()).map_err(|e| e.to_string())?;
+    Ok(Some(StoreClone {
+        driver: std::sync::Arc::into_inner(resolved.driver).expect("one holder of a fresh driver"),
+        repo: std::sync::Arc::into_inner(resolved.repo).expect("one holder of a fresh handle"),
+        layout,
+        machine: resolved.machine,
+    }))
+}
+
+/// One ledger of the clone `dir` is in, written as `writer`; `None` outside a repository.
+pub fn ledger(dir: &Path, name: &str, writer: &str) -> Result<Option<CloneLedger>, Error> {
+    CloneLedger::open(dir, None, setup, name, writer).map_err(open_failure)
+}
+
+/// The store of the clone `dir` is in, for a verb that reads it: nothing is written.
+pub fn open_for_reading(dir: &Path) -> Result<Option<OpenStore>, OpenError> {
+    fgos_store_open::open_for_reading(dir, setup()?)
+}
+
+/// The store of the clone `dir` is in, for a verb that writes it (a seal, a sync).
+pub fn open_for_writing(dir: &Path, writer: &str) -> Result<Option<OpenStore>, OpenError> {
+    fgos_store_open::open_for_writing(dir, setup()?, Writer::named(writer))
 }
 
 /// The exit status of a conversion the way back's hold marker stops. The installer keeps this release active on it,
