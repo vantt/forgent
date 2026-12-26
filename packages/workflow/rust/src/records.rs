@@ -289,6 +289,152 @@ pub fn records_of_item(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntr
     Next::Record(json!({ "item": facts.item, "step": id, "needs": needs }))
 }
 
+/// When a phase needs a person: the `person` key of its workflow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Person {
+    /// Worked on together with a person.
+    During,
+    /// Its result waits for a person.
+    After,
+}
+
+impl Person {
+    fn of(workflow: &Value) -> Option<Person> {
+        match workflow["person"].as_str() {
+            Some("during") => Some(Person::During),
+            Some("after") => Some(Person::After),
+            _ => None,
+        }
+    }
+}
+
+/// The phase (one workflow) an item stands in front of, and what follows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PhaseRead {
+    /// The workflow [`records_of_item`] names for the item; `None` where it names none (nothing to choose, stopped at
+    /// the ceiling, or left to judgement).
+    pub phase: Option<String>,
+    /// The phase's `runner`, as declared.
+    pub runner: Option<Value>,
+    /// The phase's `person`; `None` uses only the machine.
+    pub person: Option<Person>,
+    /// The phases still ahead, this one included, on the longest road the `should` routes lead down without entering
+    /// one twice; `0` without a phase. The fewer, the nearer the item is to its end.
+    pub hops: usize,
+    /// The phases that may come after this one (`should` and `mayInstead` of each output's row). Where the record is
+    /// left to judgement, the phases the item may be sent into.
+    pub next: Vec<String>,
+    /// Whether this phase's result may go to a person: it is `after`, or an output routes to a phase that is `during`.
+    pub to_person: bool,
+}
+
+/// What one item's phases are read from.
+struct Roads<'a> {
+    work_type: &'a str,
+    ceiling: Option<&'a str>,
+    routes: &'a Value,
+    catalog: &'a [CatalogEntry],
+}
+
+impl<'a> Roads<'a> {
+    fn workflow(&self, id: &str) -> Option<&'a Value> {
+        self.catalog
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| &e.workflow)
+    }
+
+    /// The phases one route row may enter under `keys`, short of the ceiling.
+    fn entered(&self, row: &'a Value, keys: &[&str]) -> Vec<&'a str> {
+        keys.iter()
+            .flat_map(|key| items(row.get(*key)))
+            .filter_map(Value::as_str)
+            .filter(|id| {
+                self.workflow(id)
+                    .is_some_and(|w| !past_ceiling(w, self.ceiling))
+            })
+            .collect()
+    }
+
+    /// The phases the outputs of `phase` route to, each once, in the order the rows list them.
+    fn after(&self, phase: &str, keys: &[&str]) -> Vec<&'a str> {
+        let mut found = Vec::new();
+        let outputs = self.workflow(phase).map(|w| items(w.get("output")));
+        for output in outputs.unwrap_or_default() {
+            let (Some(artifact), Some(status)) =
+                (output["artifact"].as_str(), output["status"].as_str())
+            else {
+                continue;
+            };
+            if let Some(row) = route_for(self.routes, self.work_type, artifact, status) {
+                for id in self.entered(row, keys) {
+                    if !found.contains(&id) {
+                        found.push(id);
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    fn hops(&self, phase: &'a str, road: &mut Vec<&'a str>) -> usize {
+        road.push(phase);
+        let mut longest = 0;
+        for next in self.after(phase, &["should"]) {
+            if !road.contains(&next) {
+                longest = longest.max(self.hops(next, road));
+            }
+        }
+        road.pop();
+        longest + 1
+    }
+}
+
+/// The phase one item stands in front of, read over [`records_of_item`]: the same facts, rows and ceiling, and no
+/// choice the seam leaves open is made here.
+pub fn phase_of(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntry]) -> PhaseRead {
+    let roads = Roads {
+        work_type: &facts.work_type,
+        ceiling: facts.ceiling.as_deref(),
+        routes,
+        catalog,
+    };
+    let mut read = PhaseRead {
+        phase: None,
+        runner: None,
+        person: None,
+        hops: 0,
+        next: Vec::new(),
+        to_person: false,
+    };
+    let Next::Record(record) = records_of_item(facts, routes, catalog) else {
+        return read;
+    };
+    let named = record["step"].as_str().unwrap_or_default();
+    let Some(entry) = catalog.iter().find(|e| e.id == named) else {
+        if let Some(row) = route_for(routes, &facts.work_type, &facts.artifact, &facts.status) {
+            read.next = roads
+                .entered(row, &["should", "mayInstead"])
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+        }
+        return read;
+    };
+    let after = roads.after(&entry.id, &["should", "mayInstead"]);
+    read.person = Person::of(&entry.workflow);
+    read.to_person = read.person == Some(Person::After)
+        || after
+            .iter()
+            .filter_map(|id| roads.workflow(id))
+            .any(|w| Person::of(w) == Some(Person::During));
+    read.hops = roads.hops(&entry.id, &mut Vec::new());
+    read.next = after.into_iter().map(str::to_string).collect();
+    read.runner = entry.workflow.get("runner").cloned();
+    read.phase = Some(entry.id.clone());
+    read
+}
+
 /// Why the records of a project cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordsError(pub String);
