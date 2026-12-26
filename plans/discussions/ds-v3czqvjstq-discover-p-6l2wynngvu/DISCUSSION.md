@@ -148,6 +148,11 @@ discussion: open
     starts anything. While held, machines keep reporting, claims are kept and not taken over because of the hold, answers are recorded, and
     work the owner starts by hand still starts. The board shows each hold with who, why and since when; one with no end is recalled to the owner
     once a day. On release the allocator decides again from the present state; nothing held is lost or uses a round.
+  - AC31 `[core]` The skills that exist teach the new behaviour; no new skill is made. The secretary's turns the owner's sentence into a hold, a
+    release, a pin or a question to the board, says back in one line what will be held and until when, and asks only when the scope is
+    unclear. The supervisor's reads the board and stops choosing machines or order itself. The skills of heads that run work say what to do when
+    told to pause: reach a safe point, save, stop. The workflow skill says how a domain declares its phases and which ones need a person.
+    The rule itself lives in code, so a session that never read a skill still cannot start held work.
 - **Open points.** None blocks planning; the approval question names every point that waits for the owner. U6, U7 and U8 are answered by a stated default that the approval question names. Accepted
   limit of AC24: a project that is not on the allocator's machine is not counted, and two allocators that assign at the same
   moment can pass N by one each until their next count.
@@ -206,7 +211,9 @@ workflow do domain khai; ngưỡng gắn với tài nguyên (máy, người), kh
 
 Vòng 28 (2026-12-26). Owner: chặng theo domain và ngưỡng theo tài nguyên đúng ý. Thêm yêu cầu: tạm dừng và bật lại cả hệ, hoặc chỉ vài chặng (AC30, U15).
 
-Còn chờ owner: xem U15, rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10 đến U15.
+Vòng 29 (2026-12-26). Owner thích cơ chế giữ và hỏi có cần skill hướng dẫn không: cần, sửa các skill đang có, không tạo skill mới (AC31).
+
+Còn chờ owner: một câu duyệt cả thiết kế (Q12), gồm D13, D14, D15, U1, U4, U6, U7, U8, U10 đến U15.
 
 ## 2. Mục tiêu & đề bài
 
@@ -494,6 +501,8 @@ chọn `Approve`.
   hoặc anh đang xử lý một việc ngoài luồng và không muốn hệ tự động đẩy thêm việc , anh muốn tạm dừng cả hệ hoặc tạm dùng một vài chặn việc nào đó." Shaper
   tìm F41, thêm AC30, U15.
 
+- 2026-12-26 Vòng 29. Owner: "làm được vậy thì quá xịn, tức là phải có skill để hướng dẫn?" Shaper: có, sửa skill đang có (AC31). Hỏi duyệt cả thiết kế (Q12).
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -602,7 +611,8 @@ chặng không cần người. Việc đứng đầu thứ tự giá trị khôn
 
 Trong lúc giữ, máy vẫn báo còn sống nên không ai giành việc của nhau; câu trả lời của owner vẫn được ghi; việc owner tự tay bật vẫn chạy. Bộ chia không giao việc
 trong phạm vi bị giữ, và máy đọc lại lệnh giữ trước khi bắt đầu bất cứ gì. Có hạn thì tự bật lại; không hạn thì nhắc owner mỗi ngày một lần. Bật lại thì bộ
-chia quyết từ trạng thái lúc đó. Giữ mọi project: lệnh ghi vào sổ của từng project có trên máy gõ lệnh, vì chưa có sổ chung cho cả cluster (F30).
+chia quyết từ trạng thái lúc đó. Skill của Miu dịch câu nói của owner thành lệnh và đọc lại một câu; luật giữ nằm trong mã, không
+dựa vào skill. Giữ mọi project: lệnh ghi vào sổ của từng project có trên máy gõ lệnh, vì chưa có sổ chung cho cả cluster (F30).
 
 **Lý do chờ là một ô riêng, không phải trạng thái.** Chờ việc khác, chờ owner, chờ lượt bước nặng, chờ tới giờ, chờ máy có chỗ. "Máy có thể đã mất" cũng không phải
 trạng thái: bảng tính từ tuổi tin cuối của máy. `running` tính từ lúc giữ được claim.
@@ -647,7 +657,7 @@ Tình huống xấu nhất: origin chậm hoặc mất thì việc mới chờ. 
 
 ### One rule for which machine takes an item, in every phase {#task-one-machine-rule}
 
-- **Goal.** AC1 to AC30. One plan; the planner decides the phases.
+- **Goal.** AC1 to AC31. One plan; the planner decides the phases.
 - **Design.** §6; D1 to D15.
 - **Likely files (not a footprint).** `packages/supervision/rust/src/pull_order.rs`, `portfolio.rs`, `watcher.rs`;
   `apps/fgos/src/wiring/supervision.rs`, `item_discovery.rs`, `head_session/start.rs`, `backlog_door.rs`;
