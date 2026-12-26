@@ -42,6 +42,9 @@ discussion: open
   - `next`, `running` and `paused` are views of one ledger, never three lists. Each decision of the allocator reads the whole of it (all
     items, edges, every machine's load, the owner's places) and covers assign, move, pause and resume together. The allocator writes
     what should happen; the machine carries it out and writes what did happen.
+  - One entry is one phase of one item (for the execute phase, one plan), with one machine and one result. The board groups entries by item. A
+    phase taken over by another machine closes its entry as stopped and opens a new one. A phase has at most one entry that is not `done`.
+    Edges join items, not entries, so they outlive a phase.
   - The ledger holds the edges between its items: A waits for B until a named condition that a machine can check (B's result is on
     main, B is released). `dependsOn` stays in the item's record and is read, not copied. An edge never starts an item that has not
     passed triage or still lacks an approval, and never overrides a pin.
@@ -172,7 +175,9 @@ chia quyết, không phải từng máy tự quyết.
 Vòng 22 (2026-12-26). Owner: việc xong thì đánh dấu `done`, giữ trong sổ khoảng 1 ngày để dò lại rồi mới dọn. Shaper đồng ý và thêm: còn việc chờ nó thì
 chưa dọn; việc hỏng cũng giữ (AC27, U11).
 
-Còn chờ owner: xem bản sửa (U10, U11), rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10, U11.
+Vòng 23 (2026-12-26). Owner hỏi mỗi bước một dòng hay mỗi việc một dòng. Shaper đề xuất: mỗi bước một dòng, bảng gom theo việc (U12).
+
+Còn chờ owner: xem bản sửa (U10, U11, U12), rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10, U11, U12.
 
 ## 2. Mục tiêu & đề bài
 
@@ -215,6 +220,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | U10 | Sổ điều phối giữ gì, đồ thị gồm việc nào | hướng rõ (owner, vòng 19), chờ duyệt: sổ giữ việc đang chạy, tạm dừng và sắp làm; đồ thị gồm cả ba. Sửa D11 và câu trả lời của U3 (chỉ việc đang chạy) | AC16. Chưa kiểm: có sẵn dữ liệu nào nói một việc đã được release chưa |
 | F36 | Thứ tự theo impact đã có sẵn, dựng từ dữ liệu triage | đọc spec, code 2026-12-26 | `owner_lens` (`packages/work-item/rust/src/query/value.rs`): việc owner xếp P0, việc đang chặn việc khác, thứ tự mục tiêu của owner, rồi mission, tier, effort, risk (`docs/platform/supervision/spec.md`, Pull order). Tiêu chí nào chưa tới 80% việc có dữ liệu thì bị tắt. Nó chưa đọc tải của máy |
 | U11 | Việc xong ở lại sổ bao lâu | hướng rõ (owner, vòng 22), chờ duyệt: 1 ngày, chỉnh được; không dọn khi còn việc chờ nó | AC27 |
+| U12 | Một dòng của sổ là một bước hay cả việc | đề xuất: một bước, chờ duyệt. Mỗi bước có máy, claim và kết quả riêng; cạnh chờ nối giữa các việc | D4; Khoá giữ chỗ (§6) |
 | F33 | Các clone cùng project dùng chung mã project; các clone trên một máy dùng chung mã máy | đọc spec, code 2026-12-26 | `.fgos/project.json` được git theo dõi nên clone nào cũng đọc cùng mã; mã máy nằm ở mức user (`docs/platform/identity/spec.md`, `docs/platform/event-store/spec.md` 14). Cái phân biệt được hai clone là store id của kho sự kiện (`ds-64l3h22msc` D25) |
 | F34 | Claim, ghim và chỗ trống công bố chỉ ghi tới mức máy, không ghi clone nào | đọc code | `Claim` có `holder`, `host`, `epoch` (`packages/work-item/rust/src/model/item.rs:119`); `refs/fgos/presence/<machine-id>`. Claim thứ hai bị từ chối `held-claimed`, nên không chạy trùng; nhưng keeper của clone kia thấy "máy này đang giữ" mà nhánh và worktree nằm ở clone khác. Chưa chạy thử |
 | F35 | Máy không có clone của project thì không vào danh sách của bộ chia | đọc code, suy luận | presence nằm trên origin của từng project, nên chỉ máy có clone đang chạy mới công bố chỗ. Trên fg-server2 hôm nay thấy một clone của `forgent` trong `~/projects`; fg-server chưa xem |
@@ -430,6 +436,9 @@ chọn `Approve`.
 - 2026-12-26 Vòng 22. Owner: "các item xong được đánh dấu done và sẽ dọn sau 1 ngày (em đề nghị thêm) , có thể không nên move ra khỏi sổ sớm vì có thể cần
   dò lại.em cho thêm ý kiến." Shaper đồng ý, thêm AC27, U11.
 
+- 2026-12-26 Vòng 23. Owner: "ok 1 bước của 1 item là một dòng riêng hay mỗi item là 1 dòng duy nhất xuyên qua các bước?" Shaper: mỗi bước một dòng, bảng gom
+  theo việc; thêm U12.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -501,7 +510,7 @@ Không phải backlog, cũng không phải một kho mới. Backlog trả lời 
 | Việc được chia cho máy nào, theo luật nào | bộ chia ghi vào kho sự kiện của điều phối |
 | Chỗ trống từng máy, kèm tuổi của số đó | presence của từng máy |
 
-**Một sổ điều phối.** Giữ các việc đang làm và sắp làm; máy chỉ chạy việc có trong sổ. Mỗi việc một dòng, có máy và trạng thái: `next` (sắp làm, chỉ máy
+**Một sổ điều phối.** Giữ các việc đang làm và sắp làm; máy chỉ chạy việc có trong sổ. Mỗi bước của một việc là một dòng (bước thực thi: mỗi kế hoạch một dòng), có máy và trạng thái: `next` (sắp làm, chỉ máy
 giữ ghế ghi), `running` (đang chạy) hoặc `paused` (đã nhường chỗ), do máy đang giữ claim ghi. Claim không nằm ở đây, nó thuộc work-item. Việc
 còn lại nằm ở backlog cho tới khi bộ chia đưa vào sổ. Nhìn vào sổ là thấy cả hệ đang giải quyết gì.
 
