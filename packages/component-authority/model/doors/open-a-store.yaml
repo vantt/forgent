@@ -7,6 +7,8 @@ patterns:
   - \bStore::open_for_(?:reading|writing)\(
 allowed:
   - path: apps/fgos/**
+  - path: packages/store/rust/open/**
+    reason: this crate is the door itself; it opens stores for the programs' entries, and its own example measures that door
   - path: domains/coding/rust/src/authority/score.rs
     count: 1
     reason: the authority score opens the old store itself until the coding pack's entry hands it an open ledger
