@@ -83,7 +83,7 @@ fn convertible(
     }
     if hold::held(&clone.layout)? {
         return Err(refused(
-            "the way back holds this clone; release the hold before converting it again",
+            "the way back holds this clone; `fgos events revert-conversion --release-hold` allows converting it again",
         ));
     }
     identity::require(&clone.layout, &record, &clone.machine)?;
@@ -114,7 +114,7 @@ pub fn convert(
         .layout
         .root
         .join(format!("convert-{}.db", new_clone_id()?));
-    let done = copy_and_install(&clone, &record, &path, on_step);
+    let done = copy_and_install(&clone, &record, state_root, &path, on_step);
     if done.is_err() {
         staging::remove(&path);
     }
@@ -124,6 +124,7 @@ pub fn convert(
 fn copy_and_install(
     clone: &Clone,
     record: &Record,
+    state_root: Option<&Path>,
     path: &Path,
     on_step: &mut dyn FnMut(ConvertStep),
 ) -> Result<Converted, OpenError> {
@@ -139,6 +140,10 @@ fn copy_and_install(
     let lock = QueueLock::plain(&clone.layout);
     let _short = lock.acquire()?;
     on_step(ConvertStep::Locked);
+    // Another release may have been activated while the copy was made; it could not read what follows.
+    if host::of(&clone.layout, state_root) != Host::Activated {
+        return Err(OpenError::NotConverted(clone.layout.root.clone()));
+    }
     if Record::read(&clone.layout)?.as_ref() != Some(record) {
         return Err(refused(
             "store.json changed while the store was being copied",

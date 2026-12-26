@@ -9,6 +9,8 @@ autotests = false
 
 [dependencies]
 fgos-git = { path = "../../git/rust" }
+# The record that says which form a clone's store is in; activation opens no store.
+fgos-store-core = { path = "../../store/rust/core" }
 fgos-durable-file = { path = "../../durable-file/rust" }
 fgos-fgosd = { path = "../../fgosd/rust" }
 fgos-host-runtime = { path = "../../host-runtime/rust" }

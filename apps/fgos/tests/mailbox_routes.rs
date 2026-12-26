@@ -5216,3 +5216,170 @@ fn an_answer_over_the_link_shows_a_send_as_received_until_its_settlement() {
     sync_child(&cross.alpha);
     assert_eq!(status(), ("offered".into(), 1.into()));
 }
+
+/// Alpha's clone gets an activated release whose host is this build, which may then convert the store and take it
+/// back.
+fn activate_this_build(cross: &Cross) -> PathBuf {
+    let digest = "a".repeat(64);
+    let bin = cross
+        .alpha_root
+        .join(format!("releases/sha256-{digest}/bin"));
+    fs::create_dir_all(&bin).unwrap();
+    let host = bin.join("fgos");
+    fs::copy(fgos_bin(), &host).unwrap();
+    let installation = cross.alpha.main().join(".fgos/installation");
+    fs::create_dir_all(&installation).unwrap();
+    fs::write(
+        installation.join("activation.json"),
+        format!(r#"{{"status":"ready","artifactDigest":"sha256:{digest}"}}"#),
+    )
+    .unwrap();
+    host
+}
+
+/// `program` in alpha's checkout with the environment of alpha's own commands; whether it succeeded and all it
+/// printed.
+fn alpha_runs(cross: &Cross, program: &Path, args: &[&str], stdin: &[u8]) -> (bool, String) {
+    await_detached_syncs(&cross.alpha);
+    let like = cross.alpha.command(&cross.alpha.main(), Some("sender-a"));
+    let mut run = Command::new(program);
+    run.env_clear()
+        .current_dir(cross.alpha.main())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (name, value) in like.get_envs() {
+        if let Some(value) = value {
+            run.env(name, value);
+        }
+    }
+    let mut child = run.spawn().unwrap();
+    let _ = child.stdin.take().unwrap().write_all(stdin);
+    let out = child.wait_with_output().unwrap();
+    (
+        out.status.success(),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
+}
+
+fn alpha_ok(cross: &Cross, program: &Path, args: &[&str], stdin: &[u8]) -> String {
+    let (ok, said) = alpha_runs(cross, program, args, stdin);
+    assert!(ok, "{args:?}: {said}");
+    said
+}
+
+fn claim_as(cross: &Cross, program: &Path, id: &str) {
+    let topic = cross.alpha.main().join("plans/discussions").join(id);
+    fs::create_dir_all(&topic).unwrap();
+    fs::write(topic.join("DISCUSSION.md"), "x\n").unwrap();
+    let target = format!("discussion:{id}");
+    alpha_ok(
+        cross,
+        program,
+        &["backlog", "claim", &target, "--holder", "shaper"],
+        b"",
+    );
+}
+
+/// The way back run by this build's own verb, with this program's ref families, leaves claims, mail bodies and the
+/// store usable by the previous release's program. Needs an installed release:
+/// `FGOS_PREVIOUS_RELEASE=<release dir> cargo test -p fgos --test all previous_release -- --ignored`.
+/// Everything runs in scratch repositories with a home and state of their own.
+#[test]
+#[ignore = "needs FGOS_PREVIOUS_RELEASE, the directory of the previous release"]
+fn the_previous_release_claims_and_sends_mail_bodies_again_after_the_way_back() {
+    let previous = PathBuf::from(
+        std::env::var_os("FGOS_PREVIOUS_RELEASE").expect("FGOS_PREVIOUS_RELEASE names the release"),
+    )
+    .join("bin/fgos");
+    let cross = two_machines();
+    turn_on_body_ref(&cross);
+    let this = fgos_bin();
+    let send = |program: &Path, body: &str| {
+        alpha_runs(
+            &cross,
+            program,
+            &["mailbox", "send", "--to", &cross.target, body],
+            b"",
+        )
+    };
+    let on_remote = |body: &str| remote_body(&cross, &sha256_hex(body)).as_deref() == Some(body);
+
+    // This build's claim and mail body leave records under its own locks.
+    claim_as(&cross, &this, "ds-before");
+    let (ok, said) = send(&this, "sent before the conversion");
+    assert!(ok, "{said}");
+    assert!(on_remote("sent before the conversion"));
+
+    let host = activate_this_build(&cross);
+    let converted = alpha_ok(&cross, &host, &["internal", "store", "convert"], b"");
+    assert!(converted.contains(r#""result":"converted""#), "{converted}");
+    let (ok, said) = send(&previous, "refused while converted");
+    assert!(!ok, "{said}");
+    assert!(!on_remote("refused while converted"), "{said}");
+    println!("converted, previous send: {}", said.trim());
+
+    let back = alpha_ok(
+        &cross,
+        &host,
+        &["events", "revert-conversion", "--json"],
+        b"",
+    );
+    println!("way back: {}", back.trim());
+    let answered: serde_json::Value = serde_json::from_str(&back).unwrap();
+    assert_eq!(
+        answered["data"]["leftChains"],
+        serde_json::json!([]),
+        "{back}"
+    );
+    fs::remove_file(
+        cross
+            .alpha
+            .main()
+            .join(".fgos/installation/activation.json"),
+    )
+    .unwrap();
+
+    let (ok, said) = send(&previous, "sent after the way back");
+    assert!(ok, "{said}");
+    assert!(on_remote("sent after the way back"), "{said}");
+    assert!(on_remote("sent before the conversion"));
+    claim_as(&cross, &previous, "ds-after");
+    // The claim made before the conversion still holds for the previous release.
+    let (ok, said) = alpha_runs(
+        &cross,
+        &previous,
+        &[
+            "backlog",
+            "claim",
+            "discussion:ds-before",
+            "--holder",
+            "shaper",
+        ],
+        b"",
+    );
+    assert!(!ok && said.contains("held-claimed"), "{said}");
+    let row = r#"{"title":"added by the previous release","why":"w","doneWhen":"d","notes":"n","area":"a"}"#;
+    alpha_ok(
+        &cross,
+        &previous,
+        &["backlog", "add", "--input", "-"],
+        row.as_bytes(),
+    );
+    alpha_ok(&cross, &previous, &["events", "sync"], b"");
+    alpha_ok(&cross, &previous, &["doctor", "--fix"], b"");
+    let out = cross.alpha.root.join("export");
+    alpha_ok(
+        &cross,
+        &previous,
+        &["events", "export", "--out", out.to_str().unwrap()],
+        b"",
+    );
+    let events = fs::read_to_string(out.join("events.jsonl")).unwrap();
+    assert!(events.contains("added by the previous release"));
+}

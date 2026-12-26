@@ -49,7 +49,7 @@ pub struct Writer {
 #[derive(Debug, thiserror::Error)]
 pub enum OpenError {
     /// The store is in the form of files; only the conversion moves it into the database, never an open.
-    #[error("store-not-converted: {0} holds a store of the older form; the activated release converts it")]
+    #[error("store-not-converted: {0} holds a store of the older form; the activated release converts it, so activate that release again (`fgctl upgrade --from <release>`)")]
     NotConverted(PathBuf),
     /// The record is there and the database is not.
     #[error("{0}")]

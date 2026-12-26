@@ -1,4 +1,4 @@
-//! The host provider behind `fgos events sync|status|seal|export`: it resolves the clone's store authority
+//! The host provider behind `fgos events sync|status|seal|export|revert-conversion`: it resolves the clone's store authority
 //! through the Store's own door (`fgos_store::resolve`), runs the one crate operation the verb names
 //! and shapes the answer. It decides nothing about the store: sealing, publishing, status and export are the
 //! crate's; the `store` config section is the config crate's; the main checkout is Git's.
@@ -8,6 +8,9 @@
 //! `{ skipped: "state root gone" }` and stays gone. A child whose read raced another process writing the
 //! repository's config answers `{ skipped: "repository config changing" }`: nobody waits for it and the next trigger
 //! redoes its work.
+//!
+//! `revert-conversion` is the one verb that goes through the new store's door: it takes a converted clone back to
+//! the form of files, which the other four then serve.
 //!
 //! Failures keep the Node CLI's text and exit: a verb's own validation is a categorised refusal (exit 4), every
 //! other failure prints `fgos: <message>` and exits with the table's unexpected status. A failed child leaves one
@@ -44,12 +47,17 @@ use fgos_store::{
 };
 use serde_json::{json, Value};
 
+use super::store_host;
+
 pub const SYNC_OPERATION_ID: &str = "store.sync";
 pub const STATUS_OPERATION_ID: &str = "store.status";
 pub const SEAL_OPERATION_ID: &str = "store.seal";
 pub const EXPORT_OPERATION_ID: &str = "store.export";
 
-pub const AVAILABLE_SUBCOMMANDS: &[&str] = &["sync", "status", "seal", "export"];
+pub const REVERT_OPERATION_ID: &str = "store.revert-conversion";
+
+pub const AVAILABLE_SUBCOMMANDS: &[&str] =
+    &["sync", "status", "seal", "export", "revert-conversion"];
 
 const fn descriptor(
     id: &'static str,
@@ -93,6 +101,11 @@ pub const EXPORT_DESCRIPTOR: ProviderDescriptor = descriptor(
     "store.export.request",
     "store.export.outcome",
 );
+pub const REVERT_DESCRIPTOR: ProviderDescriptor = descriptor(
+    REVERT_OPERATION_ID,
+    "store.revert-conversion.request",
+    "store.revert-conversion.outcome",
+);
 
 /// What the caller asked `fgos events` for. A flag the call did not name is `None`/`false`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +127,10 @@ pub enum Verb {
         stream: Option<String>,
         since: Option<String>,
     },
+    /// The way back from the database; with `release_hold` it only removes the marker a way back left.
+    RevertConversion {
+        release_hold: bool,
+    },
 }
 
 /// `root`: the project the verb runs for. `detached`: the call is a seal or publish child.
@@ -132,6 +149,7 @@ impl EventsRequest {
             Verb::Status { .. } => STATUS_OPERATION_ID,
             Verb::Seal { .. } => SEAL_OPERATION_ID,
             Verb::Export { .. } => EXPORT_OPERATION_ID,
+            Verb::RevertConversion { .. } => REVERT_OPERATION_ID,
         }
     }
 }
@@ -566,8 +584,31 @@ fn skip_a_raced_read(
     }
 }
 
+fn revert_verb(root: &Path, release_hold: bool, env: &Environment) -> Result<Value, Refused> {
+    let door = |e: fgos_store_open::OpenError| failed(e.to_string());
+    let state = env.state_root.as_path();
+    if release_hold {
+        let released = fgos_store_open::release_hold(root, Some(state)).map_err(door)?;
+        return Ok(json!({"released": released}));
+    }
+    let mut setup = store_host::setup().map_err(|e| failed(e.to_string()))?;
+    setup.state_root = Some(env.state_root.clone());
+    let back = fgos_store_open::revert_conversion(root, setup, crate::REF_FAMILIES, &mut |_| ())
+        .map_err(door)?;
+    Ok(json!({
+        "pushed": back.pushed,
+        "open": back.open,
+        "setAside": back.set_aside,
+        "leftChains": back.left_chains,
+    }))
+}
+
 fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
     match &request.verb {
+        Verb::RevertConversion { release_hold } => {
+            ensure_platform()?;
+            revert_verb(&request.root, *release_hold, env)
+        }
         Verb::Seal { stream, history } => {
             let stream = stream
                 .as_deref()
@@ -642,7 +683,7 @@ fn is_stream_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// The provider of the four operations.
+/// The provider of the five operations.
 pub struct EventsProvider {
     descriptor: ProviderDescriptor,
 }

@@ -17,6 +17,7 @@ pub mod memory;
 pub mod order;
 pub mod pace;
 pub mod ports;
+pub mod record;
 pub mod state;
 pub mod store;
 pub mod sync;

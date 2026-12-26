@@ -566,6 +566,12 @@
         "stream",
         "since"
       ],
+      "revert-conversion": [
+        "dir",
+        "json",
+        "help",
+        "release-hold"
+      ],
       "seal": [
         "dir",
         "json",

@@ -4,6 +4,7 @@ use crate::identity;
 use fgos_store_core::{
     error::{invalid, Error, ErrorCode},
     ids::valid_store_id,
+    record::RECORD_PATH,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -11,8 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The version of a store whose events are in the database. Version 1 is the form of files the older releases write.
-pub const DATABASE_FORM: u32 = 2;
+pub use fgos_store_core::record::DATABASE_FORM;
 
 /// The store of one clone. It lives in the git common directory, which every linked worktree shares.
 #[derive(Debug, Clone)]
@@ -35,7 +35,7 @@ impl Layout {
         self.root.join("store.db")
     }
     pub fn record(&self) -> PathBuf {
-        self.root.join("store.json")
+        self.common_dir.join(RECORD_PATH)
     }
     pub fn queue(&self) -> PathBuf {
         self.root.join("locks/queue")
