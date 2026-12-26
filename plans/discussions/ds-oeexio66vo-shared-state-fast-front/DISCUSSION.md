@@ -12,7 +12,7 @@ discussion: open
 ## 1. Trạng thái hiện tại
 
 Vòng 7 (2026-12-26): đo lại lúc máy rảnh, đổi đề xuất: **chưa cần SQLite**; bớt số lần mở kho và số tiến trình Git trong mỗi lệnh trước (§3, "Hướng đề xuất").
-Đếm được ghi bị mất thật khi hai máy cùng sửa: 2 vụ trong 13 ngày. Phạm vi như vòng 3: mọi đọc, ghi qua Event Store nhanh **với người gọi**, dữ liệu an toàn;
+Đếm được ghi bị mất thật khi hai máy cùng sửa: 2 vụ trong 15 ngày. Phạm vi như vòng 3: mọi đọc, ghi qua Event Store nhanh **với người gọi**, dữ liệu an toàn;
 sổ giành việc ngoài phạm vi, gom lượt gọi origin ở `p-kmxllnn47a`.
 Còn mở: nguyên nhân chính xác của 2,7 giây thêm ở `query ready`, đích đo bằng số, nghĩa của "không mất" (Q3); xin duyệt cùng thiết kế.
 
@@ -79,7 +79,7 @@ giữ việc phải chờ origin trả lời, nên không nằm trong đích nà
 - **Lỗ hổng:** hai máy cùng sửa một việc từ cùng một phiên bản thì khi gộp chỉ một bên có hiệu lực, kể cả khi sửa hai trường khác nhau. Bên thua đã được
   trả lời "xong". Sự kiện vẫn còn trong lịch sử nhưng tác dụng bị bỏ (`apply_converging`, `packages/work-item/rust/src/model/view.rs`). Tìm trong code chưa
   thấy chỗ nào báo lại. Spec mục 12 đòi ghi thành xung đột.
-- **Đã đếm (vòng 7):** chạy lại luật gộp trên 7.511 sự kiện việc trong bản lưu của fg-server2 (12/12 trở đi có đủ hai máy, tới 25/12). 27 sự kiện bị bỏ, đều do
+- **Đã đếm (vòng 7):** chạy lại luật gộp trên 7.511 sự kiện việc trong bản lưu của fg-server2 (10/12 tới 25/12, đủ hai máy từ 11/12). 27 sự kiện bị bỏ, đều do
   hai máy ghi gần nhau; 22 trong số đó ở hai ngày 24 và 25/12:
 
 | Loại | Số sự kiện | Hại gì |
