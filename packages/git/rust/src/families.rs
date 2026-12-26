@@ -62,6 +62,6 @@ pub(crate) fn mirror_of(remote: &str, name: &str) -> Option<String> {
 }
 
 /// The row of `table` that holds `name`.
-pub fn family_of<'a>(table: &'a [RefFamily], name: &str) -> Option<&'a RefFamily> {
+pub fn ref_family_of<'a>(table: &'a [RefFamily], name: &str) -> Option<&'a RefFamily> {
     table.iter().find(|family| family.holds(name))
 }

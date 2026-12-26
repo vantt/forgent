@@ -109,7 +109,7 @@ impl World {
         stop: &'static str,
         work: impl FnOnce(&PublicationPort<'_, Stop>) -> Result<T>,
     ) -> Result<T> {
-        let lock = family_of(families, reference.as_str()).unwrap().lock;
+        let lock = ref_family_of(families, reference.as_str()).unwrap().lock;
         let (mut handle, path) = if lock == "event-seal" {
             self.lock(lock)
         } else {

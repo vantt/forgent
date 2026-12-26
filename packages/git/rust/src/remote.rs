@@ -1,7 +1,7 @@
 //! Explicit non-event transfers. Remote transport is never enabled by another port.
 use crate::{
     driver::{Output, Policy},
-    family_of,
+    ref_family_of,
     refs::{direct, pending, receipt, sync_refs, tip, zero_oid, Authority},
     wal::{self, Begin, Intent, OperationKind, Outcome, Phase, Tip, Wal},
     RefFamily, *,
@@ -265,7 +265,7 @@ impl GitDriver {
     }
     /// The handed family of `name` this port may carry.
     fn remote_family(&self, name: &str) -> Option<&'static RefFamily> {
-        family_of(self.ref_families(), name).filter(|family| family.remote)
+        ref_family_of(self.ref_families(), name).filter(|family| family.remote)
     }
     /// Mirrors every ref of `family` the remote advertises. `Ok(false)` when a mirror could not be installed because
     /// it moved while the objects were fetched; asking again settles it.
