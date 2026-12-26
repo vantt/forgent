@@ -72,10 +72,12 @@ grants = [
     for s in json.loads(run("fgos", "gate", "show", "--json"))["data"]["subjects"] if s["kind"] == "merge"
     for g in s["grants"] if g["frame"]["riskClass"] == "high" and g["at"] >= START
 ]
+merges = Counter()  # every branch land of the window, high or not
 lands = {}  # commit -> (branch, instant of the land merge) of the first land merge that brought it to main
 for line in run("git", "log", "--merges", "--reverse", "--format=%H %ct %s", f"{BASE}..{TIP}").splitlines():
     sha, at, subject = line.split(" ", 2)
     if subject.startswith("land "):
+        merges[subject[len("land "):]] += 1
         for commit in run("git", "rev-list", f"{sha}^1..{sha}^2").split():
             lands.setdefault(commit, (subject[len("land "):], int(at)))
 
@@ -101,6 +103,9 @@ for number, (sha, commit) in enumerate(window.items(), 1):
 print(f"\nwindow lands: {len(asked)} asked, {len(scoped)} ran under approved-scope; "
       f"{unknown} high commits have no consent record")
 
+print(f"all branch lands in the window: {sum(merges.values())}, so {len(asked)} of {sum(merges.values())} asked; "
+      + ", ".join(f"{branch} x{n}" for branch, n in merges.items()))
+
 print(f"\nbranch land attempts recorded on {socket.gethostname()} in the window:")
 seen = {}
 for path in (root / ".fgos/observe/records").glob("*.jsonl"):
@@ -120,5 +125,5 @@ now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
 by = Counter("approved-scope" if g["scope"] else "asked" for g in grants)
 branches = {k: len({g["ref"] for g in grants if bool(g["scope"]) == (k == "approved-scope")}) for k in by}
 first = min((g["at"] for g in grants if g["scope"]), default="never")
-print(f"\nhigh merge consents since the activation, to {now}: {by['asked']} asked ({branches.get('asked', 0)} branches), "
-      f"{by['approved-scope']} approved-scope ({branches.get('approved-scope', 0)} branches), the first at {first}")
+print(f"\nhigh merge consents granted since the activation, to {now}: {by['asked']} by the owner ({branches.get('asked', 0)} branches), "
+      f"{by['approved-scope']} by approved-scope ({branches.get('approved-scope', 0)} branches), the first at {first}")
