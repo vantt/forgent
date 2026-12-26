@@ -191,7 +191,7 @@ Estimate: about 150 lines of source, 350 of tests.
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| closing gate on the plan's own change | fgos release check --worktree <path> | lead |
+| pre-land verify of the plan's own change | fgos coding verify --base main --worktree <path> | lead |
 | land the plan branch | fgos land 261226-1015-land-protects-submodule-and-nested-git-content/plan | lead |
 
 ### Cleanup
@@ -245,6 +245,6 @@ or under load; custom merge drivers, other Git versions, macOS and Windows.
 | Sync stops unit runs that went through before, because an ignored leftover sits where the trunk now has a file | medium | wanted: that file is overwritten today. The refusal names the path; criterion 4 shows Sync goes through once it is moved |
 | The merged tree differs from what `git merge` writes | low | both use Git's `ort` merge on the same two commits; criterion 4 covers a conflicted merge too |
 | Sync gets slower by one `merge-tree` | low | phase 2 measures it on this repository and reports it |
-| `261226-0903-fast-p-7d3bxwnsxr` is changing `written_ignored_paths` now | low | whichever lands second refreshes; criterion 5 is about behaviour, not that function |
+| `261226-1233-drop-declared-files-from-land-and-sync` (a draft) also changes `sync.rs`, `land.rs` tests and `scoped_commit_sync.rs` | low | whichever lands second refreshes; the criteria here are about behaviour, not about those signatures |
 
 Rollback: `git revert` of the land. No stored format changes.

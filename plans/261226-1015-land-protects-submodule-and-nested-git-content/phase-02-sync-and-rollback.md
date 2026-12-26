@@ -34,14 +34,13 @@ The footprint of phase 2 in `plan.md`.
 3. Check that a replay of a known operation id still answers as before: that branch returns earlier and must not run the
    check.
 4. Rollback: `written_ignored_paths` drops a trailing slash. Confirm that both callers then compare the same spelling
-   with the `gitlinks` set. If `261226-0903-fast-p-7d3bxwnsxr` has reshaped that function, apply the same rule where the
-   inventory is now built.
+   with the `gitlinks` set. `261226-0903-fast-p-7d3bxwnsxr` reshaped how that function groups its pathspecs after this
+   plan's base; the names it returns, and so this rule, are unchanged.
 5. Measure one Sync on this repository with and without the new step, and write both times in the report.
 6. Spec: section 9 states the rule and loses the "Known older gaps" paragraph; section 8 states the Sync refusal and the
    rollback spelling; section 20 gets one entry with cause, decision, rejected alternatives and proofs. Changelog: one
    fragment with one `- Fixed:` line.
-7. Integrate: refresh the plan branch against main, then run the pre-land verification of `domains/coding/AGENTS.md`
-   and the closing gate on the combined tree.
+7. Integrate: refresh the plan branch against main, then run the pre-land verify on the combined tree.
 
 Write no plan id, phase number, row id or finding label in code comments, test names or commit messages.
 
@@ -51,9 +50,9 @@ Write no plan id, phase number, row id or finding label in code comments, test n
 - `cargo clippy -p fgos-git --all-targets -- -D warnings`
 - `fgos coding test run --base <branch point>`
 - `rg -n "Known older gaps" docs/platform/git/spec.md` finds nothing
-- `fgos release check --worktree <path>` (the lead, on the host)
+- `fgos coding verify --base main --worktree <path>` (the lead, on the host)
 
-Pass: the commands exit 0 (`rg` finds nothing), the gate reports `noNewRed`, and the tests of criteria 4 and 5 were seen
+Pass: the commands exit 0 (`rg` finds nothing), the verify answers `passed`, and the tests of criteria 4 and 5 were seen
 red before the fix.
 
 ## Rollback
