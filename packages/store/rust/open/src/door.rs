@@ -45,6 +45,26 @@ pub struct Writer {
     pub masker: Box<dyn Masker>,
 }
 
+impl Writer {
+    /// A writer with no masking of its own; the project's declared secrets are masked for every writer.
+    pub fn named(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            masker: Box::new(|text: &str| text.to_owned()),
+        }
+    }
+}
+
+/// `masker`, after the declared secrets of the project `dir` is in are masked: masking never depends on the caller.
+/// The set comes from the project config; a clone outside a project checkout has none.
+fn project_masked(dir: &Path, masker: Box<dyn Masker>) -> Result<Box<dyn Masker>, OpenError> {
+    let Some(root) = fgos_git::main_checkout_root(dir).map_err(|e| failed(e.cause))? else {
+        return Ok(masker);
+    };
+    let secrets = fgos_config::secrets_seam::project_redaction(&root);
+    Ok(Box::new(move |text: &str| masker.mask(&secrets.mask(text))))
+}
+
 /// Why a store was not opened.
 #[derive(Debug, thiserror::Error)]
 pub enum OpenError {
@@ -70,23 +90,27 @@ fn failed(error: impl std::fmt::Debug) -> Error {
     Error::new(ErrorCode::StoreIo, format!("{error:?}"))
 }
 
+/// A config another process wrote while Git read it keeps its own code: a background child skips on it.
+fn git_refused(error: fgos_git::OperationError) -> Error {
+    let code = if crate::locate::is_config_race(&error.cause) {
+        ErrorCode::StoreConfigRaced
+    } else {
+        ErrorCode::StoreIo
+    };
+    Error::new(code, format!("{error:?}"))
+}
+
 /// `None` when `dir` is in no repository.
 pub(crate) fn clone_of(dir: &Path, state_root: Option<&Path>) -> Result<Option<Clone>, Error> {
     let state = state_root.map_or_else(|| fgos_holder_lock::state_root().0, Path::to_owned);
     let driver = GitDriver::new(&state).map_err(failed)?;
-    let repo = match driver.resolve_repo(dir, dir).map_err(failed)? {
+    let repo = match driver.resolve_repo(dir, dir).map_err(git_refused)? {
         ResolveRepo::Repository(repo) => repo,
         ResolveRepo::NotARepository => return Ok(None),
     };
     let layout = Layout::new(repo.common_dir())?;
-    let machine = match driver.machine_id(&repo).map_err(failed)? {
-        Some(fact) => String::from_utf8(fact.value).map_err(failed)?,
-        None => fgos_identity::machine::read(&state)
-            .map_err(|e| Error::new(ErrorCode::StoreMachineId, e.to_string()))?,
-    };
-    if !fgos_identity::machine::valid_machine_id(&machine) {
-        return Err(Error::new(ErrorCode::StoreMachineId, "invalid machine id"));
-    }
+    let configured = driver.machine_id(&repo).map_err(git_refused)?;
+    let machine = crate::locate::machine_id(configured.map(|fact| fact.value), &state)?;
     Ok(Some(Clone {
         driver,
         repo,
@@ -160,7 +184,7 @@ fn open(dir: &Path, setup: Setup, writer: Option<Writer>) -> Result<Option<OpenS
             setup.declarations,
             setup.rules,
             &writer.name,
-            writer.masker,
+            project_masked(dir, writer.masker)?,
         )?,
         None => Store::open_for_reading(ports, setup.declarations, setup.rules)?,
     };

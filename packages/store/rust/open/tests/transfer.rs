@@ -1,0 +1,210 @@
+//! Seal, sync and what an opened store answers about them.
+mod common;
+
+use common::*;
+use fgos_store_core::ledger::LedgerId;
+use fgos_store_open::{is_shared_machine_ref, short_lock, Layout, OpenStore, SyncRequest, Synced};
+use std::{
+    fs,
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
+
+const SYNC: SyncRequest<'static> = SyncRequest {
+    remote: "origin",
+    no_push: false,
+    opportunistic: false,
+};
+
+fn sync(store: &mut OpenStore) -> Synced {
+    store.sync(SYNC).unwrap()
+}
+
+const OWN_REF: &str = "refs/fgos/events/machine-a";
+
+fn refs(repo: &Path, name: &str) -> String {
+    git(repo, &["for-each-ref", "--format=%(objectname)", name])
+}
+
+#[test]
+fn a_seal_commits_own_events_on_this_machines_ref_without_the_remote() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    append(&mut store, "two");
+    // Nothing the seal does may need the origin.
+    fs::rename(&world.remote, world.root.join("gone.git")).unwrap();
+
+    let before = store.lifecycle().unwrap();
+    assert_eq!(before.streams[0].unsealed_count, 2);
+    assert!(before.streams[0].oldest_unsealed_age_sec > 0);
+    assert_eq!(
+        (before.holders[0].database, before.holders[0].local_ref),
+        (2, 0)
+    );
+
+    let sealed = store.seal(None, "origin", false).unwrap();
+    assert_eq!(
+        (sealed.segments, sealed.last_seq, sealed.busy),
+        (1, 2, false)
+    );
+    assert!(!refs(&dir, OWN_REF).is_empty());
+    let after = store.lifecycle().unwrap();
+    assert_eq!(after.streams[0].unsealed_count, 0);
+    assert_eq!(
+        (after.holders[0].local_ref, after.holders[0].durable_place),
+        (2, 0)
+    );
+    assert_eq!(store.seal(None, "origin", false).unwrap().segments, 0);
+
+    append(&mut store, "three");
+    let ledger = LedgerId::parse(LEDGER).unwrap();
+    let next = store.seal(Some(&ledger), "origin", false).unwrap();
+    assert_eq!((next.segments, next.last_seq), (1, 3));
+}
+
+#[test]
+fn a_sync_publishes_to_the_origin_and_another_clone_takes_it_in() {
+    let world = World::new();
+    let a = world.clone("a", "machine-a");
+    let b = world.clone("b", "machine-b");
+    let mut first = write_to(&a);
+    append(&mut first, "one");
+
+    let held_back = first
+        .sync(SyncRequest {
+            no_push: true,
+            ..SYNC
+        })
+        .unwrap();
+    assert!(!held_back.mirrors_changed);
+    assert!(first.sync_record().unwrap().unpublished_since.is_some());
+    assert!(refs(&world.remote, OWN_REF).is_empty());
+
+    assert!(sync(&mut first).mirrors_changed);
+    let record = first.sync_record().unwrap();
+    assert_eq!((record.unpublished_since, record.error), (None, None));
+    assert_eq!(record.last_push.unwrap().error, None);
+    assert_eq!(record.tips.len(), 1);
+    assert_eq!(first.lifecycle().unwrap().holders[0].durable_place, 1);
+    // The older release reads the same file.
+    fgos_store::sync::sync_status(
+        &fgos_store::layout::Layout::from_common_dir(Some(&a.join(".git"))).unwrap(),
+    )
+    .unwrap();
+
+    let mut second = write_to(&b);
+    assert!(sync(&mut second).mirrors_changed);
+    assert_eq!(keys(&mut second), ["one"]);
+    assert!(!sync(&mut second).mirrors_changed);
+}
+
+#[test]
+fn a_sync_names_a_machine_ref_two_clones_write() {
+    let world = World::new();
+    let a = world.clone("a", "machine-a");
+    let b = world.clone("b", "machine-a");
+    let mut first = write_to(&a);
+    append(&mut first, "one");
+    sync(&mut first);
+    let mut second = write_to(&b);
+    append(&mut second, "two");
+    let synced = sync(&mut second);
+    assert!(synced.warnings.iter().any(|w| is_shared_machine_ref(w)));
+    assert_eq!(second.status("origin").unwrap()["machineRefShared"], true);
+}
+
+/// Releases a stalled push however the test ends.
+#[cfg(unix)]
+struct Release(std::path::PathBuf);
+#[cfg(unix)]
+impl Drop for Release {
+    fn drop(&mut self) {
+        let _ = fs::write(&self.0, "");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn no_lock_of_the_store_is_held_while_a_sync_waits_for_the_origin() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let (pushing, released) = (world.root.join("pushing"), world.root.join("released"));
+    // Git's writers run no hook of the origin, but its receive side does ask this command which refs an alternate
+    // has before it takes a push.
+    let alternate = world.root.join("alternate.git");
+    git(
+        &world.root,
+        &["init", "--bare", "-q", alternate.to_str().unwrap()],
+    );
+    fs::write(
+        world.remote.join("objects/info/alternates"),
+        format!("{}\n", alternate.join("objects").display()),
+    )
+    .unwrap();
+    let stall = world.root.join("stall.sh");
+    fs::write(
+        &stall,
+        format!(
+            "#!/bin/sh\n: > '{}'\nn=0\nwhile [ ! -e '{}' ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done\n",
+            pushing.display(),
+            released.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&stall, fs::Permissions::from_mode(0o700)).unwrap();
+    git(
+        &world.remote,
+        &[
+            "config",
+            "core.alternateRefsCommand",
+            stall.to_str().unwrap(),
+        ],
+    );
+    append(&mut write_to(&dir), "one");
+
+    thread::scope(|scope| {
+        let syncing = scope.spawn(|| {
+            sync(&mut write_to(&dir));
+        });
+        let release = Release(released.clone());
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !pushing.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "the push never reached the origin"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+
+        let started = Instant::now();
+        let mut store = write_to(&dir);
+        append(&mut store, "two");
+        assert_eq!(keys(&mut store), ["one", "two"]);
+        drop(
+            short_lock(&Layout::new(&dir.join(".git")).unwrap())
+                .acquire()
+                .unwrap(),
+        );
+        assert!(store.publishing().unwrap());
+        store.lifecycle().unwrap();
+        store.status("origin").unwrap();
+        let busy = store
+            .sync(SyncRequest {
+                opportunistic: true,
+                ..SYNC
+            })
+            .unwrap();
+        assert!(busy.busy);
+        assert!(store.seal(None, "origin", true).unwrap().busy);
+        // Far under the thirty seconds a waiter for the store's lock gives up after.
+        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(!syncing.is_finished(), "the push was not stalled");
+
+        drop(release);
+        syncing.join().unwrap();
+    });
+}

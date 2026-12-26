@@ -5,9 +5,11 @@
 //! move a ref (see [`publication_lock`]).
 mod commit;
 pub mod legacy;
+mod local;
 pub mod open_log;
 mod record;
 mod refs;
+pub mod refspec;
 mod walk;
 
 use fgos_git::{
@@ -32,6 +34,7 @@ use std::{
 };
 use walk::Events;
 
+pub use local::{ahead_behind, descends, local_high, publication_busy, tips, Closed, Closing};
 pub use refs::{local_ref, local_tip, Advance, EventRefs, SkippedRef};
 
 /// The refs this adapter writes: one per machine below this prefix.
@@ -194,40 +197,6 @@ impl GitPlace {
         RefName::parse(&format!("{EVENT_REF_PREFIX}{machine}")).map_err(|e| invalid(e.to_string()))
     }
 
-    /// The remote's URL, only while it is the one the recorded fetch mappings approve.
-    fn pinned_url(&self) -> Result<String, Error> {
-        let missing = |detail: &str| Error::new(ErrorCode::StoreRefspecMissing, detail);
-        let wanted = fgos_git::publication_fetch_mappings(&self.remote).map_err(git_error)?;
-        let actual = self
-            .driver
-            .configured_fetch_refspecs(&self.repo, &self.remote)
-            .map_err(git_error)?;
-        let approved = self
-            .driver
-            .fetch_mapping_provenance(&self.repo, &self.remote)
-            .map_err(git_error)?
-            .filter(|p| wanted.iter().all(|r| p.refspecs.contains(r)))
-            .ok_or_else(|| missing("the mirror fetch mappings are not recorded for this remote"))?;
-        if wanted
-            .iter()
-            .any(|r| !actual.iter().any(|v| v.value == r.as_bytes()))
-        {
-            return Err(missing("a required fetch mapping is missing"));
-        }
-        let url = self
-            .driver
-            .remote_url(&self.repo, &self.remote)
-            .map_err(git_error)?;
-        // No URL in the text: it can carry credentials.
-        if url != approved.remote_url {
-            return Err(Error::new(
-                ErrorCode::StoreRemoteChanged,
-                "the fetch mapping provenance records another remote URL than the remote has now",
-            ));
-        }
-        Ok(url)
-    }
-
     /// Runs `work` holding the publication lock, with a port bound to `reference`.
     fn with_port<T, E: From<Error>>(
         &self,
@@ -236,7 +205,7 @@ impl GitPlace {
     ) -> Result<T, E> {
         let grant = RemoteGrant {
             name: self.remote.clone(),
-            pinned_url: self.pinned_url()?,
+            pinned_url: refspec::pinned_url(&self.driver, &self.repo, &self.remote)?,
         };
         let lock = publication_lock(self.repo.common_dir());
         let path: PathBuf = lock.path.clone();
@@ -582,6 +551,84 @@ impl GitPlace {
             runs.push((target, run));
         }
         runs
+    }
+
+    /// The machines whose ref the last look could not use as it is, each with why.
+    pub fn unusable(&self) -> impl Iterator<Item = (&str, &Refusal)> {
+        self.unusable
+            .iter()
+            .flat_map(|(machine, refusals)| refusals.iter().map(move |r| (machine.as_str(), r)))
+    }
+
+    /// Why the ref of `machine` itself cannot be used, as of the last look; a refusal of something behind it does
+    /// not answer.
+    pub fn ref_refusal(&self, machine: &str) -> Option<&Refusal> {
+        let own = format!("{EVENT_REF_PREFIX}{machine}:");
+        self.unusable
+            .get(machine)?
+            .iter()
+            .find(|refusal| refusal.detail.starts_with(&own))
+    }
+
+    /// The clones whose events are on the ref of `machine`, as of the last look.
+    pub fn clones_on(&self, machine: &str) -> BTreeSet<String> {
+        self.mirrors
+            .get(machine)
+            .into_iter()
+            .flat_map(|mirror| mirror.events.values().map(|e| e.origin.clone()))
+            .collect()
+    }
+
+    /// Sends the sealed history of an older release to a remote that lacks it. `false` when there was nothing to
+    /// send. The caller has checked it against the tracked fence.
+    pub fn publish_legacy(&mut self) -> Result<bool, Error> {
+        const LEGACY: &str = "refs/fgos/legacy";
+        let mirror = format!("refs/fgos/remotes/{}/legacy", self.remote);
+        let held = local::tips(&self.driver, &self.repo, "refs/fgos/")?;
+        if !held.contains_key(LEGACY) || held.contains_key(&mirror) {
+            return Ok(false);
+        }
+        let grant = RemoteGrant {
+            name: self.remote.clone(),
+            pinned_url: refspec::pinned_url(&self.driver, &self.repo, &self.remote)?,
+        };
+        let lock = publication_lock(self.repo.common_dir());
+        if let Some(dir) = lock.path.parent() {
+            private_directory(dir)?;
+        }
+        let mut handle = match acquire(&lock, Mode::Ex, Wait::Ms(LOCK_WAIT_MS), 2000) {
+            Acquire::Acquired(handle) => handle,
+            other => {
+                return Err(Error::new(
+                    ErrorCode::StoreLockTimeout,
+                    format!("publication lock not acquired: {other:?}"),
+                ))
+            }
+        };
+        // Git's recovery journal hashes this name into the operation, so a transfer an older release left open is
+        // found again only under it.
+        let authority = HolderAuthority::legacy_import(
+            &self.repo,
+            &mut handle,
+            &lock.path,
+            FAMILIES,
+            "event-store-sync",
+        )
+        .map_err(git_error)?;
+        let port = PublicationPort::new(&self.driver, authority).with_remote(grant);
+        port.recover_own_transfers(&self.repo).map_err(git_error)?;
+        port.recover_publications(&self.repo).map_err(git_error)?;
+        let name = RefName::parse(LEGACY).map_err(|e| invalid(e.to_string()))?;
+        let pushed = port
+            .push_refs(&self.repo, &self.remote, &[(name.clone(), name)])
+            .map_err(git_error)?;
+        match pushed.refs.first().map(|r| &r.1) {
+            Some(PushOutcome::Accepted) => Ok(true),
+            other => Err(Error::new(
+                ErrorCode::StoreIo,
+                format!("push not acknowledged: {other:?}"),
+            )),
+        }
     }
 
     /// Commits a run on its machine's ref and pushes that ref once.

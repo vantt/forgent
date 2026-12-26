@@ -34,6 +34,7 @@ pub mod sync;
 mod commit_memo;
 mod fence;
 #[cfg(windows)]
+#[path = "../../open/src/windows_private_dir.rs"]
 mod windows_private_dir;
 
 pub mod diagnostics;

@@ -1,4 +1,4 @@
-//! The one door to the history written before the event store: the sealed tree on `refs/fgos/legacy`, pinned by the
+//! The one door to the history written before the store: the sealed tree on `refs/fgos/legacy`, pinned by the
 //! tracked fence, holding files in the old layout. Only a reader that asks for it comes here; the durable place never
 //! does. The order and identity rules are the frozen ones of that history: raw lines survive unchanged, and
 //! provenance belongs to the reader, not the event.
@@ -193,6 +193,28 @@ impl<'a> LegacyDoor<'a> {
 
     /// The commit the fence pins, when there is a fence and every legacy ref here is that commit.
     pub fn pin(&self) -> Result<Option<Oid>, Error> {
+        let Some(pin) = self.fenced()? else {
+            return Ok(None);
+        };
+        let refs = self.legacy_refs()?;
+        if refs.is_empty() {
+            return Err(Error::new(
+                ErrorCode::StoreRefspecMissing,
+                "tracked legacy fence requires fetching legacy ref",
+            ));
+        }
+        if refs.iter().any(|oid| *oid != pin) {
+            return Err(Error::new(
+                ErrorCode::StoreLegacyMismatch,
+                "legacy ref does not match tracked fence",
+            ));
+        }
+        Ok(Some(pin))
+    }
+
+    /// The commit the fence pins, with its seal checked against the fence; what the refs here point at is not looked
+    /// at.
+    pub fn fenced(&self) -> Result<Option<Oid>, Error> {
         // One fence for every linked worktree: the one at the HEAD of the trusted main checkout.
         let main = match self
             .driver
@@ -221,19 +243,6 @@ impl<'a> LegacyDoor<'a> {
         let fence: Fence = serde_json::from_slice(&fence).map_err(|e| invalid(e.to_string()))?;
         let pin = Oid::parse(&fence.legacy_ref_oid, self.repo.object_format())
             .map_err(|e| invalid(e.to_string()))?;
-        let refs = self.legacy_refs()?;
-        if refs.is_empty() {
-            return Err(Error::new(
-                ErrorCode::StoreRefspecMissing,
-                "tracked legacy fence requires fetching legacy ref",
-            ));
-        }
-        if refs.iter().any(|oid| *oid != pin) {
-            return Err(Error::new(
-                ErrorCode::StoreLegacyMismatch,
-                "legacy ref does not match tracked fence",
-            ));
-        }
         let seal = self.seal(&pin)?;
         if fence.seal_digest != sha256(&seal.canonical_line()?)
             || !matches!(&seal, Seal::Legacy { from_commit, .. } if fence.from_commit == *from_commit)
@@ -248,19 +257,24 @@ impl<'a> LegacyDoor<'a> {
 
     /// Whether the pinned tree holds exactly the data its seal names.
     pub fn verify(&self) -> Result<(), Error> {
-        let Some(pin) = self.pin()? else {
-            return Ok(());
-        };
+        match self.pin()? {
+            Some(pin) => self.verify_tree(&pin),
+            None => Ok(()),
+        }
+    }
+
+    /// [`Self::verify`] of a commit the fence already named.
+    pub fn verify_tree(&self, pin: &Oid) -> Result<(), Error> {
         let Seal::Legacy {
             tree_of_fgos_events,
             ..
-        } = self.seal(&pin)?
+        } = self.seal(pin)?
         else {
             return Err(invalid("expected legacy seal"));
         };
         // The listing is recursive: blobs carry full paths, directories appear as their own rows.
         let mut blobs = BTreeMap::new();
-        for e in self.entries(&pin)? {
+        for e in self.entries(pin)? {
             let p = std::str::from_utf8(&e.path).map_err(|_| invalid("legacy path UTF8"))?;
             if p == "seal.json" {
                 continue;
@@ -285,7 +299,7 @@ impl<'a> LegacyDoor<'a> {
     }
 
     /// The local legacy ref and the one mirrored from each remote.
-    fn legacy_refs(&self) -> Result<Vec<Oid>, Error> {
+    pub fn legacy_refs(&self) -> Result<Vec<Oid>, Error> {
         let prefixes = ["refs/fgos/legacy", "refs/fgos/remotes/"]
             .map(|p| RefPrefix::parse(p).map_err(|e| invalid(e.to_string())));
         let [local, remotes] = prefixes;

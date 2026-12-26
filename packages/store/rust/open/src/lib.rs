@@ -6,32 +6,52 @@
 mod convert;
 mod door;
 mod durable;
+mod export;
 mod files;
+mod history;
 mod hold;
 mod host;
 mod identity;
 mod lifecycle;
 mod local;
+mod locate;
 mod lock;
 mod old_files_retention;
 mod pace;
 mod rebuild;
+mod report;
 mod retention;
 mod revert;
 mod runtime;
 mod status;
 mod sync;
+mod transfer;
 
 pub use convert::{convert, import_copy, Conversion, ConvertStep, Converted, Imported};
 pub use door::{
     open_for_reading, open_for_writing, OpenError, OpenStore, OpenedLedger, Setup, Writer,
 };
 pub use durable::{Pulled, Skipped};
+pub use fgos_store_git::{
+    legacy::LegacyEvent,
+    publication_lock,
+    refspec::{self, MAPPINGS_UNRECORDED, MAPPING_MISSING, REMOTE_URL_CHANGED},
+};
 pub use files::{Layout, Record, DATABASE_FORM};
+pub use history::{admit_write, legacy_events, legacy_layout};
+pub use lifecycle::{Attempt, Holders, Lifecycle, Unsealed};
+pub use locate::{
+    driver, is_config_race, platform_supported, prepare_directories, resolve, resolve_repo,
+    ResolveError, Resolved, CONFIG_CHANGED_DURING_READ, STATE_ROOT_GONE, UNSUPPORTED_PLATFORM,
+};
 pub use old_files_retention::{delete_old_files, OldFiles, OLD_FILES_KEPT};
 pub use rebuild::{rebuild, Rebuilt};
+pub use report::facts;
 pub use revert::{release_hold, revert_conversion, RevertStep, Reverted};
 pub use status::{store_status, StoreForm, StoreStatus};
+pub use transfer::{
+    is_shared_machine_ref, Sealed, SyncRecord, SyncRequest, Synced, TransferRecord,
+};
 
 /// The store's short lock of a clone, for whoever changes its record or files from outside an opened store.
 pub fn short_lock(layout: &Layout) -> Box<dyn fgos_store_core::ports::lock::Lock> {

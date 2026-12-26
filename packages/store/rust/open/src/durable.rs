@@ -3,6 +3,7 @@
 
 use crate::{
     door::{clone_of, OpenStore},
+    files::Layout,
     runtime::new_clone_id,
 };
 use fgos_config::store::StoreConfig;
@@ -23,7 +24,7 @@ use std::path::Path;
 
 /// Notes of the store: the furthest the durable place was seen to hold each writer, and the writers of the last
 /// look whose copy was not there as before.
-const HELD_NOTE: &str = "durable-held";
+pub(crate) const HELD_NOTE: &str = "durable-held";
 const SKIPPED_NOTE: &str = "durable-skipped";
 
 /// A writer, or a whole machine when no writer of it is known, whose copy in the durable place was not used.
@@ -53,19 +54,30 @@ pub struct Pulled {
     pub skipped: Vec<Skipped>,
 }
 
-/// The git place of the clone of `dir`, for the writer `clone_id`.
+/// `store.remote` of the project of the clone.
+pub(crate) fn configured_remote(layout: &Layout) -> Result<String, Error> {
+    // The config files are those of the main checkout, which holds the common directory.
+    let root = layout.common_dir.parent().unwrap_or(&layout.common_dir);
+    Ok(
+        StoreConfig::read_project(root, |key| std::env::var(key).ok(), false)
+            .map_err(|e| Error::new(ErrorCode::StoreIo, format!("store.remote: {e:?}")))?
+            .remote,
+    )
+}
+
+/// The git place of the clone of `dir`, for the writer `clone_id`; `remote` is `store.remote` when not named.
 pub(crate) fn git_place(
     dir: &Path,
     state_root: Option<&Path>,
     clone_id: &str,
+    remote: Option<&str>,
 ) -> Result<GitPlace, Error> {
     let clone = clone_of(dir, state_root)?
         .ok_or_else(|| Error::new(ErrorCode::StoreNoRepository, "not a repository"))?;
-    // The config files are those of the main checkout, which holds the common directory.
-    let root = clone.layout.common_dir.parent().unwrap_or(dir);
-    let remote = StoreConfig::read_project(root, |key| std::env::var(key).ok(), false)
-        .map_err(|e| Error::new(ErrorCode::StoreIo, format!("store.remote: {e:?}")))?
-        .remote;
+    let remote = match remote {
+        Some(remote) => remote.to_owned(),
+        None => configured_remote(&clone.layout)?,
+    };
     GitPlace::open(
         clone.driver,
         clone.repo,
@@ -101,7 +113,16 @@ impl OpenStore {
             // Only reading happens before the first write, so no ref is written under this id.
             None => new_clone_id()?,
         };
-        git_place(&self.dir, self.state_root.as_deref(), &clone_id)
+        git_place(&self.dir, self.state_root.as_deref(), &clone_id, None)
+    }
+
+    pub(crate) fn durable_place_of(&self, remote: &str, clone_id: &str) -> Result<GitPlace, Error> {
+        git_place(
+            &self.dir,
+            self.state_root.as_deref(),
+            clone_id,
+            Some(remote),
+        )
     }
 
     /// Fetches the durable place and writes what it holds and this store does not.
@@ -125,7 +146,11 @@ impl OpenStore {
 
     /// Adds the writers the place holds less of than it once did: a process that did not see the earlier copy can
     /// still say that it is gone.
-    fn note_durable(&mut self, there: &Positions, skipped: &mut Vec<Skipped>) -> Result<(), Error> {
+    pub(crate) fn note_durable(
+        &mut self,
+        there: &Positions,
+        skipped: &mut Vec<Skipped>,
+    ) -> Result<(), Error> {
         let _guard = self.lock.acquire()?;
         let Some(mut db) = self.local.database_mut()? else {
             return Ok(());
@@ -165,7 +190,7 @@ impl OpenStore {
     }
 }
 
-fn note<T: Default + serde::de::DeserializeOwned>(
+pub(crate) fn note<T: Default + serde::de::DeserializeOwned>(
     db: &dyn LocalStorage,
     name: &str,
 ) -> Result<T, Error> {
@@ -175,7 +200,7 @@ fn note<T: Default + serde::de::DeserializeOwned>(
     )
 }
 
-fn value<T: Serialize>(of: &T) -> Result<Option<serde_json::Value>, Error> {
+pub(crate) fn value<T: Serialize>(of: &T) -> Result<Option<serde_json::Value>, Error> {
     serde_json::to_value(of)
         .map(Some)
         .map_err(|e| fgos_store_core::error::invalid(e.to_string()))

@@ -138,7 +138,7 @@ fn build(
         clone_id: Some(clone_id.to_owned()),
         ..Group::default()
     })?;
-    let mut place = git_place(dir, setup.state_root.as_deref(), clone_id)?;
+    let mut place = git_place(dir, setup.state_root.as_deref(), clone_id, None)?;
     let ports = Ports {
         local: Box::new(local),
         lock: Box::new(Alone),
