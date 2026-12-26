@@ -1,0 +1,12 @@
+# A scratch program that runs one real land through the land crate. Not a workspace member: ../measure-lands.sh builds
+# it from a copy, with REPO replaced by the checkout under measure.
+[package]
+name = "land-probe"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+fgos-git = { path = "REPO/packages/git/rust" }
+fgos-land = { path = "REPO/packages/land/rust" }
+
+[workspace]
