@@ -1171,7 +1171,6 @@ fn catch_up_settles_a_pending_land_only_for_a_writer_the_ports_prove_dead() {
         squash: false,
         footprint: Some(vec![]),
         subtree: None,
-        files: vec![],
     };
     let session = f
         .env
@@ -1217,7 +1216,6 @@ fn killed_writer_child_begins_a_land_and_waits() {
         squash: false,
         footprint: Some(vec![]),
         subtree: None,
-        files: vec![],
     };
     let _session = env
         .driver
@@ -1787,7 +1785,6 @@ fn a_land_after_an_interrupted_one_completes_or_names_the_recovery_verb() {
         squash: false,
         footprint: None,
         subtree: None,
-        files: vec![],
     };
     let session = f
         .env
@@ -2249,7 +2246,6 @@ fn a_paths_land_whose_push_is_refused_before_sending_undoes_its_commit_and_resto
         squash: false,
         footprint: None,
         subtree: None,
-        files: vec![],
     };
     drop(
         f.env
@@ -2376,7 +2372,6 @@ fn a_paths_land_refuses_busy_while_a_land_of_its_target_holds_the_merge_slot() {
         squash: false,
         footprint: None,
         subtree: None,
-        files: vec![],
     };
     let session = f
         .env
@@ -2480,7 +2475,6 @@ fn prepare_for(
         squash: false,
         footprint: Some(vec![]),
         subtree: None,
-        files: vec![],
     };
     f.env
         .driver

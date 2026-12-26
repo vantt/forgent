@@ -11,7 +11,7 @@ mod land;
 /// The merge slot of one target, held across a client's own work and a paths land (`fgos_land::land::with_target_slot`).
 pub use land::MergeSlot;
 pub use land::{
-    write_cachedir_tag, LandCandidate, LandEvidence, LandFile, LandRequest, LandSession,
+    write_cachedir_tag, LandCandidate, LandEvidence, LandRequest, LandSession,
     CACHEDIR_TAG_SIGNATURE, LAND_CARGO_TARGET, SEAT_CARGO_TARGET,
 };
 pub mod delete_guard;
