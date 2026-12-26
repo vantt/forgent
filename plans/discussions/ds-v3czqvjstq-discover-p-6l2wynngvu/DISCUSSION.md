@@ -35,7 +35,10 @@ discussion: open
     its proofs in the same change.
   - Work from outside enters through the item door and waits on the board like any other item. Nothing sends work straight to
     a machine.
-  - The assignments and the running table are written and read only through the event store's public interface, never its files or
+  - The assignments and the running table are one ledger of `supervision`, each entry naming its item and its kind: `assigned` (written
+    only by the seat holder, valid under the seat's epoch) or `waiting` / `yielded` (written by the machine that runs the item, valid under
+    the claim's epoch). "Running table" in the criteria means the entries of the second kind.
+  - That ledger is written and read only through the event store's public interface, never its files or
     refs: the store is being redesigned (`ds-oeexio66vo`) and the owner says its API and signatures are meant to stay.
 - **Non-goals.** Several clones of one project on one machine: the design assumes one per machine (U9);
   Remembering which machine did the earlier phase (D4); per-machine or per-goal placement settings; "which
@@ -383,6 +386,9 @@ chọn `Approve`.
 - 2026-12-26 Owner: "vậy đã chốt thiết kế gì về sổ chưa? lưu ý là event store đang được thiết kế lại, chắc chắn là cố giữa nguyên api/signature. nói
   cho em biết thôi." Ghi thành ràng buộc ở Hand-off; tiêu chí không đổi. Trường và tên sự kiện của sổ chia việc để planner định.
 
+- 2026-12-26 Owner: "(4) là work-item?" Shaper: đúng, claim ở ref trên origin và trong hồ sơ việc. Owner: "như vậy (1) (2) là một sổ, kèm phân loại
+  item trong đó." Gộp phần đã chia và bảng đang chạy thành một sổ có loại dòng; tiêu chí không đổi.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -453,6 +459,9 @@ Không phải backlog, cũng không phải một kho mới. Backlog trả lời 
 | Việc đang chờ lượt ở bước nặng | hàng đợi của cổng kiểm tra cuối và của land (F18) |
 | Việc được chia cho máy nào, theo luật nào | bộ chia ghi vào kho sự kiện của điều phối |
 | Chỗ trống từng máy, kèm tuổi của số đó | presence của từng máy |
+
+**Một sổ điều phối.** Phần đã chia và bảng đang chạy là một sổ, mỗi dòng gắn với một việc và có loại: được giao (chỉ máy giữ ghế ghi), đang chờ,
+đã nhường (máy đang chạy việc đó ghi). Claim không nằm ở đây, nó thuộc work-item.
 
 **Bảng đang chạy.** Mỗi dòng là một việc đang có máy giữ, kèm `epoch` của claim lúc ghi. Nó được dựng từ các sự kiện `supervision` trong kho sự kiện
 (kho này đồng bộ giữa các máy và không tạo commit trên main), và dùng lại hình `waitingOn` có sẵn, thêm loại "chờ một việc khác" (F22). Claim
