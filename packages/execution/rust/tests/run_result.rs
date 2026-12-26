@@ -842,6 +842,19 @@ fn a_validate_claim_needs_a_cited_reality_gate_and_a_row_per_medium_plus_risk() 
         - Proof surface: PASS verify:unit\n- Impact-analysis posture: PASS fgos dispatch decide\n\
         Feasibility\n- Cache drift: covered, see packages/a/src/lib.rs:3\n- flood: capped, npm test passes\n";
     assert!(gaps(json!({"summary": "s"}), Some(report)).is_empty());
+    // A row may keep the backticks and `_` of the plan's cell: both sides are compared without the marks.
+    let marked = "| Risk | Level |\n|---|---|\n| A retry of `start_sync` | high |\n";
+    for row in ["A retry of `start_sync`", "A retry of start_sync"] {
+        let claim = json!({"realityGate": gate,
+            "feasibilityMatrix": {row: "read packages/a/src/lib.rs"}});
+        let input = EvidenceInput {
+            claim: Some(&claim),
+            report: None,
+            plan: Some(marked),
+            exists: &exists,
+        };
+        assert!(evidence_gaps(GATE_VERDICT, &input).is_empty(), "{row}");
+    }
     // Uncited, unscored and uncovered parts are each named.
     let thin = json!({"realityGate": {"mode": "PASS", "repo": "fine packages/a/src/lib.rs"},
         "feasibilityMatrix": {"Cache drift": "should work"}});
