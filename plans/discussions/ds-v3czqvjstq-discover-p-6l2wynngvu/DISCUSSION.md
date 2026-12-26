@@ -226,7 +226,7 @@ Vòng 29 (2026-12-26). Owner thích cơ chế giữ và hỏi có cần skill h�
 Vòng 30 (2026-12-26). Owner: hệ này phải theo hexagon, không gắn chết vào các hệ khác, và thay, thử được thuật toán chọn việc và chia tải (AC32 đến AC34, U16).
 Câu duyệt `q-gzqykttip6` (Q12) được thay bằng Q13.
 
-Còn chờ owner: một câu duyệt cả thiết kế (Q13), gồm D13, D14, D15, U1, U4, U6, U7, U8, U10 đến U16.
+Còn chờ owner: một câu duyệt cả thiết kế (Q13, `q-knecklra7a`), gồm D13, D14, D15, U1, U4, U6, U7, U8, U10 đến U16.
 
 ## 2. Mục tiêu & đề bài
 
@@ -279,6 +279,8 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | U15 | Tạm dừng và bật lại cả hệ hay vài chặng thế nào | hướng rõ (owner, vòng 28); hai mức và phạm vi là đề xuất, chờ duyệt | AC30; F41 |
 | F41 | Các công tắc hôm nay không dùng thay được | đọc spec, config 2026-12-26 | `watcher.enabled` và `fgos daemon stop` tắt theo từng máy, tắt cả phần canh chừng, không chọn được chặng. Máy tắt `fgosd` thì ngừng báo còn sống, nên máy khác có thể giành việc của nó sau 30 phút (suy từ luật presence, chưa chạy thử) |
 | U16 | Thay và thử thuật toán chọn việc, chia tải thế nào | hướng rõ (owner, vòng 30), chờ duyệt: lõi thuần, hai chính sách thay được, thử bằng dữ liệu cũ và chạy bóng. Trả lời luôn U6 (owner muốn tự chỉnh luật chia) | AC32 đến AC34; vòng 12 |
+| F42 | Phần giám sát hôm nay dính bao nhiêu hệ | đếm trong code 2026-12-26 | thư viện `packages/supervision` khai 12 crate fgos khác (`Cargo.toml`); phần nối `apps/fgos/src/wiring/supervision.rs` (11.090 dòng) gọi 27 crate. Nhiều trong số đó phục vụ keeper, watcher, dọn dẹp, không phải việc chia |
+| F43 | Phần quyết định hôm nay đã gần thuần | đọc code | `keeper.rs` chỉ dùng hàm đổi giờ của identity; `pull_order.rs` chỉ dùng `fgos_work_item`, nhưng nhận thẳng kiểu `View`, `Item` của nó. Thư viện gần như không tự đọc file (chỉ `pending.rs`) |
 | F33 | Các clone cùng project dùng chung mã project; các clone trên một máy dùng chung mã máy | đọc spec, code 2026-12-26 | `.fgos/project.json` được git theo dõi nên clone nào cũng đọc cùng mã; mã máy nằm ở mức user (`docs/platform/identity/spec.md`, `docs/platform/event-store/spec.md` 14). Cái phân biệt được hai clone là store id của kho sự kiện (`ds-64l3h22msc` D25) |
 | F34 | Claim, ghim và chỗ trống công bố chỉ ghi tới mức máy, không ghi clone nào | đọc code | `Claim` có `holder`, `host`, `epoch` (`packages/work-item/rust/src/model/item.rs:119`); `refs/fgos/presence/<machine-id>`. Claim thứ hai bị từ chối `held-claimed`, nên không chạy trùng; nhưng keeper của clone kia thấy "máy này đang giữ" mà nhánh và worktree nằm ở clone khác. Chưa chạy thử |
 | F35 | Máy không có clone của project thì không vào danh sách của bộ chia | đọc code, suy luận | presence nằm trên origin của từng project, nên chỉ máy có clone đang chạy mới công bố chỗ. Trên fg-server2 hôm nay thấy một clone của `forgent` trong `~/projects`; fg-server chưa xem |
@@ -520,6 +522,8 @@ chọn `Approve`.
 - 2026-12-26 Vòng 30. Owner: "hệ này phải hexagon để có thể không bị gắn chết vào quá nhiều hệ, đặc biệt có thể thay đổi và thử nghiệm các thuật toán cơ chế
   chia tải và cơ chế chọn việc." Shaper thêm AC32 đến AC34, U16. Hỏi duyệt lại (Q13).
 
+- 2026-12-26 Owner: "trước mắt dò xem hệ này phụ thuộc bao nhiêu hệ khác để còn làm port". Shaper dò code (F42, F43), gom thành bảy cổng ở §6. Tiêu chí không đổi.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -587,6 +591,20 @@ flowchart LR
   C <--> S1[Chính sách chọn việc]
   C <--> S2[Chính sách chọn máy]
 ```
+
+Các hệ bộ chia cần, gom thành bảy cổng (giờ và cấu hình đưa vào như giá trị, không cần cổng):
+
+| Cổng | Cho biết | Hệ phía sau hôm nay |
+|---|---|---|
+| Việc | việc mở, thứ tự giá trị, ghim, gợi ý, phụ thuộc, ai đang giữ | `work-item`; tín hiệu từ `questions` và `observe` |
+| Chặng | việc đang trước chặng nào, chặng kế, chặng cần máy hay người | `workflow`, khai báo của domain |
+| Tải máy | máy nào còn sống, còn bao nhiêu chỗ mỗi loại | `identity` (presence), `run-supervisor` (kho chỗ), `process` (bộ nhớ, ổ đĩa) |
+| Sức của người | đang làm cùng mấy việc, mấy kết quả chờ, ở mọi project | `questions`, danh sách project của `fgosd` |
+| Điều kiện chờ | đã lên main, đã release, tới lượt bước nặng | `git`/`land`, `holder-lock`; nguồn "đã release" chưa có |
+| Sổ | đọc sổ, ghi quyết định, lệnh giữ | `event-store` |
+| Ghế | ai được chạy bộ chia lúc này | cửa claim của `work-item` |
+
+Phần làm theo quyết định (mở phiên, chạy workflow, dừng, báo) không thuộc bộ chia: keeper đọc sổ và gọi các cửa đang có của nó.
 
 - **Lõi không biết hệ nào.** Nó nhận một ảnh chụp cả hệ và trả quyết định; không tự đọc file, Git, đồng hồ hay kho. Hệ bên ngoài đổi thì chỉ sửa cổng của hệ đó.
 - **Hai chính sách thay được:** chọn việc và chọn máy. Bản đầu: thứ tự giá trị đang có, và máy còn nhiều chỗ nhất. Đổi bằng một khoá cấu hình.
