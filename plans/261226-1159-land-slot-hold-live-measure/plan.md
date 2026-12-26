@@ -120,6 +120,7 @@ which would show only as time (AC1's own test covers it); the closing gate and t
 | Criterion 2 let the row close with a non-transaction step named | accepted: the plan is then not done and the row stays open |
 | The Verify command passed with lines missing, and a later run may judge another land | accepted: it checks each line in the report, which holds the saved output |
 | The lead opened a backlog row itself; the standing rule has it ask the secretary | accepted: phase step 5 mails the secretary |
+| On a second reading of the revised text: a command in phase step 4 was split over two lines, and a red Verify there was not explained | accepted: one line in a code block, and the step says so |
 
 ## Risks and rollback
 

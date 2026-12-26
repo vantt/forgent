@@ -26,9 +26,13 @@ Capability: code:test. Implements D1 to D4 of
    the script names holds the same `slotHeldMs` and step names.
 3. Write the report: the date and the machine of the run, the whole output of step 1 in a code block, and one line per
    criterion.
-4. If `steps:` says `NOT transaction steps only`, criterion 2 is not met. Land the report, leave the plan running and the
-   row open, change no code, and raise `fgos supervisor raise --kind coordination-help
-   --ref plan:261226-1159-land-slot-hold-live-measure --reason "a live land names a non-transaction step"`.
+4. If `steps:` says `NOT transaction steps only`, criterion 2 is not met and Verify is red as it should be. Land the
+   report, leave the plan running and the row open, change no code, and raise:
+
+   ```bash
+   fgos supervisor raise --kind coordination-help --ref plan:261226-1159-land-slot-hold-live-measure --reason "a live land names a non-transaction step"
+   ```
+
 5. If only the time misses the bar, the report says `AC1-live: NOT met` and the plan goes on. Mail the secretary for a
    backlog row with the judged land and both spread lines: `fgos mailbox send --to head:secretary-miu "<text>"`.
 6. If the script ends with `no land to judge`, write no report and raise as in step 4 with
