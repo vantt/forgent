@@ -39,6 +39,9 @@ discussion: open
     state: `next` (written only by the seat holder, valid under the seat's epoch), `running` or `paused` (gave up its room; written by
     the machine that holds the claim, valid under the claim's epoch). A machine starts only items of this ledger. "Running table" in the
     criteria means the `running` and `paused` entries.
+  - `next`, `running` and `paused` are views of one ledger, never three lists. Each decision of the allocator reads the whole of it (all
+    items, edges, every machine's load, the owner's places) and covers assign, move, pause and resume together. The allocator writes
+    what should happen; the machine carries it out and writes what did happen.
   - The ledger holds the edges between its items: A waits for B until a named condition that a machine can check (B's result is on
     main, B is released). `dependsOn` stays in the item's record and is read, not copied. An edge never starts an item that has not
     passed triage or still lacks an approval, and never overrides a pin.
@@ -159,6 +162,9 @@ việc đang làm có thể `paused` khi nhường. AC16 đổi, nên câu duy�
 
 Vòng 20 (2026-12-26). Owner: sổ là bối cảnh toàn cục mà cả hệ đang giải quyết; có chỗ trống thì bộ chia chọn việc theo impact lên outcome (triage quyết)
 và tải của máy; việc chưa chạy đổi máy được, việc đã chạy giữ nguyên máy. AC23 viết lại theo đó.
+
+Vòng 21 (2026-12-26). Owner: bộ chia nhìn cả hệ để quyết; next, running, paused chỉ là các góc nhìn của một hệ. Vì vậy tạm dừng và chạy tiếp cũng do bộ
+chia quyết, không phải từng máy tự quyết.
 
 Còn chờ owner: xem bản sửa (U10), rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10.
 
@@ -411,6 +417,9 @@ chọn `Approve`.
   và độ impact trên outcome (do triage quyết) sẽ pick item vào next và assign máy. bộ này cũng nên và có thể đổi máy của những item chưa run. các
   item đã run rồi nên giữ nguyên máy." Shaper tìm F36; sửa AC23, §6.
 
+- 2026-12-26 Vòng 21. Owner: "bộ phân việc nhìn cả hệ để ra quyết định, next/run/pause chỉ là các perspective khác nhau của 1 hệ." Shaper: chuyển quyết định
+  tạm dừng và chạy tiếp về bộ chia; máy chỉ thực hiện và báo lại. Hai điểm của vòng 20 (máy chết, giữ máy theo từng bước) owner chưa trả lời riêng.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -485,6 +494,10 @@ Không phải backlog, cũng không phải một kho mới. Backlog trả lời 
 **Một sổ điều phối.** Giữ các việc đang làm và sắp làm; máy chỉ chạy việc có trong sổ. Mỗi việc một dòng, có máy và trạng thái: `next` (sắp làm, chỉ máy
 giữ ghế ghi), `running` (đang chạy) hoặc `paused` (đã nhường chỗ), do máy đang giữ claim ghi. Claim không nằm ở đây, nó thuộc work-item. Việc
 còn lại nằm ở backlog cho tới khi bộ chia đưa vào sổ. Nhìn vào sổ là thấy cả hệ đang giải quyết gì.
+
+**Một hệ, một quyết định.** `next`, `running`, `paused` là các góc nhìn của cùng một sổ. Mỗi lần chạy, bộ chia đọc cả sổ (việc, cạnh chờ, tải mọi máy, sức của
+owner) rồi quyết cùng lúc: giao việc nào, đổi máy việc nào, tạm dừng việc nào, cho việc nào chạy tiếp. Bộ chia ghi điều nên xảy ra; máy làm rồi ghi điều
+đã xảy ra. Lệch nhau thì lần chạy sau quyết lại từ trạng thái thật.
 
 **Khi có chỗ trống.** Bộ chia hỏi hai câu riêng. Việc nào: việc đứng đầu thứ tự giá trị có sẵn, dựng từ dữ liệu triage (F36). Máy nào: máy còn nhiều
 chỗ nhất cho loại bước đó, sau ghim và gợi ý. Việc `next` đổi máy được khi tải đổi. Việc `running` và `paused` giữ nguyên máy tới hết bước, trừ khi máy
