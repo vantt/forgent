@@ -4,7 +4,7 @@
 mod store_support;
 use fgos_questions::record::Boundary;
 use fgos_questions::store::{LoggedEvent, State};
-use fgos_questions::usecase::{apply_due_defaults, shown_label, shown_options, Which};
+use fgos_questions::usecase::{apply_due_defaults, shown_label, shown_options, ClickRoute, Which};
 use serde_json::{json, Value};
 use store_support::*;
 
@@ -680,20 +680,23 @@ fn the_tool_result_route_records_via_hook_claude_and_refuses_a_non_asker() {
             .filter(|e| e.event_type == "questions.answered")
             .count()
     };
+    let other = Fixed(Ok(head("m-1/other", "head:coder-y")));
     assert_eq!(
-        refused(q.answer_from_tool_result(&id, "A", "m-1/other")).code,
+        refused(wired(&log, &other, &checkout).answer_from_tool_result(&id, "A", ClickRoute::Hook))
+            .code,
         "not-asker"
     );
     assert_eq!(
-        refused(q.answer_from_tool_result(&id, "something typed", "m-1/a")).code,
+        refused(q.answer_from_tool_result(&id, "something typed", ClickRoute::Hook)).code,
         "question-unclear"
     );
     assert_eq!(
-        refused(q.answer_from_tool_result("q-nope", "A", "m-1/a")).code,
+        refused(q.answer_from_tool_result("q-nope", "A", ClickRoute::Hook)).code,
         "question-unknown"
     );
     assert_eq!(written(), 0, "a refused tool result writes nothing");
-    q.answer_from_tool_result(&id, "B", "m-1/a").unwrap();
+    q.answer_from_tool_result(&id, "B", ClickRoute::Hook)
+        .unwrap();
     let answered = log.events.borrow().last().unwrap().payload.clone();
     assert_eq!(
         (
@@ -704,10 +707,27 @@ fn the_tool_result_route_records_via_hook_claude_and_refuses_a_non_asker() {
         (Some("B"), Some("owner"), Some("hook:claude"))
     );
     assert_eq!(
-        refused(q.answer_from_tool_result(&id, "A", "m-1/a")).code,
+        refused(q.answer_from_tool_result(&id, "A", ClickRoute::Hook)).code,
         "question-not-open"
     );
     assert_eq!(written(), 1);
+
+    // A rotation successor holds the asker's head role; its forwarded click is kept as such, with its sender.
+    let id = ask_as(
+        &log,
+        head("m-1/a", "head:coder-x"),
+        &checkout,
+        &input("plan:p"),
+    );
+    let successor = Fixed(Ok(head("m-1/b", "head:coder-x")));
+    wired(&log, &successor, &checkout)
+        .answer_from_tool_result(&id, "A", ClickRoute::Forwarded { checked: true })
+        .unwrap();
+    let answered = log.events.borrow().last().unwrap().payload.clone();
+    assert_eq!(
+        (answered["via"].as_str(), answered["writer"].as_str()),
+        (Some("hook:claude-forwarded"), Some("m-1/b"))
+    );
 }
 
 #[test]

@@ -4617,6 +4617,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "questions answer",
             "questions ask",
             "questions cancel",
+            "questions click",
             "release check",
             "release run",
             "request result",
