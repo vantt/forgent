@@ -28,12 +28,12 @@ const REPO = path.resolve(here, '../..');
 const REPORT = [
   '# Report',
   'The request is clear enough to plan from; no decision is open.',
-  '- still needed: yes plans/p/plan.md',
+  '- still needed: yes plans/260101-0000-p/plan.md',
   '- still true: yes git status',
-  '- Mode fit: PASS plans/p/plan.md',
+  '- Mode fit: PASS plans/260101-0000-p/plan.md',
   '- Repo fit: PASS git status',
-  '- Assumptions: PASS plans/p/plan.md',
-  '- Smaller path: PASS plans/p/plan.md',
+  '- Assumptions: PASS plans/260101-0000-p/plan.md',
+  '- Smaller path: PASS plans/260101-0000-p/plan.md',
   '- Proof surface: PASS node --version',
   '- Impact-analysis posture: PASS fgos dispatch decide',
 ].join('\\n');
@@ -52,7 +52,7 @@ function setup() {
   cfg.runner.capabilities['code:implement'].verify = 'node --version';
   writeProjectConfig(tmp, cfg);
   fs.cpSync(path.join(REPO, 'domains', 'coding'), path.join(tmp, 'domains', 'coding'), { recursive: true });
-  for (const [file, text] of Object.entries({ 'src/a.mjs': 'export const a = 1;\n', 'docs/note.md': '# note\n', 'plans/p/plan.md': '---\ntitle: P\nstatus: draft\n---\n# plan\n' })) {
+  for (const [file, text] of Object.entries({ 'src/a.mjs': 'export const a = 1;\n', 'docs/note.md': '# note\n', 'plans/260101-0000-p/plan.md': '---\ntitle: P\nstatus: draft\n---\n# plan\n' })) {
     fs.mkdirSync(path.dirname(path.join(tmp, file)), { recursive: true });
     fs.writeFileSync(path.join(tmp, file), text);
   }
@@ -77,7 +77,7 @@ test('the proposal writes nothing, and the lines it generates are accepted by th
   }));
   const before = fs.readdirSync(tmp).sort();
 
-  const proposed = fgos(tmp, ['workflow', 'propose', '--slices', slices, '--plan', 'plans/p/plan.md', '--worktree', worktree, '--json']);
+  const proposed = fgos(tmp, ['workflow', 'propose', '--slices', slices, '--plan', 'plans/260101-0000-p/plan.md', '--worktree', worktree, '--json']);
   assert.equal(proposed.status, 0, proposed.stderr || proposed.stdout);
   const proposal = JSON.parse(proposed.stdout).data;
   assert.equal(proposal.ok, true, JSON.stringify(proposal.refusals));
@@ -85,7 +85,7 @@ test('the proposal writes nothing, and the lines it generates are accepted by th
   assert.deepEqual(fs.readdirSync(tmp).sort(), before, 'proposing wrote nothing to the checkout');
 
   // The same answer as readable text, with the question first and the exit code saying it is fine.
-  const text = fgos(tmp, ['workflow', 'propose', '--slices', slices, '--plan', 'plans/p/plan.md', '--worktree', worktree]);
+  const text = fgos(tmp, ['workflow', 'propose', '--slices', slices, '--plan', 'plans/260101-0000-p/plan.md', '--worktree', worktree]);
   assert.equal(text.status, 0);
   assert.match(text.stdout, /1\. Việc đang xảy ra:/);
   assert.match(text.stdout, /fgos workflow start coding\/deliver/);
@@ -132,7 +132,7 @@ test('propose refuses by name and exits non-zero, with the reason in the answer'
   const tmp = setup();
   const slices = path.join(tmp, 'slices.json');
   fs.writeFileSync(slices, JSON.stringify({ slices: [{ id: 'all', objective: 'Everything', writes: ['.'], verify: 'node --version' }] }));
-  const refused = fgos(tmp, ['workflow', 'propose', '--slices', slices, '--plan', 'plans/p/plan.md', '--json']);
+  const refused = fgos(tmp, ['workflow', 'propose', '--slices', slices, '--plan', 'plans/260101-0000-p/plan.md', '--json']);
   assert.notEqual(refused.status, 0);
   const proposal = JSON.parse(refused.stdout).data;
   assert.equal(proposal.ok, false);

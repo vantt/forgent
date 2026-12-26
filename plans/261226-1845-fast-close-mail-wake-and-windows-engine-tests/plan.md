@@ -26,3 +26,9 @@ Both rows are delivered already; this plan records the evidence and closes them.
 ## Non-goals
 
 - The other failing Windows test of that run, `a_stale_record_with_a_reused_holder_pid_is_empty_at_once`.
+
+## Phases
+
+| id | title | depends-on | footprint | wave | status |
+|---|---|---|---|---|---|
+| 1 | [Record the evidence and close the rows](plan.md) | - | `plans/261226-1845-fast-close-mail-wake-and-windows-engine-tests/**` | 1 | done |
