@@ -142,6 +142,11 @@ pub fn maintain(
         Err(e) => return failed(e),
     };
     outcome.error = seal_due(cwd, state_root, &facts, timers, policy).map(|e| describe(&e));
+    if policy.end {
+        if let Err(e) = store.retain() {
+            outcome.error.get_or_insert(describe(&e));
+        }
+    }
     if policy.end && !policy.dispatched {
         let last = facts
             .last_attempt

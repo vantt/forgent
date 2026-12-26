@@ -39,6 +39,7 @@ pub fn seconds(ts: &str) -> Option<u64> {
     let day = match &ts[..10] {
         "2026-01-01" => 1_767_225_600,
         "2026-02-28" => 1_772_236_800,
+        "2026-10-18" => 1_792_281_600,
         other => panic!("no day {other}"),
     };
     let part = |at: usize| ts[at..at + 2].parse::<u64>().ok();

@@ -5,6 +5,7 @@ use fgos_store_core::{
     error::ErrorCode,
     ports::durable::{Batch, DurablePlace},
 };
+use fgos_store_git::EventRefs;
 use support::{git, World};
 
 fn batch(writer: String, events: Vec<fgos_store_core::envelope::Envelope>) -> Batch {
@@ -198,4 +199,35 @@ fn a_ref_that_moved_back_is_named_and_holds_only_what_it_has() {
     let learnt = reader.refresh().unwrap();
     assert_eq!(learnt.refused[0].code, ErrorCode::StoreMirrorRewound);
     assert_eq!(learnt.held.get(&a), Some(&1));
+}
+
+#[test]
+fn a_copy_that_cannot_be_verified_is_skipped_by_name_unless_it_is_this_machines() {
+    let world = World::new();
+    let owner = world.clone("a", "machine-aa", 'a');
+    let one = writer('a', "project");
+    owner
+        .place()
+        .take(&[batch(one, vec![event('a', "project", 1, &[], "1")])])
+        .unwrap();
+    let reader = world.clone("reader", "machine-cc", 'c');
+    reader.place().refresh().unwrap();
+    // The commit's own header names machine-aa, so under another machine's name it proves nothing.
+    let tip = git(
+        &reader.root,
+        &["rev-parse", "refs/fgos/remotes/origin/events/machine-aa"],
+    );
+    let wrong = "refs/fgos/remotes/origin/events/machine-zz";
+    git(&reader.root, &["update-ref", wrong, &tip]);
+    let (driver, repo) = reader.open_repo();
+
+    let advance = EventRefs::default()
+        .advance(&driver, &repo, "machine-cc")
+        .unwrap();
+    assert_eq!(advance.added.len(), 1);
+    let skipped: Vec<_> = advance.skipped.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(skipped, [wrong]);
+
+    let own = EventRefs::default().advance(&driver, &repo, "machine-zz");
+    assert_eq!(own.err().unwrap().code, ErrorCode::StoreRefTampered);
 }

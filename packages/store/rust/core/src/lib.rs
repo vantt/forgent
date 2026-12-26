@@ -13,6 +13,7 @@ pub mod error;
 pub mod floor;
 pub mod ids;
 pub mod ledger;
+pub mod lost;
 pub mod memory;
 pub mod order;
 pub mod pace;

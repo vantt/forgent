@@ -131,21 +131,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_consumer_the_old_store_registers_is_declared_to_the_new_one() {
-        let manifest: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../packages/store/contracts/consumers.v1.json"
-        ))
-        .unwrap();
-        assert_eq!(
-            manifest["consumers"].as_array().unwrap().len(),
-            DECLARATIONS.len()
-        );
-        let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for consumer in manifest["consumers"].as_array().unwrap() {
-            let file = consumer["contractFile"].as_str().unwrap();
-            let text = std::fs::read_to_string(repository.join(file)).unwrap();
-            assert!(DECLARATIONS.contains(&text.as_str()), "{file}");
-        }
+    fn the_declarations_of_every_component_load_together() {
         setup().unwrap();
     }
 }

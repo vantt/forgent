@@ -1,8 +1,8 @@
 mod support;
 
-use fgos_store::envelope::Seal;
 use fgos_store_core::error::ErrorCode;
-use fgos_store_git::legacy::LegacyDoor;
+use fgos_store_git::legacy::{order, parse_file, LegacyDoor};
+use fgos_store_git::Seal;
 use std::{fs, path::Path};
 use support::{git, World};
 
@@ -52,7 +52,7 @@ fn legacy_history_is_read_only_through_its_door_and_only_as_the_fence_pins_it() 
     git(&clone.root, &["read-tree", "--empty"]);
     let fence = serde_json::json!({
         "legacyRefOid": sealed,
-        "sealDigest": seal.digest().unwrap(),
+        "sealDigest": fgos_store_core::envelope::sha256(&seal.canonical_line().unwrap()),
         "fromCommit": source,
     })
     .to_string();
@@ -69,4 +69,67 @@ fn legacy_history_is_read_only_through_its_door_and_only_as_the_fence_pins_it() 
         door.read().unwrap_err().code,
         ErrorCode::StoreLegacyMismatch
     );
+}
+
+fn order_vectors() -> serde_json::Value {
+    serde_json::from_str(include_str!(
+        "../../../contracts/vectors/legacy-order.v1.json"
+    ))
+    .unwrap()
+}
+
+#[test]
+fn history_is_ordered_and_named_by_its_source_as_the_frozen_vectors_say() {
+    let vectors = order_vectors();
+    let mut events = vec![];
+    for file in vectors["files"].as_array().unwrap() {
+        let lines: Vec<_> = file["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        let raw = lines.join("\n") + "\n";
+        events.extend(parse_file(file["file"].as_str().unwrap(), &raw).unwrap());
+    }
+    let ordered = order(events);
+    assert_eq!(ordered.len(), vectors["expected"].as_array().unwrap().len());
+    for (actual, expected) in ordered.iter().zip(vectors["expected"].as_array().unwrap()) {
+        assert_eq!(actual.event, expected["event"]);
+        assert_eq!(actual.raw, expected["raw"]);
+        assert_eq!(actual.provenance.file, expected["file"]);
+        assert_eq!(actual.provenance.line as u64, expected["line"]);
+    }
+}
+
+#[test]
+fn a_history_line_is_accepted_only_whole_and_with_the_hash_it_names() {
+    let refused = |raw: &str| {
+        assert_eq!(
+            parse_file("history", raw).err().unwrap().code,
+            ErrorCode::StoreIntegrity,
+            "{raw}"
+        );
+    };
+    for raw in order_vectors()["invalidHashLines"].as_array().unwrap() {
+        refused(raw.as_str().unwrap());
+    }
+    for raw in [
+        r#"{"ts":"x","h":""}"#,
+        r#"{"ts":"x","seq":null}"#,
+        r#"{"ts":"x","seq":1.5}"#,
+        "{\"ts\":\"x\"}\r\n",
+    ] {
+        assert_eq!(parse_file("history", raw).unwrap().len(), 1);
+    }
+    for raw in [
+        "{\n",
+        "\n",
+        "[]",
+        r#"{"ts":5}"#,
+        r#"{"ts":"x","seq":"5"}"#,
+        r#"{"ts":"\ud800"}"#,
+    ] {
+        refused(raw);
+    }
 }

@@ -102,8 +102,8 @@ crate; a test of the host pins these ids to the value model's. A kind without a 
 ## 6. The decision record
 
 Event types `choice.answered` and `choice.settled`, domain `choice`, scope `project`, `sealOnWrite: false`,
-registered by the consumer `choice` of `packages/store/contracts/consumers.v1.json` with contract
-`packages/choice/contracts/event-streams.v1.json`, on the `project` stream. `project` scope because the trust
+declared by the consumer `choice` in
+`packages/choice/contracts/event-streams.v1.json`, which the program hands to the store, on the `project` stream. `project` scope because the trust
 measurement reads every machine's records. The decision id is `<origin>:<seq>` of the answered event, minted by the
 store.
 

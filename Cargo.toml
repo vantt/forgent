@@ -10,7 +10,6 @@ members = [
     "packages/store/rust/git",
     "packages/store/rust/open",
     "packages/store/rust/model",
-    "packages/store/rust/store",
     "packages/durable-file/rust",
     "apps/fgos",
     "apps/fgctl",

@@ -789,6 +789,7 @@ dependencies = [
 name = "fgos-distribution"
 version = "0.2.0"
 dependencies = [
+ "fgos-canonical-json",
  "fgos-config",
  "fgos-durable-file",
  "fgos-fgosd",
@@ -1069,7 +1070,7 @@ dependencies = [
  "fgos-run-result",
  "fgos-run-supervisor",
  "fgos-session-host",
- "fgos-store",
+ "fgos-store-git",
  "fgos-write-scope",
  "fgos-yaml-doc",
  "libc",
@@ -1231,28 +1232,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fgos-store"
-version = "0.2.0"
-dependencies = [
- "fgos-canonical-json",
- "fgos-config",
- "fgos-distribution",
- "fgos-durable-file",
- "fgos-git",
- "fgos-holder-lock",
- "fgos-identity",
- "fgos-process",
- "fgos-secrets",
- "fgos-store-core",
- "libc",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "fgos-store-core"
 version = "0.2.0"
 dependencies = [
@@ -1274,7 +1253,6 @@ dependencies = [
  "fgos-git",
  "fgos-holder-lock",
  "fgos-process",
- "fgos-store",
  "fgos-store-core",
  "serde",
  "serde_json",
@@ -1306,7 +1284,6 @@ dependencies = [
  "fgos-message-bus",
  "fgos-process",
  "fgos-secrets",
- "fgos-store",
  "fgos-store-core",
  "fgos-store-git",
  "fgos-store-sqlite",

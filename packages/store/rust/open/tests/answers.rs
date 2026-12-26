@@ -55,6 +55,22 @@ fn status_answers_every_key_the_older_status_had() {
 }
 
 #[test]
+fn status_names_an_orphan_branch_ref_and_a_peer_mirror_it_cannot_use() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    let head = track(&dir, "seed.txt", "seed\n");
+    let gone = "refs/fgos/branch-events/machine-a/gone";
+    let peer = "refs/fgos/remotes/origin/events/machine-b";
+    git(&dir, &["update-ref", gone, &head]);
+    git(&dir, &["update-ref", peer, &head]);
+    let status = store.status("origin").unwrap();
+    assert_eq!(status["orphanBranches"], serde_json::json!(["branch:gone"]));
+    assert_eq!(status["skippedMirrors"][0]["refName"], peer);
+}
+
+#[test]
 fn an_export_writes_what_is_beyond_the_cursor_into_a_new_directory() {
     let world = World::new();
     let dir = world.clone("a", "machine-a");

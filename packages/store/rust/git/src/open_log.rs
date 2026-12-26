@@ -96,3 +96,39 @@ pub fn batch(events: &[Envelope]) -> Result<Vec<u8>, Error> {
     bytes.extend(marker.canonical_line()?);
     Ok(bytes)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{batch, committed, whole};
+    use fgos_store_core::{conformance::event, envelope::Envelope};
+
+    fn run(from: u64, count: u64) -> Vec<Envelope> {
+        (from..from + count)
+            .map(|n| event('a', "project", n, &[], "x"))
+            .collect()
+    }
+
+    #[test]
+    fn a_batch_cut_at_any_byte_was_never_written() {
+        for base in [Vec::new(), batch(&run(1, 1)).unwrap()] {
+            let held = usize::from(!base.is_empty());
+            let next = batch(&run(held as u64 + 1, 3)).unwrap();
+            for end in 0..next.len() {
+                let log = [base.as_slice(), &next[..end]].concat();
+                assert_eq!(committed(&log).unwrap().len(), held, "cut at {end}");
+                assert_eq!(whole(&log).is_ok(), end == 0, "cut at {end}");
+            }
+            let log = [base.as_slice(), &next].concat();
+            assert_eq!(whole(&log).unwrap().len(), held + 3);
+        }
+    }
+
+    #[test]
+    fn a_marker_that_does_not_fit_its_lines_is_damage() {
+        let good = batch(&run(1, 3)).unwrap();
+        let mut other_bytes = good.clone();
+        let at = other_bytes.windows(3).position(|w| w == b"\"x\"").unwrap();
+        other_bytes[at + 1] = b'y';
+        assert!(committed(&other_bytes).is_err());
+    }
+}

@@ -15,7 +15,7 @@
 //!   e3_fixture compacted <state-root> <repo> <count> <writer>
 use fgos_git::wal::{self, Begin, FileSystem, Intent, OperationKind, Phase, Tip};
 use fgos_git::*;
-use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
+use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Wait, DEFAULT_KILL_WAIT_MS};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -118,9 +118,7 @@ fn scan(common: &Path, repeats: usize) {
 
 /// The event-seal resource exactly as the addon's `GitPublication` resolves it.
 fn seal(repo: &RepoHandle) -> (Handle, PathBuf) {
-    let layout = fgos_store::layout::Layout::from_common_dir(Some(repo.common_dir()))
-        .unwrap_or_else(|e| die(e));
-    let resource = Resource::new("event-seal", layout.seal_lock());
+    let resource = fgos_store_git::publication_lock(repo.common_dir());
     match acquire(&resource, Mode::Ex, Wait::Ms(5000), DEFAULT_KILL_WAIT_MS) {
         Acquire::Acquired(handle) => (handle, resource.path),
         other => die(format!("seal unavailable: {other:?}")),
@@ -203,7 +201,7 @@ fn interrupted(state: &Path, root: &Path, count: usize, writer: &str) {
                 &repo,
                 &mut handle,
                 &path,
-                fgos_store::refs::FAMILIES,
+                fgos_store_git::FAMILIES,
                 reference.clone(),
                 writer,
             )
@@ -218,7 +216,7 @@ fn interrupted(state: &Path, root: &Path, count: usize, writer: &str) {
             &repo,
             &mut handle,
             &path,
-            fgos_store::refs::FAMILIES,
+            fgos_store_git::FAMILIES,
             reference.clone(),
             writer,
         )
@@ -254,7 +252,7 @@ fn port_timing(state: &Path, root: &Path, samples: usize, writer: &str) {
         &repo,
         &mut handle,
         &path,
-        fgos_store::refs::FAMILIES,
+        fgos_store_git::FAMILIES,
         reference.clone(),
         writer,
     )
@@ -326,7 +324,7 @@ fn compacted(state: &Path, root: &Path, count: usize, writer: &str) {
         &repo,
         &mut handle,
         &path,
-        fgos_store::refs::FAMILIES,
+        fgos_store_git::FAMILIES,
         reference.clone(),
         writer,
     )

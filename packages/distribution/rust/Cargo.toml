@@ -27,6 +27,7 @@ flate2 = "1.0"
 unicode-normalization = "0.1"
 
 [dev-dependencies]
+fgos-canonical-json = { path = "../../canonical-json/rust" }
 fgos-process = { path = "../../process/rust", features = ["test-support"] }
 
 [target.'cfg(unix)'.dependencies]

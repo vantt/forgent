@@ -252,7 +252,7 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
 
 ## 9. Stream and projection
 
-- Store consumer `human-gate` (`packages/store/contracts/consumers.v1.json`), project scope, sealed on
+- Store consumer `human-gate` (`packages/human-gate/contracts/human-gate-event-streams.v1.json`), project scope, sealed on
   write, no Node cache. The door is the only writer of its two types: `human-gate.asked {askId, subject, frame,
   approveOption, askedAt}` and `human-gate.auto {subject, frame, reasons, at}`. The question and its answer live once,
   in the owner-question store; the door never copies them.

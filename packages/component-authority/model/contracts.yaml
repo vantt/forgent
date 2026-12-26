@@ -669,16 +669,6 @@
   evidence:
     - packages/store/contracts/vectors/**
   status: live
-- id: store/consumers.v1
-  canonical: store/consumers.v1
-  aliases: []
-  meaning: Machine-readable contract file consumers.v1.json owned under packages/store/contracts/. Provider store via package.
-  provider: store
-  consumers: []
-  path: packages/store/contracts/consumers.v1.json
-  evidence:
-    - packages/store/contracts/vectors/**
-  status: live
 - id: store/envelope.v4.schema
   canonical: store/envelope.v4.schema
   aliases: []
@@ -1919,8 +1909,7 @@
   aliases: []
   meaning: Machine-readable contract file human-gate-event-streams.v1.json owned under packages/human-gate/contracts/.
   provider: human-gate
-  consumers:
-    - store
+  consumers: []
   path: packages/human-gate/contracts/human-gate-event-streams.v1.json
   evidence: []
   status: live

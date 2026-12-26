@@ -35,6 +35,7 @@ use std::{
 use walk::Events;
 
 pub use local::{ahead_behind, descends, local_high, publication_busy, tips, Closed, Closing};
+pub use record::Seal;
 pub use refs::{local_ref, local_tip, Advance, EventRefs, SkippedRef};
 
 /// The refs this adapter writes: one per machine below this prefix.
@@ -42,7 +43,7 @@ pub const EVENT_REF_PREFIX: &str = "refs/fgos/events/";
 
 /// The ref families a fetch and a push of this adapter touch, each published holding the lock of
 /// [`publication_lock`].
-const FAMILIES: &[RefFamily] = &[
+pub const FAMILIES: &[RefFamily] = &[
     RefFamily {
         published: true,
         ..RefFamily::local(EVENT_REF_PREFIX, PUBLICATION_LOCK)

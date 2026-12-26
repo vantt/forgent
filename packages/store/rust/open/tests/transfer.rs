@@ -89,16 +89,94 @@ fn a_sync_publishes_to_the_origin_and_another_clone_takes_it_in() {
     assert_eq!(record.last_push.unwrap().error, None);
     assert_eq!(record.tips.len(), 1);
     assert_eq!(first.lifecycle().unwrap().holders[0].durable_place, 1);
-    // The older release reads the same file.
-    fgos_store::sync::sync_status(
-        &fgos_store::layout::Layout::from_common_dir(Some(&a.join(".git"))).unwrap(),
-    )
-    .unwrap();
+    // The older release reads the same file and refuses a field it does not know.
+    let file = Layout::new(&a.join(".git")).unwrap().root.join("sync.json");
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let mut keys_written: Vec<&str> = kept
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys_written.sort_unstable();
+    assert_eq!(
+        keys_written,
+        [
+            "error",
+            "lastFetch",
+            "lastPush",
+            "positions",
+            "remote",
+            "time",
+            "tips",
+            "unpublishedSince",
+            "v",
+            "warnings"
+        ]
+    );
 
     let mut second = write_to(&b);
     assert!(sync(&mut second).mirrors_changed);
     assert_eq!(keys(&mut second), ["one"]);
     assert!(!sync(&mut second).mirrors_changed);
+}
+
+#[test]
+fn a_sync_the_origin_does_not_take_is_recorded_and_the_next_one_publishes() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    sync(&mut store);
+    let published = |store: &fgos_store_open::OpenStore| {
+        let record = store.sync_record().unwrap();
+        (record.error, record.unpublished_since)
+    };
+
+    let away = world.root.join("away.git");
+    fs::rename(&world.remote, &away).unwrap();
+    append(&mut store, "two");
+    assert!(store.sync(SYNC).is_err());
+    let (error, since) = published(&store);
+    assert!(error.is_some() && since.is_some());
+    append(&mut store, "three");
+    assert_eq!(keys(&mut store), ["one", "two", "three"]);
+    fs::rename(&away, &world.remote).unwrap();
+
+    // The origin answers a fetch and refuses the push.
+    let before = refs(&world.remote, OWN_REF);
+    git(
+        &world.remote,
+        &["config", "receive.hideRefs", "refs/fgos/events/"],
+    );
+    assert!(store.sync(SYNC).is_err());
+    assert!(published(&store).0.is_some());
+    git(&world.remote, &["config", "--unset", "receive.hideRefs"]);
+    assert_eq!(refs(&world.remote, OWN_REF), before);
+
+    sync(&mut store);
+    assert_eq!(published(&store), (None, None));
+    assert_eq!(refs(&world.remote, OWN_REF), refs(&dir, OWN_REF));
+}
+
+#[test]
+fn a_sync_record_of_another_shape_is_refused() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    sync(&mut store);
+    let file = Layout::new(&dir.join(".git"))
+        .unwrap()
+        .root
+        .join("sync.json");
+    let good: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    for (field, value) in [("unexpected", true.into()), ("v", 2.into())] {
+        let mut changed = good.clone();
+        changed[field] = value;
+        fs::write(&file, serde_json::to_vec(&changed).unwrap()).unwrap();
+        assert!(store.sync_record().is_err(), "{field}");
+    }
 }
 
 #[test]

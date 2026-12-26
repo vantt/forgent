@@ -7,42 +7,22 @@ import '../helpers/process-tmp-root.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { addon, convertStore, installFetchMapping, storeOf } from './phase07-fixture.mjs';
-import { stateRootFromEnv } from '../../scripts/lib/host-bin.mjs';
-import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
+import { fixture } from './host-fixture.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
 
-const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
-const registryFiles = JSON.parse(fs.readFileSync(path.join(repoRoot, 'packages/store/contracts/consumers.v1.json'), 'utf8'))
-  .consumers.map((entry) => path.join(repoRoot, entry.contractFile));
-
+/** A project with a Store holding one event, and the directory its fault log is kept in. */
 function workRepo(t) {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-triggers-'));
-  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
-  const repo = path.join(temp, 'repo');
-  const dir = initializeWorkRepository(repo);
-  execFileSync('git', ['init', '--bare', '-q', path.join(temp, 'remote')]);
-  execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', path.join(temp, 'remote')]);
-  const stateRoot = stateRootFromEnv();
-  installFetchMapping({ repo, stateRoot });
-  const resolved = addon.resolveStore(repo, stateRoot, repo, false);
-  const store = storeOf(addon.openStore(resolved, resolved.machineId, registryFiles, 'origin'));
-  return { repo, dir, stateRoot, store };
+  const f = fixture(t, { remote: true });
+  f.write();
+  return { ...f, dir: path.join(f.repo, '.fgos') };
 }
-const addAt = (store, ageSec) => store.append('project', [{
-  eventType: 'work.add', schemaVersion: 1, payload: { id: `item-${ageSec}` }, ts: new Date(Date.now() - ageSec * 1000).toISOString(),
-}]);
 
 /** The fault records of a project's invocation-fault log, oldest first. */
 function faultRecords(dir) {
   const file = path.join(dir, 'logs', 'invocation-faults.jsonl');
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
 }
-const HOST = process.env.FGOS_HOST_BIN;
 /** A database that is no database makes every seal and sync refuse. */
 const refuseSeals = (repo) => {
   const database = path.join(repo, '.git/fgos/events/store.db');
@@ -51,31 +31,23 @@ const refuseSeals = (repo) => {
 };
 
 test('a detached seal or sync child that fails leaves a record and exits non-zero', { skip: macosGap('git-wal') }, (t) => {
-  const { repo, dir, stateRoot, store } = workRepo(t);
-  addAt(store, 3600);
-  convertStore({ repo, stateRoot });
-  refuseSeals(repo);
-  const env = { ...process.env }; delete env.FGOS_DISPATCH_DEPTH;
+  const f = workRepo(t);
+  refuseSeals(f.repo);
   for (const args of [['events', 'seal', '--stream', 'project'], ['events', 'sync', '--opportunistic']]) {
-    const result = spawnSync(HOST, [...args, '--dir', repo], { cwd: repo, encoding: 'utf8', env });
-    assert.notEqual(result.status, 0, `${args.join(' ')} fails on a damaged database`);
+    assert.notEqual(f.run([...args, '--dir', f.repo]).status, 0, `${args.join(' ')} fails on a damaged database`);
   }
-  const faults = faultRecords(dir).filter((record) => record.faultClass === 'store-child');
+  const faults = faultRecords(f.dir).filter((record) => record.faultClass === 'store-child');
   assert.deepEqual(faults.map((record) => record.argv.slice(0, 2)), [['events', 'seal'], ['events', 'sync']]);
   for (const record of faults) assert.match(record.message, /store-integrity/);
 });
 
 test('the same detached child failing again within the interval leaves no second record', { skip: macosGap('git-wal') }, (t) => {
-  const { repo, dir, stateRoot, store } = workRepo(t);
-  addAt(store, 3600);
-  convertStore({ repo, stateRoot });
-  refuseSeals(repo);
-  const env = { ...process.env }; delete env.FGOS_DISPATCH_DEPTH;
-  const args = ['events', 'seal', '--stream', 'project', '--dir', repo];
+  const f = workRepo(t);
+  refuseSeals(f.repo);
   for (let run = 0; run < 3; run += 1) {
-    const result = spawnSync(HOST, args, { cwd: repo, encoding: 'utf8', env });
+    const result = f.run(['events', 'seal', '--stream', 'project', '--dir', f.repo]);
     assert.notEqual(result.status, 0, 'every run still fails; only the record is throttled');
   }
-  const faults = faultRecords(dir).filter((record) => record.faultClass === 'store-child');
+  const faults = faultRecords(f.dir).filter((record) => record.faultClass === 'store-child');
   assert.equal(faults.length, 1, 'three identical failures inside one interval write one record');
 });

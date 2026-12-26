@@ -151,3 +151,76 @@ impl Seal {
         Ok(seal)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{BatchCommit, Seal};
+    use fgos_store_core::envelope::{sha256, Envelope};
+    use serde_json::{json, Value};
+
+    #[test]
+    fn record_bytes_and_digests_match_the_shared_vectors() {
+        let records: Value =
+            serde_json::from_str(include_str!("../../../contracts/vectors/records.v1.json"))
+                .unwrap();
+        for record in records.as_array().unwrap() {
+            let input = record["input"].clone();
+            let bytes = if input["kind"] == "batch-commit" {
+                let marker: BatchCommit = serde_json::from_value(input).unwrap();
+                marker.canonical_line().unwrap()
+            } else {
+                let seal: Seal = serde_json::from_value(input).unwrap();
+                seal.canonical_line().unwrap()
+            };
+            assert_eq!(bytes, record["canonical"].as_str().unwrap().as_bytes());
+            assert_eq!(sha256(&bytes), record["sha256"]);
+        }
+    }
+
+    #[test]
+    fn a_marker_is_no_event_and_counts_what_it_closes() {
+        let marker = BatchCommit {
+            v: 4,
+            kind: "batch-commit".into(),
+            origin: "0123456789abcdef0123456789abcdef".into(),
+            stream: "project".into(),
+            first_seq: 1,
+            last_seq: 2,
+            count: 2,
+            sha256: sha256(b"events\n"),
+        };
+        let bytes = marker.canonical_line().unwrap();
+        assert!(Envelope::parse(&bytes).is_err());
+        assert!(serde_json::from_slice::<Value>(&bytes).unwrap()["h"].is_null());
+        for broken in [
+            BatchCommit {
+                count: 1,
+                ..marker.clone()
+            },
+            BatchCommit {
+                origin: "origin".into(),
+                ..marker
+            },
+        ] {
+            assert!(broken.validate().is_err());
+        }
+    }
+
+    #[test]
+    fn a_malformed_commit_header_is_refused() {
+        let origin = "0123456789abcdef0123456789abcdef";
+        let parents = ["a".repeat(40), "b".repeat(40)];
+        for value in [
+            json!({"v":2,"kind":"merge","machineId":"machine","parents":parents}),
+            json!({"v":1,"kind":"merge","machineId":"BAD","parents":parents}),
+            json!({"v":1,"kind":"merge","machineId":"machine","parents":["a","a"]}),
+            json!({"kind":"legacy","fromCommit":"","treeOfFgosEvents":"b"}),
+            json!({"kind":"legacy","fromCommit":"A".repeat(40),"treeOfFgosEvents":"b".repeat(40)}),
+            json!({"v":1,"kind":"seal","machineId":"machine","origin":origin,"stream":"local","scope":"project","firstSeq":1,"lastSeq":2,"count":1,"sha256":sha256(b"bytes")}),
+        ] {
+            let seal: Seal = serde_json::from_value(value.clone()).unwrap();
+            assert!(seal.canonical_line().is_err(), "{value}");
+        }
+        assert!(serde_json::from_value::<Seal>(json!({"kind":"batch-commit"})).is_err());
+    }
+}

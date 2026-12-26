@@ -128,8 +128,6 @@ fn a_converted_clone_reads_what_it_held_and_goes_on_numbering() {
         .find(|e| e.payload["key"] == "new")
         .unwrap();
     assert_eq!((last.origin, last.seq), (old_id, 5));
-    assert!(!older::opens(&dir));
-    assert!(older::append_to(&dir, LEDGER, "late").is_err());
     assert!(convert_clone(&dir).contains("AlreadyConverted"));
 }
 
@@ -240,7 +238,7 @@ fn a_writer_that_never_pauses_loses_nothing_to_a_conversion() {
                 slowest = slowest.max(started.elapsed());
                 match answer {
                     Ok(()) => acknowledged.push(key),
-                    Err(error) => return (acknowledged, slowest, error.to_string()),
+                    Err(error) => return (acknowledged, slowest, error),
                 }
             }
         })

@@ -28,7 +28,7 @@ pub const CLONES: usize = 3;
 pub const A: usize = 0;
 pub const B: usize = 1;
 pub const C: usize = 2;
-const LEDGER: &str = "project:supervision";
+const LEDGER: &str = "project:sample";
 
 pub fn ledger() -> LedgerId {
     LedgerId::parse(LEDGER).expect("a valid id")

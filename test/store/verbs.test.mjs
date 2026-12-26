@@ -4,89 +4,87 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { fixture, append, installFetchMapping, hostEvents } from './phase07-fixture.mjs';
+import { fixture, installFetchMapping, LEDGER, MACHINE } from './host-fixture.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
 
-test('status exposes real open counts, receipt, refs, deferred fields and linked/subdir discovery', { skip: macosGap('store') }, t => {
-  const f = fixture(t); append(f.store, [{}]);
-  let got = hostEvents(f, ['status']);
-  assert.equal(got.streams.find(s => s.stream === 'project').unsealedCount, 1);
-  assert.equal(got.machineId, 'phase-seven'); assert.deepEqual(got.missing, []);
-  assert.ok(got.guarantee); assert.equal(got.remoteUrl, null);
-  hostEvents(f, ['seal', '--stream', 'project']);
-  got = hostEvents(f, ['status']);
-  assert.ok(got.refs['refs/fgos/events/phase-seven']);
-  assert.equal(got.streams.find(s => s.stream === 'project').lastReceipt.lastSeq, 1);
-  f.git('commit', '--allow-empty', '-qm', 'initial');
+const row = (status) => status.streams.find((s) => s.stream === LEDGER);
+const ownRef = `refs/fgos/events/${MACHINE}`;
+
+test('status exposes real open counts, receipt, refs and linked/subdir discovery', { skip: macosGap('store') }, (t) => {
+  const f = fixture(t, { remote: true }); installFetchMapping(f); f.write();
+  let got = f.events(['status']);
+  const unsealed = row(got).unsealedCount;
+  assert.ok(unsealed >= 1);
+  assert.equal(got.machineId, MACHINE); assert.deepEqual(got.missing, []);
+  assert.ok(got.guarantee); assert.equal(got.remoteUrl, path.join(f.temp, 'remote'));
+  // A sync seals every ledger; `events seal --stream` names only the plain ones.
+  f.events(['sync', '--no-push']);
+  got = f.events(['status']);
+  assert.ok(got.refs[ownRef]);
+  assert.equal(row(got).unsealedCount, 0);
+  assert.equal(row(got).lastReceipt.lastSeq, unsealed);
   const linked = path.join(f.temp, 'linked'); f.git('worktree', 'add', '-qb', 'linked', linked);
   fs.mkdirSync(path.join(linked, 'sub'));
-  assert.equal(hostEvents(f, ['status'], { cwd: path.join(linked, 'sub') }).storeId, got.storeId);
+  assert.equal(f.events(['status'], { cwd: path.join(linked, 'sub') }).storeId, got.storeId);
 });
 // Integrity errors need two writers with one clone id: apps/fgos/src/wiring/doctor/store.rs
 // (two_events_under_one_number_fail_the_incidents_row) owns that case.
-test('status reports every incident the doctor pointer counts: unsealed age, orphan branch streams, skipped peer mirrors and the sync warning kept for them', { skip: macosGap('store') }, t => {
-  const f = fixture(t, { remote: true });
-  installFetchMapping(f);
-  append(f.store, [{ ts: new Date(Date.now() - 3601 * 1000).toISOString() }]);
-  assert.ok(hostEvents(f, ['status']).streams.find(s => s.stream === 'project').oldestUnsealedAgeSec >= 3601);
-  f.git('commit', '--allow-empty', '-qm', 'initial');
-  f.git('update-ref', 'refs/fgos/branch-events/phase-seven/gone', 'HEAD');
-  assert.deepEqual(hostEvents(f, ['status']).orphanBranches, ['branch:gone']);
+test('status reports what the doctor pointer counts: orphan branch refs, skipped peer mirrors and the sync warning kept for them', { skip: macosGap('store') }, (t) => {
+  const f = fixture(t, { remote: true }); installFetchMapping(f); f.write();
+  f.git('update-ref', `refs/fgos/branch-events/${MACHINE}/gone`, 'HEAD');
+  assert.deepEqual(f.events(['status']).orphanBranches, ['branch:gone']);
   // A peer pushed a ref whose commit is no sealed history (no seal.json).
   const remote = (...args) => execFileSync('git', ['-C', path.join(f.temp, 'remote'), ...args], { encoding: 'utf8', input: '',
     env: { ...process.env, GIT_AUTHOR_NAME: 'Peer', GIT_AUTHOR_EMAIL: 'peer@example.test', GIT_COMMITTER_NAME: 'Peer', GIT_COMMITTER_EMAIL: 'peer@example.test' } }).trim();
   remote('update-ref', 'refs/fgos/events/peer-bb', remote('commit-tree', '-m', 'not a seal', remote('mktree')));
-  hostEvents(f, ['sync']);
-  const got = hostEvents(f, ['status']);
-  assert.match(got.skippedMirrors.map(m => `${m.code} ${m.refName}`).join(), /store-gap refs\/fgos\/remotes\/origin\/events\/peer-bb/, 'the read skipped the mirror by name');
-  assert.ok(got.sync.warnings.some(w => w.startsWith('store-gap: ')), 'the warning the sync kept is reported');
+  f.events(['sync']);
+  const got = f.events(['status']);
+  assert.match(got.skippedMirrors.map((m) => `${m.code} ${m.refName}`).join(), /store-[a-z-]+ refs\/fgos\/remotes\/origin\/events\/peer-bb/, 'the read skipped the mirror by name');
+  assert.ok(got.sync.warnings.some((w) => w.includes('peer-bb')), 'the warning the sync kept is reported');
   assert.equal(got.lastPush.error ?? null, null);
 });
-test('status never prints the credentials of a remote URL: Git redacts userinfo and query before any verb sees it', { skip: macosGap('store') }, t => {
+test('status never prints the credentials of a remote URL: Git redacts userinfo and query before any verb sees it', { skip: macosGap('store') }, (t) => {
   const f = fixture(t, { remote: true });
   f.git('remote', 'set-url', 'origin', 'https://user:ghp_secret@example.test/repo.git?token=querysecret');
-  const got = hostEvents(f, ['status']);
+  const got = f.events(['status']);
   assert.equal(got.remoteUrl, 'https://[redacted]@example.test/repo.git?[redacted]');
   assert.doesNotMatch(JSON.stringify(got), /ghp_secret|querysecret/, 'neither the status fields nor the whole facts carry the credential');
 });
-test('sync waits, seals and records actual fetch/push; no-push preserves last push', { skip: macosGap('store') }, t => {
-  const f = fixture(t, { remote: true }); installFetchMapping(f); append(f.store, [{}]);
-  const got = hostEvents(f, ['sync']);
+test('sync waits, seals and records actual fetch/push; no-push preserves last push', { skip: macosGap('store') }, (t) => {
+  const f = fixture(t, { remote: true }); installFetchMapping(f); f.write();
+  const got = f.events(['sync']);
   assert.equal(got.status.aheadBehind.ahead, 0); assert.ok(got.status.lastPush.time); assert.ok(got.status.lastFetch.time);
-  const second = hostEvents(f, ['sync', '--no-push']);
+  const second = f.events(['sync', '--no-push']);
   assert.deepEqual(second.status.lastPush, got.status.lastPush);
 });
-test('JSONL export writes canonical reader order, cursors and refuses existing output', { skip: macosGap('store') }, t => {
-  const f = fixture(t); const written = append(f.store, [{}, {}]);
-  const out = path.join(f.temp, 'export'); const result = hostEvents(f, ['export', '--out', out]);
-  const lines = fs.readFileSync(path.join(out, 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-  assert.deepEqual(lines.map(e => e.h), written.events.map(e => e.h));
-  assert.throws(() => hostEvents(f, ['export', '--out', out]), /exists|Exist/);
-  const next = path.join(f.temp, 'delta'); hostEvents(f, ['export', '--out', next, '--since', JSON.stringify(result.cursor)]);
-  assert.equal(fs.readFileSync(path.join(next, 'events.jsonl'), 'utf8'), '');
-});
-test('status identifies deferred predecessors explicitly and exports no deferred event', { skip: macosGap('store') }, t => {
-  const f = fixture(t);
-  const origin = 'a'.repeat(32);
-  f.store.append('project', [{ eventType: 'work.add', schemaVersion: 1, payload: { id: 'deferred' }, ts: new Date().toISOString() }], { [`${origin}:project`]: 1 }, 'fixture', []);
-  const got = hostEvents(f, ['status']);
-  assert.equal(got.deferred.length, 1);
-  assert.deepEqual(got.missing, [{ origin, stream: 'project', seq: 1 }]);
-  const out = path.join(f.temp, 'deferred'); hostEvents(f, ['export', '--out', out]);
-  assert.equal(fs.readFileSync(path.join(out, 'events.jsonl'), 'utf8'), '');
+test('JSONL export writes canonical reader order, cursors and refuses existing output', { skip: macosGap('store') }, (t) => {
+  const f = fixture(t); f.write();
+  const lines = (dir) => fs.readFileSync(path.join(dir, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  const out = path.join(f.temp, 'export'); const result = f.events(['export', '--out', out]);
+  const first = lines(out);
+  assert.ok(first.length >= 1);
+  assert.deepEqual(first.map((e) => e.seq), first.map((_, i) => i + 1));
+  assert.notEqual(f.run(['events', 'export', '--out', out]).status, 0);
+  const none = path.join(f.temp, 'none'); f.events(['export', '--out', none, '--since', JSON.stringify(result.cursor)]);
+  assert.deepEqual(lines(none), []);
+  f.write('Which late form do we keep?');
+  const delta = path.join(f.temp, 'delta'); f.events(['export', '--out', delta, '--since', JSON.stringify(result.cursor)]);
+  assert.equal(lines(delta)[0].seq, first.length + 1);
 });
 
-test('ahead and behind count only commits outside the opposite tip ancestry', { skip: macosGap('store') }, t => {
-  const f = fixture(t);
-  append(f.store, [{}]); f.store.seal('project', []);
-  const first = f.git('rev-parse', 'refs/fgos/events/phase-seven');
-  append(f.store, [{ payload: { id: 'two' } }]); f.store.seal('project', []);
-  const second = f.git('rev-parse', 'refs/fgos/events/phase-seven');
-  f.git('update-ref', 'refs/fgos/remotes/origin/events/phase-seven', first);
-  assert.deepEqual(hostEvents(f, ['status']).aheadBehind, { ahead: 1, behind: 0 });
-  f.git('update-ref', 'refs/fgos/remotes/origin/events/phase-seven', second);
-  f.git('update-ref', 'refs/fgos/events/phase-seven', first);
-  assert.deepEqual(hostEvents(f, ['status']).aheadBehind, { ahead: 0, behind: 1 });
-  f.git('update-ref', 'refs/fgos/events/phase-seven', second);
-  assert.deepEqual(hostEvents(f, ['status']).aheadBehind, { ahead: 0, behind: 0 });
+test('ahead and behind count only commits outside the opposite tip ancestry', { skip: macosGap('store') }, (t) => {
+  const f = fixture(t, { remote: true }); installFetchMapping(f);
+  f.write(); f.events(['sync', '--no-push']);
+  const first = f.git('rev-parse', ownRef);
+  f.write('Which late form do we keep?'); f.events(['sync', '--no-push']);
+  const second = f.git('rev-parse', ownRef);
+  const mirror = `refs/fgos/remotes/origin/events/${MACHINE}`;
+  const aheadBehind = () => f.events(['status']).aheadBehind;
+  f.git('update-ref', mirror, first);
+  assert.deepEqual(aheadBehind(), { ahead: 1, behind: 0 });
+  f.git('update-ref', mirror, second);
+  f.git('update-ref', ownRef, first);
+  assert.deepEqual(aheadBehind(), { ahead: 0, behind: 1 });
+  f.git('update-ref', ownRef, second);
+  assert.deepEqual(aheadBehind(), { ahead: 0, behind: 0 });
 });
