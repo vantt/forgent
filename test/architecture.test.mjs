@@ -1380,6 +1380,80 @@ test('no crate the Node addon links, directly or through another crate, is the E
   assert.ok(!closure.has('packages/execution/engine'), `the addon reaches fgos-execution-engine through: ${[...closure].join(', ')}`);
 });
 
+// The store's kernel stays free of adapters and of every component that uses it: it can be opened anywhere, and a
+// change in a user's meaning never changes it.
+const STORE_CORE = 'packages/store/rust/core';
+const STORE_CORE_BANNED = /^\s*(?:\[(?:[\w.'"()=-]+[.-])?dependencies\.)?(rusqlite|fgos-holder-lock|fgos-message-bus(?:-[\w-]+)?|fgos-git|fgos-config|fgos-identity)\b|package\s*=\s*"(rusqlite|fgos-holder-lock|fgos-message-bus(?:-[\w-]+)?|fgos-git|fgos-config|fgos-identity)"/;
+
+export function storeCoreDependencyFailures(manifests) {
+  const failures = [];
+  for (const [file, toml] of manifests) {
+    toml.split('\n').forEach((line, index) => {
+      const found = STORE_CORE_BANNED.exec(line);
+      if (found) failures.push(`${file}:${index + 1} brings ${found[1] ?? found[2]} into the store core`);
+    });
+  }
+  return failures;
+}
+
+/** The components that keep events in the store: the domains of their stream contracts and the packages that own them. */
+function storeUserNames() {
+  const names = new Set();
+  for (const file of repoFiles('.json').filter((name) => /^packages\/[^/]+\/contracts\/[^/]*event-streams[^/]*\.json$/.test(name))) {
+    names.add(file.split('/')[1]);
+    for (const type of JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')).types) names.add(type.domain);
+  }
+  return names;
+}
+
+/** Lines of Rust code (comments and test code blanked, strings kept) that say the name of a component. */
+export function componentNameFailures(sources, names) {
+  const alternatives = [...names].map((name) => name.replaceAll('-', '[-_]?')).join('|');
+  const word = new RegExp(`(?<![A-Za-z])(?:${alternatives})s?(?![a-z])`, 'i');
+  const failures = [];
+  for (const [file, source] of sources) {
+    doorText(file, source).split('\n').forEach((line, index) => {
+      const found = word.exec(line);
+      if (found) failures.push(`${file}:${index + 1} names ${found[0]}`);
+    });
+  }
+  return failures;
+}
+
+test('the store core depends on no adapter and no fgOS infrastructure crate, itself or through another crate', () => {
+  const closure = pathDependencyClosure(STORE_CORE);
+  assert.ok(closure.size > 1, 'the walk reaches the crates the core links');
+  const manifests = new Map([...closure].map((dir) => [`${dir}/Cargo.toml`, fs.readFileSync(path.join(root, dir, 'Cargo.toml'), 'utf8')]));
+  assert.deepEqual(storeCoreDependencyFailures(manifests), []);
+});
+
+test('store core dependency check: a banned crate in any dependency table fails, under its own name or another', () => {
+  const failures = storeCoreDependencyFailures(new Map([
+    ['a/Cargo.toml', '[dependencies]\nrusqlite = "0.41"\nfgos-git = { path = "x" }\nfgos-identity.workspace = true\n'],
+    ['b/Cargo.toml', '[dev-dependencies.fgos-holder-lock]\npath = "x"\n[dependencies]\nbus = { package = "fgos-message-bus", path = "x" }\n'],
+    ['c/Cargo.toml', '[dependencies]\nfgos-config = { path = "x" }\nfgos-message-bus-link = { path = "x" }\n# rusqlite = "1"\nfgos-canonical-json = { path = "x" }\n'],
+  ]));
+  assert.equal(failures.length, 7, failures.join('\n'));
+  assert.match(failures[0], /^a\/Cargo\.toml:2 brings rusqlite/);
+});
+
+test('the store core names no component that keeps events in it', () => {
+  const names = storeUserNames();
+  assert.ok(names.has('work-item') && names.has('mailbox') && names.has('supervision'), 'the users were found');
+  const sources = new Map(repoFiles('.rs')
+    .filter((file) => file.startsWith(`${STORE_CORE}/src/`))
+    .map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
+  assert.ok(sources.size > 10, 'the core sources were found');
+  assert.deepEqual(componentNameFailures(sources, names), []);
+});
+
+test('component name check: a name in code or a string fails, in a comment or inside another word it passes', () => {
+  const failures = componentNameFailures(new Map([
+    ['a.rs', 'const L: &str = "project:mailbox";\nstruct WorkItem;\nfn f(work: u8) {}\n// the supervision queue\nstruct Network;\n'],
+  ]), new Set(['mailbox', 'work-item', 'work', 'supervision']));
+  assert.equal(failures.length, 3, failures.join('\n'));
+});
+
 test('neither the Node addon nor fgctl links the documentation crate, so pkm and ONNX Runtime stay out of both', () => {
   for (const crate of ['packages/execution/node-addon', 'apps/fgctl']) {
     const closure = pathDependencyClosure(crate);

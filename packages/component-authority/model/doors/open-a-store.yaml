@@ -1,0 +1,14 @@
+job: open a store
+kind: door
+severity: high
+patterns:
+  - \b(?:fgos_store::clone|store_clone)::open\b
+  - '\bfgos_store_open::'
+  - \bStore::open_for_(?:reading|writing)\(
+allowed:
+  - path: apps/fgos/**
+  - path: domains/coding/rust/src/authority/score.rs
+    count: 1
+    reason: the authority score opens the old store itself until the coding pack's entry hands it an open ledger
+debt: []
+reason: only a program's entry opens a store (apps/fgos and the coding pack's main.rs); a component is handed an open ledger

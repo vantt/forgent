@@ -2039,3 +2039,15 @@
   path: packages/message-bus/contracts/channels.v1.json
   evidence: []
   status: live
+- id: store-ledger-declaration
+  canonical: store-ledger-declaration
+  aliases:
+    - ledger declaration form
+  meaning: "Form of a ledger declaration: event types, and per ledger its sync, durable place, retention, state shape and kept states. Each owner's own stream contract is an instance."
+  provider: store-core
+  consumers:
+    - store-open
+  path: packages/store/contracts/ledger-declaration.schema.v1.json
+  evidence: []
+  status: live
+  reason: The form of a declaration is defined by the store kernel that loads it; the file sits with the other store contracts in packages/store/contracts/.
