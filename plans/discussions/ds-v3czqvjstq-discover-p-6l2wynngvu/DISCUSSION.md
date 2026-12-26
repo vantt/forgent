@@ -141,6 +141,13 @@ discussion: open
     (`input`, `output`, `runner`), and the next one comes from the domain's route table. A workflow says in its declaration when it is worked on
     together with a person; one that says nothing uses only the machine. A test domain with a chain of phases unlike coding's runs through
     the allocator with no code change.
+  - AC30 `[core]` The owner can hold the system and release it with one verb, or by telling Miu. A hold names what it covers (everything, all work
+    that needs the person, a domain, a workflow, a goal, an item or a machine; in this project or in every project of the machine it is given on),
+    how hard it is (`no-new`, the default: nothing new starts and running work finishes; `pause`: running work also stops at its next safe point
+    and becomes `paused`), and optionally when it ends. It is an entry of the ledger: the allocator assigns nothing under it, and a machine reads it again before it
+    starts anything. While held, machines keep reporting, claims are kept and not taken over because of the hold, answers are recorded, and
+    work the owner starts by hand still starts. The board shows each hold with who, why and since when; one with no end is recalled to the owner
+    once a day. On release the allocator decides again from the present state; nothing held is lost or uses a round.
 - **Open points.** None blocks planning; the approval question names every point that waits for the owner. U6, U7 and U8 are answered by a stated default that the approval question names. Accepted
   limit of AC24: a project that is not on the allocator's machine is not counted, and two allocators that assign at the same
   moment can pass N by one each until their next count.
@@ -197,7 +204,9 @@ Vòng 26 (2026-12-26). Owner: ngưỡng từng chặng đúng ý.
 Vòng 27 (2026-12-26). Owner: fgOS không gắn với domain nào nên các chặng của một việc rất đa dạng. Thiết kế đang viết cứng bốn chặng của coding. Sửa: chặng là
 workflow do domain khai; ngưỡng gắn với tài nguyên (máy, người), không gắn với tên chặng (AC25, AC28, AC29, U14). `q-rvw5hjo2ou` (Q11) đã rút.
 
-Còn chờ owner: xem U14, rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10 đến U14.
+Vòng 28 (2026-12-26). Owner: chặng theo domain và ngưỡng theo tài nguyên đúng ý. Thêm yêu cầu: tạm dừng và bật lại cả hệ, hoặc chỉ vài chặng (AC30, U15).
+
+Còn chờ owner: xem U15, rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10 đến U15.
 
 ## 2. Mục tiêu & đề bài
 
@@ -244,9 +253,11 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | U13 | Đặt ngưỡng và chia tải trên từng chặng thế nào | đề xuất: mỗi chặng hai ngưỡng, số đang chạy và số chờ trước chặng sau; hàng sau đầy thì chặng trước dừng. Owner xác nhận ở vòng 26; chờ duyệt cùng cả thiết kế (Q11) | AC28; F37, F38 |
 | F37 | Owner nghẽn ở hai chỗ, không chỉ ở bàn thiết kế | đo 2026-12-26 10:10 UTC bằng `fgos questions` | 21 câu mở: 12 của thảo luận, 9 của kế hoạch, trong đó 7 câu duyệt kế hoạch |
 | F38 | Các ngưỡng đang có | đọc `core/config-standard/supervisor.yaml` | `maxDiscoveries` 2, `maxLeads` 4 (planner tính chung), `fastLaneLeads` 1; sàn bộ nhớ và ổ đĩa của máy; cổng kiểm tra cuối 1 (F18). Chưa có ngưỡng nào đếm hàng chờ owner |
-| U14 | Các chặng khác nhau theo domain thì bộ chia biết chặng và ngưỡng từ đâu | đề xuất: chặng đọc từ workflow domain khai; ngưỡng theo tài nguyên. Chờ duyệt | AC28, AC29; F39, F40 |
+| U14 | Các chặng khác nhau theo domain thì bộ chia biết chặng và ngưỡng từ đâu | đề xuất: chặng đọc từ workflow domain khai; ngưỡng theo tài nguyên. Owner xác nhận ở vòng 28; chờ duyệt cùng cả thiết kế | AC28, AC29; F39, F40 |
 | F39 | Chặng đã là dữ liệu của domain, không phải mã | đọc file, spec 2026-12-26 | mỗi workflow coding là một chặng, khai `input`, `output`, `runner`; bảng route `workflowFor` chọn chặng kế (`docs/platform/workflow/spec.md` 10.2). `maxDiscoveries` cũng đã đếm theo `input.stage`, không theo tên workflow |
 | F40 | Còn thiếu để dùng cho domain khác | đọc file 2026-12-26 | `marketing` và `council` chưa workflow nào khai `input`, `output`, `runner`, nên chưa tự nối chặng được. Chưa workflow nào khai "làm cùng người"; cổng người (`gate: kind: human`) và `waitingOn: person` thì đã có |
+| U15 | Tạm dừng và bật lại cả hệ hay vài chặng thế nào | hướng rõ (owner, vòng 28); hai mức và phạm vi là đề xuất, chờ duyệt | AC30; F41 |
+| F41 | Các công tắc hôm nay không dùng thay được | đọc spec, config 2026-12-26 | `watcher.enabled` và `fgos daemon stop` tắt theo từng máy, tắt cả phần canh chừng, không chọn được chặng. Máy tắt `fgosd` thì ngừng báo còn sống, nên máy khác có thể giành việc của nó sau 30 phút (suy từ luật presence, chưa chạy thử) |
 | F33 | Các clone cùng project dùng chung mã project; các clone trên một máy dùng chung mã máy | đọc spec, code 2026-12-26 | `.fgos/project.json` được git theo dõi nên clone nào cũng đọc cùng mã; mã máy nằm ở mức user (`docs/platform/identity/spec.md`, `docs/platform/event-store/spec.md` 14). Cái phân biệt được hai clone là store id của kho sự kiện (`ds-64l3h22msc` D25) |
 | F34 | Claim, ghim và chỗ trống công bố chỉ ghi tới mức máy, không ghi clone nào | đọc code | `Claim` có `holder`, `host`, `epoch` (`packages/work-item/rust/src/model/item.rs:119`); `refs/fgos/presence/<machine-id>`. Claim thứ hai bị từ chối `held-claimed`, nên không chạy trùng; nhưng keeper của clone kia thấy "máy này đang giữ" mà nhánh và worktree nằm ở clone khác. Chưa chạy thử |
 | F35 | Máy không có clone của project thì không vào danh sách của bộ chia | đọc code, suy luận | presence nằm trên origin của từng project, nên chỉ máy có clone đang chạy mới công bố chỗ. Trên fg-server2 hôm nay thấy một clone của `forgent` trong `~/projects`; fg-server chưa xem |
@@ -479,6 +490,10 @@ chọn `Approve`.
 - 2026-12-26 Vòng 27. Owner: "nhưng project chúng ta là domain agnostic, vì vậy các chặn của từng work-item có thể rất đa dạng." Shaper tìm F39, F40; viết lại AC25,
   AC28, §6, thêm AC29, U14; rút Q11.
 
+- 2026-12-26 Vòng 28. Owner: "đúng. cần một cơ chế tạm tắt/bật cho cả hệ luôn, ví dụ tạm không thêm việc hoặc không thêm việc gì đó. đại khái là quá nghẽn rồi,
+  hoặc anh đang xử lý một việc ngoài luồng và không muốn hệ tự động đẩy thêm việc , anh muốn tạm dừng cả hệ hoặc tạm dùng một vài chặn việc nào đó." Shaper
+  tìm F41, thêm AC30, U15.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -577,6 +592,18 @@ Phần của người đếm chung mọi project và mọi domain. Áp vào codi
 duyệt; bàn dừng khi 5 thảo luận chờ lập kế hoạch. Áp vào marketing: viết bài dừng khi 3 bài chờ duyệt. Máy rảnh mà phần của người đầy thì chỗ máy dành cho
 chặng không cần người. Việc đứng đầu thứ tự giá trị không bị ngưỡng hàng chờ giữ lại.
 
+**Tạm dừng và bật lại.** Owner nói với Miu hoặc chạy một lệnh. Lệnh giữ là một dòng trong sổ, gồm phạm vi, mức, lý do, giờ hết hạn (không bắt buộc).
+
+| | Lựa chọn |
+|---|---|
+| Phạm vi | cả hệ; mọi việc cần tới owner; một domain; một chặng; một mục tiêu; một việc; một máy |
+| Mức `no-new` (mặc định) | không bắt đầu gì mới, việc đang chạy làm cho xong |
+| Mức `pause` | việc đang chạy cũng dừng ở điểm an toàn kế tiếp, thành `paused`; bước nặng đang làm thì làm cho xong |
+
+Trong lúc giữ, máy vẫn báo còn sống nên không ai giành việc của nhau; câu trả lời của owner vẫn được ghi; việc owner tự tay bật vẫn chạy. Bộ chia không giao việc
+trong phạm vi bị giữ, và máy đọc lại lệnh giữ trước khi bắt đầu bất cứ gì. Có hạn thì tự bật lại; không hạn thì nhắc owner mỗi ngày một lần. Bật lại thì bộ
+chia quyết từ trạng thái lúc đó. Giữ mọi project: lệnh ghi vào sổ của từng project có trên máy gõ lệnh, vì chưa có sổ chung cho cả cluster (F30).
+
 **Lý do chờ là một ô riêng, không phải trạng thái.** Chờ việc khác, chờ owner, chờ lượt bước nặng, chờ tới giờ, chờ máy có chỗ. "Máy có thể đã mất" cũng không phải
 trạng thái: bảng tính từ tuổi tin cuối của máy. `running` tính từ lúc giữ được claim.
 
@@ -620,7 +647,7 @@ Tình huống xấu nhất: origin chậm hoặc mất thì việc mới chờ. 
 
 ### One rule for which machine takes an item, in every phase {#task-one-machine-rule}
 
-- **Goal.** AC1 to AC29. One plan; the planner decides the phases.
+- **Goal.** AC1 to AC30. One plan; the planner decides the phases.
 - **Design.** §6; D1 to D15.
 - **Likely files (not a footprint).** `packages/supervision/rust/src/pull_order.rs`, `portfolio.rs`, `watcher.rs`;
   `apps/fgos/src/wiring/supervision.rs`, `item_discovery.rs`, `head_session/start.rs`, `backlog_door.rs`;
