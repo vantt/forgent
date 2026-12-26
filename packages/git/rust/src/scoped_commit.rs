@@ -1494,25 +1494,27 @@ impl GitDriver {
         )
     }
     /// The ignored paths Git names under the declared writes. Each write's literal prefix bounds the
-    /// read, the store is excluded, and the prefixes go in bounded groups so a very large write list
-    /// stays under the argument limit.
+    /// read, a prefix in the store is dropped, and the prefixes go in bounded groups so a very large
+    /// write list stays under the argument limit.
     fn written_ignored_paths(
         &self,
         repo: &RepoHandle,
         scope: &LockScope<'_>,
         writes: &[String],
     ) -> Result<Vec<String>> {
+        // The scope accepts a store path only when it is declared literally, and the caller saves it
+        // by that name, so this read never has to name one.
         let roots: BTreeSet<String> = writes
             .iter()
             .map(|write| fgos_write_scope::prefix(write))
+            .filter(|root| !is_store_path(root))
             .collect();
-        if roots.is_empty() {
-            return Ok(vec![]);
-        }
-        // No write scope entry accepts a store path, so leaving the store out loses nothing.
-        let store = ":(top,exclude,literal).fgos";
         let mut pathspecs = Vec::new();
-        if !roots.contains("") {
+        // An exclusion must not travel with the prefixes: with one, Git no longer prunes its walk by
+        // them and reads the whole checkout, the store included. Only a read of the root carries it.
+        if roots.contains("") {
+            pathspecs.push(":(top,exclude,literal).fgos".to_owned());
+        } else {
             for root in &roots {
                 // A prefix that lies under another is already named by it.
                 if !roots
@@ -1523,13 +1525,9 @@ impl GitDriver {
                 }
             }
         }
-        // One group that passes only the store exclusion covers a prefix that names the root.
-        let groups = match pathspecs.is_empty() {
-            true => vec![&pathspecs[..]],
-            false => pathspecs.chunks(256).collect(),
-        };
+        // No prefix left means no group, so no Git runs.
         let mut listed = BTreeSet::new();
-        for group in groups {
+        for group in pathspecs.chunks(256) {
             let mut args = vec![
                 "ls-files",
                 "--others",
@@ -1537,7 +1535,6 @@ impl GitDriver {
                 "--exclude-standard",
                 "-z",
                 "--",
-                store,
             ];
             args.extend(group.iter().map(String::as_str));
             listed.extend(paths(&self.checkout_bytes(repo, scope, &args)?)?);

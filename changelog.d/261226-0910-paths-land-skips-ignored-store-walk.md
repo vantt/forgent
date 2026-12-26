@@ -1,0 +1,1 @@
+- Fixed: committing a few files no longer makes Git walk the whole checkout, including the fgOS store, when it looks for ignored files, so landing chosen paths no longer times out on a large checkout under load.
