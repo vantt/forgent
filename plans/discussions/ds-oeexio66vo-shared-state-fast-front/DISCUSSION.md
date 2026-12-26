@@ -409,6 +409,8 @@ lần đổi.
   Shaper đọc contract cầu và spec Identity: gói nay mang mã project và máy gửi (bên nhận đặt theo khoá đã chứng minh), không mang bản clone hay phiên. Identity tra được từ mã phiên ra tên, vai, pane, nhưng máy khác chỉ
   nhận mã, tên, loại CLI, project và vai; pane và bản clone không đi theo. Đề xuất ở Q9.
 - 2026-12-26 (vòng 35) — Owner: "có vẻ đang nói về 2 loại danh tính?" Shaper: đúng, vòng 34 đã trộn nơi gửi với người gửi. Rút đề xuất đặt mã phiên trên gói; sự kiện của kho đã mang mã bản clone (`origin`). Sửa Q9.
+- 2026-12-26 (vòng 36) — Owner: "chỉ có 1 component danh tính quản xuyên suốt; hay có 2 sổ, 1 sổ ít thông tin nắm định danh xuyên máy, xuyên clone; sổ khác chỉ giữ danh tính trên 1 clone?" Shaper: một component,
+  hai sổ; ranh giới là trong một máy và giữa các máy, không phải theo clone. Sổ chung là phần trích của sổ máy. Mã bản clone do kho tự sinh (`store_id`), lệch với luật 3 ở §4 của spec Identity; đề xuất giữ như code.
 
 ## 6. Thiết kế đã chốt {#design}
 
