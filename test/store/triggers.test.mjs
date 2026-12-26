@@ -2,7 +2,7 @@
 // real host, leaves one invocation-fault record, throttled within the interval. Which failure the host records is owned
 // by apps/fgos/src/invocation_doors.rs (a_failed_store_child_is_recorded_with_the_failure_text_and_a_successful_or_silent_one_is_not),
 // the throttle by packages/observe/rust/src/invocation_fault.rs (an_identical_fault_records_once_per_interval_...), and
-// what a trigger seals and when a publish is due by packages/store/rust/store/tests/lifecycle.rs.
+// what a trigger seals and when a publish is due by apps/fgos/src/wiring/store_triggers.rs.
 import '../helpers/process-tmp-root.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { addon, installFetchMapping, storeOf } from './phase07-fixture.mjs';
+import { addon, convertStore, installFetchMapping, storeOf } from './phase07-fixture.mjs';
 import { stateRootFromEnv } from '../../scripts/lib/host-bin.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
@@ -30,7 +30,8 @@ function workRepo(t) {
   const stateRoot = stateRootFromEnv();
   installFetchMapping({ repo, stateRoot });
   const resolved = addon.resolveStore(repo, stateRoot, repo, false);
-  return { repo, dir, store: storeOf(addon.openStore(resolved, resolved.machineId, registryFiles, 'origin')) };
+  const store = storeOf(addon.openStore(resolved, resolved.machineId, registryFiles, 'origin'));
+  return { repo, dir, stateRoot, store };
 }
 const addAt = (store, ageSec) => store.append('project', [{
   eventType: 'work.add', schemaVersion: 1, payload: { id: `item-${ageSec}` }, ts: new Date(Date.now() - ageSec * 1000).toISOString(),
@@ -42,31 +43,32 @@ function faultRecords(dir) {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
 }
 const HOST = process.env.FGOS_HOST_BIN;
-/** A locks directory others can write makes every seal refuse, while a read verb never takes that lock: group-writable
- * where there are modes, an access entry that lets Everyone write where there are access lists (Windows). */
+/** A database that is no database makes every seal and sync refuse. */
 const refuseSeals = (repo) => {
-  const locks = path.join(repo, '.git/fgos/events/locks');
-  if (process.platform === 'win32') execFileSync('icacls', [locks, '/grant', '*S-1-1-0:(OI)(CI)(W)'], { stdio: 'pipe' });
-  else fs.chmodSync(locks, 0o775);
+  const database = path.join(repo, '.git/fgos/events/store.db');
+  for (const beside of ['-wal', '-shm']) fs.rmSync(database + beside, { force: true });
+  fs.writeFileSync(database, 'not a database');
 };
 
 test('a detached seal or sync child that fails leaves a record and exits non-zero', { skip: macosGap('git-wal') }, (t) => {
-  const { repo, dir, store } = workRepo(t);
+  const { repo, dir, stateRoot, store } = workRepo(t);
   addAt(store, 3600);
+  convertStore({ repo, stateRoot });
   refuseSeals(repo);
   const env = { ...process.env }; delete env.FGOS_DISPATCH_DEPTH;
   for (const args of [['events', 'seal', '--stream', 'project'], ['events', 'sync', '--opportunistic']]) {
     const result = spawnSync(HOST, [...args, '--dir', repo], { cwd: repo, encoding: 'utf8', env });
-    assert.notEqual(result.status, 0, `${args.join(' ')} fails with the locks directory refused`);
+    assert.notEqual(result.status, 0, `${args.join(' ')} fails on a damaged database`);
   }
   const faults = faultRecords(dir).filter((record) => record.faultClass === 'store-child');
   assert.deepEqual(faults.map((record) => record.argv.slice(0, 2)), [['events', 'seal'], ['events', 'sync']]);
-  for (const record of faults) assert.match(record.message, /fgos doctor --fix/);
+  for (const record of faults) assert.match(record.message, /store-integrity/);
 });
 
 test('the same detached child failing again within the interval leaves no second record', { skip: macosGap('git-wal') }, (t) => {
-  const { repo, dir, store } = workRepo(t);
+  const { repo, dir, stateRoot, store } = workRepo(t);
   addAt(store, 3600);
+  convertStore({ repo, stateRoot });
   refuseSeals(repo);
   const env = { ...process.env }; delete env.FGOS_DISPATCH_DEPTH;
   const args = ['events', 'seal', '--stream', 'project', '--dir', repo];

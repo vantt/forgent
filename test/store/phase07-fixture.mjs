@@ -78,11 +78,35 @@ export function installFetchMapping({ repo, stateRoot }, remote = 'origin') {
 }
 
 /**
+ * Moves what the addon wrote as files into the database the host reads; nothing to do for a clone already there. Only
+ * the activated release's host converts, so the staged host stands as that release for the length of the call.
+ */
+export function convertStore({ repo, stateRoot }) {
+  const digest = 'a'.repeat(64);
+  const bin = path.join(stateRoot, 'releases', `sha256-${digest}`, 'bin');
+  const host = path.join(bin, path.basename(process.env.FGOS_HOST_BIN));
+  if (!fs.existsSync(host)) {
+    // A file of the release itself: a link that leads out of the release is not its host.
+    fs.mkdirSync(bin, { recursive: true });
+    try { fs.linkSync(process.env.FGOS_HOST_BIN, host); } catch { fs.copyFileSync(process.env.FGOS_HOST_BIN, host); }
+  }
+  const record = path.join(repo, '.fgos/installation/activation.json');
+  fs.mkdirSync(path.dirname(record), { recursive: true });
+  fs.writeFileSync(record, JSON.stringify({ status: 'ready', artifactDigest: `sha256:${digest}` }));
+  const run = spawnSync(host, ['internal', 'store', 'convert'], {
+    cwd: repo, encoding: 'utf8', env: Object.assign({}, process.env, { FGOS_STATE_ROOT: stateRoot }),
+  });
+  fs.rmSync(record);
+  if (run.status !== 0) throw new Error(`store convert exited ${run.status}: ${run.stderr}`);
+}
+
+/**
  * Runs `fgos events <args>` through the staged host binary against a fixture and returns the answer's `data`. The verbs
  * run only in the host; a refusal throws with the host's message. `home` holds no global config, so no
  * setting of the person running the test reaches the call.
  */
 export function hostEvents({ temp, repo, stateRoot }, args, { cwd = repo } = {}) {
+  convertStore({ repo, stateRoot });
   const home = path.join(temp, 'home'); fs.mkdirSync(home, { recursive: true });
   const run = spawnSync(process.env.FGOS_HOST_BIN, ['events', ...args], {
     cwd, encoding: 'utf8', env: Object.assign({}, process.env, { FGOS_STATE_ROOT: stateRoot, HOME: home }),

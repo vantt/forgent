@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { waitForSealChildrenOf } from '../helpers/process-tmp-root.mjs';
 import { fixture, append, installFetchMapping, hostEvents } from './phase07-fixture.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
 
@@ -14,7 +13,7 @@ test('status exposes real open counts, receipt, refs, deferred fields and linked
   assert.equal(got.streams.find(s => s.stream === 'project').unsealedCount, 1);
   assert.equal(got.machineId, 'phase-seven'); assert.deepEqual(got.missing, []);
   assert.ok(got.guarantee); assert.equal(got.remoteUrl, null);
-  f.store.seal('project', []);
+  hostEvents(f, ['seal', '--stream', 'project']);
   got = hostEvents(f, ['status']);
   assert.ok(got.refs['refs/fgos/events/phase-seven']);
   assert.equal(got.streams.find(s => s.stream === 'project').lastReceipt.lastSeq, 1);
@@ -23,21 +22,16 @@ test('status exposes real open counts, receipt, refs, deferred fields and linked
   fs.mkdirSync(path.join(linked, 'sub'));
   assert.equal(hostEvents(f, ['status'], { cwd: path.join(linked, 'sub') }).storeId, got.storeId);
 });
-test('status reports every incident the doctor pointer counts: unsealed age, orphan branch streams, integrity errors, skipped peer mirrors and the sync warning kept for them', { skip: macosGap('store') }, t => {
+// Integrity errors need two writers with one clone id: apps/fgos/src/wiring/doctor/store.rs
+// (two_events_under_one_number_fail_the_incidents_row) owns that case.
+test('status reports every incident the doctor pointer counts: unsealed age, orphan branch streams, skipped peer mirrors and the sync warning kept for them', { skip: macosGap('store') }, t => {
   const f = fixture(t, { remote: true });
   installFetchMapping(f);
   append(f.store, [{ ts: new Date(Date.now() - 3601 * 1000).toISOString() }]);
   assert.ok(hostEvents(f, ['status']).streams.find(s => s.stream === 'project').oldestUnsealedAgeSec >= 3601);
-  // A directory name cannot hold a colon on Windows, where the store writes the scope separator as `+`.
-  fs.mkdirSync(path.join(f.repo, '.git/fgos/events', process.platform === 'win32' ? 'branch+gone' : 'branch:gone'));
+  f.git('commit', '--allow-empty', '-qm', 'initial');
+  f.git('update-ref', 'refs/fgos/branch-events/phase-seven/gone', 'HEAD');
   assert.deepEqual(hostEvents(f, ['status']).orphanBranches, ['branch:gone']);
-  // A seal or sync child of an earlier call retires a diagnostic record whose closed segments are gone and whose ref the
-  // receipt already covers (the seal path's revalidation). The record this test plants must therefore not race a child
-  // already running: under a temp root that is not the machine's /tmp the child's work outlives the call that started
-  // it. Wait for those children to finish, then plant the record, so the status below reads what the test wrote.
-  waitForSealChildrenOf(f.repo);
-  fs.writeFileSync(path.join(f.repo, '.git/fgos/events/project/integrity.json'), JSON.stringify({ code: 'store-ref-moved', ranges: [] }));
-  assert.equal(hostEvents(f, ['status']).integrityErrors.length, 1);
   // A peer pushed a ref whose commit is no sealed history (no seal.json).
   const remote = (...args) => execFileSync('git', ['-C', path.join(f.temp, 'remote'), ...args], { encoding: 'utf8', input: '',
     env: { ...process.env, GIT_AUTHOR_NAME: 'Peer', GIT_AUTHOR_EMAIL: 'peer@example.test', GIT_COMMITTER_NAME: 'Peer', GIT_COMMITTER_EMAIL: 'peer@example.test' } }).trim();
