@@ -26,10 +26,11 @@ The footprint of phase 2 in `plan.md`.
 1. Write the tests of criteria 4 and 5 and run them on the phase 1 code; keep the red output. For criterion 4 cover a
    submodule path, a nested repository and a plain ignored file, once with a merge that also conflicts elsewhere, and
    the retry after the content is moved away.
-2. Sync: after the up-to-date answer and before `wal.begin`, compute `merge_tree(HEAD, target)` and ask
+2. Sync: after the up-to-date answer and `refs::admission`, and before `wal.begin`, compute `merge_tree(HEAD, target)` and ask
    `ignored_checkout_collisions` about HEAD and that tree. On a collision that is not a store path, refuse
-   `merge-refused` with the path in the diagnostic. Because no chain is open yet, nothing needs cleaning. A failure of
-   `merge_tree` on a target that cannot be merged also answers `merge-refused`.
+   `merge-refused` with the sentence naming the path in the diagnostic and in the error's `stderr`. Because no chain is
+   open yet, nothing needs cleaning. From `merge_tree`, only the cause `merge-tree-failed` becomes `merge-refused`; a
+   timeout, an output limit and an error of the check keep their own cause.
 3. Check that a replay of a known operation id still answers as before: that branch returns earlier and must not run the
    check.
 4. Rollback: `written_ignored_paths` drops a trailing slash. Confirm that both callers then compare the same spelling

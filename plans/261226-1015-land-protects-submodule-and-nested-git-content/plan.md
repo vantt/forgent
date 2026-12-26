@@ -3,11 +3,13 @@ contract: plan-v1
 title: "A move of a checkout never deletes what a submodule path or a nested repository holds"
 status: draft
 blockedBy: []
+base: b5c1b7df951ab6803cf7339f2be8390b1d39b7e1
 footprint:
   - packages/git/rust/src/refs.rs
   - packages/git/rust/src/scoped_commit.rs
   - packages/git/rust/src/sync.rs
   - packages/git/rust/tests/refs_remote.rs
+  - packages/git/rust/tests/land.rs
   - packages/git/rust/tests/land_push_catch_up.rs
   - packages/git/rust/tests/scoped_commit_sync.rs
   - docs/platform/git/spec.md
@@ -47,7 +49,8 @@ Probe tests against the real doors at `b5c1b7df95`, Git 2.53.0. Method and full 
 | a plain ignored file at an incoming path | refused (fixed on 2026-12-15) | finishes, file lost |
 
 Land and catch-up call the same check as the fast-forward (`land_gate`), so they share its gap; that is by reading, and
-phase 1 shows it red first.
+phase 1 shows both red first. A scoped commit replaces neither path itself: what can delete content around one is the
+Sync before it, the catch-up after it and its own rollback, and each has a criterion below.
 
 This answers the two open points of the discussion:
 
@@ -65,23 +68,27 @@ This answers the two open points of the discussion:
    index and files are unchanged, when the move turns into a file, a symlink or a colliding directory a submodule path
    that holds content: with its own repository, without one, and lying inside a directory that becomes a file. The same
    when a tracked directory, or one below it, holds its own repository and becomes a file, with nothing else untracked.
+   Once the content of a submodule path is moved out and its directory left empty, the same move goes through.
    Proof: `replaced_submodule_and_nested_repository_content_is_preserved` in
    `packages/git/rust/tests/refs_remote.rs`; each shape is red on the code before the fix.
-2. [core] The check still lets through what loses nothing: an empty or missing submodule directory, one that holds only
-   empty directories, a changed submodule commit, a removed submodule, a tracked directory that becomes a submodule, and
-   a submodule that becomes a directory with no colliding name. Proof:
+2. [core] The check still lets through what loses nothing: an empty submodule directory, one that holds only
+   empty directories, a changed submodule commit, a removed submodule, a tracked directory with no ignored file inside
+   that becomes a submodule, a directory holding a populated submodule that becomes a submodule itself, and a submodule
+   that becomes a directory with no colliding name or with a submodule where a directory already stands. Proof:
    `moves_that_keep_submodule_and_nested_repository_content_are_not_collisions` in the same file. It asserts that the
    answer is not `checkout-preflight-failed` and that the content is alive.
-3. [core] A catch-up of the main checkout, which uses the land's own gate, refuses `main-checkout-dirty-overlap` naming
-   the path for both cases, before main moves. Proof:
+3. [core] A land and a catch-up of the main checkout each refuse `main-checkout-dirty-overlap` naming the path for both
+   cases outside `.fgos/`, before main moves, and the content stays. Proof, both red before the fix:
+   `land_refuses_to_replace_submodule_or_nested_repository_content` in `packages/git/rust/tests/land.rs` and
    `catch_up_refuses_to_replace_submodule_or_nested_repository_content` in
-   `packages/git/rust/tests/land_push_catch_up.rs`, red before the fix.
-4. [core] Sync refuses `merge-refused`, its diagnostic names the path, and leaves no open merge, no open journal chain
-   and every byte in place, when its merge would replace content of either case or a plain ignored file. The next Sync
+   `packages/git/rust/tests/land_push_catch_up.rs`.
+4. [core] Sync refuses `merge-refused`, its error text names the path, and leaves no open merge, no open journal chain
+   and every byte in place, when its merge would replace content of either case or a plain ignored file, outside `.fgos/`. The next Sync
    goes through once the content is moved away. Proof: `sync_refuses_a_merge_that_would_overwrite_ignored_content` in
    `packages/git/rust/tests/scoped_commit_sync.rs`, red before the fix.
-5. [core] A scoped commit refused by a hook leaves an existing nested repository inside `writes` as it was, whether an
-   ignore rule hides it or not, and still removes one the hook created. Proof:
+5. [core] A scoped commit refused by a hook does not remove an existing nested repository inside `writes`, whether an
+   ignore rule hides it or not, and still removes one the hook created. What the hook itself edits inside an existing one
+   is not undone, as today. Proof:
    `refused_hook_keeps_an_existing_nested_repository_and_removes_a_new_one` in the same file; its ignored half is red
    before the fix.
 6. [core] `docs/platform/git/spec.md` no longer lists the "Known older gaps" of the ignored collision check, and states
@@ -117,7 +124,8 @@ for a hit it did not already report:
 
 1. **Replaced submodule.** Take every path that was a submodule in the old tree and is not one in the new. When a
    written path's hit is that path, lies above it or lies below it, look at the deeper of the two on disk. Anything
-   there other than empty directories is a collision.
+   there other than empty directories is a collision, except a directory where the written path is itself a submodule:
+   Git leaves such a directory as it is.
 2. **Nested repository.** When the hit is a directory and the written path is not itself a submodule, any entry named
    `.git` below it, file or directory, is a collision.
 
@@ -125,7 +133,10 @@ Neither walk follows a symlink, and each stops at its first find. A walk runs on
 by a file, so its cost follows the move. The other rules stay, names outside UTF-8 included.
 
 A clean, populated submodule also refuses, though its commits might exist elsewhere. Proving that would mean reading
-another repository's refs and remotes; a refusal costs one `git submodule deinit`.
+another repository's refs and remotes. The way out is to move the content out, leave the submodule's
+directory empty and run the operation again (with the directory gone, Git reports a deletion and the door refuses the
+checkout as dirty). No text of this plan, the spec or a refusal may advise a bare `git submodule deinit`: it deletes the
+submodule's ignored files without asking.
 
 ### Naming the path (D2)
 
@@ -134,11 +145,13 @@ collision as its diagnostic.
 
 ### Sync
 
-Before it opens its journal chain, Sync computes the merged tree with the existing `merge_tree` (HEAD and target, no
+After the admission of earlier operations and before it opens its own journal chain, Sync computes the merged tree with the existing `merge_tree` (HEAD and target, no
 index or checkout touched) and asks the check about the move from HEAD to that tree. A collision outside `.fgos/`
 refuses `merge-refused`, the cause the unit runner already understands for "Git would not start this merge", so no caller
-changes. The path is in the diagnostic, which the run's sync record keeps. A target `merge_tree` cannot merge answers
-`merge-refused` too, as today.
+changes. The sentence naming the path goes in the diagnostic and in the error's text output, where Git's own message for
+this cause stands today, so the result of the run shows it. When Git answers that the two commits cannot be merged
+(`merge-tree-failed`), Sync answers `merge-refused` as today. A timeout, an output limit or a failed check keeps its own
+cause: the runner reports `merge-refused` as a policy refusal, and a slow machine is not one.
 
 ### Rollback
 
@@ -168,7 +181,7 @@ by the unit runner and the Node addon.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The shared check sees replaced submodules and nested repositories](phase-01-check-sees-replaced-content.md) | - | packages/git/rust/src/refs.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/tests/refs_remote.rs, packages/git/rust/tests/land_push_catch_up.rs | 1 | draft |
+| 1 | [The shared check sees replaced submodules and nested repositories](phase-01-check-sees-replaced-content.md) | - | packages/git/rust/src/refs.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/tests/refs_remote.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_push_catch_up.rs | 1 | draft |
 | 2 | [Sync asks the check, the rollback keeps nested repositories, then integrate](phase-02-sync-and-rollback.md) | 1 | packages/git/rust/src/sync.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/tests/scoped_commit_sync.rs, docs/platform/git/spec.md, changelog.d/261226-1015-land-protects-submodule-and-nested-git-content.md | 2 | draft |
 
 Estimate: about 150 lines of source, 350 of tests.
@@ -188,7 +201,8 @@ Standing rule.
 | item | question |
 |---|---|
 | Sync newly refuses when its merge would overwrite an ignored file, plain ignored files included. The discussion (D4) assumed Sync already used the check; it does not. | pending |
-| A clean, populated submodule refuses too, although D2 speaks of content that "would be lost" and its commits may exist elsewhere. | pending |
+| A clean, populated submodule refuses too, although D2 speaks of content that "would be lost" and its commits may exist elsewhere. Its content must then be moved out by hand, leaving the directory empty, in every checkout that holds it. | pending |
+| Sync still overwrites an ignored file under `.fgos/` that the trunk now tracks, as today; D2 names no such exception. A land keeps those bytes. | pending |
 | The rollback after a refused hook is repaired as well. The row does not name it; D4 asked to look, and it deletes data. | pending |
 
 ### Split
@@ -200,7 +214,28 @@ The approval question, asked after the reality check.
 
 ## Reality check
 
-Pending: a fresh reader has not read this draft yet.
+Reader: a fresh agent started for this check, which did not write the plan and changed nothing in the repository. It
+read the plan, then the corrections; the last wording fixes after its recheck were not read again.
+Worst case: a project that replaces a submodule by its own files as a plain directory is refused in every checkout where
+that submodule is populated, and each must be cleared by hand; nothing is lost. This repository tracks no submodule. Of
+its 113 worktrees none holds an ignored file, outside `.fgos/`, where main now has one, so Sync would newly refuse none
+today. The rule has no threshold; the reader ran a model of it against real Git on about 5,800 random moves and it missed
+no loss.
+Not checked: the rule in Rust; a real land or catch-up with these shapes; the time of `merge-tree` on diverged branches
+or under load; custom merge drivers, other Git versions, macOS and Windows.
+
+| finding | disposition |
+|---|---|
+| The way out the plan named, `git submodule deinit`, deletes the ignored files it should protect | accepted: the way out is to move the content out and leave the directory empty; the plan forbids the advice; criterion 1 proves the way out |
+| The submodule judgement refuses harmless moves whose incoming path is itself a submodule, against criterion 2 | accepted: exempted in The rule; both shapes added to criterion 2 and phase 1 |
+| The row asks for a land test; the plan had only a catch-up test | accepted: criterion 3 has one of each; Facts says how a scoped commit is covered |
+| A timeout of `merge_tree` would be reported as a policy refusal | accepted: only `merge-tree-failed` maps to `merge-refused`; Design and phase 2 step 2 |
+| The path does not reach the result of a run | accepted: the sentence also goes in the error's text output; criterion 4 |
+| The Sync check could hide a pending operation | accepted: it runs after admission |
+| "As it was" in criterion 5 is too strong | accepted: narrowed to "does not remove" |
+| The `.fgos/` exception was only under Non-goals | accepted: added to Beyond the rule, and to criteria 3 and 4 |
+| Recheck: moving the whole submodule directory away leads to another refusal (`checkout-dirty`), and a missing directory never reaches the check | accepted: way out and criterion 2 corrected |
+| Recheck: preparing a land moves nothing, so a test that only prepares cannot show the loss | accepted: phase 1 step 1 publishes too, and covers the gate at publish |
 
 ## Risks and rollback
 

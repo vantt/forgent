@@ -11,7 +11,7 @@ Capability: `code:implement`. Acceptance criteria 1, 2 and 3. Decisions D1, D2 a
 - `packages/git/rust/src/land.rs`: `land_gate`, `dirty_overlap` (read only).
 - `packages/git/rust/src/scoped_commit.rs`: `RawEntry`, `raw_entries`, `GITLINK_MODE`.
 - Tests: `refs_remote.rs` (`linked_at`, `forward_linked`, the ignored nested repository tests);
-  `land_push_catch_up.rs` (`catch_up`, `catch_up_refuses_a_dirty_path_the_move_changes`).
+  `land.rs` (`dirty_own_paths_block_before_cas`, which refuses at `publish_land`); `land_push_catch_up.rs` (`catch_up`, `catch_up_refuses_a_dirty_path_the_move_changes`).
 
 ## Files
 
@@ -25,6 +25,8 @@ The footprint of phase 1 in `plan.md`. In `scoped_commit.rs` only the record rea
    - A submodule is a mode 160000 index entry (`update-index --cacheinfo`). One with its own repository must be a clone
      at exactly the recorded commit, its extra file ignored by the clone's own rules, or the door stops earlier with
      `checkout-dirty` and the test proves nothing. One without a repository needs only a stray file; Git reports nothing.
+   - `prepare_land` alone moves nothing. The land test prepares and publishes, so that the old code shows the loss. It
+     also puts the content in place after a prepare that passed, so that the gate at publish is covered.
    - The nested-repository shape has every file tracked by the outer repository, so that only the repository itself is
      at stake.
    - A changed commit, a removed populated submodule, and a directory that becomes a submodule end today in
@@ -35,7 +37,8 @@ The footprint of phase 1 in `plan.md`. In `scoped_commit.rs` only the record rea
 3. In `ignored_checkout_collisions`, read `diff --raw --no-abbrev` with the same options but without
    `--diff-filter=d`. An entry with a new mode is a written path; one whose old mode is a submodule and whose new mode
    is not is a replaced submodule. The hit search, the pathspecs and the `ls-files` query stay as they are.
-4. Add the two judgements of "The rule" for hits that carry no collision yet. Use one bounded walk that finds the first
+4. Add the two judgements of "The rule" for hits that carry no collision yet, with the exemption for a directory where
+   the incoming path is itself a submodule. Use one bounded walk that finds the first
    entry matching a condition, without following symlinks; an unreadable directory is an error, so the move is refused.
    Report the path found, relative to the checkout.
 5. In the checked-out fast-forward, put the first collision in the refusal's diagnostic. The cause stays.
