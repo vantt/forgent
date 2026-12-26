@@ -314,13 +314,13 @@ external consumer proofs of the release and CI workflows.
 
 Mostly relevant after the project has real work items.
 
-This table is selective for the Event Store: it lists the one row a project owner acts on (`event-store-legacy-layout`); the missing fetch mapping, an unsafe publication refspec and a moved remote are reported by `git-repository-config`, and `fgos doctor --fix` installs the mappings. The six `event-store-*` rows and what each one checks are in `docs/platform/event-store/spec.md` section 21.
+This table is selective for the Store: it lists the one row a project owner acts on (`store-legacy-layout`); the missing fetch mapping, an unsafe publication refspec and a moved remote are reported by `git-repository-config`, and `fgos doctor --fix` installs the mappings. The six `store-*` rows and what each one checks are in `docs/platform/store/spec.md` section 21.
 
 | Id | Checks | Typical failing message | Who | Fix |
 |---|---|---|---|---|
 | `agent-type-names-unique` | Agent type names are unique within each tier the project supplies (`fgos/agents`, and `core/agents` when it ships one) | names the duplicate | you | Rename one. Tiers read from the installed release are judged by `npm test` |
-| `event-store-legacy-layout` | No tracked event file (`.fgos/events.jsonl`, `.fgos/events/`) is left in the main checkout | `event-store-migration-required: run fgos events migrate in the main checkout with writers stopped` | you | `fgos events migrate --check`, then `fgos events migrate`, with every writer stopped |
-| `git-common-dir-identity` | The names the event store and the git journal recorded for the Git common directory still name it (Linux only). Passing text also says when no identity record counts yet, or when the journal's names could not be read | `repository identity mismatch at <dir>: recorded <old>, present <new>; run fgos doctor --fix --only git-common-dir-identity` | you | Run that command. It repairs only when the machine id and the inode match. For a copy, another machine id, a missing `store.json`, an unsafe `identity.json` or unfinished operations under two names it changes nothing, and the row's `fix` names the manual step. The catalog below names this fix for `git-operation-journal` and `git-repository-config` too: use it when this row fails; otherwise `--only git-wal-dir` and `--only git-publication-refspecs` repair those two rows |
+| `store-legacy-layout` | No tracked event file (`.fgos/events.jsonl`, `.fgos/events/`) is left in the main checkout | `store-migration-required: run fgos events migrate in the main checkout with writers stopped` | you | `fgos events migrate --check`, then `fgos events migrate`, with every writer stopped |
+| `git-common-dir-identity` | The names the store and the git journal recorded for the Git common directory still name it (Linux only). Passing text also says when no identity record counts yet, or when the journal's names could not be read | `repository identity mismatch at <dir>: recorded <old>, present <new>; run fgos doctor --fix --only git-common-dir-identity` | you | Run that command. It repairs only when the machine id and the inode match. For a copy, another machine id, a missing `store.json`, an unsafe `identity.json` or unfinished operations under two names it changes nothing, and the row's `fix` names the manual step. The catalog below names this fix for `git-operation-journal` and `git-repository-config` too: use it when this row fails; otherwise `--only git-wal-dir` and `--only git-publication-refspecs` repair those two rows |
 | `git-incidents` | Pointer: open Git incidents (pending operations, native locks, a merge in progress) | `warning: 1 pending Git operation(s); run \`fgos git status\` ...` | you | Never fails. `fgos git status` lists every incident; `fgos git recover` settles interrupted operations; for a stuck merge review `git status`, then `fgos main-checkout-reset --sha <sha> --confirm` |
 | `operation-prompt-templates-valid` | Operation prompt templates in `.fgos/prompt-templates` validate | names the template | you | Fix the named template. The release's own templates are judged by `npm test` |
 | `observe-dir-writable` | `.fgos/observe` is writable | names the path | you | Fix directory permissions |
@@ -338,7 +338,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-125 rows, in the order the doctor runs them.
+126 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -406,6 +406,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `config-secret-outside-private` | A file directly under ~/.fgos outside private/ holds an account pool or a token. | `fgos doctor --fix --only config-move-under-private` |
 | `config-capability-taste-moved` | A project or global file holds runner.capabilities.<x>.roles, .personas or .seats, which moved: roles and personas to runner.roles and runner.personas, seats to the workflow (a seat has no place in the config now). In the project file the fix moves each role and persona with its reason text (widened to every capability: runner.roles applies to all of them, and agreeing values from several capabilities merge) and drops the seats; the global file cannot hold the new tables, so there the fix only removes the keys and the finding says the taste belongs in the project file. When two places give one target different values, or the target holds another value, nothing is changed, no fix is offered and the finding names both paths for one fgos config patch (one transaction that unsets both old blocks and sets runner.roles.<role>; a single set or unset is refused while other retired keys remain). | `fgos doctor --fix --only config-move-capability-taste` |
 | `config-empty-provider-accounts` | The accounts file holds runner.providers.<provider>.accounts as an empty mapping, a leftover of the retired account inventory (the accounts live in runner.llmAccounts). The fix removes each empty accounts key, the provider entry when that was all it held, and runner.providers when no provider is left; a provider that still lists accounts is not touched here (the runner config refuses it by name). | `fgos doctor --fix --only config-remove-empty-provider-accounts` |
+| `config-old-store-section` | A project or global file still holds eventStore, the old name of the store section, which older releases still read. The fix copies to store what only the old key holds and keeps the old key. Where the two differ, store is used and the finding names the command that makes them equal. | `fgos doctor --fix --only config-copy-old-store-section` |
 | `config-migrate-backup-stale` | A migration backup is older than the stale age and can be deleted. | none registered |
 | `gateway-token-configured` | the gateway token file ~/.fgos/private/gateway-token exists, is 0600 and holds one line | `fgos doctor --fix --only gateway-token-configured` |
 | `claude-plugin-marketplace` | fgOS Claude Code plugin marketplace is registered and the fgOS plugin is installed/enabled; report only, fgos wire-agents installs it | none registered |
@@ -452,13 +453,13 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `identity-shared-directory` | the shared directory of other machines' sessions, read from its cache (.fgos/cache/identity-directory.json): passes with the counts; warns on entries dropped for a bad signature or a changed key (naming the machine id), on entries of another project than this clone's, and on a machine handle two machines share; no fix, the owner decides | none registered |
 | `identity-claims-presence` | read-only pointer: this machine holds claims of plans or discussions but fgosd does not pulse this project, the pulse that publishes its presence through the presence job, so peers read it as never seen; warns, never fails, no fix (fgos doctor --fix sets up the machine daemon) | none registered |
 | `models-served-by-cli` | read-only pointer: tier-cell model ids the CLI of their transport does not serve (agy models), each named with its cell, model and CLI; a CLI with no model list is skipped and named (a warning, never a failure) | none registered |
-| `event-store-open-root` | Event Store open-root | none registered |
-| `event-store-machine-id` | Event Store machine-id | none registered |
-| `event-store-legacy-layout` | Event Store legacy-layout | none registered |
-| `event-store-incidents` | Event Store incidents | none registered |
-| `git-common-dir-identity` | The names the event store and the git journal recorded for the common directory still name it (a renumbered disk changes them; judged on Linux only) | `fgos doctor --fix --only git-common-dir-identity` |
+| `store-open-root` | Store open-root | none registered |
+| `store-machine-id` | Store machine-id | none registered |
+| `store-legacy-layout` | Store legacy-layout | none registered |
+| `store-incidents` | Store incidents | none registered |
+| `git-common-dir-identity` | The names the store and the git journal recorded for the common directory still name it (a renumbered disk changes them; judged on Linux only) | `fgos doctor --fix --only git-common-dir-identity` |
 | `git-component-compatible` | Combined addon contracts and Git feature floor, with the repository layout and measured durability | none registered |
-| `git-repository-config` | Repository transport settings refused by Publication/Remote, and the Event Store mirror fetch mappings | `fgos doctor --fix --only git-common-dir-identity` |
+| `git-repository-config` | Repository transport settings refused by Publication/Remote, and the Store mirror fetch mappings | `fgos doctor --fix --only git-common-dir-identity` |
 | `git-operation-journal` | Readable Git WAL under the controller activation fence (`git-fence-missing` when the fence is gone); open operations are `git-incidents`; warns on a pending chain whose writer nothing can prove dead | `fgos doctor --fix --only git-common-dir-identity` |
 | `git-incidents` | read-only pointer: open Git incidents, read and recovered through fgos git status / fgos git recover | none registered |
 | `workflow-case-binding-sentinel` | the worktree binding directory carries the host sentinel that tells a reader it is not a masked view | `fgos doctor --fix --only workflow-case-binding-sentinel` |

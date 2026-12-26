@@ -35,10 +35,10 @@ function tmpCwd() {
 }
 
 // A fixture repository has no remote to publish events to, so it says so the way a real local-only project does:
-// `eventStore.sync.intervalSec: 0` turns the publish timer off. The trigger itself is proven in
-// test/event-store/triggers.test.mjs; a test that wants publishing writes its own project config.
+// `store.sync.intervalSec: 0` turns the publish timer off. The trigger itself is proven in
+// test/store/triggers.test.mjs; a test that wants publishing writes its own project config.
 function configureLocalOnlyStore(cwd) {
-  if (!fs.existsSync(projectConfigPath(cwd))) writeProjectConfig(cwd, { eventStore: { sync: { intervalSec: 0 } } });
+  if (!fs.existsSync(projectConfigPath(cwd))) writeProjectConfig(cwd, { store: { sync: { intervalSec: 0 } } });
 }
 
 // A fresh store, copied from one this process initialized once through the CLI: the same `.fgos/` files for a

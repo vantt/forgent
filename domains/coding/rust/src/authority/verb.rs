@@ -80,7 +80,7 @@ pub enum Action {
     Check {
         run: CheckRun,
         json: bool,
-        /// `--all --record`: append the score to the project's event store.
+        /// `--all --record`: append the score to the project's store.
         record: bool,
     },
 }

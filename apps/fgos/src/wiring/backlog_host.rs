@@ -1,4 +1,4 @@
-//! The host's adapters of the work-item crate's ports onto the Event Store stream `project:work-item`, and the
+//! The host's adapters of the work-item crate's ports onto the Store stream `project:work-item`, and the
 //! recorder `fgos backlog add` calls: one `created` event plus a pending portfolio file, no commit and no merge-slot
 //! wait. The caller is the one Identity resolved for the verb (`AddCaller`), written as the event's writer.
 
@@ -35,7 +35,7 @@ use fgos_work_item::model::event::Deviation;
 use fgos_work_item::render::index::closing_plan;
 use fgos_work_item::render::{render_item_over, DEFAULT_DOMAIN};
 
-/// The registered Event Store stream of the work-item record.
+/// The registered Store stream of the work-item record.
 pub const STREAM: &str = "project:work-item";
 /// Rows opened through `backlog add` belong to the default domain's `task` work type until the row names its own.
 const ADD_WORK_TYPE: &str = "task";
@@ -44,7 +44,7 @@ fn passed(refusal: fgos_identity::Refusal) -> Refusal {
     Refusal::new(refusal.reason).with("detail", refusal.detail)
 }
 
-/// The crate's log port over the clone's Event Store stream. The position of an envelope in the store's order is
+/// The crate's log port over the clone's Store stream. The position of an envelope in the store's order is
 /// only the order the door folds in: the store orders events across machines, so a position is no identity and
 /// moves when another machine's event is fetched. The door folds the whole stream on every read.
 pub struct StoreItemLog {
@@ -62,9 +62,8 @@ impl StoreItemLog {
 
     /// Opens the stream of the clone `dir` is in, written as `writer`.
     pub fn open(dir: &Path, writer: &str) -> Result<Self, Refusal> {
-        Self::open_if_present(dir, writer)?.ok_or_else(|| {
-            Refusal::new("event-store-unavailable").with("detail", "not in a repository")
-        })
+        Self::open_if_present(dir, writer)?
+            .ok_or_else(|| Refusal::new("store-open-failed").with("detail", "not in a repository"))
     }
 
     fn events(&self) -> Result<Vec<(u64, Event)>, Refusal> {
@@ -705,7 +704,7 @@ pub fn add_env(payload_root: fn() -> Result<PathBuf, String>) -> BacklogAddEnv {
 /// refuses; the bound stays under what a head's client waits for.
 const WRITE_WAIT_MS: u64 = 30_000;
 
-/// The clone's main checkout: the root its pending files, its Event Store and its lock directory belong to.
+/// The clone's main checkout: the root its pending files, its Store and its lock directory belong to.
 fn main_root(root: &Path) -> PathBuf {
     fgos_git::main_checkout_root(root)
         .ok()

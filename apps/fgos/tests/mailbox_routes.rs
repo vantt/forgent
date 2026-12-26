@@ -2183,11 +2183,11 @@ fn a_send_racing_a_hook_that_holds_the_lock_longer_than_the_hooks_skip_budget_wa
 
 /// The hook starts its detached sync child only when the project turned
 /// cross-machine mail on and the last child that took mail started longer ago
-/// than the interval; a recent plain Event Store sync does not count. The child's own start
+/// than the interval; a recent plain Store sync does not count. The child's own start
 /// leaves its log file beside the record.
 #[test]
 fn the_hook_starts_the_detached_sync_child_only_when_cross_machine_is_on_and_a_sync_is_due() {
-    use fgos_event_store::layout::Layout;
+    use fgos_store::layout::Layout;
     let scene = Scene::new("sync-child");
     fs::create_dir_all(scene.mailbox_dir()).unwrap();
     let log = scene.mailbox_dir().join("sync.log");
@@ -2252,8 +2252,8 @@ fn the_hook_starts_the_detached_sync_child_only_when_cross_machine_is_on_and_a_s
 }
 
 /// The main checkout of `scene` as a clone of a migrated project with a
-/// remote: what the Event Store needs before anything is appended there.
-fn migrate_main(scene: &Scene, state: &Path, project_id: &str) -> fgos_event_store::layout::Layout {
+/// remote: what the Store needs before anything is appended there.
+fn migrate_main(scene: &Scene, state: &Path, project_id: &str) -> fgos_store::layout::Layout {
     let remote = scene.root.join("remote.git");
     git(
         &scene.root,
@@ -2268,9 +2268,9 @@ fn migrate_main_to(
     state: &Path,
     project_id: &str,
     remote: &Path,
-) -> fgos_event_store::layout::Layout {
-    use fgos_event_store::layout::Layout;
+) -> fgos_store::layout::Layout {
     use fgos_git::{GitDriver, ResolveRepo};
+    use fgos_store::layout::Layout;
     use std::os::unix::fs::PermissionsExt;
     let main = scene.main();
     git(
@@ -2319,7 +2319,7 @@ fn migrate_main_to(
 /// `identity.session-published`, and a second child appends nothing.
 #[test]
 fn the_sync_child_publishes_a_registered_head_into_the_shared_directory_once() {
-    use fgos_event_store::layout::StreamId;
+    use fgos_store::layout::StreamId;
     let scene = Scene::new("publish-head");
     let root = identity_root(&scene);
     fgos_identity::signing::mint_key(&root).unwrap();
@@ -2349,7 +2349,7 @@ fn the_sync_child_publishes_a_registered_head_into_the_shared_directory_once() {
     // The child's sync seals the stream, so the events are the sealed ones plus those still open.
     let stream = layout.stream(&StreamId::parse("project:identity").unwrap());
     let published = || {
-        let sealed = fgos_event_store::receipt::Receipt::read(&stream.sealed())
+        let sealed = fgos_store::receipt::Receipt::read(&stream.sealed())
             .map_or(0, |receipt| receipt.last_seq as usize);
         let open = fs::read_to_string(stream.active())
             .map_or(0, |text| text.matches("identity.session-published").count());
@@ -2956,12 +2956,12 @@ fn a_record_with_no_baseline_delivers_young_mail_addressed_to_it_once() {
 
 /// The payloads of every `mailbox.message-sent` event the clone at `main` holds, sealed or still open.
 fn sent_events(state: &Path, main: &Path) -> Vec<serde_json::Value> {
-    use fgos_event_store::{
+    use fgos_git::{GitDriver, ResolveRepo};
+    use fgos_store::{
         identity::StoreIdentity,
         layout::{Layout, StreamId},
         read::{read, ReadRequest},
     };
-    use fgos_git::{GitDriver, ResolveRepo};
     let driver = GitDriver::new(state).unwrap();
     let repo = match driver.resolve_repo(main, main).unwrap() {
         ResolveRepo::Repository(repo) => repo,
@@ -3151,12 +3151,12 @@ fn signed_mail(
 
 /// Appends `payload` to alpha's mailbox stream as one `mailbox.message-sent`.
 fn append_payload(cross: &Cross, payload: serde_json::Value) {
-    use fgos_event_store::{
+    use fgos_git::{GitDriver, ResolveRepo};
+    use fgos_store::{
         append::{append, AppendRequest, EventInput},
         layout::{Layout, StreamId},
         registry::Registry,
     };
-    use fgos_git::{GitDriver, ResolveRepo};
     let alpha_machine = fgos_identity::machine::read(&cross.alpha_root).unwrap();
     let main = cross.alpha.main();
     let driver = GitDriver::new(&cross.alpha_root).unwrap();
@@ -3269,8 +3269,8 @@ fn install_body_mapping(cross: &Cross) {
 
 /// How far beta's ingest cursor has read alpha's store origin (0: nothing).
 fn cursor_on_alpha(cross: &Cross) -> u64 {
-    use fgos_event_store::{identity::StoreIdentity, layout::Layout};
     use fgos_git::{GitDriver, ResolveRepo};
+    use fgos_store::{identity::StoreIdentity, layout::Layout};
     let main = cross.alpha.main();
     let driver = GitDriver::new(&cross.alpha_root).unwrap();
     let repo = match driver.resolve_repo(&main, &main).unwrap() {
@@ -3461,8 +3461,8 @@ fn a_body_push_the_remote_refuses_leaves_the_send_unrecorded_and_no_header_publi
 /// of refusing: the body is on the remote and the event is recorded once the seal is free.
 #[test]
 fn a_send_with_the_body_ref_on_waits_out_a_seal_held_longer_than_an_append_waits() {
-    use fgos_event_store::layout::Layout;
     use fgos_holder_lock::{acquire, release, Acquire, Mode, Resource, Wait};
+    use fgos_store::layout::Layout;
     let cross = two_machines();
     confirm_alpha_on_beta(&cross);
     install_body_mapping(&cross);
@@ -4466,7 +4466,7 @@ impl Lead {
         use std::os::unix::fs::PermissionsExt;
         let scene = Scene::new(tag);
         let root = identity_root(&scene);
-        // The event store the parked step goes to: an initialised project (activation fence, private directories,
+        // The store the parked step goes to: an initialised project (activation fence, private directories,
         // a machine id), and a state directory others cannot write.
         let main = scene.main();
         let fence = main.join(".fgos/locks/activation.lock");

@@ -19,7 +19,6 @@ use super::mailbox_config::{is_config_reason, project_mailbox, CrossMachine};
 use super::mailbox_identity::{
     claim_through, ensure_registered, refresh_registered, session_of, state_root,
 };
-use fgos_event_store::layout::Layout;
 use fgos_mailbox::adapters::TestedClis;
 use fgos_mailbox::ancestry::ancestry_of;
 use fgos_mailbox::hook::outcome_log;
@@ -28,6 +27,7 @@ use fgos_mailbox::hook::shell::{self, BoundHead, ClaimAt, GateState, ShellInput,
 use fgos_mailbox::hook::{Adapter, HookEvent};
 use fgos_mailbox::record::Paths;
 use fgos_mailbox_core::{Cli, Timestamp, WriterKey};
+use fgos_store::layout::Layout;
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

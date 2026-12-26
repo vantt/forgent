@@ -1,0 +1,16 @@
+job: Store maintain policy
+kind: door
+severity: low
+patterns:
+  - \bsyncDue\b
+  - 'pub fn sync_due\(timers: &Timers, last_attempt: Option<\(u64, &str\)>, now_sec: f64\) -> bool'
+  - fn maintain\(
+allowed:
+  - path: packages/store/rust/store/src/lifecycle.rs
+    count: 2
+  - path: packages/execution/node-addon/src/store.rs
+    count: 1
+    reason: the addon entry that answers the crate's outcome to Node
+debt: []
+retiredBy: "lasting: fgos-store decides seal and publish; the Node adapter went with the Node payload"
+reason: "whether a trigger seals and a publish is due is decided once, in fgos-store, from the `store` section fgos-config reads. The host mailbox hook keeps its own stamp schedule (apps/fgos/src/wiring/mailbox_hook.rs): it decides when to take mail, a different job from publishing events, and shares only the interval and remote reads"

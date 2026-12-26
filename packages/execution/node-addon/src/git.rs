@@ -82,8 +82,8 @@ impl GitPublication {
             ResolveRepo::Repository(repo) => repo,
             ResolveRepo::NotARepository => return Err(error("not-a-repository")),
         };
-        let layout = fgos_event_store::layout::Layout::from_common_dir(Some(repo.common_dir()))
-            .map_err(error)?;
+        let layout =
+            fgos_store::layout::Layout::from_common_dir(Some(repo.common_dir())).map_err(error)?;
         let resource = Resource::new("event-seal", layout.seal_lock());
         let mut handle = match fgos_holder_lock::acquire(
             &resource,

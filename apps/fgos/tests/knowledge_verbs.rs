@@ -1,6 +1,6 @@
 //! The knowledge registry's verbs as a process: every scenario of `knowledge-verbs-vectors.v1.json` (the write
 //! verbs) and `knowledge-reads-vectors.v1.json` (`knowledge status`, `docs-index`, `decision-index`), recorded
-//! from the Node CLI, replayed through the binary over a real repository and Event Store. The registry's rules (the
+//! from the Node CLI, replayed through the binary over a real repository and Store. The registry's rules (the
 //! fold, the resolver, the lints, the two indexes) are owned by the documentation crate's tests
 //! (`packages/documentation/rust/tests/`); this file proves the verbs read their arguments, the repository, the
 //! docs tree and the config, and write through the store and into the tree the way the Node arms did.
@@ -104,7 +104,7 @@ impl Scene {
 
     /// One event on the project stream, stamped now, written the way another writer of the stream would.
     fn event(&self, event_type: &str, payload: Value) {
-        use fgos_event_store::{
+        use fgos_store::{
             append::{append, AppendRequest, EventInput},
             cursor::Cursor,
             identity::StoreIdentity,

@@ -113,11 +113,11 @@ fn commit<P: Publication>(p: &P, r: &RepoHandle, parents: Vec<Oid>, msg: &str) -
             tree,
             parents,
             author: Identity {
-                name: "Event Store".into(),
+                name: "Store".into(),
                 email: "store@fgos.invalid".into(),
             },
             committer: Identity {
-                name: "Event Store".into(),
+                name: "Store".into(),
                 email: "store@fgos.invalid".into(),
             },
             author_date: "1792300000 +0700".into(),
@@ -2872,7 +2872,7 @@ fn event_publication_recovery_ignores_unrelated_recovery_leaf() {
     )
     .unwrap();
     port.recover(&repo, "live-recovery").unwrap();
-    // Same-id publication invokes recover on the live Event Store path too.
+    // Same-id publication invokes recover on the live Store path too.
     port.compare_and_swap(
         &repo,
         &reference(),

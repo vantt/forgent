@@ -16,13 +16,13 @@ pub struct LoggedEvent {
     pub payload: Value,
 }
 
-/// The stream of one clone. The host implements it over the Event Store; a refusal of the store passes
-/// through with its own code (`event-store-*`).
+/// The stream of one clone. The host implements it over the Store; a refusal of the store passes
+/// through with its own code (`store-*`).
 pub trait QuestionLog {
     fn append(&self, event_type: &str, payload: Value) -> Result<(), Refusal>;
     /// Every event of the stream the clone holds, in the store's order (never by timestamp).
     fn read(&self) -> Result<Vec<LoggedEvent>, Refusal>;
-    /// Whether the store behind the log runs on this platform; a host over the Event Store answers for it.
+    /// Whether the store behind the log runs on this platform; a host over the Store answers for it.
     fn platform_supported(&self) -> bool {
         true
     }

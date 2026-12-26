@@ -20,7 +20,7 @@ const options = { descriptor };
 const addon = loadNativeAddon(options);
 
 test('one combined load reports both crate versions and Node-API line', () => {
-  assert.deepEqual(addon.versions(), { addon: '0.2.0', git: '0.2.0', eventStore: '0.2.0', napi: 8, process: 1, durableFile: '0.2.0', canonicalJson: 1, holderLock: 4, sessionIdentity: 4, yaml: 2, config: 6, runResult: 2, agentProtocol: 1, checkout: 1, graph: 1, writeScope: 3, execution: 3, contracts: { gitPort: 1, receipt: 1, walRecord: 1, eventStore: 4 } });
+  assert.deepEqual(addon.versions(), { addon: '0.2.0', git: '0.2.0', store: '0.2.0', napi: 8, process: 1, durableFile: '0.2.0', canonicalJson: 1, holderLock: 4, sessionIdentity: 4, yaml: 2, config: 6, runResult: 2, agentProtocol: 1, checkout: 1, graph: 1, writeScope: 3, execution: 3, contracts: { gitPort: 1, receipt: 1, walRecord: 1, store: 4 } });
   assert.equal(loadNativeAddon(options), addon);
 });
 test('ports.v1.json names only operations the loaded addon answers, and each port refuses an unlisted name by name', { skip: process.platform === 'win32' || macosGap('git-wal') }, () => {
@@ -141,7 +141,7 @@ test('a durable write refuses an omitted or invalid mode by name before it touch
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
 
-test('a real append and read go through the raw store handle', { skip: macosGap('event-store') }, () => {
+test('a real append and read go through the raw store handle', { skip: macosGap('store') }, () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-addon-store-'));
   const repo = path.join(temp, 'repo');
   execFileSync('git', ['init', '-q', repo]);
@@ -150,7 +150,7 @@ test('a real append and read go through the raw store handle', { skip: macosGap(
   fs.mkdirSync(path.join(common, 'fgos/events/locks'), { recursive: true, mode: 0o700 });
   const contract = path.join(temp, 'contract.json');
   fs.writeFileSync(contract, JSON.stringify({ v: 1, types: [{ type: 'example.created', domain: 'example', schemaVersion: 1, scope: 'project', sealOnWrite: false }] }));
-  const resolved = addon.resolveEventStore(repo, temp, repo, false);
+  const resolved = addon.resolveStore(repo, temp, repo, false);
   // The raw store handle: this process holds no lock outside the section, so admission is asked at depth 0.
   const store = addon.openStore(resolved, resolved.machineId, [contract], 'origin');
   try {

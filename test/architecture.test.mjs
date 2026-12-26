@@ -1046,14 +1046,14 @@ test('shell config read guard catches each reader and ignores comments and a lin
 });
 
 
-// The Event Store has no Node facade: product code under src and bin never opens the store through the addon; the host
-// owns it in Rust (packages/event-store/rust). Repo scripts and tests reach the addon's store handle directly.
-test('no Node product code calls the addon Event Store exports', () => {
+// The Store has no Node facade: product code under src and bin never opens the store through the addon; the host
+// owns it in Rust (packages/store/rust/store). Repo scripts and tests reach the addon's store handle directly.
+test('no Node product code calls the addon Store exports', () => {
   const violations = [];
   for (const file of onDisk) {
     const source = fs.readFileSync(path.join(root, file), 'utf8');
-    if (/\b(?:new\s+[^;\n]*\.EventStore\b|\w+\.(?:resolveEventStore|openStore|eventStoreFacts)\s*\()/.test(lexSource(source).code)) {
-      violations.push(`${file}: calls native Event Store exports`);
+    if (/\b(?:new\s+[^;\n]*\.Store\b|\w+\.(?:resolveStore|openStore|storeFacts)\s*\()/.test(lexSource(source).code)) {
+      violations.push(`${file}: calls native Store exports`);
     }
   }
   assert.deepEqual(violations, []);

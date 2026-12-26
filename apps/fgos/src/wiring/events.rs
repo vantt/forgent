@@ -1,9 +1,9 @@
 //! The host provider behind `fgos events sync|status|seal|export`: it resolves the clone's store authority
-//! through the Event Store's own door (`fgos_event_store::resolve`), runs the one crate operation the verb names
+//! through the Store's own door (`fgos_store::resolve`), runs the one crate operation the verb names
 //! and shapes the answer. It decides nothing about the store: sealing, publishing, status and export are the
-//! crate's; the `eventStore` config section is the config crate's; the main checkout is Git's.
+//! crate's; the `store` config section is the config crate's; the main checkout is Git's.
 //!
-//! A detached seal or publish child (`detached`, the registry's `eventStoreChild` shapes) reads its repository
+//! A detached seal or publish child (`detached`, the registry's `storeChild` shapes) reads its repository
 //! through the same door but never creates a state root its owner tore down: a root that is gone answers
 //! `{ skipped: "state root gone" }` and stays gone. A child whose read raced another process writing the
 //! repository's config answers `{ skipped: "repository config changing" }`: nobody waits for it and the next trigger
@@ -11,16 +11,23 @@
 //!
 //! Failures keep the Node CLI's text and exit: a verb's own validation is a categorised refusal (exit 4), every
 //! other failure prints `fgos: <message>` and exits with the table's unexpected status. A failed child leaves one
-//! `event-store-child` record through the invocation doors, whatever failed.
+//! `store-child` record through the invocation doors, whatever failed.
 
 use std::borrow::Cow;
 use std::future::Future;
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 
-use fgos_config::event_store::{EventStoreConfig, ReadError};
 use fgos_config::snapshot::SnapshotError;
-use fgos_event_store::{
+use fgos_config::store::{ReadError, StoreConfig};
+use fgos_git::invocation_root::{resolve_invocation_root, RootPolicy, RootRequest};
+use fgos_git::{OperationError, RepoHandle};
+use fgos_host_runtime::{
+    CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, JsonOutcome,
+    OperationId, OperationProvider, OperationRequest, ProviderDescriptor, ProviderError,
+    ProviderLifecycle, ProviderOutcome,
+};
+use fgos_store::{
     cursor::Cursor,
     diagnostics,
     errors::{is_config_race, Error as StoreError, ErrorCode},
@@ -35,19 +42,12 @@ use fgos_event_store::{
     seal::{seal_checkpointed, SealRequest, Sealed},
     sync::{sync_guarded, SyncRequest, Synced},
 };
-use fgos_git::invocation_root::{resolve_invocation_root, RootPolicy, RootRequest};
-use fgos_git::{OperationError, RepoHandle};
-use fgos_host_runtime::{
-    CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, JsonOutcome,
-    OperationId, OperationProvider, OperationRequest, ProviderDescriptor, ProviderError,
-    ProviderLifecycle, ProviderOutcome,
-};
 use serde_json::{json, Value};
 
-pub const SYNC_OPERATION_ID: &str = "event-store.sync";
-pub const STATUS_OPERATION_ID: &str = "event-store.status";
-pub const SEAL_OPERATION_ID: &str = "event-store.seal";
-pub const EXPORT_OPERATION_ID: &str = "event-store.export";
+pub const SYNC_OPERATION_ID: &str = "store.sync";
+pub const STATUS_OPERATION_ID: &str = "store.status";
+pub const SEAL_OPERATION_ID: &str = "store.seal";
+pub const EXPORT_OPERATION_ID: &str = "store.export";
 
 pub const AVAILABLE_SUBCOMMANDS: &[&str] = &["sync", "status", "seal", "export"];
 
@@ -59,7 +59,7 @@ const fn descriptor(
     ProviderDescriptor {
         provider_id: Cow::Borrowed(id),
         operation_id: OperationId::from_static(id),
-        component_class: Cow::Borrowed("event-store"),
+        component_class: Cow::Borrowed("store"),
         mechanism: Cow::Borrowed("builtin"),
         lifecycle: ProviderLifecycle::Singleton,
         request_contract: ContractRef::from_static(request, "1.0.0"),
@@ -75,23 +75,23 @@ const fn descriptor(
 
 pub const SYNC_DESCRIPTOR: ProviderDescriptor = descriptor(
     SYNC_OPERATION_ID,
-    "event-store.sync.request",
-    "event-store.sync.outcome",
+    "store.sync.request",
+    "store.sync.outcome",
 );
 pub const STATUS_DESCRIPTOR: ProviderDescriptor = descriptor(
     STATUS_OPERATION_ID,
-    "event-store.status.request",
-    "event-store.status.outcome",
+    "store.status.request",
+    "store.status.outcome",
 );
 pub const SEAL_DESCRIPTOR: ProviderDescriptor = descriptor(
     SEAL_OPERATION_ID,
-    "event-store.seal.request",
-    "event-store.seal.outcome",
+    "store.seal.request",
+    "store.seal.outcome",
 );
 pub const EXPORT_DESCRIPTOR: ProviderDescriptor = descriptor(
     EXPORT_OPERATION_ID,
-    "event-store.export.request",
-    "event-store.export.outcome",
+    "store.export.request",
+    "store.export.outcome",
 );
 
 /// What the caller asked `fgos events` for. A flag the call did not name is `None`/`false`.
@@ -175,7 +175,7 @@ fn failed(message: impl Into<String>) -> Refused {
 }
 
 fn store_failure(error: StoreError) -> Refused {
-    let config_raced = error.code == ErrorCode::EventStoreConfigRaced;
+    let config_raced = error.code == ErrorCode::StoreConfigRaced;
     Refused {
         config_raced,
         ..failed(error.to_string())
@@ -211,13 +211,13 @@ pub(crate) fn config_message(error: ReadError) -> String {
         ReadError::HomeUnset => fgos_config::machine::HOME_UNSET_ID.to_owned(),
         ReadError::Invalid(invalid) => invalid.to_string(),
         ReadError::Snapshot(SnapshotError::Refused(list)) => format!(
-            "event-store-config: {}",
+            "store-config: {}",
             list.iter()
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()
                 .join("; ")
         ),
-        ReadError::Snapshot(SnapshotError::Io(io)) => format!("event-store-config: {io}"),
+        ReadError::Snapshot(SnapshotError::Io(io)) => format!("store-config: {io}"),
     }
 }
 
@@ -238,7 +238,7 @@ struct Open {
     machine: String,
     layout: Layout,
     trusted_main: PathBuf,
-    config: EventStoreConfig,
+    config: StoreConfig,
     /// The remote the verb acts on.
     remote: String,
     /// The seal lock, when `open` was asked to take it before anything else.
@@ -256,7 +256,7 @@ enum Opened {
 
 /// The store of the project at `root`, in the order the Node CLI reads it: the state root a detached child
 /// must find, the main checkout, the repository and its layout, the seal lock when `seal_first` asks for it (a try:
-/// held is `Busy`, and nothing else was read), the `eventStore` section (strict: a refused file is an error here),
+/// held is `Busy`, and nothing else was read), the `store` section (strict: a refused file is an error here),
 /// the publication remote's mappings, then the machine id.
 fn open(
     root: &Path,
@@ -290,7 +290,7 @@ fn open(
     };
     let trusted_main = repo.trusted_main_root().to_path_buf();
     let config =
-        EventStoreConfig::read_project(&trusted_main, env.lookup, true).map_err(config_failure)?;
+        StoreConfig::read_project(&trusted_main, env.lookup, true).map_err(config_failure)?;
     let remote = remote.map_or_else(|| config.remote.clone(), str::to_owned);
     refspec::mappings(&config.remote).map_err(store_failure)?;
     let resolved = match resolve::resolve(root, state, &trusted_main, detached) {
@@ -386,7 +386,7 @@ fn sync_verb(
     }
     // The background publish of a command's end trigger returns no status (it walks every ref and nobody reads
     // it) and answers a failed attempt as `{ error }` when the sync itself persisted that attempt, which
-    // `event-store-incidents` and `events status` read. A failure before the sync could record its attempt (a
+    // `store-incidents` and `events status` read. A failure before the sync could record its attempt (a
     // refused lock directory) is the child's error.
     let started_sec = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -480,9 +480,7 @@ fn seal_verb(open: &Open, stream: &StreamId, history: Option<&str>) -> Result<Va
     ) {
         Ok(sealed) => Ok(sealed_json(sealed)),
         // Still busy after the bounded wait: the holder, or the next seal, certifies the backlog.
-        Err(error) if error.code.to_string() == "event-store-lock-timeout" => {
-            Ok(json!({"busy": true}))
-        }
+        Err(error) if error.code.to_string() == "store-lock-timeout" => Ok(json!({"busy": true})),
         Err(error) => Err(store_failure(error)),
     }
 }
@@ -531,7 +529,7 @@ fn export_verb(
     let since = if since.is_null() {
         Cursor::default()
     } else {
-        let line = fgos_event_store::envelope::line(&since).map_err(store_failure)?;
+        let line = fgos_store::envelope::line(&since).map_err(store_failure)?;
         Cursor::parse(&line).map_err(store_failure)?
     };
     export_jsonl(
@@ -834,7 +832,7 @@ mod tests {
         // Both shapes the race reaches the verb in: the resolve door's operation error and the store's.
         let git = || OperationError {
             code: fgos_git::ResultCode::Refused,
-            cause: fgos_event_store::errors::CONFIG_CHANGED_DURING_READ.into(),
+            cause: fgos_store::errors::CONFIG_CHANGED_DURING_READ.into(),
             retryable: false,
             operation_id: None,
             receipt: None,
@@ -847,7 +845,7 @@ mod tests {
             [
                 resolve_failure(ResolveError::Git(git())),
                 store_failure(StoreError::new(
-                    ErrorCode::EventStoreConfigRaced,
+                    ErrorCode::StoreConfigRaced,
                     "Git: a cause text that no longer matters",
                 )),
             ]
@@ -861,7 +859,7 @@ mod tests {
         for refusal in shapes() {
             assert!(skip_a_raced_read(false, Err(refusal)).is_err());
         }
-        assert!(skip_a_raced_read(true, Err(failed("event-store-no-repository"))).is_err());
+        assert!(skip_a_raced_read(true, Err(failed("store-no-repository"))).is_err());
     }
 
     #[cfg(target_os = "linux")]
@@ -875,7 +873,7 @@ mod tests {
         let status = request(Verb::Status { remote: None }, &root, false);
         assert_eq!(
             refusal_of(answer(&status, &env)).message,
-            "event-store-no-repository"
+            "store-no-repository"
         );
     }
 
@@ -949,7 +947,7 @@ mod tests {
         };
         let git = repo.join(".git");
         let layout = Layout::from_common_dir(Some(&git)).unwrap();
-        fgos_event_store::locks::prepare_directories(&layout.root).unwrap();
+        fgos_store::locks::prepare_directories(&layout.root).unwrap();
         let corrupt = git.join("fgos/git/operations/corrupt");
         std::fs::create_dir_all(&corrupt).unwrap();
         std::fs::create_dir_all(git.join("fgos/git/compacted")).unwrap();

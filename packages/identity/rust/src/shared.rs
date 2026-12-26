@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// The Event Store stream the shared directory lives in.
+/// The Store stream the shared directory lives in.
 pub const STREAM: &str = "project:identity";
 pub const SESSION_PUBLISHED: &str = "identity.session-published";
 pub const SESSION_ENDED: &str = "identity.session-ended";
@@ -64,7 +64,7 @@ pub trait EntryLog {
 }
 
 /// Opens the log of the clone a verb runs in. The host implements it over the
-/// Event Store; a provider built without one has no shared directory.
+/// Store; a provider built without one has no shared directory.
 pub trait LogDoor: Send + Sync + std::fmt::Debug {
     /// `Ok(None)` when `dir` has no log to use: not in a repository. `writer` is the id recorded as the
     /// author of the events appended through the log.

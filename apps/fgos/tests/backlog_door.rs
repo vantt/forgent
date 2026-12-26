@@ -1,6 +1,6 @@
 //! The grown `fgos backlog` door (`wiring/backlog_door.rs`, compiled here from its source): the view folded from the
 //! work-item stream, the writes that make no commit, and the cross-machine claim ref. The stream is the crate's
-//! `ItemLog` port; the Event Store adapter of that port and Identity's answer for a process are proved where they
+//! `ItemLog` port; the Store adapter of that port and Identity's answer for a process are proved where they
 //! live. What the door does with them is proved here.
 #![cfg(target_os = "linux")]
 
@@ -286,7 +286,7 @@ impl Scene {
         git(&self.project, &["rev-parse", "HEAD"])
     }
 
-    /// A scene whose clone can open its Event Store and take a write: this process's machine state root and HOME are
+    /// A scene whose clone can open its Store and take a write: this process's machine state root and HOME are
     /// pinned under the scene (a child process, so the tests beside it keep theirs), an identity is minted there, and
     /// the store's lock directory exists.
     fn with_store(label: &str) -> Self {
@@ -713,7 +713,7 @@ impl ItemLog for FailingLog {
         match *armed {
             Some(0) => {
                 *armed = None;
-                return Err(Refusal::new("event-store-unavailable"));
+                return Err(Refusal::new("store-open-failed"));
             }
             Some(n) => *armed = Some(n - 1),
             None => {}
@@ -2056,9 +2056,8 @@ fn a_claim_that_is_publishing_its_ref_leaves_other_writes_the_record_lock() {
     };
     // Holding the event seal stops the claim inside its ref publication, which needs it.
     let layout =
-        fgos_event_store::layout::Layout::from_common_dir(Some(&scene.project.join(".git")))
-            .unwrap();
-    fgos_event_store::locks::prepare_directories(&layout.root).unwrap();
+        fgos_store::layout::Layout::from_common_dir(Some(&scene.project.join(".git"))).unwrap();
+    fgos_store::locks::prepare_directories(&layout.root).unwrap();
     let seal = layout.seal_lock();
     let fgos_holder_lock::Acquire::Acquired(stall) = fgos_holder_lock::acquire(
         &fgos_holder_lock::Resource::new("event-seal", &seal),
@@ -2352,7 +2351,7 @@ fn a_read_verb_folds_the_stream_once_so_show_starts_no_more_git_children_than_qu
     let all = fs::read_to_string(&log).unwrap_or_default();
     assert!(
         queried > 0,
-        "the read starts the Event Store's git children:\n{all}"
+        "the read starts the Store's git children:\n{all}"
     );
     assert_eq!(
         shown, queried,
@@ -2680,7 +2679,7 @@ fn the_first_status_of_a_plan_a_discussion_and_a_phase_is_the_fact_its_file_name
     assert_eq!(refused.code, "claim-not-held", "{refused:?}");
 }
 
-/// The door's `set --status` as a head of `persona` calls it, over the scene's Event Store.
+/// The door's `set --status` as a head of `persona` calls it, over the scene's Store.
 fn set_status(
     scene: &Scene,
     persona: &str,

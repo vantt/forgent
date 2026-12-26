@@ -279,7 +279,7 @@ decisions; no reaching into the subagents or teammates of a CLI; the first slice
 serves sessions in a terminal on one machine for Claude Code, Codex and agy.
 
 Later parts are not covered and stay open to be added: acknowledgement and
-expiry, persistence in the Event Store, delivery between machines, the pi and
+expiry, persistence in the Store, delivery between machines, the pi and
 omp adapters, durable sessions and headless workers. Each needs its own argument
 under V-011's three tests, recovery need above all, and its own owner decision.
 The design and its later parts are in

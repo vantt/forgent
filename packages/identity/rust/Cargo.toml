@@ -10,7 +10,7 @@ autotests = false
 
 [features]
 # The host provider (`fgos identity`) is the only part that needs the host
-# runtime. Libraries that only read or mint ids (Event Store, the node addon)
+# runtime. Libraries that only read or mint ids (Store, the node addon)
 # depend with `default-features = false` and never pull it in.
 default = ["provider"]
 provider = ["directory", "dep:fgos-host-runtime"]

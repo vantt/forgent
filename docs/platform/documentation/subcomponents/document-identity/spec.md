@@ -330,7 +330,7 @@ The set of platform areas, plus `platform` for documents that govern all areas. 
 | `decision-citation-drift` | the check for stale decision citations | 2 |
 | `distillery` | reference learning from external sibling projects | 2 |
 | `documentation` | the documentation write door and this subcomponent | 19 |
-| `event-store` | event durability, sealing, refs and reads | 1 |
+| `store` | event durability, sealing, refs and reads | 1 |
 | `git` | repository operations and recovery | 1 |
 | `herdr-web-dashboard` | the herdr web dashboard | 4 |
 | `holder-lock` | the single port for cold locks | 1 |
@@ -706,7 +706,7 @@ The non-coding profiles (6.2 to 6.4) bind only after the same measurement on a r
 - [Component boundary](../../../component-boundary.md)
 - [Governance](../../../governance.md)
 - [Observe spec](../../../observe/spec.md)
-- [Event store spec](../../../event-store/spec.md)
+- [Store spec](../../../store/spec.md)
 - [2026-08 identity discussion](../../../../../plans/discussions/ds-2uvyt2sey5-compound-learn-artifact-registry/DISCUSSION.md)
 - [2026-08 advisor brief](../../../../../plans/reports/for-external-advisor-260825-1209-doc-identity-axis-topic-registry-design-report.md)
 - [2026-11-06 panel outcome](../../../../../plans/reports/council-261106-2216-docos-h2-document-identity-architecture-panel-outcome.md)

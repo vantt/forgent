@@ -442,7 +442,7 @@ export async function runCaseOnEntry(givenEntry, testCase, options = {}) {
     ? diffDirectorySnapshots(beforeSnapshot, afterSnapshot)
     : null;
 
-  // Cleanup scratch directory. A caller whose command leaves detached children (the event-store sync child) passes
+  // Cleanup scratch directory. A caller whose command leaves detached children (the store sync child) passes
   // `heldScratch` and removes the directory itself once the case ends: the child inherited PATH with this directory's
   // git shim first, and a shim removed under it makes its git probe fail and record an invocation fault on one side only.
   if (options.heldScratch) {

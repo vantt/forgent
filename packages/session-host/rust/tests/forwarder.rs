@@ -719,15 +719,12 @@ fn the_hosts_answer_is_its_data_or_its_own_refusal() {
     );
     let line = read_answer(
         false,
-        "{\"code\": \"event-store-no-repository\", \"message\": \"no\"}",
+        "{\"code\": \"store-no-repository\", \"message\": \"no\"}",
         "",
         Some(70),
     )
     .unwrap_err();
-    assert_eq!(
-        line,
-        ("event-store-no-repository".to_string(), "no".to_string())
-    );
+    assert_eq!(line, ("store-no-repository".to_string(), "no".to_string()));
     let printed =
         read_answer(false, "", "fgos: nothing to do [nothing-to-do]\n", Some(1)).unwrap_err();
     assert_eq!(

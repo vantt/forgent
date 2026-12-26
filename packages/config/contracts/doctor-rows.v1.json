@@ -10,7 +10,8 @@
     "copy-to-destination",
     "create-machine-files",
     "move-capability-taste",
-    "remove-empty-provider-accounts"
+    "remove-empty-provider-accounts",
+    "copy-old-store-section"
   ],
   "rows": [
     {
@@ -125,6 +126,13 @@
       "doctor": "warn",
       "check": "warn",
       "fix": "remove-empty-provider-accounts"
+    },
+    {
+      "id": "config-old-store-section",
+      "description": "A project or global file still holds eventStore, the old name of the store section, which older releases still read. The fix copies to store what only the old key holds and keeps the old key. Where the two differ, store is used and the finding names the command that makes them equal.",
+      "doctor": "warn",
+      "check": "warn",
+      "fix": "copy-old-store-section"
     },
     {
       "id": "config-migrate-backup-stale",

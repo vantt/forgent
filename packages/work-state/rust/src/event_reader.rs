@@ -1,12 +1,12 @@
-//! In-process Work adapter. Event Store owns discovery, integrity and order.
-use fgos_event_store::{
+//! In-process Work adapter. Store owns discovery, integrity and order.
+use fgos_git::{GitDriver, Inspect, ResolveRepo};
+use fgos_observe::contract::SourceError;
+use fgos_store::{
     cursor::Cursor,
     identity::{machine_id, StoreIdentity},
     layout::{Layout, StreamId},
     read::{read, ReadRequest},
 };
-use fgos_git::{GitDriver, Inspect, ResolveRepo};
-use fgos_observe::contract::SourceError;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -22,7 +22,7 @@ pub(crate) fn events(root: &Path) -> Result<Vec<(String, Value)>, SourceError> {
         .map_err(|e| failed(&format!("{e:?}")))?
     {
         ResolveRepo::Repository(repo) => repo,
-        ResolveRepo::NotARepository => return Err(failed(&"event-store-no-repository")),
+        ResolveRepo::NotARepository => return Err(failed(&"store-no-repository")),
     };
     let configured = driver
         .machine_id(&repo)
@@ -60,7 +60,7 @@ pub(crate) fn events(root: &Path) -> Result<Vec<(String, Value)>, SourceError> {
     )
     .map_err(|e| failed(&format!("{e:?}")))?;
     if !result.deferred.is_empty() || !result.missing.is_empty() {
-        return Err(failed(&"event-store-incomplete-history"));
+        return Err(failed(&"store-incomplete-history"));
     }
     let mut events: Vec<_> = result
         .legacy
@@ -161,7 +161,7 @@ pub(crate) fn import_fixture(root: &Path, content: &str) {
     let head = git(&["rev-parse", "HEAD"]);
     let events_blob = git(&["hash-object", "-w", ".fgos/events.jsonl"]);
     let data_tree = blob_tree("events.jsonl", &events_blob);
-    let seal = fgos_event_store::envelope::Seal::Legacy {
+    let seal = fgos_store::envelope::Seal::Legacy {
         from_commit: head.clone(),
         tree_of_fgos_events: data_tree,
     };
@@ -196,11 +196,11 @@ pub(crate) fn import_fixture(root: &Path, content: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgos_event_store::{
+    use fgos_observe::contract::{ObservationSource, Window};
+    use fgos_store::{
         append::{append, AppendRequest, EventInput},
         registry::Registry,
     };
-    use fgos_observe::contract::{ObservationSource, Window};
     #[test]
     fn work_reads_real_open_batches_and_rejects_acknowledged_corruption() {
         let root = fgos_process::test_support::temp_dir()

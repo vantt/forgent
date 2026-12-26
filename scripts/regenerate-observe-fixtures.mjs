@@ -4,7 +4,7 @@
  *
  * Generates golden fixtures for Observe and owner crates under test/fixtures/observe/.
  * - friction/ and cases/ shards are generated using the native Rust CLI.
- * - owner stores (Event Store, assignments/) are generated
+ * - owner stores (Store, assignments/) are generated
  *   through the combined addon's store handle / standard deterministic store structure in a temporary directory.
  * - All timestamps, IDs, PIDs, and git hashes are pinned so that running this script
  *   multiple times produces ZERO git diff.
@@ -50,7 +50,7 @@ function pinAppended(file, fromLine, pin) {
 }
 
 function main() {
-  // The Work seed below goes through the native Event Store door, which needs this checkout's addon.
+  // The Work seed below goes through the native Store door, which needs this checkout's addon.
   ensureGitAddon();
   console.log('Building fgos binary if needed...');
   execFileSync('cargo', ['build', '-p', 'fgos'], {
@@ -107,8 +107,8 @@ function main() {
 
     // The combined addon's store handle, opened with the shipped consumer registry; no lock is held here.
     const addon = nativeDoor();
-    const consumers = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'packages/event-store/contracts/consumers.v1.json'), 'utf8')).consumers;
-    const resolved = addon.resolveEventStore(tmpDir, stateRootFromEnv(), tmpDir, false);
+    const consumers = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'packages/store/contracts/consumers.v1.json'), 'utf8')).consumers;
+    const resolved = addon.resolveStore(tmpDir, stateRootFromEnv(), tmpDir, false);
     const workStore = addon.openStore(resolved, resolved.machineId, consumers.map(c => path.join(REPO_ROOT, c.contractFile)), 'origin');
     workStore.append('project', workEvents.map(e => ({
       eventType: e.type, schemaVersion: 1, payload: e.payload, ts: e.ts,

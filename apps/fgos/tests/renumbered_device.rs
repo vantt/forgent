@@ -3,8 +3,8 @@
 //! alias, and an unrecorded mismatch refuses them until `fgos doctor --fix` repairs the record.
 #![cfg(target_os = "linux")]
 
-use fgos_event_store::{identity::StoreIdentity, layout::Layout};
 use fgos_git::common_dir_identity;
+use fgos_store::{identity::StoreIdentity, layout::Layout};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;

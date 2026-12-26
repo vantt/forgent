@@ -710,7 +710,7 @@ fn question_state(scene: &Scene, id: &str) -> Value {
     scene.data(&["questions", "show", id, "--json"])["question"]["state"].clone()
 }
 
-/// How many `event_type` events the project's event store files hold, read as bytes under `.git/fgos/events`.
+/// How many `event_type` events the project's store files hold, read as bytes under `.git/fgos/events`.
 fn git_events(scene: &Scene, event_type: &str) -> usize {
     fn count(dir: &Path, needle: &str) -> usize {
         let Ok(entries) = fs::read_dir(dir) else {

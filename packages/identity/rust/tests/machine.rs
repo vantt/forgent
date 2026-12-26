@@ -1,6 +1,6 @@
 //! The machine id: validity, read, atomic mint, alias, and the handle derived
 //! from it. This file owns the machine-id rule; owners of other formats
-//! (Event Store refs) call it and test only their own mapping.
+//! (Store refs) call it and test only their own mapping.
 
 use fgos_identity::machine::{self, valid_machine_id};
 use fgos_identity::text::{base32_prefix, iso_utc, slug};

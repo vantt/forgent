@@ -456,7 +456,7 @@ fn handle(path: &Path) -> Handle {
 
 #[test]
 fn publication_accepts_the_pin_it_is_given_for_an_ssh_url_with_a_user_name() {
-    // No existing case proves it: the publication cases pin path origins. The Event Store pins what
+    // No existing case proves it: the publication cases pin path origins. The Store pins what
     // `Inspect::remote_url` answers, and that is the pin used here.
     let (_serial, log) = serial();
     let f = Fixture::new();
@@ -499,7 +499,7 @@ fn publication_accepts_the_pin_it_is_given_for_an_ssh_url_with_a_user_name() {
         )
         .unwrap();
     let who = || Identity {
-        name: "Event Store".into(),
+        name: "Store".into(),
         email: "store@fgos.invalid".into(),
     };
     let commit = port

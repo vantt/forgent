@@ -5,7 +5,7 @@ members = [
     "packages/resource-referee/rust",
     "packages/execution/node-addon",
     "packages/canonical-json/rust",
-    "packages/event-store/rust",
+    "packages/store/rust/store",
     "packages/durable-file/rust",
     "apps/fgos",
     "apps/fgctl",

@@ -45,7 +45,7 @@ fn is_mail_body_ref(name: &str) -> bool {
 }
 
 /// Trusted caller binds its acquired event-seal to one stream/ref and writer.
-/// `resource_path` is the Event Store's resolved seal resource, never a worker
+/// `resource_path` is the Store's resolved seal resource, never a worker
 /// request path. No fd or boolean can construct this authority.
 pub struct HolderAuthority<'a> {
     handle: &'a mut Handle,
@@ -1603,7 +1603,7 @@ impl<F: FileSystem> PublicationPort<'_, F> {
             return Err(failure("invalid-publication-fetch-mapping"));
         }
         let mut allowed = crate::granted_fetch_mappings(remote)?;
-        // Claims are fetched explicitly; ordinary Event Store sync need not fetch them.
+        // Claims are fetched explicitly; ordinary Store sync need not fetch them.
         allowed.push(format!(
             "+refs/fgos/claims/*:refs/fgos/remotes/{remote}/claims/*"
         ));

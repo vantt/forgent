@@ -80,7 +80,7 @@
   canonical: CTR007
   aliases: []
   meaning: "state ↔ reactor: signal: con trỏ tối thiểu, lossy/at-least-once, consumer bắt buộc idempotent"
-  provider: event-store
+  provider: store
   consumers: []
   evidence: []
   status: planned
@@ -659,65 +659,65 @@
   path: packages/documentation/contracts/knowledge-verbs-vectors.v1.json
   evidence: []
   status: live
-- id: event-store/batch-commit.v1.schema
-  canonical: event-store/batch-commit.v1.schema
+- id: store/batch-commit.v1.schema
+  canonical: store/batch-commit.v1.schema
   aliases: []
-  meaning: Machine-readable contract file batch-commit.v1.schema.json owned under packages/event-store/contracts/. Provider event-store via package.
-  provider: event-store
+  meaning: Machine-readable contract file batch-commit.v1.schema.json owned under packages/store/contracts/. Provider store via package.
+  provider: store
   consumers: []
-  path: packages/event-store/contracts/batch-commit.v1.schema.json
+  path: packages/store/contracts/batch-commit.v1.schema.json
   evidence:
-    - packages/event-store/contracts/vectors/**
+    - packages/store/contracts/vectors/**
   status: live
-- id: event-store/consumers.v1
-  canonical: event-store/consumers.v1
+- id: store/consumers.v1
+  canonical: store/consumers.v1
   aliases: []
-  meaning: Machine-readable contract file consumers.v1.json owned under packages/event-store/contracts/. Provider event-store via package.
-  provider: event-store
+  meaning: Machine-readable contract file consumers.v1.json owned under packages/store/contracts/. Provider store via package.
+  provider: store
   consumers: []
-  path: packages/event-store/contracts/consumers.v1.json
+  path: packages/store/contracts/consumers.v1.json
   evidence:
-    - packages/event-store/contracts/vectors/**
+    - packages/store/contracts/vectors/**
   status: live
-- id: event-store/envelope.v4.schema
-  canonical: event-store/envelope.v4.schema
+- id: store/envelope.v4.schema
+  canonical: store/envelope.v4.schema
   aliases: []
-  meaning: Machine-readable contract file envelope.v4.schema.json owned under packages/event-store/contracts/. Provider event-store via package.
-  provider: event-store
+  meaning: Machine-readable contract file envelope.v4.schema.json owned under packages/store/contracts/. Provider store via package.
+  provider: store
   consumers: []
-  path: packages/event-store/contracts/envelope.v4.schema.json
+  path: packages/store/contracts/envelope.v4.schema.json
   evidence:
-    - packages/event-store/contracts/vectors/**
+    - packages/store/contracts/vectors/**
   status: live
-- id: event-store/result-codes.v1
-  canonical: event-store/result-codes.v1
+- id: store/result-codes.v1
+  canonical: store/result-codes.v1
   aliases: []
-  meaning: Machine-readable contract file result-codes.v1.json owned under packages/event-store/contracts/. Provider event-store via package.
-  provider: event-store
+  meaning: Machine-readable contract file result-codes.v1.json owned under packages/store/contracts/. Provider store via package.
+  provider: store
   consumers: []
-  path: packages/event-store/contracts/result-codes.v1.json
+  path: packages/store/contracts/result-codes.v1.json
   evidence:
-    - packages/event-store/contracts/vectors/**
+    - packages/store/contracts/vectors/**
   status: live
-- id: event-store/seal.v1.schema
-  canonical: event-store/seal.v1.schema
+- id: store/seal.v1.schema
+  canonical: store/seal.v1.schema
   aliases: []
-  meaning: Machine-readable contract file seal.v1.schema.json owned under packages/event-store/contracts/. Provider event-store via package.
-  provider: event-store
+  meaning: Machine-readable contract file seal.v1.schema.json owned under packages/store/contracts/. Provider store via package.
+  provider: store
   consumers: []
-  path: packages/event-store/contracts/seal.v1.schema.json
+  path: packages/store/contracts/seal.v1.schema.json
   evidence:
-    - packages/event-store/contracts/vectors/**
+    - packages/store/contracts/vectors/**
   status: live
-- id: event-store/stream-registry.schema.v1
-  canonical: event-store/stream-registry.schema.v1
+- id: store/stream-registry.schema.v1
+  canonical: store/stream-registry.schema.v1
   aliases: []
-  meaning: Machine-readable contract file stream-registry.schema.v1.json owned under packages/event-store/contracts/. Provider event-store via package.
-  provider: event-store
+  meaning: Machine-readable contract file stream-registry.schema.v1.json owned under packages/store/contracts/. Provider store via package.
+  provider: store
   consumers: []
-  path: packages/event-store/contracts/stream-registry.schema.v1.json
+  path: packages/store/contracts/stream-registry.schema.v1.json
   evidence:
-    - packages/event-store/contracts/vectors/**
+    - packages/store/contracts/vectors/**
   status: live
 - id: execution/agents.v1
   canonical: execution/agents.v1
@@ -1920,7 +1920,7 @@
   meaning: Machine-readable contract file human-gate-event-streams.v1.json owned under packages/human-gate/contracts/.
   provider: human-gate
   consumers:
-    - event-store
+    - store
   path: packages/human-gate/contracts/human-gate-event-streams.v1.json
   evidence: []
   status: live
@@ -1972,7 +1972,7 @@
 - id: choice/ports.v1
   canonical: choice/ports.v1
   aliases: []
-  meaning: The ChoiceModel and DecisionLog ports of the choice use case, with the request and answer types they carry; the Clef model adapter and the Event Store log adapter implement them from outside the crate.
+  meaning: The ChoiceModel and DecisionLog ports of the choice use case, with the request and answer types they carry; the Clef model adapter and the Store log adapter implement them from outside the crate.
   provider: choice
   consumers:
     - host-surface
