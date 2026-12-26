@@ -105,6 +105,14 @@ Người soát chỉ đọc, không chạy thử. Shaper kiểm lại trong code
 | N4 | Phần đẩy hộ bị các phép kiểm hiện nay từ chối | nối tiếp nhánh gốc, nhận lại theo mã băm (phần 3) |
 | N5 | Bật git lại từ mốc cũ thì thiếu phần sau mốc | bắt đầu bằng trạng thái lúc bật (phần 8) |
 
+**Soát lần ba (vòng 27):** mốc riêng từng máy đứng vững, không cần máy trưởng. Bảy trong mười số còn hở đã kín; ba số còn lại nằm ở ba lỗi mới, đã sửa ở §6 phần 3 và 6, **chưa có người soát lại**:
+
+| # | Lỗi |
+|---|---|
+| F1 | Đóng mã sổ cũ có thể bỏ mất sự kiện thật mà một máy đang tắt còn giữ |
+| F2 | Dọn xong thì keeper quên đã chạy bao nhiêu vòng |
+| F3 | Chọn "mới nhất" theo đồng hồ thì máy chạy nhanh giờ thắng mãi |
+
 ### Chỗ code đang trộn việc của kho với việc khác (vòng 18, đọc code) {#mixed}
 
 Chiều 1: việc của component khác đang nằm trong kho, hoặc dùng nhờ ruột của kho.
@@ -362,6 +370,7 @@ lần đổi.
   mỗi máy tự đặt mốc trên trạng thái gộp được.
 - 2026-12-26 (vòng 26) — Owner: "việc giành quyền giữ việc này có cần phải làm 1 component riêng không? vì rất rất nhiều việc cần giành quyền nhưng không chắc là cần store." Shaper: nên, và không
   cần kho; mở `p-qbrx6up64v`, chờ owner đồng ý tạo component mới.
+- 2026-12-26 (vòng 27) — Owner: "ý là kho có cần giành quyền không?" Shaper: giữa các máy thì không; trong một máy chỉ cần khoá ngắn (§6 phần 5). Soát lần ba thêm ba lỗi, đã sửa.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -393,18 +402,23 @@ flowchart TB
 **2. Trạng thái giữ sẵn.** Component đưa luật tính; kho giữ kết quả, cho biết phần mới, và dựng lại khi kết quả không còn khớp. Mỗi trạng thái ghi kèm phiên bản luật; đổi luật của sổ đã có mốc thì component phải đưa cách chuyển từ mốc cũ. Máy gặp phiên bản lạ thì giữ trạng thái đang có và báo mình đang chậm. File hay SQLite: chọn sau khi đo.
 **3. Đồng bộ và bắt kịp**, và **4. Nhịp git:** ở §3, "Bắt kịp giữa các máy và nhịp git". Thêm bốn luật:
 - So cả số lẫn mã băm. Máy thấy nơi khác có nhiều hơn mình, hoặc khác mình, trên chính sổ của mình thì ngừng dùng mã sổ cũ, lấy mã mới và ghi lại phần lệch. Sự kiện đầu của mã mới đóng mã cũ: nêu
-  vị trí hợp lệ cuối và các mã băm bị rút; mọi máy bỏ phần bị rút, và coi mọi tham chiếu vượt vị trí đó là đã đủ. Trước khi có lời đóng, sự kiện trùng số bị để riêng, không làm hỏng cả sổ.
+  chỗ hai bản bắt đầu lệch, vị trí cao nhất đã biết và các mã băm bị rút. Chỉ đúng các mã đó bị bỏ; bản gốc xuất hiện muộn hơn vẫn được nhận. Máy có mốc đã trùm qua chỗ lệch thì lùi về đó và hỏi lại.
+  Tham chiếu tới phần không còn ai có thì coi là đã đủ. Trước khi có lời đóng, sự kiện trùng số bị để riêng, không làm hỏng cả sổ.
 - Không đẩy lên git sự kiện dựa trên thứ origin chưa có: phải mang theo. Máy nào đang giữ phần chưa lên git của máy khác thì đẩy hộ khi quá hạn; phần đẩy hộ
   nối tiếp nhánh của máy đó trên origin, và máy đó nhận lại khi mã băm khớp bản của mình. Định dạng giữ nguyên, nhưng các phép kiểm hiện nay phải nhận được ca này.
 - Xác nhận "đã có bản sao" mất hiệu lực khi máy kia quay lại với ít hơn.
 - Lỗi của một sổ không chặn sổ khác. Đang thiếu một đoạn thì vẫn đọc được phần đủ và vẫn ghi được, kèm lời báo thiếu.
   Riêng khi chính sổ của máy mình đang bị treo thì từ chối ghi, không trả lời "xong" cho điều không ai thấy.
 
-**5. Không giữ khoá của kho trong lúc chờ mạng hay git.**
+**5. Kho không giành quyền giữa các máy.** Mỗi máy là người ghi duy nhất của sổ mình. Trong một máy, kho dùng khoá ngắn (holder-lock) cho các tiến trình cùng ghi, và không giữ khoá trong lúc chờ
+mạng hay git.
 **6. Dọn: mỗi máy tự đặt mốc, không cần máy trưởng.** Mốc là trạng thái của sổ cùng danh sách "đã gồm sổ của từng máy tới số nào". Máy nào cũng tự đặt mốc và tự xoá trọn phần trước mốc của mình,
-không hỏi ai, không cần giống máy khác. Được vậy vì sổ có dọn phải khai trạng thái **gộp được**: cùng tập sự kiện thì ra cùng trạng thái, bất kể thứ tự tới và mốc đặt ở đâu.
-- Mục giám sát, thư, kết quả kiểm xanh: tập "đã báo", "đã xong" chỉ lớn thêm. Mốc giữ mọi mục còn mở và mã các mục đã xong, nên sự kiện tới muộn không mở lại mục cũ.
-- Phiên agent và nhật ký keeper: nay lấy "cái sau cùng theo thứ tự đọc", phải đổi thành so một khoá ghi kèm giá trị (thời điểm, mã sổ, số thứ tự).
+không hỏi ai, không cần giống máy khác. Được vậy vì sổ có dọn phải khai trạng thái **gộp được**: cùng tập sự kiện thì ra cùng trạng thái, bất kể thứ tự tới và mốc đặt ở đâu; gộp trùng hai lần không đổi gì.
+- Mục giám sát, thư, kết quả kiểm xanh: tập "đã báo", "đã xong" chỉ lớn thêm. Mốc giữ mọi mục còn mở và mã các mục đã xong, nên sự kiện tới muộn không mở lại mục cũ. Hai máy cùng báo một mục thì lấy bản có khoá nhỏ nhất, để mọi máy
+  thấy cùng một chủ.
+- Nhật ký keeper: không chỉ giữ quyết định mới nhất, mà giữ theo từng máy số vòng đã chạy, lần bắt đầu cuối và số thứ tự đã tính tới; gộp thì lấy bản mới hơn của từng máy rồi cộng.
+- Phiên agent: giữ bản có chữ ký mới nhất của từng phiên và khoá, kể cả "đã đóng", cùng bản ký đầu tiên của mỗi máy; việc tin khoá nào thì xét lúc đọc, không ghi vào trạng thái.
+- "Mới nhất" không dựa thẳng vào đồng hồ: thời điểm ghi là số lớn hơn giữa đồng hồ máy và một nấc sau mốc cao nhất máy đã thấy trong sổ, nên máy chạy nhanh giờ không thắng mãi.
 - Sổ mà thứ tự có ảnh hưởng (việc, câu hỏi, duyệt, quyết định) đều lên git và không dọn, nên không cần mốc.
 - Mặc định 30 ngày, đổi được cho từng sổ (owner đồng ý vòng 19). Máy mới hay vắng lâu nhận mốc của bất kỳ máy nào cộng phần sau, rồi gộp với phần mình có.
 
@@ -454,7 +468,7 @@ hộ" (D1 của `ds-tavwapf4xk`).
 9. [core] Kho không nhắc tên hay luật của component nào; ngoài kho không ai tự lắp việc đọc, ghi sổ hay lấy khoá của kho. Có kiểm tự động trong test kiến trúc.
 10. [core] Dữ liệu ghi trước khi tách đọc ra giống hệt sau khi tách, trên bản sao dữ liệu thật.
 
-11. [core] Mười tình huống R1-R10 ở §3, "Soát độc lập", mỗi cái có một phép thử không còn hỏng.
+11. [core] Các tình huống R1-R10, N1-N5 và F1-F3 ở §3, "Soát độc lập", mỗi cái có một phép thử không còn hỏng.
 
 **Chỉ giảm nhịp git sau khi** cầu đã chứng minh ổn định (`p-67622caw26`).
 
