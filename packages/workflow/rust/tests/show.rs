@@ -28,3 +28,12 @@ fn the_text_of_a_shown_workflow_holds_every_activity_every_decision_and_every_re
     assert!(text.contains("release definition"), "{text}");
     assert!(text.contains("routes to it:\n  plan:ready"), "{text}");
 }
+
+#[test]
+fn a_shown_workflow_says_when_it_needs_a_person() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let shown = |id: &str| show_workflow(id, None, &root).unwrap();
+    assert_eq!(shown("sample/brief")["declared"]["person"], "during");
+    assert!(render(&shown("sample/brief")).contains("\nperson: during\n"));
+    assert!(!render(&shown("sample/deliver")).contains("\nperson:"));
+}
