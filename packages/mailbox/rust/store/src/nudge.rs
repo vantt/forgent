@@ -19,6 +19,9 @@ use std::time::{Duration, Instant};
 /// another agent.
 pub const NUDGE_LINE: &str = "[fgOS] You have mail, read it with: fgos mailbox inbox --claim";
 
+/// What the typed channel answers when the line was typed and the pane did not confirm it was taken.
+pub const TYPED_UNCONFIRMED: &str = "delivery-unknown";
+
 const POLL: Duration = Duration::from_millis(10);
 
 /// Sends the nudge line to one head.

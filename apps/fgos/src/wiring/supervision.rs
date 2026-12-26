@@ -2963,6 +2963,7 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
                 let outcome = match answer {
                     Ok(Some(NudgeReport::Sent)) => json!({"status": "sent"}),
                     Ok(Some(NudgeReport::Typed)) => json!({"status": "typed"}),
+                    Ok(Some(NudgeReport::Unconfirmed)) => json!({"status": "typed-unconfirmed"}),
                     Ok(Some(NudgeReport::Pending)) => json!({"status": "pending"}),
                     Ok(Some(NudgeReport::Refused(reason))) => {
                         json!({"status": "refused", "reason": reason})
