@@ -19,9 +19,11 @@
 //! - `post-tool-use` (Claude Code, matcher `AskUserQuestion`): the one event that writes. Each answer of the tool's
 //!   result whose question text carries a `[q-<id>]` marker becomes the answer of that question through the
 //!   questions door's tool-result route (`answer_from_tool_result`, `via` `hook:claude`), which takes only an open
-//!   question the payload's own session asked and only one of its options. A subagent's event, a payload that names
-//!   another session than this process's writer, another tool, free text or an unknown shape write nothing. One
-//!   context line per recorded answer.
+//!   question the payload's own session asked and only one of its options. The payload names its session by the
+//!   CLI's bare id; this process's caller is `<machine>/<id>`, and either form matches. One context line per marked
+//!   answer: recorded, or `NOT recorded (<code>)` with what to do (a subagent's event, another session's payload, a
+//!   refusal, a store this process cannot write, or no confirmation within `RECORD_DEADLINE`). A result with no
+//!   marker or another tool writes and prints nothing.
 use super::portfolio::question_ports::{IdentityCaller, PayloadKeyCaller};
 use fgos_mailbox::hook::{Adapter, HookEvent};
 use fgos_observe::friction::{record_unless_recent, FrictionInput};
@@ -380,6 +382,9 @@ fn caller_of(adapter: Adapter, session: Option<String>) -> Option<Caller> {
 
 /// The tool whose result answers a question.
 const ASK_TOOL: &str = "AskUserQuestion";
+/// How long recording may take before the hook says it is not confirmed: under the hook table's 10 s timeout, past
+/// which the CLI kills the hook and the agent is told nothing.
+const RECORD_DEADLINE: Duration = Duration::from_secs(8);
 
 /// The question id a `[q-<id>]` marker in `text` names: `q-` and lower-case letters, digits or `-`.
 fn marker(text: &str) -> Option<&str> {
@@ -395,7 +400,8 @@ fn marker(text: &str) -> Option<&str> {
 }
 
 /// The `(question id, selected text)` pairs of an `AskUserQuestion` result: `tool_response.answers` maps each
-/// question's text to the label the owner picked (or the text typed). Other tools and other shapes give none.
+/// question's text to the label the owner picked (or the text typed; another value is kept as its JSON text, which
+/// no option matches). Other tools and other shapes give none.
 fn marked_answers(doc: &Value) -> Vec<(String, String)> {
     if text(doc, &["tool_name"]) != Some(ASK_TOOL) {
         return Vec::new();
@@ -406,20 +412,40 @@ fn marked_answers(doc: &Value) -> Vec<(String, String)> {
         .into_iter()
         .flatten()
         .filter_map(|(question, selected)| {
-            Some((marker(question)?.to_owned(), selected.as_str()?.to_owned()))
+            let selected = selected
+                .as_str()
+                .map_or_else(|| selected.to_string(), str::to_owned);
+            Some((marker(question)?.to_owned(), selected))
         })
         .collect()
 }
 
-/// `post-tool-use`: records the marked answers of this session's own `AskUserQuestion` result and returns one
-/// line per answer recorded.
-fn answer_tool_result(adapter: Adapter, input: &[u8], project: &Path) -> Vec<String> {
-    let Ok(payload) = adapter.parse(HookEvent::PostToolUse, input) else {
-        return Vec::new();
+/// The context line of a marked answer that was not recorded: the id, the refusal code, why, and what to do.
+fn not_recorded(id: &str, code: &str, detail: &str) -> String {
+    let again =
+        format!("ask the owner again with AskUserQuestion, keeping [{id}] in the question text");
+    let next = match code {
+        "question-not-open" => {
+            format!("`fgos questions show {id}` has its outcome; do not ask the owner again.")
+        }
+        "question-unclear" => format!("Then {again} and the option labels copied exactly."),
+        "not-asker" | "session-mismatch" | "subagent-event" => "A click counts only in the session that asked: ask your own question with `fgos questions ask`, then ask the owner with AskUserQuestion carrying its [q-id]. Do not hand the owner a command to type.".to_owned(),
+        _ => format!(
+            "Then {again}. If it is still not recorded, report this code to the secretary; do not hand the owner a command to type."
+        ),
     };
-    if payload.subordinate {
-        return Vec::new();
-    }
+    format!("{id} NOT recorded ({code}): {detail}. {next}")
+}
+
+/// Whether the payload's session is the caller: the caller's `<machine>/<id>`, or its bare id (the form a CLI
+/// payload carries). A confined or unconfined head is the CLI session Identity bound it to.
+fn is_caller_session(payload: &str, caller: &str) -> bool {
+    payload == caller || caller.split_once('/').is_some_and(|(_, id)| payload == id)
+}
+
+/// `post-tool-use`: records the marked answers of this session's own `AskUserQuestion` result and returns one
+/// line per marked answer, recorded or not. A result with no marked answer gives none.
+fn answer_tool_result(adapter: Adapter, input: &[u8], project: &Path) -> Vec<String> {
     let Ok(doc) = serde_json::from_slice::<Value>(input) else {
         return Vec::new();
     };
@@ -427,18 +453,76 @@ fn answer_tool_result(adapter: Adapter, input: &[u8], project: &Path) -> Vec<Str
     if answers.is_empty() {
         return Vec::new();
     }
-    // The payload must name the session this process writes as, the rule the mailbox's drain applies.
-    let writer = fgos_identity::resolve::resolve_current().id.to_string();
-    if payload.session.as_deref() != Some(writer.as_str()) {
-        return Vec::new();
-    }
-    let Some(caller) = caller_of(adapter, None) else {
-        return Vec::new();
+    let ids: Vec<String> = answers.iter().map(|(id, _)| id.clone()).collect();
+    let (input, project) = (input.to_vec(), project.to_path_buf());
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(record_answers(adapter, &input, &project, answers));
+    });
+    rx.recv_timeout(RECORD_DEADLINE).unwrap_or_else(|_| {
+        ids.iter()
+            .map(|id| {
+                not_recorded(
+                    id,
+                    "record-unconfirmed",
+                    "the record did not finish in time",
+                )
+            })
+            .collect()
+    })
+}
+
+fn record_answers(
+    adapter: Adapter,
+    input: &[u8],
+    project: &Path,
+    answers: Vec<(String, String)>,
+) -> Vec<String> {
+    let none = |code: &str, detail: &str| -> Vec<String> {
+        answers
+            .iter()
+            .map(|(id, _)| not_recorded(id, code, detail))
+            .collect()
     };
-    let Ok(Some(log)) =
-        super::questions::HostLogOpener::new(caller.session_id.clone()).open(project)
-    else {
-        return Vec::new();
+    let payload = match adapter.parse(HookEvent::PostToolUse, input) {
+        Ok(payload) => payload,
+        Err(_) => return none("payload-unreadable", "the hook payload could not be read"),
+    };
+    if payload.subordinate {
+        return none(
+            "subagent-event",
+            "a subagent's prompt is not the asker's own",
+        );
+    }
+    let caller = match (IdentityCaller {
+        state_root: fgos_holder_lock::state_root().0,
+        pid: std::process::id(),
+        pane: None,
+    })
+    .caller()
+    {
+        Ok(caller) => caller,
+        Err(refusal) => return none(&refusal.code, &refusal.detail),
+    };
+    if !payload
+        .session
+        .as_deref()
+        .is_some_and(|session| is_caller_session(session, &caller.session_id))
+    {
+        return none(
+            "session-mismatch",
+            "the payload names another session than this hook process",
+        );
+    }
+    let log = match super::questions::HostLogOpener::new(caller.session_id.clone()).open(project) {
+        Ok(Some(log)) => log,
+        Ok(None) => {
+            return none(
+                "event-store-missing",
+                "this directory has no question stream",
+            )
+        }
+        Err(refusal) => return none(&refusal.code, &refusal.detail),
     };
     let cache_dir = project.join(".fgos").join("cache");
     let fixed = FixedCaller(caller.clone());
@@ -450,12 +534,12 @@ fn answer_tool_result(adapter: Adapter, input: &[u8], project: &Path) -> Vec<Str
         cache_dir: &cache_dir,
     };
     answers
-        .into_iter()
-        .filter_map(|(id, selected)| {
-            questions
-                .answer_from_tool_result(&id, &selected, &caller.session_id)
-                .ok()
-                .map(|_| format!("{id} answered: {selected}"))
+        .iter()
+        .map(|(id, selected)| {
+            match questions.answer_from_tool_result(id, selected, &caller.session_id) {
+                Ok(_) => format!("{id} answered: {selected}"),
+                Err(refusal) => not_recorded(id, &refusal.code, &refusal.detail),
+            }
         })
         .collect()
 }
