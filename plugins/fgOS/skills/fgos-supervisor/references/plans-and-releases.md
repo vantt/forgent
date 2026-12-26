@@ -86,16 +86,14 @@ main checkout that is stuck: `fgos git recover` and `fgos land --catch-up`.
 
 ## Release
 
-After a lead lands a change, and when no lead is landing, run `fgos release run`. It answers at once with a ticket; read
-the outcome with `fgos request result <id> --wait 30`. You never know what the project's recipe runs and never name it:
-the recipe is project data (`release.*` config), and the window runs it. Read the answer and act on it:
+You neither run a release nor wait for one. A release happens only when somebody asks for it, and the keeper's
+`release` job runs it in its own process: `fgos supervisor raise --kind release-requested --ref <plan:dir|release>
+--reason "<what has to be live>"`. That request never reaches this queue, does not hold `done`, and needs no follow-up:
+success is silent. A land alone asks for nothing; raise the request only when something you or the wake order names
+needs the landed change in the activated release.
 
-- `released`: report it once. If the project's persona proofs are yours to run after a release, run them now.
-- `asked`: the recipe is not reversible and the owner holds the exact apply command in a question (Apply or Do not
-  apply); wait for the answer.
-- `nothing-new` (the trunk tip is the commit the last release recorded), `land-in-progress`, `no-recipe`: nothing to
-  do now. A `land-in-progress` is retried at a later wake.
-  A `release-in-progress` refusal (a release is already running, yours or the secretary's rollback) is retried the
-  same way.
-- `checks-failed`, `rolled-back`, `rollback-failed`, `recipe-invalid`: raise `fgos supervisor raise --kind coordination-help`
-  with the ticket id and the code, and stop releasing until it is handled. Never retry the same failing release in a loop.
+The event `release-failed` names a ticket (`.fgos/runtime/head-tickets/keeper/<id>.json`, its log beside it) and the
+code. Read them, then raise `fgos supervisor raise --kind coordination-help` with the ticket id, the code and the
+failing test names, and mark the event handled. The open requests wait for a newer trunk commit by themselves: never
+run the same commit again. `recipe-irreversible` is the one case you run by hand: `fgos release run` asks the owner
+with the exact apply command; read it with `fgos request result <id> --wait 30`.

@@ -71,3 +71,17 @@ clean after the commit, and Git removed the worktree without force. After a conf
 - Other filesystems, macOS and Windows.
 - A real power cut.
 - Loads above 35.
+
+## Corrections after the readers' findings (15:22 to 15:35)
+
+Raw Git in scratch repositories, same shape, three more checks:
+
+- **Edits.** After the merge a modified file keeps its mark, and `git status` does not report an edit to it. Clearing the
+  mark on the changed files fixes that. An edit to a file that was never on disk is reported only when the read runs with
+  `core.sparseCheckout=true`. With both, edits to five kinds of file were all reported, and a clean candidate stayed
+  clean. That read took 30 ms on this repository.
+- **Merge rules.** With no `.gitattributes` on disk, `-merge` (top level and nested) merged a conflict silently, and
+  `merge=union` gave a conflict. With the tracked `.gitattributes` on disk, both and a branch that changes the file itself
+  gave the result of a full checkout.
+- **A candidate edited by hand and then put back** can stay "deleted" in Git's eyes, because a status that may write the
+  index clears the mark. The land's own reads do not write it (`--no-optional-locks`).

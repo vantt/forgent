@@ -1751,6 +1751,11 @@
         "json",
         "help"
       ],
+      "release": [
+        "dir",
+        "json",
+        "help"
+      ],
       "run": [
         "dir",
         "json",

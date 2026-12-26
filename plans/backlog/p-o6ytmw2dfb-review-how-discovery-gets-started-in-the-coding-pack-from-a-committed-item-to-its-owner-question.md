@@ -4,6 +4,8 @@ title: Review how discovery gets started in the coding pack, from a committed it
 status: proposed
 area: coding
 workType: task
+source:
+  - discussion:ds-ss7bbd5ati
 created: 2026-12-26
 createdBy: secretary:fgos-m4f7@fg-server2
 ---

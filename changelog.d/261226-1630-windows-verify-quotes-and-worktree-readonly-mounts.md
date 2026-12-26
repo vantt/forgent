@@ -1,0 +1,1 @@
+- Fixed: on Windows, a verify command containing double quotes now reaches `cmd` as written, and a linked-worktree grant keeps the `.git` file and `.fgos` read-only when its path is spelled with the `\\?\` prefix.

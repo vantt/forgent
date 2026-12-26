@@ -574,6 +574,19 @@ impl ProposePorts for HostPorts {
     ) -> Option<Value> {
         fgos_workflow::inherit::find_inherit(&self.main_root, guide, request, base_commit)
     }
+    fn find_plan_inherit(&self, guide: &Value, dir: &str, worktree: Option<&str>) -> Option<Value> {
+        let worktree = worktree
+            .map(PathBuf::from)
+            .filter(|w| w.is_dir())
+            .unwrap_or_else(|| self.main_root.clone());
+        fgos_workflow::inherit::find_plan_inherit(
+            &self.main_root,
+            guide,
+            dir,
+            &worktree,
+            &|commit| super::workflow_start::changed_since(&self.main_root, commit),
+        )
+    }
     fn slice_table(&self, domain: &str) -> Result<SliceTable, Refused> {
         slice_table_for(&self.payload_root, domain)
     }

@@ -155,6 +155,8 @@ impl RotationConfig {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AtRest {
     pub pending_question: bool,
+    /// The talk with a person is open (`conversation`).
+    pub conversation_open: bool,
     pub background_tasks: usize,
     pub session_crons: usize,
 }
@@ -198,6 +200,9 @@ pub fn decide(
     }
     if rest.pending_question {
         return none("pending-question");
+    }
+    if rest.conversation_open {
+        return none("conversation-open");
     }
     Decision {
         rotate: Level::Soft,
@@ -248,6 +253,12 @@ mod tests {
         };
         assert_eq!(run(Some(0.5), rest).reason, "pending-question");
         assert_eq!(run(Some(0.8), rest).rotate, Level::Hard);
+        let talking = AtRest {
+            conversation_open: true,
+            ..AtRest::default()
+        };
+        assert_eq!(run(Some(0.5), talking).reason, "conversation-open");
+        assert_eq!(run(Some(0.8), talking).rotate, Level::Hard);
     }
 
     #[test]
@@ -312,6 +323,7 @@ mod tests {
             pending_question: true,
             background_tasks: 2,
             session_crons: 1,
+            ..AtRest::default()
         };
         let d = decide(Some(0.1), thresholds, rest, Some(0.92));
         assert_eq!(d.rotate, Level::Hard);

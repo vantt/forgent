@@ -7,6 +7,7 @@
 //! Contract of the files read: `packages/session-host/contracts/rotation-files.v1.json`.
 
 pub mod contributor;
+pub mod conversation;
 pub mod decide;
 pub mod handoff;
 pub mod handoff_writer;

@@ -19,6 +19,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use fgos_session_host::placement;
+use fgos_session_host::rotation::conversation::Talk;
 use fgos_session_host::rotation::handoff_writer::{self, HandoffContent, HandoffWrite};
 
 use super::{check_head_args, head_role, lineage_of, HeadRefusal};
@@ -59,6 +60,10 @@ pub trait StopPorts {
     fn now_ms(&self) -> i64;
     /// `sessionRotation.keep`: how many handoffs a lineage keeps.
     fn keep(&self) -> Result<usize, String>;
+    /// The talk with a person, kept for the head that is opened next.
+    fn talk(&self, _persona: &str, _name: &str) -> Option<Talk> {
+        None
+    }
     /// Whether the attempt's run supervisor is not proven dead.
     fn supervisor_alive(&self, run_dir: &Path) -> bool;
     /// The `end_dead_attempt` door's answer for `cause` (`None`: the supervisor is dead).
@@ -92,6 +97,9 @@ const POLL: Duration = Duration::from_millis(100);
 impl StopPorts for HostStop<'_> {
     fn holder(&self, role: &str) -> Result<Option<Value>, HeadRefusal> {
         super::identity_holder(role)
+    }
+    fn talk(&self, persona: &str, name: &str) -> Option<Talk> {
+        crate::wiring::conversation::recall(self.root, persona, name)
     }
     fn now_ms(&self) -> i64 {
         super::now_ms()
@@ -433,6 +441,10 @@ pub fn stop(root: &Path, args: &StopArgs, ports: &dyn StopPorts) -> Result<Value
     // Only while nothing was asked of the head is the stamp put back: once a stop is asked, it may end at any moment.
     let mut requested = false;
     let outcome = (|| -> Result<(), HeadRefusal> {
+        // Read while the session still exists: a head that is switched off leaves its talk behind.
+        if let Some((persona, name)) = head.as_ref().filter(|_| !sleeping) {
+            ports.talk(persona, name);
+        }
         if sleeping {
             let (persona, name) = head.clone().unwrap_or_default();
             write_sleep_handoff(
@@ -505,6 +517,7 @@ fn write_sleep_handoff(
                 plan: args.plan.clone(),
                 phase: args.phase.clone(),
                 wake_at: args.wake_at.clone(),
+                talk: ports.talk(persona, name),
                 ..Default::default()
             },
         },

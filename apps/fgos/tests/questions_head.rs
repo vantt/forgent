@@ -42,13 +42,10 @@ struct Scene {
 impl Scene {
     fn new(tag: &str) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        // `NEXT` keeps two scenes built with the same tag apart. This file is a `[[test]]` of its own in `Cargo.toml`,
-        // not a module joined into `all`, so `module_path!` here is a readable prefix in the directory name and no
-        // other module competes for it.
+        // Short: unix sockets are bound under it, and the process's temp directory is already its own. `NEXT` keeps
+        // two scenes built with the same tag apart.
         let root = fgos_process::test_support::temp_dir().join(format!(
-            "fgos-questions-head-{}-{tag}-{}-{}",
-            module_path!().replace("::", "-"),
-            std::process::id(),
+            "qh-{tag}-{}",
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         ));
         let _ = fs::remove_dir_all(&root);

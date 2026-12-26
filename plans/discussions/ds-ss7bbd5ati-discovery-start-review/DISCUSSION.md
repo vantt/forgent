@@ -1,7 +1,7 @@
 ---
 id: ds-ss7bbd5ati
 title: "Review how discovery gets started in the coding pack, from a committed item to its owner question"
-status: open
+status: settled
 source:
   - p-o6ytmw2dfb
 created: 2026-12-26

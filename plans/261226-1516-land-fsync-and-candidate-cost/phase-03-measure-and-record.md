@@ -22,8 +22,9 @@ The footprint of phase 3 in `plan.md`.
    line for each remaining place that says which guarantee its fsyncs carry. If a count misses its limit, name the
    calls that are over; do not raise the limit.
 3. Update the spec: which object directories a fetch syncs and when it syncs all of them; which ref directories are
-   synced; that a land candidate holds only the files the merge changes, so a consumer that wants a full tree makes its
-   own checkout of the candidate commit. Add one entry to section 20 with cause, decision and proof.
+   synced; that a land candidate holds only the files the merge changes and the `.gitattributes` files, how its
+   edits are noticed, and that a consumer that wants a full tree makes its own checkout of the candidate commit.
+   Add one entry to section 20 with cause, decision and proof.
 4. Add the changelog fragment.
 5. Run the pre-land verify of the coding domain on the combined tree.
 

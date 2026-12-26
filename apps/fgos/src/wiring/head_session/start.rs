@@ -39,6 +39,8 @@ pub struct StartArgs {
 /// What the start needs from the machine; [`HostStart`] is the real one.
 pub trait StartPorts {
     /// Whether a rotation of the lineage holds its lock.
+    /// Keeps the talk of the previous head of the lineage, one that ended without a stop included.
+    fn recall(&self, _persona: &str, _name: &str) {}
     fn rotation_holds(&self, persona: &str, name: &str) -> bool;
     fn holder(&self, role: &str) -> Result<Option<Value>, HeadRefusal>;
     fn front(&self, key: &str) -> Result<(), String>;
@@ -757,6 +759,7 @@ pub fn start(root: &Path, args: &StartArgs, ports: &dyn StartPorts) -> Result<Va
     let old =
         placement::read(&lineage).map_err(|e| HeadRefusal::new("start-refused", e.to_string()))?;
     let wake_from = old.filter(|o| o["retiredReason"].as_str() == Some("sleep"));
+    ports.recall(persona, name);
     let placed = place_head(root, args, None, wake_from.as_ref(), false, ports)?;
     let mut record = json!({
         "role": role, "gen": placed.gen, "placement": placed.placement, "runDir": placed.run_dir,
@@ -894,6 +897,9 @@ fn os_string_of(bytes: Vec<u8>) -> std::ffi::OsString {
 }
 
 impl StartPorts for HostStart<'_> {
+    fn recall(&self, persona: &str, name: &str) {
+        let _ = crate::wiring::conversation::recall(self.root, persona, name);
+    }
     fn rotation_holds(&self, persona: &str, name: &str) -> bool {
         let lock = self
             .fgos_dir()

@@ -142,8 +142,10 @@ impl Scene {
 
     fn build(tag: &str, config: &str, remote: Option<PathBuf>) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
+        // Short: unix sockets are bound under it. The pid stays: the scene's name also names its directory under
+        // `CARGO_TARGET_TMPDIR`, which every process of this binary shares.
         let root = fgos_process::test_support::temp_dir().join(format!(
-            "fgos-supervision-verbs-{tag}-{}-{}",
+            "sv-{tag}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed),
         ));
@@ -897,6 +899,39 @@ fn the_queue_lists_the_raised_event_and_done_refuses_until_it_is_handled() {
     assert_eq!(handled["handled"], 1, "{handled}");
     let done = scene.data(&["supervisor", "done", "--json"]);
     assert_eq!(done["done"], true, "{done}");
+}
+
+/// The wiring of release on request: the event a caller raises is served by `keeper release` alone.
+#[test]
+fn a_release_request_is_served_by_the_release_job_and_never_shown_to_the_supervisor() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!(
+            "skip: a_release_request_is_served_by_the_release_job: running under the fgOS gate"
+        );
+        return;
+    }
+    let scene = Scene::new("release-request", WATCHER_CONFIG);
+    let idle = scene.data(&["keeper", "release", "--json"]);
+    assert_eq!(idle["outcome"], "not-requested", "{idle}");
+    scene.data(&[
+        "supervisor",
+        "raise",
+        "--kind",
+        "release-requested",
+        "--ref",
+        "release",
+        "--reason",
+        "why",
+        "--json",
+    ]);
+    let queue = scene.data(&["supervisor", "queue", "--json"]);
+    assert!(queue["events"].as_array().unwrap().is_empty(), "{queue}");
+    // The scene declares no release recipe, so there is nothing new to release.
+    let served = scene.data(&["keeper", "release", "--json"]);
+    assert_eq!(served["outcome"], "nothing-new", "{served}");
+    assert_eq!(served["served"], 1, "{served}");
+    let after = scene.data(&["keeper", "release", "--json"]);
+    assert_eq!(after["outcome"], "not-requested", "{after}");
 }
 
 /// Sets the modification time of `path` (a directory or a file) `days` days back; a missing path is skipped.

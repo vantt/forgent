@@ -15,10 +15,6 @@ use crate::ledger::state::key_of;
 use crate::ledger::{event_type, fgos_dir, payload};
 use crate::projection::{items, read_case_projection, CaseRead};
 
-fn text(value: Option<&Value>) -> bool {
-    matches!(value, Some(Value::String(s)) if !s.is_empty())
-}
-
 fn is_question_id(id: &str) -> bool {
     id.strip_prefix("q-").is_some_and(|rest| {
         !rest.is_empty()
@@ -35,14 +31,13 @@ fn by_activity<'a>(list: &'a [Value], key: &str, id: &str) -> impl Iterator<Item
         .filter(move |r| r.get(&key).and_then(Value::as_str) == Some(id.as_str()))
 }
 
-/// The records of one case: one per open activity (eligible, gated or reserved), with what it needs or why the keeper
-/// holds it, what it waits on, or how it ended.
+/// The records of one case: one per open activity (eligible, gated or reserved), with why the keeper holds it, what it waits on, or how it ended.
 ///
-/// An open activity carries the first of these that fits: `hold: case-failed:<outcome>` when the case's run failed;
-/// `hold: case-driver:proposer` when the case is a Playbook, whose steps only its proposer may start; `needs` when the
-/// activity binds exactly one capability; else `hold: case-driver:conductor`. A gate with only prose leaves neither
-/// `needs` nor `hold` (the keeper raises it for judgement), except that a failed case keeps its hold. An activity
-/// with an `outcome` carries no `hold`.
+/// A case has one driver, so no open activity carries `needs`: the keeper never starts a step of a case. It carries the
+/// first of these that fits: `hold: case-failed:<outcome>` when the case's run failed; `hold: case-driver:proposer`
+/// when the case is a Playbook, whose steps only its proposer starts; else `hold: case-driver:conductor`, whose steps
+/// only the session leading it starts. A gate with only prose leaves no `hold` (the keeper raises it for judgement),
+/// except on a failed case. An activity with an `outcome` carries no `hold`.
 pub fn records_of_case(read: &CaseRead) -> Vec<Value> {
     let (events, state, p) = (&read.events, &read.state, &read.projection);
     if !truthy(p.get("open")) || state.get("status") == Some(&json!("completed")) {
@@ -86,47 +81,8 @@ pub fn records_of_case(read: &CaseRead) -> Vec<Value> {
             p.get("caseId").cloned().unwrap_or(Value::Null),
         );
         record.insert("step".into(), a.get("id").cloned().unwrap_or(Value::Null));
-        let capabilities: Vec<String> = match a
-            .get("unit")
-            .and_then(|u| u.get("capability"))
-            .filter(|c| truthy(Some(c)))
-        {
-            Some(capability) => vec![key_of(Some(capability))],
-            None => {
-                let step = items(state.get("workflow").and_then(|w| w.get("steps")))
-                    .iter()
-                    .find(|s| s.get("id").and_then(Value::as_str) == Some(id.as_str()));
-                items(step.and_then(|s| s.get("units")))
-                    .iter()
-                    .filter_map(|u| u.get("template").and_then(|t| t.get("capability")))
-                    .filter(|c| text(Some(c)))
-                    .map(|c| key_of(Some(c)))
-                    .collect()
-            }
-        };
-        let mut unique: Vec<String> = Vec::new();
-        for c in capabilities {
-            if !unique.contains(&c) {
-                unique.push(c);
-            }
-        }
-        if let Some(hold) = &case_hold {
-            record.insert("hold".into(), json!(hold));
-        } else if unique.len() == 1 {
-            let mut needs = Map::new();
-            needs.insert("kind".into(), json!("capability"));
-            needs.insert("ref".into(), json!(unique[0]));
-            if let Some(max) = p
-                .get("frame")
-                .and_then(|f| f.get("dispatches"))
-                .filter(|d| fgos_execution::js::integer(d).is_some_and(|n| n >= 0.0))
-            {
-                needs.insert("maxRounds".into(), max.clone());
-            }
-            record.insert("needs".into(), Value::Object(needs));
-        } else {
-            record.insert("hold".into(), json!("case-driver:conductor"));
-        }
+        let hold = case_hold.as_deref().unwrap_or("case-driver:conductor");
+        record.insert("hold".into(), json!(hold));
         let gate = by_activity(gates, "stepId", &id).next();
         let held = by_activity(live, "activity", &id).next();
         if let Some(gate) = gate {
@@ -152,7 +108,6 @@ pub fn records_of_case(read: &CaseRead) -> Vec<Value> {
                 }
                 // Only this legacy item needs judgement; never dispatch through its gate.
                 None => {
-                    record.shift_remove("needs");
                     if !failed {
                         record.shift_remove("hold");
                     }

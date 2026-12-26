@@ -472,6 +472,24 @@ fn claim_validation_refuses_and_accepts_exactly_the_claims_node_did() {
     }
 }
 
+/// A wrong brief is said only on a blocked claim, with the premise and evidence for it.
+#[test]
+fn a_wrong_brief_needs_a_blocked_status_a_problem_and_evidence() {
+    let check = |status: &str, wrong: serde_json::Value| {
+        let claim = json!({ "contract": { "id": "agent-result-claim", "version": 2 }, "status": status,
+            "summary": "s", "blocker": "b", "wrongBrief": wrong });
+        validate_agent_result_claim_contract(&claim, &claim_context(&json!({}))).valid
+    };
+    let shaped = json!({ "problem": "no such file", "evidence": ["ls src"] });
+    assert!(check("blocked", shaped.clone()));
+    assert!(!check("done", shaped));
+    assert!(!check(
+        "blocked",
+        json!({ "problem": "no such file", "evidence": [] })
+    ));
+    assert!(!check("blocked", json!("the brief is wrong")));
+}
+
 #[test]
 fn a_checker_seat_and_a_recheck_operation_require_an_assessment() {
     for case in vector("claim.json")["verdictSeat"].as_array().unwrap() {
@@ -824,6 +842,19 @@ fn a_validate_claim_needs_a_cited_reality_gate_and_a_row_per_medium_plus_risk() 
         - Proof surface: PASS verify:unit\n- Impact-analysis posture: PASS fgos dispatch decide\n\
         Feasibility\n- Cache drift: covered, see packages/a/src/lib.rs:3\n- flood: capped, npm test passes\n";
     assert!(gaps(json!({"summary": "s"}), Some(report)).is_empty());
+    // A row may keep the backticks and `_` of the plan's cell: both sides are compared without the marks.
+    let marked = "| Risk | Level |\n|---|---|\n| A retry of `start_sync` | high |\n";
+    for row in ["A retry of `start_sync`", "A retry of start_sync"] {
+        let claim = json!({"realityGate": gate,
+            "feasibilityMatrix": {row: "read packages/a/src/lib.rs"}});
+        let input = EvidenceInput {
+            claim: Some(&claim),
+            report: None,
+            plan: Some(marked),
+            exists: &exists,
+        };
+        assert!(evidence_gaps(GATE_VERDICT, &input).is_empty(), "{row}");
+    }
     // Uncited, unscored and uncovered parts are each named.
     let thin = json!({"realityGate": {"mode": "PASS", "repo": "fine packages/a/src/lib.rs"},
         "feasibilityMatrix": {"Cache drift": "should work"}});
@@ -878,10 +909,13 @@ fn the_validate_plan_task_spec_example_passes_the_reality_gate_shape_check() {
     assert!(gaps.is_empty(), "{gaps:?}");
 }
 
-/// The medium+ risks of a plan come from its risk table and its `- name: level` lines, never from a low row.
+/// The medium+ risks of a plan come from its risk table and its `- name: level` lines, never from a low row, and a risk
+/// keeps the identifiers it names, so a feasibility row copied from the plan matches.
 #[test]
 fn the_medium_plus_risks_of_a_plan_are_read_from_its_risk_table_and_list() {
     use fgos_execution::run_result::evidence::medium_plus_risks;
     let plan = "| Risk | Severity |\n|---|---|\n| **Lock loss** | High |\n| Slow start | Low |\n| `Drift` | medium |\n\ntext\n- burst: critical\n- calm: low\n";
     assert_eq!(medium_plus_risks(plan), ["Lock loss", "Drift", "burst"]);
+    let named = "| Risk | Level |\n|---|---|\n| __Retry `start_sync`__ | high |\n";
+    assert_eq!(medium_plus_risks(named), ["Retry start_sync"]);
 }

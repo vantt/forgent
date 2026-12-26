@@ -1474,6 +1474,7 @@ fn inherit_from_refuses_each_moved_condition_by_name_and_takes_over_only_what_ma
         write_ledger(root, &id, &case_head(&id, "Ship the change")[..1]);
         let hold = acquire_advance(root, &id, None).unwrap();
         let opening = fgos_workflow::start::Opening {
+            plan: None,
             guide: &guide,
             frame: &frame,
             request: Some("Ship the change"),

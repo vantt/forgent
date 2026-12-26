@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "Record what 80 commits after the Iron Law refusal left the land show, and close the row"
-status: draft
-base: 5de009136380389d170e666c6139edee9da02db0
+status: running
+lead: head:lead-forgent-261226-1305-iron-l-882dc
+host: fg-server-sqs7es
+base: da849518baf0ce26c4d4676537d7337f4e51c05e
 blockedBy: []
 footprint:
   - plans/261226-1305-iron-law-after-measure/**
@@ -96,7 +98,7 @@ impact-analysis: not needed, no symbol changes.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Measure and record](phase-01-measure-and-record.md) | - | plans/261226-1305-iron-law-after-measure/**, plans/261218-1217-iron-law-refusal-from-facts/reports/measure-261226-1305-iron-law-after.md | 1 | draft |
+| 1 | [Measure and record](phase-01-measure-and-record.md) | - | plans/261226-1305-iron-law-after-measure/**, plans/261218-1217-iron-law-refusal-from-facts/reports/measure-261226-1305-iron-law-after.md | 1 | parked |
 
 ## Unattended run
 

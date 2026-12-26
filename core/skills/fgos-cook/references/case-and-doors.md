@@ -15,7 +15,7 @@ chose (do not pick your own branch name or frame):
 fgos worktree create <path> --branch <name> [--base <commit>]
 fgos workflow start coding/deliver --request "<outcome>" \
   --frame dispatches=<n>,mutatingDispatches=<n>,seatLaunchesPerDispatch=<n>,rigorFloor=<floor> \
-  [--inherit <closedCaseId>] --worktree <path> --json
+  [--inherit <closedCaseId>] --plan plans/<dir> --worktree <path> --json
 ```
 
 Slices run serially, so one linked worktree and one branch carry the whole case; the
@@ -24,7 +24,9 @@ runner commits each slice's declared `writes` onto it after a passing round.
 declares the cook skill finds it). `workflow start` returns the `workflowRunId`, which is the
 `caseId` every later line names. When a closed case with the same plan and base commit
 is continued (`--inherit`), the proposal has no lines that read the plan: that case
-already did them. Start only after the owner approved the frame.
+already did them. With `--plan`, a check the guide scopes to the plan is taken over from any earlier case of
+that plan while its content is unchanged and main changed no file it names: run no activity whose milestone
+`workflow status` already shows achieved. Start only after the owner approved the frame.
 
 ## 2. The rest of the printed lines
 

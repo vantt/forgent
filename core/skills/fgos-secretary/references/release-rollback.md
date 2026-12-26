@@ -1,9 +1,8 @@
-# Undoing a release the supervisor did not come back from
+# Undoing a release that did not come back
 
-A release the supervisor started and did not come back from is the secretary's to undo. You cannot read the
-supervisor's ticket (`request result` reads only your own role's tickets), so judge it from what you can see: the
-supervisor is not alive (its liveness check shows it gone) or has not drained the supervision queue past its release
-step, and no release report has reached the owner. Then run `fgos release run --rollback`, which runs only the
+A release that stopped while applying or probing, and whose `release-failed` event the supervisor cannot act on, is the
+secretary's to undo. Judge it from what you can see: the event names `runner-gone` and the step, or the supervisor is
+not alive (its liveness check shows it gone) or has not drained the supervision queue past that event. Then run `fgos release run --rollback`, which runs only the
 recipe's rollback through the window and never names what it runs. The window decides whether a release was in
 flight: it refuses `no-release-in-flight` unless the release record shows a step that began and never ended and the
 run that wrote it is dead, so a refusal of that name means there is nothing to undo. Read your own ticket with

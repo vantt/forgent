@@ -59,7 +59,7 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
    `done`: one `fgos.coordination.wake-judged` record per event, with the event's subject, its kind as the trigger and
    its instant as `wakeAt`. A verdict you cannot make is `unjudged`, with the reason. A refused or failed record never
    holds `done`: the door is fail-open.
-5. `fgos supervisor done` last, and always: every wake ends with it, and a turn never ends without it. `done` is refused while this head's own release run still runs; wait for that run to settle, then call it again. Handle every
+5. `fgos supervisor done` last, and always: every wake ends with it, and a turn never ends without it. A release is not this wake's to run or wait for (the keeper runs requested ones). Handle every
    event first: mark handled what needs no further action. Except for the `session-idle` check of running plans, a still-running
    ticket or lead is not a reason to stay or to leave the event open: the next wake reads `fgos request result` and the plan state. An idle open session is never
    woken again (nothing types into a live pane), so events queued behind it would be stranded. If `done` refuses,
@@ -70,7 +70,7 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
 | The wake holds | Open |
 |---|---|
 | `plan-became-ready`, `lane-freed`, `pull-jump`, `owner-notice`, `discussion-settled`, a standing-order step, a planner or shaper to start by hand or found idle | [`references/admission-and-planners.md`](references/admission-and-planners.md) |
-| any running plan, `head-gone`, `session-idle`, `plan-no-progress`, `lead-turn-ended`, `lead-ended`, `park-lifted`, `plan-done`, a land that still needs a release, a held-widen warning from the checkpoint | [`references/plans-and-releases.md`](references/plans-and-releases.md) |
+| any running plan, `head-gone`, `session-idle`, `plan-no-progress`, `lead-turn-ended`, `lead-ended`, `park-lifted`, `plan-done`, `release-failed`, a held-widen warning from the checkpoint | [`references/plans-and-releases.md`](references/plans-and-releases.md) |
 | `question-answered`, `question-defaulted`, `coach-due`, `coordination-help`, `coordination-handoff`, `coordination-chore`, any session to read or type into, a command your confinement refuses | [`references/answers-and-help.md`](references/answers-and-help.md) |
 
 Open each one the queue or a running plan calls for, before you act on it.
