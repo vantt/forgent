@@ -41,7 +41,7 @@ the remote, the list of branches and the tips of the other branches of that plan
 
 Verification (tests, format, regenerate, the plan contract, authority and citation checks) happens before a land, in
 the branch's own worktree, by the producing domain's doctrine (for code: `domains/coding/AGENTS.md`, "Pre-land
-verification"); the release check certifies the trunk. A land trusts its caller's verification and adds the one check
+verification"); the release certifies the trunk. A land trusts its caller's verification and adds the one check
 only the trunk can answer: did the trunk move under the same paths.
 
 ### Owns

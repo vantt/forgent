@@ -80,7 +80,7 @@ pub fn run_pack_verb(args: &[OsString], root: Result<std::path::PathBuf, String>
         let main =
             crate::authority::model_dir::main_checkout(&root).map_err(Failure::Unexpected)?;
         match (args[0].to_string_lossy().as_ref(), call.sub_word()) {
-            ("verify", _) => verify_verb(&root, &main, &base, json),
+            ("verify", _) => verify_verb(&call, &root, &main, &base, json),
             ("test", Some("report")) => {
                 let (text, summary) = crate::test::run::report(&main);
                 print_answer(json, &summary, &text)
@@ -313,26 +313,99 @@ fn test_verb(
     run::run(&outcome, &args, &settings, &ports).map_err(Failure::Refused)
 }
 
+/// The order of the moment the caller names (`land` when none is); a name nobody writes is refused.
+fn moments_of<'a>(
+    root: &std::path::Path,
+    asked: &'a str,
+) -> Result<crate::checks::Moments<'a>, Failure> {
+    use crate::settings::{declared_moments, moment, LAND};
+    let declared = declared_moments(root).map_err(settings_refusal)?;
+    if asked != LAND && !declared.iter().any(|name| name == asked) {
+        let mut known = vec![LAND.to_owned()];
+        known.extend(declared.into_iter().filter(|name| name != LAND));
+        return Err(Failure::Refused(crate::test::run::Refusal {
+            code: "verify-moment-unknown",
+            detail: format!(
+                "no moment is named \"{asked}\"; verify.moments has: {}",
+                known.join(", ")
+            ),
+        }));
+    }
+    Ok(crate::checks::Moments {
+        name: asked,
+        order: moment(root, asked).map_err(settings_refusal)?,
+        others: declared
+            .iter()
+            .filter(|name| *name != asked)
+            .filter_map(|name| moment(root, name).ok().flatten())
+            .collect(),
+    })
+}
+
+/// One host call for the branch-point checkout, on the project's activated host.
+fn host_call(main: &std::path::Path, words: &[&str]) -> Result<(), String> {
+    let host = crate::host::host_bin(main, &fgos_holder_lock::state_root::release_root())?;
+    let output = crate::host::ask(&host, words, main)?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+    .trim()
+    .to_owned())
+}
+
 fn verify_verb(
+    call: &Call,
     root: &std::path::Path,
     main: &std::path::Path,
     base: &str,
     json: bool,
 ) -> Result<i32, Failure> {
     use crate::verify::{render_text, verify, VerifyInput, VerifyPorts, DEPTH_ENV};
+    let moment = call.value("moment").map_err(Failure::Usage)?;
+    let moment = moment.as_deref().unwrap_or(crate::settings::LAND);
+    let moments = moments_of(root, moment)?;
     let declared = crate::settings::verify_checks(root).map_err(settings_refusal)?;
-    let land = crate::settings::land_moment(root).map_err(settings_refusal)?;
-    let ladder = crate::checks::ladder(root, declared, land).map_err(settings_refusal)?;
+    let ladder = crate::checks::ladder(root, declared, moments).map_err(settings_refusal)?;
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
     let tests_digest = crate::settings::tests_digest(&settings);
     let now =
         || fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
     let _caught = fgos_process::interrupt::catch();
+    // Beside the project, never inside it; the name says whose it is.
+    let checkout = |tip: &str| {
+        let name = main
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("project");
+        let parent = main.parent().ok_or("the project root has no parent")?;
+        let path = parent
+            .join(format!("{name}-worktrees"))
+            .join(format!("verify-base-{}", std::process::id()));
+        fgos_session_host::check_checkout::make_check_checkout(
+            &|words| host_call(main, words),
+            &path,
+            tip,
+        )?;
+        Ok(path)
+    };
+    let remove_checkout = |path: &std::path::Path, tip: &str| {
+        fgos_session_host::check_checkout::remove_check_checkout(
+            &|words| host_call(main, words),
+            path,
+            tip,
+        )
+    };
     let verified = verify(
         &VerifyInput {
             root,
             main,
             base,
+            moment,
             ladder: &ladder,
             tests_digest: &tests_digest,
         },
@@ -341,12 +414,17 @@ fn verify_verb(
             now: &now,
             nested: std::env::var_os(DEPTH_ENV).is_some(),
             checks_to_stderr: json,
+            checkout: &checkout,
+            remove_checkout: &remove_checkout,
         },
     )
     .map_err(Failure::Refused)?;
     let mut data = verified.evidence.clone();
     if !verified.proposals.is_empty() {
         data["proposals"] = serde_json::json!(verified.proposals);
+    }
+    if !verified.notes.is_empty() {
+        data["notes"] = serde_json::json!(verified.notes);
     }
     if !verified.not_started.is_empty() {
         data["notStarted"] = serde_json::json!(verified.not_started);

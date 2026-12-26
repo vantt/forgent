@@ -80,7 +80,7 @@ Cleanup is not your chore. The keeper removes delivered worktrees idle for `clea
 plans, catches the main checkout up with origin and rebuilds a missing or stale git addon of the main checkout
 only; what it leaves alone it names in `.fgos/runtime/keeper/cleanup-kept.json`. A linked worktree has its own stage under its `.fgos/runtime/git-addon/`, built when `node scripts/run-tests.mjs` or
 `node scripts/git-addon.mjs` runs in that worktree outside a cage; a confined head cannot write it, so a test that finds
-it missing or stale runs in the closing gate on the host (`fgos release check --worktree <path>`). Do none of the cleanup
+it missing or stale runs in the pre-land verify on the host (the domain's verify command; for code `fgos coding verify --worktree <path>`). Do none of the cleanup
 yourself and ask nobody for it. You keep two doors for a
 main checkout that is stuck: `fgos git recover` and `fgos land --catch-up`.
 

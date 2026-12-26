@@ -100,6 +100,13 @@
       "retireWhen": "the scanner's Rust path resolves a binary read from the release manifest's entries.packs"
     },
     {
+      "path": "domains/coding/rust/src/cli.rs",
+      "siteId": "host_call:3a9c3d9c67b71b8019c45c2d82474c81bbfcdf98ba52d39d76e51a30d8172c33",
+      "class": "configured-binary",
+      "reason": "the project's activated host, asked `worktree create` and `worktree remove` for the branch-point checkout of fgos coding verify through the pack's one host door (`ask`); it is never git itself",
+      "retireWhen": "the scanner's Rust path resolves a host binary read from the activation record or FGOS_HOST_BIN"
+    },
+    {
       "path": "domains/coding/rust/src/host.rs",
       "siteId": "run:682be84d4aacb8509b8ea5cc9c4002d701322db0d82ac6636b3a659e8dfe39ec",
       "class": "configured-binary",
@@ -129,9 +136,9 @@
     },
     {
       "path": "domains/coding/rust/src/verify.rs",
-      "siteId": "verify:040167155969efaa6c28224508b2a32f22ab6452cb66002aece3c06c086321d9",
+      "siteId": "verify:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
       "class": "configured-binary",
-      "reason": "a check of verify.checks from the main checkout's config, run by fgos coding verify as its declared argv with no shell; it is never git",
+      "reason": "a check of verify.checks from the main checkout's config, run by fgos coding verify as its declared argv with no shell, in the worktree and, when red, in a checkout of the merge base; it is never git",
       "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
     },
     {

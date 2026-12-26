@@ -1,7 +1,11 @@
 //! `fgos coding verify`: run the checks of the land moment (`crate::checks`) in the branch worktree, group by group,
 //! with no shell, and record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the
 //! digests of the check and test policy, and each check's exit and time. Every check of a group runs; a group with a
-//! red check ends the run, and the answer names what did not start.
+//! new red ends the run, and the answer names what did not start.
+//!
+//! A red check is compared with the branch point (the merge base) by the comparison `release check` uses
+//! (`fgos_session_host::release::mark_origins`): only red checks run again there, in a clean checkout. A red the
+//! branch point has too is trunk red and does not fail the branch; a new red, or one that cannot be compared, does.
 //!
 //! The evidence file is `<main checkout>/.fgos/runtime/coding/verify/<tree>/<mergeBase>-<checksDigest[..12]>.json`:
 //! a run against another base or another policy never replaces an earlier record of the same tree. A tree that is
@@ -15,7 +19,11 @@ use crate::checks::Ladder;
 use crate::settings::checks_digest;
 use crate::test::changes::{collect_range, commit_and_tree, head_and_merge_base, status_clean};
 use crate::test::run::{interrupted, ChildSpec, Refusal};
+use fgos_host_runtime::child_env::ONLY_TESTS_VAR;
 use fgos_host_runtime::verify_contract::{BASE_ENV, CHANGED_FILES_ENV, REPORT_ENV};
+use fgos_session_host::release::{
+    failing_tests, mark_origins, CheckPorts, CheckResult, CheckoutPorts, Origin, RunOptions,
+};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -35,6 +43,10 @@ pub struct VerifyPorts<'a> {
     pub nested: bool,
     /// The checks print to the caller's stderr, so its stdout holds only the answer.
     pub checks_to_stderr: bool,
+    /// Makes a clean checkout of a commit for the comparison of a red check and returns its path.
+    pub checkout: &'a dyn Fn(&str) -> Result<PathBuf, String>,
+    /// Removes the checkout `checkout` made of that commit.
+    pub remove_checkout: &'a dyn Fn(&Path, &str) -> Result<(), String>,
 }
 
 /// What a verify was asked.
@@ -44,6 +56,8 @@ pub struct VerifyInput<'a> {
     /// The main checkout whose runtime holds the evidence.
     pub main: &'a Path,
     pub base: &'a str,
+    /// The moment the caller asked for; the ladder is that moment's.
+    pub moment: &'a str,
     /// What to run, with the advice and warnings to print with the answer (never part of the evidence).
     pub ladder: &'a Ladder,
     /// The digest of the test policy the `tests` check runs under.
@@ -58,8 +72,10 @@ pub struct Verified {
     pub proposals: Vec<String>,
     /// What the project's configuration leaves out.
     pub warnings: Vec<String>,
-    /// The checks of the groups after the red one, in order.
+    /// The checks of the groups after the one with a new red, in order.
     pub not_started: Vec<String>,
+    /// What the comparison with the branch point could not do.
+    pub notes: Vec<String>,
     pub path: PathBuf,
 }
 
@@ -106,6 +122,111 @@ impl Drop for Offer {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+/// Runs one check with its output also appended to `log`, where its failing test names are read.
+fn spawn_logged(ports: &VerifyPorts<'_>, mut spec: ChildSpec, log: &Path) -> i32 {
+    let (out, err) = (log.with_extension("out"), log.with_extension("err"));
+    spec.stdout_copy = Some(out.clone());
+    spec.stderr_copy = Some(err.clone());
+    let exit = (ports.spawn)(&spec);
+    for copy in [out, err] {
+        let (Ok(mut from), Ok(mut to)) = (
+            std::fs::File::open(&copy),
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log),
+        ) else {
+            continue;
+        };
+        let _ = std::io::copy(&mut from, &mut to);
+        // The next line never runs into an unfinished one.
+        let _ = std::io::Write::write_all(&mut to, b"\n");
+        let _ = std::fs::remove_file(&copy);
+    }
+    exit
+}
+
+/// The branch point's side of the comparison: the red checks run again, as on the tip, in a clean checkout of the
+/// merge base.
+struct BranchPoint<'a, 'p> {
+    ports: &'a VerifyPorts<'p>,
+    merge_base: &'a str,
+    env: &'a [(String, String)],
+    checks_to_stderr: bool,
+    log: PathBuf,
+    report: String,
+}
+
+impl CheckoutPorts for BranchPoint<'_, '_> {
+    fn make_check_checkout(&self, tip: &str) -> Result<PathBuf, String> {
+        (self.ports.checkout)(tip)
+    }
+
+    fn remove_check_checkout(&self, path: &Path, tip: &str) -> Result<(), String> {
+        (self.ports.remove_checkout)(path, tip)
+    }
+
+    fn log_len(&self) -> u64 {
+        std::fs::metadata(&self.log).map_or(0, |meta| meta.len())
+    }
+
+    fn log_reader(&self, from: u64) -> Option<Box<dyn std::io::BufRead>> {
+        use std::io::{Seek, SeekFrom};
+        let mut file = std::fs::File::open(&self.log).ok()?;
+        file.seek(SeekFrom::Start(from)).ok()?;
+        Some(Box::new(std::io::BufReader::new(file)))
+    }
+}
+
+impl CheckPorts for BranchPoint<'_, '_> {
+    fn head_tip(&self, _worktree: &Path) -> Result<String, String> {
+        Err("a comparison resolves no tip".to_owned())
+    }
+
+    fn recipe(&self) -> Result<Value, String> {
+        Err("a comparison reads no recipe".to_owned())
+    }
+
+    fn branch_point(&self, _tip: &str) -> Result<String, String> {
+        Ok(self.merge_base.to_owned())
+    }
+
+    fn run(&self, argv: &[String], dir: &Path, only_tests: &[String]) -> Result<i32, String> {
+        if interrupted().is_some() {
+            return Err("interrupted".to_owned());
+        }
+        let mut env = self.env.to_vec();
+        // Its own build output, so a later run of the worktree never takes the branch point's artifacts for its own,
+        // and its own report, so the caller's counts stay the branch's.
+        env.push((
+            "CARGO_TARGET_DIR".to_owned(),
+            dir.join("target").to_string_lossy().into_owned(),
+        ));
+        env.push((REPORT_ENV.to_owned(), self.report.clone()));
+        if !only_tests.is_empty() {
+            env.push((ONLY_TESTS_VAR.to_owned(), json!(only_tests).to_string()));
+        }
+        Ok(spawn_logged(
+            self.ports,
+            ChildSpec {
+                program: argv[0].clone(),
+                args: argv[1..].to_vec(),
+                env,
+                cwd: dir.to_path_buf(),
+                scrub: false,
+                stdout_copy: None,
+                stderr_copy: None,
+                stdout_to_stderr: self.checks_to_stderr,
+            },
+            &self.log,
+        ))
+    }
+}
+
+fn origin_of(check: &Value) -> Option<&str> {
+    check["origin"].as_str()
 }
 
 fn refusal(code: &'static str, detail: String) -> Refusal {
@@ -161,13 +282,29 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
     let offer = Offer::new(input.root, &merge_base, &head);
     let mut env = offer.env.clone();
     env.push((DEPTH_ENV.to_owned(), "1".to_owned()));
+    let point = BranchPoint {
+        ports,
+        merge_base: &merge_base,
+        env: &env,
+        checks_to_stderr: ports.checks_to_stderr,
+        log: offer.dir.join("branch-point.log"),
+        report: offer
+            .dir
+            .join("branch-point-report")
+            .to_string_lossy()
+            .into_owned(),
+    };
+    let tip_log = offer.dir.join("tip.log");
     let mut ran: Vec<Value> = Vec::new();
     let mut not_started: Vec<String> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
     let mut passed = true;
     for group in &input.ladder.groups {
-        let green_so_far = passed;
+        let passed_so_far = passed;
+        let mut results: Vec<CheckResult> = Vec::new();
+        let first = ran.len();
         for check in group {
-            if !green_so_far || interrupted().is_some() {
+            if !passed_so_far || interrupted().is_some() {
                 not_started.push(check.name.clone());
                 continue;
             }
@@ -182,20 +319,62 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
                     }
                 })
                 .collect();
+            let from = std::fs::metadata(&tip_log).map_or(0, |meta| meta.len());
             let started = Instant::now();
-            let exit = (ports.spawn)(&ChildSpec {
-                program: argv[0].clone(),
-                args: argv[1..].to_vec(),
-                env: env.clone(),
-                cwd: input.root.to_path_buf(),
-                scrub: false,
-                stdout_copy: None,
-                stderr_copy: None,
-                stdout_to_stderr: ports.checks_to_stderr,
-            });
+            let exit = spawn_logged(
+                ports,
+                ChildSpec {
+                    program: argv[0].clone(),
+                    args: argv[1..].to_vec(),
+                    env: env.clone(),
+                    cwd: input.root.to_path_buf(),
+                    scrub: false,
+                    stdout_copy: None,
+                    stderr_copy: None,
+                    stdout_to_stderr: ports.checks_to_stderr,
+                },
+                &tip_log,
+            );
             let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
             ran.push(json!({"name": check.name, "argv": argv, "exit": exit, "seconds": seconds}));
-            passed &= exit == 0;
+            let failing = if exit == 0 {
+                Vec::new()
+            } else {
+                use std::io::{Seek, SeekFrom};
+                std::fs::File::open(&tip_log)
+                    .and_then(|mut file| file.seek(SeekFrom::Start(from)).map(|_| file))
+                    .map(|file| failing_tests(std::io::BufReader::new(file)))
+                    .unwrap_or_default()
+            };
+            results.push(CheckResult {
+                argv,
+                exit: Some(exit),
+                error: None,
+                log: None,
+                failing,
+                origin: None,
+            });
+        }
+        if results.iter().all(|result| result.exit == Some(0)) || interrupted().is_some() {
+            passed &= results.iter().all(|result| result.exit == Some(0));
+            continue;
+        }
+        notes.extend(mark_origins(
+            &point,
+            &head,
+            &mut results,
+            None,
+            RunOptions::default(),
+            false,
+        ));
+        for (entry, result) in ran[first..].iter_mut().zip(&results) {
+            if let Some(origin) = result.origin {
+                entry["origin"] = json!(origin.as_str());
+                if !result.failing.is_empty() {
+                    entry["failing"] = json!(result.failing);
+                }
+                passed &= origin == Origin::Inherited;
+            }
         }
     }
     if let Some(code) = interrupted() {
@@ -224,6 +403,7 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
         "head": head,
         "base": input.base,
         "mergeBase": merge_base,
+        "moment": input.moment,
         "checksDigest": checks_digest,
         "testsDigest": input.tests_digest,
         "at": (ports.now)(),
@@ -255,23 +435,48 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
         proposals: input.ladder.proposals.clone(),
         warnings: input.ladder.warnings.clone(),
         not_started,
+        notes,
         path: dir.join(name),
     })
 }
 
-/// The answer as text: one line per check run, then the verdict.
+/// The answer as text: one line per check run, a red one with where it came from, then the verdict.
 pub fn render_text(verified: &Verified) -> String {
     let mut out = String::new();
+    let point = verified.evidence["mergeBase"].as_str().unwrap_or_default();
+    let point = &point[..point.len().min(12)];
+    let mut trunk_red: Vec<&str> = Vec::new();
     for check in verified.evidence["checks"].as_array().into_iter().flatten() {
+        let name = check["name"].as_str().unwrap_or_default();
         out.push_str(&format!(
-            "{}: exit {} ({} s)\n",
-            check["name"].as_str().unwrap_or_default(),
-            check["exit"],
-            check["seconds"]
+            "{name}: exit {} ({} s)",
+            check["exit"], check["seconds"]
         ));
+        match origin_of(check) {
+            Some("inherited") => {
+                trunk_red.push(name);
+                out.push_str(&format!(
+                    " -- trunk red: red at the branch point {point} too"
+                ));
+            }
+            Some("introduced") => out.push_str(" -- new red"),
+            Some(_) => out.push_str(&format!(
+                " -- not compared with the branch point {point}, so it counts against the branch"
+            )),
+            None => {}
+        }
+        let failing = check["failing"].as_array().into_iter().flatten();
+        let failing: Vec<&str> = failing.filter_map(Value::as_str).collect();
+        if !failing.is_empty() {
+            out.push_str(&format!("; failing: {}", failing.join(", ")));
+        }
+        out.push('\n');
     }
     for name in &verified.not_started {
         out.push_str(&format!("{name}: not started\n"));
+    }
+    for note in &verified.notes {
+        out.push_str(&format!("note: {note}\n"));
     }
     for warning in &verified.warnings {
         out.push_str(&format!("warning: {warning}\n"));
@@ -279,14 +484,14 @@ pub fn render_text(verified: &Verified) -> String {
     for proposal in &verified.proposals {
         out.push_str(&format!("lint baseline: {proposal}\n"));
     }
+    let verdict = match (verified.evidence["passed"] == true, trunk_red.is_empty()) {
+        (true, true) => "passed".to_owned(),
+        (true, false) => format!("passed; trunk red: {}", trunk_red.join(", ")),
+        (false, _) => "failed".to_owned(),
+    };
     out.push_str(&format!(
-        "verified {} ({}); evidence {}\n",
+        "verified {} ({verdict}); evidence {}\n",
         verified.evidence["tree"].as_str().unwrap_or_default(),
-        if verified.evidence["passed"] == true {
-            "passed"
-        } else {
-            "failed"
-        },
         verified.path.display()
     ));
     out

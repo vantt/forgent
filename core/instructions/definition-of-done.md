@@ -26,9 +26,9 @@ A stranger agent with no chat history should be able to answer, for any change:
 4. **How much risk?** Does it change a locked law in `docs/platform/platform-foundations.md`,
    or existing covered behavior in the test suite? Either raises the bar.
 5. **What proof means done?** For a change: its own tests plus the affected
-   tests (`fgos coding test run --base <branch point>`) green, and
-   the closing gate `fgos release check --worktree <path>` showing no new red
-   against the branch point (D-ADR0086). `npm test` (state + cli + runner + e2e
+   tests green, proven by the one command before a land: the pre-land verify of
+   the domain doctrine (for code `fgos coding verify --base <target>`), with no
+   new red against the branch point (D-ADR0086, D-ADR0104). `npm test` (state + cli + runner + e2e
    suite) and `cargo test --workspace` green certify trunk at release. One owning proof per behaviour: rule
    design-principles, principle 8. Before adding a
    test, find the behaviour's owning proof and extend it; deleting or replacing a

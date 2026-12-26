@@ -388,7 +388,7 @@ None.
 2. Widen once with `fgos supervisor widen {dir} --phase 1 --path <p>... --criterion 1` to the concrete files needed.
 3. Do `{id}`'s Done when yourself on the plan branch, in the plan-branch worktree `{dir}-plan` you were started with: no worker, no case, no plan check, no phase branch. Commit with `fgos session save`.
 4. One review by a model other than yours, at the rigor the workflow's `review-item` declares; it also answers whether the job is still fast. Run at most one fix round for blocking findings, and have a reviewer read that diff too.
-5. Run the pre-land verification of `domains/coding/AGENTS.md` without its closing gate (do not run `fgos release check --worktree`), then land with `fgos land <branch>`.
+5. Run the pre-land verification of `domains/coding/AGENTS.md`, then land with `fgos land <branch>`.
 6. Set phase 1 `done` with `fgos backlog set plan:{dir}#phase-1 --status done` and the plan `done` with `fgos backlog set plan:{dir} --status done` (the next checkpoint closes `{id}`).
 7. Escalate if the job is no longer fast (`fast-lane-not-small`, an owner question, a new command, contract, config key, permission or rule, or a blocking finding left after the fix round): set the plan `withdrawn` with `fgos backlog set plan:{dir} --status withdrawn`, keep the worktree, and raise `fgos supervisor raise --kind coordination-help --ref plan:{dir} --reason "fast-lane-escalated {id}: <rule>; worktree <path>"`.
 

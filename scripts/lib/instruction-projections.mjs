@@ -21,6 +21,8 @@ export const MANAGED_BLOCK_END = '<!-- fgos:instruction-projection:end -->';
 export const PORTABLE_HOST = '*';
 export const EFFECTIVE_RULES_RELATIVE_PATH = '.fgos/instructions/effective/rules.json';
 const PROJECTION_KEY = 'repo';
+/** The core rules built into the host binary, for projects that compiled none (agent-start-context spec). */
+export const SHIPPED_RULES_RELATIVE_PATH = 'packages/agent-context-engine/shipped/core-rules.json';
 const EFFECTIVE_RULES_SCHEMA_VERSION = 1;
 const CONTEXT_ENGINE_PREFIX = '\u001eFGOS-CONTEXT-ENGINE ';
 const CONTEXT_ENGINE_PROTOCOL = 1;
@@ -263,6 +265,20 @@ function captureOutsideText(projectRoot) {
 }
 
 /**
+ * In the fgOS source tree (the one holding the shipped file's directory), writes the core rules of the set just
+ * compiled as the shipped set: the same rules in the same order, with their own digest.
+ */
+function writeShippedRules(projectRoot) {
+  const file = path.join(projectRoot, SHIPPED_RULES_RELATIVE_PATH);
+  if (!fs.existsSync(path.dirname(file))) return;
+  const set = JSON.parse(fs.readFileSync(path.join(projectRoot, EFFECTIVE_RULES_RELATIVE_PATH), 'utf8'));
+  const rules = set.rules.filter((rule) => rule.owner === 'core' && !rule.origin);
+  const digest = crypto.createHash('sha256').update(canonicalJson(rules)).digest('hex');
+  const bytes = `${canonicalJson({ ...set, rules, digest })}\n`;
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== bytes) replaceDurably(path.dirname(file), path.basename(file), bytes, 0o644);
+}
+
+/**
  * The rules a setup start receives, chosen by the one selector (`fgos internal start-context compose`) with the
  * standing facts and the file delivery: the ids of the matched rules, and the held outside units the composer places
  * for a setup start (`outsideBlocks`, rendered by the composer and spliced here as returned). The answer must name
@@ -457,6 +473,7 @@ export function computeInstructionProjection(projectRoot, options = {}) {
   const outside = options.capture === false ? undefined : captureOutsideText(projectRoot);
   if (outside) relabelPending(projectRoot, outside);
   compileRuleSet(projectRoot);
+  writeShippedRules(projectRoot);
   const effectiveSetContent = fs.readFileSync(path.join(projectRoot, EFFECTIVE_RULES_RELATIVE_PATH), 'utf8');
   const effectiveSet = readEffectiveRules(effectiveSetContent);
   const { selected, outsideBlocks } = selectRulesForSetup(projectRoot, effectiveSet);

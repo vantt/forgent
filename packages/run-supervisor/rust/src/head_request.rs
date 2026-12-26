@@ -3394,7 +3394,7 @@ const KEPT_CHECKOUT_TTL_MS: i64 = 24 * 60 * 60 * 1_000;
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReapReport {
-    /// Leftover `release-check-*` checkouts removed through [`remove_check_checkout`].
+    /// Leftover `release-check-*` checkouts removed through [`fgos_session_host::check_checkout::remove_check_checkout`].
     pub removed_checkouts: Vec<PathBuf>,
     /// Running release tickets whose runner was judged dead and that were written `failed` (`runner-gone`).
     pub settled_tickets: Vec<PathBuf>,
@@ -4148,7 +4148,7 @@ fn settle_dead_tickets(cfg: &Arc<Config>, request: &Request) {
 /// another reaper holds are skipped and named in [`ReapReport::skipped_tickets`]. Under the guard the checkout's
 /// tickets are read again, so a ticket another reaper already settled is not settled twice. A dead ticket is settled
 /// even when two tickets match one checkout. The checkout is removed through `remove` (the
-/// [`remove_check_checkout`] door) when every ticket matching it has a dead runner or is settled (a kept checkout
+/// [`fgos_session_host::check_checkout::remove_check_checkout`] door) when every ticket matching it has a dead runner or is settled (a kept checkout
 /// also waits 24 hours after `endedAt`). A checkout with no matching ticket is named in
 /// [`ReapReport::unreadable_tickets`]; a checkout matched by several tickets of which one is not removable is named
 /// in [`ReapReport::ambiguous_tickets`]; both are left alone, as is a checkout whose runner is alive. A running
@@ -4357,26 +4357,6 @@ fn reap_root(
     }
 }
 
-/// Removes one release check checkout through the `fgos worktree remove --delivered-to <tip> --discard-ignored --json`
-/// door, invoked via `run_host`. Defined once for both the release gate and `fgos git recover`.
-pub fn remove_check_checkout(
-    run_host: &dyn Fn(&[&str]) -> Result<(), String>,
-    path: &Path,
-    tip: &str,
-) -> Result<(), String> {
-    let text = path.to_string_lossy().into_owned();
-    run_host(&[
-        "worktree",
-        "remove",
-        &text,
-        "--delivered-to",
-        tip,
-        "--discard-ignored",
-        "--json",
-    ])
-    .map_err(|why| format!("fgos worktree remove: {why}"))
-}
-
 /// The one check checkout both doors use.
 impl fgos_session_host::release::CheckoutPorts for HostRelease {
     /// A detached checkout of `tip` at `<parent of the project root>/<project name>-worktrees/release-check-<id>`
@@ -4399,37 +4379,21 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
         let dir_name = checkout_dir_name(&self.request.verb, &self.request.id)
             .ok_or_else(|| format!("unsupported release verb: {}", self.request.verb))?;
         let path = parent.join(format!("{name}-worktrees")).join(dir_name);
-        let text = path.to_string_lossy().into_owned();
-        self.host_json(&[
-            "worktree", "create", &text, "--detach", "--base", tip, "--json",
-        ])
-        .map_err(|why| format!("fgos worktree create: {why}"))?;
-        let materialized = (|| {
-            let (driver, repo) = fgos_git::GitDriver::open_at(&path)
-                .map_err(|e| format!("git did not run: {e:?}"))?
-                .ok_or_else(|| "the check checkout is not a git repository".to_string())?;
-            driver
-                .materialize_committed_state(&repo, vec![], tip)
-                .map_err(|e| format!("the committed .fgos was not written: {e:?}"))
-        })();
-        if let Err(why) = materialized {
-            if let Err(removed) = self.remove_check_checkout(&path, tip) {
-                fgos_session_host::release::ReleasePorts::log(
-                    self,
-                    &format!(
-                        "the release check checkout at {} was not removed: {removed}",
-                        path.display()
-                    ),
-                );
-            }
-            return Err(why);
-        }
+        fgos_session_host::check_checkout::make_check_checkout(
+            &|words| self.host_json(words).map(|_| ()),
+            &path,
+            tip,
+        )?;
         Ok(path)
     }
 
     fn remove_check_checkout(&self, path: &Path, tip: &str) -> Result<(), String> {
         self.restore_regenerated(path);
-        remove_check_checkout(&|words| self.host_json(words).map(|_| ()), path, tip)
+        fgos_session_host::check_checkout::remove_check_checkout(
+            &|words| self.host_json(words).map(|_| ()),
+            path,
+            tip,
+        )
     }
 
     fn log_path(&self) -> Option<PathBuf> {

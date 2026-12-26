@@ -12,7 +12,8 @@ or `fgos-coding-validating` based on where that item's `stage` puts it.
 
 The land door runs no command: it checks only that the branch merges cleanly onto the target and that the target did
 not change, since the branch's base, a path the branch also changed. Everything that proves the change is this step,
-and it is mandatory. A plan runs it on its plan branch (`<plan slug>/plan`, in the plan-branch worktree) before each
+and it is mandatory. It has one command, `fgos coding verify`; no other check run is required before a land, and
+`fgos release check` is not a step of a branch or plan (D-ADR0104). A plan runs it on its plan branch (`<plan slug>/plan`, in the plan-branch worktree) before each
 land point, `fgos land <plan slug>/plan`; a single branch outside a plan runs it in its own worktree before
 `fgos land <branch>`. Every command is read from `.fgos/config.yaml` at the time you run it, never copied from here.
 
@@ -32,19 +33,20 @@ Around it, on a plan branch:
 2. Run `verify.regenerate.run` and commit what it changed. The confined write seat runs it itself when
    `runner.confinement.regenerateChain` is on (the standard default), else the unit that implements the phase runs
    it; a lead never hand-edits a generated file.
-3. Verify: `fgos coding verify --base <target>` on the committed tree. It runs the checks of the project's `land`
-   moment (`verify.moments.land`), ordered groups of check names: every check of a group runs and its reds are reported
-   together, and a red group leaves the later ones not started. In this repository the first group is the plan contract
-   of every plan the branch changed, the authority diff, the format check and citation drift; the second the affected
-   tests through `fgos coding test run`. It writes evidence for the tree under the main checkout's
-   `.fgos/runtime/coding/verify/`. A dirty tree is refused;
-   commit first. A confined lead adds `--worktree <path>`: its supervisor runs the verb outside the cage and answers
-   with a ticket, read with `fgos request result`.
-4. Closing gate: `fgos release check --worktree <path>`.
-5. Any merge of the target after step 3 means steps 2 to 4 again.
+3. Verify: `fgos coding verify --base <target>` on the committed tree. It runs the checks of one moment, `land`
+   unless the caller names another with `--moment <name>` (`verify.moments.<name>`, ordered groups of check names):
+   every check of a group runs and its reds are reported together. A red check runs again in a clean checkout of the
+   merge base, only red ones: red there too with the same failing tests is trunk red and does not fail the branch
+   (name it in the report and give it an owner); a new red fails, as does a red that names no failing test, since it
+   cannot be compared. A group with a red that counts leaves the later ones not started. Which checks a moment runs is
+   the project's configuration; never copy the list here or into a skill or plan. It writes evidence for the tree under
+   the main checkout's `.fgos/runtime/coding/verify/`. A dirty tree is refused; commit first. A confined lead adds
+   `--worktree <path>`: its supervisor runs the verb outside the cage and answers with a ticket, read with
+   `fgos request result`.
+4. Any merge of the target after step 3 means steps 2 and 3 again.
 
 Then `fgos land <branch>`; the host passes the `verify.regenerate.files` globs to the land as derived paths, so no
-flag is needed. A land refused `land-base-overlap`: merge the named target, run steps 2 to 4, land again; after
+flag is needed. A land refused `land-base-overlap`: merge the named target, run steps 2 and 3, land again; after
 two such refusals on one branch raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason
 "land-base-overlap twice: <paths>"`. A land refused `land-conflict-aborted` on a generated file: merge the target,
 regenerate, commit, land again.
