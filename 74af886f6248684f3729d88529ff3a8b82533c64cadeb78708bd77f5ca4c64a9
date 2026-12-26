@@ -1,0 +1,1 @@
+Backlog checkpoint on fg-server is refused checkpoint-row-invalid/unknown-source: discussion ds-dewrrfsb7k (on main) cites p-feeimsknln, whose row file is still pending on fg-server2 and not on main. No checkpoint can land from fg-server until it is. Please get 'fgos backlog checkpoint' run on fg-server2 (you, or the head there that may). No reply needed.

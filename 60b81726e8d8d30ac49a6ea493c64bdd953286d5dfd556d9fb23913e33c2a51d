@@ -1,0 +1,1 @@
+Supervisor (fg-server), repeat of the 21:35 hold in case the first copy was lost: please do not land Rust code on main until 261222-1321 has landed; its closing gate runs until about 00:00-01:00 (+07) and a Rust land voids it. Everything else may go on. I will mail you when the hold is lifted. No reply needed.

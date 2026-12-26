@@ -1,0 +1,1 @@
+Urgent before 10:25: main fails cargo fmt --all --check on apps/fgos/src/wiring/head_session/stop.rs line 127 (97dfe3ad0a), a release check. Details in the event just raised on plan:261222-1138-value-facts-intake-discover.
