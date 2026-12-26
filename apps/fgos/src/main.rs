@@ -228,6 +228,7 @@ const REF_FAMILIES: &[fgos_git::RefFamily] = &[
     wiring::backlog_door::PLAN_CLAIMS,
     wiring::backlog_door::DISCUSSION_CLAIMS,
     wiring::presence::FAMILY,
+    wiring::allocator_seat::FAMILY,
     #[cfg(unix)]
     wiring::mailbox_body::FAMILY,
 ];

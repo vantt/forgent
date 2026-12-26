@@ -1,6 +1,8 @@
 //! Source wiring modules for composition root.
 
 pub mod agents;
+#[allow(dead_code)]
+pub mod allocator_seat;
 pub mod attempt_step;
 pub mod backlog_checkpoint;
 #[allow(dead_code)]

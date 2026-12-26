@@ -5,6 +5,9 @@
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]
+#[path = "../src/wiring/allocator_seat.rs"]
+mod allocator_seat;
+#[allow(dead_code)]
 #[path = "../src/wiring/backlog_door.rs"]
 mod backlog_door;
 #[allow(dead_code)]
@@ -4228,4 +4231,156 @@ fn the_latest_status_of_a_discussion_reads_under_both_address_forms() {
     assert_eq!(talk.show(SHORT_TALK)["status"], "paused");
     talk.status(SHORT_TALK, "open");
     assert_eq!(talk.show(LONG_TALK)["status"], "open");
+}
+
+/// The seat as one machine reaches it from its own clone at `now`.
+fn seat_of(scene: &Scene, machine: &str, now: u64) -> allocator_seat::OriginSeat {
+    let clone = scene.base.join(format!("clone-{machine}"));
+    if !clone.exists() {
+        git(
+            &scene.base,
+            &[
+                "clone",
+                "-q",
+                scene.remote.to_str().unwrap(),
+                clone.to_str().unwrap(),
+            ],
+        );
+        fixture_fence(&clone);
+    }
+    let state = machine_state(&scene.base, machine);
+    allocator_seat::OriginSeat::new(&clone, &state, machine, machine, now)
+}
+
+const SEAT_REF: &str = "refs/fgos/allocator/seat";
+/// The default of `supervisor.claimTakeoverAfterSec`.
+const TAKEOVER: u64 = 1800;
+
+fn seat_tip(scene: &Scene) -> String {
+    git(&scene.remote, &["rev-parse", SEAT_REF])
+}
+
+fn holder(seat: &fgos_supervision::allocator::snapshot::SeatState) -> (&str, u64) {
+    (seat.holder.as_deref().unwrap_or(""), seat.epoch)
+}
+
+#[test]
+fn two_machines_racing_for_an_absent_seat_leave_one_holder_above_the_ledger() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-race");
+    let seats = [seat_of(&scene, "m1", 100), seat_of(&scene, "m2", 100)];
+    let barrier = std::sync::Barrier::new(2);
+    let held: Vec<_> = std::thread::scope(|threads| {
+        let running: Vec<_> = seats
+            .iter()
+            .map(|seat| {
+                let barrier = &barrier;
+                threads.spawn(move || {
+                    barrier.wait();
+                    seat.hold(7).unwrap()
+                })
+            })
+            .collect();
+        running.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    assert_eq!(holder(&held[0]), holder(&held[1]), "{held:?}");
+    assert_eq!(held[0].epoch, 8);
+    let doc: Value = serde_json::from_str(&git(
+        &scene.remote,
+        &["show", "-s", "--format=%B", SEAT_REF],
+    ))
+    .unwrap();
+    assert_eq!(doc["host"], holder(&held[0]).0);
+    assert_eq!(doc["sig"]["machineId"], doc["host"]);
+}
+
+#[test]
+fn a_seat_that_stands_past_the_limit_is_taken_once_even_from_a_present_holder() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-stale");
+    let first = seat_of(&scene, "m1", 100).hold(0).unwrap();
+    assert_eq!(holder(&first), ("m1", 1));
+    // The holder is alive (its presence is fresh), its runs just never succeed.
+    presence::OriginPresence::at(
+        scene.base.join("clone-m1"),
+        machine_state(&scene.base, "m1"),
+    )
+    .heartbeat("one", None)
+    .unwrap();
+    // The other machine counts on its own clock, from when it first saw the value.
+    for now in [50_000, 50_000 + TAKEOVER] {
+        assert_eq!(
+            holder(&seat_of(&scene, "m2", now).hold(0).unwrap()),
+            ("m1", 1),
+            "{now}"
+        );
+    }
+    let taken = seat_of(&scene, "m2", 50_001 + TAKEOVER).hold(0).unwrap();
+    assert_eq!(holder(&taken), ("m2", 2));
+    let tip = seat_tip(&scene);
+    // The old holder sees the new one, can no longer renew, and does not take the seat straight back.
+    let late = seat_of(&scene, "m1", 50_002 + TAKEOVER);
+    assert_eq!(holder(&late.hold(0).unwrap()), ("m2", 2));
+    assert!(late.succeeded(&first).is_err());
+    assert_eq!(seat_tip(&scene), tip);
+}
+
+#[test]
+fn a_successful_run_renews_the_seat_at_most_every_sixth_of_the_limit_and_keeps_it() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-renew");
+    let seat = seat_of(&scene, "m1", 100).hold(0).unwrap();
+    seat_of(&scene, "m1", 100).succeeded(&seat).unwrap();
+    let renewed = seat_tip(&scene);
+    assert_eq!(
+        seat_of(&scene, "m2", 100).hold(0).unwrap().succeeded_at,
+        Some(100)
+    );
+    seat_of(&scene, "m1", 99 + TAKEOVER / 6)
+        .succeeded(&seat)
+        .unwrap();
+    assert_eq!(seat_tip(&scene), renewed, "too soon to write again");
+    seat_of(&scene, "m1", 100 + TAKEOVER / 6)
+        .succeeded(&seat)
+        .unwrap();
+    assert_ne!(seat_tip(&scene), renewed);
+    // The other machine saw the older value long ago; the renewed one starts its count again.
+    let other = seat_of(&scene, "m2", 101 + TAKEOVER).hold(0).unwrap();
+    assert_eq!(holder(&other), ("m1", 1));
+}
+
+#[test]
+fn a_given_up_seat_is_kept_without_a_holder_and_taken_at_once_above_both_epochs() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-given-up");
+    seat_of(&scene, "m1", 100).hold(3).unwrap();
+    // Only the holder gives it up.
+    let tip = seat_tip(&scene);
+    seat_of(&scene, "m2", 100).give_up().unwrap();
+    assert_eq!(seat_tip(&scene), tip);
+    seat_of(&scene, "m1", 101).give_up().unwrap();
+    assert_ne!(seat_tip(&scene), tip, "the ref stays, rewritten");
+    let taken = seat_of(&scene, "m2", 102).hold(2).unwrap();
+    assert_eq!(holder(&taken), ("m2", 5));
+}
+
+#[test]
+fn a_busy_seat_lock_skips_the_run_instead_of_finding_no_holder() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-busy");
+    seat_of(&scene, "m1", 100).hold(0).unwrap();
+    let tip = seat_tip(&scene);
+    let other = seat_of(&scene, "m2", 100);
+    let clone = scene.base.join("clone-m2");
+    // The claim refs' lock is another family's: it does not stop the seat.
+    let claims = hold_ref_lock(&clone, "claim-ref");
+    assert_eq!(holder(&other.hold(0).unwrap()), ("m1", 1));
+    fgos_holder_lock::release(claims);
+    let busy = hold_ref_lock(&clone, "allocator-seat-ref");
+    let asked = std::time::Instant::now();
+    let refused = other.hold(0).unwrap_err();
+    assert!(refused.detail.starts_with("lock-busy"), "{refused}");
+    assert!(asked.elapsed().as_secs() < 8, "{:?}", asked.elapsed());
+    fgos_holder_lock::release(busy);
+    assert_eq!(seat_tip(&scene), tip);
 }
