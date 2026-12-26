@@ -190,7 +190,9 @@ Vòng 24 (2026-12-26). Owner đồng ý năm trạng thái phẳng và hỏi cò
 Vòng 25 (2026-12-26). Owner hỏi cách đặt ngưỡng và chia tải trên từng chặng, có tính nghẽn ở con người. Thiết kế mới có giới hạn cho bàn và tìm hiểu; bước
 lập kế hoạch cũng dồn việc cho owner mà chưa có ngưỡng (F37). Thêm AC28; `q-4ujygcb7xs` (Q10) đã rút.
 
-Còn chờ owner: xem ngưỡng từng chặng (U13), rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10 đến U13.
+Vòng 26 (2026-12-26). Owner: ngưỡng từng chặng đúng ý.
+
+Còn chờ owner: một câu duyệt cả thiết kế (Q11), gồm D13, D14, D15, U1, U4, U6, U7, U8, U10 đến U13.
 
 ## 2. Mục tiêu & đề bài
 
@@ -234,7 +236,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F36 | Thứ tự theo impact đã có sẵn, dựng từ dữ liệu triage | đọc spec, code 2026-12-26 | `owner_lens` (`packages/work-item/rust/src/query/value.rs`): việc owner xếp P0, việc đang chặn việc khác, thứ tự mục tiêu của owner, rồi mission, tier, effort, risk (`docs/platform/supervision/spec.md`, Pull order). Tiêu chí nào chưa tới 80% việc có dữ liệu thì bị tắt. Nó chưa đọc tải của máy |
 | U11 | Việc xong ở lại sổ bao lâu | hướng rõ (owner, vòng 22), chờ duyệt: 1 ngày, chỉnh được; không dọn khi còn việc chờ nó | AC27 |
 | U12 | Một dòng của sổ là một bước hay cả việc | đề xuất: một bước, chờ duyệt. Mỗi bước có máy, claim và kết quả riêng; cạnh chờ nối giữa các việc | D4; Khoá giữ chỗ (§6) |
-| U13 | Đặt ngưỡng và chia tải trên từng chặng thế nào | đề xuất: mỗi chặng hai ngưỡng, số đang chạy và số chờ trước chặng sau; hàng sau đầy thì chặng trước dừng. Chờ duyệt | AC28; F37, F38 |
+| U13 | Đặt ngưỡng và chia tải trên từng chặng thế nào | đề xuất: mỗi chặng hai ngưỡng, số đang chạy và số chờ trước chặng sau; hàng sau đầy thì chặng trước dừng. Owner xác nhận ở vòng 26; chờ duyệt cùng cả thiết kế (Q11) | AC28; F37, F38 |
 | F37 | Owner nghẽn ở hai chỗ, không chỉ ở bàn thiết kế | đo 2026-12-26 10:10 UTC bằng `fgos questions` | 21 câu mở: 12 của thảo luận, 9 của kế hoạch, trong đó 7 câu duyệt kế hoạch |
 | F38 | Các ngưỡng đang có | đọc `core/config-standard/supervisor.yaml` | `maxDiscoveries` 2, `maxLeads` 4 (planner tính chung), `fastLaneLeads` 1; sàn bộ nhớ và ổ đĩa của máy; cổng kiểm tra cuối 1 (F18). Chưa có ngưỡng nào đếm hàng chờ owner |
 | F33 | Các clone cùng project dùng chung mã project; các clone trên một máy dùng chung mã máy | đọc spec, code 2026-12-26 | `.fgos/project.json` được git theo dõi nên clone nào cũng đọc cùng mã; mã máy nằm ở mức user (`docs/platform/identity/spec.md`, `docs/platform/event-store/spec.md` 14). Cái phân biệt được hai clone là store id của kho sự kiện (`ds-64l3h22msc` D25) |
@@ -463,6 +465,8 @@ chọn `Approve`.
 
 - 2026-12-26 Vòng 25. Owner: "mỗi việc có thể có nhiều chặn làm, kiểu discover, shaper, implement, ... như vậy làm sao set ngưỡng và chia tải trên các chặn và
   đồng thời anh từng nói chia tải theo nghẽn hunman như anh (shaper)". Shaper tìm F37, F38, thêm AC28, U13; rút Q10.
+
+- 2026-12-26 Vòng 26. Owner, về ngưỡng từng chặng và hai con số 3: "đúng." Hỏi duyệt cả thiết kế (Q11).
 
 ## 6. Thiết kế đã chốt {#design}
 
