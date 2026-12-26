@@ -397,6 +397,14 @@ chọn `Approve`.
 | D13 | Work-item độc lập với điều phối và giữ claim. Điều phối (`supervision`) có bảng đang chạy riêng, chỉ ghi điều riêng nó biết: đang chờ kết quả của việc nào, đã nhường chưa. Lượt ở bước nặng đọc từ hàng đợi có sẵn. Thay ý vòng 9 về cạnh `waitsFor` | 2026-12-25 | owner, vòng 10 (hướng); chỗ của claim là kết luận của shaper từ F21, chờ duyệt |
 | D14 | Một bộ chia việc cho cả project ghi việc nào cho máy nào. Máy không tự giành, chỉ lấy việc đầu danh sách của mình. Thay phần "không máy nào chia việc" của D2, phần "máy chỉ lọc" của D6 và phần "không bầu máy nào" của D8; thay `ds-wp7ibx6xtx` D5 | 2026-12-26 | owner, vòng 4 và vòng 12. Cách chọn máy chạy bộ chia (ghế qua claim) là đề xuất của shaper, chờ duyệt |
 | D15 | Sức của owner là một nguồn lực, tính chung mọi máy: số việc bàn cùng lúc có hạn (N), và discover chỉ chạy trước shaper một lượng có hạn (M) | 2026-12-26 | owner, vòng 13 (hướng). Cách đếm và hai con số mặc định 3 và 3 là đề xuất của shaper, chờ duyệt |
+| D16 | Một sổ điều phối thuộc `supervision`; mỗi dòng là một lần chạy một chặng của một việc; năm trạng thái phẳng `next`, `running`, `paused`, `done`, `failed`; lý do chờ là ô riêng; dòng kết thúc giữ 1 ngày (U10, U11, U12). Thay D11 | 2026-12-26 | owner, vòng 19 đến 24 |
+| D17 | Bộ chia nhìn cả sổ để quyết giao, đổi máy, tạm dừng, chạy tiếp. Việc chưa chạy đổi máy được; việc đã chạy giữ máy tới hết chặng, trừ khi máy im quá hạn | 2026-12-26 | owner, vòng 20, 21 |
+| D18 | Mỗi project một bộ chia, không máy trưởng cho cả cluster; mỗi máy một clone cho mỗi project (U8, U9) | 2026-12-26 | owner, vòng 15 đến 18 |
+| D19 | Chặng do domain khai; ngưỡng theo tài nguyên (máy, người), không theo tên chặng (U13, U14). Cụ thể hoá D15 | 2026-12-26 | owner, vòng 25 đến 28 |
+| D20 | Owner giữ và bật lại cả hệ hay một phần; mặc định là không thêm việc mới; các skill đang có dạy cách dùng (U15) | 2026-12-26 | owner, vòng 28, 29 |
+| D21 | Lõi thuần sau bảy cổng; chính sách chọn việc và chọn máy thay được, thử được mà không ảnh hưởng việc thật (U6, U16) | 2026-12-26 | owner, vòng 30 |
+| D22 | Ghế chia việc là ref riêng của `supervision` trên origin, không ghi vào work-item | 2026-12-26 | owner nêu, sau vòng 30 |
+| D23 | `fgos supervisor plans` thành góc nhìn của bảng chung (U4) | 2026-12-26 | duyệt cùng cả thiết kế |
 
 ## 5. Q&A log
 
