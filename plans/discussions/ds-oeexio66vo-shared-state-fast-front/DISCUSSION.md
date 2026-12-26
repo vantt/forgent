@@ -11,20 +11,12 @@ discussion: open
 
 ## Hand-off
 
-- **Outcome:** đọc và ghi một việc, và xem danh sách việc sẵn sàng, trả lời nhanh với người gọi; hai máy thấy sự kiện của nhau trong vài giây; sổ sự kiện trong git vẫn là sự thật; điều đã trả lời "xong"
-  không mất, kể cả khi hai máy cùng sửa.
-- **Constraints:** luật L3 giữ nguyên (sự thật là sổ sự kiện, mọi bản lưu đều dựng lại được); không thêm thành phần hay cơ sở dữ liệu mới; giành quyền giữ việc
-  vẫn chờ origin.
-- **Non-goals:** SQLite; sổ giành việc giữa các máy; đưa code và file lên main nhanh hơn; dọn và gộp các sổ (`p-7ixrgeamjh`); gom lượt gọi origin (`p-kmxllnn47a`).
-- **Acceptance criteria:** ở §6, "Tiêu chí nghiệm thu". **Task:** §7.
-- **Còn mở, không chặn kế hoạch:** phần chia chính xác của thời gian `query ready` (task đầu tiên đo trên máy chủ).
-- **Sources:** `p-visehu5hoy`; nên làm cùng kế hoạch: `p-razedv4um5`, `p-7a5iu2ferg` (cùng file).
+Chưa bàn giao. Khối cũ rút ở vòng 14 vì owner đổi sứ mệnh; viết lại sau khi chốt sổ nào lên git.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 8 (2026-12-26): tìm ra chỗ chậm lớn nhất của `query ready`: mỗi lần gọi đọc lại toàn bộ lịch sử hàng đợi giám sát, 44.827 sự kiện, trong khi chỉ 9 mục còn mở.
-Việc này sửa lại một kết luận sai của vòng 7 (§3, "Chỗ chậm lớn nhất"). Vòng 11 thêm phần 5: sự kiện sang máy kia qua `message-bus`. Thiết kế ở §6, chờ owner duyệt.
-SQLite: vẫn chưa cần. Sổ giành việc: ngoài phạm vi.
+Vòng 14 (2026-12-26): owner đổi sứ mệnh Event Store (§2): cơ sở dữ liệu của hệ đang chạy, đồng bộ nhanh liên tục giữa các máy, git chỉ giữ bền cho những sổ được chọn và bị dùng ít nhất có thể.
+Hướng mới ở §3, "Theo sứ mệnh mới". §6 viết cho sứ mệnh cũ: phần 1-4 còn dùng, phần 5 và các tiêu chí phải viết lại. Câu đang hỏi owner: sổ nào lên git (Q5).
 
 ## 2. Mục tiêu & đề bài
 
@@ -32,7 +24,37 @@ Owner (2026-12-25, vòng 3): "mọi thứ qua event store phải nhanh (đối v
 (`ds-wp7ibx6xtx` vòng 9): git vẫn là sự thật, nhưng làm đường chính thì nghẽn vì khoá và lag; cần đọc ghi nhanh ở phía trước, xuống git chậm
 hơn ở phía sau, không mất, không xung đột. "Với người gọi" nghĩa là đo từ lúc gọi lệnh tới lúc có trả lời, không phải chỉ phần ghi bên trong kho.
 
+**Sứ mệnh mới (owner, 2026-12-26, vòng 14, thay phần "git vẫn là sự thật" của lời ngày 2026-12-22):** "event-store được dùng như một database cho hệ hoạt động, đồng bộ nhanh liên tục giữa các
+máy trong cluster, nhanh vừa đủ, lưu trữ bền (có chọn sổ) trên git, hạn chế số lần đẩy và chiếm dụng git."
+
 ## 3. Vấn đề rõ / chưa rõ
+
+### Theo sứ mệnh mới (vòng 14, đề xuất, chưa chốt) {#mission}
+
+| Vai | Trước | Nay |
+|---|---|---|
+| Nơi trả lời lệnh | dựng lại từ lịch sử mỗi lần | trạng thái giữ sẵn tại máy |
+| Đường đồng bộ giữa các máy | git | nối thẳng (`fgosd`, `message-bus`); git chỉ dự phòng cho sổ có lên git |
+| Máy vừa bật lại | lấy phần lỡ từ git | hỏi thẳng máy khác phần còn thiếu theo số thứ tự |
+| Git | sự thật của mọi sổ | bản bền của sổ được chọn, đẩy theo lô |
+
+Đề xuất ba mức (Q5), đếm trên 62.645 sự kiện của fg-server2:
+
+| Mức | Sổ | Vì sao |
+|---|---|---|
+| Mọi máy và git | việc, câu hỏi, cổng duyệt, quyết định, lựa chọn của model, điểm kiến trúc, khoá và sổ máy | mất thì không dựng lại được; khoá và sổ máy còn cần để nối cầu lần đầu |
+| Mọi máy, không git | mục giám sát báo và xử lý, phiên agent mở và đóng, thư, kết quả kiểm xanh | cần chung để điều phối, hết giá trị sau vài ngày |
+| Chỉ tại máy | nhật ký việc keeper đã làm | cần kiểm ai đang đọc trước khi chốt |
+
+- Hai mức dưới chiếm khoảng 81% số sự kiện (50.695), nên git bớt chừng đó sự kiện mới; số lần đẩy giảm bao nhiêu tuỳ nhịp gom lô.
+- Bền hơn nay khi có từ hai máy bật: bản sao sang máy kia trong vài giây, thay vì chờ lần đẩy git.
+- Đổi lại: sổ không lên git mất nếu mọi máy giữ nó cùng hỏng; cầu đứt thì hai máy không thấy phần đó của nhau tới khi nối lại; một máy chạy một mình không có bản sao.
+- Sổ không lên git thì dọn được: phần đã xong và quá hạn xoá khỏi máy, không vướng lịch sử git.
+- Phải thay, cần owner duyệt: luật L3 điều 1 và `D-ADR0055` (sự thật nằm trong git), câu "không có tiến trình thường trực, không gửi tín hiệu" của spec Event Store, và D1 của
+  `ds-tavwapf4xk` ("máy đang tắt lấy phần đã lỡ từ git").
+- Không đổi: ghi chắc xuống đĩa rồi mới trả lời; mỗi máy ghi sổ của mình; cùng thứ tự ở mọi máy; luật gộp hai máy; quyền giữ việc vẫn do origin phân xử.
+- SQLite: xét lại. Quyết định "không có cơ sở dữ liệu vận hành thứ hai" (2026-10-17) không còn đứng khi sứ mệnh là một database. Chọn file hay SQLite sau khi đo, sau cùng một cửa.
+- Cách "đẩy nhánh ngay rồi báo máy kia tải" (vòng 12) rút lại: nó làm tăng số lần đẩy.
 
 ### Số đo (2026-12-25, fg-server2, 24 nhân, tải 20-60) {#measures}
 
@@ -166,6 +188,7 @@ Bốn phần, viết đầy đủ ở §6. Vòng 8 thêm phần đầu tiên, "g
 |---|---|---|
 | Q1 | Hướng: hoàn thiện Event Store làm lớp nhanh (đề xuất), hay dựng thêm sổ giành việc giữa các máy ngay bây giờ? | đã rút (`q-kkog6ptzre`): sổ là đề xuất của shaper, không phải yêu cầu của owner. Làm việc theo hướng Event Store, chưa chốt |
 | Q2 | Ba tầng có nhanh thật không? | cố vấn: không đáng làm lúc này, xem "Ý kiến cố vấn" |
+| Q5 | Sổ nào lên git, sổ nào chỉ đồng bộ giữa các máy, sổ nào ở tại máy? | đang hỏi trong chat (vòng 14); đề xuất ở "Theo sứ mệnh mới" |
 | Q3 | "Không mất": đề xuất giữ như nay. Trả lời khi đã ghi chắc xuống đĩa của máy này; sống qua tiến trình chết và máy tắt đột ngột; **không** sống qua hỏng ổ đĩa trước lần đẩy kế tiếp lên origin. Bắt chờ máy thứ hai giữ bản sao thì mỗi lần ghi thêm ít nhất một lượt mạng | giả định, chờ owner xác nhận khi duyệt thiết kế |
 
 ### Ý kiến cố vấn về ba tầng (vòng 1)
@@ -212,7 +235,7 @@ lần đổi.
 
 | ID | Quyết định | Vòng | Nguồn |
 |---|---|---|---|
-| D1 | Mọi đọc, ghi qua Event Store phải nhanh, đo từ lúc gọi tới lúc có trả lời, và không mất dữ liệu. Git vẫn là sự thật | 3, giữ nguyên tới 8 | lời owner 2026-12-25 |
+| D1 | Mọi đọc, ghi qua Event Store phải nhanh, đo từ lúc gọi tới lúc có trả lời, và không mất dữ liệu. ~~Git vẫn là sự thật~~ (owner đổi ở vòng 14, xem §2) | 3, giữ nguyên tới 8 | lời owner 2026-12-25 |
 | D2 | Không dựng sổ giành việc giữa các máy trong việc này | 2, giữ nguyên tới 8 | lời owner 2026-12-25 |
 
 ## 5. Q&A log
@@ -243,7 +266,13 @@ lần đổi.
 - 2026-12-26 (vòng 11) — Owner: "sổ điều phối thực chất phải thông 2 máy, chúng ta có fgosd thì dữ liệu có thể chạy nhanh." Shaper kiểm: `fgosd` và `message-bus` đang chạy trên fg-server2; cầu
   hiện chỉ có ba kênh (thư, tin báo, tình trạng máy), chưa chở sự kiện. Rút đề xuất "giữ tại máy" của vòng 10; thêm phần 5 vào §6.
 
+- 2026-12-26 (vòng 12) — Owner hỏi đang bàn Event Store hay sổ điều phối, rồi yêu cầu liệt kê bản chất thiết kế. Shaper: đề tài là Event Store; đọc lại spec và nêu mười điểm.
+- 2026-12-26 (vòng 13) — Owner: "event store đang được dùng để lưu những gì". Shaper đếm: 62.645 sự kiện, sáu sổ con, giám sát 69%; đề xuất cho giám sát sổ riêng.
+- 2026-12-26 (vòng 14) — Owner: "ok tốt", rồi đổi sứ mệnh (nguyên văn ở §2). Shaper viết hướng mới ở §3 và hỏi Q5.
+
 ## 6. Thiết kế đã chốt {#design}
+
+**Lỗi thời một phần từ vòng 14:** viết cho sứ mệnh cũ. Phần 1-4 còn dùng; phần 5, nghĩa của "không mất" và tiêu chí nghiệm thu viết lại sau khi owner trả lời Q5.
 
 Bản đề nghị duyệt. Các điểm ngoài D1, D2 là đề xuất của shaper tới khi owner chọn `Approve`.
 
