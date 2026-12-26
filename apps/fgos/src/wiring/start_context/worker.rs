@@ -313,8 +313,12 @@ mod tests {
         use fgos_agent_context_engine::rule::RuleFile;
         use fgos_agent_context_engine::set::{EffectiveRule, EffectiveSet};
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        // Units whose `when:` keys the activated release cannot compile yet wait beside the shipped set; each keeps
+        // the source path it will have in `core/instructions`.
+        let held = repo.join("packages/agent-context-engine/shipped/held-units");
         let mut units: Vec<EffectiveRule> = std::fs::read_dir(repo.join("core/instructions"))
             .unwrap()
+            .chain(std::fs::read_dir(held).into_iter().flatten())
             .flatten()
             .map(|entry| {
                 let source = format!("core/instructions/{}", entry.file_name().to_string_lossy());
