@@ -21,8 +21,9 @@ discussion: open
 - **Constraints.**
   - The allocator is a module of `supervision`: its rule is a pure decision over facts (order, pins, hints, claims, room), kept in one
     place with no copy anywhere else. A machine never decides which item is its own; it reads its list.
-  - One machine at a time runs the allocator. It holds that seat through the claim door on origin (epoch, takeover of a stale
-    holder), the mechanism items already use; no new election and no new server. `fgosd` only pulses.
+  - One machine at a time runs the allocator. The seat is a ref of its own on origin, owned by `supervision` and never written to a work item: it
+    uses the same compare-and-swap push that item claims use (epoch, takeover of a stale holder), taken out as one shared primitive, not
+    copied. The ledger only shows who holds it. No new election and no new server. `fgosd` only pulses.
   - An assignment is not a claim. The allocator may move an item until its machine has claimed it, never after.
   - Reuse the item door, the claim door, the claim ref, the pin, the hint and the published room. The board is a view computed
     from them and from the running table below, never a second store. No config key places work by machine.
@@ -524,6 +525,10 @@ chọn `Approve`.
 
 - 2026-12-26 Owner: "trước mắt dò xem hệ này phụ thuộc bao nhiêu hệ khác để còn làm port". Shaper dò code (F42, F43), gom thành bảy cổng ở §6. Tiêu chí không đổi.
 
+- 2026-12-26 Owner: "(2) như vậy componet workflow cần một chức năng để show thông tin về một mảnh việc, và các workflow cũng nên ám chỉ nó là một chặn của một
+  workType nào. (7) vẫn phải ghi ngược lại vào work-item à, sổ chia việc không đủ để phục vụ?" Shaper: (2) đúng, loại việc để ở bảng route; (7) không ghi vào
+  work-item, ghế là ref riêng của `supervision`, sổ không đủ vì trễ. Tiêu chí không đổi.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -602,7 +607,14 @@ Các hệ bộ chia cần, gom thành bảy cổng (giờ và cấu hình đưa 
 | Sức của người | đang làm cùng mấy việc, mấy kết quả chờ, ở mọi project | `questions`, danh sách project của `fgosd` |
 | Điều kiện chờ | đã lên main, đã release, tới lượt bước nặng | `git`/`land`, `holder-lock`; nguồn "đã release" chưa có |
 | Sổ | đọc sổ, ghi quyết định, lệnh giữ | `event-store` |
-| Ghế | ai được chạy bộ chia lúc này | cửa claim của `work-item` |
+| Ghế | ai được chạy bộ chia lúc này | một ref riêng trên origin, thuộc `supervision`; dùng chung phép ghi so-rồi-đổi với claim của việc |
+
+**Cổng Chặng cần một phép đọc từ `workflow`:** cho một việc, trả về đang trước chặng nào, chặng đó cần máy hay người, ai chạy, chặng kế có thể là gì, và nó thuộc
+luồng của loại việc nào. Dữ liệu đã có gần đủ (`fgos workflow records`, `show`, bảng route); thiếu "cần người". Loại việc giữ ở bảng route của domain, nơi
+đã ghi "bug đi `investigate`, loại khác đi `discover`", không chép vào từng workflow: một workflow dùng cho nhiều loại việc.
+
+**Cổng Ghế không nằm trong sổ** vì sổ tới máy khác trễ, hai máy có thể cùng ghi "tôi giữ ghế" mà chưa thấy nhau. Ref trên origin thì chỉ một máy ghi được. Kho mới
+(`ds-oeexio66vo`) nếu sau này có phép giữ độc quyền thì thay phần sau cổng này.
 
 Phần làm theo quyết định (mở phiên, chạy workflow, dừng, báo) không thuộc bộ chia: keeper đọc sổ và gọi các cửa đang có của nó.
 
