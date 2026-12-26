@@ -1,7 +1,8 @@
 ---
 id: p-wqbu2peb7d
 title: "Live proof: on the activated release, ready refuses a plan that breaks the plan contract"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task

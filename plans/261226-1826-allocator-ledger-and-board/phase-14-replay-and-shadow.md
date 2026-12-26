@@ -1,9 +1,9 @@
-# Phase 12: Trying a policy: replay and shadow
+# Phase 14: Trying a policy: replay and shadow
 
 Capability: `code:implement`. Decisions: D21. Criterion 34.
 
 ## Inputs
-- `allocation-snapshot.v1.json`; phase 4's `policy.rs`; phase 7's snapshot store.
+- `allocation-snapshot.v1.json`; phase 4's `policy.rs`; phase 8's snapshot store.
 
 ## Files
 `packages/supervision/**`, `apps/fgos/Cargo.toml`, `apps/fgos/src/**`, `apps/fgos/tests/**`, the command manifest and routes, the

@@ -1,7 +1,8 @@
 ---
 id: p-gfclyktgb4
 title: A land refuses a dirty main-checkout path whose working bytes already equal the incoming blob
-status: proposed
+status: done
+statusC: done
 area: git
 workType: task
 created: 2026-12-21
