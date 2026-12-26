@@ -32,6 +32,7 @@ struct Fake {
     later_identity_error: Option<String>,
     portfolio_reads: Cell<usize>,
     plans_unreadable: bool,
+    cleanup_digested: bool,
     plan_unclassified: bool,
     /// Unreadable plan directories that are not ready plans: verdict nodes, never judgement.
     unreadable_dirs: Vec<String>,
@@ -326,6 +327,9 @@ impl Portfolio for Fake {
     }
 }
 impl Drain for Fake {
+    fn cleanup_digested(&self) -> bool {
+        self.cleanup_digested
+    }
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
         Ok(self.events.borrow().clone())
     }
@@ -2528,16 +2532,20 @@ fn every_keeper_run_reports_the_heads_still_held_and_the_starts_that_failed() {
 /// A release request is the keeper's alone: no supervisor queue lists it, `done` passes over it and no wake
 /// starts a supervisor for it.
 #[test]
-fn a_cleanup_finding_is_the_keepers_and_holds_neither_queue_nor_done() {
+fn a_cleanup_finding_is_hidden_only_when_the_digest_has_a_recipient() {
     for kind in ["worktree-delivered", "branch-merged", "branch-unmerged"] {
-        let f = Fake::new().with_event(kind);
-        assert!(supervisor::queue(&f, &Roles).unwrap().is_empty(), "{kind}");
-        assert!(supervisor::done(&f).is_ok(), "{kind}");
-        assert_eq!(
-            f.events.borrow().len(),
-            1,
-            "{kind} stays open for the keeper"
-        );
+        for recipient in [false, true] {
+            let mut f = Fake::new().with_event(kind);
+            f.cleanup_digested = recipient;
+            let shown = supervisor::queue(&f, &Roles).unwrap().len();
+            assert_eq!(shown, usize::from(!recipient), "{kind} {recipient}");
+            assert_eq!(
+                supervisor::done(&f).is_ok(),
+                recipient,
+                "{kind} {recipient}"
+            );
+            assert_eq!(f.events.borrow().len(), 1, "{kind} stays open");
+        }
     }
 }
 

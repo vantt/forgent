@@ -1051,21 +1051,43 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
         !branches.lines().any(|b| b == "merged-b") && branches.lines().any(|b| b == "old-idea"),
         "deletes the merged branch and keeps the unmerged one: {branches}"
     );
-    // Cleanup findings are the keeper's: the supervisor's queue never carries them.
-    let queue = queue_text(&scene);
+    let queue = scene.data(&["supervisor", "queue", "--json"]);
+    let kinds: BTreeSet<String> = queue["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap().to_owned())
+        .collect();
     assert!(
-        !["worktree-", "branch-", "needs-judgement"]
-            .iter()
-            .any(|kind| queue.contains(kind)),
-        "no cleanup finding and no failed step: {queue}"
+        kinds.contains("worktree-abandoned") && kinds.contains("branch-unmerged"),
+        "the undelivered worktree and the old branch are reported, not removed: {queue}"
     );
-    // The report-only findings stay open for the daily digest, which has no recipient here.
-    let digest = scene.run(&["keeper", "digest", "--json"]);
+    // The acted findings are closed; the delivered worktrees the door keeps (one a process uses, one dirty) stay
+    // open for the next run.
+    let text = queue.to_string();
     assert!(
-        text(&digest).contains("keeper-digest-unsent"),
-        "the undelivered worktree and the old branch are reported: {}",
-        text(&digest)
+        !kinds.contains("branch-merged")
+            && text.matches("worktree-delivered").count() == 2
+            && text.contains("project-worktrees/used")
+            && text.contains("project-worktrees/dirty")
+            && !text.contains(&running),
+        "the running plan's worktree is not offered: {queue}"
     );
+    assert!(
+        !kinds.contains("needs-judgement"),
+        "no step failed: {queue}"
+    );
+    // With a digest recipient the findings are the digest's, not the supervisor's.
+    let config_file = project.join(".fgos/config.yaml");
+    let config = fs::read_to_string(&config_file).unwrap();
+    let digested = config.replace("watcher:\n", "watcher:\n  notifyTo: someone\n");
+    fs::write(&config_file, digested).unwrap();
+    let hidden = queue_text(&scene);
+    assert!(
+        !hidden.contains("worktree-") && !hidden.contains("branch-"),
+        "{hidden}"
+    );
+    fs::write(&config_file, config).unwrap();
     let branch_there = |name: &str| {
         git(&project, &["branch", "--format=%(refname:short)"])
             .lines()
@@ -5921,6 +5943,11 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
     };
     // The findings are raised while nothing holds them.
     first_tick(&scene);
+    let queue = queue_text(&scene);
+    assert!(
+        queue.contains("worktree-delivered") && queue.contains("branch-merged"),
+        "{queue}"
+    );
 
     let code_of = |report: &Value, name: &str| {
         kept_of(report)

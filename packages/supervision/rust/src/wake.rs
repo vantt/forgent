@@ -26,8 +26,15 @@ pub trait Drain {
     fn mark_handled(&self, ids: &[String], by: &str) -> Result<usize, QueueError>;
     /// Raise `events`; an id the queue already holds (handled or not) answers `Duplicate` and is not raised again.
     fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError>;
+    /// Whether the daily digest has a recipient, so cleanup findings are not the supervisor's.
+    fn cleanup_digested(&self) -> bool {
+        false
+    }
 }
 impl Drain for Queue {
+    fn cleanup_digested(&self) -> bool {
+        Queue::cleanup_digested(self)
+    }
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
         Queue::unhandled(self)
     }
@@ -737,7 +744,7 @@ pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -
 /// Whether every unhandled event is a capacity kind the watcher closes without judgement (and there is one).
 fn only_capacity_events(ports: &Ports) -> bool {
     ports.queue.unhandled().is_ok_and(|events| {
-        let events = for_supervisor(events);
+        let events = for_supervisor(events, ports.queue.cleanup_digested());
         !events.is_empty()
             && events.iter().all(|e| {
                 CAPACITY_KINDS.contains(&e.kind.as_str())
@@ -1120,7 +1127,7 @@ fn decide(ports: &Ports, s: &Settings, needs_judgement: bool) -> WakeOutcome {
         return WakeOutcome::ProjectIdMissing;
     };
     let unhandled = match ports.queue.unhandled() {
-        Ok(events) => for_supervisor(events),
+        Ok(events) => for_supervisor(events, ports.queue.cleanup_digested()),
         Err(e) => return WakeOutcome::StartFailed(e.code.to_owned()),
     };
     if unhandled.is_empty() {

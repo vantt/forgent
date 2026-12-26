@@ -3832,9 +3832,13 @@ pub(super) fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
         })?;
     Queue::open(&clone.layout, &clone.machine, &writer())
         .map(|queue| {
-            queue.with_owners(Box::new(RecordClaimHosts {
-                root: root.to_path_buf(),
-            }))
+            queue
+                .with_owners(Box::new(RecordClaimHosts {
+                    root: root.to_path_buf(),
+                }))
+                .with_cleanup_digest(
+                    config_value(root, "watcher.notifyTo").is_some_and(|v| v.is_string()),
+                )
         })
         .map_err(queue_refusal)
 }
@@ -4278,13 +4282,17 @@ pub fn unhandled_count(root: &Path) -> Result<Option<usize>, String> {
     };
     let queue = Queue::open(&clone.layout, &clone.machine, &writer())
         .map(|queue| {
-            queue.with_owners(Box::new(RecordClaimHosts {
-                root: root.to_path_buf(),
-            }))
+            queue
+                .with_owners(Box::new(RecordClaimHosts {
+                    root: root.to_path_buf(),
+                }))
+                .with_cleanup_digest(
+                    config_value(root, "watcher.notifyTo").is_some_and(|v| v.is_string()),
+                )
         })
         .map_err(|e| e.to_string())?;
     let open = queue.unhandled().map_err(|e| e.to_string())?;
-    Ok(Some(for_supervisor(open).len()))
+    Ok(Some(for_supervisor(open, queue.cleanup_digested()).len()))
 }
 
 /// The rows of a `metrics query --def` answer, mapped as `core/watcher/README.md` ("Row to event") says: kind,
