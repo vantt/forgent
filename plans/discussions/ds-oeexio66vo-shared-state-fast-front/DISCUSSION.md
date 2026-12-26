@@ -234,6 +234,9 @@ lần đổi.
   liệu không phải chỗ chậm; thay bằng bốn việc ở "Hướng đề xuất" (§3).
 - 2026-12-26 (vòng 8) — Phiên mới tiếp quản, owner chưa trả lời vòng 6 và 7. Shaper đo từng phần của `query ready`, thấy hàng đợi giám sát đọc lại 44.827 sự kiện để lấy 9 mục
   còn mở; sửa kết luận sai của vòng 7 về "không phải do dữ liệu lớn". Viết §6, §7 và xin duyệt.
+- 2026-12-26 (vòng 9) — Owner: "vậy có nên dọn hàng đợi giám sát không? hàng đợi này có đi vào git không đó?" Shaper: có vào git (ref sự kiện riêng của từng máy, đẩy lên origin,
+  không lên main); sự kiện giám sát chiếm khoảng 96% số sự kiện của luồng `project` (43.154 trên 44.827). Đề xuất: không xoá lịch sử cũ, vì sổ đánh số liên tục và thiếu một đoạn thì lệnh đọc bị
+  từ chối; giữ kết quả đã dựng (§6 phần 1) để hết chậm. Ghi ít đi, và loại nào không cần vào git, là việc của `p-7ixrgeamjh`. Chờ owner phản hồi.
 
 ## 6. Thiết kế đã chốt {#design}
 
