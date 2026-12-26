@@ -27,6 +27,7 @@ pub mod gate_level;
 pub mod gateway_control;
 pub mod git_housekeeping;
 pub mod git_incidents;
+pub mod head_claim;
 pub mod head_questions;
 pub mod head_relay;
 pub mod head_session;

@@ -393,6 +393,11 @@ pub trait History {
 }
 
 pub trait Players {
+    /// Takes what a start needs before the start is recorded. `Err` is the reason the start is held for: it is
+    /// recorded as a hold, so it uses no round.
+    fn claim(&self, _decision: &Decision, _need: &Need) -> Result<(), String> {
+        Ok(())
+    }
     fn start(&self, decision: &Decision, need: &Need) -> Result<(), String>;
     fn wake(&self, decision: &Decision, need: &Need) -> Result<(), String>;
 }

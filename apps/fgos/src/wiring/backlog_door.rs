@@ -845,23 +845,43 @@ impl Door<'_> {
                 envelope,
             })
         }));
-        // A plan handed to `ready` by the holder of its claim, and a plan or discussion that goes `done` or
-        // `withdrawn`, ends its claim in the same write, so admission can take a fresh one. The ref goes first: a
-        // refusal there writes no status. A closing claim whose ref is already gone is still released in the
-        // record; a door with no claim refs (a checkpoint's dry run) leaves a closing claim alone.
+        // A plan handed to `ready` by the holder of its claim, a plan or discussion that goes `done` or
+        // `withdrawn`, and a shaper's discussion that goes `settled` or `paused`, ends its claim in the same write,
+        // so admission can take a fresh one. The ref goes first: a refusal there writes no status. A closing claim
+        // whose ref is already gone is still released in the record; a door with no claim refs (a checkpoint's dry
+        // run) leaves a closing claim alone. A shaper's release that origin cannot take now is left to the keeper.
         let who = self.writer()?;
+        let claimed = view.claim_address(address).unwrap_or(address).to_owned();
+        let mut released_apart = None;
         if let Some((held, reason)) = ends_claim(&view, address, status, &who) {
+            let shaper = fgos_supervision::portfolio::shaper_claim_ended(&held, Some(status));
             let closing = reason != "handed-to-ready";
-            match self.claims.delete(address, &held) {
-                Err(e) if closing && e.code == "claims-unavailable" => {}
-                Err(e) if closing && e.code == "claim-not-held" => {
-                    parts.push(claim_released(address, held, &who.machine, reason))
-                }
+            let released = match self.claims.delete(&claimed, &held) {
+                Err(e) if closing && e.code == "claims-unavailable" => false,
+                Err(e) if closing && e.code == "claim-not-held" => true,
+                Err(_) if shaper => false,
                 Err(e) => return Err(e),
-                Ok(()) => parts.push(claim_released(address, held, &who.machine, reason)),
+                Ok(()) => true,
+            };
+            if released {
+                let release = claim_released(&claimed, held, &who.machine, reason);
+                if claimed == address {
+                    parts.push(release);
+                } else {
+                    released_apart = Some(release);
+                }
             }
         }
-        self.append_all(address, opts, parts)
+        let answer = self.append_all(address, opts, parts)?;
+        // A release is an event of the address that holds the claim, with that address's own version chain.
+        if let Some(release) = released_apart {
+            let part = WriteOpts {
+                base: None,
+                key: opts.key.as_ref().map(|k| format!("{k}@release")),
+            };
+            self.append_all(&claimed, &part, vec![release])?;
+        }
+        Ok(answer)
     }
 
     /// `claim`: take the cross-machine claim ref first, then record the claim fact. A refusal of the ref (held by
@@ -896,11 +916,20 @@ impl Door<'_> {
             .create(address, holder, &who.machine, base.unwrap_or(""))
         {
             Ok(held) => held,
-            Err(lost) if lost.code == CLAIM_EXISTS => {
-                return Err(match self.claims.read_holder(address)? {
-                    Some(held) => refuse_held(&held, &who.machine),
-                    None => lost,
-                });
+            // The push of a ref origin already holds answers who holds it; this machine's own role reads as held.
+            Err(lost) if lost.code == CLAIM_EXISTS || lost.code == "held-claimed" => {
+                return match self.claims.read_holder(address)? {
+                    // A write cut off between the ref and the record: this machine's own role records it.
+                    Some(held)
+                        if held.host == who.machine
+                            && held.holder == holder
+                            && view.claim_of(address).is_none() =>
+                    {
+                        self.record_claim(address, held, deviation, opts)
+                    }
+                    Some(held) => Err(refuse_held(&held, &who.machine)),
+                    None => Err(lost),
+                };
             }
             Err(other) => return Err(other),
         };
@@ -1558,7 +1587,8 @@ fn mark_stale_proposals(view: &View, item: &fgos_work_item::model::item::Item, o
 /// The claim of `address` this status write ends, with the reason its release records. A plan handed to `ready`
 /// by the writer holding its claim ends it (`handed-to-ready`; a holder is a role whole, `lead:S6A` or
 /// `head:lead-<handle>-<plan>`, so the writer's role is its leading word). A plan or discussion that goes `done`
-/// or `withdrawn` ends the claim this machine holds, whoever writes the status.
+/// or `withdrawn` ends the claim this machine holds, whoever writes the status, and so does a discussion that goes
+/// `settled` or `paused` for a shaper's claim.
 fn ends_claim(
     view: &View,
     address: &str,
@@ -1567,8 +1597,20 @@ fn ends_claim(
 ) -> Option<(String, &'static str)> {
     use fgos_work_item::model::artifact::ArtifactKind;
     let kind = kind_of(address)?;
-    let claim = view.artifacts.get(address)?.claim.as_ref()?;
+    let claim = view.claim_of(address)?;
     match status {
+        "settled" | "paused" if kind == ArtifactKind::Discussion => (claim.host == who.machine
+            && fgos_supervision::portfolio::shaper_claim_ended(&claim.holder, Some(status)))
+        .then(|| {
+            (
+                claim.holder.clone(),
+                if status == "settled" {
+                    "settled"
+                } else {
+                    "paused"
+                },
+            )
+        }),
         "done" | "withdrawn" if matches!(kind, ArtifactKind::Plan | ArtifactKind::Discussion) => {
             (claim.host == who.machine).then(|| {
                 (
@@ -1858,6 +1900,21 @@ impl<'a> GitClaims<'a> {
             tip,
             reference,
         }))
+    }
+
+    /// The address of every claim ref origin holds.
+    pub fn claimed_on_origin(&self) -> Result<Vec<String>, Refusal> {
+        let mut addresses = Vec::new();
+        for family in CLAIM_FAMILIES {
+            addresses.extend(self.origin.list(family)?.iter().filter_map(|name| {
+                let (kind, id) = name
+                    .as_str()
+                    .strip_prefix("refs/fgos/claims/")?
+                    .split_once('/')?;
+                Some(format!("{kind}:{id}"))
+            }));
+        }
+        Ok(addresses)
     }
 
     /// The claim of `artifact`: under its own ref, else, for a discussion, under the short-address ref, which is
