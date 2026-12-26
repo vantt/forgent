@@ -169,6 +169,39 @@ fn a_claim_of_a_discussion_that_is_not_settled_in_the_record_is_refused() {
 }
 
 #[test]
+fn the_latest_status_and_the_claim_of_a_discussion_are_read_under_either_address_form() {
+    const SHORT: &str = "discussion:ds-aaaaaaaaaa";
+    const LONG: &str = "discussion:ds-aaaaaaaaaa-topic";
+    let facts = |status: &str| ArtifactFacts {
+        status: Some(status.to_owned()),
+        ..ArtifactFacts::default()
+    };
+    let claim = |record: &Record, given: &str| {
+        claim_planner_on_record(record, given, "head:planner-d", "m1", &DISCUSSION_INPUT)
+    };
+    // The short address holds the latest status: an older `settled` left under the directory form does not count.
+    let mut reopened = Record::default();
+    reopened.artifacts.insert(SHORT.to_owned(), facts("open"));
+    reopened.artifacts.insert(LONG.to_owned(), facts("settled"));
+    for given in [SHORT, LONG] {
+        assert_eq!(
+            claim(&reopened, given),
+            Err("discussion-not-settled".to_owned()),
+            "{given}"
+        );
+    }
+    // A claim recorded under one form is the same claim asked under the other.
+    let mut held = Record::default();
+    held.artifacts.insert(SHORT.to_owned(), facts("settled"));
+    let mut claimed = facts("settled");
+    claimed.holder = Some("head:planner-d".to_owned());
+    claimed.host = Some("m1".to_owned());
+    held.artifacts.insert(LONG.to_owned(), claimed);
+    assert_eq!(claim(&held, SHORT), Ok(PlannerClaim::Ours));
+    assert!(held.claims.borrow().is_empty());
+}
+
+#[test]
 fn a_discussion_settled_under_its_short_or_directory_address_is_claimed_under_the_given_address() {
     let settled = |key: &str| {
         let mut record = Record::default();

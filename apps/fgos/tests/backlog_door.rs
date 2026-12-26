@@ -14,6 +14,9 @@ mod backlog_host;
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 #[allow(dead_code)]
+#[path = "../src/wiring/origin_ref.rs"]
+mod origin_ref;
+#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 #[allow(dead_code)]
@@ -105,6 +108,7 @@ impl ClaimRef for MemoryClaims {
             epoch: 1,
             base: base.into(),
             claim_ref: format!("refs/fgos/claims/{artifact}"),
+            id: String::new(),
         };
         held.insert(artifact.into(), claim.clone());
         Ok(claim)
@@ -1785,9 +1789,22 @@ fn a_signed_claim_ref_carries_handle_and_epoch_and_a_forged_or_legacy_ref_is_jud
     // Another machine reads it: the signature holds and names the host.
     let read = m2.read_holder(PLAN).unwrap().unwrap();
     assert_eq!((read.host.as_str(), read.epoch), ("m1", 1));
-    // An advance by the same machine keeps the epoch.
+    // The claim's id is the commit that made it.
+    assert_eq!(made.id, git(&scene.remote, &["rev-parse", reference]));
+    assert_eq!(read.id, made.id);
+    // An advance by the same machine keeps the epoch and the claim.
     let next = m1.advance(PLAN, "successor", "base-2").unwrap();
-    assert_eq!(next.epoch, 1);
+    assert_eq!((next.epoch, next.id.as_str()), (1, made.id.as_str()));
+    assert_ne!(git(&scene.remote, &["rev-parse", reference]), made.id);
+    let moved = m1.handoff(PLAN, "successor", "m2").unwrap();
+    assert_eq!((moved.epoch, moved.id.as_str()), (2, made.id.as_str()));
+    let back = m2.handoff(PLAN, "successor", "m1").unwrap();
+    assert_eq!(back.id, made.id);
+    // Claimed again after a release, the epoch starts over and the id does not repeat.
+    m1.delete(PLAN, "successor").unwrap();
+    let again = m1.create(PLAN, "lead", "m1", "base").unwrap();
+    assert_eq!(again.epoch, 1);
+    assert_ne!(again.id, made.id);
 
     // Publish a ref commit by hand, forced over the claim: `message` is its whole text.
     let publish = |message: &str| {
@@ -4028,4 +4045,187 @@ fn drain_ref_chains_leaves_no_record_of_a_claim_publication() {
         drain["compacted"].to_string().contains("kept-record"),
         "{text}"
     );
+}
+
+const SHORT_TALK: &str = "discussion:ds-aaaaaaaaaa";
+const LONG_TALK: &str = "discussion:ds-aaaaaaaaaa-topic";
+const SHORT_REF: &str = "refs/fgos/claims/discussion/ds-aaaaaaaaaa";
+const LONG_REF: &str = "refs/fgos/claims/discussion/ds-aaaaaaaaaa-topic";
+
+/// A scene whose checkout holds the discussion's directory, and the host's door as machine `m1`.
+struct Talk {
+    scene: Scene,
+    state: PathBuf,
+}
+
+impl Talk {
+    fn new(label: &str) -> Self {
+        let scene = Scene::new(label);
+        fs::create_dir_all(scene.project.join("plans/discussions/ds-aaaaaaaaaa-topic")).unwrap();
+        let state = machine_state(&scene.base, "m1");
+        git(&scene.project, &["config", "fgos.machineid", "m1"]);
+        // A read before the first write finds the Store's directories.
+        let common = scene
+            .project
+            .join(git(&scene.project, &["rev-parse", "--git-common-dir"]));
+        let layout = fgos_store::layout::Layout::from_common_dir(Some(&common)).unwrap();
+        fgos_store::locks::prepare_directories(&layout.root).unwrap();
+        Self { scene, state }
+    }
+
+    /// The claims of another machine, or of an earlier release, which publishes the address it is given.
+    fn raw(&self, machine: &str) -> GitClaims<'static> {
+        GitClaims::open(
+            &self.scene.project,
+            &machine_state(&self.scene.base, machine),
+            machine,
+            machine,
+        )
+        .unwrap()
+    }
+
+    fn call(&self, call: portfolio::DoorCall) -> Result<Value, String> {
+        let caller = portfolio::AddCaller {
+            persona: "planner".into(),
+            handle: "sam".into(),
+            writer: "host-writer".into(),
+            machine: "m1".into(),
+            is_agent: false,
+        };
+        let payload = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+        backlog_host::run_call_with_state_root(
+            &self.scene.project,
+            payload,
+            &call,
+            &caller,
+            &self.state,
+        )
+        .map_err(|refusal| refusal.detail)
+    }
+
+    fn claim(&self, address: &str) -> Result<Value, String> {
+        self.call(portfolio::DoorCall {
+            sub: "claim".into(),
+            positional: vec![address.into()],
+            holder: Some("planner".into()),
+            claim_base: Some(self.scene.head()),
+            ..Default::default()
+        })
+    }
+
+    fn release(&self, address: &str) -> Result<Value, String> {
+        self.call(portfolio::DoorCall {
+            sub: "claim".into(),
+            positional: vec![address.into()],
+            holder: Some("planner".into()),
+            release: true,
+            ..Default::default()
+        })
+    }
+
+    fn show(&self, address: &str) -> Value {
+        self.call(portfolio::DoorCall {
+            sub: "show".into(),
+            positional: vec![address.into()],
+            ..Default::default()
+        })
+        .unwrap()
+    }
+
+    fn status(&self, address: &str, status: &str) {
+        self.call(portfolio::DoorCall {
+            sub: "set".into(),
+            positional: vec![address.into()],
+            status: Some(status.into()),
+            ..Default::default()
+        })
+        .unwrap();
+    }
+
+    fn refs(&self) -> Vec<String> {
+        git(
+            &self.scene.remote,
+            &["for-each-ref", "--format=%(refname)", "refs/fgos/claims"],
+        )
+        .lines()
+        .map(str::to_owned)
+        .collect()
+    }
+}
+
+#[test]
+fn an_earlier_releases_planner_claim_excludes_a_claim_under_the_short_address() {
+    let talk = Talk::new("old-claims-first");
+    talk.raw("m2")
+        .create(LONG_TALK, "planner", "m2", "base")
+        .unwrap();
+    for address in [SHORT_TALK, LONG_TALK] {
+        assert_eq!(
+            talk.claim(address).unwrap_err(),
+            "held-other-machine:m2",
+            "{address}"
+        );
+    }
+    assert_eq!(talk.refs(), [LONG_REF]);
+}
+
+#[test]
+fn a_claim_under_the_short_address_excludes_an_earlier_releases_planner_claim() {
+    let talk = Talk::new("new-claims-first");
+    talk.claim(SHORT_TALK).unwrap();
+    // The ref keeps the directory form, the one an earlier release writes.
+    assert_eq!(talk.refs(), [LONG_REF]);
+    let lost = talk
+        .raw("m2")
+        .create(LONG_TALK, "planner", "m2", "base")
+        .unwrap_err();
+    assert_eq!(backlog_door::refusal_text(&lost), "held-other-machine:m1");
+    // One claim, read and released under either form; its id is recorded with its epoch.
+    let made = git(&talk.scene.remote, &["rev-parse", LONG_REF]);
+    for address in [SHORT_TALK, LONG_TALK] {
+        let shown = talk.show(address);
+        assert_eq!(shown["claim"]["id"], made.as_str(), "{address}");
+        assert_eq!(shown["claim"]["epoch"], 1, "{address}");
+    }
+    assert_eq!(talk.claim(LONG_TALK).unwrap_err(), "held-claimed:planner");
+    talk.release(SHORT_TALK).unwrap();
+    assert!(talk.refs().is_empty());
+    assert_eq!(talk.show(LONG_TALK)["claim"], Value::Null);
+}
+
+#[test]
+fn a_claim_left_under_the_short_ref_is_honoured_and_released_under_its_own_name() {
+    let talk = Talk::new("short-ref");
+    talk.raw("m2")
+        .create(SHORT_TALK, "planner", "m2", "base")
+        .unwrap();
+    for address in [SHORT_TALK, LONG_TALK] {
+        assert_eq!(
+            talk.claim(address).unwrap_err(),
+            "held-other-machine:m2",
+            "{address}"
+        );
+    }
+    assert_eq!(talk.refs(), [SHORT_REF]);
+    // Its holder, asked under the directory form, moves and releases that same ref.
+    let holder = talk.raw("m2");
+    assert_eq!(
+        holder.read_holder(LONG_TALK).unwrap().unwrap().claim_ref,
+        SHORT_REF
+    );
+    holder.advance(LONG_TALK, "planner", "next").unwrap();
+    assert_eq!(talk.refs(), [SHORT_REF]);
+    holder.delete(LONG_TALK, "planner").unwrap();
+    assert!(talk.refs().is_empty());
+}
+
+#[test]
+fn the_latest_status_of_a_discussion_reads_under_both_address_forms() {
+    let talk = Talk::new("latest-status");
+    talk.status(SHORT_TALK, "open");
+    assert_eq!(talk.show(LONG_TALK)["status"], "open");
+    talk.status(LONG_TALK, "paused");
+    assert_eq!(talk.show(SHORT_TALK)["status"], "paused");
+    talk.status(SHORT_TALK, "open");
+    assert_eq!(talk.show(LONG_TALK)["status"], "open");
 }
