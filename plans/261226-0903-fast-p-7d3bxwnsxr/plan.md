@@ -2,9 +2,10 @@
 contract: plan-v1
 title: "A paths land lists every ignored file of the main checkout in its commit step, so it times out under load"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: ea09407a8e07db502dc9e4bea2e8e6d884148fde
+base: 01fcf1fb317ca19f4d279ddba0c25f2d26f8d574
+lead: head:lead-forgent-261226-0903-fast-p-fa446
 host: fg-server2-jdp2bv
 source:
   - p-7d3bxwnsxr
