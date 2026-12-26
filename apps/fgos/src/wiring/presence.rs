@@ -5,11 +5,20 @@
 
 use std::path::PathBuf;
 
+use fgos_git::RefFamily;
 use fgos_identity::presence::{Found, PresenceDoor, PresenceRecord};
 use fgos_identity::Refusal;
 use sha2::{Digest, Sha256};
 
 use super::backlog_door::{refusal_text, GitClaims};
+
+/// Presence's own ref family: one ref per machine. Local writes of it are made holding `presence-ref`; earlier
+/// releases made them holding `event-seal`.
+pub const FAMILY: RefFamily = RefFamily {
+    retired_lock: Some("event-seal"),
+    remote: true,
+    ..RefFamily::local("refs/fgos/presence/", "presence-ref")
+};
 
 /// Origin's presence refs of a project: by default the main checkout of the working directory and the machine
 /// state root, or the clone and state root a caller names.
@@ -40,7 +49,7 @@ fn reference(machine: &str) -> Result<fgos_git::RefName, Refusal> {
             candidates: Vec::new(),
         });
     }
-    fgos_git::RefName::parse(&format!("refs/fgos/presence/{machine}"))
+    fgos_git::RefName::parse(&format!("{}{machine}", FAMILY.prefix))
         .map_err(|e| unavailable(e.to_string()))
 }
 

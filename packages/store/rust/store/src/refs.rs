@@ -4,8 +4,24 @@ use crate::{
     errors::{invalid, Error},
     layout::StreamId,
 };
-use fgos_git::RefName;
+use fgos_git::{RefFamily, RefName};
 use fgos_identity::machine::valid_machine_id;
+/// The ref families the store owns: each is published holding `event-seal`.
+pub const FAMILIES: &[RefFamily] = &[
+    RefFamily {
+        published: true,
+        ..RefFamily::local("refs/fgos/events/", crate::locks::SEAL_NAME)
+    },
+    RefFamily::local("refs/fgos/local-events/", crate::locks::SEAL_NAME),
+    RefFamily {
+        local_delete: true,
+        ..RefFamily::local("refs/fgos/branch-events/", crate::locks::SEAL_NAME)
+    },
+    RefFamily {
+        published: true,
+        ..RefFamily::local("refs/fgos/legacy", crate::locks::SEAL_NAME)
+    },
+];
 /// The ref that holds a machine's project events.
 pub(crate) fn own_event(machine: &str) -> String {
     format!("refs/fgos/events/{machine}")

@@ -512,6 +512,7 @@ fn seed_promote_and_merge(
             repo,
             &mut handle,
             &r.layout.seal_lock(),
+            fgos_store::refs::FAMILIES,
             reference.clone(),
             origin,
         )

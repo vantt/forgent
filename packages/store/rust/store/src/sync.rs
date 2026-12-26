@@ -380,6 +380,7 @@ pub fn sync_guarded(
                     repo,
                     &mut guard.handle,
                     &req.layout.seal_lock(),
+                    crate::refs::FAMILIES,
                     "event-store-sync",
                 )
                 .map_err(git_error)?,
@@ -409,6 +410,7 @@ pub fn sync_guarded(
                     repo,
                     &mut guard.handle,
                     &req.layout.seal_lock(),
+                    crate::refs::FAMILIES,
                     reference.clone(),
                     writer,
                 )
@@ -489,6 +491,7 @@ pub fn sync_guarded(
                 repo,
                 &mut guard.handle,
                 &req.layout.seal_lock(),
+                crate::refs::FAMILIES,
                 "event-store-sync",
             )
             .map_err(git_error)?;
