@@ -83,14 +83,15 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Criterion 2 is narrower than the discussion's "`fgos land` reads no plan status". A land does read whether a plan is `running`: a head's paths land, to refuse a change of that plan's `host`; and a branch land, from the work-item record, to find the plan the branch serves (its claim, `claim-lost`; its sibling branches, `land-sibling-unlanded`; the scope of the merge consent). None refuses a plan for its status word. | pending the approval question |
+| Criterion 2 is narrower than the discussion's "`fgos land` reads no plan status". A land does read whether a plan is `running`: a head's paths land, to refuse a change of that plan's `host`; and a branch land, from the work-item record, to find the plan the branch serves (its claim, `claim-lost`; its sibling branches, `land-sibling-unlanded`; the scope of the merge consent). None refuses a plan for its status word. | q-m24dlp3lse, answered Approve on 2026-12-26 |
 
 ### Split
 One phase and one land: there is one thing to confirm and one report to write.
 
 ## Owner questions
 
-- The approval question of this plan; its id is written here when it is answered.
+- `q-m24dlp3lse`: approve the plan, which confirms the refusal on `main` and closes the row, with the narrower wording of
+  criterion 2. Answered Approve on 2026-12-26.
 
 ## Reality check
 
