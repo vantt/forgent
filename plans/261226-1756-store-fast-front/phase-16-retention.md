@@ -1,0 +1,29 @@
+# Phase 16: Floors and retention
+
+Capability: `code:implement`. Decisions: §6.6 (30 days: owner, round 19), §6.8, criteria 2 and 7; R2, R4, R5, G1-G6.
+
+## Inputs
+- Discussion §6.6, §6.8; the floor rules and model of phase 5; the mergeable folds of phases 11 and 13.
+
+## Files
+The phase's footprint in `plan.md`.
+
+## Steps
+1. Place a floor per ledger and clone: the state, up to which number of each clone it covers, and the hash of each number
+   covered; then delete the events below it in the same transaction. Ask nobody.
+2. Prune only ledgers declared with a number of days and without a durable place, and never in the first 30 days after this
+   clone's conversion.
+3. Give a clone that is new, or was away longer than the retention, a floor from any clone plus what follows, and merge it
+   with what it has. An event that arrives late never reopens a finished entry.
+4. Lower a floor when a clone id is closed below it, and take the events again.
+5. When a rule version changes on a ledger that has a floor, require the component's conversion from the old state; a clone
+   that meets a version it does not know keeps its state and says that it is behind.
+6. Run pruning from the store's normal path, bounded per run.
+
+## Verify
+`cargo test -p fgos-store -p fgos-supervision` with the mailbox crates. Pass: `catch_up` with three clones whose floors differ, a
+clone away 40 days on a driven clock, and a deleted SQLite file; kept state equals the fold from the floor; killing the
+process during pruning loses nothing above the floor.
+
+## Rollback
+Set retention to `forever`. Events already pruned do not come back on that clone; the state does not change.

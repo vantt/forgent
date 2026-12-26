@@ -1,0 +1,29 @@
+# Phase 11: Supervision and release checks: own ledgers, kept state
+
+Capability: `code:implement`. Decisions: X5, X6, Y3, §6.6, §6.8, R9.
+
+## Inputs
+- Discussion `{#queue}`, §6.6, §6.8; `packages/supervision/rust/src/queue.rs` and the keeper's records;
+  `apps/fgos/src/wiring/{supervision,session_write_publish}.rs`; `packages/supervision/contracts/event-streams.v1.json`.
+
+## Files
+`packages/supervision/**`, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/src/wiring/session_write_publish.rs`.
+
+## Steps
+1. Declare `project:supervision` and `project:release-check` as `mergeable`, with the fields open, kind and owner machine.
+2. Write the queue's fold as sets that only grow: raised, handled. When two machines raise one entry, the smallest key
+   wins, so every machine sees one owner.
+3. Write the keeper's fold as two sets by first hash: starts, and starts given back, each naming its start. The number of
+   rounds is computed, never stored. "Latest" uses the step counter in the payload; age uses `ts`.
+4. Move the green-check record out of the queue into its own module and ledger.
+5. Read old and new ledger as one. Write the old one until every machine active in the last 30 days runs a release that knows
+   the new one, then the new one; stop reading the old one when it holds nothing open.
+6. Replace `Queue::fold` over all history with the kept state.
+
+## Verify
+`cargo test -p fgos-supervision` and `fgos coding test run --base store-fast-front/plan`. Pass: open entries equal those of the
+old fold on the scratch copy of real data; arrival order never changes the state; a machine on the old release loses no
+entry (R9); `fgos supervisor queue` opens only open entries.
+
+## Rollback
+Revert. Entries already in the new ledger: raise them again from its export before reverting.
