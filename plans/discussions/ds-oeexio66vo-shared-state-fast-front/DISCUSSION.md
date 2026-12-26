@@ -16,7 +16,7 @@ Chưa bàn giao. Khối cũ rút ở vòng 14 vì owner đổi sứ mệnh; vi�
 ## 1. Trạng thái hiện tại
 
 Vòng 14 (2026-12-26): owner đổi sứ mệnh Event Store (§2): cơ sở dữ liệu của hệ đang chạy, đồng bộ nhanh liên tục giữa các máy, git chỉ giữ bền cho những sổ được chọn và bị dùng ít nhất có thể.
-Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Còn mở: owner chưa trả lời ý về khoá (vòng 28); nhánh chưa đưa được lên main (`q-d6qs2zohnd`), xong mới xin duyệt.
+Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Còn mở: nhánh chưa đưa được lên main (`q-d6qs2zohnd`), xong mới xin duyệt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -387,6 +387,8 @@ lần đổi.
   `config` và `identity` 14.700): không tự viết khoá, đặt các phần này sau cửa nhỏ của kho (§6).
 - 2026-12-26 (vòng 29) — Phiên mới tiếp quản. Owner hỏi vì sao đổi phiên giữa lúc chat và đang bàn tới đâu; shaper trả lời, hỏi lại ý của vòng 28 (khoá). Soát lần bốn: ba lỗi F1-F3 kín, thêm sáu
   chỗ hở G1-G6, đã sửa §6 phần 3 và 6.
+- 2026-12-26 (vòng 30) — Owner: "ý là hexagon?", rồi "phần implement port thì trong project này kho nắm luôn chứ?" Shaper: đúng là ports và adapters; component kho giữ luôn phần cắm, ở crate riêng để
+  lõi vẫn mang đi được. Ghi vào §6 phần 7.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -446,6 +448,9 @@ không hỏi ai, không cần giống máy khác. Được vậy vì sổ có d�
 **Để sau này mang đi được (đề xuất vòng 28).** Chưa tách kho thành sản phẩm riêng, chỉ giữ cửa mở: phần lõi không gọi thẳng `config` và `identity` (nay kéo khoảng 14.700 dòng để lấy vài giá trị và hàm
 nhỏ), người gọi đưa giá trị vào; khoá, cầu và git nằm sau cửa nhỏ do kho định nghĩa, bản mặc định dùng `holder-lock`, `message-bus`, `fgos-git`. Dùng kho mà không khai git thì vẫn chạy.
 
+Trong project này, component Event Store giữ luôn phần cắm vào các cửa đó và một cách lắp sẵn, nên component khác chỉ mở kho, không tự lắp (đề xuất vòng 30, theo câu hỏi của owner). Phần cắm nằm ở crate
+riêng cạnh lõi; crate lõi không phụ thuộc `holder-lock`, `message-bus`, `fgos-git`. Phần cắm chỉ nối, không chép logic khoá, git hay cầu. Mỗi cửa có một bộ kiểm thử chung mà mọi phần cắm phải qua.
+
 **8. Chuyển đổi.** Code mới vào dần, nhưng các sổ chỉ rời git ở bước cuối, từng sổ một, bằng cấu hình: khi mọi máy của cụm đã lên bản mới và cầu chạy ổn 48 giờ. Đường quay lại: bật git lại
 cho sổ đó: chưa dọn thì đẩy tiếp từ chỗ dừng, đã dọn thì mở sổ mới trên git bắt đầu bằng trạng thái ngay lúc bật. 30 ngày đầu chưa dọn sổ nào. Trong lúc các máy còn lệch phiên bản, component đọc cả sổ cũ lẫn sổ mới như
 một nhưng vẫn ghi sổ cũ; mọi máy lên bản mới rồi mới ghi sổ mới, và đọc sổ cũ tới khi nó không còn mục mở. Định dạng trên git không đổi.
@@ -502,7 +507,7 @@ Tách thời gian mở một sổ theo bước; so file với SQLite. Làm trư�
 ### Một cửa đọc, ghi của kho {#task-one-door}
 Phần 7 của §6: Y1, Y2, X2, X3, X4. Làm ngay sau khi đo, vì các phần sau đều xây trên cửa này.
 
-Gồm cả việc bỏ phụ thuộc thẳng vào `config`, `identity` và đặt khoá, cầu, git sau cửa của kho.
+Gồm cả việc bỏ phụ thuộc thẳng vào `config`, `identity` và đặt khoá, cầu, git sau cửa của kho, phần cắm ở crate riêng trong cùng component.
 
 ### Khoá riêng cho ref không phải của kho {#task-ref-locks}
 Phần 7 của §6: X1. Thành phần: `git`, `work-item`, `mailbox`, `identity`. Rủi ro cao vì đổi thứ tự khoá. Làm song song được với cửa đọc, ghi.
