@@ -242,14 +242,14 @@ fn validation_gaps(input: &EvidenceInput<'_>) -> Vec<String> {
     for risk in medium_plus_risks(input.plan.unwrap_or_default()) {
         let wanted = risk.to_lowercase();
         let structured = rows.iter().any(|(name, text)| {
-            let name = name.to_lowercase();
+            let name = plain(name).to_lowercase();
             !name.is_empty()
                 && (name.contains(&wanted) || wanted.contains(&name))
                 && is_citation(text, exists)
         });
         let in_report = report
             .lines()
-            .any(|line| line.to_lowercase().contains(&wanted) && is_citation(line, exists));
+            .any(|line| plain(line).to_lowercase().contains(&wanted) && is_citation(line, exists));
         if !structured && !in_report {
             gaps.push(format!(
                 "no cited feasibility row covers the medium+ risk \"{risk}\""
@@ -383,7 +383,8 @@ fn is_existing_file(word: &str, exists: &dyn Fn(&str) -> bool) -> bool {
 pub fn medium_plus_risks(plan: &str) -> Vec<String> {
     let mut risks: Vec<String> = Vec::new();
     let mut add = |name: &str| {
-        let name = name.replace(['*', '`', '_'], "").trim().to_string();
+        // An `_` inside a name is part of an identifier (`start_sync`); only one that wraps the name is emphasis.
+        let name = plain(name).trim().trim_matches('_').trim().to_string();
         if !name.is_empty() && name != "-" && name != "—" && !risks.contains(&name) {
             risks.push(name);
         }
@@ -446,6 +447,11 @@ pub fn medium_plus_risks(plan: &str) -> Vec<String> {
         }
     }
     risks
+}
+
+/// `text` without the markdown marks a risk name is compared without, on both sides.
+fn plain(text: &str) -> String {
+    text.replace(['*', '`'], "")
 }
 
 fn is_medium_plus(level: &str) -> bool {

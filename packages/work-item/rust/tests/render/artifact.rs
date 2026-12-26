@@ -1,6 +1,7 @@
 //! A plan's and a discussion's rendered fields, patched in place.
 
 use fgos_work_item::model::refusal::code;
+use fgos_work_item::render::artifact::authored_content;
 use fgos_work_item::render::{artifact_fields_of_text, phase_rows, render_artifact, Field, Scope};
 
 use crate::render::support::*;
@@ -183,4 +184,20 @@ fn a_blank_status_cell_is_no_field_so_the_record_keeps_its_own_status() {
         "a blank cell says nothing about the phase: {fields:?}"
     );
     assert_eq!(fields.get("phase:2"), Some(&Field::Str("done".to_owned())));
+}
+
+#[test]
+fn the_authored_content_of_a_plan_leaves_out_what_the_door_writes() {
+    let written = |status: &str, claim: &str, phase: &str| {
+        format!(
+            "---\nstatus: {status}\n{claim}title: t\n---\n# p\n\n| id | status |\n|---|---|\n| 1 | {phase} |\n"
+        )
+    };
+    let before = authored_content(&written("ready", "", "todo"));
+    let after = authored_content(&written("in-progress", "lead: a\nhost: b\n", "done"));
+    assert_eq!(before, after);
+    assert_ne!(
+        before,
+        authored_content(&written("ready", "", "todo").replace("title: t", "title: u"))
+    );
 }

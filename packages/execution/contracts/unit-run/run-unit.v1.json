@@ -3,7 +3,7 @@
   "description": "The run-unit request and result across the internal op. Implemented by packages/execution/engine/src/unit_run/run_unit_contract.rs.",
   "request": {
     "contract": { "id": "run-unit-request", "version": 1 },
-    "options": ["acceptedReports", "accountPin", "activityUnit", "branchBase", "caseRef", "collaboration", "cwd", "forceSharedCwd", "overrides", "pattern", "personaScope", "providerCapacityRuntimeDir", "raiseAuthorized", "reason", "repoRoot", "request", "resumeUnitRunId", "runnerConfig", "session", "stanceOptions", "unitData", "unitPath", "verify", "workflowId", "worktree"],
+    "options": ["acceptedReports", "accountPin", "activityUnit", "branchBase", "briefAnswer", "caseRef", "collaboration", "cwd", "forceSharedCwd", "overrides", "pattern", "personaScope", "providerCapacityRuntimeDir", "raiseAuthorized", "reason", "repoRoot", "request", "resumeUnitRunId", "runnerConfig", "session", "stanceOptions", "unitData", "unitPath", "verify", "workflowId", "worktree"],
     "notOptions": "caseAdmissionRoot names the project whose case port the host asks in process; onCaseAdmitted and onUnitRunCreated are the two acknowledged events of the caller channel (contracts/admission-peer)."
   },
   "result": {
