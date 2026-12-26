@@ -11,12 +11,12 @@ discussion: open
 
 ## Hand-off
 
-Chưa bàn giao. Khối cũ rút ở vòng 14 vì owner đổi sứ mệnh; viết lại sau khi chốt sổ nào lên git.
+Chưa bàn giao. Khối cũ rút ở vòng 14 vì owner đổi sứ mệnh; viết lại khi §6 mới được owner xem.
 
 ## 1. Trạng thái hiện tại
 
 Vòng 14 (2026-12-26): owner đổi sứ mệnh Event Store (§2): cơ sở dữ liệu của hệ đang chạy, đồng bộ nhanh liên tục giữa các máy, git chỉ giữ bền cho những sổ được chọn và bị dùng ít nhất có thể.
-Hướng mới ở §3, "Theo sứ mệnh mới". §6 viết cho sứ mệnh cũ: phần 1-4 còn dùng, phần 5 và các tiêu chí phải viết lại. Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Bước tiếp: viết lại §6.
+Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem.
 
 ## 2. Mục tiêu & đề bài
 
@@ -258,6 +258,7 @@ lần đổi.
 | ID | Quyết định | Vòng | Nguồn |
 |---|---|---|---|
 | D1 | Mọi đọc, ghi qua Event Store phải nhanh, đo từ lúc gọi tới lúc có trả lời, và không mất dữ liệu. ~~Git vẫn là sự thật~~ (owner đổi ở vòng 14, xem §2) | 3, giữ nguyên tới 8 | lời owner 2026-12-25 |
+| D3 | Event Store là cơ sở dữ liệu của hệ đang chạy: đồng bộ nhanh liên tục giữa các máy, nhanh vừa đủ, giữ bền trên git cho sổ được chọn, hạn chế số lần đẩy và chiếm dụng git. Thay phần git của D1 | 14, giữ nguyên tới 17 | lời owner 2026-12-26 |
 | D2 | Không dựng sổ giành việc giữa các máy trong việc này | 2, giữ nguyên tới 8 | lời owner 2026-12-25 |
 
 ## 5. Q&A log
@@ -294,88 +295,78 @@ lần đổi.
 - 2026-12-26 (vòng 15) — Owner: "nhật ký keeper anh nghĩ cũng mọi máy và không git." Shaper đồng ý: bỏ được mức "chỉ tại máy", còn một đường đồng bộ chung cho mọi sổ; thêm khoảng 13% số sự kiện
   (8.177) đi qua cầu. Các dòng khác của bảng owner không sửa; tạm coi là theo phương án A, thư không lên git.
 - 2026-12-26 (vòng 16) — Owner nhờ tư vấn cách bắt kịp và nhịp đẩy git. Shaper đề xuất ở §3, "Bắt kịp giữa các máy và nhịp git".
+- 2026-12-26 (vòng 17) — Owner: "hệ này có thể coi là store, đảm bảo dữ liệu của mọi loại sổ được mới, đúng, đủ giữa các máy và lên git. logic khác là của component khác build on top." Shaper
+  tách phần không thuộc kho ra khỏi thiết kế, viết lại §6 và §7.
 
 ## 6. Thiết kế đã chốt {#design}
 
-**Lỗi thời một phần từ vòng 14:** viết cho sứ mệnh cũ. Phần 1-4 còn dùng; phần 5, nghĩa của "không mất" và tiêu chí nghiệm thu viết lại sau khi owner trả lời Q5.
+Bản đề nghị; các điểm ngoài D1-D3 là đề xuất của shaper tới khi owner chọn `Approve`.
 
-Bản đề nghị duyệt. Các điểm ngoài D1, D2 là đề xuất của shaper tới khi owner chọn `Approve`.
-
-Hôm nay mỗi lệnh đọc dựng lại trạng thái từ toàn bộ lịch sử, nên càng dùng lâu càng chậm. Thiết kế giữ sẵn kết quả đã dựng, và chỉ xử lý phần mới. Sổ sự kiện không đổi vai: xoá
-hết bản lưu thì dựng lại được đúng như cũ.
+**Event Store là kho.** Nó hứa ba điều cho mọi sổ: **mới** (máy khác thấy trong vài giây), **đúng** (không sửa được, cùng dữ liệu thì cùng thứ tự ở mọi máy), **đủ** (không thiếu đoạn nào; đang
+thiếu thì nói ra). Nó không biết nội dung sổ nghĩa là gì.
 
 ```mermaid
-flowchart LR
-  A[Lệnh ghi] --> B[Ghi chắc xuống đĩa máy này] --> C[Trả lời: xong]
-  B -.chạy sau.-> D[Đóng gói vào git, đẩy lên origin]
-  E[Lệnh đọc] --> F{Sổ có gì mới?}
-  F -- không --> G[Dùng kết quả đã dựng]
-  F -- có --> H[Chỉ xử lý phần mới, lưu lại] --> G
-  D -.máy kia đồng bộ.-> F
+flowchart TB
+  C[Component bên trên: việc, câu hỏi, giám sát, thư, phiên] -->|ghi, đọc, khai sổ| S[Event Store: kho]
+  S --> L[(Sổ và trạng thái giữ sẵn trên đĩa máy này)]
+  S <-->|gửi ngay, so số thứ tự| B[message-bus, fgosd giữ sống] <--> O[Event Store máy khác]
+  S -->|gom lô, chỉ sổ được chọn| G[(git)]
 ```
 
-**1. Giữ kết quả đã dựng.**
-- Hàng đợi giám sát: lưu tập mục còn mở, các mã đã từng báo (để không báo trùng) và các lần kiểm xanh. Mục chỉ có "đã báo" và "đã xử lý", thứ tự đến không đổi kết quả, nên
-  cộng dồn phần mới là an toàn, kể cả phần từ máy kia.
-- Sổ việc: thứ tự có ảnh hưởng (spec Event Store mục 12), nên chỉ dùng lại khi sổ không đổi, hoặc phần mới là của chính máy này và đúng điều kiện mục 12; còn lại thì dựng lại từ đầu.
-- Kế hoạch trên main: dùng lại khi đầu main không đổi.
-- Bản lưu hỏng, thiếu hay khác phiên bản: bỏ đi, dựng lại từ sổ. Không bao giờ trả lời từ bản lưu nghi ngờ.
+**Thuộc kho, thuộc component bên trên**
 
-**2. Mỗi lệnh đọc mỗi nguồn một lần.** Các phần của `query ready` dùng chung bản đã đọc. Kiểm "sổ có gì mới" không sinh tiến trình Git khi không có gì đổi.
-
-**3. Không giữ khoá trong lúc chờ mạng hay đọc cả sổ.** Đọc trước khi lấy khoá, trong khoá chỉ kiểm phần mới (`p-7a5iu2ferg`). Lượt đồng bộ không giữ `event-seal` khi tải và đẩy. Khi
-đổi trạng thái có kèm trả quyền giữ việc: lệnh ghi trạng thái và ý định trả quyền xuống đĩa rồi trả lời, việc xoá quyền trên origin chạy sau và được làm lại tới khi xong. Trong lúc đó máy khác
-chỉ thấy việc còn người giữ, không bao giờ thấy hai người giữ.
-
-**4. Hai máy cùng sửa một việc.**
-
-| Hai bên sửa | Kết quả |
+| Kho lo | Component bên trên lo |
 |---|---|
-| Hai trường, hoặc hai liên kết khác nhau | Giữ cả hai |
-| Cùng trường, cùng giá trị | Coi như xong, không báo |
-| Cùng trường, khác giá trị | Một bên thắng theo cùng luật ở mọi máy; bên thua thành xung đột, báo cho người đã ghi |
+| Ghi chắc xuống đĩa rồi mới trả lời | Sự kiện nghĩa là gì |
+| Gửi, nhận, bắt kịp, chống trùng, thứ tự | Hai người cùng sửa thì ai thắng, báo ai |
+| Cho biết hai lần ghi có thấy nhau không | Ai được giữ việc; máy kia có chết không |
+| Giữ sẵn trạng thái và chỉ đưa phần mới để tính tiếp | Luật tính trạng thái từ sự kiện |
+| Cho biết dữ liệu tới số nào, lần cuối thấy từng máy | Phản ứng khi dữ liệu cũ hoặc thiếu |
+| Lên git theo lô, dọn sổ theo thời hạn đã khai | Chọn mức và thời hạn cho sổ của mình |
 
-Luật mới tính lại cả lịch sử cũ, nên trạng thái của vài việc cũ có thể đổi. Kế hoạch phải liệt kê trước những việc đổi (đã biết: `p-2gepw5ndww` và kế hoạch `261225-1225`) và đưa danh sách vào
-báo cáo; việc đã đóng không được tự mở lại. Hai máy phải lên cùng bản trước khi luật có hiệu lực, vì hai luật khác nhau cho hai kết quả khác nhau.
+**1. Khai sổ.** Mỗi sổ khai hai điều: có lên git không, giữ bao lâu. Bảng hai mức ở §3, "Theo sứ mệnh mới". Giám sát tách khỏi sổ chung thành sổ riêng.
+**2. Trạng thái giữ sẵn.** Component đưa luật tính; kho giữ kết quả, cho biết phần mới, và dựng lại khi kết quả không còn khớp. File hay SQLite: chọn sau khi đo.
+**3. Đồng bộ và bắt kịp**, và **4. Nhịp git:** ở §3, "Bắt kịp giữa các máy và nhịp git".
+**5. Không giữ khoá của kho trong lúc chờ mạng hay git.**
+**6. Dọn.** Sổ không lên git: xoá phần quá hạn sau khi trạng thái đã giữ đủ để máy mới bắt kịp. Sổ lên git: không xoá.
 
-**5. Sự kiện sang máy kia trong vài giây.** Sổ điều phối là của chung hai máy. Sau khi ghi chắc xuống đĩa và trả lời người gọi, máy gửi luôn một bản sao sự kiện qua đường nối trực tiếp
-(`message-bus`, do `fgosd` giữ sống) trên một kênh mới. Máy nhận kiểm như sự kiện tới từ git, giữ tạm trong sổ của mình và dùng ngay; khi bản git tới thì nhận ra cùng một sự kiện qua mã băm.
-Git vẫn chở bản gốc theo nhịp nền: cầu đứt, máy tắt hay tin rơi thì không mất gì, chỉ chậm về nhịp git như hôm nay. Người ghi không bao giờ chờ cầu. Sự kiện tới sớm mà thiếu sự kiện đứng
-trước thì để chờ, không áp dụng. Hai máy thấy nhau sớm nên cũng ít sửa trùng hơn, nhưng luật ở phần 4 vẫn cần. Phụ thuộc: `p-67622caw26` (lần thử thật đầu tiên, thư gửi qua cầu chưa được trả lời).
+**"Không mất" nghĩa là gì.** Trả lời "xong" là đã nằm chắc trên đĩa máy này. Vài giây sau có ở máy khác. Sổ lên git có thêm bản ở nơi khác trong 30 phút, hoặc 2 phút khi chưa máy nào có bản sao. Sổ
+không lên git mất nếu mọi máy giữ nó cùng hỏng.
 
-**"Không mất" nghĩa là gì.** Khi lệnh trả lời "xong", dữ liệu đã nằm chắc trên đĩa máy này: tiến trình chết hay máy mất điện vẫn còn. Nếu **ổ đĩa hỏng** trước lần đẩy kế tiếp lên origin (thường
-khoảng một phút, lâu nhất đã thấy trong mẫu là 16 phút) thì phần chưa đẩy mất. Đây là mức hiện nay, giữ nguyên.
+**Thay quyết định cũ (owner duyệt cùng):** luật L3 điều 1; `D-ADR0055`; "không tiến trình thường trực, không gửi tín hiệu" ở spec Event Store; "máy đang tắt lấy phần lỡ từ git" và "không máy nào giữ
+hộ" (D1 của `ds-tavwapf4xk`).
 
 **Tiêu chí nghiệm thu**
 
-1. [core] Tải dưới 4 trên fg-server2, dữ liệu thật: `backlog show`, và `backlog set` không kèm trả quyền, p95 dưới 0,3 giây (nay `show` 0,31-0,42).
-2. [core] Cùng điều kiện: `backlog query ready` p95 dưới 1 giây (nay 3,0-4,4).
-3. [debt-ok] Tải thường ngày (20-40): `show` p95 dưới 1 giây, `query ready` p95 dưới 2 giây (nay khoảng 0,6-1,1 và 10 giây trở lên).
-4. [core] Kết quả từ bản lưu giống hệt kết quả dựng lại từ đầu, trên bản sao dữ liệu thật và khi bản lưu hỏng, thiếu hoặc bị ghi dở.
-5. [core] Gấp đôi số mục giám sát đã xử lý thì thời gian mở hàng đợi tăng không quá 10%.
-6. [core] Origin chậm hoặc không trả lời: không khoá ghi nào bị giữ vì chờ nó, và lệnh ghi của tiến trình khác vẫn trả lời trong đích.
-7. [core] Hai máy cùng sửa cho đúng bảng ở phần 4; hai vụ mất thật được chạy lại và không còn mất lặng lẽ.
-8. [core] Giết tiến trình ngay sau khi trả lời "xong": dữ liệu còn, và việc trả quyền dở dang được làm nốt.
-9. [core][live-proof: supervisor] Sau 24 giờ dùng thật trên bản phát hành: đo lại tiêu chí 1, 2 và 3, ghi số.
-10. [core] Cầu tắt, đứt giữa chừng, gửi trùng hoặc sai thứ tự: trạng thái cuối của hai máy giống hệt khi chỉ dùng git.
-11. [core][live-proof: supervisor] Hai máy cùng bật: sự kiện ghi ở máy này đọc được ở máy kia trong 5 giây, p95 (nay theo nhịp git, thường khoảng một phút trở lên).
+1. [core] Mở một sổ và lấy trạng thái giữ sẵn, dữ liệu thật, máy rảnh: p95 dưới 100 ms. Gấp đôi lịch sử thì tăng không quá 10%.
+2. [core] Trạng thái giữ sẵn giống hệt dựng lại từ đầu, kể cả khi bản giữ hỏng, thiếu hay ghi dở.
+3. [core] Rơi tin, gửi trùng, sai thứ tự, tắt máy, đứt cầu rồi nối lại: hai máy có cùng sự kiện, cùng thứ tự. Đang thiếu thì kho nói thiếu từ số nào.
+4. [core] Giết tiến trình ngay sau khi trả lời "xong": dữ liệu còn.
+5. [core] Cầu khoẻ: mỗi máy tạo và đẩy không quá 48 commit sự kiện một ngày (đo 24 giờ tới 2026-12-26: 597). Sổ khai không lên git thì không có trong git.
+6. [core] Origin hay máy kia chậm: không khoá nào của kho bị giữ vì chờ nó.
+7. [core] Máy vắng quá thời hạn giữ, và máy mới, bắt kịp được đúng trạng thái.
+8. [core][live-proof: supervisor] Hai máy cùng bật: ghi ở máy này, đọc được ở máy kia trong 5 giây, p95.
+
+**Chỉ giảm nhịp git sau khi** cầu đã chứng minh ổn định (`p-67622caw26`).
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
 ### Đo từng phần trên máy chủ {#task-measure}
-Tách thời gian của `query ready`, `show`, `set` theo bước (Git, nạp, xếp thứ tự, ghi bản lưu), ngoài vùng giới hạn. Làm trước; số này chọn thứ tự các phần sau. Phục vụ D1.
+Tách thời gian mở một sổ theo bước; so file với SQLite. Làm trước.
 
-### Giữ kết quả đã dựng {#task-folded-state}
-Phần 1 của §6, cho hàng đợi, sổ việc và kế hoạch trên main. Thành phần: `supervision`, `event-store`, `work-item`. Lệnh kiểm nháp: `cargo test -p fgos-supervision -p fgos-event-store -p fgos-work-item`.
+### Khai sổ và tách sổ giám sát {#task-ledger-levels}
+Phần 1 của §6. Chốt contract trước các phần sau.
 
-### Đọc mỗi nguồn một lần {#task-read-once}
-Phần 2 của §6. Cùng file với `{#task-folded-state}` ở `apps/fgos/src/wiring`, nên làm nối tiếp. Gồm `p-razedv4um5`.
+### Trạng thái giữ sẵn {#task-folded-state}
+Phần 2 của §6. Các component đang đọc kho chuyển sang dùng trong cùng đợt, bỏ đường cũ.
 
-### Không giữ khoá khi chờ {#task-no-lock-while-waiting}
-Phần 3 của §6. Gồm `p-7a5iu2ferg`. Rủi ro cao: thứ tự khoá, chết giữa hai bước.
+### Đồng bộ qua cầu và bắt kịp {#task-sync}
+Phần 3 và 5 của §6. Thành phần: `event-store`, một kênh mới của `message-bus`. Phần này rủi ro cao nhất.
 
-### Luật gộp hai máy {#task-merge-rule}
-Phần 4 của §6. Độc lập với ba phần tốc độ, làm song song được. Rủi ro cao: đổi cách đọc lịch sử. Lệnh kiểm nháp: `cargo test -p fgos-work-item`.
+### Nhịp git và dọn {#task-git-pace}
+Phần 4 và 6 của §6. Sau `{#task-sync}`.
 
-### Sự kiện qua đường nối trực tiếp {#task-events-over-bridge}
-Phần 5 của §6. Thành phần: `event-store` (nhận, kiểm, giữ tạm), `message-bus` (một kênh mới). Độc lập với các phần tốc độ tại máy; chờ `p-67622caw26` để chứng minh thật.
+### Không thuộc việc này, đi theo row riêng
+- `query ready` đọc mỗi nguồn một lần, không đọc lại mọi kế hoạch trên main: `p-razedv4um5`. Lệnh chỉ nhanh trọn vẹn khi có cả row này.
+- Ghi việc không giữ khoá sổ việc trong lúc đọc: `p-7a5iu2ferg`.
+- Hai máy cùng sửa một việc: `p-yq5c3ffg3c`.
