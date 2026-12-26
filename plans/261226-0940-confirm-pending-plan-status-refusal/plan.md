@@ -92,6 +92,8 @@ One phase and one land: there is one thing to confirm and one report to write.
 
 - `q-m24dlp3lse`: approve the plan, which confirms the refusal on `main` and closes the row, with the narrower wording of
   criterion 2. Answered Approve on 2026-12-26.
+- `q-6pewbkuj2p`: approve the same plan with its run frame corrected to at most 8 dispatches, 2 of them writing, rigor
+  floor `low`; the first question named a word the door refuses. Answered Approve on 2026-12-26.
 
 ## Reality check
 
