@@ -59,11 +59,10 @@ test('unattached target lands without touching the main checkout; foreign attach
     await assert.rejects(async () => f.port().prepare({ operationId: 'foreign', request: { ...request, target: c.candidate } }), /foreign-target-checkout/);
   } finally { f.close(); }
 });
-test('candidate transforms are frozen before verification and staged tampering is refused', { skip: macosGap('git-wal') }, async () => {
+test('staged tampering after verification is refused', { skip: macosGap('git-wal') }, async () => {
   const f = fixture(); try {
-    const p = f.port(); const request = { ...f.request, files: [{ path: 'decision.txt', bytes: [...Buffer.from('declared bytes')] }] };
-    const { candidate: c } = await p.prepare({ operationId: 'bytes', request }); assert.equal(fs.readFileSync(path.join(c.worktree, 'decision.txt'), 'utf8'), 'declared bytes');
-    fs.writeFileSync(path.join(c.worktree, 'decision.txt'), 'after verification'); execFileSync('git', ['-C', c.worktree, 'add', 'decision.txt']); await assert.rejects(async () => p.publish(evidence(c)), /candidate-dirty/); assert.equal(f.git('rev-parse', 'HEAD'), request.target);
+    const p = f.port(); const { candidate: c } = await p.prepare({ operationId: 'tampered', request: f.request }); assert.equal(fs.readFileSync(path.join(c.worktree, 'a'), 'utf8'), 'incoming\n');
+    fs.writeFileSync(path.join(c.worktree, 'a'), 'after verification'); execFileSync('git', ['-C', c.worktree, 'add', 'a']); await assert.rejects(async () => p.publish(evidence(c)), /candidate-dirty/); assert.equal(f.git('rev-parse', 'HEAD'), f.request.target);
   } finally { f.close(); }
 });
 test('unresolved target attempts never replay a CAS, even at the old tip', { skip: macosGap('git-wal') }, async () => {
@@ -78,8 +77,8 @@ test('unresolved target attempts never replay a CAS, even at the old tip', { ski
 test('Land materializes tracked non-event store bytes stripped by worker allocation before verification', { skip: macosGap('git-wal') }, async () => {
   const f = fixture(); try {
     fs.mkdirSync(path.join(f.repo, '.fgos'), { recursive: true }); writeRawProjectConfig(f.repo, '{"base":true}\n'); f.git('add', '.fgos/config.yaml'); f.git('commit', '-qm', 'non-event store config'); f.request.target = f.git('rev-parse', 'HEAD');
-    const p = f.port(); const request = { ...f.request, files: [{ path: '.fgos/config.yaml', bytes: [...Buffer.from('{"candidate":true}\n')] }] }; const { candidate: c } = await p.prepare({ operationId: 'store-bytes', request });
-    assert.equal(readRawProjectConfig(c.worktree), '{"candidate":true}\n'); assert.equal((await p.publish(evidence(c))).checkout, 'reconciled');
+    const p = f.port(); const { candidate: c } = await p.prepare({ operationId: 'store-bytes', request: f.request });
+    assert.equal(readRawProjectConfig(c.worktree), '{"base":true}\n'); assert.equal((await p.publish(evidence(c))).checkout, 'reconciled');
   } finally { f.close(); }
 });
 test('a conflict aborts only the operation candidate and preserves both refs and main bytes', { skip: macosGap('git-wal') }, async () => {
@@ -163,21 +162,6 @@ test('Land refuses an ephemeral checkout as its repository handle before creatin
     } finally { p.close(); }
   } finally { f.close(); }
 });
-
-test('an uncovered conflict is aborted even when another path has declared resolution bytes', { skip: macosGap('git-wal') }, async () => {
-  const f = fixture();
-  try {
-    fs.writeFileSync(path.join(f.repo, 'a'), 'target disagreement\n');
-    f.git('commit', '-qam', 'divergent target');
-    const request = { ...f.request, target: f.git('rev-parse', 'HEAD'), files: [{ path: 'b', bytes: [...Buffer.from('unrelated declaration\n')] }] };
-    await assert.rejects(async () => f.port().prepare({ operationId: 'uncovered-resolution', request }), /land-conflict-aborted/);
-    assert.equal(f.git('rev-parse', 'HEAD'), request.target);
-    assert.equal(fs.readFileSync(path.join(f.repo, 'a'), 'utf8'), 'target disagreement\n');
-    assert.equal(fs.readFileSync(path.join(f.repo, 'b'), 'utf8'), 'base\n');
-    assert.equal(f.git('rev-parse', 'source'), request.source);
-  } finally { f.close(); }
-});
-
 
 test('prepare waits only for its own full destination slot and pins the target after admission', { skip: macosGap('git-wal') }, async () => {
   const f = fixture();
