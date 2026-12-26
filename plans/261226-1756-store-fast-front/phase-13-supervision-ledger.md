@@ -12,9 +12,8 @@ Capability: `code:implement`. Decisions: X5, X6, Y3, §6.6, §6.8, R9.
 ## Steps
 1. Declare `project:supervision` and `project:release-check` in this component's own contract file, and use the same folds over `project`
    while it is still written.
-   Move by listed event type, never by the prefix `supervision.`: of the allocator's `supervision.ledger-*` events, holds
-   and their releases go to `project:hold` (git, forever), the rest to `project:allocation` (`mergeable`, 2 days once it is off
-   git), by the rules in `plan.md`, Neighbour, and a type nobody listed stays where it is.
+   Move by listed event type, never by the prefix `supervision.`: the allocator's `supervision.ledger-*` events go to
+   `project:allocation` (`mergeable`, no durable place and 7 days once it has left git), by the rules in `plan.md`, Neighbour, and a type nobody listed stays where it is.
 2. Write the queue's fold as sets that only grow: raised, handled. When two machines raise one entry, the smallest key
    wins, so every machine sees one owner.
 3. Write the keeper's fold as two sets by first hash: starts, and starts given back, each naming its start. The number of

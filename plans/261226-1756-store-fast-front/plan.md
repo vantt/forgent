@@ -230,7 +230,7 @@ store. Neither plan blocks the other; the one that lands later merges, and these
 
 | Meeting point | Rule |
 |---|---|
-| Its events (`supervision.ledger-*`) go into the shared `project` ledger | Two ledgers of their own. `project:allocation` (assignments, entries, waits): `mergeable`, kept 2 days (owner, 2026-12-26: it does not need 30; 2 is this plan's choice, a configuration value). `project:hold` (holds and their release): few events, always on git, never pruned, because a hold is the owner's order and must reach a machine whose link is down. Kept state holds no answer that depends on the present seat epoch, present claims or the time of day: those are filters when reading. The floor of `project:allocation` keeps the highest seat epoch, open entries and waits, an ended entry an open wait names, and the ids of ended ones, so a late event reopens nothing; "latest" uses the step counter of phase 13. Until the switch after `done` it stays on git, unpruned |
+| Its events (`supervision.ledger-*`) go into the shared `project` ledger | One ledger of their own, `project:allocation`: `peers`, no durable place, 7 days, `mergeable` (owner, 2026-12-26: it only coordinates, so it lives on the machines and not on git). It still syncs between machines, or the allocator could not hand work to another one. Only history is pruned. Kept state holds no answer that depends on the present seat epoch, present claims or the time of day: those are filters when reading. The floor keeps the highest seat epoch, open entries and waits, holds not yet released, an ended entry an open wait names, and the ids of ended entries, waits and holds, so a late event reopens nothing; "latest" uses the step counter of phase 13. Accepted cost: while a link is down the other machine does not see a new assignment or hold. Before land point 5 git is the only way between machines, so until its switch it travels there |
 | It adds a ref family on origin, `refs/fgos/allocator/seat`, and moves claim reading and writing to `origin_ref.rs` | Phase 4 gives the seat its own row in the table of ref families, with its own lock at rank 59, and edits the code where it is by then |
 | It reads other projects' ledgers and writes holds into them | It asks the other project's own activated `fgos`, never opens that store itself: two projects may be on different releases, and one converted while the other is not |
 | It reads and appends through `clone` and `append_after_read` | One more caller for phase 11: an open ledger and the conditional write |
@@ -271,7 +271,7 @@ Estimate: about 9,000 lines of source added and 7,000 removed, 6,000 lines of te
 | Locks `claim-ref`, `presence-ref`, `mail-body-ref` | holder-lock | rows of the existing lock registry |
 | Channel `events`, clone id on the frame, turns by project | message-bus | a row and two fields of the existing channel contract |
 | Ledger `project:supervision` | supervision | its events leave `project` |
-| Ledgers `project:allocation` and `project:hold`, when the allocator's events exist | supervision | declared by whichever plan lands later |
+| Ledger `project:allocation`, when the allocator's events exist | supervision | declared by whichever plan lands later |
 | Ledger `project:release-check` | supervision | the green-check record leaves the queue code (X6) |
 
 **Authority gate.** Held at every step, not only at the end:
@@ -362,20 +362,20 @@ only while the kept copy still matches them by count and hash.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Changes a locked law: L3 clause 1 and its name. Truth is the events in the store, in SQLite on the machine and in each ledger's durable place; kept state stays rebuildable. Also replaces `D-ADR0055`, "no daemon, no signal" in the store's spec, and two lines of D1 in `ds-tavwapf4xk` ("a machine that was off gets it from git", "no machine keeps anything for another") | q-ycmlbncnjf |
-| Widens what the direct link carries: every event of a shared ledger, so also owner answers and approvals, which the message-bus spec says it never carries. They come only from machines the owner confirmed, and git carries the same events today | q-ycmlbncnjf |
-| Irreversible: old JSONL files are deleted 30 days after conversion, and once a ledger without git is pruned its old events are gone from that machine | q-ycmlbncnjf |
-| Edits projects' configuration by itself: the upgrade adds `store` with the values of `eventStore`, in the project file and the global file. The old key stays until no release in use reads it, so criterion 20 ("no old name in configuration") is met for fgOS's own files at `done`, and for existing project files at that later upgrade | q-ycmlbncnjf |
-| Criterion 5 is proven on a driven clock at `done`, not live: the switch to the slower pace comes later, and until then the number of pushes stays as today | q-ycmlbncnjf |
-| New permission: the supervisor may run `fgos events declare-lost`; every other head is refused | q-ycmlbncnjf |
-| `fgos events export` without a bound is refused; it runs today | q-ycmlbncnjf |
-| During this plan and until its release is active, a development build refuses the store of a clone it does not serve | q-ycmlbncnjf |
-| Pre-approved stop: if phase 1 misses criterion 1, 15 or 16 the plan stops and asks; it never switches library by itself | q-ycmlbncnjf |
-| Pre-approved switch after `done`, by the supervisor and with no new question: git every 30 minutes once `p-67622caw26` is closed; one ledger at a time off git, with its 30-day retention in the same change, once every machine active in the last 30 days runs the new release and the link was up for 48 hours. Until then both stay as today | q-ycmlbncnjf |
-| Criterion 15 "no SQL outside the SQLite adapter" is read as SQL on the store's data; the code that reads another tool's SQLite login file stays | q-ycmlbncnjf |
-| Four new subcomponents of `store` in the authority model (`store-core`, `store-sqlite`, `store-git`, `store-open`), one per crate; no component outside them may open a store or import an adapter | q-ycmlbncnjf |
-| Two departures from the approved design: going back to an old release needs origin, because git carries the events; and a normal shutdown pushes at once only when no other machine holds a copy | q-ycmlbncnjf |
-| Machines compare numbers every 60 s instead of the proposed 30 s, because the daemon pulses once a minute | q-ycmlbncnjf |
+| Changes a locked law: L3 clause 1 and its name. Truth is the events in the store, in SQLite on the machine and in each ledger's durable place; kept state stays rebuildable. Also replaces `D-ADR0055`, "no daemon, no signal" in the store's spec, and two lines of D1 in `ds-tavwapf4xk` ("a machine that was off gets it from git", "no machine keeps anything for another") | q-slfvtmfbsu |
+| Widens what the direct link carries: every event of a shared ledger, so also owner answers and approvals, which the message-bus spec says it never carries. They come only from machines the owner confirmed, and git carries the same events today | q-slfvtmfbsu |
+| Irreversible: old JSONL files are deleted 30 days after conversion, and once a ledger without git is pruned its old events are gone from that machine | q-slfvtmfbsu |
+| Edits projects' configuration by itself: the upgrade adds `store` with the values of `eventStore`, in the project file and the global file. The old key stays until no release in use reads it, so criterion 20 ("no old name in configuration") is met for fgOS's own files at `done`, and for existing project files at that later upgrade | q-slfvtmfbsu |
+| Criterion 5 is proven on a driven clock at `done`, not live: the switch to the slower pace comes later, and until then the number of pushes stays as today | q-slfvtmfbsu |
+| New permission: the supervisor may run `fgos events declare-lost`; every other head is refused | q-slfvtmfbsu |
+| `fgos events export` without a bound is refused; it runs today | q-slfvtmfbsu |
+| During this plan and until its release is active, a development build refuses the store of a clone it does not serve | q-slfvtmfbsu |
+| Pre-approved stop: if phase 1 misses criterion 1, 15 or 16 the plan stops and asks; it never switches library by itself | q-slfvtmfbsu |
+| Pre-approved switch after `done`, by the supervisor and with no new question: git every 30 minutes once `p-67622caw26` is closed; one ledger at a time off git, with its retention in the same change (30 days, the allocator's 7), once every machine active in the last 30 days runs the new release and the link was up for 48 hours. Until then both stay as today | q-slfvtmfbsu |
+| Criterion 15 "no SQL outside the SQLite adapter" is read as SQL on the store's data; the code that reads another tool's SQLite login file stays | q-slfvtmfbsu |
+| Four new subcomponents of `store` in the authority model (`store-core`, `store-sqlite`, `store-git`, `store-open`), one per crate; no component outside them may open a store or import an adapter | q-slfvtmfbsu |
+| Two departures from the approved design: going back to an old release needs origin, because git carries the events; and a normal shutdown pushes at once only when no other machine holds a copy | q-slfvtmfbsu |
+| Machines compare numbers every 60 s instead of the proposed 30 s, because the daemon pulses once a minute | q-slfvtmfbsu |
 
 ### Split
 Ports, then adapters in parallel, then one cutover of all callers, because a caller left on the old path would write to a
@@ -389,12 +389,12 @@ The lead asks the secretary for one row for each, with these facts:
 |---|---|---|
 | Criterion 8 measured on the owner's machines | supervisor | 24 h after the release is activated on both |
 | Git pace to 30 minutes | supervisor | `p-67622caw26` closed |
-| Supervision, mail, keeper log, release checks and `project:allocation` leave git, one at a time | supervisor | the pace switch, plus 48 h of a steady link |
+| `project:allocation` first, then supervision, mail, keeper log and release checks leave git, one at a time | supervisor | the pace switch, plus 48 h of a steady link |
 | `p-7a5iu2ferg` items 2 to 4: 24 h of lock holds measured, item 4 done | its own row, kept open | 24 h after activation |
 
 ## Owner questions
 
-`q-ycmlbncnjf`: approval of this plan and of every item under Beyond the rule. Run frame: dispatches=40,
+`q-slfvtmfbsu`: approval of this plan and of every item under Beyond the rule. Run frame: dispatches=40,
 mutatingDispatches=24, rigorFloor=high. The plan is pinned to `fg-server2-jdp2bv` and starts first there (owner, 2026-12-26).
 
 ## Reality check
@@ -446,7 +446,7 @@ and 5 check the first five before any data moves.
 | Second reading: "no SQL" would fail on the login store | accepted: scoped to the store's data, named under Beyond the rule |
 | Third reading (authority, boundary map, land points): the entry crate breaks the gate while old callers import it | accepted: a new crate, `packages/store/rust/open`; the old one stays `infra` until phase 12 |
 | Third reading: land point 2 would not compile | accepted: phase 4 after 3 and owning the callers of git's port; `promote` goes in phase 12 |
-| Third reading: the allocator's ledger could reopen a released hold, or lose one off git | accepted: `project:hold` stays on git; rules for the floor written in Neighbour and phase 13 |
+| Third reading: the allocator's ledger could reopen a released hold, or lose one off git | accepted: the floor keeps open holds and the ids of released ones; that a hold is not on git is the owner's choice of 2026-12-26; rules for the floor written in Neighbour and phase 13 |
 | Third reading: a program that knows few ledgers could push one that left git | accepted: declarations are recorded in the store, an unknown ledger is never pushed (phase 3) |
 | Third reading: reading another project's store across releases | accepted: through that project's own `fgos` |
 | Third reading: gaps in the boundary map and the public surface | accepted: rows added; every land point compares |
