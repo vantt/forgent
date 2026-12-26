@@ -414,6 +414,9 @@ lần đổi.
 - 2026-12-26 (vòng 37) — Owner: "đồng ý một component Identity. Mà 2 sổ thì hơi cấn. Sổ chung giữa các máy là sao? mà sổ chung giữa các máy mà phạm vi lại là các máy có cùng project?" Shaper: đúng là cấn. Phạm vi project
   chỉ vì kho nay gắn với bản clone, không có sổ cấp máy (spec Identity §5), trái luật 2 của chính spec đó. Rút "hai sổ"; đề xuất một sổ danh tính cho cả cụm, mỗi máy chỉ ghi phần của mình, các máy đồng bộ phần đó cho nhau, không qua
   project. Làm ở việc riêng của Identity; việc này chỉ cần kho mở được ở cấp máy (§6 phần 10). Chờ owner.
+- 2026-12-26 (vòng 38) — Owner: "sổ máy nhưng lại đi qua git theo project? sổ này số lượng không nhiều và không cần ghi bền trên git, chủ yếu giải quyết chuyện các máy nhận ra nhau." Shaper đồng ý, kiểm code: xác nhận khoá đã nằm
+  ở file cấp máy; git chỉ còn chở khoá và địa chỉ lúc đầu, mà Tailscale đã cho biết các máy cùng tài khoản. Đề xuất: sổ danh tính là file cấp máy của Identity, gửi thẳng qua cầu, chỉ giữ bản mới nhất, không qua git và không
+  qua Event Store; ghép máy lần đầu làm trực tiếp qua Tailscale, owner xác nhận một lần. Rút yêu cầu "kho mở được ở cấp máy" của vòng 37; việc tách đôi sổ phiên (R10) không còn cần khi Identity chuyển xong. Chờ owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
