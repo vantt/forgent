@@ -35,6 +35,8 @@ discussion: open
     its proofs in the same change.
   - Work from outside enters through the item door and waits on the board like any other item. Nothing sends work straight to
     a machine.
+  - The assignments and the running table are written and read only through the event store's public interface, never its files or
+    refs: the store is being redesigned (`ds-oeexio66vo`) and the owner says its API and signatures are meant to stay.
 - **Non-goals.** Several clones of one project on one machine: the design assumes one per machine (U9);
   Remembering which machine did the earlier phase (D4); per-machine or per-goal placement settings; "which
   machine can run which project"; the gateway route that takes work from outside, its
@@ -143,7 +145,7 @@ Vòng 17 (2026-12-26). Owner nhắc: một máy có thể có nhiều clone củ
 Vòng 18 (2026-12-26). Owner: trường hợp nhiều clone trên một máy chắc không có. Thiết kế giữ giả định mỗi máy một clone cho mỗi project, không thêm
 gì. Các tiêu chí không đổi so với Q8.
 
-Còn chờ owner: một câu duyệt cả thiết kế (Q9), gồm D13, D14, D15, U1, U4, U6, U7, U8.
+Còn chờ owner: một câu duyệt cả thiết kế (Q9, `q-ilymf4pjlv`), gồm D13, D14, D15, U1, U4, U6, U7, U8.
 
 ## 2. Mục tiêu & đề bài
 
@@ -165,7 +167,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F8 | Ghim bằng tên ngắn làm việc kẹt mà không báo | đọc code, chưa chạy thử | `valid_machine_id` (`packages/identity/rust/src/machine.rs:21`) chỉ xét ký tự nên nhận `fg-server2`; `admission_hold` so nguyên chuỗi với id `fg-server2-jdp2bv`, nên không máy nào khớp |
 | F9 | Ghim trên việc đã theo sang kế hoạch, chưa theo sang tìm hiểu và thảo luận | đọc code | `plan_on_record` (`portfolio.rs:641`) lấy ghim của việc trong `source`; `preparation` không đọc (F3) |
 | U1 | "Làm ở máy X" mà X đang đầy: chờ X, hay máy nào trống trước thì làm | chờ owner; đề xuất: chờ X | F6: gợi ý mềm gần như luôn bị bỏ qua |
-| Q1 | Duyệt thiết kế | chưa duyệt: owner chọn "Sửa thêm rồi hỏi lại" 2026-12-25 14:29; lần hỏi sau (Q6) hết hạn không có câu trả lời, để mở, vẫn nhận trả lời | `q-aszzd3fd62` (thay `q-6qi3j7gcgn`); `q-jbda4owfi5`; `q-qylr2uswyk` (Q7, rút); `q-3iei2342pm` (Q8, rút) |
+| Q1 | Duyệt thiết kế | chưa duyệt: owner chọn "Sửa thêm rồi hỏi lại" 2026-12-25 14:29; lần hỏi sau (Q6) hết hạn không có câu trả lời, để mở, vẫn nhận trả lời | `q-aszzd3fd62` (thay `q-6qi3j7gcgn`); `q-jbda4owfi5`; `q-qylr2uswyk` (Q7, rút); `q-3iei2342pm` (Q8, rút); đang chờ `q-ilymf4pjlv` (Q9) |
 | Q3 | Owner muốn sửa điểm nào của thiết kế | rõ: thêm đồ thị phụ thuộc để tự nhường | owner nói trong chat 2026-12-25; `q-yjzg4rq3jy` được Q4 thay |
 | Q4 | Chỉ việc đang chờ nhường, hay cả việc đang làm dở | rút: owner đã nói việc đang chờ thì nhường; việc không chờ ai không bị dừng | `q-idti6u6x6m` (cancelled) |
 | U3 | Đồ thị chờ gồm những việc nào | rõ: chỉ việc đang chạy; danh sách việc đã có đồ thị riêng | owner, vòng 7 và 8; D11 |
@@ -377,6 +379,9 @@ chọn `Approve`.
 
 - 2026-12-26 Vòng 18. Owner, về nhiều clone trên một máy: "à thật ra thì chắc không có đâu, hơi lo xa". Đóng U9 bằng giả định. Owner: "như vậy bộ
   chia việc chạy cục bộ thì làm sao chia trên cluster?" Shaper: một máy giữ ghế tính cho mọi máy, dữ liệu và kết quả đi qua origin; ghi rõ ở §6. Hỏi duyệt lại (Q9).
+
+- 2026-12-26 Owner: "vậy đã chốt thiết kế gì về sổ chưa? lưu ý là event store đang được thiết kế lại, chắc chắn là cố giữa nguyên api/signature. nói
+  cho em biết thôi." Ghi thành ràng buộc ở Hand-off; tiêu chí không đổi. Trường và tên sự kiện của sổ chia việc để planner định.
 
 ## 6. Thiết kế đã chốt {#design}
 
