@@ -16,6 +16,9 @@ mod allocator_limits;
 #[path = "allocator_policy.rs"]
 mod allocator_policy;
 
+#[path = "allocator_waits.rs"]
+mod allocator_waits;
+
 #[path = "definitions.rs"]
 mod definitions;
 

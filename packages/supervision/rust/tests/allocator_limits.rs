@@ -144,7 +144,7 @@ fn an_item_a_running_one_waits_for_passes_the_queues_but_not_the_running_limits(
         });
     }
     let d = run(&s);
-    assert_eq!(assigned(&d), pairs(&[("a", "m-a"), ("b", "m-a")]));
+    assert_eq!(assigned(&d), pairs(&[("b", "m-a"), ("a", "m-a")]));
     assert_eq!(reason(&d, "t"), Some(Reason::PersonRunning));
 
     s.conditions.met_waits.insert("w1".into());

@@ -9,6 +9,7 @@ use super::holds;
 use super::limits::{Listed, Person, Queues};
 use super::policy::{value_key, Candidate, Guarded, Offer, Policies};
 use super::snapshot::{Item, Machine, RoomKind, Snapshot, WithPerson};
+use super::waits::{self, Graph, GIVEN_ROOM, WAIT_ENDED};
 use super::{Decisions, Held, Notice, Reason};
 use crate::ledger::{
     Action, Assigned, Body, Decision, Directed, Entry, FailReason, PhaseKey, PlaceRequest,
@@ -33,6 +34,9 @@ fn canonical(snapshot: &Snapshot) -> Snapshot {
     s.ledger
         .entries
         .sort_by(|a, b| (&a.phase, &a.entry).cmp(&(&b.phase, &b.entry)));
+    s.conditions
+        .heavy_queues
+        .sort_by(|a, b| (&a.machine, &a.step).cmp(&(&b.machine, &b.step)));
     s.ledger.waits.sort();
     s.ledger.holds.sort();
     s
@@ -295,6 +299,54 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
     }
     unstarted.sort_by_key(|c| value_key(c));
 
+    // A resumed entry heads the list of its machine: it takes its room before anything unstarted.
+    let graph = Graph::new(s);
+    let position = |id: &str| items.get(id).map_or(usize::MAX, |(at, _)| *at);
+    let mut resuming = graph.to_resume();
+    resuming.sort_by_key(|e| (position(&e.phase.item), &e.phase, &e.entry));
+    let resumed: BTreeSet<&str> = resuming.iter().map(|e| e.phase.item.as_str()).collect();
+    graph.give_back_pausing(&mut listed, &resumed);
+    let mut directed: Vec<(&str, Action, &str)> = resuming
+        .iter()
+        .map(|e| (e.entry.as_str(), Action::Resume, WAIT_ENDED))
+        .collect();
+    let mut back: Vec<&Entry> = s
+        .ledger
+        .entries
+        .iter()
+        .filter(|e| e.status == Status::Paused)
+        .filter(|e| {
+            e.directed
+                .as_ref()
+                .is_some_and(|d| d.action == Action::Resume)
+                || resuming.iter().any(|r| r.entry == e.entry)
+        })
+        .collect();
+    back.sort_by_key(|e| (position(&e.phase.item), &e.phase, &e.entry));
+    for entry in back {
+        let Some(phase) = waits::row(s, entry) else {
+            continue;
+        };
+        let full = run
+            .heard(&entry.machine)
+            .and_then(|m| listed.free(m, phase, &s.limits))
+            .is_some_and(|free| free <= 0);
+        let item = items.get(entry.phase.item.as_str()).map(|(_, item)| *item);
+        if let Some(item) = item.filter(|_| full) {
+            let gave = graph.giver(item, |machine, room| {
+                machine == entry.machine
+                    && run
+                        .heard(machine)
+                        .is_some_and(|m| Listed::frees(m, room, phase, &s.limits))
+            });
+            if let Some((giver, room)) = gave {
+                listed.give(&giver.machine, room);
+                directed.push((&giver.entry, Action::Pause, GIVEN_ROOM));
+            }
+        }
+        listed.take(&entry.machine, phase.room);
+    }
+
     let here = s.projects.iter().find(|p| p.id == project);
     let load = here.and_then(|p| p.load);
     let others = || s.projects.iter().filter(|p| p.id != project);
@@ -347,7 +399,7 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
     }
 
     // Two kinds pass the limits of the queues, never those of what is running: the first item of the value order that
-    // could start now, and an item a running one waits for.
+    // could start now, and an item something waits for.
     let startable = |c: &&Candidate<'_>, free_now: bool| {
         person.full(c.phase, s.limits.person_running).is_none()
             && run.offers(c, &listed, free_now).is_ok()
@@ -357,21 +409,7 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
         .find(|c| startable(c, true))
         .or_else(|| allowed.iter().find(|c| startable(c, false)))
         .map(|c| &c.phase.key);
-    let running_items: BTreeSet<&str> = s
-        .ledger
-        .entries
-        .iter()
-        .filter(|e| e.status == Status::Running)
-        .map(|e| e.phase.item.as_str())
-        .collect();
-    let awaited: BTreeSet<&str> = s
-        .ledger
-        .waits
-        .iter()
-        .filter(|w| running_items.contains(w.item.as_str()))
-        .filter(|w| !s.conditions.met_waits.contains(&w.wait))
-        .map(|w| w.on.as_str())
-        .collect();
+    let awaited = graph.awaited();
     let passes_queues =
         |c: &Candidate<'_>| first == Some(&c.phase.key) || awaited.contains(c.item.id.as_str());
 
@@ -389,9 +427,11 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
         .iter()
         .filter_map(|key| by_key.get(key).copied())
         .collect();
-    // Fast-lane leads go first, then the one that passes the queues, then the policy's order.
+    // What is waited for goes first, then fast-lane leads, then the one that passes the queues, then the policy's
+    // order.
     walk.sort_by_key(|c| {
         (
+            !awaited.contains(c.item.id.as_str()),
             c.phase.room != RoomKind::FastLead,
             first != Some(&c.phase.key),
         )
@@ -404,9 +444,39 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
                 .full(c.phase, &s.limits)
                 .filter(|_| !passes_queues(c))
         });
-        let answer = match limit {
-            Some(reason) => Err(reason),
-            None => run.place(c, &listed, &mut guard),
+        // Out of room for an item something waits for, a waiting entry gives its own.
+        let gave = (limit.is_none()
+            && awaited.contains(c.item.id.as_str())
+            && run.offers(c, &listed, true).is_err())
+        .then(|| {
+            graph.giver(c.item, |machine, room| {
+                let Some(m) = run.heard(machine) else {
+                    return false;
+                };
+                let mut freed = Listed::default();
+                freed.give(machine, room);
+                Listed::frees(m, room, c.phase, &s.limits)
+                    && run
+                        .offers(c, &freed, true)
+                        .is_ok_and(|offers| offers.iter().any(|o| o.machine.id == machine))
+            })
+        })
+        .flatten();
+        let answer = match (limit, gave) {
+            (Some(reason), _) => Err(reason),
+            (None, Some((giver, room))) => {
+                listed.give(&giver.machine, room);
+                directed.push((&giver.entry, Action::Pause, GIVEN_ROOM));
+                Ok(Placed {
+                    machine: giver.machine.clone(),
+                    decision: Decision {
+                        rule: GIVEN_ROOM.to_owned(),
+                        policy: Some(guard.item_ref()),
+                        snapshot: Some(run.name.clone()),
+                    },
+                })
+            }
+            (None, None) => run.place(c, &listed, &mut guard),
         };
         match answer {
             Ok(choice) => {
@@ -419,6 +489,22 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
             }
         }
     }
+
+    out.notices.extend(graph.notices(|item| {
+        let mut phases = unstarted.iter().filter(|c| c.item.id == item).peekable();
+        if phases.peek().is_none() {
+            let without = !s.phases.iter().any(|p| p.key.item == item);
+            return without.then_some(Reason::NoPhase);
+        }
+        let mut reason = None;
+        for c in phases {
+            if placed.contains_key(&c.phase.key) {
+                return None;
+            }
+            reason = reason.or_else(|| refused.get(&c.phase.key).cloned());
+        }
+        reason
+    }));
 
     out.held = refused
         .into_iter()
@@ -452,6 +538,20 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
         return out;
     }
     let (step, seat_epoch) = (s.next_step, s.seat.epoch);
+    for (entry, action, rule) in directed {
+        out.bodies.push(Body::Directed(Directed {
+            step,
+            entry: entry.to_owned(),
+            seat_epoch,
+            action,
+            machine: None,
+            decision: Decision {
+                rule: rule.to_owned(),
+                policy: None,
+                snapshot: Some(out.snapshot.clone()),
+            },
+        }));
+    }
     // Entries listed ahead that no longer stand are cancelled; one that stands elsewhere moves.
     for (key, entry) in &run.next {
         let under_way = items

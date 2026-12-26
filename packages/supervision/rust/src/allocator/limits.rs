@@ -26,6 +26,30 @@ impl Listed {
         *self.rooms.entry((machine.to_owned(), kind)).or_default() += 1;
     }
 
+    /// A room that a pause frees.
+    pub(super) fn give(&mut self, machine: &str, kind: RoomKind) {
+        *self.rooms.entry((machine.to_owned(), kind)).or_default() -= 1;
+    }
+
+    /// Whether the machine is out of room for the phase and a pause of a `paused` room there would give it one.
+    /// Judged with nothing listed: what is listed ahead takes a freed room first and ends, so the start still needs
+    /// it, and while a room is physically free nothing is given up.
+    pub(super) fn frees(
+        machine: &Machine,
+        paused: RoomKind,
+        phase: &Phase,
+        limits: &Limits,
+    ) -> bool {
+        let mut list = Listed::default();
+        let start = |list: &Listed| {
+            list.free(machine, phase, limits)
+                .filter(|_| list.under_planner_cap(machine, phase))
+        };
+        let out = start(&list).is_none_or(|free| free <= 0);
+        list.give(&machine.id, paused);
+        out && start(&list).is_some_and(|free| free > 0)
+    }
+
     /// Free starts of the phase's kind beyond what is listed; the list may hold one more than that. A fast lead
     /// uses its reserve first and then a lead room, as a lead does. None for a machine that publishes no rooms.
     pub(super) fn free(&self, machine: &Machine, phase: &Phase, limits: &Limits) -> Option<i64> {
