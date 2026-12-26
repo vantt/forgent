@@ -35,7 +35,8 @@ discussion: open
     its proofs in the same change.
   - Work from outside enters through the item door and waits on the board like any other item. Nothing sends work straight to
     a machine.
-- **Non-goals.** Remembering which machine did the earlier phase (D4); per-machine or per-goal placement settings; "which
+- **Non-goals.** Several clones of one project on one machine: the design assumes one per machine (U9);
+  Remembering which machine did the earlier phase (D4); per-machine or per-goal placement settings; "which
   machine can run which project"; the gateway route that takes work from outside, its
   permission and signature (its own row, after the gateway is back); telling a machine at once through the bridge; the bus and fgosd; the `host-change-refused` guard (`p-fexngskgm4`, settled in
   `ds-cgsty5ewtl`); what a released running plan does next (`p-7lyi4alivn`, open in `ds-gskfuevzsq`); joining the rows
@@ -136,7 +137,13 @@ project; giới hạn sức của owner (AC24) vì vậy bị nhân theo số pr
 Vòng 16 (2026-12-26). Chưa có câu trả lời cho U8, câu này mới chỉ hỏi trong chat. Shaper viết hẳn đề xuất hai tầng vào thiết kế (AC24 sửa,
 AC26 mới) và gộp vào một câu duyệt, để owner chỉ phải trả lời một lần.
 
-Còn chờ owner: một câu duyệt cả thiết kế (Q8), gồm D13, D14, D15, U1, U4, U6, U7, U8.
+Vòng 17 (2026-12-26). Owner nhắc: một máy có thể có nhiều clone của cùng một project. Thiết kế đang coi mỗi máy chỉ có một clone, nên còn thiếu
+(U9). Câu duyệt `q-3iei2342pm` (Q8) đã rút.
+
+Vòng 18 (2026-12-26). Owner: trường hợp nhiều clone trên một máy chắc không có. Thiết kế giữ giả định mỗi máy một clone cho mỗi project, không thêm
+gì. Các tiêu chí không đổi so với Q8.
+
+Còn chờ owner: một câu duyệt cả thiết kế (Q9), gồm D13, D14, D15, U1, U4, U6, U7, U8.
 
 ## 2. Mục tiêu & đề bài
 
@@ -158,7 +165,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F8 | Ghim bằng tên ngắn làm việc kẹt mà không báo | đọc code, chưa chạy thử | `valid_machine_id` (`packages/identity/rust/src/machine.rs:21`) chỉ xét ký tự nên nhận `fg-server2`; `admission_hold` so nguyên chuỗi với id `fg-server2-jdp2bv`, nên không máy nào khớp |
 | F9 | Ghim trên việc đã theo sang kế hoạch, chưa theo sang tìm hiểu và thảo luận | đọc code | `plan_on_record` (`portfolio.rs:641`) lấy ghim của việc trong `source`; `preparation` không đọc (F3) |
 | U1 | "Làm ở máy X" mà X đang đầy: chờ X, hay máy nào trống trước thì làm | chờ owner; đề xuất: chờ X | F6: gợi ý mềm gần như luôn bị bỏ qua |
-| Q1 | Duyệt thiết kế | chưa duyệt: owner chọn "Sửa thêm rồi hỏi lại" 2026-12-25 14:29; lần hỏi sau (Q6) hết hạn không có câu trả lời, để mở, vẫn nhận trả lời | `q-aszzd3fd62` (thay `q-6qi3j7gcgn`); `q-jbda4owfi5` |
+| Q1 | Duyệt thiết kế | chưa duyệt: owner chọn "Sửa thêm rồi hỏi lại" 2026-12-25 14:29; lần hỏi sau (Q6) hết hạn không có câu trả lời, để mở, vẫn nhận trả lời | `q-aszzd3fd62` (thay `q-6qi3j7gcgn`); `q-jbda4owfi5`; `q-qylr2uswyk` (Q7, rút); `q-3iei2342pm` (Q8, rút) |
 | Q3 | Owner muốn sửa điểm nào của thiết kế | rõ: thêm đồ thị phụ thuộc để tự nhường | owner nói trong chat 2026-12-25; `q-yjzg4rq3jy` được Q4 thay |
 | Q4 | Chỉ việc đang chờ nhường, hay cả việc đang làm dở | rút: owner đã nói việc đang chờ thì nhường; việc không chờ ai không bị dừng | `q-idti6u6x6m` (cancelled) |
 | U3 | Đồ thị chờ gồm những việc nào | rõ: chỉ việc đang chạy; danh sách việc đã có đồ thị riêng | owner, vòng 7 và 8; D11 |
@@ -167,14 +174,18 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | U5 | Hệ điều phối có bảng riêng, work-item độc lập; claim nằm ở đâu | rõ: claim ở lại work-item; chờ duyệt cùng thiết kế | F21; D13; [phần dưới](#orchestrator-table) |
 | F21 | Work-item và cửa land tự dùng claim, không qua điều phối | đọc code 2026-12-25 | work-item bỏ qua trạng thái do máy đã mất quyền ghi muộn, bằng cách so `epoch` của claim (`packages/work-item/rust/src/model/view.rs:176`); `fgos land` từ chối `claim-lost` khi máy khác đã giành quyền (`check_claim_kept`, `apps/fgos/src/wiring/land.rs:510`) |
 | F22 | Điều phối đã có sẵn hình của "đang chờ" | đọc contract | `waitingOn` trong `packages/supervision/contracts/scheduling-record.v1.json` có `actor`, `time`, `event`, `person`; chưa có loại "chờ một việc khác" |
-| U6 | Owner muốn tự chỉnh luật chia nào, và chỉnh ở đâu | tạm chốt theo mặc định, chờ duyệt (Q8): giữ D1; bản đầu chỉnh bằng thứ tự việc, ghim, gợi ý, N và M. Xem lại khi owner nêu một luật cụ thể mà bốn thứ đó không làm được | D1 đang cấm cấu hình chọn máy theo máy hay theo goal; "customize luật" có thể thay D1. Luật nằm một chỗ nên thêm sau chỉ sửa một nơi |
-| U7 | Bao nhiêu việc bàn cùng lúc, và discover chuẩn bị trước bao nhiêu | hướng rõ (owner, vòng 13; D15); hai con số tạm chốt 3 và 3, chờ duyệt (Q8), đổi được trong cấu hình | F25, F26, F28 |
+| U6 | Owner muốn tự chỉnh luật chia nào, và chỉnh ở đâu | tạm chốt theo mặc định, chờ duyệt (Q9): giữ D1; bản đầu chỉnh bằng thứ tự việc, ghim, gợi ý, N và M. Xem lại khi owner nêu một luật cụ thể mà bốn thứ đó không làm được | D1 đang cấm cấu hình chọn máy theo máy hay theo goal; "customize luật" có thể thay D1. Luật nằm một chỗ nên thêm sau chỉ sửa một nơi |
+| U7 | Bao nhiêu việc bàn cùng lúc, và discover chuẩn bị trước bao nhiêu | hướng rõ (owner, vòng 13; D15); hai con số tạm chốt 3 và 3, chờ duyệt (Q9), đổi được trong cấu hình | F25, F26, F28 |
 | F25 | Hôm nay không có giới hạn nào theo sức của owner | đọc spec, config 2026-12-26 | `supervisor.maxDiscoveries` (2) chỉ đếm lượt đang chạy trên một máy; "Open or settled discussions and ready plans take no place"; "a full pool never blocks a shaper" (`docs/platform/supervision/spec.md`, Discovery start, Keeper starts) |
 | F26 | Việc chờ owner đang dồn | đo 2026-12-26 10:45 | kho câu hỏi có 15 câu mở, 13 câu do shaper của 12 thảo luận hỏi. 86 file thảo luận trên bản `origin/main` cục bộ ghi `status: open` (file có thể cũ hơn hồ sơ việc) |
-| U8 | Bộ chia theo project hay theo cluster; ai chia nguồn lực giữa các project | tạm chốt theo đề xuất hai tầng, chờ duyệt (Q8): mỗi project một bộ chia; giữa các project thì kho chỗ của từng máy chia; riêng sức của owner đếm chung mọi project. Không có máy trưởng cho cả cluster. Xem lại khi một project chiếm hết các máy | F29 đến F32; `ds-tavwapf4xk` D1 |
+| U8 | Bộ chia theo project hay theo cluster; ai chia nguồn lực giữa các project | tạm chốt theo đề xuất hai tầng, chờ duyệt (Q9): mỗi project một bộ chia; giữa các project thì kho chỗ của từng máy chia; riêng sức của owner đếm chung mọi project. Không có máy trưởng cho cả cluster. Xem lại khi một project chiếm hết các máy | F29 đến F32; `ds-tavwapf4xk` D1 |
 | F29 | Giữa các project trên một máy đã có người chia: kho chỗ của máy | đọc spec, chạy `fgos slots` 2026-12-26 | một kho chỗ cho mọi project; project đang giữ ít chỗ nhất được trước, bằng nhau thì project chờ lâu hơn (`docs/platform/run-supervisor/spec.md` 5.4). Shaper và tìm hiểu không phải lead hay planner; phiên shaper không chiếm chỗ ở kho này |
 | F30 | Việc, claim, kho sự kiện đều theo từng project; không có chỗ ghi chung cho cả cluster | đọc spec | Event Store "has no user-level stream" (`docs/platform/identity/spec.md`); claim ref nằm trên origin của project; `ds-wp7ibx6xtx` vòng 8: chia đều giữa project là luật trong từng máy, trên cả cluster thì chưa cần, mở lại khi một project chiếm hết các máy |
 | F31 | Hôm nay `fgosd` trên fg-server2 chỉ có một project | chạy `fgos daemon status` 2026-12-26 | chỉ `forgent`; chưa xem trên fg-server |
+| U9 | Một máy có nhiều clone của cùng project thì clone nào nhận việc | rõ: không làm; giả định mỗi máy một clone cho mỗi project. Xem lại khi có máy thật sự chạy hai clone | owner, vòng 18; F33 đến F35 |
+| F33 | Các clone cùng project dùng chung mã project; các clone trên một máy dùng chung mã máy | đọc spec, code 2026-12-26 | `.fgos/project.json` được git theo dõi nên clone nào cũng đọc cùng mã; mã máy nằm ở mức user (`docs/platform/identity/spec.md`, `docs/platform/event-store/spec.md` 14). Cái phân biệt được hai clone là store id của kho sự kiện (`ds-64l3h22msc` D25) |
+| F34 | Claim, ghim và chỗ trống công bố chỉ ghi tới mức máy, không ghi clone nào | đọc code | `Claim` có `holder`, `host`, `epoch` (`packages/work-item/rust/src/model/item.rs:119`); `refs/fgos/presence/<machine-id>`. Claim thứ hai bị từ chối `held-claimed`, nên không chạy trùng; nhưng keeper của clone kia thấy "máy này đang giữ" mà nhánh và worktree nằm ở clone khác. Chưa chạy thử |
+| F35 | Máy không có clone của project thì không vào danh sách của bộ chia | đọc code, suy luận | presence nằm trên origin của từng project, nên chỉ máy có clone đang chạy mới công bố chỗ. Trên fg-server2 hôm nay thấy một clone của `forgent` trong `~/projects`; fg-server chưa xem |
 | F32 | Mỗi máy đã có danh sách project của nó, đọc được để đếm chung | đọc spec, chạy `fgos daemon status` 2026-12-26 | `fgosd` giữ mỗi project một file `projects/<stem>.json` do cửa cài đặt ghi (`docs/platform/fgosd/spec.md`). Chưa thử đọc số việc đang bàn của nhiều project cùng lúc |
 | F28 | Với N = 3, hôm nay sẽ không mở thêm cuộc bàn nào | đo 2026-12-26 07:20 UTC bằng `fgos questions` | 12 thảo luận đang có câu hỏi của shaper chờ owner, và việc chờ owner vẫn chiếm chỗ bàn. Bàn mới chỉ mở lại khi còn dưới 3 |
 | F27 | `ds-ss7bbd5ati` D1 đã chốt một giới hạn khác | đọc bản nháp trên máy này | giữ discover khi có từ 5 thảo luận đủ rõ đang chờ lập kế hoạch đứng trước. Không đếm thảo luận đang cần người |
@@ -360,6 +371,13 @@ chọn `Approve`.
 - 2026-12-26 Vòng 16. Phiên shaper mới. Owner chưa trả lời U8. Shaper tìm F32, viết đề xuất hai tầng vào thiết kế, sửa AC24, thêm AC26, gộp U8 vào
   câu duyệt (Q8). Không mint D-ID cho U8.
 
+- 2026-12-26 Vòng 17. Owner hỏi bộ chia có phải service do `fgosd` duy trì; shaper: không, nó chạy trong lượt keeper theo nhịp của `fgosd`. Owner:
+  "một cluster nhiều máy, có thể host nhiều project và mỗi project (clone) có thể nằm trên nhiều máy, thậm chí một máy có thể có nhiều
+  clone." Shaper tìm F33 đến F35, thấy thiết kế coi mỗi máy một clone. Rút Q8, hỏi U9.
+
+- 2026-12-26 Vòng 18. Owner, về nhiều clone trên một máy: "à thật ra thì chắc không có đâu, hơi lo xa". Đóng U9 bằng giả định. Owner: "như vậy bộ
+  chia việc chạy cục bộ thì làm sao chia trên cluster?" Shaper: một máy giữ ghế tính cho mọi máy, dữ liệu và kết quả đi qua origin; ghi rõ ở §6. Hỏi duyệt lại (Q9).
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -391,6 +409,8 @@ flowchart TD
   Không có bộ chia cho cả cluster và không có máy trưởng. Hai thứ dùng chung thì chia như sau. Chỗ chạy của máy: kho chỗ có sẵn trên từng máy chia,
   project đang giữ ít chỗ nhất được trước (F29). Sức của owner: mỗi bộ chia đếm chung mọi project có trên máy nó đang chạy (F32), chỗ trống cũng
   theo luật ít nhất được trước.
+- **Chạy ở một máy, chia cho mọi máy.** Mọi máy đẩy chỗ trống và claim lên origin; máy giữ ghế kéo về, tính một lần cho tất cả rồi ghi kết quả
+  vào kho sự kiện; máy khác kéo về và đọc danh sách của mình. Mỗi máy một clone cho mỗi project.
 - **Danh sách ngắn.** Dữ liệu sang máy khác có thể trễ vài phút (F24), nên bộ chia ghi sẵn vài việc kế tiếp cho mỗi máy để máy vừa trống có việc ngay.
   Việc chưa bắt đầu thì chuyển máy được; đã bắt đầu thì không.
 - **Sức của owner là một nguồn lực.** Máy có thể còn chỗ mà owner thì không. Hai giới hạn: số việc đang bàn cùng lúc, tính
