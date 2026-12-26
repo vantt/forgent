@@ -1,6 +1,9 @@
 //! Scratch repositories only: a bare origin and clones of it, with their own machine state.
 #![allow(dead_code)]
 
+pub mod host;
+pub mod older;
+
 use fgos_git::{GitDriver, RepositoryConfig, ResolveRepo};
 use fgos_store_core::{
     declaration::Declarations,

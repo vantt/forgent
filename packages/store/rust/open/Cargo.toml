@@ -36,3 +36,4 @@ windows-sys.workspace = true
 fgos-process = { path = "../../../process/rust", features = ["test-support"] }
 # The old store writes the data a conversion test starts from.
 fgos-store = { path = "../store" }
+fgos-secrets = { path = "../../../secrets/rust" }

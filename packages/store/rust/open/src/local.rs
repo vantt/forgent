@@ -3,6 +3,7 @@
 
 use crate::{
     files::{io_error, Layout, Record},
+    host::{self, Host},
     identity,
     lock::QueueLock,
     runtime::new_clone_id,
@@ -25,6 +26,7 @@ use serde_json::Value;
 use std::{
     cell::{Ref, RefCell, RefMut},
     fs,
+    path::PathBuf,
     rc::Rc,
 };
 
@@ -45,6 +47,7 @@ pub(crate) fn needs_rebuild() -> Error {
 
 pub(crate) struct Local {
     pub(crate) layout: Layout,
+    state_root: Option<PathBuf>,
     writable: bool,
     machine: String,
     lock: Rc<QueueLock>,
@@ -56,12 +59,14 @@ pub(crate) struct Local {
 impl Local {
     pub(crate) fn new(
         layout: Layout,
+        state_root: Option<PathBuf>,
         writable: bool,
         machine: String,
         lock: Rc<QueueLock>,
     ) -> Self {
         Self {
             layout,
+            state_root,
             writable,
             machine,
             lock,
@@ -141,6 +146,15 @@ impl Local {
                     .borrow_mut()
                     .append(&mut group.declarations);
                 return Ok(());
+            }
+            // A store made by another release's program is one the activated release refuses.
+            if Record::read(&self.layout)?.is_none()
+                && host::of(&self.layout, self.state_root.as_deref()) == Host::Other
+            {
+                return Err(Error::new(
+                    ErrorCode::StoreNotConverted,
+                    "this clone's activated release is another program; only it makes the store here",
+                ));
             }
             fs::create_dir_all(&self.layout.root).map_err(|e| io_error(&self.layout.root, e))?;
             // The entries of the new directories have to be on disk as well as what is in them.

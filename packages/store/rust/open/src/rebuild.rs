@@ -6,7 +6,7 @@ use crate::{
     door::{clone_of, OpenError, Setup, Writer},
     durable::{git_place, take_all, Pulled},
     files::{io_error, Layout, Record, DATABASE_FORM},
-    identity,
+    hold, identity,
     local::refill,
     lock::QueueLock,
     runtime::{new_clone_id, SystemClock, SystemRandom},
@@ -27,7 +27,7 @@ use std::{
 };
 
 /// Nothing else opens the database being built.
-struct Alone;
+pub(crate) struct Alone;
 impl LockGuard for Alone {}
 impl Lock for Alone {
     fn acquire(&self) -> Result<Box<dyn LockGuard + '_>, Error> {
@@ -43,7 +43,7 @@ pub struct Rebuilt {
     pub aside: Vec<PathBuf>,
 }
 
-fn beside(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn beside(path: &Path, suffix: &str) -> PathBuf {
     let mut name = OsString::from(path.as_os_str());
     name.push(suffix);
     name.into()
@@ -73,6 +73,16 @@ fn require_broken(layout: &Layout) -> Result<(), Error> {
     Ok(())
 }
 
+/// A rebuild takes in what other clones wrote, which the way back forbids while it holds the store.
+fn require_not_held(layout: &Layout) -> Result<(), Error> {
+    if hold::held(layout)? {
+        return Err(invalid(
+            "the way back holds this clone; finish it or release the hold first",
+        ));
+    }
+    Ok(())
+}
+
 /// Rebuilds the store of the clone of `dir`. `None` outside a repository. A durable place that cannot be read
 /// leaves everything as it is.
 pub fn rebuild(dir: &Path, setup: Setup, writer: Writer) -> Result<Option<Rebuilt>, OpenError> {
@@ -85,6 +95,7 @@ pub fn rebuild(dir: &Path, setup: Setup, writer: Writer) -> Result<Option<Rebuil
         return Err(OpenError::NotConverted(layout.root));
     }
     identity::require(&layout, &record, &clone.machine)?;
+    require_not_held(&layout)?;
     let lock = QueueLock::plain(&layout);
     {
         let _guard = lock.acquire()?;
@@ -101,6 +112,7 @@ pub fn rebuild(dir: &Path, setup: Setup, writer: Writer) -> Result<Option<Rebuil
         }
     };
     let _guard = lock.acquire()?;
+    require_not_held(&layout)?;
     // Another rebuild may have finished meanwhile.
     if Record::read(&layout)?.as_ref() != Some(&record) || whole(&layout)? {
         remove_built(&fresh);

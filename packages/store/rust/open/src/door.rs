@@ -3,7 +3,7 @@
 
 use crate::{
     files::{Layout, Record, DATABASE_FORM},
-    identity,
+    hold, identity,
     local::{needs_rebuild, Local, Port},
     lock::{QueueLock, Shared},
     runtime::{SystemClock, SystemRandom},
@@ -17,6 +17,7 @@ use fgos_store_core::{
     order::Positions,
     ports::{
         ledger::{Ack, Decision, EventInput, Ledger, Reading, State, Written},
+        lock::Lock,
         mask::Masker,
     },
     state::{FoldRule, Query, Row},
@@ -137,6 +138,7 @@ fn open(dir: &Path, setup: Setup, writer: Option<Writer>) -> Result<Option<OpenS
     ));
     let local = Rc::new(Local::new(
         clone.layout.clone(),
+        setup.state_root.clone(),
         writer.is_some(),
         clone.machine.clone(),
         lock.clone(),
@@ -196,9 +198,28 @@ impl OpenStore {
         &self.store
     }
 
-    /// Writes events other clones wrote.
+    /// Whether events of other clones are taken in; the way back stops that.
+    pub fn receiving(&self) -> Result<bool, Error> {
+        Ok(!hold::held(&self.local.layout)?)
+    }
+
+    /// Writes events other clones wrote. While the way back holds the store, those of other clones are left out,
+    /// which [`Self::receiving`] tells.
     pub fn receive(&mut self, events: &[Envelope]) -> Result<Accepted, Error> {
-        once_more(|| self.store.receive(events))
+        // The marker is read under the same take of the lock as the write, so nothing of another clone arrives after
+        // the marker was made.
+        let lock = self.lock.clone();
+        let _guard = lock.acquire()?;
+        if self.receiving()? {
+            return once_more(|| self.store.receive(events));
+        }
+        let own = self.store.clone_id()?;
+        let own: Vec<Envelope> = events
+            .iter()
+            .filter(|e| own.as_deref() == Some(e.origin.as_str()))
+            .cloned()
+            .collect();
+        once_more(|| self.store.receive(&own))
     }
 }
 
