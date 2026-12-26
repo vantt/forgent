@@ -142,9 +142,13 @@ impl Scene {
 
     fn build(tag: &str, config: &str, remote: Option<PathBuf>) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        // Short: unix sockets are bound under it, and the process's temp directory is already its own.
-        let root = fgos_process::test_support::temp_dir()
-            .join(format!("sv-{tag}-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
+        // Short: unix sockets are bound under it. The pid stays: the scene's name also names its directory under
+        // `CARGO_TARGET_TMPDIR`, which every process of this binary shares.
+        let root = fgos_process::test_support::temp_dir().join(format!(
+            "sv-{tag}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+        ));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("home")).unwrap();
         fs::create_dir_all(root.join("state")).unwrap();
