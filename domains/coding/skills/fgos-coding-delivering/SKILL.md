@@ -47,9 +47,10 @@ own phase branch `<plan slug>/p<NN>` in its own worktree, forked from the plan b
 (fork it after the phase before it is back), and the one phase of a single-phase plan. Pushing
 the plan branch after a phase comes back is what makes the phase durable.
 
-A case is bound to one worktree, so each phase worktree has its own case. A phase worktree branched after a merge
-moved the plan branch starts on another commit, so `workflow start` offers no `--inherit` from an earlier case and the
-plan reads run again.
+A case is bound to one worktree, so each phase worktree has its own case. The plan is checked once, not once per
+case: open every case with `--plan plans/<dir>`, and a case of a plan already checked starts with `plan-validated`
+achieved (run no `check-plan` there). It is checked again only when the plan's content changed, or main changed a file
+the plan names. Let the first case's check settle before you open the other cases of a wave.
 
 1. **Worktree.** Before creating one, look for it in `git worktree list` and reuse it (a lead that slept, or a restarted
    one, finds its unmerged work in it); create it only when absent. Nothing stores a copy of the path. The plan-branch

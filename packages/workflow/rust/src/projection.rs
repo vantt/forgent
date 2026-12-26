@@ -181,6 +181,11 @@ impl Ctx<'_> {
                     let from_case = inherits.and_then(|i| i.get("fromCase")).cloned();
                     let mut inherited = Map::new();
                     assign(&mut inherited, "fromCase", from_case);
+                    assign(
+                        &mut inherited,
+                        "checkedCommit",
+                        item.get("checkedCommit").cloned(),
+                    );
                     self.achieve(
                         &key_of(item.get("milestone")),
                         item.get("subjectDigest"),
@@ -198,6 +203,7 @@ impl Ctx<'_> {
                             ("inherited", Some(Value::Object(inherited))),
                             ("subjectFiles", item.get("subjectFiles").cloned()),
                             ("subjectRoot", item.get("subjectRoot").cloned()),
+                            ("subjectPlan", item.get("subjectPlan").cloned()),
                         ],
                     );
                 }
@@ -317,6 +323,7 @@ impl Ctx<'_> {
                         ("reservationId", p.get("reservationId").cloned()),
                         ("subjectFiles", item.get("subjectFiles").cloned()),
                         ("subjectRoot", item.get("subjectRoot").cloned()),
+                        ("subjectPlan", item.get("subjectPlan").cloned()),
                     ],
                 );
             } else {

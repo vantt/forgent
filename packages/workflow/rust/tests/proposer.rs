@@ -415,6 +415,7 @@ fn a_nested_case_charges_its_parents_frame_and_a_child_that_cannot_open_gives_it
         root.path(),
         &hold,
         Opening {
+            plan: None,
             guide: &guide,
             frame: &frame,
             request: None,

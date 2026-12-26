@@ -1082,6 +1082,7 @@ pub fn advance_workflow_run<H: ProposerHost>(
             legacy: true,
             parent: None,
             inherits: None,
+            plan: None,
             // A playbook binds its worktrees when it admits a writing Unit.
             worktree: None,
         },

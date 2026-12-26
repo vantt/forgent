@@ -1156,6 +1156,81 @@ fn a_conductor_case_opens_with_no_process_binds_its_worktree_and_unbinds_it_on_c
     );
 }
 
+// The wiring of a plan-scoped check: `start --plan` records the plan and the main commit on `case.opened`, and a later
+// start of the same plan takes the passed check over with no `--inherit`, until main changes a file the plan names.
+#[test]
+fn start_with_a_plan_takes_over_the_plan_check_an_earlier_case_passed() {
+    let p = Project::new("wf_plan_check");
+    p.workflow(
+        "plan-fixture",
+        serde_json::json!({
+            "id": "plan-fixture", "kind": "guide", "purpose": "one check per plan",
+            "milestones": [{ "id": "request-received" }, { "id": "plan-validated" }],
+            "activities": [{ "id": "check-plan", "scope": "plan", "entry": ["request-received"], "produces": ["plan-validated"], "effects": "none" }],
+            "decisions": [], "must": [], "closure": ["plan-validated"],
+            "steps": [{ "id": "lifecycle" }],
+        }),
+    );
+    let plan = p.root.join("plans/261226-1900-p");
+    fs::create_dir_all(&plan).unwrap();
+    fs::write(
+        plan.join("plan.md"),
+        "---\nstatus: ready\n---\n# p\n\nChange `README.md`.\n",
+    )
+    .unwrap();
+    git_in(&p.root, &["add", "plans"]);
+    git_in(&p.root, &["commit", "-q", "-m", "plan"]);
+    let start = || {
+        p.fgos(&[
+            "workflow",
+            "start",
+            "plan-fixture",
+            "--plan",
+            "plans/261226-1900-p",
+        ])
+        .data()
+    };
+    let first = start();
+    let id = first["caseId"].as_str().unwrap().to_string();
+    assert_eq!(
+        first["case"]["milestones"]["plan-validated"]["state"],
+        "unreached"
+    );
+    // The check passes: its settle, as the case port writes it.
+    fgos_workflow::digests::install_authored_content(
+        fgos_work_item::render::artifact::authored_content,
+    );
+    let digest = fgos_workflow::digests::plan_content_digest(&p.root, "261226-1900-p").unwrap();
+    let ledger = p.runs_dir().join(&id).join("events.jsonl");
+    let mut text = fs::read_to_string(&ledger).unwrap();
+    let next = text.lines().count() as u64 + 1;
+    for (i, (kind, payload)) in [
+        ("reservation", serde_json::json!({ "reservationId": "r1", "activity": "check-plan", "writes": [], "counters": { "dispatches": 1, "mutatingDispatches": 0 } })),
+        ("settle", serde_json::json!({ "reservationId": "r1", "activity": "check-plan", "outcome": "pass", "receipts": [], "seatLaunchesUsed": 1, "blind": false,
+            "achieved": [{ "milestone": "plan-validated", "subjectDigest": digest, "subjectPlan": "261226-1900-p" }] })),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let line = serde_json::json!({ "seq": next + i as u64, "ts": "2026-12-26T00:00:00.000Z", "type": kind, "payload": payload });
+        text.push_str(&format!("{line}\n"));
+    }
+    fs::write(&ledger, text).unwrap();
+
+    let second = start();
+    let milestone = &second["case"]["milestones"]["plan-validated"];
+    assert_eq!(milestone["state"], "achieved", "{second}");
+    assert_eq!(milestone["inherited"]["fromCase"], id.as_str(), "{second}");
+
+    fs::write(p.root.join("README.md"), "# moved\n").unwrap();
+    git_in(&p.root, &["commit", "-q", "-am", "main moves a named file"]);
+    let third = start();
+    assert_eq!(
+        third["case"]["milestones"]["plan-validated"]["state"], "unreached",
+        "{third}"
+    );
+}
+
 // From case-verbs.test.mjs "close: refused while a consent gate is parked".
 #[test]
 fn close_is_refused_while_a_consent_gate_is_parked() {

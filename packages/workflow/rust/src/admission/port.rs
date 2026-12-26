@@ -33,7 +33,9 @@ use crate::bindings::{
     bind_worktree, bindings_dir, ensure_bindings_sentinel, read_binding, BindingRead, Bound,
     SENTINEL_NAME,
 };
+use crate::digests::plan_content_digest;
 use crate::digests::{digest_subject, digest_unit_run_reports, Subject};
+use crate::inherit::PLAN_SCOPE;
 use crate::ledger::write::append_event;
 use crate::ledger::{self, event_type, payload, LedgerError};
 use crate::lock::{try_acquire_advance, AdvanceHold};
@@ -466,6 +468,7 @@ fn proposed_achievements(
     projection: &Value,
     reservation: &Value,
     result: &Value,
+    case_plan: Option<&str>,
 ) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
     let unit_run_id = result
         .get("unitRunId")
@@ -538,10 +541,35 @@ fn proposed_achievements(
         let digest = digest_subject(&Subject::Files(vec![relative.clone()]), &root)?;
         Some((relative, root, digest))
     });
+    // A check scoped to the plan is kept for the plan's authored content, so a later case of the plan can take it.
+    let plan_scoped = items(guide.get("activities")).iter().any(|a| {
+        a.get("id") == reservation.get("activity")
+            && a.get("scope").and_then(Value::as_str) == Some(PLAN_SCOPE)
+    });
+    let scoped_plan = plan_scoped
+        .then(|| {
+            let dir = case_plan.map(str::to_string).or_else(|| {
+                let id = unit_run_id.as_str().filter(|id| !id.is_empty())?;
+                Some(unit_plan_at(&ledger::fgos_dir(main_root), id)?.dir)
+            })?;
+            // A Unit record names `plans/<name>`; the milestone keeps the name.
+            let dir = dir.strip_prefix("plans/").unwrap_or(&dir).to_string();
+            let root = settle_root(main_root, reservation, &unit_run_id);
+            let digest = plan_content_digest(&root, &dir)?;
+            Some((dir, root, digest))
+        })
+        .flatten();
     let (mut achieved, mut refused, mut receipts) = (Vec::new(), Vec::new(), Vec::new());
     for milestone in produces {
         let id = js::text(Some(&milestone));
         let delivery = is_delivery_milestone(guide, &id);
+        if let (false, Some((dir, root, digest))) = (delivery, &scoped_plan) {
+            achieved.push(json!({
+                "milestone": milestone, "subjectDigest": digest,
+                "subjectPlan": dir, "subjectRoot": root.to_string_lossy(),
+            }));
+            continue;
+        }
         if let (false, Some((relative, root, digest))) = (delivery, &pinned_plan) {
             achieved.push(json!({
                 "milestone": milestone, "subjectDigest": digest,
@@ -1069,8 +1097,16 @@ impl<H: AdmissionHost> CaseAdmission for CasePort<H> {
         let state = ledger::project_workflow_state(&events);
         let guide = guide_of_events(&events);
         let projection = project_case(&events, &CurrentDigests::new(), &state, &guide);
-        let (achieved, refused, receipts) =
-            proposed_achievements(root, &projection, &reservation, result);
+        let (achieved, refused, receipts) = proposed_achievements(
+            root,
+            &projection,
+            &reservation,
+            result,
+            events
+                .iter()
+                .find(|e| event_type(e) == "case.opened")
+                .and_then(|e| payload(e).get("plan")?.get("dir")?.as_str()),
+        );
         let mut settle = settle_record(&reservation, result, json!(achieved), json!(receipts));
         if !refused.is_empty() {
             settle["refused"] = json!(refused);

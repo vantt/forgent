@@ -901,3 +901,90 @@ fn an_activity_s_persona_and_the_review_activity_s_persona_are_read_from_the_pin
         Some(json!({ "checkerPersona": "critic", "seatPersonas": { "red-team": "breaker" } }))
     );
 }
+
+/// A check scoped to the plan is made once: a later case of the same plan, open source and other worktree included,
+/// takes the milestone over while the plan says what was checked (the status and phase table the work-item door writes
+/// apart) and main changed no file the plan names.
+#[test]
+fn a_plan_scoped_check_is_taken_over_until_the_plan_or_a_file_it_names_moves() {
+    // The host installs the reading of the door that writes plans; here the two lines it would write are dropped.
+    fgos_workflow::digests::install_authored_content(|text| {
+        text.lines()
+            .filter(|l| !l.starts_with("status:") && !l.starts_with("| 1 |"))
+            .collect()
+    });
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let plan = |worktree: &Path, status: &str, phase: &str, scope: &str| {
+        let dir = worktree.join("plans/261217-0000-p");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("plan.md"),
+            format!(
+                "---\nstatus: {status}\n---\n# p\n\n{scope} `src/a.rs` and `packages/b/`.\n\n\
+                 | id | status |\n|---|---|\n| 1 | {phase} |\n"
+            ),
+        )
+        .unwrap();
+    };
+    let guide = json!({
+        "id": "t/deliver", "kind": "guide",
+        "milestones": [{ "id": "request-received" }, { "id": "plan-validated" }],
+        "activities": [{ "id": "check-plan", "proof": "plan-check", "scope": "plan",
+            "entry": ["request-received"], "produces": ["plan-validated"], "effects": "none" }],
+        "decisions": [], "must": [], "closure": []
+    });
+    write_case_with(root, "wf-first", "guide", guide.clone());
+    let ledger = root.join(".fgos/workflow-runs/wf-first/events.jsonl");
+    let text = std::fs::read_to_string(&ledger).unwrap().replace(
+        "\"requestDigest\"",
+        "\"guide\":{\"id\":\"t/deliver\"},\"plan\":{\"dir\":\"261217-0000-p\",\"mainCommit\":\"c1\"},\"requestDigest\"",
+    );
+    std::fs::write(&ledger, text).unwrap();
+    let first = tempfile::tempdir().unwrap();
+    plan(first.path(), "ready", "todo", "Change");
+    // A Unit record names its plan `plans/<name>`.
+    write_unit_plan(root, "ur-c", "plans/261217-0000-p", first.path());
+    let port = CasePort::new(root, Machine::default());
+    let check = admit_reservation(&port, "wf-first", "check-plan", "u1", first.path());
+    let claim = json!({ "agentClaim": { "planCheck": {
+        "stillNeeded": "evidence:row-open", "stillTrue": "verify:paths-read" } } });
+    port.settle(&check, &verdict_settle("wf-first", "ur-c", claim))
+        .unwrap();
+    let settled = last_settle(root, "wf-first");
+    assert_eq!(
+        settled["achieved"][0]["subjectPlan"], "261217-0000-p",
+        "{settled}"
+    );
+
+    let second = tempfile::tempdir().unwrap();
+    let take = |changed: Option<Vec<&str>>| {
+        let changed: Option<Vec<String>> =
+            changed.map(|c| c.into_iter().map(str::to_string).collect());
+        fgos_workflow::inherit::find_plan_inherit(
+            root,
+            &guide,
+            "261217-0000-p",
+            second.path(),
+            &|since| {
+                assert_eq!(
+                    since, "c1",
+                    "main is compared from the checked case's commit"
+                );
+                changed.clone()
+            },
+        )
+    };
+    // The door's writes are not a change of the plan.
+    plan(second.path(), "in-progress", "done", "Change");
+    let found = take(Some(vec!["docs/other.md", "plans/261217-0000-p/plan.md"])).unwrap();
+    assert_eq!(found["fromCase"], "wf-first");
+    assert_eq!(found["milestones"][0]["milestone"], "plan-validated");
+    assert_eq!(found["milestones"][0]["checkedCommit"], "c1");
+    // A named file, a file under a named directory, or history that cannot be read asks for a new check.
+    for changed in [Some(vec!["src/a.rs"]), Some(vec!["packages/b/x.rs"]), None] {
+        assert_eq!(take(changed.clone()), None, "{changed:?}");
+    }
+    plan(second.path(), "ready", "todo", "Rewrite");
+    assert_eq!(take(Some(vec![])), None, "the plan's content changed");
+}
