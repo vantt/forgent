@@ -20,6 +20,6 @@ export function fixture() {
   const options = { stateRoot: state, repoPath: repo, trustedMain: repo, writer: 'fixture' };
   const ports = [];
   const port = () => { const p = createGitPort('Land', options, loader); ports.push(p); return p; };
-  return { temp, repo, git, port, options, loader, request: { source, target, destination: 'refs/heads/trunk', message: 'consumer land', squash: false, footprint: [], subtree: null, files: [] }, close() { for (const p of ports) p.close(); fs.rmSync(temp, { recursive: true, force: true }); } };
+  return { temp, repo, git, port, options, loader, request: { source, target, destination: 'refs/heads/trunk', message: 'consumer land', squash: false, footprint: [], subtree: null }, close() { for (const p of ports) p.close(); fs.rmSync(temp, { recursive: true, force: true }); } };
 }
 export function evidence(candidate) { return { source: candidate.source, target: candidate.target, candidate: candidate.candidate, treeDigest: candidate.treeDigest, evidenceDigest: 'consumer-verification-record' }; }

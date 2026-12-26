@@ -585,6 +585,9 @@
                               ],
                               "pattern": "^refs/heads/",
                               "description": "Recorded symbolic HEAD at admission; absent legacy records cannot prove the recovery branch."
+                            },
+                            "files": {
+                              "$ref": "#/$defs/recordedFiles"
                             }
                           },
                           "required": [
@@ -1630,8 +1633,26 @@
           ]
         },
         "files": {
-          "type": "array",
-          "items": {
+          "$ref": "#/$defs/recordedFiles"
+        }
+      },
+      "required": [
+        "source",
+        "target",
+        "destination",
+        "message",
+        "squash",
+        "footprint",
+        "subtree",
+        "files"
+      ]
+    },
+    "recordedFiles": {
+      "type": "array",
+      "description": "Declared files earlier releases recorded, with their content or with its blob id (null declares an absence). Read only: new Land records carry an empty list and new Sync records omit it.",
+      "items": {
+        "oneOf": [
+          {
             "type": "object",
             "additionalProperties": false,
             "properties": {
@@ -1655,19 +1676,30 @@
               "path",
               "bytes"
             ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "blob": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+              }
+            },
+            "required": [
+              "path",
+              "blob"
+            ]
           }
-        }
-      },
-      "required": [
-        "source",
-        "target",
-        "destination",
-        "message",
-        "squash",
-        "footprint",
-        "subtree",
-        "files"
-      ]
+        ]
+      }
     },
     "landCandidate": {
       "type": "object",
