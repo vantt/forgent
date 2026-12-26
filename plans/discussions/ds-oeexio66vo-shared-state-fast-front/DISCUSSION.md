@@ -197,7 +197,8 @@ chạy tay 3 lần.
 | Phần | Ứng viên | Kết luận | Căn cứ |
 |---|---|---|---|
 | Lưu trên máy | SQLite, chế độ WAL | **đề xuất dùng** | nhiều tiến trình cùng máy được hỗ trợ; `synchronous=FULL` giữ chắc từng lần ghi ([sqlite.org/wal.html](https://www.sqlite.org/wal.html)). Repo đã có `rusqlite` 0.41.1, kèm SQLite 3.54.1, sau bản vá lỗi WAL-reset (3.51.3) |
-| Lưu trên máy | redb, LMDB, fjall | không chọn | số đo của tác giả redb: nhanh hơn SQLite nhiều lần ở ghi lẻ ([redb](https://docs.rs/crate/redb/4.6.0)); nhưng SQLite đã dư so với tiêu chí 1, và không thêm phụ thuộc |
+| Lưu trên máy | redb | chưa chọn; xem lại khi phần nhiều tiến trình đã chạy ổn lâu hơn | nhanh hơn SQLite nhiều lần theo số của tác giả ([redb](https://docs.rs/crate/redb/4.6.0)); nhưng mở từ nhiều tiến trình mới có từ 4.3.0 (2026-09-14, thử nghiệm), đổi cách khoá ở 4.5 và 5.0, còn vá lỗi trong tháng 11 ([changelog](https://raw.githubusercontent.com/cberner/redb/master/CHANGELOG.md)) |
+| Lưu trên máy | LMDB | phương án thứ hai | đọc nhanh nhất, nhiều tiến trình đã lâu năm; phải đặt trước cỡ file và tự lo tiến trình đọc chết ([lmdb.h](https://raw.githubusercontent.com/LMDB/lmdb/mdb.master/libraries/liblmdb/lmdb.h)) |
 | Đồng bộ | Corrosion (Fly.io) | không hợp | tiến trình riêng, dựng cho mạng lớn; dùng cr-sqlite gộp theo cột, còn kho là sổ chỉ ghi thêm ([repo](https://github.com/superfly/corrosion), [bài học](https://fly.io/blog/corrosion)) |
 | Đồng bộ | p2panda-sync | gần nhất, chưa dùng được | đồng bộ sổ chỉ ghi thêm, nhưng tự ghi "APIs are not yet considered stable for production use" ([repo](https://github.com/p2panda/p2panda)) |
 | Đồng bộ | iroh-docs | không hợp | kho khoá và giá trị, kéo theo mạng iroh cạnh `quinn` đang dùng ([repo](https://github.com/n0-computer/iroh-docs)) |
@@ -212,6 +213,7 @@ chạy tay 3 lần.
 | Ghi sự kiện và trạng thái trong một lần, p50 / p95 | 8,2 / 10,0 ms | 7,6 / 9,7 ms |
 
 - Tám tiến trình cùng ghi, 1.200 lần: đủ cả 1.200, kiểm toàn vẹn đạt, p95 21 ms, nhưng lần chờ lâu nhất 4,2 giây: SQLite không xếp hàng công bằng. Cần khoá xếp hàng ở ngoài hoặc cách chờ khác.
+- Đo tách (vòng 44, 300 lần mỗi loại, hai lượt): ghi file trần rồi xả đĩa p50 8,1 ms; SQLite FULL 8,8-8,9 ms; SQLite không xả đĩa 0,01-0,02 ms. Hơn 90% thời gian ghi là ổ đĩa, nên đổi thư viện không làm một lần ghi chắc nhanh hơn đáng kể.
 - Chưa đo: dữ liệu thật, code Rust, macOS, Windows, tắt điện đột ngột. Phép đo không gồm kiểm git, khởi động lệnh và luật tính trạng thái.
 - Đề xuất: SQLite giữ cả sự kiện lẫn trạng thái, ghi trong cùng một giao dịch, nên trạng thái không lệch sự kiện. Phần lưu trên máy cũng là một cửa; git vẫn nhận JSONL như nay. Đồng bộ vẫn tự viết trên `quinn`. Đổi này chạm tên luật
   L3 ("truth ở JSONL, db là view"), cần owner duyệt.
@@ -454,6 +456,7 @@ lần đổi.
   cần ghi bền chỉ cần ghi lên máy." Shaper: chốt D4; đổi "có lên git không" thành ba điều khai độc lập, định nghĩa cửa ghi bền, thêm tiêu chí 14, rút Q10, hỏi duyệt lại bằng Q11.
 - 2026-12-26 (vòng 43) — Owner: "khoan, có nên research công nghệ hoặc lib đặc biệt nào có thể dùng ngay để đạt hiệu năng cao nhất (chúng ta mới viết không chắc tốt và ổn định bằng)." Shaper tra và đo thử: đề xuất SQLite cho phần lưu
   trên máy, Stateright để kiểm đồng bộ; không thấy thư viện đồng bộ nào vừa hợp vừa ổn định. Khác vòng 7: lúc đó SQLite bị rút với vai một view thêm vào, nay là phần lưu chính.
+- 2026-12-26 (vòng 44) — Owner: "tại sao đề xướng redb và lmdb mà loại?" Shaper: lý do vòng 43 quá sơ. Đo tách phần ổ đĩa và đọc changelog redb; giữ đề xuất SQLite, xếp LMDB thứ hai, redb xem lại sau.
 
 ## 6. Thiết kế đã chốt {#design}
 
