@@ -220,6 +220,30 @@ fn gate_event(rows: &mut dyn Rows, envelope: &Envelope) -> Result<(), Error> {
     Ok(())
 }
 
+/// The fold holding the documentation events of a ledger, in its order.
+pub const DOCUMENTATION_FOLD: &str = "documentation";
+
+/// The documentation registry is judged against the work items as it is folded, so what is kept is the events it
+/// folds and no other: a read takes those and not the whole ledger they are in.
+fn documentation(rows: &mut dyn Rows, envelope: &Envelope) -> Result<(), Error> {
+    let kind = envelope.event_type.as_str();
+    if !(kind.starts_with("doc.")
+        || kind.starts_with("topic.")
+        || kind == "capture.handoff"
+        || kind == "work.add"
+        || kind == "work.outcome")
+    {
+        return Ok(());
+    }
+    let next = next_order(rows)?;
+    rows.put(Row {
+        key: format!("e:{next:012}"),
+        value: serde_json::to_value(envelope).map_err(broken)?,
+        fields: Default::default(),
+    });
+    Ok(())
+}
+
 /// Every rule, one per declared fold.
 pub fn rules() -> Result<Vec<Box<dyn FoldRule>>, Error> {
     let rule = |ledger: &str, name, apply| -> Result<Box<dyn FoldRule>, Error> {
@@ -229,9 +253,13 @@ pub fn rules() -> Result<Vec<Box<dyn FoldRule>>, Error> {
             apply,
         }))
     };
-    Ok(vec![
+    let mut rules = vec![
         rule("project:work-item", WORK_ITEM_FOLD, work_item)?,
         rule(fgos_questions::record::STREAM, QUESTIONS_FOLD, question)?,
         rule(gate::STREAM, GATE_FOLD, gate_event)?,
-    ])
+        rule("project", DOCUMENTATION_FOLD, documentation)?,
+        rule("project:documentation", DOCUMENTATION_FOLD, documentation)?,
+    ];
+    rules.extend(fgos_choice_event_log::rules()?);
+    Ok(rules)
 }

@@ -6,7 +6,7 @@ pub mod kept_rules;
 
 use fgos_git::{GitDriver, RepoHandle};
 use fgos_store_core::{
-    declaration::Declarations, error::Error, ports::ledger::Ledger, state::Query,
+    declaration::Declarations, error::Error, ports::ledger::Ledger, split::Split, state::Query,
 };
 use fgos_store_open::{
     convert, open_failure, store_status, CloneLedger, Conversion, Layout, OpenError, OpenStore,
@@ -17,6 +17,7 @@ use std::path::Path;
 
 /// The declaration documents, each kept by the component whose events it declares.
 const DECLARATIONS: &[&str] = &[
+    include_str!("../../../../packages/documentation/contracts/event-streams.v1.json"),
     include_str!("../../../../packages/work-state/contracts/event-streams.v1.json"),
     include_str!("../../../../packages/identity/contracts/identity-event-streams.v1.json"),
     include_str!("../../../../packages/choice/contracts/event-streams.v1.json"),
@@ -88,6 +89,11 @@ pub fn clone_at(dir: &Path) -> Result<Option<StoreClone>, String> {
 /// One ledger of the clone `dir` is in, written as `writer`; `None` outside a repository.
 pub fn ledger(dir: &Path, name: &str, writer: &str) -> Result<Option<CloneLedger>, Error> {
     CloneLedger::open(dir, None, setup, name, writer).map_err(open_failure)
+}
+
+/// The ledger `new` of a component, read as one with `project`, where older releases wrote its events.
+pub fn split_ledger(dir: &Path, new: &str, writer: &str) -> Result<Option<Split>, Error> {
+    fgos_store_open::split_ledger(dir, None, setup, "project", new, writer).map_err(open_failure)
 }
 
 /// The store of the clone `dir` is in, for a verb that reads it: nothing is written.
