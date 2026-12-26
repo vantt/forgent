@@ -515,6 +515,10 @@ pub trait Sleepers {
     fn activity(&self, role: &str) -> crate::wake::Activity;
     fn idle_secs(&self, role: &str, now: i64) -> Option<i64>;
     fn sleep(&self, order: &SleepOrder) -> Result<(), String>;
+    /// Whether an idle head may be retired now (slept or rotated). Asked last, of a head otherwise due.
+    fn may_retire(&self, _role: &str) -> bool {
+        true
+    }
 }
 
 /// The persona of a `head:<persona>-<name>` role.
@@ -559,6 +563,9 @@ pub fn sleep_orders(
                 .idle_secs(role, now)
                 .is_some_and(|idle| idle >= limit)
         {
+            continue;
+        }
+        if !sleepers.may_retire(role) {
             continue;
         }
         let earliest = inputs
@@ -634,6 +641,7 @@ pub fn release_orders(
         .filter(|role| releases.started_on(role).as_deref() != Some(active.as_str()))
         .filter(|role| releases.ordered(role).as_deref() != Some(active.as_str()))
         .filter(|role| sleepers.activity(role) == crate::wake::Activity::Idle)
+        .filter(|role| sleepers.may_retire(role))
         .map(|role| ReleaseOrder {
             role: role.clone(),
             activation: active.clone(),

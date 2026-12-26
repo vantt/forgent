@@ -20,15 +20,17 @@ pub struct HandoffContributor {
 }
 
 impl Contributor for HandoffContributor {
-    /// The latest handoff, bounded as a session start shows it, for a start whose lifecycle is a rotation; nothing for
-    /// any other start or a lineage with no handoff. An unreadable lineage fails, and the start goes on without it.
+    /// The latest handoff, bounded as a session start shows it, for a start whose lifecycle is a rotation; for any
+    /// other start the kept talk of the lineage, when it has one. An unreadable lineage fails, and the start goes on without it.
     fn contribute(
         &self,
         facts: &BTreeMap<String, String>,
         _timeout: Duration,
     ) -> Result<Option<String>, ContributorError> {
+        // A head opened again with no rotation waiting still hears where its talk stood.
         if facts.get("agentLifecycle").map(String::as_str) != Some("rotate") {
-            return Ok(None);
+            return Ok(super::conversation::kept(&self.lineage)
+                .map(|talk| super::conversation::render(&talk)));
         }
         match read_latest(&self.lineage) {
             Ok(Some(latest)) => Ok(Some(session_start_context(
