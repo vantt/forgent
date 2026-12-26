@@ -411,6 +411,9 @@ lần đổi.
 - 2026-12-26 (vòng 35) — Owner: "có vẻ đang nói về 2 loại danh tính?" Shaper: đúng, vòng 34 đã trộn nơi gửi với người gửi. Rút đề xuất đặt mã phiên trên gói; sự kiện của kho đã mang mã bản clone (`origin`). Sửa Q9.
 - 2026-12-26 (vòng 36) — Owner: "chỉ có 1 component danh tính quản xuyên suốt; hay có 2 sổ, 1 sổ ít thông tin nắm định danh xuyên máy, xuyên clone; sổ khác chỉ giữ danh tính trên 1 clone?" Shaper: một component,
   hai sổ; ranh giới là trong một máy và giữa các máy, không phải theo clone. Sổ chung là phần trích của sổ máy. Mã bản clone do kho tự sinh (`store_id`), lệch với luật 3 ở §4 của spec Identity; đề xuất giữ như code.
+- 2026-12-26 (vòng 37) — Owner: "đồng ý một component Identity. Mà 2 sổ thì hơi cấn. Sổ chung giữa các máy là sao? mà sổ chung giữa các máy mà phạm vi lại là các máy có cùng project?" Shaper: đúng là cấn. Phạm vi project
+  chỉ vì kho nay gắn với bản clone, không có sổ cấp máy (spec Identity §5), trái luật 2 của chính spec đó. Rút "hai sổ"; đề xuất một sổ danh tính cho cả cụm, mỗi máy chỉ ghi phần của mình, các máy đồng bộ phần đó cho nhau, không qua
+  project. Làm ở việc riêng của Identity; việc này chỉ cần kho mở được ở cấp máy (§6 phần 10). Chờ owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
