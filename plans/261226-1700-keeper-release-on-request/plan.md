@@ -47,6 +47,23 @@ Nobody keeps a session alive for a release. A release starts only when asked, an
 
 - Removing the head's `release run` door: it stays for the rollback and for an irreversible recipe.
 
+## Authority map
+
+| New thing | Model row | Note |
+|---|---|---|
+| event kinds `release-requested`, `release-failed` | `supervision` | the existing queue and raise door |
+| scheduler row `release` and verb `keeper release` | `supervision` | runs the release rule that `session-host` and `run-supervisor` already own |
+
+## Phases
+
+| id | title | depends-on | footprint | wave | status |
+|---|---|---|---|---|---|
+| 1 | [Release on request](phase-01-release-on-request.md) | - | `packages/**`, `apps/fgos/**` | 1 | draft |
+
+## Owner questions
+
+None.
+
 ## Unattended run
 
 ### Host steps
