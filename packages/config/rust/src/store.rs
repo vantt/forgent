@@ -2,7 +2,7 @@
 //! what a refused config file means for the Store's triggers. Every reader of these keys asks here; none
 //! re-reads a key or re-applies a minimum.
 use serde_json::Value;
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use crate::detect::NoDetectors;
 use crate::machine::{context, global_dir};
@@ -18,6 +18,28 @@ pub struct StoreConfig {
     pub seal_coalesce_sec: u64,
     /// Seconds between syncs with the remote; 0 turns the timer off.
     pub sync_interval_sec: u64,
+    /// Seconds between comparisons with the linked machines.
+    pub compare_interval_sec: u64,
+    /// Whether the pace of pushes follows the copies other machines hold.
+    pub pace_by_copies: bool,
+    /// The sync interval while no other machine holds a copy.
+    pub alone_interval_sec: u64,
+    /// The sync interval while a link is down.
+    pub link_down_interval_sec: u64,
+    /// How long a link is down before that interval applies.
+    pub link_down_after_sec: u64,
+    pub retention_days: u64,
+    /// The project's own durable place and retention, by ledger id.
+    pub ledgers: BTreeMap<String, LedgerOverride>,
+}
+
+/// One entry of `store.ledgers`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LedgerOverride {
+    /// Whether git is the ledger's durable place.
+    pub durable_git: bool,
+    /// Days its events are kept; `None` is forever.
+    pub keep_days: Option<u32>,
 }
 
 /// A value of the section that breaks its rule; `name` is the dotted key (`seal.intervalSec`).
@@ -63,6 +85,44 @@ fn invalid(name: &str) -> Invalid {
     Invalid(name.into())
 }
 
+/// The entries of `ledgers`: each gives both keys, and a ledger with a durable place is kept forever.
+fn ledgers(value: Option<&Value>) -> Result<BTreeMap<String, LedgerOverride>, Invalid> {
+    let Some(value) = value else {
+        return Ok(BTreeMap::new());
+    };
+    let entries = value.as_object().ok_or_else(|| invalid("ledgers"))?;
+    let mut out = BTreeMap::new();
+    for (name, entry) in entries {
+        let bad = || Invalid(format!("ledgers.{name}"));
+        let durable_git = match entry["durable"].as_str() {
+            Some("git") => true,
+            Some("none") => false,
+            _ => return Err(bad()),
+        };
+        let keep = &entry["keep"];
+        let keep_days = if keep == "forever" {
+            None
+        } else {
+            let days = keep
+                .as_u64()
+                .and_then(|days| u32::try_from(days).ok())
+                .filter(|days| *days > 0);
+            Some(days.ok_or_else(bad)?)
+        };
+        if durable_git && keep_days.is_some() {
+            return Err(bad());
+        }
+        out.insert(
+            name.clone(),
+            LedgerOverride {
+                durable_git,
+                keep_days,
+            },
+        );
+    }
+    Ok(out)
+}
+
 /// The integer keys `keys` (`(key, minimum)`) of one sub-section: absent is empty, anything else that is no object breaks
 /// the rule; each value is the section's, else the standard's, a whole number from its minimum to the safe-integer bound.
 fn numbers<const N: usize>(
@@ -93,7 +153,7 @@ fn numbers<const N: usize>(
 
 impl StoreConfig {
     /// The section value `section` (`None` when the key is absent) over the bundled standard: a key left unset
-    /// takes the standard's value. Keys are checked in the order seal, sync, rebuild, remote.
+    /// takes the standard's value. Keys are checked in the order seal, compare, sync, retention, ledgers, remote.
     pub fn from_section(section: Option<&Value>, ctx: &Context) -> Result<Self, Invalid> {
         let standard = ctx.standard.value().get("store").unwrap_or(&Value::Null);
         let empty = Value::Object(Default::default());
@@ -108,7 +168,26 @@ impl StoreConfig {
             "seal",
             [("intervalSec", 1), ("coalesceSec", 1)],
         )?;
+        let [compare_interval_sec] = numbers(input, standard, "compare", [("intervalSec", 1)])?;
         let [sync_interval_sec] = numbers(input, standard, "sync", [("intervalSec", 0)])?;
+        let [alone_interval_sec, link_down_interval_sec, link_down_after_sec] = numbers(
+            input,
+            standard,
+            "sync",
+            [
+                ("aloneIntervalSec", 1),
+                ("linkDownIntervalSec", 1),
+                ("linkDownAfterSec", 1),
+            ],
+        )?;
+        let pace_by_copies = input
+            .get("sync")
+            .and_then(|sync| sync.get("paceByCopies"))
+            .unwrap_or(&standard["sync"]["paceByCopies"])
+            .as_bool()
+            .ok_or_else(|| invalid("sync.paceByCopies"))?;
+        let [retention_days] = numbers(input, standard, "retention", [("days", 1)])?;
+        let ledgers = ledgers(input.get("ledgers"))?;
         let remote = match input.get("remote").unwrap_or(&standard["remote"]) {
             Value::String(remote) if !remote.is_empty() => remote.clone(),
             _ => return Err(invalid("remote")),
@@ -118,6 +197,13 @@ impl StoreConfig {
             seal_interval_sec,
             seal_coalesce_sec,
             sync_interval_sec,
+            compare_interval_sec,
+            pace_by_copies,
+            alone_interval_sec,
+            link_down_interval_sec,
+            link_down_after_sec,
+            retention_days,
+            ledgers,
         };
         Ok(config)
     }
