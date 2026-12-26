@@ -282,6 +282,13 @@ fn a_next_entry_may_move_and_a_running_or_paused_one_never_does() {
             status,
         ));
     }
+    // The paused one still waits, so it is not told to resume.
+    s.ledger.waits.push(ledger::Wait {
+        wait: "w".into(),
+        item: "b".into(),
+        on: "elsewhere".into(),
+        condition: ledger::Condition::Released,
+    });
     let d = run(&s);
     let [Body::Directed(moved)] = d.bodies.as_slice() else {
         panic!("one move: {:?}", d.bodies)

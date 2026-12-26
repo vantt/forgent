@@ -4,7 +4,8 @@
 //!
 //! [`decide`] is the whole rule: what is not allowed is filtered out with a named reason ([`Reason`]), the item
 //! policy orders what is left, the limits of the resources and the machine policy place it, and the difference with
-//! the ledger's `next` entries is what gets written.
+//! the ledger's `next` entries is what gets written. A started entry is only ever told to pause or to resume, by the
+//! rules of [`waits`].
 
 mod assign;
 pub mod holds;
@@ -12,6 +13,7 @@ mod limits;
 pub mod policy;
 pub mod ports;
 pub mod snapshot;
+pub mod waits;
 
 pub use assign::{decide, digest, PLACE_REQUEST_SECS};
 
