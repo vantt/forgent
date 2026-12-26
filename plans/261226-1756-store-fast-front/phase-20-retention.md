@@ -22,7 +22,7 @@ The phase's footprint in `plan.md`.
 7. Run pruning from the store's normal path, bounded per run.
 
 ## Verify
-`cargo test -p fgos-store -p fgos-supervision` with the mailbox crates. Pass: `catch_up` with three clones whose floors differ, a
+`cargo test -p fgos-store-open -p fgos-supervision` with the mailbox crates. Pass: `catch_up` with three clones whose floors differ, a
 clone away 40 days on a driven clock, and a deleted SQLite file; kept state equals the fold from the floor; killing the
 process during pruning loses nothing above the floor.
 

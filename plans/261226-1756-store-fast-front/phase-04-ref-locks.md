@@ -9,7 +9,8 @@ Capability: `code:implement`. Decisions: X1, criterion 6, D2 (claims stay on ori
   `docs/platform/git/spec.md` sections 9 to 11 (lock ranks, publication supersession).
 
 ## Files
-`packages/git/**`, `packages/holder-lock/**`, `apps/fgos/src/wiring/{backlog_door,mailbox_body,presence}.rs`,
+`packages/git/**`, `packages/holder-lock/**`, `packages/store/rust/store/**` (it calls the port: `seal`, `sync`, `refspec`),
+`apps/fgos/src/wiring/{backlog_door,mailbox_body,presence}.rs`, `apps/fgos/src/wiring/doctor/git.rs`, `apps/fgos/src/main.rs`,
 `apps/fgos/tests/{backlog_door,mailbox_routes}.rs` (the latter holds `event-seal` to block a mail body), `packages/execution/node-addon/**`.
 
 ## Steps
@@ -18,7 +19,7 @@ Capability: `code:implement`. Decisions: X1, criterion 6, D2 (claims stay on ori
 2. Add the registry rows `claim-ref`, `presence-ref`, `mail-body-ref`, all at rank 59: above `event-seal` (58), below `state`
    (60). The lock component refuses an equal rank, so 59 allows `event-seal` and then one of them, and never two of them.
 3. Replace the ref names inside `packages/git` by a table of ref families (prefix, lock, fetch mapping) that each owner
-   declares and the host hands in (G1). The port takes the lock its family names and refuses any other pairing. The recovery log binds an operation to that lock name.
+   declares and the host hands in (G1), also in `remote.rs:12-28` and `wal.rs:1410`. The port takes the lock its family names and refuses any other pairing. The recovery log binds an operation to that lock name.
 4. The recovery log binds each operation to the lock's name and path, and admission checks every kept chain of the ref, also
    finished ones (`publication.rs`, `admit_pending`). So accept the old binding for the three classes: look for an
    old chain before taking the new lock, since 58 cannot follow 59; finish an unfinished chain while holding `event-seal` and

@@ -25,6 +25,7 @@ Read by searching `packages/event-store/rust/src` and every user of the crate on
 | L3 | The project's secret configuration is looked up inside append | `append.rs:221-265`, `fgos_config::secrets_seam` | the host builds the masker; the core requires one | 3, 10 |
 | L4 | A path inside the project, `.fgos/cache`, for the store's own cache | `clone.rs:80-88` | gone with the cache | 12 |
 | L5 | Old porting events named in export and import | `export.rs:157`, `legacy_import.rs:86` | the legacy door | 7 |
+| L6 | The store's errors name `fgos doctor --fix` and doctor rows | `locks.rs:169`, `refspec.rs:8-12`, `identity.rs:235` | the store names the condition; the host adds the way out, from one place | 3, 10 |
 
 ## The store's work done by its users
 
@@ -35,8 +36,10 @@ Read by searching `packages/event-store/rust/src` and every user of the crate on
 | Y2 | The caller chooses where the cache lives | `identity_log.rs`, `clone.rs` | gone | 12 |
 | Y3 | Every command folds from zero | `Door::view`, `Queue::fold`, questions, `KeeperHistory` | kept state; the component gives only its rule | 13 to 15 |
 | M1 | Four different judgements of "is what I read complete" | `identity_log.rs:229`, `queue.rs:534-540`, `supervision.rs:4479`, `event_reader.rs:62` | the store says what is missing; the component only decides what to do about it | 9 to 11 |
-| M2 | Five retry loops around "the store moved" | `score.rs`, `choice/event-log`, `queue.rs:482`, `knowledge.rs:288`, `supervision.rs:4538` | the conditional write | 11, 13, 15 |
+| M2 | Five retry loops around "the store moved" | `score.rs`, `choice/event-log`, `queue.rs:384`, `knowledge.rs:288`, `supervision.rs:4538` | the conditional write | 11, 13, 15 |
 | M3 | Mail keeps its own position per clone and number to find what is new | `mailbox_ingest.rs:344-395` | the store hands over what is new; mail keeps only its own "held back" reasons | 15 |
+| M5 | Parts of the store borrowed for other work: its pinned remote address, its hash, its platform check, its files | `mailbox_body.rs:115`, `backlog_door.rs:1540`, `questions.rs:187`, `init.rs:248`, `mailbox_hook.rs:320` | address: git; hash: the shared hash crate; platform and state: one answer of the door | 4, 10 |
+| M6 | The knowledge record never checks that what it read is complete | `knowledge.rs:254` | the door always says so | 10 |
 | M4 | The watcher switches on the store's walk cache | `supervision.rs:6346, 6519`, `WalkMemo` | gone with the walk on every read | 11, 12 |
 
 If the allocator of plan `261226-1826` is on main by then, its ledger adapter is one more row of Y1 and M2, and its seat one more
@@ -46,7 +49,7 @@ family of G1.
 
 | # | What | Where today | Goes to | Phase |
 |---|---|---|---|---|
-| G1 | Git's port names the ref families of the store and the mailbox, and one lock for all | `publication.rs:31, 96, 1616`, `repository_config.rs:61` | a table of ref families, prefix, lock and fetch mapping, that each owner declares and the host hands in | 4 |
+| G1 | Git's port names the ref families of the store and the mailbox, and one lock for all | `publication.rs:31, 96, 1616`, `repository_config.rs:61`, `remote.rs:12-28`, `wal.rs:1410` | a table of ref families, prefix, lock and fetch mapping, that each owner declares and the host hands in | 4 |
 
 ## Not a leak, checked
 
@@ -66,5 +69,6 @@ family of G1.
 | `store-open` | entry | putting the adapters into the ports, conversion | rules; anything a component would import |
 
 A component imports `store-core` only and is **handed** an open ledger. Only a program's entry (`apps/fgos`, the coding pack's
-`main.rs`) opens a store. Judged on 2026-12-26 with `fgos coding authority check --plan`: this arrangement gives 0 violations over
+`main.rs`) opens a store. The opening half is a new crate, `packages/store/rust/open`; the old crate stays `infra` until phase 12, because its present
+users would break the rule. Judged on 2026-12-26 with `fgos coding authority check --plan`: this arrangement gives 0 violations over
 13 files; a component that opens the store itself is refused (3 of 3 cases tried).

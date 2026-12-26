@@ -8,7 +8,7 @@ Capability: `code:implement`. Decisions: Y1, Y2, §6.2, §6.8, §6.11, criteria 
   eight stale appends).
 
 ## Files
-`packages/store/rust/store/**`, new modules beside the old ones; callers move in phase 10.
+`packages/store/rust/open/**`, new modules beside the old ones; callers move in phase 10.
 
 ## Steps
 The crate is `store-open`: it wires and converts. A rule that lands here by habit belongs to `core`.
@@ -31,7 +31,7 @@ The crate is `store-open`: it wires and converts. A rule that lands here by habi
 7. Write the example `read-cost`.
 
 ## Verify
-`cargo test -p fgos-store`. Pass: `tests/{kept_state,conditional_write}.rs`; a write refused after `store.json` changed under it;
+`cargo test -p fgos-store-open`. Pass: `tests/{kept_state,conditional_write}.rs`; a write refused after `store.json` changed under it;
 a missing database gives a new clone id and no repeated number.
 
 ## Rollback

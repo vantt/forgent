@@ -12,9 +12,10 @@ The phase's footprint in `plan.md`.
 ## Steps
 1. Check whether anything but tests and scripts calls the store part of the Node addon; if not, delete it with its tests and
    name the Rust test that owns each behaviour.
-2. Delete open segments, rotation, checkpoints and the moved git code. Keep a reader of the old files inside the conversion
+2. Delete the old crate `packages/store/rust/store`: open segments, `promote`, rotation, checkpoints and the moved git code. Keep a reader of the old files inside the conversion
    only. For each deleted test name its successor or the behaviour that is gone; settle the six flaky-test rows this way.
-3. Delete `consumers.v1.json` and the embedding in `build.rs` (L1); `apps/fgos` hands in the owners' files. Add the empty modules
+3. Delete `consumers.v1.json` and the embedding in `build.rs` (L1); the programs hand in the owners' files
+   since phases 10 and 11. Add the empty modules
    phases 16 to 21 fill, so that none of them edits a shared `lib.rs`, and the store's own event type for a lost writer.
 4. Add the architecture checks of criteria 9 and 15: no assembly, no store lock and no SQL on the store's data
    elsewhere, and no component name in `packages/store` (tests aside). SQLite code for other data stays (`packages/execution/engine/src/credentials/sqlite.rs`, the vendored pkm).

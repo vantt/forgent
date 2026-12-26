@@ -12,7 +12,8 @@ Capability: `code:implement`. Decisions: D4, §6.1, §6.7, X2, X4. This phase fi
 `core/config-schema/store.schema.yaml`, `Cargo.toml`, `Cargo.lock`, `test/architecture.test.mjs`.
 
 ## Steps
-1. Declare the four subcomponents, the contract and the three doors of the Authority map, then create the crates `core`, `sqlite`, `git` and `model` with every dependency they will need, so that later phases do not
+1. Declare the four subcomponents, the contract and the three doors of the Authority map, then create the crates `core`, `sqlite`, `git`,
+   `open` and `model` with every dependency they will need, so that later phases do not
    touch `Cargo.toml` or `Cargo.lock`.
 2. Move envelope, canonical hash and order into `core`. Values that came from `config` and `identity` become arguments.
    Callers are not in this phase: `fgos-store` re-exports the old paths with their signatures until phase 12 removes them.
@@ -22,14 +23,16 @@ Capability: `code:implement`. Decisions: D4, §6.1, §6.7, X2, X4. This phase fi
    local writes), sync with other clones, clock and randomness.
 4. Write the form of a declaration, `packages/store/contracts/ledger-declaration.schema.v1.json`. The declaration itself stays in
    its owner's contract file and is handed in by the program that opens the store; the store lists no user and embeds no
-   user's file (L1). A ledger nobody declared here is kept and passed on as `peers`, `git`, `forever`. Per ledger: sync (`peers` or `machine`), durable (`git` or `none`), keep
+   user's file (L1). The store records each declaration it is
+   given. A ledger with no declaration, given or recorded, is kept and passed to other machines but never pushed to git and
+   never pruned, so a program that knows few ledgers cannot push one that left git. Per ledger: sync (`peers` or `machine`), durable (`git` or `none`), keep
    (`forever` or days), and state shape (`ordered` or `mergeable`). Kept state is keyed by
    ledger **and fold name**, each fold with its own fields and rule version, because `project` carries several owners until
    the split is complete. Refuse at
    load: a ledger that is pruned but not `mergeable`, and one that has a durable place and is pruned.
    Starting values, also for a declaration written before this form, are those of today: every ledger `peers`, `git`, `forever`.
-5. Remove the `branch` and `local` scopes and `promote` (X4: no component declares them); history that holds a promote
-   event stays readable. Remove the names `work.` and `decision` from the registry rule (X2); the declaration decides.
+5. Leave the `branch` and `local` scopes and `promote` out of `core` (X4: no component declares them); the old crate keeps them
+   for the Node addon until phase 12. History that holds a promote event stays readable. Remove the names `work.` and `decision` from the registry rule (X2); the declaration decides.
 6. Write one test suite per port as a library function, and an in-memory adapter that passes each.
 7. Add every configuration key of the later phases to `store.yaml` and its schema: compare interval (60 s), git interval with
    a confirmed copy (ships at 300 s, today's pace), without one (120 s), while a link is down (300 s after 120 s down),

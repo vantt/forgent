@@ -17,6 +17,7 @@ The phase's footprint in `plan.md`.
    the store in its core must name the new crates.
 2. Let the questions and human-gate crates depend on `store-core` only, a kernel, which the model allows a domain crate;
    `apps/fgos` hands them the ledger.
+   The coding pack's `main.rs` opens the store and hands in the declaration of its own ledger.
 3. In `score.rs` use the conditional write; print the scan's verdict even when the record fails.
 4. Let a missing or rewound copy of another machine warn in the queue instead of refusing (`p-kwhf2xc2mi`, `p-r2x5lpgkpv`).
 
