@@ -5,8 +5,6 @@ Capability: code:test
 ## Inputs
 
 - `plan.md` of this directory: Acceptance criteria and Facts.
-- The three tests named there, `plan_file_change_at` in `apps/fgos/src/wiring/head_relay.rs`, and the `consent` closure
-  in `apps/fgos/src/wiring/land.rs` that calls it.
 
 ## Files
 
@@ -15,40 +13,43 @@ Capability: code:test
 ## Steps
 
 1. Work in a linked worktree on a branch forked from the current `origin/main`.
-2. Run the verify commands below. Check that each named test ran and passed: `0 passed` with everything filtered out is
-   not a pass. When one is gone, name the test that now proves the behaviour, or report the criterion as not met.
-3. Find the newest `ci.yml` run on `main` whose job `cargo (workspace)` ran its `cargo test` step, and read the line of
-   the command test in that job's log. When no newer run reached that step, use run 51615941604 of Facts:
+2. Find a `ci.yml` run on `main`, commit `a2e777c867` or later, whose `cargo (workspace)` job ran its `cargo test` step.
+   Start with run 51895787122; otherwise list the runs and take the newest that did:
 
    ```bash
-   gh run list --workflow ci.yml --branch main -L 20
-   gh api --allow-escape-sequences "repos/{owner}/{repo}/actions/jobs/<job id>/logs" | grep -a a_branch_land_that_writes_a_plan_claim_line
+   gh run list --workflow ci.yml --branch main -L 60 --json databaseId,headSha,createdAt,conclusion
+   gh run view <run id> --json jobs -q '.jobs[] | select(.name == "cargo (workspace)")'
+   git merge-base --is-ancestor a2e777c867 <run commit>
    ```
 
-4. Compare that run's commit with the commit you tested, for the command test, `plan_file_change_at`, the `consent`
-   closure and `packages/supervision/rust/src/plan_guard.rs`. When one changed and no newer run exists, criterion 2 waits
-   for the next CI run that reaches the step: raise `fgos supervisor raise --kind coordination-help --ref
-   plan:261226-1127-close-claim-line-guard-row` naming the run needed. Never count a sandboxed run instead.
-5. Write the report, at most 30 lines: the commit tested, each command with its result line, the CI run, job, commit and
-   log line, the result of step 4, and one line per criterion.
-6. If a proof is red, change no code. Record the failure in the report, leave the row open, and tell the supervisor with
-   `fgos supervisor raise --kind coordination-help`.
+3. Run the verify command below on that job. A job that is red for another test still counts when the three lines are
+   `ok`; name the red test in the report. A missing name is not a pass: criterion 1 is not met.
+4. When no run has reached its tests, wait for the next one and tell the supervisor:
+
+   ```bash
+   fgos supervisor raise --kind coordination-help --ref plan:261226-1127-close-claim-line-guard-row \
+     --reason "waits for a ci.yml run on main whose cargo (workspace) job reaches cargo test"
+   ```
+
+   Never count a sandboxed run or an older commit instead.
+5. Write the report, at most 30 lines: the run, job and commit, the three log lines, why a CI runner cannot skip the
+   command test (Facts), and one line per criterion.
+6. If one of the three is red, change no code. Record it in the report, leave the row open, and raise the same way with
+   `--reason "claim-line proof red: <test name>"`.
 
 When all pass, the lead lands the branch and sets the phase and the plan `done` through `fgos backlog set`; the next
 checkpoint closes the row.
 
 ## Verify
 
-The two commands build different crates into one build directory, so run them one after the other. Each must report
-`1 passed; 0 failed`:
+Prints three lines, each ending in `... ok`:
 
 ```bash
-cargo test -p fgos-supervision --test all a_branch_that_writes_a_plan_claim_line
-ORT_LIB_LOCATION="$(node -e 'import("./scripts/ort-static.mjs").then((m) => console.log(m.archiveDirectory()))')" \
-  cargo test -p fgos --bin fgos the_plan_file_port_judges_the_plan_files
+gh api --allow-escape-sequences "repos/{owner}/{repo}/actions/jobs/<job id>/logs" \
+  | grep -aE 'a_branch_land_that_writes_a_plan_claim_line|the_plan_file_port_judges_the_plan_files|a_branch_that_writes_a_plan_claim_line'
 ```
 
-No other test is affected: the change is one report.
+No test is affected: the change is one report.
 
 ## Rollback
 
