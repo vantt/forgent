@@ -57,8 +57,9 @@ conflict open for the caller, as today. Operations an older release recorded wit
    `packages/git/rust/src/wal.rs` (Land and Sync, each form), and one recovery test per operation, over both forms, in
    `packages/git/rust/tests/land_crash_matrix.rs` and `packages/git/rust/tests/scoped_commit_sync.rs`.
 4. [core] A Land or Sync recorded by an older release without declared files still answers a retry with the same id, and
-   a changed request is still refused `operation-id-reused`. Proof: a test in `packages/git/rust/src/wal.rs` that
-   compares the request digests with fixed values computed by the code before the change.
+   a changed request is still refused `operation-id-reused`. Proof: one test each in `packages/git/rust/src/land.rs` and
+   `packages/git/rust/src/sync.rs` that calls the digest function the port itself calls and compares it with a fixed
+   value taken from the code before the change.
 5. [core] `cargo test -p fgos-git -p fgos-land` passes, and `docs/platform/git/spec.md` no longer describes declared
    files as something a caller can do.
 
@@ -82,14 +83,15 @@ conflict open for the caller, as today. Operations an older release recorded wit
 
 **One retry rule kept without a second type.** Land's request digest covers the whole request, including an empty
 `files` list. `LandIntentRequest` in `wal.rs` has the same fields in the same shape and keeps `files` for old records.
-So `LandIntentRequest::of(req)` always writes an empty list, and the digest is taken over it: the value does not change.
-Sync's digest already leaves out an empty list, so the digest of `SyncIntent` itself gives today's value, and
-`sync_request_digest` goes. Criterion 4 proves both.
+So `LandIntentRequest::of(req)` always writes an empty list, and one function, `land_request_digest`, hashes it: the value
+does not change. The port hashes the request before it fills in the target, as today. Sync's digest already leaves out
+an empty list, so `sync_request_digest` hashes the `SyncIntent` itself. Criterion 4 tests these two functions.
 
 **Reading old records.** `IntentFile` keeps its two forms. The content form gets its own small struct in `wal.rs`,
 with the same field names, because `LandFile` disappears. Path validation of recorded files moves there too. Recovery
-never used the content, only the identity. A retry of an open Sync that recorded declared files is refused
-`operation-id-reused`, as today; `continue`, `abort` and recovery of it still work.
+never used the content, only the identity, so `continue`, `abort` and recovery of such an operation work as today. One
+thing changes: sending the same request again cannot match it, because a caller can no longer send the files. That retry
+is refused `operation-id-reused`, for Land and for Sync.
 
 **The refusal names the file.** Today the refusal from `packages/git` carries only Git's stderr, and Git prints the
 conflict on stdout. The code already reads the conflicted paths, so it adds them to the refusal's detail. The branch
@@ -126,7 +128,9 @@ impact-analysis: full (GitNexus present); the evidence used here is a text searc
 Standing rule.
 
 ### Beyond the rule
-None.
+| item | question |
+|---|---|
+| The discussion says an unfinished operation that recorded declared files recovers as today. It does, by continue, abort and recovery. But repeating its original request, which today continues a Sync or replays a Land's receipt, is refused. No caller in this repository sends such a request. | pending: the approval question |
 
 ### Split
 One phase and one land: a field and its callers compile only together, and one revert undoes it all.
@@ -137,11 +141,29 @@ One phase and one land: a field and its callers compile only together, and one r
 
 ## Reality check
 
-Reader: pending.
-Worst case: pending.
-Not checked: pending.
+Reader: two fresh agents that did not write the plan and wrote no file: one checked it against the code, one tried to
+break it.
+Worst case: an unfinished operation with declared files, written before the upgrade, can no longer be retried with its
+original request, only continued, aborted or recovered. No data is lost. No formula or threshold is added.
+Not checked: whether any journal, here or in another project, holds an unfinished operation with declared files (reading
+`.git` was blocked; the engine records none, so none is expected). No build or test was run. Windows and macOS.
 
-None.
+| finding | disposition |
+|---|---|
+| The digest proof could pass while the port hashed something else, breaking retries across the upgrade | accepted: port and test call the same function (criterion 4, steps 1 and 3) |
+| Repeating the request of an old operation with declared files changes from accepted to refused, while the plan said "as today" | accepted: Design corrected, put to the owner under Beyond the rule |
+| A draft plan edits the same part of `start_sync_inner`; the risk table denied it | accepted: named, with the rule for the second to land |
+| `operation-id-reused` on an open Sync loses its only test | accepted: step 5 asserts it |
+| The Sync recovery seed never opens a merge, so continue and abort of an old record stay unproven | accepted: step 5 uses a real merge, finished once and aborted once |
+| Step 1 could not compile on the old code | accepted: step 1 rewritten |
+| Step 2 could remove two store filters that must stay, and the `MERGE_HEAD` guard | accepted: step 2 names what stays |
+| The conflict detail could hide the refusal on an odd file name, or be empty | accepted: step 2 |
+| Old-record tests could drift together with the reader | accepted: step 5 asserts the raw JSON of both forms |
+| Renaming the dirty-path test breaks a reference in the spec history | accepted: the name stays |
+| The reason given for dropping the 64 KiB check was wrong for Land | accepted: corrected in step 6 |
+| Spec line about the Land event sweep was missing from step 8 | accepted: added |
+| A leftover `files` fails only for Land; Sync's addon ignores it | accepted: step 7 corrected; no JavaScript caller sends it to Sync |
+| Nothing validates the schema file by test | deferred: recorded here; the edit is checked by reading, and a validator would be a new tool |
 
 ## Risks and rollback
 
@@ -150,7 +172,8 @@ None.
 | A record of an older release no longer reads, which blocks Git work in that repository | medium | criterion 3, both forms, both operations |
 | A retry after an upgrade is refused because the digest changed | medium | criterion 4, against fixed values taken before the change |
 | The Windows test file is not compiled on Linux, so a missed field shows only in CI | low | phase 1 verifies by search |
-| Other open plans change the same files | low | the open ones are in other functions; whichever lands second merges main and verifies again |
+| Draft plan `261226-1015-land-protects-submodule-and-nested-git-content` edits the same stretch of `start_sync_inner` | medium | no order is needed for correctness; whichever lands second merges main by hand there, keeps both changes and verifies again |
+| Running plans `261224-0746-git-status-one-journal-scan` (`wal.rs`) and `261226-0903-fast-p-7d3bxwnsxr` (`scoped_commit_sync.rs`) change the same files | low | other functions; same rule |
 
 - No changelog fragment: `fgos land` already refused every conflict, so a user sees no change.
 - Rollback: `git revert` of the land. New records are in today's format, so nothing needs repair first.
