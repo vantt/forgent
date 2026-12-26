@@ -223,6 +223,75 @@ pub(crate) fn active_payload_root() -> Result<std::path::PathBuf, String> {
     legacy_exec::resolve_payload().map(|payload| payload.root)
 }
 
+/// Every ref family the host's own doors publish outside the Store.
+const REF_FAMILIES: &[fgos_git::RefFamily] = &[
+    wiring::backlog_door::PLAN_CLAIMS,
+    wiring::backlog_door::DISCUSSION_CLAIMS,
+    wiring::presence::FAMILY,
+    wiring::allocator_seat::FAMILY,
+    #[cfg(unix)]
+    wiring::mailbox_body::FAMILY,
+];
+
+/// How long the way back waits for each lock: a sync of the previous release can hold `event-seal` across its
+/// transfers.
+const DRAIN_LOCK_WAIT_MS: u64 = 60_000;
+
+/// Finishes and compacts the recovery records of every claim, presence and mail-body ref of the clone at `root`, so a
+/// release that guards them with `event-seal` finds none of this one's in its way.
+fn drain_ref_chains(
+    root: &std::path::Path,
+    state: &std::path::Path,
+) -> Result<fgos_git::RefDrain, String> {
+    let failed = |e: fgos_git::OperationError| e.cause;
+    let driver = fgos_git::GitDriver::new(state).map_err(failed)?;
+    let repo = match driver.resolve_repo(root, root).map_err(failed)? {
+        fgos_git::ResolveRepo::Repository(repo) => repo,
+        _ => return Err("not a repository".into()),
+    };
+    let layout = fgos_store::layout::Layout::from_common_dir(Some(repo.common_dir()))
+        .map_err(|e| e.to_string())?;
+    fgos_git::drain_ref_chains(
+        &driver,
+        &repo,
+        REF_FAMILIES,
+        &layout.seal_lock(),
+        None,
+        DRAIN_LOCK_WAIT_MS,
+    )
+    .map_err(failed)
+}
+
+/// `fgos internal git drain-ref-chains`: [`drain_ref_chains`] of the working directory's main checkout. Exit 0 when
+/// nothing is left, 1 when a record stays or the drain failed.
+fn drain_ref_chains_main(args: &[String]) -> i32 {
+    if !args.is_empty() {
+        eprintln!("usage: fgos internal git drain-ref-chains");
+        return 2;
+    }
+    let drained = std::env::current_dir()
+        .map_err(|e| e.to_string())
+        .and_then(|cwd| {
+            fgos_git::main_checkout_root(&cwd)
+                .map_err(|e| e.cause)?
+                .ok_or_else(|| "not inside a repository".to_owned())
+        })
+        .and_then(|main| drain_ref_chains(&main, &fgos_holder_lock::state_root().0));
+    match drained {
+        Ok(drain) => {
+            println!(
+                "{}",
+                serde_json::to_string(&drain).expect("RefDrain serializes")
+            );
+            i32::from(!drain.left.is_empty())
+        }
+        Err(why) => {
+            eprintln!("drain-ref-chains: {why}");
+            1
+        }
+    }
+}
+
 fn main() {
     // The head permission table takes the rows of the packs the active release ships; installed before any route,
     // the `fgos internal` ones included, so the run supervisor's request socket reads the same table.
@@ -337,6 +406,17 @@ fn main() {
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
             std::process::exit(wiring::message_bus::internal(&rest));
+        }
+        // `git drain-ref-chains`: the way back of the claim, presence and mail-body ref locks (see
+        // `wiring::backlog_door::drain_ref_chains`).
+        if args.get(2).is_some_and(|a| a == "git")
+            && args.get(3).is_some_and(|a| a == "drain-ref-chains")
+        {
+            let rest: Vec<String> = args[4..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(drain_ref_chains_main(&rest));
         }
         // `source-payload <root>`: the one source-payload rule, for the release builder (see
         // `fgos_distribution::source_payload`).

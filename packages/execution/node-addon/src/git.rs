@@ -99,6 +99,7 @@ impl GitPublication {
             &repo,
             &mut handle,
             &resource.path,
+            fgos_store::refs::FAMILIES,
             reference.clone(),
             &writer,
         )
@@ -138,6 +139,7 @@ impl GitPublication {
             &self.repo,
             handle,
             &path,
+            fgos_store::refs::FAMILIES,
             self.reference.clone(),
             &self.writer,
         )

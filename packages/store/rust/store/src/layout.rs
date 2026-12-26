@@ -1,48 +1,8 @@
 //! Storage locations: Git resolves the common directory outside this crate.
-use crate::{
-    envelope::Scope,
-    errors::{io, Error, ErrorCode},
-};
+use crate::errors::{io, Error, ErrorCode};
+pub use fgos_store_core::ledger::{valid_slug, LedgerId as StreamId};
 use std::path::{Path, PathBuf};
 
-pub fn valid_slug(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-        && value.as_bytes()[0].is_ascii_alphanumeric()
-        && value.as_bytes()[value.len() - 1].is_ascii_alphanumeric()
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StreamId(String);
-impl StreamId {
-    pub fn parse(value: &str) -> Result<Self, Error> {
-        if value == "project"
-            || value == "local"
-            || value
-                .strip_prefix("project:")
-                .or_else(|| value.strip_prefix("branch:"))
-                .is_some_and(valid_slug)
-        {
-            Ok(Self(value.into()))
-        } else {
-            Err(Error::new(ErrorCode::StoreIntegrity, "invalid stream id"))
-        }
-    }
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-    pub fn scope(&self) -> Scope {
-        if self.0.starts_with("project") {
-            Scope::Project
-        } else if self.0 == "local" {
-            Scope::Local
-        } else {
-            Scope::Branch
-        }
-    }
-}
 #[derive(Debug, Clone)]
 pub struct Layout {
     pub common_dir: PathBuf,

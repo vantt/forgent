@@ -288,6 +288,14 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | session handoff contract | `session-rotation` | `docs/platform/session-host/spec.md` |
 | event sealing, refs/fgos/* publication | `store` | `docs/platform/store/spec.md` |
 | event streams and causal ordering | `store` | `docs/platform/store/spec.md` |
+| event envelope and causal order | `store-core` | `docs/platform/store/spec.md` |
+| the form of a ledger declaration | `store-core` | `docs/platform/store/spec.md` |
+| the ports of the store | `store-core` | `docs/platform/store/spec.md` |
+| the commit form of event refs | `store-git` | `docs/platform/store/spec.md` |
+| reading legacy history | `store-git` | `docs/platform/store/spec.md` |
+| the only door that opens a store | `store-open` | `docs/platform/store/spec.md` |
+| conversion of an old store | `store-open` | `docs/platform/store/spec.md` |
+| SQL on store data | `store-sqlite` | `docs/platform/store/spec.md` |
 | project supervisor orchestration | `supervision` | `docs/platform/supervision/spec.md` |
 | plan admission and the pending footprint widen records | `supervision` | `docs/platform/supervision/spec.md` |
 | portfolio status and plan lane pool | `supervision` | `docs/platform/supervision/spec.md` |

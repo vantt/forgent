@@ -8,6 +8,7 @@ rust-version.workspace = true
 autotests = false
 
 [dependencies]
+fgos-store-core = { path = "../core" }
 serde.workspace = true
 serde_json.workspace = true
 fgos-canonical-json = { path = "../../../canonical-json/rust" }

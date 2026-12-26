@@ -90,6 +90,7 @@ impl Fixture {
                 &self.repo,
                 h,
                 &path,
+                fgos_store::refs::FAMILIES,
                 RefName::parse(&name.replace("refs/fgos/remotes/origin/", "refs/fgos/")).unwrap(),
                 "reader-test",
             )
@@ -438,7 +439,14 @@ pub fn fenced_legacy(
         (oid, data_tree.as_str().to_string(), fence)
     };
     let path = h.path().to_path_buf();
-    let authority = HolderAuthority::legacy_import(&f.repo, h, &path, "reader-test").unwrap();
+    let authority = HolderAuthority::legacy_import(
+        &f.repo,
+        h,
+        &path,
+        fgos_store::refs::FAMILIES,
+        "reader-test",
+    )
+    .unwrap();
     PublicationPort::new(&f.driver, authority)
         .compare_and_swap(
             &f.repo,

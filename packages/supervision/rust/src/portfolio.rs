@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 
 use crate::portfolio_verdict::{portfolio_verdict, EvalRefusal};
 
+use fgos_work_item::model::view::{same_artifact, short_address};
 use fgos_yaml_doc::{parse, CommentLoss, Profile, Refusal, Segment, Value};
 use serde::{Deserialize, Serialize};
 
@@ -717,7 +718,18 @@ pub fn claim_planner_on_record(
     input: &PlannerInput,
 ) -> Result<PlannerClaim, String> {
     let artifacts = record.artifacts()?;
-    let facts = artifacts.get(address).cloned().unwrap_or_default();
+    // The claim may be recorded under the other address form of a discussion.
+    let facts = artifacts
+        .get(address)
+        .filter(|f| f.host.is_some())
+        .or_else(|| {
+            artifacts
+                .iter()
+                .find(|(key, f)| f.host.is_some() && same_artifact(key, address))
+                .map(|(_, f)| f)
+        })
+        .cloned()
+        .unwrap_or_default();
     if let Some(host) = &facts.host {
         let held = facts.holder.clone().unwrap_or_default();
         return Ok(if host != machine {
@@ -729,7 +741,7 @@ pub fn claim_planner_on_record(
         });
     }
     let status = if input.kind == "discussion" {
-        discussion_status_on_record(&artifacts, address, input.ready_status)
+        discussion_status_on_record(&artifacts, address)
     } else {
         record.item_status(address.strip_prefix("discussion:").unwrap_or(address))?
     };
@@ -743,37 +755,25 @@ pub fn claim_planner_on_record(
     }
 }
 
-/// `ds-<id>` of a discussion directory name `ds-<id>-<slug>` or of a short id `ds-<id>`; `None` without one.
-pub fn discussion_id(dir: &str) -> Option<String> {
-    let mut parts = dir.splitn(3, '-');
-    let (ds, id) = (parts.next()?, parts.next()?);
-    (ds == "ds" && !id.is_empty()).then(|| format!("ds-{id}"))
-}
+pub use fgos_work_item::model::view::discussion_id;
 
-/// The status of a discussion, read under every address the record may hold it by: the given address, the short
-/// `discussion:ds-<id>` and every `discussion:<dir>` of the same id. The ready status under any of them wins;
-/// otherwise the status under the given address.
+/// The status of a discussion. Its two address forms are one item: the record holds the latest status, under
+/// whichever form it was written, on the short address. A record with no short entry answers with the given
+/// address's status, else any form's.
 fn discussion_status_on_record(
     artifacts: &std::collections::BTreeMap<String, ArtifactFacts>,
     address: &str,
-    ready_status: &str,
 ) -> Option<String> {
-    let given = artifacts.get(address).and_then(|f| f.status.clone());
-    let Some(id) = address.strip_prefix("discussion:").and_then(discussion_id) else {
-        return given;
-    };
-    let settled = artifacts.iter().any(|(key, facts)| {
-        key.strip_prefix("discussion:")
-            .and_then(discussion_id)
-            .as_deref()
-            == Some(id.as_str())
-            && facts.status.as_deref() == Some(ready_status)
-    });
-    if settled {
-        Some(ready_status.to_owned())
-    } else {
-        given
-    }
+    let status = |key: &str| artifacts.get(key).and_then(|f| f.status.clone());
+    short_address(address)
+        .and_then(|short| status(&short))
+        .or_else(|| status(address))
+        .or_else(|| {
+            artifacts
+                .iter()
+                .filter(|(key, _)| same_artifact(key, address))
+                .find_map(|(_, facts)| facts.status.clone())
+        })
 }
 
 /// Widens a plan's footprint by one or more paths for a numbered acceptance criterion.

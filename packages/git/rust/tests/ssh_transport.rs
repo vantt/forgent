@@ -5,6 +5,8 @@
 //! the cases share the fake's call log, so they run one at a time. Each driver takes its Git program
 //! and floor verdict per driver, not from the process.
 #![cfg(target_os = "linux")]
+#[path = "support/families.rs"]
+mod families;
 use fgos_git::*;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use std::{
@@ -481,8 +483,15 @@ fn publication_accepts_the_pin_it_is_given_for_an_ssh_url_with_a_user_name() {
     let pin = Inspect::remote_url(&f.driver, &repo, "origin").unwrap();
     let mut h = handle(&f.root.join("seal.lock"));
     let seal = h.path().to_path_buf();
-    let authority =
-        HolderAuthority::new(&repo, &mut h, &seal, reference.clone(), "test-writer").unwrap();
+    let authority = HolderAuthority::new(
+        &repo,
+        &mut h,
+        &seal,
+        families::FAMILIES,
+        reference.clone(),
+        "test-writer",
+    )
+    .unwrap();
     let port = PublicationPort::new(&f.driver, authority).with_remote(RemoteGrant {
         name: "origin".into(),
         pinned_url: pin,

@@ -7,8 +7,8 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Items one outbox holds at most. A soft cap: senders writing at the same instant may pass it by their number.
-pub const CAP: usize = 500;
+/// The file beside the outbox that holds this checkout's clone id.
+const CLONE_FILE: &str = "clone";
 
 /// The outbox directory of one project.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +26,12 @@ impl Entry {
     /// Read from the name, so making room reads no file.
     fn is_cast(&self) -> bool {
         self.name().split('.').nth(1) == Some(Service::Cast.as_str())
+    }
+
+    /// Read from the name. `None` for a file written without it.
+    fn channel(&self) -> Option<&str> {
+        let parts: Vec<&str> = self.name().split('.').collect();
+        (parts.len() == 5).then(|| parts[2])
     }
 
     fn name(&self) -> &str {
@@ -47,13 +53,33 @@ impl Outbox {
         &self.dir
     }
 
-    /// Writes `item` whole or not at all. Over the cap the oldest cast item makes room.
+    /// The clone id this checkout's senders last named, if any.
+    pub fn clone_id(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.dir.with_file_name(CLONE_FILE)).ok()?;
+        Some(text.trim().to_owned()).filter(|id| !id.is_empty())
+    }
+
+    fn declare_clone(&self, id: &str) {
+        if self.clone_id().as_deref() == Some(id) {
+            return;
+        }
+        // A lost write is made again by the next item; until then an item for this clone reaches it still.
+        if let Some(dir) = self.dir.parent() {
+            if std::fs::create_dir_all(dir).is_ok() {
+                let _ = fgos_durable_file::replace_unsynced(dir, CLONE_FILE, id.as_bytes());
+            }
+        }
+    }
+
+    /// Writes `item` whole or not at all. Over its channel's cap that channel's oldest cast item makes room. A soft
+    /// cap: senders writing at the same instant may pass it by their number.
     pub fn write(&self, item: &Item) -> Result<(), Refusal> {
         let row = channel(&item.channel).ok_or(Refusal::UnknownChannel)?;
         let bytes = serde_json::to_vec(item).map_err(|_| Refusal::NotReady)?;
         std::fs::create_dir_all(&self.dir).map_err(|_| Refusal::NotReady)?;
         let mut held = self.list();
-        while held.len() >= CAP {
+        held.retain(|entry| entry.channel() == Some(row.name.as_str()));
+        while held.len() >= row.outbox_cap {
             let oldest = held
                 .iter()
                 .position(Entry::is_cast)
@@ -61,9 +87,10 @@ impl Outbox {
             remove(&held.remove(oldest).path);
         }
         let name = format!(
-            "{:013}.{}.{}.json",
+            "{:013}.{}.{}.{}.json",
             item.created_at_ms,
             row.service.as_str(),
+            row.name,
             item.id
         );
         fgos_durable_file::replace_unsynced(&self.dir, &name, &bytes)
@@ -114,6 +141,19 @@ fn remove(path: &Path) {
     let _ = std::fs::remove_file(path);
 }
 
+/// How an item is routed beyond its channel.
+#[derive(Debug, Clone, Default)]
+pub struct Route<'a> {
+    /// The destination machine; `None` is every usable peer.
+    pub to: Option<&'a str>,
+    /// The destination clone; `None` is every clone of the project there.
+    pub to_clone: Option<&'a str>,
+    /// The sending clone.
+    pub clone: Option<&'a str>,
+    /// Waits for the new items of its project.
+    pub catch_up: bool,
+}
+
 /// The one door of a sender. `open_lock` is the path of the registry lock `message-bus-open`, held by a bus only
 /// while it accepts items: free means `not-running` and nothing is written. Never waits on a lock, and every
 /// failure is an answer the caller may ignore: whatever was sent also travels its usual way.
@@ -125,6 +165,22 @@ pub fn submit(
     body: Value,
     now_ms: u64,
 ) -> Result<String, Refusal> {
+    let route = Route {
+        to,
+        ..Route::default()
+    };
+    submit_routed(open_lock, outbox, channel_name, route, body, now_ms)
+}
+
+/// [`submit`] for a sender that names its clone, the destination clone or a catch-up item.
+pub fn submit_routed(
+    open_lock: &Path,
+    outbox: &Outbox,
+    channel_name: &str,
+    route: Route<'_>,
+    body: Value,
+    now_ms: u64,
+) -> Result<String, Refusal> {
     let row = channel(channel_name).ok_or(Refusal::UnknownChannel)?;
     if serde_json::to_vec(&body).map_or(true, |bytes| bytes.len() > row.max_bytes) {
         return Err(Refusal::TooLarge);
@@ -132,6 +188,9 @@ pub fn submit(
     let lock = Resource::new("message-bus-open", open_lock);
     if !matches!(probe(&lock), Ok(Probe::Held)) {
         return Err(Refusal::NotRunning);
+    }
+    if let Some(clone) = route.clone {
+        outbox.declare_clone(clone);
     }
     static SEQUENCE: AtomicU64 = AtomicU64::new(0);
     let id = format!(
@@ -143,8 +202,11 @@ pub fn submit(
         v: 1,
         id: id.clone(),
         channel: row.name.clone(),
-        to: to.map(str::to_owned),
+        to: route.to.map(str::to_owned),
         from: None,
+        clone: route.clone.map(str::to_owned),
+        to_clone: route.to_clone.map(str::to_owned),
+        catch_up: route.catch_up,
         created_at_ms: now_ms,
         deadline_ms: now_ms.saturating_add(row.deadline_ms),
         body,

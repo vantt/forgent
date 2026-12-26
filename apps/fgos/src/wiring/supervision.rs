@@ -10004,6 +10004,7 @@ mod tests {
             base: None,
             claim_ref: None,
             epoch: None,
+            claim_id: None,
             deviation: None,
             envelope: envelope(format!("claim-{dir}")),
         }))

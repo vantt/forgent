@@ -50,44 +50,7 @@
           "sealOnWrite": {
             "type": "boolean"
           }
-        },
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "type": {
-                  "const": "decision"
-                }
-              }
-            },
-            "then": {
-              "properties": {
-                "domain": {
-                  "const": "decisions"
-                },
-                "scope": {
-                  "const": "project"
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "type": {
-                  "pattern": "^work\\."
-                }
-              }
-            },
-            "then": {
-              "properties": {
-                "scope": {
-                  "const": "project"
-                }
-              }
-            }
-          }
-        ]
+        }
       }
     }
   }

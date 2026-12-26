@@ -199,17 +199,30 @@ fn interrupted(state: &Path, root: &Path, count: usize, writer: &str) {
         let step = STEPS[n % STEPS.len()];
         let id = format!("interrupted-{n:03}");
         let target = {
-            let authority =
-                HolderAuthority::new(&repo, &mut handle, &path, reference.clone(), writer)
-                    .unwrap_or_else(|e| die(e.cause));
+            let authority = HolderAuthority::new(
+                &repo,
+                &mut handle,
+                &path,
+                fgos_store::refs::FAMILIES,
+                reference.clone(),
+                writer,
+            )
+            .unwrap_or_else(|e| die(e.cause));
             commit(
                 &PublicationPort::new(&driver, authority),
                 &repo,
                 &format!("interrupted {n}"),
             )
         };
-        let authority = HolderAuthority::new(&repo, &mut handle, &path, reference.clone(), writer)
-            .unwrap_or_else(|e| die(e.cause));
+        let authority = HolderAuthority::new(
+            &repo,
+            &mut handle,
+            &path,
+            fgos_store::refs::FAMILIES,
+            reference.clone(),
+            writer,
+        )
+        .unwrap_or_else(|e| die(e.cause));
         let port = PublicationPort::with_filesystem(&driver, authority, StopAt(step));
         if port
             .compare_and_swap(
@@ -237,8 +250,15 @@ fn port_timing(state: &Path, root: &Path, samples: usize, writer: &str) {
     let (driver, repo) = open(state, root);
     let (mut handle, path) = seal(&repo);
     let reference = RefName::parse("refs/fgos/events/e3-rust").unwrap_or_else(|e| die(e));
-    let authority = HolderAuthority::new(&repo, &mut handle, &path, reference.clone(), writer)
-        .unwrap_or_else(|e| die(e.cause));
+    let authority = HolderAuthority::new(
+        &repo,
+        &mut handle,
+        &path,
+        fgos_store::refs::FAMILIES,
+        reference.clone(),
+        writer,
+    )
+    .unwrap_or_else(|e| die(e.cause));
     let port = PublicationPort::new(&driver, authority);
     let ms = |started: Instant| started.elapsed().as_secs_f64() * 1000.0;
     let blobs: Vec<Vec<u8>> = (0..samples + 50)
@@ -302,8 +322,15 @@ fn compacted(state: &Path, root: &Path, count: usize, writer: &str) {
     let (driver, repo) = open(state, root);
     let (mut handle, path) = seal(&repo);
     let reference = RefName::parse("refs/fgos/events/e3-compacted").unwrap_or_else(|e| die(e));
-    let authority = HolderAuthority::new(&repo, &mut handle, &path, reference.clone(), writer)
-        .unwrap_or_else(|e| die(e.cause));
+    let authority = HolderAuthority::new(
+        &repo,
+        &mut handle,
+        &path,
+        fgos_store::refs::FAMILIES,
+        reference.clone(),
+        writer,
+    )
+    .unwrap_or_else(|e| die(e.cause));
     let port = PublicationPort::new(&driver, authority);
     let mut tip = ExpectedTip::Absent;
     let mut ids = Vec::new();

@@ -147,6 +147,7 @@ pub(crate) fn seal_guarded(
                 repo,
                 &mut guard.handle,
                 &req.layout.seal_lock(),
+                crate::refs::FAMILIES,
                 reference.clone(),
                 &identity.store_id,
             )
@@ -168,6 +169,7 @@ pub(crate) fn seal_guarded(
             repo,
             &mut guard.handle,
             &req.layout.seal_lock(),
+            crate::refs::FAMILIES,
             reference.clone(),
             &identity.store_id,
         )

@@ -1,22 +1,32 @@
-//! Machine presence on origin: the host's adapter of Identity's `PresenceDoor` port over the claim refs' Git door
-//! (`GitClaims`, the one reader and writer of our refs on origin). One ref per machine,
+//! Machine presence on origin: the host's adapter of Identity's `PresenceDoor` port over [`OriginRef`], the one
+//! reader and writer of our refs on origin. One ref per machine,
 //! `refs/fgos/presence/<machine-id>`, whose commit message is the signed record; a publish fast-forwards it and
 //! never forces. The record and the staleness judge are `fgos_identity::presence`.
 
 use std::path::PathBuf;
 
+use fgos_git::RefFamily;
 use fgos_identity::presence::{Found, PresenceDoor, PresenceRecord};
 use fgos_identity::Refusal;
 use sha2::{Digest, Sha256};
 
-use super::backlog_door::{refusal_text, GitClaims};
+use super::backlog_door::refusal_text;
+use super::origin_ref::OriginRef;
+
+/// Presence's own ref family: one ref per machine. Local writes of it are made holding `presence-ref`; earlier
+/// releases made them holding `event-seal`.
+pub const FAMILY: RefFamily = RefFamily {
+    retired_lock: Some("event-seal"),
+    remote: true,
+    ..RefFamily::local("refs/fgos/presence/", "presence-ref")
+};
 
 /// Origin's presence refs of a project: by default the main checkout of the working directory and the machine
 /// state root, or the clone and state root a caller names.
 #[derive(Debug, Default)]
 pub struct OriginPresence {
     at: Option<(PathBuf, PathBuf)>,
-    /// The longest wait for the lock the refs are read under; `None` is the claim door's own.
+    /// The longest wait for the lock the refs are read under; `None` is the origin door's own.
     lock_wait_ms: Option<u64>,
 }
 
@@ -40,7 +50,7 @@ fn reference(machine: &str) -> Result<fgos_git::RefName, Refusal> {
             candidates: Vec::new(),
         });
     }
-    fgos_git::RefName::parse(&format!("refs/fgos/presence/{machine}"))
+    fgos_git::RefName::parse(&format!("{}{machine}", FAMILY.prefix))
         .map_err(|e| unavailable(e.to_string()))
 }
 
@@ -115,16 +125,16 @@ impl OriginPresence {
         }
     }
 
-    fn open(&self) -> Result<(GitClaims<'static>, PathBuf), Refusal> {
+    fn open(&self) -> Result<(OriginRef<'static>, PathBuf), Refusal> {
         let (main, state) = self.locate()?;
-        let machine = fgos_identity::machine::read(&state)
+        fgos_identity::machine::read(&state)
             .map_err(|e| unavailable(format!("machine id: {e}")))?;
         let writer = fgos_identity::resolve::resolve_current().id.to_string();
-        let mut claims = GitClaims::open(&main, &state, &machine, &writer).map_err(from_door)?;
+        let mut origin = OriginRef::open(&main, &state, &writer, &[FAMILY]).map_err(from_door)?;
         if let Some(wait) = self.lock_wait_ms {
-            claims = claims.with_lock_wait(wait);
+            origin = origin.with_lock_wait(wait);
         }
-        Ok((claims, state))
+        Ok((origin, state))
     }
 
     /// Publishes this machine's heartbeat, carrying `free_leads` when the caller has the number: one past the
@@ -239,12 +249,11 @@ impl PresenceDoor for OriginPresence {
     }
 
     fn read(&self, machines: &[String]) -> Result<Vec<Found>, Refusal> {
-        let (claims, state) = self.open()?;
+        let (origin, state) = self.open()?;
         machines
             .iter()
             .map(|machine| {
-                let Some((doc, _)) = claims.read_doc(&reference(machine)?).map_err(from_door)?
-                else {
+                let Some((doc, _)) = origin.read(&reference(machine)?).map_err(from_door)? else {
                     return Ok(Found::Absent);
                 };
                 Ok(match PresenceRecord::received(&state, &doc, machine) {
@@ -256,17 +265,17 @@ impl PresenceDoor for OriginPresence {
     }
 
     fn publish(&self, record: &PresenceRecord) -> Result<(), Refusal> {
-        let (claims, _) = self.open()?;
+        let (origin, _) = self.open()?;
         let reference = reference(&record.machine)?;
         let doc = serde_json::to_value(record).expect("PresenceRecord serializes");
-        let parent = claims
-            .read_doc(&reference)
+        let parent = origin
+            .read(&reference)
             .map_err(from_door)?
             .map(|(_, oid)| oid);
-        match claims
-            .publish_doc(&reference, &doc, parent)
-            .map_err(from_door)?
-        {
+        let (remote, _) = origin
+            .publish(&reference, &doc, parent)
+            .map_err(from_door)?;
+        match remote {
             fgos_git::Remote::Acknowledged => Ok(()),
             fgos_git::Remote::Rejected => Err(Refusal {
                 reason: "presence-rejected",

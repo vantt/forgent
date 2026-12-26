@@ -13,6 +13,7 @@ use fgos_questions::store::{Fold, LoggedEvent, Question, State};
 use fgos_questions::usecase::{shown_label, shown_options};
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
+use fgos_work_item::model::view::short_address;
 use fgos_work_item::model::view::View;
 use fgos_work_item::{
     Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry,
@@ -327,15 +328,36 @@ pub fn needs_approval(address: &str, status: &str) -> bool {
             || (address.starts_with("discussion:") && status == "settled"))
 }
 
-/// Whether two addresses name one artifact: the same text, or two forms (`ds-<id>`, `ds-<id>-<topic>`) of one
-/// discussion.
-pub fn same_artifact(a: &str, b: &str) -> bool {
-    let id = |address: &str| {
-        address
-            .strip_prefix("discussion:")
-            .and_then(fgos_supervision::portfolio::discussion_id)
+pub use fgos_work_item::model::view::same_artifact;
+
+/// The address a `claim` of a discussion acts on: the form the record holds the claim under, else the
+/// directory form, `discussion:ds-<id>-<topic>`, when the record or a discussion directory names exactly one.
+/// Any other address is itself.
+fn resolved_address(root: &Path, caller: &AddCaller, address: &str) -> String {
+    let Some(short) = short_address(address) else {
+        return address.to_owned();
     };
-    a == b || id(a).is_some_and(|found| id(b) == Some(found))
+    let view = view(root, &caller.writer).unwrap_or_default();
+    if let Some(claimed) = view.claim_address(address) {
+        return claimed.to_owned();
+    }
+    let listed = [main_root(root), root.to_path_buf()]
+        .into_iter()
+        .filter_map(|at| std::fs::read_dir(at.join("plans/discussions")).ok())
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
+        .map(|dir| format!("discussion:{dir}"));
+    let forms: BTreeSet<String> = view
+        .artifacts
+        .keys()
+        .cloned()
+        .chain(listed)
+        .filter(|form| *form != short && same_artifact(form, &short))
+        .collect();
+    match forms.first() {
+        Some(form) if forms.len() == 1 => form.clone(),
+        _ => address.to_owned(),
+    }
 }
 
 /// Whether this caller must hold the owner's approval: a planner or a shaper, and a call a head made whose persona
@@ -1249,15 +1271,30 @@ fn serve_call(
     state: &Path,
     file: Option<String>,
 ) -> Result<Value, AddRefusal> {
-    let opts = WriteOpts {
+    let mut opts = WriteOpts {
         base: call.base.clone(),
         key: call.key.clone(),
     };
-    let first = call
+    let given = call
         .positional
         .first()
         .map(String::as_str)
         .unwrap_or_default();
+    // A status is written where the caller names it (the fold reads it under every form); a claim goes to one form.
+    let resolved = if call.sub == "claim" {
+        resolved_address(root, caller, given)
+    } else {
+        given.to_owned()
+    };
+    let first = resolved.as_str();
+    // The base a caller read under the given form stands for the same version of the resolved one.
+    if first != given && opts.base.is_some() {
+        if let Ok(view) = view(root, &caller.writer) {
+            if opts.base.as_deref() == Some(view.version(given)) {
+                opts.base = Some(view.version(first).to_owned());
+            }
+        }
+    }
     let write = !matches!(call.sub.as_str(), "show" | "query");
     let checked = check_ready(root, call, caller)?;
     let mut answer = with_door(

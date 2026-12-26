@@ -1,31 +1,15 @@
-//! Codes generated from the versioned result-code registry at build time.
-include!(concat!(env!("OUT_DIR"), "/result_codes.rs"));
+//! The store's error is the core's; what only the git half of this crate needs is added here.
+pub use fgos_store_core::error::{Error, ErrorCode, Installed};
 
-#[derive(Debug, thiserror::Error)]
-#[error("{code}: {detail}")]
-pub struct Error {
-    pub code: ErrorCode,
-    pub detail: String,
-    /// A post-install failure must not be mistaken for a no-effect write.
-    pub durable_install: Option<fgos_durable_file::Installed>,
-    pub retained_temporary: Option<std::path::PathBuf>,
-}
-impl Error {
-    pub(crate) fn from_install_error(error: fgos_durable_file::InstallError) -> Self {
-        Self {
-            code: ErrorCode::StoreIo,
-            detail: error.to_string(),
-            durable_install: error.installed,
-            retained_temporary: error.temporary,
-        }
-    }
-    pub fn new(code: ErrorCode, detail: impl Into<String>) -> Self {
-        Self {
-            code,
-            detail: detail.into(),
-            durable_install: None,
-            retained_temporary: None,
-        }
+pub(crate) fn from_install_error(error: fgos_durable_file::InstallError) -> Error {
+    Error {
+        code: ErrorCode::StoreIo,
+        detail: error.to_string(),
+        durable_install: error.installed.map(|installed| match installed {
+            fgos_durable_file::Installed::Created => Installed::Created,
+            fgos_durable_file::Installed::AlreadyExists => Installed::AlreadyExists,
+        }),
+        retained_temporary: error.temporary,
     }
 }
 
@@ -39,9 +23,7 @@ pub fn is_config_race(cause: &str) -> bool {
     cause == CONFIG_CHANGED_DURING_READ
 }
 
-pub(crate) fn invalid(detail: impl Into<String>) -> Error {
-    Error::new(ErrorCode::StoreIntegrity, detail)
-}
+pub(crate) use fgos_store_core::error::invalid;
 /// Builds the io-failure mapper for `.map_err(io("open", path))`: the detail
 /// names the failed operation and the path (never file content) so a failure
 /// seen only in CI can be traced to its call site.

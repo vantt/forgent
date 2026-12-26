@@ -11,26 +11,20 @@ use crate::{
 };
 use fgos_identity::machine::valid_machine_id;
 use fgos_secrets::RedactionSet;
-use serde::{Deserialize, Serialize};
+use fgos_store_core::ports::mask::mask_value;
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     fs::{self, OpenOptions},
     io::ErrorKind,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
 };
 
-#[derive(Debug, Clone)]
-pub struct EventInput {
-    pub event_type: String,
-    pub schema_version: u64,
-    pub payload: Value,
-    pub ts: String,
-}
+pub use fgos_store_core::order::Positions;
+pub use fgos_store_core::ports::ledger::{Ack, EventInput};
 /// Positions folded by the caller, keyed as <origin>:<stream>. Own position
 /// supplies stale-cursor checking and is omitted from every event's `seen`.
-pub type Positions = BTreeMap<String, u64>;
 pub struct AppendRequest<'a> {
     pub stream: &'a StreamId,
     pub events: &'a [EventInput],
@@ -38,15 +32,6 @@ pub struct AppendRequest<'a> {
     pub writer: &'a str,
     pub machine: &'a str,
     pub held_ranks: &'a [u32],
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Ack {
-    pub origin: String,
-    pub stream: String,
-    pub first_seq: u64,
-    pub last_seq: u64,
-    pub h: Vec<String>,
 }
 #[derive(Debug)]
 pub struct AppendResult {
@@ -176,28 +161,6 @@ pub(crate) fn prepare_stream(
         .map_err(io("sync_dir", &paths.root))?;
     Ok(paths)
 }
-/// A copy of `value` with every declared secret masked out of its string values and object keys. Two keys that
-/// mask to the same text both stay: the later one takes a `#2`, `#3` ... suffix, so no value is lost.
-fn mask_value(value: &Value, set: &RedactionSet) -> Value {
-    match value {
-        Value::String(s) => Value::String(set.mask(s)),
-        Value::Array(items) => Value::Array(items.iter().map(|v| mask_value(v, set)).collect()),
-        Value::Object(map) => {
-            let mut out = serde_json::Map::new();
-            for (key, v) in map {
-                let mut masked = set.mask(key);
-                let mut n = 2;
-                while out.contains_key(&masked) {
-                    masked = format!("{}#{n}", set.mask(key));
-                    n += 1;
-                }
-                out.insert(masked, mask_value(v, set));
-            }
-            Value::Object(out)
-        }
-        other => other.clone(),
-    }
-}
 /// Append with the secrets of `redaction` masked out of every payload before it is validated, hashed and stored.
 /// For a caller that holds an explicit set; [`append`] builds the project's own.
 pub fn append_masked(
@@ -301,7 +264,7 @@ fn append_core(
             return Err(invalid("invalid timestamp"));
         }
         let payload = match redaction {
-            Some(set) => mask_value(&input.payload, set),
+            Some(set) => mask_value(&input.payload, &|text: &str| set.mask(text)),
             None => input.payload.clone(),
         };
         line(&payload)?;

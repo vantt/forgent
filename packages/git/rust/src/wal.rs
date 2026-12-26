@@ -1,5 +1,5 @@
 //! Publication WAL. Evidence ordering is not resource authority. Callers must
-//! hold the stream's event-seal and borrow it into every effecting Git child.
+//! hold the lock of the ref's family and borrow it into every effecting Git child.
 //! No method here executes, retries, rolls back or deletes a Git ref.
 use crate::{common_dir_identity, ObjectFormat, Oid, RefName, RepoHandle};
 use fgos_durable_file::{install_ordered, is_own_temporary, Installed};
@@ -1419,11 +1419,11 @@ impl Intent {
                 RefName::parse(name).map_err(|_| corrupt("remote target"))?;
                 validate_tip(old, self.object_format)?;
                 validate_tip(next, self.object_format)?;
-                // Only a claim release may delete through Remote. Bind the sole
-                // destination, exact deletion refspec and caller-checked old tip to this intent.
+                // Only a release of one of our own refs may delete through Remote; Remote allows it for the
+                // families declared deletable. Bind the sole destination, exact deletion refspec and caller-checked old tip to this intent.
                 // Remote uses that old tip as the deletion's exact compare-and-delete lease.
                 let claim_release = !fetch
-                    && name.starts_with("refs/fgos/claims/")
+                    && name.starts_with("refs/fgos/")
                     && self.resource_set == [name.clone()]
                     && targets.len() == 1
                     && refspecs == &[format!(":{name}")]
@@ -4364,9 +4364,11 @@ mod tests {
                 3 => targets.push(targets[0].clone()),
                 4 => invalid.expected = old.clone(),
                 5 => targets[0].1 = Tip::Absent,
+                // Which of our own families may be deleted is Remote's rule over the handed table
+                // (`only_a_deletable_family_is_released_on_the_remote`); a record refuses everything else.
                 6 | 7 => {
                     let other = if case == 6 {
-                        "refs/fgos/events/machine"
+                        "refs/tags/release"
                     } else {
                         "refs/heads/trunk"
                     };

@@ -479,7 +479,7 @@ fn receipt_post_rename_error_exposes_effect_and_keeps_segment_until_durable_retr
     .unwrap_err();
     assert_eq!(
         error.durable_install,
-        Some(fgos_durable_file::Installed::Created)
+        Some(fgos_store::errors::Installed::Created)
     );
     assert!(std::fs::read_dir(r.layout.stream(&r.stream).closed())
         .unwrap()
@@ -519,6 +519,7 @@ fn repeated_identical_objects_have_the_same_commit_and_explicit_last_event_date(
             &repo,
             &mut h,
             &r.layout.seal_lock(),
+            fgos_store::refs::FAMILIES,
             reference,
             &a.ack.origin,
         )
@@ -605,6 +606,7 @@ fn altered_published_blob_stops_with_durable_integrity_evidence_and_deletes_noth
             &repo,
             &mut h,
             &r.layout.seal_lock(),
+            fgos_store::refs::FAMILIES,
             reference.clone(),
             &a.ack.origin,
         )
@@ -823,6 +825,7 @@ fn pre_epoch_event_seals_with_epoch_date_and_identical_retry() {
             &repo,
             &mut guard,
             &r.layout.seal_lock(),
+            fgos_store::refs::FAMILIES,
             reference.clone(),
             &appended.ack.origin,
         )
