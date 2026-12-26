@@ -78,6 +78,29 @@ tắt máy, đứt mạng đều là "thiếu từ số N".
 - Cầu khoẻ thì không tải sự kiện từ git theo nhịp; chỉ tải khi khởi động lần đầu hoặc khi cầu đứt.
 - Vì sao không thưa hơn 30 phút: các máy có thể cùng gặp một sự cố; git là bản ở nơi khác.
 
+### Chỗ code đang trộn việc của kho với việc khác (vòng 18, đọc code) {#mixed}
+
+Chiều 1: việc của component khác đang nằm trong kho, hoặc dùng nhờ ruột của kho.
+
+| # | Trộn gì | Bằng chứng | Tách thế nào |
+|---|---|---|---|
+| X1 | Quyền giữ việc, tình trạng máy và nội dung thư mượn khoá `event-seal` của kho để tự đọc, ghi ref riêng qua mạng. Kho đồng bộ thì chúng chờ, và ngược lại | `GitClaims::on_ref` trong `backlog_door.rs`; `mailbox_body.rs` ("the way every outside caller of the publication port borrows the seal"); `publication.rs` của Git chỉ nhận khoá tên `event-seal` | Cửa công bố ref của Git nhận khoá riêng cho từng loại ref; kho giữ `event-seal` cho mình |
+| X2 | Luật đăng ký loại sự kiện của kho biết tên `work.` và `decision` | `registry.rs` dòng 96-114 | Luật chung theo khai báo của sổ; bỏ tên riêng |
+| X3 | Mỗi lần đọc sổ chung đều kèm đọc định dạng cũ của hệ việc trước (tên file, `events.jsonl`) | `reads_legacy`, `legacy_files` trong `read.rs`; `legacy.rs`, `legacy_import.rs`, `fence.rs` | Chỉ ai cần lịch sử cũ mới đọc, qua một cửa riêng; không xoá dữ liệu cũ |
+| X4 | Khả năng "sổ theo nhánh" và "đưa sổ nhánh vào sổ chung lúc land" nằm trong kho nhưng không component nào khai dùng; nay cũng không còn sổ chỉ ở tại máy | mọi loại đã đăng ký đều là `project`; `promote.rs`, phần promote trong `order.rs`, `publish.rs` | Bỏ, thay bằng khai báo mức của sổ |
+| X5 | Sổ chung chứa bốn chủ khác nhau: giám sát, lựa chọn của model, điểm kiến trúc, quyết định cũ | đếm ở vòng 13 | Mỗi chủ một sổ |
+| X6 | Kết quả kiểm xanh của bản phát hành nằm trong hàng đợi giám sát | `record_check_green`, `check_green` trong `queue.rs` | Sổ riêng của phần phát hành |
+
+Chiều 2: việc của kho đang do bên ngoài tự làm.
+
+| # | Trộn gì | Bằng chứng | Tách thế nào |
+|---|---|---|---|
+| Y1 | Bốn nơi tự lắp việc mở kho, đọc, kiểm đủ: `identity_log.rs` (việc, câu hỏi, thư, phiên, cổng duyệt dùng chung), `queue.rs`, `event_reader.rs`, và cửa của chính kho `clone.rs`. Nơi dùng bản lưu, nơi không: `event_reader.rs` đi lại từ đầu mỗi lần | `StoreIdentity::open`, `ReadRequest`, `read_checkpointed` ở các file đó | Một cửa đọc, ghi trong kho; `StoreLog` ở `identity_log.rs` chuyển vào kho vì nó phục vụ mọi sổ |
+| Y2 | Chỗ đặt bản lưu do người gọi chọn: hai nơi, hai kiểu đặt tên | `checkpoint` trong `identity_log.rs`, `checkpoint_file` trong `clone.rs` | Kho tự giữ |
+| Y3 | Mỗi component tự dựng trạng thái từ đầu mỗi lệnh | `Door::view`, `Queue::fold`, `fold` của câu hỏi, phiên | Kho giữ trạng thái, component chỉ đưa luật tính |
+
+Chưa kết luận: phần kho trong gói Node (`packages/execution/node-addon/src/event_store.rs`) chỉ thấy test và script gọi; kế hoạch kiểm rồi bỏ nếu đúng. Không soát: tài liệu và `domains/`.
+
 ### Số đo (2026-12-25, fg-server2, 24 nhân, tải 20-60) {#measures}
 
 Nguồn: phiếu lệnh của các phiên head (`.fgos/runtime/head-tickets`), hồ sơ giữ khoá (`.fgos/locks/*.holds.jsonl`), hồ sơ observe, và lệnh
@@ -297,6 +320,8 @@ lần đổi.
 - 2026-12-26 (vòng 16) — Owner nhờ tư vấn cách bắt kịp và nhịp đẩy git. Shaper đề xuất ở §3, "Bắt kịp giữa các máy và nhịp git".
 - 2026-12-26 (vòng 17) — Owner: "hệ này có thể coi là store, đảm bảo dữ liệu của mọi loại sổ được mới, đúng, đủ giữa các máy và lên git. logic khác là của component khác build on top." Shaper
   tách phần không thuộc kho ra khỏi thiết kế, viết lại §6 và §7.
+- 2026-12-26 (vòng 18) — Owner: "thảo luận này cũng ghi nhận và phát hiện nếu event-store trong code hiện tại mà mix reponsisbilities giữa kho và việc khác ontop thì cũng ghi nhận để tách và làm
+  luôn." Shaper soát code hai chiều, ghi chín chỗ ở §3, "Chỗ code đang trộn", và đưa việc tách vào §6, §7.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -330,6 +355,8 @@ flowchart TB
 **5. Không giữ khoá của kho trong lúc chờ mạng hay git.**
 **6. Dọn.** Sổ không lên git: xoá phần quá hạn sau khi trạng thái đã giữ đủ để máy mới bắt kịp. Sổ lên git: không xoá.
 
+**7. Tách phần đang trộn.** Chín chỗ X1-X6, Y1-Y3 ở §3, "Chỗ code đang trộn", nằm trong việc này. Mỗi chỗ chuyển mọi người gọi và xoá đường cũ trong cùng đợt. Dữ liệu cũ vẫn đọc được.
+
 **"Không mất" nghĩa là gì.** Trả lời "xong" là đã nằm chắc trên đĩa máy này. Vài giây sau có ở máy khác. Sổ lên git có thêm bản ở nơi khác trong 30 phút, hoặc 2 phút khi chưa máy nào có bản sao. Sổ
 không lên git mất nếu mọi máy giữ nó cùng hỏng.
 
@@ -347,6 +374,9 @@ hộ" (D1 của `ds-tavwapf4xk`).
 7. [core] Máy vắng quá thời hạn giữ, và máy mới, bắt kịp được đúng trạng thái.
 8. [core][live-proof: supervisor] Hai máy cùng bật: ghi ở máy này, đọc được ở máy kia trong 5 giây, p95.
 
+9. [core] Kho không nhắc tên hay luật của component nào; ngoài kho không ai tự lắp việc đọc, ghi sổ hay lấy khoá của kho. Có kiểm tự động trong test kiến trúc.
+10. [core] Dữ liệu ghi trước khi tách đọc ra giống hệt sau khi tách, trên bản sao dữ liệu thật.
+
 **Chỉ giảm nhịp git sau khi** cầu đã chứng minh ổn định (`p-67622caw26`).
 
 ## 7. Danh mục hạng mục / task {#tasks}
@@ -354,11 +384,17 @@ hộ" (D1 của `ds-tavwapf4xk`).
 ### Đo từng phần trên máy chủ {#task-measure}
 Tách thời gian mở một sổ theo bước; so file với SQLite. Làm trước.
 
-### Khai sổ và tách sổ giám sát {#task-ledger-levels}
-Phần 1 của §6. Chốt contract trước các phần sau.
+### Một cửa đọc, ghi của kho {#task-one-door}
+Phần 7 của §6: Y1, Y2, X2, X3, X4. Làm ngay sau khi đo, vì các phần sau đều xây trên cửa này.
+
+### Khoá riêng cho ref không phải của kho {#task-ref-locks}
+Phần 7 của §6: X1. Thành phần: `git`, `work-item`, `mailbox`, `identity`. Rủi ro cao vì đổi thứ tự khoá. Làm song song được với cửa đọc, ghi.
+
+### Khai sổ và chia lại sổ chung {#task-ledger-levels}
+Phần 1 và 7 của §6: X5, X6. Chốt contract trước các phần sau.
 
 ### Trạng thái giữ sẵn {#task-folded-state}
-Phần 2 của §6. Các component đang đọc kho chuyển sang dùng trong cùng đợt, bỏ đường cũ.
+Phần 2 và 7 của §6: Y3. Các component đang đọc kho chuyển sang dùng trong cùng đợt, bỏ đường cũ.
 
 ### Đồng bộ qua cầu và bắt kịp {#task-sync}
 Phần 3 và 5 của §6. Thành phần: `event-store`, một kênh mới của `message-bus`. Phần này rủi ro cao nhất.
