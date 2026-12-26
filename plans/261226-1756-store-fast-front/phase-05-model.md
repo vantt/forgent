@@ -28,7 +28,7 @@ Capability: `code:implement`. Decisions: §6.3, §6.6, `{#task-floor}`; findings
 ## Verify
 `cargo test --release -p fgos-store-model`. Pass: all properties hold, and `reports/model.md` lists the bounds, the states
 visited and, per finding, the scenario that goes red without its fix. A property that cannot be made to hold with the
-discussion's rules stops phases 14 to 16 and goes back to the discussion through the gap procedure.
+discussion's rules stops phases 16 to 20 and goes back to the discussion through the gap procedure.
 
 ## Rollback
 Delete the crate's content; nothing depends on it at run time.

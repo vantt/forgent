@@ -1,4 +1,4 @@
-# Phase 11: Supervision and release checks: own ledgers, kept state
+# Phase 13: Supervision and release checks: own ledgers, kept state
 
 Capability: `code:implement`. Decisions: X5, X6, Y3, §6.6, §6.8, R9.
 
@@ -10,14 +10,16 @@ Capability: `code:implement`. Decisions: X5, X6, Y3, §6.6, §6.8, R9.
 `packages/supervision/**`, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/src/wiring/session_write_publish.rs`.
 
 ## Steps
-1. Declare `project:supervision` and `project:release-check` as `mergeable`, with the fields open, kind and owner machine.
+1. Use the ledgers `project:supervision` and `project:release-check` phase 12 declared, and the same folds over `project`
+   while it is still written.
 2. Write the queue's fold as sets that only grow: raised, handled. When two machines raise one entry, the smallest key
    wins, so every machine sees one owner.
 3. Write the keeper's fold as two sets by first hash: starts, and starts given back, each naming its start. The number of
    rounds is computed, never stored. "Latest" uses the step counter in the payload; age uses `ts`.
 4. Move the green-check record out of the queue into its own module and ledger.
 5. Read old and new ledger as one. Write the old one until every machine active in the last 30 days runs a release that knows
-   the new one, then the new one; stop reading the old one when it holds nothing open.
+   the new one, then the new one. Keep checking the old ledger for new events for good: a machine on
+   an old release may return after the 30 days and still write there.
 6. Replace `Queue::fold` over all history with the kept state.
 
 ## Verify

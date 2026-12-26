@@ -1,9 +1,9 @@
-# Phase 16: Floors and retention
+# Phase 20: Floors and retention
 
 Capability: `code:implement`. Decisions: §6.6 (30 days: owner, round 19), §6.8, criteria 2 and 7; R2, R4, R5, G1-G6.
 
 ## Inputs
-- Discussion §6.6, §6.8; the floor rules and model of phase 5; the mergeable folds of phases 11 and 13.
+- Discussion §6.6, §6.8; the floor rules and model of phase 5; the mergeable folds of phases 13 and 15.
 
 ## Files
 The phase's footprint in `plan.md`.
@@ -18,7 +18,8 @@ The phase's footprint in `plan.md`.
 4. Lower a floor when a clone id is closed below it, and take the events again.
 5. When a rule version changes on a ledger that has a floor, require the component's conversion from the old state; a clone
    that meets a version it does not know keeps its state and says that it is behind.
-6. Run pruning from the store's normal path, bounded per run.
+6. Send a floor through the sync code of phase 16, which this phase may change.
+7. Run pruning from the store's normal path, bounded per run.
 
 ## Verify
 `cargo test -p fgos-store -p fgos-supervision` with the mailbox crates. Pass: `catch_up` with three clones whose floors differ, a

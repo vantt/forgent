@@ -19,12 +19,16 @@ The phase's footprint in `plan.md`. No new behaviour except the configuration mo
    author and message the git format fixes, the lock names `event-seal` and `event-append` (an old process must still meet
    the same lock), `fgos events`, and historical text (`plans/`, `docs/history`, `docs/decisions`, `docs/distillery`,
    dated entries of decision histories, `archive/`, past changelog text).
-4. Configuration: `eventStore` becomes `store`. The upgrade moves the key in the project file and the global file, with the
-   backup and machine check `relocate.rs` already has; a file that still holds the old key is read once, moved, and never
-   read as a second source.
+4. Configuration: `eventStore` becomes `store`. The new release reads `store`, and `eventStore` only where `store` is absent. The
+   upgrade adds `store` with the same values, keeps a backup, and leaves the old key for releases that still read it: this
+   repository sets `sync.intervalSec: 60`, and an old release that no longer sees it would fall back to 300, or publish where a
+   project chose 0. While both keys exist, a change made through the
+   config door writes both, so an old release obeys it too. The old key is removed by a later upgrade, once no active machine and no project sharing the global file
+   runs a release that reads it. `relocate.rs` moves accounts and tokens and is not a key rename: write this as its own step.
 5. Regenerate with the command in `verify.regenerate.run`.
 6. Add `test/store/old-name.test.mjs`: the grep above returns only the allow list. Add `packages/config/rust/tests/store_section.rs`
-   by renaming `event_store_section.rs` and adding the move: project file, global file, both, neither, interrupted halfway.
+   by renaming `event_store_section.rs` and adding the move: project file, global file, both keys, neither, interrupted halfway, and the previous release reading a file
+   that was already moved.
 7. Commit the moves and the mechanical rename as one commit, the configuration move as a second.
 
 ## Verify
@@ -32,4 +36,4 @@ The phase's footprint in `plan.md`. No new behaviour except the configuration mo
 installed old-release project upgrades with no hand edit (the test of step 6). Then land point one.
 
 ## Rollback
-Revert the two commits. A project that already moved its key: restore the backup beside the file.
+Revert the two commits. The old key is still in every file, so nothing needs restoring.

@@ -1,4 +1,4 @@
-# Phase 18: Law, specs and decisions
+# Phase 22: Law, specs and decisions
 
 Capability: `code:implement`. Decisions: §6 "Thay quyết định cũ", approved with the discussion and named in Beyond the rule.
 
@@ -8,7 +8,7 @@ Capability: `code:implement`. Decisions: §6 "Thay quyết định cũ", approve
   `docs/platform/governance.md#decision-scope-to-holder-table`; the write door in `core/skills/_shared/write-door.md`.
 
 ## Files
-`docs/**`, `core/skills/**`, `changelog.d/261226-1756-store-fast-front.md`.
+`docs/**`, `core/skills/**` and their generated copies, `changelog.d/261226-1756-store-fast-front.md`.
 
 ## Steps
 1. Mint the decision id with `fgos identity mint d-adr`. Supersede L3 clause 1 and its name and `D-ADR0055`; never edit the old

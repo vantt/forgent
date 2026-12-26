@@ -1,4 +1,4 @@
-# Phase 14: Sync over the link and catching up
+# Phase 16: Sync over the link: send, receive, compare
 
 Capability: `code:implement`. Decisions: D3, §3 `{#catch-up}`, §6.3, §6.9, §6.10. The riskiest phase.
 
@@ -15,17 +15,15 @@ The phase's footprint in `plan.md`.
    disk. Any clone that holds an event may give it, so A reaches C through B.
 3. Compare numbers and hashes with every reachable clone when a link comes up and at each pulse, and ask for what is
    missing. Split one event that exceeds the item limit and put it together before it is written.
-4. Apply the clone-id rules exactly as modelled; the store calls the functions the model checked, not a copy of them.
-5. Refuse to write, and say why, while this clone's own ledger is set aside; a problem in one ledger never stops another.
-6. When a link is down for more than 2 minutes, or a clone on origin is not linked, sync git ledgers through git every
-   5 minutes until all such clones are reachable. A machine that starts work fetches once. Say when each clone was last seen;
-   never conclude that it is dead.
-7. Extend the test world to three machines and replay each counterexample of the model against the real store.
+4. Free a place in the send window at the item's deadline as well as on confirmation: the bus sends `events` once and does
+   not repeat it, and the next comparison asks for what was lost.
+5. Call a clone reachable only after a recent exchange of numbers with that clone's store, never because a link is up.
+6. Measure delay on the sending machine, from the write to the receiver's confirmation, so two clocks are never compared.
 
 ## Verify
-`cargo test -p fgos-store` (`three_machines`, `slow_far_side`), `fgos coding test run --base store-fast-front/plan`
-(`apps/fgos/tests/store_link.rs`). Pass: criteria 3, 6 and 12; in the test world a write is readable on the others in under
-5 s, p95 over 100 writes.
+`cargo test -p fgos-store` (`slow_far_side`) and `fgos coding test run --base store-fast-front/plan`. Pass: criterion 6; two
+stores over the test adapter converge after lost, repeated and reordered items; an event above the item limit arrives whole;
+1,000 catch-up items keep the send window; 32 lost confirmations do not stop it.
 
 ## Rollback
 `messageBus.enabled: false` returns to git at once; then revert. Events that arrived over the link stay valid.

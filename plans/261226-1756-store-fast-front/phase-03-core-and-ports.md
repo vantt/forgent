@@ -19,7 +19,9 @@ Capability: `code:implement`. Decisions: D4, §6.1, §6.7, X2, X4. This phase fi
    batch of one writer, say up to which number it is held, give events back from a number, report an error without blocking
    local writes), sync with other clones, clock and randomness.
 4. Write `packages/store/contracts/ledgers.v1.json`: per ledger, sync (`peers` or `machine`), durable (`git` or `none`), keep
-   (`forever` or days), and state shape (`ordered` or `mergeable`) with its declared fields and rule version. Refuse at
+   (`forever` or days), and state shape (`ordered` or `mergeable`). Kept state is keyed by
+   ledger **and fold name**, each fold with its own fields and rule version, because `project` carries several owners until
+   the split is complete. Refuse at
    load: a ledger that is pruned but not `mergeable`, and one that has a durable place and is pruned.
    Starting values are those of today: every ledger `peers`, `git`, `forever`.
 5. Remove the `branch` and `local` scopes and `promote` (X4: no component declares them); history that holds a promote
@@ -27,8 +29,11 @@ Capability: `code:implement`. Decisions: D4, §6.1, §6.7, X2, X4. This phase fi
 6. Write one test suite per port as a library function, and an in-memory adapter that passes each.
 7. Add every configuration key of the later phases to `store.yaml` and its schema: compare interval (60 s), git interval with
    a confirmed copy (ships at 300 s, today's pace), without one (120 s), while a link is down (300 s after 120 s down),
-   retention default (30 days), per-ledger override of the durable place.
-8. Add the architecture checks: `core` depends on none of `rusqlite`, `holder-lock`, `message-bus`, `fgos-git`, `config`,
+   retention default (30 days), per-ledger override of the durable place **and** the retention together.
+   The git interval keeps the value a project configured; one switch turns on the pace by copies.
+8. Keep secret masking inside the door: `append` masks the project's declared secrets today and no writer can skip it. The
+   masker becomes a required argument of opening for writing; a test writes a declared secret and reads it back masked.
+9. Add the architecture checks: `core` depends on none of `rusqlite`, `holder-lock`, `message-bus`, `fgos-git`, `config`,
    `identity`; no component name appears in `core`.
 
 ## Verify

@@ -1,4 +1,4 @@
-# Phase 19: Integration and evidence
+# Phase 23: Integration and evidence
 
 Capability: `code:test`. Decisions: all acceptance criteria.
 
@@ -13,7 +13,8 @@ The phase's footprint in `plan.md`.
    `reports/acceptance.md`.
 2. Write `reports/red-team-coverage.md`: each finding, its test, and that the test goes red when the fix is removed.
 3. Write `reports/rows-evidence.md`: each row of §6.11, its evidence or what remains.
-4. Upgrade a project of the previous release in a scratch directory: conversion, normal verbs, export back, previous release.
+4. Upgrade a project of the previous release in a scratch directory: conversion, normal verbs, a push, a carried
+   commit, a link-only event, the way back, previous release.
 5. Run the three-machine world with the previous release on one machine, before and after its upgrade.
 6. Repeat the measurements of criteria 1, 15 and 16 with the shipped code on the scratch copy of real data.
 7. Write the closing report with the follow-up table and `## Named debt`.

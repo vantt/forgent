@@ -1,4 +1,4 @@
-# Phase 17: Status, lost writers, bounded export
+# Phase 21: Status, lost writers, bounded export
 
 Capability: `code:implement`. Decisions: §6.11, criteria 8 and 17; rows `p-dii7rycmes`, `p-wm4hdcucmu`, `p-v7kgptar2o`.
 
@@ -11,9 +11,11 @@ The phase's footprint in `plan.md`.
 
 ## Steps
 1. Add `fgos events declare-lost <clone-id> --from <number> --reason <text>`: one event with its writer, never automatic. From
-   then on what was missing counts as satisfied; an original that turns up later is still accepted.
+   then on what was missing counts as satisfied; an original that turns up later is still accepted. Release the deferred events in order and storage, and let the git
+   adapter treat the position as held once the declaration is pushed.
 2. Show in `fgos events status`: events deferred and missing, and from whom; when each clone was last seen; `linkDelay`
-   (p50, p95 and count, from write to readable here); the state of each ledger's switch conditions.
+   (p50, p95 and count, measured on the sender); whether the conditions for each switch hold
+   (releases of the active machines, hours of steady link).
 3. Let the doctor row `store-incidents` only warn with the counts and name that verb.
 4. Require a bound for `fgos events export` (`--stream` or `--since`), or refuse with the bounded form; list both in the help.
 5. Decide who may declare a writer lost: only the owner's own terminal and the supervisor, through the existing permission

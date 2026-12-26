@@ -7,6 +7,7 @@ base: 04cf667b9a395d4631c5af28a770b912d95ca4c9
 footprint:
   - plans/261226-1756-store-fast-front/**
   - packages/event-store/**
+  - apps/fgctl/**
   - packages/store/**
   - packages/agent-context-engine/**
   - packages/agent-protocol/**
@@ -76,18 +77,27 @@ source:
   - p-v7kgptar2o
   - p-cp5ucx45gk
   - p-r3th6yhciw
+  - p-r2x5lpgkpv
+  - p-nga3o36bfv
+  - p-hjuv72ytaa
+  - p-htafr6t4nz
+  - p-hmx2bqbepf
+  - p-mg74o2g2lf
+  - p-lkankv25yz
   - p-7a5iu2ferg
 keepOpen:
   - p-7a5iu2ferg
+  - p-mg74o2g2lf
+  - p-lkankv25yz
 created: 2026-12-26
 ---
 
 # Store: the database of the running system
 
 Mode: high-risk. Flags: lock order, a stored format, data migration, refs, a contract every component reads, a locked law.
-No smaller lane is honest: a mistake here loses acknowledged data. `impact-analysis`: not queried while planning; the
-callers below come from `git grep` on the crate name and its symbols, and phase 10 asks
-`fgos dispatch decide --for impact-analysis --json` before it moves them.
+No smaller lane is honest: a mistake here loses acknowledged data. `impact-analysis: full` (GitNexus present on
+2026-12-26, freshness of its index not checked). The callers below come from `git grep` on the crate name and its symbols;
+phases 10 and 11 query the tool and cross-check it with grep before they move anything.
 
 Words used here. A **ledger** is one stream of events (for example `project:work-item`). A **clone id** is the random id the
 store mints per clone (`store.json`, the envelope's `origin`). **Kept state** is the folded result the store keeps beside
@@ -112,7 +122,7 @@ Numbered as in the discussion; the wording is a translation, not a narrowing. Te
    missing or half written. Proof: `packages/store/rust/store/tests/kept_state.rs`.
 3. [core] Lost, repeated and reordered messages, a machine off, a link cut and restored: every machine ends with the same
    events in the same order. At least three machines, including A linked to B, B to C, A not to C. While something is
-   missing the store says from which number. Proof: `packages/store/rust/store/tests/three_machines.rs`.
+   missing the store says from which number. Proof: `apps/fgos/tests/store_link.rs`.
 4. [core] Killing the process right after "done" keeps the data. Proof: `packages/store/rust/sqlite/tests/kill.rs`.
 5. [core] With a healthy link each machine pushes events at most 48 times a day, each push at most one commit per ledger
    that has something new. A ledger declared without git is not in git. Proof: a 24 h run on a driven clock in
@@ -130,7 +140,7 @@ Numbered as in the discussion; the wording is a translation, not a narrowing. Te
     `cargo run --release -p fgos-store --example split-parity -- <copy>`, output in `reports/`.
 11. [core] R1-R10, N1-N5, F1-F3 and G1-G6 of the discussion's §3 each have a test that no longer fails. R10 needs none,
     because the identity ledger is not split. Proof: the table finding -> test name in `reports/red-team-coverage.md`,
-    checked against the test list by phase 19.
+    checked against the test list by phase 23.
 12. [core] Two machines with projects A and B, a third with A only: events of B neither reach the third nor mix into A's
     store; while A catches up a large amount, B's new events still meet criterion 3. Two clones of A on one machine never
     mix numbers. Proof: `apps/fgos/tests/store_link.rs`.
@@ -201,11 +211,14 @@ conversion has a real way back.
 
 | Fact | Where | Consequence |
 |---|---|---|
-| An old binary refuses a `store.json` whose `v` is not 1 | `StoreIdentity::open`, `identity.rs` | The conversion writes `v: 2` first, so a process of an older release cannot append to a file that is no longer read |
+| An old binary refuses a `store.json` whose `v` is not 1, and every linked worktree shares that file | `identity.rs`, `layout.rs` | `v: 2` is the last step of the conversion and its commit point; only the activated release converts, never a development build |
+| The recovery log binds an operation to the lock's name, and admission checks finished chains too | `publication.rs`, `admit_pending` | Phase 4 accepts and compacts old chains and has a way back |
+| Old releases read only `eventStore`; this repository sets its sync to 60 s | `packages/config/rust/src/event_store.rs`, `.fgos/config.yaml` | Both keys stay until no release in use reads the old one |
+| The outbox drops the oldest cast item above 500, a peer queue holds 200 | `channels.v1.json`, `decide.rs` | Caps per channel and a send window (phase 8) |
 | A link frame holds 65,536 bytes and a peer may hand in 20 items a second, burst 100 | `channels.v1.json`, `decide.rs` | Events travel in batches; 47 MB of history is about 1,000 items, at least 45 s; one event above the cap is split |
 | The daemon pulses each project every 60 s | `docs/platform/fgosd/spec.md` | Machines compare numbers every 60 s by default, not 30 s; new writes are sent at once, so criterion 8 does not depend on it |
 | The bus spec says it never carries "an answer or approval given for the owner" | `docs/platform/message-bus/spec.md` section 3 | This design does carry such events; it is a Beyond-the-rule item |
-| The `project` ledger has more owners than X5 counted: supervision, choice, authority, documentation and topics, old work and decision events | `packages/*/contracts/*event-streams*.json` | Phase 11 splits supervision and release checks; phase 13 the rest |
+| The `project` ledger has more owners than X5 counted: supervision, choice, authority, documentation and topics, old work and decision events | `packages/*/contracts/*event-streams*.json` | Kept state is keyed by ledger and fold; phase 13 splits supervision and release checks, phase 15 the rest |
 | Git's publication port accepts only a lock named `event-seal` | `packages/git/rust/src/publication.rs:96` | Phase 4 changes the port, the lock registry and both outside users together |
 
 **Risk map.**
@@ -213,11 +226,12 @@ conversion has a real way back.
 | Part | Risk | What proves it |
 |---|---|---|
 | SQLite meets the numbers on real data and in the sandbox | high | phase 1, before any data moves; a miss of criterion 1, 15 or 16 stops the plan and asks the owner |
-| Closing a clone id, floors, gaps G1-G6 (never re-read by a reviewer) | high | phase 5, the model over every order for three machines, before phase 14 |
-| Conversion of a live clone while old processes run | high | phase 9: fence, count and hash comparison, kill at every step, export back |
-| Lock order after claims leave `event-seal` | high | phase 4: rank tests of `holder-lock`, two-process tests |
+| Closing a clone id, floors, gaps G1-G6 (never re-read by a reviewer) | high | phase 5, the model over every order for three machines, before phase 16 |
+| Conversion of a live clone while old processes run | high | phases 24, 10 and 12: only the activated release converts, counts and hashes compared, killed at every step, the previous release's real binary run before and after the way back |
+| Lock order after claims leave `event-seal` | high | phase 4: rank 59 for the new locks, two-process tests, old recovery chains finished and unfinished |
 | A foreign event sorts before folded ones and forces a refold of an ordered ledger | medium | phase 1 measures a full refold; the fold runs when events arrive, never in a read |
 | A read-only mount cannot open a WAL database | medium | phase 1 tries it, phase 6 keeps the proof that `tests/read_only_state_root.rs` holds today |
+| Catching up floods the link | medium | phase 8: 2,000 items evict no notice |
 | Rename collides with other branches | medium | it lands alone, first, at its own land point |
 
 Estimate: about 9,000 lines of source added and 7,000 removed, 6,000 lines of tests; the lead may widen this.
@@ -244,28 +258,33 @@ Estimate: about 9,000 lines of source added and 7,000 removed, 6,000 lines of te
 | 1 | [Measure on real data](phase-01-measure.md) | - | plans/261226-1756-store-fast-front/reports/measure/** | draft |
 | 2 | [Rename to Store](phase-02-rename.md) | - | packages/event-store/**, packages/store/**, packages/agent-context-engine/**, packages/agent-protocol/**, packages/choice/**, packages/component-authority/**, packages/config/**, packages/distribution/**, packages/documentation/**, packages/execution/**, packages/git/**, packages/holder-lock/**, packages/host-runtime/**, packages/human-gate/**, packages/identity/**, packages/mailbox/**, packages/message-bus/**, packages/observe/**, packages/questions/**, packages/run-supervisor/**, packages/scheduler/**, packages/semantic-search/**, packages/session-host/**, packages/supervision/**, packages/workflow/**, packages/work-item/**, packages/work-state/**, apps/fgos/**, domains/coding/**, core/config-schema/**, core/config-standard/**, core/instructions/**, core/skills/**, .fgos/config.yaml, .fgos/instructions/effective/rules.json, AGENTS.md, Cargo.toml, Cargo.lock, package.json, .github/workflows/**, scripts/**, test/**, docs/**, changelog.d/261226-1756-store-fast-front.md | draft |
 | 3 | [Core, ports and ledger declarations](phase-03-core-and-ports.md) | 2 | packages/store/**, packages/component-authority/model/**, packages/config/**, core/config-standard/store.yaml, core/config-schema/store.schema.yaml, Cargo.toml, Cargo.lock, test/architecture.test.mjs | draft |
-| 4 | [Claims, presence and mail bodies leave the store's lock](phase-04-ref-locks.md) | 2 | packages/git/**, packages/holder-lock/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/mailbox_body.rs, apps/fgos/src/wiring/presence.rs, apps/fgos/tests/backlog_door.rs, packages/execution/node-addon/** | draft |
+| 4 | [Claims, presence and mail bodies leave the store's lock](phase-04-ref-locks.md) | 2 | packages/git/**, packages/holder-lock/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/mailbox_body.rs, apps/fgos/src/wiring/presence.rs, apps/fgos/src/main.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/mailbox_routes.rs, packages/execution/node-addon/** | draft |
 | 5 | [Model of sync, clone-id closing and floors](phase-05-model.md) | 3 | packages/store/rust/model/**, packages/store/rust/core/src/sync/**, packages/store/rust/core/src/floor.rs | draft |
 | 6 | [SQLite adapter](phase-06-sqlite.md) | 1, 3 | packages/store/rust/sqlite/** | draft |
 | 7 | [Git adapter and the legacy door](phase-07-git-adapter.md) | 3 | packages/store/rust/git/** | draft |
 | 8 | [The link carries events](phase-08-link-channel.md) | 2 | packages/message-bus/**, apps/fgos/tests/message_bus.rs, apps/fgos/tests/message_bus_world/** | draft |
-| 9 | [One door: opening, conditional write, conversion](phase-09-one-door.md) | 6, 7 | packages/store/rust/store/** | draft |
-| 10 | [Every caller moves, the old paths go](phase-10-callers.md) | 4, 9 | apps/fgos/**, packages/supervision/**, packages/choice/**, packages/work-state/**, packages/questions/**, packages/human-gate/**, packages/execution/node-addon/**, domains/coding/**, packages/store/**, packages/component-authority/model/**, scripts/**, test/** | draft |
-| 11 | [Supervision and release checks: own ledgers, kept state](phase-11-supervision-ledger.md) | 10 | packages/supervision/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/session_write_publish.rs | draft |
-| 12 | [Work, questions and gates on kept state](phase-12-work-questions-gates.md) | 10 | packages/work-item/**, packages/questions/**, packages/human-gate/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/human_gate.rs, apps/fgos/tests/backlog_door.rs | draft |
-| 13 | [Mail, choices, authority scores and documents on kept state](phase-13-remaining-consumers.md) | 10 | packages/mailbox/**, packages/choice/**, packages/documentation/**, packages/component-authority/contracts/**, domains/coding/**, apps/fgos/src/wiring/knowledge.rs, apps/fgos/src/wiring/mailbox_ingest.rs, apps/fgos/src/wiring/mailbox_remote.rs | draft |
-| 14 | [Sync over the link and catching up](phase-14-sync.md) | 5, 8, 10 | packages/store/**, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/message_bus/**, apps/fgos/src/wiring/mailbox_sync.rs, apps/fgos/tests/store_link.rs, core/config-standard/scheduler.yaml | draft |
-| 15 | [Git pace](phase-15-git-pace.md) | 14 | packages/store/rust/git/**, packages/store/rust/core/src/pace.rs, packages/store/rust/store/src/pace.rs, packages/store/rust/store/tests/git_pace.rs, apps/fgos/src/invocation_doors.rs | draft |
-| 16 | [Floors and retention](phase-16-retention.md) | 11, 13, 14 | packages/store/rust/sqlite/**, packages/store/rust/core/src/floor.rs, packages/store/rust/store/src/retention.rs, packages/store/rust/store/tests/catch_up.rs, packages/supervision/**, packages/mailbox/** | draft |
-| 17 | [Status, lost writers, bounded export](phase-17-status-and-lost-writers.md) | 14 | packages/store/rust/core/src/lost.rs, packages/store/rust/store/src/status.rs, packages/store/rust/store/tests/lost_writer.rs, apps/fgos/src/wiring/events.rs, apps/fgos/src/wiring/doctor/**, packages/host-runtime/**, packages/distribution/** | draft |
-| 18 | [Law, specs and decisions](phase-18-docs.md) | 15, 16, 17 | docs/**, core/skills/**, changelog.d/261226-1756-store-fast-front.md | draft |
-| 19 | [Integration and evidence](phase-19-integration.md) | 12, 18 | plans/261226-1756-store-fast-front/reports/**, packages/store/rust/store/tests/**, packages/store/rust/store/examples/**, apps/fgos/tests/store_link.rs, test/store/** | draft |
+| 9 | [One door: opening, folds, conditional write](phase-09-one-door.md) | 6, 7 | packages/store/rust/store/** | draft |
+| 24 | [Conversion and the way back](phase-24-conversion.md) | 4, 9 | packages/store/rust/store/** | draft |
+| 10 | [Host callers move to the one door](phase-10-host-callers.md) | 24 | apps/fgos/**, apps/fgctl/**, packages/distribution/**, packages/host-runtime/** | draft |
+| 11 | [Package callers move, questions and gates get a port](phase-11-package-callers.md) | 10 | packages/supervision/**, packages/choice/**, packages/work-state/**, packages/questions/**, packages/human-gate/**, domains/coding/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/questions_hook.rs, apps/fgos/src/wiring/human_gate.rs, apps/fgos/tests/**, packages/component-authority/model/**, Cargo.lock | draft |
+| 12 | [The old paths go, ledgers are declared, trial on real data](phase-12-old-paths-go.md) | 5, 11 | packages/store/**, packages/execution/**, packages/component-authority/model/**, scripts/**, test/**, Cargo.toml, Cargo.lock | draft |
+| 13 | [Supervision and release checks: own ledgers, kept state](phase-13-supervision-ledger.md) | 12 | packages/supervision/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/session_write_publish.rs | draft |
+| 14 | [Work, questions and gates on kept state](phase-14-work-questions-gates.md) | 12 | packages/work-item/**, packages/questions/**, packages/human-gate/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/human_gate.rs, apps/fgos/tests/backlog_door.rs | draft |
+| 15 | [Mail, choices, authority scores and documents on kept state](phase-15-remaining-consumers.md) | 12 | packages/mailbox/**, packages/choice/**, packages/documentation/**, packages/component-authority/contracts/**, domains/coding/**, apps/fgos/src/wiring/knowledge.rs, apps/fgos/src/wiring/mailbox_ingest.rs, apps/fgos/src/wiring/mailbox_remote.rs | draft |
+| 16 | [Sync over the link: send, receive, compare](phase-16-sync.md) | 5, 8, 12 | packages/store/**, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/message_bus/**, apps/fgos/src/wiring/mailbox_sync.rs, core/config-standard/scheduler.yaml | draft |
+| 17 | [Clone-id rules and falling back to git](phase-17-clone-ids-and-git-fallback.md) | 16 | packages/store/**, apps/fgos/src/wiring/mailbox_sync.rs, apps/fgos/src/invocation_doors.rs | draft |
+| 18 | [Three machines, two projects](phase-18-three-machines.md) | 17 | packages/store/**, apps/fgos/tests/store_link.rs, apps/fgos/tests/message_bus_world/**, apps/fgos/Cargo.toml | draft |
+| 19 | [Git pace](phase-19-git-pace.md) | 18 | packages/store/rust/git/**, packages/store/rust/core/src/pace.rs, packages/store/rust/store/src/pace.rs, packages/store/rust/store/src/lifecycle.rs, packages/store/rust/store/tests/git_pace.rs, apps/fgos/src/invocation_doors.rs | draft |
+| 20 | [Floors and retention](phase-20-retention.md) | 13, 15, 18 | packages/store/rust/sqlite/**, packages/store/rust/core/src/floor.rs, packages/store/rust/core/src/sync/**, packages/store/rust/store/src/sync/**, packages/store/rust/store/src/retention.rs, packages/store/rust/store/tests/catch_up.rs, packages/supervision/**, packages/mailbox/** | draft |
+| 21 | [Status, lost writers, bounded export](phase-21-status-and-lost-writers.md) | 19, 20 | packages/store/**, apps/fgos/src/wiring/events.rs, apps/fgos/src/wiring/doctor/**, packages/host-runtime/**, packages/distribution/**, packages/session-host/** | draft |
+| 22 | [Law, specs and decisions](phase-22-docs.md) | 21 | docs/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, changelog.d/261226-1756-store-fast-front.md | draft |
+| 23 | [Integration and evidence](phase-23-integration.md) | 14, 22 | plans/261226-1756-store-fast-front/reports/**, packages/store/rust/store/tests/**, packages/store/rust/store/examples/**, apps/fgos/tests/store_link.rs, test/store/** | draft |
 
 `fgos resource-check --plan plans/261226-1756-store-fast-front` prints the waves. `Cargo.toml`, `Cargo.lock`, the lock
 registry and the channel contract each have one writer per wave; generated files are regenerated, never edited.
 
-**Land points.** After phase 2 alone (the rename, so other branches meet it once). After phase 10 (one door over SQLite,
-still syncing through git as today). After phase 19. Trunk works at each: no land point leaves a ledger that some caller
+**Land points.** After phase 2 alone (the rename, so other branches meet it once). After phase 12 (one door over SQLite,
+still syncing through git as today). After phase 23. Trunk works at each: no land point leaves a ledger that some caller
 cannot read.
 
 ## Unattended run
@@ -288,9 +307,15 @@ only while the kept copy still matches them by count and hash.
 | Changes a locked law: L3 clause 1 and its name. Truth is the events in the store, in SQLite on the machine and in each ledger's durable place; kept state stays rebuildable. Also replaces `D-ADR0055`, "no daemon, no signal" in the store's spec, and two lines of D1 in `ds-tavwapf4xk` ("a machine that was off gets it from git", "no machine keeps anything for another") | pending |
 | Widens what the direct link carries: every event of a shared ledger, so also owner answers and approvals, which the message-bus spec says it never carries. They come only from machines the owner confirmed, and git carries the same events today | pending |
 | Irreversible: old JSONL files are deleted 30 days after conversion, and once a ledger without git is pruned its old events are gone from that machine | pending |
-| Edits projects' configuration by itself: `eventStore` becomes `store` in the project file and the global file at upgrade | pending |
+| Edits projects' configuration by itself: the upgrade adds `store` with the values of `eventStore`, in the project file and the global file. The old key stays until no release in use reads it, so criterion 20 ("no old name in configuration") is met for fgOS's own files at `done`, and for existing project files at that later upgrade | pending |
+| Criterion 5 is proven on a driven clock at `done`, not live: the switch to the slower pace comes later, and until then the number of pushes stays as today | pending |
+| New permission: the supervisor may run `fgos events declare-lost`; every other head is refused | pending |
+| `fgos events export` without a bound is refused; it runs today | pending |
+| During this plan and until its release is active, a development build refuses the store of a clone it does not serve | pending |
 | Pre-approved stop: if phase 1 misses criterion 1, 15 or 16 the plan stops and asks; it never switches library by itself | pending |
-| Pre-approved switch after `done`, by the supervisor and with no new question: git every 30 minutes once `p-67622caw26` is closed; one ledger at a time off git once every machine active in the last 30 days runs the new release and the link was up for 48 hours. Until then both stay as today | pending |
+| Pre-approved switch after `done`, by the supervisor and with no new question: git every 30 minutes once `p-67622caw26` is closed; one ledger at a time off git, with its 30-day retention in the same change, once every machine active in the last 30 days runs the new release and the link was up for 48 hours. Until then both stay as today | pending |
+| Criterion 15 "no SQL outside the SQLite adapter" is read as SQL on the store's data; the code that reads another tool's SQLite login file stays | pending |
+| Two departures from the approved design: going back to an old release needs origin, because git carries the events; and a normal shutdown pushes at once only when no other machine holds a copy | pending |
 | Machines compare numbers every 60 s instead of the proposed 30 s, because the daemon pulses once a minute | pending |
 
 ### Split
@@ -314,19 +339,62 @@ Approval of this plan and of every item under Beyond the rule: not asked yet.
 
 ## Reality check
 
-Reader: not read yet.
-Worst case: not stated yet.
-Not checked: not stated yet.
+Reader: two fresh agents that did not write the plan, on 2026-12-26: a reality check and a red team. Both read the draft of
+19 phases and then the revision of 23. The text below them, phase 24 above all, answers that second reading and nobody has read
+it again. The planner confirmed four findings in the code.
+Worst case: before the fixes, one development run converts the shared store and the active release refuses every store verb on
+that clone. After them, the worst is a kill between activating a release and converting: every store verb on that clone refuses until the
+named command is run, and nothing is lost. A way back while origin is unreachable refuses, and the clone stays on the new release.
+By the reader's replay of event commits of 19 to 26 December, one machine makes up to 531 pushes a day at the 2-minute rule (no
+confirmed copy), 250 at 5 minutes and 48 at 30; 48 is reached exactly, so phase 19 makes it a bound by spacing every push.
+Not checked: SQLite's speed on real data, the time of a conversion, a read-only WAL database, Stateright's network model, the
+fixes for G1 to G6, macOS and Windows, a live link over days, whether a reader today holds a lock of rank 58 or more. Phases 1
+and 5 check the first five before any data moves.
+
+| finding | disposition |
+|---|---|
+| Any new build can convert the live store (both readers) | accepted: conversion is an explicit activation step, refused to any other host (phases 24, 10) |
+| The way back reconverts, and the old release refuses the exported history | accepted: redesigned as a push to git, rebuilt receipts and a hold marker; tested with the previous release's real binary (phases 24, 23) |
+| Finished recovery chains under the old lock name block mail bodies, both ways | accepted: phase 4 step 4 and its way back |
+| New locks share rank 58 with `event-seal` (both readers) | accepted: rank 59 |
+| Confined or lock-holding readers cannot convert | accepted: conversion never happens in a read; a named refusal until then (phase 10) |
+| The ledger contract has no owner in the parallel phases (both readers) | accepted: phase 12 declares every ledger and adds the empty modules |
+| One state per ledger does not fit the transition | accepted: kept state is keyed by ledger and fold (phase 3) |
+| A link that is up is not a store that receives | accepted: reachable means a recent number exchange with that clone (phases 8, 16) |
+| The configuration move changes old releases (both readers) | accepted: both keys stay, the new one wins (phase 2) |
+| Catch-up overflows the outbox and evicts notices | accepted: caps per channel and a send window (phase 8) |
+| Duplicate numbers after the SQLite file is lost | accepted: a rebuilt database mints a new clone id first (phase 9) |
+| A machine returning after 30 days writes to the old supervision ledger | accepted: the old ledger is checked for good (phase 13) |
+| Criterion 5 has no margin and is not live at `done` | accepted: a bound by spacing (phase 19), and named under Beyond the rule |
+| "Today's pace" was wrong for this repository and for a single machine | accepted: the configured interval stays until the switch |
+| Phases 10 and 14 of the draft are too large | accepted: each split in three |
+| Phase 2 is large | rejected: it is mechanical and must land in one piece, as the reader also says |
+| New permission and the export refusal missing from Beyond the rule | accepted: added, with `packages/session-host` in phase 21 |
+| Rows not cited cannot close | accepted: added; two that reach beyond the store stay open |
+| Link delay compared two clocks | accepted: measured on the sender (phases 16, 21) |
+| Secret masking not mentioned | accepted: required by the door (phase 3) |
+| Leaving git never started pruning | accepted: both change together (phases 3, 19) |
+| Tests could stay green with a fix removed | accepted: old chains and the previous binary are named in phases 4, 18 and 24 |
+| Second reading: the way back could lose events acknowledged while it runs | accepted: the last own events go into the old open log under the locks (phase 24 step 2) |
+| Second reading: a lost writer blocks the way back for good | accepted: a declared position counts as held (phases 24, 21) |
+| Second reading: the revert path left mail bodies blocked | accepted: chains are compacted at once and drained by the way back (phases 4, 24) |
+| Second reading: activation and conversion are not one step | accepted: two resumable steps (phase 10) |
+| Second reading: the send window can stall | accepted: a place frees at the deadline (phase 16) |
+| Second reading: an old release may count a rewritten event twice | accepted: tested with the previous binary, with a fallback (phase 18) |
+| Second reading: `fgctl repair` on a converted clone | accepted: refused, names the way back (phase 10) |
+| Second reading: phase 9 too large, files without an owner, phase 18 could not fix what it finds | accepted: phase 24 split off, footprints and dependencies corrected |
+| Second reading: "no SQL" would fail on the login store | accepted: scoped to the store's data, named under Beyond the rule |
+| Impact analysis recorded as not queried | accepted: posture recorded; the query runs in phases 10 and 11 |
 
 ## Risks and rollback
 
 | If | Then |
 |---|---|
 | Phase 1 misses a number | nothing has moved; stop and ask |
-| The rename breaks a project's configuration | the upgrade keeps a backup of the file and the old key is read once to move it; restore the backup and the previous release |
+| The rename breaks a project's configuration | the old key is still there, so the previous release reads what it read before; a backup of the file is kept |
 | The conversion finds a count or hash that differs | it stops before `store.json` changes; the clone stays on the old files |
-| The new store is wrong after conversion | `fgos events export --format open-log` writes the new events in the old layout, `store.json` returns to `v: 1`, and the previous release is activated; possible for 30 days |
+| The new store is wrong after conversion | `fgos events revert-conversion` pushes every event to git, whose format never changed, rebuilds the old receipts, sets `v: 1` and drains the claim, presence and mail-body chains; then the previous release is activated. Needs origin. A hold marker stops a second conversion. Possible for 30 days |
 | Sync over the link misbehaves | `messageBus.enabled: false`; git-durable ledgers go through git every 5 minutes, ledgers without git wait |
 | A ledger must return to git | set its durable place back: not yet pruned, it continues from where it stopped; pruned, it opens a new ledger whose first event is the state at that moment |
 
-Single revert path before the second land point: do not land the plan branch. After it: export back, then the previous release.
+Single revert path before the second land point: do not land the plan branch. After it: `fgos events revert-conversion` in each clone, then the previous release.

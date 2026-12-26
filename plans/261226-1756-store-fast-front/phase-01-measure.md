@@ -22,7 +22,9 @@ Capability: `code:implement`. Decisions: D1, §6.2, `{#task-measure}`.
 5. Kill the writer between write and commit, 200 times; check integrity and that every acknowledged event is there.
 6. Measure one full refold of the largest ordered ledger (`project:work-item`).
 7. Open the database for reading on a read-only mount, with and without its `-wal` and `-shm` files, and record which works.
-8. Write `results.md`: number, target, verdict per criterion, and what was not measured (power loss, macOS, Windows).
+8. Time a whole conversion of the real history: read, copy, compare counts and hashes. Writers wait at most 5 s for
+   `event-append` today, so a longer conversion must say so to phase 9.
+9. Write `results.md`: number, target, verdict per criterion, and what was not measured (power loss, macOS, Windows).
 
 Keep each run near a minute and run no two timing runs at once, because they would distort each other.
 

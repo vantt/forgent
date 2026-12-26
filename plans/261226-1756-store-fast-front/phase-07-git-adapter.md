@@ -8,8 +8,8 @@ Capability: `code:implement`. Decisions: D4, §6.4, §6.7 (durable port), X3, R1
   and their tests.
 
 ## Files
-`packages/store/rust/git/**`. The old modules stay where they are until phase 10 deletes them, so trunk keeps working; this
-phase copies nothing that it does not move whole, and phase 10 removes the originals in the same land point.
+`packages/store/rust/git/**`. The old modules stay where they are until phase 12 deletes them, so trunk keeps working; this
+phase copies nothing that it does not move whole, and phase 12 removes the originals in the same land point.
 
 ## Steps
 1. Implement the durable port on `refs/fgos/events/*`. Commit kinds, trees and messages stay byte for byte as they are.

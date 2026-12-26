@@ -1,4 +1,4 @@
-# Phase 13: Mail, choices, authority scores and documents on kept state
+# Phase 15: Mail, choices, authority scores and documents on kept state
 
 Capability: `code:implement`. Decisions: X5, Y3, §6.1, §6.6.
 
@@ -10,9 +10,9 @@ Capability: `code:implement`. Decisions: X5, Y3, §6.1, §6.6.
 The phase's footprint in `plan.md`.
 
 ## Steps
-1. Give choices, authority scores, and documents with topics a ledger each; old `work.*`, `executor.*` and `decision` events
+1. Move choices, authority scores, and documents with topics to the ledgers phase 12 declared, one each; old `work.*`, `executor.*` and `decision` events
    stay in `project`, read through the legacy reader of whoever needs them.
-2. Read old and new ledger as one and switch writing with the same rule as phase 11, step 5.
+2. Read old and new ledger as one and switch writing with the same rule as phase 13, step 5.
 3. Hand each fold to the store as its rule. Mail is `mergeable` (sent, settled: sets that only grow); choices, scores and
    documents are `ordered`, `git`, `forever`.
 4. Leave `project:identity` exactly as it is (R10, `p-ofj47ikhk4`).
