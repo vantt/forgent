@@ -1,7 +1,8 @@
 ---
 id: p-7d3bxwnsxr
 title: A paths land lists every ignored file of the main checkout in its commit step, so it times out under load
-status: proposed
+status: done
+statusC: done
 area: git
 workType: task
 discoveredFrom: p-szbeke5db4

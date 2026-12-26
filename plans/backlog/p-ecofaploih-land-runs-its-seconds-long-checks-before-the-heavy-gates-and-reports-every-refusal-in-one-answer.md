@@ -5,6 +5,7 @@ status: proposed
 priority: P2
 area: git
 workType: task
+mergedInto: p-6ql7xbzfcl
 goal: p-youvpexrrb
 ceiling: execute
 created: 2026-12-15

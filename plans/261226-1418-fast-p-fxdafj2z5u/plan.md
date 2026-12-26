@@ -2,14 +2,21 @@
 contract: plan-v1
 title: "The planning skill names a rigor floor the ready door refuses, and the question door lets it through"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: 5ea21c3c22336b28986969e135d56118f628d713
+base: 6a97df24e3673ce23c157fd8a851b1d8d1bd1862
+lead: head:lead-forgent-261226-1418-fast-p-21911
 host: fg-server2-jdp2bv
 source:
   - p-fxdafj2z5u
 footprint:
   - plans/261226-1418-fast-p-fxdafj2z5u/**
+  - domains/coding/skills/fgos-coding-planning/SKILL.md
+  - apps/fgos/src/wiring/backlog_host.rs
+  - apps/fgos/src/wiring/questions.rs
+  - apps/fgos/tests/questions_verb.rs
+  - docs/platform/questions/spec.md
+  - changelog.d/261226-1440-ask-refuses-a-bad-run-frame-line.md
 created: 2026-12-26
 ---
 
@@ -39,7 +46,7 @@ The planning skill names a rigor floor the ready door refuses, and the question 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-fxdafj2z5u](phase-01-fast-lane.md) | - | `plans/261226-1418-fast-p-fxdafj2z5u/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-fxdafj2z5u](phase-01-fast-lane.md) | - | `plans/261226-1418-fast-p-fxdafj2z5u/**`, `domains/coding/skills/fgos-coding-planning/SKILL.md`, `apps/fgos/src/wiring/backlog_host.rs`, `apps/fgos/src/wiring/questions.rs`, `apps/fgos/tests/questions_verb.rs`, `docs/platform/questions/spec.md`, `changelog.d/261226-1440-ask-refuses-a-bad-run-frame-line.md` | 1 | parked |
 
 ## Unattended run
 

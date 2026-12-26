@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Pick up the bind cases one old branch still holds, then delete the 41 reviewed branches"
-status: running
+status: done
 blockedBy: []
 source:
   - plans/discussions/ds-q6kga54hr6-discover-p-ze62ygxmgw/DISCUSSION.md
@@ -9,9 +9,6 @@ source:
 footprint:
   - packages/execution/contracts/bind.v1.json
   - plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/**
-base: 432e69e15612996928c89f8c2b3febb8fa2c816d
-lead: head:lead-forgent-261225-2105-pick-u-cb3cd
-host: fg-server2-jdp2bv
 created: 2026-12-25
 ---
 
@@ -110,7 +107,7 @@ The script is a one-time file of this plan, not a component.
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
 | 1 | [Pick up the bind cases](phase-01-pick-up-the-bind-cases.md) | - | packages/execution/contracts/bind.v1.json, plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/bind-case-results.tsv | done |
-| 2 | [Delete the branches and close](phase-02-delete-the-branches-and-close.md) | 1 | plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/reports/**, plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/phase-02-delete-the-branches-and-close.md | parked |
+| 2 | [Delete the branches and close](phase-02-delete-the-branches-and-close.md) | 1 | plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/reports/**, plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/phase-02-delete-the-branches-and-close.md | done |
 
 ## Unattended run
 
