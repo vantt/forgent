@@ -23,7 +23,7 @@ Cho planner, chỉ dùng khi owner đã chọn `Approve` cho thiết kế (câu 
 ## 1. Trạng thái hiện tại
 
 Vòng 14 (2026-12-26): owner đổi sứ mệnh Event Store (§2): cơ sở dữ liệu của hệ đang chạy, đồng bộ nhanh liên tục giữa các máy, git chỉ giữ bền cho những sổ được chọn và bị dùng ít nhất có thể.
-Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Vòng 31: thêm §6 phần 10, nhiều project trên một đường nối; rút câu duyệt Q7. Vòng 32: phần 10 gộp vào câu duyệt Q8. Đang chờ: owner trả lời Q8.
+Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Vòng 31: thêm §6 phần 10, nhiều project trên một đường nối; rút câu duyệt Q7. Vòng 32: phần 10 gộp vào câu duyệt Q8. Vòng 34: owner hỏi có nên cho mọi gói trên cầu mang một định danh thống nhất (Q9). Đang chờ: owner trả lời Q9; nếu đồng ý thì sửa phần 10 và hỏi duyệt lại thay Q8.
 
 ## 2. Mục tiêu & đề bài
 
@@ -290,6 +290,7 @@ Bốn phần, viết đầy đủ ở §6. Vòng 8 thêm phần đầu tiên, "g
 | Q5 | Sổ nào lên git, sổ nào chỉ đồng bộ giữa các máy, sổ nào ở tại máy? | owner sửa một dòng ở vòng 15 (nhật ký keeper: mọi máy, không git), không phản đối phần còn lại; xác nhận trong câu duyệt cuối. Bảng ở "Theo sứ mệnh mới" |
 | Q6 | Các máy chưa ghép thì sổ "không lên git" đi đường nào? | owner chia ba trường hợp (vòng 21): một máy thì không ghép; hai máy làm đồng thời thì bắt buộc ghép; hai máy không đồng thời: shaper đề xuất bàn giao qua git, xem §6 phần 9. Rút đề xuất "chưa ghép thì mọi sổ qua git" |
 | Q8 | Duyệt thiết kế ở §6, gồm phần 10 và các quyết định cũ bị thay? | hỏi qua kho câu hỏi ở vòng 32, thay Q7 |
+| Q9 | Mọi gói trên cầu mang cùng một bộ định danh? | shaper đề xuất: có. Gói chỉ mang mã gốc không đổi (máy, project, bản clone, phiên nếu có); tên, vai, pane do Identity tra ra. Chờ owner |
 | Q3 | "Không mất": đề xuất giữ như nay. Trả lời khi đã ghi chắc xuống đĩa của máy này; sống qua tiến trình chết và máy tắt đột ngột; **không** sống qua hỏng ổ đĩa trước lần đẩy kế tiếp lên origin. Bắt chờ máy thứ hai giữ bản sao thì mỗi lần ghi thêm ít nhất một lượt mạng | giả định, chờ owner xác nhận khi duyệt thiết kế |
 
 ### Ý kiến cố vấn về ba tầng (vòng 1)
@@ -402,6 +403,11 @@ lần đổi.
   tiêu chí 12, rút Q7.
 - 2026-12-26 (vòng 32) — Phiên mới tiếp quản. Shaper kiểm lại phần 10 trong code: gói qua cầu mang mã project, cầu chỉ nhận và giao cho máy có project đó, giới hạn hàng chờ và nhịp gửi tính theo máy
   (`packages/message-bus/rust/service/src/decide.rs`). Gộp phần 10 vào một câu duyệt duy nhất, Q8, để owner không phải trả lời hai lần.
+- 2026-12-26 (vòng 33) — Owner: "như vậy cầu và message-bus đã lo phần project và store không cần quan tâm việc đó?" Shaper: đúng; cầu còn thiếu kênh chở sự kiện và chia lượt theo project; kho chỉ phân biệt bản
+  clone bằng mã kho.
+- 2026-12-26 (vòng 34) — Owner: "có nên đồng nhất trên cầu là mọi gói dịch chuyển trên cầu đều mang định danh và định danh này luôn tính ra được máy, id, tên ngắn, tên dài, pane, id của bản clone, và các thứ khác đã có".
+  Shaper đọc contract cầu và spec Identity: gói nay mang mã project và máy gửi (bên nhận đặt theo khoá đã chứng minh), không mang bản clone hay phiên. Identity tra được từ mã phiên ra tên, vai, pane, nhưng máy khác chỉ
+  nhận mã, tên, loại CLI, project và vai; pane và bản clone không đi theo. Đề xuất ở Q9.
 
 ## 6. Thiết kế đã chốt {#design}
 
