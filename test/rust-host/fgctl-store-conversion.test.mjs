@@ -163,7 +163,7 @@ test('activating a release that reads the database converts the clone, and the w
   const asked = verb(['questions', 'ask', '--ref', 'plan:demo', '--input', '-'], question).trim();
   assert.match(verb(['questions', 'show', asked]), new RegExp(asked));
   verb(['mailbox', 'status', '--json']);
-  verb(['events', 'seal', '--json']);
+  verb(['events', 'seal', '--stream', 'project', '--json']);
   verb(['events', 'sync', '--json']);
   const status = JSON.parse(verb(['events', 'status', '--json'])).data;
   assert.ok(status.storeId, JSON.stringify(status));
@@ -179,9 +179,19 @@ test('activating a release that reads the database converts the clone, and the w
   assert.equal(form(), 2);
   assert.equal(fs.statSync(database).mtimeMs, before);
 
-  // The way back still restores the files after those writes, and they hold them.
-  verb(['events', 'revert-conversion', '--json']);
+  // The way back still works after those writes: what was not yet published goes out first, so the older form
+  // holds it in the refs, and converting once more keeps both questions and the row.
+  const late = verb(['questions', 'ask', '--ref', 'plan:demo', '--input', '-'], question.replace('Which form', 'Which late form')).trim();
+  const reverted = JSON.parse(verb(['events', 'revert-conversion', '--json'])).data;
   assert.equal(form(), 1);
-  const files = execFileSync('grep', ['-rl', asked, storeDir]).toString();
-  assert.match(files, /project:questions/);
+  assert.equal(reverted.pushed, 1, JSON.stringify(reverted));
+  const origins = (args) => execFileSync('git', args, { cwd: path.join(root, 'origin.git') }).toString();
+  const tips = origins(['for-each-ref', '--format=%(objectname)', 'refs/fgos/events/']).trim().split('\n');
+  assert.ok(tips.some((tip) => origins(['grep', '-c', '-e', late, '-e', asked, tip]).length > 0));
+  verb(['events', 'revert-conversion', '--release-hold', '--json']);
+  const reconverted = fgctl(['upgrade', '--from', fixture.releaseDir]);
+  assert.equal(reconverted.status, 0, reconverted.stderr);
+  assert.equal(form(), 2);
+  assert.deepEqual(rows(), kept);
+  for (const id of [asked, late]) assert.match(verb(['questions', 'show', id]), new RegExp(id));
 });
