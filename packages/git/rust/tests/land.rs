@@ -2059,3 +2059,105 @@ fn a_land_past_the_fingerprint_limits_publishes() {
         assert_eq!(git(&f.main, &["rev-parse", "HEAD^2"]), f.request.source);
     }
 }
+
+/// Trunk holds a submodule at `sub` and a tracked `n/f`; the source commit turns `path` into a file.
+/// Answers the trunk tip and the source.
+fn replacing_source(f: &Fixture, path: &str) -> (String, String) {
+    fs::create_dir(f.main.join("n")).unwrap();
+    fs::write(f.main.join("n/f"), "tracked\n").unwrap();
+    git(&f.main, &["add", "n/f"]);
+    let module = f.request.target.clone();
+    git(
+        &f.main,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000",
+            &module,
+            "sub",
+        ],
+    );
+    fs::create_dir(f.main.join("sub")).unwrap();
+    git(&f.main, &["commit", "-qm", "submodule and directory"]);
+    let target = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-qb", "replacing"]);
+    git(&f.main, &["rm", "-rfq", "--cached", "--", path]);
+    fs::remove_dir_all(f.main.join(path)).unwrap();
+    fs::write(f.main.join(path), "incoming\n").unwrap();
+    git(&f.main, &["add", path]);
+    git(&f.main, &["commit", "-qm", "replace"]);
+    let source = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+    fs::create_dir_all(f.main.join("sub")).unwrap();
+    (target, source)
+}
+
+// The dirty-overlap proofs cover only paths Git status reports; these two hold content it does not.
+#[test]
+fn land_refuses_to_replace_submodule_or_nested_repository_content() {
+    let mut lost = Vec::new();
+    for (path, kept, after_prepare) in [
+        ("sub", "sub/keep", false),
+        ("sub", "sub/keep", true),
+        ("n", "n/.git/HEAD", false),
+        ("n", "n/.git/HEAD", true),
+    ] {
+        let f = Fixture::new();
+        let mut request = f.request.clone();
+        (request.target, request.source) = replacing_source(&f, path);
+        let place = || {
+            if path == "sub" {
+                fs::write(f.main.join(kept), "precious\n").unwrap();
+            } else {
+                git(&f.main.join("n"), &["init", "-q"]);
+            }
+        };
+        if !after_prepare {
+            place();
+        }
+        let prepared = f.driver.prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "replace",
+            &wal::OsFileSystem,
+            0,
+        );
+        let result = prepared.and_then(|mut s| {
+            if after_prepare {
+                place();
+            }
+            let e = evidence(&s);
+            f.driver
+                .publish_land(&f.repo, &mut s, &e, &wal::OsFileSystem, 0)
+        });
+        let label = format!("{path}, after prepare={after_prepare}");
+        let refusal = match result {
+            Err(refusal) if refusal.cause == "main-checkout-dirty-overlap" => refusal,
+            other => {
+                lost.push(format!(
+                    "{label}: answered {}; {kept} exists: {}",
+                    other.map_or_else(|e| e.cause, |_| "success".into()),
+                    f.main.join(kept).exists()
+                ));
+                continue;
+            }
+        };
+        let detail = serde_json::to_string(&refusal.detail).unwrap();
+        let named = if path == "sub" {
+            "dirty path sub/keep "
+        } else {
+            "dirty path n/.git "
+        };
+        assert!(detail.contains(named), "{label}: {detail}");
+        assert_eq!(
+            git(&f.main, &["rev-parse", "HEAD"]),
+            request.target,
+            "{label}"
+        );
+        assert!(f.main.join(kept).exists(), "{label}");
+    }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
+}
