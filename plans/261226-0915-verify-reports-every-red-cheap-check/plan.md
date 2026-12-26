@@ -29,6 +29,10 @@ created: 2026-12-26
 
 # fgos coding verify runs every cheap check, reports all red ones together, and starts the tests only when they are green
 
+> Withdrawn on 2026-12-26 with the owner's agreement, before any code: `p-6ql7xbzfcl` replaces it. Ordered groups of checks
+> per moment give the same outcome, and `verify.cheapChecks` would have been thrown away. Direction:
+> [checks and moments](reports/planner-261226-1035-checks-and-moments-direction.md).
+
 Mode: standard (2 flags: public contract, a config schema; existing covered behaviour, the stop at the first red check).
 A smaller lane would not cover it: the change adds a config key and edits a protected config section.
 

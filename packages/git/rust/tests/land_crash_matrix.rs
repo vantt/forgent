@@ -24,14 +24,30 @@ impl wal::FileSystem for Barrier {
         Ok(())
     }
 }
+/// The files the move writes that the checkout already holds, in the matrix's second run.
+const EQUAL: [(&str, &str); 2] = [("b", "incoming b\n"), ("arrived", "incoming arrived\n")];
 #[test]
 #[ignore = "invoked as a child with stdin configuration by the crash matrix"]
 fn crash_child() {
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input).unwrap();
-    let config: (usize, bool) = serde_json::from_str(&input).unwrap();
-    let (stop, cleanup) = config;
-    let f = Fixture::new();
+    let config: (usize, bool, bool) = serde_json::from_str(&input).unwrap();
+    let (stop, cleanup, equal) = config;
+    let mut f = Fixture::new();
+    if equal {
+        // Beside `a`, the move changes `b` and adds `arrived` and `new`; the checkout holds `b` and `arrived`.
+        git(&f.main, &["checkout", "-q", "source"]);
+        for (path, bytes) in EQUAL.iter().chain([&("new", "incoming new\n")]) {
+            fs::write(f.main.join(path), bytes).unwrap();
+            git(&f.main, &["add", path]);
+        }
+        git(&f.main, &["commit", "-qm", "equal"]);
+        f.request.source = git(&f.main, &["rev-parse", "HEAD"]);
+        git(&f.main, &["checkout", "-q", "trunk"]);
+        for (path, bytes) in EQUAL {
+            fs::write(f.main.join(path), bytes).unwrap();
+        }
+    }
     if !cleanup {
         fs::write(f.main.join("c"), "staged dirt\n").unwrap();
         fs::write(f.main.join("addition"), "staged addition\n").unwrap();
@@ -90,6 +106,7 @@ fn crash_child() {
 fn child(
     stop: usize,
     cleanup: bool,
+    equal: bool,
 ) -> (PathBuf, LandRequest, Vec<String>, std::process::ExitStatus) {
     use std::process::Stdio;
     let mut c = Command::new(std::env::current_exe().unwrap())
@@ -105,7 +122,7 @@ fn child(
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    write!(c.stdin.take().unwrap(), "[{stop},{cleanup}]").unwrap();
+    write!(c.stdin.take().unwrap(), "[{stop},{cleanup},{equal}]").unwrap();
     let output = c.wait_with_output().unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
     let fixture: serde_json::Value = serde_json::from_str(
@@ -129,8 +146,19 @@ fn child(
 }
 #[test]
 fn sigkill_at_every_acknowledged_wal_pin_cas_checkout_and_receipt_boundary() {
-    let (_, _, boundaries, status) = child(usize::MAX, false);
+    for equal in [false, true] {
+        kill_at_every_land_boundary(equal);
+    }
+}
+fn kill_at_every_land_boundary(equal: bool) {
+    let (_, _, boundaries, status) = child(usize::MAX, false, equal);
     assert!(status.success());
+    assert_eq!(
+        boundaries
+            .iter()
+            .any(|s| s.ends_with("land-after-accepted-index")),
+        equal
+    );
     assert!(boundaries.iter().any(|s| s.ends_with("land-after-cas")));
     assert!(boundaries
         .iter()
@@ -141,7 +169,7 @@ fn sigkill_at_every_acknowledged_wal_pin_cas_checkout_and_receipt_boundary() {
     );
     let mut closed_by_successor = 0;
     for stop in 1..=boundaries.len() {
-        let (temp, mut req, reached, status) = child(stop, false);
+        let (temp, mut req, reached, status) = child(stop, false, equal);
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(
             status.signal(),
@@ -225,6 +253,22 @@ fn sigkill_at_every_acknowledged_wal_pin_cas_checkout_and_receipt_boundary() {
                 terminal_before
             );
             assert_eq!(fs::read_to_string(main.join("a")).unwrap(), "incoming\n");
+            if equal {
+                assert_eq!(
+                    fs::read_to_string(main.join("new")).unwrap(),
+                    "incoming new\n"
+                );
+            }
+        }
+        if equal {
+            for (path, bytes) in EQUAL {
+                assert_eq!(
+                    fs::read_to_string(main.join(path)).unwrap(),
+                    bytes,
+                    "{}",
+                    boundaries[stop - 1]
+                );
+            }
         }
         assert_eq!(fs::read(main.join("c")).unwrap(), b"staged dirt\n");
         assert_eq!(
@@ -696,7 +740,7 @@ fn recovery_table_corrupt_chain_and_missing_object_fail_closed() {
 
 #[test]
 fn sigkill_at_every_cleanup_pin_and_compaction_boundary_preserves_replay() {
-    let (_, _, boundaries, status) = child(usize::MAX, true);
+    let (_, _, boundaries, status) = child(usize::MAX, true, false);
     assert!(status.success());
     println!(
         "Land cleanup crash matrix: {} deterministic SIGKILL points",
@@ -707,7 +751,7 @@ fn sigkill_at_every_cleanup_pin_and_compaction_boundary_preserves_replay() {
         .any(|s| s.ends_with("land-cleanup-candidate")));
     assert!(boundaries.iter().any(|s| s.ends_with("remove-operation")));
     for stop in 1..=boundaries.len() {
-        let (temp, mut request, _, status) = child(stop, true);
+        let (temp, mut request, _, status) = child(stop, true, false);
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(status.signal(), Some(libc::SIGKILL));
         let main = temp.join("repo");
@@ -803,7 +847,7 @@ fn native_trace_controller() {
         });
     }
     let mut child = command.spawn().unwrap();
-    write!(child.stdin.take().unwrap(), "[{},false]", usize::MAX).unwrap();
+    write!(child.stdin.take().unwrap(), "[{},false,false]", usize::MAX).unwrap();
     let mut status = 0;
     let root = child.id() as libc::pid_t;
     assert_eq!(

@@ -1,0 +1,13 @@
+{
+  "request": "Deliver phase 1 of plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/plan.md: judge each bind case that only the branch execution-read-door/parity-runner holds, add to today's bind vector file those that still add proof, and record one result per case.",
+  "slices": [
+    {
+      "id": "pick-up-bind-cases",
+      "objective": "Do phase 1 exactly as plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/phase-01-pick-up-the-bind-cases.md says, steps 1 to 5, and pass its Verify section. Judge each of the 39 cases by reading the test that would own it; when in doubt, add. Change no existing case. See the replay red once, in an empty build directory of its own, before trusting its green.",
+      "writes": ["packages/execution/contracts/bind.v1.json", "plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/bind-case-results.tsv"],
+      "verify": "cargo test -p fgos-execution --test all golden_",
+      "dependsOn": [],
+      "inputs": ["plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/plan.md", "plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/phase-01-pick-up-the-bind-cases.md"]
+    }
+  ]
+}

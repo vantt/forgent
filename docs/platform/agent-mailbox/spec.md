@@ -375,6 +375,7 @@ An adapter that has no wake channel for a session says so in the delivery report
 Every send outcome reports the exact path taken:
 - `local-pushed`: the local push channel accepted the wake (e.g. session socket).
 - `local-typed`: the labelled wake line was typed into the idle session's pane (`NUDGE_LINE` through `PaneIo::typed_wake`).
+- `local-typed-unconfirmed`: the line was typed into the pane, which did not confirm the CLI took it (`NudgeReport::Unconfirmed`); the idle-mail tick does not count it as never reaching the session.
 - `local-next-tool-call`: no new wake was sent; mail waits for its next tool call or checkpoint (`NudgeReport::Pending` or `NudgeReport::Refused`).
 - `remote-recorded`: recorded in the Event Store for a remote machine (`mailbox_remote.rs`, `project:mailbox`); no local wake was sent.
 

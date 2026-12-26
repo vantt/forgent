@@ -367,6 +367,10 @@ fn nudge_target(
                     NudgeReport::Sent
                 })
             }
+            // The line is in the pane already: not a refusal, and no other channel is tried.
+            Err(why) if why == crate::nudge::TYPED_UNCONFIRMED => {
+                return Some(NudgeReport::Unconfirmed)
+            }
             Err(why) => refused = why,
         }
     }

@@ -327,7 +327,7 @@ fn catch_up_refuses_a_non_fast_forward_move() {
 }
 
 /// The Git children one catch-up of `f`'s main checkout to `tip` starts, counted by a wrapper its driver runs as
-/// Git, with the catch-up's receipt.
+/// Git, with the catch-up's receipt. Each child's arguments are one line of `spawns.log`.
 fn catch_up_spawns(f: &Fixture, tip: &str) -> (usize, Receipt) {
     use std::os::unix::fs::PermissionsExt;
     git(&f.main, &["update-ref", "refs/remotes/origin/trunk", tip]);
@@ -342,7 +342,7 @@ fn catch_up_spawns(f: &Fixture, tip: &str) -> (usize, Receipt) {
     fgos_process::test_support::install_script(
         &wrapper,
         format!(
-            "#!/bin/sh\necho spawned >> '{}'\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
             log.display(),
             real.display()
         )
@@ -414,6 +414,13 @@ fn catch_up_starts_as_many_git_children_beside_linked_worktrees_and_untracked_fi
         beside, alone,
         "six linked worktrees and 300 untracked files start no Git child of their own"
     );
+    // Neither catch-up overlaps a dirty path, so neither judges file content or writes index entries itself.
+    for f in [&lone, &busy] {
+        let calls = fs::read_to_string(f.temp.join("spawns.log")).unwrap();
+        for call in ["hash-object", "--index-info"] {
+            assert!(!calls.contains(call), "{call}: {calls}");
+        }
+    }
     assert_eq!(
         fs::read_to_string(busy.main.join("d")).unwrap(),
         "local edit outside the move\n"
@@ -454,6 +461,303 @@ fn catch_up_refuses_a_dirty_path_the_move_changes() {
         "{error:?}"
     );
     assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), f.request.target);
+}
+
+fn put(f: &Fixture, path: &str, bytes: &str, executable: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(f.main.join(path), bytes).unwrap();
+    let mode = if executable { 0o755 } else { 0o644 };
+    fs::set_permissions(f.main.join(path), fs::Permissions::from_mode(mode)).unwrap();
+}
+fn stage(f: &Fixture, path: &str) {
+    git(&f.main, &["--literal-pathspecs", "add", "--", path]);
+}
+/// Commits `files` (path, bytes, executable) on top of trunk on their own branch; answers that tip.
+fn incoming_commit(f: &Fixture, files: &[(&str, &str, bool)]) -> String {
+    git(&f.main, &["checkout", "-qb", "incoming"]);
+    for (path, bytes, executable) in files {
+        put(f, path, bytes, *executable);
+        stage(f, path);
+    }
+    git(&f.main, &["commit", "-qm", "incoming"]);
+    let tip = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+    tip
+}
+/// Moves trunk from `base` to `tip` through one of the two doors that move the main checkout.
+fn move_trunk(f: &mut Fixture, door: &str, base: &str, tip: &str) -> Result<Receipt> {
+    if door == "catch-up" {
+        git(&f.main, &["update-ref", "refs/remotes/origin/trunk", tip]);
+        return catch_up(f, base, "equal");
+    }
+    f.request.target = base.to_owned();
+    f.request.source = tip.to_owned();
+    let mut s = f.driver.prepare_land(
+        &f.repo,
+        vec![],
+        &f.request,
+        "fixture",
+        "equal",
+        &wal::OsFileSystem,
+        0,
+    )?;
+    let e = evidence(&s);
+    f.driver
+        .publish_land(&f.repo, &mut s, &e, &wal::OsFileSystem, 0)
+}
+
+// No existing test moves the main checkout over a dirty path it writes: every other one refuses or has no overlap.
+#[test]
+fn a_dirty_path_already_at_the_incoming_content_does_not_refuse_the_move() {
+    #[derive(Clone, Copy)]
+    struct Case {
+        name: &'static str,
+        /// Committed on trunk before the move, in order.
+        base: &'static [(&'static str, &'static str)],
+        path: &'static str,
+        incoming: &'static str,
+        working: &'static str,
+        executable: bool,
+        staged: bool,
+    }
+    let plain = Case {
+        name: "edited",
+        base: &[],
+        path: "c",
+        incoming: "ahead\n",
+        working: "ahead\n",
+        executable: false,
+        staged: false,
+    };
+    const CRLF_ATTRIBUTE: &[(&str, &str)] = &[
+        (".gitattributes", "*.txt text eol=crlf\n"),
+        ("w.txt", "base\n"),
+    ];
+    let cases = [
+        plain,
+        Case {
+            name: "staged-edit",
+            staged: true,
+            ..plain
+        },
+        Case {
+            name: "untracked-new",
+            path: "new",
+            ..plain
+        },
+        Case {
+            name: "staged-new",
+            path: "new",
+            staged: true,
+            ..plain
+        },
+        Case {
+            name: "executable",
+            executable: true,
+            ..plain
+        },
+        Case {
+            name: "colon-name",
+            path: ":colon",
+            ..plain
+        },
+        Case {
+            name: "eol-crlf-attribute-lf-file",
+            base: CRLF_ATTRIBUTE,
+            path: "w.txt",
+            ..plain
+        },
+        Case {
+            name: "eol-crlf-attribute-crlf-file",
+            base: CRLF_ATTRIBUTE,
+            path: "w.txt",
+            working: "ahead\r\n",
+            ..plain
+        },
+        Case {
+            name: "crlf-blob-under-text-auto",
+            base: &[("w.txt", "base\r\n"), (".gitattributes", "* text=auto\n")],
+            path: "w.txt",
+            incoming: "ahead\r\n",
+            working: "ahead\r\n",
+            ..plain
+        },
+    ];
+    for case in &cases {
+        for door in ["catch-up", "land"] {
+            let label = format!("{} through {door}", case.name);
+            let mut f = Fixture::new();
+            for (path, bytes) in case.base {
+                put(&f, path, bytes, false);
+                stage(&f, path);
+                git(&f.main, &["commit", "-qm", path]);
+            }
+            let base = git(&f.main, &["rev-parse", "HEAD"]);
+            let tip = incoming_commit(&f, &[(case.path, case.incoming, case.executable)]);
+            put(&f, case.path, case.working, case.executable);
+            if case.staged {
+                stage(&f, case.path);
+            }
+            let receipt =
+                move_trunk(&mut f, door, &base, &tip).unwrap_or_else(|e| panic!("{label}: {e:?}"));
+            assert!(
+                matches!(receipt.checkout, Checkout::Reconciled),
+                "{label}: {:?}",
+                receipt.checkout
+            );
+            assert_eq!(
+                fs::read_to_string(f.main.join(case.path)).unwrap(),
+                case.working,
+                "{label}"
+            );
+            assert_eq!(
+                git(
+                    &f.main,
+                    &[
+                        "--literal-pathspecs",
+                        "status",
+                        "--porcelain",
+                        "--",
+                        case.path
+                    ]
+                ),
+                "",
+                "{label}"
+            );
+            assert_eq!(
+                git(&f.main, &["diff", "--cached", "--name-only", "HEAD"]),
+                "",
+                "{label}"
+            );
+            let moved = if door == "land" { "HEAD^2" } else { "HEAD" };
+            assert_eq!(git(&f.main, &["rev-parse", moved]), tip, "{label}");
+        }
+    }
+}
+
+// The other refusal tests hold one dirty path; these hold an acceptable one beside it, sorted first, so a check
+// that stops at the first hit or accepts too much moves trunk.
+#[test]
+fn a_dirty_path_that_would_lose_bytes_still_refuses_beside_an_equal_one() {
+    for case in [
+        "other-content",
+        "other-executable-bit",
+        "staged-third-version",
+        "staged-deletion-file-back",
+        "symlink",
+    ] {
+        for door in ["catch-up", "land"] {
+            let label = format!("{case} through {door}");
+            let mut f = Fixture::new();
+            let base = f.request.target.clone();
+            let tip = incoming_commit(&f, &[("a", "ahead\n", false), ("c", "ahead\n", false)]);
+            put(&f, "a", "ahead\n", false);
+            match case {
+                "other-content" => put(&f, "c", "local\n", false),
+                "other-executable-bit" => put(&f, "c", "ahead\n", true),
+                "staged-third-version" => {
+                    put(&f, "c", "third\n", false);
+                    stage(&f, "c");
+                    put(&f, "c", "ahead\n", false);
+                }
+                "staged-deletion-file-back" => {
+                    git(&f.main, &["rm", "-q", "--cached", "c"]);
+                    put(&f, "c", "ahead\n", false);
+                }
+                _ => {
+                    fs::write(f.temp.join("elsewhere"), "ahead\n").unwrap();
+                    fs::remove_file(f.main.join("c")).unwrap();
+                    std::os::unix::fs::symlink(f.temp.join("elsewhere"), f.main.join("c")).unwrap();
+                }
+            }
+            let index = git(&f.main, &["ls-files", "--stage"]);
+            let bytes = fs::read(f.main.join("c")).unwrap();
+            let link = fs::read_link(f.main.join("c")).ok();
+            let error = move_trunk(&mut f, door, &base, &tip).unwrap_err();
+            assert_eq!(error.cause, "main-checkout-dirty-overlap", "{label}");
+            assert!(
+                format!("{error:?}").contains("dirty path c is written"),
+                "{label}: {error:?}"
+            );
+            assert_eq!(git(&f.main, &["rev-parse", "trunk"]), base, "{label}");
+            assert_eq!(git(&f.main, &["ls-files", "--stage"]), index, "{label}");
+            assert_eq!(fs::read(f.main.join("c")).unwrap(), bytes, "{label}");
+            assert_eq!(fs::read_link(f.main.join("c")).ok(), link, "{label}");
+            assert_eq!(
+                fs::read_to_string(f.main.join("a")).unwrap(),
+                "ahead\n",
+                "{label}"
+            );
+        }
+    }
+}
+
+// The interrupted catch-up tests below recover a checkout whose files are all old; here two files already hold the
+// incoming bytes and the index may already name them.
+#[test]
+fn an_interrupted_catch_up_with_an_equal_dirty_path_is_settled_by_recovery() {
+    for step in ["catch-up-before-read-tree", "catch-up-after-accepted-index"] {
+        for edited_after_the_stop in [false, true] {
+            let label = format!("{step}, edited={edited_after_the_stop}");
+            let f = Fixture::new();
+            let base = f.request.target.clone();
+            // `c` changed and equal, `m` new and equal, `d` changed, `n` new.
+            let tip = incoming_commit(
+                &f,
+                &[
+                    ("c", "ahead c\n", false),
+                    ("d", "ahead d\n", false),
+                    ("m", "ahead m\n", false),
+                    ("n", "ahead n\n", false),
+                ],
+            );
+            put(&f, "c", "ahead c\n", false);
+            put(&f, "m", "ahead m\n", false);
+            git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+            catch_up_with(&f, &base, "cut", &StopAt(step)).unwrap_err();
+            assert_eq!(
+                git(&f.main, &["rev-parse", "trunk"]),
+                tip,
+                "{label}: cut after the swap"
+            );
+            if edited_after_the_stop {
+                put(&f, "c", "edited later\n", false);
+            }
+            let recovered = recover(&f);
+            let read = |p: &str| fs::read_to_string(f.main.join(p)).unwrap();
+            // An edit made before the index named the incoming entry leaves `read-tree` to refuse.
+            if edited_after_the_stop && step == "catch-up-before-read-tree" {
+                assert_eq!(recovered["recovered"], serde_json::json!([]), "{label}");
+                assert_eq!(read("c"), "edited later\n", "{label}");
+                assert_eq!(read("m"), "ahead m\n", "{label}");
+                continue;
+            }
+            assert_eq!(
+                recovered["recovered"],
+                serde_json::json!(["cut"]),
+                "{label}: {recovered}"
+            );
+            let c = if edited_after_the_stop {
+                "edited later\n"
+            } else {
+                "ahead c\n"
+            };
+            assert_eq!(read("c"), c, "{label}");
+            assert_eq!(read("m"), "ahead m\n", "{label}");
+            assert_eq!(read("d"), "ahead d\n", "{label}");
+            assert_eq!(read("n"), "ahead n\n", "{label}");
+            assert_eq!(
+                git(&f.main, &["diff", "--cached", "--name-only", "HEAD"]),
+                "",
+                "{label}"
+            );
+            assert_eq!(
+                git(&f.main, &["status", "--porcelain", "--untracked-files=no"]),
+                if edited_after_the_stop { "M c" } else { "" },
+                "{label}"
+            );
+        }
+    }
 }
 
 #[test]

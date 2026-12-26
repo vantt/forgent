@@ -216,6 +216,118 @@ fn dirty_own_paths_block_before_cas() {
     }
 }
 #[test]
+fn prepare_judges_only_the_paths_the_candidate_writes() {
+    let f = Fixture::new();
+    // The target alone changes `b` after the source forked; the checkout holds an edit of it.
+    fs::write(f.main.join("b"), "target only\n").unwrap();
+    git(&f.main, &["commit", "-qam", "target only"]);
+    let mut request = f.request.clone();
+    request.target = git(&f.main, &["rev-parse", "HEAD"]);
+    fs::write(f.main.join("b"), "keep local\n").unwrap();
+    let s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "moved",
+            &wal::OsFileSystem,
+            0,
+        )
+        .expect("a path only the target changed is not written by the land");
+    drop(s);
+    // A path the source changed still refuses.
+    fs::write(f.main.join("a"), "keep local\n").unwrap();
+    let refusal = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "own",
+            &wal::OsFileSystem,
+            0,
+        )
+        .err()
+        .expect("a dirty path the source changed refuses the prepare");
+    assert_eq!(refusal.cause, "main-checkout-dirty-overlap");
+    assert!(serde_json::to_string(&refusal.detail)
+        .unwrap()
+        .contains("dirty path a "));
+    assert_eq!(
+        fs::read_to_string(f.main.join("b")).unwrap(),
+        "keep local\n"
+    );
+}
+#[test]
+fn prepare_refuses_a_dirty_path_only_the_candidate_writes_and_leaves_nothing_behind() {
+    let f = Fixture::new();
+    let mut request = f.request.clone();
+    // Neither tip changes `b`: only the declared file puts it in the candidate.
+    request.files = vec![LandFile {
+        path: "b".into(),
+        bytes: Some(b"declared\n".to_vec()),
+    }];
+    fs::write(f.main.join("b"), "keep local\n").unwrap();
+    let refusal = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "declared",
+            &wal::OsFileSystem,
+            0,
+        )
+        .err()
+        .expect("a dirty path the candidate writes refuses the prepare");
+    assert_eq!(refusal.cause, "main-checkout-dirty-overlap");
+    assert!(serde_json::to_string(&refusal.detail)
+        .unwrap()
+        .contains("dirty path b "));
+    let left = fs::read_dir(f.main.join(".fgos/runtime/git-candidates"))
+        .unwrap()
+        .collect::<std::io::Result<Vec<_>>>()
+        .unwrap()
+        .len();
+    assert_eq!(left, 0, "no candidate directory is left");
+    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+    assert_eq!(
+        git(&f.main, &["for-each-ref", "refs/fgos/git-operations/"]),
+        "",
+        "no pin is left"
+    );
+    assert!(
+        wal::Wal::open(&f.repo)
+            .unwrap()
+            .active(wal::WAL_SCAN_BOUND)
+            .unwrap()
+            .is_empty(),
+        "no chain stays open"
+    );
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), request.target);
+    assert_eq!(
+        fs::read_to_string(f.main.join("b")).unwrap(),
+        "keep local\n"
+    );
+    // Once the file is clean the same request prepares.
+    git(&f.main, &["checkout", "-q", "--", "b"]);
+    f.driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "declared-again",
+            &wal::OsFileSystem,
+            0,
+        )
+        .expect("a clean file lets the second prepare through");
+}
+#[test]
 fn slot_excludes_same_destination_through_verification() {
     let f = Fixture::new();
     let s = f
@@ -1782,38 +1894,31 @@ fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
     let dest = fgos_git::RefName::parse(&f.request.destination).unwrap();
     let slot = f.driver.acquire_merge_slot(&f.repo, &dest, 0).unwrap();
 
-    assert_eq!(
+    let overlap = |path: &str| {
         f.driver
-            .main_checkout_overlap(&f.repo, &["a".into()], None, None)
-            .unwrap(),
-        None,
-        "clean checkout has no overlap"
-    );
+            .main_checkout_overlap(&f.repo, &[path.into()], None, None, &f.request.source)
+            .unwrap()
+    };
+    assert_eq!(overlap("a"), None, "clean checkout has no overlap");
 
     fs::create_dir_all(f.main.join(".fgos/runtime")).unwrap();
     fs::write(f.main.join(".fgos/runtime/tmp.txt"), "store\n").unwrap();
     assert_eq!(
-        f.driver
-            .main_checkout_overlap(&f.repo, &[".fgos/runtime/tmp.txt".into()], None, None)
-            .unwrap(),
+        overlap(".fgos/runtime/tmp.txt"),
         None,
         "untracked .fgos/ store bytes are ignored"
     );
 
     fs::write(f.main.join("b"), "unrelated dirty\n").unwrap();
     assert_eq!(
-        f.driver
-            .main_checkout_overlap(&f.repo, &["a".into()], None, None)
-            .unwrap(),
+        overlap("a"),
         None,
         "dirty path outside land paths does not overlap"
     );
 
     fs::write(f.main.join("a"), "overlapping dirty\n").unwrap();
     assert_eq!(
-        f.driver
-            .main_checkout_overlap(&f.repo, &["a".into()], None, None)
-            .unwrap(),
+        overlap("a"),
         Some("a".into()),
         "dirty path inside land paths is named while slot is held"
     );
