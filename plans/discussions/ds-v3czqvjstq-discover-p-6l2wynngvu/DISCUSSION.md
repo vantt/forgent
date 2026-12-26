@@ -125,6 +125,9 @@ discussion: open
   - AC26 `[core]` Each project has its own allocator, seat, order and board. With two projects on the same machines, neither
     allocator writes anything into the other project, and the seat of each may be on a different machine. An assignment reserves
     no machine room: between projects the machine's seat pool decides who runs first, as today.
+  - AC27 `[core]` When a phase ends, its entry stays in the ledger as `done` with its result (finished, failed or stopped), its machine and
+    its end time. It leaves the view after a configured time (default 24 hours), but never while an edge still waits on it. A `done` entry takes
+    no slot and is never assigned again; it does not replace the item's own status in the work-item record.
 - **Open points.** None blocks planning; the approval question is asked again after the owner's round 19 changes (U10). U6, U7 and U8 are answered by a stated default that the approval question names. Accepted
   limit of AC24: a project that is not on the allocator's machine is not counted, and two allocators that assign at the same
   moment can pass N by one each until their next count.
@@ -166,7 +169,10 @@ và tải của máy; việc chưa chạy đổi máy được, việc đã ch�
 Vòng 21 (2026-12-26). Owner: bộ chia nhìn cả hệ để quyết; next, running, paused chỉ là các góc nhìn của một hệ. Vì vậy tạm dừng và chạy tiếp cũng do bộ
 chia quyết, không phải từng máy tự quyết.
 
-Còn chờ owner: xem bản sửa (U10), rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10.
+Vòng 22 (2026-12-26). Owner: việc xong thì đánh dấu `done`, giữ trong sổ khoảng 1 ngày để dò lại rồi mới dọn. Shaper đồng ý và thêm: còn việc chờ nó thì
+chưa dọn; việc hỏng cũng giữ (AC27, U11).
+
+Còn chờ owner: xem bản sửa (U10, U11), rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10, U11.
 
 ## 2. Mục tiêu & đề bài
 
@@ -208,6 +214,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | U9 | Một máy có nhiều clone của cùng project thì clone nào nhận việc | rõ: không làm; giả định mỗi máy một clone cho mỗi project. Xem lại khi có máy thật sự chạy hai clone | owner, vòng 18; F33 đến F35 |
 | U10 | Sổ điều phối giữ gì, đồ thị gồm việc nào | hướng rõ (owner, vòng 19), chờ duyệt: sổ giữ việc đang chạy, tạm dừng và sắp làm; đồ thị gồm cả ba. Sửa D11 và câu trả lời của U3 (chỉ việc đang chạy) | AC16. Chưa kiểm: có sẵn dữ liệu nào nói một việc đã được release chưa |
 | F36 | Thứ tự theo impact đã có sẵn, dựng từ dữ liệu triage | đọc spec, code 2026-12-26 | `owner_lens` (`packages/work-item/rust/src/query/value.rs`): việc owner xếp P0, việc đang chặn việc khác, thứ tự mục tiêu của owner, rồi mission, tier, effort, risk (`docs/platform/supervision/spec.md`, Pull order). Tiêu chí nào chưa tới 80% việc có dữ liệu thì bị tắt. Nó chưa đọc tải của máy |
+| U11 | Việc xong ở lại sổ bao lâu | hướng rõ (owner, vòng 22), chờ duyệt: 1 ngày, chỉnh được; không dọn khi còn việc chờ nó | AC27 |
 | F33 | Các clone cùng project dùng chung mã project; các clone trên một máy dùng chung mã máy | đọc spec, code 2026-12-26 | `.fgos/project.json` được git theo dõi nên clone nào cũng đọc cùng mã; mã máy nằm ở mức user (`docs/platform/identity/spec.md`, `docs/platform/event-store/spec.md` 14). Cái phân biệt được hai clone là store id của kho sự kiện (`ds-64l3h22msc` D25) |
 | F34 | Claim, ghim và chỗ trống công bố chỉ ghi tới mức máy, không ghi clone nào | đọc code | `Claim` có `holder`, `host`, `epoch` (`packages/work-item/rust/src/model/item.rs:119`); `refs/fgos/presence/<machine-id>`. Claim thứ hai bị từ chối `held-claimed`, nên không chạy trùng; nhưng keeper của clone kia thấy "máy này đang giữ" mà nhánh và worktree nằm ở clone khác. Chưa chạy thử |
 | F35 | Máy không có clone của project thì không vào danh sách của bộ chia | đọc code, suy luận | presence nằm trên origin của từng project, nên chỉ máy có clone đang chạy mới công bố chỗ. Trên fg-server2 hôm nay thấy một clone của `forgent` trong `~/projects`; fg-server chưa xem |
@@ -420,6 +427,9 @@ chọn `Approve`.
 - 2026-12-26 Vòng 21. Owner: "bộ phân việc nhìn cả hệ để ra quyết định, next/run/pause chỉ là các perspective khác nhau của 1 hệ." Shaper: chuyển quyết định
   tạm dừng và chạy tiếp về bộ chia; máy chỉ thực hiện và báo lại. Hai điểm của vòng 20 (máy chết, giữ máy theo từng bước) owner chưa trả lời riêng.
 
+- 2026-12-26 Vòng 22. Owner: "các item xong được đánh dấu done và sẽ dọn sau 1 ngày (em đề nghị thêm) , có thể không nên move ra khỏi sổ sớm vì có thể cần
+  dò lại.em cho thêm ý kiến." Shaper đồng ý, thêm AC27, U11.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -499,6 +509,9 @@ còn lại nằm ở backlog cho tới khi bộ chia đưa vào sổ. Nhìn vào
 owner) rồi quyết cùng lúc: giao việc nào, đổi máy việc nào, tạm dừng việc nào, cho việc nào chạy tiếp. Bộ chia ghi điều nên xảy ra; máy làm rồi ghi điều
 đã xảy ra. Lệch nhau thì lần chạy sau quyết lại từ trạng thái thật.
 
+**Việc xong.** Hết một bước thì dòng thành `done`, kèm kết quả (xong, hỏng, bị dừng), máy và giờ. Nó ở lại 1 ngày để dò lại, lâu hơn nếu còn việc chờ nó, ví
+dụ chờ release. Dọn là ra khỏi góc nhìn, không phải xoá lịch sử sự kiện. `done` ở đây là xong một bước; việc đã xong hẳn hay chưa do work-item nói.
+
 **Khi có chỗ trống.** Bộ chia hỏi hai câu riêng. Việc nào: việc đứng đầu thứ tự giá trị có sẵn, dựng từ dữ liệu triage (F36). Máy nào: máy còn nhiều
 chỗ nhất cho loại bước đó, sau ghim và gợi ý. Việc `next` đổi máy được khi tải đổi. Việc `running` và `paused` giữ nguyên máy tới hết bước, trừ khi máy
 đó im quá hạn. Hết một bước, bước sau là việc chưa chạy nên được chọn máy lại (D4).
@@ -539,7 +552,7 @@ Tình huống xấu nhất: origin chậm hoặc mất thì việc mới chờ. 
 
 ### One rule for which machine takes an item, in every phase {#task-one-machine-rule}
 
-- **Goal.** AC1 to AC26. One plan; the planner decides the phases.
+- **Goal.** AC1 to AC27. One plan; the planner decides the phases.
 - **Design.** §6; D1 to D15.
 - **Likely files (not a footprint).** `packages/supervision/rust/src/pull_order.rs`, `portfolio.rs`, `watcher.rs`;
   `apps/fgos/src/wiring/supervision.rs`, `item_discovery.rs`, `head_session/start.rs`, `backlog_door.rs`;
