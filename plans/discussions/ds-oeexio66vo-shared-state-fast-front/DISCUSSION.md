@@ -11,19 +11,19 @@ discussion: open
 
 ## Hand-off
 
-Cho planner, chỉ dùng khi owner đã chọn `Approve` cho thiết kế (câu hỏi `discussion:ds-oeexio66vo-shared-state-fast-front#Q8`, thay Q7 đã rút ở vòng 31).
+Cho planner, chỉ dùng khi owner đã chọn `Approve` cho thiết kế (câu hỏi `discussion:ds-oeexio66vo-shared-state-fast-front#Q10`, thay Q7 và Q8).
 
 - **Kết quả:** Event Store là cơ sở dữ liệu của hệ đang chạy: đọc, ghi ở tốc độ máy tại chỗ, đồng bộ trong vài giây giữa N máy đã ghép, giữ bền trên git theo lô cho sổ được chọn (§2, §6).
 - **Ràng buộc:** không mất dữ liệu đã trả lời "xong"; không máy trưởng; kho không biết nghĩa của sổ, không giành quyền giữa các máy; lõi không phụ thuộc khoá, cầu, git; dữ liệu cũ vẫn đọc được; chỉ giảm nhịp git sau khi cầu ổn định (`p-67622caw26`).
 - **Không làm:** sổ giành việc giữa các máy (D2, `p-qbrx6up64v`); tách kho thành sản phẩm riêng; các row ở cuối §7.
-- **Nghiệm thu:** 12 tiêu chí ở cuối §6.
+- **Nghiệm thu:** 13 tiêu chí ở cuối §6.
 - **Điểm mở, chỉ chặn từng phần:** giữ trạng thái bằng file hay SQLite, chọn sau `{#task-measure}`. Các con số nhịp ở §3 chưa đo, đặt thành cấu hình. Bản sửa G1-G6 chưa được soát lại; `{#task-floor}` kiểm bằng mô hình trước khi viết code đồng bộ.
 - **Nguồn:** `p-visehu5hoy`, `ds-oeexio66vo`, `ds-wp7ibx6xtx`, `ds-tavwapf4xk`.
 
 ## 1. Trạng thái hiện tại
 
 Vòng 14 (2026-12-26): owner đổi sứ mệnh Event Store (§2): cơ sở dữ liệu của hệ đang chạy, đồng bộ nhanh liên tục giữa các máy, git chỉ giữ bền cho những sổ được chọn và bị dùng ít nhất có thể.
-Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Vòng 31: thêm §6 phần 10, nhiều project trên một đường nối; rút câu duyệt Q7. Vòng 32: phần 10 gộp vào câu duyệt Q8. Vòng 34: owner hỏi có nên cho mọi gói trên cầu mang một định danh thống nhất (Q9). Đang chờ: owner trả lời Q9; nếu đồng ý thì sửa phần 10 và hỏi duyệt lại thay Q8.
+Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Vòng 31: thêm §6 phần 10, nhiều project trên một đường nối; rút câu duyệt Q7. Vòng 33-41: mọi gói trên cầu mang nơi gửi (máy, project, bản clone); sổ danh tính rời kho thành việc riêng `p-ofj47ikhk4`; chưa dựng kho cấp máy hay cấp cụm, nhưng lõi kho phải mở được ở phạm vi khác (tiêu chí 13). Đang chờ: owner trả lời câu duyệt Q10.
 
 ## 2. Mục tiêu & đề bài
 
@@ -49,8 +49,8 @@ Hai mức (Q5, sau vòng 15), đếm trên 62.645 sự kiện của fg-server2:
 
 | Mức | Sổ | Vì sao |
 |---|---|---|
-| Mọi máy và git | việc, câu hỏi, cổng duyệt, quyết định, lựa chọn của model, điểm kiến trúc, khoá và sổ máy | mất thì không dựng lại được; khoá và sổ máy còn cần để nối cầu lần đầu |
-| Mọi máy, không git | mục giám sát báo và xử lý, nhật ký việc keeper đã làm, phiên agent mở và đóng, thư, kết quả kiểm xanh | cần chung để điều phối, hết giá trị sau vài ngày |
+| Mọi máy và git | việc, câu hỏi, cổng duyệt, quyết định, lựa chọn của model, điểm kiến trúc, sổ danh tính (phiên agent, khoá nối máy) cho tới khi rời kho | mất thì không dựng lại được; sổ danh tính giữ như nay, `p-ofj47ikhk4` đưa nó ra khỏi kho |
+| Mọi máy, không git | mục giám sát báo và xử lý, nhật ký việc keeper đã làm, thư, kết quả kiểm xanh | cần chung để điều phối, hết giá trị sau vài ngày |
 
 - Mức không lên git chiếm khoảng 81% số sự kiện (50.695), nên git bớt chừng đó sự kiện mới; số lần đẩy giảm bao nhiêu tuỳ nhịp gom lô.
 - Bền hơn nay khi có từ hai máy bật: bản sao sang máy kia trong vài giây, thay vì chờ lần đẩy git.
@@ -100,7 +100,7 @@ Người soát chỉ đọc, không chạy thử. Shaper kiểm lại trong code
 | R7 | Bật git lại sau khi đã xoá thì đứt dãy số, và lỗi một sổ chặn mọi sổ | phần 4, 8 |
 | R8 | "Một lô một commit" cần định dạng mới mà bản cũ không đọc được | phần 4: giữ định dạng cũ |
 | R9 | Lúc các máy lệch phiên bản, mục giám sát ở sổ cũ bị bỏ sót | phần 8 |
-| R10 | Khoá nối máy và phiên agent chung một sổ (`project:identity`) nhưng khác mức | phần 1 |
+| R10 | Khoá nối máy và phiên agent chung một sổ (`project:identity`) nhưng khác mức | vòng 41: không tách nữa, cả sổ rời kho ở `p-ofj47ikhk4` |
 
 **Soát lần hai (vòng 25):** kín R2, R3, R5, R8, R10; kín một phần R1, R4, R6, R7, R9; thêm năm lỗi do bản sửa. Đã sửa ở §6:
 
@@ -289,8 +289,9 @@ Bốn phần, viết đầy đủ ở §6. Vòng 8 thêm phần đầu tiên, "g
 | Q2 | Ba tầng có nhanh thật không? | cố vấn: không đáng làm lúc này, xem "Ý kiến cố vấn" |
 | Q5 | Sổ nào lên git, sổ nào chỉ đồng bộ giữa các máy, sổ nào ở tại máy? | owner sửa một dòng ở vòng 15 (nhật ký keeper: mọi máy, không git), không phản đối phần còn lại; xác nhận trong câu duyệt cuối. Bảng ở "Theo sứ mệnh mới" |
 | Q6 | Các máy chưa ghép thì sổ "không lên git" đi đường nào? | owner chia ba trường hợp (vòng 21): một máy thì không ghép; hai máy làm đồng thời thì bắt buộc ghép; hai máy không đồng thời: shaper đề xuất bàn giao qua git, xem §6 phần 9. Rút đề xuất "chưa ghép thì mọi sổ qua git" |
-| Q8 | Duyệt thiết kế ở §6, gồm phần 10 và các quyết định cũ bị thay? | hỏi qua kho câu hỏi ở vòng 32, thay Q7 |
-| Q9 | Mọi gói trên cầu mang cùng một bộ định danh? | shaper đề xuất (sửa ở vòng 35): tách hai loại. Nơi gửi (máy, project, bản clone) nằm trên mọi gói; người gửi (phiên agent) nằm trong nội dung món hàng, Identity tra ra tên, vai, pane. Chờ owner |
+| Q8 | Duyệt thiết kế ở §6, gồm phần 10 và các quyết định cũ bị thay? | rút ở vòng 41 (`q-ua6bxq7eqa`), thay bằng Q10 |
+| Q10 | Duyệt thiết kế ở §6 sau vòng 41? | hỏi qua kho câu hỏi ở vòng 41 |
+| Q9 | Mọi gói trên cầu mang cùng một bộ định danh? | trả lời ở vòng 35-38: nơi gửi (máy, project, bản clone) nằm trên mọi gói; người gửi (phiên agent) nằm trong nội dung, Identity tra ra tên, vai, pane. Owner chốt phần Identity ở vòng 39; phần còn lại xác nhận trong Q10 |
 | Q3 | "Không mất": đề xuất giữ như nay. Trả lời khi đã ghi chắc xuống đĩa của máy này; sống qua tiến trình chết và máy tắt đột ngột; **không** sống qua hỏng ổ đĩa trước lần đẩy kế tiếp lên origin. Bắt chờ máy thứ hai giữ bản sao thì mỗi lần ghi thêm ít nhất một lượt mạng | giả định, chờ owner xác nhận khi duyệt thiết kế |
 
 ### Ý kiến cố vấn về ba tầng (vòng 1)
@@ -422,6 +423,7 @@ lần đổi.
   gắn với việc của project; `user-manager-gone` là chuyện của máy nhưng dùng để gọi supervisor của project. Đề xuất: chưa dựng kho cấp máy, giữ cửa mở như §6 phần 10. Chờ owner.
 - 2026-12-26 (vòng 40) — Owner: "thực chất các tiến trình phân việc có thể cần dữ liệu xuyên máy". Shaper: đúng, vòng 39 nói quá hẹp. Phân việc cần ba loại: tình trạng từng máy (bản mới nhất, gửi qua cầu), việc nào sẵn sàng (kho của từng
   project), ai đang giữ việc (component giành quyền, `p-qbrx6up64v`). Đề xuất: một bảng tình trạng cụm, mỗi máy ghi dòng của mình, không phải kho sự kiện; máy được chọn tự giữ chỗ và từ chối khi hết. Chờ owner.
+- 2026-12-26 (vòng 41) — Owner: "à tức là store có thể mở rộng cho kho xuyên máy". Shaper: đúng; ghi thành yêu cầu ở §6 phần 10 và tiêu chí 13. Viết các điểm vòng 33-40 vào §6, §7, mở `p-ofj47ikhk4`, rút Q8, hỏi duyệt lại bằng Q10.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -449,7 +451,7 @@ flowchart TB
 | Cho biết dữ liệu tới số nào, lần cuối thấy từng máy | Phản ứng khi dữ liệu cũ hoặc thiếu |
 | Lên git theo lô, dọn sổ theo thời hạn đã khai | Chọn mức và thời hạn cho sổ của mình |
 
-**1. Khai sổ.** Mỗi sổ khai hai điều: có lên git không, giữ bao lâu. Bảng hai mức ở §3, "Theo sứ mệnh mới". Giám sát tách khỏi sổ chung thành sổ riêng; sổ phiên tách đôi: khoá nối máy lên git, phiên agent mở và đóng thì không (R10).
+**1. Khai sổ.** Mỗi sổ khai hai điều: có lên git không, giữ bao lâu. Bảng hai mức ở §3, "Theo sứ mệnh mới". Giám sát tách khỏi sổ chung thành sổ riêng; sổ danh tính giữ nguyên như nay, không tách, tới khi `p-ofj47ikhk4` đưa nó ra khỏi kho (R10).
 **2. Trạng thái giữ sẵn.** Component đưa luật tính; kho giữ kết quả, cho biết phần mới, và dựng lại khi kết quả không còn khớp. Mỗi trạng thái ghi kèm phiên bản luật; đổi luật của sổ đã có mốc thì component phải đưa cách chuyển từ mốc cũ. Máy gặp phiên bản lạ thì giữ trạng thái đang có và báo mình đang chậm. File hay SQLite: chọn sau khi đo.
 **3. Đồng bộ và bắt kịp**, và **4. Nhịp git:** ở §3, "Bắt kịp giữa các máy và nhịp git". Thêm bốn luật:
 - So cả số lẫn mã băm. Máy thấy nơi khác có nhiều hơn mình, hoặc khác mình, trên chính sổ của mình thì ngừng dùng mã sổ cũ, lấy mã mới và ghi lại phần lệch. Sự kiện đầu của mã mới đóng mã cũ: nêu
@@ -470,7 +472,6 @@ không hỏi ai, không cần giống máy khác. Được vậy vì sổ có d�
   thấy cùng một chủ.
 - Nhật ký keeper: giữ hai tập theo mã băm gốc: các lần bắt đầu, và các lần được trả lại (mỗi lần nêu rõ trả cho lần bắt đầu nào). Gộp là hợp hai tập; số vòng là số lần bắt đầu chưa được trả lại. Không giữ sẵn một con số
   để cộng.
-- Phiên agent: giữ bản có chữ ký mới nhất của từng phiên và khoá, kể cả "đã đóng", cùng bản ký đầu tiên của mỗi máy; việc tin khoá nào thì xét lúc đọc, không ghi vào trạng thái.
 - "Mới nhất" không dựa thẳng vào đồng hồ: mỗi lần ghi mang một nấc, là số lớn hơn giữa đồng hồ máy và một nấc sau nấc cao nhất máy đã thấy trong sổ, nên máy chạy nhanh giờ không thắng mãi. Bằng nhau thì so mã sổ rồi số thứ tự.
   Nấc nằm trong nội dung sự kiện; `ts` vẫn là giờ máy và là thứ duy nhất dùng để tính tuổi. Mốc giữ nấc cao nhất đã thấy.
 - Sổ mà thứ tự có ảnh hưởng (việc, câu hỏi, duyệt, quyết định) đều lên git và không dọn, nên không cần mốc.
@@ -508,7 +509,7 @@ một nhưng vẫn ghi sổ cũ; mọi máy lên bản mới rồi mới ghi s�
 
 Điều gì cần sống qua máy khác thì phải nằm ở sổ lên git (việc, câu hỏi, quyết định), không nằm trong thư hay mục giám sát.
 
-**10. Nhiều project trên một đường nối (đề xuất vòng 31, xác nhận trong câu duyệt Q8).** Ba tầng, mỗi tầng biết một điều:
+**10. Nhiều project trên một đường nối (đề xuất vòng 31, sửa vòng 41).** Ba tầng, mỗi tầng biết một điều:
 
 | Tầng | Biết gì | Không biết gì |
 |---|---|---|
@@ -516,11 +517,15 @@ một nhưng vẫn ghi sổ cũ; mọi máy lên bản mới rồi mới ghi s�
 | Event Store: một kho cho mỗi bản clone của một project | mã kho (mỗi bản clone một mã), sổ, số thứ tự | project khác, máy có những project nào |
 | Phần chung của cụm: chỗ trống, tình trạng máy, chọn máy cho việc | cả máy lẫn project | cách dữ liệu được chở |
 
-- Mọi gói đồng bộ mang mã project ở phong bì của cầu. Cầu chỉ gửi tới máy có project đó và giao vào kho của project đó; kho không đọc mã này. Phong bì này đã có (`Frame` trong `decide.rs`).
+- Mọi gói trên cầu, ở mọi kênh, mang **nơi gửi**: máy (bên nhận đặt theo khoá đã chứng minh), project, và mã bản clone khi gói xuất phát từ một bản clone. Mã bản clone là mã kho do kho tự sinh, chỉ là lời khai của máy
+  gửi nên không dùng để cấp quyền. **Người gửi** (phiên agent) nằm trong nội dung, không nằm trên phong bì.
+- Kho không đọc mã project. Cầu chỉ gửi tới máy có project đó và giao vào kho của project đó. Phong bì đã mang mã project (`Frame` trong `decide.rs`); phải thêm mã bản clone.
 - Người ghi được phân biệt bằng mã kho, không bằng mã máy: một máy có thể có hai bản clone của cùng project, chung mã máy. Ở §3 và §6, "sổ của máy" đọc là "sổ của bản clone".
 - "Mọi máy", "máy khác", "cụm" trong thiết kế này là các máy **có project đó**. "Đã có bản sao" cần một **máy** khác, bản clone thứ hai trên cùng máy không tính. Điều kiện chuyển đổi (phần 8) và trần đẩy git (tiêu chí 5) tính riêng từng project.
 - Đường nối là chung nên một project đang bắt kịp nhiều dữ liệu không được làm project khác chờ: cầu chia lượt theo project, phần bắt kịp nhường phần mới. Hiện giới hạn của cầu chỉ tính theo máy.
-- Dữ liệu chung của cụm không thuộc project nào. Việc này không dựng sổ cho nó; chỉ giữ cửa mở: lõi kho không giả định mỗi kho là một project, nên sau này mở được một kho riêng cho cụm bằng cùng cơ chế.
+- Dữ liệu cấp máy và cấp cụm (danh tính, tình trạng máy, chỗ trống) chỉ cần bản mới nhất: mỗi máy ghi dòng của mình và gửi qua cầu, không dùng Event Store. Việc này không dựng kho cấp máy hay cấp cụm.
+- **Mở rộng được về sau:** nơi mở kho đưa vào thư mục, mã người ghi, giá trị cấu hình và các cửa (khoá, đồng bộ, git nếu có); lõi không biết phạm vi đó là project, máy hay cụm. Muốn có kho xuyên máy không thuộc project thì mở thêm một
+  kho như vậy và cho cầu một mã phạm vi để chuyển gói; lõi không phải sửa.
 
 **"Không mất" nghĩa là gì.** Trả lời "xong" là đã nằm chắc trên đĩa máy này. Vài giây sau có ở máy khác. Sổ lên git có thêm bản ở nơi khác trong 30 phút, hoặc 2 phút khi chưa máy nào có bản sao. Sổ
 không lên git mất nếu mọi máy giữ nó cùng hỏng.
@@ -542,9 +547,11 @@ hộ" (D1 của `ds-tavwapf4xk`).
 9. [core] Kho không nhắc tên hay luật của component nào; ngoài kho không ai tự lắp việc đọc, ghi sổ hay lấy khoá của kho. Có kiểm tự động trong test kiến trúc.
 10. [core] Dữ liệu ghi trước khi tách đọc ra giống hệt sau khi tách, trên bản sao dữ liệu thật.
 
-11. [core] Các tình huống R1-R10, N1-N5, F1-F3 và G1-G6 ở §3, "Soát độc lập", mỗi cái có một phép thử không còn hỏng.
+11. [core] Các tình huống R1-R10, N1-N5, F1-F3 và G1-G6 ở §3, "Soát độc lập", mỗi cái có một phép thử không còn hỏng. R10 không cần, vì sổ danh tính không tách nữa.
 
 12. [core] Hai máy cùng có project A và B, máy thứ ba chỉ có A: sự kiện của B không tới máy thứ ba và không lẫn vào kho của A; A đang bắt kịp lượng lớn thì sự kiện mới của B vẫn đạt tiêu chí 3. Một máy có hai bản clone của A: không lẫn số thứ tự.
+
+13. [core] Lõi kho mở được ở một thư mục không phải bản clone git, không có project; hai kho như vậy ghi, đồng bộ với nhau qua phần cắm thử và ra cùng trạng thái.
 
 **Chỉ giảm nhịp git sau khi** cầu đã chứng minh ổn định (`p-67622caw26`).
 
@@ -571,7 +578,7 @@ Phần 2 và 7 của §6: Y3. Các component đang đọc kho chuyển sang dùn
 Phần 3 và 6 của §6, gồm đĩa khôi phục, cầu đứt, và mỗi máy đặt mốc một chỗ khác nhau. Trước `{#task-sync}` và `{#task-git-pace}`: kiểm mọi thứ tự sự kiện với ba máy bằng mô hình nhỏ trước khi viết code thật.
 
 ### Đồng bộ qua cầu và bắt kịp {#task-sync}
-Phần 3, 5 và 10 của §6. Thành phần: `event-store`, một kênh mới của `message-bus`. Phần này rủi ro cao nhất.
+Phần 3, 5 và 10 của §6. Thành phần: `event-store`, một kênh mới của `message-bus`, mã bản clone trên phong bì và chia lượt theo project. Phần này rủi ro cao nhất.
 
 ### Nhịp git và dọn {#task-git-pace}
 Phần 4 và 6 của §6. Sau `{#task-sync}`.
@@ -580,4 +587,6 @@ Phần 4 và 6 của §6. Sau `{#task-sync}`.
 - `query ready` đọc mỗi nguồn một lần, không đọc lại mọi kế hoạch trên main: `p-razedv4um5`. Lệnh chỉ nhanh trọn vẹn khi có cả row này.
 - Ghi việc không giữ khoá sổ việc trong lúc đọc: `p-7a5iu2ferg`.
 - Hai máy cùng sửa một việc: `p-yq5c3ffg3c`.
+- Sổ danh tính của cả cụm, ghép máy không qua git: `p-ofj47ikhk4`.
+- Chọn máy nhận việc, đọc tình trạng máy từ cầu: `p-6l2wynngvu`.
 - Giành quyền giữ giữa các máy thành component riêng: `p-qbrx6up64v`. Việc này chỉ gỡ nó khỏi khoá của kho (X1).
