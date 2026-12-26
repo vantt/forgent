@@ -147,8 +147,8 @@ pub fn checker_plan_of(
         }
     }
 
-    // 2. The capability's minCheckers (exact key, then `<prefix>:*`; the first defined wins, [] clears the
-    // default), else the shipped default.
+    // 2. The capability's minCheckers (exact key, then `<prefix>:*`; the first defined wins). Which work earns an
+    // extra checker is rigor and configuration, never a domain's capability name in this code.
     let capability = capability_of(unit);
     let min_list = |min: &Value| -> Vec<String> {
         match min {
@@ -164,9 +164,6 @@ pub fn checker_plan_of(
         for seat in min_list(min) {
             add(&seat, Some(format!("capability:{key}")));
         }
-    } else if capability.is_some_and(|c| c == "code" || c.starts_with("code:")) {
-        // The shipped default: `code` and `code:*` carry a red-team checker.
-        add("red-team", Some("code:default-red-team".to_string()));
     }
 
     // 3. Floors: { minCheckers: [{ name, source }] }

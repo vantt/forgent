@@ -36,8 +36,8 @@ use super::attempt::{
 use super::inputs::{publish_evaluator_baseline, snapshot_dirty_before_files, Baseline};
 use super::launch::{await_binding, AwaitInput};
 use super::lease::{
-    declared_store_cli, lease_account_for_attempt, record_refresh_ahead, renew_leased_login,
-    LeaseRequest,
+    declared_store_cli, launched_agent_cli, lease_account_for_attempt, record_refresh_ahead,
+    renew_leased_login, LeaseRequest,
 };
 use super::legality::{
     unit_run_id_of, validate_assignment_legality, LegalityFacts, LegalityOptions,
@@ -942,10 +942,23 @@ fn run_admitted(
         assignment,
         &PromptOptions {
             cwd: Some(PathBuf::from(&cwd)),
-            repo_root: None,
+            repo_root: Some(root.to_path_buf()),
             run_dir: Some(absolute(&run_dir).to_string_lossy().into_owned()),
             persona,
             effective_contract: Some(effective_contract.clone()),
+            agent_cli: Some(launched_agent_cli(cfg, executor_id, pinned_invocation_id).to_string()),
+            terminal: adapter == "herdr-spawn",
+            pin_dir: Some(
+                text(assignment, "unitRunId")
+                    .or_else(|| {
+                        assignment
+                            .pointer("/provenance/unitRunId")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .and_then(|id| fgos_execution::handoff::unit_run_dir(assignments_dir, &id))
+                    .unwrap_or_else(|| assignment_dir.to_path_buf()),
+            ),
         },
     )?;
 

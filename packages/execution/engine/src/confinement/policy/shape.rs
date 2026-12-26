@@ -11,7 +11,8 @@ use serde_json::{json, Map, Value};
 use super::error::{refuse, ConfinementPolicyError};
 use super::js::{coalesce, integer, non_blank, show, truthy};
 use super::workspace_paths::{
-    validate_workspace_paths, PROJECT_TRANSCRIPTS_RESOURCE, WORKSPACE_PATHS_RESOURCE,
+    validate_workspace_paths, LINKED_WORKTREE_RESOURCE, PROJECT_TRANSCRIPTS_RESOURCE,
+    WORKSPACE_PATHS_RESOURCE,
 };
 
 type Checked = Result<(), ConfinementPolicyError>;
@@ -380,7 +381,7 @@ pub fn validate_confinement_policy_shape(policy: &mut Value, label: &str, frozen
         let named = grant.get("resource").and_then(Value::as_str);
         let is_paths = named == Some(WORKSPACE_PATHS_RESOURCE);
         // A transcripts grant names its drafts directory; the resolver judges the name.
-        let allowed: &[&str] = if is_paths {
+        let allowed: &[&str] = if is_paths || named == Some(LINKED_WORKTREE_RESOURCE) {
             &["resource", "access", "scope", "optional", "paths"]
         } else if named == Some(PROJECT_TRANSCRIPTS_RESOURCE) {
             &["resource", "access", "scope", "optional", "drafts"]

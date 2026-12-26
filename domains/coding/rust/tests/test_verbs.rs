@@ -188,3 +188,24 @@ fn verify_exits_one_on_a_failing_check_and_zero_on_a_passing_one() {
         said(&output)
     );
 }
+
+#[test]
+fn verify_runs_the_written_land_moment_and_names_what_did_not_start() {
+    let checks = "[{name: a, run: ['false']}, {name: b, run: ['true']}, {name: c, run: ['true']}]";
+    let (_scratch, root) = project(&format!("{checks}\n  moments:\n    land: [[a, b], [c]]"));
+    let output = coding(&root, &["verify", "--json"]);
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(envelope["data"]["checks"][1]["name"], "b");
+    assert_eq!(envelope["data"]["notStarted"], serde_json::json!(["c"]));
+    assert_eq!(envelope["data"].get("warnings"), None);
+
+    let (_unknown_scratch, unknown) = project(&format!("{checks}\n  moments:\n    land: [[zz]]"));
+    let output = coding(&unknown, &["verify"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("settings-invalid: verify.moments.land: no check is named \"zz\""),
+        "{}",
+        said(&output)
+    );
+}

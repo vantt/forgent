@@ -1,9 +1,9 @@
 # task-spec: judge-ambiguity
 
-domain: coding | stage: discovery | role: implementer | requires-skill: fgos-coding-discovering
+domain: coding | stage: discover | role: implementer | requires-skill: fgos-coding-discovering
 
 ## Input
-- An item at stage `discovery`, `title`/`refs` already committed
+- An item at stage `discover`, `title`/`refs` already committed
   (`fgos backlog show <id>`).
 - Any earlier discovery verdict already written in the item's discussion.
 
@@ -46,19 +46,3 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
 ## Verify-template
 - N/A — this stage produces the item's own verify command, it does not
   run one itself.
-
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| A named library/API/concept surfaces that cannot be resolved from context already in hand — call as many times as there are independent ambiguous points | consult (sync) | researcher | consult | finding, folded into the `clear`/`unclear` verdict |
-| Always, even when nothing is ambiguous: which files and components does this change touch, with file and line anchors | consult (sync) | researcher | consult | footprint, the evidence for the judgment |
-| A `clear` verdict with a `value-facts:` line comes back | write (sync), before anything else with the verdict | dispatching session | record | effort and risk on the row |
-| No trigger matches | — self-judge and apply the verdict — | | | |
-
-**No `advise` at this stage, by the skill's own hard rule.** Discovery is
-machine-alone (D6) — it never asks a human directly. A gap needing a
-product decision is precisely what an `unclear` verdict routes to
-`shape` for; `advise` belongs to `shape-discussion.md`'s own table, not
-here. (Corrected from an earlier draft that wrongly carried an `advise`
-row — found wiring `fgos-coding-discovering` for real, tsk-2t9c D14.)

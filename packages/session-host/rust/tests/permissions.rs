@@ -354,15 +354,39 @@ fn the_policy_verbs_are_node_rows_and_the_supervisors_own_are_native() {
 }
 
 #[test]
-fn only_the_shaper_holds_session_save() {
-    let shaper_verdict = decide("shaper", &argv("session save")).expect("known persona");
-    assert_eq!(shaper_verdict.decision, Decision::Allow);
-    assert_eq!(shaper_verdict.rule.unwrap().policy, Policy::Native);
+fn only_the_shaper_and_the_lead_hold_session_save() {
+    for persona in ["shaper", "lead"] {
+        let verdict = decide(persona, &argv("session save")).expect("known persona");
+        assert_eq!(verdict.decision, Decision::Allow, "{persona}");
+        assert_eq!(verdict.rule.unwrap().policy, Policy::Native, "{persona}");
+    }
 
-    for persona in ["head", "lead", "planner", "supervisor", "secretary"] {
+    for persona in ["head", "planner", "supervisor", "secretary"] {
         assert_ne!(
             decision(persona, "session save"),
             Decision::Allow,
+            "{persona}"
+        );
+    }
+}
+
+/// The table declares the worktree a lead writes (its plan branch) and the one a shaper works in; nobody else has one.
+#[test]
+fn the_lead_and_the_shaper_declare_their_task_worktree() {
+    let lead = head_cage("lead", Some("261122-0118-test")).unwrap();
+    let spec = lead.worktree.expect("a lead declares a worktree");
+    assert_eq!(
+        spec.for_task("261122-0118-test"),
+        ("261122-0118-test-plan".to_owned(), "test/plan".to_owned())
+    );
+    assert!(!spec.session && lead.build_target);
+    let shaper = head_cage("shaper", None).unwrap().worktree.unwrap();
+    assert!(shaper.session);
+    assert_eq!(shaper.for_task("ds-a-b").1, "discussion/ds-a-b");
+    for persona in ["planner", "supervisor", "secretary"] {
+        assert_eq!(
+            head_cage(persona, None).unwrap().worktree,
+            None,
             "{persona}"
         );
     }

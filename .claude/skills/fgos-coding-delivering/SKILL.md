@@ -3,7 +3,7 @@ name: fgos-coding-delivering
 user-invocable: false
 description: >-
   Deliver a ready coding plan as its lead: worktrees per phase, review of each
-  diff, merges into the plan branch, land, refresh, closing gate. Use when a
+  diff, syncs into the plan branch, land, closing gate. Use when a
   lead runs the delivery of a coding plan. Examples: "the lead started for a
   plan", "run the next wave", "land the plan branch".
 ---

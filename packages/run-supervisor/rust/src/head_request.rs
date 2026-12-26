@@ -236,6 +236,8 @@ pub struct Config {
     /// The records of green `release check` runs, filled by the composition root.
     pub check_records: Arc<dyn crate::route::CheckRecords>,
     pub cwd: PathBuf,
+    /// `envelope.session.worktree`: the linked worktree the head writes wholly; [`SAVE_VERB`] commits there.
+    pub worktree: Option<PathBuf>,
     /// State authority recorded in `session.projectRoot`, or the working cwd for older envelopes.
     pub project_root: PathBuf,
     /// The step environment: the route child starts with exactly this.
@@ -424,6 +426,10 @@ impl HeadRequests {
             request_host_bin: None,
             check_records: publisher.check_records.clone(),
             cwd: cwd.clone(),
+            worktree: session["worktree"]
+                .as_str()
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute()),
             project_root,
             env: step_env,
             lock_root: fgos_holder_lock::lock_root(),
@@ -1225,17 +1231,21 @@ fn save_paths(cfg: &Config, args: &Value) -> Outcome {
     if let Some(path) = paths.iter().find(|path| !plain_relative(path)) {
         return refuse("path-invalid", Some(path.clone()));
     }
-    let linked = std::fs::symlink_metadata(cfg.cwd.join(".git")).is_ok_and(|m| m.is_file());
+    // A head granted a whole worktree commits there, anything but its `.fgos`; any other head commits in its own
+    // checkout, the paths its writes name.
+    let checkout = cfg.worktree.as_ref().unwrap_or(&cfg.cwd);
+    let linked = std::fs::symlink_metadata(checkout.join(".git")).is_ok_and(|m| m.is_file());
     if !linked {
         return refuse("save-needs-linked-worktree", None);
     }
-    if let Some(path) = paths
-        .iter()
-        .find(|path| !cfg.writes.iter().any(|granted| within_grant(granted, path)))
-    {
+    let granted = |path: &str| match &cfg.worktree {
+        Some(_) => !within_grant(".fgos", path),
+        None => cfg.writes.iter().any(|entry| within_grant(entry, path)),
+    };
+    if let Some(path) = paths.iter().find(|path| !granted(path)) {
         return refuse("path-outside-grant", Some(path.clone()));
     }
-    match (cfg.save_commit)(&cfg.cwd, &paths, message) {
+    match (cfg.save_commit)(checkout, &paths, message) {
         Ok(commit) => Outcome::Done(json!({"commit": commit, "paths": paths})),
         Err(why) if why.code == "save-nothing-to-commit" => {
             refuse("save-nothing-to-commit", Some(why.detail))

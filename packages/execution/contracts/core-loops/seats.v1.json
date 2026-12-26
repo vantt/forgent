@@ -1358,7 +1358,7 @@
    }
   },
   {
-   "id": "resolveSeats: reviewed code default red-team",
+   "id": "resolveSeats: reviewed code work has the checkers of its rigor, none for its capability name",
    "fn": "resolveSeats",
    "args": [
     {
@@ -1396,17 +1396,6 @@
      {
       "seat": "reviewer",
       "role": "reviewer",
-      "posture": {
-       "readOnly": true,
-       "writer": false,
-       "forceOutOfProcess": true,
-       "stance": false,
-       "verdict": true
-      }
-     },
-     {
-      "seat": "red-team",
-      "role": "red-team",
       "posture": {
        "readOnly": true,
        "writer": false,

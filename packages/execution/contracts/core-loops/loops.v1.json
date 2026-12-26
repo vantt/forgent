@@ -4327,7 +4327,7 @@
    }
   },
   {
-   "id": "reviewed gets the default red-team for code work",
+   "id": "reviewed re-runs when one of two checkers reports findings",
    "loop": "reviewed",
    "unit": {
     "id": "u",
@@ -4348,7 +4348,8 @@
    "launchRoom": null,
    "shippedCheckersByRigor": {
     "standard": [
-     "reviewer"
+     "reviewer",
+     "red-team"
     ]
    },
    "results": {

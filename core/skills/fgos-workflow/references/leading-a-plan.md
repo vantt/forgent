@@ -6,7 +6,9 @@ workflow's.
 
 ## The frame you work in
 
-Boundary: `core/agents/lead.yaml`. Your sandbox writes only the plan directory; the plan's `footprint`, read from the
+Boundary: `core/agents/lead.yaml`. Your sandbox writes the plan directory and your own plan-branch worktree (never its
+git data or `.fgos`, never main, another plan's worktree or a phase worktree); you commit there with
+`fgos session save`. The plan's `footprint`, read from the
 trunk tip, bounds what a unit may write and what a land may bring in. You never change the footprint by hand (widening,
 below). You may mail only the secretary and supervisor (`../../_shared/head-mail.md`) and have no peers: escalate with
 `fgos questions ask` or park the phase with a reason as an event (below), never as a commit of its plan file.
@@ -36,7 +38,8 @@ A wake is one turn: end it only at the workflow's closing, with a park raised as
 
 ## Running work inside a case
 
-A run of yours that writes and names no case is refused `lead-run-outside-case`; a read-only run needs none. A case is
+A run of yours that writes and names no case is refused `lead-run-outside-case`; a read-only run needs none, and
+neither does a sync of a `lane: fast` plan's own plan worktree (its workflow opens no case). A case is
 bound to one workspace (the `--worktree` and `--branch` flags below name it, as the delivering skill lays it out), so
 each workspace has its own case:
 
@@ -124,6 +127,7 @@ in .fgos/instructions/effective/rules.json).
 | Code | Do |
 |---|---|
 | `frame-over-approved` | open the case inside the named ceiling (split the slices if they fit that way). A phase that truly needs more: ask once, `fgos questions ask` at stage `approve-end-state`, ref `plan:<dir>`, five-part form, first option `Approve`, `scope.allows` carrying the whole new `Run frame:` line, and go on with the other phases. Only the owner's own `Approve` raises the ceiling; never answer or record the answer yourself |
+| `resource-recovery-required`, `merge-in-progress` | an earlier run left a sync unfinished in that workspace: `fgos run --resume <that unitRunId> --abort-sync --worktree <path>` takes it off (no worker starts), then run again |
 | `lead-run-outside-case` | the run writes and names no case: open the phase's case and run it again with `--case <caseId> --activity <a>` |
 | `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos request result <id> --wait 110`, then retry the run; otherwise ask the owner in the five-part form (`../../_shared/owner-communication.md#decision-question`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
 | `widen-breaks-plan` | the widen would give a phase a blocking resource finding, usually one path in two phases of the same wave: widen the phase that owns the path, or order the two phases, then widen again; never retry the same widen |

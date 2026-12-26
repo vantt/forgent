@@ -5,6 +5,7 @@
 //! (`cli`) and what the pack asks the host (`host`).
 
 pub mod authority;
+pub mod checks;
 pub mod cli;
 pub mod host;
 pub mod plan;

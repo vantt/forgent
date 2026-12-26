@@ -2933,8 +2933,8 @@ struct DispatchInput<'c> {
 }
 
 /// The unit a seat is bound from, carrying the persona its activity declared for the seat's side: the producer's
-/// own, or the review activity's for a checker. Read from the record, so a resume binds the same. A seat with a
-/// locked persona keeps it.
+/// own, or the review activity's for a checker (the one it names for that seat first). Read from the record, so a
+/// resume binds the same. A seat with a locked persona keeps it.
 fn with_activity_persona(mut unit: Value, seat: &Value, record: &Value) -> Value {
     let slot = match text(seat.get("role")) {
         Some("producer") => "producer",
@@ -2944,10 +2944,13 @@ fn with_activity_persona(mut unit: Value, seat: &Value, record: &Value) -> Value
     if seat.get("lockedPersona").is_some_and(truthy) {
         return unit;
     }
-    if let Some(name) = record
-        .pointer(&format!("/activityPersona/{slot}/name"))
-        .filter(|n| truthy(n))
-    {
+    let named = |key: &str| {
+        record
+            .pointer(&format!("/activityPersona/{key}/name"))
+            .filter(|n| truthy(n))
+    };
+    let own = text(seat.get("role")).filter(|_| slot == "checker");
+    if let Some(name) = own.and_then(named).or_else(|| named(slot)) {
         if let Some(unit) = unit.as_object_mut() {
             unit.insert("persona".into(), name.clone());
         }
@@ -3241,6 +3244,7 @@ fn verify_unit<H: UnitRunHost + Sync>(shared: &Shared<'_, '_, H>, host: &H) -> R
         "durationMs": verified.duration_ms,
         "how": verified.how,
         "outputDigest": verified.output_digest,
+        "testsRun": verified.tests_run,
         "tail": verified.tail,
         "testedDigest": tested_digest,
     }));

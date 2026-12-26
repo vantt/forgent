@@ -170,6 +170,12 @@
           ]
         }
       },
+      "fast": {
+        "plan:ready": {
+          "should": "coding/fix-fast",
+          "reason": "a revertible job the owner need not see first is done by its lead and reviewed once"
+        }
+      },
       "bug": {
         "item:init": {
           "should": "coding/investigate",
@@ -401,7 +407,8 @@
           "proof": "plan-check",
           "unit": {
             "pattern": "solo",
-            "capability": "review"
+            "capability": "review",
+            "persona": "code-reviewer"
           }
         },
         {
@@ -416,7 +423,8 @@
           "effects": "writes",
           "proof": "none",
           "unit": {
-            "pattern": "reviewed"
+            "pattern": "reviewed",
+            "persona": "fullstack-developer"
           }
         },
         {
@@ -429,7 +437,11 @@
           "effects": "none",
           "proof": "review-verdict",
           "unit": {
-            "capability": "review"
+            "capability": "review",
+            "persona": "code-reviewer",
+            "seatPersonas": {
+              "red-team": "red-team"
+            }
           }
         },
         {
@@ -442,7 +454,10 @@
             "child-verified"
           ],
           "effects": "writes",
-          "proof": "none"
+          "proof": "none",
+          "unit": {
+            "persona": "debugger"
+          }
         },
         {
           "id": "integrate",
@@ -460,6 +475,17 @@
           "verify": "fgos coding verify"
         },
         {
+          "id": "land",
+          "operation": "none",
+          "entry": [
+            "integrated"
+          ],
+          "produces": [
+            "merged"
+          ],
+          "effects": "writes"
+        },
+        {
           "id": "scout-blast-radius",
           "operation": "executing/scout-blast-radius",
           "entry": [
@@ -467,7 +493,10 @@
           ],
           "produces": [],
           "effects": "none",
-          "proof": "none"
+          "proof": "none",
+          "unit": {
+            "persona": "researcher"
+          }
         },
         {
           "id": "resolve-question",
@@ -477,7 +506,10 @@
           ],
           "produces": [],
           "effects": "none",
-          "proof": "none"
+          "proof": "none",
+          "unit": {
+            "persona": "researcher"
+          }
         },
         {
           "id": "scoped-subtask",
@@ -487,7 +519,10 @@
           ],
           "produces": [],
           "effects": "writes",
-          "proof": "none"
+          "proof": "none",
+          "unit": {
+            "persona": "fullstack-developer"
+          }
         }
       ],
       "decisions": [
@@ -502,7 +537,7 @@
         {
           "at": "plan-validated",
           "should": "implement-item for each child with disjoint writes",
-          "reason": "the reviewed pattern catches regressions before integration",
+          "reason": "the reviewed pattern is the phase's one review; the slice's rigor seats it, one reviewer, and a red-team beside it from high",
           "mayInstead": [
             "fix-verify-red",
             "scoped-subtask",
@@ -643,7 +678,8 @@
           "effects": "none",
           "proof": "none",
           "unit": {
-            "pattern": "solo"
+            "pattern": "solo",
+            "persona": "researcher"
           }
         },
         {
@@ -654,7 +690,10 @@
           ],
           "produces": [],
           "effects": "none",
-          "proof": "none"
+          "proof": "none",
+          "unit": {
+            "persona": "researcher"
+          }
         }
       ],
       "decisions": [
@@ -676,6 +715,184 @@
       },
       "closure": [
         "decisions-locked"
+      ]
+    },
+    "fix-fast": {
+      "id": "coding/fix-fast",
+      "title": "Do one small revertible job, have it reviewed once, and land it",
+      "input": {
+        "artifact": "plan",
+        "status": "ready",
+        "stage": "execute"
+      },
+      "output": [
+        {
+          "artifact": "plan",
+          "status": "done"
+        },
+        {
+          "items": "discoveredFrom"
+        }
+      ],
+      "runner": {
+        "kind": "role",
+        "ref": "lead"
+      },
+      "steps": [
+        {
+          "id": "executing",
+          "title": "Executing",
+          "phase": "execute",
+          "skill": "fgos-coding-delivering",
+          "operations": [
+            {
+              "id": "implement-item",
+              "taskSpec": "implement-item",
+              "role": "implementer",
+              "skills": [
+                "fgos-coding-implement"
+              ],
+              "policy": {
+                "rigor": "low"
+              }
+            },
+            {
+              "id": "review-item",
+              "taskSpec": "review-item",
+              "role": "reviewer",
+              "reason": "review",
+              "skills": [
+                "fgos-quality-check"
+              ],
+              "policy": {
+                "rigor": "high"
+              }
+            }
+          ]
+        }
+      ],
+      "kind": "guide",
+      "purpose": "Take one small backlog row to a landed change with one independent review, without a worker or a case.",
+      "milestones": [
+        {
+          "id": "request-received",
+          "subject": "the ready plan and its row",
+          "evidence": "intake record",
+          "acceptedBy": "runner"
+        },
+        {
+          "id": "change-written",
+          "subject": "the commits on the plan branch",
+          "evidence": "the lead's saved commits",
+          "acceptedBy": "runner"
+        },
+        {
+          "id": "reviewed",
+          "subject": "the plan branch diff",
+          "evidence": "review verdict from a model other than the lead's, with whether the job is still fast",
+          "acceptedBy": "reviewer"
+        },
+        {
+          "id": "verified",
+          "subject": "the plan branch tree",
+          "evidence": "verify receipt on that tree",
+          "acceptedBy": "harness"
+        },
+        {
+          "id": "merged",
+          "subject": "the merged commit",
+          "evidence": "the land door's commit",
+          "acceptedBy": "approve door"
+        }
+      ],
+      "activities": [
+        {
+          "id": "implement-item",
+          "operation": "executing/implement-item",
+          "entry": [
+            "request-received"
+          ],
+          "produces": [
+            "change-written"
+          ],
+          "effects": "writes",
+          "proof": "none"
+        },
+        {
+          "id": "review-item",
+          "operation": "executing/review-item",
+          "entry": [
+            "change-written"
+          ],
+          "produces": [
+            "reviewed"
+          ],
+          "effects": "none",
+          "proof": "review-verdict",
+          "unit": {
+            "pattern": "solo",
+            "capability": "code:review",
+            "persona": "code-reviewer"
+          }
+        },
+        {
+          "id": "verify",
+          "operation": "none",
+          "entry": [
+            "reviewed"
+          ],
+          "produces": [
+            "verified"
+          ],
+          "effects": "none",
+          "verify": "fgos coding verify"
+        },
+        {
+          "id": "land",
+          "operation": "none",
+          "entry": [
+            "verified"
+          ],
+          "produces": [
+            "merged"
+          ],
+          "effects": "writes"
+        }
+      ],
+      "decisions": [
+        {
+          "at": "request-received",
+          "should": "implement-item",
+          "reason": "the row is small and reversible, so the lead does it itself"
+        },
+        {
+          "at": "change-written",
+          "should": "review-item",
+          "reason": "nobody else has seen the change, so a model other than the lead's reads it before it lands, and says whether it is still a fast job"
+        }
+      ],
+      "must": [
+        {
+          "id": "review-cites-diff-and-verify",
+          "guard": "verify-receipt",
+          "subject": "reviewed",
+          "reason": "a verdict that names no diff and no verify result is not a receipt (RUL-WF-43)"
+        },
+        {
+          "id": "tree-receipt",
+          "guard": "verify-receipt",
+          "subject": "verified",
+          "reason": "the lead's own word that tests passed is not a receipt"
+        },
+        {
+          "id": "merge-at-approve-door",
+          "guard": "platform:approve-door",
+          "subject": "merged",
+          "reason": "the land door is the only way onto the target"
+        }
+      ],
+      "closure": [
+        "merged"
       ]
     },
     "investigate": {
@@ -752,7 +969,8 @@
           "effects": "none",
           "proof": "none",
           "unit": {
-            "pattern": "solo"
+            "pattern": "solo",
+            "persona": "investigator"
           }
         }
       ],
@@ -886,7 +1104,8 @@
           "effects": "none",
           "proof": "gate-verdict",
           "unit": {
-            "pattern": "reviewed"
+            "pattern": "reviewed",
+            "persona": "code-reviewer"
           }
         },
         {
@@ -897,7 +1116,10 @@
           ],
           "produces": [],
           "effects": "none",
-          "proof": "none"
+          "proof": "none",
+          "unit": {
+            "persona": "researcher"
+          }
         },
         {
           "id": "resolve-question",
@@ -907,7 +1129,10 @@
           ],
           "produces": [],
           "effects": "none",
-          "proof": "none"
+          "proof": "none",
+          "unit": {
+            "persona": "researcher"
+          }
         }
       ],
       "decisions": [
@@ -917,9 +1142,10 @@
             "shape-plan",
             "validate-plan"
           ],
-          "reason": "a validated plan is the frame the children run under",
+          "reason": "a validated plan is the frame the children run under; where two designs stand and no evidence decides between them, a panel compares them first (resolve-question run with --pattern panel)",
           "mayInstead": [
-            "scout-blast-radius"
+            "scout-blast-radius",
+            "resolve-question"
           ]
         }
       ],
@@ -1001,7 +1227,8 @@
           "effects": "writes",
           "proof": "none",
           "unit": {
-            "pattern": "solo"
+            "pattern": "solo",
+            "persona": "docs-manager"
           }
         }
       ],
@@ -1090,7 +1317,8 @@
           "effects": "none",
           "proof": "review-verdict",
           "unit": {
-            "pattern": "solo"
+            "pattern": "solo",
+            "persona": "code-reviewer"
           }
         }
       ],
@@ -1244,7 +1472,8 @@
           "effects": "none",
           "proof": "none",
           "unit": {
-            "pattern": "solo"
+            "pattern": "solo",
+            "persona": "investigator"
           }
         },
         {
@@ -1265,7 +1494,10 @@
           ],
           "produces": [],
           "effects": "none",
-          "proof": "none"
+          "proof": "none",
+          "unit": {
+            "persona": "researcher"
+          }
         }
       ],
       "decisions": [
@@ -1306,31 +1538,35 @@
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "d939938d082cf06227ef31fc331e7d9b6afeab79bcc8c06c555ffd722d4a580d"
+      "sha256": "076220dc63b2e629bf0c94637740a5f2a1fb1ce120a3e138b7b2d501c35c69c8"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",
-      "sha256": "18e23e7e7d28ea3b059e24c6f0f76f82445ba1711e0c535fab54d89df88ad99b"
+      "sha256": "e70d3ac96e916a949b2fd9caefc9a92a8db12cd2a6c06ec563fbd62ee46c0e3a"
+    },
+    "fix-fast": {
+      "path": "domains/coding/workflows/fix-fast.yaml",
+      "sha256": "5a9845fa72b58af2efe98af7b77db1a09b181a93732c6f677d3c81fe82bd406c"
     },
     "investigate": {
       "path": "domains/coding/workflows/investigate.yaml",
-      "sha256": "9460e4ca0d68b3d202bd9ff65e1c65feb29b3fc05b39066005200a3ef0f39e12"
+      "sha256": "b40c7bdf28114c00a2be5b86a84606b74b0f949060eaffa7aae2c3fd9bd3225a"
     },
     "plan": {
       "path": "domains/coding/workflows/plan.yaml",
-      "sha256": "e59f1817b49c1796fdd28fee2db36cee3dc063065f6c25120b6e4fe7339f519a"
+      "sha256": "48ac5f471ad52aa62ce250a6501e6a1bdb5d901379720aecbcf836cc99184185"
     },
     "retro": {
       "path": "domains/coding/workflows/retro.yaml",
-      "sha256": "2a69c42f79c7c807cfca58fea91ff7fd214b40829e7ec291b27c9fd40812f9d0"
+      "sha256": "3cb0870e88dab65c87524a75346856b1a7dc8d823eb1a6b6ef09930e2093c37b"
     },
     "review": {
       "path": "domains/coding/workflows/review.yaml",
-      "sha256": "b477a008e500060d0cfc79503e1214dc1eeb5d3ad2057f1f30c4e4624c80d90f"
+      "sha256": "d6de1bd2f6a3ba8c8a7c97cdac4cb587ed424da5f68f2f7e2f4a174a9daf3180"
     },
     "shape": {
       "path": "domains/coding/workflows/shape.yaml",
-      "sha256": "4d73bfaab28605a2d7aca9a8ccce07a4645339c7dd9c32c2e2e801936baa353b"
+      "sha256": "ef3f9c9d7ba10a51493b5648447d65a953f4b216510da73ff69cf4ef178ccc9d"
     }
   },
   "loosened": {

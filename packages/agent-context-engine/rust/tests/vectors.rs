@@ -233,6 +233,7 @@ fn the_when_key_registry_is_the_contract_with_its_version() {
             "language",
             "persona",
             "role",
+            "seatWrites",
             "sessionType",
             "agentFamily",
             "agentCli",

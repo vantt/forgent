@@ -8,7 +8,7 @@ use super::cargo::{RustToolchain, ID as RUST};
 use super::node::{NodeToolchain, ID as NODE};
 use super::plan::{Graph, PlanOutcome};
 use super::run::{ChildSpec, RunArgs};
-use crate::settings::{TestSettings, VerifyCheck};
+use crate::settings::TestSettings;
 use std::path::{Path, PathBuf};
 
 /// The production crate-graph reader (`cargo metadata`), the `Graph` seam's default.
@@ -61,11 +61,6 @@ pub trait Toolchain {
 
     /// The child that runs this side.
     fn child_spec(&self, request: ChildRequest<'_>) -> ChildSpec;
-
-    /// The checks a project with no `verify.checks` gets for this language: none yet.
-    fn default_checks(&self) -> Vec<VerifyCheck> {
-        Vec::new()
-    }
 
     /// An advisory line when the project at `root` has no lint baseline for this language: none yet.
     fn lint_proposal(&self, _root: &Path) -> Option<String> {

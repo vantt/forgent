@@ -114,20 +114,36 @@ fn the_door_composes_a_worker_start_from_the_compiled_set_and_writes_one_start_c
     );
     assert_eq!(code, 0, "{answer}");
     let result = &answer["result"];
-    assert_eq!(result["matched"], json!(["example-rule"]));
+    // The release's shipped worker rules join the project's own.
+    assert_eq!(
+        result["matched"],
+        json!([
+            "worker-lifecycle-verbs",
+            "example-rule",
+            "worker-project-tools"
+        ])
+    );
     let sources: Vec<&str> = result["blocks"]
         .as_array()
         .unwrap()
         .iter()
         .map(|b| b["source"].as_str().unwrap())
         .collect();
-    assert_eq!(sources, ["rule:example-rule", "payload:assignment"]);
+    assert_eq!(
+        sources,
+        [
+            "rule:worker-lifecycle-verbs",
+            "rule:example-rule",
+            "rule:worker-project-tools",
+            "payload:assignment"
+        ]
+    );
     let written = records(&root);
     assert_eq!(written.len(), 1, "one record per start");
     assert_eq!(written[0]["id"], result["record"]);
     assert_eq!(
         written[0]["attrs"]["fgos.start.context.matched"],
-        "example-rule"
+        "worker-lifecycle-verbs,example-rule,worker-project-tools"
     );
     assert!(
         written[0]["refs"].as_array().is_none_or(Vec::is_empty),
@@ -187,7 +203,10 @@ fn places_language_rule(root: &PathBuf) -> bool {
         }),
     );
     assert_eq!(code, 0, "{answer}");
-    answer["result"]["matched"] == json!(["rust-loop"])
+    answer["result"]["matched"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("rust-loop"))
 }
 
 #[test]
@@ -210,7 +229,7 @@ fn the_door_refuses_a_value_the_live_source_does_not_allow_and_writes_no_record(
     let (code, answer) = compose(
         &root,
         &json!({
-            "facts": {"sessionType": "worker", "role": "tester", "project": "demo", "agentCli": "claude"},
+            "facts": {"sessionType": "worker", "role": "boss", "project": "demo", "agentCli": "claude"},
             "payloads": [],
             "delivery": "prompt-arg"
         }),
@@ -675,7 +694,11 @@ fn a_setup_start_answers_its_outside_blocks_and_the_record_carries_the_outside_s
         .iter()
         .map(|b| b["source"].as_str().unwrap())
         .collect();
-    assert_eq!(sources, ["outside:agentkit/primary-workflow"]);
+    let outside: Vec<&str> = sources
+        .into_iter()
+        .filter(|s| s.starts_with("outside:"))
+        .collect();
+    assert_eq!(outside, ["outside:agentkit/primary-workflow"]);
     let written = records(&root);
     let last = written
         .iter()

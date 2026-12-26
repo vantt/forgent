@@ -260,6 +260,19 @@ pub fn persona_pin(
     )
 }
 
+/// The `rigor` the definition of `name` names for a run with no workflow, when it resolves and names one.
+pub fn persona_rigor(name: &str, project: &Path, install: &Path) -> Option<String> {
+    let Ok(Lookup::Found(found)) = resolve_agent_definition(name, project, install, None) else {
+        return None;
+    };
+    let read = fgos_execution::agents::read_definition(
+        found["text"].as_str()?.as_bytes(),
+        found["source"].as_str()?,
+    );
+    let rigor = read.data?.into_iter().find(|(key, _)| key == "rigor")?.1;
+    rigor.to_json().as_str().map(str::to_owned)
+}
+
 /// Whether `name` resolves to an agent definition for a run with no workflow (`fgos run --persona`); the refusal
 /// sentence when it does not (`AgentNotFoundError`'s, or the definition's own problem).
 pub fn check_agent_definition(name: &str, project: &Path, install: &Path) -> Result<(), String> {
@@ -365,19 +378,6 @@ pub fn persona_lookup(
     })
 }
 
-/// The persona section of a worker prompt, as lines, rendered by the start-context composer.
-pub fn persona_section(
-    persona: &str,
-    pinned_text: Option<&str>,
-    project: &Path,
-    install: &Path,
-) -> Vec<String> {
-    fgos_agent_start_context::persona_section(
-        persona,
-        &persona_lookup(persona, pinned_text, project, install, None),
-    )
-}
-
 #[cfg(test)]
 mod section_tests {
     //! The persona block a head and a worker share: what the host finds and reads (`persona_lookup`) and what the
@@ -386,6 +386,13 @@ mod section_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static N: AtomicUsize = AtomicUsize::new(0);
+
+    fn persona_section(persona: &str, pinned: Option<&str>, root: &Path) -> Vec<String> {
+        fgos_agent_start_context::persona_section(
+            persona,
+            &persona_lookup(persona, pinned, root, root, None),
+        )
+    }
 
     fn section(files: &[(&str, &str)], persona: &str, pinned: Option<&str>) -> String {
         let root = fgos_process::test_support::temp_dir().join(format!(
@@ -400,7 +407,7 @@ mod section_tests {
             std::fs::write(path, text).unwrap();
         }
         std::fs::create_dir_all(&root).unwrap();
-        let out = persona_section(persona, pinned, &root, &root).join("\n");
+        let out = persona_section(persona, pinned, &root).join("\n");
         let _ = std::fs::remove_dir_all(&root);
         out
     }

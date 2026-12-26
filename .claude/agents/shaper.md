@@ -4,6 +4,7 @@ description: "Shapes one topic with the owner: drives fgos-shaping, writes one D
 tools: Read, Write, Bash
 skills:
   - fgos-shaping
+  - fgos-leading
 ---
 
 # Topic shaper (one discussion)

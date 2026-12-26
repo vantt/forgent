@@ -41,11 +41,26 @@ pub struct RuleOrigin {
     pub requires_tool: Option<String>,
 }
 
+/// What merging the release's shipped rule set into the project's did, for the per-start record.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShippedMerge {
+    /// The digest of the shipped set; the project's own digest is `RuleSet::digest`.
+    pub digest: String,
+    /// Ids whose project copy (core-owned, same kind and `when:`) replaced the shipped text.
+    pub replaced: Vec<String>,
+    /// Ids whose project rule was left out because it may not replace the shipped one.
+    pub refused: Vec<String>,
+}
+
 /// ACE's effective rule set, already verified (digest and versions) by ACE's reader.
 pub trait RuleSet {
     fn digest(&self) -> &str;
     /// The rules in force, in ACE's composition order.
     fn rules(&self) -> &[Rule];
+    /// Set when the release's shipped set was merged in.
+    fn shipped(&self) -> Option<&ShippedMerge> {
+        None
+    }
 }
 
 /// The value type of a fact key in ACE's registry.

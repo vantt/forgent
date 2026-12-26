@@ -17,8 +17,8 @@ use fgos_run_supervisor::controller::launch::terminal_socket_path;
 use serde_json::{json, Map, Value};
 
 use crate::confinement::policy::{
-    builtin_policy, MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE, PROJECT_TRANSCRIPTS_RESOURCE,
-    WORKSPACE_PATHS_RESOURCE,
+    builtin_policy, BUILD_TARGET_RESOURCE, LINKED_WORKTREE_RESOURCE, MAILBOX_RECORD_RESOURCE,
+    PEER_SESSIONS_RESOURCE, PROJECT_TRANSCRIPTS_RESOURCE, WORKSPACE_PATHS_RESOURCE,
 };
 
 /// The environment variable that names a head's request socket.
@@ -60,6 +60,11 @@ pub struct HeadGrant {
     pub mailbox: bool,
     pub peers: bool,
     pub transcripts: Option<String>,
+    /// A linked worktree of the project the head writes wholly (never its `.git` file or `.fgos`), and commits with
+    /// `session save`.
+    pub worktree: Option<String>,
+    /// The seat's shared build target is bound writable.
+    pub build_target: bool,
 }
 
 /// The sandbox paths of a grant's writes: a `<dir>/*` entry is its directory, and an entry equal to or nested under
@@ -110,6 +115,15 @@ pub fn requirement_of(grant: &HeadGrant) -> Value {
             "resource": PROJECT_TRANSCRIPTS_RESOURCE, "access": "read", "scope": "dispatch",
             "optional": false, "drafts": drafts,
         }));
+    }
+    if let Some(worktree) = &grant.worktree {
+        extra.push(json!({
+            "resource": LINKED_WORKTREE_RESOURCE, "access": "read-write", "scope": "dispatch",
+            "optional": false, "paths": [worktree],
+        }));
+    }
+    if grant.build_target {
+        extra.push(json!({ "resource": BUILD_TARGET_RESOURCE, "access": "read-write", "scope": "dispatch", "optional": false }));
     }
     let policy = if extra.is_empty() {
         base
@@ -394,6 +408,9 @@ pub fn launch_session_attempt(
             "role": launch.role, "writes": launch.grant.writes,
             "requestSocketPath": request_socket.to_string_lossy(),
         });
+        if let Some(worktree) = &launch.grant.worktree {
+            session["worktree"] = json!(worktree);
+        }
         for (name, value) in head_of(&launch.env) {
             session[name] = value;
         }

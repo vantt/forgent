@@ -16,6 +16,9 @@ Worker prompts are not here. Their persona block is owned by the host's `section
 (`apps/fgos/src/wiring/unit_run_host/persona.rs`, the seven cases that owned the Node renderer), and the rest of a
 worker prompt and brief by the execution vectors (`packages/execution/engine/tests/assignment.rs`).
 
+- The `lead` openings and agent file were changed by hand on 2026-12-25 with `core/agents/lead.yaml`: a lead writes
+  its own plan branch, and does the work of a plan whose workflow gives it to the lead.
+
 ## The three changes the composer is allowed to make
 
 Phase 5 must reproduce every golden byte for byte, except:
@@ -69,3 +72,5 @@ Any other difference is a regression. A golden regenerated for one of these thre
   lead's first step (`head-first-step-lead`) says to find the workflow of the bound plan and follow it.
 - 2026-12-25: the lead agent file and its four openings (5 goldens), because `core/agents/lead.yaml` also loads the
   `fgos-leading` lead skill. Only the skill list differs.
+- 2026-12-25: the `shaper` and `planner` agent files and openings, because `core/agents/{shaper,planner}.yaml` also
+  load the `fgos-leading` lead skill. Only the skill list differs.

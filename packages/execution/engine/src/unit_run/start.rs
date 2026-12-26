@@ -649,14 +649,17 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
         None => None,
     };
     let mut activity_persona = Map::new();
-    for (slot, key) in [("producer", "persona"), ("checker", "checkerPersona")] {
-        let Some(name) = options
-            .get("activityUnit")
-            .and_then(|a| a.get(key))
-            .and_then(Value::as_str)
-        else {
-            continue;
-        };
+    let declared = |key: &str| options.pointer(&format!("/activityUnit/{key}"));
+    let sides = [("producer", "persona"), ("checker", "checkerPersona")]
+        .into_iter()
+        .filter_map(|(slot, key)| Some((slot.to_string(), declared(key)?.as_str()?)));
+    // A checker seat the guide names takes its own persona over the checker side's.
+    let seats = declared("seatPersonas")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(seat, name)| Some((seat.clone(), name.as_str()?)));
+    for (slot, name) in sides.chain(seats) {
         // The unit's own persona is more specific than what its activity declares for the producer.
         if slot == "producer" && unit.get("persona").is_some_and(truthy) {
             continue;
@@ -665,7 +668,7 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
         if let Some(pin) = host.persona_pin(name, &base.main_root, opt(options, "personaScope"))? {
             entry["pin"] = pin;
         }
-        activity_persona.insert(slot.into(), entry);
+        activity_persona.insert(slot, entry);
     }
     let blind = unit.get("blind") == Some(&json!(true));
     let anonymize = unit.get("anonymizeInputs").is_some_and(truthy);
