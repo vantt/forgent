@@ -360,6 +360,8 @@ lần đổi.
 - 2026-12-26 (vòng 24) — Người soát độc lập tìm được mười chỗ hỏng (§3, "Soát độc lập"). Shaper nhận cả mười, sửa §6 và §7.
 - 2026-12-26 (vòng 25) — Soát lần hai thêm năm lỗi, chủ yếu quanh mốc chung. Owner: "đấy mốc chung, khi xuất hiện n máy trong cluster thì phải cần master không?" Shaper: không cần master; bỏ mốc chung,
   mỗi máy tự đặt mốc trên trạng thái gộp được.
+- 2026-12-26 (vòng 26) — Owner: "việc giành quyền giữ việc này có cần phải làm 1 component riêng không? vì rất rất nhiều việc cần giành quyền nhưng không chắc là cần store." Shaper: nên, và không
+  cần kho; mở `p-qbrx6up64v`, chờ owner đồng ý tạo component mới.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -486,3 +488,4 @@ Phần 4 và 6 của §6. Sau `{#task-sync}`.
 - `query ready` đọc mỗi nguồn một lần, không đọc lại mọi kế hoạch trên main: `p-razedv4um5`. Lệnh chỉ nhanh trọn vẹn khi có cả row này.
 - Ghi việc không giữ khoá sổ việc trong lúc đọc: `p-7a5iu2ferg`.
 - Hai máy cùng sửa một việc: `p-yq5c3ffg3c`.
+- Giành quyền giữ giữa các máy thành component riêng: `p-qbrx6up64v`. Việc này chỉ gỡ nó khỏi khoá của kho (X1).
