@@ -46,10 +46,10 @@ Plan changes read `fgos.plan.status` records: `fgos.plan.change` is `status` or 
 
 ## `session-no-result`
 
-`session-no-result` (`definitions/session-no-result.query.json`) counts every `fgos.run.settled` record per `subject.id`, with no filter on the verdict, and raises a row when one subject settled more than `watcher.sessionNoResultLimit` times. The subject is a run, and the shipped limit is 0, so every settled run raises one row, passing runs included. The event takes the default action unless `watcher.actions.session-no-result` says otherwise.
+`session-no-result` (`definitions/session-no-result.query.json`) counts every `fgos.run.settled` record per `subject.id` whose verdict is neither `pass` nor `findings`, and raises a row when one subject settled that way more than `watcher.sessionNoResultLimit` times. The subject is a run, and the shipped limit is 0, so every such run raises one row. The keeper closes the row when the run's work no longer misses a result (supervision spec, "Events that ask nobody"); what it cannot prove takes the default action unless `watcher.actions.session-no-result` says otherwise.
 
 - **True wake:** a run settled without a usable result and nothing has retried or replaced it. The supervisor reads the run and acts.
-- **False wake:** the run settled with a result (a pass is counted like any other settle); or it is the one settle of a run id, so there was nothing to retry; or the run's work has since ended for good (a plan done, a run abandoned). Nothing needs the supervisor.
+- **False wake:** the run settled with a result (a pass is counted like any other settle); or the run's work has since ended for good (a plan done, a run abandoned). Nothing needs the supervisor.
 
 The unhandled-event fallback wakes only for kinds whose action is `wake-supervisor`. Set the action to `none` to silence this kind; the fallback no longer wakes the supervisor for it.
 

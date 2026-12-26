@@ -39,7 +39,9 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
 
 1. `fgos supervisor queue` lists the unhandled events (including `coordination-help` raised by any head on the help
    queue, `coordination-handoff`, `coordination-chore`, `head-gone`, `session-idle`, `plan-no-progress`, `plan-done`,
-   `lane-freed`, `lead-turn-ended`, `park-lifted`, `question-answered`, `question-defaulted` and `coach-due`). For each event, do the action below, and only after the action
+   `lead-turn-ended`, `park-lifted`, `question-answered`, `question-defaulted` and `coach-due`). The keeper closes what it can prove asks nobody (supervision spec, "Events that ask nobody"), so a
+   `discussion-settled`, `plan-drafted`, `session-no-result`, `coach-due` or `lane-freed` still here is one it could not
+   prove. For each event, do the action below, and only after the action
    is done run `fgos supervisor handled <id>`. A crash mid-drain leaves the event unhandled, so the next wake redoes
    it; make every action safe to redo (check before you start a session).
 2. `fgos questions --json` drains the owner questions that went moot on their own: for each open question whose `ref`
@@ -69,8 +71,8 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
 
 | The wake holds | Open |
 |---|---|
-| `plan-became-ready`, `lane-freed`, `pull-jump`, `owner-notice`, `discussion-settled`, a standing-order step, a planner or shaper to start by hand or found idle | [`references/admission-and-planners.md`](references/admission-and-planners.md) |
-| any running plan, `head-gone`, `session-idle`, `plan-no-progress`, `lead-turn-ended`, `lead-ended`, `park-lifted`, `plan-done`, `release-failed`, a held-widen warning from the checkpoint | [`references/plans-and-releases.md`](references/plans-and-releases.md) |
+| `plan-became-ready`, `lane-freed`, `pull-jump`, `owner-notice`, `discussion-settled`, `plan-drafted`, a standing-order step, a planner or shaper to start by hand or found idle | [`references/admission-and-planners.md`](references/admission-and-planners.md) |
+| any running plan, `session-no-result`, `head-gone`, `session-idle`, `plan-no-progress`, `lead-turn-ended`, `lead-ended`, `park-lifted`, `plan-done`, `release-failed`, a held-widen warning from the checkpoint | [`references/plans-and-releases.md`](references/plans-and-releases.md) |
 | `question-answered`, `question-defaulted`, `coach-due`, `coordination-help`, `coordination-handoff`, `coordination-chore`, any session to read or type into, a command your confinement refuses | [`references/answers-and-help.md`](references/answers-and-help.md) |
 
 Open each one the queue or a running plan calls for, before you act on it.
