@@ -11,20 +11,26 @@ Capability: `code:implement`. Decisions: D13, D22. Criteria 21, 22 (seat), 35.
 ## Files
 `apps/fgos/src/wiring/{origin_ref,allocator_seat,mod,backlog_door,backlog_host,presence}.rs`,
 `packages/git/rust/src/{remote,publication}.rs`, `packages/supervision/rust/src/portfolio.rs` and `tests/portfolio.rs`,
-`apps/fgos/tests/backlog_door.rs`.
+`apps/fgos/tests/backlog_door.rs`, `packages/git/rust/tests/publication.rs` (the owning proof of each ref family),
+`packages/work-item/rust/src/model/{event,item,view}.rs`, `packages/work-item/rust/tests/**`, `packages/work-item/contracts/**`.
 
 ## Steps
 1. Move the signed read, the compare-and-swap publish, the take-over and the delete out of `GitClaims` into `origin_ref.rs`,
    with the ref name and the signature domain as arguments. `GitClaims` and presence call it; the old bodies are deleted.
-2. Write the seat over it: `refs/fgos/allocator/seat`, holding machine, epoch and time under a signature domain of its own.
-   Take it when absent; keep it when ours with no push; take it over, epoch plus one, when the holder's presence is stale or
-   retired. An unknown presence is never taken over and is reported.
-3. The seat needs no heartbeat of its own: the holder's presence is the proof of life.
-4. Give a discussion one address, the short `discussion:ds-<id>`, at the item door: status reads, writes and claims resolve
-   either form to it, and the latest status wins. A claim ref already on origin under the directory form is found, honoured
-   and released under its own name; new ones use the short form.
-5. Test: two clones with one bare origin race for the seat; one wins and the other names it; a stale holder is replaced once;
-   both address forms meet in one claim, with an old-form ref already on origin.
+2. Give every claim an id of its own, the commit that made it, and record it beside the epoch as an optional field of the claim
+   fact. Prove that the previous release reads a claim event that carries it.
+3. Write the seat over the shared door: `refs/fgos/allocator/seat`, holding machine, epoch and the time of the last run that
+   succeeded, under a signature domain of its own. Take it when absent, at an epoch above the highest one in the ledger.
+4. Renew the time at most every sixth of `supervisor.claimTakeoverAfterSec`, only after a run that succeeded. Another machine takes
+   the seat over, epoch plus one, when that value has stood unchanged past the limit on its own clock, also when the
+   holder's presence is fresh: a live machine whose allocator fails must not keep it. A holder that knows it cannot run (watcher off)
+   gives it up by writing an empty holder. The ref is never deleted.
+5. Read the seat with the short lock wait presence uses (500 ms). A busy lock skips this run; it never reads as "no holder".
+6. One discussion, one address: the item door resolves the short form to the directory form, for status, wake view and claims, and
+   the latest status wins. The ref on origin keeps the directory form, which every release writes today, so an old and a
+   new release still exclude each other. A short-form ref, if one exists, is honoured and released under its own name.
+7. Test with two clones and one bare origin: a race for the seat; a stale holder replaced once; a live holder whose runs fail,
+   replaced; an old-style planner claim against a new one, in both orders; both address forms meeting in one claim.
 
 ## Verify
 `cargo test -p fgos --test backlog_door`, `cargo test -p fgos-supervision portfolio`, then
@@ -32,5 +38,4 @@ Capability: `code:implement`. Decisions: D13, D22. Criteria 21, 22 (seat), 35.
 and `git grep` finds one `push_refs` caller for our refs.
 
 ## Rollback
-Revert; delete `refs/fgos/allocator/seat` on origin only if it is in the way. A claim taken under the short form is still a
-claim the previous release reads by that address.
+Revert. The seat ref stays and nothing reads it; claims keep the form the previous release reads.

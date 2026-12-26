@@ -1,4 +1,4 @@
-# Phase 11: Hold and release
+# Phase 13: Hold and release
 
 Capability: `code:implement`. Decisions: D20. Criteria 30, 31 (the code side).
 
@@ -15,9 +15,12 @@ head permission table and its test, `test/rust-host/**`.
    [--level no-new|pause] [--until <time>] [--every-project] --reason "<why>"` and `release-hold <id>|--all`. An unknown
    name is refused; no scope is refused, never read as everything.
 2. `--every-project` writes one hold into each project listed with `fgosd` on this machine, through that project's own host,
-   and names any it could not write. This is the one write into another project, made by the owner's order, never by an allocator.
-3. Read the holds again immediately before every start a machine makes by itself. A start by hand passes and says the hold is on.
-4. Level `pause`: the core directs the running entries to pause and phase 9 carries it out.
+   and names any it could not write. This is the one write into another project, made by the owner's order, never by an allocator. Prove that a
+   call relayed from a secretary of project A may write in project B, and nothing but a hold or a release.
+3. Read the holds again immediately before a machine opens a new entry. A hold stops new entries only: the restart of a lead that
+   died, a rotation, a wake, and the secretary and supervisor themselves go on, or nobody could release it. A start by hand
+   passes when a person runs it, or the secretary carrying the owner's order, and says the hold is on; one by any other agent is refused.
+4. Level `pause`: the core directs the running entries to pause and phase 10 carries it out.
 5. While held: heartbeats, sweeps of dead machines, answers and rounds are as before.
 6. Recall a hold with no end once a day as an owner notice carrying the release command, raised by the scheduler's due entries.
 7. On release the next run decides from the present state. Nothing is replayed.
