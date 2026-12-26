@@ -17,11 +17,12 @@ The phase's footprint in `plan.md`.
    commit, a link-only event, the way back, previous release.
 5. Run the three-machine world with the previous release on one machine, before and after its upgrade.
 6. Repeat the measurements of criteria 1, 15 and 16 with the shipped code on the scratch copy of real data.
-7. Write the closing report with the follow-up table and `## Named debt`.
+7. Compare the public surface with the table in `plan.md` and explain each difference.
+8. Write the closing report with the follow-up table and `## Named debt`.
 
 ## Verify
 `fgos coding verify --base main --worktree <plan worktree>` answers `passed`. Pass also needs a result for every criterion except
-the live half of 8. Then land point three.
+the live half of 8. Then land point six.
 
 ## Rollback
 The table "Risks and rollback" in `plan.md`.

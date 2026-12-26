@@ -15,10 +15,12 @@ Capability: `code:implement`. Decisions: D13, D16, D17, D20, D21, D22. Criteria 
 ## Steps
 1. Write the three contracts. Ledger events: `ledger-assigned`, `ledger-directed` (move, pause, resume), `ledger-entry` (running,
    paused, done, failed), `ledger-wait`, `ledger-wait-ended`, `ledger-hold`, `ledger-hold-ended`, each `supervision.`-prefixed. An
-   entry names item, workflow id, artifact address, machine, status, reason, the epoch it was written under and its run. A
+   entry names item, workflow id, artifact address, machine, status, reason, its run, and the claim it was written under by the
+   claim's own id and epoch. An epoch alone does not name a claim: a claim taken again after a release starts at 1 again. A
    wait names both items and a condition: `on-main` or `released`. Reasons for waiting are a field of their own.
-2. Write `ledger.rs`: a pure fold of those events. Drop an assignment under an older seat epoch and an entry under a claim
-   that was released or has a newer epoch; both epochs are arguments. At most one entry of a phase is `next`, `running` or `paused`.
+2. Write `ledger.rs`: a pure fold of those events. Drop an assignment under an older seat epoch, and a `running` or
+   `paused` entry whose claim is not the present one; the seat's epoch and the present claims are arguments. `done` and `failed`
+   stay valid after their claim is released: that release is how a phase ends. At most one entry of a phase is `next`, `running` or `paused`.
 3. Ended entries leave the view after `supervisor.ledgerKeepHours`, never while an open wait names their item.
 4. Write the snapshot types and the seven port traits (items, phases, rooms, person, conditions, ledger, seat) in the
    allocator's own words: no type of `fgos_work_item`, `fgos_workflow` or `fgos_identity` appears in them.

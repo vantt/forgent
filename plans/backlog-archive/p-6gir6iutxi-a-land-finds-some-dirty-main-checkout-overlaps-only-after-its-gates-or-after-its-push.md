@@ -1,7 +1,8 @@
 ---
 id: p-6gir6iutxi
 title: A land finds some dirty main-checkout overlaps only after its gates, or after its push
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 workType: task

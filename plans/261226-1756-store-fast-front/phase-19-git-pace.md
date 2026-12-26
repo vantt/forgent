@@ -17,7 +17,7 @@ The phase's footprint in `plan.md`.
    so 48 a day is a bound and not an average. The discussion pushes once at every shutdown; here a shutdown with a confirmed
    copy waits for the spacing, and one without a copy pushes.
 2. Make commits only when pushing: at most one per ledger with something new, one push for all. Remove the seal child after
-   each write.
+   each write; `fgos events seal` stays and certifies what is open now.
 3. Stop fetching on a timer only while every clone with a branch on origin is reachable over the link.
 4. Push for an absent clone when its events are overdue, through the adapter's carrying path.
 5. Switch a ledger's durable place by configuration: off git; back on without pruning (continue where it stopped); back on

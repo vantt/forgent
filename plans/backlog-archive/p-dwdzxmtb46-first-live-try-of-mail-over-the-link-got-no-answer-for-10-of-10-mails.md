@@ -1,7 +1,8 @@
 ---
 id: p-dwdzxmtb46
 title: First live try of mail over the link got no answer for 10 of 10 mails
-status: proposed
+status: wontfix
+statusC: dropped
 area: agent-mailbox
 workType: bug
 created: 2026-12-25

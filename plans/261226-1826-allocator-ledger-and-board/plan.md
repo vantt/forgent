@@ -13,7 +13,10 @@ footprint:
   - packages/identity/rust/tests/live.rs
   - packages/git/rust/src/remote.rs
   - packages/git/rust/src/publication.rs
-  - packages/work-item/contracts/backlog-door.v1.json
+  - packages/git/rust/tests/publication.rs
+  - packages/work-item/rust/src/model/**
+  - packages/work-item/rust/tests/**
+  - packages/work-item/contracts/**
   - packages/run-supervisor/rust/src/head_request.rs
   - packages/run-supervisor/rust/tests/head_request.rs
   - packages/run-supervisor/contracts/head-request-refusals.v1.json
@@ -44,7 +47,9 @@ footprint:
   - .claude/skills/**
   - plugins/fgOS/skills/**
   - test/rust-host/**
+  - test/skills/fgos-supervisor-idle-lead.test.mjs
   - docs/platform/**
+  - docs/decisions/index.md
   - changelog.d/261226-1826-allocator-ledger-and-board.md
 source:
   - plans/discussions/ds-v3czqvjstq-discover-p-6l2wynngvu/DISCUSSION.md
@@ -89,17 +94,20 @@ words, and can hold or release the system with one sentence.
   them. The seat needs the same two, so they move to one file of their own; nothing is copied.
 - **"Released" can be read.** The active release's `manifest.json` carries `sourceRevision`. An item is released on a machine
   when its delivery commit is an ancestor of it. The discussion listed this source as missing.
-- **Older releases tolerate the change** (read from code, proven in phases 1, 3 and 7): the event store does not judge a type it
+- **Older releases tolerate the change** (read from code, proven in phases 1, 2, 3 and 7): the event store does not judge a type it
   reads, presence checks its signature over the received bytes, and `validate_workflow` ignores an unknown top-level key. So
   the new workflow key sits at the top level: inside `runner` it would be refused.
 - **The pre-land verify does not belong to the heavy steps** (the discussion left this to the planner). 38 recorded runs on fg-server2, 2026-12-19 to
   12-26: 5 overlapping pairs; median 985 s alone, 1,588 s overlapped. Two at once end after about 1,590 s, two in a row after
-  about 1,970 s, so a queue would make it slower. The sample is small and the runs differ in size. Heavy steps stay the
-  closing gate and the land.
-- **The limits meet a full house on the first day.** 2026-12-26: 10 plans wait for approval (limit 3), 159 settled discussions
-  wait for a planner (limit 5), 11 discussions have an open question. Until those fall, only the first item of the value order
-  gets a new discovery, shaping or plan. About 19 plan directories were added per day in the last week, so 159 needs over a week.
+  about 1,970 s, so a queue would make it slower. The sample is small and the runs differ in size. The alone figure includes four short
+  runs, which only hides more of the difference. Heavy steps stay the release gate and the land.
+- **The limits meet a full house on the first day.** 2026-12-26: 10 approvals wait and about 40 discussions are
+  open (limit 3 results), 158 settled discussions wait for a planner (limit 5). Until those fall, one startable item at a time
+  gets a new discovery, shaping or plan. All 40 shaper and 23 discover records of the keeper have used up their rounds, so the
+  rule must skip them. About 19 plan directories were added per day in the last week, so 158 needs over a week at best.
   The numbers are configuration.
+- **Claims on origin today** use the directory form of a discussion's address in all 27 cases held here, always start at epoch 1,
+  and are not released when a discussion is settled or paused. Nothing sweeps a machine's own claims.
 - **Neighbours.** `ds-ss7bbd5ati` criterion 1 (hold discovery behind 5 settled discussions) is the queue limit of phase 4: its
   planner reuses it and builds none. `261226-1756-store-fast-front` (draft) renames the event store and moves the claim
   refs' lock; both plans touch `packages/supervision` and `backlog_door.rs`. This plan calls only the store's public
@@ -117,7 +125,7 @@ Who writes what:
 | Fact | Writer | Valid while |
 |---|---|---|
 | `next`, move, pause, resume | the machine in the seat | the seat's epoch is current |
-| `running`, `paused`, `done`, `failed` | the machine that holds the claim | the claim's epoch is current |
+| `running`, `paused`, `done`, `failed` | the machine that holds the claim | `running` and `paused`: the claim, by its own id, is the present one; ended ones stay |
 | a wait, and its end | the session that waits; the end by any machine that sees the condition met | its waiting item has an open entry |
 | a hold, and its release | the owner's sentence through Miu, or the verb | until its end time or release |
 
@@ -129,16 +137,17 @@ the ledger: the ledger reaches another machine late, so two could each believe t
 
 | Part | Risk | What proves it |
 |---|---|---|
-| Two holders of the seat | high | phase 2: two clones, one bare origin, racing; an old epoch's assignment is ignored |
-| Every start stops because the list is empty or stale | high | phase 8: seat holder silent, store behind, origin gone; each names its reason on the board |
+| Two holders of the seat | high | phases 2 and 8: two clones, one bare origin, racing; a live holder whose allocator fails is replaced |
+| Every start stops because the list is empty or stale | high | phases 4 and 9: the real figures of 2026-12-26 replayed; seat holder silent, store behind, origin gone; each names its reason on the board |
 | Discovery claimed twice after the first ended | high | phase 5: read origin's trunk after the claim is won |
-| A paused lead never comes back | high | phase 9: restart of the machine between pause and resume |
-| Slot count wrong after a pause | medium | phase 9: the owning `lead_load` tests, changed with the rule |
+| A process dies and leaves a claim nobody sweeps | high | phase 5: killed after the push, after the record, after the land |
+| A paused lead never comes back, or too early | high | phase 10: restart between pause and resume; a wait that ends before the sleep |
+| Slot count wrong after a pause | medium | phase 10: the owning `lead_load` tests, changed with the rule |
 | A policy breaks a pin or a hold | medium | phase 4: a hostile policy in the test |
-| Mixed releases during the rollout | medium | an older machine pulls for itself; the claim still excludes it |
+| Mixed releases during the rollout | high | the claim keeps its address form (phase 2, both orders); an older release claims neither discovery nor shaping, so neither is assigned until every fresh machine is new (phase 9) |
 
-If a machine dies between the claim and its `running` entry, the claim stands without an entry; the sweep that exists takes the
-claim over and the phase starts again. If it dies between a decision and its effect, the next run reads real state and decides again.
+If a machine dies between the claim and its `running` entry, the claim stands without an entry; its own machine's next keeper
+run adopts or releases it, and another machine takes it over once that machine is stale. If it dies between a decision and its effect, the next run reads real state and decides again.
 
 ## Acceptance criteria
 
@@ -151,7 +160,7 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 4. [core] AC4: a pin binds every phase; a hint binds while its machine is fresh with room for that phase; an item a machine cannot take uses no slot and the next is tried in the same run. Core tests, `allocator.rs` and `pull_order.rs`.
 5. [core] AC5: a stale machine's unpinned discovery or shaper claim is taken over, a pinned one raised; an ended discovery leaves no claim. Core tests, `watcher.rs`.
 6. [core] AC6: one test with two machines and one origin proves criteria 1 to 3; the owning pull and sweep tests are extended for 4 and 5.
-7. [core] AC7: the Placement section of `docs/platform/supervision/spec.md` states the one rule for all phases, and the passages it replaces are gone. Read by the phase 13 review.
+7. [core] AC7: the Placement section of `docs/platform/supervision/spec.md` states the one rule for all phases, and the passages it replaces are gone. Read by the phase 15 review.
 8. [core][live-proof: supervisor] AC8: in the 24 hours after both machines run the release, no row gets two discovery discussions (before: 26 of 146). Counted from `plans/discussions/*/DISCUSSION.md` on origin.
 9. [core] AC9: the pin and hint flags take a short name or an id; an unknown name is refused with the known machines and nothing is written. Host tests, `backlog_door.rs`.
 10. [core] AC10: a pin on the row governs its discussion, plan and every later phase; a phase running elsewhere ends there and the answer says so. Host tests, `backlog_door.rs`; core tests, `allocator.rs`.
@@ -161,7 +170,7 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 14. [core] AC14: `fgos supervisor board` prints order, phase, machine with its rule, wait, room and its age; `--json` follows `board.v1.json` and with 700 items one answer stays under 60,000 bytes. Host tests, `allocator_board.rs`.
 15. [core] AC15: an item added by any caller appears on the board and gets a machine with no caller step. Host tests, `allocator_board.rs`.
 16. [core] AC16: the board shows who waits for whom and on what; a wait opens and closes in the ledger only; an unstarted item others wait for goes ahead of every other unstarted one, or the board and one notice say what it lacks. Core tests, `allocator_waits.rs`; host tests, `allocator_board.rs`.
-17. [core] AC17: out of room, a waiting running item gives its room to the one it waits for; two items at the closing gate or a land go one after the other; nothing that waits for nothing is stopped, no started heavy step is cut, and with room left nothing is given up. Core tests, `allocator_waits.rs`; host tests, `supervision_verbs.rs`.
+17. [core] AC17: out of room, a waiting running item gives its room to the one it waits for; two items at the release gate or a land go one after the other, the later giving up its lead slot (see Beyond the rule); nothing that waits for nothing is stopped, no started heavy step is cut, and with room left nothing is given up. Core tests, `allocator_waits.rs`; host tests, `supervision_verbs.rs`.
 18. [core] AC18: when the wait ends the item heads the list of the machine that holds its branch; a cycle is raised once with its items. Core tests, `allocator_waits.rs`.
 19. [core] AC19: `fgos supervisor plans` is the board filtered to execution and names why a plan is held; no second collector is written. Host tests, `supervision_verbs.rs`.
 20. [core] AC20: `fgos-work-item` does not depend on `fgos-supervision`; with an empty ledger every work-item verb answers as before; a row under an old claim epoch is neither shown nor acted on. `test/architecture.test.mjs` rule of the model, `backlog_door.rs`, `ledger.rs`.
@@ -174,8 +183,8 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 27. [core] AC27: five flat statuses; `failed` carries its reason; ended entries take no slot and leave the view after 24 hours by default, never while an item waits on theirs; a wait on a failed item is raised once. Core tests, `ledger.rs`.
 28. [core] AC28: limits belong to the resource: person 3 at work and 3 results waiting, 5 in front of a machine phase, as config defaults; existing keys stay; nearer the end first at equal value; the board names the limit that holds. Core tests, `allocator_limits.rs`.
 29. [core] AC29: no phase name of any domain in the allocator, ledger or board; a test domain with a different chain runs with no code change. Core tests, `allocator.rs`, over the sample domain of `packages/workflow/rust/tests/fixtures/domains/`; a test greps the three modules for the coding workflow ids.
-30. [core] AC30: one verb holds and one releases, by scope, level and optional end, in this project or every project of the machine; held work does not start, claims stay, hand starts still start, an endless hold is recalled daily. Core tests, `allocator_holds.rs`; host tests, `allocator_holds.rs`.
-31. [core] AC31: the existing skills teach it and no skill is added; a session that read none still cannot start held work. Host tests, `allocator_holds.rs`, plus the phase 13 review.
+30. [core] AC30: one verb holds and one releases, by scope, level and optional end, in this project or every project of the machine; held work does not start, claims stay, starts by a person still start, an endless hold is recalled daily. Core tests, `allocator_holds.rs`; host tests, `allocator_holds.rs`.
+31. [core] AC31: the existing skills teach it and no skill is added; a session that read none still cannot start held work. Host tests, `allocator_holds.rs`, plus the phase 15 review.
 32. [core] AC32: the core is a pure function behind seven ports, one adapter each, tested on snapshots alone. A test in `allocator.rs` fails on `std::fs`, `std::process`, `std::time`, `fgos_git` or `fgos_event_store` in the core.
 33. [core] AC33: which item and which machine are two policies chosen by a config key; a hostile policy cannot pass a claim, pin, hold, approval, limit or condition. Core tests, `allocator_policy.rs`.
 34. [core] AC34: a policy runs on recorded snapshots and in shadow with no effect; each decision names policy, version and snapshot; a policy that fails leaves the default in charge and raises one notice. Core tests, `allocator_policy.rs`; host tests, `allocator_shadow.rs`.
@@ -197,9 +206,9 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 | The allocator's core, ledger fold, waits, limits, holds, policies, board view | `supervision` | at: packages/supervision/rust/src/allocator/mod.rs |
 | The ledger's fold and entry rules | `supervision` | at: packages/supervision/rust/src/ledger.rs |
 | Ledger event types | `supervision/event-streams.v1` | rows added |
-| The ledger's payload shape | declare: contract supervision-allocation-ledger.v1 | read by the board, the gateway later and other machines |
-| The board's shape | declare: contract supervision-board.v1 | served as it is by a gateway |
-| The recorded snapshot | declare: contract supervision-allocation-snapshot.v1 | read back by a replay |
+| The ledger's payload shape | `declare: contract allocation-ledger` | read by the board, the gateway later and other machines |
+| The board's shape | `declare: contract board` | served as it is by a gateway |
+| The recorded snapshot | `declare: contract allocation-snapshot` | read back by a replay |
 | One reader and writer of our refs on origin | `work-item/backlog-door.v1` | host wiring; survivor: apps/fgos/src/wiring/origin_ref.rs; retired: the private copies inside `GitClaims` |
 | Room per kind in the presence record | `identity` | the lead number stays for older readers |
 | When a workflow needs a person | `workflow` | a top-level key of the definition |
@@ -211,21 +220,23 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Contracts, ledger fold and ports](phase-01-contracts-and-ledger.md) | - | packages/supervision/contracts/**, packages/supervision/rust/src/lib.rs, packages/supervision/rust/src/ledger.rs, packages/supervision/rust/src/allocator/**, packages/supervision/rust/tests/all.rs, packages/supervision/rust/tests/ledger.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, packages/config/contracts/fixtures/registry-defaults.v1.json, packages/config/contracts/fixtures/repo-differences.v1.json, packages/component-authority/model/contracts.yaml | 1 | draft |
-| 2 | [One door for refs on origin, the seat, one discussion address](phase-02-origin-ref-and-seat.md) | - | apps/fgos/src/wiring/origin_ref.rs, apps/fgos/src/wiring/allocator_seat.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/presence.rs, packages/git/rust/src/remote.rs, packages/git/rust/src/publication.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/tests/portfolio.rs, apps/fgos/tests/backlog_door.rs | 1 | draft |
+| 2 | [One door for refs on origin, the seat, one discussion address](phase-02-origin-ref-and-seat.md) | - | apps/fgos/src/wiring/origin_ref.rs, apps/fgos/src/wiring/allocator_seat.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/presence.rs, packages/git/rust/src/remote.rs, packages/git/rust/src/publication.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/tests/portfolio.rs, apps/fgos/tests/backlog_door.rs, packages/git/rust/tests/publication.rs, packages/work-item/rust/src/model/**, packages/work-item/rust/tests/**, packages/work-item/contracts/** | 1 | draft |
 | 3 | [A phase says when it needs a person](phase-03-phase-read.md) | - | packages/workflow/**, domains/coding/workflows/shape.yaml, domains/coding/workflows/plan.yaml, domains/coding/compiled.json, core/skills/fgos-workflow/references/definition-syntax.md | 1 | draft |
 | 4 | [The core: assign, limits, holds, policies](phase-04-core.md) | 1 | packages/supervision/rust/src/allocator/**, packages/supervision/rust/tests/all.rs, packages/supervision/rust/tests/allocator.rs, packages/supervision/rust/tests/allocator_limits.rs, packages/supervision/rust/tests/allocator_holds.rs, packages/supervision/rust/tests/allocator_policy.rs | 2 | draft |
-| 5 | [Discovery and shaping claim on origin](phase-05-start-claims.md) | 2 | apps/fgos/src/main.rs, apps/fgos/Cargo.toml, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/head_claim.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/src/wiring/head_session/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/portfolio.rs, packages/session-host/contracts/head-session-refusals.v1.json, apps/fgos/tests/allocator_two_machines.rs, apps/fgos/tests/supervision_verbs.rs, apps/fgos/tests/head_session.rs | 2 | draft |
+| 5 | [Discovery and shaping claim on origin](phase-05-start-claims.md) | 2 | apps/fgos/src/main.rs, apps/fgos/Cargo.toml, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/head_claim.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/src/wiring/head_session/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/keeper.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/keeper.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/watcher.rs, packages/session-host/contracts/head-session-refusals.v1.json, apps/fgos/tests/allocator_two_machines.rs, apps/fgos/tests/supervision_verbs.rs, apps/fgos/tests/head_session.rs | 2 | draft |
 | 6 | [Waits, giving up room, cycles](phase-06-waits.md) | 4 | packages/supervision/rust/src/allocator/**, packages/supervision/rust/tests/all.rs, packages/supervision/rust/tests/allocator_waits.rs | 3 | draft |
-| 7 | [Seven adapters and the allocator's run](phase-07-adapters.md) | 3, 5, 6 | apps/fgos/src/wiring/allocator/**, apps/fgos/src/wiring/allocator_seat.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/presence.rs, packages/identity/rust/src/presence.rs, packages/identity/rust/tests/presence.rs, packages/identity/rust/tests/live.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, apps/fgos/Cargo.toml, apps/fgos/tests/allocator_projects.rs, apps/fgos/tests/allocator_two_machines.rs | 4 | draft |
-| 8 | [Machines start only their own list](phase-08-switch.md) | 7 | packages/supervision/rust/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/src/wiring/allocator/**, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/src/wiring/head_session/start.rs, apps/fgos/tests/supervision_verbs.rs, apps/fgos/tests/allocator_two_machines.rs, core/watcher/** | 5 | draft |
-| 9 | [Pause, resume and the wait verb](phase-09-pause-and-resume.md) | 8 | packages/supervision/rust/**, apps/fgos/src/wiring/**, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/tests/supervision_verbs.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/run-supervisor/contracts/head-request-refusals.v1.json, test/rust-host/** | 6 | draft |
-| 10 | [The board, the plans view, pins in plain words](phase-10-board-and-pins.md) | 9 | packages/supervision/**, packages/work-item/contracts/backlog-door.v1.json, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | 7 | draft |
-| 11 | [Hold and release](phase-11-hold-and-release.md) | 10 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | 8 | draft |
-| 12 | [Trying a policy: replay and shadow](phase-12-replay-and-shadow.md) | 11 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/distribution/contracts/doctor-registry.v1.json, test/rust-host/** | 9 | draft |
-| 13 | [Specs, skills and changelog](phase-13-specs-and-skills.md) | 12 | docs/platform/**, core/skills/**, domains/coding/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, changelog.d/261226-1826-allocator-ledger-and-board.md | 10 | draft |
-| 14 | [Integration](phase-14-integration.md) | 13 | plans/261226-1826-allocator-ledger-and-board/reports/**, apps/fgos/tests/allocator_two_machines.rs | 11 | draft |
+| 7 | [Seven adapters](phase-07-adapters.md) | 3, 5, 6 | apps/fgos/src/wiring/allocator/**, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/presence.rs, packages/identity/rust/src/presence.rs, packages/identity/rust/tests/presence.rs, packages/identity/rust/tests/live.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, apps/fgos/Cargo.toml, apps/fgos/tests/allocator_projects.rs, apps/fgos/tests/allocator_two_machines.rs | 4 | draft |
+| 8 | [The allocator runs, and running work is on the ledger](phase-08-run-and-entries.md) | 7 | packages/supervision/rust/**, apps/fgos/src/wiring/**, apps/fgos/tests/** | 5 | draft |
+| 9 | [Machines start only their own list](phase-09-switch.md) | 8 | packages/supervision/rust/**, apps/fgos/src/wiring/**, apps/fgos/tests/**, core/watcher/** | 6 | draft |
+| 10 | [Pause, resume and the wait verb](phase-10-pause-and-resume.md) | 9 | packages/supervision/rust/**, apps/fgos/src/**, apps/fgos/tests/**, packages/run-supervisor/contracts/head-request-refusals.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | 7 | draft |
+| 11 | [The board and the plans view](phase-11-board.md) | 10 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | 8 | draft |
+| 12 | [Pins in plain words](phase-12-pins-in-words.md) | 11 | packages/supervision/**, packages/identity/rust/src/presence.rs, packages/identity/rust/tests/presence.rs, packages/identity/rust/tests/live.rs, packages/work-item/contracts/**, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | 9 | draft |
+| 13 | [Hold and release](phase-13-hold-and-release.md) | 12 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | 10 | draft |
+| 14 | [Trying a policy: replay and shadow](phase-14-replay-and-shadow.md) | 13 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/distribution/contracts/doctor-registry.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | 11 | draft |
+| 15 | [Specs, skills and changelog](phase-15-specs-and-skills.md) | 14 | docs/platform/**, docs/decisions/index.md, core/skills/**, domains/coding/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, test/skills/fgos-supervisor-idle-lead.test.mjs, changelog.d/261226-1826-allocator-ledger-and-board.md | 12 | draft |
+| 16 | [Integration](phase-16-integration.md) | 15 | plans/261226-1826-allocator-ledger-and-board/reports/**, apps/fgos/tests/allocator_two_machines.rs | 13 | draft |
 
-Each phase names one capability in its file. Phases 8 to 12 are serial on purpose: they share the keeper's wiring and the
+Each phase names one capability in its file. Phases 8 to 14 are serial on purpose: they share the keeper's wiring and the
 verb contracts.
 
 ## Unattended run
@@ -248,7 +259,11 @@ Standing rule.
 | New grants in the head permission table: a head may write a wait for its own item (`supervisor wait`); the secretary may write a hold and a release (`supervisor hold`, `release-hold`); every head may read the board | asked with the approval |
 | The allocator reads, never writes, the questions and ledgers of the other projects listed with `fgosd` on its machine | asked with the approval |
 | A decision's snapshot stays on the allocating machine, 50 MB at most, oldest out first, so an old decision can no longer be made again after that | asked with the approval |
-| The standing order (`plans/standing-orders.md`, newest section 2026-11-30) no longer starts a planner by itself: its steps take their place in the value order | asked with the approval |
+| `supervisor hold --every-project` writes a hold, and its release, into the other projects on the machine, on the owner's order through the secretary | asked with the approval |
+| The standing order no longer starts a planner by itself: its steps take their place in the value order. The cap of two planners and leads per machine stays | asked with the approval |
+| Criterion 17, narrower: the pre-land verify gets no queue, because two at once finish sooner than two in a row; an item queued at the release gate or a land gives up its lead slot but keeps its session | asked with the approval |
+| Criterion 30, narrower: a `pause` lets a running discovery finish, since it is one short run with no session to stop | asked with the approval |
+| While one machine still runs the older release, the new one starts no discovery and no shaping | asked with the approval |
 
 ### Split
 
@@ -257,15 +272,43 @@ previous release, the new events and the seat ref are ignored by the older relea
 
 ## Owner questions
 
-- The approval of this plan, with the four items above, is asked after the reality check.
+- The approval of this plan, with the items above, is asked after the reality check.
 
 ## Reality check
 
-Reader: not read yet.
-Worst case: not stated yet.
-Not checked: not stated yet.
+Reader: two fresh agents that did not write the plan, on 2026-12-26: one checked it against the repository and the discussion,
+one tried to break it. Both read the first draft (14 phases). No reader has read this revision.
+Worst case: on the data of 2026-12-26 about 50 results stand before the owner (limit 3) and 158 settled discussions before planning
+(limit 5), so one item at a time gets new discovery, shaping or planning until the owner answers and over 150 plans are
+written. With origin gone, no new phase starts.
+Not checked: anything on fg-server; two real machines; which item is first in the value order today (the answer is too large for
+a head); how long one allocator run takes on the host; whether old releases accept the changed claim event. No build or test was run.
 
-None.
+| finding | disposition |
+|---|---|
+| Claims under the short discussion address would let an old and a new release plan one discussion | accepted: the ref keeps the directory form; both orders tested (phase 2) |
+| Only the first item passes the limits, and it may be running, held, out of rounds or pinned to a silent machine: nothing starts | accepted: the first item that could start now; rounds are a filter; waited-for items pass too (phase 4) |
+| A claim's epoch restarts at 1, so an old entry reads as current; the seat has the same fault | accepted: a claim id; the seat starts above the ledger's highest epoch and its ref is never deleted (phases 1, 2) |
+| The fold drops ended entries once their claim is released | accepted: the rule covers `running` and `paused` only (phase 1) |
+| A live holder whose allocator fails keeps the seat | accepted: the seat carries the last run that succeeded (phases 2, 8) |
+| A killed discovery leaves a claim nobody sweeps, or a ref no record names | accepted: adoption, release of own dead claims, sweep of origin's refs, kill tests (phase 5) |
+| A refused detached start cannot give its round back | accepted: the keeper claims before it records the start (phase 5) |
+| Releasing on `settled` or `paused` would do nothing, and could end a planner's claim; planner claims are never given up | accepted: `backlog_host.rs` added, shaper claims only, planner claims end with the plan (phase 5) |
+| An inherited pin is unseen by claim, take-over and sweep | accepted: one pin-in-force function (phase 5) |
+| The existing sleep never reaches a lead and wakes it too early | accepted: phase 10 rewritten |
+| Queued behind the release gate, a head cannot sleep; the pre-land verify is left out of the heavy steps | accepted: it gives up its lead slot only; both named in Beyond the rule |
+| Deleting `PLAN_CAP` undoes an owner order | accepted: the cap stays, number and count unchanged (phases 4, 9) |
+| Work running at activation has no entry | accepted: each keeper run adopts its claims (phase 8) |
+| `released` is judged on the wrong machine and never true in other projects | accepted: judged where the waiting item is, refused where it cannot be measured (phase 7) |
+| A hold stops restarts and the secretary, and lets any agent's hand start pass | accepted: new entries only; a person or the owner's order passes (phase 13) |
+| Projects can yield the person's place to a dead one | accepted: a request that expires (phase 4) |
+| `hold --every-project` and pausing a discovery were not declared | accepted: Beyond the rule |
+| Fast-lane order, jump reports, case activities and `supervisor plans` between phases were not covered | accepted: phases 4, 8, 9 |
+| Phase 8's pass conditions could not be met; the 5 s target had no basis | accepted: reworded; 15 s after measuring (phases 7, 9) |
+| Phases 7, 8 and 10 were too big | accepted: split; 16 phases |
+| Footprint gaps | accepted: added, except `core/config-standard/runner.yaml`: a worker has no need of the board |
+| Seat reads could wait 10 s in the keeper run | accepted: 500 ms, a busy lock skips the run (phase 2) |
+| Rows `p-kfum2f3mo3`, `p-ygiuqi3y2e`, `p-3zmm5jihmg` are related | deferred: they stay rows of their own; the lead reads them at the plan check before delivery |
 
 ## Risks and rollback
 
@@ -274,5 +317,6 @@ None.
 - **Origin unreachable.** No new phase starts and nothing uses a round; running work goes on. Today it would run and might double.
 - **The list is up to a few minutes old.** Each machine lists slightly more than it has room for, and checks its own room again.
 - **Large merge with the Store plan** if both run: whichever lands second merges `packages/supervision` and `backlog_door.rs`.
-- **Rollback.** Revert the merge commit and activate the previous release. The seat ref and `supervision.ledger-*` events stay
-  and nothing reads them; claims keep their form. Work paused at that moment is woken by hand with `fgos session start`.
+- **Rollback, in this order.** Release every hold and resume every paused plan (the older release knows neither), revert the merge
+  commit, activate the previous release on each machine. The seat ref and the `supervision.ledger-*` events stay and nothing
+  reads them; claims keep their form.

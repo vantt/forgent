@@ -1,9 +1,9 @@
-# Phase 14: Integration
+# Phase 16: Integration
 
 Capability: `code:test`. Criteria: all, on the merged tree.
 
 ## Inputs
-- The plan branch with phases 1 to 13; `plan.md`, Acceptance criteria.
+- The plan branch with phases 1 to 15; `plan.md`, Acceptance criteria.
 
 ## Files
 `plans/261226-1826-allocator-ledger-and-board/reports/**`, `apps/fgos/tests/allocator_two_machines.rs`.

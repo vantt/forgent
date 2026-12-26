@@ -1,7 +1,8 @@
 ---
 id: p-xlsrv65xxn
 title: A shaper cannot record the owner's chat answer when its question's ref uses the discussion directory name
-status: proposed
+status: done
+statusC: done
 area: questions
 workType: task
 created: 2026-12-24

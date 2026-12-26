@@ -1,7 +1,8 @@
 ---
 id: p-zud52bjkug
 title: The early land check refuses a dirty path that only main changed, as if the branch wrote it
-status: proposed
+status: done
+statusC: done
 area: git
 workType: task
 discoveredFrom: p-hecwym7yp7
