@@ -14,7 +14,7 @@ Capability: code:test
 
 1. Work in a linked worktree on a branch forked from the current `origin/main`.
 2. Find a `ci.yml` run on `main`, commit `a2e777c867` or later, whose `cargo (workspace)` job ran its `cargo test` step.
-   Start with run 51895787122; otherwise list the runs and take the newest that did:
+   Run 51895787122, job 160451258686, did (Facts). If its log is gone, list the runs and take the newest that did:
 
    ```bash
    gh run list --workflow ci.yml --branch main -L 60 --json databaseId,headSha,createdAt,conclusion

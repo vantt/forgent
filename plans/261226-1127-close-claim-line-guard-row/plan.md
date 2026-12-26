@@ -81,7 +81,7 @@ impact-analysis: not needed, no symbol changes.
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| closing gate on the plan's own change | fgos release check --worktree <path> | lead |
+| pre-land verify of the plan's own change | fgos coding verify --base main --worktree <path> | lead |
 | land the report | fgos land <branch> | lead |
 
 ### Cleanup
@@ -130,8 +130,9 @@ Checked while planning:
 - On `a2e777c867` in a sandbox, the rule test (`cargo test -p fgos-supervision --test all ...`) and the check test
   (`cargo test -p fgos --bins ...`) passed. The command test printed `skip: ... running under the fgOS gate`, then `ok`.
 - The discussion's `--test plan_guard` fails with "no test target named `plan_guard`"; the crate has one target, `all`.
-- CI run 51895787122, job 160451258686, on `a2e777c867` passed the lint step and was running its tests at 2026-12-26 04:39
-  UTC. If the three lines are `ok` there, criterion 1 is met.
+- CI run 51895787122, job 160451258686, on `a2e777c867` has finished and its log shows the three lines `ok`, so it meets
+  criterion 1. The job is red for another test,
+  `a_paths_land_of_files_the_trunk_already_holds_answers_nothing_to_land_without_the_merge_slot`.
 - Earlier CI runs where all three are `ok`: 51625735213 (`b86e8e2957`; the job is red only for
   `portfolio::every_contract_plan_of_this_repo_reads`), 51615941604 (`b43b69343e`) and 51581947126 (`546a36b868`).
 - The command test skips only when process 1 is the fgOS gate (`confined_by_os` in
