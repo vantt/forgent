@@ -38,20 +38,22 @@ mkdir "$work/home" "$work/state" "$work/shim"
 chmod 700 "$work/state"
 real_git=$(command -v git) || cannot 'no git'
 
-# The stand-in passes every call to the real Git, except that it stalls the ancestry read while `stall` exists.
+# The stand-in passes every call to the real Git. While `stall` exists it lets the first ancestry read through and
+# stalls the next one: the first decides whether main is behind and its refusal carries no sub-step, the second belongs
+# to the fast-forward of main and its refusal does.
 cat > "$work/shim/git" <<SHIM
 #!/bin/sh
 if [ -e "$work/stall" ]; then
   for a in "\$@"; do
-    if [ "\$a" = merge-base ]; then exec sleep 90; fi
+    if [ "\$a" = merge-base ] && ! mkdir "$work/first-read" 2>/dev/null; then exec sleep 90; fi
   done
 fi
 exec "$real_git" "\$@"
 SHIM
 chmod 755 "$work/shim/git"
 
-# Every call below starts from an empty environment: no head's request socket, role or state directory reaches it, so
-# it can only act on the throwaway project.
+# Every call below starts from an empty environment: no head's request socket, role or state directory reaches it. It
+# works on the throwaway project; the one thing it asks outside is the account's message-bus lock, after a land.
 g() {
   env -i PATH="$PATH" HOME="$work/home" GIT_CONFIG_NOSYSTEM=1 \
     "$real_git" -c user.name=proof -c user.email=proof@example.invalid "$@"
@@ -67,13 +69,26 @@ topic() {
     p commit -qm "$1" && p checkout -q main
 }
 
+# What an initialised project holds before its first land, as the repository's own land scene writes it
+# (`land_scene` in apps/fgos/tests/pack_release.rs).
+initialised() {
+  local fgos="$work/project/.fgos" events="$work/project/.git/fgos"
+  mkdir -p "$fgos/locks/activation.lock" "$events/events/locks" &&
+    chmod 700 "$events" "$events/events/locks" &&
+    echo '{"at":"fixture","v":1,"lock":"activation","by":"fgos git"}' > "$fgos/locks/activation.lock/TOMBSTONE" &&
+    echo '{"v":1,"projectId":"0123456789abcdef0123456789abcdef","handle":"demo","createdAt":"2026-01-01T00:00:00Z"}' \
+      > "$fgos/project.json" &&
+    echo '# @fgos:v1' > "$fgos/config.yaml" &&
+    echo 'proof-abcdef' > "$work/state/machine-id" && chmod 600 "$work/state/machine-id" &&
+    echo '.fgos/' >> "$work/project/.git/info/exclude"
+}
+
 {
   g init -q --bare -b main "$work/remote.git" &&
     g init -q -b main "$work/project" &&
     p remote add origin "$work/remote.git" &&
     p config user.name proof && p config user.email proof@example.invalid &&
-    mkdir "$work/project/.fgos" &&
-    echo '.fgos/' >> "$work/project/.git/info/exclude" &&
+    initialised &&
     echo base > "$work/project/base.txt" && p add base.txt && p commit -qm init &&
     p push -q -u origin main && p remote set-head origin main &&
     topic control && topic timed-out

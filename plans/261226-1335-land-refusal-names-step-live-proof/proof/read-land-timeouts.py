@@ -55,17 +55,23 @@ activations.sort()
 
 
 def holds(digest):
+    """Whether the release's own binary carries the text the commit added; older manifests name no source revision."""
     try:
-        with open(f"{state}/releases/{digest}/manifest.json") as f:
-            revision = json.load(f)["sourceRevision"]
-    except (OSError, ValueError, KeyError):
+        with open(f"{state}/releases/{digest}/bin/fgos", "rb") as f:
+            return "names step and command" if b" ran out of time: prepare " in f.read() else "old refusal"
+    except OSError:
         return "release no longer on disk"
-    return "has the commit" if git("merge-base", "--is-ancestor", COMMIT, revision).returncode == 0 else "lacks the commit"
 
 
-print(f"\nactivations here: {len(activations)}; the last before the commit and the first three after it:")
-for at, digest in [a for a in activations if a[0] < since][-1:] + [a for a in activations if a[0] >= since][:3]:
-    print(" ", show(at), digest[:19], holds(digest))
+verdicts = [(at, digest, holds(digest)) for at, digest in activations if at >= since]
+print(f"\nactivations here: {len(activations)}; the last before the commit and every one after it:")
+for at, digest, verdict in [(a, d, holds(d)) for a, d in activations if a < since][-1:] + verdicts:
+    print(" ", show(at), digest[:19], verdict)
+start = next((at for at, _, verdict in verdicts if verdict == "names step and command"), None)
+if start:
+    days = (datetime.datetime.now(datetime.timezone.utc) - start).total_seconds() / 86400
+    other = len([v for v in verdicts if v[0] >= start and v[2] != "names step and command"])
+    print(f"covered: {days:.1f} days since {show(start)}; other activations since then: {other}")
 
 rows, files, unreadable = {}, 0, 0
 for path in glob.glob(f"{main}/.fgos/observe/**/*.jsonl", recursive=True):

@@ -42,12 +42,11 @@ Capability: code:test. Implements D1 to D3 of
    script, land it and ask again, at most twice. If the control landed and the evidence is missing, the behaviour is
    wrong: go to step 6.
 5. Read `records-fg-server.txt`. For each record that does not name a step and a Git command, compare its time with the
-   activations listed: made by a release without the commit, it does not count, and the report says so; made by one
-   with it, go to step 6. The records must reach from the first activation with the commit over at least seven days. A
-   pending-chain record is judged the same way.
+   activations listed: made while an "old refusal" release was active, it does not count, and the report says so; made
+   under a "names step and command" release, go to step 6. The `covered:` line must say at least 7 days. A pending-chain record is judged the same way.
 6. If a criterion is not met: land what was found, leave the plan running and the row open, change no product code,
    open a bug row with `fgos backlog add` and raise `coordination-help`.
-7. Otherwise land `reports/**` with `fgos land --paths`, run Verify, and set the phase and then the plan `done`. The
+7. Otherwise run `fgos land --paths "plans/261226-1335-land-refusal-names-step-live-proof/**"`, run Verify, and set the phase and then the plan `done`. The
    next checkpoint closes the row.
 
 ## Verify

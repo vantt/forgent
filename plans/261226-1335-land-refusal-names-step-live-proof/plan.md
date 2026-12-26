@@ -32,7 +32,7 @@ criterion 8 of plan `261218-1529-land-git-timeout-traced-and-named`.
 2. [core] On fg-server2 and on fg-server, every land time limit recorded while a release with the commit was active
    names a step other than `prepare` and a Git command, and no new `checkpoint-git-timeout-leaves-pending-chain`
    record appears, over at least the first week (D1). Proof: `reports/records-fg-server2.txt` (done: 0 time limits in
-   469 lands, 0 pending chains) and `reports/records-fg-server.txt`.
+   over 460 lands and 7.4 days, 0 pending chains) and `reports/records-fg-server.txt`.
 
 ## Non-goals
 
@@ -41,13 +41,14 @@ criterion 8 of plan `261218-1529-land-git-timeout-traced-and-named`.
 
 ## Approach
 
-**Why it is induced.** Time limits became rare: none in 469 lands on fg-server2 since the commit. Waiting for one has no
+**Why it is induced.** Time limits became rare: none in over 460 lands on fg-server2 since the commit. Waiting for one has no
 end, and the row allows a deliberate one.
 
 **How.** [proof/induce-land-timeout.sh](proof/induce-land-timeout.sh) makes a throwaway project with its own remote in a
 temporary directory and runs the activated release's own `fgos land` there twice. The first land, with Git answering,
-must succeed: it is the control. For the second, a stand-in `git` placed first on `PATH` stalls the ancestry read
-(`merge-base`); the release gives up after its real 30 seconds and refuses.
+must succeed: it is the control. For the second, a stand-in `git` placed first on `PATH` stalls the second
+ancestry read (`merge-base`); the release gives up after its real 30 seconds and refuses. The second one, because it
+belongs to the fast-forward of `main` and its refusal carries that sub-step; the first one's names step and command only.
 [proof/check-refusal-evidence.py](proof/check-refusal-evidence.py) then reads the three places. No product switch is
 used: the release finds Git through `PATH`, as always.
 
@@ -62,7 +63,7 @@ read only there. fg-server2 is already read. The planner writes the pin after `A
 
 | Alternative | Why not |
 |---|---|
-| Wait for a natural time limit | None in 469 lands; no end date |
+| Wait for a natural time limit | None in over 460 lands; no end date |
 | Stall Git for a land of the real project | It would hold the merge slot of everyone and needs a change on the host |
 | Quote the existing tests | They run a build of the source; the row asks for the activated release |
 | Read fg-server2 only | D1 says every time limit, and fg-server lands too |
@@ -72,7 +73,7 @@ read only there. fg-server2 is already read. The planner writes the pin after `A
 | Component | Risk | Proof |
 |---|---|---|
 | The land reaches the real project | low: empty environment, own project, remote and state directory; stops under the gate | the reader checks the script; the control land answers from the throwaway remote |
-| The throwaway project lacks something the release needs | medium: it copies the scene of `apps/fgos/tests/pack_release.rs`, but the real binary has not been run in it | the control land; a failure costs one more try inside this plan |
+| The throwaway project lacks something the release needs | medium: it writes what `land_scene` in `apps/fgos/tests/pack_release.rs` writes, but the real binary has not been run in it | the control land; a failure costs one more try inside this plan |
 | fg-server's records do not reach back to 18 December | low | the script prints the first and last record it kept |
 
 impact-analysis: not needed, no code changes.
@@ -96,7 +97,7 @@ impact-analysis: not needed, no code changes.
 |---|---|---|
 | ask the supervisor to run the two scripts | fgos supervisor raise --kind coordination-chore --ref plan:261226-1335-land-refusal-names-step-live-proof --reason <text> | lead |
 | the control land and the refused land, inside the script and the throwaway project | fgos land <topic> | supervisor |
-| land the evidence | fgos land --paths plans/261226-1335-land-refusal-names-step-live-proof/** --message <text> | lead |
+| land the evidence | fgos land --paths "plans/261226-1335-land-refusal-names-step-live-proof/**" --message <text> | lead |
 | close the phase | fgos backlog set plan:261226-1335-land-refusal-names-step-live-proof#phase-1 --status done | lead |
 | close the plan | fgos backlog set plan:261226-1335-land-refusal-names-step-live-proof --status done | lead |
 
@@ -110,6 +111,8 @@ The script removes its temporary directory on every exit. The rest is the standi
 | item | question |
 |---|---|
 | The supervisor starts the release's `fgos land` with its own session variables cleared, in a throwaway project. No permission changes, but those variables are what normally sends its land to the host's check | the approval question |
+| The refusal is induced, by a stand-in Git in a throwaway project, not met by a real land. The row's "Done when" allows a deliberate one; its "Why" speaks of a real one | the approval question |
+| On fg-server2 criterion 2 is met because no time limit happened at all: it shows no old-form refusal, not a new one | the approval question |
 
 ### Split
 One phase: two short scripts on one machine and one land of their output.
@@ -120,9 +123,20 @@ The approval question of this plan.
 
 ## Reality check
 
-Reader: pending.
-Worst case: pending.
-Not checked: pending.
+Reader: a fresh agent that did not write the plan, by reading the plan, its sources, the permission table and the code, 2026-12-26.
+Worst case: the throwaway project needs more setup than the two allowed corrections, and the row stays open. The reader found no path to damage of the real project.
+Not checked: the script against the real release, so further setup gaps are possible; anything on fg-server (its records, active release, sandbox, whether a supervisor is live there); the permission answers as lead and supervisor, read from the table only. The reader did not read the corrected text again.
+
+| finding | disposition |
+|---|---|
+| The control land would fail `git-fence-missing`: the throwaway project had no activation fence | accepted: the script writes the fence, project id, config, machine id and lock directories as `land_scene` does |
+| The first ancestry read carries no sub-step, so a correct release would be judged "not proven" | accepted: the script lets the first through and stalls the second, whose refusal says `fast-forward main` |
+| The first read's refusal without a sub-step may deserve its own row | rejected: criterion 8 asks for the step and the Git command, and that refusal names both (`sync_target` and `from_git`, `packages/land/rust/src/land.rs`) |
+| "7.4 days covered" on fg-server2 was not proven: the releases looked gone | accepted: they are on disk, only their manifests lack the source revision. The script now looks for the new text in each release's binary, and every release activated since 2026-12-18 20:44 UTC has it |
+| Step 5 could not be done: the script listed only three activations after the commit | accepted: it lists every one, with a verdict |
+| Beyond the rule left out that the proof is induced and that criterion 2 can be met by no time limit at all | accepted: both rows added, and the approval question says so |
+| The `land --paths` argument must be quoted | accepted: quoted in both files |
+| The script's comment claimed full isolation, but a land consults the account's message-bus lock | accepted: comment corrected; what it writes stays in the throwaway project |
 
 ## Risks and rollback
 
