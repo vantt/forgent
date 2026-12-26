@@ -526,7 +526,9 @@ fn linked_worktree_paths(
     }
     let mut mounts = vec![("tree", real.clone(), "read-write")];
     for name in [".git", ".fgos"] {
-        let kept = join(&real, name);
+        // Joined natively: the Windows canonical spelling (`\\?\`) does not read `/` as a separator, and a `join`
+        // that wrote one would find neither path and leave the writable tree without its read-only mounts.
+        let kept = Path::new(&real).join(name).display().to_string();
         if exists(&kept) {
             mounts.push((name, kept, "read"));
         }
