@@ -10,7 +10,8 @@ use super::attestation::assert_store_isolated;
 use super::contract::{Assessment, BackendDriver, Mismatch, Prepared};
 use super::ports::{Credentials, EnvFn, PrivateHomeHost, ResourceResolver};
 use super::{js, DriverError, ErrorKind};
-use crate::confinement::cleanup::default_private_tmp_root;
+use crate::confinement::cleanup::{default_private_tmp_root, resolve_confinement_temp_root};
+use crate::confinement::policy::{resolve_claude_socket_base, runtime_dir_for_mask};
 use fgos_canonical_json::canonical_json;
 use fgos_execution::handoff::sha256_hex;
 use fgos_run_supervisor::controller::trust_store::{
@@ -170,6 +171,18 @@ fn hidden_root_targets(resources: &[Value], machine_private: bool) -> Vec<String
         })
         .filter_map(|r| host_target(r).map(str::to_string))
         .collect()
+}
+
+/// The CLI of a launch that declares no login store: it reads its own login in place, so its login home stays
+/// visible to that launch alone.
+fn in_place_login_cli(invocation: &Value) -> Option<String> {
+    if js::truthy(js::at(invocation, &["credentialStore"])) {
+        return None;
+    }
+    js::str_at(invocation, &["command"])
+        .and_then(|c| Path::new(c).file_name())
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .filter(|n| !n.is_empty())
 }
 
 /// Refusals specific to `hostRead: blind`: a workspace inside a hidden root would be masked from its own worker,
@@ -575,6 +588,70 @@ impl BwrapDriver {
         seed_private_claude_trust(home, &operator_store, cwd, repo_root, &add_dirs_of(&args))
     }
 
+    /// The facts of this machine the hidden roots are resolved from: the user's home, the runtime, config and socket
+    /// directories, every login store and every root private homes live under. Without them the resolver hides none
+    /// of those, so an inventory that cannot be read refuses the launch by name.
+    fn machine_facts(&self, request: &Value, backend_config: &Value) -> Result<Value, Mismatch> {
+        let lookup = |key: &str| (self.env)(key);
+        let unreadable = |why: String| {
+            Mismatch::new(
+                "login-store-inventory-unreadable",
+                format!("the config naming the login stores cannot be read: {why}"),
+            )
+        };
+        let home = fgos_config::machine::home_dir(lookup)
+            .ok_or_else(|| unreadable(fgos_config::machine::home_unset_message()))?;
+        let context = context_of(request);
+        let project = js::str_at(context, &["fgosDir"])
+            .and_then(|dir| Path::new(dir).parent())
+            .or_else(|| js::str_at(context, &["repoRoot"]).map(Path::new))
+            .or_else(|| js::str_at(context, &["cwd"]).map(Path::new))
+            .unwrap_or(&home);
+        let runner = fgos_config::machine::project_snapshot(project, lookup)
+            .map_err(|err| unreadable(format!("{err:?}")))?
+            .value
+            .get("runner")
+            .cloned()
+            .unwrap_or(Value::Null);
+        let invocation = request.get("invocation").unwrap_or(&Value::Null);
+        let home = home.to_string_lossy().into_owned();
+        let login_stores = crate::accounts::login_homes::machine_login_stores(
+            &runner,
+            &home,
+            &lookup,
+            in_place_login_cli(invocation).as_deref(),
+        );
+        let mut confinement_roots: Vec<String> = js::at(context, &["confinementRoots"])
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|root| root.as_str().map(str::to_owned))
+            .collect();
+        let default_root = resolve_confinement_temp_root(&std::env::temp_dir())
+            .to_string_lossy()
+            .into_owned();
+        confinement_roots.extend(
+            ["privateHomeRoot", "tempRoot"]
+                .iter()
+                .find_map(|key| js::str_at(backend_config, &[*key]).filter(|r| !r.is_empty()))
+                .map(str::to_owned),
+        );
+        confinement_roots.push(default_root);
+        Ok(json!({
+            "claudeSocketBase": resolve_claude_socket_base(&lookup),
+            "xdgRuntimeDir": runtime_dir_for_mask(
+                lookup("XDG_RUNTIME_DIR").as_deref(),
+                Some(self.uid),
+                "/run/user",
+            ),
+            "xdgConfigHome": lookup("XDG_CONFIG_HOME"),
+            "herdrSocketPath": lookup("HERDR_SOCKET_PATH"),
+            "homeDir": home,
+            "loginStores": login_stores,
+            "confinementRoots": confinement_roots,
+        }))
+    }
+
     /// Builds the resolver input the way the Node driver did.
     fn resolve_input(&self, request: &Value, grants: &Value, backend_config: &Value) -> Value {
         let invocation = request.get("invocation").unwrap_or(&Value::Null);
@@ -588,22 +665,10 @@ impl BwrapDriver {
         if let Some(adapter) = invocation.get("adapter") {
             put(&mut context, "adapter", adapter.clone());
         }
-        let store_declared = js::truthy(js::at(invocation, &["credentialStore"]));
-        let command_cli = js::str_at(invocation, &["command"])
-            .map(|c| {
-                Path::new(c)
-                    .file_name()
-                    .map_or(String::new(), |n| n.to_string_lossy().to_lowercase())
-            })
-            .filter(|n| !n.is_empty());
         put(
             &mut context,
             "inPlaceLoginCli",
-            if store_declared {
-                Value::Null
-            } else {
-                command_cli.map_or(Value::Null, Value::String)
-            },
+            in_place_login_cli(invocation).map_or(Value::Null, Value::String),
         );
         if let Some(command) = invocation.get("command") {
             put(&mut context, "launchCommand", command.clone());
@@ -836,8 +901,21 @@ impl BackendDriver for BwrapDriver {
         }
 
         let mut resolved: Vec<Value> = Vec::new();
-        let input = self.resolve_input(request, &grants_value, backend_config);
-        match self.resolver.resolve(&input) {
+        let mut input = self.resolve_input(request, &grants_value, backend_config);
+        let resolution = match self.machine_facts(request, backend_config) {
+            Ok(facts) => {
+                if let (Some(input), Value::Object(facts)) = (input.as_object_mut(), facts) {
+                    input.extend(facts);
+                }
+                self.resolver.resolve(&input)
+            }
+            Err(refusal) => Err(DriverError::coded(
+                ErrorKind::Port,
+                &refusal.code,
+                refusal.detail,
+            )),
+        };
+        match resolution {
             Ok(resources) => {
                 resolved = resources;
                 mismatches.extend(machine_private_refusals(request, &resolved));

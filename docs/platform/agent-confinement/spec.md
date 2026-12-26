@@ -630,6 +630,21 @@ mục đó. Danh sách là dữ liệu của contract, không phải code của 
   §9.2: mount ngoài vùng che, mask, mount trong vùng che, `--remount-ro`). Một root nằm trong một
   mount ghi được bị từ chối `confinement-root-in-writable-grant`.
 
+**Lịch sử quyết định — login store phải thật sự bị che (chủ dự án duyệt, 2026-12-25).** Một worker bị confine
+không đọc được kho login CLI nào của máy; nó chỉ giữ bản chép của đúng login được cấp. Áp cho worker và head bị
+confine. Đo cùng ngày: các kho login vẫn đọc được trong sandbox, vì bản port sang Rust không còn điền các fact của
+máy vào input của resolver (mặc định đó nằm ở resolver Node cũ): driver bwrap không gửi `loginStores`,
+`confinementRoots`, `xdgRuntimeDir`, `claudeSocketBase`, `xdgConfigHome`, `herdrSocketPath`, nên các mask
+`{loginStore}`, `{confinementRoot}`, `{runtimeDir}` không tồn tại ở launch thật, trong khi probe
+`machine-private-hidden` truyền thẳng các field đó nên vẫn xanh. Nay driver (`machine_facts`,
+`driver/bwrap.rs`) điền chúng cho mọi launch; proof sở hữu đi từ env qua driver tới bwrap thật
+(`a_launch_masks_every_login_store_of_the_machine_and_keeps_only_its_leased_copy`). Cùng đợt, ngoài inventory và
+home mặc định, `{loginStore}` gồm các thư mục kho theo account khai bằng dữ liệu trong `accounts/login_homes.rs`
+(`ACCOUNT_STORE_PARENTS`: `~/.pi/accounts`, `~/.omp/profiles`, `~/.agy-homes`; `ACCOUNT_STORE_PREFIXES`:
+`~/.codex-*`, `~/.claude-*`), kể cả store không còn config nào nêu tên. Thư mục không tồn tại thì bỏ qua.
+Giới hạn còn lại: file đơn lẻ (`~/.claude.json`), `~/.ssh`, `~/.config/gh`, và store nằm ngoài các chỗ kể trên mà
+config không khai.
+
 **Đo trước khi đổi (2026-10-24, bwrap thật, socket giả đang listen trong runtime dir và home giả,
 không đụng socket thật của chủ máy).** Trước thay đổi, dưới cả hai built-in policy, blind hay
 không, launch direct hay terminal, worker `connect()` được tới `systemd/private`, `bus`,
