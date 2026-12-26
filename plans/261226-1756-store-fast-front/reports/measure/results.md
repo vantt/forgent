@@ -127,3 +127,67 @@ not. This does not decide the pass.
 - The kept-state read has no lock, catch-up or git check in front of it.
 - Not measured: an idle host, power loss, macOS, Windows, the real schema, other file systems, a conversion with writers
   running against it.
+
+## Criterion 16: a first-come-first-served queue (2026-12-26/27)
+
+The same workload (8 processes, 150 events each) three ways, in 10 interleaved rounds that start with a different variant
+each time: (a) today's `fgos-holder-lock` queue lock, (b) bare, (c) a fair queue (`src/fair.rs`). Release build, ext4 on
+NVMe, 24 cores, load 16 to 43. All 30 runs hold all 1200 events. Each copy of the database is synced before its run.
+
+```bash
+CARGO_TARGET_DIR=<target> cargo run --release --manifest-path plans/261226-1756-store-fast-front/reports/measure/Cargo.toml -- queue 10
+CARGO_TARGET_DIR=<target> cargo run --release --manifest-path plans/261226-1756-store-fast-front/reports/measure/Cargo.toml -- queue-kills
+```
+
+**The fair queue.** Neither `flock(2)` (Linux man page), the macOS `flock` man page nor Linux `fs/locks.c` promises which
+waiter gets a lock next (`locks.c` says the documentation does not require wake-up in blocking order). So the order does
+not come from the kernel: each writer takes a numbered ticket file and locks it; it then waits for the lock of the next
+lower ticket, so every lock has one waiter. A short guard lock covers taking the number. The kernel drops the locks of a
+killed process; its successor removes the left ticket and goes on to the next lower one.
+
+"Wait" is from asking to holding SQLite's write lock (queue and `BEGIN IMMEDIATE`). "In tx" is from there through commit.
+All times in ms.
+
+| Variant | Wait max | Wait p99 | Waits >= 1 s | In tx p99 / max | Commit max | Whole write max / p99 | Run total, median / max | Most writes overtaking one |
+|---|---|---|---|---|---|---|---|---|
+| (a) today's queue lock | 8452 | 1193 | 131 of 12000 | 15.9 / 106 | 106 | 8460 / 1201 | 9920 / 10742 | 1050 |
+| (b) bare | 9739 | 8 | 84 of 12000 | 26.1 / 54 | 54 | 9747 / 41 | 10290 / 11209 | 1049 |
+| (c) fair queue | 391 | 80 | 0 of 12000 | 15.9 / 334 | 333 | 400 / 89 | 10132 / 11190 | 7 |
+
+- **(c) keeps every wait under 1 s** in all 10 rounds: 73 to 94 ms in 8 rounds, 205 and 391 ms in the other two.
+- **Its tail is other writers' commits.** A wait is the up to 7 writes ahead. Of the 391 ms, 390 were commits (one commit
+  took 333 ms: the disk or the host, not the queue); of the 205 ms, 200; of the usual 85 ms, about 80. Time with nobody
+  holding the write lock was 1 to 4 ms.
+- **The long waits of (a) and (b) are unfairness, not slow writes.** Their longest wait in each round is 5.5 to 9.7 s with
+  no commit over 106 ms, and 600 to 1050 other writes passed the waiting one.
+- **No throughput cost is visible**: median run 10.1 s against 9.9 and 10.3 s.
+- The 7 "overtaking" writes of (c) are arrivals that passed each other at the guard lock, before they had a number. The
+  guard is held for one directory listing and one file creation, but it is itself an unordered lock.
+- The split of a wait into parts is approximate: a commit is stamped after it returns, so under load two writes' intervals
+  can overlap (in some bare rows the commits add up to more than the wait).
+
+| Round | (a) max wait | (b) max wait | (c) max wait | (c) commit max |
+|---|---|---|---|---|
+|  1 | 8156 | 7440 | 88 | 25 |
+|  2 | 8069 | 9043 | 84 | 23 |
+|  3 | 6023 | 8435 | 391 | 333 |
+|  4 | 7871 | 8836 | 86 | 23 |
+|  5 | 8303 | 8665 | 94 | 25 |
+|  6 | 8452 | 9739 | 78 | 24 |
+|  7 | 5490 | 8449 | 73 | 24 |
+|  8 | 8266 | 8837 | 83 | 25 |
+|  9 | 7087 | 8637 | 74 | 24 |
+| 10 | 5786 | 7554 | 205 | 48 |
+
+**Kill run** (`queue-kills`, every check passed). With a holder and three waiters: killing the middle waiter let nobody in
+while the holder held; killing the holder then let the first and third in, in order, within 20 ms including the first one's
+20 ms turn. A killed holder with a killed last waiter, and a killed guard holder, did not stop later arrivals. Then 1000
+kills at random moments among 8 writers taking turns: 10,778 turns, 0 overlaps (checked by a second lock inside the turn),
+0 turns out of arrival order, longest gap between turns 6 ms.
+
+**Not measured.** An idle host; macOS or Windows (the design asks `flock` only for mutual exclusion and release on death,
+but it was not run there); more than 8 writers (about 12 ms a write here, so by arithmetic near 80 queued writers reach
+1 s); a wait with a deadline; a stopped, not killed, process (it holds up everyone behind it, also when it is only
+waiting); writers that skip the queue; network file systems; power loss; the real schema.
+
+The measure project follows the rename of the event store crate to `fgos-store`, without which it no longer built.

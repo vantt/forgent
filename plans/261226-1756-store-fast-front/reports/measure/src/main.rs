@@ -3,7 +3,10 @@
 //! only fetched from.
 
 mod db;
+mod fair;
+mod kill_queue;
 mod processes;
+mod queue;
 mod reads;
 mod scratch;
 mod today;
@@ -62,6 +65,10 @@ fn main() -> Res<()> {
         Some("crash-writer") => processes::crash_writer(rest),
         Some("ro-probe") => processes::ro_probe(rest),
         Some("again") => again(),
+        Some("queue") => queue::measure(rest),
+        Some("queue-writer") => queue::writer(rest),
+        Some("queue-kills") => kill_queue::run(),
+        Some("queue-member") => kill_queue::member(rest),
         None => run(),
         Some(other) => Err(format!("unknown argument {other}").into()),
     }
