@@ -1237,6 +1237,7 @@ dependencies = [
  "fgos-work-item",
  "fgos-write-scope",
  "fgos-yaml-doc",
+ "jsonschema",
  "serde",
  "serde_json",
  "sha2",

@@ -1,0 +1,501 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "board.v1.json",
+  "title": "Allocation board",
+  "description": "One view of every open item in one order, with its phase, its machine and what it waits for; a view, never a second store. A gateway serves it as it is. One answer says how many rows it left out and how to get them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "takenAt",
+    "machine",
+    "seat",
+    "rows",
+    "phases",
+    "machines",
+    "projects",
+    "holds",
+    "leftOut"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "takenAt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "machine": {
+      "type": "string",
+      "minLength": 1
+    },
+    "seat": {
+      "$ref": "#/$defs/seat"
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order",
+          "item",
+          "domain",
+          "status"
+        ],
+        "properties": {
+          "order": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "item": {
+            "type": "string",
+            "minLength": 1
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "open",
+              "next",
+              "running",
+              "paused",
+              "done",
+              "failed"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "workflow": {
+            "type": "string",
+            "minLength": 1
+          },
+          "artifact": {
+            "type": "string",
+            "minLength": 1
+          },
+          "machine": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rule": {
+            "type": "string"
+          },
+          "pin": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hint": {
+            "type": "string",
+            "minLength": 1
+          },
+          "waiting": {
+            "enum": [
+              "item",
+              "person",
+              "heavy-step",
+              "time",
+              "room"
+            ]
+          },
+          "waitsFor": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "item",
+                "condition"
+              ],
+              "properties": {
+                "item": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "condition": {
+                  "enum": [
+                    "on-main",
+                    "released"
+                  ]
+                }
+              }
+            }
+          },
+          "heldBy": {
+            "type": "string"
+          },
+          "failReason": {
+            "enum": [
+              "error",
+              "machine-lost",
+              "cancelled"
+            ]
+          },
+          "since": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "phases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "running",
+          "queued"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "minLength": 1
+          },
+          "running": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "queued": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "machines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "fresh",
+          "ageSecs"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fresh": {
+            "type": "boolean"
+          },
+          "ageSecs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rooms": {
+            "$ref": "#/$defs/rooms"
+          },
+          "ledgerAgeSecs": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "readable"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "readable": {
+            "type": "boolean"
+          },
+          "working": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "waiting": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "holds": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/hold"
+      }
+    },
+    "leftOut": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "more": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "scope": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "all",
+                "needs-person"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "domain",
+                "workflow",
+                "goal",
+                "item",
+                "machine"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "hold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hold",
+        "scope",
+        "level",
+        "reason"
+      ],
+      "properties": {
+        "hold": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "level": {
+          "enum": [
+            "no-new",
+            "pause"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        }
+      }
+    },
+    "rooms": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "lead",
+          "fast-lead",
+          "planner",
+          "worker",
+          "session"
+        ]
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "seat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "epoch"
+      ],
+      "properties": {
+        "epoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "holder": {
+          "type": "string",
+          "minLength": 1
+        },
+        "succeededAt": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "v": 1,
+      "takenAt": 1798279200,
+      "machine": "m-a",
+      "seat": {
+        "holder": "m-a",
+        "epoch": 1
+      },
+      "rows": [
+        {
+          "order": 1,
+          "item": "p-1",
+          "domain": "sample",
+          "status": "running",
+          "workflow": "case/first",
+          "artifact": "p-1",
+          "machine": "m-b",
+          "rule": "pin",
+          "since": 1798279000
+        }
+      ],
+      "phases": [
+        {
+          "workflow": "case/first",
+          "running": 1,
+          "queued": 0
+        }
+      ],
+      "machines": [
+        {
+          "id": "m-a",
+          "fresh": true,
+          "ageSecs": 12
+        }
+      ],
+      "projects": [
+        {
+          "id": "here",
+          "readable": true,
+          "working": 1,
+          "waiting": 0
+        }
+      ],
+      "holds": [],
+      "leftOut": 0
+    }
+  ],
+  "x-invalidExamples": [
+    {
+      "v": 1,
+      "takenAt": 1798279200,
+      "machine": "m-a",
+      "seat": {
+        "holder": "m-a",
+        "epoch": 1
+      },
+      "rows": [
+        {
+          "order": 1,
+          "item": "p-1",
+          "domain": "sample",
+          "status": "waiting"
+        }
+      ],
+      "phases": [
+        {
+          "workflow": "case/first",
+          "running": 1,
+          "queued": 0
+        }
+      ],
+      "machines": [
+        {
+          "id": "m-a",
+          "fresh": true,
+          "ageSecs": 12
+        }
+      ],
+      "projects": [
+        {
+          "id": "here",
+          "readable": true,
+          "working": 1,
+          "waiting": 0
+        }
+      ],
+      "holds": [],
+      "leftOut": 0
+    },
+    {
+      "v": 1,
+      "takenAt": 1798279200,
+      "machine": "m-a",
+      "seat": {
+        "holder": "m-a",
+        "epoch": 1
+      },
+      "rows": [
+        {
+          "order": 1,
+          "item": "p-1",
+          "domain": "sample",
+          "status": "running",
+          "workflow": "case/first",
+          "artifact": "p-1",
+          "machine": "m-b",
+          "rule": "pin",
+          "since": 1798279000
+        }
+      ],
+      "phases": [
+        {
+          "workflow": "case/first",
+          "running": 1,
+          "queued": 0
+        }
+      ],
+      "machines": [
+        {
+          "id": "m-a",
+          "fresh": true,
+          "ageSecs": 12
+        }
+      ],
+      "projects": [
+        {
+          "id": "here",
+          "readable": true,
+          "working": 1,
+          "waiting": 0
+        }
+      ],
+      "holds": []
+    }
+  ]
+}
