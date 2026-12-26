@@ -16,7 +16,7 @@ Chưa bàn giao. Khối cũ rút ở vòng 14 vì owner đổi sứ mệnh; vi�
 ## 1. Trạng thái hiện tại
 
 Vòng 14 (2026-12-26): owner đổi sứ mệnh Event Store (§2): cơ sở dữ liệu của hệ đang chạy, đồng bộ nhanh liên tục giữa các máy, git chỉ giữ bền cho những sổ được chọn và bị dùng ít nhất có thể.
-Hướng mới ở §3, "Theo sứ mệnh mới". §6 viết cho sứ mệnh cũ: phần 1-4 còn dùng, phần 5 và các tiêu chí phải viết lại. Câu đang hỏi owner: sổ nào lên git (Q5).
+Hướng mới ở §3, "Theo sứ mệnh mới". §6 viết cho sứ mệnh cũ: phần 1-4 còn dùng, phần 5 và các tiêu chí phải viết lại. Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Bước tiếp: viết lại §6.
 
 ## 2. Mục tiêu & đề bài
 
@@ -38,15 +38,14 @@ máy trong cluster, nhanh vừa đủ, lưu trữ bền (có chọn sổ) trên 
 | Máy vừa bật lại | lấy phần lỡ từ git | hỏi thẳng máy khác phần còn thiếu theo số thứ tự |
 | Git | sự thật của mọi sổ | bản bền của sổ được chọn, đẩy theo lô |
 
-Đề xuất ba mức (Q5), đếm trên 62.645 sự kiện của fg-server2:
+Hai mức (Q5, sau vòng 15), đếm trên 62.645 sự kiện của fg-server2:
 
 | Mức | Sổ | Vì sao |
 |---|---|---|
 | Mọi máy và git | việc, câu hỏi, cổng duyệt, quyết định, lựa chọn của model, điểm kiến trúc, khoá và sổ máy | mất thì không dựng lại được; khoá và sổ máy còn cần để nối cầu lần đầu |
-| Mọi máy, không git | mục giám sát báo và xử lý, phiên agent mở và đóng, thư, kết quả kiểm xanh | cần chung để điều phối, hết giá trị sau vài ngày |
-| Chỉ tại máy | nhật ký việc keeper đã làm | cần kiểm ai đang đọc trước khi chốt |
+| Mọi máy, không git | mục giám sát báo và xử lý, nhật ký việc keeper đã làm, phiên agent mở và đóng, thư, kết quả kiểm xanh | cần chung để điều phối, hết giá trị sau vài ngày |
 
-- Hai mức dưới chiếm khoảng 81% số sự kiện (50.695), nên git bớt chừng đó sự kiện mới; số lần đẩy giảm bao nhiêu tuỳ nhịp gom lô.
+- Mức không lên git chiếm khoảng 81% số sự kiện (50.695), nên git bớt chừng đó sự kiện mới; số lần đẩy giảm bao nhiêu tuỳ nhịp gom lô.
 - Bền hơn nay khi có từ hai máy bật: bản sao sang máy kia trong vài giây, thay vì chờ lần đẩy git.
 - Đổi lại: sổ không lên git mất nếu mọi máy giữ nó cùng hỏng; cầu đứt thì hai máy không thấy phần đó của nhau tới khi nối lại; một máy chạy một mình không có bản sao.
 - Sổ không lên git thì dọn được: phần đã xong và quá hạn xoá khỏi máy, không vướng lịch sử git.
@@ -188,7 +187,7 @@ Bốn phần, viết đầy đủ ở §6. Vòng 8 thêm phần đầu tiên, "g
 |---|---|---|
 | Q1 | Hướng: hoàn thiện Event Store làm lớp nhanh (đề xuất), hay dựng thêm sổ giành việc giữa các máy ngay bây giờ? | đã rút (`q-kkog6ptzre`): sổ là đề xuất của shaper, không phải yêu cầu của owner. Làm việc theo hướng Event Store, chưa chốt |
 | Q2 | Ba tầng có nhanh thật không? | cố vấn: không đáng làm lúc này, xem "Ý kiến cố vấn" |
-| Q5 | Sổ nào lên git, sổ nào chỉ đồng bộ giữa các máy, sổ nào ở tại máy? | đang hỏi trong chat (vòng 14); đề xuất ở "Theo sứ mệnh mới" |
+| Q5 | Sổ nào lên git, sổ nào chỉ đồng bộ giữa các máy, sổ nào ở tại máy? | owner sửa một dòng ở vòng 15 (nhật ký keeper: mọi máy, không git), không phản đối phần còn lại; xác nhận trong câu duyệt cuối. Bảng ở "Theo sứ mệnh mới" |
 | Q3 | "Không mất": đề xuất giữ như nay. Trả lời khi đã ghi chắc xuống đĩa của máy này; sống qua tiến trình chết và máy tắt đột ngột; **không** sống qua hỏng ổ đĩa trước lần đẩy kế tiếp lên origin. Bắt chờ máy thứ hai giữ bản sao thì mỗi lần ghi thêm ít nhất một lượt mạng | giả định, chờ owner xác nhận khi duyệt thiết kế |
 
 ### Ý kiến cố vấn về ba tầng (vòng 1)
@@ -269,6 +268,8 @@ lần đổi.
 - 2026-12-26 (vòng 12) — Owner hỏi đang bàn Event Store hay sổ điều phối, rồi yêu cầu liệt kê bản chất thiết kế. Shaper: đề tài là Event Store; đọc lại spec và nêu mười điểm.
 - 2026-12-26 (vòng 13) — Owner: "event store đang được dùng để lưu những gì". Shaper đếm: 62.645 sự kiện, sáu sổ con, giám sát 69%; đề xuất cho giám sát sổ riêng.
 - 2026-12-26 (vòng 14) — Owner: "ok tốt", rồi đổi sứ mệnh (nguyên văn ở §2). Shaper viết hướng mới ở §3 và hỏi Q5.
+- 2026-12-26 (vòng 15) — Owner: "nhật ký keeper anh nghĩ cũng mọi máy và không git." Shaper đồng ý: bỏ được mức "chỉ tại máy", còn một đường đồng bộ chung cho mọi sổ; thêm khoảng 13% số sự kiện
+  (8.177) đi qua cầu. Các dòng khác của bảng owner không sửa; tạm coi là theo phương án A, thư không lên git.
 
 ## 6. Thiết kế đã chốt {#design}
 
