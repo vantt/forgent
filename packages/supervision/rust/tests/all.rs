@@ -19,6 +19,9 @@ mod keeper;
 #[path = "machine_level.rs"]
 mod machine_level;
 
+#[path = "support/memory_clone.rs"]
+mod memory_clone;
+
 #[path = "moot.rs"]
 mod moot;
 
