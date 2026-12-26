@@ -28,10 +28,13 @@ changes.
 
 1. [core] A report `reports/land-slot-hold.md` in this directory, on `main`, names one branch land that touched Rust
    files: its commit, its `slotHeldMs`, its `outsideSteps` and `tailSteps`, and the release that ran it with the commit
-   that release was built from (D1, D4). It is the land `measure-land-slot.py` judges when the lead runs it.
-2. [core] The report says whether that land names transaction steps only, as D2 defines it.
+   that release was built from (D1, D4). It is the land `measure-land-slot.py`
+   judges when the lead runs it.
+2. [core] That land names transaction steps only, as D2 defines it. If it does not, the row's Done when is not met: the
+   plan is not set done and the row stays open.
 3. [core] The report says "AC1-live met" only when `slotHeldMs` is under 10,000 and criterion 2 holds, otherwise
-   "AC1-live not met" (D3). It also gives the script's `all:` line, so one fast land does not hide slower ones.
+   "AC1-live not met" (D3). It also gives the script's `with a ticket:` and `every land:` lines, so one fast
+   land does not hide slower ones.
 
 ## Non-goals
 
@@ -46,8 +49,10 @@ Every land a head session asks for leaves its complete `--json` answer in a tick
 release binary that ran the land. So the measurement exists already: a script in this directory reads the tickets, and
 the lead runs it and writes the report.
 
-**Which land is judged is fixed here, before the run:** the newest Rust-touching branch land whose release was built
-from a commit that contains `8381f776ab`, the commit that changed the land. Nobody picks a land by its number.
+**Which land is judged is fixed here, before the run:** of the Rust-touching branch lands that left a ticket, the
+newest whose release manifest names a source commit that contains `8381f776ab`, the commit that changed the land. Nobody
+picks a land by its number. A land made outside a head session leaves no ticket, so its step names are unknown and D1
+rules it out; its hold still counts in the `every land:` line, which reads the attempt records.
 
 Rejected: waiting for the next Rust land and catching its output, because it waits on another plan for data that is
 already kept. Rejected: the `fgos.land.attempt` records that the discussion's verify command greps, because they hold no
@@ -60,7 +65,7 @@ this one only removes the temporary checkout after the push, and AC1's own proof
 
 | Component | Risk | Proof |
 |---|---|---|
-| reading the tickets | low, read only | the script ran in a planner's sandbox, see Facts |
+| reading the tickets and records | low, read only | the script ran in a planner's sandbox, see Facts |
 
 impact-analysis: not needed, no symbol changes.
 
@@ -99,13 +104,28 @@ None yet; the approval question follows the reality check.
 
 ## Reality check
 
-Pending.
+Reader: a fresh agent started for this check, which did not write the plan and wrote no file.
+Worst case: a slow land is the newest one when the lead runs the script (23 of 41 took 10 s or more, the slowest 56.6 s);
+the report then says not met and the row still closes. The other way round, "met" rests on one land of 7.8 s while most
+lands missed the bar; the two spread lines show that.
+Not checked: reading the tickets and release manifests from a lead's own sandbox (it works in a planner's); that the
+judged release was the activated one at that moment, beyond the ticket naming its binary; a command run inside the hold,
+which would show only as time (AC1's own test covers it); the closing gate and the row's automatic close.
+
+| finding | disposition |
+|---|---|
+| Facts gave a false reason for the 17 lands that cannot be judged: their releases are on the machine, but the manifests record no source commit | accepted: Facts and the script's comment corrected |
+| The rule did not say it sees only lands with a ticket; the newer `912cb2c710` has none | accepted: said in Approach and Facts |
+| The spread covered 22 of 41 lands | accepted: the script also counts every land from the attempt records, and gives the reader's numbers |
+| Criterion 2 let the row close with a non-transaction step named | accepted: the plan is then not done and the row stays open |
+| The Verify command passed with lines missing, and a later run may judge another land | accepted: it checks each line in the report, which holds the saved output |
+| The lead opened a backlog row itself; the standing rule has it ask the secretary | accepted: phase step 5 mails the secretary |
 
 ## Risks and rollback
 
 - The newest land when the lead runs the script may take 10 seconds or more. The report then says not met, the row still
-  closes because its Done when asks for the measurement, and the lead opens a backlog row for the slow land.
-- Tickets are untracked files on fg-server2. If they are gone, the script finds no land and the phase says what to do.
+  closes because its Done when asks for the measurement, and the lead asks the secretary for a backlog row about the slow land.
+- Tickets are untracked files of one machine. Where there are none, the script finds no land and the phase says what to do.
 - Rollback: `git revert` of the report's land commit.
 
 ## Facts
@@ -114,8 +134,14 @@ Checked on fg-server2 on 2026-12-26 with `measure-land-slot.py`:
 
 - The land judged now is `ba500e780b` (2026-12-25 21:08 UTC, 11 Rust files): slot held 7,839 ms, transaction steps only,
   release `sha256:e0fd26a10878…` built from `319ef3812c`. AC1-live would be met.
-- Since the change was activated on 2026-12-16 the tickets hold 22 such lands. 9 were under 10 seconds; the shortest was
-  7.7 s, the median 10.5 s, the longest 56.6 s. All 22 name transaction steps only.
-- Only the newest 5 can be judged: the releases of the other 17 are no longer on the machine, so what they were built
-  from cannot be proven. They count in the spread only.
-- Lands made outside a head session leave no ticket and are not in these numbers.
+- Since the change was activated on 2026-12-16:
+
+  | Rust-touching branch lands | count | under 10 s | shortest | median | longest |
+  |---|---|---|---|---|---|
+  | with a ticket | 22 | 9 | 7.7 s | 10.5 s | 56.6 s |
+  | every land, from the attempt records | 41 | 18 | 7.0 s | 10.2 s | 56.6 s |
+
+- All 22 with a ticket name transaction steps only.
+- Only the newest 5 of the 22 can be judged. The release manifests of the other 17 do not record the commit they were
+  built from; recording it began with `392be40674` on 2026-12-25.
+- The newest land of all, `912cb2c710` (2026-12-26 04:42 UTC, 67 Rust files, 9,208 ms), has no ticket.

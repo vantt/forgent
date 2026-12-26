@@ -1,13 +1,15 @@
 """Read the slot time of every Rust-touching branch land from the answers the land tickets keep.
 
 Usage: python3 measure-land-slot.py <main checkout>
-Judges one land: the newest whose release provably carries the transaction-only land. Reads only.
+Judges one land: the newest with a ticket whose release provably carries the transaction-only land. Then counts every
+Rust-touching branch land, with or without a ticket, from the `fgos.land.attempt` records. Reads only.
 """
 
 import json
 import pathlib
 import subprocess
 import sys
+from datetime import datetime
 
 root = pathlib.Path(sys.argv[1])
 CHANGE = "8381f776ab"  # made the land a trunk transaction only
@@ -18,7 +20,7 @@ TAIL = {"release-candidate", "remove-worktree", "delete-branch", "journal-scan",
 
 
 def source_revision(ticket):
-    """The commit the landing release was built from, None when that release is gone from this machine."""
+    """The commit the landing release was built from, None when its manifest does not record one."""
     manifest = pathlib.Path(ticket["hostBin"]).parent.parent / "manifest.json"
     try:
         return json.loads(manifest.read_text())["sourceRevision"]
@@ -29,6 +31,52 @@ def source_revision(ticket):
 def carries_change(revision):
     call = ["git", "-C", str(root), "merge-base", "--is-ancestor", CHANGE, revision]
     return subprocess.run(call, capture_output=True).returncode == 0
+
+
+def spread(held):
+    held = sorted(held)
+    middle = (held[(len(held) - 1) // 2] + held[len(held) // 2]) / 2
+    return (f"{len(held)} lands, {sum(h < BAR_MS for h in held)} under 10 s, "
+            f"min {held[0]}, median {middle:.0f}, max {held[-1]} ms")
+
+
+def seconds(instant):
+    return datetime.fromisoformat(instant.replace("Z", "+00:00")).timestamp()
+
+
+def every_rust_hold():
+    """The hold of each landed branch that touched Rust: a record names no commit, so the commit is the one
+    made while the attempt ran whose subject is `land <branch>`."""
+    log = subprocess.run(["git", "-C", str(root), "log", "--format=%H %ct %s", "origin/main",
+                          f"--since={CHANGE_ACTIVE}Z"], capture_output=True, text=True, check=True).stdout
+    commits = [(sha, int(at), subject) for sha, at, subject in (line.split(" ", 2) for line in log.splitlines())]
+    records = {}
+    for path in (root / ".fgos/observe/records").glob("*.jsonl"):
+        for line in path.read_text(errors="replace").splitlines():
+            if '"fgos.land.attempt"' not in line:
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if record.get("kind") == "fgos.land.attempt" and record["ts"] >= CHANGE_ACTIVE:
+                records[record["id"]] = record
+    held, unmatched = [], 0
+    for record in records.values():
+        hold = record["measures"].get("fgos.land.slot_held")
+        if record["subject"]["id"] == "paths" or hold is None or not record["attrs"]["fgos.land.outcome"].startswith("landed"):
+            continue
+        start, end = int(seconds(record["ts"])), seconds(record["endTs"])
+        subject = "land " + record["subject"]["id"]
+        during = [sha for sha, at, name in commits if start <= at <= end and name == subject]
+        if len(during) != 1:
+            unmatched += 1
+            continue
+        names = subprocess.run(["git", "-C", str(root), "diff", "--name-only", during[0] + "^1", during[0]],
+                               capture_output=True, text=True, check=True).stdout.splitlines()
+        if any(name.endswith(".rs") for name in names):
+            held.append(hold)
+    return held, unmatched
 
 
 lands = []
@@ -69,10 +117,10 @@ for land in lands:
     print(land["startedAt"], land["mainSha"][:10], land["slotHeldMs"], land["rustFiles"],
           land["transactionStepsOnly"], land["proven"])
 if lands:
-    held = sorted(land["slotHeldMs"] for land in lands)
-    middle = (held[(len(held) - 1) // 2] + held[len(held) // 2]) / 2
-    print(f"all: {len(held)} lands, {sum(h < BAR_MS for h in held)} under 10 s, "
-          f"min {held[0]}, median {middle:.0f}, max {held[-1]} ms")
+    print("with a ticket:", spread(land["slotHeldMs"] for land in lands))
+every, unmatched = every_rust_hold()
+if every:
+    print("every land:", spread(every), f"({unmatched} branch lands left out: no single commit matched)")
 judged = [land for land in lands if land["proven"]]
 if not judged:
     sys.exit("no land to judge: no ticket whose release provably carries the change")
