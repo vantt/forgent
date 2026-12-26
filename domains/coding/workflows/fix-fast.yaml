@@ -1,0 +1,62 @@
+# domains/coding/workflows/fix-fast.yaml: a small job the owner need not see before it is done: it can be reverted and
+# changes nothing that is the owner's to decide. The route table sends a ready `lane: fast` plan here. The lead does
+# the work itself on the plan branch, another model reviews it once, the pre-land verification runs, then it lands. No
+# worker, no coordination case, no separate plan check, no phase branch. The head's rigor is the one its own operation
+# (role `lead`) declares. The model follows the kind of work, never `rigor`: `review-item` asks for the project's
+# code review capability, so its pool picks the reviewer; the lead's own model is its persona's.
+
+id: coding/fix-fast
+title: Do one small revertible job, have it reviewed once, and land it
+
+input: { artifact: plan, status: ready, stage: execute }
+output:
+  - { artifact: plan, status: done }
+  - { items: discoveredFrom }
+runner: { kind: role, ref: lead }
+
+steps:
+  - id: executing
+    title: Executing
+    phase: execute
+    skill: fgos-coding-delivering
+    operations:
+      - id: implement-item
+        primary: true
+        taskSpec: implement-item
+        role: lead
+        skills: [fgos-coding-implement]
+        policy:
+          rigor: low
+      - id: review-item
+        taskSpec: review-item
+        role: reviewer
+        reason: review
+        skills: [fgos-quality-check]
+        policy:
+          rigor: high
+
+kind: guide
+purpose: Take one small backlog row to a landed change with one independent review, without a worker or a case.
+milestones:
+  - { id: request-received, subject: the ready plan and its row, evidence: intake record, acceptedBy: runner }
+  - { id: change-written, subject: the commits on the plan branch, evidence: the lead's saved commits, acceptedBy: runner }
+  - { id: reviewed, subject: the plan branch diff, evidence: "review verdict from a model other than the lead's, with whether the job is still fast", acceptedBy: reviewer }
+  - { id: verified, subject: the plan branch tree, evidence: verify receipt on that tree, acceptedBy: harness }
+  - { id: merged, subject: the merged commit, evidence: the land door's commit, acceptedBy: approve door }
+activities:
+  - { id: implement-item, operation: executing/implement-item, entry: [request-received], produces: [change-written], effects: writes, proof: none }
+  - { id: review-item, operation: executing/review-item, entry: [change-written], produces: [reviewed], effects: none, proof: review-verdict, unit: { pattern: solo, capability: "code:review" } }
+  - { id: verify, operation: none, entry: [reviewed], produces: [verified], effects: none, verify: fgos coding verify }
+  - { id: land, operation: none, entry: [verified], produces: [merged], effects: writes }
+decisions:
+  - at: request-received
+    should: implement-item
+    reason: the row is small and reversible, so the lead does it itself
+  - at: change-written
+    should: review-item
+    reason: nobody else has seen the change, so a model other than the lead's reads it before it lands, and says whether it is still a fast job
+must:
+  - { id: review-cites-diff-and-verify, guard: verify-receipt, subject: reviewed, reason: a verdict that names no diff and no verify result is not a receipt (RUL-WF-43) }
+  - { id: tree-receipt, guard: verify-receipt, subject: verified, reason: the lead's own word that tests passed is not a receipt }
+  - { id: merge-at-approve-door, guard: 'platform:approve-door', subject: merged, reason: the land door is the only way onto the target }
+closure: [merged]

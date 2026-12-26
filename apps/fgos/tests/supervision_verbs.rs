@@ -1567,6 +1567,70 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
     );
 }
 
+// The one wiring proof of what a lead's cage opens: the confined head really started, its stand-in agent trying each
+// write from inside the sandbox.
+#[test]
+fn a_started_lead_writes_and_saves_its_plan_worktree_and_nothing_else() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_started_lead_writes_and_saves_its_plan_worktree_and_nothing_else: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("lead-cage", WATCHER_CONFIG);
+    let _heads = scene.serve_heads();
+    let project = scene.project();
+    git(&project, &["add", "-f", "fgos"]);
+    git(&project, &["commit", "-q", "-m", "agents"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let probe = r#"#!/bin/sh
+tree=$(echo "$PWD"-worktrees/*-plan)
+log="$tree/probe.log"
+say() { if ( echo x > "$2" ) 2>/dev/null; then echo "$1=written"; else echo "$1=refused"; fi >> "$log"; }
+say tree "$tree/probe.txt"
+say main "$PWD/probe.txt"
+say gitfile "$tree/.git"
+say fgos "$tree/.fgos/probe.txt"
+echo "target=$CARGO_TARGET_DIR" >> "$log"
+cd "$tree" && "$FGOS_HOST_BIN" session save probe.txt --message "probe: save" >> "$log" 2>&1
+echo "save=$?" >> "$log"
+exec sleep 300
+"#;
+    let bin = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(scene.root.file_name().expect("scene root has a name"))
+        .join("bin/claude");
+    fgos_process::test_support::install_script(&bin, probe.as_bytes());
+    let name = format!("demo-{PLAN}");
+    let started = scene.data(&["session", "start", "lead", "--name", &name, "--json"]);
+    let tree = scene.root.join(format!("project-worktrees/{PLAN}-plan"));
+    let log = tree.join("probe.log");
+    for _ in 0..600 {
+        if fs::read_to_string(&log).is_ok_and(|text| text.contains("save=")) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let seen = fs::read_to_string(&log).unwrap_or_else(|e| panic!("{e}: {started}"));
+    // The scene lies under /tmp, which the cage replaces with its own: a write to the main checkout can land in that
+    // private copy, so the host's file is what is judged.
+    assert!(
+        !project.join("probe.txt").exists(),
+        "the main checkout was written: {seen}"
+    );
+    for line in [
+        "tree=written",
+        "gitfile=refused",
+        "fgos=refused",
+        "seat/cargo-target",
+        "save=0",
+    ] {
+        assert!(seen.contains(line), "{line}: {seen}");
+    }
+    assert_eq!(
+        git(&tree, &["log", "-1", "--format=%s"]).trim(),
+        "probe: save",
+        "{seen}"
+    );
+}
+
 // The rules are the supervision crate's and the coding pack's; this proves the wiring: intake refuses a row that
 // needs a live head, or whose named files the pack's smallness rule refuses, by name before any plan is written or
 // any lead is started (rows p-eo4ez32zuz, p-k3mcmjeobn).

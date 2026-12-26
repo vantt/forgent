@@ -260,6 +260,19 @@ pub fn persona_pin(
     )
 }
 
+/// The `rigor` the definition of `name` names for a run with no workflow, when it resolves and names one.
+pub fn persona_rigor(name: &str, project: &Path, install: &Path) -> Option<String> {
+    let Ok(Lookup::Found(found)) = resolve_agent_definition(name, project, install, None) else {
+        return None;
+    };
+    let read = fgos_execution::agents::read_definition(
+        found["text"].as_str()?.as_bytes(),
+        found["source"].as_str()?,
+    );
+    let rigor = read.data?.into_iter().find(|(key, _)| key == "rigor")?.1;
+    rigor.to_json().as_str().map(str::to_owned)
+}
+
 /// Whether `name` resolves to an agent definition for a run with no workflow (`fgos run --persona`); the refusal
 /// sentence when it does not (`AgentNotFoundError`'s, or the definition's own problem).
 pub fn check_agent_definition(name: &str, project: &Path, install: &Path) -> Result<(), String> {

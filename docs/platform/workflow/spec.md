@@ -798,8 +798,10 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
   commit land ([land/spec.md](../land/spec.md)).
 - **Lead tự sửa việc nhỏ:** tối đa 20 dòng đổi trong một file, trong footprint của plan; vẫn qua test và review của
   model khác, không tự review (`core/agents/lead.yaml`, can_decide). Thay luật "lead không bao giờ sửa file của phase".
-  **Giới hạn:** head lead bị giam chỉ ghi được thư mục plan (PS-24, supervision spec) nên vẫn giao worker; quyền này
-  không được nới ở đây.
+  **Sửa 2026-12-25 (owner):** head lead ghi được nhánh ghép của chính plan mình (PS-24 đã sửa, supervision spec), nên
+  sửa nhỏ do lead tự làm ở đó; giới hạn 20 dòng, một file giữ cho đường thường. Việc `lane: fast` chạy theo workflow
+  `coding/fix-fast`: lead làm, model khác review một lượt, kiểm, land; không worker, không case. `rigor` của head lấy
+  từ thao tác mang vai của head trong workflow, không có thì từ persona.
 
 ### Unit check là config của dự án, persona là của activity (plan `261225-0948-coding-deliver-uses-the-design`, 2026-12-25)
 

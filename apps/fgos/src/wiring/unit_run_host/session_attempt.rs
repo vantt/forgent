@@ -173,13 +173,20 @@ impl SessionRequest {
             Some(Value::String(drafts)) => Some(drafts.clone()),
             Some(_) => return Err("grant.transcripts must be a string".into()),
         };
-        // The grant is the cage size (writes, mailbox, peers, transcripts); what the persona may ask is the
+        let worktree = match grant.get("worktree") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(path)) => Some(path.clone()),
+            Some(_) => return Err("grant.worktree must be a string".into()),
+        };
+        // The grant is the cage size (writes, mailbox, peers, transcripts, worktree, buildTarget); what the persona may ask is the
         // permission table's.
         let grant = HeadGrant {
             writes: strings(grant.get("writes"), "grant.writes")?,
             mailbox: flag("mailbox")?,
             peers: flag("peers")?,
             transcripts,
+            worktree,
+            build_target: flag("buildTarget")?,
         };
         let opening = request
             .get("opening")

@@ -222,6 +222,7 @@ fn serve(name: &str, persona: &str) -> Served {
         request_host_bin: None,
         check_records: Arc::new(fgos_run_supervisor::route::NoCheckRecords),
         cwd: dir.clone(),
+        worktree: None,
         project_root: dir.clone(),
         env: BTreeMap::from([
             ("OUT".to_string(), dir.to_string_lossy().into_owned()),

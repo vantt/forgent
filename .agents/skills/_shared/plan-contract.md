@@ -184,7 +184,7 @@ The phase table has these columns (order free); `wave` is optional, all or none 
   computed waves (dependencies first, a footprint overlap pushes a phase to the next wave), and a
   lead runs the phases by those. A table that writes some waves and leaves others empty is refused
   (`layer-missing`).
-- **Plan branch**: a plan integrates on one plan branch, `<plan slug>/plan`; each parallel phase has its own worktree
+- **Plan branch**: a plan integrates on one plan branch, `<plan slug>/plan`; each phase has its own worktree
   and branch, and a phase never lands on the target by itself. How the lead runs the worktrees, merges, refreshes and
   lands is the skill the delivery workflow of the plan's domain names.
 - **Hot files**: one writer per hot file per wave. A shared file (registry, manifest, index)
@@ -196,8 +196,8 @@ The phase table has these columns (order free); `wave` is optional, all or none 
 - **Execution**: each parallel phase runs as its own Workflow case in its own worktree (what a phase case takes over
   from an earlier one: `fgos-workflow`, "Leading a plan"). Keep at most 2 slices per case; a project with one family
   counts solo as a deviation (one slice per case).
-- **Integration**: the last wave holds an integration phase that runs on the plan branch, where the
-  phase branches were merged, and re-runs the closing gate on the combined tree. A branch that passes alone does not prove the
+- **Integration**: the last wave holds an integration phase that runs on a tree where the
+  earlier phase branches were merged, and re-runs the closing gate on the combined tree. A branch that passes alone does not prove the
   merge. The gate must also hold on a tree that has only some phases.
 - **Phase file**: write it so a fresh leader runs it cold, from the file alone:
   1. inputs (what to read, with paths),
