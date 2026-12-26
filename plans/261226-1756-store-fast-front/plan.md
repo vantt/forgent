@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Store: the database of the running system, local-speed reads and writes, seconds between machines, git in batches behind the ledgers that ask for it"
-status: running
+status: draft
 blockedBy: []
 lead: head:lead-forgent-261226-1756-store-b5065
 host: fg-server2-jdp2bv
