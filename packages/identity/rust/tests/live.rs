@@ -111,7 +111,7 @@ fn what_is_heard_over_the_bridge_is_shown_beside_presence_and_changes_no_verdict
     let (root, peer) = (machine("alpha-aaaaaa"), machine(PEER));
     let signature = signing::sign(&peer, b"hi").unwrap();
     signing::verify(&root, b"hi", &signature).unwrap();
-    let origin = Origin(PresenceRecord::heartbeat(&peer, "beta", 1, None).unwrap());
+    let origin = Origin(PresenceRecord::heartbeat(&peer, "beta", 1, Default::default()).unwrap());
     let seen = || fs::read(root.join("identity/presence-seen/origin").join(PEER)).unwrap();
 
     let before = survey(&root, &origin, 1_000, 100).unwrap();

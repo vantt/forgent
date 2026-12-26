@@ -1,6 +1,9 @@
 //! Source wiring modules for composition root.
 
 pub mod agents;
+// Nothing calls the adapters until the run that appends to the ledger does.
+#[allow(dead_code)]
+pub mod allocator;
 #[allow(dead_code)]
 pub mod allocator_seat;
 pub mod attempt_step;

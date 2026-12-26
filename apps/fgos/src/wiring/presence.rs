@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use fgos_git::RefFamily;
-use fgos_identity::presence::{Found, PresenceDoor, PresenceRecord};
+use fgos_identity::presence::{Found, Offer, PresenceDoor, PresenceRecord};
 use fgos_identity::Refusal;
 use sha2::{Digest, Sha256};
 
@@ -137,10 +137,10 @@ impl OriginPresence {
         Ok((origin, state))
     }
 
-    /// Publishes this machine's heartbeat, carrying `free_leads` when the caller has the number: one past the
+    /// Publishes this machine's heartbeat, carrying what the caller offers: one past the
     /// sequence origin holds. A push origin rejected (another writer of the same ref moved it) is read again and
     /// retried once.
-    pub fn heartbeat(&self, handle: &str, free_leads: Option<u32>) -> Result<u64, Refusal> {
+    pub fn heartbeat(&self, handle: &str, offer: Option<&Offer>) -> Result<u64, Refusal> {
         let (_, state) = self.open()?;
         let me = fgos_identity::machine::read(&state)
             .map_err(|e| unavailable(format!("machine id: {e}")))?;
@@ -150,7 +150,8 @@ impl OriginPresence {
                 Some(Found::Record(prior)) => prior.seq + 1,
                 _ => 1,
             };
-            let record = PresenceRecord::heartbeat(&state, handle, seq, free_leads)?;
+            let record =
+                PresenceRecord::heartbeat(&state, handle, seq, offer.cloned().unwrap_or_default())?;
             match self.publish(&record) {
                 Ok(()) => return Ok(seq),
                 Err(refusal) if refusal.reason == "presence-rejected" => last = refusal,
@@ -192,13 +193,13 @@ pub fn last_published(
 /// What a timer's verb runs: publishes this machine's heartbeat at most once per `max(interval_secs, T/6)`, so a
 /// short timer interval never pushes at its own pace. The last publish is remembered in the machine state root, one
 /// mark per presence origin, so one project's publish never makes another's not due.
-/// `free_leads` is how many more leads this machine would take for this project, asked only when a publish is due.
+/// `offer` is what this machine would take for this project, asked only when a publish is due.
 /// Answers whether it published. Any failure is the caller's to ignore: presence is a side channel of a timer.
 pub fn heartbeat_if_due(
     main: &std::path::Path,
     state: &std::path::Path,
     interval_secs: u64,
-    free_leads: &dyn Fn() -> Option<u32>,
+    offer: &dyn Fn() -> Option<Offer>,
 ) -> Result<bool, Refusal> {
     let door = OriginPresence::at(main.to_path_buf(), state.to_path_buf());
     let state = state.to_path_buf();
@@ -211,8 +212,9 @@ pub fn heartbeat_if_due(
         return Ok(false);
     }
     let handle = fgos_identity::current::machine_info(&state)?.handle;
-    let free = free_leads();
-    let seq = door.heartbeat(&handle, free)?;
+    let offer = offer();
+    let free = offer.as_ref().and_then(|offer| offer.free_leads);
+    let seq = door.heartbeat(&handle, offer.as_ref())?;
     std::fs::create_dir_all(&dir).map_err(|e| unavailable(e.to_string()))?;
     let free = free.map_or(String::new(), |free| format!(" {free}"));
     let line = format!("{now} {seq}{free}\n");
