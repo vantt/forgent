@@ -327,6 +327,7 @@ lần đổi.
 - 2026-12-26 (vòng 20) — Owner: "rồi, thảo luận gì tiếp". Shaper soát chỗ hổng trước khi xin duyệt: thêm cách chuyển đổi (§6 phần 8) và hỏi Q6.
 - 2026-12-26 (vòng 21) — Owner: "chưa hiểu bối cánh câu hỏi. nếu cluster có 1 máy thì không ghép, 2 máy thì bắt buộc phải ghép nếu làm việc đồng thời, vấn đề là 2 máy khác nhau không ghép và không
   làm việc đồng thời thì xử lý như nào?" Shaper viết §6 phần 9, rút đề xuất ở vòng 20.
+- 2026-12-26 (vòng 22) — Owner: "ở đay 2 máy là nhiều hơn 1 máy chứ không phải chỉ có 2 nha". Shaper soát §6 theo N máy, thêm mục "Cho N máy" và tiêu chí thử ba máy.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -374,6 +375,12 @@ cho sổ đó, kho đẩy tiếp từ chỗ git đang dừng; vì vậy trong 30
 | Nhiều máy, dùng lần lượt, không ghép | bàn giao qua git: máy nghỉ đẩy phần chưa đẩy, máy bắt đầu tải về trước khi làm. Chỉ sổ lên git đi theo; sổ khác ở lại máy cũ, chờ máy đó bật lại |
 | Nhiều máy đồng thời mà chưa ghép | kho cho biết điều đó và vẫn đồng bộ sổ lên git 5 phút một lần; component bên trên cảnh báo và chỉ cách ghép |
 
+**Cho N máy, không riêng hai:**
+- Mỗi máy nhớ đã có sổ của **từng** máy tới số nào, và so số với mọi máy nó nối được. Máy nào đang giữ sự kiện cũng đưa được cho máy thiếu, nên không cần mọi cặp đều nối thẳng.
+- "Đã có bản sao" là ít nhất một máy khác đã ghi xuống đĩa. Máy tắt lâu không giữ chân các máy còn lại, kể cả việc dọn sau 30 ngày.
+- Cụm có máy đã ghép và máy chưa ghép: máy chưa ghép trao đổi với cả cụm qua git như dòng dùng lần lượt.
+- Điều kiện chuyển đổi ở phần 8 tính trên các máy còn hoạt động trong 30 ngày gần nhất; máy vắng lâu phải lên bản mới trước khi ghép lại.
+
 Điều gì cần sống qua máy khác thì phải nằm ở sổ lên git (việc, câu hỏi, quyết định), không nằm trong thư hay mục giám sát.
 
 **"Không mất" nghĩa là gì.** Trả lời "xong" là đã nằm chắc trên đĩa máy này. Vài giây sau có ở máy khác. Sổ lên git có thêm bản ở nơi khác trong 30 phút, hoặc 2 phút khi chưa máy nào có bản sao. Sổ
@@ -386,12 +393,12 @@ hộ" (D1 của `ds-tavwapf4xk`).
 
 1. [core] Mở một sổ và lấy trạng thái giữ sẵn, dữ liệu thật, máy rảnh: p95 dưới 100 ms. Gấp đôi lịch sử thì tăng không quá 10%.
 2. [core] Trạng thái giữ sẵn giống hệt dựng lại từ đầu, kể cả khi bản giữ hỏng, thiếu hay ghi dở.
-3. [core] Rơi tin, gửi trùng, sai thứ tự, tắt máy, đứt cầu rồi nối lại: hai máy có cùng sự kiện, cùng thứ tự. Đang thiếu thì kho nói thiếu từ số nào.
+3. [core] Rơi tin, gửi trùng, sai thứ tự, tắt máy, đứt cầu rồi nối lại: mọi máy có cùng sự kiện, cùng thứ tự. Thử với ít nhất ba máy, gồm ca A nối B, B nối C, A không nối C. Đang thiếu thì kho nói thiếu từ số nào.
 4. [core] Giết tiến trình ngay sau khi trả lời "xong": dữ liệu còn.
 5. [core] Cầu khoẻ: mỗi máy tạo và đẩy không quá 48 commit sự kiện một ngày (đo 24 giờ tới 2026-12-26: 597). Sổ khai không lên git thì không có trong git.
 6. [core] Origin hay máy kia chậm: không khoá nào của kho bị giữ vì chờ nó.
 7. [core] Máy vắng quá thời hạn giữ, và máy mới, bắt kịp được đúng trạng thái.
-8. [core][live-proof: supervisor] Hai máy cùng bật: ghi ở máy này, đọc được ở máy kia trong 5 giây, p95.
+8. [core][live-proof: supervisor] Các máy đã ghép cùng bật: ghi ở một máy, đọc được ở mọi máy còn lại trong 5 giây, p95.
 
 9. [core] Kho không nhắc tên hay luật của component nào; ngoài kho không ai tự lắp việc đọc, ghi sổ hay lấy khoá của kho. Có kiểm tự động trong test kiến trúc.
 10. [core] Dữ liệu ghi trước khi tách đọc ra giống hệt sau khi tách, trên bản sao dữ liệu thật.
