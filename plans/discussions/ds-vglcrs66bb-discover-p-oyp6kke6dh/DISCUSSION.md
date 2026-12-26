@@ -1,7 +1,7 @@
 ---
 id: ds-vglcrs66bb
 title: "Discovery: F13: đổi tên vật lý theo một bước L10 riêng (`fgos-runner`, `src/runner/**`) sau khi lõi case đã lan"
-status: open
+status: settled
 source:
   - p-oyp6kke6dh
 created: 2026-12-24

@@ -907,6 +907,11 @@ fn inspect_checkout_diffs_counts_index_listing_and_an_absent_state_root() {
         "the cherry-picked commit is matched"
     );
     assert_eq!(
+        driver.unmatched_commits(&repo, &trunk, &topic).unwrap(),
+        vec![topic.clone()],
+        "the one commit left is named"
+    );
+    assert_eq!(
         driver
             .unmatched_commit_count(&repo, &topic, &topic)
             .unwrap(),

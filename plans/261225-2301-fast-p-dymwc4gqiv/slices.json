@@ -1,0 +1,15 @@
+{
+  "request": "Deliver plans/261225-2301-fast-p-dymwc4gqiv (row p-dymwc4gqiv): the pack_release tests of apps/fgos pass whether or not the process that runs them has FGOS_HEAD_ROLE set. This case carries phase 1, the only phase.",
+  "slices": [
+    {
+      "id": "scene-drops-head-role",
+      "objective": "Row p-dymwc4gqiv, acceptance criterion 1. In apps/fgos/tests/pack_release.rs, Scene::host starts the fgos host after removing FGOS_CONFINED, FGOS_HEAD_REQUEST_SOCKET and FGOS_HEAD_PERSONA, but not FGOS_HEAD_ROLE. A run started by a lead inherits that variable, so needs_owner (apps/fgos/src/wiring/backlog_host.rs) takes the scene's call for a head's call and two tests answer end-state-not-approved: a_plan_the_coding_pack_fails_is_refused_ready_naming_five_errors_and_writes_no_event and a_phase_address_set_ready_asks_no_pack_and_a_release_without_the_pack_says_it_checked_nothing.\n\nFirst see it red: run `FGOS_HEAD_ROLE=head:lead-demo-x cargo test -p fgos --test all pack_release::` before any edit and keep the failing test names. Then add .env_remove(\"FGOS_HEAD_ROLE\") beside the other head variables in Scene::host. Then run the same command again, and once more with the variable unset (`env -u FGOS_HEAD_ROLE cargo test -p fgos --test all pack_release::`). Also run the tests of the other users of this Scene (pack_route::, and the ones in head_relay.rs and workflow_verbs.rs that build a pack_release::Scene) with FGOS_HEAD_ROLE set.\n\nDo not change production code, the approval rule or any assertion; skip no test. Change no other file: if another test scene has the same gap, name it in your report. No plan id or finding label in comments or the commit message. Run no --workspace cargo command and no release build. Do not land. Report by test name what failed before, what passes after, and anything you could not run.",
+      "writes": ["apps/fgos/tests/pack_release.rs"],
+      "verify": "FGOS_HEAD_ROLE=head:lead-demo-x cargo test -p fgos --test all pack_release:: && env -u FGOS_HEAD_ROLE cargo test -p fgos --test all pack_release::",
+      "inputs": [
+        "plans/261225-2301-fast-p-dymwc4gqiv/plan.md",
+        "plans/261225-2301-fast-p-dymwc4gqiv/phase-01-fast-lane.md"
+      ]
+    }
+  ]
+}

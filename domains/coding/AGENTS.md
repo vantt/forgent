@@ -42,7 +42,8 @@ Around it, on a plan branch:
    commit first. A confined lead adds `--worktree <path>`: its supervisor runs the verb outside the cage and answers
    with a ticket, read with `fgos request result`.
 4. Closing gate: `fgos release check --worktree <path>`.
-5. Any rebase or merge of the target after step 3 means steps 2 to 4 again.
+5. Any rebase or merge of the target after step 3 means steps 2 to 4 again. After a sibling branch was merged in to
+   clear `land-sibling-unlanded`, take the target by merge, not by rebase: a rebase drops that merge.
 
 Then `fgos land <branch>`; the host passes the `verify.regenerate.files` globs to the land as derived paths, so no
 flag is needed. A land refused `land-base-overlap`: rebase onto the named target, run steps 2 to 4, land again; after

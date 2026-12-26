@@ -38,6 +38,8 @@ const OBJECT_LIMIT: usize = 32 * 1024 * 1024;
 const OVERLAP_COMMITS: usize = 20;
 /// The most target commits read to find the ones a `land-base-overlap` refusal names.
 const OVERLAP_SCAN: usize = 500;
+/// The most refs one Git transfer takes.
+const MAX_FETCHED: usize = 256;
 
 /// One land request. Exactly one of `branch` and `paths` is set.
 #[derive(Debug, Clone, Default)]
@@ -292,7 +294,15 @@ pub struct LandPorts<'a> {
     /// before it builds a candidate: `Err` refuses the land with the port's own code and nothing is merged. A land
     /// onto any other branch, and a paths land, are not asked. `None` asks nothing.
     pub consent: Option<&'a ConsentFn<'a>>,
+    /// Whether a branch name (without `refs/heads/`) serves the same work as the landing branch. With it, a branch
+    /// land refuses `land-sibling-unlanded` while such a branch on the remote, or the remote's copy of the landing
+    /// branch, holds commits that are on neither the target nor the landing branch. `None` asks nothing and reads no
+    /// branch list.
+    pub sibling: Option<&'a SiblingFn<'a>>,
 }
+
+/// What the composition root supplies to say which other branches serve the same work as the landing branch.
+pub type SiblingFn<'a> = dyn Fn(&str) -> bool + 'a;
 
 /// What a branch land brings onto the trunk: the facts of its own diff, from its merge base with the trunk to its
 /// tip.
@@ -1718,6 +1728,10 @@ impl Lander<'_> {
             self.require_in_footprint(&base, &source, footprint)?;
         }
         self.refuse_early(&base, &source, &dest)?;
+        // Before consent: nobody is asked to approve a land that will be refused. A retry asks nothing again.
+        if races == 0 {
+            self.require_siblings_landed(branch, target_branch, &source, &target)?;
+        }
         self.trunk_consent(command, (branch, target_branch), &base, &source)?;
         let merged = p
             .git
@@ -1769,6 +1783,132 @@ impl Lander<'_> {
             }
         }
         attempt
+    }
+
+    /// Refuses `land-sibling-unlanded` while a sibling of `branch` on the remote, or the remote's copy of `branch`,
+    /// holds a non-merge commit that is on neither `target` nor `source`, by identity or by equal patch.
+    fn require_siblings_landed(
+        &self,
+        branch: &str,
+        target_branch: &str,
+        source: &Oid,
+        target: &Oid,
+    ) -> Result<(), LandRefusal> {
+        let p = self.ports;
+        let Some(sibling) = p.sibling else {
+            return Ok(());
+        };
+        let own = branch.strip_prefix("refs/heads/").unwrap_or(branch);
+        let listed = p
+            .git
+            .list_remote_branches(p.repo, vec![], p.remote)
+            .map_err(at("list branches"))?;
+        let mut own_tip = None;
+        let mut others: Vec<(String, RefMapping)> = Vec::new();
+        for found in listed {
+            let Some(name) = found.name.as_str().strip_prefix("refs/heads/") else {
+                continue;
+            };
+            let name = name.to_owned();
+            if name == target_branch {
+                continue;
+            }
+            if name == own {
+                own_tip = Some(found.oid);
+            } else if sibling(&name) {
+                let tracking = format!("refs/remotes/{}/{name}", p.remote.name);
+                let mapping = RefMapping {
+                    destination: ref_name(&tracking)?,
+                    source: found.name,
+                };
+                others.push((name, mapping));
+            }
+        }
+        // The landing branch's own name is never fetched: its tracking ref is the lease of the next push of the
+        // branch, and moving it would let that push overwrite another writer's commits.
+        let mappings: Vec<RefMapping> = others.iter().map(|(_, m)| m.clone()).collect();
+        for chunk in mappings.chunks(MAX_FETCHED) {
+            let receipt = p
+                .git
+                .fetch_refs(p.repo, vec![], p.remote, chunk, p.writer, &self.id())
+                .map_err(at("fetch siblings"))?;
+            match receipt.remote {
+                Remote::Acknowledged => {}
+                Remote::Unknown => {
+                    return Err(refuse(
+                        "land-remote-outcome-unknown",
+                        "the fetch outcome is unknown",
+                    ))
+                }
+                _ => {
+                    return Err(refuse(
+                        "land-remote-diverged",
+                        "the remote refused to move the tracking refs of the sibling branches",
+                    ))
+                }
+            }
+        }
+        // How many commits of `tip` are on neither side; each commit is judged by itself.
+        let missing = |tip: &Oid| -> Result<usize, LandRefusal> {
+            let unmatched = |upstream: &Oid| {
+                p.git
+                    .unmatched_commits(p.repo, upstream, tip)
+                    .map_err(from_git)
+            };
+            let off_target = unmatched(target)?;
+            if off_target.is_empty() {
+                return Ok(0);
+            }
+            let off_source = unmatched(source)?;
+            Ok(off_target.iter().filter(|c| off_source.contains(c)).count())
+        };
+        let named =
+            |name: &str, tip: &Oid, count: &str| format!("`{name}` at {} ({count})", tip.as_str());
+        let mut left: Vec<String> = Vec::new();
+        for (name, mapping) in &others {
+            let tracking = mapping.destination.as_str();
+            let tip = self.resolve(tracking)?.ok_or_else(|| {
+                refuse(
+                    "land-remote-diverged",
+                    format!("{tracking} is absent after fetch"),
+                )
+            })?;
+            let count = missing(&tip)?;
+            if count > 0 {
+                left.push(named(name, &tip, &format!("{count} missing")));
+            }
+        }
+        let mut own_left = false;
+        if let Some(tip) = own_tip {
+            let count = if matches!(self.object(&tip)?, Some((ObjectType::Commit, _))) {
+                Some(missing(&tip)?)
+                    .filter(|n| *n > 0)
+                    .map(|n| format!("{n} missing"))
+            } else {
+                Some("count unknown: this checkout does not hold that commit".to_owned())
+            };
+            if let Some(count) = count {
+                own_left = true;
+                left.push(named(own, &tip, &count));
+            }
+        }
+        if left.is_empty() {
+            return Ok(());
+        }
+        let mut detail = format!(
+            "`{}` holds commits that are on neither {target_branch} nor {own}: {}. Nothing was merged. Refresh \
+             {own} against {target_branch}, merge the named branch into it (keep the content of {own} where the \
+             other work is superseded), verify, land again",
+            p.remote.name,
+            left.join(", ")
+        );
+        if own_left {
+            detail.push_str(&format!(
+                ". For {own} itself: push it if the remote tip is an older one of its own, else fetch and take the \
+                 other writer's commits in"
+            ));
+        }
+        Err(refuse("land-sibling-unlanded", detail))
     }
 
     /// Leave the session unsettled: the remote or main may already have moved, so only

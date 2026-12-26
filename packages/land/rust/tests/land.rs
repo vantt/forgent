@@ -214,6 +214,7 @@ fn ports<'a>(env: &'a Env, next: &'a dyn Fn() -> String, wait_ms: u64) -> LandPo
         load_1m: None,
         capacity: None,
         consent: None,
+        sibling: None,
     }
 }
 
@@ -717,6 +718,119 @@ fn a_branch_land_onto_a_branch_that_is_not_the_trunk_asks_no_consent() {
         landed.main_sha
     );
     assert_eq!(git(&f.remote, &["show", "side:a"]), "incoming");
+}
+
+/// Commits `file` in the other clone on `name` (from the remote trunk) and force-pushes it; answers its tip.
+fn push_from_other(f: &Fixture, name: &str, file: &str) -> String {
+    git(&f.other, &["fetch", "-q", "origin"]);
+    git(&f.other, &["checkout", "-qB", name, "origin/trunk"]);
+    fs::write(f.other.join(file), format!("{name}\n")).unwrap();
+    git(&f.other, &["add", file]);
+    git(&f.other, &["commit", "-qm", name]);
+    git(&f.other, &["push", "-qf", "origin", name]);
+    git(&f.other, &["rev-parse", "HEAD"])
+}
+
+/// The sibling port of these tests: the branches under `demo/` serve the landing branch's work.
+fn demo_sibling(name: &str) -> bool {
+    name.starts_with("demo/")
+}
+
+fn tracking(f: &Fixture, name: &str) -> String {
+    git(
+        &f.main,
+        &["rev-parse", &format!("refs/remotes/origin/{name}")],
+    )
+}
+
+#[test]
+fn a_branch_land_refuses_by_name_while_a_sibling_branch_on_the_remote_holds_unlanded_commits() {
+    // Owns: a branch land reads the remote's other branches of the same work and refuses before consent. The
+    // `claim-lost` proofs cover the holder of a claim, never another branch.
+    for own_name in [false, true] {
+        let f = Fixture::new();
+        f.topic("demo/plan", &[("a", "incoming\n")]);
+        // The tracking ref of the landing branch: the tip this checkout last pushed.
+        git(&f.main, &["push", "-q", "origin", "demo/plan"]);
+        let seen = tracking(&f, "demo/plan");
+        let name = if own_name { "demo/plan" } else { "demo/p01" };
+        let tip = push_from_other(&f, name, "b");
+        let asked = std::cell::Cell::new(0);
+        let consent = |_: &TrunkChange| {
+            asked.set(asked.get() + 1);
+            Ok(())
+        };
+        let next = || format!("op-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+        let ports = LandPorts {
+            consent: Some(&consent),
+            sibling: Some(&demo_sibling),
+            ..ports(&f.env, &next, 30_000)
+        };
+        let before = f.remote_tip();
+
+        let refusal = land(&branch("demo/plan"), &ports).unwrap_err();
+
+        assert_eq!(refusal.code, "land-sibling-unlanded", "{refusal:?}");
+        let count = if own_name {
+            "count unknown: this checkout does not hold that commit"
+        } else {
+            "1 missing"
+        };
+        assert!(
+            refusal
+                .detail
+                .contains(&format!("`{name}` at {tip} ({count})")),
+            "{}",
+            refusal.detail
+        );
+        assert_eq!(f.remote_tip(), before, "the refused land pushed");
+        assert_eq!(f.local_tip(), before, "the refused land moved local trunk");
+        assert_eq!(asked.get(), 0, "consent was asked of a refused land");
+        assert_eq!(
+            tracking(&f, "demo/plan"),
+            seen,
+            "the push lease of the landing branch moved"
+        );
+    }
+}
+
+#[test]
+fn a_sibling_whose_commits_are_landed_merged_or_equal_by_patch_does_not_refuse() {
+    // Owns: what counts as delivered is judged commit by commit. No other test lands beside a second branch.
+    let f = Fixture::new();
+    // One sibling commit ends up on the target only, the other in the landing branch only, both under new ids.
+    push_from_other(&f, "demo/p01", "b");
+    fs::write(f.other.join("c"), "second\n").unwrap();
+    git(&f.other, &["commit", "-qam", "second"]);
+    git(&f.other, &["push", "-q", "origin", "demo/p01"]);
+    // A sibling the landing branch merges, and a branch of other work that nobody lands.
+    push_from_other(&f, "demo/p02", "d");
+    push_from_other(&f, "scratch/x", "src.txt");
+    git(&f.main, &["fetch", "-q", "origin"]);
+    f.topic("demo/plan", &[("a", "incoming\n")]);
+    // The tip of the landing branch on the remote is an older one of its own, rebased since.
+    git(&f.main, &["push", "-q", "origin", "demo/plan"]);
+    f.move_remote("census.txt", "moved\n");
+    git(&f.main, &["fetch", "-q", "origin"]);
+    git(&f.main, &["merge", "-q", "--ff-only", "origin/trunk"]);
+    git(&f.main, &["cherry-pick", "origin/demo/p01~1"]);
+    git(&f.main, &["push", "-q", "origin", "trunk"]);
+    git(&f.main, &["checkout", "-q", "demo/plan"]);
+    git(&f.main, &["rebase", "-q", "trunk"]);
+    git(&f.main, &["cherry-pick", "origin/demo/p01"]);
+    git(&f.main, &["merge", "-q", "--no-edit", "origin/demo/p02"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+    let next = || format!("op-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let ports = LandPorts {
+        sibling: Some(&demo_sibling),
+        ..ports(&f.env, &next, 30_000)
+    };
+
+    let landed = land(&branch("demo/plan"), &ports).expect("every sibling commit is delivered");
+
+    assert_eq!(f.remote_tip(), landed.main_sha);
+    assert_eq!(git(&f.remote, &["show", "trunk:b"]), "demo/p01");
+    assert_eq!(git(&f.remote, &["show", "trunk:c"]), "second");
 }
 
 #[test]
