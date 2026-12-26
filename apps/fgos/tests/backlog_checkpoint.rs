@@ -4494,6 +4494,40 @@ mod verb {
         );
     }
 
+    fn give_a_question_history_with_a_gap(project: &Path) {
+        use fgos_store_core::{
+            memory::MemoryClone,
+            order::Positions,
+            ports::ledger::{EventInput, Ledger},
+        };
+        const DECLARATIONS: &str =
+            include_str!("../../../packages/questions/contracts/question-event-streams.v1.json");
+        let peer = MemoryClone::new(&[DECLARATIONS], 11).unwrap();
+        let mut ledger = peer.ledger(fgos_questions::record::STREAM).unwrap();
+        for id in ["q-peerfirst", "q-peersecond"] {
+            ledger
+                .append(&[EventInput {
+                    event_type: "questions.cancelled".into(),
+                    schema_version: 1,
+                    payload: serde_json::json!({
+                        "id": id, "by": "peer", "reason": "closed", "at": "2026-11-29T00:00:00.000Z"
+                    }),
+                    ts: "2026-11-29T00:00:00.000Z".into(),
+                }])
+                .unwrap();
+        }
+        let events = ledger.read(&Positions::new()).unwrap().events;
+        fgos_store_open::open_for_writing(
+            project,
+            super::store_host::setup().unwrap(),
+            fgos_store_open::Writer::named("test"),
+        )
+        .unwrap()
+        .unwrap()
+        .receive(&events[1..])
+        .unwrap();
+    }
+
     #[test]
     fn a_write_refuses_when_the_question_store_is_unreadable() {
         run_in_child(
@@ -4553,9 +4587,8 @@ mod verb {
                 )
                 .unwrap();
 
-                // Make the `project:questions` stream active log unreadable so reading ordinals fails.
-                let q_stream_dir = scene.project.join(".git/fgos/events/project:questions");
-                fs::create_dir_all(q_stream_dir.join("active.jsonl")).unwrap();
+                // Another copy's second question event without its first: the questions are not all here.
+                give_a_question_history_with_a_gap(&scene.project);
 
                 let err = publish_within(&scene.project, disc_path, ROLE, "att-own", 30_000)
                     .expect_err(

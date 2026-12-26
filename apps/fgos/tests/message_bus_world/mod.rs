@@ -10,6 +10,9 @@
 // Two test binaries load this module and each uses a part of it.
 #![allow(dead_code)]
 
+#[path = "../support/store_fixture.rs"]
+mod store_fixture;
+
 use fgos_fgosd::files::{Machine as Account, ProjectEntry};
 use fgos_git::{GitDriver, ResolveRepo};
 use fgos_identity::{pins, signing};
@@ -343,6 +346,15 @@ impl Host {
         )
         .unwrap();
 
+        // The clone's store, made before any release claims it: the activated program here is a shell launcher,
+        // so the real binary behind it may use a store but not make one.
+        store_fixture::append(
+            &state,
+            &main,
+            "project",
+            "fixture",
+            vec![("work.add", json!({ "id": format!("p-{name}") }))],
+        );
         let digest = "a".repeat(64);
         let release = state.join(format!("releases/sha256-{digest}"));
         install_release(root, &release);

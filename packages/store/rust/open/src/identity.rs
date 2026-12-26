@@ -214,7 +214,7 @@ pub(crate) fn require(layout: &Layout, record: &Record, machine: &str) -> Result
         let present = of(&layout.common_dir)?;
         if common_dir_identity::inode_of(recorded) == common_dir_identity::inode_of(&present) {
             return Err(moved(format!(
-                "{} has the inode this store recorded but another device ({recorded} recorded, {present} now): the disk was renumbered",
+                "{} has the inode this store recorded but another device ({recorded} recorded, {present} now): the disk was renumbered; `fgos doctor --fix --only git-common-dir-identity` repairs it",
                 layout.common_dir.display()
             )));
         }

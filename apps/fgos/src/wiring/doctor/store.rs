@@ -592,7 +592,11 @@ mod tests {
             "Feature/Live_One",
             linked.to_str().unwrap(),
         ]);
-        std::fs::create_dir_all(f.repo.join(".git/fgos/events/branch:feature-live-one")).unwrap();
+        f.git(&[
+            "update-ref",
+            "refs/fgos/branch-events/fixture-machine/feature-live-one",
+            "HEAD",
+        ]);
         assert!(!text(&row_of(&f, "store-incidents")).contains("orphan"));
         f.git(&["worktree", "remove", linked.to_str().unwrap()]);
         assert!(
@@ -602,15 +606,41 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_persisted_integrity_record_fails_the_incidents_row() {
+    fn two_events_under_one_number_fail_the_incidents_row() {
+        use fgos_store_core::{
+            memory::MemoryClone,
+            order::Positions,
+            ports::ledger::{EventInput, Ledger},
+        };
+        const DECLARATIONS: &str =
+            include_str!("../../../../../packages/work-state/contracts/event-streams.v1.json");
         let f = Fixture::new("integrity");
-        let project = f.repo.join(".git/fgos/events/project");
-        std::fs::create_dir_all(&project).unwrap();
-        std::fs::write(
-            project.join("integrity.json"),
-            r#"{"code":"store-ref-moved","ranges":[]}"#,
+        // Two copies with one clone id wrote different events under the same number.
+        let events = |id: &str| {
+            let clone = MemoryClone::new(&[DECLARATIONS], 7).unwrap();
+            let mut ledger = clone.ledger("project").unwrap();
+            ledger
+                .append(&[EventInput {
+                    event_type: "work.add".into(),
+                    schema_version: 1,
+                    payload: serde_json::json!({ "id": id }),
+                    ts: "2026-01-01T00:00:00.000Z".into(),
+                }])
+                .unwrap();
+            ledger.read(&Positions::new()).unwrap().events
+        };
+        let mut store = fgos_store_open::open_for_writing(
+            &f.repo,
+            fgos_store_open::Setup {
+                state_root: Some(f.state.clone()),
+                ..crate::wiring::store_host::setup().unwrap()
+            },
+            fgos_store_open::Writer::named("doctor-test"),
         )
+        .unwrap()
         .unwrap();
+        store.receive(&events("first")).unwrap();
+        store.receive(&events("second")).unwrap();
         let row = row_of(&f, "store-incidents");
         assert!(!row.passed);
         assert_eq!(

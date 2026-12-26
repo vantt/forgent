@@ -190,6 +190,14 @@ mod tests {
             world.git(&["config", "user.name", "Fixture"]);
             world.git(&["config", "user.email", "fixture@example.test"]);
             world.git(&["config", "fgos.machineId", "trigger-fixture"]);
+            // The fence an initialised project holds, which publication needs.
+            let fence = world.root.join(".fgos/locks/activation.lock");
+            fs::create_dir_all(&fence).unwrap();
+            fs::write(
+                fence.join("TOMBSTONE"),
+                "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
+            )
+            .unwrap();
             world
         }
 

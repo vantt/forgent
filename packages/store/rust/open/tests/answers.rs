@@ -109,13 +109,20 @@ fn a_fenced_clone_writes_only_while_it_holds_the_history_the_fence_names() {
     let pinned = track(&dir, ".fgos/events.jsonl", "{\"seq\":1}\n");
     admit_write(&dir, Some(&state), "origin").unwrap();
 
-    git(&dir, &["rm", "-q", ".fgos/events.jsonl"]);
+    // The history the fence pins: a commit that holds the seal of what was imported.
+    let seal = fgos_store_core::envelope::line(&serde_json::json!({
+        "kind": "legacy", "fromCommit": pinned, "treeOfFgosEvents": pinned
+    }))
+    .unwrap();
+    let from = pinned;
+    let pinned = track(&dir, "seal.json", std::str::from_utf8(&seal).unwrap());
+    git(&dir, &["rm", "-q", ".fgos/events.jsonl", "seal.json"]);
     let other = track(
         &dir,
         ".fgos/events",
         &format!(
-            r#"{{"legacyRefOid":"{pinned}","sealDigest":"{}","fromCommit":"{pinned}"}}"#,
-            "2".repeat(64)
+            r#"{{"legacyRefOid":"{pinned}","sealDigest":"{}","fromCommit":"{from}"}}"#,
+            fgos_store_core::envelope::sha256(&seal)
         ),
     );
     let refused = || {

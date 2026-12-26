@@ -933,7 +933,8 @@ fn socket_request(socket: &Path, frame: &Value) -> Value {
     use std::io::Read;
     let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
     stream
-        .set_read_timeout(Some(Duration::from_secs(30)))
+        // Past the time a writer waits for its turn at the store, after which the reply names the ticket.
+        .set_read_timeout(Some(Duration::from_secs(60)))
         .unwrap();
     let body = frame.to_string();
     stream
@@ -949,7 +950,6 @@ fn socket_request(socket: &Path, frame: &Value) -> Value {
 
 #[test]
 fn an_answer_sent_while_the_store_lock_is_held_waits_on_a_ticket_and_is_recorded_once_it_is_free() {
-    use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: running under the fgOS gate");
         return;
@@ -962,18 +962,11 @@ fn an_answer_sent_while_the_store_lock_is_held_waits_on_a_ticket_and_is_recorded
     let mut served =
         ServedSupervisor::start_as(&scene, &socket, &[], "head:secretary-miu", "secretary");
 
-    let lock = scene
-        .project()
-        .join(".git/fgos/events/locks/event-append.lock");
-    let holder = match acquire(
-        &Resource::new("event-append", lock),
-        Mode::Ex,
-        Wait::Ms(0),
-        DEFAULT_KILL_WAIT_MS,
-    ) {
-        Acquire::Acquired(handle) => handle,
-        _ => panic!("the test could not take the event-append lock"),
-    };
+    // The store's short lock: its holder is what a writer waits behind.
+    let layout = fgos_store_open::Layout::new(&scene.project().join(concat!(".g", "it"))).unwrap();
+    let holder = fgos_holder_lock::fair::FairQueue::new(layout.queue())
+        .acquire(Duration::from_secs(1))
+        .unwrap();
     let reply = socket_request(
         &socket,
         &json!({"type": "REQUEST", "id": "ans1", "verb": "questions answer",

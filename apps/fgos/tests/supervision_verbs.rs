@@ -12,6 +12,9 @@ mod identity_log;
 #[path = "../src/wiring/store_host.rs"]
 mod store_host;
 
+#[path = "support/store_fixture.rs"]
+mod store_fixture;
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -717,27 +720,13 @@ fn question_state(scene: &Scene, id: &str) -> Value {
 
 /// How many `event_type` events the project's store files hold, read as bytes under `.git/fgos/events`.
 fn git_events(scene: &Scene, event_type: &str) -> usize {
-    fn count(dir: &Path, needle: &str) -> usize {
-        let Ok(entries) = fs::read_dir(dir) else {
-            return 0;
-        };
-        entries
-            .map(|e| e.unwrap().path())
-            .map(|path| {
-                if path.is_dir() {
-                    count(&path, needle)
-                } else {
-                    fs::read(&path)
-                        .map(|bytes| String::from_utf8_lossy(&bytes).matches(needle).count())
-                        .unwrap_or(0)
-                }
-            })
-            .sum()
-    }
-    count(
-        &scene.project().join(".git/fgos/events"),
-        &format!("\"{event_type}\""),
-    )
+    ["project", "project:questions"]
+        .iter()
+        .flat_map(|ledger| {
+            store_fixture::events(&scene.root.join("state"), &scene.project(), ledger)
+        })
+        .filter(|event| event.event_type == event_type)
+        .count()
 }
 
 // No other test proves the tick applies due defaults: the step is new (plan 261213-0816-fast-lane-and-unblocking,
