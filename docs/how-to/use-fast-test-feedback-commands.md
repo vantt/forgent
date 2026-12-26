@@ -145,12 +145,45 @@ to fix in the map, not a reason to widen the check by hand.
 
 ## `fgos coding verify`
 
-Runs the project's declared checks (`verify.checks` in `.fgos/config.yaml`) in
-the current worktree, in order, each as a list of words with no shell, and
-stops at the first that fails. The word `{base}` in a check becomes the merge
-base of the branch and `--base` (default `FGOS_RELEASE_BASE`, else `main`). In
-this repository the checks are the authority diff, the format check, citation
-drift and `fgos coding test run`.
+Runs the checks of the `land` moment in the current worktree, each as a list of
+words with no shell. The word `{base}` in a check becomes the merge base of the
+branch and `--base` (default `FGOS_VERIFY_BASE`, then `FGOS_RELEASE_BASE`, else
+`main`). Each check also gets `FGOS_VERIFY_BASE` (the merge base),
+`FGOS_VERIFY_CHANGED_FILES` (a file of the changed paths) and
+`FGOS_VERIFY_REPORT` (the caller's report when there is one); `fgos coding
+verify` does not judge the reported test counts itself.
+
+What is checked and when are two settings in `.fgos/config.yaml`:
+
+```yaml
+verify:
+  checks:            # what: a name and a command
+    - { name: fmt, run: [cargo, fmt, --all, --check] }
+    - { name: tests, run: [fgos, coding, test, run, --base, "{base}"] }
+  moments:           # when, in which order: groups of check names
+    land: [[fmt], [tests]]
+```
+
+Every check of a group runs and all its reds are reported together. The next
+group starts only when the whole group is green; the answer names each check
+that did not start (`<name>: not started`, `notStarted` with `--json`).
+
+The coding pack ships default checks and their order per language
+(`domains/coding/checks.yaml`; Rust: `check`, `clippy`, `build`, `tests`, one
+after the other; Node has none). What a project does not write follows them:
+
+| `verify.moments.land` | `verify.checks` | What runs |
+|---|---|---|
+| absent | empty | the pack's checks in the pack's order |
+| absent | a list | that list only, one after the other, stopping at the first red |
+| `default` | a list | the pack's order; a check of the same name replaces the default's command |
+| groups | empty or a list | the written groups; names resolve against the defaults, overridden by the list |
+
+A moment that names a check nobody declares is refused `settings-invalid`. The
+answer warns (`warning:`, `warnings` with `--json`) when a declared check does
+not run, and when a written moment leaves out a default check. In this
+repository the first group is the plan contract, authority diff, format check
+and citation drift, and the second `fgos coding test run`.
 
 ```sh
 fgos coding verify --base origin/main

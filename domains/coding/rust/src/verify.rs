@@ -1,18 +1,21 @@
-//! `fgos coding verify`: run the project's declared checks (`verify.checks`) in the branch worktree, in order, with no
-//! shell, stopping at the first that fails, and record evidence keyed by the tree they ran on: the tree, HEAD, the
-//! base and its merge base, the digests of the check and test policy, and each check's exit and time.
+//! `fgos coding verify`: run the checks of the land moment (`crate::checks`) in the branch worktree, group by group,
+//! with no shell, and record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the
+//! digests of the check and test policy, and each check's exit and time. Every check of a group runs; a group with a
+//! red check ends the run, and the answer names what did not start.
 //!
 //! The evidence file is `<main checkout>/.fgos/runtime/coding/verify/<tree>/<mergeBase>-<checksDigest[..12]>.json`:
 //! a run against another base or another policy never replaces an earlier record of the same tree. A tree that is
 //! not clean, or that a check changes, has no evidence; a verify started by one of its own checks is refused.
 //!
-//! With no `verify.checks` the checks are the default ladder of the project's toolchains (D-ADR0099), and the
-//! toolchains' lint proposals ride along as advice; with neither, `verify-checks-undeclared`.
+//! Each check gets the verify command contract (`fgos_host_runtime::verify_contract`): the merge base, a file of the
+//! changed paths, and a report file. An inherited report is left to the checks, so their counts reach the caller's
+//! harness, which alone judges them.
 
-use crate::settings::{checks_digest, VerifyCheck};
-use crate::test::changes::{commit_and_tree, head_and_merge_base, status_clean};
+use crate::checks::Ladder;
+use crate::settings::checks_digest;
+use crate::test::changes::{collect_range, commit_and_tree, head_and_merge_base, status_clean};
 use crate::test::run::{interrupted, ChildSpec, Refusal};
-use crate::test::toolchain::{project_languages, toolchains};
+use fgos_host_runtime::verify_contract::{BASE_ENV, CHANGED_FILES_ENV, REPORT_ENV};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -41,9 +44,8 @@ pub struct VerifyInput<'a> {
     /// The main checkout whose runtime holds the evidence.
     pub main: &'a Path,
     pub base: &'a str,
-    pub checks: &'a [VerifyCheck],
-    /// Advice to print with the answer (never part of the evidence).
-    pub proposals: &'a [String],
+    /// What to run, with the advice and warnings to print with the answer (never part of the evidence).
+    pub ladder: &'a Ladder,
     /// The digest of the test policy the `tests` check runs under.
     pub tests_digest: &'a str,
 }
@@ -52,32 +54,58 @@ pub struct VerifyInput<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verified {
     pub evidence: Value,
-    /// Advice from the default ladder's toolchains, empty when the project declared its checks.
+    /// Advice from the default order's toolchains, empty when the project wrote its own.
     pub proposals: Vec<String>,
+    /// What the project's configuration leaves out.
+    pub warnings: Vec<String>,
+    /// The checks of the groups after the red one, in order.
+    pub not_started: Vec<String>,
     pub path: PathBuf,
 }
 
-/// The checks a verify runs and the advice that goes with them.
-#[derive(Debug, Default, PartialEq)]
-pub struct Ladder {
-    pub checks: Vec<VerifyCheck>,
-    pub proposals: Vec<String>,
+/// The files the checks of one verify are handed, outside the tree under test and removed with it.
+struct Offer {
+    dir: PathBuf,
+    env: Vec<(String, String)>,
 }
 
-/// The declared checks, or when there are none the default checks of the project's toolchains in toolchain order,
-/// with their lint proposals. Nothing is written into the project.
-pub fn ladder(root: &Path, declared: Vec<VerifyCheck>) -> Result<Ladder, String> {
-    if !declared.is_empty() {
-        return Ok(Ladder {
-            checks: declared,
-            proposals: Vec::new(),
+impl Offer {
+    /// A directory or file that cannot be made leaves its variable empty.
+    fn new(root: &Path, merge_base: &str, head: &str) -> Self {
+        static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "fgos-coding-verify-env-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let made = std::fs::create_dir_all(&dir).is_ok();
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        // The tree is clean, so the committed range is every change.
+        let list = dir.join("changed-files");
+        let listed = collect_range(root, merge_base, head).is_ok_and(|changes| {
+            let mut paths: Vec<String> = changes.into_iter().map(|c| c.path).collect();
+            paths.sort();
+            paths.dedup();
+            std::fs::write(&list, paths.join("\n") + "\n").is_ok()
         });
+        let mut env = vec![
+            (BASE_ENV.to_owned(), merge_base.to_owned()),
+            (
+                CHANGED_FILES_ENV.to_owned(),
+                if listed { text(&list) } else { String::new() },
+            ),
+        ];
+        if std::env::var_os(REPORT_ENV).is_none() && made {
+            env.push((REPORT_ENV.to_owned(), text(&dir.join("report"))));
+        }
+        Offer { dir, env }
     }
-    let tcs = toolchains(&project_languages(root)?);
-    Ok(Ladder {
-        checks: tcs.iter().flat_map(|t| t.default_checks()).collect(),
-        proposals: tcs.iter().filter_map(|t| t.lint_proposal(root)).collect(),
-    })
+}
+
+impl Drop for Offer {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
 }
 
 fn refusal(code: &'static str, detail: String) -> Refusal {
@@ -102,7 +130,7 @@ fn dirty_refusal(code: &'static str, what: &str, dirty: &[String]) -> Refusal {
 
 /// Runs the checks and writes the evidence; a refusal writes nothing and runs nothing it has not run yet.
 pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verified, Refusal> {
-    if input.checks.is_empty() {
+    if input.ladder.groups.is_empty() {
         return Err(refusal(
             "verify-checks-undeclared",
             "the project declares no verify.checks".to_owned(),
@@ -130,36 +158,44 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
     }
     let (_, tree) = commit_and_tree(input.root, "HEAD")
         .map_err(|why| refusal("verify-base-unresolvable", why))?;
+    let offer = Offer::new(input.root, &merge_base, &head);
+    let mut env = offer.env.clone();
+    env.push((DEPTH_ENV.to_owned(), "1".to_owned()));
     let mut ran: Vec<Value> = Vec::new();
+    let mut not_started: Vec<String> = Vec::new();
     let mut passed = true;
-    for check in input.checks {
-        let argv: Vec<String> = check
-            .run
-            .iter()
-            .map(|word| {
-                if word == "{base}" {
-                    merge_base.clone()
-                } else {
-                    word.clone()
-                }
-            })
-            .collect();
-        let started = Instant::now();
-        let exit = (ports.spawn)(&ChildSpec {
-            program: argv[0].clone(),
-            args: argv[1..].to_vec(),
-            env: vec![(DEPTH_ENV.to_owned(), "1".to_owned())],
-            cwd: input.root.to_path_buf(),
-            scrub: false,
-            stdout_copy: None,
-            stderr_copy: None,
-            stdout_to_stderr: ports.checks_to_stderr,
-        });
-        let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
-        ran.push(json!({"name": check.name, "argv": argv, "exit": exit, "seconds": seconds}));
-        if exit != 0 {
-            passed = false;
-            break;
+    for group in &input.ladder.groups {
+        let green_so_far = passed;
+        for check in group {
+            if !green_so_far || interrupted().is_some() {
+                not_started.push(check.name.clone());
+                continue;
+            }
+            let argv: Vec<String> = check
+                .run
+                .iter()
+                .map(|word| {
+                    if word == "{base}" {
+                        merge_base.clone()
+                    } else {
+                        word.clone()
+                    }
+                })
+                .collect();
+            let started = Instant::now();
+            let exit = (ports.spawn)(&ChildSpec {
+                program: argv[0].clone(),
+                args: argv[1..].to_vec(),
+                env: env.clone(),
+                cwd: input.root.to_path_buf(),
+                scrub: false,
+                stdout_copy: None,
+                stderr_copy: None,
+                stdout_to_stderr: ports.checks_to_stderr,
+            });
+            let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
+            ran.push(json!({"name": check.name, "argv": argv, "exit": exit, "seconds": seconds}));
+            passed &= exit == 0;
         }
     }
     if let Some(code) = interrupted() {
@@ -181,7 +217,7 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
             },
         ));
     }
-    let checks_digest = checks_digest(input.checks);
+    let checks_digest = checks_digest(&input.ladder.groups);
     let evidence = json!({
         "v": 1,
         "tree": tree,
@@ -216,7 +252,9 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
     })?;
     Ok(Verified {
         evidence,
-        proposals: input.proposals.to_vec(),
+        proposals: input.ladder.proposals.clone(),
+        warnings: input.ladder.warnings.clone(),
+        not_started,
         path: dir.join(name),
     })
 }
@@ -231,6 +269,12 @@ pub fn render_text(verified: &Verified) -> String {
             check["exit"],
             check["seconds"]
         ));
+    }
+    for name in &verified.not_started {
+        out.push_str(&format!("{name}: not started\n"));
+    }
+    for warning in &verified.warnings {
+        out.push_str(&format!("warning: {warning}\n"));
     }
     for proposal in &verified.proposals {
         out.push_str(&format!("lint baseline: {proposal}\n"));

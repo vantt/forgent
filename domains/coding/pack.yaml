@@ -312,7 +312,7 @@ verbs:
 - name: verify
   effect: write
   invoke: fgos coding verify [--base <ref>]
-  description: 'Run the project''s declared checks (verify.checks) in this worktree, in order, with no shell, stopping at the first that fails, and record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the digests of the check and test policy, and each check''s exit and time. The word {base} in a check is replaced by the merge base. A tree that is not clean, or that a check changes, gets no evidence. A lead''s request from inside its sandbox also takes --worktree <path> (a linked worktree of the project) and answers with a ticket that fgos request result reads.'
+  description: 'Run the checks of the land moment (verify.moments.land, else verify.checks, else the pack''s defaults) in this worktree, group by group, with no shell: every check of a group runs, a red group ends the run and the answer names what did not start. Record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the digests of the check and test policy, and each check''s exit and time. The word {base} in a check is replaced by the merge base. A tree that is not clean, or that a check changes, gets no evidence. A lead''s request from inside its sandbox also takes --worktree <path> (a linked worktree of the project) and answers with a ticket that fgos request result reads.'
   parameters:
     type: object
     properties:
@@ -324,7 +324,7 @@ verbs:
   - fgos coding verify --base origin/main --json
   guide:
     changes: Writes one evidence file under the main checkout's .fgos/runtime/coding/verify/<tree>/; the checks write what they write.
-    prerequisites: The project declares verify.checks; the worktree is clean (committed).
+    prerequisites: The project declares verify.checks, or uses a language the pack has default checks for (Rust); the worktree is clean (committed).
     exitCodes:
     - 0 every check passed; the evidence records passed
     - 1 a check failed; the evidence records failed
