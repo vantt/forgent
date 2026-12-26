@@ -371,6 +371,8 @@ lần đổi.
 - 2026-12-26 (vòng 26) — Owner: "việc giành quyền giữ việc này có cần phải làm 1 component riêng không? vì rất rất nhiều việc cần giành quyền nhưng không chắc là cần store." Shaper: nên, và không
   cần kho; mở `p-qbrx6up64v`, chờ owner đồng ý tạo component mới.
 - 2026-12-26 (vòng 27) — Owner: "ý là kho có cần giành quyền không?" Shaper: giữa các máy thì không; trong một máy chỉ cần khoá ngắn (§6 phần 5). Soát lần ba thêm ba lỗi, đã sửa.
+- 2026-12-26 (vòng 28) — Owner hỏi kho có nên tự làm khoá không; ý là sau này muốn dùng kho cho project khác mà nó phụ thuộc khoá. Shaper đo phụ thuộc (`holder-lock` 13.000 dòng, `git` 38.100,
+  `config` và `identity` 14.700): không tự viết khoá, đặt các phần này sau cửa nhỏ của kho (§6).
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -423,6 +425,9 @@ không hỏi ai, không cần giống máy khác. Được vậy vì sổ có d�
 - Mặc định 30 ngày, đổi được cho từng sổ (owner đồng ý vòng 19). Máy mới hay vắng lâu nhận mốc của bất kỳ máy nào cộng phần sau, rồi gộp với phần mình có.
 
 **7. Tách phần đang trộn.** Chín chỗ X1-X6, Y1-Y3 ở §3, "Chỗ code đang trộn", nằm trong việc này. Mỗi chỗ chuyển mọi người gọi và xoá đường cũ trong cùng đợt. Dữ liệu cũ vẫn đọc được.
+
+**Để sau này mang đi được (đề xuất vòng 28).** Chưa tách kho thành sản phẩm riêng, chỉ giữ cửa mở: phần lõi không gọi thẳng `config` và `identity` (nay kéo khoảng 14.700 dòng để lấy vài giá trị và hàm
+nhỏ), người gọi đưa giá trị vào; khoá, cầu và git nằm sau cửa nhỏ do kho định nghĩa, bản mặc định dùng `holder-lock`, `message-bus`, `fgos-git`. Dùng kho mà không khai git thì vẫn chạy.
 
 **8. Chuyển đổi.** Code mới vào dần, nhưng các sổ chỉ rời git ở bước cuối, từng sổ một, bằng cấu hình: khi mọi máy của cụm đã lên bản mới và cầu chạy ổn 48 giờ. Đường quay lại: bật git lại
 cho sổ đó: chưa dọn thì đẩy tiếp từ chỗ dừng, đã dọn thì mở sổ mới trên git bắt đầu bằng trạng thái ngay lúc bật. 30 ngày đầu chưa dọn sổ nào. Trong lúc các máy còn lệch phiên bản, component đọc cả sổ cũ lẫn sổ mới như
@@ -479,6 +484,8 @@ Tách thời gian mở một sổ theo bước; so file với SQLite. Làm trư�
 
 ### Một cửa đọc, ghi của kho {#task-one-door}
 Phần 7 của §6: Y1, Y2, X2, X3, X4. Làm ngay sau khi đo, vì các phần sau đều xây trên cửa này.
+
+Gồm cả việc bỏ phụ thuộc thẳng vào `config`, `identity` và đặt khoá, cầu, git sau cửa của kho.
 
 ### Khoá riêng cho ref không phải của kho {#task-ref-locks}
 Phần 7 của §6: X1. Thành phần: `git`, `work-item`, `mailbox`, `identity`. Rủi ro cao vì đổi thứ tự khoá. Làm song song được với cửa đọc, ghi.
