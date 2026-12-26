@@ -339,7 +339,7 @@ async function typedOperationRows(root, state, ports, samples, observer = {begin
       const port = ports.open('Land', {stateRoot:state,repoPath:main,trustedMain:main,writer:WRITER});
       try {
         observer.begin('land-prepare');
-        const [prepareMs,prepared] = await timeAsync(() => port.prepare({operationId:`land-${i}`,request:{source,target,destination:'refs/heads/main',message:'E3 merge',squash:false,footprint:['payload'],subtree:null,files:[]}}));
+        const [prepareMs,prepared] = await timeAsync(() => port.prepare({operationId:`land-${i}`,request:{source,target,destination:'refs/heads/main',message:'E3 merge',squash:false,footprint:['payload'],subtree:null}}));
         observer.end('land-prepare');
         const candidate = prepared.candidate;
         if (!candidate) throw new Error("Land preparation returned no candidate");

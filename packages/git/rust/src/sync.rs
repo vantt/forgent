@@ -12,38 +12,10 @@ use fgos_holder_lock::{BorrowedHandle, LockScope};
 use serde::Serialize;
 use std::fs;
 
-/// The request digest Sync has always bound: its intent kind with the declared
-/// bytes themselves rather than their blob OIDs, so ids compacted by earlier
-/// releases still match their retry.
-fn sync_request_digest(
-    intent: &wal::SyncIntent,
-    files: &[LandFile],
-    writer: &str,
-) -> Result<String> {
-    #[derive(Serialize)]
-    enum Kind<'a> {
-        Sync(Request<'a>),
-    }
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Request<'a> {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        reference: Option<&'a str>,
-        worktree: &'a str,
-        head: &'a str,
-        target: &'a str,
-        message: &'a str,
-        #[serde(skip_serializing_if = "<[LandFile]>::is_empty")]
-        files: &'a [LandFile],
-    }
-    let kind = Kind::Sync(Request {
-        reference: intent.reference.as_deref(),
-        worktree: &intent.worktree,
-        head: &intent.head,
-        target: &intent.target,
-        message: &intent.message,
-        files,
-    });
+/// The request digest a Sync id is bound to: its intent kind, so a retry of a
+/// request an earlier release recorded gives the same value.
+fn sync_request_digest(intent: &wal::SyncIntent, writer: &str) -> Result<String> {
+    let kind = OperationKind::Sync(Box::new(intent.clone()));
     Ok(wal::canonical_digest(&(&kind, writer))?)
 }
 #[derive(Debug, Serialize)]
@@ -91,24 +63,20 @@ impl GitDriver {
         writer: &str,
         id: &str,
     ) -> Result<SyncResult> {
-        self.start_sync_inner(repo, held, target, message, &[], writer, id, false)
+        self.start_sync_inner(repo, held, target, message, writer, id, false)
     }
     /// Prepare the same Sync operation, leaving its owned merge open so the
     /// consumer can verify before committing under continuous custody.
-    /// `files` are the consumer's literal resolution bytes, applied and
-    /// staged after the merge exactly as Land applies its declarations.
-    #[allow(clippy::too_many_arguments)]
     pub fn prepare_sync(
         &self,
         repo: &RepoHandle,
         held: Vec<BorrowedHandle<'_>>,
         target: &Oid,
         message: &str,
-        files: &[LandFile],
         writer: &str,
         id: &str,
     ) -> Result<SyncResult> {
-        self.start_sync_inner(repo, held, target, message, files, writer, id, true)
+        self.start_sync_inner(repo, held, target, message, writer, id, true)
     }
     #[allow(clippy::too_many_arguments)]
     fn start_sync_inner(
@@ -117,7 +85,6 @@ impl GitDriver {
         held: Vec<BorrowedHandle<'_>>,
         target: &Oid,
         message: &str,
-        files: &[LandFile],
         writer: &str,
         id: &str,
         prepare_only: bool,
@@ -125,7 +92,6 @@ impl GitDriver {
         if root(repo)? == repo.trusted_main_root() {
             return Err(failure("sync-linked-worktree-required"));
         }
-        crate::land::validate_declared_files(files, "sync")?;
         if message.is_empty() || message.contains('\0') || message.len() > 1024 * 1024 {
             return Err(failure("invalid-commit-message"));
         }
@@ -142,20 +108,19 @@ impl GitDriver {
                 message: message.into(),
                 files: vec![],
             };
-            if compact.request != sync_request_digest(&intent, files, writer)? {
+            if compact.request != sync_request_digest(&intent, writer)? {
                 return Err(failure("operation-id-reused"));
             }
             return self.continue_sync_scoped(repo, &scope, &wal, writer, id, false);
         }
-        let declared = self.intent_files(repo, files)?;
         if wal.known_id(id)? {
             let previous = wal.inspect(id)?;
+            // A record with declared files cannot be asked for again: no request names them.
             let same = match &previous.intent().kind {
                 OperationKind::Sync(payload) => {
                     payload.target == target.as_str()
                         && payload.message == message
-                        && self.declared_blobs(repo, &payload.files)?
-                            == self.declared_blobs(repo, &declared)?
+                        && payload.files.is_empty()
                 }
                 _ => false,
             };
@@ -205,7 +170,7 @@ impl GitDriver {
         let resources = checkout_resources(repo)?;
         crate::refs::admission(&wal, id, &resources)?;
         let binding = binding(handle(&scope, repo)?)?;
-        let mut sync = wal::SyncIntent {
+        let sync = wal::SyncIntent {
             reference: Some(reference),
             worktree: root(repo)?.to_string_lossy().into_owned(),
             head: head.clone(),
@@ -213,8 +178,7 @@ impl GitDriver {
             message: message.into(),
             files: vec![],
         };
-        let request_digest = sync_request_digest(&sync, files, writer)?;
-        sync.files = declared;
+        let request_digest = sync_request_digest(&sync, writer)?;
         let kind = OperationKind::Sync(Box::new(sync));
         let intent = Intent::of(
             &wal,
@@ -274,17 +238,6 @@ impl GitDriver {
                 }
             }
         }
-        // Declared paths the checkout keeps absent before the merge stay absent.
-        let mut absent = std::collections::BTreeSet::new();
-        for file in files {
-            match fs::symlink_metadata(root(repo)?.join(&file.path)) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    absent.insert(file.path.clone());
-                }
-                Err(e) => return Err(failure(e)),
-                Ok(_) => (),
-            }
-        }
         let branch_changed = self.branch_changed_paths(repo, &scope, target.as_str())?;
         let out = self.checkout_call(
             repo,
@@ -318,13 +271,11 @@ impl GitDriver {
         touched.extend(self.unmerged(repo, &scope)?);
         touched.sort();
         touched.dedup();
-        // A consumer declaration replaces that restore for its own paths. A
-        // store path only the trunk changed keeps the merged blob; only paths
+        // A store path only the trunk changed keeps the merged blob; only paths
         // the branch changed since the merge base return to the producer's HEAD.
         let store: Vec<_> = touched
             .into_iter()
             .filter(|p| is_store_path(p))
-            .filter(|p| !files.iter().any(|f| f.path == *p))
             .filter(|p| branch_changed.as_ref().is_none_or(|set| set.contains(p)))
             .collect();
         if !store.is_empty() {
@@ -335,7 +286,6 @@ impl GitDriver {
                 &store,
             )?;
         }
-        self.apply_declared_files(repo, &scope, files, &absent)?;
         let conflicts = self.unmerged(repo, &scope)?;
         for p in &conflicts {
             if fgos_scope_literal(p).is_err()
@@ -515,99 +465,6 @@ impl GitDriver {
         Ok(Some(
             super::scoped_commit::paths(&bytes)?.into_iter().collect(),
         ))
-    }
-    /// Apply consumer declarations after the merge. A skip-worktree path (as
-    /// Worktree creation leaves `.fgos`) changes in the index only, and when
-    /// it was absent before the merge it is absent again afterwards; any other
-    /// path is written and staged as Land does, an absence by index removal.
-    fn apply_declared_files(
-        &self,
-        repo: &RepoHandle,
-        scope: &LockScope<'_>,
-        files: &[LandFile],
-        absent: &std::collections::BTreeSet<String>,
-    ) -> Result<()> {
-        for file in files {
-            let entry = self.checkout_bytes(
-                repo,
-                scope,
-                &[
-                    "--literal-pathspecs",
-                    "ls-files",
-                    "-v",
-                    "-z",
-                    "--",
-                    &file.path,
-                ],
-            )?;
-            let skipped = matches!(entry.first(), Some(b'S' | b's'));
-            let path = std::slice::from_ref(&file.path);
-            let index = |flag: &str| -> Result<()> {
-                let input = format!("{}\0", file.path);
-                let out = self.checkout_call(
-                    repo,
-                    scope,
-                    &["update-index", flag, "-z", "--stdin"],
-                    input.as_bytes(),
-                    false,
-                )?;
-                if out.success {
-                    Ok(())
-                } else {
-                    Err(out.error("sync-file-staging-failed"))
-                }
-            };
-            match (&file.bytes, skipped) {
-                (Some(bytes), true) => {
-                    let blob = self.checkout_call(
-                        repo,
-                        scope,
-                        &["hash-object", "-w", "--stdin"],
-                        bytes,
-                        false,
-                    )?;
-                    if !blob.success {
-                        return Err(blob.error("sync-file-staging-failed"));
-                    }
-                    let oid = String::from_utf8(blob.stdout).map_err(failure)?;
-                    let info = format!("100644 {}\t{}\0", oid.trim(), file.path);
-                    let out = self.checkout_call(
-                        repo,
-                        scope,
-                        &["update-index", "-z", "--index-info"],
-                        info.as_bytes(),
-                        false,
-                    )?;
-                    if !out.success {
-                        return Err(out.error("sync-file-staging-failed"));
-                    }
-                    index("--skip-worktree")?;
-                    if absent.contains(&file.path) {
-                        match fs::remove_file(root(repo)?.join(&file.path)) {
-                            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                                return Err(failure(e))
-                            }
-                            _ => (),
-                        }
-                    }
-                }
-                (None, true) => index("--force-remove")?,
-                (Some(_), false) => {
-                    crate::land::write_declared_file(root(repo)?, file, "sync")?;
-                    self.stage_paths(repo, scope, &["add", "-f", "-A"], path)?;
-                }
-                (None, false) => {
-                    crate::land::write_declared_file(root(repo)?, file, "sync")?;
-                    self.stage_paths(
-                        repo,
-                        scope,
-                        &["rm", "-q", "--cached", "--ignore-unmatch"],
-                        path,
-                    )?;
-                }
-            }
-        }
-        Ok(())
     }
     fn sync_index_digest(
         &self,
@@ -1420,22 +1277,9 @@ mod tests {
         }
         assert!(!has_conflict_markers(b"\0<<<<<<< left"));
     }
-    /// Earlier releases hashed the intent kind with the bytes in it; an id they
-    /// compacted must still match the same request retried now.
     #[test]
-    fn request_digest_still_hashes_the_declared_bytes_form() {
-        use crate::{wal, LandFile};
-        let files = vec![
-            LandFile {
-                path: "store".into(),
-                bytes: Some(b"resolution\n".to_vec()),
-            },
-            LandFile {
-                path: "gone".into(),
-                bytes: None,
-            },
-        ];
-        let mut intent = wal::SyncIntent {
+    fn request_digest_is_the_value_earlier_releases_recorded() {
+        let intent = crate::wal::SyncIntent {
             reference: Some("refs/heads/producer".into()),
             worktree: "/tree".into(),
             head: "a".repeat(40),
@@ -1443,12 +1287,9 @@ mod tests {
             message: "sync".into(),
             files: vec![],
         };
-        let digest = super::sync_request_digest(&intent, &files, "writer").unwrap();
-        intent.files = files.into_iter().map(wal::IntentFile::Bytes).collect();
-        let earlier = wal::OperationKind::Sync(Box::new(intent));
         assert_eq!(
-            digest,
-            wal::canonical_digest(&(&earlier, "writer")).unwrap()
+            super::sync_request_digest(&intent, "writer").unwrap(),
+            "ac4a93d4eb7f3511ce351c479496adcb2ad6689941b1ed742790041e0062d197"
         );
     }
 }

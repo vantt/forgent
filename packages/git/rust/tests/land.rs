@@ -265,12 +265,17 @@ fn prepare_judges_only_the_paths_the_candidate_writes() {
 fn prepare_refuses_a_dirty_path_only_the_candidate_writes_and_leaves_nothing_behind() {
     let f = Fixture::new();
     let mut request = f.request.clone();
-    // Neither tip changes `b`: only the declared file puts it in the candidate.
-    request.files = vec![LandFile {
-        path: "b".into(),
-        bytes: Some(b"declared\n".to_vec()),
-    }];
-    fs::write(f.main.join("b"), "keep local\n").unwrap();
+    // Neither tip changes `renamed`: the target renames `b`, the source edits `b`, and only the
+    // merge puts that edit under the new name.
+    git(&f.main, &["mv", "b", "renamed"]);
+    git(&f.main, &["commit", "-qm", "rename b"]);
+    request.target = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "source"]);
+    fs::write(f.main.join("b"), "edited\n").unwrap();
+    git(&f.main, &["commit", "-qam", "edit b"]);
+    request.source = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+    fs::write(f.main.join("renamed"), "keep local\n").unwrap();
     let refusal = f
         .driver
         .prepare_land(
@@ -278,7 +283,7 @@ fn prepare_refuses_a_dirty_path_only_the_candidate_writes_and_leaves_nothing_beh
             vec![],
             &request,
             "fixture",
-            "declared",
+            "renamed",
             &wal::OsFileSystem,
             0,
         )
@@ -287,7 +292,7 @@ fn prepare_refuses_a_dirty_path_only_the_candidate_writes_and_leaves_nothing_beh
     assert_eq!(refusal.cause, "main-checkout-dirty-overlap");
     assert!(serde_json::to_string(&refusal.detail)
         .unwrap()
-        .contains("dirty path b "));
+        .contains("dirty path renamed "));
     let left = fs::read_dir(f.main.join(".fgos/runtime/git-candidates"))
         .unwrap()
         .collect::<std::io::Result<Vec<_>>>()
@@ -310,18 +315,18 @@ fn prepare_refuses_a_dirty_path_only_the_candidate_writes_and_leaves_nothing_beh
     );
     assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), request.target);
     assert_eq!(
-        fs::read_to_string(f.main.join("b")).unwrap(),
+        fs::read_to_string(f.main.join("renamed")).unwrap(),
         "keep local\n"
     );
     // Once the file is clean the same request prepares.
-    git(&f.main, &["checkout", "-q", "--", "b"]);
+    git(&f.main, &["checkout", "-q", "--", "renamed"]);
     f.driver
         .prepare_land(
             &f.repo,
             vec![],
             &request,
             "fixture",
-            "declared-again",
+            "renamed-again",
             &wal::OsFileSystem,
             0,
         )
@@ -707,32 +712,6 @@ fn cas_failure_uses_shared_refs_classification_and_loss_replays_as_error() {
             );
         }
     }
-}
-#[test]
-fn invalid_file_is_rejected_before_candidate_allocation() {
-    let f = Fixture::new();
-    let mut req = f.request.clone();
-    req.files.push(LandFile {
-        path: "../escape".into(),
-        bytes: Some(vec![1]),
-    });
-    assert_eq!(
-        f.driver
-            .prepare_land(
-                &f.repo,
-                vec![],
-                &req,
-                "fixture",
-                "invalid",
-                &wal::OsFileSystem,
-                0
-            )
-            .err()
-            .unwrap()
-            .cause,
-        "invalid-land-file"
-    );
-    assert!(!f.main.join(".fgos/runtime/git-candidates").exists());
 }
 #[test]
 fn failed_cas_at_candidate_and_checkout_switch_require_recovery() {
@@ -1172,7 +1151,6 @@ fn a_prepare_that_fails_after_the_candidate_exists_removes_it_and_names_the_refu
     git(&f.main, &["commit", "-qam", "target disagreement"]);
     let mut request = f.request.clone();
     request.target = git(&f.main, &["rev-parse", "HEAD"]);
-    request.files = vec![];
     let error = f
         .driver
         .prepare_land(
@@ -1180,7 +1158,7 @@ fn a_prepare_that_fails_after_the_candidate_exists_removes_it_and_names_the_refu
             vec![],
             &request,
             "fixture",
-            "undeclared",
+            "conflict",
             &wal::OsFileSystem,
             0,
         )
@@ -1192,6 +1170,38 @@ fn a_prepare_that_fails_after_the_candidate_exists_removes_it_and_names_the_refu
         .unwrap_or(0);
     assert_eq!(left, 0, "the failed candidate is removed");
     assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+
+    // The same bytes added on both sides, executable on one only: the mode alone conflicts.
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    for (branch, mode) in [("source", 0o755), ("trunk", 0o644)] {
+        git(&f.main, &["checkout", "-q", branch]);
+        let tool = f.main.join("added-tool");
+        fs::write(&tool, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(mode)).unwrap();
+        git(&f.main, &["add", "added-tool"]);
+        git(&f.main, &["commit", "-qm", "add the tool"]);
+    }
+    let mut request = f.request.clone();
+    request.source = git(&f.main, &["rev-parse", "source"]);
+    request.target = git(&f.main, &["rev-parse", "trunk"]);
+    let error = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "mode-conflict",
+            &wal::OsFileSystem,
+            0,
+        )
+        .err()
+        .expect("a mode conflict refuses the prepare");
+    assert_eq!(error.cause, "land-conflict-aborted");
+    let detail = serde_json::to_string(&error.detail).unwrap();
+    assert!(detail.contains("added-tool"), "{detail}");
+    assert_eq!(git(&f.main, &["rev-parse", "trunk"]), request.target);
 }
 
 struct FailAt(&'static str);
@@ -1449,96 +1459,6 @@ fn settling_an_abandoned_land_waits_for_a_held_merge_slot_and_answers_busy_at_on
     assert!(!candidate.exists());
     assert!(pins().is_empty());
     assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
-}
-
-#[test]
-fn declared_resolution_bytes_are_frozen_before_consumer_verification() {
-    let f = Fixture::new();
-    fs::write(f.main.join("a"), "target disagrees\n").unwrap();
-    git(&f.main, &["commit", "-qam", "target disagreement"]);
-    let mut request = f.request.clone();
-    request.target = git(&f.main, &["rev-parse", "HEAD"]);
-    // A declared file far above the 64 KiB WAL record bound: the intent
-    // records its blob OID, never its bytes.
-    let large = "large resolution\n".repeat(80 * 1024);
-    request.files = vec![
-        LandFile {
-            path: "a".into(),
-            bytes: Some(b"consumer resolution\n".to_vec()),
-        },
-        LandFile {
-            path: "large".into(),
-            bytes: Some(large.clone().into_bytes()),
-        },
-    ];
-    assert!(large.len() > 1024 * 1024);
-    let mut session = f
-        .driver
-        .prepare_land(
-            &f.repo,
-            vec![],
-            &request,
-            "fixture",
-            "resolved",
-            &wal::OsFileSystem,
-            0,
-        )
-        .unwrap();
-    let chain = wal::Wal::open(&f.repo)
-        .unwrap()
-        .inspect("resolved")
-        .unwrap();
-    let wal::OperationKind::Land(payload) = &chain.intent().kind else {
-        panic!("not a land intent")
-    };
-    assert!(serde_json::to_vec(&chain.records()[0]).unwrap().len() < 64 * 1024);
-    let candidate = session.candidate().unwrap();
-    let declared = |path: &str| {
-        wal::IntentFile::Blob(wal::DeclaredBlob {
-            path: path.into(),
-            blob: Some(git(
-                &candidate.worktree,
-                &["hash-object", "--no-filters", "--", path],
-            )),
-        })
-    };
-    assert_eq!(
-        payload.request.files,
-        vec![declared("a"), declared("large")]
-    );
-    assert_eq!(
-        fs::read_to_string(candidate.worktree.join("a")).unwrap(),
-        "consumer resolution\n"
-    );
-    assert_eq!(
-        git(
-            &candidate.worktree,
-            &["diff", "--name-only", "--diff-filter=U"]
-        ),
-        ""
-    );
-    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), request.target);
-    assert!(
-        !f.main.join(".git/MERGE_HEAD").exists(),
-        "the conflict never reaches the main checkout"
-    );
-    assert_eq!(git(&f.main, &["rev-parse", "source"]), request.source);
-    let published = candidate.candidate.clone();
-    let verification = evidence(&session);
-    let receipt = f
-        .driver
-        .publish_land(&f.repo, &mut session, &verification, &wal::OsFileSystem, 0)
-        .unwrap();
-    assert_eq!(
-        git(&f.main, &["rev-parse", "HEAD"]),
-        published,
-        "{receipt:?}"
-    );
-    assert_eq!(
-        fs::read_to_string(f.main.join("a")).unwrap(),
-        "consumer resolution\n"
-    );
-    assert_eq!(fs::read_to_string(f.main.join("large")).unwrap(), large);
 }
 
 #[test]
