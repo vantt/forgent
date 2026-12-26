@@ -441,7 +441,8 @@ fn a_created_by_in_the_input_is_ignored_and_the_callers_role_and_handle_are_writ
 #[test]
 fn shell_metacharacters_in_the_title_reach_the_file_as_text() {
     let scene = Scene::new("metacharacters");
-    let marker = scene.project.parent().unwrap().join("pwned");
+    // Named twice in the title, which has a length cap, so its path does not depend on the length of `TMPDIR`.
+    let marker = fgos_process::test_support::short_temp_dir().join("pwned");
     let title = format!(
         "$(touch {}); `touch {}` | \"quoted\" 'single' & done",
         marker.display(),

@@ -12,12 +12,12 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 fn scratch(tag: &str) -> PathBuf {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let dir = fgos_process::test_support::temp_dir()
-        .join(format!("fgos-nudge-{tag}-{}-{nanos}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // Short: unix sockets are bound under it, and the process's temp directory is already its own.
+    let dir = fgos_process::test_support::temp_dir().join(format!(
+        "n-{tag}-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     std::fs::create_dir_all(&dir).expect("scratch directory");
     dir
 }
