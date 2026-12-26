@@ -121,7 +121,7 @@ impact-analysis: full (GitNexus present); the evidence used here is a text searc
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| closing gate on the plan's own change | fgos release check --worktree <path> | lead |
+| pre-land verify of the plan's own change | fgos coding verify --base main --worktree <path> | lead |
 | land the plan branch | fgos land 261226-1233-drop-declared-files-from-land-and-sync/plan | lead |
 
 ### Cleanup
