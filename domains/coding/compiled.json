@@ -747,9 +747,8 @@
           "operations": [
             {
               "id": "implement-item",
-              "primary": true,
               "taskSpec": "implement-item",
-              "role": "lead",
+              "role": "implementer",
               "skills": [
                 "fgos-coding-implement"
               ],
@@ -1547,7 +1546,7 @@
     },
     "fix-fast": {
       "path": "domains/coding/workflows/fix-fast.yaml",
-      "sha256": "f035a97516c86be9bf800b08d483fa82bde756d713ceca526406f070b225cf1c"
+      "sha256": "5a9845fa72b58af2efe98af7b77db1a09b181a93732c6f677d3c81fe82bd406c"
     },
     "investigate": {
       "path": "domains/coding/workflows/investigate.yaml",

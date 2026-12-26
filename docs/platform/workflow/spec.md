@@ -809,7 +809,8 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
   **Sửa 2026-12-25 (owner):** head lead ghi được nhánh ghép của chính plan mình (PS-24 đã sửa, supervision spec), nên
   sửa nhỏ do lead tự làm ở đó; giới hạn 20 dòng, một file giữ cho đường thường. Việc `lane: fast` chạy theo workflow
   `coding/fix-fast`: lead làm, model khác review một lượt, kiểm, land; không worker, không case. `rigor` của head lấy
-  từ thao tác mang vai của head trong workflow, không có thì từ persona.
+  từ thao tác mà runner tự làm (activity có `operation` mà không có `unit`), không có thì từ persona. `role` của thao
+  tác là phần việc (`implementer`), không bao giờ là tên head.
 
 ### Giao kèo verify giữa harness và lệnh của dự án (2026-12-25)
 

@@ -136,7 +136,7 @@
     },
     {
       "path": "packages/execution/engine/src/unit_run/verify.rs",
-      "siteId": "run_argv:78809718db54df85c1f566f0dca018c56575a4b33bd89d3639e5e3cb729f815a",
+      "siteId": "run_argv:33ac7338d0f94b996d74fbda59f710eb4d76cd74d7689b613f07e3638cdeff24",
       "class": "configured-binary",
       "reason": "the argv of a tool's job, read from the runner config's job invocation (global-only command), run bounded in the unit's worktree as the seat; the unit run, not the job, commits its writes through the Git door",
       "retireWhen": "the scanner's Rust path resolves a binary read from a job invocation's argv in the runner config to configured-binary"

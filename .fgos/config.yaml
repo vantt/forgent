@@ -55,7 +55,6 @@ runner:
           invocation: agy-herdr-bwrap
         - executor: deepseek
         - executor: glm
-      # @fgos:doc Shell command that verifies work of this capability. It gets FGOS_VERIFY_BASE (the branch point), FGOS_VERIFY_CHANGED_FILES (a file of changed paths, one per line) and FGOS_VERIFY_REPORT; exit 0 passes, and a command that runs tests appends {"testsRun": N} to the report, where 0 is never green.
       # @fgos:why [65f5abb9-0a59-4b1e-a94f-fa1efa01d338] owner answer q-rplvo2hfpn A (restore cargo test --workspace), applied by lead:SUPERVISOR
       verify: cargo test --workspace
       # @fgos:doc Shell command that verifies one unit of this capability that names no verify of its own, usually narrower than verify; verify is used when it is absent, and the gate keeps verify.
@@ -418,7 +417,6 @@ verify:
   tests:
     # @fgos:doc The Node test files and the runner that runs them.
     node:
-      # @fgos:doc The runner, a list of words run with no shell; it gets the chosen test files, then the arguments after `--`. It appends the absolute path of each failing test file to the file `FGOS_TEST_FAILED_FILES_TO` names, writes dependency records to `FGOS_TEST_DEP_RECORD_TO` when that is set, and does not queue when `FGOS_FULL_SUITE_QUEUE_HELD=1`. It appends {"testsRun": N} to the file `FGOS_VERIFY_REPORT` names; without it the Node count is unknown. Null: no Node runner (test files without one are refused, never a green empty run).
       run: [node, scripts/run-tests.mjs]
       # @fgos:doc A project-relative JSON file whose `fileCpu` maps a test file to the CPU seconds it costs; a test selected only through a dependency and costing at least 20 seconds is left to the full run. Null: no weights, nothing deferred.
       weights: test/suite-baseline.json

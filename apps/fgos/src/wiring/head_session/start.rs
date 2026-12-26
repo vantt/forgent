@@ -451,8 +451,38 @@ fn origin_hold(dir: &str, ports: &dyn StartPorts) -> Result<Option<String>, Head
     ))
 }
 
+/// The rigor `workflow` declares for what its runner does itself: that of the first operation an activity performs
+/// with no unit, so no worker is given it.
+fn runner_rigor(workflow: &Value) -> Option<String> {
+    let own: Vec<&str> = workflow["guide"]["activities"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|activity| activity["unit"].is_null())
+        .filter_map(|activity| activity["operation"].as_str())
+        .collect();
+    workflow["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|step| {
+            let operations = step["operations"].as_array().into_iter().flatten();
+            operations.map(move |operation| (step, operation))
+        })
+        .filter(|(step, operation)| {
+            let name = format!(
+                "{}/{}",
+                step["id"].as_str().unwrap_or_default(),
+                operation["id"].as_str().unwrap_or_default()
+            );
+            own.contains(&name.as_str())
+        })
+        .find_map(|(_, operation)| operation["policy"]["rigor"].as_str())
+        .map(str::to_owned)
+}
+
 /// The workflow the head of `persona` runs for `task`, and the rigor that workflow declares for the head's own
-/// operation (the first one whose role is `persona`). The workflow is the row of its domain's route table for the
+/// operations (`runner_rigor`). The workflow is the row of its domain's route table for the
 /// artifact and status of the bound file, when that row names one workflow and `persona` is its runner; a plan's `lane`
 /// is read as its work type, so a lane can have rows of its own. A running plan is still inside the workflow that took
 /// it `ready`. No domain, no readable table or no such row names none: the opening then says nothing about a workflow
@@ -486,15 +516,7 @@ fn workflow_of(root: &Path, persona: &str, task: &Task) -> Option<(String, Optio
     if runner["kind"] != "role" || runner["ref"] != persona {
         return None;
     }
-    let rigor = workflow["steps"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|step| step["operations"].as_array().into_iter().flatten())
-        .find(|operation| operation["role"] == persona)
-        .and_then(|operation| operation["policy"]["rigor"].as_str())
-        .map(str::to_owned);
-    Some((id.to_owned(), rigor))
+    Some((id.to_owned(), runner_rigor(workflow)))
 }
 
 /// The start request's `grant`: the cage's writes, mailbox and peers, and `transcripts` (the drafts name) only for a

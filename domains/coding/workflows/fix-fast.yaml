@@ -1,8 +1,9 @@
 # domains/coding/workflows/fix-fast.yaml: a small job the owner need not see before it is done: it can be reverted and
 # changes nothing that is the owner's to decide. The route table sends a ready `lane: fast` plan here. The lead does
 # the work itself on the plan branch, another model reviews it once, the pre-land verification runs, then it lands. No
-# worker, no coordination case, no separate plan check, no phase branch. The head's rigor is the one its own operation
-# (role `lead`) declares. The model follows the kind of work, never `rigor`: `review-item` asks for the project's
+# worker, no coordination case, no separate plan check, no phase branch. `implement-item` has no unit, so the runner
+# does it itself in the implementer's part, and the head takes that operation's rigor. It is not marked primary: the
+# step's skill is the lead's delivering procedure, as in coding/deliver. The model follows the kind of work, never `rigor`: `review-item` asks for the project's
 # code review capability, so its pool picks the reviewer; the lead's own model is its persona's.
 
 id: coding/fix-fast
@@ -21,9 +22,8 @@ steps:
     skill: fgos-coding-delivering
     operations:
       - id: implement-item
-        primary: true
         taskSpec: implement-item
-        role: lead
+        role: implementer
         skills: [fgos-coding-implement]
         policy:
           rigor: low
