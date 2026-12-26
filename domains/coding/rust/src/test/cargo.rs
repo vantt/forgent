@@ -8,7 +8,7 @@
 use super::plan::PlanOutcome;
 use super::run::{ChildSpec, RunArgs};
 use super::toolchain::{ChildRequest, ReachRequest, Reached, Toolchain};
-use crate::settings::{TestSettings, VerifyCheck};
+use crate::settings::TestSettings;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -354,38 +354,6 @@ impl Toolchain for RustToolchain {
             out.extend(args.only_tests.iter().map(|name| libtest_name(name)));
         }
         out
-    }
-
-    /// The ladder CI runs for Rust: check, clippy as CI runs it, build, then the affected tests.
-    fn default_checks(&self) -> Vec<VerifyCheck> {
-        let step = |name: &str, run: &[&str]| VerifyCheck {
-            name: name.to_owned(),
-            run: run.iter().map(|w| (*w).to_owned()).collect(),
-        };
-        vec![
-            step(
-                "check",
-                &["cargo", "check", "--locked", "--workspace", "--all-targets"],
-            ),
-            step(
-                "clippy",
-                &[
-                    "cargo",
-                    "clippy",
-                    "--locked",
-                    "--workspace",
-                    "--all-targets",
-                    "--",
-                    "-D",
-                    "warnings",
-                ],
-            ),
-            step("build", &["cargo", "build", "--locked", "--workspace"]),
-            step(
-                "tests",
-                &["fgos", "coding", "test", "run", "--base", "{base}"],
-            ),
-        ]
     }
 
     /// Advisory only: a root with no clippy config and no `[lints]`/`[workspace.lints]` table has no lint baseline.

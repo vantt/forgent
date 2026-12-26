@@ -32,10 +32,12 @@ Around it, on a plan branch:
 2. Run `verify.regenerate.run` and commit what it changed. The confined write seat runs it itself when
    `runner.confinement.regenerateChain` is on (the standard default), else the unit that implements the phase runs
    it; a lead never hand-edits a generated file.
-3. Verify: `fgos coding verify --base <target>` on the committed tree. It runs the project's `verify.checks` in
-   order (in this repository: the plan contract of every plan the branch changed, the authority diff, the format
-   check, citation drift and the affected tests through `fgos coding test run`), stops at the first that fails, and
-   writes evidence for the tree under the main checkout's `.fgos/runtime/coding/verify/`. A dirty tree is refused;
+3. Verify: `fgos coding verify --base <target>` on the committed tree. It runs the checks of the project's `land`
+   moment (`verify.moments.land`), ordered groups of check names: every check of a group runs and its reds are reported
+   together, and a red group leaves the later ones not started. In this repository the first group is the plan contract
+   of every plan the branch changed, the authority diff, the format check and citation drift; the second the affected
+   tests through `fgos coding test run`. It writes evidence for the tree under the main checkout's
+   `.fgos/runtime/coding/verify/`. A dirty tree is refused;
    commit first. A confined lead adds `--worktree <path>`: its supervisor runs the verb outside the cage and answers
    with a ticket, read with `fgos request result`.
 4. Closing gate: `fgos release check --worktree <path>`.
