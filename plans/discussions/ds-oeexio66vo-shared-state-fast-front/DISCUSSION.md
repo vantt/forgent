@@ -74,9 +74,26 @@ tắt máy, đứt mạng đều là "thiếu từ số N".
 | Chưa máy nào khác có bản sao (cầu đứt, chạy một mình) | trong 2 phút, gom hết vào một lần |
 | Máy tắt bình thường | một lần trước khi tắt, không chặn việc tắt |
 
-- Đóng gói chỉ khi đẩy: một lô, một commit, một lần đẩy. Bỏ việc đóng gói sau từng lần ghi.
-- Cầu khoẻ thì không tải sự kiện từ git theo nhịp; chỉ tải khi khởi động lần đầu hoặc khi cầu đứt.
+- Đóng gói chỉ khi đẩy: mỗi sổ có gì mới một commit, tất cả trong một lần đẩy. Bỏ việc đóng gói sau từng lần ghi.
+- Chỉ ngừng tải git theo nhịp khi mọi máy có nhánh sự kiện trên origin đều đang nối được qua cầu; còn máy nào không thì tải 5 phút một lần.
 - Vì sao không thưa hơn 30 phút: các máy có thể cùng gặp một sự cố; git là bản ở nơi khác.
+
+### Soát độc lập tìm chỗ hỏng (vòng 24) {#red-team}
+
+Người soát chỉ đọc, không chạy thử. Shaper kiểm lại trong code bằng chứng của số 1, 2, 6, 7, 8, 10; các số còn lại dựa vào trích dẫn của người soát. Nhận cả mười, không cái nào đổi hướng đã chọn.
+
+| # | Chỗ hỏng | Sửa ở §6 |
+|---|---|---|
+| R1 | B đẩy lên git một sự kiện dựa trên sự kiện của A mà A chưa đẩy; A hỏng đĩa thì máy thứ ba bị chặn đọc và ghi sổ đó | phần 4 |
+| R2 | Xoá từng mục đã xong để lại lỗ trong dãy số; chính máy đó bị từ chối ghi tiếp | phần 6 (mốc) |
+| R3 | Cụm ghép khoẻ thì không tải git, nên không bao giờ thấy máy chưa ghép | phần 4 |
+| R4 | Máy vắng lâu quay lại mang sự kiện cũ, làm mục đã xong mở lại | phần 6 (mốc) |
+| R5 | Đã xoá lịch sử thì không dựng lại được khi luật tính đổi | phần 2, 6 (mốc) |
+| R6 | Đĩa khôi phục tại chỗ dùng lại số cũ, hai sự kiện khác nhau cùng một số | phần 3 |
+| R7 | Bật git lại sau khi đã xoá thì đứt dãy số, và lỗi một sổ chặn mọi sổ | phần 4, 8 |
+| R8 | "Một lô một commit" cần định dạng mới mà bản cũ không đọc được | phần 4: giữ định dạng cũ |
+| R9 | Lúc các máy lệch phiên bản, mục giám sát ở sổ cũ bị bỏ sót | phần 8 |
+| R10 | Khoá nối máy và phiên agent chung một sổ (`project:identity`) nhưng khác mức | phần 1 |
 
 ### Chỗ code đang trộn việc của kho với việc khác (vòng 18, đọc code) {#mixed}
 
@@ -330,6 +347,7 @@ lần đổi.
 - 2026-12-26 (vòng 22) — Owner: "ở đay 2 máy là nhiều hơn 1 máy chứ không phải chỉ có 2 nha". Shaper soát §6 theo N máy, thêm mục "Cho N máy" và tiêu chí thử ba máy.
 - 2026-12-26 (vòng 23) — Owner: "thì bàn giao qua git cũng đâu khác gì đúng không, tức là nhịp làm việc không có đồng bộ giữa các máy, còn nhịp ghi bền thì vẫn ghi?" Shaper: đúng; bỏ khái niệm
   bàn giao, viết lại §6 phần 9 thành hai nhịp độc lập.
+- 2026-12-26 (vòng 24) — Người soát độc lập tìm được mười chỗ hỏng (§3, "Soát độc lập"). Shaper nhận cả mười, sửa §6 và §7.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -357,16 +375,25 @@ flowchart TB
 | Cho biết dữ liệu tới số nào, lần cuối thấy từng máy | Phản ứng khi dữ liệu cũ hoặc thiếu |
 | Lên git theo lô, dọn sổ theo thời hạn đã khai | Chọn mức và thời hạn cho sổ của mình |
 
-**1. Khai sổ.** Mỗi sổ khai hai điều: có lên git không, giữ bao lâu. Bảng hai mức ở §3, "Theo sứ mệnh mới". Giám sát tách khỏi sổ chung thành sổ riêng.
-**2. Trạng thái giữ sẵn.** Component đưa luật tính; kho giữ kết quả, cho biết phần mới, và dựng lại khi kết quả không còn khớp. File hay SQLite: chọn sau khi đo.
-**3. Đồng bộ và bắt kịp**, và **4. Nhịp git:** ở §3, "Bắt kịp giữa các máy và nhịp git".
+**1. Khai sổ.** Mỗi sổ khai hai điều: có lên git không, giữ bao lâu. Bảng hai mức ở §3, "Theo sứ mệnh mới". Giám sát tách khỏi sổ chung thành sổ riêng; sổ phiên tách đôi: khoá nối máy lên git, phiên agent mở và đóng thì không (R10).
+**2. Trạng thái giữ sẵn.** Component đưa luật tính; kho giữ kết quả, cho biết phần mới, và dựng lại khi kết quả không còn khớp. Mỗi trạng thái ghi kèm phiên bản luật; đổi luật của sổ đã có mốc thì component phải đưa cách chuyển từ mốc cũ. Máy gặp phiên bản lạ thì giữ trạng thái đang có và báo mình đang chậm. File hay SQLite: chọn sau khi đo.
+**3. Đồng bộ và bắt kịp**, và **4. Nhịp git:** ở §3, "Bắt kịp giữa các máy và nhịp git". Thêm bốn luật:
+- So cả số lẫn mã băm. Máy thấy nơi khác có nhiều hơn mình, hoặc khác mình, trên chính sổ của mình thì ngừng dùng mã sổ cũ, lấy mã mới và ghi lại phần lệch. Sự kiện trùng số khác nội dung bị để riêng,
+  không làm hỏng cả sổ.
+- Không đẩy lên git sự kiện dựa trên thứ origin chưa có: phải mang theo. Máy nào đang giữ phần chưa lên git của máy khác thì đẩy hộ khi quá hạn.
+- Xác nhận "đã có bản sao" mất hiệu lực khi máy kia quay lại với ít hơn.
+- Lỗi của một sổ không chặn sổ khác. Đang thiếu một đoạn thì vẫn đọc được phần đủ và vẫn ghi được, kèm lời báo thiếu.
+
 **5. Không giữ khoá của kho trong lúc chờ mạng hay git.**
-**6. Dọn.** Sổ không lên git: phần đã xong xoá sau 30 ngày (mặc định, đổi được cho từng sổ; owner đồng ý vòng 19); phần còn mở không bao giờ xoá. Component cho biết mục nào đã xong. Chỉ xoá sau khi trạng thái đã giữ đủ để máy mới bắt kịp. Sổ lên git: không xoá.
+**6. Dọn bằng mốc.** Mốc là trạng thái của sổ tại một vị trí, gồm mọi mục còn mở và mã các mục đã xong cần để chống trùng. Mặc định 30 ngày (đổi được cho từng sổ; owner đồng ý vòng 19): đặt mốc mới, rồi
+xoá trọn phần đầu trước mốc, không xoá lẻ từng mục. Mục còn mở không mất vì nằm trong mốc. Mọi máy dùng chung một mốc cho mỗi sổ, ghi thành sự kiện trong sổ; sự kiện tới muộn chưa nằm trong mốc
+thì xếp sau mốc, ở mọi máy. Máy mới hay máy vắng lâu nhận mốc cộng phần sau. Sổ lên git: không xoá.
 
 **7. Tách phần đang trộn.** Chín chỗ X1-X6, Y1-Y3 ở §3, "Chỗ code đang trộn", nằm trong việc này. Mỗi chỗ chuyển mọi người gọi và xoá đường cũ trong cùng đợt. Dữ liệu cũ vẫn đọc được.
 
 **8. Chuyển đổi.** Code mới vào dần, nhưng các sổ chỉ rời git ở bước cuối, từng sổ một, bằng cấu hình: khi mọi máy của cụm đã lên bản mới và cầu chạy ổn 48 giờ. Đường quay lại: bật git lại
-cho sổ đó, kho đẩy tiếp từ chỗ git đang dừng; vì vậy trong 30 ngày đầu chưa dọn sổ nào.
+cho sổ đó: chưa dọn thì đẩy tiếp từ chỗ dừng, đã dọn thì mở sổ mới trên git bắt đầu bằng mốc. 30 ngày đầu chưa dọn sổ nào. Trong lúc các máy còn lệch phiên bản, component đọc cả sổ cũ lẫn sổ mới như
+một, chỉ ghi sổ mới, tới khi mọi máy đã lên bản mới và sổ cũ không còn mục mở. Định dạng trên git không đổi.
 
 **9. Một máy, nhiều máy: hai nhịp độc lập.** Không có chế độ "bàn giao" riêng.
 - **Nhịp đồng bộ** giữa các máy: chỉ chạy khi có máy đã ghép đang bật.
@@ -397,16 +424,18 @@ hộ" (D1 của `ds-tavwapf4xk`).
 **Tiêu chí nghiệm thu**
 
 1. [core] Mở một sổ và lấy trạng thái giữ sẵn, dữ liệu thật, máy rảnh: p95 dưới 100 ms. Gấp đôi lịch sử thì tăng không quá 10%.
-2. [core] Trạng thái giữ sẵn giống hệt dựng lại từ đầu, kể cả khi bản giữ hỏng, thiếu hay ghi dở.
+2. [core] Trạng thái giữ sẵn giống hệt dựng lại từ đầu (sổ đã dọn: từ mốc), kể cả khi bản giữ hỏng, thiếu hay ghi dở.
 3. [core] Rơi tin, gửi trùng, sai thứ tự, tắt máy, đứt cầu rồi nối lại: mọi máy có cùng sự kiện, cùng thứ tự. Thử với ít nhất ba máy, gồm ca A nối B, B nối C, A không nối C. Đang thiếu thì kho nói thiếu từ số nào.
 4. [core] Giết tiến trình ngay sau khi trả lời "xong": dữ liệu còn.
-5. [core] Cầu khoẻ: mỗi máy tạo và đẩy không quá 48 commit sự kiện một ngày (đo 24 giờ tới 2026-12-26: 597). Sổ khai không lên git thì không có trong git.
+5. [core] Cầu khoẻ: mỗi máy đẩy sự kiện không quá 48 lần một ngày, mỗi lần tối đa một commit cho mỗi sổ có gì mới (24 giờ tới 2026-12-26: 597 commit). Sổ khai không lên git thì không có trong git.
 6. [core] Origin hay máy kia chậm: không khoá nào của kho bị giữ vì chờ nó.
 7. [core] Máy vắng quá thời hạn giữ, và máy mới, bắt kịp được đúng trạng thái.
 8. [core][live-proof: supervisor] Các máy đã ghép cùng bật: ghi ở một máy, đọc được ở mọi máy còn lại trong 5 giây, p95.
 
 9. [core] Kho không nhắc tên hay luật của component nào; ngoài kho không ai tự lắp việc đọc, ghi sổ hay lấy khoá của kho. Có kiểm tự động trong test kiến trúc.
 10. [core] Dữ liệu ghi trước khi tách đọc ra giống hệt sau khi tách, trên bản sao dữ liệu thật.
+
+11. [core] Mười tình huống R1-R10 ở §3, "Soát độc lập", mỗi cái có một phép thử không còn hỏng.
 
 **Chỉ giảm nhịp git sau khi** cầu đã chứng minh ổn định (`p-67622caw26`).
 
@@ -426,6 +455,9 @@ Phần 1 và 7 của §6: X5, X6. Chốt contract trước các phần sau.
 
 ### Trạng thái giữ sẵn {#task-folded-state}
 Phần 2 và 7 của §6: Y3. Các component đang đọc kho chuyển sang dùng trong cùng đợt, bỏ đường cũ.
+
+### Mốc: định nghĩa và kiểm bằng mô hình {#task-floor}
+Phần 6 của §6. Trước `{#task-sync}` và `{#task-git-pace}`: kiểm mọi thứ tự sự kiện với ba máy bằng mô hình nhỏ trước khi viết code thật.
 
 ### Đồng bộ qua cầu và bắt kịp {#task-sync}
 Phần 3 và 5 của §6. Thành phần: `event-store`, một kênh mới của `message-bus`. Phần này rủi ro cao nhất.
