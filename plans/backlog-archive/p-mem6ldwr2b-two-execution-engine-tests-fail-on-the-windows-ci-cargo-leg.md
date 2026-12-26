@@ -1,7 +1,8 @@
 ---
 id: p-mem6ldwr2b
 title: Two execution engine tests fail on the Windows CI cargo leg
-status: proposed
+status: done
+statusC: done
 area: runner
 workType: bug
 created: 2026-12-26

@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Close the rows for the mail wake of a hand-opened session and for two Windows engine tests"
 lane: fast
-status: draft
+status: done
 blockedBy: []
 source:
   - p-fivi54fxcp

@@ -1,7 +1,8 @@
 ---
 id: p-fivi54fxcp
 title: "An idle claude session on fg-server is not woken by mail: the wake answers unknown"
-status: proposed
+status: done
+statusC: done
 area: agent-mailbox
 workType: bug
 created: 2026-12-25
