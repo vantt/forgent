@@ -2,6 +2,7 @@
 contract: plan-v1
 title: "A pending plan status is already refused with the fix: confirm it on main and close the row"
 status: draft
+base: d048557e5074f96bcd201d94d63919f426fcd8ec
 blockedBy: []
 footprint:
   - plans/261226-0940-confirm-pending-plan-status-refusal/**
