@@ -16,6 +16,9 @@ mod fast_lane;
 #[path = "keeper.rs"]
 mod keeper;
 
+#[path = "ledger.rs"]
+mod ledger;
+
 #[path = "machine_level.rs"]
 mod machine_level;
 
