@@ -375,7 +375,7 @@ fn remote_mirrors_and_non_fast_forward_are_typed() {
                 }
                 let driver = GitDriver::new(&t.0).unwrap();
                 let repo = resolve(&driver, &root);
-                let lock = fgos_git::family_of(families::FAMILIES, reference().as_str())
+                let lock = fgos_git::ref_family_of(families::FAMILIES, reference().as_str())
                     .unwrap()
                     .lock;
                 let mut h = locked(lock, &t.0.join("seal.lock"));
@@ -428,7 +428,7 @@ fn remote_mirrors_and_non_fast_forward_are_typed() {
                     pushed.refs
                 );
                 assert!(!marker.exists(), "remote receive hooks must be suppressed");
-                let mapping = fgos_git::family_of(families::FAMILIES, reference().as_str())
+                let mapping = fgos_git::ref_family_of(families::FAMILIES, reference().as_str())
                     .unwrap()
                     .fetch_mapping("origin");
                 port.fetch_refs(&repo, "origin", &[mapping]).unwrap();
@@ -3250,7 +3250,8 @@ impl Bodies {
         next
     }
     fn mirror(&self, id: &str) -> Option<Oid> {
-        let family = fgos_git::family_of(families::FAMILIES, body_reference().as_str()).unwrap();
+        let family =
+            fgos_git::ref_family_of(families::FAMILIES, body_reference().as_str()).unwrap();
         assert!(self
             .driver
             .fetch_family(&self.repo, &self.grant, family, "test-writer", id)

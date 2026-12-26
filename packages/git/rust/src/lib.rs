@@ -16,7 +16,7 @@ pub use land::{
 };
 pub mod delete_guard;
 mod families;
-pub use families::{family_of, RefFamily};
+pub use families::{ref_family_of, RefFamily};
 mod ref_drain;
 pub use ref_drain::{drain_ref_chains, has_retired_chains, ref_lock, RefDrain};
 pub mod incidents;
