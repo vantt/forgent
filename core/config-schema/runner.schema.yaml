@@ -521,7 +521,7 @@ $defs:
         $comment: "justification: read from the trusted main checkout, spec section 5 rule 6; the entry decides what runs on this machine"
         x-fgos-scope: both
         x-fgos-sensitivity: command
-        description: "Shell command that verifies work of this capability."
+        description: "Shell command that verifies work of this capability. It gets FGOS_VERIFY_BASE (the branch point), FGOS_VERIFY_CHANGED_FILES (a file of changed paths, one per line) and FGOS_VERIFY_REPORT; exit 0 passes, and a command that runs tests appends {\"testsRun\": N} to the report, where 0 is never green."
         type: string
         pattern: "\\S"
       unitVerify:

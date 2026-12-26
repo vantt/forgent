@@ -12,6 +12,7 @@ use fgos_coding::test::run::{
     QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
 };
 use fgos_coding::test::toolchain::{toolchains, Toolchain};
+use fgos_host_runtime::verify_contract::{read_report, Report};
 use fgos_process::facts::{MachinePressure, PressureReading};
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
 use serde_json::Value;
@@ -304,6 +305,7 @@ fn args(record: bool, rest: &[&str]) -> RunArgs {
         record,
         rest: strings(rest),
         only_tests: Vec::new(),
+        report: None,
     }
 }
 
@@ -682,6 +684,7 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
         let asked = RunArgs {
             only: Some("rust".into()),
             only_tests: strings(&["m::t"]),
+            report: None,
             ..args(false, &[])
         };
         let status = run(&plan, &asked, &settings(), &ports).unwrap();
@@ -897,6 +900,71 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
     let _ = fs::remove_dir_all(&root);
 }
 
+#[test]
+fn a_run_reports_how_many_tests_ran_for_the_verify_contract_and_a_project_with_nothing_is_told() {
+    let root = temp("counts");
+    write(&root, "Cargo.toml", "");
+    let report = root.join("report");
+    // What the runner says it ran and what cargo prints; `None` says nothing.
+    let counted = |node: Option<u64>, cargo: &str| {
+        let _ = fs::remove_file(&report);
+        let spawn = |spec: &ChildSpec| {
+            if let (Some(path), Some(count)) = (env_of(spec, "FGOS_VERIFY_REPORT"), node) {
+                fs::write(path, format!("{{\"testsRun\":{count}}}\n")).unwrap();
+            }
+            if let Some(out) = &spec.stdout_copy {
+                fs::write(out, cargo).unwrap();
+            }
+            0
+        };
+        let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+        let ports = RunPorts {
+            spawn: &spawn,
+            queue: &queue,
+            pressure: &no_pressure,
+            agents: &|| None,
+            root: root.clone(),
+            main: root.clone(),
+            compile_cache: &|| None,
+            toolchains: &both(),
+        };
+        let asked = RunArgs {
+            report: Some(report.clone()),
+            ..args(false, &[])
+        };
+        let plan = light_plan(&["test/t1.test.mjs"]);
+        assert_eq!(run(&plan, &asked, &settings(), &ports), Ok(0));
+        read_report(&report)
+    };
+    let cargo = "test result: ok. 2 passed; 0 failed; 4 ignored; 0 measured; 9 filtered out; finished in 0.1s\n";
+    let none = "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out\n";
+    assert_eq!(counted(Some(5), cargo), Report::Ran(7));
+    assert_eq!(counted(Some(0), none), Report::Ran(0));
+    // Silence is not zero: unknown unless another side ran something.
+    assert_eq!(counted(None, none), Report::Unreported);
+    assert_eq!(counted(None, cargo), Report::Ran(2));
+
+    let empty = temp("nothing");
+    let refused = run(
+        &full_plan(0),
+        &args(false, &[]),
+        &settings(),
+        &RunPorts {
+            spawn: &|_| panic!("nothing is declared, so nothing runs"),
+            queue: &|_| panic!("nothing is declared, so nothing queues"),
+            pressure: &no_pressure,
+            agents: &|| None,
+            root: empty.clone(),
+            main: empty.clone(),
+            compile_cache: &|| None,
+            toolchains: &both(),
+        },
+    );
+    assert_eq!(refused.unwrap_err().code, "no-tests-declared");
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&empty);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_child_with_a_stderr_copy_writes_its_whole_stderr_to_the_file() {
@@ -909,6 +977,7 @@ fn a_child_with_a_stderr_copy_writes_its_whole_stderr_to_the_file() {
         env: Vec::new(),
         cwd: root.clone(),
         scrub: true,
+        stdout_copy: None,
         stderr_copy: Some(copy.clone()),
         stdout_to_stderr: false,
     });
@@ -933,6 +1002,7 @@ fn the_cargo_child_never_receives_a_foreign_host_and_keeps_a_pinned_state_root()
         ],
         cwd: root.clone(),
         scrub: true,
+        stdout_copy: None,
         stderr_copy: None,
         stdout_to_stderr: false,
     });
@@ -1284,6 +1354,7 @@ fn a_whole_run_given_failing_names_runs_only_those_tests() {
         calls.borrow_mut().clear();
         let asked = RunArgs {
             only_tests: strings(names),
+            report: None,
             ..args(false, &[])
         };
         run(&plan, &asked, &settings(), &ports).unwrap();

@@ -378,6 +378,7 @@ impl Toolchain for NodeToolchain {
             env: request.env,
             cwd: request.root.to_path_buf(),
             scrub: true,
+            stdout_copy: None,
             stderr_copy: request.stderr_copy,
             stdout_to_stderr: false,
         }

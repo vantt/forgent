@@ -5,6 +5,7 @@
 use fgos_host_runtime::child_env::ONLY_TESTS_VAR;
 use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::packs::{self, PackManifest};
+use fgos_host_runtime::verify_contract::{BASE_ENV, ENV_NAMES, REPORT_ENV};
 use std::ffi::OsString;
 
 /// The pack's name: the host's selector and the `domains/<name>/` directory.
@@ -69,7 +70,10 @@ pub fn run_pack_verb(args: &[OsString], root: Result<std::path::PathBuf, String>
     let outcome = (|| -> Result<i32, Failure> {
         let base = base_of(
             call.value("base").map_err(Failure::Usage)?,
-            std::env::var("FGOS_RELEASE_BASE").ok(),
+            std::env::var(BASE_ENV)
+                .ok()
+                .filter(|b| !b.is_empty())
+                .or_else(|| std::env::var("FGOS_RELEASE_BASE").ok()),
         );
         let json = call.switch("json").map_err(Failure::Usage)?;
         let root = root.map_err(Failure::Unexpected)?;
@@ -292,12 +296,18 @@ fn test_verb(
         .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
         .unwrap_or_default();
     std::env::remove_var(ONLY_TESTS_VAR);
+    // The verify contract is this run's: the tests it starts neither narrow by it nor report into it.
+    let report = std::env::var_os(REPORT_ENV).map(std::path::PathBuf::from);
+    for name in ENV_NAMES {
+        std::env::remove_var(name);
+    }
     let args = run::RunArgs {
         only_tests,
         base,
         only,
         record: call.switch("record").map_err(Failure::Usage)?,
         rest,
+        report,
     };
     let _caught = caught();
     run::run(&outcome, &args, &settings, &ports).map_err(Failure::Refused)

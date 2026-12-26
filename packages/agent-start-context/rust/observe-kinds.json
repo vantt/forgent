@@ -7,6 +7,9 @@
     "fgos.start.context.facts": { "type": "string" },
     "fgos.start.context.ruleset": { "type": "string" },
     "fgos.start.context.matched": { "type": "string" },
+    "fgos.start.context.shipped_ruleset": { "type": "string" },
+    "fgos.start.context.shipped_replaced": { "type": "string" },
+    "fgos.start.context.project_refused": { "type": "string" },
     "fgos.start.context.blocks": { "type": "string" },
     "fgos.start.context.dropped": { "type": "string" },
     "fgos.start.context.outside": { "type": "string" }
@@ -23,7 +26,7 @@
   "kinds": {
     "fgos.start.context": {
       "subjects": ["session"],
-      "attrs": ["fgos.start.context.delivery", "fgos.start.context.start", "fgos.start.context.facts", "fgos.start.context.ruleset", "fgos.start.context.matched", "fgos.start.context.blocks", "fgos.start.context.dropped", "fgos.start.context.outside"],
+      "attrs": ["fgos.start.context.delivery", "fgos.start.context.start", "fgos.start.context.facts", "fgos.start.context.ruleset", "fgos.start.context.shipped_ruleset", "fgos.start.context.shipped_replaced", "fgos.start.context.project_refused", "fgos.start.context.matched", "fgos.start.context.blocks", "fgos.start.context.dropped", "fgos.start.context.outside"],
       "measures": ["fgos.start.context.bytes", "fgos.start.context.block_count", "fgos.start.context.dropped_count", "fgos.start.context.outside_inline_bytes", "fgos.start.context.outside_skill_bytes", "fgos.start.context.outside_skipped_bytes", "fgos.start.context.outside_unselectable_bytes"]
     }
   }

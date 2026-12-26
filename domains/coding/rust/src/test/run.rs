@@ -9,12 +9,14 @@
 //! Every child runs with no shell, stdin closed, in its own process group; a SIGINT or SIGTERM the pack receives is
 //! forwarded to the running child's group, the pack waits for it, releases the queue only then, and exits `128+n`.
 
+use super::cargo::cargo_tests_ran;
 use super::changes::commit_and_tree;
 use super::depmap::{self, DepMap, DEP_MAP_PATH};
 use super::plan::{audit, render_audit, render_text, Checkout, Graph, PlanOutcome};
 use super::select::{read_json_lines, summarize_runs};
 use super::toolchain::{side, ChildRequest, Toolchain};
 use crate::settings::TestSettings;
+use fgos_host_runtime::verify_contract::{append_tests_run, read_report, Report, REPORT_ENV};
 use fgos_process::facts::{MachinePressure, PressureReading};
 use fgos_run_supervisor::machine_capacity::{
     drop_run, seats_held, RunAgents, RunPressure, RunRecord,
@@ -63,6 +65,8 @@ pub struct RunArgs {
     pub rest: Vec<String>,
     /// Run only the tests of these names (`FGOS_TEST_ONLY_NAMES`); empty: no narrowing.
     pub only_tests: Vec<String>,
+    /// The verify report to add this run's test count to.
+    pub report: Option<PathBuf>,
 }
 
 /// One child process: no shell, the caller's environment plus `env`, without what the host set when `scrub`.
@@ -75,6 +79,8 @@ pub struct ChildSpec {
     pub scrub: bool,
     /// When set, the child's stderr still reaches the caller's stderr and is also copied to this file.
     pub stderr_copy: Option<PathBuf>,
+    /// When set, the child's stdout still reaches the caller and is also copied to this file.
+    pub stdout_copy: Option<PathBuf>,
     /// Send the child's stdout to the caller's stderr, so the caller's stdout holds only its own answer.
     pub stdout_to_stderr: bool,
 }
@@ -337,6 +343,27 @@ pub struct Refusal {
     pub detail: String,
 }
 
+/// A project whose languages give nothing to run is told so, and so is one with Node test files and no declared
+/// runner: neither is ever a green run of nothing.
+fn require_tests(
+    all_tests: &[String],
+    root: &Path,
+    toolchains: &[Box<dyn Toolchain>],
+) -> Result<(), Refusal> {
+    let cargo = side(toolchains, CARGO_SIDE).is_some() && root.join("Cargo.toml").is_file();
+    if all_tests.is_empty() && !cargo {
+        return Err(Refusal {
+            code: "no-tests-declared",
+            detail: format!(
+                "nothing to run in {}: no file matches verify.tests.node.files and there is no Cargo workspace; \
+                 declare the project's own verify command (capabilities.<capability>.unitVerify) or its tests",
+                root.display()
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Node test files without a declared runner, never a green run of zero files.
 pub fn require_runner(settings: &TestSettings, all_tests: &[String]) -> Result<(), Refusal> {
     if settings.node_run.is_none() && !all_tests.is_empty() {
@@ -408,22 +435,25 @@ pub fn spawn_child(spec: &ChildSpec) -> i32 {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    let copy = match &spec.stderr_copy {
-        Some(path) => match std::fs::File::create(path) {
-            Ok(file) => {
-                command.stderr(Stdio::piped());
-                Some(file)
-            }
-            Err(error) => {
+    let copy_of = |path: &Option<PathBuf>, stream: &str| -> Option<std::fs::File> {
+        let path = path.as_ref()?;
+        std::fs::File::create(path)
+            .map_err(|error| {
                 eprintln!(
-                    "coding test: stderr not copied: {}: {error}",
+                    "coding test: {stream} not copied: {}: {error}",
                     path.display()
                 );
-                None
-            }
-        },
-        None => None,
+            })
+            .ok()
     };
+    let out_copy = copy_of(&spec.stdout_copy, "stdout");
+    let err_copy = copy_of(&spec.stderr_copy, "stderr");
+    if out_copy.is_some() {
+        command.stdout(Stdio::piped());
+    }
+    if err_copy.is_some() {
+        command.stderr(Stdio::piped());
+    }
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
@@ -431,9 +461,24 @@ pub fn spawn_child(spec: &ChildSpec) -> i32 {
             return 127;
         }
     };
-    let tee = copy
-        .zip(child.stderr.take())
-        .map(|(file, from)| std::thread::spawn(move || tee_stderr(from, file)));
+    let to_stderr = spec.stdout_to_stderr;
+    let tees: Vec<_> = [
+        out_copy.zip(child.stdout.take()).map(|(file, from)| {
+            std::thread::spawn(move || {
+                if to_stderr {
+                    tee(from, file, std::io::stderr())
+                } else {
+                    tee(from, file, std::io::stdout())
+                }
+            })
+        }),
+        err_copy
+            .zip(child.stderr.take())
+            .map(|(file, from)| std::thread::spawn(move || tee(from, file, std::io::stderr()))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let record = fgos_process::facts::identity_of_child(fgos_process::ProcId(child.id()))
         .map(|tuple| tuple.to_record());
     loop {
@@ -442,8 +487,7 @@ pub fn spawn_child(spec: &ChildSpec) -> i32 {
                 // The copy ends when every holder of the pipe closes it; a process the child left behind may keep
                 // it open, so the wait is bounded and the copy holds what the child itself wrote by then.
                 let waited = Instant::now();
-                while tee.as_ref().is_some_and(|t| !t.is_finished()) && waited.elapsed() < TEE_DRAIN
-                {
+                while tees.iter().any(|t| !t.is_finished()) && waited.elapsed() < TEE_DRAIN {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }
                 return exit_code(status);
@@ -465,9 +509,9 @@ pub fn spawn_child(spec: &ChildSpec) -> i32 {
     }
 }
 
-/// Copies a child's stderr to the caller's stderr and to `file` until the child closes it; a failed write to the
-/// file stops only the copy, never the passthrough.
-fn tee_stderr(mut from: impl std::io::Read, mut file: std::fs::File) {
+/// Copies one stream of a child to the caller's `through` and to `file` until the child closes it; a failed write
+/// to the file stops only the copy, never the passthrough.
+fn tee(mut from: impl std::io::Read, mut file: std::fs::File, mut through: impl std::io::Write) {
     use std::io::Write;
     let mut buffer = [0u8; 8192];
     let mut copying = true;
@@ -475,9 +519,8 @@ fn tee_stderr(mut from: impl std::io::Read, mut file: std::fs::File) {
         if n == 0 {
             break;
         }
-        let mut out = std::io::stderr().lock();
-        let _ = out.write_all(&buffer[..n]);
-        let _ = out.flush();
+        let _ = through.write_all(&buffer[..n]);
+        let _ = through.flush();
         copying = copying && file.write_all(&buffer[..n]).is_ok();
     }
 }
@@ -741,6 +784,13 @@ fn append_line(path: &Path, entry: &Value) {
     }
 }
 
+/// The run's test count: what the sides that say add up to; unknown when a side does not say and the others add to
+/// nothing, so silence is never read as zero. No side run is zero.
+fn total_tests(counts: &[Option<u64>]) -> Option<u64> {
+    let known: u64 = counts.iter().flatten().sum();
+    (known > 0 || counts.iter().all(Option::is_some)).then_some(known)
+}
+
 /// The test files among `known` that the runner named as failed, repo-relative.
 fn read_failed(log: &Path, root: &Path, known: &[String]) -> Vec<String> {
     let text = std::fs::read_to_string(log).unwrap_or_default();
@@ -810,6 +860,7 @@ pub fn run(
     settings: &TestSettings,
     ports: &RunPorts<'_>,
 ) -> Result<i32, Refusal> {
+    require_tests(&plan.all_tests, &ports.root, ports.toolchains)?;
     require_runner(settings, &plan.all_tests)?;
     if args.record {
         require_artifacts(settings, &ports.root)?;
@@ -848,6 +899,9 @@ fn run_body(
     let pid = std::process::id();
     let record_file = scratch.join(format!("test-deps-{pid}.jsonl"));
     let failed_log = scratch.join(format!("test-failed-{pid}.txt"));
+    let node_report = scratch.join(format!("test-count-{pid}.jsonl"));
+    // What each side that ran says it ran; `None` for a side that does not say.
+    let mut counts: Vec<Option<u64>> = Vec::new();
     let mut status = 0;
     // The whole run's facts, from before the first child.
     let agents_start = (ports.agents)();
@@ -871,8 +925,18 @@ fn run_body(
                 record_file.to_string_lossy().into_owned(),
             ));
         }
+        let _ = std::fs::remove_file(&node_report);
+        env.push((
+            REPORT_ENV.to_owned(),
+            node_report.to_string_lossy().into_owned(),
+        ));
         let started = Instant::now();
         let mut code = (ports.spawn)(&runner_spec(settings, shape.node_args.clone(), env, ports));
+        counts.push(match read_report(&node_report) {
+            Report::Ran(count) => Some(count),
+            _ => None,
+        });
+        let _ = std::fs::remove_file(&node_report);
         node_seconds = Some(started.elapsed().as_secs_f64());
         if recording && interrupted().is_none() {
             merge_recorded(
@@ -934,6 +998,7 @@ fn run_body(
         .into_iter()
         .chain(cache.iter().flat_map(|c| c.env.iter().cloned()))
         .collect();
+        let cargo_stdout = scratch.join(format!("cargo-stdout-{pid}.txt"));
         let cargo_spec = |args: Vec<String>, stderr_copy: Option<PathBuf>| {
             side(ports.toolchains, CARGO_SIDE)
                 .expect("a cargo side runs only with a Rust adapter")
@@ -945,10 +1010,9 @@ fn run_body(
                     stderr_copy,
                 })
         };
-        let mut code = (ports.spawn)(&cargo_spec(
-            shape.cargo_args.clone(),
-            Some(cargo_stderr.clone()),
-        ));
+        let mut spec = cargo_spec(shape.cargo_args.clone(), Some(cargo_stderr.clone()));
+        spec.stdout_copy = Some(cargo_stdout.clone());
+        let mut code = (ports.spawn)(&spec);
         let seconds = started.elapsed().as_secs_f64();
         cargo_alone = Some((seconds, mean_pressure(pressure_before, (ports.pressure)())));
         cargo_seconds = Some(seconds);
@@ -959,6 +1023,10 @@ fn run_body(
         let failed =
             failed_cargo_targets(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
         let _ = std::fs::remove_file(&cargo_stderr);
+        counts.push(cargo_tests_ran(
+            &std::fs::read_to_string(&cargo_stdout).unwrap_or_default(),
+        ));
+        let _ = std::fs::remove_file(&cargo_stdout);
         if code != 0 && interrupted().is_none() {
             cargo_rerun = rerun_failed_targets(&failed, &shape.cargo_args, &|args| {
                 (ports.spawn)(&cargo_spec(args, None))
@@ -974,6 +1042,20 @@ fn run_body(
         }
     }
     drop(seat);
+    let tests_run = total_tests(&counts);
+    match tests_run {
+        Some(0) => println!("coding test: no test ran -- this proves nothing"),
+        Some(count) => println!("coding test: {count} test(s) ran"),
+        None => println!("coding test: the number of tests that ran is not known"),
+    }
+    if let (Some(report), Some(count)) = (&args.report, tests_run) {
+        if let Err(error) = append_tests_run(report, count) {
+            eprintln!(
+                "coding test: test count not reported: {}: {error}",
+                report.display()
+            );
+        }
+    }
     let pressure = mean_pressure(pressure_start, (ports.pressure)());
     let ran_seconds = ran_from.elapsed().as_secs_f64();
     let agents = RunAgents {
@@ -1016,6 +1098,7 @@ fn run_body(
     // The sccache version when the opt-in compile cache served the cargo child, else null. The server is not a child
     // of the run, so `cargoCpuSeconds` leaves out the compiles it ran: compare cached runs with cached runs only.
     line["cargoCompileCache"] = json!(cache.as_ref().map(|c| c.version.clone()));
+    line["testsRun"] = json!(tests_run);
     line["nodeStatus"] = json!(node_status);
     line["cargoStatus"] = json!(cargo_status);
     line["cargoFailedTargets"] = json!(cargo_failed);

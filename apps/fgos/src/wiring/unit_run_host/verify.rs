@@ -3,11 +3,13 @@
 //! The verdict is the engine's ([`classify`]); this module only runs the command: through the holder-lock borrow
 //! when the run holds custody, through the engine's bounded shell otherwise.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use fgos_execution_engine::unit_run::verify::{classify, run_verify, Ran, Verified};
+use fgos_execution_engine::unit_run::verify::{classify, run_verify, with_report, Ran, Verified};
+use fgos_git::{DiffScope, DiffSides, GitDriver, Ignored, Oid, Submodules, TrunkFact, Untracked};
 use fgos_holder_lock::Handle;
+use fgos_host_runtime::verify_contract::{read_report, BASE_ENV, CHANGED_FILES_ENV, REPORT_ENV};
 
 /// The most output a verify command keeps (`maxBuffer`, 10 MiB).
 const MAX_OUTPUT_BYTES: usize = 10 * 1024 * 1024;
@@ -17,7 +19,8 @@ const MAX_OUTPUT_BYTES: usize = 10 * 1024 * 1024;
 const NO_TIMEOUT: Duration = Duration::from_secs(7 * 24 * 3600);
 
 /// Run `command` in `cwd`, bounded by `timeout_ms`, as a borrower of `custody` when given, and classify it: exit 0
-/// is a pass, any other exit findings, a timeout or a command that could not run reaches no verdict.
+/// is a pass, any other exit findings, a timeout or a command that could not run reaches no verdict. The command
+/// gets the verify contract's variables, and its report of zero tests turns a pass into findings.
 pub fn verify(
     command: &str,
     cwd: &Path,
@@ -25,19 +28,160 @@ pub fn verify(
     custody: Option<&Handle>,
 ) -> Verified {
     let timeout = timeout_ms.map_or(NO_TIMEOUT, Duration::from_millis);
-    let Some(custody) = custody else {
-        return run_verify(command, cwd, timeout);
+    let offer = Offer::new(cwd);
+    let verified = match custody {
+        None => run_verify(command, &offer.env, cwd, timeout),
+        Some(custody) => {
+            let started = Instant::now();
+            let ran = borrowed(command, &offer.env, cwd, timeout, custody);
+            classify(
+                &ran,
+                timeout_ms,
+                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            )
+        }
     };
-    let started = Instant::now();
-    let ran = borrowed(command, cwd, timeout, custody);
-    classify(
-        &ran,
-        timeout_ms,
-        u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-    )
+    with_report(verified, read_report(&offer.report()))
 }
 
-fn borrowed(command: &str, cwd: &Path, timeout: Duration, custody: &Handle) -> Ran {
+/// What the harness hands one verify command: the variables, and the directory of their files, outside the tree
+/// under test and removed with the offer. A directory that cannot be made leaves the files unwritten.
+struct Offer {
+    dir: PathBuf,
+    env: Vec<(String, String)>,
+}
+
+impl Offer {
+    fn new(cwd: &Path) -> Self {
+        static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "fgos-verify-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::remove_file(dir.join("report"));
+        let (base, changed) = branch_change(cwd).unwrap_or_default();
+        let list = dir.join("changed-files");
+        let listed = !base.is_empty() && std::fs::write(&list, changed.join("\n") + "\n").is_ok();
+        let path = |p: &Path| p.to_string_lossy().into_owned();
+        let env = vec![
+            (BASE_ENV.to_owned(), base),
+            (
+                CHANGED_FILES_ENV.to_owned(),
+                if listed { path(&list) } else { String::new() },
+            ),
+            (REPORT_ENV.to_owned(), path(&dir.join("report"))),
+        ];
+        Offer { dir, env }
+    }
+
+    fn report(&self) -> PathBuf {
+        self.dir.join("report")
+    }
+}
+
+impl Drop for Offer {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// How many diff or status entries one page reads, and how many pages are read before the list is given up.
+const PAGE: usize = 4096;
+const MAX_PAGES: usize = 64;
+
+/// The branch point of the checkout at `cwd` (its merge base with the trunk, or with the local branch of the
+/// trunk's name when that one is nearer) and every path changed since, committed, staged, unstaged or untracked.
+/// `None` when git cannot say.
+fn branch_change(cwd: &Path) -> Option<(String, Vec<String>)> {
+    let (driver, repo) = GitDriver::open_at(cwd).ok()??;
+    let commit = |name: &str| driver.resolve_commit_ref(&repo, name).ok().flatten();
+    let TrunkFact::Known { trunk, .. } = driver.resolve_trunk(&repo, None).ok()? else {
+        return None;
+    };
+    let head = commit("HEAD")?;
+    let merge_base = |other: &Oid| -> Option<Oid> {
+        let facts = driver.compare_commits(&repo, other, &head).ok()?;
+        commit(
+            facts["mergeBase"]
+                .as_str()
+                .filter(|base| !base.is_empty())?,
+        )
+    };
+    let mut base = merge_base(&commit(trunk.as_str())?)?;
+    let local = trunk
+        .as_str()
+        .strip_prefix("refs/remotes/")
+        .and_then(|rest| rest.split_once('/'))
+        .and_then(|(_, branch)| commit(&format!("refs/heads/{branch}")));
+    if let Some(local) = local.and_then(|tip| merge_base(&tip)) {
+        if driver.ancestry(&repo, &base, &local).ok()? {
+            base = local;
+        }
+    }
+    let mut changed = std::collections::BTreeSet::new();
+    let scope = DiffScope {
+        prefix: None,
+        renames: true,
+    };
+    let text = |path: &[u8]| String::from_utf8_lossy(path).into_owned();
+    for sides in [
+        DiffSides::Objects(&base, &head),
+        DiffSides::IndexAgainst(&head),
+        DiffSides::WorktreeAgainstIndex,
+    ] {
+        let mut cursor = None;
+        let mut complete = false;
+        for _ in 0..MAX_PAGES {
+            let page = driver.diff(&repo, sides, &scope, cursor, PAGE).ok()?;
+            for entry in &page.entries {
+                changed.extend(entry.from.iter().map(|p| text(p)));
+                changed.insert(text(&entry.path));
+            }
+            complete = page.complete;
+            cursor = page.next_cursor;
+            if complete {
+                break;
+            }
+        }
+        if !complete {
+            return None;
+        }
+    }
+    let mut cursor = None;
+    for _ in 0..MAX_PAGES {
+        let page = driver
+            .status(
+                &repo,
+                Untracked::All,
+                Submodules::Configured,
+                Ignored::Excluded,
+                cursor,
+                PAGE,
+            )
+            .ok()?;
+        changed.extend(
+            page.entries
+                .iter()
+                .filter(|e| e.untracked)
+                .map(|e| text(&e.path)),
+        );
+        if page.complete {
+            return Some((base.as_str().to_owned(), changed.into_iter().collect()));
+        }
+        cursor = page.next_cursor;
+    }
+    None
+}
+
+fn borrowed(
+    command: &str,
+    contract: &[(String, String)],
+    cwd: &Path,
+    timeout: Duration,
+    custody: &Handle,
+) -> Ran {
     use fgos_holder_lock::{run_borrowed_io, BorrowError, BorrowIo, BorrowSpec, BorrowStdio};
     // The platform shell the engine's bounded shell uses for the same command. The borrow keeps the whole
     // environment and cannot drop a variable, so the shell drops the parent ticket's progress path itself: a nested
@@ -58,7 +202,7 @@ fn borrowed(command: &str, cwd: &Path, timeout: Duration, custody: &Handle) -> R
     let spec = BorrowSpec {
         argv,
         cwd: Some(cwd.to_path_buf()),
-        env: Default::default(),
+        env: contract.iter().cloned().collect(),
         clear_env: false,
         stdio: BorrowStdio::Null,
     };
@@ -106,5 +250,51 @@ fn borrowed(command: &str, cwd: &Path, timeout: Duration, custody: &Handle) -> R
             stdout: String::new(),
             stderr: other.to_string(),
         },
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use fgos_execution_engine::unit_run::verify::Verdict;
+
+    #[test]
+    fn a_verify_command_is_handed_the_branch_point_and_changed_files_and_zero_tests_is_not_green() {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-verify-offer-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "base"]);
+        let base = git(&["rev-parse", "HEAD"]);
+        // As a unit runs: in a linked worktree on its own branch, beside a main checkout that stays on the trunk.
+        let work = root.with_extension("work");
+        let at = work.to_str().unwrap();
+        git(&["worktree", "add", "-q", "-b", "work", at]);
+        std::fs::write(work.join("committed"), "a").unwrap();
+        git(&["-C", at, "add", "committed"]);
+        git(&["-C", at, "commit", "-q", "-m", "work"]);
+        std::fs::write(work.join("untracked"), "b").unwrap();
+
+        let command = "echo \"$FGOS_VERIFY_BASE\"; cat \"$FGOS_VERIFY_CHANGED_FILES\"; \
+                       echo '{\"testsRun\":0}' >> \"$FGOS_VERIFY_REPORT\"";
+        let verified = verify(command, &work, Some(60_000), None);
+
+        assert_eq!(verified.tail, format!("{base}\ncommitted\nuntracked"));
+        assert_eq!(
+            (verified.verdict, verified.tests_run),
+            (Verdict::Findings, Some(0))
+        );
+        let _ = std::fs::remove_dir_all(&work);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

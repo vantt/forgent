@@ -12,7 +12,7 @@ verify:
   tests:
     # @fgos:doc The Node test files and the runner that runs them.
     node:
-      # @fgos:doc The runner, a list of words run with no shell; it gets the chosen test files, then the arguments after `--`. It appends the absolute path of each failing test file to the file `FGOS_TEST_FAILED_FILES_TO` names, writes dependency records to `FGOS_TEST_DEP_RECORD_TO` when that is set, and does not queue when `FGOS_FULL_SUITE_QUEUE_HELD=1`. Null: no Node runner (test files without one are refused, never a green empty run).
+      # @fgos:doc The runner, a list of words run with no shell; it gets the chosen test files, then the arguments after `--`. It appends the absolute path of each failing test file to the file `FGOS_TEST_FAILED_FILES_TO` names, writes dependency records to `FGOS_TEST_DEP_RECORD_TO` when that is set, and does not queue when `FGOS_FULL_SUITE_QUEUE_HELD=1`. It appends {"testsRun": N} to the file `FGOS_VERIFY_REPORT` names; without it the Node count is unknown. Null: no Node runner (test files without one are refused, never a green empty run).
       run: null
       # @fgos:doc Project-relative globs of the Node test files. Default: ["test/**/*.test.mjs"].
       files:

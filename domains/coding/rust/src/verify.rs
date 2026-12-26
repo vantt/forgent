@@ -151,6 +151,7 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
             env: vec![(DEPTH_ENV.to_owned(), "1".to_owned())],
             cwd: input.root.to_path_buf(),
             scrub: false,
+            stdout_copy: None,
             stderr_copy: None,
             stdout_to_stderr: ports.checks_to_stderr,
         });

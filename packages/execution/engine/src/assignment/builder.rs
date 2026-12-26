@@ -3,7 +3,7 @@
 //! builder wrote, so a record this module writes reads back byte-for-byte the same in the previous release.
 //!
 //! Two seams stay outside it, named by ports: the execution contract validator (`ContractPort`) and the operation
-//! prompt template / persona renderers (`PromptPort`). A caller that has no template or persona hands the null port.
+//! prompt template renderer (`PromptPort`). A caller that has no template hands the null port.
 
 use fgos_execution::seat_resolver::CHECKER_SEATS;
 use std::fs;
@@ -31,7 +31,7 @@ pub trait ContractPort {
     fn carries_protocol_stamp(&self, contract: &Value) -> bool;
 }
 
-/// What the operation prompt template and the persona renderers return.
+/// What the operation prompt template renderer returns.
 pub trait PromptPort {
     /// The rendered body of the assignment's `contractTemplate`, when it resolves.
     fn render_operation_prompt(
@@ -53,13 +53,6 @@ pub trait PromptPort {
             InstructionKind::Skill => format!("domains/{domain}/skills/{name}/SKILL.md"),
         })
     }
-    /// The delimited persona block lines for a persona reference.
-    fn persona_section(
-        &self,
-        persona: &str,
-        pinned_text: Option<&str>,
-        project_root: &Path,
-    ) -> Vec<String>;
 }
 
 /// The instruction files a workflow names for a worker.
@@ -79,7 +72,7 @@ impl InstructionKind {
     }
 }
 
-/// A prompt port for a caller whose assignments carry no template and no persona.
+/// A prompt port for a caller whose assignments carry no template.
 pub struct NoPromptSeams;
 
 impl PromptPort for NoPromptSeams {
@@ -92,9 +85,6 @@ impl PromptPort for NoPromptSeams {
             "assignment {} names a contractTemplate but no template renderer is wired",
             js_str(assignment.get("assignmentId"))
         )))
-    }
-    fn persona_section(&self, _: &str, _: Option<&str>, _: &Path) -> Vec<String> {
-        Vec::new()
     }
 }
 
@@ -118,6 +108,12 @@ pub struct PromptOptions {
     /// `{ value, pinnedText? }` of a resolved persona.
     pub persona: Option<Value>,
     pub effective_contract: Option<Value>,
+    /// The agent CLI the attempt launches, as the agent protocol names it (`generic` without an adapter).
+    pub agent_cli: Option<String>,
+    /// The attempt runs in a terminal pane (the brief is typed there), not as a prompt argument.
+    pub terminal: bool,
+    /// The directory whose pinned rule set every attempt of one unit run (or assignment) composes against.
+    pub pin_dir: Option<PathBuf>,
 }
 
 fn sanitize_token(token: &str) -> String {
@@ -504,7 +500,7 @@ fn build_inline_assignment(
 }
 
 /// A Unit run's mutating seat: its files are committed by the runner, never by the worker.
-fn is_runner_committed(assignment: &Value) -> bool {
+pub fn is_runner_committed(assignment: &Value) -> bool {
     assignment
         .get("provenance")
         .and_then(|p| p.get("kind"))
@@ -524,30 +520,26 @@ fn list_or_none(lines: &mut Vec<String>, label: &str, items: &Value) {
     }
 }
 
-/// Renders the standard semantic prompt for a worker; result artifact paths appear when `run_dir` is given.
-pub fn render_assignment_prompt(
+/// Renders the assignment block of a worker's brief: the data of the assignment (ids, objective, write scope,
+/// task-spec, skills, result paths). It holds no conduct text and no persona: the start-context composer places this
+/// block as its `assignment` payload after the rules and the persona (`docs/platform/agent-start-context/spec.md`).
+pub fn render_assignment_block(
     assignment: &Value,
     options: &PromptOptions,
     seams: &dyn PromptPort,
 ) -> Result<String, Refusal> {
     if !assignment.is_object() {
         return Err(Refusal::new(
-            "renderAssignmentPrompt requires an assignment object",
+            "renderAssignmentBlock requires an assignment object",
         ));
     }
-    let root = options
-        .repo_root
-        .clone()
-        .or_else(|| options.cwd.clone())
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_default();
     let path_of = |kind: InstructionKind, name: &str| -> Result<String, Refusal> {
         let domain = text(assignment, "domain")
             .map(str::trim)
             .filter(|d| !d.is_empty())
             .ok_or_else(|| {
                 Refusal::new(format!(
-                    "renderAssignmentPrompt requires a non-empty \"domain\" on an assignment that names a {}",
+                    "renderAssignmentBlock requires a non-empty \"domain\" on an assignment that names a {}",
                     kind.label()
                 ))
             })?;
@@ -564,17 +556,6 @@ pub fn render_assignment_prompt(
         .filter_map(Value::as_str)
         .map(|name| path_of(InstructionKind::Skill, name))
         .collect::<Result<Vec<_>, _>>()?;
-    let persona_ref = options
-        .persona
-        .as_ref()
-        .and_then(|p| p.get("value"))
-        .and_then(Value::as_str)
-        .filter(|v| !v.trim_matches(super::js_space).is_empty());
-    let pinned = options
-        .persona
-        .as_ref()
-        .and_then(|p| p.get("pinnedText"))
-        .and_then(Value::as_str);
     let rendered_template = if truthy(assignment.get("contractTemplate")) {
         Some(seams.render_operation_prompt(assignment, options)?)
     } else {
@@ -597,13 +578,7 @@ pub fn render_assignment_prompt(
             js_str(Some(operation))
         ));
     }
-    let persona_lines = |lines: &mut Vec<String>| {
-        if let Some(persona) = persona_ref {
-            lines.extend(seams.persona_section(persona, pinned, &root));
-        }
-    };
     if let Some(body) = rendered_template {
-        persona_lines(&mut lines);
         lines.push(String::new());
         lines.push(body);
     } else {
@@ -618,7 +593,6 @@ pub fn render_assignment_prompt(
             "Objective: {}",
             js_str(assignment.get("objective"))
         ));
-        persona_lines(&mut lines);
         list_or_none(
             &mut lines,
             "Context refs:",
@@ -639,16 +613,12 @@ pub fn render_assignment_prompt(
         .unwrap_or_default();
     if runner_commits {
         lines.push("Write scope:".into());
-        lines.push("- Write only files inside this scope (repo-relative):".into());
         if writes.is_empty() {
-            lines.push("  - (none declared: the runner commits nothing)".into());
+            lines.push("- (none declared: the runner commits nothing)".into());
         } else {
-            lines.extend(writes.iter().map(|entry| format!("  - {entry}")));
+            lines.extend(writes.iter().map(|entry| format!("- {entry}")));
         }
-        lines.push("- Do not run `git add` or `git commit`, even if the task above asks you to: the runner commits after the round passes, and only the files inside the scope.".into());
         lines.push("- The first line of \"summary\" is the commit subject, in conventional form: `type(scope): ...`.".into());
-        lines.push("- Need to write a file outside the scope? Do not write it: list it in \"needsWrites\": [<path>, ...] in your result claim and say why in \"summary\".".into());
-        lines.push("- Your result files (the claim and its report, named below) are the exception: they sit outside the workspace, writing them is required, and they never go in \"needsWrites\".".into());
     }
 
     let contract = options
@@ -669,9 +639,6 @@ pub fn render_assignment_prompt(
         let report_path = claim_report_path(&result_path);
         let read_only = is_read_only_assignment(assignment);
         lines.push("Result artifact:".into());
-        if read_only {
-            lines.push("- This operation is read-only: change nothing in the workspace. Your result files are the exception: they sit outside the workspace and writing them is required, not a breach of read-only.".into());
-        }
         lines.push(format!("- Write structured JSON to {result_path}"));
         for instruction in super::brief::claim_instructions_of(assignment).split('\n') {
             let tail: String = instruction.chars().skip(2).collect();
@@ -682,7 +649,6 @@ pub fn render_assignment_prompt(
         } else {
             format!("- Optional human-readable report: {report_path}")
         });
-        lines.push("- Do not call Work lifecycle verbs unless the task-spec explicitly says this Assignment is the lifecycle driver.".into());
     }
 
     if let Some(ec) = contract {
@@ -728,7 +694,7 @@ pub fn render_assignment_prompt(
             .unwrap_or_default();
         let scope = if runner_commits && !writes.is_empty() && !mount.is_empty() {
             format!(
-                "{} (the workspace mount {} is wider; write only inside the scope)",
+                "{} (the workspace mount {} is wider)",
                 writes.join(", "),
                 mount.join(", ")
             )
