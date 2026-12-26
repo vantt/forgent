@@ -194,7 +194,7 @@ fn records_list_each_open_activity_and_name_a_closed_case_once() {
     assert_eq!(
         workflow_records(&p.root, None).unwrap(),
         json!({
-            "records": [{ "item": "wf-open", "step": "left", "needs": { "kind": "capability", "ref": "review", "maxRounds": 4 } }],
+            "records": [{ "item": "wf-open", "step": "left", "hold": "case-driver:conductor" }],
             "closedItems": ["wf-closed"],
         })
     );
@@ -227,7 +227,7 @@ fn records_of(events: &[Value]) -> Value {
 
 // No existing proof: the conductor ledger of the other records test has only a step that binds a capability.
 #[test]
-fn a_conductor_step_that_binds_no_capability_is_held_for_its_conductor() {
+fn a_conductor_step_is_held_for_its_conductor_whether_or_not_it_binds_a_capability() {
     let mut events = conductor("wf-r");
     events[0]["payload"]["workflow"]["guide"]["activities"]
         .as_array_mut()
@@ -236,7 +236,7 @@ fn a_conductor_step_that_binds_no_capability_is_held_for_its_conductor() {
     assert_eq!(
         records_of(&events),
         json!([
-            { "item": "wf-r", "step": "left", "needs": { "kind": "capability", "ref": "review", "maxRounds": 4 } },
+            { "item": "wf-r", "step": "left", "hold": "case-driver:conductor" },
             { "item": "wf-r", "step": "bare", "hold": "case-driver:conductor" },
         ])
     );
