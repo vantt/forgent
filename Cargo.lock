@@ -619,7 +619,6 @@ dependencies = [
  "fgos-seat-binding",
  "fgos-semantic-search",
  "fgos-session-host",
- "fgos-store",
  "fgos-store-core",
  "fgos-store-open",
  "fgos-supervision",
@@ -724,10 +723,9 @@ name = "fgos-choice-event-log"
 version = "0.2.0"
 dependencies = [
  "fgos-choice",
- "fgos-holder-lock",
  "fgos-identity",
  "fgos-process",
- "fgos-store",
+ "fgos-store-core",
  "serde_json",
 ]
 
@@ -746,7 +744,8 @@ dependencies = [
  "fgos-run-supervisor",
  "fgos-semantic-search",
  "fgos-session-host",
- "fgos-store",
+ "fgos-store-core",
+ "fgos-store-open",
  "fgos-write-scope",
  "fgos-yaml-doc",
  "regex",
@@ -949,11 +948,10 @@ name = "fgos-human-gate"
 version = "0.2.0"
 dependencies = [
  "fgos-config",
- "fgos-git",
  "fgos-host-runtime",
  "fgos-process",
  "fgos-questions",
- "fgos-store",
+ "fgos-store-core",
  "fgos-write-scope",
  "serde",
  "serde_json",
@@ -1117,11 +1115,9 @@ name = "fgos-questions"
 version = "0.2.0"
 dependencies = [
  "fgos-convention",
- "fgos-git",
- "fgos-holder-lock",
  "fgos-host-runtime",
  "fgos-process",
- "fgos-store",
+ "fgos-store-core",
  "serde",
  "serde_json",
  "unicode-general-category",
@@ -1350,7 +1346,7 @@ dependencies = [
  "fgos-observe",
  "fgos-process",
  "fgos-resource-referee",
- "fgos-store",
+ "fgos-store-core",
  "fgos-work-item",
  "fgos-write-scope",
  "fgos-yaml-doc",
@@ -1388,11 +1384,9 @@ dependencies = [
 name = "fgos-work-state"
 version = "0.2.0"
 dependencies = [
- "fgos-git",
- "fgos-holder-lock",
  "fgos-observe",
  "fgos-process",
- "fgos-store",
+ "fgos-store-core",
  "serde",
  "serde_json",
 ]

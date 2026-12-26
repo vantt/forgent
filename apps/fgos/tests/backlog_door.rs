@@ -19,6 +19,9 @@ mod portfolio;
 #[allow(dead_code)]
 #[path = "../src/wiring/presence.rs"]
 mod presence;
+#[allow(dead_code)]
+#[path = "../src/wiring/store_host.rs"]
+mod store_host;
 
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;
@@ -3843,7 +3846,6 @@ fn hold_ref_lock(project: &Path, lock: &str) -> fgos_holder_lock::Handle {
 
 #[test]
 fn a_sync_stalled_on_a_silent_remote_does_not_delay_a_claim() {
-    use fgos_git::Inspect;
     let scene = Scene::new("silent-remote");
     let state = machine_state(&scene.base, "m1");
     // A remote that takes the connection and never answers.
@@ -3864,28 +3866,33 @@ fn a_sync_stalled_on_a_silent_remote_does_not_delay_a_claim() {
         "approve-silent",
     )
     .unwrap();
-    let layout = fgos_store::layout::Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    fgos_store::locks::prepare_directories(&layout.root).unwrap();
+    let layout = fgos_store_open::Layout::new(repo.common_dir()).unwrap();
+    fgos_store_open::prepare_directories(&layout).unwrap();
     let claims = GitClaims::open(&scene.project, &state, "m1", "writer").unwrap();
     std::thread::scope(|threads| {
         let sync = threads.spawn(|| {
-            fgos_store::sync::sync(
-                &driver,
-                &repo,
-                fgos_store::sync::SyncRequest {
-                    layout: &layout,
-                    machine: "m1",
+            let given = fgos_store_open::Setup {
+                state_root: Some(state.clone()),
+                ..store_host::setup().unwrap()
+            };
+            let writer = fgos_store_open::Writer::named("writer");
+            let mut store = fgos_store_open::open_for_writing(&scene.project, given, writer)
+                .unwrap()
+                .unwrap();
+            store
+                .sync(fgos_store_open::SyncRequest {
                     remote: "silent",
                     no_push: false,
                     opportunistic: false,
-                    held_ranks: &[],
-                    hot_lock_depth: 0,
-                },
-            )
+                })
+                .map(drop)
         });
         let (connection, _) = listener.accept().unwrap();
         assert!(
-            fgos_store::locks::seal_held(&layout).unwrap(),
+            matches!(
+                fgos_holder_lock::probe(&fgos_store_open::publication_lock(&layout.common_dir)),
+                Ok(fgos_holder_lock::Probe::Held)
+            ),
             "the stalled sync holds the event seal"
         );
         let asked = std::time::Instant::now();
@@ -3911,7 +3918,7 @@ fn a_sync_stalled_on_a_silent_remote_does_not_delay_a_claim() {
 /// An earlier release published claim refs holding `event-seal` and could leave its record behind.
 #[test]
 fn a_claim_record_left_under_event_seal_does_not_stop_the_next_claim_write() {
-    use fgos_git::{ExpectedTip, Inspect, Publication};
+    use fgos_git::{ExpectedTip, Publication};
     let scene = Scene::new("earlier-claim-record");
     let state = machine_state(&scene.base, "m1");
     let claims = GitClaims::open(&scene.project, &state, "m1", "writer").unwrap();
@@ -3926,11 +3933,11 @@ fn a_claim_record_left_under_event_seal_does_not_stop_the_next_claim_write() {
     else {
         panic!("a repository");
     };
-    let layout = fgos_store::layout::Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    fgos_store::locks::prepare_directories(&layout.root).unwrap();
+    let layout = fgos_store_open::Layout::new(repo.common_dir()).unwrap();
+    fgos_store_open::prepare_directories(&layout).unwrap();
     let reference = fgos_git::RefName::parse("refs/fgos/claims/plan/261201-0000-example").unwrap();
     {
-        let seal = layout.seal_lock();
+        let seal = fgos_store_open::publication_lock(&layout.common_dir).path;
         let fgos_holder_lock::Acquire::Acquired(mut handle) = fgos_holder_lock::acquire(
             &fgos_holder_lock::Resource::new("event-seal", &seal),
             fgos_holder_lock::Mode::Ex,
@@ -3976,7 +3983,7 @@ fn a_claim_record_left_under_event_seal_does_not_stop_the_next_claim_write() {
 
 #[test]
 fn drain_ref_chains_leaves_no_record_of_a_claim_publication() {
-    use fgos_git::{ExpectedTip, Inspect, Publication};
+    use fgos_git::{ExpectedTip, Publication};
     let scene = Scene::new("drain-verb");
     let state = machine_state(&scene.base, "m1");
     GitClaims::open(&scene.project, &state, "m1", "writer")

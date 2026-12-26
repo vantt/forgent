@@ -305,11 +305,15 @@ fn another_copys_missing_event_warns_and_the_queue_still_answers_and_writes() {
     let w = World::new();
     let a = w.clone("a", "machine-aa");
     let b = w.clone("b", "machine-bb");
-    b.queue().raise(vec![event(B, "2026-11-18T01:00:00.000Z")]).unwrap();
-    b.queue().raise(vec![event(C, "2026-11-18T01:00:00.000Z")]).unwrap();
+    b.queue()
+        .raise(vec![event(B, "2026-11-18T01:00:00.000Z")])
+        .unwrap();
+    b.queue()
+        .raise(vec![event(C, "2026-11-18T01:00:00.000Z")])
+        .unwrap();
     // Only the second event of the other copy arrives.
     let events = b.events();
-    a.store.borrow_mut().receive(&events[1..]).unwrap();
+    a.store.receive(&events[1..]).unwrap();
     let q = a.queue();
     assert!(q.warning().unwrap().unwrap().contains("fgos events sync"));
     assert_eq!(
@@ -317,9 +321,13 @@ fn another_copys_missing_event_warns_and_the_queue_still_answers_and_writes() {
         Raised::New
     );
     assert_eq!(q.unhandled_count().unwrap(), 1);
-    a.store.borrow_mut().receive(&events[..1]).unwrap();
+    a.store.receive(&events[..1]).unwrap();
     assert_eq!(q.warning().unwrap(), None);
-    assert_eq!(q.unhandled_count().unwrap(), 1, "the peer's events are its own");
+    assert_eq!(
+        q.unhandled_count().unwrap(),
+        1,
+        "the peer's events are its own"
+    );
 }
 
 /// Another writer raises between the queue's read and its conditional write.
@@ -527,7 +535,10 @@ fn one_bad_event_in_a_batch_refuses_bad_event_and_writes_nothing() {
         .unwrap_err();
     assert_eq!(refused.code, "bad-event");
     assert!(q.unhandled().unwrap().is_empty());
-    assert!(c.events().is_empty(), "a refused batch writes none of its events");
+    assert!(
+        c.events().is_empty(),
+        "a refused batch writes none of its events"
+    );
 }
 
 #[test]

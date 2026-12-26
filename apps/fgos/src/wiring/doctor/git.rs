@@ -2199,13 +2199,30 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     fn layout(f: &Fixture) -> Layout {
-        Layout::from_common_dir(Some(&f.repo.join(".git"))).unwrap()
+        Layout::new(&f.repo.join(".git")).unwrap()
     }
 
     /// The store write every event append starts with.
     #[cfg(target_os = "linux")]
     fn write_store(f: &Fixture, machine: &str) -> Result<(), fgos_store_core::error::Error> {
-        StoreIdentity::initialize_under_append_lock(&layout(f), machine, "2026-01-01T00:00:00.000Z")
+        use fgos_store_core::ports::ledger::{EventInput, Ledger};
+        f.git(&["config", "fgos.machineid", machine]);
+        let mut ledger = fgos_store_open::CloneLedger::open(
+            &f.repo,
+            Some(&f.state),
+            crate::wiring::store_host::setup,
+            "project",
+            "doctor-test",
+        )
+        .map_err(fgos_store_open::open_failure)?
+        .unwrap();
+        ledger
+            .append(&[EventInput {
+                event_type: "work.add".into(),
+                schema_version: 1,
+                payload: serde_json::json!({"id": "fixture"}),
+                ts: fgos_identity::text::iso_utc_now(),
+            }])
             .map(drop)
     }
 
@@ -2218,9 +2235,9 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     fn set_store_name(f: &Fixture, name: &str) {
-        let mut store = StoreIdentity::recorded(&layout(f)).unwrap().unwrap();
-        store.common_dir_dev_ino = name.to_owned();
-        std::fs::write(layout(f).store(), serde_json::to_vec(&store).unwrap()).unwrap();
+        let mut record = Record::read(&layout(f)).unwrap().unwrap();
+        record.common_dir_dev_ino = name.to_owned();
+        std::fs::write(layout(f).record(), serde_json::to_vec(&record).unwrap()).unwrap();
     }
 
     /// A store and a journal written under another device number, with no record left. Answers that name.
@@ -2329,7 +2346,7 @@ mod tests {
 
         let storeless = Fixture::new("storeless");
         let old = renumber(&storeless, "fixture-machine");
-        std::fs::remove_file(layout(&storeless).store()).unwrap();
+        std::fs::remove_file(layout(&storeless).record()).unwrap();
         left_alone(&storeless, &old, "there is no store.json");
     }
 
@@ -2356,7 +2373,7 @@ mod tests {
 
         // Without store.json no sentence speaks for the store.
         write_store(&f, "fixture-machine").unwrap();
-        std::fs::remove_file(layout(&f).store()).unwrap();
+        std::fs::remove_file(layout(&f).record()).unwrap();
         let none_read =
             "no recorded name was read (no store.json, and no journal operation shows one)";
         assert_eq!(
@@ -2407,7 +2424,7 @@ mod tests {
         assert!(!record_path(&f).exists());
 
         // Neither sentence speaks for a store.json that is not there.
-        std::fs::remove_file(layout(&f).store()).unwrap();
+        std::fs::remove_file(layout(&f).record()).unwrap();
         let unread = "warning: there is no store.json and the journal's names were not checked, so no name was judged";
         let text = message(&row_of(&f, IDENTITY));
         assert!(
@@ -2419,7 +2436,7 @@ mod tests {
                 .unwrap();
         }
         write_store(&f, "fixture-machine").unwrap();
-        std::fs::remove_file(layout(&f).store()).unwrap();
+        std::fs::remove_file(layout(&f).record()).unwrap();
         std::fs::set_permissions(
             f.repo.join(".git/fgos/git/operations"),
             std::fs::Permissions::from_mode(0o770),
@@ -2479,7 +2496,7 @@ mod tests {
         assert!(row_of(&f, IDENTITY).passed);
 
         // With no store.json and no name that needs a record, removing the file is the whole repair.
-        std::fs::remove_file(layout(&f).store()).unwrap();
+        std::fs::remove_file(layout(&f).record()).unwrap();
         write_private(&record_path(&f), b"not a record");
         let step = row_of(&f, IDENTITY).fix_command.expect("a manual step");
         assert!(
@@ -2496,7 +2513,7 @@ mod tests {
         // A journal name that needs a record keeps the advice to clone.
         let unproven = Fixture::new("malformed-unproven");
         renumber(&unproven, "fixture-machine");
-        std::fs::remove_file(layout(&unproven).store()).unwrap();
+        std::fs::remove_file(layout(&unproven).record()).unwrap();
         write_private(&record_path(&unproven), b"not a record");
         let row = row_of(&unproven, IDENTITY);
         assert_eq!(row.fix_command.as_deref(), Some(FRESH_CLONE));

@@ -174,10 +174,8 @@ mod tests {
 
     impl World {
         fn new(name: &str) -> Self {
-            let base = fgos_process::test_support::temp_dir().join(format!(
-                "fgos-store-triggers-{name}-{}",
-                std::process::id()
-            ));
+            let base = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-store-triggers-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&base);
             let (root, state) = (base.join("repo"), base.join("state"));
             fs::create_dir_all(&root).unwrap();
@@ -276,7 +274,11 @@ mod tests {
         assert_eq!(w.unsealed(), 0, "shutdown seals every ledger");
         w.add_at(3600);
         w.run(&timers(300, 0), TRIGGER);
-        assert_eq!(w.unsealed(), 0, "an old event is sealed by the next trigger");
+        assert_eq!(
+            w.unsealed(),
+            0,
+            "an old event is sealed by the next trigger"
+        );
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -304,14 +306,16 @@ mod tests {
         let resolved = fgos_store_open::resolve(&w.root, &w.state, &w.root, false).unwrap();
         let layout = fgos_store_open::Layout::new(resolved.repo.common_dir()).unwrap();
         fgos_store_open::prepare_directories(&layout).unwrap();
-        let held = fgos_holder_lock::acquire(
+        let fgos_holder_lock::Acquire::Acquired(held) = fgos_holder_lock::acquire(
             &fgos_store_open::publication_lock(&layout.common_dir),
             fgos_holder_lock::Mode::Ex,
             fgos_holder_lock::Wait::Ms(1_000),
-        )
-        .unwrap();
+            1_000,
+        ) else {
+            panic!("the publication lock is free");
+        };
         assert_eq!(w.run(&timers(300, 300), END), Outcome::default());
-        drop(held);
+        let _ = fgos_holder_lock::release(held);
         assert!(w.run(&timers(300, 300), END).sync_due);
     }
 

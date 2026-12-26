@@ -6,16 +6,17 @@
 
 use super::check::{Measure, Report};
 use super::model::Model;
-use fgos_store::clone::{self as store_clone, AppendFault};
-use fgos_store::{append::EventInput, layout::StreamId};
+use fgos_store_core::{
+    envelope::Envelope,
+    error::Error,
+    order::Positions,
+    ports::ledger::{Decision, EventInput, Ledger, Written},
+};
 use serde_json::json;
-use std::path::Path;
 
 /// The event type of one recorded score.
 pub const SCORE_EVENT: &str = "authority.score-measured";
-const STREAM: &str = "project";
 const TOP_COMPONENTS: usize = 5;
-const APPEND_ATTEMPTS: usize = 8;
 
 /// What recording answered: the lines a gate log shows and the same facts as data.
 pub struct Recorded {
@@ -23,36 +24,35 @@ pub struct Recorded {
     pub data: serde_json::Value,
 }
 
-/// Appends the measure of `report` and describes it against the previous one.
-pub fn record(
-    root: &Path,
-    model: &Model,
-    report: &Report,
-    writer: &str,
-) -> Result<Recorded, String> {
+/// Appends the measure of `report` to `ledger` (the `project` ledger) and describes it against the previous one.
+pub fn record(ledger: &mut dyn Ledger, model: &Model, report: &Report) -> Result<Recorded, String> {
     let measure = Measure::of(model, report);
-    let clone = store_clone::open(root)
-        .map_err(|fault| fault.detail)?
-        .ok_or_else(|| format!("{} is not in a repository: no store", root.display()))?;
-    let stream = StreamId::parse(STREAM).map_err(|e| e.to_string())?;
     let payload = serde_json::to_value(&measure).map_err(|e| e.to_string())?;
-    let previous = clone
-        .append_after_read(&stream, writer, APPEND_ATTEMPTS, || {
-            let (before, cover) = latest_measure(&clone, &stream)?;
-            let event = EventInput {
-                event_type: SCORE_EVENT.into(),
-                schema_version: 1,
-                payload: payload.clone(),
-                ts: fgos_identity::text::iso_utc_now(),
-            };
-            Ok((cover, event, before))
-        })
-        .map_err(|fault| match fault {
-            AppendFault::Stale => {
-                "the score could not be written: the store kept moving".to_owned()
+    let reading = ledger
+        .read(&Positions::new())
+        .map_err(|e| format!("the previous score could not be read: {e}"))?;
+    let mut latest = latest_measure(&reading.events)?;
+    let event = EventInput {
+        event_type: SCORE_EVENT.into(),
+        schema_version: 1,
+        payload,
+        ts: fgos_identity::text::iso_utc_now(),
+    };
+    // Conditional write: a score appended meanwhile becomes the previous one, and nothing is tried again.
+    let written = ledger
+        .append_after(&reading.positions, &mut |newer| {
+            match latest_measure(newer) {
+                Ok(Some(measure)) => latest = Some(measure),
+                Ok(None) => {}
+                Err(why) => return Ok(Decision::Changed(why)),
             }
-            AppendFault::Refused(why) => format!("the score could not be written: {why}"),
-        })?;
+            Ok::<_, Error>(Decision::Write(vec![event.clone()]))
+        })
+        .map_err(|e| format!("the score could not be written: {e}"))?;
+    if let Written::Changed(why) = written {
+        return Err(format!("the score could not be written: {why}"));
+    }
+    let previous = latest;
     let rises = previous
         .as_ref()
         .map(|before| measure.rises_over(before))
@@ -88,21 +88,13 @@ pub fn record(
     })
 }
 
-/// The newest recorded measure and the cursor to append after.
-fn latest_measure(
-    clone: &store_clone::StoreClone,
-    stream: &StreamId,
-) -> Result<(Option<Measure>, std::collections::BTreeMap<String, u64>), String> {
-    let result = clone
-        .read_stream(stream)
-        .map_err(|e| format!("the previous score could not be read: {e}"))?;
-    let latest = result
-        .sequence
+/// The newest recorded measure among `events`.
+fn latest_measure(events: &[Envelope]) -> Result<Option<Measure>, String> {
+    events
         .iter()
         .rev()
         .find(|event| event.event_type == SCORE_EVENT)
         .map(|event| serde_json::from_value::<Measure>(event.payload.clone()))
         .transpose()
-        .map_err(|e| format!("the previous score is not a measure: {e}"))?;
-    Ok((latest, result.cursor.cover.into_iter().collect()))
+        .map_err(|e| format!("the previous score is not a measure: {e}"))
 }

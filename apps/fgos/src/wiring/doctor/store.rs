@@ -83,7 +83,8 @@ pub fn build_context(root: &Path, state_root: &Path) -> Result<Context, String> 
     let facts = if config.remote == "origin" {
         initial
     } else {
-        fgos_store_open::facts(&driver, &repo, state_root, &config.remote).map_err(|e| e.to_string())?
+        fgos_store_open::facts(&driver, &repo, state_root, &config.remote)
+            .map_err(|e| e.to_string())?
     };
     Ok(Context {
         repo,

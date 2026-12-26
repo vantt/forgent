@@ -2187,7 +2187,7 @@ fn a_send_racing_a_hook_that_holds_the_lock_longer_than_the_hooks_skip_budget_wa
 /// leaves its log file beside the record.
 #[test]
 fn the_hook_starts_the_detached_sync_child_only_when_cross_machine_is_on_and_a_sync_is_due() {
-    use fgos_store::layout::Layout;
+    use fgos_store_open::Layout;
     let scene = Scene::new("sync-child");
     fs::create_dir_all(scene.mailbox_dir()).unwrap();
     let log = scene.mailbox_dir().join("sync.log");
@@ -2218,7 +2218,7 @@ fn the_hook_starts_the_detached_sync_child_only_when_cross_machine_is_on_and_a_s
         r#"{"mailbox":{"crossMachine":{"enabled":true}}}"#,
     )
     .unwrap();
-    let layout = Layout::from_common_dir(Some(&scene.main().join(".git"))).unwrap();
+    let layout = Layout::new(&scene.main().join(".git")).unwrap();
     let recent = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -2253,7 +2253,7 @@ fn the_hook_starts_the_detached_sync_child_only_when_cross_machine_is_on_and_a_s
 
 /// The main checkout of `scene` as a clone of a migrated project with a
 /// remote: what the Store needs before anything is appended there.
-fn migrate_main(scene: &Scene, state: &Path, project_id: &str) -> fgos_store::layout::Layout {
+fn migrate_main(scene: &Scene, state: &Path, project_id: &str) -> fgos_store_open::Layout {
     let remote = scene.root.join("remote.git");
     git(
         &scene.root,
@@ -2268,9 +2268,9 @@ fn migrate_main_to(
     state: &Path,
     project_id: &str,
     remote: &Path,
-) -> fgos_store::layout::Layout {
+) -> fgos_store_open::Layout {
     use fgos_git::{GitDriver, ResolveRepo};
-    use fgos_store::layout::Layout;
+    use fgos_store_open::Layout;
     use std::os::unix::fs::PermissionsExt;
     let main = scene.main();
     git(
@@ -2297,7 +2297,7 @@ fn migrate_main_to(
         ResolveRepo::Repository(repo) => repo,
         _ => panic!("the main checkout is a repository"),
     };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+    let layout = Layout::new(repo.common_dir()).unwrap();
     fs::create_dir_all(layout.root.join("locks")).unwrap();
     for dir in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -2319,11 +2319,10 @@ fn migrate_main_to(
 /// `identity.session-published`, and a second child appends nothing.
 #[test]
 fn the_sync_child_publishes_a_registered_head_into_the_shared_directory_once() {
-    use fgos_store::layout::StreamId;
     let scene = Scene::new("publish-head");
     let root = identity_root(&scene);
     fgos_identity::signing::mint_key(&root).unwrap();
-    let layout = migrate_main(&scene, &root, "0123456789abcdef0123456789abcdef");
+    migrate_main(&scene, &root, "0123456789abcdef0123456789abcdef");
     let out = scene.claude_hook("post-tool-use", &post_tool_use());
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     let own = identity_of(&root, "CLAUDE_CODE_SESSION_ID", WRITER);
@@ -2346,14 +2345,11 @@ fn the_sync_child_publishes_a_registered_head_into_the_shared_directory_once() {
     )
     .unwrap();
 
-    // The child's sync seals the stream, so the events are the sealed ones plus those still open.
-    let stream = layout.stream(&StreamId::parse("project:identity").unwrap());
     let published = || {
-        let sealed = fgos_store::receipt::Receipt::read(&stream.sealed())
-            .map_or(0, |receipt| receipt.last_seq as usize);
-        let open = fs::read_to_string(stream.active())
-            .map_or(0, |text| text.matches("identity.session-published").count());
-        sealed + open
+        crate::store_fixture::events(&root, &scene.main(), "project:identity")
+            .iter()
+            .filter(|e| e.event_type == "identity.session-published")
+            .count()
     };
     let child = || {
         let main = scene.main();
@@ -2956,37 +2952,7 @@ fn a_record_with_no_baseline_delivers_young_mail_addressed_to_it_once() {
 
 /// The payloads of every `mailbox.message-sent` event the clone at `main` holds, sealed or still open.
 fn sent_events(state: &Path, main: &Path) -> Vec<serde_json::Value> {
-    use fgos_git::{GitDriver, ResolveRepo};
-    use fgos_store::{
-        identity::StoreIdentity,
-        layout::{Layout, StreamId},
-        read::{read, ReadRequest},
-    };
-    let driver = GitDriver::new(state).unwrap();
-    let repo = match driver.resolve_repo(main, main).unwrap() {
-        ResolveRepo::Repository(repo) => repo,
-        _ => panic!("the main checkout is a repository"),
-    };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    let machine = fgos_identity::machine::read(state).unwrap();
-    let origin = StoreIdentity::open(&layout, &machine).unwrap().store_id;
-    let stream = StreamId::parse("project:mailbox").unwrap();
-    let result = read(
-        &driver,
-        &repo,
-        ReadRequest {
-            machine: &machine,
-            layout: &layout,
-            origin: &origin,
-            streams: std::slice::from_ref(&stream),
-            cursor: &Default::default(),
-            folded: &[],
-            project: true,
-        },
-    )
-    .unwrap();
-    result
-        .sequence
+    crate::store_fixture::events(state, main, "project:mailbox")
         .into_iter()
         .filter(|event| event.event_type == "mailbox.message-sent")
         .map(|event| event.payload)
@@ -3151,38 +3117,13 @@ fn signed_mail(
 
 /// Appends `payload` to alpha's mailbox stream as one `mailbox.message-sent`.
 fn append_payload(cross: &Cross, payload: serde_json::Value) {
-    use fgos_git::{GitDriver, ResolveRepo};
-    use fgos_store::{
-        append::{append, AppendRequest, EventInput},
-        layout::{Layout, StreamId},
-        registry::Registry,
-    };
-    let alpha_machine = fgos_identity::machine::read(&cross.alpha_root).unwrap();
-    let main = cross.alpha.main();
-    let driver = GitDriver::new(&cross.alpha_root).unwrap();
-    let repo = match driver.resolve_repo(&main, &main).unwrap() {
-        ResolveRepo::Repository(repo) => repo,
-        _ => panic!("the main checkout is a repository"),
-    };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    append(
-        &layout,
-        &Registry::shipped().unwrap(),
-        AppendRequest {
-            stream: &StreamId::parse("project:mailbox").unwrap(),
-            events: &[EventInput {
-                event_type: "mailbox.message-sent".to_owned(),
-                schema_version: 1,
-                payload,
-                ts: fgos_identity::text::iso_utc_now(),
-            }],
-            cursor: &Default::default(),
-            writer: "test",
-            machine: &alpha_machine,
-            held_ranks: &[],
-        },
-    )
-    .unwrap();
+    crate::store_fixture::append(
+        &cross.alpha_root,
+        &cross.alpha.main(),
+        "project:mailbox",
+        "test",
+        vec![("mailbox.message-sent", payload)],
+    );
 }
 
 /// `git` with `args` in `dir`, `stdin` given to it; what it printed.
@@ -3269,17 +3210,7 @@ fn install_body_mapping(cross: &Cross) {
 
 /// How far beta's ingest cursor has read alpha's store origin (0: nothing).
 fn cursor_on_alpha(cross: &Cross) -> u64 {
-    use fgos_git::{GitDriver, ResolveRepo};
-    use fgos_store::{identity::StoreIdentity, layout::Layout};
-    let main = cross.alpha.main();
-    let driver = GitDriver::new(&cross.alpha_root).unwrap();
-    let repo = match driver.resolve_repo(&main, &main).unwrap() {
-        ResolveRepo::Repository(repo) => repo,
-        _ => panic!("the main checkout is a repository"),
-    };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    let machine = fgos_identity::machine::read(&cross.alpha_root).unwrap();
-    let origin = StoreIdentity::open(&layout, &machine).unwrap().store_id;
+    let origin = crate::store_fixture::clone_id(&cross.alpha_root, &cross.alpha.main());
     let snapshot: serde_json::Value = serde_json::from_slice(
         &fs::read(cross.beta.mailbox_dir().join("record/snapshot.json")).unwrap(),
     )

@@ -34,6 +34,9 @@ mod portfolio;
 #[allow(dead_code)]
 #[path = "../src/wiring/presence.rs"]
 mod presence;
+#[allow(dead_code)]
+#[path = "../src/wiring/store_host.rs"]
+mod store_host;
 
 #[allow(dead_code)]
 #[path = "../src/wiring/session_write_publish.rs"]

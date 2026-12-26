@@ -252,8 +252,8 @@ fn log_failure(code: &str, detail: impl Into<String>) -> LogFailure {
 impl KnowledgeLog for ProjectLog<'_> {
     fn read(&self) -> Result<Vec<KnowledgeEvent>, LogFailure> {
         let opening = |e: String| log_failure("store-open-failed", e);
-        let legacy = fgos_store_open::legacy_events(self.root, None)
-            .map_err(|e| opening(e.to_string()))?;
+        let legacy =
+            fgos_store_open::legacy_events(self.root, None).map_err(|e| opening(e.to_string()))?;
         let reading = self
             .ledger
             .borrow()

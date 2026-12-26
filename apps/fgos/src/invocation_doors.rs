@@ -12,12 +12,12 @@
 //! them.
 
 use crate::routing::{check_call, declared, Call, CommandRouteDescriptor};
+use crate::wiring::store_triggers::{self, Policy, Timers};
 use fgos_git::invocation_root::{
     resolve_invocation_root, InvocationRoot, Refusal, RootPolicy, RootRequest,
 };
 use fgos_git::store_admission::{admit_store_access, AdmitRequest, StoreMode};
 use fgos_observe::invocation_fault::{record, FaultInput};
-use crate::wiring::store_triggers::{self, Policy, Timers};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 

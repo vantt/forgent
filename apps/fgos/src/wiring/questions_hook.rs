@@ -661,8 +661,7 @@ mod tests {
         let path = scratch_view("dead", None);
         let (view, outcome) = receipt_view(&path, STREAM_DEADLINE, |_| panic!("worker dies"));
         assert_eq!((view, outcome), (None, Outcome::NoStream));
-        let (view, outcome) =
-            receipt_view(&path, STREAM_DEADLINE, |_| Some(json!({ "v": 1 })));
+        let (view, outcome) = receipt_view(&path, STREAM_DEADLINE, |_| Some(json!({ "v": 1 })));
         assert_eq!((view, outcome), (Some(json!({ "v": 1 })), Outcome::Read));
     }
 

@@ -908,12 +908,14 @@ mod tests {
             "the fixture breaks the facts: {}",
             status.message
         );
-        let _held = fgos_holder_lock::acquire(
+        let fgos_holder_lock::Acquire::Acquired(_held) = fgos_holder_lock::acquire(
             &fgos_store_open::publication_lock(&layout.common_dir),
             fgos_holder_lock::Mode::Ex,
             fgos_holder_lock::Wait::Ms(1_000),
-        )
-        .unwrap();
+            1_000,
+        ) else {
+            panic!("the publication lock is free");
+        };
         let sync = request(
             Verb::Sync {
                 remote: None,
