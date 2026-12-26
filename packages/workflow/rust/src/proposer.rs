@@ -552,6 +552,35 @@ fn run_step_unit<H: ProposerHost>(
         }
     };
 
+    // A worker said the brief or a premise is wrong: the step waits for the lead's answer, and the unit is not
+    // ended, so the answered step resumes its Unit run.
+    let wrong_briefs = items(result.get("wrongBrief"));
+    if !wrong_briefs.is_empty() {
+        // One answer goes to every claim, so the question shows every claim.
+        let claims = wrong_briefs
+            .iter()
+            .map(|wrong| {
+                let evidence: Vec<String> = items(wrong.get("evidence"))
+                    .iter()
+                    .map(|e| js::text(Some(e)))
+                    .collect();
+                format!(
+                    "{} Evidence: {}",
+                    js::text(wrong.get("problem")),
+                    evidence.join("; ")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" | ");
+        let question =
+            format!("Unit {unit_id}: a worker says the brief or a premise is wrong: {claims}");
+        run.emit(
+            "gate.park",
+            json!({ "stepId": step_id, "unitId": unit_id, "question": question, "reason": "wrong-brief", "mode": "input" }),
+        )?;
+        return Ok(Some(Ended::Parked));
+    }
+
     let outcome = js::text(result.get("outcome"));
     let results: Vec<Value> = items(result.get("results")).to_vec();
     let out_of_scope: Vec<Value> = items(result.get("outOfScope")).to_vec();
@@ -697,6 +726,15 @@ fn run_unit_with_recovery<H: ProposerHost>(
     );
     if let Some(resume) = &resume {
         options.insert("resumeUnitRunId".into(), json!(resume));
+        // The answer of a step parked on a wrong-brief claim is what this resume goes on with.
+        if let Some(answer) = state
+            .get("steps")
+            .and_then(|s| s.get(step_id))
+            .filter(|s| str_of(s, "parkMode").is_some())
+            .and_then(|s| s.get("answer"))
+        {
+            options.insert("briefAnswer".into(), answer.clone());
+        }
     }
 
     let events = |admitted: bool| {

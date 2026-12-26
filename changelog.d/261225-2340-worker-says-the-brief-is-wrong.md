@@ -1,0 +1,1 @@
+- A worker can now answer that the brief or a premise of it is wrong (`wrongBrief` with evidence, on a `blocked` claim). The unit stops without retry or fallback, and the lead answers with `fgos run --resume <unitRunId> --reason "<answer>"` (a playbook step parks for `fgos workflow answer`).

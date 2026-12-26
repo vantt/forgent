@@ -472,6 +472,24 @@ fn claim_validation_refuses_and_accepts_exactly_the_claims_node_did() {
     }
 }
 
+/// A wrong brief is said only on a blocked claim, with the premise and evidence for it.
+#[test]
+fn a_wrong_brief_needs_a_blocked_status_a_problem_and_evidence() {
+    let check = |status: &str, wrong: serde_json::Value| {
+        let claim = json!({ "contract": { "id": "agent-result-claim", "version": 2 }, "status": status,
+            "summary": "s", "blocker": "b", "wrongBrief": wrong });
+        validate_agent_result_claim_contract(&claim, &claim_context(&json!({}))).valid
+    };
+    let shaped = json!({ "problem": "no such file", "evidence": ["ls src"] });
+    assert!(check("blocked", shaped.clone()));
+    assert!(!check("done", shaped));
+    assert!(!check(
+        "blocked",
+        json!({ "problem": "no such file", "evidence": [] })
+    ));
+    assert!(!check("blocked", json!("the brief is wrong")));
+}
+
 #[test]
 fn a_checker_seat_and_a_recheck_operation_require_an_assessment() {
     for case in vector("claim.json")["verdictSeat"].as_array().unwrap() {

@@ -423,6 +423,13 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
   reviewer's verdict: the receipt's `passed` still comes from the outcome, and nothing derives a second verdict from
   the table. A `blocked` review judged nothing, so its run has no verdict evaluation and its settle carries no receipt.
 
+A worker that finds the brief or a premise of it wrong says so with `wrongBrief` (`problem`, `evidence`) on a `blocked`
+claim; when to use it is the instruction unit `core/instructions/worker-wrong-brief.md`, not engine code. The unit ends
+`blocked`, which is no retry, no fallback and no failure of the executor. It goes on only with the lead's answer:
+`fgos run --resume <unitRunId> --reason "<answer>"`, or `fgos workflow answer` on a playbook step, which parks. A case
+refuses another run of that activity (`wrong-brief-unanswered`) until then. That answer is the lead's, not a gate
+answer: it reaches no milestone, consents to nothing and leaves the step's own approval as it is.
+
 - **RUL-WF-44 (a validation is pinned to the plan it judged).** A plan-scoped check is pinned to the plan's authored content instead (RUL-WF-46). When a `gate-verdict` or `plan-check` activity
   settles and its Unit run's record names a plan (`unit.plan.dir`) whose `plan.md` can be read in the run's tree (the
   Unit run's worktree, else the reservation's, else the main checkout), every non-delivery milestone it produces takes
