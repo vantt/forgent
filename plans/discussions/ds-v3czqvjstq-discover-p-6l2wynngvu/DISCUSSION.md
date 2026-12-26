@@ -153,6 +153,16 @@ discussion: open
     unclear. The supervisor's reads the board and stops choosing machines or order itself. The skills of heads that run work say what to do when
     told to pause: reach a safe point, save, stop. The workflow skill says how a domain declares its phases and which ones need a person.
     The rule itself lives in code, so a session that never read a skill still cannot start held work.
+  - AC32 `[core]` The allocator's core is a pure function: one snapshot in (items with their value facts, phases, ledger, machine loads, person's
+    capacity, holds, the time), decisions out. It reads no file, Git, clock, store or process. Work-item, workflow, presence, the event store and
+    config reach it only through ports named in its own words, each with one adapter; its tests run on snapshots alone.
+  - AC33 `[core]` Two parts of the core are replaceable policies behind one small interface each: which item comes next, and which machine takes
+    it. A config key names the policy in use; the first ones are the present value order and the least-loaded machine. A policy only ranks what the
+    core offers and never sees what is not allowed: claims, pins, holds, approvals, limits and conditions are checked by the core before and after it.
+  - AC34 `[core]` A new policy can be tried with no effect on real work: on recorded snapshots, and in shadow, where it answers beside the one in
+    use, its answer is recorded and nothing acts on it. Each decision records the policy's name and version and the snapshot it was made from, so two
+    policies can be compared on the same input and a past decision can be made again. A policy that fails or answers out of bounds leaves the
+    default in charge and raises one notice.
 - **Open points.** None blocks planning; the approval question names every point that waits for the owner. U6, U7 and U8 are answered by a stated default that the approval question names. Accepted
   limit of AC24: a project that is not on the allocator's machine is not counted, and two allocators that assign at the same
   moment can pass N by one each until their next count.
@@ -213,7 +223,10 @@ Vòng 28 (2026-12-26). Owner: chặng theo domain và ngưỡng theo tài nguyê
 
 Vòng 29 (2026-12-26). Owner thích cơ chế giữ và hỏi có cần skill hướng dẫn không: cần, sửa các skill đang có, không tạo skill mới (AC31).
 
-Còn chờ owner: một câu duyệt cả thiết kế (Q12), gồm D13, D14, D15, U1, U4, U6, U7, U8, U10 đến U15.
+Vòng 30 (2026-12-26). Owner: hệ này phải theo hexagon, không gắn chết vào các hệ khác, và thay, thử được thuật toán chọn việc và chia tải (AC32 đến AC34, U16).
+Câu duyệt `q-gzqykttip6` (Q12) được thay bằng Q13.
+
+Còn chờ owner: một câu duyệt cả thiết kế (Q13), gồm D13, D14, D15, U1, U4, U6, U7, U8, U10 đến U16.
 
 ## 2. Mục tiêu & đề bài
 
@@ -265,6 +278,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F40 | Còn thiếu để dùng cho domain khác | đọc file 2026-12-26 | `marketing` và `council` chưa workflow nào khai `input`, `output`, `runner`, nên chưa tự nối chặng được. Chưa workflow nào khai "làm cùng người"; cổng người (`gate: kind: human`) và `waitingOn: person` thì đã có |
 | U15 | Tạm dừng và bật lại cả hệ hay vài chặng thế nào | hướng rõ (owner, vòng 28); hai mức và phạm vi là đề xuất, chờ duyệt | AC30; F41 |
 | F41 | Các công tắc hôm nay không dùng thay được | đọc spec, config 2026-12-26 | `watcher.enabled` và `fgos daemon stop` tắt theo từng máy, tắt cả phần canh chừng, không chọn được chặng. Máy tắt `fgosd` thì ngừng báo còn sống, nên máy khác có thể giành việc của nó sau 30 phút (suy từ luật presence, chưa chạy thử) |
+| U16 | Thay và thử thuật toán chọn việc, chia tải thế nào | hướng rõ (owner, vòng 30), chờ duyệt: lõi thuần, hai chính sách thay được, thử bằng dữ liệu cũ và chạy bóng. Trả lời luôn U6 (owner muốn tự chỉnh luật chia) | AC32 đến AC34; vòng 12 |
 | F33 | Các clone cùng project dùng chung mã project; các clone trên một máy dùng chung mã máy | đọc spec, code 2026-12-26 | `.fgos/project.json` được git theo dõi nên clone nào cũng đọc cùng mã; mã máy nằm ở mức user (`docs/platform/identity/spec.md`, `docs/platform/event-store/spec.md` 14). Cái phân biệt được hai clone là store id của kho sự kiện (`ds-64l3h22msc` D25) |
 | F34 | Claim, ghim và chỗ trống công bố chỉ ghi tới mức máy, không ghi clone nào | đọc code | `Claim` có `holder`, `host`, `epoch` (`packages/work-item/rust/src/model/item.rs:119`); `refs/fgos/presence/<machine-id>`. Claim thứ hai bị từ chối `held-claimed`, nên không chạy trùng; nhưng keeper của clone kia thấy "máy này đang giữ" mà nhánh và worktree nằm ở clone khác. Chưa chạy thử |
 | F35 | Máy không có clone của project thì không vào danh sách của bộ chia | đọc code, suy luận | presence nằm trên origin của từng project, nên chỉ máy có clone đang chạy mới công bố chỗ. Trên fg-server2 hôm nay thấy một clone của `forgent` trong `~/projects`; fg-server chưa xem |
@@ -503,6 +517,9 @@ chọn `Approve`.
 
 - 2026-12-26 Vòng 29. Owner: "làm được vậy thì quá xịn, tức là phải có skill để hướng dẫn?" Shaper: có, sửa skill đang có (AC31). Hỏi duyệt cả thiết kế (Q12).
 
+- 2026-12-26 Vòng 30. Owner: "hệ này phải hexagon để có thể không bị gắn chết vào quá nhiều hệ, đặc biệt có thể thay đổi và thử nghiệm các thuật toán cơ chế
+  chia tải và cơ chế chọn việc." Shaper thêm AC32 đến AC34, U16. Hỏi duyệt lại (Q13).
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -557,6 +574,27 @@ flowchart TD
 - **Không tới được origin.** Không giữ được chỗ thì không bắt đầu bước mới, và lần thử đó không tính vào số vòng của việc.
 - **Chủ của từng phần.** Việc, claim, ghim, gợi ý: `work-item`, và nó không biết gì về điều phối. Bộ chia, bảng giao việc, bảng đang chạy, lượt
   quét: `supervision`. Không cần component mới.
+
+### Lõi, cổng và chính sách thay được {#hexagon}
+
+```mermaid
+flowchart LR
+  WI[work-item] --> P1[Cổng: việc và giá trị]
+  WF[workflow của domain] --> P2[Cổng: chặng]
+  PR[presence] --> P3[Cổng: tải máy]
+  ES[(event store)] <--> P4[Cổng: sổ]
+  P1 & P2 & P3 & P4 --> C{{Lõi: ảnh chụp vào, quyết định ra}}
+  C <--> S1[Chính sách chọn việc]
+  C <--> S2[Chính sách chọn máy]
+```
+
+- **Lõi không biết hệ nào.** Nó nhận một ảnh chụp cả hệ và trả quyết định; không tự đọc file, Git, đồng hồ hay kho. Hệ bên ngoài đổi thì chỉ sửa cổng của hệ đó.
+- **Hai chính sách thay được:** chọn việc và chọn máy. Bản đầu: thứ tự giá trị đang có, và máy còn nhiều chỗ nhất. Đổi bằng một khoá cấu hình.
+- **Phần không thay được:** claim, ghim, lệnh giữ, duyệt, ngưỡng, điều kiện chờ. Lõi lọc trước khi hỏi chính sách và kiểm lại sau, nên thuật toán thử nghiệm sai cũng
+  chỉ xếp hạng dở, không phá luật.
+- **Thử an toàn.** Chạy lại trên ảnh chụp cũ, rồi chạy bóng cạnh bản đang dùng: ghi câu trả lời, không ai làm theo. Mỗi quyết định ghi tên, phiên bản chính sách và ảnh chụp
+  đầu vào, nên so được hai thuật toán trên cùng dữ liệu.
+- **Giữ nhỏ.** Chính sách là mã nằm trong bản phát hành, không nạp mã từ ngoài. Ngưỡng nào "tốt hơn" để chọn thuật toán thì chưa định; phải có số liệu chạy thật trước.
 
 ### Hình dạng của bảng
 
@@ -657,7 +695,7 @@ Tình huống xấu nhất: origin chậm hoặc mất thì việc mới chờ. 
 
 ### One rule for which machine takes an item, in every phase {#task-one-machine-rule}
 
-- **Goal.** AC1 to AC31. One plan; the planner decides the phases.
+- **Goal.** AC1 to AC34. One plan; the planner decides the phases.
 - **Design.** §6; D1 to D15.
 - **Likely files (not a footprint).** `packages/supervision/rust/src/pull_order.rs`, `portfolio.rs`, `watcher.rs`;
   `apps/fgos/src/wiring/supervision.rs`, `item_discovery.rs`, `head_session/start.rs`, `backlog_door.rs`;
