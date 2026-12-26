@@ -289,138 +289,88 @@ fn sync_clean_and_conflict_resolution_have_exact_parents() {
         );
     }
 }
-#[test]
-fn sync_prepare_applies_declared_bytes_for_a_store_path_the_producer_deleted() {
-    for finish in [true, false] {
-        let f = Fixture::new();
-        let shard = ".fgos/events/s.jsonl";
-        fs::create_dir_all(f.main.join(".fgos/events")).unwrap();
-        fs::write(f.main.join(shard), "1\n").unwrap();
-        git(&f.main, &["add", shard]);
-        git(&f.main, &["commit", "-qm", "shard"]);
-        git(&f.tree, &["merge", "-q", "--ff-only", "trunk"]);
-        git(&f.tree, &["rm", "-q", shard]);
-        git(&f.tree, &["commit", "-qm", "producer strips the store"]);
-        fs::write(f.main.join(shard), "1\n2\n").unwrap();
-        git(&f.main, &["commit", "-qam", "target grows the shard"]);
-        let head = git(&f.tree, &["rev-parse", "HEAD"]);
-        let oid = Oid::parse(&git(&f.main, &["rev-parse", "HEAD"]), ObjectFormat::Sha1).unwrap();
-        // Far above the 64 KiB WAL record bound: the intent records the blob OID.
-        let declared = format!("1\n2\n{}", "3\n".repeat(600 * 1024));
-        let files = vec![LandFile {
-            path: shard.into(),
-            bytes: Some(declared.clone().into_bytes()),
-        }];
-        let prepare = |files: &[LandFile]| {
-            f.driver.prepare_sync(
-                &f.repo,
-                f.held(),
-                &oid,
-                "catch-up",
-                files,
-                "fixture",
-                "declared",
-            )
-        };
-        let prepared = prepare(&files).unwrap();
-        assert_eq!(prepared.state, "prepared");
-        assert!(prepared.resolver_grant.is_empty());
-        assert!(prepared.staged.contains(&shard.to_string()));
-        assert!(git(&f.tree, &["show", &format!(":{shard}")]) == declared.trim_end());
-        let chain = wal::Wal::open(&f.repo)
-            .unwrap()
-            .inspect("declared")
-            .unwrap();
-        assert!(serde_json::to_vec(&chain.records()[0]).unwrap().len() < 64 * 1024);
-        // The same id with the same bytes continues the open operation.
-        assert_eq!(prepare(&files).unwrap().state, "in-progress");
-        for other in [None, Some(format!("{declared}4\n").into_bytes())] {
-            let other = vec![LandFile {
-                path: shard.into(),
-                bytes: other,
-            }];
-            assert_eq!(prepare(&other).unwrap_err().cause, "operation-id-reused");
+/// Rewrites the journal of the open sync `id` so its intent carries `declared`, the shape an earlier
+/// release recorded; every later record is written again on top of it.
+fn record_declared_files(f: &Fixture, id: &str, declared: wal::IntentFile) {
+    struct Seed;
+    impl wal::PublicationAuthority for Seed {
+        fn validate_publication_borrow(&self, _: &wal::Intent) -> wal::WalResult<()> {
+            Ok(())
         }
+    }
+    let journal = wal::Wal::open(&f.repo).unwrap();
+    let written = journal.inspect(id).unwrap();
+    let mut intent = written.intent().clone();
+    let wal::OperationKind::Sync(ref mut payload) = intent.kind else {
+        panic!("not a sync intent")
+    };
+    payload.files = vec![declared];
+    fs::remove_dir_all(f.main.join(".git/fgos/git/operations").join(id)).unwrap();
+    let wal::Begin::Created(mut chain) = journal.begin(id, intent, &Seed).unwrap() else {
+        panic!()
+    };
+    for record in &written.records()[1..] {
+        chain = journal.append(&chain, record.phase.clone()).unwrap();
+    }
+}
+#[test]
+fn recovery_of_a_sync_record_with_declared_files_continues_and_aborts_but_cannot_be_asked_again() {
+    let content = wal::IntentFile::Bytes(wal::DeclaredBytes {
+        path: "a".into(),
+        bytes: Some(b"declared\n".to_vec()),
+    });
+    let blob = wal::IntentFile::Blob(wal::DeclaredBlob {
+        path: "a".into(),
+        blob: Some("e".repeat(40)),
+    });
+    for (declared, finish) in [
+        (content.clone(), true),
+        (content, false),
+        (blob.clone(), true),
+        (blob, false),
+    ] {
+        let f = Fixture::new();
+        fs::write(f.tree.join("own"), "producer\n").unwrap();
+        git(&f.tree, &["add", "own"]);
+        git(&f.tree, &["commit", "-qm", "producer"]);
+        let head = git(&f.tree, &["rev-parse", "HEAD"]);
+        fs::write(f.main.join("a"), "target\n").unwrap();
+        git(&f.main, &["commit", "-qam", "target moves on"]);
+        let oid = Oid::parse(&git(&f.main, &["rev-parse", "HEAD"]), ObjectFormat::Sha1).unwrap();
+        let prepare = |message: &str| {
+            f.driver
+                .prepare_sync(&f.repo, f.held(), &oid, message, "fixture", "old")
+        };
+        assert_eq!(prepare("catch-up").unwrap().state, "prepared");
+        assert_eq!(prepare("catch-up").unwrap().state, "in-progress");
+        assert_eq!(prepare("changed").unwrap_err().cause, "operation-id-reused");
+        record_declared_files(&f, "old", declared);
+        assert_eq!(
+            prepare("catch-up").unwrap_err().cause,
+            "operation-id-reused"
+        );
         if finish {
             let done = f
                 .driver
-                .continue_sync(&f.repo, f.held(), "fixture", "declared")
+                .continue_sync(&f.repo, f.held(), "fixture", "old")
                 .unwrap();
             assert_eq!(done.state, "done");
-            assert!(git(&f.tree, &["show", &format!("HEAD:{shard}")]) == declared.trim_end());
             assert_eq!(
                 git(&f.tree, &["show", "-s", "--format=%P"]),
                 format!("{head} {}", oid.as_str())
             );
+            // The recorded content is never applied: the merge result is what gets committed.
+            assert_eq!(git(&f.tree, &["show", "HEAD:a"]), "target");
         } else {
             let aborted = f
                 .driver
-                .abort_sync(&f.repo, f.held(), "fixture", "declared")
+                .abort_sync(&f.repo, f.held(), "fixture", "old")
                 .unwrap();
             assert_eq!(aborted.state, "conflict-aborted");
-            assert!(!f.tree.join(shard).exists());
             assert_eq!(git(&f.tree, &["rev-parse", "HEAD"]), head);
-            assert_eq!(git(&f.tree, &["status", "--porcelain"]), "");
         }
+        assert_eq!(git(&f.tree, &["status", "--porcelain"]), "");
     }
-}
-#[test]
-fn sync_prepare_applies_declarations_to_skip_worktree_store_paths_in_the_index_only() {
-    let f = Fixture::new();
-    let (kept, gone) = (".fgos/events/kept.jsonl", ".fgos/events/gone.jsonl");
-    fs::create_dir_all(f.main.join(".fgos/events")).unwrap();
-    fs::write(f.main.join(kept), "1\n").unwrap();
-    fs::write(f.main.join(gone), "1\n").unwrap();
-    git(&f.main, &["add", kept, gone]);
-    git(&f.main, &["commit", "-qm", "store"]);
-    git(&f.tree, &["merge", "-q", "--ff-only", "trunk"]);
-    // The shape Worktree creation leaves: tracked store paths absent on disk.
-    git(&f.tree, &["update-index", "--skip-worktree", kept, gone]);
-    fs::remove_dir_all(f.tree.join(".fgos")).unwrap();
-    fs::write(f.tree.join("own"), "producer\n").unwrap();
-    git(&f.tree, &["add", "own"]);
-    git(&f.tree, &["commit", "-qm", "producer"]);
-    fs::write(f.main.join(kept), "1\n2\n").unwrap();
-    git(&f.main, &["rm", "-q", gone]);
-    git(&f.main, &["commit", "-qam", "target store moves on"]);
-    let oid = Oid::parse(&git(&f.main, &["rev-parse", "HEAD"]), ObjectFormat::Sha1).unwrap();
-    let files = vec![
-        LandFile {
-            path: kept.into(),
-            bytes: Some(b"1\n2\n".to_vec()),
-        },
-        LandFile {
-            path: gone.into(),
-            bytes: None,
-        },
-    ];
-    let prepared = f
-        .driver
-        .prepare_sync(
-            &f.repo,
-            f.held(),
-            &oid,
-            "catch-up",
-            &files,
-            "fixture",
-            "sparse",
-        )
-        .unwrap();
-    assert_eq!(prepared.state, "prepared");
-    assert!(!f.tree.join(kept).exists() && !f.tree.join(gone).exists());
-    let done = f
-        .driver
-        .continue_sync(&f.repo, f.held(), "fixture", "sparse")
-        .unwrap();
-    assert_eq!(done.state, "done");
-    assert_eq!(git(&f.tree, &["show", &format!("HEAD:{kept}")]), "1\n2");
-    assert_eq!(
-        git(&f.tree, &["ls-tree", "--name-only", "HEAD", "--", gone]),
-        ""
-    );
-    assert!(git(&f.tree, &["ls-files", "-v", "--", kept]).starts_with("S "));
-    assert!(!f.tree.join(kept).exists() && !f.tree.join(gone).exists());
-    assert_eq!(git(&f.tree, &["status", "--porcelain"]), "");
 }
 
 #[test]
@@ -448,15 +398,7 @@ fn sync_prepare_keeps_a_trunk_only_store_change_and_restores_a_branch_store_chan
     git(&f.main, &["commit", "-qam", "trunk store moves on"]);
     let oid = Oid::parse(&git(&f.main, &["rev-parse", "HEAD"]), ObjectFormat::Sha1).unwrap();
     f.driver
-        .prepare_sync(
-            &f.repo,
-            f.held(),
-            &oid,
-            "catch-up",
-            &[],
-            "fixture",
-            "trunk-only",
-        )
+        .prepare_sync(&f.repo, f.held(), &oid, "catch-up", "fixture", "trunk-only")
         .unwrap();
     let done = f
         .driver
@@ -2582,7 +2524,7 @@ fn a_sync_of_a_thousand_paths_fits_the_record_bound() {
     let target = grow_target(&f, 1000);
     let prepared = f
         .driver
-        .prepare_sync(&f.repo, f.held(), &target, "sync", &[], "fixture", "large")
+        .prepare_sync(&f.repo, f.held(), &target, "sync", "fixture", "large")
         .unwrap();
     assert_eq!(prepared.state, "prepared");
     assert_eq!(prepared.staged.len(), 1000);

@@ -140,6 +140,8 @@ One phase and one land: a field and its callers compile only together, and one r
 ## Owner questions
 
 - `q-h2gof73wgv` (approval of this plan, its run frame and the item under Beyond the rule): the owner chose `Approve`, 2026-12-26.
+- `q-6jreeyxlru` (up to two replacement cases, dispatches=16, mutatingDispatches=3, rigorFloor=high each, after the
+  scheduler spent the first ones on early reviews): the owner chose `Approve`, 2026-12-26.
 
 ## Reality check
 
