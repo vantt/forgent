@@ -4,4 +4,5 @@
 
 mod event_reader;
 pub mod work_source;
+pub use event_reader::{History, ReadHistory};
 pub use work_source::WorkSource;

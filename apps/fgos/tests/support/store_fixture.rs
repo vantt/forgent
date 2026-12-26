@@ -1,0 +1,77 @@
+//! What a test writes to and reads from a scene's store, through the one door and with the declarations the host
+//! hands it: the way another writer or reader on that machine would.
+#![allow(dead_code)]
+
+use fgos_store_core::{
+    envelope::Envelope,
+    order::Positions,
+    ports::ledger::{EventInput, Ledger},
+};
+use fgos_store_open::{open_for_reading, open_for_writing, Setup, SyncRequest, Writer};
+use serde_json::Value;
+use std::path::Path;
+
+#[path = "../../src/wiring/store_host.rs"]
+mod host;
+
+fn setup(state: &Path) -> Setup {
+    Setup {
+        state_root: Some(state.to_owned()),
+        ..host::setup().unwrap()
+    }
+}
+
+/// Appends `events` (type and payload) to `ledger` as one batch, stamped now.
+pub fn append(state: &Path, dir: &Path, ledger: &str, writer: &str, events: Vec<(&str, Value)>) {
+    let events: Vec<EventInput> = events
+        .into_iter()
+        .map(|(event_type, payload)| EventInput {
+            event_type: event_type.to_owned(),
+            schema_version: 1,
+            payload,
+            ts: fgos_identity::text::iso_utc_now(),
+        })
+        .collect();
+    open_for_writing(dir, setup(state), Writer::named(writer))
+        .unwrap()
+        .expect("a repository")
+        .ledger(ledger)
+        .unwrap()
+        .append(&events)
+        .unwrap();
+}
+
+/// Every event of `ledger` the clone holds, in the store's order.
+pub fn events(state: &Path, dir: &Path, ledger: &str) -> Vec<Envelope> {
+    open_for_reading(dir, setup(state))
+        .unwrap()
+        .expect("a repository")
+        .ledger(ledger)
+        .unwrap()
+        .read(&Positions::new())
+        .unwrap()
+        .events
+}
+
+/// The writer of this clone's own events.
+pub fn clone_id(state: &Path, dir: &Path) -> String {
+    open_for_reading(dir, setup(state))
+        .unwrap()
+        .expect("a repository")
+        .clone_id()
+        .unwrap()
+        .expect("the clone has written")
+}
+
+/// One whole sync with `remote`, waiting for another publisher.
+pub fn sync(state: &Path, dir: &Path, remote: &str) -> Result<(), fgos_store_core::error::Error> {
+    open_for_writing(dir, setup(state), Writer::named("fixture"))
+        .unwrap()
+        .expect("a repository")
+        .sync(SyncRequest {
+            remote,
+            no_push: false,
+            opportunistic: false,
+        })
+        .map(drop)
+}

@@ -22,7 +22,8 @@ path = "src/main.rs"
 fgos-canonical-json = { path = "../../../packages/canonical-json/rust" }
 fgos-config = { path = "../../../packages/config/rust", features = ["host-provider"] }
 fgos-durable-file = { path = "../../../packages/durable-file/rust" }
-fgos-store = { path = "../../../packages/store/rust/store" }
+fgos-store-core = { path = "../../../packages/store/rust/core" }
+fgos-store-open = { path = "../../../packages/store/rust/open" }
 fgos-git = { path = "../../../packages/git/rust" }
 fgos-holder-lock = { path = "../../../packages/holder-lock/rust" }
 fgos-host-runtime = { path = "../../../packages/host-runtime/rust" }

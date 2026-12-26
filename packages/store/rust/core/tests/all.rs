@@ -6,3 +6,5 @@ mod declaration;
 mod ports;
 #[path = "store.rs"]
 mod store;
+#[path = "vectors.rs"]
+mod vectors;

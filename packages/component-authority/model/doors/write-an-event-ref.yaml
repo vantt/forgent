@@ -6,7 +6,5 @@ patterns:
   - format!\("refs/fgos/events/\{
 allowed:
   - path: packages/store/rust/git/**
-  - path: packages/store/rust/store/src/refs.rs
-    reason: names the ref the old crate writes until its callers have moved to the git adapter
 debt: []
 reason: the commit form of event refs belongs to the git adapter

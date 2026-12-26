@@ -1567,7 +1567,7 @@ fn pair_digest(view: &View, from: &str, to: &str) -> String {
             .to_owned()
     };
     let text = format!("{from}\n{}\n{to}\n{}", title(from), title(to));
-    fgos_store::envelope::sha256(text.as_bytes())
+    fgos_store_core::envelope::sha256(text.as_bytes())
 }
 
 /// Marks each proposed edge of `item` in the shown facts `stale` when either row's text moved since it was written.

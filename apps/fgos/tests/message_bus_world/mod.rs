@@ -10,6 +10,9 @@
 // Two test binaries load this module and each uses a part of it.
 #![allow(dead_code)]
 
+#[path = "../support/store_fixture.rs"]
+mod store_fixture;
+
 use fgos_fgosd::files::{Machine as Account, ProjectEntry};
 use fgos_git::{GitDriver, ResolveRepo};
 use fgos_identity::{pins, signing};
@@ -343,6 +346,15 @@ impl Host {
         )
         .unwrap();
 
+        // The clone's store, made before any release claims it: the activated program here is a shell launcher,
+        // so the real binary behind it may use a store but not make one.
+        store_fixture::append(
+            &state,
+            &main,
+            "project",
+            "fixture",
+            vec![("work.add", json!({ "id": format!("p-{name}") }))],
+        );
         let digest = "a".repeat(64);
         let release = state.join(format!("releases/sha256-{digest}"));
         install_release(root, &release);
@@ -389,7 +401,7 @@ impl Host {
 
     /// The lock a sync of this machine's clone holds while it runs.
     pub fn sync_lock(&self) -> PathBuf {
-        store(&self.state(), &self.main()).2.seal_lock()
+        fgos_store_open::publication_lock(&store(&self.state(), &self.main()).2.common_dir).path
     }
 
     fn configure(&self, config: Value) {
@@ -726,16 +738,13 @@ fn head_key(index: usize) -> String {
     format!("00000000-0000-4000-8000-0000000001{index:02}")
 }
 
-fn store(
-    state: &Path,
-    main: &Path,
-) -> (GitDriver, fgos_git::RepoHandle, fgos_store::layout::Layout) {
+fn store(state: &Path, main: &Path) -> (GitDriver, fgos_git::RepoHandle, fgos_store_open::Layout) {
     let driver = GitDriver::new(state).unwrap();
     let repo = match driver.resolve_repo(main, main).unwrap() {
         ResolveRepo::Repository(repo) => repo,
         _ => panic!("the main checkout is a repository"),
     };
-    let layout = fgos_store::layout::Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+    let layout = fgos_store_open::Layout::new(repo.common_dir()).unwrap();
     (driver, repo, layout)
 }
 

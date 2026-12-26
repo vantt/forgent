@@ -13,7 +13,7 @@ use std::{
 const WRITERS: usize = 8;
 const EVENTS: usize = 150;
 
-fn insert(db: &Connection, origin: &str, seq: i64, payload: &[u8]) -> rusqlite::Result<usize> {
+pub(crate) fn insert(db: &Connection, origin: &str, seq: i64, payload: &[u8]) -> rusqlite::Result<usize> {
     db.execute(
         "INSERT INTO events VALUES ('project:measure', ?1, ?2, ?2, 'measure.written', 'project', 4, 1,
          '2026-01-01T00:00:00.000Z', 'measure', '{}', '', ?3)",
@@ -21,7 +21,7 @@ fn insert(db: &Connection, origin: &str, seq: i64, payload: &[u8]) -> rusqlite::
     )
 }
 
-fn payloads(db: &Connection) -> Res<Vec<Vec<u8>>> {
+pub(crate) fn payloads(db: &Connection) -> Res<Vec<Vec<u8>>> {
     let mut statement = db.prepare(
         "SELECT payload FROM events WHERE ledger IN ('project', 'project:work-item') ORDER BY ledger, ord LIMIT 1200",
     )?;
@@ -29,7 +29,7 @@ fn payloads(db: &Connection) -> Res<Vec<Vec<u8>>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn spawn(args: &[&str]) -> Res<Child> {
+pub(crate) fn spawn(args: &[&str]) -> Res<Child> {
     Ok(Command::new(std::env::current_exe()?)
         .args(args)
         .stdin(Stdio::piped())

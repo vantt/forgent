@@ -189,7 +189,7 @@ Head names for lead and planner are at most 32 characters: the project handle cu
 
 ## 3. Storage model
 
-- Events live in the Store under a `supervision` consumer (`packages/store/contracts/consumers.v1.json`, streams in `packages/supervision/contracts/event-streams.v1.json`); see [store/spec.md](../store/spec.md).
+- Events live in the Store under a `supervision` consumer (streams in `packages/supervision/contracts/event-streams.v1.json`); see [store/spec.md](../store/spec.md).
 - Lanes are lock files under `<lockRoot>/lane/<k>.lock`; lock rows are registered in `packages/holder-lock/contracts/lock-registry.v1.json`. They are machine-wide, so the ceiling `workerSlots.ceiling` is a global-only key.
 - The watcher tick takes the repo-scope lock `watcher`; the keeper run takes its own lock and each scheduler job takes `scheduler-job:<name>`. There is no `supervisor` lock: a holder-lock is bound to one process and an LLM session spans many processes.
 - Event kinds register in `packages/supervision/rust/observe-kinds.json`.

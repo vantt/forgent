@@ -59,7 +59,7 @@ jobs:
 
       - name: Store tests
         shell: bash
-        run: cargo test --locked -p fgos-store --no-fail-fast
+        run: cargo test --locked -p fgos-store-core -p fgos-store-sqlite -p fgos-store-git -p fgos-store-open --no-fail-fast
 
       - name: Questions tests
         shell: bash

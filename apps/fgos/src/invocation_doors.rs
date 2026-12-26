@@ -8,16 +8,16 @@
 //!
 //! Each decision lives in its owner: the root in `fgos_git::invocation_root`, admission in
 //! `fgos_git::store_admission`, the fault record in `fgos_observe::invocation_fault`, the trigger policy in
-//! `fgos_store::lifecycle`, the Store section in `fgos_config::store`. This module only orders
+//! `wiring::store_triggers`, the Store section in `fgos_config::store`. This module only orders
 //! them.
 
 use crate::routing::{check_call, declared, Call, CommandRouteDescriptor};
+use crate::wiring::store_triggers::{self, Policy, Timers};
 use fgos_git::invocation_root::{
     resolve_invocation_root, InvocationRoot, Refusal, RootPolicy, RootRequest,
 };
 use fgos_git::store_admission::{admit_store_access, AdmitRequest, StoreMode};
 use fgos_observe::invocation_fault::{record, FaultInput};
-use fgos_store::lifecycle::{self, Policy, Request, Timers};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -42,7 +42,7 @@ pub struct StoreLifecycle;
 
 impl Lifecycle for StoreLifecycle {
     fn platform_supported(&self) -> bool {
-        lifecycle::platform_supported()
+        fgos_store_open::platform_supported()
     }
 
     fn trigger(&self, root: &Path, policy: Policy) -> Option<String> {
@@ -68,16 +68,7 @@ impl Lifecycle for StoreLifecycle {
         let now_sec = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0.0, |elapsed| elapsed.as_secs_f64());
-        let outcome = lifecycle::maintain(&Request {
-            cwd: root,
-            trusted_main: &main,
-            state_root: &state_root,
-            timers: &timers,
-            policy,
-            held_ranks: &[],
-            hot_lock_depth: 0,
-            now_sec,
-        });
+        let outcome = store_triggers::maintain(root, &state_root, &timers, policy, now_sec);
         let mut error = outcome.error;
         if outcome.sync_due {
             if let Err(cause) = spawn_sync_child(&main) {

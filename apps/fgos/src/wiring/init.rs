@@ -245,7 +245,7 @@ impl Steps for Live {
     }
 
     fn store_supported(&self) -> bool {
-        fgos_store::lifecycle::platform_supported()
+        fgos_store_open::platform_supported()
     }
 
     fn prepare_store_directories(&self, root: &Path) -> Result<(), StepFailure> {

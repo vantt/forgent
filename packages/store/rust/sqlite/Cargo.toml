@@ -7,7 +7,7 @@ rust-version.workspace = true
 # The local-storage port over one SQLite file. Every SQL statement on the store's data is in this crate.
 [dependencies]
 fgos-store-core = { path = "../core" }
-rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
 serde.workspace = true
 serde_json.workspace = true
 fgos-durable-file = { path = "../../../durable-file/rust" }

@@ -300,7 +300,9 @@ function stageReleaseTree({
       messageBus: busEntry,
       packs: packEntries,
     },
-    capabilities: gitCapabilitiesForHost(),
+    // `store-database`: every store door of this release reads the database, so activating it converts the clone's
+    // store, and a release without it is refused over a converted clone.
+    capabilities: [...gitCapabilitiesForHost(), 'store-database'],
     components: {
       payload: {
         root: PAYLOAD_ROOT,

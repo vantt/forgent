@@ -108,7 +108,7 @@ measurement (Observe); session identity or roles (Identity).
 
 ## 3. Store
 
-- The store is the Store consumer `questions` (`packages/store/contracts/consumers.v1.json`), with the
+- The store is the Store consumer `questions`, with the
   stream contract `packages/questions/contracts/question-event-streams.v1.json`: six types (`asked`, `defaulted`, `answered`, `acked`, `cancelled`, `delivery-pending`), `domain: questions`,
   `scope: project`, `schemaVersion: 1`, `sealOnWrite: true`. Each write is sealed at once and leaves at the store's
   next push.

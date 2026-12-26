@@ -14,6 +14,7 @@
 //!
 //! Off Unix `start` is refused: the detached spawn exists only there. `stop` and `status` run everywhere.
 
+use super::store_triggers::Policy;
 use crate::invocation_doors::{Lifecycle, StoreLifecycle};
 use fgos_config::detect::NoDetectors;
 use fgos_config::machine;
@@ -30,7 +31,6 @@ use fgos_identity::resolve::ENV_ORDER;
 use fgos_process::control::{signal_by_identity, Signal, SignalOutcome};
 use fgos_process::facts::{self, Observed, ProcTuple, Record, UnreadableCause, Verdict};
 use fgos_process::ProcId;
-use fgos_store::lifecycle::Policy;
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
 use std::collections::BTreeMap;

@@ -1,16 +1,14 @@
 //! The Store rows of `fgos doctor` and the fix of its lock directories. Every fact comes from
-//! `fgos-store` (`diagnostics`, `legacy_import`, `resolve`); this file only turns them into the sentences a
+//! `fgos-store-open`; this file only turns them into the sentences a
 //! row says. One setup context is built per run, a failure included: when no repository is available every row
 //! reports the one remembered error instead of recomputing the setup per row.
 
 use super::{Rows, Run};
-use crate::wiring::events::resolve_message;
+use crate::wiring::{events::resolve_message, store_host};
 use fgos_config::store::StoreConfig;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult};
 use fgos_git::RepoHandle;
-use fgos_store::{
-    diagnostics, layout::Layout, legacy_import, lifecycle, resolve, resolve::Resolved,
-};
+use fgos_store_open::{Layout, Resolved};
 use serde_json::{json, Value};
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
@@ -56,7 +54,7 @@ pub struct Context {
     facts: Value,
     state_root: PathBuf,
     root: PathBuf,
-    resolved: OnceCell<Result<(Resolved, Layout), String>>,
+    resolved: OnceCell<Result<Resolved, String>>,
     status: OnceCell<Result<Value, String>>,
 }
 
@@ -72,20 +70,21 @@ fn es_config_text(error: fgos_config::store::ReadError) -> String {
 /// The setup context in the order the Node doctor built it: the platform, the repository and its facts for
 /// `origin`, the strict config, then the facts for the configured remote.
 pub fn build_context(root: &Path, state_root: &Path) -> Result<Context, String> {
-    if !lifecycle::platform_supported() {
-        return Err(lifecycle::UNSUPPORTED_PLATFORM.to_owned());
+    if !fgos_store_open::platform_supported() {
+        return Err(fgos_store_open::UNSUPPORTED_PLATFORM.to_owned());
     }
-    let (driver, repo) = resolve::resolve_repo(root, state_root, root, false)
+    let (driver, repo) = fgos_store_open::resolve_repo(root, state_root, root, false)
         .map_err(|error| resolve_message(&error))?;
     let initial =
-        diagnostics::facts(&driver, &repo, state_root, "origin").map_err(|e| e.to_string())?;
+        fgos_store_open::facts(&driver, &repo, state_root, "origin").map_err(|e| e.to_string())?;
     let trusted_main = repo.trusted_main_root().to_path_buf();
     let config = StoreConfig::read_project(&trusted_main, |key| std::env::var(key).ok(), true)
         .map_err(es_config_text)?;
     let facts = if config.remote == "origin" {
         initial
     } else {
-        diagnostics::facts(&driver, &repo, state_root, &config.remote).map_err(|e| e.to_string())?
+        fgos_store_open::facts(&driver, &repo, state_root, &config.remote)
+            .map_err(|e| e.to_string())?
     };
     Ok(Context {
         repo,
@@ -109,15 +108,12 @@ impl Context {
         self.facts["remoteFact"]["configured"] == json!(true)
     }
 
-    fn resolved(&self) -> Result<&(Resolved, Layout), String> {
+    fn resolved(&self) -> Result<&Resolved, String> {
         self.resolved
             .get_or_init(|| {
                 let trusted_main = self.repo.trusted_main_root();
-                let resolved = resolve::resolve(&self.root, &self.state_root, trusted_main, false)
-                    .map_err(|error| resolve_message(&error))?;
-                let layout = Layout::from_common_dir(Some(resolved.repo.common_dir()))
-                    .map_err(|e| e.to_string())?;
-                Ok((resolved, layout))
+                fgos_store_open::resolve(&self.root, &self.state_root, trusted_main, false)
+                    .map_err(|error| resolve_message(&error))
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -126,15 +122,12 @@ impl Context {
     fn status(&self) -> Result<&Value, String> {
         self.status
             .get_or_init(|| {
-                let (resolved, layout) = self.resolved()?;
-                diagnostics::status(
-                    &resolved.driver,
-                    &resolved.repo,
-                    layout,
-                    &resolved.machine,
-                    &self.config.remote,
-                )
-                .map_err(|e| e.to_string())
+                let mut setup = store_host::setup().map_err(|e| e.to_string())?;
+                setup.state_root = Some(self.state_root.clone());
+                let store = fgos_store_open::open_for_reading(&self.root, setup)
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| "store-no-repository".to_owned())?;
+                store.status(&self.config.remote).map_err(|e| e.to_string())
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -235,8 +228,8 @@ fn machine_id_of(id: &str, shared: bool) -> RowResult {
 }
 
 fn legacy_layout(ctx: &Context) -> Result<RowResult, String> {
-    let (resolved, _) = ctx.resolved()?;
-    let result = legacy_import::legacy_layout(&resolved.driver, &resolved.repo)
+    let resolved = ctx.resolved()?;
+    let result = fgos_store_open::legacy_layout(&resolved.driver, &resolved.repo)
         .map_err(|e| e.to_string())?;
     if truthy(&result["passed"]) {
         return Ok(pass("legacy fence, ref and sealed tree match"));
@@ -283,7 +276,7 @@ fn incidents_of(input: &IncidentInput) -> RowResult {
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .filter(|warning| !fgos_store::sync::is_shared_machine_ref(warning))
+        .filter(|warning| !fgos_store_open::is_shared_machine_ref(warning))
         .count();
     let integrity = array_len(&status["integrityErrors"])
         + array_len(&status["skippedMirrors"])
@@ -373,8 +366,8 @@ pub fn judge(run: &Run, id: &str) -> Option<RowResult> {
 /// crate prepares it. The one piece of glue the lock-directory fix and `fgos init` share.
 pub(crate) fn prepare_store_directories(root: &Path, state_root: &Path) -> Result<bool, String> {
     let context = build_context(root, state_root)?;
-    let open_root = context.facts()["openRoot"].as_str().unwrap_or_default();
-    fgos_store::locks::prepare_directories(Path::new(open_root)).map_err(|e| e.detail)
+    let layout = Layout::new(context.repo.common_dir()).map_err(|e| e.detail)?;
+    fgos_store_open::prepare_directories(&layout).map_err(|e| e.detail)
 }
 
 /// Runs `id` when it is a Store fix.
@@ -599,7 +592,11 @@ mod tests {
             "Feature/Live_One",
             linked.to_str().unwrap(),
         ]);
-        std::fs::create_dir_all(f.repo.join(".git/fgos/events/branch:feature-live-one")).unwrap();
+        f.git(&[
+            "update-ref",
+            "refs/fgos/branch-events/fixture-machine/feature-live-one",
+            "HEAD",
+        ]);
         assert!(!text(&row_of(&f, "store-incidents")).contains("orphan"));
         f.git(&["worktree", "remove", linked.to_str().unwrap()]);
         assert!(
@@ -609,15 +606,41 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_persisted_integrity_record_fails_the_incidents_row() {
+    fn two_events_under_one_number_fail_the_incidents_row() {
+        use fgos_store_core::{
+            memory::MemoryClone,
+            order::Positions,
+            ports::ledger::{EventInput, Ledger},
+        };
+        const DECLARATIONS: &str =
+            include_str!("../../../../../packages/work-state/contracts/event-streams.v1.json");
         let f = Fixture::new("integrity");
-        let project = f.repo.join(".git/fgos/events/project");
-        std::fs::create_dir_all(&project).unwrap();
-        std::fs::write(
-            project.join("integrity.json"),
-            r#"{"code":"store-ref-moved","ranges":[]}"#,
+        // Two copies with one clone id wrote different events under the same number.
+        let events = |id: &str| {
+            let clone = MemoryClone::new(&[DECLARATIONS], 7).unwrap();
+            let mut ledger = clone.ledger("project").unwrap();
+            ledger
+                .append(&[EventInput {
+                    event_type: "work.add".into(),
+                    schema_version: 1,
+                    payload: serde_json::json!({ "id": id }),
+                    ts: "2026-01-01T00:00:00.000Z".into(),
+                }])
+                .unwrap();
+            ledger.read(&Positions::new()).unwrap().events
+        };
+        let mut store = fgos_store_open::open_for_writing(
+            &f.repo,
+            fgos_store_open::Setup {
+                state_root: Some(f.state.clone()),
+                ..crate::wiring::store_host::setup().unwrap()
+            },
+            fgos_store_open::Writer::named("doctor-test"),
         )
+        .unwrap()
         .unwrap();
+        store.receive(&events("first")).unwrap();
+        store.receive(&events("second")).unwrap();
         let row = row_of(&f, "store-incidents");
         assert!(!row.passed);
         assert_eq!(

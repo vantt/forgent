@@ -29,6 +29,9 @@ mod portfolio;
 #[allow(dead_code)]
 #[path = "../src/wiring/presence.rs"]
 mod presence;
+#[allow(dead_code)]
+#[path = "../src/wiring/store_host.rs"]
+mod store_host;
 
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;

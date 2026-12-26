@@ -118,15 +118,19 @@ impl<'a> OriginRef<'a> {
         reference: &fgos_git::RefName,
         serve: impl FnOnce(&fgos_git::PublicationPort<'_>) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
-        let layout = fgos_store::layout::Layout::from_common_dir(Some(self.repo.common_dir()))
+        let layout = fgos_store_open::Layout::new(self.repo.common_dir())
             .map_err(|e| Refusal::new("claim-git-unavailable").with("detail", e.to_string()))?;
         // The fact of a claim is appended after its ref is published: a clone whose first Store write it is gets the
         // Store's directories here.
-        fgos_store::locks::prepare_directories(&layout.root)
+        fgos_store_open::prepare_directories(&layout)
             .map_err(|e| Refusal::new("claim-git-unavailable").with("detail", e.to_string()))?;
         let scope = fgos_holder_lock::LockScope::seeded(self.held()?)
             .map_err(|e| Refusal::new("lock-busy").with("detail", e.to_string()))?;
-        self.finish_retired(&scope, reference, &layout.seal_lock())?;
+        self.finish_retired(
+            &scope,
+            reference,
+            &fgos_store_open::publication_lock(&layout.common_dir).path,
+        )?;
         let resource =
             fgos_git::ref_lock(&self.repo, self.families, reference).map_err(git_error)?;
         scope

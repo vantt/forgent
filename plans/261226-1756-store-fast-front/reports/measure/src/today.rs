@@ -6,7 +6,7 @@ use crate::{
     scratch::{Repo, Scratch, ORIGIN},
     Res,
 };
-use fgos_event_store::{
+use fgos_store::{
     append::Positions,
     checkpoint::Checkpoint,
     cursor::Cursor,
@@ -120,7 +120,7 @@ fn parts(scratch: &Scratch, ledger: &str, checkpoint: &Path) -> Res<()> {
         samples[1].push(ms(started));
 
         let started = Instant::now();
-        fgos_event_store::walk::check_contiguous(&file.events, &Positions::new())?;
+        fgos_store::walk::check_contiguous(&file.events, &Positions::new())?;
         let ordered = order(&file.events, &Positions::new(), true)?;
         samples[2].push(ms(started));
 
