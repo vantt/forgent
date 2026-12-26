@@ -130,14 +130,14 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The discussion says an unfinished operation that recorded declared files recovers as today. It does, by continue, abort and recovery. But repeating its original request, which today continues a Sync or replays a Land's receipt, is refused. No caller in this repository sends such a request. | pending: the approval question |
+| The discussion says an unfinished operation that recorded declared files recovers as today. It does, by continue, abort and recovery. But repeating its original request, which today continues a Sync or replays a Land's receipt, is refused. No caller in this repository sends such a request. | q-h2gof73wgv: Approve |
 
 ### Split
 One phase and one land: a field and its callers compile only together, and one revert undoes it all.
 
 ## Owner questions
 
-- The approval question is added here when it is asked.
+- `q-h2gof73wgv` (approval of this plan, its run frame and the item under Beyond the rule): the owner chose `Approve`, 2026-12-26.
 
 ## Reality check
 
