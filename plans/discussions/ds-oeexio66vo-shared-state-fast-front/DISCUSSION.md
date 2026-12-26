@@ -9,12 +9,22 @@ created: 2026-12-25
 
 discussion: open
 
+## Hand-off
+
+- **Outcome:** đọc và ghi một việc, và xem danh sách việc sẵn sàng, trả lời nhanh với người gọi; sổ sự kiện trong git vẫn là sự thật; điều đã trả lời "xong"
+  không mất, kể cả khi hai máy cùng sửa.
+- **Constraints:** luật L3 giữ nguyên (sự thật là sổ sự kiện, mọi bản lưu đều dựng lại được); không thêm thành phần hay cơ sở dữ liệu mới; giành quyền giữ việc
+  vẫn chờ origin.
+- **Non-goals:** SQLite; sổ giành việc giữa các máy; đưa code và file lên main nhanh hơn; dọn và gộp các sổ (`p-7ixrgeamjh`); gom lượt gọi origin (`p-kmxllnn47a`).
+- **Acceptance criteria:** ở §6, "Tiêu chí nghiệm thu". **Task:** §7.
+- **Còn mở, không chặn kế hoạch:** phần chia chính xác của thời gian `query ready` (task đầu tiên đo trên máy chủ).
+- **Sources:** `p-visehu5hoy`; nên làm cùng kế hoạch: `p-razedv4um5`, `p-7a5iu2ferg` (cùng file).
+
 ## 1. Trạng thái hiện tại
 
-Vòng 7 (2026-12-26): đo lại lúc máy rảnh, đổi đề xuất: **chưa cần SQLite**; bớt số lần mở kho và số tiến trình Git trong mỗi lệnh trước (§3, "Hướng đề xuất").
-Đếm được ghi bị mất thật khi hai máy cùng sửa: 2 vụ trong 15 ngày. Phạm vi như vòng 3: mọi đọc, ghi qua Event Store nhanh **với người gọi**, dữ liệu an toàn;
-sổ giành việc ngoài phạm vi, gom lượt gọi origin ở `p-kmxllnn47a`.
-Còn mở: nguyên nhân chính xác của 2,7 giây thêm ở `query ready`, đích đo bằng số, nghĩa của "không mất" (Q3); xin duyệt cùng thiết kế.
+Vòng 8 (2026-12-26): tìm ra chỗ chậm lớn nhất của `query ready`: mỗi lần gọi đọc lại toàn bộ lịch sử hàng đợi giám sát, 44.827 sự kiện, trong khi chỉ 9 mục còn mở.
+Việc này sửa lại một kết luận sai của vòng 7 (§3, "Chỗ chậm lớn nhất"). Thiết kế đã viết đủ ở §6, chờ owner duyệt.
+SQLite: vẫn chưa cần. Sổ giành việc: ngoài phạm vi.
 
 ## 2. Mục tiêu & đề bài
 
@@ -102,25 +112,42 @@ giữ việc phải chờ origin trả lời, nên không nằm trong đích nà
 | `query ready` và `order` lọc theo `event-store`, mỗi lệnh 1 lần | 3,0 giây: lọc hẹp không bớt gì |
 
 - **Không phải do tải:** máy rảnh vẫn 3 giây. Lệnh gọi từ phiên bị giới hạn đi qua socket ra ngoài; gần hết thời gian là chờ phía ngoài.
-- **Không phải do dữ liệu lớn:** nạp hết các bản lưu (47 MB) bằng Python mất khoảng 0,2 giây, đọc 842 file kế hoạch và thảo luận 18 ms. Riêng sổ việc 6,5 MB là 26 ms.
+- ~~Không phải do dữ liệu lớn~~ **Sai, sửa ở vòng 8:** nạp hết các bản lưu (47 MB) bằng Python đúng là chỉ khoảng 0,2 giây, nhưng số đó chỉ đo phần đọc file, không đo
+  phần xếp lại thứ tự và dựng trạng thái mà `fgos` làm sau đó.
 - **Đã thấy trong code:** `query ready` dựng trạng thái việc hai lần, đọc file kế hoạch, câu hỏi và trở ngại hai lần, rồi mở thêm hàng đợi giám sát (`lens_inputs`,
   `flow_facts`, `work_facts`). Mỗi lần mở một luồng là một lượt kiểm ref qua Git; `p-razedv4um5` ghi 4 tiến trình Git và bwrap cho mỗi lệnh.
-- **Suy luận, chưa chứng minh:** 2,7 giây thêm là số lần mở kho nhân với giá kiểm Git mỗi lần. Phiên này không nhìn được tiến trình phía ngoài; bước đầu của kế hoạch
-  là đo từng phần trên máy chủ, ngoài vùng giới hạn.
+- Vòng 7 suy luận 2,7 giây thêm là do số lần mở kho nhân với giá kiểm Git. Vòng 8 đo từng phần: xem mục kế.
 
-### Hướng đề xuất (vòng 7, thay đề xuất SQLite của vòng 6)
+### Chỗ chậm lớn nhất: hàng đợi giám sát (vòng 8, fg-server2, tải 28-43) {#queue}
 
-| # | Làm gì | Người gọi được gì |
+Đo từng phần mà `query ready` gom thêm, qua lệnh đọc riêng của nó:
+
+| Lệnh | Người gọi chờ | Số lần |
 |---|---|---|
-| 1 | Mỗi lệnh mở mỗi luồng đúng một lần, mọi phần tính dùng chung bản đã đọc | `query ready` bớt phần lặp |
-| 2 | Kiểm ref có đổi không mà không sinh tiến trình Git; không đổi thì dùng ngay bản lưu | mọi lệnh đọc, và phần đọc lại sau mỗi lần ghi |
-| 3 | Không giữ khoá ghi, `event-seal` hay lượt vào main trong lúc chờ mạng | `backlog set` không còn chờ 6-12 giây |
-| 4 | Luật gộp hai máy ở trên, có báo xung đột | không mất lặng lẽ |
+| Không mở kho (`friction classes`) | 0,06-0,11 giây | 2 |
+| Trở ngại (`friction rank`) | 0,07-0,09 giây | 2 |
+| Câu hỏi (`questions`) | 0,55-0,76 giây | 2 |
+| Đọc một việc (`backlog show`) | 0,58-0,60 giây (tải 34); 0,94-1,08 (tải trên 40) | 3; 2 |
+| Đọc mọi kế hoạch trên main (`supervisor plans`) | 2,3-2,8 giây | 3 |
+| **Hàng đợi giám sát (`supervisor queue`)** | **2,6-2,7 giây** (tải 34); 3,4-3,5 (tải trên 40) | 3; 2 |
+| `backlog query ready` | 9,9 giây (tải trên 40); 11,3-48,1 | 1; 3 |
 
-- **SQLite: để lại, chưa làm.** Đo thử vòng 6 vẫn đúng (đọc một việc 0,28 ms, cập nhật view 22,8 ms), nhưng nó chỉ thay phần nạp và dựng trạng thái, tức vài chục ms trong
-  300, và không chạm vào phần 2,7 giây. Thêm nó lúc này là thêm một bản sao phải giữ đúng mà không nhanh hơn thấy được. Nếu sau này cần thì vẫn hợp luật L3 và
-  spec mục 15: sự thật là sổ sự kiện, SQLite chỉ là view.
-- Mở lại SQLite khi: xong 1 và 2 mà vẫn không đạt đích đo, và số đo cho thấy phần còn lại là nạp và dựng trạng thái; hoặc sổ việc lớn gấp khoảng 5 lần.
+- **Nguyên nhân (đã kiểm trong code và trên bản lưu thật):** hàng đợi nằm chung luồng `project`. Mỗi lần mở, `Queue::fold` nạp bản lưu 26 MB, xếp lại thứ tự 44.827 sự kiện,
+  rồi mới lọc ra mục còn mở. Trong đó 17.252 mục từng được báo, **chỉ 9 mục còn mở** (8 KB).
+- **Sẽ còn chậm dần:** ngày 22 tới 24/12 thêm 3.000 tới 5.500 sự kiện mỗi ngày; không có gì làm phần phải đọc nhỏ lại.
+- Bản lưu 26 MB được ghi lại cả file mỗi khi một lần đọc thấy có commit sự kiện mới.
+- Phần đọc kế hoạch: liệt kê cây git và đọc khoảng 420 file `plan.md` ở đầu main, dù đầu main chưa đổi từ lần trước.
+- Hai phần này cũng nằm trong lượt keeper và supervisor, nên sửa ở đây thì hai bên kia cùng nhanh.
+- **Chưa biết:** trong 2 giây của hàng đợi, bao nhiêu là xếp thứ tự, bao nhiêu là Git và ghi file. Các số trên đo lúc máy bận, mỗi lệnh gồm cả phần chung, nên không cộng thẳng
+  được. Task đầu tiên của kế hoạch tách ra trên máy chủ.
+
+### Hướng đề xuất (vòng 7, sửa ở vòng 8)
+
+Bốn phần, viết đầy đủ ở §6. Vòng 8 thêm phần đầu tiên, "giữ kết quả đã dựng", vì đó là chỗ chậm lớn nhất. Hai máy cùng sửa, và không giữ khoá khi chờ mạng: giữ như vòng 7.
+
+- **SQLite: để lại, chưa làm.** Thứ thiếu là *kết quả đã dựng sẵn*, không phải loại cơ sở dữ liệu: 9 mục đang mở nằm gọn trong một file nhỏ. Bản lưu này đi theo cùng cửa
+  bản lưu đang có, vẫn dựng lại được từ sổ (luật L3, spec Event Store mục 15).
+- Mở lại SQLite khi: làm xong mà vẫn không đạt đích đo, và số đo cho thấy phần còn lại là nạp và dựng trạng thái; hoặc sổ việc (nay 6,5 MB) lớn gấp khoảng 5 lần.
 - Không làm nhanh như tại chỗ được: thấy ngay thay đổi của máy khác, và giành quyền giữ việc.
 
 ### Loại dữ liệu nào ghi trước được (đề xuất)
@@ -172,6 +199,7 @@ Cố vấn nhận số đo, không nhận kết luận của shaper. Kết luậ
 |---|---|---|
 | `p-razedv4um5` (backlog query quá 100 ms), kế hoạch nháp `261216-2346` pha 1 | Nhiều nhất: nguyên nhân đầu ghi ở row là dựng lại trạng thái từ khoảng 15 MB sự kiện mỗi lần, đúng phần read view; pha 1 sửa cùng file | Vòng 7: phần tiến trình Git và bwrap của nó chính là mục 2 của hướng đề xuất, nên làm chung một lần; không cần chờ read view nữa. Pha 2, 3 không ảnh hưởng |
 | `p-7ixrgeamjh` (sổ không qua git mỗi lần) | Trùng một phần: tiêu chí "trả lời sau khi ghi đĩa, không giữ khoá khi git chạy" | Tiêu chí đó về đây; bên kia giữ kiểm kê, gộp, bỏ và dọn sổ |
+| `p-7a5iu2ferg` (ghi một việc vẫn giữ khoá hơn 1 giây vì đọc lại cả sổ trong lúc giữ), mở 2026-12-25 | Cùng nguyên nhân, cùng file `backlog_door.rs` | Làm chung kế hoạch (vòng 8) |
 | `p-n6navlplnv` (watcher, keeper), nháp `261224-2247` | Một phần: hưởng lợi khi đọc kho nhanh; footprint có `packages/event-store/rust/**`. Một phần code đã ở main (`e8e62e398d`) | Không cần chờ; tránh sửa kho sự kiện cùng lúc |
 
 Row `p-razedv4um5` ghi 106-114 ms (tải máy dưới 4 là điều kiện đo của kế hoạch), shaper đo 6-10 giây ngày 2026-12-25 (tải khoảng 50, gọi từ phiên bị
@@ -184,6 +212,8 @@ lần đổi.
 
 | ID | Quyết định | Vòng | Nguồn |
 |---|---|---|---|
+| D1 | Mọi đọc, ghi qua Event Store phải nhanh, đo từ lúc gọi tới lúc có trả lời, và không mất dữ liệu. Git vẫn là sự thật | 3, giữ nguyên tới 8 | lời owner 2026-12-25 |
+| D2 | Không dựng sổ giành việc giữa các máy trong việc này | 2, giữ nguyên tới 8 | lời owner 2026-12-25 |
 
 ## 5. Q&A log
 
@@ -202,11 +232,78 @@ lần đổi.
   view trên sổ sự kiện (§3).
 - 2026-12-26 (vòng 7) — Phiên mới tiếp quản, owner chưa trả lời vòng 6. Shaper đo lại lúc máy rảnh và đếm ghi bị mất. Rút đề xuất SQLite vì số đo cho thấy nạp dữ
   liệu không phải chỗ chậm; thay bằng bốn việc ở "Hướng đề xuất" (§3).
+- 2026-12-26 (vòng 8) — Phiên mới tiếp quản, owner chưa trả lời vòng 6 và 7. Shaper đo từng phần của `query ready`, thấy hàng đợi giám sát đọc lại 44.827 sự kiện để lấy 9 mục
+  còn mở; sửa kết luận sai của vòng 7 về "không phải do dữ liệu lớn". Viết §6, §7 và xin duyệt.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có.
+Bản đề nghị duyệt. Các điểm ngoài D1, D2 là đề xuất của shaper tới khi owner chọn `Approve`.
+
+Hôm nay mỗi lệnh đọc dựng lại trạng thái từ toàn bộ lịch sử, nên càng dùng lâu càng chậm. Thiết kế giữ sẵn kết quả đã dựng, và chỉ xử lý phần mới. Sổ sự kiện không đổi vai: xoá
+hết bản lưu thì dựng lại được đúng như cũ.
+
+```mermaid
+flowchart LR
+  A[Lệnh ghi] --> B[Ghi chắc xuống đĩa máy này] --> C[Trả lời: xong]
+  B -.chạy sau.-> D[Đóng gói vào git, đẩy lên origin]
+  E[Lệnh đọc] --> F{Sổ có gì mới?}
+  F -- không --> G[Dùng kết quả đã dựng]
+  F -- có --> H[Chỉ xử lý phần mới, lưu lại] --> G
+  D -.máy kia đồng bộ.-> F
+```
+
+**1. Giữ kết quả đã dựng.**
+- Hàng đợi giám sát: lưu tập mục còn mở, các mã đã từng báo (để không báo trùng) và các lần kiểm xanh. Mục chỉ có "đã báo" và "đã xử lý", thứ tự đến không đổi kết quả, nên
+  cộng dồn phần mới là an toàn, kể cả phần từ máy kia.
+- Sổ việc: thứ tự có ảnh hưởng (spec Event Store mục 12), nên chỉ dùng lại khi sổ không đổi, hoặc phần mới là của chính máy này và đúng điều kiện mục 12; còn lại thì dựng lại từ đầu.
+- Kế hoạch trên main: dùng lại khi đầu main không đổi.
+- Bản lưu hỏng, thiếu hay khác phiên bản: bỏ đi, dựng lại từ sổ. Không bao giờ trả lời từ bản lưu nghi ngờ.
+
+**2. Mỗi lệnh đọc mỗi nguồn một lần.** Các phần của `query ready` dùng chung bản đã đọc. Kiểm "sổ có gì mới" không sinh tiến trình Git khi không có gì đổi.
+
+**3. Không giữ khoá trong lúc chờ mạng hay đọc cả sổ.** Đọc trước khi lấy khoá, trong khoá chỉ kiểm phần mới (`p-7a5iu2ferg`). Lượt đồng bộ không giữ `event-seal` khi tải và đẩy. Khi
+đổi trạng thái có kèm trả quyền giữ việc: lệnh ghi trạng thái và ý định trả quyền xuống đĩa rồi trả lời, việc xoá quyền trên origin chạy sau và được làm lại tới khi xong. Trong lúc đó máy khác
+chỉ thấy việc còn người giữ, không bao giờ thấy hai người giữ.
+
+**4. Hai máy cùng sửa một việc.**
+
+| Hai bên sửa | Kết quả |
+|---|---|
+| Hai trường, hoặc hai liên kết khác nhau | Giữ cả hai |
+| Cùng trường, cùng giá trị | Coi như xong, không báo |
+| Cùng trường, khác giá trị | Một bên thắng theo cùng luật ở mọi máy; bên thua thành xung đột, báo cho người đã ghi |
+
+Luật mới tính lại cả lịch sử cũ, nên trạng thái của vài việc cũ có thể đổi. Kế hoạch phải liệt kê trước những việc đổi (đã biết: `p-2gepw5ndww` và kế hoạch `261225-1225`) và đưa danh sách vào
+báo cáo; việc đã đóng không được tự mở lại. Hai máy phải lên cùng bản trước khi luật có hiệu lực, vì hai luật khác nhau cho hai kết quả khác nhau.
+
+**"Không mất" nghĩa là gì.** Khi lệnh trả lời "xong", dữ liệu đã nằm chắc trên đĩa máy này: tiến trình chết hay máy mất điện vẫn còn. Nếu **ổ đĩa hỏng** trước lần đẩy kế tiếp lên origin (thường
+khoảng một phút, lâu nhất đã thấy trong mẫu là 16 phút) thì phần chưa đẩy mất. Đây là mức hiện nay, giữ nguyên.
+
+**Tiêu chí nghiệm thu**
+
+1. [core] Tải dưới 4 trên fg-server2, dữ liệu thật: `backlog show`, và `backlog set` không kèm trả quyền, p95 dưới 0,3 giây (nay `show` 0,31-0,42).
+2. [core] Cùng điều kiện: `backlog query ready` p95 dưới 1 giây (nay 3,0-4,4).
+3. [debt-ok] Tải thường ngày (20-40): `show` p95 dưới 1 giây, `query ready` p95 dưới 2 giây (nay khoảng 0,6-1,1 và 10 giây trở lên).
+4. [core] Kết quả từ bản lưu giống hệt kết quả dựng lại từ đầu, trên bản sao dữ liệu thật và khi bản lưu hỏng, thiếu hoặc bị ghi dở.
+5. [core] Gấp đôi số mục giám sát đã xử lý thì thời gian mở hàng đợi tăng không quá 10%.
+6. [core] Origin chậm hoặc không trả lời: không khoá ghi nào bị giữ vì chờ nó, và lệnh ghi của tiến trình khác vẫn trả lời trong đích.
+7. [core] Hai máy cùng sửa cho đúng bảng ở phần 4; hai vụ mất thật được chạy lại và không còn mất lặng lẽ.
+8. [core] Giết tiến trình ngay sau khi trả lời "xong": dữ liệu còn, và việc trả quyền dở dang được làm nốt.
+9. [core][live-proof: supervisor] Sau 24 giờ dùng thật trên bản phát hành: đo lại tiêu chí 1, 2 và 3, ghi số.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có.
+### Đo từng phần trên máy chủ {#task-measure}
+Tách thời gian của `query ready`, `show`, `set` theo bước (Git, nạp, xếp thứ tự, ghi bản lưu), ngoài vùng giới hạn. Làm trước; số này chọn thứ tự các phần sau. Phục vụ D1.
+
+### Giữ kết quả đã dựng {#task-folded-state}
+Phần 1 của §6, cho hàng đợi, sổ việc và kế hoạch trên main. Thành phần: `supervision`, `event-store`, `work-item`. Lệnh kiểm nháp: `cargo test -p fgos-supervision -p fgos-event-store -p fgos-work-item`.
+
+### Đọc mỗi nguồn một lần {#task-read-once}
+Phần 2 của §6. Cùng file với `{#task-folded-state}` ở `apps/fgos/src/wiring`, nên làm nối tiếp. Gồm `p-razedv4um5`.
+
+### Không giữ khoá khi chờ {#task-no-lock-while-waiting}
+Phần 3 của §6. Gồm `p-7a5iu2ferg`. Rủi ro cao: thứ tự khoá, chết giữa hai bước.
+
+### Luật gộp hai máy {#task-merge-rule}
+Phần 4 của §6. Độc lập với ba phần tốc độ, làm song song được. Rủi ro cao: đổi cách đọc lịch sử. Lệnh kiểm nháp: `cargo test -p fgos-work-item`.
