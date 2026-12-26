@@ -39,11 +39,11 @@ discussion: open
     state: `next` (written only by the seat holder, valid under the seat's epoch), `running` or `paused` (gave up its room; written by
     the machine that holds the claim, valid under the claim's epoch). A machine starts only items of this ledger. "Running table" in the
     criteria means the `running` and `paused` entries.
-  - `next`, `running` and `paused` are views of one ledger, never three lists. Each decision of the allocator reads the whole of it (all
+  - The statuses are views of one ledger, never three lists. Each decision of the allocator reads the whole of it (all
     items, edges, every machine's load, the owner's places) and covers assign, move, pause and resume together. The allocator writes
     what should happen; the machine carries it out and writes what did happen.
   - One entry is one phase of one item (for the execute phase, one plan), with one machine and one result. The board groups entries by item. A
-    phase taken over by another machine closes its entry as stopped and opens a new one. A phase has at most one entry that is not `done`.
+    phase taken over by another machine closes its entry as `failed` (machine lost) and opens a new one. A phase has at most one entry that is `next`, `running` or `paused`.
     Edges join items, not entries, so they outlive a phase.
   - The ledger holds the edges between its items: A waits for B until a named condition that a machine can check (B's result is on
     main, B is released). `dependsOn` stays in the item's record and is read, not copied. An edge never starts an item that has not
@@ -128,9 +128,10 @@ discussion: open
   - AC26 `[core]` Each project has its own allocator, seat, order and board. With two projects on the same machines, neither
     allocator writes anything into the other project, and the seat of each may be on a different machine. An assignment reserves
     no machine room: between projects the machine's seat pool decides who runs first, as today.
-  - AC27 `[core]` When a phase ends, its entry stays in the ledger as `done` with its result (finished, failed or stopped), its machine and
-    its end time. It leaves the view after a configured time (default 24 hours), but never while an edge still waits on it. A `done` entry takes
-    no slot and is never assigned again; it does not replace the item's own status in the work-item record.
+  - AC27 `[core]` An entry has one flat status: `next`, `running`, `paused`, `done` or `failed`. `done` means the phase finished with its
+    result; `failed` means it ended without one and carries a reason (error, machine lost, cancelled). Both keep their machine and end time, take no
+    slot and are never assigned again. They leave the view after a configured time (default 24 hours), but never while an edge still
+    waits on the item. A wait on a `failed` item stays and is raised once. The status does not replace the item's own status in the work-item record.
 - **Open points.** None blocks planning; the approval question is asked again after the owner's round 19 changes (U10). U6, U7 and U8 are answered by a stated default that the approval question names. Accepted
   limit of AC24: a project that is not on the allocator's machine is not counted, and two allocators that assign at the same
   moment can pass N by one each until their next count.
@@ -439,6 +440,9 @@ chọn `Approve`.
 - 2026-12-26 Vòng 23. Owner: "ok 1 bước của 1 item là một dòng riêng hay mỗi item là 1 dòng duy nhất xuyên qua các bước?" Shaper: mỗi bước một dòng, bảng gom
   theo việc; thêm U12.
 
+- 2026-12-26 Owner: "khoan: done là bao gồm (xong, hỏng, paused) hay flat status: next, running, done, pause, fail?" Shaper: chọn năm trạng thái phẳng,
+  bỏ cách `done` kèm kết quả ở vòng 22; sửa AC27.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -518,8 +522,10 @@ còn lại nằm ở backlog cho tới khi bộ chia đưa vào sổ. Nhìn vào
 owner) rồi quyết cùng lúc: giao việc nào, đổi máy việc nào, tạm dừng việc nào, cho việc nào chạy tiếp. Bộ chia ghi điều nên xảy ra; máy làm rồi ghi điều
 đã xảy ra. Lệch nhau thì lần chạy sau quyết lại từ trạng thái thật.
 
-**Việc xong.** Hết một bước thì dòng thành `done`, kèm kết quả (xong, hỏng, bị dừng), máy và giờ. Nó ở lại 1 ngày để dò lại, lâu hơn nếu còn việc chờ nó, ví
-dụ chờ release. Dọn là ra khỏi góc nhìn, không phải xoá lịch sử sự kiện. `done` ở đây là xong một bước; việc đã xong hẳn hay chưa do work-item nói.
+**Năm trạng thái, phẳng.** `next`, `running`, `paused` là còn việc; `done`, `failed` là đã kết thúc. `paused` sẽ chạy tiếp nên không thuộc `done`. `failed` kèm lý
+do: lỗi, mất máy, bị huỷ. Dòng đã kết thúc ở lại 1 ngày để dò, lâu hơn nếu còn việc chờ nó, ví dụ chờ release. Dọn là ra khỏi góc nhìn, không phải xoá
+lịch sử sự kiện. Đây là trạng thái của một bước; việc đã xong hẳn hay chưa do work-item nói. Bước `failed` được làm lại bằng một dòng `next` mới, trong
+giới hạn số vòng đã có.
 
 **Khi có chỗ trống.** Bộ chia hỏi hai câu riêng. Việc nào: việc đứng đầu thứ tự giá trị có sẵn, dựng từ dữ liệu triage (F36). Máy nào: máy còn nhiều
 chỗ nhất cho loại bước đó, sau ghim và gợi ý. Việc `next` đổi máy được khi tải đổi. Việc `running` và `paused` giữ nguyên máy tới hết bước, trừ khi máy
