@@ -237,6 +237,9 @@ lần đổi.
 - 2026-12-26 (vòng 9) — Owner: "vậy có nên dọn hàng đợi giám sát không? hàng đợi này có đi vào git không đó?" Shaper: có vào git (ref sự kiện riêng của từng máy, đẩy lên origin,
   không lên main); sự kiện giám sát chiếm khoảng 96% số sự kiện của luồng `project` (43.154 trên 44.827). Đề xuất: không xoá lịch sử cũ, vì sổ đánh số liên tục và thiếu một đoạn thì lệnh đọc bị
   từ chối; giữ kết quả đã dựng (§6 phần 1) để hết chậm. Ghi ít đi, và loại nào không cần vào git, là việc của `p-7ixrgeamjh`. Chờ owner phản hồi.
+- 2026-12-26 (vòng 10) — Owner: "giám sát vào git làm gì?" Shaper tra: hàng đợi đặt trên luồng `project` từ 2026-11-18 (`374e18eb34`), lúc mọi máy dùng chung một hàng đợi; từ 2026-12-21
+  (`2ead2b2773`) mỗi máy chỉ thấy và xử lý mục của mình. Trên bản lưu, 494 trên 17.258 mục (khoảng 3%) được xử lý ở máy khác máy đã báo. Còn cần qua máy: mục về việc máy khác đang giữ, tránh báo
+  trùng, kết quả kiểm xanh dùng lại (30 lần). Đề xuất, chưa chốt: mặc định giữ tại máy, chỉ gửi qua git phần máy khác cần; làm ở `p-7ixrgeamjh`. Không thay §6 phần 1.
 
 ## 6. Thiết kế đã chốt {#design}
 
