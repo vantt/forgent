@@ -1,7 +1,8 @@
 ---
 id: p-z6zpggduby
 title: The land door does not refuse an origin branch of the same plan, and its backlog row was closed as done
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: unplaced
 workType: task

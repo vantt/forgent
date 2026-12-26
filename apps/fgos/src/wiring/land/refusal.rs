@@ -17,11 +17,14 @@ use std::time::Duration;
 const FRICTION_WINDOW: Duration = Duration::from_secs(30 * 60);
 
 /// A refusal the land names by code: `<detail> [<code>]`, the exit category the code carries. A base overlap is a
-/// conflict with the trunk, a lost claim a conflict with the machine that took it over; a retired flag or a malformed call is the caller's; any other code is unexpected.
+/// conflict with the trunk, a lost claim a conflict with the machine that took it over, an unlanded sibling a conflict
+/// with the branch that holds it; a retired flag or a malformed call is the caller's; any other code is unexpected.
 pub(super) fn refused(code: &str, detail: impl std::fmt::Display) -> CategorisedRefusal {
     let message = format!("{detail} [{code}]");
     match code {
-        "land-base-overlap" | "claim-lost" => CategorisedRefusal::new("conflict", message),
+        "land-base-overlap" | "claim-lost" | "land-sibling-unlanded" => {
+            CategorisedRefusal::new("conflict", message)
+        }
         "flag-retired" | "bad-args" => CategorisedRefusal::new("validation", message),
         _ => CategorisedRefusal::unexpected(message),
     }

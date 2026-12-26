@@ -43,7 +43,7 @@ On 2026-12-24 the owner answered A in a shaper's chat. `fgos questions answer q-
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-xlsrv65xxn](phase-01-fast-lane.md) | - | `plans/261225-2308-fast-p-xlsrv65xxn/**`, `packages/questions/rust/src/refcheck.rs`, `packages/questions/rust/tests/store_usecases.rs`, `changelog.d/261226-0039-shaper-answers-by-directory-ref.md` | 1 | running |
+| 1 | [Execute fast-lane row p-xlsrv65xxn](phase-01-fast-lane.md) | - | `plans/261225-2308-fast-p-xlsrv65xxn/**`, `packages/questions/rust/src/refcheck.rs`, `packages/questions/rust/tests/store_usecases.rs`, `changelog.d/261226-0039-shaper-answers-by-directory-ref.md` | 1 | parked |
 
 ## Unattended run
 

@@ -329,6 +329,20 @@ pub(crate) fn run_land(
     // Identity's proof, the one `fgos git recover` trusts: a session counts as dead only when Identity holds it and
     // its agent head and CLI process are judged gone.
     let writer_is_dead = super::git_incidents::writer_is_dead(&state);
+    // The other branch names that serve the plan of a branch land, by the one rule `land_plan`. A land that serves
+    // no plan gets no port, so it reads no branch list.
+    let running: Vec<String> = running_plans(&main).into_iter().map(|p| p.dir).collect();
+    let served = command
+        .branch
+        .as_ref()
+        .and_then(|_| land_plan(&command, &|| running.clone()));
+    let sibling = |name: &str| {
+        let other = LandCommand {
+            branch: Some(name.to_owned()),
+            ..LandCommand::default()
+        };
+        land_plan(&other, &|| running.clone()) == served
+    };
     // Outside text that changed or is not held is a warning, read before the land: it never changes the outcome.
     let warnings = super::outside_text::check_lines(root);
     let ports = LandPorts {
@@ -343,6 +357,9 @@ pub(crate) fn run_land(
         load_1m: Some(&fgos_process::facts::load_average_1m),
         capacity: Some(&capacity),
         consent: Some(&consent),
+        sibling: served
+            .is_some()
+            .then_some(&sibling as &fgos_land::land::SiblingFn<'_>),
     };
     let run = land_with(
         &command,
@@ -442,6 +459,7 @@ pub(crate) fn run_catch_up(root: &Path) -> Result<(), CategorisedRefusal> {
         load_1m: None,
         capacity: None,
         consent: None,
+        sibling: None,
     };
     let command = LandCommand {
         target: Some(target),

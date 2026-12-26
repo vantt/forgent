@@ -22,3 +22,5 @@ A paths land no longer lists the whole ignored tree of the main checkout: the ch
 # Notes
 
 Code: `written_ignored_paths` in packages/git/rust/src/scoped_commit.rs (the call near line 1524, used near lines 1741 and 1952). Prior art: 8483a13386 (check-ignore on the needed directories only). Named follow-up of plan:261222-1329-fast-p-szbeke5db4.
+
+Measured 2026-12-26 on fg-server2 at load about 2: the call already passes the needed paths, but it also passes the store exclusion `:(top,exclude,literal).fgos`. For the two paths `plans/backlog.md` and `plans/backlog` it takes 3366 ms with that exclusion and 8 ms without it, one run each. `.fgos` holds 489,623 of the 568,744 ignored files, so the likely cause is that git still walks `.fgos` in order to exclude it. Not yet proven under load, nor through a whole land.
