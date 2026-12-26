@@ -4,9 +4,9 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use fgos_session_host::release::{
-    envelope_data, failing_tests, merge_slot_hold, regenerate_files, release_subtree, run,
-    run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Origin, Outcome, Recipe,
-    ReleasePorts, Reused, RunOptions,
+    envelope_data, failing_tests, merge_slot_hold, order, regenerate_files, release_subtree, run,
+    run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Order, Origin, Outcome,
+    Recipe, ReleasePorts, Reused, RunOptions, STAGED_CHECK_ENV,
 };
 use serde_json::{json, Value};
 
@@ -1515,4 +1515,47 @@ fn keep_checkout_keeps_the_check_checkout_and_records_its_path_in_the_report() {
         run_checks_in(&CheckFixture::with(no_checks), Path::new("/work/wt"), keep).unwrap();
     assert_eq!(empty_report.checkout, None);
     assert!(empty_report.to_value().get("checkout").is_none());
+}
+
+#[test]
+fn a_requested_release_starts_only_for_a_new_commit_that_has_not_failed_and_no_land_holds() {
+    let start = || Order::Start {
+        tip: TIP.to_string(),
+    };
+    let fixture = Fixture::with(reversible());
+    assert_eq!(order(&fixture, None), start());
+    assert_eq!(order(&fixture, Some("another")), start());
+    assert_eq!(order(&fixture, Some(TIP)), Order::Later("commit-failed"));
+    *fixture.released.borrow_mut() = Some(TIP.to_string());
+    assert_eq!(order(&fixture, Some(TIP)), Order::NothingNew);
+    assert_eq!(order(&Fixture::with(Value::Null), None), Order::NothingNew);
+
+    let mut held = Fixture::with(reversible());
+    held.land = Some("a land holds the merge slot");
+    assert_eq!(order(&held, None), Order::Later("land-in-progress"));
+
+    let irreversible = Fixture::with(json!({"apply": ["a"]}));
+    assert!(matches!(
+        order(&irreversible, None),
+        Order::Unrunnable {
+            code: "recipe-irreversible",
+            ..
+        }
+    ));
+    assert!(fixture.ran.borrow().is_empty());
+}
+
+#[test]
+fn apply_probe_and_rollback_tell_the_readiness_checks_to_judge_the_staged_commit() {
+    let mut fixture = Fixture::with(reversible());
+    fixture.failing = vec!["probe"];
+    run(&fixture, RunOptions::default());
+    for line in ["fixture-fgctl upgrade", "probe", "fixture-fgctl repair"] {
+        let envs = fixture.envs.borrow();
+        let env = &envs.iter().find(|(l, _)| l == line).unwrap().1;
+        assert!(
+            env.iter().any(|(name, _)| name == STAGED_CHECK_ENV),
+            "{line}: {env:?}"
+        );
+    }
 }

@@ -8,7 +8,7 @@ use crate::{
     portfolio::HeldClaim,
     queue::{
         event_id, is_cleanup_kind, RaisedEvent, BRANCH_MERGED_KIND, CLAIM_HOLDER_STALE_KIND,
-        CLEANUP_REPORT_KINDS, DUE_KIND, STUCK_KIND, WORKTREE_DELIVERED_KIND,
+        CLEANUP_REPORT_KINDS, DUE_KIND, RELEASE_REQUEST_KIND, STUCK_KIND, WORKTREE_DELIVERED_KIND,
     },
     wake::Drain,
 };
@@ -362,6 +362,10 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
             take_claim_over(ports, event, &mut r);
             continue;
         }
+        // The release job's own: no rule of this run acts on a request.
+        if event.kind == RELEASE_REQUEST_KIND {
+            continue;
+        }
         if is_cleanup_kind(&event.kind) {
             clean_up(ports, event, &mut r);
             continue;
@@ -405,6 +409,7 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
             e.kind != CLAIM_HOLDER_STALE_KIND
                 && !delivered.contains(&e.id)
                 && !is_cleanup_kind(&e.kind)
+                && e.kind != RELEASE_REQUEST_KIND
                 && action(settings, &e.kind) == Action::WakeSupervisor
         }) {
             // A refused wake woke nobody. The wake door raises its own failure events, so this is counted only.

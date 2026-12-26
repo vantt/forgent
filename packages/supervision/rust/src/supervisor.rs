@@ -6,7 +6,7 @@ use crate::{
         Placement, Plan,
     },
     pull_order::admissible,
-    queue::{QueueError, RaisedEvent},
+    queue::{for_supervisor, QueueError, RaisedEvent},
     wake::{Drain, Holder},
 };
 
@@ -277,8 +277,7 @@ pub struct QueuedEvent {
 }
 
 pub fn queue(queue: &dyn Drain, askers: &dyn Askers) -> Result<Vec<QueuedEvent>, QueueError> {
-    Ok(queue
-        .unhandled()?
+    Ok(for_supervisor(queue.unhandled()?)
         .into_iter()
         .map(|event| QueuedEvent {
             successor: successor(askers, &event),
@@ -295,7 +294,7 @@ pub fn handled(queue: &dyn Drain, ids: &[String], by: &str) -> Result<usize, Que
 /// `Ok` when the queue is empty (the request route then stops the caller); refuses
 /// `events-unhandled` with the count otherwise.
 pub fn done(queue: &dyn Drain) -> Result<(), QueueError> {
-    let left = queue.unhandled()?.len();
+    let left = for_supervisor(queue.unhandled()?).len();
     if left > 0 {
         return Err(QueueError {
             code: "events-unhandled",
