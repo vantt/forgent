@@ -18,21 +18,22 @@ Mode: tiny
 ## Outcome
 
 ak-plan, an outside planning tool, writes `status: pending`, a word fgOS does not accept. The row asks that the refusal
-name the accepted values and the fix. That is on `main` since 2026-12-17: the plan check, which runs before a land,
-lists the accepted statuses and says `write "draft"`, and `fgos land` itself does not judge a plan's status. After this
+name the accepted values and the fix. That is on `main` since 2026-12-17: the plan check, a step of the verification
+the coding doctrine requires before a land (`fgos land` does not enforce it), lists the accepted statuses and says `write "draft"`, and `fgos land` itself does not judge a plan's status. After this
 plan a report records the proof on the then-current `main` and row `p-efs4d6tw4k` closes as done. No code changes.
 The person or agent who wrote the plan still changes one word by hand; the owner approved that with the discussion
 (`q-ztbmvcjmk5`).
 
 ## Acceptance criteria
 
-1. [core] On the then-current `main`, `fgos coding plan check <plan dir>` on a plan with `status: pending` exits 1,
+1. [core] On the then-current `main`, the plan check built from that tree, run on a plan with `status: pending`, exits 1,
    listing the accepted statuses and `write "draft"`; after that one word is changed it exits 0. Owning proof:
    `a_legacy_plan_fails_only_on_a_legacy_or_missing_status_and_a_named_one_warns_on_the_missing_marker` in
-   `domains/coding/rust/tests/plan_check.rs` passes.
+   `domains/coding/rust/tests/plan_check.rs` passes. That test does not assert the list of statuses; the live check does.
 2. [core] `fgos land` refuses no plan for its status word. Owning proof:
    `a_branch_land_lands_while_main_holds_an_invalid_plan_and_an_unknown_item_status` in
-   `packages/land/rust/tests/land.rs` passes.
+   `packages/land/rust/tests/land.rs` passes. It covers the land transaction with an invalid plan already on `main`; for
+   the host around it (the plan-file guard and the record reads) the report cites the source it read.
 3. [core] The report `reports/confirm-pending-plan-status-refusal.md` in this directory names the commit tested and both
    results, and is on `main`.
 
@@ -81,7 +82,7 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Criterion 2 is narrower than the discussion's "`fgos land` reads no plan status". A paths land reads one status: when the plan on `main` is `running`, it refuses a change of the plan's `host`. No status word is judged there. | pending the approval question |
+| Criterion 2 is narrower than the discussion's "`fgos land` reads no plan status". A land does read whether a plan is `running`: a head's paths land, to refuse a change of that plan's `host`; and a branch land, from the work-item record, to find the plan the branch serves (its claim, `claim-lost`; its sibling branches, `land-sibling-unlanded`; the scope of the merge consent). None refuses a plan for its status word. | pending the approval question |
 
 ### Split
 One phase and one land: there is one thing to confirm and one report to write.
@@ -92,7 +93,20 @@ One phase and one land: there is one thing to confirm and one report to write.
 
 ## Reality check
 
-Pending: a fresh reader checks the landed draft.
+Reader: a fresh agent started for this check, which did not write the plan and wrote no file.
+Worst case: someone skips the plan check and lands a `pending` plan; the supervisor's plan reader then refuses that plan
+until the word is fixed. The plan has no formula or threshold. No `plan.md` on `main` holds `pending`, `in-progress` or
+`completed` today.
+Not checked: a real `fgos land` of a `pending` plan; the two writes (report, temporary directory) from a lead's own
+sandbox; the row's automatic close at the checkpoint.
+
+| finding | disposition |
+|---|---|
+| The live check ran the installed release, not the code of `main` | accepted: criterion 1 and the phase now run the binary built from the tree; run once while planning, see Facts |
+| The owning test of criterion 2 lands no `pending` plan and does not cover the plan-file guard around the transaction | accepted: criterion 2 says what the test covers, and the report must cite the source for the rest |
+| Beyond the rule named one status read, but a branch land also reads `running` from the work-item record | accepted: confirmed in `apps/fgos/src/wiring/land.rs` (`running_plans`); the row now names every read |
+| The owning test of criterion 1 does not assert the list of accepted statuses | accepted: criterion 1 says the live check proves the list |
+| "Runs before a land" is a required step, not something the land enforces | accepted: Outcome says so |
 
 ## Risks and rollback
 
@@ -111,8 +125,11 @@ Checked while planning, on `d048557e50`:
 - `cargo test -p fgos-land --test land`: 76 passed, 0 failed.
 - Live, with the installed `fgos`, a plan as ak-plan writes it: `pending`, `in-progress`, `completed` and `cancelled`
   each exit 1 with the list and `write "draft"`, `"running"`, `"done"` and `"withdrawn"`; `draft` exits 0.
+- The same check from the tree at `a63a647c8b` (`cargo run -p fgos-coding -- plan check <dir>`): `pending` exits 1 with the
+  list and `write "draft"`; `draft` exits 0.
 - `fgos-coding` does not link in this head's sandbox (`undefined symbol: OrtGetApiBase`) unless `ORT_LIB_LOCATION` names
   the pinned archive directory; the phase file gives the command.
 - The plan-file guard (`packages/supervision/rust/src/plan_guard.rs`) judges footprint, host, marker, lane and claim
   lines. Its only status read is the `running` test of the host rule, which only a paths land asks for
-  (`plan_file_change_at` in `apps/fgos/src/wiring/head_relay.rs`).
+  (`plan_file_change_at` in `apps/fgos/src/wiring/head_relay.rs`). `running_plans` in `apps/fgos/src/wiring/land.rs` is
+  the other read, from the work-item record.
