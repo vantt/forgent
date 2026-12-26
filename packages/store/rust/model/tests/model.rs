@@ -65,7 +65,8 @@ fn lost_repeated_and_reordered_messages_and_a_cut_link() {
     let bounds = Bounds {
         name: "network",
         alphabet: [WORK, OTHER, &[Write::Raise(3)]],
-        announces: 3,
+        announces: 2,
+        repeats: 1,
         losses: 1,
         cuts: 1,
         ..NONE
