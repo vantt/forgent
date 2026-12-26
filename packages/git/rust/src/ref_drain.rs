@@ -26,7 +26,7 @@ pub fn ref_lock(
     families: &[RefFamily],
     reference: &RefName,
 ) -> Result<Resource> {
-    let family = family_of(families, reference.as_str())
+    let family = ref_family_of(families, reference.as_str())
         .ok_or_else(|| failure("publication-namespace-not-granted"))?;
     Wal::open(repo)?;
     let common = repo
@@ -50,7 +50,7 @@ fn retained(repo: &RepoHandle) -> Result<Vec<Chain>> {
 /// The ref of `chain` that a row of `families` holds, when it is the ref the chain is bound to.
 fn family_ref<'a>(chain: &'a Chain, families: &[RefFamily]) -> Option<&'a str> {
     let name = chain.intent().resource_set.first()?;
-    family_of(families, name).map(|_| name.as_str())
+    ref_family_of(families, name).map(|_| name.as_str())
 }
 
 /// Whether `chain` was recorded under the retired lock of its family, at `retired_path`.
@@ -64,7 +64,7 @@ fn under_retired_lock(
     let Some(name) = family_ref(chain, families) else {
         return Ok(false);
     };
-    let Some(lock) = family_of(families, name).and_then(|family| family.retired_lock) else {
+    let Some(lock) = ref_family_of(families, name).and_then(|family| family.retired_lock) else {
         return Ok(false);
     };
     // A lock that was never taken on this machine bound no chain.
@@ -151,7 +151,7 @@ pub fn drain_ref_chains(
             "",
             &[reference.as_str().to_owned()],
         );
-        let retired = family_of(families, reference.as_str()).and_then(|f| f.retired_lock);
+        let retired = ref_family_of(families, reference.as_str()).and_then(|f| f.retired_lock);
         let mut outer = match retired {
             Some(name) => {
                 private_parent(retired_path)?;

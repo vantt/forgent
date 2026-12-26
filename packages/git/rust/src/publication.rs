@@ -6,7 +6,7 @@ use crate::wal::{
     PublicationAuthority, Recovery, RecoveryReader, Tip, Wal, WalError,
 };
 use crate::*;
-use crate::{family_of, RefFamily};
+use crate::{ref_family_of, RefFamily};
 use fgos_holder_lock::Handle;
 use std::collections::BTreeSet;
 use std::fs;
@@ -49,7 +49,7 @@ impl<'a> HolderAuthority<'a> {
         reference: RefName,
         writer: &str,
     ) -> Result<Self> {
-        let lock = family_of(families, reference.as_str()).map(|family| family.lock);
+        let lock = ref_family_of(families, reference.as_str()).map(|family| family.lock);
         Self::bind(
             repo,
             handle,
@@ -69,7 +69,8 @@ impl<'a> HolderAuthority<'a> {
         reference: RefName,
         writer: &str,
     ) -> Result<Self> {
-        let lock = family_of(families, reference.as_str()).and_then(|family| family.retired_lock);
+        let lock =
+            ref_family_of(families, reference.as_str()).and_then(|family| family.retired_lock);
         Self::bind(
             repo,
             handle,
@@ -255,7 +256,7 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
             .map_err(|e| failure(format!("publication-checkpoint {name}: {e}")))
     }
     fn family(&self) -> Result<&'static RefFamily> {
-        family_of(self.authority.families, self.authority.reference.as_str())
+        ref_family_of(self.authority.families, self.authority.reference.as_str())
             .ok_or_else(|| failure("publication-namespace-not-granted"))
     }
     fn wal(&self, repo: &RepoHandle) -> Result<Wal<&F>> {
