@@ -11,6 +11,7 @@ footprint:
   - packages/identity/rust/src/presence.rs
   - packages/identity/rust/tests/presence.rs
   - packages/identity/rust/tests/live.rs
+  - packages/holder-lock/contracts/lock-registry.v1.json
   - packages/git/rust/src/remote.rs
   - packages/git/rust/src/publication.rs
   - packages/git/rust/tests/publication.rs
@@ -109,32 +110,41 @@ words, and can hold or release the system with one sentence.
 - **Claims on origin today** use the directory form of a discussion's address in all 27 cases held here, always start at epoch 1,
   and are not released when a discussion is settled or paused. Nothing sweeps a machine's own claims.
 - **Neighbours.** `ds-ss7bbd5ati` criterion 1 (hold discovery behind 5 settled discussions) is the queue limit of phase 4: its
-  planner reuses it and builds none. `261226-1756-store-fast-front` (draft) renames the event store and moves the claim
-  refs' lock; both plans touch `packages/supervision` and `backlog_door.rs`. This plan calls only the store's public
-  interface, so either order works and the later one merges.
-  **Note from that plan's planner, on the owner's word, 2026-12-26; for this plan's planner to work in** (details: its section
-  "Neighbour"):
-  1. Write to a ledger of its own from the first event, `project:allocation`, instead of `project`; today's stream ids already
-     allow it. The owner decided on 2026-12-26: it only coordinates, so it is not kept on git, it lives on the machines and
-     keeps 7 days. It still syncs between machines over the direct link; until that exists it travels through git. While the link
-     is down another machine does not see a new assignment or hold: say on the board how old its view is. For pruning to be safe
-     the stored state must not depend on the present seat epoch, present claims or the time: apply those when reading. It keeps the
-     highest seat epoch, open entries and waits, holds not yet released, the ids of ended ones, and an order between two entries of
-     one phase, since claim epochs restart at 1. Test: merging two overlapping prunings equals folding all the events.
-     Reach another project's ledger through that project's own `fgos`, never by opening its store.
-  2. `refs/fgos/allocator/seat` becomes one row in that plan's table of ref families, with a lock of its own (its phase 4).
-  3. `append_after_read` and `fgos_event_store::clone` (phase 7 step 6) go away there; the replacement is an opened ledger handed in
-     by `apps/fgos` and one conditional write.
-  4. AC32's test must refuse `fgos_store` and `fgos_store_*` too once the rename is on main, or it guards nothing.
-  5. Suggested order: that plan's land points 1 and 2 first, then this branch merges them once.
-
+  planner reuses it and builds none. The order with the Store plan is the section
+  "Beside the Store plan".
   `p-2luzfkxkgd` and `p-mqlopr4wm2` own the order inside the gate's queue.
+
+## Beside the Store plan
+
+`261226-1756-store-fast-front` rebuilds the event store and lands in six points. It changes three things this plan stands on: the lock of
+claim refs (its phase 4, point 2), how a ledger is opened and written (its phases 9 to 12, point 3), and supervision's own ledgers
+(its phase 13, point 4). Its section "Neighbour" holds the same rules. So this plan does first what that one never touches, and
+starts each other part right after the point that settles it:
+
+| Our phases | Start when | Why | Our land point |
+|---|---|---|---|
+| 1, 3, 4, 6 | now | contracts, workflow and a pure core, in new files; no store call | A |
+| 2, 5 | Store point 2 is on main | both rewrite the claim code its phase 4 changes | A |
+| 7 | our phase 5 is done | six adapters over doors that stay | B |
+| 8 to 11 | Store point 3 is on main | the ledger adapter is written once, on the new door | B |
+| 12 to 16 | our phase 11 is done | no store call of their own | C |
+
+- **Point A** already ends double discovery and double shaping, with no allocator yet. Land it before the Store lead begins its phase 10,
+  which moves every caller in `apps/fgos` and first merges what is on main.
+- **Point B** turns the allocator on together with the board, so whoever sees starts held also sees why.
+- **Point C** adds pins in words, holds, policy trials and the documents.
+- Store points 4 to 6 are not waited for. After point 5 a decision reaches another machine in seconds; before it, with the git sync.
+- **How the lead knows:** `git cat-file -e origin/main:packages/store/rust/open/Cargo.toml` for point 3; the table of ref families in
+  `packages/git` for point 2. `blockedBy` is not used: it would wait for the whole Store plan. The lead asks the supervisor once for a
+  mail at each point, and meanwhile runs the phases that may start.
+- **If the Store plan stops or is withdrawn:** phase 2 goes ahead on the present lock, and phase 8 writes its adapter on the present
+  interface. That is one file behind one port, and the ledger then travels and stays as other project events do today.
 
 ## Approach
 
 **Chosen.** A pure core in `packages/supervision/rust/src/allocator/`: one snapshot in, decisions out. Seven ports in its own
-words, one adapter each in `apps/fgos/src/wiring/allocator/`. The ledger is a fold of `supervision.ledger-*` events in the
-existing `project` stream. The keeper's run gains one step: refresh the seat, and if this machine holds it, run the core and
+words, one adapter each in `apps/fgos/src/wiring/allocator/`. The ledger is a fold of `supervision.ledger-*` events in a
+ledger of its own, `project:allocation`, with 7 days of history (owner, 2026-12-26). The keeper's run gains one step: refresh the seat, and if this machine holds it, run the core and
 append what changed. Then admission and the keeper start only what this machine's list names. Honours D3, D9, D13 to D23.
 
 Who writes what:
@@ -202,7 +212,7 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 29. [core] AC29: no phase name of any domain in the allocator, ledger or board; a test domain with a different chain runs with no code change. Core tests, `allocator.rs`, over the sample domain of `packages/workflow/rust/tests/fixtures/domains/`; a test greps the three modules for the coding workflow ids.
 30. [core] AC30: one verb holds and one releases, by scope, level and optional end, in this project or every project of the machine; held work does not start, claims stay, starts by a person still start, an endless hold is recalled daily. Core tests, `allocator_holds.rs`; host tests, `allocator_holds.rs`.
 31. [core] AC31: the existing skills teach it and no skill is added; a session that read none still cannot start held work. Host tests, `allocator_holds.rs`, plus the phase 15 review.
-32. [core] AC32: the core is a pure function behind seven ports, one adapter each, tested on snapshots alone. A test in `allocator.rs` fails on `std::fs`, `std::process`, `std::time`, `fgos_git` or `fgos_event_store` in the core.
+32. [core] AC32: the core is a pure function behind seven ports, one adapter each, tested on snapshots alone. A test in `allocator.rs` fails on `std::fs`, `std::process`, `std::time`, `fgos_git` `fgos_event_store`, `fgos_store` or `fgos_store_*` in the core.
 33. [core] AC33: which item and which machine are two policies chosen by a config key; a hostile policy cannot pass a claim, pin, hold, approval, limit or condition. Core tests, `allocator_policy.rs`.
 34. [core] AC34: a policy runs on recorded snapshots and in shadow with no effect; each decision names policy, version and snapshot; a policy that fails leaves the default in charge and raises one notice. Core tests, `allocator_policy.rs`; host tests, `allocator_shadow.rs`.
 35. [core] `p-7mquufufe4`: both address forms of a discussion resolve to one item for status reads, the wake view and claims, and the latest status wins. Host tests, `backlog_door.rs`; core tests, `portfolio.rs`.
@@ -234,24 +244,24 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 
 ## Phases
 
-| id | title | depends-on | footprint | wave | status |
-|---|---|---|---|---|---|
-| 1 | [Contracts, ledger fold and ports](phase-01-contracts-and-ledger.md) | - | packages/supervision/contracts/**, packages/supervision/rust/src/lib.rs, packages/supervision/rust/src/ledger.rs, packages/supervision/rust/src/allocator/**, packages/supervision/rust/tests/all.rs, packages/supervision/rust/tests/ledger.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, packages/config/contracts/fixtures/registry-defaults.v1.json, packages/config/contracts/fixtures/repo-differences.v1.json, packages/component-authority/model/contracts.yaml | 1 | draft |
-| 2 | [One door for refs on origin, the seat, one discussion address](phase-02-origin-ref-and-seat.md) | - | apps/fgos/src/wiring/origin_ref.rs, apps/fgos/src/wiring/allocator_seat.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/presence.rs, packages/git/rust/src/remote.rs, packages/git/rust/src/publication.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/tests/portfolio.rs, apps/fgos/tests/backlog_door.rs, packages/git/rust/tests/publication.rs, packages/work-item/rust/src/model/**, packages/work-item/rust/tests/**, packages/work-item/contracts/** | 1 | draft |
-| 3 | [A phase says when it needs a person](phase-03-phase-read.md) | - | packages/workflow/**, domains/coding/workflows/shape.yaml, domains/coding/workflows/plan.yaml, domains/coding/compiled.json, core/skills/fgos-workflow/references/definition-syntax.md | 1 | draft |
-| 4 | [The core: assign, limits, holds, policies](phase-04-core.md) | 1 | packages/supervision/rust/src/allocator/**, packages/supervision/rust/tests/all.rs, packages/supervision/rust/tests/allocator.rs, packages/supervision/rust/tests/allocator_limits.rs, packages/supervision/rust/tests/allocator_holds.rs, packages/supervision/rust/tests/allocator_policy.rs | 2 | draft |
-| 5 | [Discovery and shaping claim on origin](phase-05-start-claims.md) | 2 | apps/fgos/src/main.rs, apps/fgos/Cargo.toml, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/head_claim.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/src/wiring/head_session/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/keeper.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/keeper.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/watcher.rs, packages/session-host/contracts/head-session-refusals.v1.json, apps/fgos/tests/allocator_two_machines.rs, apps/fgos/tests/supervision_verbs.rs, apps/fgos/tests/head_session.rs | 2 | draft |
-| 6 | [Waits, giving up room, cycles](phase-06-waits.md) | 4 | packages/supervision/rust/src/allocator/**, packages/supervision/rust/tests/all.rs, packages/supervision/rust/tests/allocator_waits.rs | 3 | draft |
-| 7 | [Seven adapters](phase-07-adapters.md) | 3, 5, 6 | apps/fgos/src/wiring/allocator/**, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/presence.rs, packages/identity/rust/src/presence.rs, packages/identity/rust/tests/presence.rs, packages/identity/rust/tests/live.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, apps/fgos/Cargo.toml, apps/fgos/tests/allocator_projects.rs, apps/fgos/tests/allocator_two_machines.rs | 4 | draft |
-| 8 | [The allocator runs, and running work is on the ledger](phase-08-run-and-entries.md) | 7 | packages/supervision/rust/**, apps/fgos/src/wiring/**, apps/fgos/tests/** | 5 | draft |
-| 9 | [Machines start only their own list](phase-09-switch.md) | 8 | packages/supervision/rust/**, apps/fgos/src/wiring/**, apps/fgos/tests/**, core/watcher/** | 6 | draft |
-| 10 | [Pause, resume and the wait verb](phase-10-pause-and-resume.md) | 9 | packages/supervision/rust/**, apps/fgos/src/**, apps/fgos/tests/**, packages/run-supervisor/contracts/head-request-refusals.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | 7 | draft |
-| 11 | [The board and the plans view](phase-11-board.md) | 10 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | 8 | draft |
-| 12 | [Pins in plain words](phase-12-pins-in-words.md) | 11 | packages/supervision/**, packages/identity/rust/src/presence.rs, packages/identity/rust/tests/presence.rs, packages/identity/rust/tests/live.rs, packages/work-item/contracts/**, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | 9 | draft |
-| 13 | [Hold and release](phase-13-hold-and-release.md) | 12 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | 10 | draft |
-| 14 | [Trying a policy: replay and shadow](phase-14-replay-and-shadow.md) | 13 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/distribution/contracts/doctor-registry.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | 11 | draft |
-| 15 | [Specs, skills and changelog](phase-15-specs-and-skills.md) | 14 | docs/platform/**, docs/decisions/index.md, core/skills/**, domains/coding/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, test/skills/fgos-supervisor-idle-lead.test.mjs, changelog.d/261226-1826-allocator-ledger-and-board.md | 12 | draft |
-| 16 | [Integration](phase-16-integration.md) | 15 | plans/261226-1826-allocator-ledger-and-board/reports/**, apps/fgos/tests/allocator_two_machines.rs | 13 | draft |
+| id | title | depends-on | footprint | status |
+| --- | --- | --- | --- | --- |
+| 1 | [Contracts, ledger fold and ports](phase-01-contracts-and-ledger.md) | - | packages/supervision/contracts/**, packages/supervision/rust/src/lib.rs, packages/supervision/rust/src/ledger.rs, packages/supervision/rust/src/allocator/**, packages/supervision/rust/tests/all.rs, packages/supervision/rust/tests/ledger.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, packages/config/contracts/fixtures/registry-defaults.v1.json, packages/config/contracts/fixtures/repo-differences.v1.json, packages/component-authority/model/contracts.yaml | draft |
+| 2 | [One door for refs on origin, the seat, one discussion address](phase-02-origin-ref-and-seat.md) | - | apps/fgos/src/wiring/origin_ref.rs, apps/fgos/src/wiring/allocator_seat.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/presence.rs, packages/git/rust/src/remote.rs, packages/git/rust/src/publication.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/tests/portfolio.rs, apps/fgos/tests/backlog_door.rs, packages/git/rust/tests/publication.rs, packages/work-item/rust/src/model/**, packages/work-item/rust/tests/**, packages/work-item/contracts/**, packages/holder-lock/contracts/lock-registry.v1.json | draft |
+| 3 | [A phase says when it needs a person](phase-03-phase-read.md) | - | packages/workflow/**, domains/coding/workflows/shape.yaml, domains/coding/workflows/plan.yaml, domains/coding/compiled.json, core/skills/fgos-workflow/references/definition-syntax.md | draft |
+| 4 | [The core: assign, limits, holds, policies](phase-04-core.md) | 1 | packages/supervision/rust/src/allocator/**, packages/supervision/rust/tests/all.rs, packages/supervision/rust/tests/allocator.rs, packages/supervision/rust/tests/allocator_limits.rs, packages/supervision/rust/tests/allocator_holds.rs, packages/supervision/rust/tests/allocator_policy.rs | draft |
+| 5 | [Discovery and shaping claim on origin](phase-05-start-claims.md) | 2 | apps/fgos/src/main.rs, apps/fgos/Cargo.toml, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/head_claim.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/src/wiring/head_session/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/keeper.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/keeper.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/watcher.rs, packages/session-host/contracts/head-session-refusals.v1.json, apps/fgos/tests/allocator_two_machines.rs, apps/fgos/tests/supervision_verbs.rs, apps/fgos/tests/head_session.rs | draft |
+| 6 | [Waits, giving up room, cycles](phase-06-waits.md) | 4 | packages/supervision/rust/src/allocator/**, packages/supervision/rust/tests/all.rs, packages/supervision/rust/tests/allocator_waits.rs | draft |
+| 7 | [The adapters that need no store](phase-07-adapters.md) | 1, 3, 5 | apps/fgos/src/wiring/allocator/**, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/presence.rs, packages/identity/rust/src/presence.rs, packages/identity/rust/tests/presence.rs, packages/identity/rust/tests/live.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, apps/fgos/Cargo.toml, apps/fgos/tests/allocator_projects.rs, apps/fgos/tests/allocator_two_machines.rs | draft |
+| 8 | [The allocator runs, and running work is on the ledger](phase-08-run-and-entries.md) | 6, 7 | packages/supervision/rust/**, apps/fgos/src/wiring/**, apps/fgos/tests/**, packages/supervision/contracts/event-streams.v1.json | draft |
+| 9 | [Machines start only their own list](phase-09-switch.md) | 8 | packages/supervision/rust/**, apps/fgos/src/wiring/**, apps/fgos/tests/**, core/watcher/** | draft |
+| 10 | [Pause, resume and the wait verb](phase-10-pause-and-resume.md) | 9 | packages/supervision/rust/**, apps/fgos/src/**, apps/fgos/tests/**, packages/run-supervisor/contracts/head-request-refusals.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | draft |
+| 11 | [The board and the plans view](phase-11-board.md) | 10 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | draft |
+| 12 | [Pins in plain words](phase-12-pins-in-words.md) | 11 | packages/supervision/**, packages/identity/rust/src/presence.rs, packages/identity/rust/tests/presence.rs, packages/identity/rust/tests/live.rs, packages/work-item/contracts/**, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | draft |
+| 13 | [Hold and release](phase-13-hold-and-release.md) | 12 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | draft |
+| 14 | [Trying a policy: replay and shadow](phase-14-replay-and-shadow.md) | 13 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/distribution/contracts/doctor-registry.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | draft |
+| 15 | [Specs, skills and changelog](phase-15-specs-and-skills.md) | 14 | docs/platform/**, docs/decisions/index.md, core/skills/**, domains/coding/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, test/skills/fgos-supervisor-idle-lead.test.mjs, changelog.d/261226-1826-allocator-ledger-and-board.md | draft |
+| 16 | [Integration](phase-16-integration.md) | 15 | plans/261226-1826-allocator-ledger-and-board/reports/**, apps/fgos/tests/allocator_two_machines.rs | draft |
 
 Each phase names one capability in its file. Phases 8 to 14 are serial on purpose: they share the keeper's wiring and the
 verb contracts.
@@ -262,8 +272,8 @@ verb contracts.
 
 | step | argv | executor |
 |---|---|---|
-| pre-land verify of the plan branch | fgos coding verify --base main --worktree <plan-branch worktree> | lead |
-| land of the plan branch | fgos land allocator-ledger-and-board/plan | lead |
+| pre-land verify of the plan branch, before each of the three land points | fgos coding verify --base main --worktree <plan-branch worktree> | lead |
+| land of the plan branch, at each of the three land points | fgos land allocator-ledger-and-board/plan | lead |
 
 ### Cleanup
 
@@ -284,8 +294,8 @@ Standing rule.
 
 ### Split
 
-One plan branch and one land, with no shim between the old and the new start path: the reverse path is one revert plus the
-previous release, the new events and the seat ref are ignored by the older release, and nothing old is converted.
+One plan branch and three land points, set by the Store plan's points and by what is useful alone. No shim: at each point one start path
+exists. The way back is a revert of that point and the previous release; older releases ignore the seat ref and the new events.
 
 ## Owner questions
 
@@ -294,7 +304,8 @@ previous release, the new events and the seat ref are ignored by the older relea
 ## Reality check
 
 Reader: two fresh agents that did not write the plan, on 2026-12-26: one checked it against the repository and the discussion,
-one tried to break it. Both read the first draft (14 phases). No reader has read this revision.
+one tried to break it. Both read the first draft (14 phases). No reader has read the revision,
+nor the later reordering beside the Store plan and the 7 days of history.
 Worst case: on the data of 2026-12-26 about 50 results stand before the owner (limit 3) and 158 settled discussions before planning
 (limit 5), so one item at a time gets new discovery, shaping or planning until the owner answers and over 150 plans are
 written. With origin gone, no new phase starts.
@@ -333,7 +344,10 @@ a head); how long one allocator run takes on the host; whether old releases acce
   `supervisor.limits` acts on the next run.
 - **Origin unreachable.** No new phase starts and nothing uses a round; running work goes on. Today it would run and might double.
 - **The list is up to a few minutes old.** Each machine lists slightly more than it has room for, and checks its own room again.
-- **Large merge with the Store plan** if both run: whichever lands second merges `packages/supervision` and `backlog_door.rs`.
+- **Waiting for the Store plan.** Points 2 and 3 decide when phases 2 and 8 start. Four phases can run before either; the way out if
+  it stops is written above.
+- **The ledger will leave git** once the Store plan's switch comes. While the direct link is down, a new assignment or hold then
+  does not reach the other machine; each goes on with its list, and the claim on origin still stops double work.
 - **Rollback, in this order.** Release every hold and resume every paused plan (the older release knows neither), revert the merge
   commit, activate the previous release on each machine. The seat ref and the `supervision.ledger-*` events stay and nothing
   reads them; claims keep their form.

@@ -19,12 +19,15 @@ The phase's footprint in `plan.md`.
 5. When a rule version changes on a ledger that has a floor, require the component's conversion from the old state; a clone
    that meets a version it does not know keeps its state and says that it is behind.
 6. Send a floor through the sync code of phase 16, which this phase may change.
-7. Run pruning from the store's normal path, bounded per run.
+7. Fill `open/src/retention.rs`, which phase 12 already calls from the store's normal path, bounded per run. In this order: first delete the
+   old files (phase 24 step 4), for every converted clone, also when retention is `forever`; then prune, and never while the old files are
+   there, because a pruned ledger can no longer match them.
 
 ## Verify
 `cargo test -p fgos-store-open -p fgos-supervision` with the mailbox crates. Pass: `catch_up` with three clones whose floors differ, a
 clone away 40 days on a driven clock, and a deleted SQLite file; kept state equals the fold from the floor; killing the
-process during pruning loses nothing above the floor.
+process during pruning loses nothing above the floor; an ordinary store command after day 30 deletes the old files, and one before does not; with both due
+at once the old files go and then the pruning runs.
 
 ## Rollback
 Set retention to `forever`. Events already pruned do not come back on that clone; the state does not change.

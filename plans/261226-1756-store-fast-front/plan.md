@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Store: the database of the running system, local-speed reads and writes, seconds between machines, git in batches behind the ledgers that ask for it"
-status: running
+status: draft
 blockedBy: []
 lead: head:lead-forgent-261226-1756-store-b5065
 host: fg-server2-jdp2bv
@@ -292,7 +292,7 @@ Estimate: about 9,000 lines of source added and 7,000 removed, 6,000 lines of te
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
 | 1 | [Measure on real data](phase-01-measure.md) | - | plans/261226-1756-store-fast-front/reports/measure/** | draft |
-| 2 | [Rename to Store](phase-02-rename.md) | - | packages/event-store/**, packages/store/**, packages/agent-context-engine/**, packages/agent-protocol/**, packages/choice/**, packages/component-authority/**, packages/config/**, packages/distribution/**, packages/documentation/**, packages/execution/**, packages/git/**, packages/holder-lock/**, packages/host-runtime/**, packages/human-gate/**, packages/identity/**, packages/mailbox/**, packages/message-bus/**, packages/observe/**, packages/questions/**, packages/run-supervisor/**, packages/scheduler/**, packages/semantic-search/**, packages/session-host/**, packages/supervision/**, packages/workflow/**, packages/work-item/**, packages/work-state/**, apps/fgos/**, domains/coding/**, core/config-schema/**, core/config-standard/**, core/instructions/**, core/skills/**, .fgos/config.yaml, .fgos/instructions/effective/rules.json, AGENTS.md, Cargo.toml, Cargo.lock, package.json, .github/workflows/**, scripts/**, test/**, docs/**, changelog.d/261226-1756-store-fast-front.md | draft |
+| 2 | [Rename to Store](phase-02-rename.md) | - | packages/event-store/**, packages/store/**, packages/agent-context-engine/**, packages/agent-protocol/**, packages/choice/**, packages/component-authority/**, packages/config/**, packages/distribution/**, packages/documentation/**, packages/execution/**, packages/git/**, packages/holder-lock/**, packages/host-runtime/**, packages/human-gate/**, packages/identity/**, packages/mailbox/**, packages/message-bus/**, packages/observe/**, packages/questions/**, packages/run-supervisor/**, packages/scheduler/**, packages/semantic-search/**, packages/session-host/**, packages/supervision/**, packages/workflow/**, packages/work-item/**, packages/work-state/**, apps/fgos/**, domains/coding/**, core/config-schema/**, core/config-standard/**, core/instructions/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, .fgos/instructions/effective/rules.json, AGENTS.md, Cargo.toml, Cargo.lock, package.json, .github/workflows/**, scripts/**, test/**, docs/**, changelog.d/261226-1756-store-fast-front.md | draft |
 | 3 | [Core, ports and ledger declarations](phase-03-core-and-ports.md) | 2 | packages/store/**, packages/component-authority/model/**, packages/config/**, core/config-standard/store.yaml, core/config-schema/store.schema.yaml, Cargo.toml, Cargo.lock, test/architecture.test.mjs | draft |
 | 4 | [Claims, presence and mail bodies leave the store's lock](phase-04-ref-locks.md) | 3 | packages/git/**, packages/holder-lock/**, packages/store/rust/store/**, apps/fgos/src/wiring/doctor/git.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/mailbox_body.rs, apps/fgos/src/wiring/presence.rs, apps/fgos/src/main.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/mailbox_routes.rs, packages/execution/node-addon/** | draft |
 | 5 | [Model of sync, clone-id closing and floors](phase-05-model.md) | 3 | packages/store/rust/model/**, packages/store/rust/core/src/sync/**, packages/store/rust/core/src/floor.rs | draft |
@@ -338,10 +338,10 @@ point compares the command manifest, `--json` answers and refusal codes with the
 | Surface | Stays | Changes on purpose |
 |---|---|---|
 | Commands of the components above (`backlog`, `questions`, `supervisor`, `mailbox` and others) | names, flags, JSON fields | none beyond the two behaviours below |
-| `fgos events` | `sync`, `status`, `seal`, `export` with their flags; `seal` still certifies what is open now | `status` gains fields; `export` needs a bound; new `revert-conversion`, `declare-lost` |
+| `fgos events` | `sync`, `status`, `seal`, `export` with their flags; `seal` still certifies what is open now | `status` gains fields; `export` needs a bound; new `revert-conversion` (with `--release-hold`), `declare-lost` |
 | Git refs, commit form, event JSONL, event types | byte for byte | none |
-| Refusal codes, doctor row ids, operation ids (`event-store.status`), fault classes (`event-store-end-trigger`) | meaning and exit codes | `event-store-*` becomes `store-*` (owner's order, criterion 20), once, at point 1; new `store-not-converted` at point 3; `fgctl repair` refuses a converted clone |
-| Configuration | `eventStore` is still read | `store` wins when both exist; the new keys of phase 3 |
+| Refusal codes, doctor row ids, operation ids (`event-store.status`), fault classes (`event-store-end-trigger`) | meaning and exit codes | `event-store-*` becomes `store-*` (owner's order, criterion 20), once, at point 1, with three names of their own because the plain one is taken or unclear: `event-store-missing` is `question-stream-missing`, `event-store-unavailable` is `store-open-failed`, `event-store-store-moved` is `store-moved`; new `store-not-converted` at point 3; `fgctl repair` refuses a converted clone |
+| Configuration | `eventStore` is still read, in each file on its own, also by dotted key; `config check` and doctor warn when the two differ | `store` wins where one file sets a key under both; the new keys of phase 3 |
 | Locks, permissions | `event-seal`, `event-append` | locks `claim-ref`, `presence-ref`, `mail-body-ref`; the supervisor may run `declare-lost`; `fgos internal git drain-ref-chains` |
 | Two behaviours of existing verbs | | `supervisor queue` warns instead of refusing over another machine's copy; `authority check --record` no longer fails because others write (both rows ask for it) |
 | Node addon | the Git and config parts | its store functions go at point 3, with `scripts/event-store/*`, which use them |
@@ -354,6 +354,10 @@ point compares the command manifest, `--json` answers and refusal codes with the
 |---|---|---|
 | pre-land verify of the plan's own change, before each of the six land points | fgos coding verify --base main --worktree <plan worktree> | lead |
 | land the plan branch, at each of the six land points | fgos land store-fast-front/plan | lead |
+| before phase 2 starts, widen it by the two files whose comments carry the old name | fgos supervisor widen 261226-1756-store-fast-front --phase 2 --criterion 20 --path .gitignore --path .githooks/pre-commit | lead |
+| right after land point 1 and before phase 3 starts, name `packages/store/**` beside `packages/event-store/**` in the high-risk path class of this repository | fgos config patch <file> --reason <text> | supervisor |
+| land that change at once, so the main checkout stays clean | fgos land --paths .fgos/config.yaml --message <text> | supervisor |
+| once a release that holds point 1 is activated, land the `store` section its upgrade wrote into this repository's configuration | fgos land --paths .fgos/config.yaml --message <text> | supervisor |
 | read the live proof of criterion 8 on each machine | fgos events status --json | supervisor |
 | after the live conditions below hold, switch the pace or one ledger | fgos config patch <file> --reason <text> | supervisor |
 
@@ -403,7 +407,11 @@ mutatingDispatches=24, rigorFloor=high. The plan is pinned to `fg-server2-jdp2bv
 
 Reader: two fresh agents that did not write the plan, on 2026-12-26: a reality check and a red team. Both read the draft of
 19 phases and the revision of 23; the first read a third time, on authority, boundaries, land points and the allocator plan.
-What answers that third reading, and phase 24, nobody has read again. The planner confirmed four findings in the code.
+What answers that third reading, and phase 24, was read again only as far as the plan check below went.
+The plan check before delivery, two more fresh reviewers on 2026-12-26, blocked phases 1, 2, 12 and 24; nothing had been built.
+A fresh reader then read the corrections against the code and found one blocking error, now fixed, and seven small ones; it found nothing
+that needs the owner again. The fixes to that reading are text and were not read again. Its worst case, before the fix: a sync killed at one
+point, then the renamed release activated, and that clone's sync with git refuses until the journal is repaired; local writes are kept. The planner confirmed four findings in the code.
 Worst case: before the fixes, one development run converts the shared store and the active release refuses every store verb on
 that clone. After them, the worst is a kill between activating a release and converting: every store verb on that clone refuses until the
 named command is run, and nothing is lost. A way back while origin is unreachable refuses, and the clone stays on the new release.
@@ -452,6 +460,25 @@ and 5 check the first five before any data moves.
 | Third reading: a program that knows few ledgers could push one that left git | accepted: declarations are recorded in the store, an unknown ledger is never pushed (phase 3) |
 | Third reading: reading another project's store across releases | accepted: through that project's own `fgos` |
 | Third reading: gaps in the boundary map and the public surface | accepted: rows added; every land point compares |
+| Plan check: phase 12's verify runs an example from the crate it deletes | accepted: `-p fgos-store-open` |
+| Plan check: phase 1 never compares bytes, names no judged run for criterion 16, times the smaller ledger, asks for private timings, and leaves state rows, doubling and idle open | accepted: all fixed in phase 1, which now says that a pass covers a stand-in schema; phase 23 measures the shipped code |
+| Plan check: phase 24 asks for a link-only event and a lost position before either exists | accepted: proven in phases 18 and 21 |
+| Plan check: the way back may never end while other clones send | accepted: its hold marker also stops taking in foreign events (phases 24, 16) |
+| Plan check: nobody calls the deletion of old files | accepted: phase 20 step 7 |
+| Plan check: a running head waits on the old code while the new release answers with the new one | accepted: with another answer than the proposed one. Accepting both in new code cannot reach a head already running on the old release. New heads match the common ending, which also covers a rollback and keeps no old name; an older head gets a refusal before any write and sends the command again (phase 2 step 5) |
+| Plan check: "`eventStore` only where `store` is absent" on merged configuration lets a global `store` beat a project's own value; the scheduler's dotted key misses the fallback | accepted: read per file before the merge, in one place that every reader passes (phase 2 step 4) |
+| Plan check: an old release's config door writes only the old key | accepted: `store` wins and a warning row names both values; the release cannot know which is newer |
+| Plan check: two files outside every footprint, three generated trees outside phase 2's | accepted: the trees are in phase 2's row; the two comments by a widen (Host steps) |
+| Plan check: new code names collide with existing ones | accepted: names of their own; the planner's search over all 72 names found one more unclear one and an alias that phase 3 needs |
+| Plan check: keep list and old-name test incomplete | accepted: list extended, paths checked too. Rejected in part: `--cached` alone would judge the last commit and not the phase's work, so it is used for `.fgos/` only |
+| Plan check: `.fgos/config.yaml` has no copy in a linked worktree | accepted: out of phase 2; two host steps name the door and the executor |
+| Reading of the corrections: the rename would change a writer name that git's recovery journal hashes | accepted: `event-store-sync` stays, with a test (phase 2 step 3); confirmed in `sync.rs:375, 484` and `publication.rs:107` |
+| Same: keep list misses guards, captured data and the rename's own texts | accepted: added (phase 2 step 3) |
+| Same: `config check`, doctor and the write door do not pass through the one reading place | accepted: each has its rule (phase 2 step 4) |
+| Same: pruning first would make the old files undeletable, and the call has no site | accepted: order fixed (phase 20), call wired in phase 12 |
+| Same: a second run of the way back could double events or leave the marker | accepted: log replaced whole, marker removed on refusal (phase 24) |
+| Same: phase 1's 10% limit is within noise, and an always busy machine has no verdict | accepted: median of five runs, more reads when they scatter, "not judged" while the machine is busy (phase 1). The 10% itself stays as approved |
+| Same: a configuration change with no landing step | accepted: host step added |
 | Impact analysis recorded as not queried | accepted: posture recorded; the query runs in phases 10 and 11 |
 
 ## Risks and rollback
