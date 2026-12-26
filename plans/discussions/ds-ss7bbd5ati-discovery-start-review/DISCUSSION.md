@@ -7,18 +7,41 @@ source:
 created: 2026-12-26
 ---
 
+discussion: open
+
+## Hand-off
+
+**Outcome.** Discover chỉ do máy làm, đi theo tốc độ lập kế hoạch, và mang tên rõ ràng. Việc lỗi thời được máy tự đóng qua một workflow riêng, có bằng chứng và lượt kiểm thứ hai, thay vì hỏi owner từng việc.
+
+**Constraints.** D1 đến D8 (§4). Dùng lại cơ chế sẵn có, không thêm component mới. Đổi luật nào thì chuyển mọi nơi gọi và xoá đường cũ cùng đợt (L10). Tên của thứ đã có giữ nguyên.
+
+**Non-goals.** Các lỗi đã có hàng riêng (§7, `#task-known-defects`); trần 2 chỗ của planner và lead; tự xử lý 178 thảo luận đang chờ; tự đóng việc đã xong mà không có kế hoạch nào nhận; luật tên cho item, plan và nhánh (`p-p2fgejsyoe`).
+
+**Acceptance criteria.**
+
+1. [core] Khi có từ 5 thảo luận đủ rõ đang chờ kế hoạch và đứng trước một hàng, discover của hàng đó bị giữ với mã lý do riêng, không trừ lượt và không sinh câu hỏi; có 4 thì được bật; hàng đứng đầu thứ tự luôn được bật. Số 5 đọc từ cấu hình.
+2. [core] Discover trả được kết luận lỗi thời kèm bằng chứng; workflow `close-obsolete` cho một worker khác kiểm lại; chỉ khi cả hai đồng ý thì host đóng hàng, ghi lý do và bằng chứng.
+3. [core] Có test cho từng loại được đóng và từng loại cấm đóng ở §6 phần B; không đồng ý hoặc không chắc thì việc chuyển sang shaper như hôm nay.
+4. [core] Quy định đóng việc lỗi thời nằm ở đúng một tài liệu; nơi khác chỉ trỏ tới.
+5. [core] Danh sách hàng máy đã đóng, kèm lý do, có trong báo cáo của thư ký.
+6. [core] Thư mục thảo luận mới do discover tạo, tab của planner và của shaper nhận việc sau nó đều mang `<id item>-<tên ngắn>`; chữ `discover` chỉ còn ở vai của chính nó.
+7. [core] Cùng một hàng chạy qua cli và qua herdr cho cùng tên, cùng quyền, cùng cách kết thúc; lượt chạy trong herdr tự đóng pane cả khi xong lẫn khi lỗi; không có herdr thì lùi về cli.
+8. [core] Discover không hỏi người, không chờ người và không dừng ở hộp hỏi quyền trên cả hai adapter.
+9. [core][live-proof: supervisor] Trên bản đã phát hành, keeper bật một lượt discover thật trong pane herdr đúng tên, lượt đó chạy hết và pane tự đóng.
+
+**Open points, để planner giải.** Tên ngắn sinh từ đâu khi pane mở trước lúc worker chạy (§3 dòng 13). Làm chung hay làm sau `p-p2fgejsyoe`; nhãn tab "mã trước, tên ngắn sau" thay dòng "Nhãn tab herdr" trong §6 của `ds-zbaxjxckhe`. Số ký tự hiển thị của nhãn.
+
+**Source ids.** p-o6ytmw2dfb; D1 đến D8. Hai câu `q-3d6ojcvlhz` và `q-nlrewdszs7` đã được owner trả lời trong chat (D1, D2) và được nêu lại trong câu duyệt cuối.
+
 # Soát quy trình bật discover (coding pack)
 
 "Discover" là lượt máy tự đọc một hàng backlog, tra mã, rồi kết luận hàng đó đã đủ rõ để lập kế hoạch hay cần người quyết.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 7 (2026-12-26): owner nêu nguyên tắc cli hay herdr chỉ là adapter; mọi luật của discover nằm trên adapter (D7). Vòng 6: owner chọn cho discover chạy trong herdr để xem được (D6, thay phần "không cần pane" của D5). Vòng 5: owner xác nhận tên mới, và nói rõ discover không bắt buộc có pane; nếu có thì tên rõ và tự đóng khi xong (D5, thay phần pane của D3). Vòng 4: owner chốt discover chỉ do máy làm, không tương tác với người (D4), và xác nhận cách đặt tên hiện nay sai ở cả discover lẫn planner. Vòng 3: owner yêu cầu discover có pane tên `discover: <id>-<tên ngắn>` (D3) và hỏi discover có phải đang chạy bằng quy trình shaper không. Đã kiểm: không, nhưng tên hiện nay gây nhầm (§3 dòng 11).
+Vòng 8 (2026-12-26): owner xác nhận quy định đóng việc lỗi thời (D8). Thiết kế đầy đủ ở §6 và §7, không còn điểm nào cần owner chọn. Bước tiếp: owner duyệt.
 
-- **Q1 `q-3d6ojcvlhz`:** A, đổi ngưỡng từ 4 thành 5 (D1).
-- **Q2 `q-nlrewdszs7`:** A, máy tự đóng khi có bằng chứng trong mã và một lượt kiểm thứ hai đồng ý (D2). Owner muốn một workflow riêng, để logic, quy trình và quy định đóng việc nằm ở một chỗ rõ ràng.
-- **Đang mở:** hình dạng workflow đó (§3 dòng 8, đề xuất ở §6 phần B), chờ owner xem. Nhãn tab của mọi vai theo cùng một thứ tự (§3 dòng 12): shaper chọn, owner xem ở lần duyệt cuối.
-- **Kho câu hỏi:** cửa `questions answer` từ chối phiên này; đã nhờ thư ký ghi hai câu trả lời; thư ký chờ owner xác nhận trong cửa sổ của thư ký rồi mới ghi. Khi kho ghi xong thì ack.
+Shaper tự chọn, owner xem ở câu duyệt: nhãn tab của mọi vai theo thứ tự mã trước, tên ngắn sau (§3 dòng 12); pane lỗi cũng tự đóng; việc đã xong mà không có kế hoạch nào nhận thì vẫn hỏi.
 
 ## 2. Mục tiêu & đề bài
 
@@ -35,9 +58,9 @@ Owner, 2026-12-26: "anh cần kiểm tra lại quy trình bật discover (coding
 | 5 | Hết lượt vì lỗi của máy | Rõ, đã có hàng | 22 hàng đang dừng ở `round-cap`. `p-snxmbqhdd3` (đĩa đầy), `p-7l46do3egp` (lượt cuối còn đang ghi), `p-la6ia2vyvh` (không đọc được tài liệu ngoài) |
 | 6 | Mỗi thảo luận là một commit trên main | Rõ, đã có hàng | 294 trong 1.384 commit từ 23/12. `p-r4hph2ip6z` |
 | 7 | Ai được cam kết một hàng (đặt `ceiling`) | Còn hở, đã có hàng | Mẫu 13 hàng: cả 13 mang `ceiling: execute`. Mọi head đều đặt được (`p-dn7fygs5ae`), dù owner đã chọn thư ký đặt (`ds-paus4buons` D8). Chưa biết ai đã đặt cho các hàng này: kho sự kiện không đọc được từ phiên này |
-| 8 | Workflow riêng cho việc đóng hàng lỗi thời | Nghiêng, chờ owner xem | Owner nêu ở vòng 2. Hôm nay luật đóng nằm rải ở `core/instructions/work-item-door.md:23`, `core/skills/fgos-secretary/references/row-facts-and-order.md:14` và `docs/platform/work-state/spec.md:115`; không workflow nào đóng hàng. `coding/cleanup` chỉ dọn worktree và nhánh của kế hoạch đã xong; `packages/supervision/rust/src/moot.rs` chỉ đóng sự kiện |
+| 8 | Workflow riêng cho việc đóng hàng lỗi thời | Rõ, D8 | Owner nêu ở vòng 2. Hôm nay luật đóng nằm rải ở `core/instructions/work-item-door.md:23`, `core/skills/fgos-secretary/references/row-facts-and-order.md:14` và `docs/platform/work-state/spec.md:115`; không workflow nào đóng hàng. `coding/cleanup` chỉ dọn worktree và nhánh của kế hoạch đã xong; `packages/supervision/rust/src/moot.rs` chỉ đóng sự kiện |
 | 9 | Hàng đã đóng thì mở lại thế nào | Rõ, sửa điều đã nói sai | Q2 viết "mở lại được bằng một lệnh". Sai: `wontfix` là trạng thái cuối, muốn làm lại phải tạo hàng mới có liên kết tới hàng cũ (`docs/platform/work-state/spec.md:115`). Nội dung cũ vẫn còn. Đã báo owner |
-| 10 | Hàng mà việc đã làm xong trên main | Nghiêng | `wontfix` không được dùng thay cho "đã giao", và hàng chỉ thành `done` qua một kế hoạch `done` có nêu nó. Nên máy chỉ tự đóng khi tìm được kế hoạch đó; việc làm xong mà không có kế hoạch vẫn phải hỏi. Liên quan `p-z3rbxxoria`, câu `q-ggly4lorto` đang mở |
+| 10 | Hàng mà việc đã làm xong trên main | Rõ, D8 | `wontfix` không được dùng thay cho "đã giao", và hàng chỉ thành `done` qua một kế hoạch `done` có nêu nó. Nên máy chỉ tự đóng khi tìm được kế hoạch đó; việc làm xong mà không có kế hoạch vẫn phải hỏi. Liên quan `p-z3rbxxoria`, câu `q-ggly4lorto` đang mở |
 | 11 | Discover có phải là quy trình shaper không | Rõ: không | Cả 269 lượt discover đã ghi trên máy này là worker một lần với capability `coding:discover`, chạy ẩn bằng `claude-cli-bwrap`, không lượt nào có pane. Shaper là phiên riêng, chỉ bật khi discover kết luận cần người. Nhầm vì hai lẽ: discover không hiện ra đâu cả, và thư mục nó tạo mang tên `ds-<id>-discover-<id hàng>` (`apps/fgos/src/wiring/item_discovery.rs:839`), nên tab của shaper hiện thành `shaper: ds-q6kga54hr6-discover-p` (`ds-zbaxjxckhe` §3) |
 | 12 | Thứ tự trong nhãn tab | Nghiêng: mã trước, tên ngắn sau, cho mọi vai | Owner nêu `discover: <mã>-<tên ngắn>`. Thiết kế đã chốt ở `ds-zbaxjxckhe` §6 lại ghi `<vai>: <tên ngắn> · <id item>`; thiết kế đó chưa có kế hoạch nào. Dùng hai thứ tự là hai luật, nên đề xuất đổi dòng đó theo D3. Nhãn hiện bị cắt ở 24 ký tự (`packages/terminal-control/rust/src/port.rs`), trong khi tên đầy đủ dài tới 32, nên phải nới để không mất tên ngắn |
 | 13 | Ai đặt tên ngắn cho hàng chưa có | Để planner giải | Pane mở trước khi worker discover chạy, nên tên phải có từ trước. Đề xuất: host sinh từ tiêu đề theo luật của Convention, đặt một lần rồi không đổi |
@@ -60,6 +83,7 @@ Owner, 2026-12-26: "anh cần kiểm tra lại quy trình bật discover (coding
 | D5 | Thay phần "chạy trong một pane nhìn thấy được" của D3. Discover chạy ẩn (non-interactive) thì không cần pane. Nếu chạy trong pane herdr thì pane phải mang tên `discover: <id item>-<tên ngắn>` và tự đóng khi lượt chạy xong. Luật tên của D3 giữ nguyên | 2026-12-26 | Owner nói thẳng ở vòng 5 |
 | D6 | Thay phần "không cần pane" của D5. Discover mặc định chạy trong pane herdr để owner xem được; không có herdr thì chạy ẩn. Tên pane, tự đóng khi xong (D5) và không tương tác với người (D4) giữ nguyên | 2026-12-26 | Owner nói thẳng ở vòng 6 |
 | D7 | cli hay herdr chỉ là adapter. Tên việc, luật không tương tác, quyền, cách kết thúc và kết quả của discover được định ở lớp trên và giống nhau trên mọi adapter. Đổi adapter chỉ là đổi config, không đổi hành vi. Đúng nguyên tắc 3 của `core/instructions/design-principles.md` | 2026-12-26 | Owner nói thẳng ở vòng 7 |
+| D8 | Việc đóng hàng lỗi thời có workflow riêng (`coding/close-obsolete`): quy trình ở file workflow, quy định ở một task-spec, logic ở host. Danh sách được đóng và cấm đóng theo §6 phần B | 2026-12-26 | Owner nêu ở vòng 2, xác nhận "ĐÚNG" ở vòng 8 sau khi biết `wontfix` không mở lại được |
 
 ## 5. Q&A log
 
@@ -71,6 +95,7 @@ Owner, 2026-12-26: "anh cần kiểm tra lại quy trình bật discover (coding
 - 2026-12-26, vòng 6. Owner: "ê, thật ra nếu chạy herdr để xem cũng ok giờ nên để herdr để xem". Shaper: ghi D6; kiểm vì sao keeper không mở pane (dòng 17); sửa §6 phần C.
 - 2026-12-26, vòng 6, tiếp. Owner: "chỉ cần đỏi config thôi đúng không?" Shaper: đọc mã chọn chế độ chạy; sửa dòng 17: mở pane chỉ cần config, tên và tự đóng cần mã.
 - 2026-12-26, vòng 7. Owner: "nếu đúng thiest kế thì cli hay herdr chỉ là adapter". Shaper: đồng ý; tra các chỗ lọt khác biệt (dòng 18); ghi D7; sửa §6 phần C.
+- 2026-12-26, vòng 8. Owner: "ĐÚng:  danh sách việc lỗi thời". Shaper: ghi D8, viết khối Hand-off, đưa lên main và gửi câu duyệt cuối.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -78,9 +103,9 @@ Owner, 2026-12-26: "anh cần kiểm tra lại quy trình bật discover (coding
 
 Trước khi bật discover cho hàng X, keeper đếm các thảo luận `settled` chưa có kế hoạch nào nêu tên và đứng trước X trong thứ tự kéo việc. Đủ 5 thì giữ X lại với một mã lý do riêng, không gửi câu hỏi nào và không trừ lượt của X. Hàng gấp đứng đầu thứ tự nên vẫn được discover ngay. Giới hạn dùng chung cho `coding/discover` và `coding/investigate`, như `supervisor.maxDiscoveries` hôm nay. Vì đang có 178 thảo luận chờ, phần lớn discover sẽ dừng ngay khi bản này chạy.
 
-### B. Workflow đóng việc lỗi thời (D2; hình dạng đang đề xuất)
+### B. Workflow đóng việc lỗi thời (D2, D8)
 
-Tên đề xuất: `coding/close-obsolete`. Mỗi thứ có đúng một chỗ:
+Tên: `coding/close-obsolete`. Mỗi thứ có đúng một chỗ:
 
 | Thứ | Chỗ đặt |
 |---|---|
