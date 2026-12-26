@@ -17,22 +17,31 @@ The footprint of phase 2 in `plan.md`.
 
 ## Steps
 
-1. Write the test of criterion 4 and see it fail on today's code: the candidate holds every tracked file.
+1. Write the tests of criteria 4 and 5 first. On today's code the first fails because the candidate holds every tracked
+   file. Take the expected result from a merge in a full checkout of the target, never from `merge-tree` run inside the
+   candidate, which repeats the candidate's own mistake.
 2. In `worktree.rs`, give the land a crate-private way to create its candidate through the same journalled creation: add
-   the worktree with `--no-checkout`, read the base commit into its index, and mark every entry skip-worktree through
-   `update-index -z --skip-worktree --stdin`. All of it happens before the creation's outcome is recorded, so a finished
-   creation is always clean. `create_detached_worktree` keeps its signature and its full checkout for other callers.
-3. In `land.rs`, `prepare_land` uses it. `build_candidate` no longer calls `materialize_committed_state`; the other
-   caller of that function, in `packages/session-host`, keeps it. The merge, the commit, the publish check, the proof
-   and the removal stay as they are.
-4. Tests whose subject changes:
-   - `a_land_clears_skip_worktree_on_tracked_state_files_and_restores_them_from_the_target` in `tests/land.rs`: the
-     candidate no longer holds an unchanged state file. The test of criterion 4 takes over, with a tracked `.fgos/` file
-     the branch changes and one it does not.
+   the worktree with `--no-checkout`, read the base commit into its index, mark every entry skip-worktree through
+   `update-index -z --skip-worktree --stdin`, then clear the mark on every tracked `.gitattributes`, nested ones included,
+   and write those files with `checkout-index`. All of it happens before the creation's outcome is recorded.
+   `create_detached_worktree` keeps its signature and its full checkout for other callers.
+3. In `land.rs`, `prepare_land` uses it. `build_candidate` no longer calls `materialize_committed_state`; the caller in
+   `packages/session-host` keeps it. After the merge and `write-tree`, clear the mark on every path that differs between
+   the target and that tree and still exists in it, before the candidate commit is checked out.
+4. The status reads of a land candidate pass `-c core.sparseCheckout=true`: the publish check, the clean check before
+   removal, and the list of dirty files in `reclaim_refused_land_candidate`. Pass it on those reads only. A worker's
+   checkout has marked `.fgos` files and is judged as today.
+5. Tests whose fixture changes; keep what they assert:
+   - `a_land_clears_skip_worktree_on_tracked_state_files_and_restores_them_from_the_target` in `tests/land.rs`: its
+     behaviour is gone. The test of criterion 4 owns tracked `.fgos/` files.
    - `current_target_is_pinned_after_destination_acquisition_and_replays_after_cleanup`: read `b` from the candidate
-     commit instead of from disk, since the branch does not change it.
-   - `test/git/land.test.mjs`, the test about stripped store bytes: read the config from the candidate commit.
-5. Add the crash case of criterion 6, stopping between the `--no-checkout` creation and the filled index.
+     commit, since the branch does not change it.
+   - `a_dead_writers_candidate_whose_commits_are_not_on_the_destination_is_kept_and_named` in `tests/incidents.rs`: commit
+     an edit of `a`, because `git commit -a` skips a marked file.
+   - `test/git/land.test.mjs`: the test about stripped store bytes reads the config from the candidate commit. The
+     staged-tampering test, which tampers with `a`, passes unchanged.
+6. The crash case of criterion 6 goes through `prepare_land` and kills a Git child, as the existing kill cases in
+   `land_crash_matrix.rs` do: after `--no-checkout`, after `read-tree`, and after the marks. No test-only switch.
 
 ## Verify
 
@@ -41,5 +50,5 @@ The footprint of phase 2 in `plan.md`.
 
 ## Rollback
 
-Revert the phase's commits. A small candidate left behind by a crash is an ordinary linked worktree that an older
-release lists and removes.
+Revert the phase's commits. An older release removes a finished small candidate. A half-made one is kept, as an
+interrupted checkout is today.
