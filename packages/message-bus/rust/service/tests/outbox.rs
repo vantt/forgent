@@ -1,8 +1,8 @@
 //! The sender's door and the outbox behind it, on a temporary checkout.
 
 use fgos_holder_lock::port::{acquire, Acquire, Mode, Resource, Wait};
-use fgos_message_bus::item::{channels, Item, Refusal};
-use fgos_message_bus::outbox::{submit, Outbox, CAP};
+use fgos_message_bus::item::{channel, channels, Item, Refusal};
+use fgos_message_bus::outbox::{submit, submit_routed, Outbox, Route};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -40,6 +40,9 @@ fn item(channel: &str, id: &str, created_at_ms: u64) -> Item {
         channel: channel.to_owned(),
         to: None,
         from: None,
+        clone: None,
+        to_clone: None,
+        catch_up: false,
         created_at_ms,
         deadline_ms: created_at_ms + 1000,
         body: json!({}),
@@ -110,9 +113,8 @@ fn a_sender_is_refused_by_the_contract_s_words() {
     declared.sort_unstable();
     spoken.sort_unstable();
     assert_eq!(spoken, declared);
-    assert_eq!(contract["item"]["cap"], CAP);
     let names: Vec<&str> = channels().iter().map(|row| row.name.as_str()).collect();
-    assert_eq!(names, ["mail", "notice", "status"]);
+    assert_eq!(names, ["mail", "notice", "status", "events"]);
 }
 
 #[test]
@@ -142,29 +144,79 @@ fn items_are_listed_oldest_first_and_expire_at_their_deadline() {
     );
 }
 
+fn cap(name: &str) -> u64 {
+    channel(name).unwrap().outbox_cap as u64
+}
+
 #[test]
-fn a_full_outbox_drops_its_oldest_cast_and_never_a_call() {
+fn a_full_channel_drops_its_own_oldest_cast_and_never_a_call() {
     let checkout = Checkout::new("cap");
     let outbox = checkout.outbox();
-    outbox.write(&item("mail", "call-0", 0)).unwrap();
-    for at in 1..CAP as u64 {
+    outbox.write(&item("status", "other", 0)).unwrap();
+    for at in 1..=cap("notice") + 1 {
         outbox
             .write(&item("notice", &format!("cast-{at}"), at))
             .unwrap();
     }
-    outbox.write(&item("mail", "call-new", 9000)).unwrap();
     let held = ids(&outbox);
-    assert_eq!(held.len(), CAP);
-    assert_eq!((held[0].as_str(), held[1].as_str()), ("call-0", "cast-2"));
+    assert_eq!(held.len() as u64, cap("notice") + 1);
+    assert_eq!((held[0].as_str(), held[1].as_str()), ("other", "cast-2"));
 
-    for at in 0..CAP as u64 {
+    for at in 0..cap("mail") {
         outbox
             .write(&item("mail", &format!("call-{at}"), at))
             .unwrap();
     }
     assert_eq!(
-        outbox.write(&item("notice", "one-more", 9001)),
+        outbox.write(&item("mail", "one-more", 9001)),
         Err(Refusal::QueueFull)
     );
-    assert_eq!(outbox.list().len(), CAP);
+    outbox.write(&item("notice", "beside", 9002)).unwrap();
+    assert_eq!(outbox.list().len() as u64, cap("mail") + 1);
+}
+
+#[test]
+fn catching_up_pushes_no_notice_out_of_the_outbox() {
+    let checkout = Checkout::new("catch-up");
+    let outbox = checkout.outbox();
+    outbox.write(&item("notice", "kept", 0)).unwrap();
+    for at in 1..=cap("events") + 10 {
+        outbox
+            .write(&item("events", &format!("e-{at}"), at))
+            .unwrap();
+    }
+    let held = ids(&outbox);
+    assert_eq!(held.len() as u64, cap("events") + 1);
+    assert_eq!((held[0].as_str(), held[1].as_str()), ("kept", "e-11"));
+}
+
+#[test]
+fn a_sender_that_names_its_clone_leaves_it_for_the_bus_to_route_by() {
+    let checkout = Checkout::new("clone");
+    let outbox = checkout.outbox();
+    let held = acquire(
+        &Resource::new("message-bus-open", checkout.lock()),
+        Mode::Ex,
+        Wait::Try,
+        0,
+    );
+    assert!(matches!(held, Acquire::Acquired(_)), "{held:?}");
+    assert_eq!(outbox.clone_id(), None);
+    let route = Route {
+        to: None,
+        to_clone: Some("theirs"),
+        clone: Some("mine"),
+        catch_up: true,
+    };
+    submit_routed(&checkout.lock(), &outbox, "events", route, json!({}), 5).unwrap();
+    assert_eq!(outbox.clone_id().as_deref(), Some("mine"));
+    let written = outbox.take(&outbox.list()[0]).unwrap();
+    assert_eq!(
+        (
+            written.clone.as_deref(),
+            written.to_clone.as_deref(),
+            written.catch_up
+        ),
+        (Some("mine"), Some("theirs"), true)
+    );
 }
