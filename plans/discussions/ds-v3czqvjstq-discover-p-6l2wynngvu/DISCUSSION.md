@@ -104,7 +104,8 @@ discussion: open
   - AC25 `[core]` Discovery runs only a limited number ahead of shaping: an item's discovery is held while M discussions that need
     a person and have no shaper yet stand ahead of it in the order. The first item of the order is never held by this. A held
     item uses none of its discovery rounds and raises no question. N and M are config values; both default to 3.
-- **Open points.** None blocks planning. U6 and U7 are answered by a stated default that the approval question names.
+- **Open points.** U8 (one allocator per project or per cluster, and AC24 counted over all projects) blocks the approval question. U6 and U7
+  are answered by a stated default that the approval question names.
   The limit on discussions waiting for a plan (5) belongs to `ds-ss7bbd5ati` D1; the planner builds AC25 on the same check. The planner measures whether the pre-land verification (`fgos coding verify`), which has
   no seat today, also belongs to the heavy steps of AC17.
 - **Source.** `p-6l2wynngvu`. The plan also delivers `p-cqzv55d2w6` (AC1, AC2) and `p-pfp2bf5vtp` (AC3) and names all three
@@ -122,7 +123,10 @@ trước một lượng có hạn cho shaper (AC24, AC25).
 Vòng 14 (2026-12-26). Owner chưa trả lời U6, U7. Cả hai đổi lại được sau này, nên shaper chọn mặc định thay vì hỏi riêng: 3 và 3 cho hai con số;
 luật chia nằm một chỗ, bản đầu chỉnh được bằng thứ tự việc, ghim, gợi ý và hai con số đó.
 
-Còn chờ owner: một câu duyệt cả thiết kế (Q7), gồm D13, D14, D15, U1, U4, U6, U7. `q-jbda4owfi5` nói về bản cũ, không còn dùng để duyệt.
+Vòng 15 (2026-12-26). Owner hỏi bộ chia chạy theo project hay theo cluster, và ai điều phối. Bản này viết theo project và chưa nói gì về nhiều
+project; giới hạn sức của owner (AC24) vì vậy bị nhân theo số project. Câu duyệt `q-qylr2uswyk` đã rút.
+
+Còn chờ owner: U8. Sau đó hỏi duyệt lại cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7.
 
 ## 2. Mục tiêu & đề bài
 
@@ -157,10 +161,14 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | U7 | Bao nhiêu việc bàn cùng lúc, và discover chuẩn bị trước bao nhiêu | hướng rõ (owner, vòng 13; D15); hai con số tạm chốt 3 và 3, chờ duyệt (Q7), đổi được trong cấu hình | F25, F26, F28 |
 | F25 | Hôm nay không có giới hạn nào theo sức của owner | đọc spec, config 2026-12-26 | `supervisor.maxDiscoveries` (2) chỉ đếm lượt đang chạy trên một máy; "Open or settled discussions and ready plans take no place"; "a full pool never blocks a shaper" (`docs/platform/supervision/spec.md`, Discovery start, Keeper starts) |
 | F26 | Việc chờ owner đang dồn | đo 2026-12-26 10:45 | kho câu hỏi có 15 câu mở, 13 câu do shaper của 12 thảo luận hỏi. 86 file thảo luận trên bản `origin/main` cục bộ ghi `status: open` (file có thể cũ hơn hồ sơ việc) |
+| U8 | Bộ chia theo project hay theo cluster; ai chia nguồn lực giữa các project | chờ owner, hỏi trong chat vòng 15. Đề xuất hai tầng: mỗi project một bộ chia; giữa các project thì kho chỗ của từng máy chia; riêng sức của owner đếm chung mọi project. Không có máy trưởng cho cả cluster | F29 đến F31; `ds-tavwapf4xk` D1 |
+| F29 | Giữa các project trên một máy đã có người chia: kho chỗ của máy | đọc spec, chạy `fgos slots` 2026-12-26 | một kho chỗ cho mọi project; project đang giữ ít chỗ nhất được trước, bằng nhau thì project chờ lâu hơn (`docs/platform/run-supervisor/spec.md` 5.4). Shaper và tìm hiểu không phải lead hay planner; phiên shaper không chiếm chỗ ở kho này |
+| F30 | Việc, claim, kho sự kiện đều theo từng project; không có chỗ ghi chung cho cả cluster | đọc spec | Event Store "has no user-level stream" (`docs/platform/identity/spec.md`); claim ref nằm trên origin của project; `ds-wp7ibx6xtx` vòng 8: chia đều giữa project là luật trong từng máy, trên cả cluster thì chưa cần, mở lại khi một project chiếm hết các máy |
+| F31 | Hôm nay `fgosd` trên fg-server2 chỉ có một project | chạy `fgos daemon status` 2026-12-26 | chỉ `forgent`; chưa xem trên fg-server |
 | F28 | Với N = 3, hôm nay sẽ không mở thêm cuộc bàn nào | đo 2026-12-26 07:20 UTC bằng `fgos questions` | 12 thảo luận đang có câu hỏi của shaper chờ owner, và việc chờ owner vẫn chiếm chỗ bàn. Bàn mới chỉ mở lại khi còn dưới 3 |
 | F27 | `ds-ss7bbd5ati` D1 đã chốt một giới hạn khác | đọc bản nháp trên máy này | giữ discover khi có từ 5 thảo luận đủ rõ đang chờ lập kế hoạch đứng trước. Không đếm thảo luận đang cần người |
 | F23 | Cơ chế giữ chỗ dùng lại được cho ghế của bộ chia | đọc spec 2026-12-26 | claim ref có `epoch`, máy sống giành lại từ máy im (`docs/platform/supervision/spec.md`, Claim ref). Địa chỉ hôm nay chỉ có `plan` và `discussion`, nên cần thêm một loại địa chỉ |
-| F24 | Bảng ghi qua kho sự kiện tới máy khác có thể trễ vài phút | đọc spec 2026-12-26 | `eventStore.sync.intervalSec` mặc định 300 giây; sự kiện tới máy khác sau khi được đẩy lên và máy đó kéo về |
+| F24 | Bảng ghi qua kho sự kiện tới máy khác có thể trễ vài phút | đọc spec 2026-12-26 | `eventStore.sync.intervalSec` mặc định 300 giây, repo này đặt 60; sự kiện tới máy khác sau khi được đẩy lên và máy đó kéo về |
 | U4 | `fgos supervisor plans` thành góc nhìn của bảng chung | chờ owner, nằm trong câu duyệt; đề xuất: có | bảng dưới; AC19 |
 | F18 | Bước nặng nào đã có hàng đợi | đọc spec, config | cổng kiểm tra cuối (`fgos release check`) chạy một cái một lúc trên mỗi máy, có dấu ghi ai đang chờ (`release.gate.ceiling: 1`; `docs/platform/run-supervisor/spec.md` 5.4). Land có merge slot. Kiểm tra trước land (`fgos coding verify`) chưa có chỗ xếp hàng |
 
@@ -334,6 +342,9 @@ chọn `Approve`.
 
 - 2026-12-26 Vòng 14. Owner chưa trả lời U6, U7 (chỉ hỏi trong chat). Shaper đo F28, chọn mặc định cho cả hai, mint D15, gộp mọi điểm còn chờ vào một
   câu duyệt (Q7).
+
+- 2026-12-26 Vòng 15. Owner: "bộ chia việc này chạy theo từng project hay chạy theo cluster vì cluster quản nhiều project nha. ai điều phối?"
+  Shaper tìm F29 đến F31, thấy thiết kế chưa nói về nhiều project và AC24 đếm sai phạm vi. Rút `q-qylr2uswyk` (Q7), hỏi U8.
 
 ## 6. Thiết kế đã chốt {#design}
 
