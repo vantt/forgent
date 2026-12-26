@@ -234,7 +234,7 @@ Bốn phần, viết đầy đủ ở §6. Vòng 8 thêm phần đầu tiên, "g
 | Q1 | Hướng: hoàn thiện Event Store làm lớp nhanh (đề xuất), hay dựng thêm sổ giành việc giữa các máy ngay bây giờ? | đã rút (`q-kkog6ptzre`): sổ là đề xuất của shaper, không phải yêu cầu của owner. Làm việc theo hướng Event Store, chưa chốt |
 | Q2 | Ba tầng có nhanh thật không? | cố vấn: không đáng làm lúc này, xem "Ý kiến cố vấn" |
 | Q5 | Sổ nào lên git, sổ nào chỉ đồng bộ giữa các máy, sổ nào ở tại máy? | owner sửa một dòng ở vòng 15 (nhật ký keeper: mọi máy, không git), không phản đối phần còn lại; xác nhận trong câu duyệt cuối. Bảng ở "Theo sứ mệnh mới" |
-| Q6 | Các máy chưa có đường nối thẳng (không cùng Tailscale, hay project khác dùng fgOS chưa ghép máy) thì sổ "không lên git" đi đường nào? | đang hỏi owner (vòng 20). Đề xuất: cụm chưa từng ghép cầu vẫn đồng bộ mọi sổ qua git, theo lô; ghép xong thì các sổ đó rời git |
+| Q6 | Các máy chưa ghép thì sổ "không lên git" đi đường nào? | owner chia ba trường hợp (vòng 21): một máy thì không ghép; hai máy làm đồng thời thì bắt buộc ghép; hai máy không đồng thời: shaper đề xuất bàn giao qua git, xem §6 phần 9. Rút đề xuất "chưa ghép thì mọi sổ qua git" |
 | Q3 | "Không mất": đề xuất giữ như nay. Trả lời khi đã ghi chắc xuống đĩa của máy này; sống qua tiến trình chết và máy tắt đột ngột; **không** sống qua hỏng ổ đĩa trước lần đẩy kế tiếp lên origin. Bắt chờ máy thứ hai giữ bản sao thì mỗi lần ghi thêm ít nhất một lượt mạng | giả định, chờ owner xác nhận khi duyệt thiết kế |
 
 ### Ý kiến cố vấn về ba tầng (vòng 1)
@@ -325,6 +325,8 @@ lần đổi.
   luôn." Shaper soát code hai chiều, ghi chín chỗ ở §3, "Chỗ code đang trộn", và đưa việc tách vào §6, §7.
 - 2026-12-26 (vòng 19) — Owner hỏi thời hạn 30 ngày nghĩa là gì, rồi: "đồng ý 30 ngày". Ghi vào §6 phần 6.
 - 2026-12-26 (vòng 20) — Owner: "rồi, thảo luận gì tiếp". Shaper soát chỗ hổng trước khi xin duyệt: thêm cách chuyển đổi (§6 phần 8) và hỏi Q6.
+- 2026-12-26 (vòng 21) — Owner: "chưa hiểu bối cánh câu hỏi. nếu cluster có 1 máy thì không ghép, 2 máy thì bắt buộc phải ghép nếu làm việc đồng thời, vấn đề là 2 máy khác nhau không ghép và không
+  làm việc đồng thời thì xử lý như nào?" Shaper viết §6 phần 9, rút đề xuất ở vòng 20.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -362,6 +364,17 @@ flowchart TB
 
 **8. Chuyển đổi.** Code mới vào dần, nhưng các sổ chỉ rời git ở bước cuối, từng sổ một, bằng cấu hình: khi mọi máy của cụm đã lên bản mới và cầu chạy ổn 48 giờ. Đường quay lại: bật git lại
 cho sổ đó, kho đẩy tiếp từ chỗ git đang dừng; vì vậy trong 30 ngày đầu chưa dọn sổ nào.
+
+**9. Một máy, nhiều máy.** (hai dòng đầu theo lời owner vòng 21; hai dòng sau là đề xuất)
+
+| Trường hợp | Kho làm gì |
+|---|---|
+| Một máy | không ghép; sổ lên git được đẩy trong 2 phút |
+| Nhiều máy làm đồng thời | bắt buộc ghép; đồng bộ qua cầu |
+| Nhiều máy, dùng lần lượt, không ghép | bàn giao qua git: máy nghỉ đẩy phần chưa đẩy, máy bắt đầu tải về trước khi làm. Chỉ sổ lên git đi theo; sổ khác ở lại máy cũ, chờ máy đó bật lại |
+| Nhiều máy đồng thời mà chưa ghép | kho cho biết điều đó và vẫn đồng bộ sổ lên git 5 phút một lần; component bên trên cảnh báo và chỉ cách ghép |
+
+Điều gì cần sống qua máy khác thì phải nằm ở sổ lên git (việc, câu hỏi, quyết định), không nằm trong thư hay mục giám sát.
 
 **"Không mất" nghĩa là gì.** Trả lời "xong" là đã nằm chắc trên đĩa máy này. Vài giây sau có ở máy khác. Sổ lên git có thêm bản ở nơi khác trong 30 phút, hoặc 2 phút khi chưa máy nào có bản sao. Sổ
 không lên git mất nếu mọi máy giữ nó cùng hỏng.
