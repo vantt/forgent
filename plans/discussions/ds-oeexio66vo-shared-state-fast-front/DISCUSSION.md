@@ -55,6 +55,29 @@ Hai mức (Q5, sau vòng 15), đếm trên 62.645 sự kiện của fg-server2:
 - SQLite: xét lại. Quyết định "không có cơ sở dữ liệu vận hành thứ hai" (2026-10-17) không còn đứng khi sứ mệnh là một database. Chọn file hay SQLite sau khi đo, sau cùng một cửa.
 - Cách "đẩy nhánh ngay rồi báo máy kia tải" (vòng 12) rút lại: nó làm tăng số lần đẩy.
 
+### Bắt kịp giữa các máy và nhịp git (vòng 16, đề xuất; các con số là lựa chọn của shaper, chưa đo, đặt thành cấu hình) {#catch-up}
+
+**Bắt kịp: một cơ chế cho mọi trường hợp.** Mỗi máy nhớ đã có sổ của từng máy tới số thứ tự nào. Ghi xong thì gửi ngay; khi nối lại, và mỗi 30 giây, hai máy so số và bên thiếu hỏi phần thiếu. Rơi tin,
+tắt máy, đứt mạng đều là "thiếu từ số N".
+
+- Vắng lâu hơn thời hạn giữ của sổ: nhận trạng thái hiện tại cộng phần mới, không phát lại lịch sử. Máy mới vào dùng cùng đường này. Vì vậy dọn sổ phải để lại trạng thái.
+- Đứt cầu quá 2 phút: sổ có lên git đồng bộ tạm qua git, 5 phút một lần, tới khi cầu nối lại. Sổ không lên git thì chờ; máy tiếp tục việc của mình và nói rõ lần cuối thấy máy kia.
+- Không bao giờ suy từ "mất liên lạc" ra "máy kia chết" để lấy việc của nó: quyền giữ việc vẫn hỏi origin.
+- Máy hỏng đĩa hay khôi phục từ bản cũ phải nhận mã sổ mới, không dùng lại số thứ tự cũ.
+- Từ ba máy: máy nào đang giữ sự kiện cũng được đưa cho máy thiếu. Trái "không máy nào giữ hộ" (D1 của `ds-tavwapf4xk`), cần nêu khi duyệt.
+
+**Nhịp git: theo tuổi của dữ liệu chỉ nằm trên một ổ đĩa, không theo từng lần ghi.**
+
+| Tình huống | Đẩy |
+|---|---|
+| Có máy khác đã xác nhận ghi xuống đĩa | 30 phút một lần, chỉ khi có gì mới |
+| Chưa máy nào khác có bản sao (cầu đứt, chạy một mình) | trong 2 phút, gom hết vào một lần |
+| Máy tắt bình thường | một lần trước khi tắt, không chặn việc tắt |
+
+- Đóng gói chỉ khi đẩy: một lô, một commit, một lần đẩy. Bỏ việc đóng gói sau từng lần ghi.
+- Cầu khoẻ thì không tải sự kiện từ git theo nhịp; chỉ tải khi khởi động lần đầu hoặc khi cầu đứt.
+- Vì sao không thưa hơn 30 phút: các máy có thể cùng gặp một sự cố; git là bản ở nơi khác.
+
 ### Số đo (2026-12-25, fg-server2, 24 nhân, tải 20-60) {#measures}
 
 Nguồn: phiếu lệnh của các phiên head (`.fgos/runtime/head-tickets`), hồ sơ giữ khoá (`.fgos/locks/*.holds.jsonl`), hồ sơ observe, và lệnh
@@ -270,6 +293,7 @@ lần đổi.
 - 2026-12-26 (vòng 14) — Owner: "ok tốt", rồi đổi sứ mệnh (nguyên văn ở §2). Shaper viết hướng mới ở §3 và hỏi Q5.
 - 2026-12-26 (vòng 15) — Owner: "nhật ký keeper anh nghĩ cũng mọi máy và không git." Shaper đồng ý: bỏ được mức "chỉ tại máy", còn một đường đồng bộ chung cho mọi sổ; thêm khoảng 13% số sự kiện
   (8.177) đi qua cầu. Các dòng khác của bảng owner không sửa; tạm coi là theo phương án A, thư không lên git.
+- 2026-12-26 (vòng 16) — Owner nhờ tư vấn cách bắt kịp và nhịp đẩy git. Shaper đề xuất ở §3, "Bắt kịp giữa các máy và nhịp git".
 
 ## 6. Thiết kế đã chốt {#design}
 
