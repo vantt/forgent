@@ -290,7 +290,7 @@ Bốn phần, viết đầy đủ ở §6. Vòng 8 thêm phần đầu tiên, "g
 | Q5 | Sổ nào lên git, sổ nào chỉ đồng bộ giữa các máy, sổ nào ở tại máy? | owner sửa một dòng ở vòng 15 (nhật ký keeper: mọi máy, không git), không phản đối phần còn lại; xác nhận trong câu duyệt cuối. Bảng ở "Theo sứ mệnh mới" |
 | Q6 | Các máy chưa ghép thì sổ "không lên git" đi đường nào? | owner chia ba trường hợp (vòng 21): một máy thì không ghép; hai máy làm đồng thời thì bắt buộc ghép; hai máy không đồng thời: shaper đề xuất bàn giao qua git, xem §6 phần 9. Rút đề xuất "chưa ghép thì mọi sổ qua git" |
 | Q8 | Duyệt thiết kế ở §6, gồm phần 10 và các quyết định cũ bị thay? | hỏi qua kho câu hỏi ở vòng 32, thay Q7 |
-| Q9 | Mọi gói trên cầu mang cùng một bộ định danh? | shaper đề xuất: có. Gói chỉ mang mã gốc không đổi (máy, project, bản clone, phiên nếu có); tên, vai, pane do Identity tra ra. Chờ owner |
+| Q9 | Mọi gói trên cầu mang cùng một bộ định danh? | shaper đề xuất (sửa ở vòng 35): tách hai loại. Nơi gửi (máy, project, bản clone) nằm trên mọi gói; người gửi (phiên agent) nằm trong nội dung món hàng, Identity tra ra tên, vai, pane. Chờ owner |
 | Q3 | "Không mất": đề xuất giữ như nay. Trả lời khi đã ghi chắc xuống đĩa của máy này; sống qua tiến trình chết và máy tắt đột ngột; **không** sống qua hỏng ổ đĩa trước lần đẩy kế tiếp lên origin. Bắt chờ máy thứ hai giữ bản sao thì mỗi lần ghi thêm ít nhất một lượt mạng | giả định, chờ owner xác nhận khi duyệt thiết kế |
 
 ### Ý kiến cố vấn về ba tầng (vòng 1)
@@ -408,6 +408,7 @@ lần đổi.
 - 2026-12-26 (vòng 34) — Owner: "có nên đồng nhất trên cầu là mọi gói dịch chuyển trên cầu đều mang định danh và định danh này luôn tính ra được máy, id, tên ngắn, tên dài, pane, id của bản clone, và các thứ khác đã có".
   Shaper đọc contract cầu và spec Identity: gói nay mang mã project và máy gửi (bên nhận đặt theo khoá đã chứng minh), không mang bản clone hay phiên. Identity tra được từ mã phiên ra tên, vai, pane, nhưng máy khác chỉ
   nhận mã, tên, loại CLI, project và vai; pane và bản clone không đi theo. Đề xuất ở Q9.
+- 2026-12-26 (vòng 35) — Owner: "có vẻ đang nói về 2 loại danh tính?" Shaper: đúng, vòng 34 đã trộn nơi gửi với người gửi. Rút đề xuất đặt mã phiên trên gói; sự kiện của kho đã mang mã bản clone (`origin`). Sửa Q9.
 
 ## 6. Thiết kế đã chốt {#design}
 
