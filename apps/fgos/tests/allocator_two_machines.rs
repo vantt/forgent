@@ -614,3 +614,35 @@ fn a_shaper_claim_excludes_the_other_machine_until_its_discussion_is_paused() {
         "claimed"
     );
 }
+
+#[test]
+fn a_heartbeat_publishes_what_the_machine_can_take_for_the_other_to_read() {
+    let world = World::new("rooms");
+    data(&world.a.run(&["identity", "project", "--init", "--json"]));
+    // The watcher is switched on for the machine, in its own config.
+    let config = world.a.home.join(".fgos/config.yaml");
+    let text = fs::read_to_string(&config).unwrap();
+    let mut doc: Value = serde_json::from_str(text.split_once("\n\n").unwrap().1).unwrap();
+    doc["watcher"] = json!({ "enabled": true });
+    fs::write(&config, yaml(&doc)).unwrap();
+
+    data(&world.a.run(&["presence", "heartbeat", "--json"]));
+
+    let message = git(
+        &world.remote,
+        &[
+            "log",
+            "-1",
+            "--format=%B",
+            &format!("refs/fgos/presence/{}", world.a.id),
+        ],
+    );
+    let record: Value = serde_json::from_str(&message).unwrap_or_else(|_| panic!("{message}"));
+    for kind in ["lead", "fast-lead", "planner", "worker", "session"] {
+        assert!(record["rooms"][kind].is_u64(), "{kind}: {record}");
+    }
+    assert!(record["plannersAndLeads"].is_u64(), "{record}");
+    assert!(record["freeLeads"].is_u64(), "{record}");
+    // The fast-lane reserve is apart from the lead places, and nothing runs.
+    assert!(record["rooms"]["fast-lead"].as_u64() > Some(0), "{record}");
+}

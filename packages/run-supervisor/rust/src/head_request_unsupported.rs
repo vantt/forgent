@@ -9,6 +9,11 @@ pub use crate::head_request_names::{
     restart_required, HEAD_CWD_ENV, HEAD_ROLE_ENV, MAX_ID_LEN, RELEASE_CARGO_TARGET,
 };
 
+/// Who is at the release gate: there is no gate here.
+pub fn gate_queue(_lock_root: &Path) -> Vec<String> {
+    Vec::new()
+}
+
 /// What one pass of [`reap_release_checkouts`] removed, settled and left alone: always nothing here.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

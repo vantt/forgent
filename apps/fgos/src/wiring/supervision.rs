@@ -1057,7 +1057,7 @@ impl HostPortfolio {
                     line.machine == preferred
                         && portfolio::takes_a_lead(
                             matches!(line.verdict, Verdict::Fresh { .. }),
-                            line.free_leads,
+                            line.offer.free_leads,
                         )
                 })
             });
@@ -1338,6 +1338,119 @@ fn leads_to_take(capacity: &wake::Capacity, load: usize) -> u32 {
     let under_cap = capacity.max_leads.saturating_sub(load);
     let seats = capacity.head_seats.saturating_sub(capacity.due_leads.len());
     u32::try_from(under_cap.min(seats)).unwrap_or(u32::MAX)
+}
+
+/// The plans, the work-item record as admission reads it and the items open incidents name: what the allocator's
+/// adapters read.
+pub(super) fn plans_and_work(
+    root: &Path,
+) -> Result<(Vec<Plan>, fgos_supervision::pull_order::Work, Vec<String>), String> {
+    let plans = HostPortfolio {
+        root: root.to_path_buf(),
+    }
+    .read()?;
+    let work = work_facts(root, &plans)?;
+    let incidents = open_queue(root)
+        .map(|queue| wake::incident_items(&queue, &work))
+        .unwrap_or_default();
+    Ok((plans, work, incidents))
+}
+
+/// What the keeper decided so far, for the rounds a record has used.
+pub(super) fn keeper_decisions(root: &Path) -> Result<Vec<keeper::Decision>, String> {
+    KeeperHistory {
+        root: root.to_path_buf(),
+    }
+    .snapshot()
+    .map(|past| past.decisions)
+}
+
+/// What this machine's limits leave now, by the same counts admission and the keeper start by. The running plans in
+/// `released` (by directory) take no lead's room. `None` when a fact cannot be read; all zeros while the watcher
+/// starts nothing.
+pub(super) fn room_facts(
+    root: &Path,
+    released: &BTreeSet<String>,
+) -> Option<super::allocator::rooms::Measured> {
+    use super::allocator::rooms::Measured;
+    let admission = HostAdmission {
+        root: root.to_path_buf(),
+    };
+    if effective_value(root, "watcher.enabled").ok()? != Some(Value::Bool(true))
+        || wake::Admission::capacity_hold(&admission).is_some()
+    {
+        return Some(Measured::default());
+    }
+    lanes::view(
+        &fgos_holder_lock::state_root::lock_root(),
+        &fgos_holder_lock::state_root().0,
+    )?;
+    let capacity = wake::Admission::capacity(&admission).ok()?;
+    let plans = HostPortfolio {
+        root: root.to_path_buf(),
+    }
+    .read()
+    .ok()?;
+    let machine = machine_id().ok()?;
+    let nothing_started = RefCell::new(BTreeSet::new());
+    let load = current_lead_load(root, &nothing_started, &plans).ok()?;
+    let freed: Vec<Plan> = plans
+        .iter()
+        .filter(|p| released.contains(&p.dir) && p.status == "running")
+        .filter(|p| p.host.as_ref().is_none_or(|host| *host == machine))
+        .cloned()
+        .collect();
+    let freed_fast = supervisor::fast_lead_load(&freed, &machine);
+    let project = wake::Project::project(&HostProject {
+        root: root.to_path_buf(),
+    })?;
+    let waiting = planners_waiting_for_approval(root);
+    let (planners, _) =
+        live_or_started_planners(root, &nothing_started, &project.id, &waiting).ok()?;
+    let worker_lanes = match measured_seats(root).ok()? {
+        Some(seats) => seats.free(false),
+        None => free_worker_lanes(root).ok()?,
+    };
+    let payload = crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf());
+    let discovering_workflows: BTreeSet<String> =
+        fgos_workflow::definition::workflow_catalog(Some(root), &payload, None)
+            .ok()?
+            .into_iter()
+            .filter(|e| e.workflow["runner"]["kind"] == "case")
+            .map(|e| e.id)
+            .collect();
+    let starts = KeeperHistory {
+        root: root.to_path_buf(),
+    }
+    .snapshot()
+    .ok()?
+    .starts;
+    let settings = wake_settings(root);
+    let window = settings
+        .active_interval_sec
+        .saturating_mul(settings.overdue_factor)
+        .max(0) as u64;
+    let cases = super::item_discovery::item_cases(root);
+    let discoveries = discovering(
+        &cases,
+        &starts,
+        &discovering_workflows,
+        now_secs().max(0) as u64,
+        window,
+    )
+    .len();
+    Some(Measured {
+        max_leads: capacity.max_leads,
+        fast_lane_leads: capacity.fast_lane_leads,
+        head_seats: capacity.head_seats.saturating_sub(capacity.due_leads.len()),
+        lead_load: load.saturating_sub(freed.len() - freed_fast),
+        running_fast: supervisor::fast_lead_load(&plans, &machine).saturating_sub(freed_fast),
+        planners: planners.len(),
+        worker_lanes,
+        discovery_places: config_count(root, "supervisor.maxDiscoveries")
+            .ok()?
+            .saturating_sub(discoveries),
+    })
 }
 
 /// The attempt id of the head markers the keeper writes.
@@ -5445,7 +5558,7 @@ pub(crate) fn project_workflow_records(root: &Path) -> Result<Value, String> {
 /// The step the keeper keys a seam record by for each head role: the key the hand-off had before it moved onto the
 /// seam (the retired discussions source's `plan`, the plans source's `lead`), so a recorded start keeps counting
 /// against the round cap and a running plan's lead is one record, whichever source projects it.
-fn seam_step(role: &str) -> &str {
+pub(super) fn seam_step(role: &str) -> &str {
     match role {
         "planner" => "plan",
         other => other,
@@ -6181,7 +6294,7 @@ impl watcher::ClaimWatch for HostClaimWatch {
                     let since = line.at.clone().unwrap_or_default();
                     let standing = match line.verdict {
                         Verdict::Fresh { .. } => watcher::Standing::Fresh {
-                            takes_lead: portfolio::takes_a_lead(true, line.free_leads),
+                            takes_lead: portfolio::takes_a_lead(true, line.offer.free_leads),
                         },
                         Verdict::Stale { .. } => watcher::Standing::Stale { since },
                         Verdict::Retired { .. } => watcher::Standing::Retired { since },
@@ -8895,7 +9008,7 @@ pub fn answer(
                 root,
                 &fgos_holder_lock::state_root().0,
                 0,
-                &|| free_leads(root),
+                &|| Some(super::allocator::offer(root, free_leads(root))),
             );
             // Every run, due or not, whatever the publish above answered.
             super::message_bus::send::on_heartbeat(root);
