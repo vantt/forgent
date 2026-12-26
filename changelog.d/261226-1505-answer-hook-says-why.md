@@ -1,0 +1,1 @@
+- Fixed: the answer the owner picks in a Claude `AskUserQuestion` prompt is recorded when the payload names the asking session in either form (a head included), and a marked answer that cannot be recorded now tells the agent the question id, the refusal code and what to do instead of staying silent.
