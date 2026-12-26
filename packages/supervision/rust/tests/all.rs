@@ -4,6 +4,18 @@
 //!
 //! Module names are the file names, so `cargo test -p fgos-supervision <file name>` still selects one file's tests.
 
+#[path = "allocator.rs"]
+mod allocator;
+
+#[path = "allocator_holds.rs"]
+mod allocator_holds;
+
+#[path = "allocator_limits.rs"]
+mod allocator_limits;
+
+#[path = "allocator_policy.rs"]
+mod allocator_policy;
+
 #[path = "definitions.rs"]
 mod definitions;
 
