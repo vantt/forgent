@@ -75,9 +75,9 @@ test('unresolved target attempts never replay a CAS, even at the old tip', { ski
     await assert.rejects(async () => f.port().prepare({ operationId: 'unknown', request: f.request }), /land-recovery-required/); assert.equal(f.git('rev-parse', 'HEAD'), f.request.target);
   } finally { f.close(); }
 });
-test('Land materializes tracked non-event store bytes stripped by worker allocation before verification', { skip: macosGap('git-wal') }, async () => {
+test('Land materializes tracked non-store bytes stripped by worker allocation before verification', { skip: macosGap('git-wal') }, async () => {
   const f = fixture(); try {
-    fs.mkdirSync(path.join(f.repo, '.fgos'), { recursive: true }); writeRawProjectConfig(f.repo, '{"base":true}\n'); f.git('add', '.fgos/config.yaml'); f.git('commit', '-qm', 'non-event store config'); f.request.target = f.git('rev-parse', 'HEAD');
+    fs.mkdirSync(path.join(f.repo, '.fgos'), { recursive: true }); writeRawProjectConfig(f.repo, '{"base":true}\n'); f.git('add', '.fgos/config.yaml'); f.git('commit', '-qm', 'non-store config'); f.request.target = f.git('rev-parse', 'HEAD');
     const p = f.port(); const request = { ...f.request, files: [{ path: '.fgos/config.yaml', bytes: [...Buffer.from('{"candidate":true}\n')] }] }; const { candidate: c } = await p.prepare({ operationId: 'store-bytes', request });
     assert.equal(readRawProjectConfig(c.worktree), '{"candidate":true}\n'); assert.equal((await p.publish(evidence(c))).checkout, 'reconciled');
   } finally { f.close(); }

@@ -367,4 +367,4 @@ Checkpoint requirements:
 - no checkpoint segment may be rewritten in place.
 
 This hybrid shape preserves audit/sync/backup through Git without making the
-working tree the hot event store.
+working tree the hot store.

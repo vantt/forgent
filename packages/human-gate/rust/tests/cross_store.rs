@@ -1,17 +1,9 @@
-//! A grant crosses machines: two clones of one bare remote, each with its own real Event Store. The door asks on A
+//! A grant crosses machines: two clones of one bare remote, each with its own real Store. The door asks on A
 //! through a real owner-question store, the owner answers on B, and after one sync `require` on A passes; before
 //! that sync A refuses `consent-missing` naming the pending question. Test-only adapters wire the door's ports and
 //! the questions door's ports to the store, as the host does.
 #![cfg(target_os = "linux")]
 
-use fgos_event_store::{
-    append::{append, AppendRequest, EventInput},
-    identity::StoreIdentity,
-    layout::{Layout, StreamId},
-    read::{read, ReadRequest},
-    registry::Registry,
-    sync::{sync, SyncRequest},
-};
 use fgos_git::{GitDriver, RepoHandle, ResolveRepo};
 use fgos_human_gate::log::{GateLog, LoggedEvent, AUTO, STREAM};
 use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Door, LevelPolicy};
@@ -22,6 +14,14 @@ use fgos_questions::caller::{Caller, CallerSource};
 use fgos_questions::facts::Facts;
 use fgos_questions::store::{fold, QuestionLog, State};
 use fgos_questions::usecase::Questions;
+use fgos_store::{
+    append::{append, AppendRequest, EventInput},
+    identity::StoreIdentity,
+    layout::{Layout, StreamId},
+    read::{read, ReadRequest},
+    registry::Registry,
+    sync::{sync, SyncRequest},
+};
 use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -160,7 +160,7 @@ struct Store {
 }
 
 fn fault(e: impl std::fmt::Debug) -> Refusal {
-    Refusal::new("event-store-io", format!("{e:?}"))
+    Refusal::new("store-io", format!("{e:?}"))
 }
 
 impl Store {
@@ -175,10 +175,7 @@ impl Store {
         }
     }
 
-    fn read_stream(
-        &self,
-        stream: &StreamId,
-    ) -> Result<fgos_event_store::read::ReadResult, Refusal> {
+    fn read_stream(&self, stream: &StreamId) -> Result<fgos_store::read::ReadResult, Refusal> {
         let origin = self.origin();
         read(
             &self.driver,

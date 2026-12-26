@@ -1,5 +1,5 @@
 //! The grown `fgos backlog` door: `add`, `set`, `link`, `show`, `query`, `import` and `claim` over the work-item
-//! record. The pure rules live in `fgos-work-item`; this file wires its ports (the Event Store stream, Identity,
+//! record. The pure rules live in `fgos-work-item`; this file wires its ports (the Store stream, Identity,
 //! the clock, the domain registry, the claim ref) and keeps the per-machine view at `.fgos/cache/work-items.json`.
 //! A write appends events and renders nothing: frontmatter and `plans/backlog.md` reach the trunk with the next
 //! `fgos backlog checkpoint` (`backlog_checkpoint.rs`), and a new row's file waits in the pending-file store until then.
@@ -1537,7 +1537,7 @@ fn pair_digest(view: &View, from: &str, to: &str) -> String {
             .to_owned()
     };
     let text = format!("{from}\n{}\n{to}\n{}", title(from), title(to));
-    fgos_event_store::envelope::sha256(text.as_bytes())
+    fgos_store::envelope::sha256(text.as_bytes())
 }
 
 /// Marks each proposed edge of `item` in the shown facts `stale` when either row's text moved since it was written.
@@ -1862,10 +1862,9 @@ impl<'a> GitClaims<'a> {
         reference: &fgos_git::RefName,
         serve: impl FnOnce(&fgos_git::PublicationPort<'_>) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
-        let layout =
-            fgos_event_store::layout::Layout::from_common_dir(Some(self.repo.common_dir()))
-                .map_err(|e| Refusal::new("claim-git-unavailable").with("detail", e.to_string()))?;
-        fgos_event_store::locks::prepare_directories(&layout.root)
+        let layout = fgos_store::layout::Layout::from_common_dir(Some(self.repo.common_dir()))
+            .map_err(|e| Refusal::new("claim-git-unavailable").with("detail", e.to_string()))?;
+        fgos_store::locks::prepare_directories(&layout.root)
             .map_err(|e| Refusal::new("claim-git-unavailable").with("detail", e.to_string()))?;
         let seal = layout.seal_lock();
         let scope = fgos_holder_lock::LockScope::seeded(self.held()?)

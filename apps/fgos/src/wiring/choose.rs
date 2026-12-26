@@ -1,6 +1,6 @@
 //! `fgos choose` and `fgos choose settle`: the composition root of the Choice component. It asks the bind door for the
 //! adapter of capability `choice-model` (the function `fgos dispatch decide --for choice-model` calls), builds the
-//! Event Store adapter of the decision log, loads the kinds of the active release's payload and calls the use case.
+//! Store adapter of the decision log, loads the kinds of the active release's payload and calls the use case.
 //! The use case, the ports and the Clef adapter are `fgos-choice`, `fgos-choice-event-log` and `fgos-choice-clef`.
 //!
 //! The verb takes its question as flags, never a file: a path a confined head names is the head's own, and the host

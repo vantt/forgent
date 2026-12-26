@@ -3,7 +3,7 @@
 //!
 //! It tells a session that the owner answered its question. On its receipt events it writes no project state
 //! except one best-effort, deduplicated friction row (through the friction door, at most one per cause per 10
-//! minutes) when its Event Store read is slower than 1 s or misses the deadline: it reads the questions crate's stream fold and,
+//! minutes) when its Store read is slower than 1 s or misses the deadline: it reads the questions crate's stream fold and,
 //! on a stop, the session's transcript. Outside a repository or when the stream cannot be read it can read the bounded per-machine view
 //! `.fgos/cache/questions.json`. A question belongs to
 //! this session when the asker is this session or holds one of the `head:` roles of this session, which covers a
@@ -518,7 +518,7 @@ fn record_answers(
         Ok(Some(log)) => log,
         Ok(None) => {
             return none(
-                "event-store-missing",
+                "question-stream-missing",
                 "this directory has no question stream",
             )
         }

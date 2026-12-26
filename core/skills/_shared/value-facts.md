@@ -38,7 +38,7 @@ nothing.
 
 ## Who writes
 
-A session that can write the event store writes its facts itself.
+A session that can write the store writes its facts itself.
 
 A dispatched discover cannot. It puts this one line, in exactly this form, in its report:
 

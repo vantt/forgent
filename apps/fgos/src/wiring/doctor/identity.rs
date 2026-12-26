@@ -614,17 +614,17 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
-    /// A clone of a migrated project whose Event Store holds one session this machine published.
+    /// A clone of a migrated project whose Store holds one session this machine published.
     /// The store door opens its Git driver on the process state root, so the caller's process must have
     /// `FGOS_STATE_ROOT` pinned to `state` from its start; setting it here would point every sibling test
     /// of the process at a root this test removes.
     #[cfg(unix)]
     fn clone_with_own_published_session(state: &Path, clone: &Path) {
-        use fgos_event_store::layout::Layout;
         use fgos_git::{GitDriver, ResolveRepo};
         use fgos_identity::current::MachineInfo;
         use fgos_identity::directory::Listed;
         use fgos_identity::refusal::Liveness;
+        use fgos_store::layout::Layout;
         use std::os::unix::fs::PermissionsExt;
         let git = |args: &[&str]| {
             let out = std::process::Command::new("git")

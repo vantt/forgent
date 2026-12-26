@@ -261,7 +261,7 @@ test('the builder script needs an output directory, from --out or FGOS_RELEASE_S
   fs.rmSync(bin, { recursive: true, force: true });
 });
 
-test('R3: Staged release tree runs P02 harness from outside checkout with cleaned PATH/NODE_PATH', { skip: macosGap('event-store') }, async () => {
+test('R3: Staged release tree runs P02 harness from outside checkout with cleaned PATH/NODE_PATH', { skip: macosGap('store') }, async () => {
   const stagedDir = staged.dir;
   const outsideWorkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-outside-workdir-'));
 

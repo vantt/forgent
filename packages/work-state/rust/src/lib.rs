@@ -1,6 +1,6 @@
 //! `fgos-work-state` crate.
 //!
-//! The Rust Work observation source (`WorkSource`) over the Event Store project stream.
+//! The Rust Work observation source (`WorkSource`) over the Store project stream.
 
 mod event_reader;
 pub mod work_source;

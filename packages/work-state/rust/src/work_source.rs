@@ -1,7 +1,7 @@
 //! Work observation source (Lane A - Phase F6/F7).
 //!
 //! Implements `ObservationSource` with `source_id: "work"`.
-//! Reads the Event Store project stream for timing events
+//! Reads the Store project stream for timing events
 //! (`added`, `moved`, `asked`, `answered`). Gate consent is the human gate door's, read from its own stream.
 //!
 //! The folded Work view (`.fgos/cache/state.json`) has had no writer since the Node Work store was deleted, so the

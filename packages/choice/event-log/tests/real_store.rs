@@ -1,10 +1,10 @@
-//! Behaviour: the decision log is the real Event Store. An answered record and a settle against it are read back
+//! Behaviour: the decision log is the real Store. An answered record and a settle against it are read back
 //! from the `project` stream of a temp repository; a settle against an unknown decision is refused.
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 use fgos_choice::testing::{raw, FakeModel};
 use fgos_choice::{choose, ChooseRequest, DecisionLog};
 use fgos_choice_event_log::EventLog;
-use fgos_event_store::layout::StreamId;
+use fgos_store::layout::StreamId;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -79,7 +79,7 @@ fn an_answered_record_and_its_settle_are_read_back_from_the_store() {
         .settled(&answered.decision_id, "zz", "x", "secretary")
         .is_err());
 
-    let clone = fgos_event_store::clone::open(&root).unwrap().unwrap();
+    let clone = fgos_store::clone::open(&root).unwrap().unwrap();
     let read = clone
         .read_stream(&StreamId::parse("project").unwrap())
         .unwrap();

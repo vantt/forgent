@@ -4755,7 +4755,7 @@ mod tests {
             .unwrap();
         let commit = |parents: Vec<Oid>, message: &str| {
             let identity = || Identity {
-                name: "Event Store".into(),
+                name: "Store".into(),
                 email: "store@fgos.invalid".into(),
             };
             port.write_commit(

@@ -329,7 +329,7 @@ impl Host {
             format!(r#"{{"v":1,"projectId":"{PROJECT_ID}","handle":"demo","createdAt":"2026-10-24T00:00:00.000Z"}}"#),
         )
         .unwrap();
-        let (driver, repo, layout) = event_store(&state, &main);
+        let (driver, repo, layout) = store(&state, &main);
         fs::create_dir_all(layout.root.join("locks")).unwrap();
         for dir in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
             fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -389,7 +389,7 @@ impl Host {
 
     /// The lock a sync of this machine's clone holds while it runs.
     pub fn sync_lock(&self) -> PathBuf {
-        event_store(&self.state(), &self.main()).2.seal_lock()
+        store(&self.state(), &self.main()).2.seal_lock()
     }
 
     fn configure(&self, config: Value) {
@@ -726,21 +726,16 @@ fn head_key(index: usize) -> String {
     format!("00000000-0000-4000-8000-0000000001{index:02}")
 }
 
-fn event_store(
+fn store(
     state: &Path,
     main: &Path,
-) -> (
-    GitDriver,
-    fgos_git::RepoHandle,
-    fgos_event_store::layout::Layout,
-) {
+) -> (GitDriver, fgos_git::RepoHandle, fgos_store::layout::Layout) {
     let driver = GitDriver::new(state).unwrap();
     let repo = match driver.resolve_repo(main, main).unwrap() {
         ResolveRepo::Repository(repo) => repo,
         _ => panic!("the main checkout is a repository"),
     };
-    let layout =
-        fgos_event_store::layout::Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+    let layout = fgos_store::layout::Layout::from_common_dir(Some(repo.common_dir())).unwrap();
     (driver, repo, layout)
 }
 

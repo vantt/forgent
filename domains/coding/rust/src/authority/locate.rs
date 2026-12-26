@@ -440,7 +440,7 @@ mod tests {
     ) {
         let mut m = model(vec![
             component("lock", "holder-lock", &[], "grants a lock to a holder"),
-            component("store", "event-store", &[], "keeps the lock journal"),
+            component("store", "store", &[], "keeps the lock journal"),
             component("clock", "clock", &[], "tells the time"),
             component("named", "journal", &[], "unrelated"),
         ]);

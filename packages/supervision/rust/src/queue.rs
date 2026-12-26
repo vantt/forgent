@@ -1,11 +1,13 @@
-//! The supervisor's event queue: Event Store truth on the `project` stream. The watcher raises an
+//! The supervisor's event queue: Store truth on the `project` stream. The watcher raises an
 //! event once, the supervisor drains it. Raised minus handled, folded across every machine's
 //! mirror, is the queue; the fold continues from a checkpoint file that the store overrides when
 //! it does not match, and nothing else touches the stream.
-use fgos_event_store::{
+use fgos_git::{GitDriver, RepoHandle, ResolveRepo};
+use fgos_identity::text::iso_utc_now;
+use fgos_store::{
     append::{append, AppendRequest, EventInput},
     checkpoint::Checkpoint,
-    clone::EventStoreClone,
+    clone::StoreClone,
     cursor::Cursor,
     errors::ErrorCode,
     identity::StoreIdentity,
@@ -13,8 +15,6 @@ use fgos_event_store::{
     read::{read, read_checkpointed, ReadRequest},
     registry::Registry,
 };
-use fgos_git::{GitDriver, RepoHandle, ResolveRepo};
-use fgos_identity::text::iso_utc_now;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -260,7 +260,7 @@ pub struct Queue {
 }
 
 impl Queue {
-    /// The queue of the clone whose Event Store `layout` names, written as `writer` from `machine`.
+    /// The queue of the clone whose Store `layout` names, written as `writer` from `machine`.
     pub fn open(layout: &Layout, machine: &str, writer: &str) -> Result<Queue, QueueError> {
         let (state, _) = fgos_holder_lock::state_root();
         let driver = GitDriver::new(&state).map_err(unavailable)?;
@@ -519,7 +519,7 @@ impl Queue {
             folded: &[],
             project: true,
         };
-        let result = match EventStoreClone::checkpoint_file(&self.layout) {
+        let result = match StoreClone::checkpoint_file(&self.layout) {
             Some(path) => read_checkpointed(
                 &self.driver,
                 &self.repo,

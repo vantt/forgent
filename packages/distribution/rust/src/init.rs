@@ -582,7 +582,7 @@ pub struct ReadyFacts {
     /// How the user types `fgos`: bare, or the launcher's absolute path when
     /// its directory is not on PATH.
     pub run_command: String,
-    /// Lines the init step asked the user to see (`legacyConfigNote`, `legacyConfigWarning`, `eventStoreNote`).
+    /// Lines the init step asked the user to see (`legacyConfigNote`, `legacyConfigWarning`, `storeNote`).
     pub notes: Vec<String>,
 }
 
@@ -633,7 +633,7 @@ pub fn init_notes(init_stdout: &[u8]) -> Vec<String> {
         return Vec::new();
     };
     let data = value.get("data").unwrap_or(&value);
-    ["legacyConfigNote", "legacyConfigWarning", "eventStoreNote"]
+    ["legacyConfigNote", "legacyConfigWarning", "storeNote"]
         .iter()
         .filter_map(|key| data.get(*key).and_then(|v| v.as_str()))
         .map(str::to_string)
@@ -3183,15 +3183,15 @@ mod tests {
     }
 
     #[test]
-    fn the_event_store_note_of_a_platform_without_one_reaches_every_closing_block() {
+    fn the_store_note_of_a_platform_without_one_reaches_every_closing_block() {
         let init = serde_json::json!({
-            "data": { "eventStore": "unsupported-platform", "eventStoreNote": "The Event Store is not available on this platform yet", "dir": "x" }
+            "data": { "store": "unsupported-platform", "storeNote": "The Store is not available on this platform yet", "dir": "x" }
         })
         .to_string();
         let notes = init_notes(init.as_bytes());
         assert_eq!(
             notes,
-            vec!["The Event Store is not available on this platform yet".to_string()]
+            vec!["The Store is not available on this platform yet".to_string()]
         );
         let mut f = facts(false);
         f.notes = notes;
@@ -3199,7 +3199,7 @@ mod tests {
         assert!(
             ready
                 .text
-                .contains("Note: The Event Store is not available on this platform yet"),
+                .contains("Note: The Store is not available on this platform yet"),
             "{}",
             ready.text
         );
@@ -3207,13 +3207,11 @@ mod tests {
         assert!(
             not_ready
                 .text
-                .contains("Note: The Event Store is not available on this platform yet"),
+                .contains("Note: The Store is not available on this platform yet"),
             "{}",
             not_ready.text
         );
-        assert!(
-            noop_block(&f).contains("Note: The Event Store is not available on this platform yet")
-        );
+        assert!(noop_block(&f).contains("Note: The Store is not available on this platform yet"));
     }
 
     #[test]

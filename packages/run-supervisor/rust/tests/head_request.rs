@@ -4299,7 +4299,7 @@ if [ -e "$OUT/fail-raise" ] && [ "${1-}" = "supervisor" ] && [ "${2-}" = "raise"
 fi
 if [ -e "$OUT/refuse-ask" ] && grep -q 'questions ask' "$OUT/in.$$"; then
   rm -f "$OUT/in.$$"
-  echo '{"result":"error","code":"event-store-no-repository","message":"there is no repository"}'
+  echo '{"result":"error","code":"store-no-repository","message":"there is no repository"}'
   exit 70
 fi
 rm -f "$OUT/in.$$"
@@ -4421,7 +4421,7 @@ fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_
     assert_eq!(refused["code"], "verb-failed", "{refused}");
     let calls = calls_after(&served, "mailbox send");
     assert!(
-        calls.contains("--reason questions ask: event-store-no-repository"),
+        calls.contains("--reason questions ask: store-no-repository"),
         "{calls}"
     );
     assert!(

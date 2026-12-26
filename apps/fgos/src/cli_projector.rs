@@ -599,7 +599,7 @@ fn project_events_request(
     };
     let detached = crate::routing::command_routes()
         .get("events")
-        .is_some_and(|route| crate::routing::declared(&route.event_store_child, &call));
+        .is_some_and(|route| crate::routing::declared(&route.store_child, &call));
     Ok(EventsRequest {
         root,
         verb,
@@ -1508,14 +1508,14 @@ mod tests {
             }
         );
         for (args, operation) in [
-            (&["events", "sync"][..], "event-store.sync"),
-            (&["events", "status"], "event-store.status"),
-            (&["events", "seal", "--stream", "p"], "event-store.seal"),
-            (&["events", "export", "--out", "o"], "event-store.export"),
+            (&["events", "sync"][..], "store.sync"),
+            (&["events", "status"], "store.status"),
+            (&["events", "seal", "--stream", "p"], "store.seal"),
+            (&["events", "export", "--out", "o"], "store.export"),
         ] {
             let args: Vec<OsString> = args.iter().map(OsString::from).collect();
             assert_eq!(
-                native_operation_id("event-store.status", &args).unwrap(),
+                native_operation_id("store.status", &args).unwrap(),
                 operation
             );
         }

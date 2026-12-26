@@ -360,7 +360,7 @@ test("R5: jsonIgnorePaths drops only the named paths from both sides and still f
   assert.equal(otherField.passed, false, "a difference outside the ignored paths must still fail");
 });
 
-test("R5: host-against-host passes all coverage-floor cases", { skip: macosGap("event-store") }, async () => {
+test("R5: host-against-host passes all coverage-floor cases", { skip: macosGap("store") }, async () => {
   const { entryA, entryB } = resolveEntries();
   // Both entries are the same source tree, and `version` asks git for HEAD on each invocation, so
   // a commit made while the suite runs lands between the two. `data_hash` is a digest of `data`,

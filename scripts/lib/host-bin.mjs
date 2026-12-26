@@ -279,7 +279,7 @@ export function invokeHost(args, { input, dir = process.cwd(), cwd, timeoutMs = 
 
   let stdout;
   try {
-    // The call serves one door of the running Node verb, whose own triggers run the command's Event Store lifecycle:
+    // The call serves one door of the running Node verb, whose own triggers run the command's Store lifecycle:
     // the recursion guard (set already when the host started this payload) tells the host to run none of its own.
     stdout = execFileSync(hostBin, fullArgs, {
       input,

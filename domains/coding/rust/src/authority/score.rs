@@ -1,13 +1,13 @@
-//! `fgos coding authority check --all --record`: the score of a whole-tree run appended to the project's event store
+//! `fgos coding authority check --all --record`: the score of a whole-tree run appended to the project's store
 //! (stream `project`, type `authority.score-measured`), compared with the previous score. The measure and the
-//! comparison are `super::check::Measure`; this module is the event-store side.
+//! comparison are `super::check::Measure`; this module is the store side.
 //!
 //! Recording never fails on counts: it fails only when the event cannot be read or written.
 
 use super::check::{Measure, Report};
 use super::model::Model;
-use fgos_event_store::clone::{self as event_store_clone, AppendFault};
-use fgos_event_store::{append::EventInput, layout::StreamId};
+use fgos_store::clone::{self as store_clone, AppendFault};
+use fgos_store::{append::EventInput, layout::StreamId};
 use serde_json::json;
 use std::path::Path;
 
@@ -31,9 +31,9 @@ pub fn record(
     writer: &str,
 ) -> Result<Recorded, String> {
     let measure = Measure::of(model, report);
-    let clone = event_store_clone::open(root)
+    let clone = store_clone::open(root)
         .map_err(|fault| fault.detail)?
-        .ok_or_else(|| format!("{} is not in a repository: no event store", root.display()))?;
+        .ok_or_else(|| format!("{} is not in a repository: no store", root.display()))?;
     let stream = StreamId::parse(STREAM).map_err(|e| e.to_string())?;
     let payload = serde_json::to_value(&measure).map_err(|e| e.to_string())?;
     let previous = clone
@@ -49,7 +49,7 @@ pub fn record(
         })
         .map_err(|fault| match fault {
             AppendFault::Stale => {
-                "the score could not be written: the event store kept moving".to_owned()
+                "the score could not be written: the store kept moving".to_owned()
             }
             AppendFault::Refused(why) => format!("the score could not be written: {why}"),
         })?;
@@ -90,7 +90,7 @@ pub fn record(
 
 /// The newest recorded measure and the cursor to append after.
 fn latest_measure(
-    clone: &event_store_clone::EventStoreClone,
+    clone: &store_clone::StoreClone,
     stream: &StreamId,
 ) -> Result<(Option<Measure>, std::collections::BTreeMap<String, u64>), String> {
     let result = clone

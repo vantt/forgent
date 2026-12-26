@@ -92,7 +92,7 @@ export const EXPECTED_DOMAIN_CODES = {
   'request result': new Set(['ticket-unknown']),
   'worktree create': new Set(['role-mismatch', 'worktree-create-failed']),
   'session stop': new Set(['stop-target-not-head', 'role-mismatch', 'bad-persona', 'bad-name', 'stop-not-ended']),
-  'supervisor handled': new Set(['event-unknown', 'event-not-found', 'event-store-no-repository']),
+  'supervisor handled': new Set(['event-unknown', 'event-not-found', 'store-no-repository']),
   'supervisor queue': new Set(['done']),
   'supervisor plans': new Set(['done']),
   'slots': new Set(['done']),

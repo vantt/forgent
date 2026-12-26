@@ -1,6 +1,6 @@
 //! `fgos gate <check|ask|grant|require|show|risk>`: the human gate door, served natively. The crate
 //! `fgos-human-gate` owns every rule (decide, frame coverage, the projection, the refusals); this module wires its
-//! ports: the door's Event Store stream (`StoreLogDoor::open_store`), the owner-question store through the questions
+//! ports: the door's Store stream (`StoreLogDoor::open_store`), the owner-question store through the questions
 //! door (`Questions` over its own stream, the caller from Identity), the clock, and the policy (the project's
 //! gate-bypass level and `riskPaths` classes). A refusal keeps its stable code
 //! (`packages/human-gate/contracts/refusals.v1.json`) in the message and takes the exit status of the code's category.
@@ -197,7 +197,7 @@ fn refused(refusal: &Refusal) -> CategorisedRefusal {
 // ---------------------------------------------------------------------------------------------
 // The ports
 
-/// The door's log port over the Event Store stream `project:human-gate`.
+/// The door's log port over the Store stream `project:human-gate`.
 struct HostGateLog(super::identity_log::StoreLog);
 
 impl GateLog for HostGateLog {
@@ -317,7 +317,7 @@ impl Asker for HostAsker<'_> {
 
 fn no_repository() -> Refusal {
     Refusal::new(
-        "event-store-no-repository",
+        "store-no-repository",
         "there is no repository to hold the gate's stream",
     )
 }
@@ -525,7 +525,7 @@ fn check(request: &GateRequest, root: &Path, door: &Door<'_>) -> Result<Value, C
     }
     subject.hint.work = Some(work);
     // The decision is the answer; its record is a policy grant a later `require` reads. A store that refuses the
-    // record (no Event Store in this clone) leaves the answer standing and says so.
+    // record (no Store in this clone) leaves the answer standing and says so.
     let (decision, recorded) = match door.decide(&subject) {
         Ok(decision) => (decision, Value::Bool(true)),
         Err(refusal) => {

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { sandboxGit } from '../../scripts/lib/sandbox-git.mjs';
 
-// The machine id every fixture checkout shares. Work commands open the Event Store, which needs one: the state
+// The machine id every fixture checkout shares. Work commands open the Store, which needs one: the state
 // root's `machine-id` file (resolved once per process, inherited by every child) and the checkout's own config.
 const FIXTURE_MACHINE_ID = 'work-fixture';
 let fixtureStateRoot = null;

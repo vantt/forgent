@@ -1006,7 +1006,7 @@ impl Telemetry for Fake {
 #[test]
 fn the_queue_adapter_encodes_logical_ids_stably_without_colliding_domain_keys() {
     // Queue boundary proof: use the real raise door, including deduplication after handling.
-    use fgos_event_store::layout::Layout;
+    use fgos_store::layout::Layout;
     use fgos_supervision::queue::Queue;
     use std::{fs, os::unix::fs::PermissionsExt, process::Command};
     let root =

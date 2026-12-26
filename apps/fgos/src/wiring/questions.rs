@@ -1,6 +1,6 @@
 //! The host provider behind `fgos questions [list] [--all] [--answered]`, `show`, `ask`, `answer`, `ack` and
 //! `cancel`. The crate `fgos-questions` owns every rule (shape, ref, who may answer or close, the fold); this module
-//! wires its ports: the stream of owner questions in the Event Store (`StoreLogDoor::open_stream`), the caller from
+//! wires its ports: the stream of owner questions in the Store (`StoreLogDoor::open_stream`), the caller from
 //! Identity, and the open gates of the Workflow cases.
 //!
 //! The list prints what waits for the owner first ("needs you: N"), then one line per question, then the Work
@@ -160,7 +160,7 @@ impl QuestionsRequest {
 // ---------------------------------------------------------------------------------------------
 // The ports
 
-/// The crate's log port over Identity's entry log (the one adapter of an Event Store stream).
+/// The crate's log port over Identity's entry log (the one adapter of a Store stream).
 struct StreamLog(Box<dyn EntryLog>);
 
 fn passed(refusal: fgos_identity::Refusal) -> Refusal {
@@ -184,7 +184,7 @@ impl QuestionLog for StreamLog {
     }
 
     fn platform_supported(&self) -> bool {
-        fgos_event_store::lifecycle::platform_supported()
+        fgos_store::lifecycle::platform_supported()
     }
 }
 
@@ -241,8 +241,8 @@ pub(super) fn receipt_fold(dir: &Path) -> Option<(fgos_questions::store::Fold, b
 // ---------------------------------------------------------------------------------------------
 // Refusals
 
-/// The exit category a refusal code carries in the contract; a code the contract does not list (an Event Store
-/// pass-through such as `event-store-append-failed`) is an unexpected failure.
+/// The exit category a refusal code carries in the contract; a code the contract does not list (a Store
+/// pass-through such as `store-append-failed`) is an unexpected failure.
 fn category_of(code: &str) -> &'static str {
     static CATEGORIES: OnceLock<Vec<(String, String)>> = OnceLock::new();
     let table = CATEGORIES.get_or_init(|| {
@@ -506,7 +506,7 @@ fn question_line(question: &Question, now: i64) -> String {
 
 fn show_data(question: &Question) -> Result<Value, CategorisedRefusal> {
     let mut shown = serde_json::to_value(question)
-        .map_err(|e| refused(&Refusal::new("event-store-io", format!("show: {e}"))))?;
+        .map_err(|e| refused(&Refusal::new("store-io", format!("show: {e}"))))?;
     let state = display_state(question);
     shown["state"] = json!(state_word(state));
     if state == State::Defaulted {
@@ -983,7 +983,7 @@ fn run(request: &QuestionsRequest) -> Result<VerbAnswer, CategorisedRefusal> {
         .map_err(|r| refused(&r))?
         .ok_or_else(|| {
             refused(&Refusal::new(
-                "event-store-no-repository",
+                "store-no-repository",
                 "there is no repository to hold the question store",
             ))
         })?;
@@ -1170,8 +1170,8 @@ mod tests {
             ("answer-not-owner", 2),
             ("on-word-of-required", 2),
             ("question-unclear", 4),
-            ("event-store-lock-timeout", 7),
-            ("event-store-append-failed", 1),
+            ("store-lock-timeout", 7),
+            ("store-append-failed", 1),
         ] {
             let refusal = refused(&Refusal::new(code, "why"));
             assert_eq!(refusal.exit_code(), exit, "{code}");

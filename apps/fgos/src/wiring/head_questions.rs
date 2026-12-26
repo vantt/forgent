@@ -210,7 +210,7 @@ pub fn serve(
         Ok(Some(log)) => log,
         Ok(None) => {
             return error(
-                "event-store-no-repository",
+                "store-no-repository",
                 "there is no repository to hold the question store",
             )
         }
@@ -233,7 +233,7 @@ pub fn serve(
     }
 }
 
-/// The stable code a refusal message carries in its last `[code]`; `internal` when it holds none (an Event Store failure the contract does not list).
+/// The stable code a refusal message carries in its last `[code]`; `internal` when it holds none (a Store failure the contract does not list).
 fn code_of(message: &str) -> String {
     message
         .rsplit_once('[')

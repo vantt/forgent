@@ -87,12 +87,12 @@ pub const BIND_VERB: &str = "session bind session";
 /// `<dir>/*` entry, which may create it) and be a regular file reached without a symlink, and the new content is installed atomically through the durable-file door ([`install_granted`]), then published through [`WritePublisher`].
 pub const WRITE_VERB: &str = "session write";
 
-/// The owner-answer verb. Its route reports a held event-store lock as `event-store-lock-timeout` before anything is
+/// The owner-answer verb. Its route reports a held store lock as `store-lock-timeout` before anything is
 /// appended, so a head's answer waits on a ticket the way [`WRITE_VERB`] does.
 const ANSWER_VERB: &str = "questions answer";
 
-/// The code the questions route passes through when the event store's lock was not obtained in time.
-const STORE_LOCK_TIMEOUT: &str = "event-store-lock-timeout";
+/// The code the questions route passes through when the store's lock was not obtained in time.
+const STORE_LOCK_TIMEOUT: &str = "store-lock-timeout";
 /// The verb of a head committing paths of its own linked worktree: `{paths, message}`, every path inside
 /// `envelope.session.writes`; answered by the supervisor, one commit on the checked-out branch, nothing fetched or pushed.
 pub const SAVE_VERB: &str = "session save";
@@ -5063,7 +5063,7 @@ fn busy_detail(outcome: &Outcome) -> Option<&str> {
 }
 
 /// Reuse the release ticket layout. Two refusals are retried here, both raised before any effect: the pre-write
-/// catch-up of `session write` and the held event-store lock of `questions answer`. Land and widen own a route
+/// catch-up of `session write` and the held store lock of `questions answer`. Land and widen own a route
 /// ticket runner. `retry` runs the verb again once the slot is taken.
 fn wait_busy(
     cfg: &Arc<Config>,

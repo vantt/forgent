@@ -708,7 +708,7 @@ fn main() {
                 route,
                 &call,
                 cli_args,
-                &invocation_doors::EventStoreLifecycle,
+                &invocation_doors::StoreLifecycle,
             );
             let entered = match doors.enter() {
                 Ok(entered) => entered,

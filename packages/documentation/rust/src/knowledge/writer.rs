@@ -14,7 +14,7 @@ pub struct LogFailure {
     pub detail: String,
 }
 
-/// The stream the registry's events travel in ([`super::STREAM`]). The host implements it over the Event Store.
+/// The stream the registry's events travel in ([`super::STREAM`]). The host implements it over the Store.
 /// A read and the append after it must not interleave with another writer's: the adapter holds the stream's
 /// write order across one [`write`].
 pub trait KnowledgeLog {

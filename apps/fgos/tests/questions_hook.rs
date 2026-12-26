@@ -331,7 +331,7 @@ fn a_defaulted_unacked_question_gives_one_prompt_line_and_blocks_one_stop_until_
     assert!(out(&scene.run(SESSION_A, "stop", &payload)).is_empty());
 }
 
-/// The hook over a real repository and its real Event Store stream: heads ask and answer through the host.
+/// The hook over a real repository and its real Store stream: heads ask and answer through the host.
 mod real_stream {
     use super::*;
     use std::time::Instant;
@@ -636,13 +636,13 @@ mod real_stream {
         // A sizeable sealed history exercises the checkpoint across fresh hook processes. The store's
         // checkpoint proofs own cursor validation; this boundary proof owns the hook's use of that door.
         {
-            use fgos_event_store::{
+            use fgos_git::{GitDriver, ResolveRepo};
+            use fgos_store::{
                 append::{append, AppendRequest, EventInput},
                 layout::{Layout, StreamId},
                 registry::Registry,
                 seal::{seal_checkpointed, SealRequest},
             };
-            use fgos_git::{GitDriver, ResolveRepo};
             let driver = GitDriver::new(&scene.root.join("state")).unwrap();
             let repo = match driver
                 .resolve_repo(&scene.project(), &scene.project())
@@ -698,7 +698,7 @@ mod real_stream {
                     hot_lock_depth: 0,
                     opportunistic: false,
                 },
-                &fgos_event_store::fsio::OsFileSystem,
+                &fgos_store::fsio::OsFileSystem,
                 None,
             )
             .unwrap();

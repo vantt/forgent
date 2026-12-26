@@ -1,10 +1,14 @@
-//! The Event Store behind Identity's shared directory: the adapter of the
+//! The Store behind Identity's shared directory: the adapter of the
 //! `EntryLog` port for stream `project:identity` of the clone a verb runs in.
 //! The host links the store directly (Identity cannot: the store depends on
 //! Identity) and registers the stream through the store's consumer manifest,
 //! which the store embeds at build time.
 
-use fgos_event_store::{
+use fgos_git::GitDriver;
+use fgos_identity::shared::{self, EntryLog, LogDoor, RawEvent};
+use fgos_identity::text::{iso_utc, iso_utc_now};
+use fgos_identity::Refusal;
+use fgos_store::{
     append::{append, AppendRequest, EventInput},
     checkpoint::Checkpoint,
     errors::{Error as StoreError, ErrorCode},
@@ -15,10 +19,6 @@ use fgos_event_store::{
     registry::Registry,
     sync::{sync, sync_status, SyncRequest},
 };
-use fgos_git::GitDriver;
-use fgos_identity::shared::{self, EntryLog, LogDoor, RawEvent};
-use fgos_identity::text::{iso_utc, iso_utc_now};
-use fgos_identity::Refusal;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -30,18 +30,18 @@ fn store_fault(reason: &'static str, error: impl std::fmt::Debug) -> Refusal {
     }
 }
 
-/// The remote the clone `dir` is in syncs its events with (`eventStore.remote`).
+/// The remote the clone `dir` is in syncs its events with (`store.remote`).
 pub fn events_remote(dir: &Path) -> Result<String, Refusal> {
-    match fgos_config::provider::effective_value(dir, "eventStore.remote")? {
+    match fgos_config::provider::effective_value(dir, "store.remote")? {
         Some(value) => value
             .as_str()
             .map(str::to_owned)
-            .ok_or_else(|| store_fault("event-store-config", "eventStore.remote is not text")),
+            .ok_or_else(|| store_fault("store-config", "store.remote is not text")),
         None => Ok("origin".to_owned()),
     }
 }
 
-/// One Event Store sync of the clone `dir` is in. An `opportunistic` one gives up when another process holds the
+/// One Store sync of the clone `dir` is in. An `opportunistic` one gives up when another process holds the
 /// seal, else it waits for it. Whether it ran to its end: false for a directory in no repository and for one given up.
 pub fn sync_events(
     dir: &Path,
@@ -50,7 +50,7 @@ pub fn sync_events(
     opportunistic: bool,
 ) -> Result<bool, String> {
     let Some(clone) =
-        fgos_event_store::clone::open(dir).map_err(|f| format!("{}: {}", f.reason, f.detail))?
+        fgos_store::clone::open(dir).map_err(|f| format!("{}: {}", f.reason, f.detail))?
     else {
         return Ok(false);
     };
@@ -71,7 +71,7 @@ pub fn sync_events(
 #[derive(Debug)]
 pub struct StoreLogDoor;
 
-/// One stream of a clone's Event Store, opened for appends and reads.
+/// One stream of a clone's Store, opened for appends and reads.
 pub struct StoreLog {
     driver: GitDriver,
     repo: fgos_git::RepoHandle,
@@ -80,7 +80,7 @@ pub struct StoreLog {
     stream: StreamId,
     machine: String,
     writer: String,
-    /// Where the log was opened: the project whose `eventStore.remote` the write admission asks about.
+    /// Where the log was opened: the project whose `store.remote` the write admission asks about.
     dir: PathBuf,
 }
 
@@ -112,8 +112,8 @@ impl StoreLogDoor {
         writer: &str,
         stream: &str,
     ) -> Result<Option<StoreLog>, Refusal> {
-        let fault = |e: &dyn std::fmt::Debug| store_fault("event-store-unavailable", e);
-        let clone = match fgos_event_store::clone::open(dir) {
+        let fault = |e: &dyn std::fmt::Debug| store_fault("store-open-failed", e);
+        let clone = match fgos_store::clone::open(dir) {
             Ok(Some(clone)) => clone,
             Ok(None) => return Ok(None),
             Err(failure) => {
@@ -125,7 +125,7 @@ impl StoreLogDoor {
             }
         };
         let stream = StreamId::parse(stream).map_err(|e| fault(&e))?;
-        let fgos_event_store::clone::EventStoreClone {
+        let fgos_store::clone::StoreClone {
             driver,
             repo,
             layout,
@@ -148,9 +148,7 @@ impl StoreLogDoor {
 impl StoreLog {
     /// Every envelope of this stream the clone holds, in the store's order, and this store's own
     /// origin id (empty while the clone has no store yet).
-    pub fn envelopes(
-        &self,
-    ) -> Result<(Vec<fgos_event_store::envelope::Envelope>, String), Refusal> {
+    pub fn envelopes(&self) -> Result<(Vec<fgos_store::envelope::Envelope>, String), Refusal> {
         let (result, origin) = self.read_stream()?;
         let stream = self.stream.as_str();
         Ok((
@@ -163,12 +161,12 @@ impl StoreLog {
         ))
     }
 
-    /// The write admission every writer of the Event Store passes before it appends: a clone whose
+    /// The write admission every writer of the Store passes before it appends: a clone whose
     /// pinned legacy ref or fetch mapping is missing is refused.
     fn admit_write(&self) -> Result<(), Refusal> {
         let remote = events_remote(&self.dir)?;
         write_readiness(&self.driver, &self.repo, &remote).map_err(|e| Refusal {
-            reason: "event-store-write-refused",
+            reason: "store-write-refused",
             detail: e.to_string(),
             candidates: Vec::new(),
         })
@@ -196,10 +194,8 @@ impl StoreLog {
 
     /// The stream as the store orders it, and this store's own origin id: empty while the clone has
     /// no store yet, as the store's own status reads it, so only other machines' entries are read.
-    pub(super) fn read_stream(
-        &self,
-    ) -> Result<(fgos_event_store::read::ReadResult, String), Refusal> {
-        let fault = |e: &dyn std::fmt::Debug| store_fault("event-store-read-failed", e);
+    pub(super) fn read_stream(&self) -> Result<(fgos_store::read::ReadResult, String), Refusal> {
+        let fault = |e: &dyn std::fmt::Debug| store_fault("store-read-failed", e);
         let origin = match std::fs::symlink_metadata(self.layout.store()) {
             Ok(_) => {
                 StoreIdentity::open(&self.layout, &self.machine)
@@ -228,7 +224,7 @@ impl StoreLog {
         .map_err(|e| fault(&e))?;
         if !result.deferred.is_empty() || !result.missing.is_empty() {
             return Err(store_fault(
-                "event-store-incomplete-history",
+                "store-incomplete-history",
                 "run `fgos events sync` and retry",
             ));
         }
@@ -266,8 +262,8 @@ impl EntryLog for StoreLog {
         )
         .map(|_| ())
         .map_err(|e: StoreError| match e.code {
-            ErrorCode::EventStoreLockTimeout => store_fault("event-store-lock-timeout", e),
-            _ => store_fault("event-store-append-failed", e),
+            ErrorCode::StoreLockTimeout => store_fault("store-lock-timeout", e),
+            _ => store_fault("store-append-failed", e),
         })
     }
 
@@ -283,7 +279,7 @@ impl EntryLog for StoreLog {
             })
             .collect();
         let fetched_at = sync_status(&self.layout)
-            .map_err(|e| store_fault("event-store-read-failed", e))?
+            .map_err(|e| store_fault("store-read-failed", e))?
             .last_fetch
             .filter(|fetch| fetch.error.is_none())
             .map(|fetch| iso_utc(fetch.time, 0));

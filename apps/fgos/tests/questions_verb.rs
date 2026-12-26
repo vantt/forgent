@@ -438,11 +438,11 @@ fn a_question_is_asked_and_shown_through_the_binary_and_answered_and_acknowledge
 
 /// Seals the question stream of the scene's project, so a read after it has certified history to checkpoint.
 fn seal_questions(scene: &Scene) {
-    use fgos_event_store::{
+    use fgos_git::{GitDriver, ResolveRepo};
+    use fgos_store::{
         layout::{Layout, StreamId},
         seal::{seal_checkpointed, SealRequest},
     };
-    use fgos_git::{GitDriver, ResolveRepo};
     let driver = GitDriver::new(&scene.root.join("state")).unwrap();
     let repo = match driver
         .resolve_repo(&scene.project(), &scene.project())
@@ -464,7 +464,7 @@ fn seal_questions(scene: &Scene) {
             hot_lock_depth: 0,
             opportunistic: false,
         },
-        &fgos_event_store::fsio::OsFileSystem,
+        &fgos_store::fsio::OsFileSystem,
         None,
     )
     .unwrap();
@@ -475,7 +475,7 @@ fn a_read_after_a_checkpoint_folds_only_the_events_after_it() {
     // A read that walks the sealed history from zero replaces the checkpoint file, one that continues from it
     // leaves the file as it is; so a file that survives later reads (the inode is unchanged) proves they
     // folded only the events after the checkpoint. The store's own rules for what a checkpoint may continue
-    // from are owned by the event-store crate; this proves the questions verbs use it.
+    // from are owned by the store crate; this proves the questions verbs use it.
     let scene = Scene::new("checkpointed");
     let first = scene.ask();
     // A read writes a checkpoint only for history the store has sealed; local-only entries are re-read cheaply.
@@ -512,12 +512,12 @@ fn list_and_show_print_a_defaulted_question_with_state_defaulted_the_default_tak
         eprintln!("skip: list_and_show_print_a_defaulted_question_with_state_defaulted_the_default_taken_and_answer_still_accepted: running under the fgOS gate");
         return;
     }
-    use fgos_event_store::{
+    use fgos_git::{GitDriver, ResolveRepo};
+    use fgos_store::{
         append::{append, AppendRequest, EventInput},
         layout::{Layout, StreamId},
         registry::Registry,
     };
-    use fgos_git::{GitDriver, ResolveRepo};
 
     let scene = Scene::new("defaulted-display");
     let id = scene.ask();

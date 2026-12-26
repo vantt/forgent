@@ -2,15 +2,15 @@
 //! scheduler's `mailbox-sync` job: it seals the clone's open streams and pushes
 //! them and ends with status 0 whatever it was pointed at, silent unless the
 //! call is malformed or something failed. The hook's schedule is proved with
-//! the hook; the Event Store's own sync is proved by the store.
+//! the hook; the Store's own sync is proved by the store.
 #![cfg(unix)]
 
-use fgos_event_store::{
+use fgos_git::{GitDriver, ResolveRepo};
+use fgos_store::{
     append::{append, AppendRequest, EventInput},
     layout::{Layout, StreamId},
     registry::Registry,
 };
-use fgos_git::{GitDriver, ResolveRepo};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};

@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
-//! The event queue over real clones: one Event Store per clone, peers joined through a bare remote.
-use fgos_event_store::layout::Layout;
+//! The event queue over real clones: one Store per clone, peers joined through a bare remote.
 use fgos_git::{GitDriver, ResolveRepo};
+use fgos_store::layout::Layout;
 use fgos_supervision::queue::event_id;
 use fgos_supervision::queue::{CheckGreen, Queue, Raised, RaisedEvent, COORDINATION_KINDS};
 use std::{
@@ -107,10 +107,10 @@ impl Clone {
         Queue::open(&self.layout, &self.machine, "queue-test").unwrap()
     }
     fn sync(&self) {
-        fgos_event_store::sync::sync(
+        fgos_store::sync::sync(
             &self.driver,
             &self.repo,
-            fgos_event_store::sync::SyncRequest {
+            fgos_store::sync::SyncRequest {
                 layout: &self.layout,
                 machine: &self.machine,
                 remote: "origin",

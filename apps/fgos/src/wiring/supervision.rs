@@ -6,7 +6,7 @@
 //!
 //! Ports that name an adapter in the plan run the host's own verbs (`metrics query --def`, `questions`,
 //! `session start`, `mailbox send`) as child processes of this binary, so each verb keeps one door; the rest are
-//! in-process reads of the owner (Identity directory, Git door, Event Store, the question store).
+//! in-process reads of the owner (Identity directory, Git door, Store, the question store).
 
 use super::agents::PayloadRoot;
 use crate::routing::Call;
@@ -3696,11 +3696,11 @@ fn keep_silent_sessions(rows: Vec<watcher::Row>, now: i64, silent_sec: i64) -> V
 }
 
 pub(super) fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
-    let clone = fgos_event_store::clone::open(root)
+    let clone = fgos_store::clone::open(root)
         .map_err(|f| refused(f.reason, f.detail))?
         .ok_or_else(|| {
             refused(
-                "event-store-no-repository",
+                "store-no-repository",
                 "there is no repository to hold the queue",
             )
         })?;
@@ -4147,7 +4147,7 @@ pub fn watcher_enabled(root: &Path) -> bool {
 
 /// How many events the watcher raised are still unhandled; `None` when the project has no repository to hold a queue.
 pub fn unhandled_count(root: &Path) -> Result<Option<usize>, String> {
-    let Some(clone) = fgos_event_store::clone::open(root).map_err(|f| f.detail)? else {
+    let Some(clone) = fgos_store::clone::open(root).map_err(|f| f.detail)? else {
         return Ok(None);
     };
     let queue = Queue::open(&clone.layout, &clone.machine, &writer())
@@ -4470,10 +4470,10 @@ struct KeeperHistorySnapshot {
 }
 impl KeeperHistory {
     fn snapshot(&self) -> Result<KeeperHistorySnapshot, String> {
-        use fgos_event_store::layout::StreamId;
-        let clone = fgos_event_store::clone::open(&self.root)
+        use fgos_store::layout::StreamId;
+        let clone = fgos_store::clone::open(&self.root)
             .map_err(|e| e.detail)?
-            .ok_or("event-store-no-repository")?;
+            .ok_or("store-no-repository")?;
         let stream = StreamId::parse("project").map_err(|e| e.to_string())?;
         let result = clone.read_stream(&stream)?;
         if !result.skipped_mirrors.is_empty()
@@ -4528,11 +4528,11 @@ impl keeper::History for KeeperHistory {
         self.snapshot().map(|s| s.decisions)
     }
     fn record(&self, decision: &keeper::Decision) -> Result<(), String> {
-        use fgos_event_store::clone::AppendFault;
-        use fgos_event_store::{append::EventInput, layout::StreamId};
-        let clone = fgos_event_store::clone::open(&self.root)
+        use fgos_store::clone::AppendFault;
+        use fgos_store::{append::EventInput, layout::StreamId};
+        let clone = fgos_store::clone::open(&self.root)
             .map_err(|e| e.detail)?
-            .ok_or("event-store-no-repository")?;
+            .ok_or("store-no-repository")?;
         let stream = StreamId::parse("project").map_err(|e| e.to_string())?;
         clone
             .append_after_read(&stream, &writer(), 8, || {
@@ -6343,7 +6343,7 @@ pub(super) fn run_tick(
     lock: &dyn watcher::TickLock,
 ) -> Result<watcher::TickReport, CategorisedRefusal> {
     // The sealed history of one tip is immutable, so each is walked once however many steps read the store.
-    let _walks = fgos_event_store::walk::WalkMemo::begin();
+    let _walks = fgos_store::walk::WalkMemo::begin();
     let queue = open_queue(root)?;
     let fetch = FetchTrunk {
         root: root.to_path_buf(),
@@ -6516,7 +6516,7 @@ fn run_keep(
     payload_root: PayloadRoot,
     events_only: bool,
 ) -> Result<keep::Report, CategorisedRefusal> {
-    let _walks = fgos_event_store::walk::WalkMemo::begin();
+    let _walks = fgos_store::walk::WalkMemo::begin();
     let queue = open_queue(root)?;
     let lock = RepoLock {
         root: root.to_path_buf(),

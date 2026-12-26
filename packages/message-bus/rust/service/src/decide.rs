@@ -41,7 +41,7 @@ pub struct Project {
     pub env: BTreeMap<String, String>,
 }
 
-/// A usable peer and the projects in whose event store its bridge record was found.
+/// A usable peer and the projects in whose store its bridge record was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Peer {
     pub machine: String,

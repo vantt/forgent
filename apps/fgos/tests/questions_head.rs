@@ -948,8 +948,7 @@ fn socket_request(socket: &Path, frame: &Value) -> Value {
 }
 
 #[test]
-fn an_answer_sent_while_the_event_store_lock_is_held_waits_on_a_ticket_and_is_recorded_once_it_is_free(
-) {
+fn an_answer_sent_while_the_store_lock_is_held_waits_on_a_ticket_and_is_recorded_once_it_is_free() {
     use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: running under the fgOS gate");
@@ -1017,12 +1016,12 @@ fn an_answer_sent_while_the_event_store_lock_is_held_waits_on_a_ticket_and_is_re
 
 #[test]
 fn a_head_can_ack_a_defaulted_question_through_its_socket() {
-    use fgos_event_store::{
+    use fgos_git::{GitDriver, ResolveRepo};
+    use fgos_store::{
         append::{append, AppendRequest, EventInput},
         layout::{Layout, StreamId},
         registry::Registry,
     };
-    use fgos_git::{GitDriver, ResolveRepo};
 
     let scene = Scene::new("ack-defaulted");
     let shaper = scene.head("head:shaper-bob", "shaper");

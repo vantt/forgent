@@ -118,7 +118,7 @@ fn scan(common: &Path, repeats: usize) {
 
 /// The event-seal resource exactly as the addon's `GitPublication` resolves it.
 fn seal(repo: &RepoHandle) -> (Handle, PathBuf) {
-    let layout = fgos_event_store::layout::Layout::from_common_dir(Some(repo.common_dir()))
+    let layout = fgos_store::layout::Layout::from_common_dir(Some(repo.common_dir()))
         .unwrap_or_else(|e| die(e));
     let resource = Resource::new("event-seal", layout.seal_lock());
     match acquire(&resource, Mode::Ex, Wait::Ms(5000), DEFAULT_KILL_WAIT_MS) {

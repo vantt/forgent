@@ -1,12 +1,12 @@
-//! The Event Store behind the decision log: the adapter of the `DecisionLog` port for the `project` stream of the
+//! The Store behind the decision log: the adapter of the `DecisionLog` port for the `project` stream of the
 //! clone a verb runs in. Event types `choice.answered` and `choice.settled` are registered by the consumer
 //! `choice` (`packages/choice/contracts/event-streams.v1.json`); the store's own append (which masks declared
 //! secrets) is the only writer.
 use fgos_choice::{AnsweredRecord, DecisionLog, LogError};
-use fgos_event_store::append::EventInput;
-use fgos_event_store::clone::{open, EventStoreClone};
-use fgos_event_store::errors::ErrorCode;
-use fgos_event_store::layout::StreamId;
+use fgos_store::append::EventInput;
+use fgos_store::clone::{open, StoreClone};
+use fgos_store::errors::ErrorCode;
+use fgos_store::layout::StreamId;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -16,7 +16,7 @@ const STREAM: &str = "project";
 const ATTEMPTS: usize = 8;
 
 pub struct EventLog {
-    clone: EventStoreClone,
+    clone: StoreClone,
     stream: StreamId,
     writer: String,
 }
@@ -39,7 +39,7 @@ impl EventLog {
     pub fn open(dir: &Path, writer: &str) -> Result<EventLog, LogError> {
         let clone = open(dir)
             .map_err(|e| fault(e.detail))?
-            .ok_or_else(|| LogError("event-store-no-repository".into()))?;
+            .ok_or_else(|| LogError("store-no-repository".into()))?;
         Ok(EventLog {
             clone,
             stream: StreamId::parse(STREAM).map_err(fault)?,
@@ -52,7 +52,7 @@ impl EventLog {
         &self,
         event_type: &str,
         payload: &Value,
-        check: impl Fn(&fgos_event_store::read::ReadResult) -> Result<(), LogError>,
+        check: impl Fn(&fgos_store::read::ReadResult) -> Result<(), LogError>,
     ) -> Result<String, LogError> {
         for _ in 0..ATTEMPTS {
             let read = self.clone.read_stream(&self.stream).map_err(fault)?;
@@ -89,7 +89,7 @@ impl DecisionLog for EventLog {
         pick: &str,
         by: &str,
     ) -> Result<(), LogError> {
-        let known = |read: &fgos_event_store::read::ReadResult| {
+        let known = |read: &fgos_store::read::ReadResult| {
             let found = read.sequence.iter().any(|e| {
                 e.event_type == ANSWERED
                     && format!("{}:{}", e.origin, e.seq) == decision_id

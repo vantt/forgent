@@ -15,11 +15,11 @@ fgos-human-gate = { path = "../../packages/human-gate/rust" }
 fgos-observe = { path = "../../packages/observe/rust" }
 fgos-convention = { path = "../../packages/convention/rust" }
 fgos-identity = { path = "../../packages/identity/rust" }
-# `fgos choose`: the use case and its two adapters (the model and the Event Store log).
+# `fgos choose`: the use case and its two adapters (the model and the Store log).
 fgos-choice = { path = "../../packages/choice/rust" }
 fgos-choice-clef = { path = "../../packages/choice/clef" }
 fgos-choice-event-log = { path = "../../packages/choice/event-log" }
-fgos-event-store = { path = "../../packages/event-store/rust" }
+fgos-store = { path = "../../packages/store/rust/store" }
 fgos-canonical-json = { path = "../../packages/canonical-json/rust" }
 fgos-git = { path = "../../packages/git/rust" }
 fgos-checkout = { path = "../../packages/execution/checkout" }

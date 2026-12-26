@@ -7,7 +7,7 @@ autotests = false
 
 [dependencies]
 fgos-choice = { path = "../rust" }
-fgos-event-store = { path = "../../event-store/rust" }
+fgos-store = { path = "../../store/rust/store" }
 fgos-identity = { path = "../../identity/rust", default-features = false }
 serde_json = { workspace = true }
 

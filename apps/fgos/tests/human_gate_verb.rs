@@ -1,4 +1,4 @@
-//! `fgos gate` as a process over a real Event Store in a temporary repository: `ask` prints the `fgos questions answer`
+//! `fgos gate` as a process over a real Store in a temporary repository: `ask` prints the `fgos questions answer`
 //! command that approves it, then `show --pending`; that answer from under an agent CLI refuses `answer-not-owner` and
 //! writes nothing; from a plain process it grants and `require` passes; `risk` reads the project's `riskPaths` classes. The rules are owned by the crate's tests
 //! (`packages/human-gate/rust/tests/`); this file proves the binary wires them. Callers are real processes: the

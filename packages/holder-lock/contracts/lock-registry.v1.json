@@ -334,7 +334,7 @@
       "scope": "repo",
       "rank": 58,
       "v3Path": "<eventOpenRoot>/locks/event-seal.lock",
-      "owner": "event-store"
+      "owner": "store"
     },
     {
       "name": "event-append",
@@ -342,7 +342,7 @@
       "scope": "repo",
       "rank": 70,
       "v3Path": "<eventOpenRoot>/locks/event-append.lock",
-      "owner": "event-store"
+      "owner": "store"
     },
     {
       "name": "repo-config",

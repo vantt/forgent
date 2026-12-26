@@ -26,7 +26,6 @@ pub mod detect;
 pub mod docs;
 pub mod doctor;
 pub mod error;
-pub mod event_store;
 pub mod files;
 pub mod grammar;
 pub mod inspect;
@@ -46,6 +45,7 @@ pub mod secrets_seam;
 pub mod session;
 pub mod snapshot;
 pub mod standard;
+pub mod store;
 pub mod validate;
 pub mod write;
 

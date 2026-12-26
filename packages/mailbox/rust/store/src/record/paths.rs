@@ -90,7 +90,7 @@ impl Paths {
 
     /// The stamp the sync child leaves when it starts: the remote's name as the content and the
     /// time as the file's modification time. The hook starts the next child by its age, so a
-    /// plain Event Store sync, which never takes mail, cannot hold the child back.
+    /// plain Store sync, which never takes mail, cannot hold the child back.
     pub fn take_stamp(&self) -> PathBuf {
         self.mailbox_dir().join(TAKE_STAMP_FILE)
     }

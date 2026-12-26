@@ -5,7 +5,7 @@
 //! the event and appends it only when the fold accepts it. The verbs that only read the registry (`knowledge
 //! status`, `docs-index`, `decision-index`) are in `knowledge_views`.
 //!
-//! This module is the event-store side of that writer: [`ProjectLog`] reads the `project` stream (legacy history,
+//! This module is the store side of that writer: [`ProjectLog`] reads the `project` stream (legacy history,
 //! then the store's sequence) and appends after the cover it read, so a writer that moved the stream in between
 //! makes the append stale and the whole write is judged again. A capture handoff names an admission request item:
 //! a backlog row of the work-item record, or a work item added on the same stream before rows replaced them.
@@ -15,9 +15,6 @@ use fgos_documentation::knowledge::resolve::{resolve_doc_path, Resolved};
 use fgos_documentation::knowledge::view::{Doc, Lifecycle, View};
 use fgos_documentation::knowledge::writer::{write, KnowledgeLog, LogFailure, WriteError, Written};
 use fgos_documentation::knowledge::{EventKind, KnowledgeEvent, RequestItems, STREAM};
-use fgos_event_store::append::EventInput;
-use fgos_event_store::errors::ErrorCode;
-use fgos_event_store::layout::StreamId;
 use fgos_git::{Inspect, PathValue};
 use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
 use fgos_host_runtime::{
@@ -25,6 +22,9 @@ use fgos_host_runtime::{
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
     ProviderOutcome, VerbAnswer,
 };
+use fgos_store::append::EventInput;
+use fgos_store::errors::ErrorCode;
+use fgos_store::layout::StreamId;
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
@@ -34,7 +34,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use fgos_event_store::clone::{self as event_store_clone, EventStoreClone};
+use fgos_store::clone::{self as store_clone, StoreClone};
 
 /// The verbs that record a registry event.
 pub const OPERATION_ID: &str = "knowledge.write";
@@ -232,7 +232,7 @@ fn opt(arg: Option<Arg>) -> Option<Value> {
 /// items added so far; the append after it is refused as stale when the stream moved. The backlog rows are read
 /// from the work-item record once, the first time a handoff names an id the stream did not add.
 struct ProjectLog<'a> {
-    clone: &'a EventStoreClone,
+    clone: &'a StoreClone,
     root: &'a Path,
     rows: OnceCell<Result<BTreeSet<String>, String>>,
     stream: StreamId,
@@ -255,7 +255,7 @@ impl KnowledgeLog for ProjectLog<'_> {
         let read = self
             .clone
             .read_stream(&self.stream)
-            .map_err(|e| log_failure("event-store-unavailable", e))?;
+            .map_err(|e| log_failure("store-open-failed", e))?;
         let of = |event: &Value| KnowledgeEvent {
             event_type: event["type"].as_str().unwrap_or_default().to_owned(),
             payload: event.get("payload").cloned().unwrap_or(Value::Null),
@@ -288,16 +288,13 @@ impl KnowledgeLog for ProjectLog<'_> {
             .append_after(&self.stream, &self.writer, &self.cover.borrow(), input)
             .map_err(|e| match e.code {
                 ErrorCode::StaleCursor => log_failure(STALE, e.detail),
-                _ => log_failure("event-store-append-failed", e.to_string()),
+                _ => log_failure("store-append-failed", e.to_string()),
             })?;
-        let stored = appended.events.into_iter().next().ok_or_else(|| {
-            log_failure(
-                "event-store-append-failed",
-                "the store acknowledged no event",
-            )
-        })?;
-        serde_json::to_value(stored)
-            .map_err(|e| log_failure("event-store-append-failed", e.to_string()))
+        let stored =
+            appended.events.into_iter().next().ok_or_else(|| {
+                log_failure("store-append-failed", "the store acknowledged no event")
+            })?;
+        serde_json::to_value(stored).map_err(|e| log_failure("store-append-failed", e.to_string()))
     }
 }
 
@@ -330,17 +327,17 @@ impl ProjectLog<'_> {
 
 /// The registry of the project at `root`: its clone's store, opened once per call.
 pub(super) struct Registry {
-    clone: EventStoreClone,
+    clone: StoreClone,
     root: PathBuf,
 }
 
 impl Registry {
     pub(super) fn open(root: &Path) -> Result<Self, CategorisedRefusal> {
-        let clone = event_store_clone::open(root)
+        let clone = store_clone::open(root)
             .map_err(|f| CategorisedRefusal::unexpected(format!("{}: {}", f.reason, f.detail)))?
             .ok_or_else(|| {
                 validation(format!(
-                    "{} is not in a repository: the knowledge registry has no event store",
+                    "{} is not in a repository: the knowledge registry has no store",
                     root.display()
                 ))
             })?;
@@ -364,7 +361,7 @@ impl Registry {
     }
 
     /// The clone whose store the registry is read from.
-    pub(super) fn store(&self) -> &EventStoreClone {
+    pub(super) fn store(&self) -> &StoreClone {
         &self.clone
     }
 
@@ -408,7 +405,7 @@ impl Registry {
             }
         }
         Err(CategorisedRefusal::unexpected(
-            "the knowledge registry could not be written: the event store kept moving",
+            "the knowledge registry could not be written: the store kept moving",
         ))
     }
 }
@@ -424,7 +421,7 @@ fn unfoldable(message: &str, index: usize) -> CategorisedRefusal {
 }
 
 /// Whether `relative` is committed at the `HEAD` of the clone; any failure answers no.
-pub(super) fn exists_at_head(clone: &EventStoreClone, relative: &str) -> bool {
+pub(super) fn exists_at_head(clone: &StoreClone, relative: &str) -> bool {
     let Ok(Some(head)) = clone.driver.resolve_commit_ref(&clone.repo, "HEAD") else {
         return false;
     };
