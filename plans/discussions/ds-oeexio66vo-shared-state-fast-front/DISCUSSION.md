@@ -11,7 +11,7 @@ discussion: open
 
 ## Hand-off
 
-- **Outcome:** đọc và ghi một việc, và xem danh sách việc sẵn sàng, trả lời nhanh với người gọi; sổ sự kiện trong git vẫn là sự thật; điều đã trả lời "xong"
+- **Outcome:** đọc và ghi một việc, và xem danh sách việc sẵn sàng, trả lời nhanh với người gọi; hai máy thấy sự kiện của nhau trong vài giây; sổ sự kiện trong git vẫn là sự thật; điều đã trả lời "xong"
   không mất, kể cả khi hai máy cùng sửa.
 - **Constraints:** luật L3 giữ nguyên (sự thật là sổ sự kiện, mọi bản lưu đều dựng lại được); không thêm thành phần hay cơ sở dữ liệu mới; giành quyền giữ việc
   vẫn chờ origin.
@@ -23,7 +23,7 @@ discussion: open
 ## 1. Trạng thái hiện tại
 
 Vòng 8 (2026-12-26): tìm ra chỗ chậm lớn nhất của `query ready`: mỗi lần gọi đọc lại toàn bộ lịch sử hàng đợi giám sát, 44.827 sự kiện, trong khi chỉ 9 mục còn mở.
-Việc này sửa lại một kết luận sai của vòng 7 (§3, "Chỗ chậm lớn nhất"). Thiết kế đã viết đủ ở §6, chờ owner duyệt.
+Việc này sửa lại một kết luận sai của vòng 7 (§3, "Chỗ chậm lớn nhất"). Vòng 11 thêm phần 5: sự kiện sang máy kia qua `message-bus`. Thiết kế ở §6, chờ owner duyệt.
 SQLite: vẫn chưa cần. Sổ giành việc: ngoài phạm vi.
 
 ## 2. Mục tiêu & đề bài
@@ -240,6 +240,8 @@ lần đổi.
 - 2026-12-26 (vòng 10) — Owner: "giám sát vào git làm gì?" Shaper tra: hàng đợi đặt trên luồng `project` từ 2026-11-18 (`374e18eb34`), lúc mọi máy dùng chung một hàng đợi; từ 2026-12-21
   (`2ead2b2773`) mỗi máy chỉ thấy và xử lý mục của mình. Trên bản lưu, 494 trên 17.258 mục (khoảng 3%) được xử lý ở máy khác máy đã báo. Còn cần qua máy: mục về việc máy khác đang giữ, tránh báo
   trùng, kết quả kiểm xanh dùng lại (30 lần). Đề xuất, chưa chốt: mặc định giữ tại máy, chỉ gửi qua git phần máy khác cần; làm ở `p-7ixrgeamjh`. Không thay §6 phần 1.
+- 2026-12-26 (vòng 11) — Owner: "sổ điều phối thực chất phải thông 2 máy, chúng ta có fgosd thì dữ liệu có thể chạy nhanh." Shaper kiểm: `fgosd` và `message-bus` đang chạy trên fg-server2; cầu
+  hiện chỉ có ba kênh (thư, tin báo, tình trạng máy), chưa chở sự kiện. Rút đề xuất "giữ tại máy" của vòng 10; thêm phần 5 vào §6.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -282,6 +284,11 @@ chỉ thấy việc còn người giữ, không bao giờ thấy hai người gi
 Luật mới tính lại cả lịch sử cũ, nên trạng thái của vài việc cũ có thể đổi. Kế hoạch phải liệt kê trước những việc đổi (đã biết: `p-2gepw5ndww` và kế hoạch `261225-1225`) và đưa danh sách vào
 báo cáo; việc đã đóng không được tự mở lại. Hai máy phải lên cùng bản trước khi luật có hiệu lực, vì hai luật khác nhau cho hai kết quả khác nhau.
 
+**5. Sự kiện sang máy kia trong vài giây.** Sổ điều phối là của chung hai máy. Sau khi ghi chắc xuống đĩa và trả lời người gọi, máy gửi luôn một bản sao sự kiện qua đường nối trực tiếp
+(`message-bus`, do `fgosd` giữ sống) trên một kênh mới. Máy nhận kiểm như sự kiện tới từ git, giữ tạm trong sổ của mình và dùng ngay; khi bản git tới thì nhận ra cùng một sự kiện qua mã băm.
+Git vẫn chở bản gốc theo nhịp nền: cầu đứt, máy tắt hay tin rơi thì không mất gì, chỉ chậm về nhịp git như hôm nay. Người ghi không bao giờ chờ cầu. Sự kiện tới sớm mà thiếu sự kiện đứng
+trước thì để chờ, không áp dụng. Hai máy thấy nhau sớm nên cũng ít sửa trùng hơn, nhưng luật ở phần 4 vẫn cần. Phụ thuộc: `p-67622caw26` (lần thử thật đầu tiên, thư gửi qua cầu chưa được trả lời).
+
 **"Không mất" nghĩa là gì.** Khi lệnh trả lời "xong", dữ liệu đã nằm chắc trên đĩa máy này: tiến trình chết hay máy mất điện vẫn còn. Nếu **ổ đĩa hỏng** trước lần đẩy kế tiếp lên origin (thường
 khoảng một phút, lâu nhất đã thấy trong mẫu là 16 phút) thì phần chưa đẩy mất. Đây là mức hiện nay, giữ nguyên.
 
@@ -296,6 +303,8 @@ khoảng một phút, lâu nhất đã thấy trong mẫu là 16 phút) thì ph�
 7. [core] Hai máy cùng sửa cho đúng bảng ở phần 4; hai vụ mất thật được chạy lại và không còn mất lặng lẽ.
 8. [core] Giết tiến trình ngay sau khi trả lời "xong": dữ liệu còn, và việc trả quyền dở dang được làm nốt.
 9. [core][live-proof: supervisor] Sau 24 giờ dùng thật trên bản phát hành: đo lại tiêu chí 1, 2 và 3, ghi số.
+10. [core] Cầu tắt, đứt giữa chừng, gửi trùng hoặc sai thứ tự: trạng thái cuối của hai máy giống hệt khi chỉ dùng git.
+11. [core][live-proof: supervisor] Hai máy cùng bật: sự kiện ghi ở máy này đọc được ở máy kia trong 5 giây, p95 (nay theo nhịp git, thường khoảng một phút trở lên).
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
@@ -313,3 +322,6 @@ Phần 3 của §6. Gồm `p-7a5iu2ferg`. Rủi ro cao: thứ tự khoá, chết
 
 ### Luật gộp hai máy {#task-merge-rule}
 Phần 4 của §6. Độc lập với ba phần tốc độ, làm song song được. Rủi ro cao: đổi cách đọc lịch sử. Lệnh kiểm nháp: `cargo test -p fgos-work-item`.
+
+### Sự kiện qua đường nối trực tiếp {#task-events-over-bridge}
+Phần 5 của §6. Thành phần: `event-store` (nhận, kiểm, giữ tạm), `message-bus` (một kênh mới). Độc lập với các phần tốc độ tại máy; chờ `p-67622caw26` để chứng minh thật.
