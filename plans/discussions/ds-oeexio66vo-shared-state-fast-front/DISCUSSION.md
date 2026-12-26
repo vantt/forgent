@@ -322,6 +322,7 @@ lần đổi.
   tách phần không thuộc kho ra khỏi thiết kế, viết lại §6 và §7.
 - 2026-12-26 (vòng 18) — Owner: "thảo luận này cũng ghi nhận và phát hiện nếu event-store trong code hiện tại mà mix reponsisbilities giữa kho và việc khác ontop thì cũng ghi nhận để tách và làm
   luôn." Shaper soát code hai chiều, ghi chín chỗ ở §3, "Chỗ code đang trộn", và đưa việc tách vào §6, §7.
+- 2026-12-26 (vòng 19) — Owner hỏi thời hạn 30 ngày nghĩa là gì, rồi: "đồng ý 30 ngày". Ghi vào §6 phần 6.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -353,7 +354,7 @@ flowchart TB
 **2. Trạng thái giữ sẵn.** Component đưa luật tính; kho giữ kết quả, cho biết phần mới, và dựng lại khi kết quả không còn khớp. File hay SQLite: chọn sau khi đo.
 **3. Đồng bộ và bắt kịp**, và **4. Nhịp git:** ở §3, "Bắt kịp giữa các máy và nhịp git".
 **5. Không giữ khoá của kho trong lúc chờ mạng hay git.**
-**6. Dọn.** Sổ không lên git: xoá phần quá hạn sau khi trạng thái đã giữ đủ để máy mới bắt kịp. Sổ lên git: không xoá.
+**6. Dọn.** Sổ không lên git: phần đã xong xoá sau 30 ngày (mặc định, đổi được cho từng sổ; owner đồng ý vòng 19); phần còn mở không bao giờ xoá. Component cho biết mục nào đã xong. Chỉ xoá sau khi trạng thái đã giữ đủ để máy mới bắt kịp. Sổ lên git: không xoá.
 
 **7. Tách phần đang trộn.** Chín chỗ X1-X6, Y1-Y3 ở §3, "Chỗ code đang trộn", nằm trong việc này. Mỗi chỗ chuyển mọi người gọi và xoá đường cũ trong cùng đợt. Dữ liệu cũ vẫn đọc được.
 
