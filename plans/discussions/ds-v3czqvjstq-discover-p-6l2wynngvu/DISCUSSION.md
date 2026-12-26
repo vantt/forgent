@@ -42,7 +42,7 @@ discussion: open
   - The statuses are views of one ledger, never three lists. Each decision of the allocator reads the whole of it (all
     items, edges, every machine's load, the owner's places) and covers assign, move, pause and resume together. The allocator writes
     what should happen; the machine carries it out and writes what did happen.
-  - One entry is one phase of one item (for the execute phase, one plan), with one machine and one result. The board groups entries by item. A
+  - One entry is one run of one declared workflow for one item (when an item has several plans, one per plan), with one machine and one result. The board groups entries by item. A
     phase taken over by another machine closes its entry as `failed` (machine lost) and opens a new one. A phase has at most one entry that is `next`, `running` or `paused`.
     Edges join items, not entries, so they outlive a phase.
   - The ledger holds the edges between its items: A waits for B until a named condition that a machine can check (B's result is on
@@ -121,10 +121,9 @@ discussion: open
     further shaping; the item waits on the board with the reason "waits for the owner's place". The allocator counts, read-only,
     the projects listed with `fgosd` on its own machine, and the board names the projects it counted. A free place goes to the
     waiting project that holds the fewest places, then to the one that waited longest (the rule of the machine's seat pool).
-  - AC25 `[core]` Discovery runs only a limited number ahead of shaping: an item's discovery is held while M discussions that need
-    a person and have no shaper yet stand ahead of it in the order. The first item of the order is never held by this. A held
-    item uses none of its discovery rounds and raises no question. M is counted in each project's own order. N and M are config
-    values; both default to 3.
+  - AC25 `[core]` A phase whose result goes to a person is held while the queue in front of that person is full (AC28), so discovery runs only a
+    limited number ahead of shaping. The first item of the value order is never held by this. A held item uses none of its rounds and
+    raises no question.
   - AC26 `[core]` Each project has its own allocator, seat, order and board. With two projects on the same machines, neither
     allocator writes anything into the other project, and the seat of each may be on a different machine. An assignment reserves
     no machine room: between projects the machine's seat pool decides who runs first, as today.
@@ -133,12 +132,16 @@ discussion: open
     slot and are never assigned again. They leave the view after a configured time (default 24 hours), but never while an edge still
     waits on the item. A wait on a `failed` item stays and is raised once. Why an entry waits is a separate field, never a status: another item, the owner, a heavy
     step, a time, room on the machine. An entry is `running` from the moment its claim is won. The status does not replace the item's own status in the work-item record.
-  - AC28 `[core]` Every phase has two limits in one table of the allocator: how many of it run at once, and how many finished items may stand in front
-    of the next phase. The allocator gives work to a phase only while both have room; otherwise the item waits, naming the limit. Limits of a
-    machine's resource count per machine; limits of the owner count over all projects. Plans waiting for the owner's approval are such a
-    queue (at most K, default 3): planning is held while it is full. The first item of the value order is never held by a queue limit. Among open
-    phases the value order decides; between items of equal value the one nearer its end goes first. Limits that exist today keep their keys and
-    defaults, and the board shows each phase's running count, queue and limits, and which one holds the flow.
+  - AC28 `[core]` Limits belong to the resource a phase uses, never to a phase name. A machine: the seats and floors that exist today, per
+    machine. A person: at most 3 phases worked on together with the person at once, and at most 3 finished results waiting for the person,
+    both over all projects and domains. A queue in front of a machine phase: at most 5. The three numbers are config defaults; limits that
+    exist today (`maxDiscoveries`, `maxLeads`, `fastLaneLeads`) keep their keys. The allocator gives work to a phase only while its resource and
+    the queue after it have room; otherwise the item waits, naming the limit. Among open phases the value order decides; at equal value the
+    item nearer its end goes first. The board shows each phase's running count and queue, and which limit holds the flow.
+  - AC29 `[core]` The allocator, the ledger and the board hold no phase name of any domain. A phase is one workflow the item's domain declares
+    (`input`, `output`, `runner`), and the next one comes from the domain's route table. A workflow says in its declaration when it is worked on
+    together with a person; one that says nothing uses only the machine. A test domain with a chain of phases unlike coding's runs through
+    the allocator with no code change.
 - **Open points.** None blocks planning; the approval question names every point that waits for the owner. U6, U7 and U8 are answered by a stated default that the approval question names. Accepted
   limit of AC24: a project that is not on the allocator's machine is not counted, and two allocators that assign at the same
   moment can pass N by one each until their next count.
@@ -192,7 +195,10 @@ lập kế hoạch cũng dồn việc cho owner mà chưa có ngưỡng (F37). T
 
 Vòng 26 (2026-12-26). Owner: ngưỡng từng chặng đúng ý.
 
-Còn chờ owner: một câu duyệt cả thiết kế (Q11), gồm D13, D14, D15, U1, U4, U6, U7, U8, U10 đến U13.
+Vòng 27 (2026-12-26). Owner: fgOS không gắn với domain nào nên các chặng của một việc rất đa dạng. Thiết kế đang viết cứng bốn chặng của coding. Sửa: chặng là
+workflow do domain khai; ngưỡng gắn với tài nguyên (máy, người), không gắn với tên chặng (AC25, AC28, AC29, U14). `q-rvw5hjo2ou` (Q11) đã rút.
+
+Còn chờ owner: xem U14, rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10 đến U14.
 
 ## 2. Mục tiêu & đề bài
 
@@ -239,6 +245,9 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | U13 | Đặt ngưỡng và chia tải trên từng chặng thế nào | đề xuất: mỗi chặng hai ngưỡng, số đang chạy và số chờ trước chặng sau; hàng sau đầy thì chặng trước dừng. Owner xác nhận ở vòng 26; chờ duyệt cùng cả thiết kế (Q11) | AC28; F37, F38 |
 | F37 | Owner nghẽn ở hai chỗ, không chỉ ở bàn thiết kế | đo 2026-12-26 10:10 UTC bằng `fgos questions` | 21 câu mở: 12 của thảo luận, 9 của kế hoạch, trong đó 7 câu duyệt kế hoạch |
 | F38 | Các ngưỡng đang có | đọc `core/config-standard/supervisor.yaml` | `maxDiscoveries` 2, `maxLeads` 4 (planner tính chung), `fastLaneLeads` 1; sàn bộ nhớ và ổ đĩa của máy; cổng kiểm tra cuối 1 (F18). Chưa có ngưỡng nào đếm hàng chờ owner |
+| U14 | Các chặng khác nhau theo domain thì bộ chia biết chặng và ngưỡng từ đâu | đề xuất: chặng đọc từ workflow domain khai; ngưỡng theo tài nguyên. Chờ duyệt | AC28, AC29; F39, F40 |
+| F39 | Chặng đã là dữ liệu của domain, không phải mã | đọc file, spec 2026-12-26 | mỗi workflow coding là một chặng, khai `input`, `output`, `runner`; bảng route `workflowFor` chọn chặng kế (`docs/platform/workflow/spec.md` 10.2). `maxDiscoveries` cũng đã đếm theo `input.stage`, không theo tên workflow |
+| F40 | Còn thiếu để dùng cho domain khác | đọc file 2026-12-26 | `marketing` và `council` chưa workflow nào khai `input`, `output`, `runner`, nên chưa tự nối chặng được. Chưa workflow nào khai "làm cùng người"; cổng người (`gate: kind: human`) và `waitingOn: person` thì đã có |
 | F33 | Các clone cùng project dùng chung mã project; các clone trên một máy dùng chung mã máy | đọc spec, code 2026-12-26 | `.fgos/project.json` được git theo dõi nên clone nào cũng đọc cùng mã; mã máy nằm ở mức user (`docs/platform/identity/spec.md`, `docs/platform/event-store/spec.md` 14). Cái phân biệt được hai clone là store id của kho sự kiện (`ds-64l3h22msc` D25) |
 | F34 | Claim, ghim và chỗ trống công bố chỉ ghi tới mức máy, không ghi clone nào | đọc code | `Claim` có `holder`, `host`, `epoch` (`packages/work-item/rust/src/model/item.rs:119`); `refs/fgos/presence/<machine-id>`. Claim thứ hai bị từ chối `held-claimed`, nên không chạy trùng; nhưng keeper của clone kia thấy "máy này đang giữ" mà nhánh và worktree nằm ở clone khác. Chưa chạy thử |
 | F35 | Máy không có clone của project thì không vào danh sách của bộ chia | đọc code, suy luận | presence nằm trên origin của từng project, nên chỉ máy có clone đang chạy mới công bố chỗ. Trên fg-server2 hôm nay thấy một clone của `forgent` trong `~/projects`; fg-server chưa xem |
@@ -468,11 +477,14 @@ chọn `Approve`.
 
 - 2026-12-26 Vòng 26. Owner, về ngưỡng từng chặng và hai con số 3: "đúng." Hỏi duyệt cả thiết kế (Q11).
 
+- 2026-12-26 Vòng 27. Owner: "nhưng project chúng ta là domain agnostic, vì vậy các chặn của từng work-item có thể rất đa dạng." Shaper tìm F39, F40; viết lại AC25,
+  AC28, §6, thêm AC29, U14; rút Q11.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
-chỉ lấy việc đứng đầu danh sách của mình. Một việc đi qua bốn bước: tìm hiểu, bàn thiết kế, lập kế hoạch, thực thi (gồm cả đóng);
-bước nào cũng theo cùng đường này.
+chỉ lấy việc đứng đầu danh sách của mình. Một việc đi qua các chặng mà domain của nó khai
+(coding: tìm hiểu, bàn thiết kế, lập kế hoạch, thực thi); chặng nào cũng theo cùng đường này.
 
 ```mermaid
 flowchart TD
@@ -513,7 +525,7 @@ flowchart TD
 - **`fgosd`.** Gõ nhịp cho keeper chạy. Không quyết định gì.
 - **Gateway sau này.** Nhận việc, ghi vào cửa work-item, trả mã việc ngay; đọc bảng để nói việc đang ở đâu. Hết chỗ thì việc xếp hàng, không
   bị từ chối. Muốn máy nhận ngay thay vì chờ nhịp kế tiếp thì cầu nối máy báo cho máy đó; đó là phần tăng tốc, không đổi luật.
-- **Khoá giữ chỗ.** Bước tìm hiểu giữ theo id của việc, vì chưa có thảo luận. Bàn thiết kế và lập kế hoạch giữ theo thảo luận,
+- **Khoá giữ chỗ.** Domain khác giữ theo id của việc. Với coding: bước tìm hiểu giữ theo id của việc, vì chưa có thảo luận. Bàn thiết kế và lập kế hoạch giữ theo thảo luận,
   thực thi giữ theo kế hoạch. Đó là các địa chỉ cửa claim đã nhận hôm nay.
 - **Kiểm lại sau khi giữ được.** Hai lần land cách nhau tới 16 phút (F1), nên chỉ giữ chỗ là chưa đủ: máy thứ hai có thể
   giữ được sau khi máy thứ nhất đã xong và nhả. Vì vậy phải đọc trunk trên origin sau khi giữ được.
@@ -552,17 +564,21 @@ do: lỗi, mất máy, bị huỷ. Dòng đã kết thúc ở lại 1 ngày đ�
 lịch sử sự kiện. Đây là trạng thái của một bước; việc đã xong hẳn hay chưa do work-item nói. Bước `failed` được làm lại bằng một dòng `next` mới, trong
 giới hạn số vòng đã có.
 
-**Ngưỡng từng chặng.** Đường đi là một dây chuyền; chặng hẹp nhất quyết tốc độ, làm nhanh hơn ở chặng trước chỉ chất thêm hàng. Vì vậy mỗi chặng có ngưỡng
-số đang chạy (theo thứ nó tốn: máy hay owner) và ngưỡng số đã xong đang chờ chặng sau. Hàng sau đầy thì chặng trước dừng.
+**Chặng là dữ liệu của domain.** Bộ chia không biết tên chặng nào. Một chặng là một workflow domain khai: nhận gì (`input`), để lại gì (`output`), ai chạy
+(`runner`); chặng kế lấy từ bảng route của domain. Việc nằm chờ trước một chặng là việc có kết quả khớp `input` của chặng đó. Domain có hai chặng hay mười
+chặng thì bộ chia vẫn vậy.
 
-| Chặng | Tốn gì | Đang chạy tối đa | Hàng chờ trước chặng sau |
-|---|---|---|---|
-| Tìm hiểu | máy | 2 (`maxDiscoveries`, có sẵn) | 3 việc chờ bàn (M) |
-| Bàn thiết kế | owner | 3, chung mọi project (N) | 5 thảo luận chờ lập kế hoạch (`ds-ss7bbd5ati` D1) |
-| Lập kế hoạch | máy | chung với thực thi (`maxLeads`, có sẵn) | 3 kế hoạch chờ owner duyệt, chung mọi project (K) |
-| Thực thi | máy | 4 (`maxLeads`, có sẵn), dưới sàn bộ nhớ và ổ đĩa | lượt ở cổng kiểm tra cuối: 1 mỗi máy |
+**Ngưỡng theo tài nguyên.** Đường đi là một dây chuyền; chỗ hẹp nhất quyết tốc độ, làm nhanh hơn ở phía trước chỉ chất thêm hàng. Chặng nào cũng tốn một trong
+hai thứ: máy hoặc người. Hàng phía sau đầy thì chặng trước dừng.
 
-Máy rảnh mà chặng của owner đầy thì chỗ máy dành cho việc không cần owner: thực thi kế hoạch đã duyệt. Việc đứng đầu thứ tự giá trị không bị ngưỡng hàng chờ giữ lại.
+| Tài nguyên | Đang chạy tối đa | Hàng chờ tối đa phía trước nó |
+|---|---|---|
+| Người | 3 việc làm cùng người một lúc | 3 kết quả chờ người |
+| Máy | suất và sàn bộ nhớ, ổ đĩa đang có, theo từng máy | 5 việc |
+
+Phần của người đếm chung mọi project và mọi domain. Áp vào coding: tìm hiểu dừng khi 3 việc chờ bàn; tối đa 3 cuộc bàn; lập kế hoạch dừng khi 3 kế hoạch chờ
+duyệt; bàn dừng khi 5 thảo luận chờ lập kế hoạch. Áp vào marketing: viết bài dừng khi 3 bài chờ duyệt. Máy rảnh mà phần của người đầy thì chỗ máy dành cho
+chặng không cần người. Việc đứng đầu thứ tự giá trị không bị ngưỡng hàng chờ giữ lại.
 
 **Lý do chờ là một ô riêng, không phải trạng thái.** Chờ việc khác, chờ owner, chờ lượt bước nặng, chờ tới giờ, chờ máy có chỗ. "Máy có thể đã mất" cũng không phải
 trạng thái: bảng tính từ tuổi tin cuối của máy. `running` tính từ lúc giữ được claim.
@@ -607,7 +623,7 @@ Tình huống xấu nhất: origin chậm hoặc mất thì việc mới chờ. 
 
 ### One rule for which machine takes an item, in every phase {#task-one-machine-rule}
 
-- **Goal.** AC1 to AC28. One plan; the planner decides the phases.
+- **Goal.** AC1 to AC29. One plan; the planner decides the phases.
 - **Design.** §6; D1 to D15.
 - **Likely files (not a footprint).** `packages/supervision/rust/src/pull_order.rs`, `portfolio.rs`, `watcher.rs`;
   `apps/fgos/src/wiring/supervision.rs`, `item_discovery.rs`, `head_session/start.rs`, `backlog_door.rs`;
