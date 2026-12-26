@@ -97,14 +97,14 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The plan is pinned to fg-server; the discussion fixes the baseline but does not name its machine | the approval question |
+| The plan is pinned to fg-server; the discussion fixes the baseline but does not name its machine | `q-zccroiougg`, answered Approve |
 
 ### Split
 One phase and one land: there is one measurement and one report.
 
 ## Owner questions
 
-None yet; the approval question follows the reality check.
+- `q-zccroiougg`, the approval of this plan and of its pin to fg-server: answered `Approve` on 2026-12-26.
 
 ## Reality check
 
