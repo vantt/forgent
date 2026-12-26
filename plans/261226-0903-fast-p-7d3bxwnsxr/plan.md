@@ -11,6 +11,10 @@ source:
   - p-7d3bxwnsxr
 footprint:
   - plans/261226-0903-fast-p-7d3bxwnsxr/**
+  - packages/git/rust/src/scoped_commit.rs
+  - packages/git/rust/tests/scoped_commit_sync.rs
+  - docs/platform/git/spec.md
+  - changelog.d/261226-0910-paths-land-skips-ignored-store-walk.md
 created: 2026-12-26
 ---
 
@@ -40,7 +44,7 @@ On 2026-12-22 on fg-server two `fgos land --paths` runs ended git-timeout at ste
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-7d3bxwnsxr](phase-01-fast-lane.md) | - | `plans/261226-0903-fast-p-7d3bxwnsxr/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-7d3bxwnsxr](phase-01-fast-lane.md) | - | `plans/261226-0903-fast-p-7d3bxwnsxr/**`, `packages/git/rust/src/scoped_commit.rs`, `packages/git/rust/tests/scoped_commit_sync.rs`, `docs/platform/git/spec.md`, `changelog.d/261226-0910-paths-land-skips-ignored-store-walk.md` | 1 | running |
 
 ## Unattended run
 
