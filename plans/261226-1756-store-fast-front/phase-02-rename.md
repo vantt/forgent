@@ -33,7 +33,8 @@ The phase's footprint in `plan.md`. No new behaviour except the configuration mo
 
 ## Verify
 `fgos coding test run --base store-fast-front/plan`, then `node --test test/store/old-name.test.mjs`. Pass: no new red, and an
-installed old-release project upgrades with no hand edit (the test of step 6). Then land point one.
+installed old-release project upgrades with no hand edit (the test of step 6). The manifest and JSON answers differ from
+the branch point only in the names of step 2. Then land point one.
 
 ## Rollback
 Revert the two commits. The old key is still in every file, so nothing needs restoring.

@@ -14,6 +14,7 @@ Capability: `code:implement`. Decisions: D4, §6.1, §6.7, X2, X4. This phase fi
 1. Create the crates `core`, `sqlite`, `git` and `model` with every dependency they will need, so that later phases do not
    touch `Cargo.toml` or `Cargo.lock`.
 2. Move envelope, canonical hash and order into `core`. Values that came from `config` and `identity` become arguments.
+   Callers are not in this phase: `fgos-store` re-exports the old paths with their signatures until phase 12 removes them.
 3. Declare the ports in the store's own words: local storage (write a group of events and state in one transaction, read
    from a number, get by key, filter and sort by a declared field), lock within a machine, durable place (take a contiguous
    batch of one writer, say up to which number it is held, give events back from a number, report an error without blocking

@@ -24,7 +24,8 @@ The phase's footprint in `plan.md`.
 
 ## Verify
 `fgos coding test run --base store-fast-front/plan`, `fgos coding authority check --all`, and
-`cargo run --release -p fgos-store --example split-parity -- <copy>`. Pass: no new red, identical reads. Then land point two.
+`cargo run --release -p fgos-store --example split-parity -- <copy>`. Pass: no new red, identical reads. The public surface matches the table
+in `plan.md`. Then land point three.
 
 ## Rollback
 Before landing, revert. After it: `fgos events revert-conversion` in each converted clone (it also drains the ref chains), then the previous release.

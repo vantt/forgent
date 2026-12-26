@@ -283,17 +283,38 @@ Estimate: about 9,000 lines of source added and 7,000 removed, 6,000 lines of te
 `fgos resource-check --plan plans/261226-1756-store-fast-front` prints the waves. `Cargo.toml`, `Cargo.lock`, the lock
 registry and the channel contract each have one writer per wave; generated files are regenerated, never edited.
 
-**Land points.** After phase 2 alone (the rename, so other branches meet it once). After phase 12 (one door over SQLite,
-still syncing through git as today). After phase 23. Trunk works at each: no land point leaves a ledger that some caller
-cannot read.
+**Land points.** Six, so that no branch lives long beside a busy trunk. Each leaves every verb working on its own, passes the
+pre-land verify, and can be the last one for a while. The new crates of phases 5, 6, 7, 9 and 24 sit in new directories, collide
+with nobody, and land with the callers that use them, so trunk never carries two live paths.
+
+| Point | After phases | What changes for a user | Way back |
+|---|---|---|---|
+| 1 | 1, 2 | names only | revert |
+| 2 | 3, 4, 8 | claims no longer wait for an event sync; the link's new channel is unused | the chain verb of phase 4, then revert |
+| 3 | 5, 6, 7, 9, 24, 10, 11, 12 | the one cutover: data in SQLite, still synced through git as today | `fgos events revert-conversion` |
+| 4 | 13, 14, 15 | lists answer from kept state | revert; state is rebuilt |
+| 5 | 16, 17, 18 | machines exchange events directly, git keeps its pace | `messageBus.enabled: false` |
+| 6 | 19, 20, 21, 22, 23 | status, lost writers; pace and retention built but switched off | configuration |
+
+**Public surface.** What stays, and every deliberate change. Anything not listed here that changes is a defect: phases 2, 12 and
+23 compare the command manifest, `--json` answers and refusal codes with the branch point and explain each difference.
+
+| Surface | Stays | Changes on purpose |
+|---|---|---|
+| Commands of the components above (`backlog`, `questions`, `supervisor`, `mailbox` and others) | names, flags, JSON fields | none |
+| `fgos events` | `sync`, `status`, `seal`, `export` with their flags; `seal` still certifies what is open now | `status` gains fields; `export` needs a bound; new `revert-conversion`, `declare-lost` |
+| Git refs, commit form, event JSONL, event types | byte for byte | none |
+| Refusal codes, doctor row ids | meaning and exit codes | `event-store-*` becomes `store-*` (owner's order, criterion 20), once, at point 1 |
+| Configuration | `eventStore` is still read | `store` wins when both exist |
+| Rust API inside the repository | old module paths work by re-export until point 3 | crate name at point 1; opening, reading and appending at point 3, with every caller moved there |
 
 ## Unattended run
 
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| pre-land verify of the plan's own change, before each of the three land points | fgos coding verify --base main --worktree <plan worktree> | lead |
-| land the plan branch, at each of the three land points | fgos land store-fast-front/plan | lead |
+| pre-land verify of the plan's own change, before each of the six land points | fgos coding verify --base main --worktree <plan worktree> | lead |
+| land the plan branch, at each of the six land points | fgos land store-fast-front/plan | lead |
 | read the live proof of criterion 8 on each machine | fgos events status --json | supervisor |
 | after the live conditions below hold, switch the pace or one ledger | fgos config patch <file> --reason <text> | supervisor |
 
@@ -398,4 +419,4 @@ and 5 check the first five before any data moves.
 | Sync over the link misbehaves | `messageBus.enabled: false`; git-durable ledgers go through git every 5 minutes, ledgers without git wait |
 | A ledger must return to git | set its durable place back: not yet pruned, it continues from where it stopped; pruned, it opens a new ledger whose first event is the state at that moment |
 
-Single revert path before the second land point: do not land the plan branch. After it: `fgos events revert-conversion` in each clone, then the previous release.
+Before the third land point: revert. After it: `fgos events revert-conversion` in each clone, then the previous release.
