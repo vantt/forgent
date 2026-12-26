@@ -183,8 +183,8 @@ pub fn inherit_from(
                     "receipts": entry.get("receipts").cloned().unwrap_or_else(|| json!([])),
                     "outcome": entry.get("outcome").cloned().unwrap_or(Value::Null),
                 });
-                // A pinned subject goes with the milestone, so the new case sees the same file go stale (RUL-WF-44).
-                for key in ["subjectFiles", "subjectRoot", "subjectPlan"] {
+                // A pinned subject goes with the milestone, so the new case sees the same plan go stale (RUL-WF-44).
+                for key in ["subjectRoot", "subjectPlan"] {
                     if let Some(value) = entry.get(key).filter(|v| !v.is_null()) {
                         item[key] = value.clone();
                     }

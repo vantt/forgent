@@ -430,15 +430,17 @@ claim; when to use it is the instruction unit `core/instructions/worker-wrong-br
 refuses another run of that activity (`wrong-brief-unanswered`) until then. That answer is the lead's, not a gate
 answer: it reaches no milestone, consents to nothing and leaves the step's own approval as it is.
 
-- **RUL-WF-44 (a validation is pinned to the plan it judged).** A plan-scoped check is pinned to the plan's authored content instead (RUL-WF-46). When a `gate-verdict` or `plan-check` activity
-  settles and its Unit run's record names a plan (`unit.plan.dir`, recorded as `plans/<dir>`) whose `plan.md` can be read in the run's tree (the
-  Unit run's worktree, else the reservation's, else the main checkout), every non-delivery milestone it produces takes
-  that file as its subject: the achieved entry carries `subjectFiles: ["plans/<dir>/plan.md"]`, `subjectRoot` (the
-  tree it was read in) and the file's digest (`Subject::Files`), instead of the reports' digest. The projection keeps
-  both fields on the milestone (and an inherited case takes them over); `read_case_projection` digests the file again
-  (`digests::pinned_file_digests`, in `subjectRoot` while it exists, else the main checkout), so an edit to the plan
-  after its validation marks the milestone `stale` (RUL-WF-13) and admission refuses an activity that needs it
-  `entry-milestone-stale` until a new validation pins the new bytes. The rule is the Node runner's validate pin
+- **RUL-WF-44 (a validation is pinned to the plan it judged).** When a `gate-verdict` or `plan-check` activity, or one
+  scoped to the plan (RUL-WF-46), settles and its plan can be read in the run's tree (the Unit run's worktree, else the
+  reservation's, else the main checkout), every non-delivery milestone it produces takes the plan's **authored content**
+  as its subject, the digest RUL-WF-46 defines, instead of the reports' digest. The plan is the one the Unit run's record
+  names (`unit.plan.dir`, recorded as `plans/<name>`); a plan-scoped activity takes the case's `--plan` first. The
+  achieved entry carries `subjectPlan: "<name>"`, `subjectRoot` (the tree it was read in) and the digest. The projection
+  keeps both fields on the milestone (and an inherited case takes them over); `read_case_projection` digests the plan
+  again (`digests::pinned_plan_digests`, in `subjectRoot` while it exists, else the main checkout). So an edit by the
+  plan's author after its validation marks the milestone `stale` (RUL-WF-13) and admission refuses an activity that needs
+  it `entry-milestone-stale` until a new validation pins the new content, while the frontmatter keys and phase-table
+  status the work-item door writes leave it standing. The rule began as the Node runner's validate pin
   (`src/runner/operation-choice.mjs`, deleted in `471aa547aa`).
 
 - **RUL-WF-45 (engine đọc bản đã biên dịch).** YAML là nguồn; engine, propose, keeper, doctor và cửa backlog chỉ đọc `compiled.json` (một file cho mỗi domain, và một file cho thư mục core khi core có workflow riêng). `fgos workflow compile [--check] [--dir <root>]` đọc `registry.yaml` và mọi workflow, chạy mọi kiểm tra lúc nạp (guide, `proof`, role, route table, id định nghĩa hai lần) và chỉ ghi khi tất cả qua; một lỗi thì không ghi gì và gọi tên mọi file hỏng. File giữ contract `domain-compiled` 1 và khoá `registry`, `workflows`, thêm `sources` (đường dẫn, sha256, thư mục của workflow đóng gói) và `loosened`. File không có `sources` là chưa biên dịch: workflow của nó bị từ chối theo tên kèm lệnh cần chạy. Workflow mà binary không đọc được vẫn ở trong catalog theo id kèm lý do: start bị từ chối, route table vẫn nạp, item của nó nhận hold `workflow-unreadable:<id>`. **Nới lỏng** (activity mất `proof`, thêm `effects: writes`, bị xoá khi đang nợ proof, role thôi chỉ đọc, hoặc mất một hàng `must`) so với bản đang hiệu lực (file của main checkout, kể cả khi đứng ở worktree liên kết) bị từ chối, trừ khi `--loosened-by <question id>` gọi một câu hỏi owner trả `Approve` có ref là plan hoặc một case của workflow; bản ghi `{activity, change, question}` nằm trong file và mất khi siết lại. Lần biên dịch đầu của một project so với bản phát hành, chỉ báo, không từ chối. Doctor: thiếu bản biên dịch là hàng fail (`--fix` biên dịch), bản chậm hơn nguồn chỉ cảnh báo. **Đọc một workflow:** `fgos workflow show <id> [--json]` (chỉ đọc) trả đúng một definition đang hiệu lực: mục đích, input/output, mỗi activity (role, skills, task-spec, entry, produces, effects, proof), decision kèm lý do, must, closure, và các hàng route dẫn tới và rời khỏi nó; nói definition là của project hay của bản phát hành, cảnh báo khi nguồn đã sửa mà chưa biên dịch, và từ chối id lạ kèm danh sách id đã biết. Người làm theo workflow đọc lệnh này; chỉ người sửa workflow mở YAML.

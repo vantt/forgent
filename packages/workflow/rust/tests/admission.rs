@@ -716,11 +716,23 @@ fn a_stored_guide_without_proof_is_still_checked_by_its_old_operation_name() {
 
 // ---- a validation is pinned to the plan it judged (RUL-WF-44) ----
 
-/// A validation's milestone takes the plan.md its Unit serves as its subject; once the plan is edited the milestone
-/// reads stale and an activity that needs it is refused `entry-milestone-stale`, until a new validation pins the new
-/// bytes.
+/// The host installs the reading of the door that writes plans; here the two lines it would write are dropped. The
+/// reading is process-wide, so every test that needs it installs this one.
+fn install_door_reading() {
+    fgos_workflow::digests::install_authored_content(|text| {
+        text.lines()
+            .filter(|l| !l.starts_with("status:") && !l.starts_with("| 1 |"))
+            .collect()
+    });
+}
+
+/// A validation's milestone takes the authored content of the plan its Unit serves as its subject: the status and phase
+/// table the work-item door writes leave it standing, an edit by the author makes it stale and an activity that needs it
+/// is refused `entry-milestone-stale`, until a new validation pins the new content.
 #[test]
-fn a_validation_is_pinned_to_the_plan_md_it_judged_and_an_edit_makes_it_stale() {
+fn a_validation_is_pinned_to_the_authored_plan_it_judged_and_only_an_authored_edit_makes_it_stale()
+{
+    install_door_reading();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
     let worktree = tempfile::tempdir().unwrap();
@@ -728,7 +740,10 @@ fn a_validation_is_pinned_to_the_plan_md_it_judged_and_an_edit_makes_it_stale() 
     let port = CasePort::new(root, Machine::default());
     let plan = worktree.path().join("plans/261217-0000-p/plan.md");
     std::fs::create_dir_all(plan.parent().unwrap()).unwrap();
-    std::fs::write(&plan, "# p\n").unwrap();
+    let written = |status: &str, phase: &str, title: &str| {
+        format!("---\nstatus: {status}\n---\n# {title}\n\n| id | status |\n|---|---|\n| 1 | {phase} |\n")
+    };
+    std::fs::write(&plan, written("draft", "todo", "p")).unwrap();
     let claim = json!({ "agentClaim": {
         "realityGate": {
             "mode fit": "PASS plans/261217-0000-p/plan.md", "repo fit": "PASS cargo test -p a",
@@ -748,13 +763,19 @@ fn a_validation_is_pinned_to_the_plan_md_it_judged_and_an_edit_makes_it_stale() 
     validate("u1", "ur-1");
     let settled = last_settle(root, "wf-p");
     assert_eq!(
-        settled["achieved"][0]["subjectFiles"],
-        json!(["plans/261217-0000-p/plan.md"]),
+        settled["achieved"][0]["subjectPlan"],
+        json!("261217-0000-p"),
         "{settled}"
     );
+    // The door's writes are not an edit of the plan.
+    std::fs::write(&plan, written("ready", "done", "p")).unwrap();
     admit_reservation(&port, "wf-p", "follow", "u2", worktree.path());
 
-    std::fs::write(&plan, "# p, edited after validation\n").unwrap();
+    std::fs::write(
+        &plan,
+        written("ready", "done", "p, edited after validation"),
+    )
+    .unwrap();
     let refused = port
         .admit(&proposal("wf-p", "follow", "u3", &[], worktree.path()))
         .unwrap();
@@ -934,12 +955,7 @@ fn an_activity_s_persona_and_the_review_activity_s_persona_are_read_from_the_pin
 /// apart) and main changed no file the plan names.
 #[test]
 fn a_plan_scoped_check_is_taken_over_until_the_plan_or_a_file_it_names_moves() {
-    // The host installs the reading of the door that writes plans; here the two lines it would write are dropped.
-    fgos_workflow::digests::install_authored_content(|text| {
-        text.lines()
-            .filter(|l| !l.starts_with("status:") && !l.starts_with("| 1 |"))
-            .collect()
-    });
+    install_door_reading();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
     let plan = |worktree: &Path, status: &str, phase: &str, scope: &str| {
