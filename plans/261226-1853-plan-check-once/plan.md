@@ -46,7 +46,6 @@ footprint:
   - packages/workflow/rust/tests/projection.rs
   - packages/workflow/rust/tests/proposer.rs
 created: 2026-12-26
-base: 5a63981c05c3937523ffbac8f7ba95944392a3b4
 ---
 
 # A plan is checked once, not once per workflow case
