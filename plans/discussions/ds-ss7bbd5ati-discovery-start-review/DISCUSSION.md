@@ -16,7 +16,7 @@ created: 2026-12-26
 Vòng 1 (2026-12-26): đã đọc mã, spec và các lượt chạy đã ghi. Bản mô tả quy trình hôm nay nằm ở §6.
 
 - **Kết luận chính:** cách bật chạy đúng như thiết kế, nhưng không có gì hãm nó theo tốc độ lập kế hoạch. Trong khoảng hai ngày có 293 thảo luận discover; 178 cái đã đủ rõ mà chưa có kế hoạch nào nhận.
-- **Đang chờ owner:** hai câu, Q1 (hãm discover theo hàng chờ kế hoạch) và Q2 (việc đã lỗi thời thì ai đóng).
+- **Đang chờ owner:** `q-3d6ojcvlhz` (Q1: hãm discover theo hàng chờ kế hoạch) và `q-nlrewdszs7` (Q2: việc đã lỗi thời thì ai đóng).
 - **Chưa có quyết định nào được chốt.**
 
 ## 2. Mục tiêu & đề bài
@@ -27,8 +27,8 @@ Owner, 2026-12-26: "anh cần kiểm tra lại quy trình bật discover (coding
 
 | # | Điểm | Trạng thái | Bằng chứng và hướng |
 |---|---|---|---|
-| 1 | Discover chạy nhanh hơn lập kế hoạch rất nhiều | Chờ owner, Q1 | Giới hạn `supervisor.maxDiscoveries` = 2 chỉ đếm lượt đang chạy (owner chọn 2026-12-22, O2 của kế hoạch `261222-1720-keeper-opens-the-discover-case`). Planner thì dùng chung mức trần 2 với các lead đang chạy (`PLAN_CAP`, `packages/supervision/rust/src/standing_order_source.rs:25`; `apps/fgos/src/wiring/supervision.rs:4915`). Sổ của keeper: 177 bước lập kế hoạch đang bị giữ (98 `at-cap`, 79 `resource-held`). Owner đã yêu cầu "just in time" ngày 2026-11-26 (`ds-ipvis4jkpc`, §3 dòng 3); D16 ở đó không đặt mức trần cho hàng chờ và ghi chỉ xem lại khi có bằng chứng |
-| 2 | Nhiều hàng đã lỗi thời, discover biết nhưng vẫn phải hỏi owner | Chờ owner, Q2 | 70 thảo luận không đủ rõ (51 mở, 19 tạm dừng). Ít nhất 23 cái tự đề nghị đóng hoặc bỏ hàng (đếm bằng mẫu chữ, số thật có thể cao hơn). 16 hàng đã được đóng `wontfix` |
+| 1 | Discover chạy nhanh hơn lập kế hoạch rất nhiều | Chờ owner, Q1 `q-3d6ojcvlhz` | Giới hạn `supervisor.maxDiscoveries` = 2 chỉ đếm lượt đang chạy (owner chọn 2026-12-22, O2 của kế hoạch `261222-1720-keeper-opens-the-discover-case`). Planner thì dùng chung mức trần 2 với các lead đang chạy (`PLAN_CAP`, `packages/supervision/rust/src/standing_order_source.rs:25`; `apps/fgos/src/wiring/supervision.rs:4915`). Sổ của keeper: 177 bước lập kế hoạch đang bị giữ (98 `at-cap`, 79 `resource-held`). Owner đã yêu cầu "just in time" ngày 2026-11-26 (`ds-ipvis4jkpc`, §3 dòng 3); D16 ở đó không đặt mức trần cho hàng chờ và ghi chỉ xem lại khi có bằng chứng |
+| 2 | Nhiều hàng đã lỗi thời, discover biết nhưng vẫn phải hỏi owner | Chờ owner, Q2 `q-nlrewdszs7` | 70 thảo luận không đủ rõ (51 mở, 19 tạm dừng). Ít nhất 23 cái tự đề nghị đóng hoặc bỏ hàng (đếm bằng mẫu chữ, số thật có thể cao hơn). 16 hàng đã được đóng `wontfix` |
 | 3 | Kết luận tốt bị vứt vì một dòng phụ không khớp | Rõ, là lỗi, đã có hàng | Worker phải ghi độ lớn hai lần (size/rigor và dòng `value-facts`); lệch nhau thì cả lượt bị bỏ (`apps/fgos/src/wiring/item_discovery.rs:516`). Nhật ký keeper có 81 lần. Hai hàng trùng nhau: `p-gz2qpukixw`, `p-vyyysk5zw4`. Không cần owner quyết; đề nghị làm trước |
 | 4 | Hai máy cùng discover một hàng | Rõ, đã có hàng | 44 hàng có từ hai thảo luận discover trở lên. `p-cqzv55d2w6` |
 | 5 | Hết lượt vì lỗi của máy | Rõ, đã có hàng | 22 hàng đang dừng ở `round-cap`. `p-snxmbqhdd3` (đĩa đầy), `p-7l46do3egp` (lượt cuối còn đang ghi), `p-la6ia2vyvh` (không đọc được tài liệu ngoài) |
@@ -43,7 +43,7 @@ Chưa có.
 
 ## 5. Q&A log
 
-- 2026-12-26, vòng 1. Owner (qua thư ký): "anh cần kiểm tra lại quy trình bật discover (coding pack)". Shaper đọc mã, spec, 231 case và 294 thư mục thảo luận; ghi §3, §6; gửi Q1 và Q2.
+- 2026-12-26, vòng 1. Owner (qua thư ký): "anh cần kiểm tra lại quy trình bật discover (coding pack)". Shaper đọc mã, spec, 231 case và 294 thư mục thảo luận; ghi §3, §6; gửi Q1 (`q-3d6ojcvlhz`) và Q2 (`q-nlrewdszs7`).
 
 ## 6. Thiết kế đã chốt {#design}
 
