@@ -3,9 +3,11 @@ contract: plan-v1
 title: "fgos coding verify runs every cheap check, reports all red ones together, and starts the tests only when they are green"
 status: draft
 blockedBy: []
+base: 67192adfc62a50b8ee4209ca000169985d1a9e8b
 footprint:
   - domains/coding/rust/src/verify.rs
   - domains/coding/rust/src/settings.rs
+  - domains/coding/rust/src/cli.rs
   - domains/coding/rust/src/test/cargo.rs
   - domains/coding/rust/tests/verify.rs
   - domains/coding/rust/tests/test_verbs.rs
@@ -48,7 +50,9 @@ check sees no change. In this repository the behaviour starts when a release tha
    not. Proof: `verify.cheapChecks` in `.fgos/config.yaml`.
 4. [core] The config schema, the config standard, the coding doctrine and the how-to say what the command now does.
    Proof: `git grep -n "stopping at the first that fails\|stops at the first that fails" -- core domains docs .fgos/config.yaml`
-   finds no text that describes `fgos coding verify` that way without the cheap checks.
+   hits only the unchanged description of `verify.checks` in the schema, the standard and `.fgos/config.yaml`, each with
+   the description of `verify.cheapChecks`, which states the exception, in the same section; every other hit names the
+   cheap checks itself.
 
 ## Non-goals
 
@@ -90,8 +94,19 @@ silently leave a check unmarked. That includes a key set while `verify.checks` i
 - a caught signal ends the loop before the next check starts. Today the red exit of the interrupted child does that by
   itself; a cheap check no longer stops the loop, so it must be asked explicitly (`interrupted()`).
 
-**The answer.** The evidence keeps its shape: `checks` holds every check that ran, with exit and time. The text answer
-also prints one line per check that did not start (`<name>: not started`).
+**The answer.** The evidence keeps its shape: `checks` holds every check that ran, with exit and time. The answer also
+names the checks that did not start: one line each in the text (`<name>: not started`), and `notStarted` in the JSON
+answer, added beside `evidencePath` and not written to the evidence file. A confined lead reads only the JSON, through
+its ticket.
+
+**The description of `verify.checks` stays as it is.** The commit hook judges `.fgos/config.yaml` with the activated
+release, and a changed doc line there is a failing `config-doc-drift`; the branch's own render test
+(`test/config/committed-config-render.test.mjs`) refuses the old line once the schema text changes. No text passes both.
+So the exception is stated in the description of the new key, which the activated release reads only as unknown.
+
+**Who edits `.fgos/config.yaml`.** The lead, as its own small fix (one file, under 20 lines): the commit helper of a unit
+drops `.fgos/` paths (`packages/execution/engine/src/unit_run/git_port.rs`, `scoped_changed_paths`), so a worker's edit
+would be lost.
 
 **The policy digest.** `checksDigest` covers the mark only for a marked check, so a list without marks keeps its digest
 and its evidence file name. Marking changes the digest, as any change of the policy does.
@@ -118,7 +133,7 @@ all in the footprint.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Verify reports every red cheap check together](phase-01-report-all-cheap-reds.md) | - | domains/coding/rust/src/verify.rs, domains/coding/rust/src/settings.rs, domains/coding/rust/src/test/cargo.rs, domains/coding/rust/tests/verify.rs, domains/coding/rust/tests/test_verbs.rs, packages/config/rust/tests/golden_snapshot.rs, core/config-schema/verify.schema.yaml, core/config-standard/verify.yaml, .fgos/config.yaml, domains/coding/AGENTS.md, domains/coding/pack.yaml, docs/how-to/use-fast-test-feedback-commands.md, docs/platform/component-authority/spec.md, changelog.d/261226-0915-verify-reports-every-red-cheap-check.md | 1 | draft |
+| 1 | [Verify reports every red cheap check together](phase-01-report-all-cheap-reds.md) | - | domains/coding/rust/src/verify.rs, domains/coding/rust/src/settings.rs, domains/coding/rust/src/cli.rs, domains/coding/rust/src/test/cargo.rs, domains/coding/rust/tests/verify.rs, domains/coding/rust/tests/test_verbs.rs, packages/config/rust/tests/golden_snapshot.rs, core/config-schema/verify.schema.yaml, core/config-standard/verify.yaml, .fgos/config.yaml, domains/coding/AGENTS.md, domains/coding/pack.yaml, docs/how-to/use-fast-test-feedback-commands.md, docs/platform/component-authority/spec.md, changelog.d/261226-0915-verify-reports-every-red-cheap-check.md | 1 | draft |
 
 ## Unattended run
 
@@ -146,17 +161,35 @@ The approval question of this plan, which carries the Beyond-the-rule item.
 
 ## Reality check
 
-Pending: a fresh reader checks the landed draft.
+Reader: a fresh agent that did not write the plan, by reading the code and records and running the activated release on scratch copies, 2026-12-26.
+Worst case: a run whose first cheap check is red answers after about 83 seconds (the slowest recorded sum of the four) instead of under a second; a red tree is never reported as passed.
+Not checked: nothing was built and no test was run; whether a sandbox can write `.fgos/config.yaml` in a worktree; a land after main changed the same config lines.
+
+| finding | disposition |
+|---|---|
+| The commit hook refuses a new doc line for `verify.checks`, and the render test refuses the old one | accepted: the description of `verify.checks` stays; the new key states the exception, so no follow-up commit is needed. Rechecked by the planner on a copy of the real config: warnings only |
+| No route for editing and committing `.fgos/config.yaml` in a linked worktree | accepted: the lead's own step, with the skip-worktree bit and a check of the commit |
+| The measurements were out of date, and "no run had two faults" cannot be known | accepted: 26 records recounted, claim reworded |
+| A confined lead would not see the checks that did not start | accepted: `notStarted` in the JSON answer |
+| The stop on a signal had no proof | accepted: a test in step 4 |
+| Verify lacked the config render test | accepted: added |
+| The grep of criterion 4 was ambiguous | accepted: the allowed hits are named |
+| Overlap with a wide draft plan was not named | accepted: Risks |
+| `@fgos:why` needs the form `[actor] reason` | accepted: step 5 |
+| The Git spawn declaration of `verify.rs` goes stale if its line or function changes | accepted: step 3 keeps both |
 
 ## Risks and rollback
 
 - **A heavy check marked cheap by mistake** makes a run with a red cheap check wait for it. A red tree is still never
   reported as passed.
-- **Several red cheap checks cost their full time together.** The four took 5 to 16 seconds in six recorded runs, 44 and
-  68 seconds in two (discussion, section 3).
+- **A red cheap check no longer answers at once.** In the 25 full runs recorded on this machine the four took 5.8 to 83.2
+  seconds together, over 20 seconds in seven. Today a red first check answers in under a second; it will wait for the rest.
 - **Until the release is activated**, `fgos doctor` and `fgos config check` on the old release warn that
-  `verify.cheapChecks` is unknown and that doc lines differ. Verify works as today.
-- **The benefit is small and unmeasured**: no recorded run had two cheap faults at once. The owner approved it knowing that.
+  `verify.cheapChecks` is unknown. Verify works as today.
+- **The benefit is small and unmeasured.** One of 26 recorded runs stopped at a cheap check. Two cheap faults at once
+  cannot be seen in the records, because verify stops at the first.
+- **Overlap with a draft plan.** `261225-0948-coding-deliver-uses-the-design` claims `domains/coding/**`, the config
+  schema and standard, and `.fgos/config.yaml`. Whichever lands second rebases; neither needs the other.
 - Rollback: `git revert` of the land commit. Evidence already written stays valid.
 
 ## Facts
