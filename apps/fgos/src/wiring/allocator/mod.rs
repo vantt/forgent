@@ -1,12 +1,15 @@
-//! The host's adapters of the allocator's ports that need no ledger: items, phases, rooms, person and conditions,
-//! one file each. Here the facts they share are read once, through the doors that exist; the seat's adapter is
-//! `allocator_seat`.
+//! The host's side of the allocator: the adapters of its ports, one file each, the run a keeper makes of it and the
+//! entries of running work. Here the facts the adapters share are read once, through the doors that exist; the
+//! seat's adapter is `allocator_seat`.
 
 pub mod conditions;
+pub mod entries;
 pub mod items;
+pub mod ledger;
 pub mod person;
 pub mod phases;
 pub mod rooms;
+pub mod run;
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -213,6 +216,8 @@ pub struct Adapters {
     /// The plan directories of the paused entries: their rooms are free.
     paused: BTreeSet<String>,
     record: OnceCell<Record>,
+    /// Asked once: listing the claims asks origin.
+    items: OnceCell<Vec<Item>>,
 }
 
 fn port_error(port: &'static str, detail: impl ToString) -> PortError {
@@ -234,6 +239,7 @@ impl Adapters {
             entries,
             paused,
             record: OnceCell::new(),
+            items: OnceCell::new(),
         })
     }
 
@@ -248,7 +254,11 @@ impl Adapters {
 
 impl Items for Adapters {
     fn open_items(&self) -> Result<Vec<Item>, PortError> {
-        self.record("items")?.items(&self.main)
+        if let Some(items) = self.items.get() {
+            return Ok(items.clone());
+        }
+        let items = self.record("items")?.items(&self.main)?;
+        Ok(self.items.get_or_init(|| items).clone())
     }
 }
 
@@ -332,7 +342,7 @@ impl Person for Adapters {
 impl Conditions for Adapters {
     fn judge(&self, waits: &[Wait]) -> Result<Judged, PortError> {
         let record = self.record("conditions")?;
-        let items = record.items(&self.main)?;
+        let items = self.open_items()?;
         let done = |id: &str| {
             record
                 .work

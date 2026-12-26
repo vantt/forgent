@@ -14,6 +14,16 @@ use fgos_work_item::query::{Bucket, Ordered, OwnerOrder, ValueProjection};
 /// The domain of an item the record names none for.
 pub const DEFAULT_DOMAIN: &str = "coding";
 
+/// The claim of the record as the ledger names it: by its own id, and for one written before ids by what the record
+/// holds of it.
+pub fn claim_ref(claim: &fgos_work_item::model::item::Claim) -> ClaimRef {
+    let id = claim.id.as_ref().or(claim.claim_ref.as_ref());
+    ClaimRef {
+        id: id.unwrap_or(&claim.holder).clone(),
+        epoch: claim.epoch.max(1),
+    }
+}
+
 /// Whether a plan still stands for its items.
 fn live(plan: &Plan) -> bool {
     !matches!(plan.status.as_str(), "done" | "withdrawn")
@@ -60,16 +70,11 @@ impl Listing<'_> {
     fn claims(&self, addresses: &[String]) -> Vec<Claim> {
         let mut claims: Vec<Claim> = Vec::new();
         for address in addresses {
-            let recorded = self.work.view.claim_of(address).map(|claim| {
-                let id = claim.id.as_ref().or(claim.claim_ref.as_ref());
-                (
-                    claim.host.clone(),
-                    ClaimRef {
-                        id: id.unwrap_or(&claim.holder).clone(),
-                        epoch: claim.epoch.max(1),
-                    },
-                )
-            });
+            let recorded = self
+                .work
+                .view
+                .claim_of(address)
+                .map(|claim| (claim.host.clone(), claim_ref(claim)));
             let held = recorded.or_else(|| {
                 let held = self.unrecorded.iter().find(|h| h.address == *address)?;
                 let claim = ClaimRef {

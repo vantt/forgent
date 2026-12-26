@@ -30,6 +30,9 @@ pub fn setup() -> Result<Setup, Error> {
     }
     Ok(Setup {
         declarations,
+        rules: vec![Box::new(
+            fgos_supervision::ledger_rule::AllocationRule::new()?,
+        )],
         ..Setup::default()
     })
 }

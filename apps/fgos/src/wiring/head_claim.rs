@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use super::backlog_door::{refusal_text, GitClaims};
 use super::backlog_host;
 use super::supervision::{machine_id, DoorRecord};
+use fgos_supervision::ledger::WORK_FAILED;
 
 /// The address a discovery of a row claims: there is no discussion yet, so the row's own id.
 fn discovery_address(item: &str) -> String {
@@ -79,7 +80,13 @@ pub(super) fn discovery_hold(root: &Path, item: &str) -> Option<String> {
 
 /// Gives back the claim of `address` this machine holds as `holder`: adopted into the record first when only origin
 /// holds it, then released through the door.
-fn release(record: &DoorRecord, address: &str, holder: &str, recorded: bool) -> Result<(), String> {
+fn release(
+    record: &DoorRecord,
+    address: &str,
+    holder: &str,
+    recorded: bool,
+    reason: &str,
+) -> Result<(), String> {
     if !recorded {
         record.claim(address, holder, None, "release-unrecorded")?;
     }
@@ -88,14 +95,18 @@ fn release(record: &DoorRecord, address: &str, holder: &str, recorded: bool) -> 
         positional: vec![address.to_owned()],
         holder: Some(holder.to_owned()),
         release: true,
-        reason: Some("work-ended".to_owned()),
+        reason: Some(reason.to_owned()),
         ..Default::default()
     };
     record.call(&call).map(drop).map_err(DoorRecord::text)
 }
 
-/// Gives back the discovery claim of `item` this machine holds, as every end of a discovery does.
-pub(super) fn release_discovery(root: &Path, item: &str) -> Result<(), String> {
+/// The reason a claim whose work ended is given back with.
+const WORK_ENDED: &str = "work-ended";
+
+/// Gives back the discovery claim of `item` this machine holds, as every end of a discovery does; `failed` when
+/// the discovery did not end its work.
+pub(super) fn release_discovery(root: &Path, item: &str, failed: bool) -> Result<(), String> {
     let main = main_of(root);
     let me = machine_id()?;
     let address = discovery_address(item);
@@ -115,7 +126,9 @@ pub(super) fn release_discovery(root: &Path, item: &str) -> Result<(), String> {
             false
         }
     };
-    release(&DoorRecord::resolved(&main)?, &address, &holder, recorded)
+    let reason = if failed { WORK_FAILED } else { WORK_ENDED };
+    let record = DoorRecord::resolved(&main)?;
+    release(&record, &address, &holder, recorded, reason)
 }
 
 /// The claims origin holds that the record names no claim of, under any form of the address: a write was cut off
@@ -195,7 +208,12 @@ pub(super) fn release_ended_claims(
         if !ended {
             continue;
         }
-        if let Err(why) = release(&record, &address, &holder, known) {
+        // A discovery still claimed with no process was cut off.
+        let reason = match holder.starts_with("discover:") {
+            true => WORK_FAILED,
+            false => WORK_ENDED,
+        };
+        if let Err(why) = release(&record, &address, &holder, known, reason) {
             failed.push((address, why));
         }
     }

@@ -560,3 +560,14 @@ fn a_store_without_the_ledger_types_reads_them() {
             .collect::<Vec<_>>()
     );
 }
+
+/// The store keeps the fold as one row per record: read back and put together, it is the fold itself.
+#[test]
+fn the_fold_cut_into_parts_joins_back_into_itself() {
+    let whole = State::fold(&history());
+    let mut joined = State::default();
+    for (key, value) in whole.parts() {
+        joined.merge(&State::part(&key, &value).unwrap());
+    }
+    assert_eq!(joined, whole);
+}

@@ -271,6 +271,21 @@ CLAIM
         command
     }
 
+    /// Turns this machine's watcher on: a machine whose watcher is off gives the seat up.
+    fn watch(&self) {
+        // The run counts the person over projects, each by its committed id.
+        data(&self.run(&["identity", "project", "--init", "--json"]));
+        self.enable_watcher();
+    }
+
+    fn enable_watcher(&self) {
+        let path = self.home.join(".fgos/config.yaml");
+        let text = fs::read_to_string(&path).unwrap();
+        let mut config: Value = serde_json::from_str(&text[text.find('{').unwrap()..]).unwrap();
+        config["watcher"] = json!({ "enabled": true });
+        fs::write(&path, yaml(&config)).unwrap();
+    }
+
     fn run(&self, args: &[&str]) -> Output {
         self.command(args).output().expect("fgos runs")
     }
@@ -645,4 +660,232 @@ fn a_heartbeat_publishes_what_the_machine_can_take_for_the_other_to_read() {
     assert!(record["freeLeads"].is_u64(), "{record}");
     // The fast-lane reserve is apart from the lead places, and nothing runs.
     assert!(record["rooms"]["fast-lead"].as_u64() > Some(0), "{record}");
+}
+
+/// The allocation ledger of one machine's clone, as the store holds it.
+fn ledger(machine: &Machine) -> Vec<fgos_supervision::ledger::Event> {
+    use fgos_store_core::ports::ledger::Ledger;
+    fn setup() -> Result<fgos_store_open::Setup, fgos_store_core::error::Error> {
+        let mut declarations = fgos_store_core::declaration::Declarations::new();
+        declarations.add_document(include_str!(
+            "../../../packages/supervision/contracts/event-streams.v1.json"
+        ))?;
+        Ok(fgos_store_open::Setup {
+            declarations,
+            rules: vec![Box::new(
+                fgos_supervision::ledger_rule::AllocationRule::new()?,
+            )],
+            ..Default::default()
+        })
+    }
+    let ledger = fgos_store_open::CloneLedger::open(
+        &machine.root,
+        Some(&machine.state),
+        setup,
+        fgos_supervision::ledger::STREAM,
+        "test",
+    )
+    .unwrap()
+    .expect("a repository");
+    ledger
+        .read(&Default::default())
+        .unwrap()
+        .events
+        .iter()
+        .filter_map(|e| fgos_supervision::ledger_rule::event_of(e).unwrap())
+        .collect()
+}
+
+/// The entries of one machine's ledger, ended ones included.
+fn entries(machine: &Machine) -> Vec<fgos_supervision::ledger::Entry> {
+    let state = fgos_supervision::ledger::State::fold(&ledger(machine));
+    let claims = state
+        .started()
+        .into_iter()
+        .filter_map(|e| Some((e.phase.artifact, e.claim?)))
+        .collect();
+    state
+        .view(&fgos_supervision::ledger::Filters {
+            seat_epoch: state.highest_seat_epoch(),
+            claims: &claims,
+            now: 0,
+            keep_secs: u64::MAX,
+        })
+        .entries
+}
+
+impl World {
+    /// The machine the seat on origin names.
+    fn seat_holder(&self) -> Option<String> {
+        let reference = "refs/fgos/allocator/seat";
+        if git(&self.remote, &["for-each-ref", reference]).is_empty() {
+            return None;
+        }
+        let commit = git(&self.remote, &["cat-file", "commit", reference]);
+        let doc: Value = serde_json::from_str(commit.split_once("\n\n")?.1).unwrap();
+        doc["host"].as_str().map(str::to_owned)
+    }
+}
+
+#[test]
+fn one_machine_holds_the_seat_and_a_claim_has_one_entry_until_it_ends() {
+    use fgos_supervision::ledger::Status;
+    let world = World::new("entries");
+    world.a.watch();
+    world.b.watch();
+    let dir = "ds-aaaaaaaaaa-door";
+    assert_eq!(
+        world.a.claim_head(dir, "head:shaper-door")["claim"],
+        "claimed"
+    );
+    let open = entries(&world.a);
+    assert_eq!(open.len(), 1, "the claim door wrote it: {open:?}");
+    assert_eq!(
+        (open[0].status, open[0].machine.as_str(), open[0].adopted),
+        (Status::Running, world.a.id.as_str(), false)
+    );
+    assert_eq!(open[0].phase.artifact, format!("discussion:{dir}"));
+
+    let report = world.a.keep();
+    assert_eq!(world.seat_holder(), Some(world.a.id.clone()), "{report}");
+    let written = ledger(&world.a).len();
+    let report = world.a.keep();
+    assert_eq!(
+        ledger(&world.a).len(),
+        written,
+        "an unchanged decision appends nothing: {report}"
+    );
+
+    // The other machine writes no assignment while the first holds the seat.
+    let report = world.b.keep();
+    assert_eq!(world.seat_holder(), Some(world.a.id.clone()), "{report}");
+    assert!(ledger(&world.b)
+        .iter()
+        .all(|e| !matches!(e.body, fgos_supervision::ledger::Body::Assigned(_))));
+
+    data(&world.a.run(&[
+        "backlog",
+        "set",
+        &format!("discussion:{dir}"),
+        "--status",
+        "paused",
+        "--json",
+    ]));
+    let ended = entries(&world.a);
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert_eq!(ended[0].status, Status::Done);
+}
+
+#[test]
+fn a_discovery_leaves_one_entry_that_ends_as_its_work_did() {
+    use fgos_supervision::ledger::{FailReason, Status};
+    let world = World::new("discovery-entry");
+    // Its start and its worker are cut off: the keeper gives the claim back as failed work.
+    let mut start = world.a.discover_slowly(&world.item, 3);
+    start.kill().unwrap();
+    start.wait().unwrap();
+    let open = entries(&world.a);
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(open[0].phase.item, world.item);
+    assert_eq!(open[0].status, Status::Running);
+    let until = Instant::now() + Duration::from_secs(120);
+    loop {
+        let report = world.a.keep();
+        if world.claim_ref(&world.item).is_none() {
+            break;
+        }
+        assert!(Instant::now() < until, "never given back: {report}");
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    let ended = entries(&world.a);
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert_eq!(ended[0].status, Status::Failed);
+    assert_eq!(ended[0].reason, Some(FailReason::Error));
+
+    world.a.judge("");
+    let answer = data(&world.a.discover(&world.item));
+    assert_eq!(answer["verdict"], "clear", "{answer}");
+    let after = entries(&world.a);
+    assert!(after.iter().any(|e| e.status == Status::Done), "{after:?}");
+}
+
+#[test]
+fn the_seat_holder_records_what_it_decides_and_the_start_runs_under_that_entry() {
+    let world = World::new("decides");
+    world.a.watch();
+    data(
+        &world
+            .a
+            .run(&["backlog", "set", &world.item, "--ceiling", "plan", "--json"]),
+    );
+    let report = world.a.keep();
+    let events = ledger(&world.a);
+    let listed: Vec<_> = events
+        .iter()
+        .filter_map(|e| match &e.body {
+            fgos_supervision::ledger::Body::Assigned(a) => Some(a),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(listed.len(), 1, "{report} {events:?}");
+    assert_eq!(listed[0].machine, world.a.id);
+    let digest = listed[0].decision.snapshot.clone().unwrap();
+    let kept = world
+        .a
+        .root
+        .join(format!(".fgos/runtime/allocator/snapshots/{digest}.json"));
+    assert!(kept.is_file(), "the snapshot it was decided on is kept");
+}
+
+// A holder that is alive but cannot decide does not renew its seat, and another machine takes it.
+#[test]
+fn a_holder_whose_run_fails_loses_the_seat() {
+    let world = World::new("fails");
+    // Without the project's committed id the person cannot be counted: every run of `a` fails after the seat.
+    world.a.enable_watcher();
+    world.b.watch();
+    world.a.keep();
+    assert_eq!(world.seat_holder(), Some(world.a.id.clone()));
+    let report = world.b.keep();
+    assert_eq!(world.seat_holder(), Some(world.a.id.clone()), "{report}");
+
+    // The takeover limit passes on `b`'s own clock: its first sight of the value is dated back past it.
+    let seen = world.b.state.join("supervision/seat-seen.d");
+    let mark = fs::read_dir(seen).unwrap().flatten().next().unwrap().path();
+    let text = fs::read_to_string(&mark).unwrap();
+    let (tip, at) = text.trim().split_once(' ').unwrap();
+    fs::write(
+        &mark,
+        format!("{tip} {}\n", at.parse::<u64>().unwrap() - 7200),
+    )
+    .unwrap();
+    world.a.keep();
+    let report = world.b.keep();
+    assert_eq!(world.seat_holder(), Some(world.b.id.clone()), "{report}");
+
+    // A machine that knows it runs none gives the seat up at once.
+    let path = world.b.home.join(".fgos/config.yaml");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        text.replace("\"enabled\": true", "\"enabled\": false"),
+    )
+    .unwrap();
+    world.b.keep();
+    assert_eq!(world.seat_holder(), Some(String::new()));
+}
+
+#[test]
+fn two_projects_keep_their_own_seat_and_ledger() {
+    let (one, two) = (World::new("project-one"), World::new("project-two"));
+    one.a.watch();
+    two.b.watch();
+    let dir = "ds-aaaaaaaaaa-door";
+    one.a.claim_head(dir, "head:shaper-door");
+    one.a.keep();
+    two.b.keep();
+    assert_eq!(one.seat_holder(), Some(one.a.id.clone()));
+    assert_eq!(two.seat_holder(), Some(two.b.id.clone()));
+    assert_eq!(entries(&one.a).len(), 1);
+    assert_eq!(entries(&two.b), []);
 }

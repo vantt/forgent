@@ -197,6 +197,18 @@ pub fn install_flow_facts(ask: AskFlowFacts) {
     let _ = ASK_FLOW_FACTS.set(ask);
 }
 
+/// What the host runs after the door served a claim of an address: the checkout, the state root, the address and, for
+/// a release, its reason.
+pub type AfterClaim = fn(&Path, &Path, &str, Option<&str>);
+
+static AFTER_CLAIM: OnceLock<AfterClaim> = OnceLock::new();
+
+/// Installs the listener of served claims (`allocator::entries::after_claim`); the host calls it first thing in
+/// `main`. The door itself knows nothing of who listens.
+pub fn install_after_claim(after: AfterClaim) {
+    let _ = AFTER_CLAIM.set(after);
+}
+
 /// What `query ready|order` read besides the view: the waiting signals of questions and friction, and the flow facts
 /// the supervisor's pull reads, so every reader of the one order gives the same relative order.
 fn lens_inputs(root: &Path, view: &View) -> LensInputs {
@@ -1339,12 +1351,13 @@ fn serve_call(
     }
     let write = !matches!(call.sub.as_str(), "show" | "query");
     let checked = check_ready(root, call, caller)?;
+    let claims = call.sub == "claim" || may_end_claim(root, caller, call, first);
     let mut answer = with_door(
         root,
         payload_root,
         caller,
         write,
-        (call.sub == "claim" || may_end_claim(root, caller, call, first)).then_some((state, first)),
+        claims.then_some((state, first)),
         |door, record| {
             match call.sub.as_str() {
                 "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
@@ -1513,6 +1526,12 @@ fn serve_call(
             }
         },
     )?;
+    if let Some(after) = AFTER_CLAIM.get().filter(|_| claims) {
+        let released = call
+            .release
+            .then(|| call.reason.as_deref().unwrap_or_default());
+        after(root, state, first, released);
+    }
     if let (Some(PlanCheck::NotShipped), Value::Object(map)) = (checked, &mut answer) {
         map.insert("planCheck".to_owned(), Value::from("not-shipped"));
     }

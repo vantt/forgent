@@ -7,6 +7,9 @@
 #[path = "allocator.rs"]
 mod allocator;
 
+#[path = "allocator_entries.rs"]
+mod allocator_entries;
+
 #[path = "allocator_holds.rs"]
 mod allocator_holds;
 

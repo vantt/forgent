@@ -106,5 +106,17 @@
       "scope": "project",
       "sealOnWrite": false
     }
+  ],
+  "ledgers": [
+    { "ledger": "project" },
+    { "ledger": "project:supervision" },
+    {
+      "ledger": "project:allocation",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "mergeable",
+      "folds": [{ "name": "allocation", "ruleVersion": 1 }]
+    }
   ]
 }

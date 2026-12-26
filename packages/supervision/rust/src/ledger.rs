@@ -14,6 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// The reason a claim is given back with when its work failed: the entry of that run ends `failed`.
+pub const WORK_FAILED: &str = "work-failed";
+
 /// The ledger's own stream.
 pub const STREAM: &str = "project:allocation";
 
@@ -625,6 +628,100 @@ impl State {
                 *slot = Slot::Gone;
             }
         }
+    }
+
+    /// Every entry a machine has reported started and not ended, whatever claim it was reported under: what a
+    /// machine holds against its claims. The latest report of each entry.
+    pub fn started(&self) -> Vec<Entry> {
+        self.entries
+            .iter()
+            .filter_map(|(id, slot)| {
+                let Slot::Open(open) = slot else { return None };
+                let report = open.reports.values().max()?;
+                let listed_again = open
+                    .placement
+                    .as_ref()
+                    .is_some_and(|p| p.stamp.step > report.stamp.step);
+                (!listed_again).then(|| entry_of(id, &report.value))
+            })
+            .collect()
+    }
+
+    /// Whether an entry of this id was ever recorded: an ended one is never reopened.
+    pub fn knows(&self, entry: &str) -> bool {
+        self.entries.contains_key(entry)
+    }
+
+    /// The assignment no machine has reported on, of `artifact` on `machine`: the entry a start under way there is.
+    pub fn listed(&self, artifact: &str, machine: &str) -> Option<(String, PhaseKey)> {
+        self.entries.iter().find_map(|(id, slot)| {
+            let Slot::Open(open) = slot else { return None };
+            let phase = &open.phase.as_ref()?.value;
+            let placement = open.placement.as_ref()?;
+            let unspent = open
+                .reports
+                .values()
+                .all(|r| r.stamp.step < placement.stamp.step);
+            (unspent
+                && placement.stamp.epoch >= self.seat_epoch
+                && placement.value.machine == machine
+                && phase.artifact == artifact)
+                .then(|| (id.clone(), phase.clone()))
+        })
+    }
+
+    /// The state cut into one part per record, so a store keeps and rewrites only what an event touches.
+    pub fn parts(&self) -> Vec<(String, Value)> {
+        fn value<T: Serialize>(record: &T) -> Value {
+            serde_json::to_value(record).expect("the ledger's records serialize")
+        }
+        let mut parts = vec![(
+            "head".to_owned(),
+            serde_json::json!({ "seatEpoch": self.seat_epoch, "step": self.step }),
+        )];
+        parts.extend(
+            self.entries
+                .iter()
+                .map(|(id, slot)| (format!("entry/{id}"), value(slot))),
+        );
+        parts.extend(
+            self.waits
+                .iter()
+                .map(|(id, span)| (format!("wait/{id}"), value(span))),
+        );
+        parts.extend(
+            self.holds
+                .iter()
+                .map(|(id, span)| (format!("hold/{id}"), value(span))),
+        );
+        parts.extend(self.place.iter().map(|p| ("place".to_owned(), value(p))));
+        parts
+    }
+
+    /// The state that holds exactly one of [`State::parts`]; [`State::merge`] puts them together again.
+    pub fn part(key: &str, value: &Value) -> Result<State, String> {
+        fn read<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, String> {
+            serde_json::from_value(value.clone()).map_err(|e| e.to_string())
+        }
+        let mut state = State::default();
+        match key.split_once('/') {
+            Some(("entry", id)) => {
+                state.entries.insert(id.to_owned(), read(value)?);
+            }
+            Some(("wait", id)) => {
+                state.waits.insert(id.to_owned(), read(value)?);
+            }
+            Some(("hold", id)) => {
+                state.holds.insert(id.to_owned(), read(value)?);
+            }
+            None if key == "head" => {
+                state.seat_epoch = read(&value["seatEpoch"])?;
+                state.step = read(&value["step"])?;
+            }
+            None if key == "place" => state.place = Some(read(value)?),
+            _ => return Err(format!("{key} is no part of the ledger")),
+        }
+        Ok(state)
     }
 
     pub fn view(&self, filters: &Filters<'_>) -> View {

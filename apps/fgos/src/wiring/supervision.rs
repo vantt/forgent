@@ -780,7 +780,7 @@ fn widen_command(
 // ---------------------------------------------------------------------------------------------
 // The project: config, identity, git, state files
 
-fn now_secs() -> i64 {
+pub(super) fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
@@ -790,7 +790,7 @@ fn iso_of(secs: i64) -> String {
     fgos_identity::text::iso_utc(secs.max(0) as u64, 0)
 }
 
-fn config_value(root: &Path, key: &str) -> Option<Value> {
+pub(super) fn config_value(root: &Path, key: &str) -> Option<Value> {
     effective_value(root, key).ok().flatten()
 }
 
@@ -812,7 +812,7 @@ fn required_capacity(root: &Path, key: &str) -> Result<usize, String> {
 }
 
 /// A count key that may be 0, read through the config door; its default lives only in the config standard.
-fn config_count(root: &Path, key: &str) -> Result<usize, String> {
+pub(super) fn config_count(root: &Path, key: &str) -> Result<usize, String> {
     effective_value(root, key)
         .map_err(|_| format!("config-unreadable:{key}"))?
         .and_then(|v| v.as_u64())
@@ -941,7 +941,7 @@ fn write_json(dir: &Path, file: &str, value: &Value) -> Result<(), String> {
 }
 
 /// The writer this process records as.
-fn writer() -> String {
+pub(super) fn writer() -> String {
     fgos_identity::resolve::resolve_current().id.to_string()
 }
 
@@ -5417,7 +5417,7 @@ pub(super) fn sources_of_text(text: &str, name: &str) -> Vec<String> {
 
 /// The seam's view of one artifact: `key` its record key, its work type and ceiling those of `item` (none known: empty
 /// work type, no ceiling).
-fn seam_item(
+pub(super) fn seam_item(
     key: &str,
     artifact: &str,
     status: &str,
@@ -6533,6 +6533,11 @@ fn run_keep(
         .ok()
         .flatten()
         .unwrap_or_else(|| root.to_path_buf());
+    // Before admission: what the allocator decides is recorded.
+    if let Err(why) = super::allocator::run::run(&main) {
+        raise_tending_failure(&queue, "allocator", why.port, &why.detail);
+    }
+    laps.done("allocator");
     let wake_adapter = WakeInProcess {
         root: root.to_path_buf(),
         payload_root,
@@ -7111,7 +7116,10 @@ fn give_back_fast_lane_claim(main: &Path, dir: &str, role: &str) -> Result<(), S
         positional: vec![address],
         holder: Some(role.to_owned()),
         release: true,
-        reason: Some("fast-lane lead start failed".to_owned()),
+        reason: Some(format!(
+            "{}: fast-lane lead start failed",
+            fgos_supervision::ledger::WORK_FAILED
+        )),
         ..Default::default()
     };
     record.call(&call).map(|_| ()).map_err(DoorRecord::text)
