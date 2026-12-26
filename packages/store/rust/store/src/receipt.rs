@@ -45,7 +45,7 @@ impl Receipt {
                 ReplacePoint::DirectorySynced => Point::AfterSealReceiptDirectoryFsync,
             })
         })
-        .map_err(Error::from_install_error)?;
+        .map_err(crate::errors::from_install_error)?;
         Ok(())
     }
 }
@@ -81,7 +81,7 @@ pub(crate) fn authorize_reconcile(
     }
     tips.insert(reference.as_str().into(), candidates);
     fgos_durable_file::replace_durably(&layout.root, "reconciled.json", &line(&tips)?)
-        .map_err(Error::from_install_error)?;
+        .map_err(crate::errors::from_install_error)?;
     Ok(())
 }
 

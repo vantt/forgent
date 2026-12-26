@@ -479,7 +479,7 @@ fn receipt_post_rename_error_exposes_effect_and_keeps_segment_until_durable_retr
     .unwrap_err();
     assert_eq!(
         error.durable_install,
-        Some(fgos_durable_file::Installed::Created)
+        Some(fgos_store::errors::Installed::Created)
     );
     assert!(std::fs::read_dir(r.layout.stream(&r.stream).closed())
         .unwrap()

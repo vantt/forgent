@@ -77,7 +77,7 @@ fn write(out: &Path, name: &str, bytes: &[u8]) -> Result<(), Error> {
         }
     }
     if fgos_durable_file::install_once_with_mode(&parent, parts.last().unwrap(), bytes, 0o600)
-        .map_err(Error::from_install_error)?
+        .map_err(crate::errors::from_install_error)?
         != fgos_durable_file::Installed::Created
     {
         return Err(invalid("export file already exists"));

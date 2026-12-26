@@ -315,7 +315,7 @@ pub fn sync_guarded(
         state.time = now()?;
         state.remote = req.remote.into();
         fgos_durable_file::replace_durably(&req.layout.root, "sync.json", &line(&state)?)
-            .map_err(Error::from_install_error)?;
+            .map_err(crate::errors::from_install_error)?;
     }
     state.warnings.retain(|w| is_shared_machine_ref(w));
     let mut unpublished = false;
@@ -568,7 +568,7 @@ pub fn sync_guarded(
     if let Err(error) =
         fgos_durable_file::replace_durably(&req.layout.root, "sync.json", &line(&state)?)
     {
-        let error = Error::from_install_error(error);
+        let error = crate::errors::from_install_error(error);
         return Err(match result {
             Err(original) => Error::new(
                 original.code,

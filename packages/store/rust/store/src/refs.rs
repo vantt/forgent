@@ -6,12 +6,16 @@ use crate::{
 };
 use fgos_git::RefName;
 use fgos_identity::machine::valid_machine_id;
+/// The ref that holds a machine's project events.
+pub(crate) fn own_event(machine: &str) -> String {
+    format!("refs/fgos/events/{machine}")
+}
 pub fn own_ref(machine: &str, stream: &StreamId) -> Result<RefName, Error> {
     if !valid_machine_id(machine) {
         return Err(invalid("invalid ref machine"));
     }
     let name = match stream.scope() {
-        Scope::Project => format!("refs/fgos/events/{machine}"),
+        Scope::Project => own_event(machine),
         Scope::Local => format!("refs/fgos/local-events/{machine}"),
         Scope::Branch => format!(
             "refs/fgos/branch-events/{machine}/{}",

@@ -82,36 +82,11 @@ impl Registry {
         }
         let mut next = self.types.clone();
         for item in contract.types {
-            if item.domain.is_empty()
-                || !item
-                    .domain
-                    .bytes()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-                || item.schema_version == 0
-                || item.schema_version > 9_007_199_254_740_991
-            {
-                return Err(invalid("invalid domain or schemaVersion"));
-            }
-            if item.domain == "store"
-                || (item.event_type == "decision" && item.domain != "decisions")
-            {
-                return Err(invalid("reserved namespace or legacy type owner"));
-            }
-            let prefix = format!("{}.", item.domain);
-            if item.event_type != "decision"
-                && (!item.event_type.starts_with(&prefix)
-                    || item.event_type.len() == prefix.len()
-                    || !item.event_type.bytes().all(|c| {
-                        c.is_ascii_lowercase() || c.is_ascii_digit() || b".-_".contains(&c)
-                    }))
-            {
-                return Err(invalid("type must belong to its domain"));
-            }
-            if (item.event_type.starts_with("work.") || item.event_type == "decision")
-                && item.scope != Scope::Project
-            {
-                return Err(invalid("shared truth requires project scope"));
-            }
+            fgos_store_core::declaration::check_type_name(
+                &item.event_type,
+                &item.domain,
+                item.schema_version,
+            )?;
             if next.contains_key(&item.event_type) {
                 return Err(invalid(
                     "type already registered; scope and ownership are immutable",

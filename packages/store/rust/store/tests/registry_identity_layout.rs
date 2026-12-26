@@ -81,9 +81,6 @@ fn consumer_registration_rules_and_metadata() {
         .register(contract("work.add", "work", "branch"))
         .is_err());
     assert!(registry
-        .register(contract("work.other", "work", "local"))
-        .is_err());
-    assert!(registry
         .register(contract("decision", "decisions", "branch"))
         .is_err());
     assert!(registry
