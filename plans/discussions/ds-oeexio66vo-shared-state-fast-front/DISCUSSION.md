@@ -23,7 +23,7 @@ Cho planner, chỉ dùng khi owner đã chọn `Approve` cho thiết kế (câu 
 ## 1. Trạng thái hiện tại
 
 Vòng 14 (2026-12-26): owner đổi sứ mệnh Event Store (§2): cơ sở dữ liệu của hệ đang chạy, đồng bộ nhanh liên tục giữa các máy, git chỉ giữ bền cho những sổ được chọn và bị dùng ít nhất có thể.
-Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Vòng 31: thêm §6 phần 10, nhiều project trên một đường nối; rút câu duyệt Q7. Vòng 33-41: mọi gói trên cầu mang nơi gửi (máy, project, bản clone); sổ danh tính rời kho thành việc riêng `p-ofj47ikhk4`; chưa dựng kho cấp máy hay cấp cụm, nhưng lõi kho phải mở được ở phạm vi khác (tiêu chí 13). Vòng 42: owner yêu cầu áp chặt ports và adapters, chỗ ghi bền chọn theo từng sổ (D4, §6 phần 1 và 7, tiêu chí 14). Đang chờ: owner trả lời câu duyệt Q11.
+Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Vòng 31: thêm §6 phần 10, nhiều project trên một đường nối; rút câu duyệt Q7. Vòng 33-41: mọi gói trên cầu mang nơi gửi (máy, project, bản clone); sổ danh tính rời kho thành việc riêng `p-ofj47ikhk4`; chưa dựng kho cấp máy hay cấp cụm, nhưng lõi kho phải mở được ở phạm vi khác (tiêu chí 13). Vòng 42: owner yêu cầu áp chặt ports và adapters, chỗ ghi bền chọn theo từng sổ (D4, §6 phần 1 và 7, tiêu chí 14). Vòng 43: owner bảo khoan duyệt để tìm công nghệ có sẵn (§3, "Công nghệ có sẵn"). Đang chờ: owner chọn có dùng SQLite làm phần lưu trên máy không; nếu có thì sửa §6 và hỏi duyệt lại thay Q11.
 
 ## 2. Mục tiêu & đề bài
 
@@ -191,6 +191,30 @@ chạy tay 3 lần.
 | F4 | `query ready` chậm hơn `show` khoảng 10 lần, nên phần thêm không nằm ở việc đọc kho mà ở dữ kiện gom thêm để xếp thứ tự | hai lệnh đọc cùng một view | vòng 7 xác nhận: tải 1,5-2 mà vẫn 3,0-4,4 giây, còn `show` 0,31-0,42 giây; xem "Đo lại lúc máy rảnh" |
 | F5 | Tranh nhau một việc không phải chỗ nghẽn: không thấy ca nào hai máy cùng thắng; nhiều nhất 14 claim còn thấy trong một ngày | `ds-dewrrfsb7k` §3 | đã đo ở đó, là số tối thiểu |
 | F6 | Kế hoạch `261224-2100` (done) đặt tiêu chí khoá `work-item-record` giữ dưới 1 giây; hồ sơ hôm nay có 106 trên 251 lần vượt | hồ sơ khoá | đã đo; chưa rõ bao nhiêu lần thuộc bản trước bản sửa |
+
+### Công nghệ có sẵn (vòng 43, đề xuất, chưa chốt) {#prior-tech}
+
+| Phần | Ứng viên | Kết luận | Căn cứ |
+|---|---|---|---|
+| Lưu trên máy | SQLite, chế độ WAL | **đề xuất dùng** | nhiều tiến trình cùng máy được hỗ trợ; `synchronous=FULL` giữ chắc từng lần ghi ([sqlite.org/wal.html](https://www.sqlite.org/wal.html)). Repo đã có `rusqlite` 0.41.1, kèm SQLite 3.54.1, sau bản vá lỗi WAL-reset (3.51.3) |
+| Lưu trên máy | redb, LMDB, fjall | không chọn | số đo của tác giả redb: nhanh hơn SQLite nhiều lần ở ghi lẻ ([redb](https://docs.rs/crate/redb/4.6.0)); nhưng SQLite đã dư so với tiêu chí 1, và không thêm phụ thuộc |
+| Đồng bộ | Corrosion (Fly.io) | không hợp | tiến trình riêng, dựng cho mạng lớn; dùng cr-sqlite gộp theo cột, còn kho là sổ chỉ ghi thêm ([repo](https://github.com/superfly/corrosion), [bài học](https://fly.io/blog/corrosion)) |
+| Đồng bộ | p2panda-sync | gần nhất, chưa dùng được | đồng bộ sổ chỉ ghi thêm, nhưng tự ghi "APIs are not yet considered stable for production use" ([repo](https://github.com/p2panda/p2panda)) |
+| Đồng bộ | iroh-docs | không hợp | kho khoá và giá trị, kéo theo mạng iroh cạnh `quinn` đang dùng ([repo](https://github.com/n0-computer/iroh-docs)) |
+| Đồng bộ | NATS JetStream | không hợp | cụm hai máy mất một máy là dừng ([Synadia](https://www.synadia.com/insights/checks/nats-even-cluster-size)); thêm một máy chủ phải nuôi |
+| Kiểm đồng bộ | Stateright | **đề xuất dùng** cho `{#task-floor}` | thư viện Rust kiểm mô hình hệ phân tán ([docs](https://docs.rs/stateright)); chưa xác nhận cách nó mô phỏng rơi và trùng gói |
+
+Đo thử SQLite trên fg-server2, tải khoảng 20, dữ liệu giả (mỗi sự kiện khoảng 600 byte), bằng Python và SQLite 3.46.1, ghi chắc xuống đĩa:
+
+| Phép đo | 45.000 sự kiện | 90.000 sự kiện |
+|---|---|---|
+| Mở kho và đọc 700 mục trạng thái, p50 / p95 | 1,1 / 2,2 ms | 0,5 / 0,6 ms |
+| Ghi sự kiện và trạng thái trong một lần, p50 / p95 | 8,2 / 10,0 ms | 7,6 / 9,7 ms |
+
+- Tám tiến trình cùng ghi, 1.200 lần: đủ cả 1.200, kiểm toàn vẹn đạt, p95 21 ms, nhưng lần chờ lâu nhất 4,2 giây: SQLite không xếp hàng công bằng. Cần khoá xếp hàng ở ngoài hoặc cách chờ khác.
+- Chưa đo: dữ liệu thật, code Rust, macOS, Windows, tắt điện đột ngột. Phép đo không gồm kiểm git, khởi động lệnh và luật tính trạng thái.
+- Đề xuất: SQLite giữ cả sự kiện lẫn trạng thái, ghi trong cùng một giao dịch, nên trạng thái không lệch sự kiện. Phần lưu trên máy cũng là một cửa; git vẫn nhận JSONL như nay. Đồng bộ vẫn tự viết trên `quinn`. Đổi này chạm tên luật
+  L3 ("truth ở JSONL, db là view"), cần owner duyệt.
 
 ### Người gọi đang chờ gì (vòng 3, đọc code, chưa đo từng bước)
 
@@ -428,6 +452,8 @@ lần đổi.
 - 2026-12-26 (vòng 41) — Owner: "à tức là store có thể mở rộng cho kho xuyên máy". Shaper: đúng; ghi thành yêu cầu ở §6 phần 10 và tiêu chí 13. Viết các điểm vòng 33-40 vào §6, §7, mở `p-ofj47ikhk4`, rút Q8, hỏi duyệt lại bằng Q10.
 - 2026-12-26 (vòng 42) — Owner: "ok tốt vậy nguyên tắc hexagon phải được áp chặt và kho phải được thiết kế thật tốt để mở rộng, tức là chổ ghi bền thậm chí có thể được thay đổi tùy theo sổ, có sổ ghi bền qua git, sổ khác có thể không
   cần ghi bền chỉ cần ghi lên máy." Shaper: chốt D4; đổi "có lên git không" thành ba điều khai độc lập, định nghĩa cửa ghi bền, thêm tiêu chí 14, rút Q10, hỏi duyệt lại bằng Q11.
+- 2026-12-26 (vòng 43) — Owner: "khoan, có nên research công nghệ hoặc lib đặc biệt nào có thể dùng ngay để đạt hiệu năng cao nhất (chúng ta mới viết không chắc tốt và ổn định bằng)." Shaper tra và đo thử: đề xuất SQLite cho phần lưu
+  trên máy, Stateright để kiểm đồng bộ; không thấy thư viện đồng bộ nào vừa hợp vừa ổn định. Khác vòng 7: lúc đó SQLite bị rút với vai một view thêm vào, nay là phần lưu chính.
 
 ## 6. Thiết kế đã chốt {#design}
 
