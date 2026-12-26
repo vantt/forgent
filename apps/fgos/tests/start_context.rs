@@ -117,7 +117,11 @@ fn the_door_composes_a_worker_start_from_the_compiled_set_and_writes_one_start_c
     // The release's shipped worker rules join the project's own.
     assert_eq!(
         result["matched"],
-        json!(["worker-lifecycle-verbs", "example-rule"])
+        json!([
+            "worker-lifecycle-verbs",
+            "example-rule",
+            "worker-project-tools"
+        ])
     );
     let sources: Vec<&str> = result["blocks"]
         .as_array()
@@ -130,6 +134,7 @@ fn the_door_composes_a_worker_start_from_the_compiled_set_and_writes_one_start_c
         [
             "rule:worker-lifecycle-verbs",
             "rule:example-rule",
+            "rule:worker-project-tools",
             "payload:assignment"
         ]
     );
@@ -138,7 +143,7 @@ fn the_door_composes_a_worker_start_from_the_compiled_set_and_writes_one_start_c
     assert_eq!(written[0]["id"], result["record"]);
     assert_eq!(
         written[0]["attrs"]["fgos.start.context.matched"],
-        "worker-lifecycle-verbs,example-rule"
+        "worker-lifecycle-verbs,example-rule,worker-project-tools"
     );
     assert!(
         written[0]["refs"].as_array().is_none_or(Vec::is_empty),

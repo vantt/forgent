@@ -7,6 +7,8 @@ use std::path::Path;
 
 use fgos_agent_context_engine::when_keys::ValueSource;
 use fgos_agent_start_context::{Refusal, RefusalCode, StartRequest};
+use fgos_execution::executor_model::tool_for_entries;
+use fgos_execution::loops::verify_command_of;
 use fgos_execution_engine::assignment::builder::{
     is_read_only_assignment, is_runner_committed, PromptOptions,
 };
@@ -82,10 +84,41 @@ fn pinned_sets(root: &Path, pin_dir: &Path) -> Result<(Option<Vec<u8>>, Vec<u8>)
     Ok((project, of(sets["shipped"].take())))
 }
 
-/// The workflow the unit run of `pin_dir` belongs to: its own, else that of the case it runs for.
-fn workflow_of(root: &Path, pin_dir: &Path) -> Option<String> {
-    let record: Value =
-        serde_json::from_slice(&std::fs::read(pin_dir.join("unit.json")).ok()?).ok()?;
+/// The record of the unit run of `pin_dir`; absent for a lone assignment.
+fn unit_record_of(pin_dir: &Path) -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(pin_dir.join("unit.json")).ok()?).ok()
+}
+
+/// What the project declares for the unit, as data lines under the assignment block: the unit's verify command and
+/// every tool executor with the capabilities it serves, both read from the config the unit run pinned. Empty when
+/// the project declares neither. How a worker uses them is a rule unit (`worker-project-tools`), never text here.
+fn project_lines(record: &Value) -> String {
+    let runner = &record["configSnapshot"]["runner"];
+    let mut lines = Vec::new();
+    if let Some(command) = verify_command_of(&record["unit"], runner) {
+        lines.push(format!("- Verify command: {command}"));
+    }
+    for tool in tool_for_entries(runner, None) {
+        let mut line = format!("- Tool for {}: {}", tool.capability, tool.executor_id);
+        if let Some(what) = runner["executors"][&tool.executor_id]["description"].as_str() {
+            line += &format!(" ({what})");
+        }
+        if let Some(name) = &tool.mcp_tool {
+            line += &format!(", MCP tool {name}");
+        }
+        if let Some(command) = &tool.command {
+            line += &format!(", command {command}");
+        }
+        lines.push(line);
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!("\nProject commands and tools:\n{}", lines.join("\n"))
+}
+
+/// The workflow the unit run of `record` belongs to: its own, else that of the case it runs for.
+fn workflow_of(root: &Path, record: &Value) -> Option<String> {
     if let Some(id) = record["workflowId"].as_str() {
         return Some(id.to_owned());
     }
@@ -96,7 +129,12 @@ fn workflow_of(root: &Path, pin_dir: &Path) -> Option<String> {
 }
 
 /// The facts of the worker `assignment` starts as.
-fn facts_of(root: &Path, assignment: &Value, options: &PromptOptions) -> Map<String, Value> {
+fn facts_of(
+    root: &Path,
+    assignment: &Value,
+    options: &PromptOptions,
+    record: Option<&Value>,
+) -> Map<String, Value> {
     let text = |value: Option<&Value>| {
         value
             .and_then(Value::as_str)
@@ -133,13 +171,7 @@ fn facts_of(root: &Path, assignment: &Value, options: &PromptOptions) -> Map<Str
         ),
         ("domain", text(assignment.get("domain"))),
         ("stage", text(assignment.get("stage"))),
-        (
-            "workflow",
-            options
-                .pin_dir
-                .as_deref()
-                .and_then(|dir| workflow_of(root, dir)),
-        ),
+        ("workflow", record.and_then(|r| workflow_of(root, r))),
     ] {
         if let Some(value) = value {
             facts.insert(key.to_owned(), Value::String(value));
@@ -148,7 +180,7 @@ fn facts_of(root: &Path, assignment: &Value, options: &PromptOptions) -> Map<Str
     facts
 }
 
-/// The brief of the worker: the matched rules, its persona, then `block`.
+/// The brief of the worker: the matched rules, its persona, then `block` with what the project declares.
 pub(crate) fn brief(
     assignment: &Value,
     block: &str,
@@ -163,7 +195,12 @@ pub(crate) fn brief(
         .pin_dir
         .as_deref()
         .ok_or_else(|| invalid("the worker has no directory to pin its rule sets in"))?;
-    let facts = facts_of(root, assignment, options);
+    let record = unit_record_of(pin_dir);
+    let facts = facts_of(root, assignment, options, record.as_ref());
+    let block = format!(
+        "{block}{}",
+        record.as_ref().map(project_lines).unwrap_or_default()
+    );
     let mut request = StartRequest::from_json(&json!({
         "facts": facts,
         "payloads": [{ "kind": "assignment", "text": block }],
@@ -307,6 +344,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A worker of a unit run is told what the project declares: the unit's verify command and its tools, under the
+    /// assignment block, with the rule that says to use them.
+    #[test]
+    fn a_worker_is_told_the_projects_verify_command_and_tools() {
+        let (root, run) = project("tools");
+        let record = json!({
+            "unit": { "id": "u", "capability": "code:implement" },
+            "configSnapshot": { "runner": {
+                "capabilities": { "code:implement": { "verify": "make all", "unitVerify": "make affected" } },
+                "executors": {
+                    "graph": { "kind": "tool", "description": "Blast radius", "for": ["impact-analysis"],
+                               "invocations": [{ "via": "cli", "command": "graphctl" }] },
+                    "claude": { "kind": "agent" },
+                },
+            } },
+        });
+        std::fs::write(run.join("unit.json"), record.to_string()).unwrap();
+
+        let text = brief(&seat("mutating"), "THE BLOCK", &options(&root, &run)).unwrap();
+
+        assert!(
+            text.ends_with(
+                "THE BLOCK\nProject commands and tools:\n- Verify command: make affected\n\
+                 - Tool for impact-analysis: graph (Blast radius), command graphctl"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("# Project commands and tools"), "{text}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// The shipped set built into the binary is this tree's core rule units, no more and no less.
     #[test]
     fn the_shipped_set_is_the_core_rule_units_of_this_tree() {
@@ -338,6 +406,12 @@ mod tests {
         shipped.sort_by(|a, b| a.id.cmp(&b.id));
         for rule in &mut shipped {
             rule.body = rule.body.trim().to_owned();
+            // Nothing fills a slot in a rule body, so a path with one is a file no reader can open.
+            assert!(
+                !rule.body.contains("/<") && !rule.body.contains(">/"),
+                "{}: a path holds an unfilled <...> token",
+                rule.id
+            );
         }
         assert!(
             shipped == units,
