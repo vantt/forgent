@@ -98,7 +98,14 @@ discussion: open
     after `supervisor.claimTakeoverAfterSec` with no step by a person.
   - AC23 `[core]` An item assigned to a machine that goes silent, or that is full while another machine has room, is assigned
     again if it was not claimed and is not pinned. A claimed item is never moved by the allocator.
-- **Open points.** U6 (which rules the owner wants to change, and where) blocks the approval question. The planner measures whether the pre-land verification (`fgos coding verify`), which has
+  - AC24 `[core]` The owner's capacity is a limit of its own, counted over all machines together: at most N items are being shaped
+    at once, and an item keeps its place while its shaper waits for the owner. At the limit the allocator assigns no further
+    shaping; the item waits on the board with the reason "waits for the owner's place".
+  - AC25 `[core]` Discovery runs only a limited number ahead of shaping: an item's discovery is held while M discussions that need
+    a person and have no shaper yet stand ahead of it in the order. The first item of the order is never held by this. A held
+    item uses none of its discovery rounds and raises no question. N and M are config values.
+- **Open points.** U6 (which other rules the owner wants to change) and U7 (the values of N and M) block the approval question.
+  The limit on discussions waiting for a plan (5) belongs to `ds-ss7bbd5ati` D1; the planner builds AC25 on the same check. The planner measures whether the pre-land verification (`fgos coding verify`), which has
   no seat today, also belongs to the heavy steps of AC17.
 - **Source.** `p-6l2wynngvu`. The plan also delivers `p-cqzv55d2w6` (AC1, AC2) and `p-pfp2bf5vtp` (AC3) and names all three
   rows under `source`. `p-7mquufufe4` (one discussion, two addresses, two claims) touches the same key: the planner reads
@@ -109,7 +116,10 @@ discussion: open
 Vòng 12 (2026-12-26). Owner chốt lại hướng của vòng 4: có một bộ chia việc ghi việc nào cho máy nào; máy không tự giành, chỉ lấy việc đứng
 đầu danh sách của mình (D14). Bản trước hiểu chưa đúng ý này. Hand-off, §6 và các tiêu chí đã viết lại theo đó.
 
-Còn chờ owner: U6, luật nào anh muốn tự chỉnh. Sau đó hỏi duyệt lại cả thiết kế, gồm D13, U1 và U4. `q-jbda4owfi5` nói về bản cũ,
+Vòng 13 (2026-12-26). Owner thêm: sức của con người cũng là một nguồn lực phải tính. Số việc bàn cùng lúc có hạn, và discover chỉ chạy
+trước một lượng có hạn cho shaper (AC24, AC25).
+
+Còn chờ owner: U7, hai con số đó; U6, còn luật nào khác anh muốn tự chỉnh. Sau đó hỏi duyệt lại cả thiết kế, gồm D13, U1 và U4. `q-jbda4owfi5` nói về bản cũ,
 không còn dùng để duyệt.
 
 ## 2. Mục tiêu & đề bài
@@ -142,6 +152,10 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F21 | Work-item và cửa land tự dùng claim, không qua điều phối | đọc code 2026-12-25 | work-item bỏ qua trạng thái do máy đã mất quyền ghi muộn, bằng cách so `epoch` của claim (`packages/work-item/rust/src/model/view.rs:176`); `fgos land` từ chối `claim-lost` khi máy khác đã giành quyền (`check_claim_kept`, `apps/fgos/src/wiring/land.rs:510`) |
 | F22 | Điều phối đã có sẵn hình của "đang chờ" | đọc contract | `waitingOn` trong `packages/supervision/contracts/scheduling-record.v1.json` có `actor`, `time`, `event`, `person`; chưa có loại "chờ một việc khác" |
 | U6 | Owner muốn tự chỉnh luật chia nào, và chỉnh ở đâu | chờ owner; hỏi trong chat vòng 12 | D1 đang cấm cấu hình chọn máy theo máy hay theo goal; "customize luật" có thể thay D1 |
+| U7 | Bao nhiêu việc bàn cùng lúc, và discover chuẩn bị trước bao nhiêu | hướng rõ (owner, vòng 13); chờ hai con số, đề xuất 3 và 3 | F25, F26 |
+| F25 | Hôm nay không có giới hạn nào theo sức của owner | đọc spec, config 2026-12-26 | `supervisor.maxDiscoveries` (2) chỉ đếm lượt đang chạy trên một máy; "Open or settled discussions and ready plans take no place"; "a full pool never blocks a shaper" (`docs/platform/supervision/spec.md`, Discovery start, Keeper starts) |
+| F26 | Việc chờ owner đang dồn | đo 2026-12-26 10:45 | kho câu hỏi có 15 câu mở, 13 câu do shaper của 12 thảo luận hỏi. 86 file thảo luận trên bản `origin/main` cục bộ ghi `status: open` (file có thể cũ hơn hồ sơ việc) |
+| F27 | `ds-ss7bbd5ati` D1 đã chốt một giới hạn khác | đọc bản nháp trên máy này | giữ discover khi có từ 5 thảo luận đủ rõ đang chờ lập kế hoạch đứng trước. Không đếm thảo luận đang cần người |
 | F23 | Cơ chế giữ chỗ dùng lại được cho ghế của bộ chia | đọc spec 2026-12-26 | claim ref có `epoch`, máy sống giành lại từ máy im (`docs/platform/supervision/spec.md`, Claim ref). Địa chỉ hôm nay chỉ có `plan` và `discussion`, nên cần thêm một loại địa chỉ |
 | F24 | Bảng ghi qua kho sự kiện tới máy khác có thể trễ vài phút | đọc spec 2026-12-26 | `eventStore.sync.intervalSec` mặc định 300 giây; sự kiện tới máy khác sau khi được đẩy lên và máy đó kéo về |
 | U4 | `fgos supervisor plans` thành góc nhìn của bảng chung | chờ owner, nằm trong câu duyệt; đề xuất: có | bảng dưới; AC19 |
@@ -311,6 +325,9 @@ chọn `Approve`.
   tốt hơn. bộ chia ghi việc nào máy nào, khi đó thì máy chỉ cần chọn top item của máy mình." Shaper kiểm F23, F24, mint D14, viết lại
   Hand-off và §6, thêm AC21 đến AC23, hỏi U6.
 
+- 2026-12-26 Vòng 13. Owner: "một số việc liên quan đến con người cũng cần cover: số luồng discover / shaper cần bật 1 lúc vì con người không đủ
+  slot để làm shaper nên chỉ chạy trước 1 lưỡng hữu hạn discover chuẩn bị cho shaper." Shaper tìm F25 đến F27, thêm AC24, AC25, hỏi U7.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -340,6 +357,10 @@ flowchart TD
   làm tiếp danh sách đang có. Phần chia do máy đã mất ghế ghi muộn thì bị bỏ qua, nhờ `epoch`.
 - **Danh sách ngắn.** Dữ liệu sang máy khác có thể trễ vài phút (F24), nên bộ chia ghi sẵn vài việc kế tiếp cho mỗi máy để máy vừa trống có việc ngay.
   Việc chưa bắt đầu thì chuyển máy được; đã bắt đầu thì không.
+- **Sức của owner là một nguồn lực.** Máy có thể còn chỗ mà owner thì không. Hai giới hạn, tính chung mọi máy: số việc đang bàn cùng lúc, và
+  số việc đã tìm hiểu xong đang chờ tới lượt bàn. Việc đang chờ owner trả lời vẫn chiếm một chỗ bàn. Đầy thì bộ chia không giao thêm
+  việc bàn, và không cho tìm hiểu thêm việc đứng sau; máy lấy việc không cần owner, như lập kế hoạch hay thực thi. Chỉ đếm việc
+  đứng trước trong thứ tự, nên việc gấp nhất vẫn được tìm hiểu ngay.
 - **Vẫn xác nhận trên origin.** Máy không giành việc của máy khác, nhưng trước khi chạy vẫn giữ chỗ. Đây là chốt an toàn khi danh sách bị cũ.
 - **Bảng.** Là một cách nhìn, tính ra từ việc, claim, ghim, phần đã chia, chỗ trống và bảng đang chạy; không phải kho thứ hai. Dữ liệu của máy khác có thể cũ vài phút;
   máy lấy việc luôn tự kiểm lại tài nguyên của mình và giữ chỗ trên origin trước khi chạy.
@@ -409,7 +430,7 @@ Tình huống xấu nhất: origin chậm hoặc mất thì việc mới chờ. 
 
 ### One rule for which machine takes an item, in every phase {#task-one-machine-rule}
 
-- **Goal.** AC1 to AC23. One plan; the planner decides the phases.
+- **Goal.** AC1 to AC25. One plan; the planner decides the phases.
 - **Design.** §6; D1 to D14.
 - **Likely files (not a footprint).** `packages/supervision/rust/src/pull_order.rs`, `portfolio.rs`, `watcher.rs`;
   `apps/fgos/src/wiring/supervision.rs`, `item_discovery.rs`, `head_session/start.rs`, `backlog_door.rs`;
