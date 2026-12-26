@@ -18,6 +18,7 @@ use crate::files::{PRIVATE_FILE_MODE, YAML_NAME};
 use crate::grammar::parse_block;
 use crate::locks::{hold, GLOBAL_CONFIG};
 use crate::machine::{ensure_private_dir, fix_modes, refused, token, TOKEN_FILE};
+use crate::old_section;
 use crate::relocate::{copy, plan, Held, MoveRequest};
 use crate::scope::SourceKind;
 use crate::snapshot::{split_global, Context, SessionClass, SnapshotError, SnapshotRequest};
@@ -27,7 +28,7 @@ use crate::write::{
 use crate::ConfigRefusal;
 
 /// The fix ids this module applies; `contracts/doctor-rows.v1.json` lists the same.
-const FIXES: [&str; 8] = [
+const FIXES: [&str; 9] = [
     "refresh-docs",
     "remove-redundant",
     "chmod",
@@ -36,6 +37,7 @@ const FIXES: [&str; 8] = [
     "create-machine-files",
     "move-capability-taste",
     "remove-empty-provider-accounts",
+    "copy-old-store-section",
 ];
 
 /// What `fix` did, by fix id and path; never a value.
@@ -147,6 +149,10 @@ fn edit_files(
             let json = parse(&file.bytes, Profile::StrictConfig, YAML_NAME)?.to_json()?;
             let mut roots = Vec::new();
             redundant_roots(ctx, &json, &mut Vec::new(), &mut roots);
+            // While the old section is there, both stay as they are: unsetting one would change what a release reads.
+            if old_section::held(&json) {
+                roots.retain(|path| !old_section::in_section(path));
+            }
             request.edits = roots.into_iter().map(|path| Edit::Unset { path }).collect();
             request.acknowledge_comment_loss = acknowledge;
             request.reason = "[doctor:fix] equal to the standard".into();
@@ -155,6 +161,42 @@ fn edit_files(
             }
             backed_up(&at, backups, || commit(ctx, &request, writer))?
         };
+        paths.extend(done.applied.into_iter().map(|(path, _)| path));
+    }
+    Ok(paths)
+}
+
+const COPIED_REASON: &str = "[doctor:fix] copied from the old section, kept for older releases";
+
+/// `copy-old-store-section` on the project and global YAML files: every value the old section holds and `store` lacks
+/// is written under `store`. The old section stays for releases that still read it.
+fn copy_old_section(
+    ctx: &Context,
+    req: &impl Fn(SourceKind) -> WriteRequest,
+    writer: &WriterIdentity,
+    backups: &mut Vec<String>,
+) -> Result<Vec<String>, SnapshotError> {
+    let mut paths = Vec::new();
+    for kind in [SourceKind::Project, SourceKind::Global] {
+        let mut request = req(kind);
+        let Some(file) = yaml_file(&request)? else {
+            continue;
+        };
+        let json = parse(&file.bytes, Profile::StrictConfig, YAML_NAME)?.to_json()?;
+        request.edits = old_section::leaves(&json)
+            .into_iter()
+            .filter(|leaf| leaf.new.is_none())
+            .map(|leaf| Edit::Set {
+                path: leaf.path,
+                value: leaf.old.clone(),
+            })
+            .collect();
+        if request.edits.is_empty() {
+            continue;
+        }
+        request.reason = COPIED_REASON.into();
+        let at = yaml_path(&request);
+        let done = backed_up(&at, backups, || commit(ctx, &request, writer))?;
         paths.extend(done.applied.into_iter().map(|(path, _)| path));
     }
     Ok(paths)
@@ -445,6 +487,7 @@ pub fn fix(
                     .collect()
             }
             "move-capability-taste" => move_taste(ctx, &req, writer, &mut kept)?,
+            "copy-old-store-section" => copy_old_section(ctx, &req, writer, &mut kept)?,
             "remove-empty-provider-accounts" => {
                 remove_empty_provider_accounts(ctx, &req, writer, &mut kept)?
             }

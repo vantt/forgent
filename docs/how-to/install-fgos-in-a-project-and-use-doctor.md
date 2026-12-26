@@ -338,7 +338,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-125 rows, in the order the doctor runs them.
+126 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -406,6 +406,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `config-secret-outside-private` | A file directly under ~/.fgos outside private/ holds an account pool or a token. | `fgos doctor --fix --only config-move-under-private` |
 | `config-capability-taste-moved` | A project or global file holds runner.capabilities.<x>.roles, .personas or .seats, which moved: roles and personas to runner.roles and runner.personas, seats to the workflow (a seat has no place in the config now). In the project file the fix moves each role and persona with its reason text (widened to every capability: runner.roles applies to all of them, and agreeing values from several capabilities merge) and drops the seats; the global file cannot hold the new tables, so there the fix only removes the keys and the finding says the taste belongs in the project file. When two places give one target different values, or the target holds another value, nothing is changed, no fix is offered and the finding names both paths for one fgos config patch (one transaction that unsets both old blocks and sets runner.roles.<role>; a single set or unset is refused while other retired keys remain). | `fgos doctor --fix --only config-move-capability-taste` |
 | `config-empty-provider-accounts` | The accounts file holds runner.providers.<provider>.accounts as an empty mapping, a leftover of the retired account inventory (the accounts live in runner.llmAccounts). The fix removes each empty accounts key, the provider entry when that was all it held, and runner.providers when no provider is left; a provider that still lists accounts is not touched here (the runner config refuses it by name). | `fgos doctor --fix --only config-remove-empty-provider-accounts` |
+| `config-old-store-section` | A project or global file still holds eventStore, the old name of the store section, which older releases still read. The fix copies to store what only the old key holds and keeps the old key. Where the two differ, store is used and the finding names the command that makes them equal. | `fgos doctor --fix --only config-copy-old-store-section` |
 | `config-migrate-backup-stale` | A migration backup is older than the stale age and can be deleted. | none registered |
 | `gateway-token-configured` | the gateway token file ~/.fgos/private/gateway-token exists, is 0600 and holds one line | `fgos doctor --fix --only gateway-token-configured` |
 | `claude-plugin-marketplace` | fgOS Claude Code plugin marketplace is registered and the fgOS plugin is installed/enabled; report only, fgos wire-agents installs it | none registered |

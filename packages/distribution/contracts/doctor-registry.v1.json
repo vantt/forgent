@@ -22,6 +22,7 @@
         "config-comment-missing-why": "project",
         "config-comment-migrated-why": "project",
         "config-redundant-value": "project",
+        "config-old-store-section": "project",
         "config-key-in-wrong-file": "project",
         "config-global-permissions": "machine",
         "config-secret-outside-private": "machine",

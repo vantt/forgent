@@ -283,7 +283,7 @@ fn incidents_of(input: &IncidentInput) -> RowResult {
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .filter(|warning| !warning.starts_with("store-machine-ref-shared:"))
+        .filter(|warning| !fgos_store::sync::is_shared_machine_ref(warning))
         .count();
     let integrity = array_len(&status["integrityErrors"])
         + array_len(&status["skippedMirrors"])

@@ -5055,7 +5055,9 @@ fn busy_detail(outcome: &Outcome) -> Option<&str> {
             code: "lock-busy",
             detail,
         } => detail.as_deref(),
-        Outcome::RouteRefused { code, message } if code == STORE_LOCK_TIMEOUT => {
+        // The route runs the activated release, which may spell the component name in front of the ending
+        // differently from this head.
+        Outcome::RouteRefused { code, message } if code.ends_with(STORE_LOCK_TIMEOUT) => {
             Some(message.as_deref().unwrap_or(STORE_LOCK_TIMEOUT))
         }
         _ => None,
@@ -5855,6 +5857,23 @@ pub fn session(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The questions route runs the activated release, which may spell the component either way.
+    #[test]
+    fn a_busy_lock_reported_by_either_spelling_of_the_code_waits_on_a_ticket() {
+        for code in ["store-lock-timeout", "event-store-lock-timeout"] {
+            let outcome = Outcome::RouteRefused {
+                code: code.into(),
+                message: Some("held".into()),
+            };
+            assert_eq!(busy_detail(&outcome), Some("held"), "{code}");
+        }
+        let other = Outcome::RouteRefused {
+            code: "store-io".into(),
+            message: None,
+        };
+        assert_eq!(busy_detail(&other), None);
+    }
 
     #[test]
     fn a_gate_step_gets_its_own_memory_capped_scope_only_when_a_user_manager_is_reachable() {

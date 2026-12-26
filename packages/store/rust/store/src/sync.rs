@@ -114,6 +114,14 @@ fn now() -> Result<u64, Error> {
         .map(|d| d.as_secs())
         .map_err(|e| invalid(e.to_string()))
 }
+/// The warning of a machine ref another clone writes too. It is read back from the stored sync state, which another
+/// release may have written under another component name, so only the ending of the code is compared.
+pub fn is_shared_machine_ref(warning: &str) -> bool {
+    warning
+        .split_once(':')
+        .is_some_and(|(code, _)| code.ends_with("store-machine-ref-shared"))
+}
+
 pub fn sync_status(layout: &Layout) -> Result<SyncRecord, Error> {
     match fs::read(layout.root.join("sync.json")) {
         Ok(b) => {
@@ -309,9 +317,7 @@ pub fn sync_guarded(
         fgos_durable_file::replace_durably(&req.layout.root, "sync.json", &line(&state)?)
             .map_err(Error::from_install_error)?;
     }
-    state
-        .warnings
-        .retain(|w| w.starts_with("store-machine-ref-shared:"));
+    state.warnings.retain(|w| is_shared_machine_ref(w));
     let mut unpublished = false;
     let result = (|| {
         let mut seal_errors = Vec::new();

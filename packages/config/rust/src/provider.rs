@@ -270,7 +270,11 @@ fn read(ctx: &Context, roots: &SnapshotRequest, verb: &Verb) -> Result<ConfigOut
     let data = match verb {
         Verb::Show { path } => {
             let snap = snapshot(ctx, roots).map_err(refused)?;
-            inspect::show(ctx, &snap, &optional_path(path)?)
+            inspect::show(
+                ctx,
+                &snap,
+                &optional_path(&path.as_deref().map(crate::old_section::dotted))?,
+            )
         }
         Verb::Explain { path } => {
             let snap = snapshot(ctx, roots);

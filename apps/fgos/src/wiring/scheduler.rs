@@ -500,4 +500,21 @@ mod tests {
             let _ = std::fs::remove_dir_all(dir);
         }
     }
+
+    #[test]
+    fn the_mail_sync_job_keeps_the_interval_a_project_sets_under_either_name_of_the_section() {
+        for config in [
+            "store:\n  sync:\n    intervalSec: 60\n",
+            "eventStore:\n  sync:\n    intervalSec: 60\n",
+            "eventStore:\n  sync:\n    intervalSec: 60\nscheduler:\n  jobs:\n    - name: own\n      argv: [fgos, x]\n      intervalKey: eventStore.sync.intervalSec\n",
+        ] {
+            let root = project(Some(config));
+            let jobs = ConfigJobs { root: &root }.list().unwrap();
+            for job in jobs.iter().filter(|job| ["mailbox-sync", "own"].contains(&job.name.as_str())) {
+                assert_eq!(job.interval_sec, 60, "{} in {config}", job.name);
+            }
+            assert!(jobs.iter().any(|job| job.name == "mailbox-sync"));
+            let _ = std::fs::remove_dir_all(root);
+        }
+    }
 }

@@ -33,6 +33,7 @@ pub mod lint;
 pub mod locks;
 pub mod machine;
 pub mod migrate;
+mod old_section;
 #[cfg(feature = "host-provider")]
 pub mod provider;
 pub mod redact;

@@ -614,6 +614,8 @@ Migration selects its attempt id inside `import_legacy` under event-seal and ret
 
 Routine consumers use the fixed root `.fgos/`. A porting log is no longer a legacy root (2026-12-25): the legacy import carries only the Work files and no read returns porting events. A legacy commit sealed while porting was live still holds `porting/<dir>/events.jsonl`; the seal is immutable, so its verification accepts those files and still recomputes the seal over them. Any other top directory is refused as an unsafe entry.
 
+The section is `store`. It was `eventStore`, which releases still in use read, so each config file is folded on its own before the layers merge (a key the file sets under `store` wins), the config write door changes both while a file holds the old key, and `fgos doctor --fix` copies what only the old key holds and keeps it (row `config-old-store-section`). `packages/config/rust/src/old_section.rs` is the one place that knows the old key.
+
 Config defaults merged by `fgos setup` (retired in 12f8a187a) (added only when missing, global then project):
 
 | Key | Default |
