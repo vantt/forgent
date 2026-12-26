@@ -261,5 +261,6 @@ pub fn rules() -> Result<Vec<Box<dyn FoldRule>>, Error> {
         rule("project:documentation", DOCUMENTATION_FOLD, documentation)?,
     ];
     rules.extend(fgos_choice_event_log::rules()?);
+    rules.extend(fgos_supervision::kept::rules()?);
     Ok(rules)
 }

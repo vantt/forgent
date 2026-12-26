@@ -1,12 +1,13 @@
-//! The supervisor's event queue: Store truth on the `project` ledger the host hands it. The watcher raises an
-//! event once, the supervisor drains it. Raised minus handled, folded over every event this clone holds, is the
-//! queue.
+//! The supervisor's event queue: Store truth on the ledger the host hands it (`project:supervision`, read as one
+//! with `project`). The watcher raises an event once, the supervisor drains it. Raised minus handled, as the store
+//! keeps it folded ([`crate::kept`]), is the queue.
 use fgos_identity::text::iso_utc_now;
 use fgos_store_core::{
     envelope::Envelope,
     error::Error,
     order::Positions,
     ports::ledger::{Decision, EventInput, Ledger, Written},
+    state::{FieldValue, Query},
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -15,9 +16,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
 };
 
-const RAISED: &str = "supervision.event-raised";
-const HANDLED: &str = "supervision.event-handled";
-const CHECK_GREEN: &str = "supervision.release-check-green";
+use crate::kept::{find, handled_key, raised_key, raised_of, QUEUE_FOLD};
+
+pub(crate) const RAISED: &str = "supervision.event-raised";
+pub(crate) const HANDLED: &str = "supervision.event-handled";
 /// The closed list of coordination event kinds a caller may raise.
 pub const COORDINATION_KINDS: [&str; 3] = [
     "coordination-handoff",
@@ -44,7 +46,7 @@ pub struct QueueError {
     pub detail: String,
 }
 
-fn unavailable(error: impl std::fmt::Debug) -> QueueError {
+pub(crate) fn unavailable(error: impl std::fmt::Debug) -> QueueError {
     QueueError {
         code: "store-unavailable",
         detail: format!("{error:?}"),
@@ -170,7 +172,7 @@ impl RaisedEvent {
         })
     }
 
-    fn from_payload(payload: &Value) -> Option<Self> {
+    pub(crate) fn from_payload(payload: &Value) -> Option<Self> {
         let text = |key: &str| payload.get(key).and_then(Value::as_str).map(str::to_owned);
         Some(Self {
             id: text("id")?,
@@ -190,93 +192,10 @@ pub fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
-/// A green `release check` some machine recorded for one commit: the committed tip, the exact `release.checks`
-/// argv lists (as one JSON text), the environment fingerprint they ran under, the machine that ran them and when.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CheckGreen {
-    pub tip: String,
-    pub checks: String,
-    pub env: String,
-    pub machine: String,
-    pub at: String,
-}
-
-impl CheckGreen {
-    fn payload(&self) -> Value {
-        json!({"tip": self.tip, "checks": self.checks, "env": self.env, "machine": self.machine})
-    }
-
-    /// `None` when a field is missing, not text or empty: such a record is ignored, never half-trusted.
-    fn from_payload(payload: &Value, at: &str) -> Option<Self> {
-        let text = |key: &str| {
-            payload
-                .get(key)
-                .and_then(Value::as_str)
-                .filter(|v| !v.is_empty())
-                .map(str::to_owned)
-        };
-        Some(CheckGreen {
-            tip: text("tip")?,
-            checks: text("checks")?,
-            env: text("env")?,
-            machine: text("machine")?,
-            at: at.to_owned(),
-        })
-    }
-
-    fn answers(&self, tip: &str, checks: &str, env: &str) -> bool {
-        self.tip == tip && self.checks == checks && self.env == env
-    }
-}
-
-/// The folded ledger: raised events (the first one wins its body) and the handled ids.
-#[derive(Default)]
-struct Folded {
-    raised: BTreeMap<String, RaisedEvent>,
-    /// The `ownerMachine` each raised event carried; an event raised before the field existed has none.
-    owner: BTreeMap<String, String>,
-    handled: BTreeSet<String>,
-    /// Green check records, oldest first.
-    check_greens: Vec<CheckGreen>,
-    /// How far this fold read, which the conditional write starts from.
-    read_to: Positions,
-    /// Events are held back because something they were written after is not here.
-    incomplete: bool,
-}
-
-impl Folded {
-    fn apply(&mut self, events: &[Envelope]) {
-        for envelope in events {
-            match envelope.event_type.as_str() {
-                RAISED => {
-                    if let Some(event) = RaisedEvent::from_payload(&envelope.payload) {
-                        if !self.raised.contains_key(&event.id) {
-                            if let Some(machine) = envelope
-                                .payload
-                                .get("ownerMachine")
-                                .and_then(Value::as_str)
-                                .filter(|m| !m.is_empty())
-                            {
-                                self.owner.insert(event.id.clone(), machine.to_owned());
-                            }
-                            self.raised.insert(event.id.clone(), event);
-                        }
-                    }
-                }
-                HANDLED => {
-                    if let Some(id) = envelope.payload.get("id").and_then(Value::as_str) {
-                        self.handled.insert(id.to_owned());
-                    }
-                }
-                CHECK_GREEN => {
-                    if let Some(green) = CheckGreen::from_payload(&envelope.payload, &envelope.ts) {
-                        self.check_greens.push(green);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
+/// One raised entry: the machine it is for, when the raise named one, and the event.
+struct Entry {
+    owner: Option<String>,
+    event: RaisedEvent,
 }
 
 fn input(event_type: &str, payload: Value) -> EventInput {
@@ -295,7 +214,7 @@ pub struct Queue {
 }
 
 impl Queue {
-    /// The queue kept in `ledger` (the `project` ledger of one clone), seen from `machine`.
+    /// The queue kept in `ledger` of one clone, seen from `machine`.
     pub fn new(ledger: Box<dyn Ledger>, machine: &str) -> Queue {
         Queue {
             ledger: RefCell::new(ledger),
@@ -320,15 +239,10 @@ impl Queue {
     /// Whether `event` is this machine's to handle: the machine holding the claim its ref names, else the machine
     /// that raised it (`ownerMachine`). An event raised before the field existed names none and is owned by every
     /// machine that reads it, as it was.
-    fn owned_here(
-        &self,
-        folded: &Folded,
-        hosts: &BTreeMap<String, String>,
-        event: &RaisedEvent,
-    ) -> bool {
-        claim_host(hosts, &event.subject)
-            .filter(|_| !is_release_kind(&event.kind))
-            .or_else(|| folded.owner.get(&event.id))
+    fn owned_here(&self, hosts: &BTreeMap<String, String>, entry: &Entry) -> bool {
+        claim_host(hosts, &entry.event.subject)
+            .filter(|_| !is_release_kind(&entry.event.kind))
+            .or(entry.owner.as_ref())
             .is_none_or(|machine| *machine == self.machine)
     }
 
@@ -344,14 +258,20 @@ impl Queue {
             return Ok(Vec::new());
         }
         let hosts = self.claim_hosts();
-        let mut folded = self.fold()?;
+        let read_to = self.read_to()?;
+        let mut held = BTreeSet::new();
+        for event in &events {
+            if self.row(&raised_key(&event.id))?.is_some() {
+                held.insert(event.id.clone());
+            }
+        }
         let mut answers = Vec::new();
-        let decide = |folded: &Folded, answers: &mut Vec<Raised>| {
+        let decide = |held: &BTreeSet<String>, answers: &mut Vec<Raised>| {
             let mut seen = BTreeSet::new();
             let mut fresh = Vec::new();
             answers.clear();
             for event in &events {
-                if folded.raised.contains_key(&event.id) || !seen.insert(event.id.clone()) {
+                if held.contains(&event.id) || !seen.insert(event.id.clone()) {
                     answers.push(Raised::Duplicate);
                 } else {
                     answers.push(Raised::New);
@@ -366,40 +286,70 @@ impl Queue {
             }
             fresh
         };
-        if decide(&folded, &mut answers).is_empty() {
+        if decide(&held, &mut answers).is_empty() {
             return Ok(answers);
         }
-        let read_to = folded.read_to.clone();
         self.write(&read_to, |newer| {
-            folded.apply(newer);
-            decide(&folded, &mut answers)
+            held.extend(ids_of(newer, RAISED));
+            decide(&held, &mut answers)
         })?;
         Ok(answers)
     }
 
-    /// Records that `green.checks` passed on `green.tip` under `green.env`, for every machine that syncs this store.
-    pub fn record_check_green(&self, green: &CheckGreen) -> Result<(), QueueError> {
-        self.ledger
-            .borrow_mut()
-            .append(&[input(CHECK_GREEN, green.payload())])
-            .map(drop)
+    /// How far the kept queue read, which a conditional write starts from.
+    fn read_to(&self) -> Result<Positions, QueueError> {
+        let none = Query {
+            limit: Some(0),
+            ..Query::default()
+        };
+        let mut ledger = self.ledger.borrow_mut();
+        find(&mut **ledger, QUEUE_FOLD, &none)
+            .map(|found| found.read_to)
             .map_err(unavailable)
     }
 
-    /// The newest recorded green run of exactly this tip, check list and environment, from any machine whose
-    /// store reached this one.
-    pub fn check_green(
-        &self,
-        tip: &str,
-        checks: &str,
-        env: &str,
-    ) -> Result<Option<CheckGreen>, QueueError> {
+    /// The kept row under `key`, of either ledger.
+    fn row(&self, key: &str) -> Result<Option<Value>, QueueError> {
+        let mut ledger = self.ledger.borrow_mut();
+        let row = ledger.get(QUEUE_FOLD, key).map_err(unavailable)?;
+        Ok(row.map(|row| row.value))
+    }
+
+    /// The raised entry of `id`; `None` when nothing raised it.
+    fn entry(&self, id: &str) -> Result<Option<Entry>, QueueError> {
         Ok(self
-            .fold()?
-            .check_greens
-            .into_iter()
-            .rev()
-            .find(|green| green.answers(tip, checks, env)))
+            .row(&raised_key(id))?
+            .as_ref()
+            .and_then(raised_of)
+            .map(|(_, owner, event)| Entry { owner, event }))
+    }
+
+    /// The entries raised and not handled, oldest first. Only open ones are read. Where both ledgers raised one
+    /// entry the smallest key wins, so every machine sees one owner.
+    fn open_entries(&self) -> Result<(Vec<Entry>, bool), QueueError> {
+        let open = Query {
+            wanted: vec![("open".to_owned(), FieldValue::Boolean(true))],
+            ..Query::default()
+        };
+        let found = {
+            let mut ledger = self.ledger.borrow_mut();
+            find(&mut **ledger, QUEUE_FOLD, &open).map_err(unavailable)?
+        };
+        let mut entries: BTreeMap<String, (String, Entry)> = BTreeMap::new();
+        for (key, owner, event) in found.rows.iter().filter_map(|row| raised_of(&row.value)) {
+            if entries.get(&event.id).is_none_or(|held| key < held.0) {
+                entries.insert(event.id.clone(), (key, Entry { owner, event }));
+            }
+        }
+        let mut open = Vec::new();
+        for (id, (_, entry)) in entries {
+            // The other ledger may have closed it.
+            if self.row(&handled_key(&id))?.is_none() {
+                open.push(entry);
+            }
+        }
+        open.sort_by(|a, b| (&a.event.ts, &a.event.id).cmp(&(&b.event.ts, &b.event.id)));
+        Ok((open, found.incomplete))
     }
 
     /// The conditional write: `decide` sees what arrived after the read and answers what to write; nothing to write
@@ -429,11 +379,13 @@ impl Queue {
     /// Raised and not handled, and this machine's to handle (see `owned_here`), ordered by `ts` then `id`: each
     /// machine's supervisor sees and waits for only its own.
     pub fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
-        let folded = self.fold()?;
         let hosts = self.claim_hosts();
-        Ok(open_events(&folded)
+        Ok(self
+            .open_entries()?
+            .0
             .into_iter()
-            .filter(|event| self.owned_here(&folded, &hosts, event))
+            .filter(|entry| self.owned_here(&hosts, entry))
+            .map(|entry| entry.event)
             .collect())
     }
 
@@ -444,7 +396,7 @@ impl Queue {
     /// What a reader of the queue should be told when another machine's events are not all here: the queue answers
     /// from what it holds, and this says so.
     pub fn warning(&self) -> Result<Option<String>, QueueError> {
-        Ok(self.fold()?.incomplete.then(|| {
+        Ok(self.open_entries()?.1.then(|| {
             "incomplete history: events of another copy are missing; run `fgos events sync`".into()
         }))
     }
@@ -452,37 +404,34 @@ impl Queue {
     /// Close `ids`. Already handled ids are skipped; an id never raised refuses `event-unknown`
     /// and nothing is written. Returns how many ids this call closed.
     pub fn mark_handled(&self, ids: &[String], by: &str) -> Result<usize, QueueError> {
-        let mut folded = self.fold()?;
+        let read_to = self.read_to()?;
         let hosts = self.claim_hosts();
+        let mut closing = BTreeSet::new();
         for id in ids {
-            let Some(event) = folded.raised.get(id) else {
+            let Some(entry) = self.entry(id)? else {
                 return Err(QueueError {
                     code: "event-unknown",
                     detail: format!("no event raised with id {id}"),
                 });
             };
             // Another machine's event is closed by that machine's supervisor, never from here.
-            if !self.owned_here(&folded, &hosts, event) {
+            if !self.owned_here(&hosts, &entry) {
                 return Err(QueueError {
                     code: "event-other-machine",
                     detail: format!("event {id} belongs to another machine"),
                 });
             }
+            if self.row(&handled_key(id))?.is_none() {
+                closing.insert(id.clone());
+            }
         }
-        let open = |folded: &Folded| -> BTreeSet<String> {
-            ids.iter()
-                .filter(|id| !folded.handled.contains(*id))
-                .cloned()
-                .collect()
-        };
-        let mut closing = open(&folded);
         if closing.is_empty() {
             return Ok(0);
         }
-        let read_to = folded.read_to.clone();
         self.write(&read_to, |newer| {
-            folded.apply(newer);
-            closing = open(&folded);
+            for id in ids_of(newer, HANDLED) {
+                closing.remove(&id);
+            }
             closing
                 .iter()
                 .map(|id| input(HANDLED, json!({"id": id, "by": by})))
@@ -490,32 +439,16 @@ impl Queue {
         })?;
         Ok(closing.len())
     }
-
-    fn fold(&self) -> Result<Folded, QueueError> {
-        let reading = self
-            .ledger
-            .borrow()
-            .read(&Positions::new())
-            .map_err(unavailable)?;
-        let mut folded = Folded {
-            incomplete: !reading.deferred.is_empty() || !reading.missing.is_empty(),
-            read_to: reading.positions,
-            ..Folded::default()
-        };
-        folded.apply(&reading.events);
-        Ok(folded)
-    }
 }
 
-fn open_events(folded: &Folded) -> Vec<RaisedEvent> {
-    let mut open: Vec<RaisedEvent> = folded
-        .raised
-        .values()
-        .filter(|e| !folded.handled.contains(&e.id))
-        .cloned()
-        .collect();
-    open.sort_by(|a, b| (&a.ts, &a.id).cmp(&(&b.ts, &b.id)));
-    open
+/// The entry ids the events of `event_type` among `events` name.
+fn ids_of(events: &[Envelope], event_type: &str) -> Vec<String> {
+    events
+        .iter()
+        .filter(|e| e.event_type == event_type)
+        .filter_map(|e| e.payload.get("id").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The bytes of event JSON one `supervisor queue` reply carries, under the 60 000 bytes a head

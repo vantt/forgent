@@ -15,7 +15,7 @@ use crate::{
         lock::{Lock, LockGuard},
         peers::{Message, Peers, Received},
     },
-    state::{Query, Row},
+    state::{FoldRule, Query, Row},
     store::{Ports, Store},
 };
 use serde_json::Value;
@@ -616,6 +616,15 @@ pub struct MemoryClone(Rc<RefCell<Store>>);
 impl MemoryClone {
     /// `documents` are declaration documents; `seed` makes the clone id differ from other clones'.
     pub fn new(documents: &[&str], seed: u64) -> Result<Self, Error> {
+        Self::with_rules(documents, Vec::new(), seed)
+    }
+
+    /// A clone that keeps state by `rules`.
+    pub fn with_rules(
+        documents: &[&str],
+        rules: Vec<Box<dyn FoldRule>>,
+        seed: u64,
+    ) -> Result<Self, Error> {
         let mut declarations = Declarations::new();
         for document in documents {
             declarations.add_document(document)?;
@@ -629,7 +638,7 @@ impl MemoryClone {
         let store = Store::open_for_writing(
             ports,
             declarations,
-            Vec::new(),
+            rules,
             "memory",
             Box::new(|text: &str| text.to_owned()),
         )?;
