@@ -116,11 +116,10 @@ discussion: open
     facts triage wrote) and gives each item a machine by the machines' load. It may move a `next` item to another machine as load
     changes, unless it is pinned. A `running` or `paused` item keeps its machine for the whole phase; the one exception is a machine
     that went silent (AC5). No second ranking is written.
-  - AC24 `[core]` The owner's capacity is a limit of its own, counted over all machines and all projects together: at most N items
-    are being shaped at once, and an item keeps its place while its shaper waits for the owner. At the limit no allocator assigns
-    further shaping; the item waits on the board with the reason "waits for the owner's place". The allocator counts, read-only,
-    the projects listed with `fgosd` on its own machine, and the board names the projects it counted. A free place goes to the
-    waiting project that holds the fewest places, then to the one that waited longest (the rule of the machine's seat pool).
+  - AC24 `[core]` The person's capacity is counted over all machines, projects and domains together. An item keeps its place while the work
+    waits for the person. At the limit no allocator assigns further work of that kind; the item waits on the board with the reason "waits
+    for the owner's place". The allocator counts, read-only, the projects listed with `fgosd` on its own machine, and the board names the
+    projects it counted. A free place goes to the waiting project that holds the fewest places, then to the one that waited longest.
   - AC25 `[core]` A phase whose result goes to a person is held while the queue in front of that person is full (AC28), so discovery runs only a
     limited number ahead of shaping. The first item of the value order is never held by this. A held item uses none of its rounds and
     raises no question.
@@ -229,7 +228,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | U5 | Hệ điều phối có bảng riêng, work-item độc lập; claim nằm ở đâu | rõ: claim ở lại work-item; chờ duyệt cùng thiết kế | F21; D13; [phần dưới](#orchestrator-table) |
 | F21 | Work-item và cửa land tự dùng claim, không qua điều phối | đọc code 2026-12-25 | work-item bỏ qua trạng thái do máy đã mất quyền ghi muộn, bằng cách so `epoch` của claim (`packages/work-item/rust/src/model/view.rs:176`); `fgos land` từ chối `claim-lost` khi máy khác đã giành quyền (`check_claim_kept`, `apps/fgos/src/wiring/land.rs:510`) |
 | F22 | Điều phối đã có sẵn hình của "đang chờ" | đọc contract | `waitingOn` trong `packages/supervision/contracts/scheduling-record.v1.json` có `actor`, `time`, `event`, `person`; chưa có loại "chờ một việc khác" |
-| U6 | Owner muốn tự chỉnh luật chia nào, và chỉnh ở đâu | tạm chốt theo mặc định, chờ duyệt: giữ D1; bản đầu chỉnh bằng thứ tự việc, ghim, gợi ý, N và M. Xem lại khi owner nêu một luật cụ thể mà bốn thứ đó không làm được | D1 đang cấm cấu hình chọn máy theo máy hay theo goal; "customize luật" có thể thay D1. Luật nằm một chỗ nên thêm sau chỉ sửa một nơi |
+| U6 | Owner muốn tự chỉnh luật chia nào, và chỉnh ở đâu | tạm chốt theo mặc định, chờ duyệt: giữ D1; bản đầu chỉnh bằng thứ tự việc, ghim, gợi ý và ba con số của AC28. Xem lại khi owner nêu một luật cụ thể mà bốn thứ đó không làm được | D1 đang cấm cấu hình chọn máy theo máy hay theo goal; "customize luật" có thể thay D1. Luật nằm một chỗ nên thêm sau chỉ sửa một nơi |
 | U7 | Bao nhiêu việc bàn cùng lúc, và discover chuẩn bị trước bao nhiêu | hướng rõ (owner, vòng 13; D15); hai con số tạm chốt 3 và 3, chờ duyệt, đổi được trong cấu hình | F25, F26, F28 |
 | F25 | Hôm nay không có giới hạn nào theo sức của owner | đọc spec, config 2026-12-26 | `supervisor.maxDiscoveries` (2) chỉ đếm lượt đang chạy trên một máy; "Open or settled discussions and ready plans take no place"; "a full pool never blocks a shaper" (`docs/platform/supervision/spec.md`, Discovery start, Keeper starts) |
 | F26 | Việc chờ owner đang dồn | đo 2026-12-26 10:45 | kho câu hỏi có 15 câu mở, 13 câu do shaper của 12 thảo luận hỏi. 86 file thảo luận trên bản `origin/main` cục bộ ghi `status: open` (file có thể cũ hơn hồ sơ việc) |
@@ -515,10 +514,8 @@ flowchart TD
   vào kho sự kiện; máy khác kéo về và đọc danh sách của mình. Mỗi máy một clone cho mỗi project.
 - **Danh sách ngắn.** Dữ liệu sang máy khác có thể trễ vài phút (F24), nên bộ chia ghi sẵn vài việc kế tiếp cho mỗi máy để máy vừa trống có việc ngay.
   Việc chưa bắt đầu thì chuyển máy được; đã bắt đầu thì không.
-- **Sức của owner là một nguồn lực.** Máy có thể còn chỗ mà owner thì không. Hai giới hạn: số việc đang bàn cùng lúc, tính
-  chung mọi máy và mọi project; và số việc đã tìm hiểu xong đang chờ tới lượt bàn, tính trong từng project. Việc đang chờ owner trả lời vẫn chiếm một chỗ bàn. Đầy thì bộ chia không giao thêm
-  việc bàn, và không cho tìm hiểu thêm việc đứng sau; máy lấy việc không cần owner, như lập kế hoạch hay thực thi. Chỉ đếm việc
-  đứng trước trong thứ tự, nên việc gấp nhất vẫn được tìm hiểu ngay.
+- **Sức của owner là một nguồn lực.** Máy có thể còn chỗ mà owner thì không. Hai giới hạn, đếm chung mọi máy, project và domain: số việc đang làm cùng
+  owner, và số kết quả đang chờ owner. Con số và cách áp ở "Ngưỡng theo tài nguyên" bên dưới.
 - **Vẫn xác nhận trên origin.** Máy không giành việc của máy khác, nhưng trước khi chạy vẫn giữ chỗ. Đây là chốt an toàn khi danh sách bị cũ.
 - **Bảng.** Là một cách nhìn, tính ra từ việc, claim, ghim, phần đã chia, chỗ trống và bảng đang chạy; không phải kho thứ hai. Dữ liệu của máy khác có thể cũ vài phút;
   máy lấy việc luôn tự kiểm lại tài nguyên của mình và giữ chỗ trên origin trước khi chạy.
