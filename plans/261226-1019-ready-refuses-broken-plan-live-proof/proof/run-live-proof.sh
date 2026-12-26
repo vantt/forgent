@@ -13,8 +13,8 @@ broken=scratch-live-proof-broken
 valid=scratch-live-proof-valid
 made_broken=no
 made_valid=no
-broken_ready=no
-valid_ready=no
+broken_open=no
+valid_open=no
 
 fail() { printf 'FAILED: %s\n' "$1"; exit 1; }
 
@@ -29,14 +29,21 @@ withdraw() {
 
 drop() { rm -f "plans/$1/plan.md"; rmdir "plans/$1"; }
 
-# The directory goes before the withdrawal: a checkpoint lands a plan file whose status the record holds.
+# Whether the door refused before it wrote anything. Any other failure (a timeout, a signal) may have been recorded.
+refused_unwritten() { printf '%s' "$1" | grep -Eq 'plan-contract-failed|end-state-not-approved'; }
+
+# The directories go first: a `fgos backlog checkpoint` lands any uncommitted plan.md of the main checkout.
 cleanup() {
   code=$?
   trap - EXIT
   if [ "$made_broken" = yes ]; then drop "$broken" || code=1; fi
   if [ "$made_valid" = yes ]; then drop "$valid" || code=1; fi
-  if [ "$broken_ready" = yes ]; then withdraw "$broken" || code=1; fi
-  if [ "$valid_ready" = yes ]; then withdraw "$valid" || code=1; fi
+  if [ "$broken_open" = yes ]; then withdraw "$broken" || code=1; fi
+  if [ "$valid_open" = yes ]; then withdraw "$valid" || code=1; fi
+  if [ -n "$(git log -1 --format=%h HEAD -- "plans/$broken" "plans/$valid")" ]; then
+    printf 'FAILED: a checkpoint landed a scratch plan; remove it from main\n'
+    code=1
+  fi
   if [ "$code" -eq 0 ]; then printf 'RESULT: proven\n'; else printf 'RESULT: not proven\n'; fi
   exit "$code"
 }
@@ -46,6 +53,7 @@ trap 'exit 143' TERM
 
 [ "$(git rev-parse --path-format=absolute --git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] \
   || fail "not the main checkout"
+[ "${FGOS_HEAD_PERSONA:-none}" = secretary ] || fail "run it as the secretary"
 [ ! -e "plans/$broken" ] || fail "plans/$broken already exists"
 [ ! -e "plans/$valid" ] || fail "plans/$valid already exists"
 
@@ -68,18 +76,20 @@ sed '/^blockedBy:/d' "$here/valid-plan.md" > "plans/$broken/plan.md" || fail "ca
 fgos coding plan check "plans/$valid" --as ready || fail "the valid scratch plan does not pass the check"
 
 printf '\n## The broken plan is refused\n'
+broken_open=yes
 out=$(fgos backlog set "plan:$broken" --status ready 2>&1)
 rc=$?
-[ "$rc" -ne 0 ] || broken_ready=yes
+if [ "$rc" -ne 0 ] && refused_unwritten "$out"; then broken_open=no; fi
 printf '$ fgos backlog set plan:%s --status ready\n%s\nexit: %s\n' "$broken" "$out" "$rc"
 [ "$rc" -ne 0 ] || fail "the broken plan was accepted"
 printf '%s' "$out" | grep -q 'plan-contract-failed' || fail "refused, but not with plan-contract-failed"
 printf '%s' "$out" | grep -q 'blockedBy' || fail "the refusal does not name the broken rule"
 
 printf '\n## The valid plan goes ready\n'
+valid_open=yes
 out=$(fgos backlog set "plan:$valid" --status ready 2>&1)
 rc=$?
-[ "$rc" -ne 0 ] || valid_ready=yes
+if [ "$rc" -ne 0 ] && refused_unwritten "$out"; then valid_open=no; fi
 printf '$ fgos backlog set plan:%s --status ready\n%s\nexit: %s\n' "$valid" "$out" "$rc"
 [ "$rc" -eq 0 ] || fail "the valid plan was refused"
 if printf '%s' "$out" | grep -q 'planCheck'; then fail "the answer says no check was shipped"; fi
