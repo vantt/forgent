@@ -67,11 +67,13 @@ goes, see Beyond the rule. The remaining fsyncs are recorded with the reason for
    bytes and modes of a full checkout. Its merge answers as it does in a full checkout of the target: same tree, or a
    conflict in the same files. The test covers a modified, added, deleted and renamed file, a directory replaced by a
    file, a symlink, a file with `eol=crlf`, a tracked `.fgos/` file changed and unchanged, and the merge rules `-merge`,
-   `merge=union` and one in a nested `.gitattributes`. Proof:
+   `merge=union` and one in a nested `.gitattributes`, and a repository whose main checkout is sparse. Proof:
    `a_candidate_holds_only_the_files_the_merge_changes_and_merges_like_a_full_checkout` in
    `packages/git/rust/tests/land.rs`.
-5. [core] An edit in the candidate is noticed as today, in a file the merge changed and in one that was never put on disk:
-   publish refuses `land-candidate-dirty`, and cleanup keeps the candidate and names the file. Proof:
+5. [core] An edit in the candidate is noticed as today, in a file the merge changed and in one that was never put on disk (a
+   plain file put where an unchanged directory belongs is seen by cleanup, not by publish, which commits frozen content):
+   publish refuses `land-candidate-dirty`, and cleanup and `fgos worktree remove` keep the candidate; cleanup names the
+   file. Proof:
    `mismatch_and_candidate_edits_never_publish` with both kinds of file, and the existing tests about kept candidates in
    `packages/git/rust/tests/incidents.rs` and `land_crash_matrix.rs`, no assertion weakened.
 6. [core] A land stopped at any recorded step recovers as today. Proof: `land_crash_matrix.rs`, with a new case that kills Git
@@ -223,8 +225,8 @@ today's loop would have synced by accident; main or a branch then names a missin
 again. For the candidate, a merge rule or an edit that the tests do not cover could go unnoticed; the red team found one
 such case, now in criterion 4.
 Not checked: a real power cut; any Rust or Node test, since nothing is built yet; macOS, Windows and other filesystems; the
-limits of criterion 1, which are estimates (about 119 and 255 to 266 calls); the lead's own permission to run `strace`
-(it works for a planner); the overlap with the plan `261224-0746`, which also edits `wal.rs` and `worktree.rs`.
+limits of criterion 1, which are estimates (about 119 and 255 to 266 calls); the lead's own permission to run `strace` and
+`fgos coding verify` (`can-i` answers for the planner only); the overlap with the plan `261224-0746`, which also edits `wal.rs` and `worktree.rs`.
 
 | finding | disposition |
 |---|---|
@@ -240,6 +242,10 @@ limits of criterion 1, which are estimates (about 119 and 255 to 266 calls); the
 | The staged-tampering test of the plan before this one would fail | accepted: solved by clearing the mark; phase 2 names the test |
 | The crash test's way in was not named | accepted: phase 2 names it |
 | A live land may save less than the measurement | accepted: said in the Design with the reader's numbers |
+| Second reading: falling back after a failed fsync could hide a disk error | accepted: only three named refusals fall back; phase 1 step 3 |
+| Second reading: `fgos worktree remove` on a kept candidate would still miss an edit | accepted: the shared check decides; criterion 5 |
+| Second reading: a user setting could switch the detection off, and a sparse repository would refuse lands | accepted: both settings are fixed per command, tried with raw Git; criterion 4 |
+| Second reading: Git's own check in `git worktree remove` would miss an edit made just before it | accepted: the settings are passed there too; phase 2 step 4 |
 | Replacement refs could hide fetched objects | rejected: the Git driver passes `--no-replace-objects` on every call (`driver.rs`) |
 | Submodule entries are not in criterion 4 | rejected: the merge gave the same tree, and a candidate with submodules is already refused removal today |
 

@@ -24,7 +24,9 @@ The footprint of phase 1 in `plan.md`.
    in place of their two copies. It keeps the refusal of a symlink (`untrusted-object-directory`).
 3. In `objects.rs`, add the fetch rule: list the objects with `rev-list --objects <new tips> --not <old tips>`, pass
    them to `sync_loose_objects(.., false)`, then sync `objects/pack` and `objects/`. Use step 2's full sweep when no old
-   tip exists, the list cannot be read whole, or `sync_loose_objects` refuses a listed file. Still look at every entry of
+   tip exists, the list cannot be read whole, or `sync_loose_objects` answers `object-file-corrupt`,
+   `untrusted-object-file` or `NotFound`. Any other error, a failed fsync above all, stops the fetch: a second fsync may
+   answer ok although the data is lost. Still look at every entry of
    `objects/` and refuse a symlink. The memo of `sync_loose_objects` records whether the file itself was synced: an entry
    made with `false` never satisfies a call with `true`. Call it from the fetch branch of `remote.rs`. The event store's fetch in
    `publication.rs` keeps the full sweep.
@@ -34,7 +36,7 @@ The footprint of phase 1 in `plan.md`.
    it only after every fsync of the call succeeded. A directory without a readable identity is never recorded.
 5. Make `sync_ref_dirs` always concurrent and delete its `concurrent` parameter. The one-by-one retry after `NotFound`
    stays. After the syncs, read the identity of the directory where the chain stopped again; if it is missing or changed,
-   sync the whole chain. Test it by pruning between reading the chain and syncing it.
+   read the chain anew with `ref_dirs` and sync all of it, and record nothing in the memo before this look. Test it by pruning between reading the chain and syncing it.
 6. `install_pin` calls `sync_loose_objects` for its commit with `false`, instead of syncing the fan-out and
    `objects/` itself.
 

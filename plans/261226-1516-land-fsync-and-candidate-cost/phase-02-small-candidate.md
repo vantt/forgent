@@ -28,9 +28,13 @@ The footprint of phase 2 in `plan.md`.
 3. In `land.rs`, `prepare_land` uses it. `build_candidate` no longer calls `materialize_committed_state`; the caller in
    `packages/session-host` keeps it. After the merge and `write-tree`, clear the mark on every path that differs between
    the target and that tree and still exists in it, before the candidate commit is checked out.
-4. The status reads of a land candidate pass `-c core.sparseCheckout=true`: the publish check, the clean check before
-   removal, and the list of dirty files in `reclaim_refused_land_candidate`. Pass it on those reads only. A worker's
-   checkout has marked `.fgos` files and is judged as today.
+4. Every Git command that creates, fills or merges the candidate passes `-c core.sparseCheckout=false`, so a repository
+   that uses sparse checkout behaves the same. The status reads of a land candidate pass `-c core.sparseCheckout=true` and
+   `-c sparse.expectFilesOutsideOfPatterns=false`: the publish check, the clean check before
+   removal, `git worktree remove` itself (its own check is the last guard before the files go), and the list of dirty files in `reclaim_refused_land_candidate`. The shared clean check decides by itself that a path
+   is a land candidate (its creation record or its place under `git-candidates`), so `fgos worktree remove` on a kept
+   candidate is covered too; it is not a flag the land passes. A worker's checkout has marked `.fgos` files and is judged
+   as today.
 5. Tests whose fixture changes; keep what they assert:
    - `a_land_clears_skip_worktree_on_tracked_state_files_and_restores_them_from_the_target` in `tests/land.rs`: its
      behaviour is gone. The test of criterion 4 owns tracked `.fgos/` files.
