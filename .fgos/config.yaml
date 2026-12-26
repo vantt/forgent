@@ -407,7 +407,6 @@ verify:
         - run
         - --base
         - "{base}"
-  # @fgos:doc When the checks run and in which order. A moment is a list of groups of check names: every check of a group runs, its reds are reported together, and the next group starts only when the whole group is green. A name is one of the coding pack's default checks of the project's toolchains (Rust: check, clippy, build, tests) or of verify.checks, which overrides a default of the same name. Read whole from the trusted main checkout.
   # @fgos:why [p-6ql7xbzfcl] the cheap checks run together so one run reports every fault among them; the tests start only when they are green
   moments:
     # @fgos:doc The run of `fgos coding verify`, before a land. The word default takes the pack's order. Absent: a non-empty verify.checks is the whole run, one after the other, stopping at the first red one; an empty one takes the pack's order. Naming a check that does not exist is refused; a declared check or a default check that does not run is warned about.
