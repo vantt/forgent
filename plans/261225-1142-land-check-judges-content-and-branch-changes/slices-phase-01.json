@@ -1,0 +1,20 @@
+{
+  "request": "Deliver plans/261225-1142-land-check-judges-content-and-branch-changes (rows p-gfclyktgb4, p-zud52bjkug, p-6gir6iutxi): a land stops refusing over a main-checkout file it would not change or that already holds the incoming content. This case carries phase 1, the prepare judges the merged candidate.",
+  "slices": [
+    {
+      "id": "prepare-judges-candidate",
+      "objective": "Phase 1: follow phase-01-prepare-judges-the-candidate.md steps 1 to 5 and the Design section 'The prepare judges the candidate' of plan.md. Acceptance criteria 3 and 4 and their part of 7. Write the two named tests first, run them on the unchanged code and quote both failures in the report. Phase 2 (equal content, index write, recovery) is out of scope: do not start it. No plan id, phase number, row id or finding label in code comments, test names or the summary line. Do not land and do not edit files under plans/.",
+      "writes": [
+        "packages/git/rust/src/land.rs",
+        "packages/git/rust/tests/land.rs",
+        "docs/platform/git/spec.md",
+        "docs/platform/land/spec.md"
+      ],
+      "verify": "cargo test -p fgos-git --test land",
+      "inputs": [
+        "plans/261225-1142-land-check-judges-content-and-branch-changes/plan.md",
+        "plans/261225-1142-land-check-judges-content-and-branch-changes/phase-01-prepare-judges-the-candidate.md"
+      ]
+    }
+  ]
+}
