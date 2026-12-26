@@ -3,16 +3,18 @@
 
 usage: python3 measure-iron-law-after.py <main checkout>
 """
-import json, os, re, subprocess, sys, time
+import glob, json, os, re, subprocess, sys, time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 
 ROOT = os.path.abspath(sys.argv[1])
-STORE = os.path.expanduser("~/.local/state/fgos/releases")
+HOME_STATE = os.path.expanduser("~/.local/state/fgos")
+STORE = f"{HOME_STATE}/releases"
 REMOVAL = "bf94bbff0a"        # the removal of the refusal, complete on main
 BEFORE_REMOVAL = "f3be42cb96"  # its first-parent predecessor on main
-TIP = "36251d5623"            # tip of main when the first release without the refusal was activated
+TIP = "36251d5623"            # tip of main when fg-server2 activated the first release without the refusal
 CHAIN = "ad6fed14d1^2"        # main as it stood until this merge made another branch its first parent
 SIZE = 80
 CODE = "iron-law-unacknowledged"
@@ -83,7 +85,50 @@ def place(path, end):
     return "after" if m and int(m[1]) / 1000 > end else "unplaced"
 
 
+def stamp(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+
+
+def holds_code(release):
+    with open(os.path.join(STORE, release, "bin/fgos"), "rb") as f:
+        return CODE.encode() in f.read()
+
+
+def activations():
+    """This machine's activations from the removal to the window's end, each with whether its host holds the code."""
+    first = int(git("log", "-1", "--format=%ct", REMOVAL)) - 2 * 86400
+    rows = []
+    for p in glob.glob(f"{HOME_STATE}/installs/act_*.json"):
+        try:
+            a = json.load(open(p))
+            done = [h["timestamp"] for h in a["history"] if h["status"] == "complete"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if done and first <= stamp(done[0]) <= end:
+            try:
+                held = "holds the code" if holds_code(a["artifactDigest"]) else "without the code"
+            except OSError:
+                held = "binary gone"
+            rows.append((done[0], a["artifactDigest"][:19], held))
+    return sorted(rows)
+
+
+def attempts():
+    """(time, branch, outcome) of every land attempt this machine recorded."""
+    seen = {}
+    for p in glob.glob(f"{ROOT}/.fgos/observe/records/*.jsonl"):
+        for line in open(p, errors="replace"):
+            if '"fgos.land.attempt"' in line:
+                try:
+                    r = json.loads(line)
+                    seen[r["id"]] = (r["ts"], r["subject"]["id"], r["attrs"]["fgos.land.outcome"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+    return sorted(seen.values())
+
+
 t0 = time.time()
+print(f"machine: {os.uname().nodename}, run at {datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}")
 window = chain(f"{TIP}..{CHAIN}")[:SIZE]
 end = int(git("log", "-1", "--format=%ct", window[-1]))
 print(f"window: {len(window)} commits, {window[0][:10]} to {window[-1][:10]}, last committed "
@@ -96,6 +141,16 @@ for name, commits in (("class met", window), ("class met, today's first-parent c
     print(f"{name}: {len(met)} of {len(commits)} ({100 * len(met) / len(commits):.1f} percent)")
     for c, merge, tested in met:
         print(f"  {c[:10]} {'merge' if merge else 'linear'}, test of the same crate: {'yes' if tested else 'no'}")
+
+print("activations on this machine, two days before the removal to the window's end:")
+for row in activations():
+    print("  " + ", ".join(row))
+every = attempts()
+inside = [a for a in every if ACTIVATED <= stamp(a[0]) <= end]
+print(f"land attempts recorded here in the window: {len(inside)}, {dict(Counter(a[2] for a in inside))}")
+print("  of branches: " + (", ".join(sorted({f"{a[1]} {a[2]}" for a in inside if a[1] != "paths"})) or "none"))
+print(f"attempts refused {CODE} in the window: {sum(a[2] == CODE for a in inside)}")
+print(f"attempts refused {CODE} at any time: {[a for a in every if a[2] == CODE]}")
 
 releases, codes = {}, []
 tickets = os.path.join(ROOT, ".fgos/runtime/head-tickets")
@@ -116,7 +171,7 @@ for d, _, files in os.walk(tickets):
 print(f"land tickets in the window: {sum(releases.values())}, not exit 0: {len(codes)} {codes}")
 for r, n in sorted(releases.items()):
     try:
-        held = CODE.encode() in open(os.path.join(STORE, r, "bin/fgos"), "rb").read()
+        held = holds_code(r)
         print(f"  {n} by release {r[:19]}: the refusal code is {'IN' if held else 'not in'} its binary")
     except OSError as e:
         print(f"  {n} by release {r[:19]}: binary not readable ({e.strerror})")
@@ -141,15 +196,16 @@ for rev in (BEFORE_REMOVAL, window[-1]):
     risk = re.search(r"^      risk: (\w+)", text, re.M)[1]
     globs = [g.replace("**", "*") for g in re.findall(r"^        - (\S+)", text, re.M)]
     print(f"class iron-law at {rev[:10]}: risk {risk}, patterns {'as measured' if globs == CLASS else 'DIFFERENT'}")
-changed = git("diff", "--name-only", BEFORE_REMOVAL, REMOVAL, "--", "packages/human-gate/rust/src").split()
-print(f"human-gate sources the removal changed: {changed}")
+changed = git("diff", "--name-only", BEFORE_REMOVAL, REMOVAL, "--", "packages/human-gate/rust/src",
+              "apps/fgos/src/wiring/human_gate.rs").split()
+print(f"consent sources the removal changed: {changed}")
 
 plans = re.findall(r"^\+\+\+ b/(plans/\S+)/plan\.md\n(?:(?!^\+\+\+ ).*\n)*?\+status: done$",
                    git("diff", "--unified=0", f"{TIP}", window[-1], "--", "plans/*/plan.md"), re.M)
 print(f"plans that turned done in the window: {len(plans)}")
 for p in plans:
-    notes = [n for n in git("ls-tree", "-r", "--name-only", "main", f"{p}/reports/").split("\n") if "clos" in n]
-    print(f"  {p}: {len(notes)} closing notes")
+    notes = [n for n in git("ls-tree", "-r", "--name-only", "main", f"{p}/reports/").split("\n") if n]
+    print(f"  {p}: {len(notes)} reports")
     for n in notes:
         print(f"    {n}")
 print(f"took {time.time() - t0:.0f} s", file=sys.stderr)

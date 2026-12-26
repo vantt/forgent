@@ -7,60 +7,76 @@ Capability: code:test. Implements D1 to D5 of
 
 - `plan.md` of this directory: Acceptance criteria, Approach and Facts.
 - `measure-iron-law-after.py` of this directory. It reads the main checkout and writes nothing.
+- `reports/measure-fg-server2.txt` of this directory: the script's output on fg-server2.
 - `plans/261218-1217-iron-law-refusal-from-facts/plan.md`, criterion 6 and D4, and its
   `reports/measure-261218-1217-iron-law-before.md`.
 
 ## Files
 
 - `plans/261218-1217-iron-law-refusal-from-facts/reports/measure-261226-1305-iron-law-after.md` (new)
+- `plans/261226-1305-iron-law-after-measure/reports/measure-fg-server.txt` (new)
 
 ## Steps
 
-1. On fg-server2, from the plan's worktree, run the script against the main checkout and keep its output:
+1. Check that `fgos identity machine` prints the id `fg-server-sqs7es`. On any other machine stop and raise:
+
+   ```bash
+   fgos supervisor raise --kind coordination-help --ref plan:261226-1305-iron-law-after-measure --reason "this plan must run on fg-server"
+   ```
+
+2. From the plan's worktree, run the script against the main checkout:
 
    ```bash
    main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
-   python3 plans/261226-1305-iron-law-after-measure/measure-iron-law-after.py "$main"
+   dir=plans/261226-1305-iron-law-after-measure
+   python3 "$dir/measure-iron-law-after.py" "$main" > "$dir/reports/measure-fg-server.txt"
    ```
 
-   If it reports `land tickets in the window: 0`, this is the wrong machine: write no report and raise
-   `fgos supervisor raise --kind coordination-help --ref plan:261226-1305-iron-law-after-measure --reason "the window's tickets are on fg-server2"`.
-2. Read every file it lists as `inside` or `unplaced` around the refusal code. A refusal is the land's own answer to a
-   `fgos land` call; a quote of a doc, a diff or source is not. Write one line per file saying which it is.
-3. Read each closing note it lists. For each, note whether it was written before or after the activation, and quote a
-   failing line from before the change and the passing line after it, or write "none". A red caused by the environment
-   or by load is not a failing line of the change. A note whose phase changes no behaviour is marked "no behaviour
-   change". Name the plans without a note.
-4. Write the report: the date and machine of the run, the whole script output in a code block, how the start and the
-   chain were found (from the plan's Approach), the readings of steps 2 and 3, and one line per acceptance criterion.
-   It holds these lines, with the measured numbers:
+3. Find the land of `326eaa4931` (branch `fix/p-7t2jdbzscj-trust-main-checkout`, 2026-12-19 18:42 +07) under
+   `land attempts recorded here`, and the release active at that time under `activations`. If the attempt is not there,
+   fg-server lacks the records: write the report as step 7 says.
+4. Read every file the output lists as `inside` or `unplaced` around the refusal code. A refusal is the land's own
+   answer to a `fgos land` call; a quote of a doc, a diff or source is not. The two files of fg-server2 are explained in
+   the plan's Facts.
+5. For each phase of the four plans the script lists, find the implement hand-back note among the listed reports, open
+   it, and quote a failing line from before the change and the passing line after it, or write "none". A red caused by
+   the environment or by load does not count. Mark a phase that changes no behaviour, a phase without a note, and a
+   note written before the activation.
+6. Write the report: date and machine of each run, both outputs in code blocks, how the start and the chain were found
+   (from the plan's Approach), the readings of steps 3 to 5, and one line per acceptance criterion. Say that refusals
+   are recorded as `fgos.land.attempt` outcomes, so a later measure need not search transcripts. It holds these lines:
 
    ```text
    window: 80 commits, <first> to <last>, ...
    class met: <n> of 80 (<x> percent)
    refused iron-law-unacknowledged: <n> of 80
+   machines checked: fg-server2, fg-server
    merge consent: <unchanged or changed, and what shows it>
    hand-back notes: <n> read, <n> with a failing and a passing line
    ```
 
-5. If a refusal is found, criterion 4 applies. Land the report, leave the plan running and the row open, change no
-   code, and raise as in step 1 with `--reason "a land was refused iron-law-unacknowledged after the removal"`.
-6. If a note of a behaviour change written after the activation lacks the lines, mail the secretary once with the
-   counts and the report's path: `fgos mailbox send --to head:secretary-miu "<text>"`. The plan goes on.
+   A refusal by a release that still held the code goes on a line of its own, `refused before activation: <n>`.
+7. If a release without the code refused a land, or fg-server lacks the records, criterion 4 applies: the report states
+   what was found, and names fg-server as checked only if it was. Land it, leave the plan running and the row open,
+   change no code, and raise as in step 1 with the reason.
+8. If a note of a behaviour change written after the activation lacks the lines, mail the secretary once with the counts
+   and the report's path: `fgos mailbox send --to head:secretary-miu "<text>"`. The plan goes on.
 
-When the report is on `main` and no refusal was found, the lead sets the phase and the plan `done` through
+When the report is on `main` and Verify is green, the lead sets the phase and the plan `done` through
 `fgos backlog set`; the next checkpoint closes the row.
 
 ## Verify
 
+From the worktree root:
+
 ```bash
 report=plans/261218-1217-iron-law-refusal-from-facts/reports/measure-261226-1305-iron-law-after.md
-for line in '^window: 80 commits' '^class met: [0-9]+ of 80' '^refused iron-law-unacknowledged: 0 of 80' '^merge consent: ' '^hand-back notes: [0-9]+ read'; do
+for line in '^window: 80 commits' '^class met: [0-9]+ of 80' '^refused iron-law-unacknowledged: 0 of 80' '^machines checked: fg-server2, fg-server$' '^merge consent: ' '^hand-back notes: [0-9]+ read'; do
   grep -qE "$line" "$report" || { echo "missing: $line"; exit 1; }
 done
 ```
 
-Pass: exit 0. It is red when a refusal was found, as it should be. No test is affected: the change is one report.
+Pass: exit 0. After step 7 it is red, as it should be. No test is affected: the change is a report.
 
 ## Rollback
 
