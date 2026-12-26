@@ -260,7 +260,7 @@ Estimate: about 9,000 lines of source added and 7,000 removed, 6,000 lines of te
 
 | New thing | Model row | Note |
 |---|---|---|
-| Component renamed to `store` | event-store | survivor: the same component under the id `store`; retired: packages/event-store, docs/platform/event-store |
+| Component renamed to `store` | store | survivor: the same component under the id `store`; retired: packages/event-store, docs/platform/event-store |
 | Core: envelope, order, ports, rules | declare: component store-core | subcomponent of `store`, because it provides the port and declaration contracts; stack=T3-event, hexagon=kernel, orchestration-ring=none, domain-scope=core |
 | SQLite adapter | declare: component store-sqlite | subcomponent of `store`, owns the only door for SQL on store data; stack=T3-event, hexagon=infra, orchestration-ring=none, domain-scope=core; survivor: the SQLite file; retired: open JSONL segments, `checkpoint.rs`, both checkpoint files |
 | Git adapter and the legacy door | declare: component store-git | subcomponent of `store`, owns the commit form of event refs; stack=T3-event, hexagon=infra, orchestration-ring=none, domain-scope=core; survivor: seal and publish code moved; retired: `reads_legacy` in every read |

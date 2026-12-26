@@ -727,37 +727,52 @@ pub struct SyncIntent {
     pub head: String,
     pub target: String,
     pub message: String,
-    /// Consumer-declared files applied after the merge (prepare only).
+    /// Declared files an earlier release recorded; new records leave it empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<IntentFile>,
 }
-/// One consumer-declared file as an intent records it: its path and the blob
-/// OID of its declared bytes, `None` declaring an absence. The bytes live only
-/// in the caller's request and the tree built from it, never in the WAL.
+/// One declared file in the blob form an earlier release recorded: its path and
+/// the blob OID of its bytes, `None` declaring an absence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeclaredBlob {
     pub path: String,
     pub blob: Option<String>,
 }
-/// The one reader of a recorded declared file. Records written before the
-/// blob form carry the bytes themselves; they stay verbatim so their record
-/// digest still verifies, and are only ever read as their blob OID.
+/// One declared file in the older content form, with the bytes themselves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredBytes {
+    pub path: String,
+    pub bytes: Option<Vec<u8>>,
+}
+/// The one reader of a recorded declared file. Both forms stay verbatim so
+/// their record digest still verifies; no operation uses the content.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum IntentFile {
     Blob(DeclaredBlob),
-    Bytes(crate::LandFile),
+    Bytes(DeclaredBytes),
+}
+/// A recorded path is literal, relative and outside `.git`.
+fn declared_path_valid(raw: &str) -> bool {
+    let path = std::path::Path::new(raw);
+    !raw.is_empty()
+        && !path.is_absolute()
+        && path
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        && !raw.split('/').any(|s| s == ".git")
 }
 fn intent_files_valid(files: &[IntentFile], format: ObjectFormat) -> bool {
     files.iter().all(|file| match file {
         IntentFile::Blob(b) => {
-            crate::land::declared_path_valid(&b.path)
+            declared_path_valid(&b.path)
                 && b.blob
                     .as_ref()
                     .is_none_or(|o| Oid::parse(o, format).is_ok())
         }
-        IntentFile::Bytes(f) => crate::land::declared_path_valid(&f.path),
+        IntentFile::Bytes(f) => declared_path_valid(&f.path),
     })
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -766,8 +781,9 @@ pub struct LandIntent {
     pub request: LandIntentRequest,
     pub candidate: crate::LandCandidate,
 }
-/// The Land request as its intent records it: the caller's `LandRequest`
-/// with each declared file as its blob OID.
+/// The Land request as its intent records it: the caller's `LandRequest`,
+/// plus the `files` list an earlier release recorded. It is written even when
+/// empty, so an earlier release still reads new records.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LandIntentRequest {
@@ -784,7 +800,7 @@ pub struct LandIntentRequest {
     pub files: Vec<IntentFile>,
 }
 impl LandIntentRequest {
-    pub fn of(req: &crate::LandRequest, files: Vec<IntentFile>) -> Self {
+    pub fn of(req: &crate::LandRequest) -> Self {
         Self {
             source: req.source.clone(),
             target: req.target.clone(),
@@ -793,7 +809,7 @@ impl LandIntentRequest {
             squash: req.squash,
             footprint: req.footprint.clone(),
             subtree: req.subtree.clone(),
-            files,
+            files: vec![],
         }
     }
 }
@@ -5072,21 +5088,44 @@ mod tests {
     }
 
     #[test]
-    fn intent_recorded_with_declared_bytes_by_an_earlier_release_reads_and_compacts() {
-        let declared = || {
-            [
-                (".fgos/events/s.jsonl", Some(b"1\n2\n".to_vec())),
-                ("gone", None),
-            ]
-            .map(|(path, bytes)| {
-                IntentFile::Bytes(crate::LandFile {
-                    path: path.into(),
-                    bytes,
-                })
+    fn intent_recorded_with_declared_files_by_an_earlier_release_reads_and_compacts() {
+        let content = [
+            (".fgos/events/s.jsonl", Some(b"1\n2\n".to_vec())),
+            ("gone", None),
+        ]
+        .map(|(path, bytes)| {
+            IntentFile::Bytes(DeclaredBytes {
+                path: path.into(),
+                bytes,
             })
-            .to_vec()
-        };
-        for land in [false, true] {
+        })
+        .to_vec();
+        let blob = [
+            (".fgos/events/s.jsonl", Some("e".repeat(40))),
+            ("gone", None),
+        ]
+        .map(|(path, blob)| {
+            IntentFile::Blob(DeclaredBlob {
+                path: path.into(),
+                blob,
+            })
+        })
+        .to_vec();
+        // What each form looks like on disk, spelled out so the reader cannot drift with the test.
+        let forms = [
+            (content, [r#""bytes":[49,10,50,10]"#, r#""bytes":null"#]),
+            (
+                blob,
+                [
+                    r#""blob":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee""#,
+                    r#""blob":null"#,
+                ],
+            ),
+        ];
+        for (land, (declared, written_as)) in [false, true]
+            .into_iter()
+            .flat_map(|land| forms.iter().map(move |form| (land, form)))
+        {
             let t = Temp::new();
             let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
             let worktree = t.0.join("tree").to_string_lossy().into_owned();
@@ -5107,7 +5146,7 @@ mod tests {
                         squash: false,
                         footprint: None,
                         subtree: None,
-                        files: declared(),
+                        files: declared.clone(),
                     },
                     candidate: crate::LandCandidate {
                         worktree: PathBuf::from(&worktree),
@@ -5125,16 +5164,16 @@ mod tests {
                     head: "a".repeat(40),
                     target: "b".repeat(40),
                     message: "sync".into(),
-                    files: declared(),
+                    files: declared.clone(),
                 }))
             };
             let Begin::Created(written) = w.begin("legacy", i, &Authority).unwrap() else {
                 panic!()
             };
-            // The record carries the bytes exactly as earlier releases wrote them.
+            // The record carries the files exactly as earlier releases wrote them.
             let raw =
                 fs::read_to_string(w.root.path().join("legacy").join(record_name(0))).unwrap();
-            assert!(raw.contains(r#""bytes":[49,10,50,10]"#) && !raw.contains("blob"));
+            assert!(written_as.iter().all(|s| raw.contains(s)), "{raw}");
             let read = w.inspect("legacy").unwrap();
             assert_eq!(read.intent(), written.intent());
             let c = w

@@ -170,7 +170,7 @@ fn in_step<T>(step: &'static str, result: Result<T, LandRefusal>) -> Result<T, L
     })
 }
 
-/// The Land request of a branch land. It declares no files: a conflict refuses, so the merge result is the merge.
+/// The Land request of a branch land. A conflict refuses, so the merge result is the merge.
 fn branch_request(command: &LandCommand, source: &Oid, target: &Oid, dest: &str) -> LandRequest {
     LandRequest {
         source: source.as_str().into(),
@@ -182,8 +182,6 @@ fn branch_request(command: &LandCommand, source: &Oid, target: &Oid, dest: &str)
         // judges what the branch carries (`land-outside-footprint`).
         footprint: None,
         subtree: None,
-        // Part of the journaled intent record; land declares none.
-        files: Vec::new(),
     }
 }
 
