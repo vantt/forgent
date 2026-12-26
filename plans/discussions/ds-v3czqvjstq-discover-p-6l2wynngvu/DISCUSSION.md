@@ -106,8 +106,10 @@ discussion: open
     assignment written under an older epoch of the seat is ignored by every reader.
   - AC22 `[core]` When the allocator's machine goes silent, the other machines go on with their lists, and one of them takes the seat
     after `supervisor.claimTakeoverAfterSec` with no step by a person.
-  - AC23 `[core]` An item assigned to a machine that goes silent, or that is full while another machine has room, is assigned
-    again if it was not claimed and is not pinned. A claimed item is never moved by the allocator.
+  - AC23 `[core]` When a slot is free anywhere, the allocator fills `next` from the backlog in the one value order (`owner_lens`, built from the
+    facts triage wrote) and gives each item a machine by the machines' load. It may move a `next` item to another machine as load
+    changes, unless it is pinned. A `running` or `paused` item keeps its machine for the whole phase; the one exception is a machine
+    that went silent (AC5). No second ranking is written.
   - AC24 `[core]` The owner's capacity is a limit of its own, counted over all machines and all projects together: at most N items
     are being shaped at once, and an item keeps its place while its shaper waits for the owner. At the limit no allocator assigns
     further shaping; the item waits on the board with the reason "waits for the owner's place". The allocator counts, read-only,
@@ -155,6 +157,9 @@ gì. Các tiêu chí không đổi so với Q8.
 Vòng 19 (2026-12-26). Owner định hình sổ điều phối: giữ việc đang làm và sắp làm, máy chỉ chạy các việc trong đó, có đồ thị phụ thuộc theo điều kiện,
 việc đang làm có thể `paused` khi nhường. AC16 đổi, nên câu duyệt `q-ilymf4pjlv` (Q9) đã rút.
 
+Vòng 20 (2026-12-26). Owner: sổ là bối cảnh toàn cục mà cả hệ đang giải quyết; có chỗ trống thì bộ chia chọn việc theo impact lên outcome (triage quyết)
+và tải của máy; việc chưa chạy đổi máy được, việc đã chạy giữ nguyên máy. AC23 viết lại theo đó.
+
 Còn chờ owner: xem bản sửa (U10), rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10.
 
 ## 2. Mục tiêu & đề bài
@@ -196,6 +201,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F31 | Hôm nay `fgosd` trên fg-server2 chỉ có một project | chạy `fgos daemon status` 2026-12-26 | chỉ `forgent`; chưa xem trên fg-server |
 | U9 | Một máy có nhiều clone của cùng project thì clone nào nhận việc | rõ: không làm; giả định mỗi máy một clone cho mỗi project. Xem lại khi có máy thật sự chạy hai clone | owner, vòng 18; F33 đến F35 |
 | U10 | Sổ điều phối giữ gì, đồ thị gồm việc nào | hướng rõ (owner, vòng 19), chờ duyệt: sổ giữ việc đang chạy, tạm dừng và sắp làm; đồ thị gồm cả ba. Sửa D11 và câu trả lời của U3 (chỉ việc đang chạy) | AC16. Chưa kiểm: có sẵn dữ liệu nào nói một việc đã được release chưa |
+| F36 | Thứ tự theo impact đã có sẵn, dựng từ dữ liệu triage | đọc spec, code 2026-12-26 | `owner_lens` (`packages/work-item/rust/src/query/value.rs`): việc owner xếp P0, việc đang chặn việc khác, thứ tự mục tiêu của owner, rồi mission, tier, effort, risk (`docs/platform/supervision/spec.md`, Pull order). Tiêu chí nào chưa tới 80% việc có dữ liệu thì bị tắt. Nó chưa đọc tải của máy |
 | F33 | Các clone cùng project dùng chung mã project; các clone trên một máy dùng chung mã máy | đọc spec, code 2026-12-26 | `.fgos/project.json` được git theo dõi nên clone nào cũng đọc cùng mã; mã máy nằm ở mức user (`docs/platform/identity/spec.md`, `docs/platform/event-store/spec.md` 14). Cái phân biệt được hai clone là store id của kho sự kiện (`ds-64l3h22msc` D25) |
 | F34 | Claim, ghim và chỗ trống công bố chỉ ghi tới mức máy, không ghi clone nào | đọc code | `Claim` có `holder`, `host`, `epoch` (`packages/work-item/rust/src/model/item.rs:119`); `refs/fgos/presence/<machine-id>`. Claim thứ hai bị từ chối `held-claimed`, nên không chạy trùng; nhưng keeper của clone kia thấy "máy này đang giữ" mà nhánh và worktree nằm ở clone khác. Chưa chạy thử |
 | F35 | Máy không có clone của project thì không vào danh sách của bộ chia | đọc code, suy luận | presence nằm trên origin của từng project, nên chỉ máy có clone đang chạy mới công bố chỗ. Trên fg-server2 hôm nay thấy một clone của `forgent` trong `~/projects`; fg-server chưa xem |
@@ -401,6 +407,10 @@ chọn `Approve`.
   để ghi phụ thuộc và ảnh hưởng nhau theo một điều kiện gì đó (em suggest, vd: cái kia phải release trước nên cần đưa lên làm trước), các cái đang
   làm thì có thể có trạng thái là paused (nhường)." Sửa AC16, §6, thêm U10; rút Q9.
 
+- 2026-12-26 Vòng 20. Owner: "thật ra cả sổ là một bối cảnh toàn cục mà cả hệ đang giải quyết, sổ này khi có slot trống thì bộ chia việc dựa vào tải của máy
+  và độ impact trên outcome (do triage quyết) sẽ pick item vào next và assign máy. bộ này cũng nên và có thể đổi máy của những item chưa run. các
+  item đã run rồi nên giữ nguyên máy." Shaper tìm F36; sửa AC23, §6.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -474,7 +484,11 @@ Không phải backlog, cũng không phải một kho mới. Backlog trả lời 
 
 **Một sổ điều phối.** Giữ các việc đang làm và sắp làm; máy chỉ chạy việc có trong sổ. Mỗi việc một dòng, có máy và trạng thái: `next` (sắp làm, chỉ máy
 giữ ghế ghi), `running` (đang chạy) hoặc `paused` (đã nhường chỗ), do máy đang giữ claim ghi. Claim không nằm ở đây, nó thuộc work-item. Việc
-còn lại nằm ở backlog cho tới khi bộ chia đưa vào sổ.
+còn lại nằm ở backlog cho tới khi bộ chia đưa vào sổ. Nhìn vào sổ là thấy cả hệ đang giải quyết gì.
+
+**Khi có chỗ trống.** Bộ chia hỏi hai câu riêng. Việc nào: việc đứng đầu thứ tự giá trị có sẵn, dựng từ dữ liệu triage (F36). Máy nào: máy còn nhiều
+chỗ nhất cho loại bước đó, sau ghim và gợi ý. Việc `next` đổi máy được khi tải đổi. Việc `running` và `paused` giữ nguyên máy tới hết bước, trừ khi máy
+đó im quá hạn. Hết một bước, bước sau là việc chưa chạy nên được chọn máy lại (D4).
 
 **Bảng đang chạy.** Mỗi dòng là một việc đang có máy giữ, kèm `epoch` của claim lúc ghi. Nó được dựng từ các sự kiện `supervision` trong kho sự kiện
 (kho này đồng bộ giữa các máy và không tạo commit trên main), và dùng lại hình `waitingOn` có sẵn, thêm loại "chờ một việc khác" (F22). Claim
