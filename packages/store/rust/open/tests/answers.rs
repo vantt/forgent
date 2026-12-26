@@ -79,26 +79,12 @@ fn an_export_writes_what_is_beyond_the_cursor_into_a_new_directory() {
         .is_err());
 }
 
-#[test]
-fn a_clone_that_has_not_fetched_the_fenced_history_is_not_admitted_to_write() {
-    let world = World::new();
-    let dir = world.clone("a", "machine-a");
-    let state = state_of(&dir);
-    admit_write(&dir, Some(&state), "origin").unwrap();
-    admit_write(&world.root, Some(&state), "origin").unwrap();
-    fs::write(
-        dir.join(".fgos/events"),
-        format!(
-            r#"{{"legacyRefOid":"{}","sealDigest":"{}","fromCommit":"{}"}}"#,
-            "1".repeat(40),
-            "2".repeat(64),
-            "3".repeat(40)
-        ),
-    )
-    .unwrap();
-    git(&dir, &["add", "-f", ".fgos/events"]);
+/// Tracks `files` at HEAD, as a commit of the project would, and answers the commit.
+fn track(dir: &Path, path: &str, content: &str) -> String {
+    fs::write(dir.join(path), content).unwrap();
+    git(dir, &["add", "-f", path]);
     git(
-        &dir,
+        dir,
         &[
             "-c",
             "user.name=t",
@@ -106,12 +92,43 @@ fn a_clone_that_has_not_fetched_the_fenced_history_is_not_admitted_to_write() {
             "user.email=t@example.invalid",
             "commit",
             "-qm",
-            "fence",
+            path,
         ],
     );
-    let refused = admit_write(&dir, Some(&state), "origin").unwrap_err();
-    assert_eq!(refused.code, ErrorCode::StoreRefspecMissing);
-    assert!(refused.to_string().contains("fetch the pinned legacy ref"));
+    git(dir, &["rev-parse", "HEAD"])
+}
+
+#[test]
+fn a_fenced_clone_writes_only_while_it_holds_the_history_the_fence_names() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let state = state_of(&dir);
+    admit_write(&dir, Some(&state), "origin").unwrap();
+    admit_write(&world.root, Some(&state), "origin").unwrap();
+    // A HEAD that tracks the old event file and no fence has nothing to have fetched.
+    let pinned = track(&dir, ".fgos/events.jsonl", "{\"seq\":1}\n");
+    admit_write(&dir, Some(&state), "origin").unwrap();
+
+    git(&dir, &["rm", "-q", ".fgos/events.jsonl"]);
+    let other = track(
+        &dir,
+        ".fgos/events",
+        &format!(
+            r#"{{"legacyRefOid":"{pinned}","sealDigest":"{}","fromCommit":"{pinned}"}}"#,
+            "2".repeat(64)
+        ),
+    );
+    let refused = || {
+        let refused = admit_write(&dir, Some(&state), "origin").unwrap_err();
+        assert_eq!(refused.code, ErrorCode::StoreRefspecMissing);
+        assert!(refused.to_string().contains("fetch the pinned legacy ref"));
+    };
+    refused();
+    let mirror = ["update-ref", "refs/fgos/remotes/origin/legacy"];
+    git(&dir, &[mirror[0], mirror[1], &pinned]);
+    admit_write(&dir, Some(&state), "origin").unwrap();
+    git(&dir, &[mirror[0], mirror[1], &other]);
+    refused();
 }
 
 /// Names the scratch clone to the child of the masking test.
