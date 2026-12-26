@@ -8,8 +8,9 @@ read for every row named below.
 
 One problem filed as a new backlog row (`p-nalq6tdg6j`, linked `--related` to `p-plowcjzpob` and `p-ma642qgxb6`), one
 problem left with its already-filed row, 38 open friction rounds settled across 4 signatures, one environment-level
-pattern escalated to the supervisor as `coordination-help`, and **one** owner question asked (the defaulted one, with
-today's evidence). No rule, goal, memory or row was edited in place. The new row's file is a pending file under the main
+pattern escalated to the supervisor as two `coordination-help` events, and one owner question attempted, then withdrawn
+when I found the coach's own anchor rule forbids its scope (the finding is on the supervisor's queue against
+`p-5yh2vvo5r6` instead). No rule, goal, memory or row was edited in place. The new row's file is a pending file under the main
 checkout; it lands with the next `fgos backlog checkpoint`, not with this report.
 
 ## What this run read
@@ -90,10 +91,14 @@ notifications and generic Vietnamese words"), `proposed` since 2026-12-19, which
 asked. Both signatures settle to it (62 records). Its title covers the behaviour; the mechanism it names ("phrases too
 broad") does not cover the *question* shape, which is why the proposal below re-asks with that added.
 
-**Proposal 1 (asked this run as `q-b3525gvgvw`, ref `discussion:ds-abplbwphmm-coach-agent-and-observe-views#Q3`,
-deadline 2026-12-27T12:00Z).** Same shape as the defaulted one, with today's numbers and the interrogative clause that
-was missing. The door refused `--supersedes q-mrbgkg7glw` (`question-not-open`: an acked question cannot be superseded
-through it), so the replacement names it in `blocks` instead — recorded as a friction, below.
+**Proposal 1 (withdrawn — routed to the supervisor instead; the text stands below for whoever plans `p-5yh2vvo5r6`).** I
+asked it as `q-b3525gvgvw`, then cancelled it: `.agents/skills/fgos-coach/SKILL.md:52-57` says a coach question's `ref`
+is `case:coach-<yymmdd>-<hhmm>` and its `parts.scope` names only paths under `plans/reports`, never a rule file or a
+code path, and this ask named `core/skills/_shared/owner-communication.md:179` and the hook. The skill carries this
+rule beside the older bullet that says small instruction text goes in one batched question, and I followed the older
+bullet; the newer one is the one the door means, so the fix goes to the supervisor against `p-5yh2vvo5r6` and this
+section is its draft. The door also refused `--supersedes q-mrbgkg7glw` (`question-not-open`: an acked question cannot
+be superseded through it) before the cancel, which is its own small defect — recorded as a friction, below.
 
 - **A (recommended)** — replace the paragraph at `core/skills/_shared/owner-communication.md:179` with the guard text
   (only the owner's own typed words are a reaction; a program frame is never one of T1-T12; a phrase that sets the
@@ -104,8 +109,8 @@ through it), so the replacement names it in `blocks` instead — recorded as a f
 - **B** — the paragraph only, no filter: the standard then says whose words count and the hook keeps firing anyway.
 - **C** — do nothing; the coach reports this signature every run (the state since 2026-12-20).
 
-Default if no answer arrives: left unapplied, reported again next run — the same default as before, so silence costs no
-work but buys no fix.
+Default if no answer arrives: unimplemented, reported again in the next round — there is no question carrying it now, so
+the next round asks the supervisor, not the owner, until a row schedules it.
 
 ---
 
@@ -190,7 +195,6 @@ Only closes written as `filed:<row>`, never a wish:
 - `misread-goal`: 21 records in 13 open rounds → 0, `--reason filed:p-5yh2vvo5r6`.
 - `plan-check-question-state-null`: 8 records in 3 open rounds → 0, `--reason filed:p-tnzd2tweod`.
 - `ort-lib-path-unset-in-seat`: 5 records in 5 open rounds → 0, `--reason filed:p-3p4v2masrz`.
-
 Executable memory from earlier runs, unchanged: all 15 `read-only-worker × fgos-researching` signatures and
 `main-checkout-dirty-overlap` stayed at 0 new records since they were settled.
 
@@ -236,10 +240,10 @@ Three lines, and the third is about this run:
 2. The 2026-12-25 run left `main-checkout-dirty-overlap` unsettled on purpose to keep the returning refusal visible;
    it now reads 6 unsettled against 32 total, so something else settled it and the intent was lost. Recorded, not
    re-litigated.
-3. This run deliberately spent two of its three slots on one new problem and one defaulted question, and left 113
-   unsettled records untouched, because the honest answer to "what hurts most" is that nothing unowned is left. A
-   coach that keeps filing rows into a portfolio that cannot schedule them is measuring its own noise — which is why the
-   escalation above, not a third problem, is the run's third slot.
+3. This run got its own step 6 wrong: it asked the owner a change it is not allowed to ask (a rule file and a code
+   path, against `SKILL.md:52-57`), in a question that a two-hour TTL would have defaulted unseen again. The skill's
+two bullets disagree about small instruction text and the older one reads as permission; that disagreement is the
+   friction filed below, and the withdrawn question is the evidence for it.
 
 ## Probes anyone can rerun
 
@@ -248,7 +252,7 @@ fgos backlog query ready --json           # {"ready":[],"items":[]} with 675 ope
 fgos backlog query order --json           # reply-too-large, 743528 bytes over 262144
 fgos backlog query health --json          # openRows 675, rowsWithNoEdge 549
 fgos questions show q-mrbgkg7glw          # defaulted 2026-12-20T15:24Z, acked, never answered
-fgos questions show q-b3525gvgvw          # this run's replacement ask
+fgos questions show q-b3525gvgvw          # this run's ask, withdrawn the same hour (scope outside the coach's door)
 git log -1 --format=%h main -- <disc>/DISCUSSION.md; git merge-base <branch> main   # stub after the branch base
 ```
 
