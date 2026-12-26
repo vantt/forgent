@@ -200,17 +200,17 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Sync newly refuses when its merge would overwrite an ignored file, plain ignored files included. The discussion (D4) assumed Sync already used the check; it does not. | pending |
-| A clean, populated submodule refuses too, although D2 speaks of content that "would be lost" and its commits may exist elsewhere. Its content must then be moved out by hand, leaving the directory empty, in every checkout that holds it. | pending |
-| Sync still overwrites an ignored file under `.fgos/` that the trunk now tracks, as today; D2 names no such exception. A land keeps those bytes. | pending |
-| The rollback after a refused hook is repaired as well. The row does not name it; D4 asked to look, and it deletes data. | pending |
+| Sync newly refuses when its merge would overwrite an ignored file, plain ignored files included. The discussion (D4) assumed Sync already used the check; it does not. | q-3c5dtfe2wp |
+| A clean, populated submodule refuses too, although D2 speaks of content that "would be lost" and its commits may exist elsewhere. Its content must then be moved out by hand, leaving the directory empty, in every checkout that holds it. | q-3c5dtfe2wp |
+| Sync still overwrites an ignored file under `.fgos/` that the trunk now tracks, as today; D2 names no such exception. A land keeps those bytes. | q-3c5dtfe2wp |
+| The rollback after a refused hook is repaired as well. The row does not name it; D4 asked to look, and it deletes data. | q-3c5dtfe2wp |
 
 ### Split
 Two serial phases and one land: phase 2 calls what phase 1 extends, and one revert undoes both.
 
 ## Owner questions
 
-The approval question, asked after the reality check.
+q-3c5dtfe2wp: approval of this plan with its four Beyond-the-rule items and its run frame. Answered `Approve` by the owner on 2026-12-26.
 
 ## Reality check
 
