@@ -35,6 +35,8 @@ Capability: `code:implement`. Decisions: D1, D4, D10, D14, D15, D17 to D21. Crit
    tie-breaks (created, id), and there the item nearer its end goes first; the machine with the most room of that kind,
    then the machine id, so the same facts always give the same answer.
 
+9. The test that keeps the core pure refuses `fgos_event_store`, `fgos_store` and every `fgos_store_*`, so the rename cannot empty it.
+
 ## Verify
 `cargo test -p fgos-supervision allocator`, then `fgos coding test run --base allocator-ledger-and-board/plan`. Pass: property tests
 over generated snapshots (a pin, hold, limit or approval is never broken, also under a hostile policy; input order never

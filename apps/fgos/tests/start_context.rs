@@ -120,7 +120,8 @@ fn the_door_composes_a_worker_start_from_the_compiled_set_and_writes_one_start_c
         json!([
             "worker-lifecycle-verbs",
             "example-rule",
-            "worker-project-tools"
+            "worker-project-tools",
+            "worker-wrong-brief"
         ])
     );
     let sources: Vec<&str> = result["blocks"]
@@ -135,6 +136,7 @@ fn the_door_composes_a_worker_start_from_the_compiled_set_and_writes_one_start_c
             "rule:worker-lifecycle-verbs",
             "rule:example-rule",
             "rule:worker-project-tools",
+            "rule:worker-wrong-brief",
             "payload:assignment"
         ]
     );
@@ -143,7 +145,7 @@ fn the_door_composes_a_worker_start_from_the_compiled_set_and_writes_one_start_c
     assert_eq!(written[0]["id"], result["record"]);
     assert_eq!(
         written[0]["attrs"]["fgos.start.context.matched"],
-        "worker-lifecycle-verbs,example-rule,worker-project-tools"
+        "worker-lifecycle-verbs,example-rule,worker-project-tools,worker-wrong-brief"
     );
     assert!(
         written[0]["refs"].as_array().is_none_or(Vec::is_empty),

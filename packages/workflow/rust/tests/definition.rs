@@ -1125,6 +1125,11 @@ fn an_activity_that_names_an_operation_declares_a_proof_and_writes_only_under_a_
         ),
         (
             "implementer",
+            json!({ "proof": "none", "effects": "writes", "scope": "plan" }),
+            "scope must be \"plan\", on an activity with effects \"none\"",
+        ),
+        (
+            "implementer",
             json!({ "proof": "photo" }),
             "activities[0] (\"count\") proof must be one of [review-verdict, gate-verdict, plan-check, none]",
         ),

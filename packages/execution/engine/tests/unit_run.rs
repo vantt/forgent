@@ -2758,6 +2758,86 @@ mod run_loop {
         );
     }
 
+    #[test]
+    fn a_wrong_brief_stops_the_unit_and_only_an_answered_resume_goes_on() {
+        let repo = Repo::new();
+        let objectives = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = objectives.clone();
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(move |seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    return passed(&[]);
+                }
+                let mut seen = seen.lock().unwrap();
+                seen.push(seat.objective.to_string());
+                if seen.len() == 1 {
+                    return json!({
+                        "runId": "run-1",
+                        "classification": { "outcome": { "category": "blocked", "reason": "verdict-blocked" } },
+                        "agentClaim": { "summary": "stopped", "status": "blocked",
+                            "wrongBrief": { "problem": "a.mjs is not there", "evidence": ["ls"] } },
+                        "evidence": { "changedFiles": [] },
+                    });
+                }
+                producer_writes_only_b(seat)
+            }),
+        );
+        let mut options = case_options(&host);
+        let first = run_unit(&options, &host).unwrap();
+        assert_eq!(first["outcome"], "blocked", "{first:#}");
+        assert_eq!(first["infrastructure"], false, "{first:#}");
+        assert_eq!(first["wrongBrief"][0]["problem"], "a.mjs is not there");
+        assert_eq!(
+            host.dispatched.lock().unwrap().len(),
+            1,
+            "no retry, no other seat"
+        );
+        let settles = || host.port.as_ref().unwrap().settles.lock().unwrap().clone();
+        assert_eq!(settles()[0]["wrongBrief"], true);
+
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = first["unitRunId"].clone();
+        let refused = run_unit(&options, &host).unwrap_err();
+        assert_eq!(refused.error_class, "wrong-brief-unanswered");
+        assert_eq!(settles().len(), 1, "the refused resume settles nothing");
+
+        options["briefAnswer"] = json!("write b.mjs instead");
+        let resumed = run_unit(&options, &host).unwrap();
+        assert_eq!(resumed["outcome"], "pass", "{resumed:#}");
+        let objective = objectives.lock().unwrap()[1].clone();
+        assert!(
+            objective.contains("a.mjs is not there") && objective.contains("write b.mjs instead")
+        );
+        assert!(settles()[1].get("wrongBrief").is_none());
+    }
+
+    #[test]
+    fn a_resume_refuses_an_answer_when_no_wrong_brief_was_claimed() {
+        let repo = Repo::new();
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    passed(&[])
+                } else {
+                    producer_writes_only_b(seat)
+                }
+            }),
+        );
+        let mut options = case_options(&host);
+        let first = run_unit(&options, &host).unwrap();
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = first["unitRunId"].clone();
+        options["briefAnswer"] = json!("an answer to nothing");
+        let refused = run_unit(&options, &host).unwrap_err();
+        assert_eq!(refused.error_class, "no-wrong-brief");
+    }
+
     fn case_options(host: &Host<'_, Port>) -> Value {
         let mut options = host.options(writing_unit());
         options["caseRef"] = json!({ "caseId": "case-1", "activity": "build" });

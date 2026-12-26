@@ -20,7 +20,8 @@ The phase's footprint in `plan.md`.
    `event-seal` under it). Activation and conversion are two steps: killed in between, the new release is active on `v: 1` and
    every store verb refuses with the command that finishes it. Activating the same release again finishes it too. If the
    conversion itself fails, activate the previous release again, only while the store is still at `v: 1`.
-4. Add `fgos events revert-conversion` and its manifest and help rows. `fgctl repair`, and any activation of a release that
+4. Add `fgos events revert-conversion` and its manifest and help rows. With `--release-hold` it only removes the hold marker, so that
+   the clone may be converted again; activation refuses to convert while the marker is there and names that flag. `fgctl repair`, and any activation of a release that
    cannot read `v: 2`, refuses on a converted clone and names that verb.
 5. Until conversion, a confined or lock-holding reader gets `store-not-converted`, naming the step that converts.
 

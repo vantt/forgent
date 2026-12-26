@@ -6,20 +6,22 @@ Capability: `code:implement`. Decisions: D13, D22. Criteria 21, 22 (seat), 35.
 - `GitClaims` (`apps/fgos/src/wiring/backlog_door.rs`, from `impl GitClaims` to `delete`), `wiring/presence.rs`,
   `delete_claim_ref` (`packages/git/rust/src/remote.rs`), `discussion_id` and `discussion_status_on_record`
   (`packages/supervision/rust/src/portfolio.rs`), `plans/backlog/p-7mquufufe4-*.md`.
-- `plans/261226-1756-store-fast-front/phase-04-ref-locks.md`: it changes the lock these refs take. Read whether it landed.
+- **Starts after land point 2 of `261226-1756-store-fast-front`** (its phase 4). That phase gives claims and presence locks of their own
+  and puts the ref families in a table; this phase builds on both and changes neither.
 
 ## Files
 `apps/fgos/src/wiring/{origin_ref,allocator_seat,mod,backlog_door,backlog_host,presence}.rs`,
 `packages/git/rust/src/{remote,publication}.rs`, `packages/supervision/rust/src/portfolio.rs` and `tests/portfolio.rs`,
 `apps/fgos/tests/backlog_door.rs`, `packages/git/rust/tests/publication.rs` (the owning proof of each ref family),
-`packages/work-item/rust/src/model/{event,item,view}.rs`, `packages/work-item/rust/tests/**`, `packages/work-item/contracts/**`.
+`packages/work-item/rust/src/model/{event,item,view}.rs`, `packages/work-item/rust/tests/**`, `packages/work-item/contracts/**`,
+`packages/holder-lock/contracts/lock-registry.v1.json`.
 
 ## Steps
 1. Move the signed read, the compare-and-swap publish, the take-over and the delete out of `GitClaims` into `origin_ref.rs`,
    with the ref name and the signature domain as arguments. `GitClaims` and presence call it; the old bodies are deleted.
 2. Give every claim an id of its own, the commit that made it, and record it beside the epoch as an optional field of the claim
    fact. Prove that the previous release reads a claim event that carries it.
-3. Write the seat over the shared door: `refs/fgos/allocator/seat`, holding machine, epoch and the time of the last run that
+3. Add the seat as one row of the table of ref families, with its own lock at the rank of the claim lock. Write it over the shared door: `refs/fgos/allocator/seat`, holding machine, epoch and the time of the last run that
    succeeded, under a signature domain of its own. Take it when absent, at an epoch above the highest one in the ledger.
 4. Renew the time at most every sixth of `supervisor.claimTakeoverAfterSec`, only after a run that succeeded. Another machine takes
    the seat over, epoch plus one, when that value has stood unchanged past the limit on its own clock, also when the

@@ -20,7 +20,8 @@ The crate is `store-open`: it wires and converts. A rule that lands here by habi
    condition: the caller gives the number it read to and a check; under the short lock the store hands it only the newer
    events, runs the check again and writes, or answers that the condition changed. There is no retry loop.
 3. Fold inside the write or when foreign events arrive, never in a read. An `ordered` ledger that receives an event sorting
-   before folded ones refolds from zero, unless phase 1 showed a full refold above 1 s; then keep save points and say so.
+   before folded ones refolds from zero, unless phase 1 showed a full refold of that ledger above 1 s; then keep save points for it and
+   say so. `project` is the largest and carries several folds until phases 13 and 15, so its number decides for the cutover.
 4. A database that is missing or was rebuilt mints a new clone id before its first write: numbers acknowledged after the last
    push may exist elsewhere and must not be given out twice.
    `v: 2` without a database refuses reads until it is refilled; it never reads as empty.

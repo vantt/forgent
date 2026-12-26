@@ -236,6 +236,28 @@ impl Ctx<'_> {
     }
 }
 
+/// A run of this activity left a worker's claim that the brief is wrong: the lead answers it before another run.
+fn guard_wrong_brief(ctx: &Ctx<'_>) -> Vec<Value> {
+    items(ctx.projection.get("reservations"))
+        .iter()
+        .filter(|r| {
+            str_of(r, "activity") == Some(&ctx.activity_id) && r.get("wrongBrief") == Some(&json!(true))
+        })
+        .map(|r| {
+            let run = js::text(r.get("unitRunId"));
+            violation(
+                "wrong-brief-unanswered",
+                "wrong-brief",
+                format!(
+                    "unit run {run} of \"{}\" said the brief or a premise is wrong; answer it first: fgos run --resume {run} --reason \"<answer>\"",
+                    ctx.activity_id
+                ),
+                None,
+            )
+        })
+        .collect()
+}
+
 /// Guard 1, entry: a write needs a write-effect activity, and every milestone the activity needs holds for the subject
 /// as it is now.
 fn guard_entry(ctx: &Ctx<'_>) -> Vec<Value> {
@@ -719,6 +741,7 @@ pub fn admit_proposal(
         consent,
     };
     let mut violations = guard_entry(&ctx);
+    violations.extend(guard_wrong_brief(&ctx));
     violations.extend(guard_must_rows(&ctx));
     violations.extend(guard_write_scope(&ctx)?);
     violations.extend(guard_binding(&ctx));

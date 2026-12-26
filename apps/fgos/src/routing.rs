@@ -701,7 +701,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
             "input",
         ],
         "worktree create" => &["branch", "base"],
-        "workflow start" => &["request", "frame", "inherit", "worktree"],
+        "workflow start" => &["request", "frame", "inherit", "plan", "worktree"],
         "workflow gate" => &["worktree", "writes"],
         "request result" => &["wait"],
         "session start" => &["name", "for-question"],
@@ -1017,7 +1017,7 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     return Err("bad-args: workflow start takes one guide".to_owned());
                 };
                 args.insert("guide".to_owned(), json!(guide));
-                for flag in ["request", "frame", "inherit", "worktree"] {
+                for flag in ["request", "frame", "inherit", "plan", "worktree"] {
                     text(&mut args, flag, flag)?;
                 }
             }

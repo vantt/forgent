@@ -16,7 +16,8 @@ The phase's footprint in `plan.md`.
    only. For each deleted test name its successor or the behaviour that is gone; settle the six flaky-test rows this way.
 3. Delete `consumers.v1.json` and the embedding in `build.rs` (L1); the programs hand in the owners' files
    since phases 10 and 11. Add the empty modules
-   phases 16 to 21 fill, so that none of them edits a shared `lib.rs`, and the store's own event type for a lost writer.
+   phases 16 to 21 fill, so that none of them edits a shared `lib.rs`; the end of a store command already calls the empty
+   `retention.rs`, so phase 20 needs no file of phase 19. Add the store's own event type for a lost writer.
 4. Add the architecture checks of criteria 9 and 15: no assembly, no store lock and no SQL on the store's data
    elsewhere, and no component name in `packages/store` (tests aside). SQLite code for other data stays (`packages/execution/engine/src/credentials/sqlite.rs`, the vendored pkm).
 5. Convert a full scratch clone of this repository with its events, run the normal verbs against it, go back, run the
@@ -24,7 +25,7 @@ The phase's footprint in `plan.md`.
 
 ## Verify
 `fgos coding test run --base store-fast-front/plan`, `fgos coding authority check --all`, and
-`cargo run --release -p fgos-store --example split-parity -- <copy>`. Pass: no new red, identical reads. The public surface matches the table
+`cargo run --release -p fgos-store-open --example split-parity -- <copy>`. Pass: no new red, identical reads. The public surface matches the table
 in `plan.md`. Then land point three.
 
 ## Rollback

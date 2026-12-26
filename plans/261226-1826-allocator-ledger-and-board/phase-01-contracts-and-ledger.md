@@ -22,15 +22,21 @@ Capability: `code:implement`. Decisions: D13, D16, D17, D20, D21, D22. Criteria 
    `paused` entry whose claim is not the present one; the seat's epoch and the present claims are arguments. `done` and `failed`
    stay valid after their claim is released: that release is how a phase ends. At most one entry of a phase is `next`, `running` or `paused`.
 3. Ended entries leave the view after `supervisor.ledgerKeepHours`, never while an open wait names their item.
+   The ledger is one of its own, `project:allocation`, with 7 days of history. Make the fold mergeable: the same set of events gives the
+   same state in any order. The seat's present epoch, the present claims and the time of day are filters applied when reading, never
+   part of the state. What outlives the 7 days: the highest seat epoch, open entries and waits, holds not released, an ended entry an
+   open wait names, and the ids of ended entries, waits and holds, so a late event reopens nothing. "Latest" uses a step counter in
+   the payload, not a clock. Rounds are never counted from this ledger.
 4. Write the snapshot types and the seven port traits (items, phases, rooms, person, conditions, ledger, seat) in the
    allocator's own words: no type of `fgos_work_item`, `fgos_workflow` or `fgos_identity` appears in them.
 5. Add the config keys with documentation: `supervisor.limits.personRunning` 3, `personWaiting` 3, `machineWaiting` 5,
-   `supervisor.ledgerKeepHours` 24, `supervisor.allocator.{itemPolicy,machinePolicy,shadowItemPolicy,shadowMachinePolicy,snapshotKeepMb}`.
+   `supervisor.ledgerKeepHours` 24 (at most 144, so the view never outlives the history), `supervisor.allocator.{itemPolicy,machinePolicy,shadowItemPolicy,shadowMachinePolicy,snapshotKeepMb}`.
 6. Test that the store of the previous release reads a stream holding the new types (fixture stream, `Registry` without them).
 
 ## Verify
 `cargo test -p fgos-supervision ledger`, `cargo test -p fgos-config`, then `fgos coding test run --base allocator-ledger-and-board/plan`.
-Pass: shuffled and repeated events give the same view; rows under old epochs are absent; example documents validate.
+Pass: shuffled and repeated events give the same view; folding two overlapping halves and
+merging them equals folding the whole, also after old events were pruned; rows under old epochs are absent; example documents validate.
 
 ## Rollback
 Revert. Nothing writes the new events yet.

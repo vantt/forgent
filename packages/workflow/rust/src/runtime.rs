@@ -194,6 +194,10 @@ pub fn settle_record(
             .cloned()
             .unwrap_or(json!(0)),
     );
+    // The case waits for the lead's answer to this run before the activity runs again.
+    if js::truthy(result.get("wrongBrief")) {
+        settle.insert("wrongBrief".into(), json!(true));
+    }
     if js::truthy(result.get("frameExhausted")) {
         settle.insert("frameExhausted".into(), json!(true));
     }
@@ -232,10 +236,10 @@ pub fn apply_settle(
         .filter(|e| event_type(e) == "settle" && same(payload(e).get("reservationId"), id))
         .collect();
     let not_started = |v: Option<&Value>| v.and_then(Value::as_str) == Some(NOT_STARTED_OUTCOME);
-    let fresh = earlier
-        .iter()
-        .all(|e| not_started(payload(e).get("outcome")))
-        && (earlier.is_empty() || !not_started(settle.get("outcome")));
+    // A settle that left a claim of a wrong brief is followed by the settle of the answered resume.
+    let fresh = earlier.iter().all(|e| {
+        not_started(payload(e).get("outcome")) || js::truthy(payload(e).get("wrongBrief"))
+    }) && (earlier.is_empty() || !not_started(settle.get("outcome")));
     if fresh {
         append_event(main_root, hold, "settle", settle.clone())?;
     }
@@ -372,6 +376,13 @@ pub fn gate_mode_of_step(events: &[Value], step_id: &str) -> Option<&'static str
             "consent"
         }
     };
+    // A step parked on a worker's wrong-brief claim is answered in input mode, gate of the guide or not.
+    if let Some(mode) = parks_of(events, step_id)
+        .last()
+        .and_then(|e| str_of(payload(e), "mode"))
+    {
+        return Some(if mode == "input" { "input" } else { "consent" });
+    }
     let state = crate::ledger::project_workflow_state(events);
     let gate = state
         .get("steps")

@@ -18,12 +18,14 @@ The phase's footprint in `plan.md`.
 4. Free a place in the send window at the item's deadline as well as on confirmation: the bus sends `events` once and does
    not repeat it, and the next comparison asks for what was lost.
 5. Call a clone reachable only after a recent exchange of numbers with that clone's store, never because a link is up.
-6. Measure delay on the sending machine, from the write to the receiver's confirmation, so two clocks are never compared.
+6. While the hold marker of the way back (phase 24 step 2) is there, take in nothing: answer that this clone is not receiving, so the
+   sender counts it as unreachable and keeps its events for git.
+7. Measure delay on the sending machine, from the write to the receiver's confirmation, so two clocks are never compared.
 
 ## Verify
 `cargo test -p fgos-store-open` (`slow_far_side`) and `fgos coding test run --base store-fast-front/plan`. Pass: criterion 6; two
 stores over the test adapter converge after lost, repeated and reordered items; an event above the item limit arrives whole;
-1,000 catch-up items keep the send window; 32 lost confirmations do not stop it.
+1,000 catch-up items keep the send window; 32 lost confirmations do not stop it; a clone with the hold marker stores no event it is sent.
 
 ## Rollback
 `messageBus.enabled: false` returns to git at once; then revert. Events that arrived over the link stay valid.

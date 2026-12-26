@@ -18,4 +18,4 @@ One component answers who holds a named thing across machines, from which epoch,
 
 # Notes
 
-Split from discussion ds-oeexio66vo on 2026-12-26. A new component needs the owner's answered question before fgos coding authority declare. Settled before and not reopened: origin is the only arbiter, and a hold carries an epoch and the machine's signature (ds-izibwo45vm D1 and D7, ds-czb3fvckeo D3 and D5; plan 261221-1051-host-aware-claims). Related: p-kmxllnn47a (one origin read for all claims), and item X1 of ds-oeexio66vo, which gives refs that are not events a lock of their own.
+Split from discussion ds-oeexio66vo on 2026-12-26. A new component needs the owner's answered question before fgos coding authority declare. Settled before and not reopened: origin is the only arbiter, and a hold carries an epoch and the machine's signature (settled in discussions ds-izibwo45vm and ds-czb3fvckeo; plan 261221-1051-host-aware-claims). Related: p-kmxllnn47a (one origin read for all claims), and item X1 of ds-oeexio66vo, which gives refs that are not events a lock of their own.

@@ -18,11 +18,13 @@ The phase's footprint in `plan.md`.
    (releases of the active machines, hours of steady link).
 3. Let the doctor row `store-incidents` only warn with the counts and name that verb.
 4. Require a bound for `fgos events export` (`--stream` or `--since`), or refuse with the bounded form; list both in the help.
-5. Decide who may declare a writer lost: only the owner's own terminal and the supervisor, through the existing permission
+5. Prove the way back with a position declared lost (phase 24 step 3): events that depend on it reach origin, and the command lists the
+   ledgers that the previous release will refuse to read.
+6. Decide who may declare a writer lost: only the owner's own terminal and the supervisor, through the existing permission
    table, where every other head's request is refused.
 
 ## Verify
-`cargo test -p fgos-store-open --test all lost_writer` and `fgos coding test run --base store-fast-front/plan`. Pass: criterion 17; the
+`cargo test -p fgos-store-open --test all lost_writer` and `fgos coding test run --base store-fast-front/plan`. Pass: criterion 17; step 5; the
 doctor test with one missing predecessor warns; an unbounded export is refused.
 
 ## Rollback

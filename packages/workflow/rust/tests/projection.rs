@@ -742,3 +742,41 @@ fn a_case_of_a_work_type_reads_the_variant_of_a_decision_and_any_other_case_the_
         (json!(["measure"]), json!(["draft"]), json!("numbers first"))
     );
 }
+
+/// The lead's answer to a worker's wrong brief is not a gate answer: it consents to nothing and reaches no
+/// milestone, while the next answer of the step's own gate still does.
+#[test]
+fn an_answer_to_a_wrong_brief_reaches_no_milestone() {
+    let guide = json!({ "milestones": [{ "id": "built" }],
+        "activities": [{ "id": "s", "produces": ["built"] }] });
+    let reached = |park: serde_json::Value| {
+        let events = [
+            json!({ "seq": 1, "type": "gate.park", "payload": park }),
+            json!({ "seq": 2, "type": "gate.answer",
+                "payload": { "stepId": "s", "answer": "a", "approved": false, "mode": "input" } }),
+        ];
+        let read = project_case(&events, &Default::default(), &json!({}), &guide);
+        read["milestones"]["built"]["state"].clone()
+    };
+    assert_eq!(
+        reached(json!({ "stepId": "s", "reason": "wrong-brief", "mode": "input" })),
+        "unreached"
+    );
+    assert_eq!(reached(json!({ "stepId": "s" })), "achieved");
+
+    // Nor does it take back the approval the step's own gate already has.
+    let workflow = json!({ "steps": [{ "id": "s", "gate": { "kind": "human" } }] });
+    let park = json!({ "stepId": "s", "reason": "wrong-brief", "mode": "input" });
+    let events = [
+        json!({ "type": "workflow.start", "payload": { "workflow": workflow } }),
+        json!({ "type": "gate.park", "payload": { "stepId": "s" } }),
+        json!({ "type": "gate.answer", "payload": { "stepId": "s", "answer": "yes", "approved": true } }),
+        json!({ "type": "gate.park", "payload": park }),
+        json!({ "type": "gate.answer", "payload": { "stepId": "s", "answer": "a", "approved": false } }),
+    ];
+    let step = project_workflow_state(&events)["steps"]["s"].clone();
+    assert_eq!(
+        (step["status"].clone(), step["approved"].clone()),
+        (json!("answered"), json!(true))
+    );
+}
