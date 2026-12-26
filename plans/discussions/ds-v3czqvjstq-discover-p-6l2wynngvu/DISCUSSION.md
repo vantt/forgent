@@ -131,8 +131,9 @@ discussion: open
   - AC27 `[core]` An entry has one flat status: `next`, `running`, `paused`, `done` or `failed`. `done` means the phase finished with its
     result; `failed` means it ended without one and carries a reason (error, machine lost, cancelled). Both keep their machine and end time, take no
     slot and are never assigned again. They leave the view after a configured time (default 24 hours), but never while an edge still
-    waits on the item. A wait on a `failed` item stays and is raised once. The status does not replace the item's own status in the work-item record.
-- **Open points.** None blocks planning; the approval question is asked again after the owner's round 19 changes (U10). U6, U7 and U8 are answered by a stated default that the approval question names. Accepted
+    waits on the item. A wait on a `failed` item stays and is raised once. Why an entry waits is a separate field, never a status: another item, the owner, a heavy
+    step, a time, room on the machine. An entry is `running` from the moment its claim is won. The status does not replace the item's own status in the work-item record.
+- **Open points.** None blocks planning; the approval question names every point that waits for the owner. U6, U7 and U8 are answered by a stated default that the approval question names. Accepted
   limit of AC24: a project that is not on the allocator's machine is not counted, and two allocators that assign at the same
   moment can pass N by one each until their next count.
   The limit on discussions waiting for a plan (5) belongs to `ds-ss7bbd5ati` D1; the planner builds AC25 on the same check. The planner measures whether the pre-land verification (`fgos coding verify`), which has
@@ -178,7 +179,9 @@ chưa dọn; việc hỏng cũng giữ (AC27, U11).
 
 Vòng 23 (2026-12-26). Owner hỏi mỗi bước một dòng hay mỗi việc một dòng. Shaper đề xuất: mỗi bước một dòng, bảng gom theo việc (U12).
 
-Còn chờ owner: xem bản sửa (U10, U11, U12), rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10, U11, U12.
+Vòng 24 (2026-12-26). Owner đồng ý năm trạng thái phẳng và hỏi còn thiếu trạng thái nào. Shaper: không; lý do chờ là một ô riêng.
+
+Còn chờ owner: một câu duyệt cả thiết kế (Q10), gồm D13, D14, D15, U1, U4, U6, U7, U8, U10, U11, U12.
 
 ## 2. Mục tiêu & đề bài
 
@@ -209,11 +212,11 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | U5 | Hệ điều phối có bảng riêng, work-item độc lập; claim nằm ở đâu | rõ: claim ở lại work-item; chờ duyệt cùng thiết kế | F21; D13; [phần dưới](#orchestrator-table) |
 | F21 | Work-item và cửa land tự dùng claim, không qua điều phối | đọc code 2026-12-25 | work-item bỏ qua trạng thái do máy đã mất quyền ghi muộn, bằng cách so `epoch` của claim (`packages/work-item/rust/src/model/view.rs:176`); `fgos land` từ chối `claim-lost` khi máy khác đã giành quyền (`check_claim_kept`, `apps/fgos/src/wiring/land.rs:510`) |
 | F22 | Điều phối đã có sẵn hình của "đang chờ" | đọc contract | `waitingOn` trong `packages/supervision/contracts/scheduling-record.v1.json` có `actor`, `time`, `event`, `person`; chưa có loại "chờ một việc khác" |
-| U6 | Owner muốn tự chỉnh luật chia nào, và chỉnh ở đâu | tạm chốt theo mặc định, chờ duyệt (Q9): giữ D1; bản đầu chỉnh bằng thứ tự việc, ghim, gợi ý, N và M. Xem lại khi owner nêu một luật cụ thể mà bốn thứ đó không làm được | D1 đang cấm cấu hình chọn máy theo máy hay theo goal; "customize luật" có thể thay D1. Luật nằm một chỗ nên thêm sau chỉ sửa một nơi |
-| U7 | Bao nhiêu việc bàn cùng lúc, và discover chuẩn bị trước bao nhiêu | hướng rõ (owner, vòng 13; D15); hai con số tạm chốt 3 và 3, chờ duyệt (Q9), đổi được trong cấu hình | F25, F26, F28 |
+| U6 | Owner muốn tự chỉnh luật chia nào, và chỉnh ở đâu | tạm chốt theo mặc định, chờ duyệt (Q10): giữ D1; bản đầu chỉnh bằng thứ tự việc, ghim, gợi ý, N và M. Xem lại khi owner nêu một luật cụ thể mà bốn thứ đó không làm được | D1 đang cấm cấu hình chọn máy theo máy hay theo goal; "customize luật" có thể thay D1. Luật nằm một chỗ nên thêm sau chỉ sửa một nơi |
+| U7 | Bao nhiêu việc bàn cùng lúc, và discover chuẩn bị trước bao nhiêu | hướng rõ (owner, vòng 13; D15); hai con số tạm chốt 3 và 3, chờ duyệt (Q10), đổi được trong cấu hình | F25, F26, F28 |
 | F25 | Hôm nay không có giới hạn nào theo sức của owner | đọc spec, config 2026-12-26 | `supervisor.maxDiscoveries` (2) chỉ đếm lượt đang chạy trên một máy; "Open or settled discussions and ready plans take no place"; "a full pool never blocks a shaper" (`docs/platform/supervision/spec.md`, Discovery start, Keeper starts) |
 | F26 | Việc chờ owner đang dồn | đo 2026-12-26 10:45 | kho câu hỏi có 15 câu mở, 13 câu do shaper của 12 thảo luận hỏi. 86 file thảo luận trên bản `origin/main` cục bộ ghi `status: open` (file có thể cũ hơn hồ sơ việc) |
-| U8 | Bộ chia theo project hay theo cluster; ai chia nguồn lực giữa các project | tạm chốt theo đề xuất hai tầng, chờ duyệt (Q9): mỗi project một bộ chia; giữa các project thì kho chỗ của từng máy chia; riêng sức của owner đếm chung mọi project. Không có máy trưởng cho cả cluster. Xem lại khi một project chiếm hết các máy | F29 đến F32; `ds-tavwapf4xk` D1 |
+| U8 | Bộ chia theo project hay theo cluster; ai chia nguồn lực giữa các project | tạm chốt theo đề xuất hai tầng, chờ duyệt (Q10): mỗi project một bộ chia; giữa các project thì kho chỗ của từng máy chia; riêng sức của owner đếm chung mọi project. Không có máy trưởng cho cả cluster. Xem lại khi một project chiếm hết các máy | F29 đến F32; `ds-tavwapf4xk` D1 |
 | F29 | Giữa các project trên một máy đã có người chia: kho chỗ của máy | đọc spec, chạy `fgos slots` 2026-12-26 | một kho chỗ cho mọi project; project đang giữ ít chỗ nhất được trước, bằng nhau thì project chờ lâu hơn (`docs/platform/run-supervisor/spec.md` 5.4). Shaper và tìm hiểu không phải lead hay planner; phiên shaper không chiếm chỗ ở kho này |
 | F30 | Việc, claim, kho sự kiện đều theo từng project; không có chỗ ghi chung cho cả cluster | đọc spec | Event Store "has no user-level stream" (`docs/platform/identity/spec.md`); claim ref nằm trên origin của project; `ds-wp7ibx6xtx` vòng 8: chia đều giữa project là luật trong từng máy, trên cả cluster thì chưa cần, mở lại khi một project chiếm hết các máy |
 | F31 | Hôm nay `fgosd` trên fg-server2 chỉ có một project | chạy `fgos daemon status` 2026-12-26 | chỉ `forgent`; chưa xem trên fg-server |
@@ -443,6 +446,9 @@ chọn `Approve`.
 - 2026-12-26 Owner: "khoan: done là bao gồm (xong, hỏng, paused) hay flat status: next, running, done, pause, fail?" Shaper: chọn năm trạng thái phẳng,
   bỏ cách `done` kèm kết quả ở vòng 22; sửa AC27.
 
+- 2026-12-26 Vòng 24. Owner: "đồng ý, ngoài ra còn status nào khác chưa nhìn thấy?" Shaper xét chờ owner, bị chặn, đang khởi động, máy có thể đã mất, bị huỷ:
+  không cái nào cần trạng thái riêng. Hỏi duyệt cả thiết kế (Q10).
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -526,6 +532,9 @@ owner) rồi quyết cùng lúc: giao việc nào, đổi máy việc nào, tạ
 do: lỗi, mất máy, bị huỷ. Dòng đã kết thúc ở lại 1 ngày để dò, lâu hơn nếu còn việc chờ nó, ví dụ chờ release. Dọn là ra khỏi góc nhìn, không phải xoá
 lịch sử sự kiện. Đây là trạng thái của một bước; việc đã xong hẳn hay chưa do work-item nói. Bước `failed` được làm lại bằng một dòng `next` mới, trong
 giới hạn số vòng đã có.
+
+**Lý do chờ là một ô riêng, không phải trạng thái.** Chờ việc khác, chờ owner, chờ lượt bước nặng, chờ tới giờ, chờ máy có chỗ. "Máy có thể đã mất" cũng không phải
+trạng thái: bảng tính từ tuổi tin cuối của máy. `running` tính từ lúc giữ được claim.
 
 **Khi có chỗ trống.** Bộ chia hỏi hai câu riêng. Việc nào: việc đứng đầu thứ tự giá trị có sẵn, dựng từ dữ liệu triage (F36). Máy nào: máy còn nhiều
 chỗ nhất cho loại bước đó, sau ghim và gợi ý. Việc `next` đổi máy được khi tải đổi. Việc `running` và `paused` giữ nguyên máy tới hết bước, trừ khi máy
