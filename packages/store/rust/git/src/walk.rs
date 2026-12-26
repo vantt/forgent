@@ -1,8 +1,5 @@
 //! Reading the commits of one event ref, every one verified against its ref before anything of it is believed.
-use crate::{
-    git_error,
-    record::{BatchCommit, Seal},
-};
+use crate::{git_error, open_log, record::Seal};
 use fgos_git::{Inspect, Oid, PathValue, RepoHandle, WalkBounds, WalkCommit};
 use fgos_store_core::{
     envelope::{sha256, Envelope, Scope},
@@ -144,7 +141,7 @@ pub(crate) fn walk(
                                 "segment digest mismatch",
                             ));
                         }
-                        let events = decode(&bytes).map_err(tampered)?;
+                        let events = open_log::whole(&bytes).map_err(tampered)?;
                         if events.first().map(|e| e.seq) != Some(first_seq)
                             || events.last().map(|e| e.seq) != Some(last_seq)
                             || events.len() as u64 != count
@@ -249,45 +246,4 @@ fn verify_seal(seal: &Seal, machine: Option<&str>, scope: Scope) -> Result<Strin
                 "tip machine/scope differs from ref",
             )
         })
-}
-
-/// The events of one `events.jsonl`: canonical lines in batches, every batch closed by its marker, nothing after the
-/// last one.
-fn decode(bytes: &[u8]) -> Result<Vec<Envelope>, Error> {
-    let mut out: Vec<Envelope> = Vec::new();
-    let mut pending: Vec<Envelope> = Vec::new();
-    let (mut batch_start, mut offset) = (0, 0);
-    for raw in bytes.split_inclusive(|b| *b == b'\n') {
-        offset += raw.len();
-        // Only the marker has a `kind`; event payloads stay opaque.
-        let value: serde_json::Value =
-            serde_json::from_slice(raw).map_err(|e| invalid(e.to_string()))?;
-        if value.get("kind").is_none() {
-            pending.push(Envelope::parse(raw)?);
-            continue;
-        }
-        let marker: BatchCommit =
-            serde_json::from_value(value).map_err(|e| invalid(e.to_string()))?;
-        let numbered = pending
-            .windows(2)
-            .all(|p| p[0].seq.checked_add(1) == Some(p[1].seq));
-        if marker.canonical_line()? != raw
-            || !numbered
-            || marker.count != pending.len() as u64
-            || pending.first().map(|e| e.seq) != Some(marker.first_seq)
-            || pending.last().map(|e| e.seq) != Some(marker.last_seq)
-            || pending
-                .iter()
-                .any(|e| e.origin != marker.origin || e.stream != marker.stream)
-            || marker.sha256 != sha256(&bytes[batch_start..offset - raw.len()])
-        {
-            return Err(invalid("batch marker mismatch"));
-        }
-        out.append(&mut pending);
-        batch_start = offset;
-    }
-    if batch_start != bytes.len() {
-        return Err(invalid("uncommitted immutable segment suffix"));
-    }
-    Ok(out)
 }

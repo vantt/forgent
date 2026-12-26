@@ -36,6 +36,7 @@
     "store-remote-changed",
     "store-machine-ref-shared",
     "store-legacy-mismatch",
-    "store-push-rejected-non-fast-forward"
+    "store-push-rejected-non-fast-forward",
+    "store-not-converted"
   ]
 }

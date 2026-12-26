@@ -5,7 +5,9 @@
 //! move a ref (see [`publication_lock`]).
 mod commit;
 pub mod legacy;
+pub mod open_log;
 mod record;
+mod refs;
 mod walk;
 
 use fgos_git::{
@@ -29,6 +31,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use walk::Events;
+
+pub use refs::{local_ref, local_tip, Advance, EventRefs, SkippedRef};
 
 /// The refs this adapter writes: one per machine below this prefix.
 pub const EVENT_REF_PREFIX: &str = "refs/fgos/events/";

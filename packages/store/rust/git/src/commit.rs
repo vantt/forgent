@@ -1,10 +1,6 @@
 //! The commits of an event ref. Kinds, trees, messages, identity and dates are fixed: a commit made here has the id
 //! an older release would have given it.
-use crate::{
-    git_error,
-    record::{BatchCommit, Seal},
-    DateSeconds,
-};
+use crate::{git_error, open_log, record::Seal, DateSeconds};
 use fgos_git::{
     CommitInput, Identity, ObjectType, Oid, Publication, ReadObject, RepoHandle, TreeEntry,
 };
@@ -25,21 +21,7 @@ pub(crate) fn seal(
     let (Some(first), Some(last)) = (events.first(), events.last()) else {
         return Err(invalid("empty seal"));
     };
-    let mut bytes = Vec::new();
-    for event in events {
-        bytes.extend(event.canonical_line()?);
-    }
-    let marker = BatchCommit {
-        v: 4,
-        kind: "batch-commit".into(),
-        origin: first.origin.clone(),
-        stream: first.stream.clone(),
-        first_seq: first.seq,
-        last_seq: last.seq,
-        count: events.len() as u64,
-        sha256: sha256(&bytes),
-    };
-    bytes.extend(marker.canonical_line()?);
+    let bytes = open_log::batch(events)?;
     let header = Seal::Seal {
         v: 1,
         machine_id: machine.into(),
