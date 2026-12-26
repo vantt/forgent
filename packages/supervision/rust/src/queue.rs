@@ -662,11 +662,12 @@ fn is_release_kind(kind: &str) -> bool {
     kind == RELEASE_REQUEST_KIND || kind == RELEASE_FAILED_KIND
 }
 
-/// `events` without the release requests, which the keeper's release job serves: what a supervisor sees and judges.
+/// `events` without what the keeper serves itself, the release requests (its release job) and the cleanup findings
+/// (its cleanup rule and daily digest): what a supervisor sees and judges.
 pub fn for_supervisor(events: Vec<RaisedEvent>) -> Vec<RaisedEvent> {
     events
         .into_iter()
-        .filter(|event| event.kind != RELEASE_REQUEST_KIND)
+        .filter(|event| event.kind != RELEASE_REQUEST_KIND && !is_cleanup_kind(&event.kind))
         .collect()
 }
 

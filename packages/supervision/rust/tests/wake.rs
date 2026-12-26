@@ -421,6 +421,20 @@ fn capacity_events_mixed_with_other_events_leave_judgement_to_the_supervisor() {
 }
 
 #[test]
+fn a_capacity_event_under_judgement_is_closed_only_when_another_event_carries_the_wake() {
+    for (other, closed) in [(None, 0), (Some("plan-done"), 1)] {
+        let mut f = Fake::new().with_event("lane-freed");
+        if let Some(kind) = other {
+            f = f.with_event(kind);
+        }
+        // An unreadable portfolio is one judgement the wake always carries.
+        f.plans_unreadable = true;
+        assert_eq!(f.wake(), WakeOutcome::Started);
+        assert_eq!(f.handled.borrow().len(), closed, "{other:?}");
+    }
+}
+
+#[test]
 fn a_failed_close_keeps_the_ports_refusal_code() {
     let f = Fake::new().with_event("lane-freed");
     f.mark_error.set(Some("event-unknown"));
@@ -1797,6 +1811,7 @@ fn admission_fact_errors_preserve_judgement_events_even_after_a_lead_started() {
                 players: &broken,
                 raise: &broken,
             },
+            moot: &|| {},
         };
         assert_eq!(
             wake(
@@ -2345,6 +2360,7 @@ impl HeadKeeper {
                     players: self,
                     raise: self,
                 },
+                moot: &|| {},
             },
             Trigger {
                 trigger: "seat-waiting",
@@ -2511,6 +2527,20 @@ fn every_keeper_run_reports_the_heads_still_held_and_the_starts_that_failed() {
 
 /// A release request is the keeper's alone: no supervisor queue lists it, `done` passes over it and no wake
 /// starts a supervisor for it.
+#[test]
+fn a_cleanup_finding_is_the_keepers_and_holds_neither_queue_nor_done() {
+    for kind in ["worktree-delivered", "branch-merged", "branch-unmerged"] {
+        let f = Fake::new().with_event(kind);
+        assert!(supervisor::queue(&f, &Roles).unwrap().is_empty(), "{kind}");
+        assert!(supervisor::done(&f).is_ok(), "{kind}");
+        assert_eq!(
+            f.events.borrow().len(),
+            1,
+            "{kind} stays open for the keeper"
+        );
+    }
+}
+
 #[test]
 fn a_release_request_is_never_the_supervisors() {
     let f = Fake::new().with_event("release-requested");

@@ -63,6 +63,11 @@ Event `lead-turn-ended` names a live lead that ended its turn with phases left a
 again at the next wake without a verified wait, stop and start it as for `plan-no-progress`. Mark the event handled once
 the lead answers, makes progress or is restarted.
 
+Event `session-no-result` (ref a run id): the keeper closes it when the run's Unit has a result, its plan is `done` or a
+later run of the same work settled with one. One you read has none of those: read the run and the plan's phase state,
+leave a Unit that is still running or a lead that is retrying it alone, else act as for a lead that makes no progress,
+then mark it handled.
+
 ## Done plans
 
 Close a `done` plan with one board line (plan program board rules in AGENTS.md, landed with `fgos land --paths` because
