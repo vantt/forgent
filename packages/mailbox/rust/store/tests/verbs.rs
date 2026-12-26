@@ -1138,6 +1138,12 @@ fn a_wake_to_a_codex_head_nudges_it_once_and_an_unread_wake_adds_no_second_nudge
 
 #[test]
 fn a_wake_whose_recipient_version_is_unreadable_is_not_pushed_and_goes_to_the_typed_channel() {
+    // The typed channel exists on Linux alone; elsewhere an unreadable version leaves no channel at all.
+    let (refusal, asked) = if cfg!(target_os = "linux") {
+        ("composer-not-empty", vec![NudgeChannel::Typed])
+    } else {
+        ("version-unreadable", Vec::new())
+    };
     let fgos = TempFgos::new("verb-nudge-version");
     let name = with_codex_head(&fgos, "head-c");
     // Records nothing but the channel asked for, and refuses it.
@@ -1169,9 +1175,9 @@ fn a_wake_whose_recipient_version_is_unreadable_is_not_pushed_and_goes_to_the_ty
     assert!(
         answer
             .text
-            .contains("could not be nudged (composer-not-empty)"),
+            .contains(&format!("could not be nudged ({refusal})")),
         "{}",
         answer.text
     );
-    assert_eq!(*nudge.0.lock().unwrap(), vec![NudgeChannel::Typed]);
+    assert_eq!(*nudge.0.lock().unwrap(), asked);
 }
