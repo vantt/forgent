@@ -15,7 +15,8 @@ Capability: `code:implement`. Decisions: D13, D23. Criteria 14, 15, 16, 19, 20.
 2. Add `fgos supervisor board [--machine M] [--phase W] [--limit N] [--after <item>] --json`. An answer says how many rows it left
    out and how to get them, and stays under 60,000 bytes with 700 items.
 3. Print, per item: order, phase, machine and the rule that chose it, why it waits. Then per phase its running count and queue and
-   the limit that holds the flow; per machine its room and the age of that number; the projects counted for the person.
+   the limit that holds the flow; per machine its room, the age of that number and how old
+   this machine's view of the other one's ledger is; the projects counted for the person.
 4. Make `supervisor plans` the board filtered to the phases whose input is a plan, with the reason of each hold. Keep the
    JSON fields its readers use (every field of `PlansView::json` today; `admissible` now means "on this machine's list"); delete the old row builder.
 ## Verify

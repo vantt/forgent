@@ -283,14 +283,16 @@ Standing rule.
 
 | item | question |
 |---|---|
-| New grants in the head permission table: a head may write a wait for its own item (`supervisor wait`); the secretary may write a hold and a release (`supervisor hold`, `release-hold`); every head may read the board | asked with the approval |
-| The allocator reads, never writes, the questions and ledgers of the other projects listed with `fgosd` on its machine | asked with the approval |
-| A decision's snapshot stays on the allocating machine, 50 MB at most, oldest out first, so an old decision can no longer be made again after that | asked with the approval |
-| `supervisor hold --every-project` writes a hold, and its release, into the other projects on the machine, on the owner's order through the secretary | asked with the approval |
-| The standing order no longer starts a planner by itself: its steps take their place in the value order. The cap of two planners and leads per machine stays | asked with the approval |
-| Criterion 17, narrower: the pre-land verify gets no queue, because two at once finish sooner than two in a row; an item queued at the release gate or a land gives up its lead slot but keeps its session | asked with the approval |
-| Criterion 30, narrower: a `pause` lets a running discovery finish, since it is one short run with no session to stop | asked with the approval |
-| While one machine still runs the older release, the new one starts no discovery and no shaping | asked with the approval |
+| New grants in the head permission table: a head may write a wait for its own item (`supervisor wait`); the secretary may write a hold and a release (`supervisor hold`, `release-hold`); every head may read the board | q-dkut2zvzed |
+| The allocator reads, never writes, the questions and ledgers of the other projects listed with `fgosd` on its machine | q-dkut2zvzed |
+| A decision's snapshot stays on the allocating machine, 50 MB at most, oldest out first, so an old decision can no longer be made again after that | q-dkut2zvzed |
+| `supervisor hold --every-project` writes a hold, and its release, into the other projects on the machine, on the owner's order through the secretary | q-dkut2zvzed |
+| The standing order no longer starts a planner by itself: its steps take their place in the value order. The cap of two planners and leads per machine stays | q-dkut2zvzed |
+| Criterion 17, narrower: the pre-land verify gets no queue, because two at once finish sooner than two in a row; an item queued at the release gate or a land gives up its lead slot but keeps its session | q-dkut2zvzed |
+| Criterion 30, narrower: a `pause` lets a running discovery finish, since it is one short run with no session to stop | q-dkut2zvzed |
+| While one machine still runs the older release, the new one starts no discovery and no shaping | q-dkut2zvzed |
+| The ledger keeps 7 days of history, and an ended entry another item waits for is never pruned. Once the Store plan's switch comes it is not kept on git: while the direct link is down, the other machine does not see a new assignment or hold | q-dkut2zvzed |
+| If the Store plan stops, this plan goes on over the present store with no new question | q-dkut2zvzed |
 
 ### Split
 
@@ -299,7 +301,8 @@ exists. The way back is a revert of that point and the previous release; older r
 
 ## Owner questions
 
-- The approval of this plan, with the items above, is asked after the reality check.
+- `q-dkut2zvzed`: approval of this plan and of every item under Beyond the rule, answered `Approve` by the owner on 2026-12-26. Run
+  frame: dispatches=40, mutatingDispatches=24, rigorFloor=high.
 
 ## Reality check
 
