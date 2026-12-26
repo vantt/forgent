@@ -22,9 +22,9 @@ use fgos_process::{facts, ProcId};
 use fgos_run_supervisor::go_channel::{read_frame, write_frame, MAX_FRAME_BYTES};
 use fgos_run_supervisor::head_request::{
     identity_bind, identity_holds, identity_pending_rotation, identity_registered, identity_take,
-    store_final_ticket, BusyWait, CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal,
-    WritePublisher, BIND_VERB, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, RELEASE_CARGO_TARGET,
-    WRITE_VERB,
+    release_on_request, store_final_ticket, BusyWait, CatchUpRefusal, Config, HeadRequests,
+    HoldError, PublishRefusal, Served as ReleaseServed, Unattended, WritePublisher, BIND_VERB,
+    MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, RELEASE_CARGO_TARGET, WRITE_VERB,
 };
 use serde_json::{json, Value};
 
@@ -200,6 +200,7 @@ fn serve_config(
         request_host_bin: None,
         check_records: std::sync::Arc::new(fgos_run_supervisor::route::NoCheckRecords),
         cwd: dir.clone(),
+        worktree: None,
         project_root: dir.clone(),
         env: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
         lock_root: dir.join("gate-state/locks"),
@@ -5131,6 +5132,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         request_host_bin: None,
         check_records: std::sync::Arc::new(fgos_run_supervisor::route::NoCheckRecords),
         cwd: dir.clone(),
+        worktree: None,
         project_root: dir.clone(),
         env: BTreeMap::new(),
         lock_root: dir.join("locks"),
@@ -6323,6 +6325,41 @@ fn head_save_of_a_path_outside_the_grant_is_refused_and_commits_nothing() {
 }
 
 #[test]
+fn head_save_of_a_granted_worktree_commits_there_anything_but_its_project_files() {
+    let publish = Publish::default();
+    let tree =
+        fgos_process::test_support::temp_dir().join(format!("save-tree-{}", std::process::id()));
+    fs::create_dir_all(&tree).unwrap();
+    fs::write(tree.join(".git"), "gitdir: /elsewhere/worktrees/plan\n").unwrap();
+    let granted = tree.clone();
+    let served = serve_config(
+        "save-worktree",
+        DONE_LINE,
+        Ok(true),
+        Identity {
+            publish: publish.clone(),
+            ..Identity::default()
+        },
+        &[SAVE_VERB],
+        Duration::from_secs(5),
+        move |mut cfg| {
+            cfg.persona = "lead".into();
+            cfg.writes = vec!["plans/d".into()];
+            cfg.worktree = Some(granted);
+            cfg
+        },
+    );
+    let reply = save_request(&served, json!({"paths": ["src/a.rs"], "message": "m"}));
+    assert_eq!(reply["result"], "done", "{reply}");
+    let reply = save_request(
+        &served,
+        json!({"paths": [".fgos/config.yaml"], "message": "m"}),
+    );
+    assert_eq!(reply["code"], "path-outside-grant", "{reply}");
+    let _ = fs::remove_dir_all(&tree);
+}
+
+#[test]
 fn head_save_that_changes_nothing_is_refused_save_nothing_to_commit() {
     let publish = Publish {
         commit: Err(refusal(
@@ -7506,4 +7543,102 @@ fn head_write_line_adds_one_line_at_the_top_or_bottom_of_a_file_over_the_frame_c
     assert!(fs::read_to_string(&backlog)
         .unwrap()
         .starts_with("first\nrow\n"));
+}
+
+/// The release the keeper's job makes for an open request, over the fake host [`release_host`].
+#[test]
+fn a_requested_release_runs_with_no_head_stays_silent_and_a_failed_commit_is_not_run_again() {
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-unattended-release-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let serve = |recipe: &Value| {
+        let script = dir.join("host.sh");
+        let _ = fs::remove_file(&script);
+        fgos_process::test_support::install_script(
+            &script,
+            format!("#!/bin/sh\n{}\n", release_host(recipe, "free")).as_bytes(),
+        );
+        release_on_request(Unattended {
+            root: dir.clone(),
+            host_bin: script.to_string_lossy().into_owned(),
+            environment: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
+            lock_root: dir.join("gate-state/locks"),
+            log: Box::new(|_| {}),
+        })
+        .unwrap()
+    };
+    let passing = json!({"reversible": true, "apply": ["sh", "-c", "echo x >> \"$OUT/applied\""], "rollback": ["true"]});
+    let failing = json!({"reversible": true, "checks": [["sh", "-c", "echo x >> \"$OUT/checked\"; false"]], "apply": ["true"], "rollback": ["true"]});
+    let lines = |name: &str| fs::read_to_string(dir.join(name)).map_or(0, |t| t.lines().count());
+
+    let tip = commit_in(&dir);
+    assert_eq!(
+        serve(&passing),
+        ReleaseServed::Done {
+            outcome: "released"
+        }
+    );
+    assert_eq!(read_release_state(&dir), json!({"released": tip}));
+    assert_eq!(
+        serve(&passing),
+        ReleaseServed::Done {
+            outcome: "nothing-new"
+        }
+    );
+    assert_eq!(lines("applied"), 1);
+    // Success says nothing to the owner.
+    let asked = fs::read_to_string(dir.join("questions")).unwrap_or_default();
+    assert!(!asked.contains("release applied"), "{asked}");
+
+    let next = commit_in(&dir);
+    let ReleaseServed::Failed { subject, reason } = serve(&failing) else {
+        panic!("a red check fails the release");
+    };
+    assert!(
+        reason.contains("checks-failed") && reason.contains(&next),
+        "{reason}"
+    );
+    let ticket: Value = serde_json::from_str(
+        &fs::read_to_string(dir.join(format!(".fgos/runtime/head-tickets/keeper/{subject}.json")))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ticket["code"], "checks-failed", "{ticket}");
+    assert_eq!(read_release_state(&dir)["failed"]["commit"], next);
+    assert_eq!(
+        serve(&failing),
+        ReleaseServed::Later {
+            why: "commit-failed"
+        }
+    );
+    assert_eq!(lines("checked"), 1);
+
+    // A run that died with the lock free counts as that commit's failure, reported once.
+    let last = commit_in(&dir);
+    write_release_state(
+        &dir,
+        &json!({"running": {"commit": last, "ticket": "dead-run"}}),
+    );
+    let ReleaseServed::Failed { subject, reason } = serve(&passing) else {
+        panic!("a dead run is reported");
+    };
+    assert_eq!(subject, "dead-run");
+    assert!(reason.contains("runner-gone"), "{reason}");
+    assert_eq!(
+        serve(&passing),
+        ReleaseServed::Later {
+            why: "commit-failed"
+        }
+    );
+
+    let held = hold_release_flock(&dir);
+    assert_eq!(
+        serve(&passing),
+        ReleaseServed::Later {
+            why: "release-in-progress"
+        }
+    );
+    drop(held);
+    let _ = fs::remove_dir_all(&dir);
 }

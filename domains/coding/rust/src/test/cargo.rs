@@ -8,7 +8,7 @@
 use super::plan::PlanOutcome;
 use super::run::{ChildSpec, RunArgs};
 use super::toolchain::{ChildRequest, ReachRequest, Reached, Toolchain};
-use crate::settings::{TestSettings, VerifyCheck};
+use crate::settings::TestSettings;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -286,6 +286,28 @@ pub fn rust_reach(
     }
 }
 
+/// How many tests the `test result:` lines of a `cargo test` run say ran (passed and failed; ignored and filtered
+/// out did not); `None` without such a line.
+pub fn cargo_tests_ran(stdout: &str) -> Option<u64> {
+    let mut total = None;
+    for line in stdout.lines() {
+        let Some(result) = line.strip_prefix("test result:") else {
+            continue;
+        };
+        let ran: u64 = result
+            .split([';', '.'])
+            .filter_map(|part| {
+                let part = part.trim();
+                part.strip_suffix(" passed")
+                    .or_else(|| part.strip_suffix(" failed"))
+                    .and_then(|n| n.trim().parse::<u64>().ok())
+            })
+            .sum();
+        total = Some(total.unwrap_or(0) + ran);
+    }
+    total
+}
+
 /// The Rust side of the toolchain port: the workspace's crates, the crates a change reaches, `cargo test`.
 pub struct RustToolchain;
 
@@ -334,38 +356,6 @@ impl Toolchain for RustToolchain {
         out
     }
 
-    /// The ladder CI runs for Rust: check, clippy as CI runs it, build, then the affected tests.
-    fn default_checks(&self) -> Vec<VerifyCheck> {
-        let step = |name: &str, run: &[&str]| VerifyCheck {
-            name: name.to_owned(),
-            run: run.iter().map(|w| (*w).to_owned()).collect(),
-        };
-        vec![
-            step(
-                "check",
-                &["cargo", "check", "--locked", "--workspace", "--all-targets"],
-            ),
-            step(
-                "clippy",
-                &[
-                    "cargo",
-                    "clippy",
-                    "--locked",
-                    "--workspace",
-                    "--all-targets",
-                    "--",
-                    "-D",
-                    "warnings",
-                ],
-            ),
-            step("build", &["cargo", "build", "--locked", "--workspace"]),
-            step(
-                "tests",
-                &["fgos", "coding", "test", "run", "--base", "{base}"],
-            ),
-        ]
-    }
-
     /// Advisory only: a root with no clippy config and no `[lints]`/`[workspace.lints]` table has no lint baseline.
     fn lint_proposal(&self, root: &Path) -> Option<String> {
         let configured = root.join("clippy.toml").is_file()
@@ -393,6 +383,7 @@ impl Toolchain for RustToolchain {
             env: request.env,
             cwd: request.root.to_path_buf(),
             scrub: true,
+            stdout_copy: None,
             stderr_copy: request.stderr_copy,
             stdout_to_stderr: false,
         }

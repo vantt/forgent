@@ -115,7 +115,7 @@ heading, one list item per debt, each naming the source row by its backlog id. E
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| closing gate on the plan's own change | fgos release check --worktree <path> | lead |
+| pre-land verify of the plan's own change | fgos coding verify --base <target> --worktree <path> | lead |
 
 ### Cleanup
 Standing rule.            <- or the cleanup that differs
@@ -153,7 +153,7 @@ was created on or after 2026-12-23; a `lane: fast` plan is not asked for it, and
 reading is done is the plan path of the domain's validating skill (coding: `fgos-coding-validating`, The reality check
 of a plan).
 
-A `lane: fast` plan carries the same sections as a normal plan (except Reality check) but enforces stricter smallness rules at any status: at most `fastLane.maxPhases` (1) phase row, at most `fastLane.maxFiles` (6) concrete code paths in `footprint` (excluding `plans/<own dir>/` and `verify.regenerate.files`; entries are judged in canonical form), each code path must name a concrete file (an existing directory, a trailing slash, or a missing path whose last segment has no dot is refused), no glob code path, no code path matching a `fastLane.guarded` glob or `plans/` outside its own directory, no `declare:` row in the Authority map, and `Beyond the rule` must be `None.` (not a table). Its closing gate is its branch land (`fgos land <branch>`) after the pre-land verification of the plan's domain doctrine, rather than `fgos release check`. All fast-lane limits and guarded globs live as data in `packages/supervision/contracts/plan-vocabulary.v1.json`.
+A `lane: fast` plan carries the same sections as a normal plan (except Reality check) but enforces stricter smallness rules at any status: at most `fastLane.maxPhases` (1) phase row, at most `fastLane.maxFiles` (6) concrete code paths in `footprint` (excluding `plans/<own dir>/` and `verify.regenerate.files`; entries are judged in canonical form), each code path must name a concrete file (an existing directory, a trailing slash, or a missing path whose last segment has no dot is refused), no glob code path, no code path matching a `fastLane.guarded` glob or `plans/` outside its own directory, no `declare:` row in the Authority map, and `Beyond the rule` must be `None.` (not a table). Like every plan it runs the one pre-land verify of its domain doctrine, then closes at its branch land (`fgos land <branch>`). All fast-lane limits and guarded globs live as data in `packages/supervision/contracts/plan-vocabulary.v1.json`.
 
 ## 4. Organize for parallel work
 
@@ -184,7 +184,7 @@ The phase table has these columns (order free); `wave` is optional, all or none 
   computed waves (dependencies first, a footprint overlap pushes a phase to the next wave), and a
   lead runs the phases by those. A table that writes some waves and leaves others empty is refused
   (`layer-missing`).
-- **Plan branch**: a plan integrates on one plan branch, `<plan slug>/plan`; each parallel phase has its own worktree
+- **Plan branch**: a plan integrates on one plan branch, `<plan slug>/plan`; each phase has its own worktree
   and branch, and a phase never lands on the target by itself. How the lead runs the worktrees, merges, refreshes and
   lands is the skill the delivery workflow of the plan's domain names.
 - **Hot files**: one writer per hot file per wave. A shared file (registry, manifest, index)
@@ -196,8 +196,8 @@ The phase table has these columns (order free); `wave` is optional, all or none 
 - **Execution**: each parallel phase runs as its own Workflow case in its own worktree (what a phase case takes over
   from an earlier one: `fgos-workflow`, "Leading a plan"). Keep at most 2 slices per case; a project with one family
   counts solo as a deviation (one slice per case).
-- **Integration**: the last wave holds an integration phase that runs on the plan branch, where the
-  phase branches were merged, and re-runs the closing gate on the combined tree. A branch that passes alone does not prove the
+- **Integration**: the last wave holds an integration phase that runs on a tree where the
+  earlier phase branches were merged, and runs the domain's pre-land verify on the combined tree. A branch that passes alone does not prove the
   merge. The gate must also hold on a tree that has only some phases.
 - **Phase file**: write it so a fresh leader runs it cold, from the file alone:
   1. inputs (what to read, with paths),
@@ -206,8 +206,8 @@ The phase table has these columns (order free); `wave` is optional, all or none 
   4. the verify command and the pass condition: the phase's own tests plus the project's affected-test
      command (`fgos coding test run --base <branch point>`, which reads the project's `verify.tests`); a
      project that declares no test runner there names its narrow test files. The whole suite (`npm test`, `cargo test --workspace`
-     or the project's equivalent) never runs inside a phase: it runs at release, and the closing gate runs its
-     own selection,
+     or the project's equivalent) never runs inside a phase: it runs at release, and the pre-land verify runs the
+     affected tests,
   5. rollback (how to undo the phase).
 
 ## 5. Rules

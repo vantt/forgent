@@ -92,6 +92,15 @@ fn answered_brief(record: &Value) -> String {
 /// A resume goes on past a claim of a wrong brief only with the lead's answer, which this records on it.
 fn answer_wrong_briefs(record: &mut Value, answer: Option<&str>, id: &str) -> Res<()> {
     if unanswered_wrong_briefs(record).is_empty() {
+        // An answer to nothing is refused, not dropped; a resume after a crash repeats an answer already kept.
+        if answer.is_some() && record["wrongBriefs"].is_null() {
+            return Err(RunUnitError::other(
+                "no-wrong-brief",
+                format!(
+                    "--reason on a resume answers a wrong brief, and unit run \"{id}\" has none"
+                ),
+            ));
+        }
         return Ok(());
     }
     let Some(answer) = answer.filter(|a| !a.trim().is_empty()) else {
@@ -3025,8 +3034,8 @@ struct DispatchInput<'c> {
 }
 
 /// The unit a seat is bound from, carrying the persona its activity declared for the seat's side: the producer's
-/// own, or the review activity's for a checker. Read from the record, so a resume binds the same. A seat with a
-/// locked persona keeps it.
+/// own, or the review activity's for a checker (the one it names for that seat first). Read from the record, so a
+/// resume binds the same. A seat with a locked persona keeps it.
 fn with_activity_persona(mut unit: Value, seat: &Value, record: &Value) -> Value {
     let slot = match text(seat.get("role")) {
         Some("producer") => "producer",
@@ -3036,10 +3045,13 @@ fn with_activity_persona(mut unit: Value, seat: &Value, record: &Value) -> Value
     if seat.get("lockedPersona").is_some_and(truthy) {
         return unit;
     }
-    if let Some(name) = record
-        .pointer(&format!("/activityPersona/{slot}/name"))
-        .filter(|n| truthy(n))
-    {
+    let named = |key: &str| {
+        record
+            .pointer(&format!("/activityPersona/{key}/name"))
+            .filter(|n| truthy(n))
+    };
+    let own = text(seat.get("role")).filter(|_| slot == "checker");
+    if let Some(name) = own.and_then(named).or_else(|| named(slot)) {
         if let Some(unit) = unit.as_object_mut() {
             unit.insert("persona".into(), name.clone());
         }
@@ -3333,6 +3345,7 @@ fn verify_unit<H: UnitRunHost + Sync>(shared: &Shared<'_, '_, H>, host: &H) -> R
         "durationMs": verified.duration_ms,
         "how": verified.how,
         "outputDigest": verified.output_digest,
+        "testsRun": verified.tests_run,
         "tail": verified.tail,
         "testedDigest": tested_digest,
     }));

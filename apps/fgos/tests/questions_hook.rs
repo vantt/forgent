@@ -5,8 +5,9 @@
 //! already shown) are owned by the module's unit tests; this file proves the wiring of the binary over the view
 //! `.fgos/cache/questions.json`, and over the question stream itself (checkpointed, with the view as the fallback).
 //! The `post-tool-use` event's wiring is proved here too: an `AskUserQuestion` result answers the asking session's
-//! own question once, and one for another session's question writes nothing (the route's rule is the questions
-//! crate's `answer_from_tool_result` proof).
+//! own question once (the payload's session in the bare or the machine-prefixed form, a head included), and every
+//! marked answer that is not recorded says so with its refusal code (the route's rule is the questions crate's
+//! `answer_from_tool_result` proof).
 #![cfg(target_os = "linux")]
 
 use serde_json::{json, Value};
@@ -524,23 +525,40 @@ mod real_stream {
             doc["data"]["question"].clone()
         };
 
+        let context = |out: Output| -> String {
+            assert!(out.status.success(), "{out:?}");
+            let doc: Value =
+                serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+            doc["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+
         // Another session's result, and a payload naming another session than the hook process's own, write
-        // nothing.
-        for (process, payload) in [
-            ("att-secretary", "att-secretary"),
-            ("att-shaper", "att-secretary"),
+        // nothing and say why.
+        for (process, payload, code) in [
+            ("att-secretary", "att-secretary", "not-asker"),
+            ("att-shaper", "att-secretary", "session-mismatch"),
         ] {
-            let out = hook(process, payload);
-            assert!(out.status.success() && out.stdout.is_empty(), "{out:?}");
+            let said = context(hook(process, payload));
+            assert!(
+                said.starts_with(&format!("{id} NOT recorded ({code}): "))
+                    && said.contains("AskUserQuestion")
+                    && !said.contains("fgos questions answer"),
+                "{said}"
+            );
             assert_eq!(state()["state"], "open");
         }
 
-        let out = hook("att-shaper", "att-shaper");
-        assert!(out.status.success(), "{out:?}");
-        let context: Value =
-            serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+        // The payload's session with the machine prefix (the bare form is the head's case below).
+        let full = state()["asked"]["asker"]["sessionId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(full.ends_with("/att-shaper"), "{full}");
         assert_eq!(
-            context["hookSpecificOutput"]["additionalContext"],
+            context(hook("att-shaper", &full)),
             format!("{id} answered: B")
         );
         let question = state();
@@ -548,12 +566,52 @@ mod real_stream {
         assert_eq!(question["answer"]["option"], "B");
         assert_eq!(question["answer"]["via"], "hook:claude");
 
-        // A second delivery of the same result writes nothing.
-        let again = hook("att-shaper", "att-shaper");
+        // A second delivery of the same result writes nothing and says the question has its outcome.
+        let again = context(hook("att-shaper", "att-shaper"));
         assert!(
-            again.status.success() && again.stdout.is_empty(),
-            "{again:?}"
+            again.starts_with(&format!("{id} NOT recorded (question-not-open): "))
+                && again.contains("do not ask the owner again"),
+            "{again}"
         );
+
+        // A head bound to its CLI session: its payload names the CLI's id while its process env also carries the
+        // attempt id, which is not what the hook may compare against.
+        let planner = scene.head("head:planner-x", "planner");
+        let pid = std::process::id();
+        let gate = fgos_identity::HeadRef {
+            pid,
+            start_time: fgos_process::facts::identity_of(fgos_process::ProcId(pid))
+                .unwrap()
+                .start_time,
+        };
+        fgos_identity::directory::bind_agent_session(
+            &scene.root.join("state"),
+            None,
+            &fgos_identity::WriterKey {
+                source: "FGOS_SESSION_ID",
+                value: "att-planner",
+            },
+            &fgos_identity::WriterKey {
+                source: "CLAUDE_CODE_SESSION_ID",
+                value: "uuid-planner",
+            },
+            &gate,
+            pid,
+            None,
+        )
+        .unwrap();
+        let (exit, asked) = scene.ask(&planner, json!({}));
+        assert_eq!(exit, 0, "{asked}");
+        let head_id = asked["data"]["id"].as_str().unwrap().to_owned();
+        let out = scene.fgos_with(
+            &["hook", "questions", "--event", "post-tool-use"],
+            &tool_result("uuid-planner", &head_id),
+            &[
+                ("FGOS_SESSION_ID", Path::new("att-planner")),
+                ("CLAUDE_CODE_SESSION_ID", Path::new("uuid-planner")),
+            ],
+        );
+        assert_eq!(context(out), format!("{head_id} answered: B"));
     }
 
     /// The hook's fold freshness rule is owned by the crate's remote-event proof; this proves the real hook

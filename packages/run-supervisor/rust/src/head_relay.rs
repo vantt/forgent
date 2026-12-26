@@ -59,6 +59,15 @@ pub struct CallerPlan {
     pub frame_ceiling: Option<FrameCeiling>,
 }
 
+impl CallerPlan {
+    /// A `lane: fast` plan: the one whose frame came from admission, not from an owner's approval.
+    fn fast_lane(&self) -> bool {
+        self.frame_ceiling
+            .as_ref()
+            .is_some_and(|ceiling| ceiling.approval.is_none())
+    }
+}
+
 /// The case frame approved for a plan, as `supervisor footprint` answers it: by admission for a `lane: fast` plan,
 /// by the owner's approval question for any other.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -762,8 +771,19 @@ fn run(
     for p in &writes {
         no_dash("writes", Some(&json!(p)))?;
     }
-    // One harness (OS-D21): a lead's phase work is a case's activity, never a bare run that writes.
-    if !writes.is_empty() && !in_case {
+    // One harness (OS-D21): a lead's phase work is a case's activity, never a bare run that writes. A fast-lane plan
+    // opens no case, so its lead's one writing run outside a case is a sync (no prompt) of its own plan worktree.
+    let fast_sync = !writes.is_empty()
+        && !in_case
+        && args.contains_key("sync")
+        && !args.contains_key("prompt")
+        && own_plan_worktree(args, caller, ports).is_ok_and(|(worktree, plan)| {
+            plan.fast_lane()
+                && worktree
+                    .trim_end_matches('/')
+                    .ends_with(&format!("{}-plan", plan.dir))
+        });
+    if !writes.is_empty() && !in_case && !fast_sync {
         return Err(Refusal::new(
             "lead-run-outside-case",
             "a lead's run that writes runs inside a workflow case: propose the slices with `fgos workflow propose --slices <file> --plan plans/<dir>/plan.md`, open the case with the `workflow start` line it prints, then run with --case <caseId> --activity <activity>",

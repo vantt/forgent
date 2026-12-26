@@ -31,15 +31,6 @@ pub fn reap_release_checkouts(
     ReapReport::default()
 }
 
-/// Refused: a check checkout is only made by a release run, which needs the unix request socket.
-pub fn remove_check_checkout(
-    _run_host: &dyn Fn(&[&str]) -> Result<(), String>,
-    _path: &Path,
-    _tip: &str,
-) -> Result<(), String> {
-    Err("release check checkouts exist only where the head request socket runs (unix)".to_owned())
-}
-
 /// The roots a ticket would be looked for under: the head's cwd and the project root, each once.
 pub fn ticket_roots(cwd: &Path, project_root: &Path) -> Vec<PathBuf> {
     let mut roots = vec![cwd.to_path_buf()];
@@ -90,6 +81,28 @@ pub fn settle_dead_runner(file: &Path, seen: &Value) -> std::io::Result<Settled>
 /// No runner is started through the socket here, so it has no session members.
 pub fn runner_session_members(_runner: &Value) -> Vec<fgos_process::facts::ProcTuple> {
     Vec::new()
+}
+
+/// What a release job runs with.
+pub struct Unattended {
+    pub root: PathBuf,
+    pub host_bin: String,
+    pub environment: std::collections::BTreeMap<String, String>,
+    pub lock_root: PathBuf,
+    pub log: Box<dyn Fn(&str) + Send + Sync>,
+}
+
+/// How a request was served.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Served {
+    Done { outcome: &'static str },
+    Later { why: &'static str },
+    Failed { subject: String, reason: String },
+}
+
+/// A release runs only where the release gate and lock exist.
+pub fn release_on_request(_input: Unattended) -> Result<Served, String> {
+    Err("an unattended release is not served on this platform".to_string())
 }
 
 /// No release run is tracked here, so no ticket is running.

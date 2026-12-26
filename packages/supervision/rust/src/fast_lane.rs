@@ -5,7 +5,7 @@
 //! check, claim, lead start) is [`finish`], over the ports of [`PostLand`]. The golden fixture of the text is
 //! `test/scripts/fixtures/fast-lane-plan/`, the same file the plan check proves.
 
-use crate::portfolio::{vocabulary, Plan};
+use crate::portfolio::Plan;
 
 /// The backlog row the fast lane takes, as the work-item door shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -342,7 +342,7 @@ created: {created}
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| land the phase branch after the pre-land verification | fgos land <branch> | lead |
+| land the plan branch after the review and the pre-land verification | fgos land <branch> | lead |
 
 ### Cleanup
 Standing rule.
@@ -369,8 +369,6 @@ None.
         why = row.why.trim(),
         done_when = one_line(&row.done_when),
     );
-    let frame = vocabulary().fast_lane_frame;
-    let (dispatches, writing) = (frame.dispatches, frame.mutating_dispatches);
     let phase_md = format!(
         r#"# Phase 1: Execute fast-lane row {id}
 
@@ -378,7 +376,7 @@ None.
 
 - `plans/{dir}/plan.md` (Outcome, Acceptance criteria, Non-goals).
 - Backlog row `{id}` (`fgos backlog show {id} --json`).
-- `domains/coding/AGENTS.md` and `domains/coding/skills/fgos-coding-delivering/references/fast-lane.md`.
+- The workflow `coding/fix-fast` (`fgos workflow show coding/fix-fast`), `domains/coding/AGENTS.md` and `domains/coding/skills/fgos-coding-delivering/references/fast-lane.md`.
 
 ## Files this phase may write
 
@@ -388,11 +386,11 @@ None.
 
 1. Read `fgos backlog show {id} --json` and the affected source and test files.
 2. Widen once with `fgos supervisor widen {dir} --phase 1 --path <p>... --criterion 1` to the concrete files needed.
-3. Write the slice list and propose it (`fgos workflow propose`, Per wave step 2), then open ONE case with `--frame dispatches={dispatches},mutatingDispatches={writing}` plus the proposal's `seatLaunchesPerDispatch` and `rigorFloor`, run the proposed plan check first, then one implementation unit in the phase worktree for `{id}`'s Done when. A `blocked` plan check escalates (step 7). Admission to the fast lane approved this frame: ask the owner nothing.
-4. The review seat of that `reviewed` unit is the one review. Call a `code-reviewer` subagent only for a part of the branch diff (`git diff origin/main...HEAD`) that no reviewed unit judged; run at most one fix unit if blocking findings appear.
-5. Run the pre-land verification of `domains/coding/AGENTS.md` without its closing gate (do not run `fgos release check --worktree`), then land with `fgos land <branch>`.
+3. Do `{id}`'s Done when yourself on the plan branch, in the plan-branch worktree `{dir}-plan` you were started with: no worker, no case, no plan check, no phase branch. Commit with `fgos session save`.
+4. One review by a model other than yours, at the rigor the workflow's `review-item` declares; it also answers whether the job is still fast. Run at most one fix round for blocking findings, and have a reviewer read that diff too.
+5. Run the pre-land verification of `domains/coding/AGENTS.md`, then land with `fgos land <branch>`.
 6. Set phase 1 `done` with `fgos backlog set plan:{dir}#phase-1 --status done` and the plan `done` with `fgos backlog set plan:{dir} --status done` (the next checkpoint closes `{id}`).
-7. Escalate if blocked (a `blocked` plan check, `fast-lane-not-small`, owner question, new contract/component, or unresolved blocking review after one fix unit): set the plan `withdrawn` with `fgos backlog set plan:{dir} --status withdrawn`, keep the worktree, and raise `fgos supervisor raise --kind coordination-help --ref plan:{dir} --reason "fast-lane-escalated {id}: <rule>; worktree <path>"`.
+7. Escalate if the job is no longer fast (`fast-lane-not-small`, an owner question, a new command, contract, config key, permission or rule, or a blocking finding left after the fix round): set the plan `withdrawn` with `fgos backlog set plan:{dir} --status withdrawn`, keep the worktree, and raise `fgos supervisor raise --kind coordination-help --ref plan:{dir} --reason "fast-lane-escalated {id}: <rule>; worktree <path>"`.
 
 ## Verify
 

@@ -127,6 +127,60 @@ pub fn verify_checks(root: &Path) -> Result<Vec<VerifyCheck>, String> {
         .collect()
 }
 
+/// The order a moment runs checks in, as `verify.moments.<moment>` writes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Moment {
+    /// The word `default`: the pack's order, with the project's `verify.checks` overriding by name.
+    Default,
+    /// Ordered groups of check names.
+    Groups(Vec<Vec<String>>),
+}
+
+/// The moment `verify` runs when the caller names none, and the only one the pack ships an order for.
+pub const LAND: &str = "land";
+
+/// The names of the moments the project at `root` writes under `verify.moments`.
+pub fn declared_moments(root: &Path) -> Result<Vec<String>, String> {
+    let Some(value) = effective(root, "verify.moments")? else {
+        return Ok(Vec::new());
+    };
+    Ok(value.as_object().map_or_else(Vec::new, |moments| {
+        moments
+            .iter()
+            .filter(|(_, order)| !order.is_null())
+            .map(|(name, _)| name.clone())
+            .collect()
+    }))
+}
+
+/// `verify.moments.<name>` of the project at `root`; `None` when it writes none. A group is a non-empty list of names
+/// and a name runs once.
+pub fn moment(root: &Path, name: &str) -> Result<Option<Moment>, String> {
+    let path = format!("verify.moments.{name}");
+    let Some(value) = effective(root, &path)? else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    if value == "default" {
+        return Ok(Some(Moment::Default));
+    }
+    let groups = value
+        .as_array()
+        .filter(|groups| !groups.is_empty())
+        .ok_or_else(|| format!("{path}: not \"default\" or a non-empty list of groups"))?
+        .iter()
+        .enumerate()
+        .map(|(i, group)| words(group, &format!("{path}[{i}]")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut seen = std::collections::BTreeSet::new();
+    if let Some(twice) = groups.iter().flatten().find(|name| !seen.insert(*name)) {
+        return Err(format!("{path}: \"{twice}\" is listed twice"));
+    }
+    Ok(Some(Moment::Groups(groups)))
+}
+
 /// The CPU weight of each test file from the weights file (`fileCpu`); none declared or no file: no weights. The
 /// file must sit under `root` with no symlinked parent; its contents never appear in an error.
 pub fn weights(root: &Path, settings: &TestSettings) -> Result<BTreeMap<String, f64>, String> {
@@ -170,12 +224,21 @@ pub fn tests_digest(settings: &TestSettings) -> String {
     digest(&settings.to_json())
 }
 
-/// The sha256 of the canonical JSON of the declared checks.
-pub fn checks_digest(checks: &[VerifyCheck]) -> String {
-    digest(&json!(checks
+/// The sha256 of the canonical JSON of the checks a verify runs. Groups of one each hash as the flat list: both stop
+/// at the first red check, so they are one policy.
+pub fn checks_digest(groups: &[Vec<VerifyCheck>]) -> String {
+    let check = |c: &VerifyCheck| json!({"name": c.name, "run": c.run});
+    if groups.iter().all(|g| g.len() == 1) {
+        return digest(&json!(groups
+            .iter()
+            .flatten()
+            .map(check)
+            .collect::<Vec<_>>()));
+    }
+    digest(&json!({"groups": groups
         .iter()
-        .map(|c| json!({"name": c.name, "run": c.run}))
-        .collect::<Vec<_>>()))
+        .map(|g| g.iter().map(check).collect::<Vec<_>>())
+        .collect::<Vec<_>>()}))
 }
 
 #[cfg(test)]

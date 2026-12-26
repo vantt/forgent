@@ -32,8 +32,8 @@ cài đặt/setup/doctor story. Before any change is done, check:
   ("N open, run <verb>"): it warns, never repairs, and never fails except the
   cases `docs/platform/packaging-distribution/contracts/setup-doctor-registry.md`
   section 3 names.
-- A rule about the fgOS repo's own files goes into `npm test`, CI, pre-commit
-  or the release check, never into doctor.
+- A rule about the fgOS repo's own files goes into `npm test`, CI, pre-commit,
+  the project's `verify.checks` or the release recipe, never into doctor.
 - Never hardcode an assumption about which install level (global vs
   project) is active — per the vision doc, project config always
   overwrites global, and fgOS stays aware of both without conflict.

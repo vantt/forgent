@@ -135,12 +135,30 @@ const CASE_REPORTER_PATH = fileURLToPath(import.meta.url);
  * event on to the reporter Node would have chosen, and counts each file's reported cases (test:pass / test:fail
  * events that are not suites) into the log CASE_COUNT_LOG_ENV names, written when the run's events end.
  */
+// The cases of the log above that were skipped; no test file is named this.
+const SKIPPED_KEY = '#skipped';
+export const VERIFY_REPORT_ENV = 'FGOS_VERIFY_REPORT';
+
+/**
+ * The verify report of a run (`fgos coding test` and the verify harness name the file): how many cases ran. A log
+ * that cannot be read (a forwarded reporter replaced ours) reports nothing rather than zero.
+ */
+export function reportTestsRun(countsLog, reportFile) {
+  if (!reportFile) return;
+  let counts;
+  try { counts = JSON.parse(fs.readFileSync(countsLog, 'utf8')); } catch { return; }
+  const { [SKIPPED_KEY]: skipped = 0, ...files } = counts;
+  const testsRun = Object.values(files).reduce((sum, n) => sum + n, 0) - skipped;
+  try { fs.appendFileSync(reportFile, `${JSON.stringify({ testsRun })}\n`); } catch { /* unreported: the exit code stands */ }
+}
+
 export default async function* caseCountReporter(source) {
   const counts = {};
   const counted = (async function* tee() {
     for await (const event of source) {
       if ((event.type === 'test:pass' || event.type === 'test:fail') && event.data.details?.type !== 'suite' && event.data.file) {
         counts[event.data.file] = (counts[event.data.file] ?? 0) + 1;
+        if (event.data.skip !== undefined && event.data.skip !== false) counts[SKIPPED_KEY] = (counts[SKIPPED_KEY] ?? 0) + 1;
       }
       if (event.type === 'test:fail' && event.data.file && process.env[FAILED_FILES_ENV]) {
         try { fs.appendFileSync(process.env[FAILED_FILES_ENV], `${event.data.file}\n`); } catch { /* no record: the caller treats the run as unattributed */ }
@@ -1021,6 +1039,7 @@ export function runSelectedTests(files, {
     // Read after the strays are stopped (a late write by a witnessed stray counts) and before the log's dir goes.
     if (spawned) witness = readFgosWriteWitness(witnessLog);
     if (spawned && !spawnFailed) vanished = vanishedCases(relFiles, cwd, caseCountLog, forwardedArgs);
+    if (spawned && !spawnFailed) reportTestsRun(caseCountLog, env[VERIFY_REPORT_ENV]);
     if (fixtureRoot) {
       try {
         fs.rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3 });

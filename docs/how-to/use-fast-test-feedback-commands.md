@@ -138,19 +138,64 @@ fgos coding test run --record
 fgos coding test report
 ```
 
-**This is what the release check runs for a branch; it is not the check of
+**This is what `fgos coding verify` and the release run; it is not the check of
 record.** `npm test` on `main` stays the check of record and regenerates the
 map. A test the full run fails that the selection would have skipped is a miss
 to fix in the map, not a reason to widen the check by hand.
 
 ## `fgos coding verify`
 
-Runs the project's declared checks (`verify.checks` in `.fgos/config.yaml`) in
-the current worktree, in order, each as a list of words with no shell, and
-stops at the first that fails. The word `{base}` in a check becomes the merge
-base of the branch and `--base` (default `FGOS_RELEASE_BASE`, else `main`). In
-this repository the checks are the authority diff, the format check, citation
-drift and `fgos coding test run`.
+The one command before a land. It runs the checks of one moment (`--moment
+<name>`, default `land`) in the current worktree, each as a list of
+words with no shell. The word `{base}` in a check becomes the merge base of the
+branch and `--base` (default `FGOS_VERIFY_BASE`, then `FGOS_RELEASE_BASE`, else
+`main`). Each check also gets `FGOS_VERIFY_BASE` (the merge base),
+`FGOS_VERIFY_CHANGED_FILES` (a file of the changed paths) and
+`FGOS_VERIFY_REPORT` (the caller's report when there is one); `fgos coding
+verify` does not judge the reported test counts itself.
+
+What is checked and when are two settings in `.fgos/config.yaml`:
+
+```yaml
+verify:
+  checks:            # what: a name and a command
+    - { name: fmt, run: [cargo, fmt, --all, --check] }
+    - { name: tests, run: [fgos, coding, test, run, --base, "{base}"] }
+  moments:           # when, in which order: groups of check names
+    land: [[fmt], [tests]]
+```
+
+Every check of a group runs and all its reds are reported together. A red check
+runs again in a clean checkout of the merge base (only red checks do; its build
+output is its own, so expect a cold build):
+
+| At the merge base | Verdict | Effect |
+|---|---|---|
+| red, every failing test name of the branch run among its own | trunk red | does not fail the branch |
+| green, or a failing name it does not have | new red | fails |
+| red, and the check names no failing test; or the checkout could not be made | not compared | fails |
+
+The next group starts only when the group has no red that fails; the answer names each check
+that did not start (`<name>: not started`, `notStarted` with `--json`).
+
+The coding pack ships default checks and their order per language
+(`domains/coding/checks.yaml`; Rust: `check`, `clippy`, `build`, `tests`, one
+after the other; Node has none). What a project does not write follows them:
+
+| `verify.moments.land` | `verify.checks` | What runs |
+|---|---|---|
+| absent | empty | the pack's checks in the pack's order |
+| absent | a list | that list only, one after the other, stopping at the first red |
+| `default` | a list | the pack's order; a check of the same name replaces the default's command |
+| groups | empty or a list | the written groups; names resolve against the defaults, overridden by the list |
+
+A moment other than `land` runs exactly its own written groups. A name
+`verify.moments` does not write is refused `verify-moment-unknown`. A moment
+that names a check nobody declares is refused `settings-invalid`. The
+answer warns (`warning:`, `warnings` with `--json`) when a declared check does
+not run, and when a written moment leaves out a default check. In this
+repository the first group is the plan contract, authority diff, format check
+and citation drift, and the second `fgos coding test run`.
 
 ```sh
 fgos coding verify --base origin/main
@@ -162,7 +207,7 @@ merge base, the digests of the check and test policy, and each check's exit and
 time, at `.fgos/runtime/coding/verify/<tree>/<mergeBase>-<checksDigest>.json`
 of the main checkout. A run against another base or another policy never
 replaces an earlier record of the same tree. It exits 0 when every check passed
-and 1 when one failed, and refuses with exit 2 by code:
+or each red one is trunk red, and 1 otherwise, and refuses with exit 2 by code:
 `verify-checks-undeclared`, `verify-base-unresolvable`, `verify-tree-dirty`
 (commit first), `verify-tree-changed` (a check changed the tree; no evidence),
 and `verify-nested` (a check started verify again).

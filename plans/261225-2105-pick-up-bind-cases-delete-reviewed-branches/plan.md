@@ -109,8 +109,8 @@ The script is a one-time file of this plan, not a component.
 
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
-| 1 | [Pick up the bind cases](phase-01-pick-up-the-bind-cases.md) | - | packages/execution/contracts/bind.v1.json, plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/bind-case-results.tsv | running |
-| 2 | [Delete the branches and close](phase-02-delete-the-branches-and-close.md) | 1 | plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/reports/**, plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/phase-02-delete-the-branches-and-close.md | draft |
+| 1 | [Pick up the bind cases](phase-01-pick-up-the-bind-cases.md) | - | packages/execution/contracts/bind.v1.json, plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/bind-case-results.tsv | done |
+| 2 | [Delete the branches and close](phase-02-delete-the-branches-and-close.md) | 1 | plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/reports/**, plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/phase-02-delete-the-branches-and-close.md | parked |
 
 ## Unattended run
 

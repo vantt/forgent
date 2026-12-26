@@ -51,6 +51,36 @@ properties:
           items:
             type: string
             minLength: 1
+  moments:
+    $comment: "justification: read from the trusted main checkout with verify.checks, so a branch never chooses the order or leaves a check out of its own verify evidence; a head cannot change it (verify is a protected config path)"
+    description: "When the checks run and in which order; the caller names the moment (`fgos coding verify --moment <name>`, default land). A moment is a list of groups of check names: every check of a group runs, its reds are reported together, and the next group starts only when the group has no new red (a red the branch point has too is trunk red). A name is one of the coding pack's default checks of the project's toolchains (Rust: check, clippy, build, tests) or of verify.checks, which overrides a default of the same name. Read whole from the trusted main checkout."
+    type: object
+    x-fgos-scope: both
+    x-fgos-sensitivity: command
+    additionalProperties:
+      description: "The run of `fgos coding verify --moment <name>`: its own groups; the pack has a default order for land only."
+      type: array
+      minItems: 1
+      items:
+        type: array
+        minItems: 1
+        items:
+          type: string
+          minLength: 1
+    properties:
+      land:
+        description: "The run of `fgos coding verify`, before a land. The word default takes the pack's order. Absent: a non-empty verify.checks is the whole run, one after the other, stopping at the first red one; an empty one takes the pack's order. Naming a check that does not exist is refused; a declared check or a default check that does not run is warned about."
+        oneOf:
+          - type: string
+            enum: [default]
+          - type: array
+            minItems: 1
+            items:
+              type: array
+              minItems: 1
+              items:
+                type: string
+                minLength: 1
   compileCache:
     description: "The local compile cache of the cargo child of `fgos coding test run` (and so of the release check and the land gate) on this machine, per user: sccache turns it on when sccache 0.21.0 or later is on the search path, with a cache directory and server socket of the user's own; a missing or older sccache, or a server that does not answer, leaves it off and the run says why. off never uses one. Never a cache shared between machines or users."
     type: string
@@ -70,7 +100,7 @@ properties:
         additionalProperties: false
         properties:
           run:
-            description: "The runner, a list of words run with no shell; it gets the chosen test files, then the arguments after `--`. It appends the absolute path of each failing test file to the file `FGOS_TEST_FAILED_FILES_TO` names, writes dependency records to `FGOS_TEST_DEP_RECORD_TO` when that is set, and does not queue when `FGOS_FULL_SUITE_QUEUE_HELD=1`. Null: no Node runner (test files without one are refused, never a green empty run)."
+            description: "The runner, a list of words run with no shell; it gets the chosen test files, then the arguments after `--`. It appends the absolute path of each failing test file to the file `FGOS_TEST_FAILED_FILES_TO` names, writes dependency records to `FGOS_TEST_DEP_RECORD_TO` when that is set, and does not queue when `FGOS_FULL_SUITE_QUEUE_HELD=1`. It appends {\"testsRun\": N} to the file `FGOS_VERIFY_REPORT` names; without it the Node count is unknown. Null: no Node runner (test files without one are refused, never a green empty run)."
             type: [array, "null"]
             minItems: 1
             items:

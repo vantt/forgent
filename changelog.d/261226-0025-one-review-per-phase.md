@@ -1,0 +1,1 @@
+- Changed: the delivering skill no longer adds a second review of a phase: the unit's reviewed pattern is the review, and a high or critical slice adds a red-team reader in it.

@@ -63,7 +63,12 @@ impl Nudge for HostNudge {
         let fgos_dir = super::super::mailbox_root::mailbox_fgos_dir(None, &cwd)
             .map_err(|_| "unknown-project")?;
         let backend = fgos_run_supervisor::terminal_slot::Backend::from_env(&fgos_dir);
-        let core = backend.core();
+        let core = crate::wiring::supervision::proving_pane(
+            backend.core(),
+            &session,
+            head.pid.map(|pid| pid.0),
+            head.start_time.as_deref(),
+        );
         let known = FileVersionRecord::at(&super::state_root().ok_or("unknown-state-root")?);
         match PaneIo::new(&core, &pane).typed_wake(
             cli.as_str(),

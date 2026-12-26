@@ -117,5 +117,8 @@ workflowFor:
     "plan:ready": { should: coding/deliver, reason: a ready plan runs under its lead once admitted }
     "plan:done": { should: coding/retro, reason: a lesson nobody writes down is met again, mayInstead: [coding/cleanup, none] }
     "learning:recorded": { should: coding/cleanup, reason: the keeper removes delivered worktrees and branches without waiting for the lesson and this records what stays, mayInstead: [none] }
+  # A plan of `lane: fast` is looked up under its lane: the small job its lead does itself.
+  fast:
+    "plan:ready": { should: coding/fix-fast, reason: a revertible job the owner need not see first is done by its lead and reviewed once }
   bug:
     "item:init": { should: coding/investigate, reason: a bug is planned only once its cause is proven }

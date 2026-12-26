@@ -226,7 +226,7 @@ fn the_shipped_coding_pack_gives_a_lead_a_ticketed_verify_and_denies_every_other
         serde_json::to_value(&coding.permissions).unwrap(),
         serde_json::json!({
             "head": [{"prefix": "coding verify", "decision": "deny"}],
-            "lead": [{"prefix": "coding verify", "decision": "allow", "ticket": {"flags": ["base"]}}],
+            "lead": [{"prefix": "coding verify", "decision": "allow", "ticket": {"flags": ["base", "moment"]}}],
         })
     );
 }

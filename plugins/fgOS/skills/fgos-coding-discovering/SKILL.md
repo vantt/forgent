@@ -31,7 +31,7 @@ chứng đã research xong ở bước 3, không phải suy đoán từ text sub
 giá trị. Xem bước 4/5.
 
 Hợp đồng đầu việc: `domains/coding/task-specs/judge-ambiguity.md`
-(input, output, gate, verify-template và bảng `## Collaboration`).
+(input, output, gate, verify-template).
 
 ## Hard rules
 

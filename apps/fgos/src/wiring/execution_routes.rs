@@ -398,6 +398,7 @@ pub fn verified_json(verified: &Verified) -> Value {
         "tail": verified.tail,
         "durationMs": verified.duration_ms,
         "outputDigest": verified.output_digest,
+        "testsRun": verified.tests_run,
     });
     match &verified.verdict {
         Verdict::Pass => out["verdict"] = json!("pass"),

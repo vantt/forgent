@@ -254,7 +254,7 @@ fn recover_with_release_reap(
     let linked = fgos_run_supervisor::head_request::linked_worktree_roots(root);
     let reaped =
         fgos_run_supervisor::head_request::reap_release_checkouts(root, &linked, &|path, tip| {
-            fgos_run_supervisor::head_request::remove_check_checkout(
+            fgos_session_host::check_checkout::remove_check_checkout(
                 &|words| {
                     let os_words: Vec<OsString> = words.iter().map(OsString::from).collect();
                     let mut req = crate::wiring::worktree::project_worktree_request(&os_words)

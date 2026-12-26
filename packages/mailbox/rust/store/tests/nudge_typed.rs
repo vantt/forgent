@@ -83,6 +83,15 @@ fn sends_name_the_actual_local_path_and_a_typed_wake_is_not_repeated_while_unrea
             vec![NudgeChannel::CodexQueue, NudgeChannel::Typed],
             "local-next-tool-call",
         ),
+        // The line reached the pane and was not confirmed: not reported as never sent.
+        (
+            "0.163.0",
+            true,
+            None,
+            Some("delivery-unknown"),
+            vec![NudgeChannel::Typed],
+            "local-typed-unconfirmed",
+        ),
         // A version the queue was not measured on: only the typed channel is tried.
         (
             "0.163.0",
@@ -150,7 +159,11 @@ fn sends_name_the_actual_local_path_and_a_typed_wake_is_not_repeated_while_unrea
         assert!(sent.recorded);
         assert_eq!(sent.path, Some(expected_path));
         assert_eq!(attempt.seen.borrow().as_slice(), expected_seen.as_slice());
-        if let Some(cause) = typed_refusal {
+        if expected_path == "local-typed-unconfirmed" {
+            assert!(sent.text.contains("The nudge may not have reached it"));
+            assert!(!sent.text.contains("could not be nudged"));
+            assert!(!sent.text.contains("no new wake was sent"));
+        } else if let Some(cause) = typed_refusal {
             assert!(sent
                 .text
                 .contains(&format!("could not be nudged ({cause})")));
@@ -163,7 +176,7 @@ fn sends_name_the_actual_local_path_and_a_typed_wake_is_not_repeated_while_unrea
             untested,
             "untested-version notice for {version}"
         );
-        if expected_path == "local-typed" {
+        if expected_path.starts_with("local-typed") {
             let second = send(
                 &record,
                 request("second mail"),

@@ -160,6 +160,24 @@ result paths, the claim shape, the effective execution contract). Conduct is rul
 schema and the discovered-work field, "the first line of `summary` is the commit subject", the report a read-only run
 needs to count as done, and the terminal file protocol.
 
+Under the assignment block of a unit run, under "Project commands and tools", the host lists what the project declares,
+as data from the config the run pinned: the unit's verify command (its own `verify`, else its capability's
+`unitVerify`, else `verify`) and each `kind: tool` executor with the capabilities it serves `for`. The rule
+`worker-project-tools` says how a worker uses them. A project that declares neither gets no such lines.
+
+**A project's own worker knowledge** (test framework, fixtures, traps) is a rule unit in the project, with no copy of a
+workflow:
+
+1. Write `components/<name>/instructions/<id>.md`; `<id>` is the file stem, `<name>` any directory the project
+   chooses (`domains/<domain>/instructions/` with `scope: domain` for a domain's own). Frontmatter: `id`,
+   `kind: procedure`, `owner: <name>`, `scope: component`, `mode: append`, `specificity: 10`, `title`, `lifecycle: live`,
+   `valid_from: <date>`, `when: { sessionType: [worker] }`, narrowed by any other key (`language`, `seatWrites`,
+   `stage`). The body is the text.
+2. At the project root, compile: `echo '{"root":"<root>"}' | fgos internal context-engine compile --protocol 1`, and
+   commit `.fgos/instructions/effective/rules.json`. Compile again after every edit: a start reads the compiled set only.
+
+A unit run pins the set at its first worker start, so a change reaches the next unit run.
+
 That file protocol (`packages/execution/engine/src/assignment/brief.rs`: the acknowledge file, `.tmp` then rename,
 the report before the result file, the outbox, the deadline) is transport, not part of the composed brief: the pane
 round wraps the brief in it each round, after composition, so the per-start record does not count its bytes.

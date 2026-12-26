@@ -1609,21 +1609,30 @@ impl GitDriver {
         )?)
     }
     /// How many non-merge commits of `head` have no patch-equivalent commit
-    /// on `upstream` (`rev-list --cherry-pick --right-only --no-merges`).
+    /// on `upstream`: the length of [`Self::unmatched_commits`].
     pub fn unmatched_commit_count(
         &self,
         repo: &RepoHandle,
         upstream: &Oid,
         head: &Oid,
     ) -> Result<u64> {
+        Ok(self.unmatched_commits(repo, upstream, head)?.len() as u64)
+    }
+    /// The non-merge commits of `head` with no patch-equivalent commit on
+    /// `upstream` (`rev-list --cherry-pick --right-only --no-merges`).
+    pub fn unmatched_commits(
+        &self,
+        repo: &RepoHandle,
+        upstream: &Oid,
+        head: &Oid,
+    ) -> Result<Vec<Oid>> {
         self.require_commit(repo, upstream)?;
         self.require_commit(repo, head)?;
         let range = format!("{}...{}", upstream.as_str(), head.as_str());
-        count(&self.checked(
+        let out = self.checked(
             repo,
             &[
                 "rev-list",
-                "--count",
                 "--cherry-pick",
                 "--right-only",
                 "--no-merges",
@@ -1631,7 +1640,12 @@ impl GitDriver {
                 "--",
             ],
             Policy::Inspect,
-        )?)
+        )?;
+        std::str::from_utf8(&out)
+            .map_err(|_| failure("git-protocol-invalid-utf8"))?
+            .lines()
+            .map(|line| Oid::parse(line, repo.object_format()).map_err(failure))
+            .collect()
     }
     /// The paths the index tracks, repository-relative bytes in index order, one page at a time.
     pub fn tracked_paths(
@@ -1642,6 +1656,44 @@ impl GitDriver {
     ) -> Result<InspectPage<Vec<u8>>> {
         let (entries, bytes) = self.ls_files_cached(repo)?;
         page(entries, &bytes, cursor, max)
+    }
+    /// The blob id `commit` holds at each of exactly these repository-relative paths; a path it lacks, or holds as
+    /// something other than a file, has no entry.
+    pub fn blob_ids(
+        &self,
+        repo: &RepoHandle,
+        commit: &Oid,
+        paths: &[String],
+    ) -> Result<std::collections::BTreeMap<String, Oid>> {
+        self.require_commit(repo, commit)?;
+        let mut ids = std::collections::BTreeMap::new();
+        for group in paths.chunks(256) {
+            let mut args = vec![
+                "--literal-pathspecs",
+                "ls-tree",
+                "-z",
+                "--full-tree",
+                commit.as_str(),
+                "--",
+            ];
+            args.extend(group.iter().map(String::as_str));
+            for record in records(&self.checked(repo, &args, Policy::Inspect)?)? {
+                let text =
+                    std::str::from_utf8(record).map_err(|_| failure("invalid-tree-entry"))?;
+                let (info, path) = text
+                    .split_once('\t')
+                    .ok_or_else(|| failure("invalid-tree-entry"))?;
+                let mut fields = info.split(' ');
+                if let (Some(_), Some("blob"), Some(id)) =
+                    (fields.next(), fields.next(), fields.next())
+                {
+                    let id = Oid::parse(id, repo.object_format())
+                        .map_err(|_| failure("invalid-tree-entry"))?;
+                    ids.insert(path.to_owned(), id);
+                }
+            }
+        }
+        Ok(ids)
     }
     /// Every path the index tracks, repository-relative bytes in index order, from one read.
     pub fn all_tracked_paths(&self, repo: &RepoHandle) -> Result<Vec<Vec<u8>>> {

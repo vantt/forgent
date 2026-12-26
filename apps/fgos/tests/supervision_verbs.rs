@@ -899,6 +899,39 @@ fn the_queue_lists_the_raised_event_and_done_refuses_until_it_is_handled() {
     assert_eq!(done["done"], true, "{done}");
 }
 
+/// The wiring of release on request: the event a caller raises is served by `keeper release` alone.
+#[test]
+fn a_release_request_is_served_by_the_release_job_and_never_shown_to_the_supervisor() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!(
+            "skip: a_release_request_is_served_by_the_release_job: running under the fgOS gate"
+        );
+        return;
+    }
+    let scene = Scene::new("release-request", WATCHER_CONFIG);
+    let idle = scene.data(&["keeper", "release", "--json"]);
+    assert_eq!(idle["outcome"], "not-requested", "{idle}");
+    scene.data(&[
+        "supervisor",
+        "raise",
+        "--kind",
+        "release-requested",
+        "--ref",
+        "release",
+        "--reason",
+        "why",
+        "--json",
+    ]);
+    let queue = scene.data(&["supervisor", "queue", "--json"]);
+    assert!(queue["events"].as_array().unwrap().is_empty(), "{queue}");
+    // The scene declares no release recipe, so there is nothing new to release.
+    let served = scene.data(&["keeper", "release", "--json"]);
+    assert_eq!(served["outcome"], "nothing-new", "{served}");
+    assert_eq!(served["served"], 1, "{served}");
+    let after = scene.data(&["keeper", "release", "--json"]);
+    assert_eq!(after["outcome"], "not-requested", "{after}");
+}
+
 /// Sets the modification time of `path` (a directory or a file) `days` days back; a missing path is skipped.
 fn make_old(path: &Path, days: u64) {
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
@@ -1567,6 +1600,70 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
     );
 }
 
+// The one wiring proof of what a lead's cage opens: the confined head really started, its stand-in agent trying each
+// write from inside the sandbox.
+#[test]
+fn a_started_lead_writes_and_saves_its_plan_worktree_and_nothing_else() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_started_lead_writes_and_saves_its_plan_worktree_and_nothing_else: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("lead-cage", WATCHER_CONFIG);
+    let _heads = scene.serve_heads();
+    let project = scene.project();
+    git(&project, &["add", "-f", "fgos"]);
+    git(&project, &["commit", "-q", "-m", "agents"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let probe = r#"#!/bin/sh
+tree=$(echo "$PWD"-worktrees/*-plan)
+log="$tree/probe.log"
+say() { if ( echo x > "$2" ) 2>/dev/null; then echo "$1=written"; else echo "$1=refused"; fi >> "$log"; }
+say tree "$tree/probe.txt"
+say main "$PWD/probe.txt"
+say gitfile "$tree/.git"
+say fgos "$tree/.fgos/probe.txt"
+echo "target=$CARGO_TARGET_DIR" >> "$log"
+cd "$tree" && "$FGOS_HOST_BIN" session save probe.txt --message "probe: save" >> "$log" 2>&1
+echo "save=$?" >> "$log"
+exec sleep 300
+"#;
+    let bin = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(scene.root.file_name().expect("scene root has a name"))
+        .join("bin/claude");
+    fgos_process::test_support::install_script(&bin, probe.as_bytes());
+    let name = format!("demo-{PLAN}");
+    let started = scene.data(&["session", "start", "lead", "--name", &name, "--json"]);
+    let tree = scene.root.join(format!("project-worktrees/{PLAN}-plan"));
+    let log = tree.join("probe.log");
+    for _ in 0..600 {
+        if fs::read_to_string(&log).is_ok_and(|text| text.contains("save=")) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let seen = fs::read_to_string(&log).unwrap_or_else(|e| panic!("{e}: {started}"));
+    // The scene lies under /tmp, which the cage replaces with its own: a write to the main checkout can land in that
+    // private copy, so the host's file is what is judged.
+    assert!(
+        !project.join("probe.txt").exists(),
+        "the main checkout was written: {seen}"
+    );
+    for line in [
+        "tree=written",
+        "gitfile=refused",
+        "fgos=refused",
+        "seat/cargo-target",
+        "save=0",
+    ] {
+        assert!(seen.contains(line), "{line}: {seen}");
+    }
+    assert_eq!(
+        git(&tree, &["log", "-1", "--format=%s"]).trim(),
+        "probe: save",
+        "{seen}"
+    );
+}
+
 // The rules are the supervision crate's and the coding pack's; this proves the wiring: intake refuses a row that
 // needs a live head, or whose named files the pack's smallness rule refuses, by name before any plan is written or
 // any lead is started (rows p-eo4ez32zuz, p-k3mcmjeobn).
@@ -1802,7 +1899,7 @@ fn idle_herdr_slots(scene: &Scene, keys: &[&str], agent_running: bool) -> IdleHe
         .join("../../packages/run-supervisor/rust/tests/fixtures/fake-herdr-pane.py");
     let dir = scene.root.join("herdr");
     fs::create_dir_all(&dir).unwrap();
-    let socket = scene.root.join("herdr.sock");
+    let socket = dir.join("herdr.sock");
     let server = UnixListener::bind(&socket).unwrap();
     fs::write(
         dir.join("explain.json"),
@@ -2514,6 +2611,60 @@ fn a_land_onto_the_trunk_asks_the_human_gate_door_through_the_real_host_and_no_i
         serde_json::json!([format!("approved-scope:plan:{PLAN}@{base}")]),
         "{shown}"
     );
+}
+
+#[test]
+fn a_plan_branch_land_names_the_other_origin_branch_of_its_plan() {
+    // Owns: the host ties branch names to a plan with `land_plan` and hands that to the land's sibling port. What
+    // counts as unlanded is owned by `packages/land/rust/tests/land.rs`; no other test lands beside a second branch.
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_plan_branch_land_names_the_other_origin_branch_of_its_plan: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("land-sibling", WATCHER_CONFIG);
+    let project = scene.project();
+    fs::create_dir_all(project.join(format!("plans/{PLAN}"))).unwrap();
+    commit_plan(&scene, &two_phase_plan("running"));
+    scene.data(&[
+        "backlog",
+        "set",
+        &format!("plan:{PLAN}"),
+        "--status",
+        "running",
+    ]);
+    for branch in ["demo/plan", "demo/plan-2", "scratch/x"] {
+        let path = format!("src/{}.txt", branch.replace('/', "-"));
+        git(&project, &["checkout", "-q", "-b", branch, "main"]);
+        fs::create_dir_all(project.join("src")).unwrap();
+        fs::write(project.join(&path), "topic\n").unwrap();
+        git(&project, &["add", "-f", &path]);
+        git(&project, &["commit", "-qm", branch]);
+        git(&project, &["checkout", "-q", "main"]);
+    }
+    git(
+        &project,
+        &["push", "-q", "origin", "demo/plan-2", "scratch/x"],
+    );
+    let remote_tip = || {
+        git(
+            &scene.root.join("remote.git"),
+            &["rev-parse", "refs/heads/main"],
+        )
+    };
+    let before = remote_tip();
+
+    let refused = scene.run(&["land", "demo/plan", "--json"]);
+    let out = text(&refused);
+    assert!(!refused.status.success(), "{out}");
+    assert!(out.contains("[land-sibling-unlanded]"), "{out}");
+    assert!(out.contains("`demo/plan-2` at "), "{out}");
+    assert!(!out.contains("scratch/x"), "{out}");
+    assert_eq!(remote_tip(), before, "a refused land pushed");
+
+    // The branch of other work alone does not hold the plan's land.
+    git(&project, &["push", "-q", "origin", ":demo/plan-2"]);
+    let landed = scene.data(&["land", "demo/plan", "--json"]);
+    assert_eq!(landed["mainSha"], remote_tip(), "{landed}");
 }
 
 #[test]
@@ -4230,6 +4381,107 @@ fn a_head_whose_wakes_were_refused_is_nudged_again_once_per_limit_after_the_rais
     assert_eq!(events(), 1, "no second event");
     let _ = foreground.kill();
     let _ = foreground.wait();
+}
+
+// Every other typed wake reaches a slot fgOS allocated; none has a pane Identity names only by pane id.
+#[test]
+fn mail_wakes_and_session_type_reach_a_hand_opened_pane_only_while_the_cli_runs_in_it() {
+    let config = WATCHER_CONFIG.replace(
+        "  idleIntervalSec: 1",
+        "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
+    );
+    let scene = Scene::new("hand-opened-wake", &config);
+    let (herdr, _record, now) = old_idle_mail(&scene);
+    // This process is the head, its parent the shell of the pane a person opened.
+    let me = fgos_process::facts::self_identity().unwrap();
+    let pid = std::process::id();
+    let line = fgos_mailbox::nudge::NUDGE_LINE;
+    let earlier: String = (1..=8).map(|n| format!("tool output line {n}\n")).collect();
+    fs::write(
+        herdr.dir.join("screen.txt"),
+        format!("> {line}\n{earlier}❯\n──────\n"),
+    )
+    .unwrap();
+    let claude = scene.root.join("claude-config");
+    fs::create_dir_all(claude.join("sessions")).unwrap();
+    fs::write(
+        claude.join(format!("sessions/{pid}.json")),
+        serde_json::json!({"pid": pid, "sessionId": "old-mail", "version": "99.0.1"}).to_string(),
+    )
+    .unwrap();
+    scene.vars.borrow_mut().push((
+        "CLAUDE_CONFIG_DIR".into(),
+        claude.to_string_lossy().into_owned(),
+    ));
+    fs::write(
+        scene.root.join("state/typed-wake-versions.json"),
+        r#"{"claude":["99.0.1"]}"#,
+    )
+    .unwrap();
+    edit_head_identity(&scene, |record| {
+        record["ids"]["cliSession"]["pid"] = serde_json::json!(pid);
+        record["ids"]["cliSession"]["startTime"] = serde_json::json!(me.start_time);
+    });
+    let role = "head:planner-old-mail";
+    let path = idle_nudge_history(&scene);
+    let wake = |shell: u32| {
+        fs::write(herdr.dir.join("shell.pid"), shell.to_string()).unwrap();
+        fs::write(herdr.dir.join("foreground.pid"), pid.to_string()).unwrap();
+        if path.exists() {
+            set_idle_nudge_last(&path, role, now - 61);
+        }
+        let out = scene.run(&["keeper", "run", "--json"]);
+        assert!(out.status.success(), "{}", text(&out));
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let type_held = || {
+        scene.run(&[
+            "session",
+            "type",
+            role,
+            "--text",
+            "continue",
+            "--no-enter",
+            "--json",
+        ])
+    };
+    let sent = scene.root.join("herdr/sent.jsonl");
+
+    // A pane whose shell is not an ancestor of the head takes nothing.
+    let mut elsewhere = std::process::Command::new("sh")
+        .args(["-c", "read line"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let log = wake(elsewhere.id());
+    assert!(log.contains("unknown-pane"), "{log}");
+    scene.data(&[
+        "supervisor",
+        "raise",
+        "--kind",
+        "coordination-help",
+        "--ref",
+        "old-mail",
+        "--reason",
+        "stuck",
+        "--json",
+    ]);
+    let refused = type_held();
+    assert!(!refused.status.success(), "{}", text(&refused));
+    assert!(
+        text(&refused).contains("pane-not-owned"),
+        "{}",
+        text(&refused)
+    );
+    assert!(!sent.exists(), "nothing typed into an unproven pane");
+
+    let log = wake(std::os::unix::process::parent_id());
+    assert!(log.contains(r#"result={"status":"typed"}"#), "{log}");
+    assert!(fs::read_to_string(&sent).unwrap().contains(line));
+    let held = type_held();
+    assert!(held.status.success(), "{}", text(&held));
+    let _ = elsewhere.kill();
+    let _ = elsewhere.wait();
 }
 
 // Every other history test keeps the same mail pending; none has newer mail than the kept nudge.

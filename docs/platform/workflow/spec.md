@@ -426,7 +426,8 @@ A worker that finds the brief or a premise of it wrong says so with `wrongBrief`
 claim; when to use it is the instruction unit `core/instructions/worker-wrong-brief.md`, not engine code. The unit ends
 `blocked`, which is no retry, no fallback and no failure of the executor. It goes on only with the lead's answer:
 `fgos run --resume <unitRunId> --reason "<answer>"`, or `fgos workflow answer` on a playbook step, which parks. A case
-refuses another run of that activity (`wrong-brief-unanswered`) until then.
+refuses another run of that activity (`wrong-brief-unanswered`) until then. That answer is the lead's, not a gate
+answer: it reaches no milestone, consents to nothing and leaves the step's own approval as it is.
 
 - **RUL-WF-44 (a validation is pinned to the plan it judged).** When a `gate-verdict` or `plan-check` activity
   settles and its Unit run's record names a plan (`unit.plan.dir`) whose `plan.md` can be read in the run's tree (the
@@ -795,6 +796,14 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
 
 ## 17. Lịch sử quyết định
 
+### Shaper và planner dẫn chặng của mình; domain được phán lại trong thảo luận (2026-12-25)
+
+- **Trạng thái:** Settled.
+- **Người dẫn:** persona `shaper` và `planner` nạp `fgos-leading` như `lead`; skill `fgos-shaping` cũng dặn nạp nó.
+- **Tay nghề tách khỏi vận hành:** trong `fgos-shaping`, mục *Leading the discussion* là cách dẫn một cuộc thảo luận; mục *Operating rules* là file, save, land. Cả hai vẫn ở một skill, không thêm file.
+- **Domain:** domain lúc tiếp nhận là phán đoán đầu. Shaper được phán lại khi thảo luận lộ ra khác; chủ đề chạm hai domain thì nạp cả hai, mỗi quyết định §4 ghi domain, khối Hand-off ghi các domain.
+- **Giới hạn:** field `domain` của dòng backlog không đổi được qua `backlog set`, nên domain phán lại chỉ nằm trong `DISCUSSION.md`; planner vẫn đọc `domain` của dòng.
+
 ### `coding/deliver` không còn mốc `approved`; lead được tự sửa việc nhỏ (owner 2026-12-25)
 
 - **Mốc `approved` bỏ:** mốc, dòng `must` `consent-before-merge` và decision tại đó bị xoá; `closure` là `merged`, case
@@ -804,8 +813,19 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
   commit land ([land/spec.md](../land/spec.md)).
 - **Lead tự sửa việc nhỏ:** tối đa 20 dòng đổi trong một file, trong footprint của plan; vẫn qua test và review của
   model khác, không tự review (`core/agents/lead.yaml`, can_decide). Thay luật "lead không bao giờ sửa file của phase".
-  **Giới hạn:** head lead bị giam chỉ ghi được thư mục plan (PS-24, supervision spec) nên vẫn giao worker; quyền này
-  không được nới ở đây.
+  **Sửa 2026-12-25 (owner):** head lead ghi được nhánh ghép của chính plan mình (PS-24 đã sửa, supervision spec), nên
+  sửa nhỏ do lead tự làm ở đó; giới hạn 20 dòng, một file giữ cho đường thường. Việc `lane: fast` chạy theo workflow
+  `coding/fix-fast`: lead làm, model khác review một lượt, kiểm, land; không worker, không case. `rigor` của head lấy
+  từ thao tác mà runner tự làm (activity có `operation` mà không có `unit`), không có thì từ persona. `role` của thao
+  tác là phần việc (`implementer`), không bao giờ là tên head.
+
+### Giao kèo verify giữa harness và lệnh của dự án (2026-12-25)
+
+- **Trạng thái:** Settled.
+- **Harness đưa:** mọi lệnh verify (của unit, `unitVerify`, `verify`, cổng cuối) nhận `FGOS_VERIFY_BASE` (điểm rẽ nhánh khỏi trunk; rỗng khi git không trả lời được), `FGOS_VERIFY_CHANGED_FILES` (file liệt kê đường dẫn đã đổi, mỗi dòng một đường dẫn) và `FGOS_VERIFY_REPORT`.
+- **Lệnh trả:** exit 0 là đạt; lệnh chạy test nối thêm dòng `{"testsRun": N}` vào report. Tổng bằng 0 hoặc report hỏng thì không bao giờ xanh. Lệnh không ghi gì vẫn xét theo exit code (lệnh cũ của dự án khác không bị phá).
+- **Adapter:** `fgos coding test run` là một người dùng giao kèo: đếm Node qua cùng report mà runner của dự án ghi, đếm cargo qua dòng `test result:`; không chọn test hộ dự án khác ngoài Node và Cargo. Dự án không khai test nào bị từ chối `no-tests-declared`.
+- **Kiến thức test của dự án:** cửa đã có là unit chỉ dẫn của dự án (`core/instructions/` hoặc `domains/<domain>/instructions/`) với `when: {sessionType: [worker]}`, biên dịch vào bộ luật của dự án; ASC ghép vào lời giao worker. Không thêm cửa mới.
 
 ### Unit check là config của dự án, persona là của activity (plan `261225-0948-coding-deliver-uses-the-design`, 2026-12-25)
 
@@ -1034,3 +1054,10 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
 - **Vì sao:** capability là tín hiệu định tuyến (ghế nào làm), còn cổng chứng minh cây đã ghép, là việc của activity `integrate`; người gọi phải truyền `--capability` chỉ để chọn lệnh, và lõi `propose` gắn cứng `code:implement` cho mọi domain.
 - **Hệ quả:** `coding/deliver` khai `fgos coding verify`, nên cổng của một dự án chạy `verify.checks` của dự án đó (hoặc thang kiểm mặc định của toolchain), không còn chạy `capabilities.code:implement.verify`; dự án trước đây chỉ khai `verify` của capability phải khai `verify.checks`. `fgos coding verify` đòi worktree sạch: runner đã commit `writes` của mỗi mảnh.
 - **Đảo lại nếu:** owner muốn cổng cuối chạy lệnh khác kiểm trước land; khi đó ghi đè `verify` của activity trong workflow của dự án.
+
+### Persona khai trên activity (owner 2026-12-25)
+
+- **Quyết định:** mỗi activity chạy bằng worker khai `unit.persona`; activity review (`proof: review-verdict`) khai thêm `unit.seatPersonas: { <ghế>: <persona> }` cho ghế kiểm cần góc đứng riêng (ghế `red-team` mang persona `red-team`). Ghế được gọi tên lấy persona đó trước persona chung của bên kiểm. Persona mới: `investigator` (chứng minh nguyên nhân, không sửa) và `red-team` (tìm cách làm hỏng), đều trong `core/agents` và không mang skill của domain nào.
+- **Vì sao:** skill và task-spec nói làm gì, không nói đứng ở góc nào và được quyết gì; không khai thì mọi ghế kiểm cùng một góc.
+- **Cập nhật:** `coding/deliver` không còn mốc duyệt cây ghép; task-spec `approve-merge` không còn người dùng và đã xoá. Bảng Collaboration rời khỏi mọi task-spec: ai gọi ai, lúc nào là việc của workflow (activity, decision) hoặc của skill khi không có workflow.
+- **Compile kiểm thêm (owner 2026-12-25):** ngoài tên không tồn tại, `workflow compile` từ chối thứ khai ra mà không gì dùng được (operation không activity nào gọi tên; `seatPersonas` ngoài activity review; persona trên activity integrate) và milestone trong `closure` không tới được. `coding/deliver` khai thêm activity `land`: `merged` trước đó không activity nào sinh ra.

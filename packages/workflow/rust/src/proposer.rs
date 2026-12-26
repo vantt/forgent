@@ -554,16 +554,26 @@ fn run_step_unit<H: ProposerHost>(
 
     // A worker said the brief or a premise is wrong: the step waits for the lead's answer, and the unit is not
     // ended, so the answered step resumes its Unit run.
-    if let Some(wrong) = items(result.get("wrongBrief")).first() {
-        let question = format!(
-            "Unit {unit_id}: a worker says the brief or a premise is wrong: {} Evidence: {}",
-            js::text(wrong.get("problem")),
-            items(wrong.get("evidence"))
-                .iter()
-                .map(|e| js::text(Some(e)))
-                .collect::<Vec<_>>()
-                .join("; ")
-        );
+    let wrong_briefs = items(result.get("wrongBrief"));
+    if !wrong_briefs.is_empty() {
+        // One answer goes to every claim, so the question shows every claim.
+        let claims = wrong_briefs
+            .iter()
+            .map(|wrong| {
+                let evidence: Vec<String> = items(wrong.get("evidence"))
+                    .iter()
+                    .map(|e| js::text(Some(e)))
+                    .collect();
+                format!(
+                    "{} Evidence: {}",
+                    js::text(wrong.get("problem")),
+                    evidence.join("; ")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" | ");
+        let question =
+            format!("Unit {unit_id}: a worker says the brief or a premise is wrong: {claims}");
         run.emit(
             "gate.park",
             json!({ "stepId": step_id, "unitId": unit_id, "question": question, "reason": "wrong-brief", "mode": "input" }),

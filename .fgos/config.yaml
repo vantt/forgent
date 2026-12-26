@@ -45,6 +45,12 @@ runner:
         - executor: deepseek
         - executor: glm
         - claude
+      # @fgos:doc Shell command that verifies one unit of this capability that names no verify of its own, usually narrower than verify; verify is used when it is absent, and the gate keeps verify.
+      # @fgos:why [5373bf49-4f2d-4f5a-85d4-9fc250ba7be0] owner 2026-12-26: apply the per-project verify setup here; units of these capabilities had no verify command (same commands as code:implement)
+      unitVerify: fgos coding test run
+      # @fgos:doc Shell command that verifies work of this capability. It gets FGOS_VERIFY_BASE (the branch point), FGOS_VERIFY_CHANGED_FILES (a file of changed paths, one per line) and FGOS_VERIFY_REPORT; exit 0 passes, and a command that runs tests appends {"testsRun": N} to the report, where 0 is never green.
+      # @fgos:why [5373bf49-4f2d-4f5a-85d4-9fc250ba7be0] owner 2026-12-26: apply the per-project verify setup here; units of these capabilities had no verify command (same commands as code:implement)
+      verify: cargo test --workspace
     # @fgos:doc One capability: what it is called, which executors serve it and how work on it is held.
     code:implement:
       # @fgos:doc Executors a seat may use, in order: one executor id, or a list whose entries are an id or an object naming an executor, one of its invocation ids and whether it may cross provider. Default: [{"executor":"gemini","invocation":"agy-herdr-bwrap"},{"executor":"deepseek"},{"executor":"glm"},"claude","openai"].
@@ -55,7 +61,7 @@ runner:
           invocation: agy-herdr-bwrap
         - executor: deepseek
         - executor: glm
-      # @fgos:doc Shell command that verifies work of this capability.
+      # @fgos:doc Shell command that verifies work of this capability. It gets FGOS_VERIFY_BASE (the branch point), FGOS_VERIFY_CHANGED_FILES (a file of changed paths, one per line) and FGOS_VERIFY_REPORT; exit 0 passes, and a command that runs tests appends {"testsRun": N} to the report, where 0 is never green.
       # @fgos:why [65f5abb9-0a59-4b1e-a94f-fa1efa01d338] owner answer q-rplvo2hfpn A (restore cargo test --workspace), applied by lead:SUPERVISOR
       verify: cargo test --workspace
       # @fgos:doc Shell command that verifies one unit of this capability that names no verify of its own, usually narrower than verify; verify is used when it is absent, and the gate keeps verify.
@@ -70,6 +76,12 @@ runner:
         - executor: deepseek
         - executor: glm
         - claude
+      # @fgos:doc Shell command that verifies one unit of this capability that names no verify of its own, usually narrower than verify; verify is used when it is absent, and the gate keeps verify.
+      # @fgos:why [5373bf49-4f2d-4f5a-85d4-9fc250ba7be0] owner 2026-12-26: apply the per-project verify setup here; units of these capabilities had no verify command (same commands as code:implement)
+      unitVerify: fgos coding test run
+      # @fgos:doc Shell command that verifies work of this capability. It gets FGOS_VERIFY_BASE (the branch point), FGOS_VERIFY_CHANGED_FILES (a file of changed paths, one per line) and FGOS_VERIFY_REPORT; exit 0 passes, and a command that runs tests appends {"testsRun": N} to the report, where 0 is never green.
+      # @fgos:why [5373bf49-4f2d-4f5a-85d4-9fc250ba7be0] owner 2026-12-26: apply the per-project verify setup here; units of these capabilities had no verify command (same commands as code:implement)
+      verify: cargo test --workspace
     # @fgos:doc One capability: what it is called, which executors serve it and how work on it is held.
     code:refactor:
       # @fgos:doc Executors a seat may use, in order: one executor id, or a list whose entries are an id or an object naming an executor, one of its invocation ids and whether it may cross provider. Default: [{"executor":"gemini"},{"executor":"deepseek"},{"executor":"glm"},"claude","openai"].
@@ -79,6 +91,12 @@ runner:
         - executor: deepseek
         - executor: glm
         - claude
+      # @fgos:doc Shell command that verifies one unit of this capability that names no verify of its own, usually narrower than verify; verify is used when it is absent, and the gate keeps verify.
+      # @fgos:why [5373bf49-4f2d-4f5a-85d4-9fc250ba7be0] owner 2026-12-26: apply the per-project verify setup here; units of these capabilities had no verify command (same commands as code:implement)
+      unitVerify: fgos coding test run
+      # @fgos:doc Shell command that verifies work of this capability. It gets FGOS_VERIFY_BASE (the branch point), FGOS_VERIFY_CHANGED_FILES (a file of changed paths, one per line) and FGOS_VERIFY_REPORT; exit 0 passes, and a command that runs tests appends {"testsRun": N} to the report, where 0 is never green.
+      # @fgos:why [5373bf49-4f2d-4f5a-85d4-9fc250ba7be0] owner 2026-12-26: apply the per-project verify setup here; units of these capabilities had no verify command (same commands as code:implement)
+      verify: cargo test --workspace
     # @fgos:doc One capability: what it is called, which executors serve it and how work on it is held.
     coding:implement:
       # @fgos:doc Executors a seat may use, in order: one executor id, or a list whose entries are an id or an object naming an executor, one of its invocation ids and whether it may cross provider.
@@ -89,6 +107,12 @@ runner:
         - executor: deepseek
         - executor: glm
         - claude
+      # @fgos:doc Shell command that verifies one unit of this capability that names no verify of its own, usually narrower than verify; verify is used when it is absent, and the gate keeps verify.
+      # @fgos:why [5373bf49-4f2d-4f5a-85d4-9fc250ba7be0] owner 2026-12-26: apply the per-project verify setup here; units of these capabilities had no verify command (same commands as code:implement)
+      unitVerify: fgos coding test run
+      # @fgos:doc Shell command that verifies work of this capability. It gets FGOS_VERIFY_BASE (the branch point), FGOS_VERIFY_CHANGED_FILES (a file of changed paths, one per line) and FGOS_VERIFY_REPORT; exit 0 passes, and a command that runs tests appends {"testsRun": N} to the report, where 0 is never green.
+      # @fgos:why [5373bf49-4f2d-4f5a-85d4-9fc250ba7be0] owner 2026-12-26: apply the per-project verify setup here; units of these capabilities had no verify command (same commands as code:implement)
+      verify: cargo test --workspace
   # @fgos:doc The executor registry: every executor a seat can be bound to, by id.
   executors:
     # @fgos:doc One executor: an agent that runs work or a tool that is only present, with the invocations that start it.
@@ -407,12 +431,19 @@ verify:
         - run
         - --base
         - "{base}"
+  # @fgos:doc When the checks run and in which order; the caller names the moment (`fgos coding verify --moment <name>`, default land). A moment is a list of groups of check names: every check of a group runs, its reds are reported together, and the next group starts only when the group has no new red (a red the branch point has too is trunk red). A name is one of the coding pack's default checks of the project's toolchains (Rust: check, clippy, build, tests) or of verify.checks, which overrides a default of the same name. Read whole from the trusted main checkout.
+  # @fgos:why [p-6ql7xbzfcl] the cheap checks run together so one run reports every fault among them; the tests start only when they are green
+  moments:
+    # @fgos:doc The run of `fgos coding verify`, before a land. The word default takes the pack's order. Absent: a non-empty verify.checks is the whole run, one after the other, stopping at the first red one; an empty one takes the pack's order. Naming a check that does not exist is refused; a declared check or a default check that does not run is warned about.
+    land:
+      - [plan-contract, authority, fmt, citations]
+      - [tests]
   # @fgos:doc How `fgos coding test` finds and runs the project's tests. Read whole from the trusted main checkout, so a branch never chooses the policy its own evidence records.
   # @fgos:why plan 261215-1327 (owner decision 2026-12-15): the coding pack's test selector reads this repository's runner, suite weights and built-artifact table from config instead of tables inside the retired Node selector; node.files is the default and is not written.
   tests:
     # @fgos:doc The Node test files and the runner that runs them.
     node:
-      # @fgos:doc The runner, a list of words run with no shell; it gets the chosen test files, then the arguments after `--`. It appends the absolute path of each failing test file to the file `FGOS_TEST_FAILED_FILES_TO` names, writes dependency records to `FGOS_TEST_DEP_RECORD_TO` when that is set, and does not queue when `FGOS_FULL_SUITE_QUEUE_HELD=1`. Null: no Node runner (test files without one are refused, never a green empty run).
+      # @fgos:doc The runner, a list of words run with no shell; it gets the chosen test files, then the arguments after `--`. It appends the absolute path of each failing test file to the file `FGOS_TEST_FAILED_FILES_TO` names, writes dependency records to `FGOS_TEST_DEP_RECORD_TO` when that is set, and does not queue when `FGOS_FULL_SUITE_QUEUE_HELD=1`. It appends {"testsRun": N} to the file `FGOS_VERIFY_REPORT` names; without it the Node count is unknown. Null: no Node runner (test files without one are refused, never a green empty run).
       run: [node, scripts/run-tests.mjs]
       # @fgos:doc A project-relative JSON file whose `fileCpu` maps a test file to the CPU seconds it costs; a test selected only through a dependency and costing at least 20 seconds is left to the full run. Null: no weights, nothing deferred.
       weights: test/suite-baseline.json
@@ -453,6 +484,9 @@ supervisor:
   # @fgos:doc Free-disk floor in GiB on the filesystem holding the project: below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held. Minimum: 0. Default: 2.
   # @fgos:why [907480] disk floor accepted by the owner (Q1): 20, equal to the sweep trigger
   diskFreeFloorGb: 20
+  # @fgos:doc Most first hops of backlog items (discover, and investigate for a bug) that may be running at once, under one limit: the keeper starts them for committed items with no plan or discussion in pull order and holds the rest with discover-cap. It counts running ones only; an open or settled discussion takes no place. 0 starts none. In discoveries. Minimum: 0. Default: 2.
+  # @fgos:why [5373bf49-4f2d-4f5a-85d4-9fc250ba7be0] owner 2026-12-26: stop opening new discoveries while urgent work runs; remove this key to resume
+  maxDiscoveries: 0
 # @fgos:doc When a long-running head session is rotated into a fresh one, and what the successor rereads.
 sessionRotation:
   # @fgos:doc Per-persona overrides of soft and hard, and the portfolio paths its successor rereads, by bare persona name.

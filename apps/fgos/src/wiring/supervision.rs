@@ -29,7 +29,10 @@ use fgos_supervision::machine_level::{
 };
 use fgos_supervision::pending::PendingStore;
 use fgos_supervision::portfolio::{self, PendingWiden, Plan};
-use fgos_supervision::queue::{Queue, QueueError, Raised, RaisedEvent};
+use fgos_supervision::queue::{
+    event_id, for_supervisor, Queue, QueueError, Raised, RaisedEvent, RELEASE_FAILED_KIND,
+    RELEASE_REQUEST_KIND,
+};
 use fgos_supervision::steps::Steps;
 use fgos_supervision::{
     keep, keeper, moot, park, sources, standing_order_source, supervisor, wake, watcher,
@@ -53,7 +56,7 @@ pub const SLOTS_OPERATION_ID: &str = "slots.read";
 /// The sub-commands `fgos watcher` serves.
 pub const WATCHER_SUBCOMMANDS: &[&str] = &["tick", "tune"];
 /// The sub-commands `fgos keeper` serves.
-pub const KEEPER_SUBCOMMANDS: &[&str] = &["run", "digest"];
+pub const KEEPER_SUBCOMMANDS: &[&str] = &["run", "digest", "release"];
 /// The sub-commands `fgos presence` serves.
 pub const PRESENCE_SUBCOMMANDS: &[&str] = &["heartbeat", "measure"];
 /// The sub-commands `fgos supervisor` serves.
@@ -140,6 +143,9 @@ pub enum Verb {
     },
     /// `keeper digest`: the daily mail listing the report-only cleanup findings.
     Digest,
+    /// `keeper release`: serves the open release requests, if any (the scheduler's `release` job). Nothing else
+    /// starts a release without a head asking for one itself.
+    Release,
     /// `presence heartbeat`: this machine's presence on origin, published when due (the scheduler's `presence` job).
     Heartbeat,
     /// `presence measure`: one reading of this machine into its capacity files (the scheduler's `measure` job).
@@ -220,6 +226,7 @@ impl SupervisionRequest {
             Verb::Tick { .. }
             | Verb::Keep { .. }
             | Verb::Digest
+            | Verb::Release
             | Verb::Heartbeat
             | Verb::Measure => TICK_OPERATION_ID,
             Verb::Wake
@@ -318,6 +325,7 @@ pub fn project_request(
                 events_only: call.switch("events").map_err(validation)?,
             },
             Some("digest") => Verb::Digest,
+            Some("release") => Verb::Release,
             other => {
                 return Err(validation(format!(
                     "unknown keeper subcommand {}. Available: {}",
@@ -2388,6 +2396,59 @@ impl keeper::Sleepers for KeeperSleepers {
         seen
     }
 
+    /// A conversation head with an open or unrecorded talk is held for a bounded time and asked to record first.
+    fn may_retire(&self, role: &str) -> bool {
+        use fgos_session_host::rotation::conversation::{hold, Hold, HoldFacts};
+        let Some((persona, name)) = head_target(role) else {
+            return true;
+        };
+        if !super::conversation::is_conversation(&self.root, persona) {
+            return true;
+        }
+        let talk = super::conversation::talk_now(&self.root, persona, name);
+        let facts = HoldFacts {
+            pending_question: super::conversation::pending_question(&self.root, role),
+            unrecorded: talk.as_ref().is_some_and(|t| t.unrecorded),
+            owner_at_ms: talk.as_ref().map(|t| t.at_ms),
+        };
+        let millis = |key: &str| {
+            required_capacity(&self.root, key)
+                .ok()
+                .and_then(|v| i64::try_from(v).ok())
+                .map(|secs| secs.saturating_mul(1000))
+        };
+        let (Some(quiet), Some(max)) = (
+            millis("watcher.conversationQuietSec"),
+            millis("watcher.conversationHoldMaxSec"),
+        ) else {
+            return true;
+        };
+        let dir = state_dir(&self.root, "keeper");
+        let mut holds = read_json(&dir.join("conversation-holds.json"))
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        let before = holds.clone();
+        let now = now_secs().saturating_mul(1000);
+        let since = holds
+            .get(role)
+            .and_then(|h| h["sinceMs"].as_i64())
+            .unwrap_or(now);
+        let mut asked = holds.get(role).and_then(|h| h["askedMs"].as_i64());
+        let answer = hold(facts, since, asked, now, quiet, max);
+        if answer == Hold::AskToRecord && type_record_line(&self.root, role) {
+            asked = Some(now);
+        }
+        if answer == Hold::Go {
+            holds.remove(role);
+        } else {
+            holds.insert(role.to_owned(), json!({"sinceMs": since, "askedMs": asked}));
+        }
+        if holds != before {
+            let _ = write_json(&dir, "conversation-holds.json", &Value::Object(holds));
+        }
+        answer == Hold::Go
+    }
+
     fn idle_secs(&self, role: &str, now: i64) -> Option<i64> {
         read_json(&self.idle_file())?[role]
             .as_i64()
@@ -2406,6 +2467,40 @@ impl keeper::Sleepers for KeeperSleepers {
         }
         .sleep(persona, name, &order.wake_at, plan)
     }
+}
+
+/// Types the request to record into the pane of `role`; false when nothing was submitted (a draft in the composer,
+/// no pane).
+fn type_record_line(root: &Path, role: &str) -> bool {
+    use fgos_session_host::known_versions::FileVersionRecord;
+    use fgos_session_host::pane_io::{PaneIo, TypedWake};
+    let Ok(session) = session_of(role) else {
+        return false;
+    };
+    let Ok(pane) = pane_of(&session) else {
+        return false;
+    };
+    let cli = session
+        .ids
+        .as_ref()
+        .and_then(|ids| ids.cli_session.as_ref());
+    let backend = fgos_run_supervisor::terminal_slot::Backend::from_env(root);
+    let core = proving_pane(
+        backend.core(),
+        &session,
+        cli.and_then(|process| process.pid),
+        cli.and_then(|process| process.start_time.as_deref()),
+    );
+    let known = FileVersionRecord::at(&fgos_holder_lock::state_root::state_root().0);
+    matches!(
+        PaneIo::new(&core, &pane).typed_wake(
+            &session.cli,
+            None,
+            fgos_session_host::rotation::conversation::RECORD_LINE,
+            &known,
+        ),
+        TypedWake::Submitted
+    )
 }
 
 /// Retire the live heads whose records all wait and whose panes are idle. Never blocks the wake: a
@@ -2963,6 +3058,7 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
                 let outcome = match answer {
                     Ok(Some(NudgeReport::Sent)) => json!({"status": "sent"}),
                     Ok(Some(NudgeReport::Typed)) => json!({"status": "typed"}),
+                    Ok(Some(NudgeReport::Unconfirmed)) => json!({"status": "typed-unconfirmed"}),
                     Ok(Some(NudgeReport::Pending)) => json!({"status": "pending"}),
                     Ok(Some(NudgeReport::Refused(reason))) => {
                         json!({"status": "refused", "reason": reason})
@@ -3412,7 +3508,7 @@ fn sweep_check_checkouts(main: &Path) -> Result<(), String> {
     let linked = fgos_run_supervisor::head_request::linked_worktree_roots(main);
     let report =
         fgos_run_supervisor::head_request::reap_release_checkouts(main, &linked, &|path, tip| {
-            fgos_run_supervisor::head_request::remove_check_checkout(
+            fgos_session_host::check_checkout::remove_check_checkout(
                 &|words| run_worktree_words(main, words),
                 path,
                 tip,
@@ -4061,7 +4157,8 @@ pub fn unhandled_count(root: &Path) -> Result<Option<usize>, String> {
             }))
         })
         .map_err(|e| e.to_string())?;
-    queue.unhandled_count().map(Some).map_err(|e| e.to_string())
+    let open = queue.unhandled().map_err(|e| e.to_string())?;
+    Ok(Some(for_supervisor(open).len()))
 }
 
 /// The rows of a `metrics query --def` answer, mapped as `core/watcher/README.md` ("Row to event") says: kind,
@@ -5411,7 +5508,12 @@ pub(crate) fn seam_items(
     use fgos_supervision::pull_order;
     let ready = plans.iter().filter(|p| p.status == "ready").map(|p| {
         let item = pull_order::plan_items(p, work).into_iter().next();
-        seam_item(&p.dir, "plan", "ready", item)
+        let mut facts = seam_item(&p.dir, "plan", "ready", item);
+        // A plan's lane is read as its work type, so the route table can give a lane its own rows.
+        if p.is_fast() {
+            facts.work_type = "fast".to_owned();
+        }
+        facts
     });
     let prepared = pull_order::preparation(plans, work, pull)
         .into_iter()
@@ -6488,6 +6590,86 @@ fn run_keep(
     report.duration_ms = laps.total_ms();
     emit_keep_span(root, payload_root, &report);
     Ok(report)
+}
+
+/// `fgos keeper release`, the scheduler's `release` job: with no open `release-requested` event it does nothing.
+/// Otherwise the release rule decides under its own lock, so a run that takes most of an hour holds neither the
+/// keeper's lock nor a head's session. A served request is closed with no word to anyone; a failed release raises one
+/// `release-failed` event and leaves the requests for a newer commit. Requests raised while a run goes stay open.
+fn run_release(root: &Path) -> Result<(Value, String), CategorisedRefusal> {
+    use fgos_holder_lock::{acquire, Acquire, Mode, Wait};
+    use fgos_run_supervisor::head_request::{release_on_request, Served, Unattended};
+
+    let answer = |outcome: &str, served: usize| {
+        (
+            json!({"outcome": outcome, "served": served}),
+            format!("keeper release: {outcome}"),
+        )
+    };
+    let job = super::scheduler::job_lock(root, "release");
+    if let Some(dir) = job.path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| refused("release-lock-unavailable", e))?;
+    }
+    let _job = match acquire(&job, Mode::Ex, Wait::Try, 0) {
+        Acquire::Acquired(handle) => handle,
+        Acquire::Held { .. } | Acquire::Timeout { .. } => return Ok(answer("job-busy", 0)),
+        Acquire::Unavailable { reason, detail } => {
+            return Err(refused(
+                "release-lock-unavailable",
+                format!("{}: {detail}", reason.as_str()),
+            ));
+        }
+    };
+    let queue = open_queue(root)?;
+    // Read before the run: only these are served by it.
+    let requests: Vec<String> = queue
+        .unhandled()
+        .map_err(queue_refusal)?
+        .into_iter()
+        .filter(|event| event.kind == RELEASE_REQUEST_KIND)
+        .map(|event| event.id)
+        .collect();
+    if requests.is_empty() {
+        return Ok(answer("not-requested", 0));
+    }
+    let main = main_of(root);
+    let served = release_on_request(Unattended {
+        root: main.clone(),
+        host_bin: host_binary().to_string_lossy().into_owned(),
+        environment: std::env::vars_os()
+            .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+            .collect(),
+        lock_root: fgos_holder_lock::state_root::lock_root(),
+        log: Box::new(|line| eprintln!("{line}")),
+    })
+    .map_err(|e| refused("release-unserved", e))?;
+    match served {
+        Served::Done { outcome } => {
+            queue
+                .mark_handled(&requests, "keeper-release")
+                .map_err(queue_refusal)?;
+            Ok(answer(outcome, requests.len()))
+        }
+        Served::Later { why } => Ok(answer(why, 0)),
+        Served::Failed { subject, reason } => {
+            queue
+                .raise(vec![RaisedEvent {
+                    id: event_id(RELEASE_FAILED_KIND, &subject, ""),
+                    kind: RELEASE_FAILED_KIND.to_owned(),
+                    ts: fgos_identity::text::iso_utc_now(),
+                    next_command: format!(
+                        "cat {}",
+                        main.join(".fgos/runtime/head-tickets/keeper")
+                            .join(format!("{subject}.json"))
+                            .display()
+                    ),
+                    subject,
+                    reason,
+                }])
+                .map_err(queue_refusal)?;
+            Ok(answer("failed", 0))
+        }
+    }
 }
 
 /// The keeper's tending rules, in order, each independent of the others: sleep idle heads, release rotations, login
@@ -7640,6 +7822,32 @@ fn pane_of(session: &fgos_identity::directory::Listed) -> Result<String, Categor
     })
 }
 
+/// Whether Identity names this session's pane only by pane id, so no allocation record exists for it:
+/// a pane a person opened.
+fn hand_opened(session: &fgos_identity::directory::Listed) -> bool {
+    session
+        .ids
+        .as_ref()
+        .and_then(|ids| ids.terminal.as_ref())
+        .is_some_and(|terminal| terminal.key.is_none())
+}
+
+/// `core` able to reach a hand-opened session's pane, on proof from the OS that the CLI process
+/// (`pid`, `start_time`) runs there. Without both, the pane stays unknown to it.
+pub(crate) fn proving_pane<'a>(
+    core: fgos_terminal_control::core::Core<'a>,
+    session: &fgos_identity::directory::Listed,
+    pid: Option<u32>,
+    start_time: Option<&str>,
+) -> fgos_terminal_control::core::Core<'a> {
+    match (session.terminal_key(), pid, start_time) {
+        (Some(pane), Some(pid), Some(start)) if hand_opened(session) => {
+            core.with_owned_pane(&pane, pid, start)
+        }
+        _ => core,
+    }
+}
+
 fn terminal_refusal(refusal: fgos_terminal_control::port::Refusal) -> CategorisedRefusal {
     refused("terminal-refused", refusal)
 }
@@ -7747,11 +7955,32 @@ fn type_into_session(
         kind: "session".to_owned(),
         id: session.id.clone(),
     };
+    // A pane a person opened takes text only on the OS's proof that the session's CLI runs in it.
+    let cli_process = session
+        .ids
+        .as_ref()
+        .and_then(|ids| ids.cli_session.as_ref());
+    let core = proving_pane(
+        backend.core(),
+        &session,
+        cli_process.and_then(|process| process.pid),
+        cli_process.and_then(|process| process.start_time.as_deref()),
+    );
     if !submit {
-        backend
-            .core()
-            .type_text(&pane, text)
-            .map_err(terminal_refusal)?;
+        if hand_opened(&session) {
+            use fgos_terminal_control::port::SendOutcome;
+            match core
+                .send(&pane, Some(text), None, false)
+                .map_err(terminal_refusal)?
+            {
+                SendOutcome::Sent => {}
+                SendOutcome::ForegroundNotAgent { reason } => {
+                    return Err(refused("foreground-not-agent", reason));
+                }
+            }
+        } else {
+            core.type_text(&pane, text).map_err(terminal_refusal)?;
+        }
         record_coordination(root, payload_root, "type", subject, "held");
         return Ok(json!({"session": session.handle, "held": true}));
     }
@@ -7759,7 +7988,6 @@ fn type_into_session(
     let cli = fgos_mailbox_core::Cli::new(&session.cli)
         .ok()
         .filter(|cli| !cli.as_str().is_empty());
-    let core = backend.core();
     // The process to version is the one in the pane this verb types into, not the identity record's:
     // a confined head's record carries no CLI pid.
     #[cfg(unix)]
@@ -8767,6 +8995,10 @@ pub fn answer(
             }
             text.push_str(&steps_text(report.duration_ms, &report.steps));
             Ok(done(keep_json(&report), text))
+        }
+        Verb::Release => {
+            let (data, text) = run_release(root)?;
+            Ok(done(data, text))
         }
         Verb::Wake => {
             let outcome = run_wake(root, payload_root, "manual", "")?;

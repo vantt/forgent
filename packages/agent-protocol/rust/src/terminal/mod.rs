@@ -705,7 +705,7 @@ impl Terminal {
             // it, or when it keeps working for longer than a paste takes to be ingested.
             if seen.visible_working || state == "working" {
                 let screen = io.screen().unwrap_or_default();
-                if !draft_still_in_composer(message, &seen.prompt_text, &screen) {
+                if !self.held_while_working(message, &seen.prompt_text, &screen) {
                     return TerminalOutcome::Delivered;
                 }
                 let since = *working_since.get_or_insert(io.now_ms());
@@ -755,6 +755,16 @@ impl Terminal {
             io.pause(POLL_MS);
         }
         TerminalOutcome::DeliveryUnknown
+    }
+
+    /// Whether a working agent's composer still holds `message`. A composer the profile can read off
+    /// the screen settles it: while the agent works, the detector's `prompt_text` is whatever region
+    /// its rule matched, which can be the conversation with the submitted line echoed in it.
+    fn held_while_working(&self, message: &str, prompt_text: &str, screen: &str) -> bool {
+        match (self.profile.composer_text)(screen) {
+            Some(composer) => draft_still_in_composer(message, &composer, &composer),
+            None => draft_still_in_composer(message, prompt_text, screen),
+        }
     }
 
     /// One look while the agent works: a complete result file wins over

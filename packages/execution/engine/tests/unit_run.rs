@@ -21,8 +21,9 @@ use fgos_execution_engine::unit_run::peer::*;
 use fgos_execution_engine::unit_run::run_unit_contract::{ErrorTag, RunUnitError};
 use fgos_execution_engine::unit_run::sync::*;
 use fgos_execution_engine::unit_run::verify::{
-    answer_of_verify, classify, outcome_of_verify, run_verify, Ran, Verdict, Verified,
+    answer_of_verify, classify, outcome_of_verify, run_verify, with_report, Ran, Verdict, Verified,
 };
+use fgos_host_runtime::verify_contract::read_report;
 use serde_json::{json, Value};
 
 fn load(dir: &str, name: &str) -> Value {
@@ -105,6 +106,7 @@ fn verified_of(json: &Value) -> Verified {
         tail: json["tail"].as_str().unwrap().into(),
         duration_ms: 1,
         output_digest: json["outputDigest"].as_str().unwrap().into(),
+        tests_run: None,
     }
 }
 
@@ -133,7 +135,7 @@ fn verify_answers_match_what_node_made() {
 #[test]
 fn a_verify_run_proves_a_verdict_only_when_the_check_ran_to_an_end() {
     let dir = std::env::temp_dir();
-    let pass = run_verify("exit 0", &dir, Duration::from_secs(20));
+    let pass = run_verify("exit 0", &[], &dir, Duration::from_secs(20));
     assert_eq!(pass.verdict, Verdict::Pass);
     assert!(pass.output_digest.starts_with("sha256:"));
     let findings = run_verify(
@@ -142,6 +144,7 @@ fn a_verify_run_proves_a_verdict_only_when_the_check_ran_to_an_end() {
         } else {
             "echo found; exit 3"
         },
+        &[],
         &dir,
         Duration::from_secs(20),
     );
@@ -156,12 +159,55 @@ fn a_verify_run_proves_a_verdict_only_when_the_check_ran_to_an_end() {
         } else {
             "sleep 30"
         },
+        &[],
         &dir,
         Duration::from_millis(200),
     );
     assert_eq!(timeout.verdict, Verdict::Infrastructure("timeout"));
     assert_eq!(timeout.how, "timed out after 200ms");
     assert_eq!(outcome_of_verify(&timeout), "execution-failure");
+}
+
+#[test]
+fn a_verify_command_reports_its_test_count_and_zero_tests_is_never_green() {
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-verify-report-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let report = dir.join("report");
+    let contract = [(
+        "FGOS_VERIFY_REPORT".to_owned(),
+        report.to_string_lossy().into_owned(),
+    )];
+    let ran = |counts: &[&str]| {
+        let _ = std::fs::remove_file(&report);
+        let write: Vec<String> = counts
+            .iter()
+            .map(|line| {
+                if cfg!(windows) {
+                    format!("echo {line}>>\"%FGOS_VERIFY_REPORT%\"")
+                } else {
+                    format!("echo '{line}' >>\"$FGOS_VERIFY_REPORT\"")
+                }
+            })
+            .collect();
+        let command = if write.is_empty() {
+            "exit 0".to_owned()
+        } else {
+            write.join("&& ")
+        };
+        let verified = run_verify(&command, &contract, &dir, Duration::from_secs(20));
+        with_report(verified, read_report(&report))
+    };
+
+    let green = ran(&[r#"{"testsRun":0}"#, r#"{"testsRun":3}"#]);
+    assert_eq!((green.verdict, green.tests_run), (Verdict::Pass, Some(3)));
+    let silent = ran(&[]);
+    assert_eq!((silent.verdict, silent.tests_run), (Verdict::Pass, None));
+    let empty = ran(&[r#"{"testsRun":0}"#]);
+    assert_eq!(empty.verdict, Verdict::Findings);
+    assert_eq!(empty.how, "exited 0 but 0 tests ran, which proves nothing");
+    assert_eq!(ran(&["three tests"]).verdict, Verdict::Findings);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -176,6 +222,7 @@ fn a_verify_command_never_sees_the_parent_tickets_progress_path_and_keeps_the_re
         } else {
             "echo \"progress=[$FGOS_HEAD_TICKET_PROGRESS] other=[$FGOS_VERIFY_KEEPS_THIS]\""
         },
+        &[],
         &std::env::temp_dir(),
         Duration::from_secs(20),
     );
@@ -1989,6 +2036,7 @@ mod run_loop {
                 tail: String::new(),
                 duration_ms: 1,
                 output_digest: "sha256:00".into(),
+                tests_run: None,
             }
         }
         fn publish_unit_summary(&self, _: &Path) -> Result<(), String> {
@@ -2580,6 +2628,7 @@ mod run_loop {
         options["activityUnit"] = json!({
             "persona": "maker",
             "checkerPersona": "pinned-critic",
+            "seatPersonas": { "reviewer": "named-seat" },
             "instructions": { "domain": "coding", "taskSpec": "make-it", "skills": ["making"] },
             "checkerInstructions": { "domain": "coding", "taskSpec": "absent-defaulted", "taskSpecDefaulted": true, "skills": ["judging"] },
         });
@@ -2607,10 +2656,11 @@ mod run_loop {
         let seen = seen.lock().unwrap().clone();
         assert!(seen.iter().any(|(seat, _)| seat == "reviewer"), "{seen:?}");
         for (seat, persona) in &seen {
-            let expected = if seat == "producer" {
-                "maker"
-            } else {
-                "pinned-critic"
+            let expected = match seat.as_str() {
+                "producer" => "maker",
+                // A seat the guide names keeps its own over the checker side's.
+                "reviewer" => "named-seat",
+                _ => "pinned-critic",
             };
             assert_eq!(persona, expected, "{seat}: {seen:?}");
         }
@@ -2762,6 +2812,30 @@ mod run_loop {
             objective.contains("a.mjs is not there") && objective.contains("write b.mjs instead")
         );
         assert!(settles()[1].get("wrongBrief").is_none());
+    }
+
+    #[test]
+    fn a_resume_refuses_an_answer_when_no_wrong_brief_was_claimed() {
+        let repo = Repo::new();
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    passed(&[])
+                } else {
+                    producer_writes_only_b(seat)
+                }
+            }),
+        );
+        let mut options = case_options(&host);
+        let first = run_unit(&options, &host).unwrap();
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = first["unitRunId"].clone();
+        options["briefAnswer"] = json!("an answer to nothing");
+        let refused = run_unit(&options, &host).unwrap_err();
+        assert_eq!(refused.error_class, "no-wrong-brief");
     }
 
     fn case_options(host: &Host<'_, Port>) -> Value {

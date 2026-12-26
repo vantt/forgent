@@ -47,9 +47,9 @@ milestones:
   - { id: decisions-locked, subject: the settled discussion, evidence: the discussion settled on the owner's Approve at stage approve-end-state, acceptedBy: owner }
 activities:
   - { id: shape-discussion, operation: shape/shape-discussion, entry: [request-received], produces: [decisions-locked], effects: none, proof: none, unit: { pattern: solo } }
-  - { id: investigate-cause, operation: shape/investigate-cause, entry: [request-received], produces: [cause-proven], effects: none, proof: none, unit: { pattern: solo } }
+  - { id: investigate-cause, operation: shape/investigate-cause, entry: [request-received], produces: [cause-proven], effects: none, proof: none, unit: { pattern: solo, persona: investigator } }
   - { id: answer-question, operation: shape/answer-question, entry: [request-received], produces: [], effects: none, proof: none }
-  - { id: resolve-question, operation: shape/resolve-question, entry: [request-received], produces: [], effects: none, proof: none }
+  - { id: resolve-question, operation: shape/resolve-question, entry: [request-received], produces: [], effects: none, proof: none, unit: { persona: researcher } }
 decisions:
   - at: request-received
     should: shape-discussion

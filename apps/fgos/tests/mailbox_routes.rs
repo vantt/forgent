@@ -1228,7 +1228,13 @@ fn a_send_with_wake_to_a_codex_head_with_no_pane_at_an_untested_version_says_it_
         text.contains("queued: it sees it at its next tool call."),
         "{text}"
     );
-    assert!(text.contains("It could not be nudged (no-pane)"), "{text}");
+    // The typed channel, the only one left at an untested version, exists on Linux alone.
+    let refusal = if cfg!(target_os = "linux") {
+        "It could not be nudged (no-pane)"
+    } else {
+        "It could not be nudged (version-not-tested)"
+    };
+    assert!(text.contains(refusal), "{text}");
     assert!(!text.contains("or when its turn ends."), "{text}");
 }
 
@@ -3100,7 +3106,6 @@ fn append_mail_at(cross: &Cross, id: &str, mail: &Mail<'_>, sent_at: &str) {
 
 /// [`append_mail_at`] signed with the key under `signer` instead of alpha's own.
 fn append_mail_signed_by(cross: &Cross, id: &str, mail: &Mail<'_>, sent_at: &str, signer: &Path) {
-    let alpha_machine = fgos_identity::machine::read(&cross.alpha_root).unwrap();
     let from = identity_of(&cross.alpha_root, "CLAUDE_CODE_SESSION_ID", WRITER).id;
     let payload = signed_mail(cross, id, &from, mail, sent_at, signer);
     append_payload(cross, payload);
@@ -3996,7 +4001,12 @@ impl MailHost {
             atomic::{AtomicBool, Ordering},
             Arc,
         };
-        let socket = scene.root.join(format!("{writer}.sock"));
+        // Under /tmp: the scene's own directory is too long for a socket path on macOS.
+        static SOCKETS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let socket = fgos_process::test_support::short_temp_dir().join(format!(
+            "mail-{}.sock",
+            SOCKETS.fetch_add(1, Ordering::Relaxed)
+        ));
         let envelope = serde_json::json!({
             "cwd": scene.main(), "hostBin": fgos_bin(), "identity": {"writerId": writer},
             "session": {"role": role, "persona": persona, "requestSocketPath": socket},

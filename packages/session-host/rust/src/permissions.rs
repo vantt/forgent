@@ -86,6 +86,44 @@ pub struct Cage {
     pub mailbox: bool,
     pub peers: bool,
     pub transcripts: Option<String>,
+    /// The linked worktree the persona's row declares for its bound task.
+    pub worktree: Option<CageWorktree>,
+    /// The seat's shared build target is bound writable.
+    pub build_target: bool,
+}
+
+/// A persona's declared worktree: `<project>-worktrees/<dir>` on `branch`, both templates over the bound task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CageWorktree {
+    pub dir: String,
+    pub branch: String,
+    /// The head runs inside it and its `writes` are relative to it. Without it the head stays in the project and the
+    /// whole worktree is writable.
+    pub session: bool,
+}
+
+impl CageWorktree {
+    /// The directory name and branch for the task whose directory is `task_dir`: `{dir}` is that name, `{slug}` the
+    /// name without its leading `YYMMDD-HHMM-`.
+    pub fn for_task(&self, task_dir: &str) -> (String, String) {
+        let b = task_dir.as_bytes();
+        let dated = b.len() > 12
+            && b[..6].iter().all(u8::is_ascii_digit)
+            && b[6] == b'-'
+            && b[7..11].iter().all(u8::is_ascii_digit)
+            && b[11] == b'-';
+        let slug = if dated { &task_dir[12..] } else { task_dir };
+        let fill = |t: &str| t.replace("{dir}", task_dir).replace("{slug}", slug);
+        (fill(&self.dir), fill(&self.branch))
+    }
+}
+
+fn worktree_of(value: &Value) -> Option<CageWorktree> {
+    Some(CageWorktree {
+        dir: value["dir"].as_str()?.to_owned(),
+        branch: value["branch"].as_str()?.to_owned(),
+        session: value["session"].as_bool().unwrap_or(false),
+    })
 }
 
 /// The answer for one argv.
@@ -354,6 +392,8 @@ fn table() -> &'static Table {
                 mailbox: false,
                 peers: false,
                 transcripts: None,
+                worktree: None,
+                build_target: false,
             };
             for level in chain.iter().rev() {
                 let row = &raw[*level];
@@ -368,6 +408,8 @@ fn table() -> &'static Table {
                     mailbox: row["mailbox"].as_bool().unwrap_or(false),
                     peers: row["peers"].as_bool().unwrap_or(false),
                     transcripts: (row["transcripts"].as_bool() == Some(true)).then(|| name.clone()),
+                    worktree: worktree_of(&row["worktree"]),
+                    build_target: row["buildTarget"].as_bool().unwrap_or(false),
                 };
             }
             personas.insert(name.clone(), Persona { cage, rules });
@@ -458,6 +500,8 @@ pub fn head_cage(persona: &str, plan_dir: Option<&str>) -> Result<Cage, CageRefu
             mailbox: false,
             peers: false,
             transcripts: None,
+            worktree: None,
+            build_target: false,
         });
     };
     if persona != "lead" {

@@ -6,6 +6,7 @@ area: event-store
 workType: task
 source:
   - discussion:ds-wp7ibx6xtx
+  - discussion:ds-oeexio66vo
 created: 2026-12-22
 createdBy: shaper:fgos-yt2s@fg-server
 ---

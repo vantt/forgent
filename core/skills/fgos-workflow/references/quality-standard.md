@@ -1,6 +1,7 @@
 # Quality standard of a workflow file
 
-Open for [`fgos-workflow`](../SKILL.md) when writing, changing or judging a workflow file. The loader proves the shape
+Open for [`fgos-workflow`](../SKILL.md) when writing, changing or judging a workflow file; authoring one starts
+from [`fgos-authoring`](../../fgos-authoring/SKILL.md). The loader proves the shape
 ([`definition-syntax.md`](definition-syntax.md)); this is what it cannot prove.
 
 ## What a good file does

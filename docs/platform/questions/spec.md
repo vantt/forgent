@@ -239,10 +239,12 @@ bounded per-machine view reader. That fallback may deliver a stale notice; an un
   answer in the real tool result (`toolUseResult.answers`, question text to the selected label) whose question text
   carries a `[q-<id>]` marker becomes the answer of that question through the use case `answer_from_tool_result`, with
   `via` `hook:claude`. It takes only an open question the payload's own session asked (`not-asker` otherwise) and only
-  one of its options (`question-unclear` otherwise); the payload's `session_id` must equal the hook process's writer id.
-  A subagent's event, another session's payload, another tool, free text or an unknown shape write nothing. A head
-  confined from the stream gets a quiet no-op; the owner answers on the dashboard or a terminal. One context line per
-  recorded answer. `fgos gate ask` prints the marker and the labels to copy.
+  one of its options, labels compared exactly (`question-unclear` otherwise). The payload's `session_id` must be the
+  hook process's Identity caller, in its bare or its `<machine>/<id>` form; a head is the CLI session Identity bound
+  it to, not its attempt id. One context line per marked answer: recorded, or `NOT recorded (<code>)` with what to do
+  (a subagent's event, another session's payload, a refusal, a stream this process cannot write such as a confined
+  head's, or `record-unconfirmed` after 8 s, under the hook's 10 s timeout). A result with no marker or another tool
+  writes and prints nothing. `fgos gate ask` prints the marker and the labels to copy.
 - "This session" means the session id or the same `head:` role. The session writes the answer (or applied default) back to the origin, then
   runs `ack`. Doctor rows `*-hook-wired` judge the wiring.
 

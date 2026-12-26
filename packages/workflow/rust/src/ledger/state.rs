@@ -297,6 +297,7 @@ impl Fold {
         let mut leaves = false;
         let mut parks = false;
         if let Some(step) = self.step(p) {
+            let wrong_brief = step.get("parkMode").is_some_and(|m| !m.is_null());
             let mode = step
                 .get("parkMode")
                 .filter(|m| !m.is_null())
@@ -312,7 +313,10 @@ impl Fold {
             } else {
                 // An input gate, or a consent gate explicitly approved: it leaves the active questions.
                 step.insert("status".into(), json!("answered"));
-                step.insert("approved".into(), json!(approved));
+                // The answer to a wrong brief leaves the approval of the step's own gate as it is.
+                if !wrong_brief {
+                    step.insert("approved".into(), json!(approved));
+                }
                 leaves = true;
             }
         }

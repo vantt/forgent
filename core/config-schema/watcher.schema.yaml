@@ -51,12 +51,22 @@ properties:
     minimum: 60
     x-fgos-scope: both
   conversationPersonas:
-    description: Personas that talk with a person and so may sit idle in their pane up to conversationSleepMaxSec.
+    description: 'Personas that talk with a person: they may sit idle in their pane up to conversationSleepMaxSec, and a talk that is not recorded holds their rotation.'
     type: array
     uniqueItems: true
     items:
       type: string
       minLength: 1
+    x-fgos-scope: both
+  conversationQuietSec:
+    description: Seconds after a person's last message during which a conversation head whose talk is not recorded is not rotated or slept. In seconds.
+    type: integer
+    minimum: 1
+    x-fgos-scope: both
+  conversationHoldMaxSec:
+    description: The longest an open talk or an unanswered owner question defers a release rotation or sleep, after which the head is asked to record and rotated. In seconds.
+    type: integer
+    minimum: 1
     x-fgos-scope: both
   definitions:
     description: Files or directories of detection definitions, release- or repo-relative, each passed as one definition path; a project may add its own.

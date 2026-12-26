@@ -27,7 +27,7 @@ milestones:
   - { id: plan-done, subject: the done plan, evidence: plan status done on main, acceptedBy: runner }
   - { id: learning-recorded, subject: the knowledge claims, evidence: compound-learn report, acceptedBy: runner }
 activities:
-  - { id: compound-learn, operation: retrospective/compound-learn, entry: [plan-done], produces: [learning-recorded], effects: writes, proof: none, unit: { pattern: solo } }
+  - { id: compound-learn, operation: retrospective/compound-learn, entry: [plan-done], produces: [learning-recorded], effects: writes, proof: none, unit: { pattern: solo, persona: docs-manager } }
 decisions:
   - at: plan-done
     should: compound-learn

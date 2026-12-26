@@ -12,40 +12,41 @@ or `fgos-coding-validating` based on where that item's `stage` puts it.
 
 The land door runs no command: it checks only that the branch merges cleanly onto the target and that the target did
 not change, since the branch's base, a path the branch also changed. Everything that proves the change is this step,
-and it is mandatory. A plan runs it on its plan branch (`<plan slug>/plan`, in the plan-branch worktree) before each
+and it is mandatory. It has one command, `fgos coding verify`; no other check run is required before a land, and
+`fgos release check` is not a step of a branch or plan (D-ADR0104). A plan runs it on its plan branch (`<plan slug>/plan`, in the plan-branch worktree) before each
 land point, `fgos land <plan slug>/plan`; a single branch outside a plan runs it in its own worktree before
 `fgos land <branch>`. Every command is read from `.fgos/config.yaml` at the time you run it, never copied from here.
 
 Around it, on a plan branch:
-- Phase verification: a parallel phase runs `fgos coding test run --base <plan slug>/plan` in its own
-  worktree before the lead merges it into the plan branch; a sequential phase runs it on the plan branch against the
-  commit before its own.
+- Phase verification: every phase works on its own phase branch and runs `fgos coding test run --base <plan slug>/plan`
+  in its worktree after syncing the plan branch into it, before the lead syncs it back into the plan branch.
 - Integration verification after each wave: the combined-tree gate of `core/skills/_shared/plan-contract.md` section 4
   on the plan branch.
-- Refresh against the target: rebase the plan branch between waves and once before a land point, when no parallel
-  phase worktree of the plan is live. When a refresh is forced while one is live, merge the target into the plan
-  branch instead, so the plan branch's pushed history is not rewritten under the phase branches forked from it. A
-  rebased plan branch is published with `fgos plan-branch-push` (a lease on the tip you last saw, own branch only).
+- Branches come together by merge, never by rebase: a lead syncs with `fgos run --sync <ref>`
+  (`fgos-coding-delivering`, "Bringing branches together"); a session with no case runs `git merge <ref>`.
 
-1. Rebase the branch onto the target (`git rebase origin/<target>`), within the timing above. Prefer rebase over
-   merging the target: a merge moves the merge base, so the land's overlap check then sees only what the target did
-   after that merge. On a conflict in a file that `verify.regenerate.run` writes whole, take the target's copy and
-   regenerate. Merge by hand any conflict in hand-written content, including every source file the command only
-   formats, Rust included, and prose outside a generated block.
+1. Merge the target into the branch (`origin/<target>`). A merge moves the merge base, so the land's overlap check then
+   sees only what the target did afterwards: step 3 on the merged tree is what proves the two together. On a conflict in
+   a file that `verify.regenerate.run` writes whole, take either side and regenerate. Merge by hand any conflict in
+   hand-written content, including every source file the command only formats, Rust included, and prose outside a
+   generated block.
 2. Run `verify.regenerate.run` and commit what it changed. The confined write seat runs it itself when
    `runner.confinement.regenerateChain` is on (the standard default), else the unit that implements the phase runs
    it; a lead never hand-edits a generated file.
-3. Verify: `fgos coding verify --base <target>` on the committed tree. It runs the project's `verify.checks` in
-   order (in this repository: the plan contract of every plan the branch changed, the authority diff, the format
-   check, citation drift and the affected tests through `fgos coding test run`), stops at the first that fails, and
-   writes evidence for the tree under the main checkout's `.fgos/runtime/coding/verify/`. A dirty tree is refused;
-   commit first. A confined lead adds `--worktree <path>`: its supervisor runs the verb outside the cage and answers
-   with a ticket, read with `fgos request result`.
-4. Closing gate: `fgos release check --worktree <path>`.
-5. Any rebase or merge of the target after step 3 means steps 2 to 4 again.
+3. Verify: `fgos coding verify --base <target>` on the committed tree. It runs the checks of one moment, `land`
+   unless the caller names another with `--moment <name>` (`verify.moments.<name>`, ordered groups of check names):
+   every check of a group runs and its reds are reported together. A red check runs again in a clean checkout of the
+   merge base, only red ones: red there too with the same failing tests is trunk red and does not fail the branch
+   (name it in the report and give it an owner); a new red fails, as does a red that names no failing test, since it
+   cannot be compared. A group with a red that counts leaves the later ones not started. Which checks a moment runs is
+   the project's configuration; never copy the list here or into a skill or plan. It writes evidence for the tree under
+   the main checkout's `.fgos/runtime/coding/verify/`. A dirty tree is refused; commit first. A confined lead adds
+   `--worktree <path>`: its supervisor runs the verb outside the cage and answers with a ticket, read with
+   `fgos request result`.
+4. Any merge of the target after step 3 means steps 2 and 3 again.
 
 Then `fgos land <branch>`; the host passes the `verify.regenerate.files` globs to the land as derived paths, so no
-flag is needed. A land refused `land-base-overlap`: rebase onto the named target, run steps 2 to 4, land again; after
+flag is needed. A land refused `land-base-overlap`: merge the named target, run steps 2 and 3, land again; after
 two such refusals on one branch raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason
-"land-base-overlap twice: <paths>"`. A land refused `land-conflict-aborted` on a generated file: take the target's
-copy, regenerate, commit, land again.
+"land-base-overlap twice: <paths>"`. A land refused `land-conflict-aborted` on a generated file: merge the target,
+regenerate, commit, land again.

@@ -18,6 +18,40 @@ const CLI_LOGIN_HOMES: [(&str, Option<&str>, &str); 5] = [
     ("agy", None, ".gemini"),
 ];
 
+/// Directories under the user's home that hold one login store per account, hidden whole: a store kept there that no
+/// config names any more is still a login.
+const ACCOUNT_STORE_PARENTS: [&str; 3] = [".pi/accounts", ".omp/profiles", ".agy-homes"];
+
+/// Name prefixes of per-account login homes directly under the user's home, listed by the config or not.
+const ACCOUNT_STORE_PREFIXES: [&str; 2] = [".codex-", ".claude-"];
+
+/// The directories of this machine that `ACCOUNT_STORE_PARENTS` and `ACCOUNT_STORE_PREFIXES` name. One that does
+/// not exist, or is not a directory, is not a store.
+fn account_store_dirs(home_dir: &str) -> Vec<String> {
+    let home = Path::new(home_dir);
+    let named = std::fs::read_dir(home)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            ACCOUNT_STORE_PREFIXES
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+        })
+        .map(|entry| entry.path());
+    let mut dirs: Vec<String> = ACCOUNT_STORE_PARENTS
+        .iter()
+        .map(|parent| home.join(parent))
+        .chain(named)
+        .filter(|path| path.is_dir())
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    dirs.sort();
+    dirs
+}
+
 /// The real path of a directory (a link to it is the same directory), else its absolute lexical form.
 fn real(value: &str) -> String {
     crate::real_path(Path::new(value))
@@ -106,7 +140,7 @@ pub fn default_login_home_stores(
 }
 
 /// Every login directory this machine names: each store of the account inventory expanded as the lease expands it,
-/// each agent CLI's default login home and the value of its home variable in `env`, and each executor's
+/// the per-account store directories found under the home (`account_store_dirs`), each agent CLI's default login home and the value of its home variable in `env`, and each executor's
 /// `credentialStore.homeEnv` value. `in_place_cli` is the CLI of a launch that reads its own login in place: its
 /// homes stay visible to that launch alone. A value that does not expand stays as written, for the confinement
 /// resolver to refuse by name. `runner` is the machine's (or project's) `runner` section, read by the caller.
@@ -147,6 +181,13 @@ pub fn machine_login_stores(
         add(&Path::new(home_dir).join(dir).to_string_lossy());
         if let Some(value) = name.and_then(env) {
             add(&value);
+        }
+    }
+    for dir in account_store_dirs(home_dir) {
+        // A parent of the in-place CLI's own home stays visible to that launch.
+        let holds_own = own.iter().any(|o| Path::new(o).starts_with(real(&dir)));
+        if !holds_own {
+            add(&dir);
         }
     }
     for executor in plain_values(runner.get("executors")) {

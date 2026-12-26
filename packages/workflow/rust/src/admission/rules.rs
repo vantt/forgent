@@ -742,7 +742,6 @@ pub fn admit_proposal(
     };
     let mut violations = guard_entry(&ctx);
     violations.extend(guard_wrong_brief(&ctx));
-    violations.extend(guard_wrong_brief(&ctx));
     violations.extend(guard_must_rows(&ctx));
     violations.extend(guard_write_scope(&ctx)?);
     violations.extend(guard_binding(&ctx));

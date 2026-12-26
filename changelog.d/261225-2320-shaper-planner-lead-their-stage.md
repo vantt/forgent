@@ -1,0 +1,1 @@
+- Changed: the shaper and the planner load the general lead skill; a shaper may re-judge a topic's domain during the discussion, loads both when it touches two, and each decision then names its domain.

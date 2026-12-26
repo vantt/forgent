@@ -245,13 +245,18 @@ fn a_wake_taken_from_another_machine_is_nudged_through_the_same_gates_as_a_send_
     );
     assert!(stub.0.borrow().is_empty());
 
-    // A version no contract lists, or one that cannot be read, is never pushed to: only typed.
+    // A version no contract lists, or one that cannot be read, is never pushed to: only typed, and the typed
+    // channel exists on Linux alone.
     let untested = versions(program(
         &scratch("remote-untested"),
         "echo 'codex-cli 9.9.9'",
     ));
     let missing = versions(dir.join("no-such-codex"));
-    for source in [&untested, &missing] {
+    let linux = cfg!(target_os = "linux");
+    for (source, refusal) in [
+        (&untested, "version-not-tested"),
+        (&missing, "version-unreadable"),
+    ] {
         assert_eq!(
             fgos_mailbox::verbs::nudge_remote_with(
                 &remote_wake(true, true, false),
@@ -259,14 +264,25 @@ fn a_wake_taken_from_another_machine_is_nudged_through_the_same_gates_as_a_send_
                 &stub,
                 crate::common::tested_here()
             ),
-            Some(NudgeReport::Typed)
+            Some(if linux {
+                NudgeReport::Typed
+            } else {
+                NudgeReport::Refused(refusal.into())
+            })
         );
     }
-    assert!(stub
+    let asked: Vec<_> = stub
         .0
         .borrow()
         .iter()
-        .all(|(channel, _)| *channel == NudgeChannel::Typed));
+        .map(|(channel, _)| *channel)
+        .collect();
+    let expected = if linux {
+        vec![NudgeChannel::Typed; 2]
+    } else {
+        Vec::new()
+    };
+    assert_eq!(asked, expected);
 }
 
 /// A Claude Code stand-in: a shell holding the given command-line words and a
