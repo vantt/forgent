@@ -743,3 +743,21 @@ fn a_frame_without_a_clone_is_still_read_and_the_largest_events_item_fits_one() 
     };
     assert!(serde_json::to_vec(&frame).unwrap().len() <= 65_536);
 }
+
+#[test]
+fn events_of_a_project_the_peer_does_not_have_are_never_sent_to_it() {
+    let mut bus = bus(&[("/a", "a"), ("/b", "b")]);
+    bus.set_world(
+        vec![project("/a", "a"), project("/b", "b")],
+        vec![peer("b", &["a"])],
+    );
+    bus.hello("b", listed(&["events"]), 0);
+    let unshared = bus.offer(Path::new("/b"), event("of-b", false, 0), 0);
+    assert!(sent_items(&unshared).is_empty());
+    assert!(
+        sent_items(&bus.tick(1_000)).is_empty(),
+        "nor held for later"
+    );
+    let shared = bus.offer(Path::new("/a"), event("of-a", false, 1_000), 1_000);
+    assert_eq!(sent_items(&shared), ["of-a"]);
+}
