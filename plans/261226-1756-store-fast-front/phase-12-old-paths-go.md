@@ -14,11 +14,10 @@ The phase's footprint in `plan.md`.
    name the Rust test that owns each behaviour.
 2. Delete open segments, rotation, checkpoints and the moved git code. Keep a reader of the old files inside the conversion
    only. For each deleted test name its successor or the behaviour that is gone; settle the six flaky-test rows this way.
-3. Declare every ledger and fold phases 13 to 15 use in `packages/store/contracts/ledgers.v1.json`, and add the empty modules
-   phases 16 to 21 fill, so that none of them edits a shared `lib.rs` or this contract. New ledgers are declared, unused, and so
-   is the event type of a lost-writer declaration.
+3. Delete `consumers.v1.json` and the embedding in `build.rs` (L1); `apps/fgos` hands in the owners' files. Add the empty modules
+   phases 16 to 21 fill, so that none of them edits a shared `lib.rs`, and the store's own event type for a lost writer.
 4. Add the architecture checks of criteria 9 and 15: no assembly, no store lock and no SQL on the store's data
-   elsewhere. SQLite code for other data stays (`packages/execution/engine/src/credentials/sqlite.rs`, the vendored pkm).
+   elsewhere, and no component name in `packages/store` (tests aside). SQLite code for other data stays (`packages/execution/engine/src/credentials/sqlite.rs`, the vendored pkm).
 5. Convert a full scratch clone of this repository with its events, run the normal verbs against it, go back, run the
    previous release on it.
 

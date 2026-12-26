@@ -17,8 +17,8 @@ Capability: `code:implement`. Decisions: X1, criterion 6, D2 (claims stay on ori
    choosing ranks. No caller may hold two ref locks at once.
 2. Add the registry rows `claim-ref`, `presence-ref`, `mail-body-ref`, all at rank 59: above `event-seal` (58), below `state`
    (60). The lock component refuses an equal rank, so 59 allows `event-seal` and then one of them, and never two of them.
-3. Let the publication port take the lock named by the class of the ref (`refs/fgos/claims/`, `/presence/`,
-   `/mail-bodies/`, `/events/`) and refuse any other pairing. The recovery log binds an operation to that lock name.
+3. Replace the ref names inside `packages/git` by a table of ref families (prefix, lock, fetch mapping) that each owner
+   declares and the host hands in (G1). The port takes the lock its family names and refuses any other pairing. The recovery log binds an operation to that lock name.
 4. The recovery log binds each operation to the lock's name and path, and admission checks every kept chain of the ref, also
    finished ones (`publication.rs`, `admit_pending`). So accept the old binding for the three classes: look for an
    old chain before taking the new lock, since 58 cannot follow 59; finish an unfinished chain while holding `event-seal` and
@@ -27,6 +27,8 @@ Capability: `code:implement`. Decisions: X1, criterion 6, D2 (claims stay on ori
    worktree, which shares this log, from blocking the active release. Test with a finished and an unfinished chain written by the old code.
    Add the way back as a function of `packages/git` that finishes and compacts the chains of all three classes under the new
    locks; `revert-conversion` calls it (phase 24), and `fgos internal git drain-ref-chains` runs it alone.
+   If `refs/fgos/allocator/seat` exists by then (plan `261226-1826-allocator-ledger-and-board`), it is a family of its own; if
+   not, adding it later is one row. Claim code may already be in `apps/fgos/src/wiring/origin_ref.rs`.
 5. Move the outside users, delete their use of `SEAL_NAME`, and hold the new lock only around local ref work, never across a
    fetch or push.
 6. During an upgrade an old process still guards a claim ref with `event-seal`. The compare-and-swap on the ref and origin's

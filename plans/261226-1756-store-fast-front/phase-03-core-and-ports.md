@@ -4,6 +4,7 @@ Capability: `code:implement`. Decisions: D4, §6.1, §6.7, X2, X4. This phase fi
 
 ## Inputs
 - Discussion §6.1, §6.2, §6.7, §6.10; `packages/store/rust/store/src/{envelope,order,registry,promote,layout}.rs` after phase 2.
+- `reports/boundary-map.md`: the four questions for each line, and rows X2, X4, L1, L3.
 - Precedent for a pure core with ports: `packages/mailbox/rust/core`, `packages/message-bus/rust/service/src/decide.rs`.
 
 ## Files
@@ -11,7 +12,7 @@ Capability: `code:implement`. Decisions: D4, §6.1, §6.7, X2, X4. This phase fi
 `core/config-schema/store.schema.yaml`, `Cargo.toml`, `Cargo.lock`, `test/architecture.test.mjs`.
 
 ## Steps
-1. Create the crates `core`, `sqlite`, `git` and `model` with every dependency they will need, so that later phases do not
+1. Declare the four subcomponents, the contract and the three doors of the Authority map, then create the crates `core`, `sqlite`, `git` and `model` with every dependency they will need, so that later phases do not
    touch `Cargo.toml` or `Cargo.lock`.
 2. Move envelope, canonical hash and order into `core`. Values that came from `config` and `identity` become arguments.
    Callers are not in this phase: `fgos-store` re-exports the old paths with their signatures until phase 12 removes them.
@@ -19,12 +20,14 @@ Capability: `code:implement`. Decisions: D4, §6.1, §6.7, X2, X4. This phase fi
    from a number, get by key, filter and sort by a declared field), lock within a machine, durable place (take a contiguous
    batch of one writer, say up to which number it is held, give events back from a number, report an error without blocking
    local writes), sync with other clones, clock and randomness.
-4. Write `packages/store/contracts/ledgers.v1.json`: per ledger, sync (`peers` or `machine`), durable (`git` or `none`), keep
+4. Write the form of a declaration, `packages/store/contracts/ledger-declaration.schema.v1.json`. The declaration itself stays in
+   its owner's contract file and is handed in by the program that opens the store; the store lists no user and embeds no
+   user's file (L1). A ledger nobody declared here is kept and passed on as `peers`, `git`, `forever`. Per ledger: sync (`peers` or `machine`), durable (`git` or `none`), keep
    (`forever` or days), and state shape (`ordered` or `mergeable`). Kept state is keyed by
    ledger **and fold name**, each fold with its own fields and rule version, because `project` carries several owners until
    the split is complete. Refuse at
    load: a ledger that is pruned but not `mergeable`, and one that has a durable place and is pruned.
-   Starting values are those of today: every ledger `peers`, `git`, `forever`.
+   Starting values, also for a declaration written before this form, are those of today: every ledger `peers`, `git`, `forever`.
 5. Remove the `branch` and `local` scopes and `promote` (X4: no component declares them); history that holds a promote
    event stays readable. Remove the names `work.` and `decision` from the registry rule (X2); the declaration decides.
 6. Write one test suite per port as a library function, and an in-memory adapter that passes each.

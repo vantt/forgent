@@ -185,6 +185,9 @@ sync, pace and retention on top. Decisions honoured: D1, D2, D3, D4 and the appr
 
 Layout, following `packages/mailbox/rust/{core,store}` and `packages/message-bus/rust/{link,service,program}`:
 
+Each crate is a subcomponent with one hexagon value; [reports/boundary-map.md](reports/boundary-map.md) says what each holds,
+lists 19 places where logic sits on the wrong side today, and names the phase that moves each.
+
 | Crate | Path | Holds | May depend on |
 |---|---|---|---|
 | `fgos-store-core` | `packages/store/rust/core` | envelope, order, ledger declaration, ports, sync and floor rules as pure functions | no adapter, no fgOS infra crate |
@@ -221,6 +224,19 @@ conversion has a real way back.
 | The `project` ledger has more owners than X5 counted: supervision, choice, authority, documentation and topics, old work and decision events | `packages/*/contracts/*event-streams*.json` | Kept state is keyed by ledger and fold; phase 13 splits supervision and release checks, phase 15 the rest |
 | Git's publication port accepts only a lock named `event-seal` | `packages/git/rust/src/publication.rs:96` | Phase 4 changes the port, the lock registry and both outside users together |
 
+**Neighbour: `261226-1826-allocator-ledger-and-board` (draft).** It adds one allocator per project whose ledger is events of the
+store. Neither plan blocks the other; the one that lands later merges, and these rules keep both right in either order:
+
+| Meeting point | Rule |
+|---|---|
+| Its events (`supervision.ledger-*`) go into the shared `project` ledger | They get a ledger of their own, `project:allocation`: `ordered`, on git, kept forever. They must never fall into `project:supervision`, which is pruned after 30 days: the seat's highest epoch, an open wait and an endless hold have to survive |
+| It adds a ref family on origin, `refs/fgos/allocator/seat`, and moves claim reading and writing to `origin_ref.rs` | Phase 4 gives the seat its own row in the table of ref families, with its own lock at rank 59, and edits the code where it is by then |
+| It reads and appends through `clone` and `append_after_read` | One more caller for phase 11: an open ledger and the conditional write |
+| Its core test refuses the name `fgos_event_store` | After the rename the test must refuse `fgos_store` and `fgos_store_*`, or it guards nothing |
+| Both change `supervision.rs` and the keeper | Best order: land points 1 and 2 here, then its branch merges them once; before phase 10 this lead merges whatever of it is on main |
+
+It gains from this plan: the seat's decisions reach the other machine in seconds from land point 5, instead of with the git sync.
+
 **Risk map.**
 
 | Part | Risk | What proves it |
@@ -241,15 +257,31 @@ Estimate: about 9,000 lines of source added and 7,000 removed, 6,000 lines of te
 | New thing | Model row | Note |
 |---|---|---|
 | Component renamed to `store` | event-store | survivor: the same component under the id `store`; retired: packages/event-store, docs/platform/event-store |
-| Ports, ledger declaration, sync and floor rules | event-store | crate core; replaces `scope` branch and local, and `promote.rs` |
-| SQLite adapter | event-store | crate sqlite; survivor: the SQLite file; retired: open JSONL segments, `checkpoint.rs`, both checkpoint files |
-| Git adapter and the legacy-history door | event-store | crate git; survivor: seal and publish code moved; retired: `reads_legacy` in every read |
-| Opening, conditional write, status, lost-writer declaration, conversion | event-store | crate store; survivor: this door; retired: `StoreLog` in apps/fgos/src/wiring/identity_log.rs, `event_reader.rs`, the assembly in `queue.rs` and `clone.rs` |
-| Ledger declaration file | declare: contract store-ledgers | provider store; file packages/store/contracts/ledgers.v1.json; survivor: this file; retired: packages/event-store/contracts/consumers.v1.json |
-| Locks `claim-ref`, `presence-ref`, `mail-body-ref` | holder-lock | rows of the existing lock registry; the publication port of `git` takes the lock its ref class names |
+| Core: envelope, order, ports, rules | declare: component store-core | subcomponent of `store`, because it provides the port and declaration contracts; stack=T3-event, hexagon=kernel, orchestration-ring=none, domain-scope=core |
+| SQLite adapter | declare: component store-sqlite | subcomponent of `store`, owns the only door for SQL on store data; stack=T3-event, hexagon=infra, orchestration-ring=none, domain-scope=core; survivor: the SQLite file; retired: open JSONL segments, `checkpoint.rs`, both checkpoint files |
+| Git adapter and the legacy door | declare: component store-git | subcomponent of `store`, owns the commit form of event refs; stack=T3-event, hexagon=infra, orchestration-ring=none, domain-scope=core; survivor: seal and publish code moved; retired: `reads_legacy` in every read |
+| Opening, conversion, wiring of the ports | declare: component store-open | subcomponent of `store`, owns the only door that opens a store; stack=T3-event, hexagon=entry, orchestration-ring=none, domain-scope=core; survivor: this door; retired: `StoreLog` in apps/fgos/src/wiring/identity_log.rs, `event_reader.rs`, the assembly in `queue.rs`, `clone.rs`, `KeeperHistory`, `knowledge.rs` |
+| Form of a ledger declaration | declare: contract store-ledger-declaration | provider `store-core`; file packages/store/contracts/ledger-declaration.schema.v1.json; each owner's own stream contract is an instance; survivor: those files; retired: packages/event-store/contracts/consumers.v1.json |
+| Door: open a store | declare: door open-a-store | allowed only in `apps/fgos` and the coding pack's `main.rs` |
+| Door: SQL on store data | declare: door sql-on-store-data | allowed only in `store-sqlite` |
+| Door: write an event ref | declare: door write-an-event-ref | allowed only in `store-git` |
+| Table of ref families (prefix, lock, fetch mapping) | git | declared by each owner, handed in by the host; retired: the names inside `publication.rs` and `repository_config.rs` |
+| Locks `claim-ref`, `presence-ref`, `mail-body-ref` | holder-lock | rows of the existing lock registry |
 | Channel `events`, clone id on the frame, turns by project | message-bus | a row and two fields of the existing channel contract |
 | Ledger `project:supervision` | supervision | its events leave `project` |
+| Ledger `project:allocation`, when the allocator's events exist | supervision | declared by whichever plan lands later |
 | Ledger `project:release-check` | supervision | the green-check record leaves the queue code (X6) |
+
+**Authority gate.** Held at every step, not only at the end:
+
+1. Every phase ends with `fgos coding authority check --diff store-fast-front/plan`: 0 new violations and no new `exceptions` line. A
+   phase that needs one stops and asks its lead to change the design; an exception is not a way through.
+2. Every land point runs `fgos coding authority check --all` and `fgos coding authority render --check`: no more violations than at the
+   branch point (1 on 2026-12-26: `watcher.rs` to `steps.rs`), and the rendered pages match.
+3. A row is declared before the code it owns is written, and a retired row leaves in the change that removes its last use.
+4. `mustNotOwn` of `store` names: what an event means, who holds work, whether a machine is dead, whose edit wins, when a command
+   or worker ends, any component's name.
+5. A reviewer of phases 3, 9, 10, 11 and 12 answers the four questions of the boundary map for each file it reads.
 
 ## Phases
 
@@ -336,6 +368,7 @@ only while the kept copy still matches them by count and hash.
 | Pre-approved stop: if phase 1 misses criterion 1, 15 or 16 the plan stops and asks; it never switches library by itself | q-ycmlbncnjf |
 | Pre-approved switch after `done`, by the supervisor and with no new question: git every 30 minutes once `p-67622caw26` is closed; one ledger at a time off git, with its 30-day retention in the same change, once every machine active in the last 30 days runs the new release and the link was up for 48 hours. Until then both stay as today | q-ycmlbncnjf |
 | Criterion 15 "no SQL outside the SQLite adapter" is read as SQL on the store's data; the code that reads another tool's SQLite login file stays | q-ycmlbncnjf |
+| Four new subcomponents of `store` in the authority model (`store-core`, `store-sqlite`, `store-git`, `store-open`), one per crate; no component outside them may open a store or import an adapter | q-ycmlbncnjf |
 | Two departures from the approved design: going back to an old release needs origin, because git carries the events; and a normal shutdown pushes at once only when no other machine holds a copy | q-ycmlbncnjf |
 | Machines compare numbers every 60 s instead of the proposed 30 s, because the daemon pulses once a minute | q-ycmlbncnjf |
 

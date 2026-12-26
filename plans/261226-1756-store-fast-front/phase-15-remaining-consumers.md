@@ -10,12 +10,14 @@ Capability: `code:implement`. Decisions: X5, Y3, §6.1, §6.6.
 The phase's footprint in `plan.md`.
 
 ## Steps
-1. Move choices, authority scores, and documents with topics to the ledgers phase 12 declared, one each; old `work.*`, `executor.*` and `decision` events
+1. Move choices, authority scores, and documents with topics to ledgers declared in their owners' own contract files, one each; old `work.*`, `executor.*` and `decision` events
    stay in `project`, read through the legacy reader of whoever needs them.
 2. Read old and new ledger as one and switch writing with the same rule as phase 13, step 5.
 3. Hand each fold to the store as its rule. Mail is `mergeable` (sent, settled: sets that only grow); choices, scores and
    documents are `ordered`, `git`, `forever`.
-4. Leave `project:identity` exactly as it is (R10, `p-ofj47ikhk4`).
+4. Let mail take what is new from the store instead of keeping its own position per clone and number; it keeps only which mail
+   it held back and why (M3).
+5. Leave `project:identity` exactly as it is (R10, `p-ofj47ikhk4`).
 
 ## Verify
 `cargo test -p fgos-choice-event-log -p fgos-documentation` with the mailbox crates, and

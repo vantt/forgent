@@ -11,7 +11,10 @@ Capability: `code:implement`. Decisions: Y1, Y2, §6.2, §6.8, §6.11, criteria 
 `packages/store/rust/store/**`, new modules beside the old ones; callers move in phase 10.
 
 ## Steps
-1. Open a ledger by directory and name; the store finds its files, lock, durable place and link by itself. A clone that
+The crate is `store-open`: it wires and converts. A rule that lands here by habit belongs to `core`.
+
+1. Give the door in two halves: the ledger port in `core`, which every component uses, and the opening in `store`, which only a
+   program's entry calls. Open a ledger by directory and name; the store finds its files, lock, durable place and link by itself. A clone that
    never wrote still opens and reads as empty.
 2. Offer: append; read from a number; take kept state (whole, by key, by declared field); and read-then-write with a
    condition: the caller gives the number it read to and a check; under the short lock the store hands it only the newer

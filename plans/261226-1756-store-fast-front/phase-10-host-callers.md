@@ -13,7 +13,9 @@ The phase's footprint in `plan.md`.
 
 ## Steps
 1. Move the wiring in `identity_log.rs` onto the store's door; Identity keeps its own port and its ledger stays as it is.
-2. Move the other host callers; only a reader that needs old history uses the legacy door.
+2. Move the lookup of secret configuration (L3) and the policy of commands, workers and session ends (L2) out of the store and
+   into the host: the store answers how old its data is and who holds a copy, the host decides when to call.
+   Move the other host callers; only a reader that needs old history uses the legacy door.
 3. Convert right after a release is activated, by that release, once the activation lock is free (its rank, 80, forbids
    `event-seal` under it). Activation and conversion are two steps: killed in between, the new release is active on `v: 1` and
    every store verb refuses with the command that finishes it. Activating the same release again finishes it too. If the
