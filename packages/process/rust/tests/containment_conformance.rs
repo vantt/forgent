@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use fgos_process::containment::{ContainmentDriver, GuaranteeLevel, SpawnSpec};
+use fgos_process::containment::{ContainmentDomain, ContainmentDriver, GuaranteeLevel, SpawnSpec};
 #[cfg(windows)]
 use fgos_process::facts::{self, Observed};
 #[cfg(windows)]
@@ -249,6 +249,16 @@ fn tree_ends(driver: &dyn ContainmentDriver, props: &Props) {
     let _ = spawned.child.wait();
 }
 
+/// The kernel's job accounting can trail the leader's exit by a moment: the domain must settle empty.
+fn assert_settles_empty(driver: &dyn ContainmentDriver, domain: &mut ContainmentDomain) {
+    let start = Instant::now();
+    while driver.is_empty(domain) != DomainState::Empty && start.elapsed() < Duration::from_secs(5)
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(driver.is_empty(domain), DomainState::Empty);
+}
+
 fn record_alone(driver: &dyn ContainmentDriver, _props: &Props) {
     let mut domain = driver.create("att-record").unwrap();
     let mut spawned = driver
@@ -269,14 +279,7 @@ fn fast_exits(driver: &dyn ContainmentDriver, props: &Props) {
             .spawn_in(&mut domain, workload(Workload::Exit(code)))
             .unwrap();
         assert_eq!(spawned.child.wait().unwrap().code(), Some(code));
-        // The kernel's job accounting can trail the leader's exit by a moment: the domain must settle empty.
-        let start = std::time::Instant::now();
-        while driver.is_empty(&mut domain) != DomainState::Empty
-            && start.elapsed() < std::time::Duration::from_secs(5)
-        {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert_eq!(driver.is_empty(&mut domain), DomainState::Empty);
+        assert_settles_empty(driver, &mut domain);
         assert_eq!(driver.kill_all(&mut domain, 0), KillOutcome::Ok);
     }
 }
@@ -309,7 +312,7 @@ fn spawn_plumbing(driver: &dyn ContainmentDriver, props: &Props) {
         .spawn_in(&mut domain, workload(Workload::Echo(&dir)))
         .unwrap();
     assert_eq!(spawned.child.wait().unwrap().code(), Some(7));
-    assert_eq!(driver.is_empty(&mut domain), DomainState::Empty);
+    assert_settles_empty(driver, &mut domain);
     assert_eq!(driver.kill_all(&mut domain, 0), KillOutcome::Ok);
 
     let stdout = fs::read_to_string(dir.join("stdout.txt")).unwrap_or_default();

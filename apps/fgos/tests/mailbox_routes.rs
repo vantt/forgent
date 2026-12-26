@@ -4001,7 +4001,12 @@ impl MailHost {
             atomic::{AtomicBool, Ordering},
             Arc,
         };
-        let socket = scene.root.join(format!("{writer}.sock"));
+        // Under /tmp: the scene's own directory is too long for a socket path on macOS.
+        static SOCKETS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let socket = fgos_process::test_support::short_temp_dir().join(format!(
+            "mail-{}.sock",
+            SOCKETS.fetch_add(1, Ordering::Relaxed)
+        ));
         let envelope = serde_json::json!({
             "cwd": scene.main(), "hostBin": fgos_bin(), "identity": {"writerId": writer},
             "session": {"role": role, "persona": persona, "requestSocketPath": socket},

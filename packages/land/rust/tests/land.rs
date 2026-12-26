@@ -1722,11 +1722,13 @@ fn a_paths_land_of_files_the_trunk_already_holds_answers_nothing_to_land_without
     assert_eq!(git(&f.main, &["rev-parse", tracking]), tip);
     assert!(git_ok(&f.main, &["diff", "--quiet", "HEAD"]));
 
-    // Right after a paths land the tracking ref still lags behind what it pushed.
+    // A paths land can leave the tracking ref behind what it pushed. Newer git moves it on a push to the remote's URL,
+    // so the lag is set here rather than left to the installed git.
     drop(holder);
     fs::remove_file(f.temp.join("slot-held")).unwrap();
     fs::write(f.main.join("a"), "landed\n").unwrap();
     f.land(&paths(&["a"])).unwrap();
+    git(&f.main, &["update-ref", tracking, "HEAD^"]);
     assert_ne!(git(&f.main, &["rev-parse", tracking]), f.local_tip());
     let _holder = SlotHolder::start(&f);
     let pushed = f.remote_tip();

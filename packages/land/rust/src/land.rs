@@ -2318,7 +2318,7 @@ impl Lander<'_> {
         if dirty.is_some() || !self.unmatched_entries(paths).ok()?.is_empty() {
             return None;
         }
-        // A paths land leaves the tracking ref behind what it pushed, so a difference asks origin itself.
+        // A paths land can leave the tracking ref behind what it pushed, so a difference asks origin itself.
         let tracking = format!("refs/remotes/{}/{branch}", p.remote.name);
         if self.resolve(&tracking).ok()?.as_ref() != Some(&tip)
             && self.origin_tip(&ref_name(&dest).ok()?).ok()?.as_ref() != Some(&tip)

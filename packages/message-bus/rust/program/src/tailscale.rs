@@ -109,7 +109,9 @@ mod tests {
             directory: dir.clone(),
             env: [("PATH".to_owned(), path.to_string_lossy().into_owned())].into(),
         };
-        assert_eq!(of_entries(&[entry(&dir)]), Some(program));
+        // Compared as files: Windows spells the extension it appends the way PATHEXT does.
+        let found = of_entries(&[entry(&dir)]).map(|path| path.canonicalize().unwrap());
+        assert_eq!(found, Some(program.canonicalize().unwrap()));
         assert_eq!(of_entries(&[entry(&dir.join("none"))]), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
