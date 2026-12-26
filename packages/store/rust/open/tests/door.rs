@@ -265,3 +265,45 @@ fn a_missing_or_rewound_copy_of_another_machine_is_named_and_stops_no_read() {
         assert_eq!(rows(&mut reader, ITEMS).len(), 3);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_lock_directory_others_can_write_stops_writes_until_it_is_private() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    let locks = layout(&dir).root.join("locks");
+    assert_eq!(
+        fs::metadata(&locks).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    let refused = |store: &mut fgos_store_open::OpenStore| {
+        let error = store
+            .ledger(LEDGER)
+            .unwrap()
+            .append(&[input("two")])
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.code,
+            ErrorCode::StoreLockDirInvalid,
+            "{}",
+            error.detail
+        );
+    };
+
+    fs::set_permissions(&locks, fs::Permissions::from_mode(0o770)).unwrap();
+    refused(&mut store);
+    let kept = world.root.join("kept-locks");
+    fs::rename(&locks, &kept).unwrap();
+    symlink(&kept, &locks).unwrap();
+    refused(&mut store);
+
+    fs::remove_file(&locks).unwrap();
+    fs::rename(&kept, &locks).unwrap();
+    fs::set_permissions(&locks, fs::Permissions::from_mode(0o700)).unwrap();
+    append(&mut store, "two");
+    assert_eq!(keys(&mut store), ["one", "two"]);
+}

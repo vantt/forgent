@@ -1,7 +1,10 @@
 //! The store's short lock: a first-come-first-served queue beside the database. Every write passes through it, so
 //! this is also where a program that opened before a conversion, a way back or a rebuild is stopped.
 
-use crate::files::{Layout, Record, DATABASE_FORM};
+use crate::{
+    files::{Layout, Record, DATABASE_FORM},
+    locate::{is_private, prepare_directories},
+};
 use fgos_holder_lock::fair::{FairError, FairPlace, FairQueue};
 use fgos_store_core::{
     error::{Error, ErrorCode},
@@ -14,8 +17,8 @@ use std::{
     time::Duration,
 };
 
-/// How long a writer waits for its turn. Writers hold the lock for one commit.
-const WAIT: Duration = Duration::from_secs(30);
+/// How long a writer waits for its turn before it is refused. Writers hold the lock for one commit.
+const WAIT: Duration = Duration::from_secs(5);
 
 /// What tells one file from another one put at the same path.
 type FileId = (u64, u64);
@@ -98,6 +101,33 @@ impl QueueLock {
         }
     }
 
+    /// Whoever may write into the lock directory can take or drop another writer's turn, so it has to be private.
+    /// A missing one is made private here rather than left to the queue, which would follow the umask.
+    fn private_lock_dir(&self) -> Result<(), Error> {
+        let Some(opened) = &self.opened else {
+            return Ok(());
+        };
+        let dir = opened.layout.root.join("locks");
+        match std::fs::symlink_metadata(&dir) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                prepare_directories(&opened.layout).map(drop)
+            }
+            Ok(meta) if meta.is_dir() && is_private(&dir, &meta) => Ok(()),
+            _ => Err(Error::new(
+                ErrorCode::StoreLockDirInvalid,
+                format!(
+                    "{} must be an existing {} directory; run fgos doctor --fix (store-lock-dirs)",
+                    dir.display(),
+                    if cfg!(windows) {
+                        "private (no write access for other accounts)"
+                    } else {
+                        "0700"
+                    }
+                ),
+            )),
+        }
+    }
+
     fn check(&self) -> Result<(), Error> {
         let Some(opened) = &self.opened else {
             return Ok(());
@@ -137,6 +167,7 @@ impl Lock for QueueLock {
         if self.held.get() {
             return Ok(Box::new(Nested));
         }
+        self.private_lock_dir()?;
         let place = self.queue.acquire(WAIT).map_err(|error| {
             let code = match error {
                 FairError::Timeout { .. } => ErrorCode::StoreLockTimeout,

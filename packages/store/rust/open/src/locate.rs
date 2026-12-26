@@ -168,12 +168,12 @@ pub fn prepare_directories(layout: &Layout) -> Result<bool, Error> {
 }
 
 #[cfg(unix)]
-fn is_private(_dir: &Path, meta: &fs::Metadata) -> bool {
+pub(crate) fn is_private(_dir: &Path, meta: &fs::Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt;
     meta.permissions().mode() & 0o777 == 0o700
 }
 
 #[cfg(windows)]
-fn is_private(dir: &Path, _meta: &fs::Metadata) -> bool {
+pub(crate) fn is_private(dir: &Path, _meta: &fs::Metadata) -> bool {
     crate::windows_private_dir::is_private(dir)
 }
