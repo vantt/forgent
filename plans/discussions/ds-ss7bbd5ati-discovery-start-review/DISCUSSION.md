@@ -13,11 +13,12 @@ created: 2026-12-26
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-26): đã đọc mã, spec và các lượt chạy đã ghi. Bản mô tả quy trình hôm nay nằm ở §6.
+Vòng 2 (2026-12-26): owner đã trả lời cả hai câu trong chat.
 
-- **Kết luận chính:** cách bật chạy đúng như thiết kế, nhưng không có gì hãm nó theo tốc độ lập kế hoạch. Trong khoảng hai ngày có 293 thảo luận discover; 178 cái đã đủ rõ mà chưa có kế hoạch nào nhận.
-- **Đang chờ owner:** `q-3d6ojcvlhz` (Q1: hãm discover theo hàng chờ kế hoạch) và `q-nlrewdszs7` (Q2: việc đã lỗi thời thì ai đóng).
-- **Chưa có quyết định nào được chốt.**
+- **Q1 `q-3d6ojcvlhz`:** A, đổi ngưỡng từ 4 thành 5 (D1).
+- **Q2 `q-nlrewdszs7`:** A, máy tự đóng khi có bằng chứng trong mã và một lượt kiểm thứ hai đồng ý (D2). Owner muốn một workflow riêng, để logic, quy trình và quy định đóng việc nằm ở một chỗ rõ ràng.
+- **Đang mở:** hình dạng workflow đó (§3 dòng 8, đề xuất ở §6 phần B), chờ owner xem.
+- **Kho câu hỏi:** cửa `questions answer` từ chối phiên này; đã nhờ thư ký ghi hai câu trả lời. Khi kho ghi xong thì ack.
 
 ## 2. Mục tiêu & đề bài
 
@@ -27,27 +28,69 @@ Owner, 2026-12-26: "anh cần kiểm tra lại quy trình bật discover (coding
 
 | # | Điểm | Trạng thái | Bằng chứng và hướng |
 |---|---|---|---|
-| 1 | Discover chạy nhanh hơn lập kế hoạch rất nhiều | Chờ owner, Q1 `q-3d6ojcvlhz` | Giới hạn `supervisor.maxDiscoveries` = 2 chỉ đếm lượt đang chạy (owner chọn 2026-12-22, O2 của kế hoạch `261222-1720-keeper-opens-the-discover-case`). Planner thì dùng chung mức trần 2 với các lead đang chạy (`PLAN_CAP`, `packages/supervision/rust/src/standing_order_source.rs:25`; `apps/fgos/src/wiring/supervision.rs:4915`). Sổ của keeper: 177 bước lập kế hoạch đang bị giữ (98 `at-cap`, 79 `resource-held`). Owner đã yêu cầu "just in time" ngày 2026-11-26 (`ds-ipvis4jkpc`, §3 dòng 3); D16 ở đó không đặt mức trần cho hàng chờ và ghi chỉ xem lại khi có bằng chứng |
-| 2 | Nhiều hàng đã lỗi thời, discover biết nhưng vẫn phải hỏi owner | Chờ owner, Q2 `q-nlrewdszs7` | 70 thảo luận không đủ rõ (51 mở, 19 tạm dừng). Ít nhất 23 cái tự đề nghị đóng hoặc bỏ hàng (đếm bằng mẫu chữ, số thật có thể cao hơn). 16 hàng đã được đóng `wontfix` |
+| 1 | Discover chạy nhanh hơn lập kế hoạch rất nhiều | Rõ, D1 (`q-3d6ojcvlhz`) | Giới hạn `supervisor.maxDiscoveries` = 2 chỉ đếm lượt đang chạy (owner chọn 2026-12-22, O2 của kế hoạch `261222-1720-keeper-opens-the-discover-case`). Planner thì dùng chung mức trần 2 với các lead đang chạy (`PLAN_CAP`, `packages/supervision/rust/src/standing_order_source.rs:25`; `apps/fgos/src/wiring/supervision.rs:4915`). Sổ của keeper: 177 bước lập kế hoạch đang bị giữ (98 `at-cap`, 79 `resource-held`). Owner đã yêu cầu "just in time" ngày 2026-11-26 (`ds-ipvis4jkpc`, §3 dòng 3); D16 ở đó không đặt mức trần cho hàng chờ và ghi chỉ xem lại khi có bằng chứng |
+| 2 | Nhiều hàng đã lỗi thời, discover biết nhưng vẫn phải hỏi owner | Rõ, D2 (`q-nlrewdszs7`) | 70 thảo luận không đủ rõ (51 mở, 19 tạm dừng). Ít nhất 23 cái tự đề nghị đóng hoặc bỏ hàng (đếm bằng mẫu chữ, số thật có thể cao hơn). 16 hàng đã được đóng `wontfix` |
 | 3 | Kết luận tốt bị vứt vì một dòng phụ không khớp | Rõ, là lỗi, đã có hàng | Worker phải ghi độ lớn hai lần (size/rigor và dòng `value-facts`); lệch nhau thì cả lượt bị bỏ (`apps/fgos/src/wiring/item_discovery.rs:516`). Nhật ký keeper có 81 lần. Hai hàng trùng nhau: `p-gz2qpukixw`, `p-vyyysk5zw4`. Không cần owner quyết; đề nghị làm trước |
 | 4 | Hai máy cùng discover một hàng | Rõ, đã có hàng | 44 hàng có từ hai thảo luận discover trở lên. `p-cqzv55d2w6` |
 | 5 | Hết lượt vì lỗi của máy | Rõ, đã có hàng | 22 hàng đang dừng ở `round-cap`. `p-snxmbqhdd3` (đĩa đầy), `p-7l46do3egp` (lượt cuối còn đang ghi), `p-la6ia2vyvh` (không đọc được tài liệu ngoài) |
 | 6 | Mỗi thảo luận là một commit trên main | Rõ, đã có hàng | 294 trong 1.384 commit từ 23/12. `p-r4hph2ip6z` |
 | 7 | Ai được cam kết một hàng (đặt `ceiling`) | Còn hở, đã có hàng | Mẫu 13 hàng: cả 13 mang `ceiling: execute`. Mọi head đều đặt được (`p-dn7fygs5ae`), dù owner đã chọn thư ký đặt (`ds-paus4buons` D8). Chưa biết ai đã đặt cho các hàng này: kho sự kiện không đọc được từ phiên này |
+| 8 | Workflow riêng cho việc đóng hàng lỗi thời | Nghiêng, chờ owner xem | Owner nêu ở vòng 2. Hôm nay luật đóng nằm rải ở `core/instructions/work-item-door.md:23`, `core/skills/fgos-secretary/references/row-facts-and-order.md:14` và `docs/platform/work-state/spec.md:115`; không workflow nào đóng hàng. `coding/cleanup` chỉ dọn worktree và nhánh của kế hoạch đã xong; `packages/supervision/rust/src/moot.rs` chỉ đóng sự kiện |
+| 9 | Hàng đã đóng thì mở lại thế nào | Rõ, sửa điều đã nói sai | Q2 viết "mở lại được bằng một lệnh". Sai: `wontfix` là trạng thái cuối, muốn làm lại phải tạo hàng mới có liên kết tới hàng cũ (`docs/platform/work-state/spec.md:115`). Nội dung cũ vẫn còn. Đã báo owner |
+| 10 | Hàng mà việc đã làm xong trên main | Nghiêng | `wontfix` không được dùng thay cho "đã giao", và hàng chỉ thành `done` qua một kế hoạch `done` có nêu nó. Nên máy chỉ tự đóng khi tìm được kế hoạch đó; việc làm xong mà không có kế hoạch vẫn phải hỏi. Liên quan `p-z3rbxxoria`, câu `q-ggly4lorto` đang mở |
 
 **Chưa kiểm:** các lượt chạy trên fg-server (chi phí và lượt lỗi chỉ đo từ sổ của máy này); trong 178 thảo luận đang chờ có bao nhiêu cái đã cũ so với mã.
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+| D-ID | Quyết định | Ngày | Nguồn |
+|---|---|---|---|
+| D1 | Chỉ bật discover cho một hàng khi có dưới **5** thảo luận đủ rõ đang chờ lập kế hoạch và đứng trước hàng đó trong thứ tự ưu tiên. Số 5 là mặc định, chỉnh được trong cấu hình. Giới hạn 2 lượt cùng lúc vẫn giữ. Thay phần "không đặt mức trần cho hàng chờ" của D16 trong `ds-ipvis4jkpc`, và bổ sung O2 của kế hoạch `261222-1720` | 2026-12-26 | Owner: "A, đổi sang 5" (`q-3d6ojcvlhz`) |
+| D2 | Máy tự đóng hàng đã lỗi thời rồi báo owner, chỉ khi có bằng chứng trong mã **và** một lượt kiểm thứ hai đồng ý. Hàng còn phải chọn hướng thì vẫn hỏi | 2026-12-26 | Owner: "A, chỉ đóng khi có bằng chứng trong mã và một lượt kiểm thứ hai đồng ý" (`q-nlrewdszs7`) |
 
 ## 5. Q&A log
 
 - 2026-12-26, vòng 1. Owner (qua thư ký): "anh cần kiểm tra lại quy trình bật discover (coding pack)". Shaper đọc mã, spec, 231 case và 294 thư mục thảo luận; ghi §3, §6; gửi Q1 (`q-3d6ojcvlhz`) và Q2 (`q-nlrewdszs7`).
+- 2026-12-26, vòng 2. Owner: "q-3d6ojcvlhz: A, đổi sang 5; q-nlrewdszs7: A,  chỉ đóng khi có bằng chứng trong mã và một lượt kiểm thứ hai đồng ý, anh nghĩ nên làm một workflow riêng cho chu trình tự động đóng việc lỗi thời. chúng ta cần một chổ rõ ràng để đặt logic, quy trình và quy định đóng việc." Shaper: ghi D1, D2; tra luật đóng hàng hiện có; sửa điều nói sai về mở lại hàng (dòng 9); đề xuất workflow `coding/close-obsolete`.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa chốt thiết kế. Dưới đây là quy trình **hôm nay**, đã đối chiếu với mã.
+### A. Giới hạn mới của discover (D1)
+
+Trước khi bật discover cho hàng X, keeper đếm các thảo luận `settled` chưa có kế hoạch nào nêu tên và đứng trước X trong thứ tự kéo việc. Đủ 5 thì giữ X lại với một mã lý do riêng, không gửi câu hỏi nào và không trừ lượt của X. Hàng gấp đứng đầu thứ tự nên vẫn được discover ngay. Giới hạn dùng chung cho `coding/discover` và `coding/investigate`, như `supervisor.maxDiscoveries` hôm nay. Vì đang có 178 thảo luận chờ, phần lớn discover sẽ dừng ngay khi bản này chạy.
+
+### B. Workflow đóng việc lỗi thời (D2; hình dạng đang đề xuất)
+
+Tên đề xuất: `coding/close-obsolete`. Mỗi thứ có đúng một chỗ:
+
+| Thứ | Chỗ đặt |
+|---|---|
+| Quy trình: các bước, ai làm, khi nào dừng | `domains/coding/workflows/close-obsolete.yaml` |
+| Quy định: thế nào là lỗi thời, bằng chứng nào được chấp nhận, khi nào cấm tự đóng | một task-spec của workflow đó; các chỗ khác chỉ trỏ tới |
+| Logic: kiểm đủ điều kiện rồi mới ghi trạng thái | host Rust, qua cửa backlog sẵn có; worker chỉ đọc, không tự đóng |
+
+**Các bước.** (1) Discover có thêm kết luận thứ ba, `obsolete`, kèm bằng chứng; kết luận này dẫn sang workflow mới. (2) Một worker khác, không phải worker đã kết luận, được giao tìm cách bác bỏ. (3) Đồng ý thì host đóng hàng, ghi lý do và bằng chứng. Không đồng ý hoặc không chắc thì chuyển sang shaper như hôm nay. (4) Hàng đã đóng vào danh sách trong báo cáo của Miu.
+
+**Được tự đóng khi:**
+- thứ hàng nhắc tới đã bị xoá, nêu được commit xoá, và lỗi đó không còn ở phần thay thế: đóng `wontfix`;
+- hàng trùng với một hàng còn mở: gộp vào hàng đó;
+- việc đã làm xong và có kế hoạch `done` nhận nó: đóng `done` qua kế hoạch đó.
+
+**Không bao giờ tự đóng khi:** hàng còn một lựa chọn về hướng; hàng ghi lệnh hoặc lời của owner; hàng đang có người giữ hoặc có kế hoạch nháp, sẵn sàng hay đang chạy; việc đã làm xong nhưng không có kế hoạch nào nhận.
+
+**Mở lại.** `wontfix` là trạng thái cuối: muốn làm lại thì tạo hàng mới, liên kết tới hàng cũ.
+
+```mermaid
+flowchart LR
+  D[Discover] -- đủ rõ --> P[Chờ planner, tối đa 5 đứng trước]
+  D -- cần người --> S[Shaper hỏi owner]
+  D -- lỗi thời, có bằng chứng --> V[close-obsolete: worker thứ hai tìm cách bác bỏ]
+  V -- đồng ý --> C[Host đóng hàng] --> R[Danh sách trong báo cáo của Miu]
+  V -- không chắc --> S
+```
+
+### C. Quy trình hôm nay (đã đối chiếu với mã)
+
 
 1. **Cái gì bật.** Bộ chạy nền (keeper) tự bật, không cần người. Điều kiện: hàng còn mở, `ceiling` từ `plan` trở lên, chưa có kế hoạch nháp, sẵn sàng hay đang chạy, và chưa có thảo luận nào (`preparation`, `packages/supervision/rust/src/pull_order.rs`). Hàng loại bug đi `coding/investigate` thay cho `coding/discover`.
 2. **Thứ tự.** Theo thứ tự kéo việc chung của backlog.
@@ -72,4 +115,14 @@ flowchart TD
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa lập; chờ Q1 và Q2.
+### Giới hạn discover theo hàng chờ {#task-waiting-limit}
+
+Mục tiêu: §6 phần A. D1. Độc lập với hạng mục dưới. Kiểm nháp: `cargo test -p fgos max_discoveries` cùng test mới: 5 thảo luận đứng trước thì giữ, 4 thì bật, hàng gấp đứng đầu vẫn bật.
+
+### Workflow đóng việc lỗi thời {#task-close-obsolete}
+
+Mục tiêu: §6 phần B. D2. Kiểm nháp: test cho từng loại được đóng, từng loại cấm đóng, và trường hợp worker thứ hai không đồng ý.
+
+### Lỗi đã có hàng riêng, không thuộc thiết kế này {#task-known-defects}
+
+`p-gz2qpukixw` và `p-vyyysk5zw4` (trùng nhau), `p-cqzv55d2w6`, `p-snxmbqhdd3`, `p-7l46do3egp`, `p-la6ia2vyvh`, `p-r4hph2ip6z`, `p-dn7fygs5ae`.
