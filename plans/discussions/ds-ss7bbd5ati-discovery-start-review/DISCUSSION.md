@@ -13,7 +13,7 @@ created: 2026-12-26
 
 ## 1. Trạng thái hiện tại
 
-Vòng 6 (2026-12-26): owner chọn cho discover chạy trong herdr để xem được (D6, thay phần "không cần pane" của D5). Vòng 5: owner xác nhận tên mới, và nói rõ discover không bắt buộc có pane; nếu có thì tên rõ và tự đóng khi xong (D5, thay phần pane của D3). Vòng 4: owner chốt discover chỉ do máy làm, không tương tác với người (D4), và xác nhận cách đặt tên hiện nay sai ở cả discover lẫn planner. Vòng 3: owner yêu cầu discover có pane tên `discover: <id>-<tên ngắn>` (D3) và hỏi discover có phải đang chạy bằng quy trình shaper không. Đã kiểm: không, nhưng tên hiện nay gây nhầm (§3 dòng 11).
+Vòng 7 (2026-12-26): owner nêu nguyên tắc cli hay herdr chỉ là adapter; mọi luật của discover nằm trên adapter (D7). Vòng 6: owner chọn cho discover chạy trong herdr để xem được (D6, thay phần "không cần pane" của D5). Vòng 5: owner xác nhận tên mới, và nói rõ discover không bắt buộc có pane; nếu có thì tên rõ và tự đóng khi xong (D5, thay phần pane của D3). Vòng 4: owner chốt discover chỉ do máy làm, không tương tác với người (D4), và xác nhận cách đặt tên hiện nay sai ở cả discover lẫn planner. Vòng 3: owner yêu cầu discover có pane tên `discover: <id>-<tên ngắn>` (D3) và hỏi discover có phải đang chạy bằng quy trình shaper không. Đã kiểm: không, nhưng tên hiện nay gây nhầm (§3 dòng 11).
 
 - **Q1 `q-3d6ojcvlhz`:** A, đổi ngưỡng từ 4 thành 5 (D1).
 - **Q2 `q-nlrewdszs7`:** A, máy tự đóng khi có bằng chứng trong mã và một lượt kiểm thứ hai đồng ý (D2). Owner muốn một workflow riêng, để logic, quy trình và quy định đóng việc nằm ở một chỗ rõ ràng.
@@ -45,6 +45,7 @@ Owner, 2026-12-26: "anh cần kiểm tra lại quy trình bật discover (coding
 | 15 | Discover có cần pane không | Rõ: không bắt buộc (D5) | Chạy ẩn như hôm nay là đủ, nên bỏ ý xây pane chỉ-để-xem của vòng 4. Nếu chạy trong herdr (`claude-herdr-bwrap`, dạng hội thoại, người gõ vào được) thì D4 vẫn buộc: worker không hỏi và không chờ người |
 | 16 | Pane của worker hôm nay có tự đóng không | Rõ: chỉ khi kết thúc bình thường | Worker đã kết thúc và đã lưu kết quả thì pane đóng. Lượt chết giữa chừng hoặc không rõ kết quả thì pane được giữ cho tới khi có người đóng (`terminal.retainFailedPaneMs`, `docs/platform/terminal-control/spec.md:139`). Với discover, nhật ký đã nằm trong thư mục lượt chạy nên không cần giữ pane |
 | 17 | Cho discover lên herdr có phải chỉ đổi config không | Rõ một phần: mở pane thì theo mã là chỉ config; tên và tự đóng thì cần mã | Không nêu tên chế độ chạy thì pane chỉ được chọn khi lệnh gọi nằm trong herdr (`packages/execution/rust/src/machine_reads.rs:9`), nên keeper luôn ra chế độ ẩn. Nêu đích danh `invocation: claude-herdr-bwrap` ở `runner.capabilities."coding:discover".prefer` thì được giữ nguyên (`resolve_posture_invocation`, `packages/execution/rust/src/executor_model.rs`), giống cách shaper đang được cấu hình. Chưa chạy thử. Ba điều config không giải được: nhãn `discover: <tên>`, đóng pane khi lỗi, bỏ chữ `discover` khỏi tên thư mục. Hai rủi ro phải thử: chế độ này không khai danh sách lệnh được phép nên có thể dừng hỏi quyền; nêu đích danh thì không tự lùi về bản ẩn của claude khi thiếu herdr. 1.500 lượt worker gần nhất trên máy này không lượt nào dùng pane |
+| 18 | Chỗ nào khác biệt của adapter đang lọt lên trên | Rõ | (a) Bản ẩn khai danh sách lệnh được phép, bản pane thì không (`core/config-standard/runner.yaml`, `claude-cli-bwrap` và `claude-herdr-bwrap`), nên cùng một việc có thể chạy khác nhau. (b) Trong mã chỉ thấy nơi mở head truyền tên hiển thị (`apps/fgos/src/wiring/head_session/start.rs:592`); chưa thấy nơi nào truyền cho worker của workflow. (c) Lượt lỗi chạy ẩn thì tự dọn, chạy pane thì nằm lại (`terminal.retainFailedPaneMs`). (d) Nêu đích danh adapter thì mất đường lùi khi nó không dùng được |
 
 **Chưa kiểm:** các lượt chạy trên fg-server (chi phí và lượt lỗi chỉ đo từ sổ của máy này); trong 178 thảo luận đang chờ có bao nhiêu cái đã cũ so với mã.
 
@@ -58,6 +59,7 @@ Owner, 2026-12-26: "anh cần kiểm tra lại quy trình bật discover (coding
 | D4 | Discover là quy trình chỉ do máy làm: không hỏi người, không nhận lời nhắn giữa chừng, kể cả khi có pane. Cần người thì discover kết thúc và một shaper nhận việc. Tên của discover, và tên planner hay shaper nhận việc sau nó, không được mang chữ `discover` trừ ở phần vai | 2026-12-26 | Owner ở vòng 4; khớp D6 của `ds-jy5wi6oh3s` và ý định gốc của kế hoạch `261222-1720` |
 | D5 | Thay phần "chạy trong một pane nhìn thấy được" của D3. Discover chạy ẩn (non-interactive) thì không cần pane. Nếu chạy trong pane herdr thì pane phải mang tên `discover: <id item>-<tên ngắn>` và tự đóng khi lượt chạy xong. Luật tên của D3 giữ nguyên | 2026-12-26 | Owner nói thẳng ở vòng 5 |
 | D6 | Thay phần "không cần pane" của D5. Discover mặc định chạy trong pane herdr để owner xem được; không có herdr thì chạy ẩn. Tên pane, tự đóng khi xong (D5) và không tương tác với người (D4) giữ nguyên | 2026-12-26 | Owner nói thẳng ở vòng 6 |
+| D7 | cli hay herdr chỉ là adapter. Tên việc, luật không tương tác, quyền, cách kết thúc và kết quả của discover được định ở lớp trên và giống nhau trên mọi adapter. Đổi adapter chỉ là đổi config, không đổi hành vi. Đúng nguyên tắc 3 của `core/instructions/design-principles.md` | 2026-12-26 | Owner nói thẳng ở vòng 7 |
 
 ## 5. Q&A log
 
@@ -68,6 +70,7 @@ Owner, 2026-12-26: "anh cần kiểm tra lại quy trình bật discover (coding
 - 2026-12-26, vòng 5. Owner: "Tên như vậy mới đúng, tên hiện tại quá mâu thuẫn. Nếu discover chạy bằng non-interactive cli thì không quan tâm cli, nếu chạy bằng herdr pane thì phải có tên rõ ràng và phải tự đóng khi xong." Shaper: ghi D5, sửa dòng 15, thêm dòng 16, sửa §6 phần C.
 - 2026-12-26, vòng 6. Owner: "ê, thật ra nếu chạy herdr để xem cũng ok giờ nên để herdr để xem". Shaper: ghi D6; kiểm vì sao keeper không mở pane (dòng 17); sửa §6 phần C.
 - 2026-12-26, vòng 6, tiếp. Owner: "chỉ cần đỏi config thôi đúng không?" Shaper: đọc mã chọn chế độ chạy; sửa dòng 17: mở pane chỉ cần config, tên và tự đóng cần mã.
+- 2026-12-26, vòng 7. Owner: "nếu đúng thiest kế thì cli hay herdr chỉ là adapter". Shaper: đồng ý; tra các chỗ lọt khác biệt (dòng 18); ghi D7; sửa §6 phần C.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -105,7 +108,9 @@ flowchart LR
   V -- không chắc --> S
 ```
 
-### C. Tên và pane của discover (D3)
+### C. Tên và adapter của discover (D3 đến D7)
+
+Discover khai một lần, ở lớp trên adapter: vai và tên việc (`discover`, `<id item>-<tên ngắn>`), quyền chỉ đọc, không tương tác, tự dọn khi kết thúc. Adapter chỉ thi hành: herdr vẽ tên thành nhãn pane, cli ghi tên đó vào bản ghi lượt chạy. Config chọn adapter ưu tiên là herdr; không dùng được thì lùi về cli. Không có nhánh mã nào riêng cho "discover trên herdr".
 
 - Discover mặc định chạy trong pane herdr, kể cả khi keeper bật nó; không có herdr thì chạy ẩn như hôm nay (D6). Dùng chế độ pane sẵn có, không xây chế độ mới.
 - Pane mang nhãn `discover: p-p2fgejsyoe-related-names` và tự đóng khi lượt chạy kết thúc, kể cả khi lỗi; nhật ký vẫn còn trong thư mục lượt chạy. Lượt chạy không hỏi, không chờ người và không dừng ở hộp hỏi quyền nào (D4). Vẫn chỉ đọc, vẫn trong sandbox.
@@ -150,7 +155,7 @@ Mục tiêu: §6 phần B. D2. Kiểm nháp: test cho từng loại được đ�
 
 ### Pane và tên của discover {#task-discover-pane}
 
-Mục tiêu: §6 phần C. D3, D4, D5, D6. Dùng luật tên chung của `p-p2fgejsyoe` (thiết kế đã chốt, chưa có kế hoạch); planner quyết làm chung hay làm sau hàng đó. Kiểm nháp: test nhãn `discover: <id>-<tên ngắn>` không bị cắt mất tên ngắn; keeper bật discover thì có pane; pane tự đóng cả khi xong lẫn khi lỗi; không có herdr thì chạy ẩn; một lượt thật chạy hết trong pane mà không dừng hỏi quyền; thư mục thảo luận mới không còn chữ `discover`; chỉ vai discover có chữ `discover` trong nhãn.
+Mục tiêu: §6 phần C. D3 đến D7. Dùng luật tên chung của `p-p2fgejsyoe` (thiết kế đã chốt, chưa có kế hoạch); planner quyết làm chung hay làm sau hàng đó. Kiểm nháp: test nhãn `discover: <id>-<tên ngắn>` không bị cắt mất tên ngắn; keeper bật discover thì có pane; pane tự đóng cả khi xong lẫn khi lỗi; không có herdr thì chạy ẩn; một lượt thật chạy hết trong pane mà không dừng hỏi quyền; cùng một hàng chạy trên hai adapter cho cùng tên, cùng quyền, cùng cách kết thúc; thư mục thảo luận mới không còn chữ `discover`; chỉ vai discover có chữ `discover` trong nhãn.
 
 ### Lỗi đã có hàng riêng, không thuộc thiết kế này {#task-known-defects}
 
