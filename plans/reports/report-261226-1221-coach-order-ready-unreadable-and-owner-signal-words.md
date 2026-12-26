@@ -41,7 +41,7 @@ already owned by an open row is not worked again (`coach.maxSignatures` = 3).
 |---|---|---|---|---|
 | Problem 1 | `unexplained-id` (41) + `misread-goal` (21) | 2 | 62 records, live at 05:04 today | row exists; the text fix asked again (its question defaulted) |
 | Problem 2 | `query ready` empty over 675 rows | 1 | no signature yet — measured from the door, not from friction | filed — new row |
-| Read, not worked | 6 families, ~130 unsettled records | 1 | every one already owned by an open `proposed` row | settled where the row is the whole behaviour, escalated where it is not |
+| Read, not worked | 5 families, 113 unsettled records | 1 | every one already owned by an open `proposed` row | settled where the row is the whole behaviour, escalated where it is not |
 | Escalated | the settle-as-filed act itself | 1 | 21 records after their owning row existed | `coordination-help`, no row |
 
 Slot 3 was not spent: after Problem 2 no live rank-1 signature was left unowned. That fact is this run's escalation.
@@ -236,8 +236,8 @@ Three lines, and the third is about this run:
 2. The 2026-12-25 run left `main-checkout-dirty-overlap` unsettled on purpose to keep the returning refusal visible;
    it now reads 6 unsettled against 32 total, so something else settled it and the intent was lost. Recorded, not
    re-litigated.
-3. This run deliberately spent two of its three slots on one new problem and one defaulted question, and left 130
-   settled-able records untouched, because the honest answer to "what hurts most" is that nothing unowned is left. A
+3. This run deliberately spent two of its three slots on one new problem and one defaulted question, and left 113
+   unsettled records untouched, because the honest answer to "what hurts most" is that nothing unowned is left. A
    coach that keeps filing rows into a portfolio that cannot schedule them is measuring its own noise — which is why the
    escalation above, not a third problem, is the run's third slot.
 
@@ -254,6 +254,8 @@ git log -1 --format=%h main -- <disc>/DISCUSSION.md; git merge-base <branch> mai
 
 One friction recorded while asking: `fgos questions ask --supersedes` refuses an `acked` target with
 `question-not-open`, while `fgos questions show` reports the same question as `answerStillAccepted: true` — two doors
-disagreeing on whether an acked question is still a live question.
+disagreeing on whether an acked question is still a live question. A second, mine: `fgos land --paths` answers a ticket
+with `state: running` and a head has no way to poll it (`fgos land --status <ticket>` is not a flag the head request
+forwards), so a head learns its land landed only by reading `git log origin/main` — ten refused polls before I did.
 
 The coach stops after this report.
