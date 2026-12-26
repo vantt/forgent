@@ -232,8 +232,12 @@ struct Heads {
     activity: BTreeMap<String, Activity>,
     idle: BTreeMap<String, i64>,
     slept: RefCell<Vec<keeper::SleepOrder>>,
+    held: std::collections::BTreeSet<String>,
 }
 impl keeper::Sleepers for Heads {
+    fn may_retire(&self, role: &str) -> bool {
+        !self.held.contains(role)
+    }
     fn activity(&self, role: &str) -> Activity {
         self.activity
             .get(role)
@@ -437,6 +441,24 @@ fn a_head_on_an_old_release_is_rotated_once_when_idle_never_mid_turn_and_a_curre
         .borrow()
         .iter()
         .all(|o| o.role != "head:lead-stale-idle"));
+    // A head held by its talk is neither rotated nor marked ordered, so a later tick asks again.
+    let holding = Heads {
+        held: ["head:lead-stale-idle".to_owned()].into(),
+        activity: heads.activity.clone(),
+        ..Heads::default()
+    };
+    let again = Releases {
+        active: Some("act-b".into()),
+        started: started.clone(),
+        ..Releases::default()
+    };
+    keeper::run_release_rotations(&keeper::record_heads(&records), &none, &holding, &again);
+    assert!(again
+        .rotated
+        .borrow()
+        .iter()
+        .all(|o| o.role != "head:lead-stale-idle"));
+    assert!(!again.ordered.borrow().contains_key("head:lead-stale-idle"));
     let unreadable = Releases {
         started,
         ..Releases::default()

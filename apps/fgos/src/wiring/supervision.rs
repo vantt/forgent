@@ -2388,6 +2388,59 @@ impl keeper::Sleepers for KeeperSleepers {
         seen
     }
 
+    /// A conversation head with an open or unrecorded talk is held for a bounded time and asked to record first.
+    fn may_retire(&self, role: &str) -> bool {
+        use fgos_session_host::rotation::conversation::{hold, Hold, HoldFacts};
+        let Some((persona, name)) = head_target(role) else {
+            return true;
+        };
+        if !super::conversation::is_conversation(&self.root, persona) {
+            return true;
+        }
+        let talk = super::conversation::talk_now(&self.root, persona, name);
+        let facts = HoldFacts {
+            pending_question: super::conversation::pending_question(&self.root, role),
+            unrecorded: talk.as_ref().is_some_and(|t| t.unrecorded),
+            owner_at_ms: talk.as_ref().map(|t| t.at_ms),
+        };
+        let millis = |key: &str| {
+            required_capacity(&self.root, key)
+                .ok()
+                .and_then(|v| i64::try_from(v).ok())
+                .map(|secs| secs.saturating_mul(1000))
+        };
+        let (Some(quiet), Some(max)) = (
+            millis("watcher.conversationQuietSec"),
+            millis("watcher.conversationHoldMaxSec"),
+        ) else {
+            return true;
+        };
+        let dir = state_dir(&self.root, "keeper");
+        let mut holds = read_json(&dir.join("conversation-holds.json"))
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        let before = holds.clone();
+        let now = now_secs().saturating_mul(1000);
+        let since = holds
+            .get(role)
+            .and_then(|h| h["sinceMs"].as_i64())
+            .unwrap_or(now);
+        let mut asked = holds.get(role).and_then(|h| h["askedMs"].as_i64());
+        let answer = hold(facts, since, asked, now, quiet, max);
+        if answer == Hold::AskToRecord && type_record_line(&self.root, role) {
+            asked = Some(now);
+        }
+        if answer == Hold::Go {
+            holds.remove(role);
+        } else {
+            holds.insert(role.to_owned(), json!({"sinceMs": since, "askedMs": asked}));
+        }
+        if holds != before {
+            let _ = write_json(&dir, "conversation-holds.json", &Value::Object(holds));
+        }
+        answer == Hold::Go
+    }
+
     fn idle_secs(&self, role: &str, now: i64) -> Option<i64> {
         read_json(&self.idle_file())?[role]
             .as_i64()
@@ -2406,6 +2459,40 @@ impl keeper::Sleepers for KeeperSleepers {
         }
         .sleep(persona, name, &order.wake_at, plan)
     }
+}
+
+/// Types the request to record into the pane of `role`; false when nothing was submitted (a draft in the composer,
+/// no pane).
+fn type_record_line(root: &Path, role: &str) -> bool {
+    use fgos_session_host::known_versions::FileVersionRecord;
+    use fgos_session_host::pane_io::{PaneIo, TypedWake};
+    let Ok(session) = session_of(role) else {
+        return false;
+    };
+    let Ok(pane) = pane_of(&session) else {
+        return false;
+    };
+    let cli = session
+        .ids
+        .as_ref()
+        .and_then(|ids| ids.cli_session.as_ref());
+    let backend = fgos_run_supervisor::terminal_slot::Backend::from_env(root);
+    let core = proving_pane(
+        backend.core(),
+        &session,
+        cli.and_then(|process| process.pid),
+        cli.and_then(|process| process.start_time.as_deref()),
+    );
+    let known = FileVersionRecord::at(&fgos_holder_lock::state_root::state_root().0);
+    matches!(
+        PaneIo::new(&core, &pane).typed_wake(
+            &session.cli,
+            None,
+            fgos_session_host::rotation::conversation::RECORD_LINE,
+            &known,
+        ),
+        TypedWake::Submitted
+    )
 }
 
 /// Retire the live heads whose records all wait and whose panes are idle. Never blocks the wake: a
