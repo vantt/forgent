@@ -10,7 +10,7 @@ mod walk;
 
 use fgos_git::{
     ExpectedTip, GitDriver, HolderAuthority, Inspect, Oid, OperationError, Publication,
-    PublicationPort, PushOutcome, RefName, RefPrefix, RefValue, RemoteGrant, RepoHandle,
+    PublicationPort, PushOutcome, RefFamily, RefName, RefPrefix, RefValue, RemoteGrant, RepoHandle,
     ResultCode,
 };
 use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
@@ -33,6 +33,20 @@ use walk::Events;
 /// The refs this adapter writes: one per machine below this prefix.
 pub const EVENT_REF_PREFIX: &str = "refs/fgos/events/";
 
+/// The ref families a fetch and a push of this adapter touch, each published holding the lock of
+/// [`publication_lock`].
+const FAMILIES: &[RefFamily] = &[
+    RefFamily {
+        published: true,
+        ..RefFamily::local(EVENT_REF_PREFIX, PUBLICATION_LOCK)
+    },
+    RefFamily {
+        published: true,
+        ..RefFamily::local("refs/fgos/legacy", PUBLICATION_LOCK)
+    },
+];
+const PUBLICATION_LOCK: &str = "event-seal";
+
 /// Reads the Unix seconds of an event date (`2026-01-02T03:04:05.000Z`), `None` before 1970. The program that opens
 /// the place hands it in: civil date arithmetic belongs to the identity component, which this crate does not depend on.
 /// It dates the commits, so it must be exact for the ids to match what was written before.
@@ -42,7 +56,7 @@ pub type DateSeconds = fn(&str) -> Option<u64>;
 /// repository's common directory. The one place that knows either.
 pub fn publication_lock(common_dir: &Path) -> Resource {
     Resource::new(
-        "event-seal",
+        PUBLICATION_LOCK,
         common_dir.join("fgos/events/locks/event-seal.lock"),
     )
 }
@@ -235,9 +249,15 @@ impl GitPlace {
                 .into())
             }
         };
-        let authority =
-            HolderAuthority::new(&self.repo, &mut handle, &path, reference, &self.clone_id)
-                .map_err(git_error)?;
+        let authority = HolderAuthority::new(
+            &self.repo,
+            &mut handle,
+            &path,
+            FAMILIES,
+            reference,
+            &self.clone_id,
+        )
+        .map_err(git_error)?;
         let port = PublicationPort::new(&self.driver, authority).with_remote(grant);
         port.recover_own_transfers(&self.repo).map_err(git_error)?;
         port.recover_publications(&self.repo).map_err(git_error)?;
