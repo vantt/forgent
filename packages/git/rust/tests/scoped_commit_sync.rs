@@ -2464,6 +2464,100 @@ fn a_scoped_commit_ignores_a_tree_past_the_listing_bound() {
         }
     }
 }
+// No other test counts the directories Git walks: the listing-bound test bounds what is listed, not what is read.
+#[test]
+fn a_scoped_commit_reads_ignored_files_only_under_the_directories_it_writes_whatever_the_store_holds(
+) {
+    const STORE_DIRS: usize = 300;
+    for refused in [false, true] {
+        let f = Fixture::new();
+        fs::write(f.main.join(".git/info/exclude"), ".fgos/\n").unwrap();
+        for n in 0..STORE_DIRS {
+            let dir = f.tree.join(format!(".fgos/runtime/{n}"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("record"), "stored").unwrap();
+        }
+        if refused {
+            let hooks = f.main.join("hooks");
+            fs::create_dir(&hooks).unwrap();
+            fgos_process::test_support::install_script(
+                &hooks.join("pre-commit"),
+                b"#!/bin/sh\nexit 1\n",
+            );
+            git(&f.main, &["config", "core.hooksPath", "hooks"]);
+        }
+        let real = std::env::var("PATH")
+            .unwrap_or_default()
+            .split(':')
+            .map(|d| Path::new(d).join("git"))
+            .find(|c| c.is_file())
+            .expect("git on PATH");
+        let traces = f.temp.join("traces");
+        fs::create_dir(&traces).unwrap();
+        let wrapper = f.temp.join("tracing-git");
+        fgos_process::test_support::install_script(
+            &wrapper,
+            format!(
+                "#!/bin/sh\nGIT_TRACE2_PERF='{}'/$$ exec '{}' \"$@\"\n",
+                traces.display(),
+                real.display()
+            )
+            .as_bytes(),
+        );
+        let driver = GitDriver::new(&f.temp)
+            .unwrap()
+            .with_git_program(&wrapper)
+            .unwrap();
+        let ResolveRepo::Repository(repo) = driver.resolve_repo(&f.tree, &f.main).unwrap() else {
+            panic!("not a repository")
+        };
+        let baseline = driver
+            .preflight_commit(&repo, f.held(), None, None)
+            .unwrap();
+        for path in ["one/x", "two/y"] {
+            fs::create_dir(f.tree.join(path).parent().unwrap()).unwrap();
+            fs::write(f.tree.join(path), "producer").unwrap();
+        }
+        let result = driver.scoped_commit(
+            &repo,
+            f.held(),
+            &baseline,
+            &CommitRequest {
+                writes: vec!["one/x".into(), "two/y".into()],
+                message: "commit".into(),
+            },
+            "fixture",
+            "walk",
+            &wal::OsFileSystem,
+        );
+        if refused {
+            assert_eq!(result.unwrap_err().cause, "commit-rejected");
+        } else {
+            assert_eq!(result.unwrap().files, vec!["one/x", "two/y"]);
+        }
+        let visited: Vec<usize> = fs::read_dir(&traces)
+            .unwrap()
+            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+            .filter(|log| log.contains("ls-files") && log.contains("--ignored"))
+            .map(|log| {
+                log.split_once("directories-visited:")
+                    .expect("Git traced its directory walk")
+                    .1
+                    .split_whitespace()
+                    .next()
+                    .unwrap()
+                    .parse()
+                    .unwrap()
+            })
+            .collect();
+        // A refused commit reads the ignored files a second time, to restore them.
+        assert_eq!(visited.len(), if refused { 2 } else { 1 }, "{visited:?}");
+        assert!(
+            visited.iter().all(|&count| count < STORE_DIRS / 10),
+            "refused={refused}: {visited:?}"
+        );
+    }
+}
 /// The path of the `n`th file a large sync brings in: long enough that the lists of a thousand pass one record.
 fn incoming_path(n: usize) -> String {
     format!("incoming/a-file-with-a-realistically-long-descriptive-name-{n:05}.txt")
