@@ -3456,28 +3456,24 @@ fn a_body_push_the_remote_refuses_leaves_the_send_unrecorded_and_no_header_publi
     assert_eq!(cross.beta.mail_states().len(), 1);
 }
 
-/// A sync of the same clone holds the event seal for as long as its fetch and push take, which on a
-/// loaded machine is longer than an append waits. A send that lands on it waits for the seal instead
-/// of refusing: the body is on the remote and the event is recorded once the seal is free.
+/// Local work on the body ref waits its turn: a send that finds the ref's lock held waits for it
+/// instead of refusing, so the body is on the remote and the event is recorded once the lock is free.
 #[test]
-fn a_send_with_the_body_ref_on_waits_out_a_seal_held_longer_than_an_append_waits() {
+fn a_send_with_the_body_ref_on_waits_out_a_held_body_ref_lock() {
     use fgos_holder_lock::{acquire, release, Acquire, Mode, Resource, Wait};
-    use fgos_store::layout::Layout;
+    use std::os::unix::fs::DirBuilderExt;
     let cross = two_machines();
     confirm_alpha_on_beta(&cross);
     install_body_mapping(&cross);
     turn_on_body_ref(&cross);
-    let layout = Layout::from_common_dir(Some(&cross.alpha.main().join(".git"))).unwrap();
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(layout.seal_lock().parent().unwrap())
-            .unwrap();
-    }
+    let locks = cross.alpha.main().join(".git").join("fgos/git/locks");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&locks)
+        .unwrap();
     let holder = match acquire(
-        &Resource::new("event-seal", layout.seal_lock()),
+        &Resource::new("mail-body-ref", locks.join("mail-body-ref.lock")),
         Mode::Ex,
         Wait::Try,
         2_000,
@@ -3490,14 +3486,14 @@ fn a_send_with_the_body_ref_on_waits_out_a_seal_held_longer_than_an_append_waits
         std::thread::sleep(std::time::Duration::from_secs(8));
         let _ = release(holder);
     });
-    let body = "body sent while a sync holds the seal";
+    let body = "body sent while another writer holds the body ref";
     let out = alpha_send(&cross, &[body]);
     freed.join().unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert_eq!(out.status.code(), Some(0), "{text} {out:?}");
     assert!(
         held.elapsed() >= std::time::Duration::from_secs(8),
-        "the send ended before the seal was free"
+        "the send ended before the lock was free"
     );
     assert_eq!(
         remote_body(&cross, &sha256_hex(body)).as_deref(),

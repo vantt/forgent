@@ -1665,3 +1665,86 @@
     - truth about work (git and the store)
   spec: docs/platform/message-bus/spec.md
   status: live
+- id: store-core
+  canonical: store-core
+  aliases:
+    - store kernel
+  meaning: The store's envelope, order, ledger declaration, ports and the rules over them, with no input or output.
+  summary: Holds the envelope, causal order, ledger declarations and the ports of the store as pure rules over handed-in adapters.
+  parent: store
+  hexagon: kernel
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/store/rust/core/
+  exceptions: []
+  owns:
+    - event envelope and causal order
+    - the form of a ledger declaration
+    - the ports of the store
+  mustNotOwn:
+    - input or output of any kind
+    - a component's name
+    - git, SQL, lock or link mechanics
+  spec: docs/platform/store/spec.md
+  status: live
+- id: store-sqlite
+  canonical: store-sqlite
+  aliases:
+    - store SQLite adapter
+  meaning: The local-storage port of the store over SQLite.
+  summary: Keeps a store's events and kept state in SQLite; every SQL statement on store data lives here.
+  parent: store
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/store/rust/sqlite/
+  exceptions: []
+  owns:
+    - SQL on store data
+  mustNotOwn:
+    - rules of sync, order or pace
+  spec: docs/platform/store/spec.md
+  status: live
+- id: store-git
+  canonical: store-git
+  aliases:
+    - store git adapter
+  meaning: The durable port of the store on git, and the door that reads legacy history.
+  summary: Puts events into refs on git and reads them back, including history written in the old layouts.
+  parent: store
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/store/rust/git/
+  exceptions: []
+  owns:
+    - the commit form of event refs
+    - reading legacy history
+  mustNotOwn:
+    - when to push and which ledger goes
+  spec: docs/platform/store/spec.md
+  status: live
+- id: store-open
+  canonical: store-open
+  aliases:
+    - store opening
+  meaning: "Opening a store: the adapters put into the ports, and the conversion of an old store."
+  summary: Opens a store for a program's entry by wiring the adapters into the ports, and converts old stores.
+  parent: store
+  hexagon: entry
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/store/rust/open/
+  exceptions: []
+  owns:
+    - the only door that opens a store
+    - conversion of an old store
+  mustNotOwn:
+    - rules of the store
+    - anything a component imports
+  spec: docs/platform/store/spec.md
+  status: live

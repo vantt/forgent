@@ -203,7 +203,7 @@ pub fn status(
             tips.insert(r.name.as_str().into(), json!(oid.as_str()));
         }
     }
-    let own = tips.get(&format!("refs/fgos/events/{machine}"));
+    let own = tips.get(&crate::refs::own_event(machine));
     let mirror = tips.get(&format!("refs/fgos/remotes/{remote}/events/{machine}"));
     let ahead_behind = ahead_behind(
         driver,

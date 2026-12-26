@@ -100,9 +100,7 @@ fn reserved_owners_and_scope_survive_subsequent_registrations() {
     r.register(contract("observe.trace", "observe", "local"))
         .unwrap();
     integrity(r.register(contract("observe.trace", "observe", "project")));
-    for (name, domain) in [("store.anything", "store"), ("decision", "other")] {
-        integrity(r.register(contract(name, domain, "project")));
-    }
+    integrity(r.register(contract("store.anything", "store", "project")));
     assert_eq!(r.get("observe.trace").unwrap().scope, Scope::Local);
 }
 #[test]

@@ -53,8 +53,14 @@ fn legacy_ref_is_authenticated_by_tracked_head_fence_and_seal_digest() {
     };
     {
         let path = h.path().to_path_buf();
-        let authority =
-            HolderAuthority::legacy_import(&f.repo, &mut h, &path, "reader-test").unwrap();
+        let authority = HolderAuthority::legacy_import(
+            &f.repo,
+            &mut h,
+            &path,
+            fgos_store::refs::FAMILIES,
+            "reader-test",
+        )
+        .unwrap();
         let p = PublicationPort::new(&f.driver, authority);
         p.compare_and_swap(
             &f.repo,

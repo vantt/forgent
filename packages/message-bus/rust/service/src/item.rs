@@ -43,6 +43,10 @@ pub struct Channel {
     pub max_bytes: usize,
     /// How long after its creation an item is still worth delivering.
     pub deadline_ms: u64,
+    /// Items of this channel an outbox holds at most.
+    pub outbox_cap: usize,
+    /// Items of this channel that may wait for, or be on the way to, one peer.
+    pub peer_queue: usize,
 }
 
 /// The channel table of the contract.
@@ -76,6 +80,15 @@ pub struct Item {
     /// Set by the receiving bus from the peer's proved key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// The sending clone's id, by the sending machine's own word: routes, never grants.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clone: Option<String>,
+    /// The clone the item is for; absent means every clone of the project on the receiving machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_clone: Option<String>,
+    /// Waits for the new items of its project.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catch_up: bool,
     pub created_at_ms: u64,
     pub deadline_ms: u64,
     pub body: Value,

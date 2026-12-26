@@ -601,6 +601,10 @@ strings do not get renamed in historical decisions. The generated
 | session-host<br>session-placement-host<br>session-front-start | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
 | session-rotation<br>session-rotation-mechanics<br>session-rotate-handoff | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
 | store<br>git-event-streams | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
+| store-core<br>store kernel | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
+| store-git<br>store git adapter | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
+| store-open<br>store opening | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
+| store-sqlite<br>store SQLite adapter | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
 | supervision<br>project-supervision<br>plan-lane-pool<br>agent orchestration layer | `docs/platform/supervision/spec.md` | `docs/platform/supervision/spec.md` |
 | terminal-control<br>pane-allocation-control<br>multiplexer-driver | `docs/platform/terminal-control/spec.md` | `docs/platform/terminal-control/spec.md` |
 | work-item<br>work-state<br>work item record<br>decision-kind:work-state | `docs/platform/work-state/spec.md` | `docs/platform/work-state/decisions/` |

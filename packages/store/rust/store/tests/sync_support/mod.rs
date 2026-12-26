@@ -230,6 +230,7 @@ impl Clone {
                 &self.repo,
                 &mut handle,
                 &self.layout.seal_lock(),
+                fgos_store::refs::FAMILIES,
                 RefName::parse(&format!("refs/fgos/events/{}", self.machine)).unwrap(),
                 &writer,
             )

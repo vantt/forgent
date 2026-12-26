@@ -6,6 +6,7 @@ use fgos_config::{detect::NoDetectors, machine, snapshot::SessionClass};
 use fgos_fgosd::files::Machine;
 use fgos_identity::{bridge, pins, project};
 use fgos_message_bus::decide::{Peer, Project};
+use fgos_message_bus::outbox::Outbox;
 use fgos_message_bus_link::{self as link, PublicKey};
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -38,6 +39,7 @@ pub(crate) fn projects(machine: &Machine) -> Vec<Project> {
         .filter_map(|entry| {
             Some(Project {
                 id: project::read(&entry.directory).ok()?.project_id,
+                clone: Outbox::of_checkout(&entry.directory).clone_id(),
                 dir: entry.directory,
                 env: entry.env,
             })

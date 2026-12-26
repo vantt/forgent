@@ -40,6 +40,13 @@ fn an_unset_section_takes_every_value_of_the_standard() {
             seal_interval_sec: 300,
             seal_coalesce_sec: 30,
             sync_interval_sec: 300,
+            compare_interval_sec: 60,
+            pace_by_copies: false,
+            alone_interval_sec: 120,
+            link_down_interval_sec: 300,
+            link_down_after_sec: 120,
+            retention_days: 30,
+            ledgers: Default::default(),
         }
     );
     assert_eq!(read(Some(json!({}))).unwrap(), config);
@@ -70,6 +77,24 @@ fn every_numeric_key_refuses_a_value_under_its_minimum_or_that_is_no_integer() {
         (json!({"sync": {"intervalSec": -1}}), "sync.intervalSec"),
         (json!({"sync": {"intervalSec": 1.5}}), "sync.intervalSec"),
         (json!({"sync": {"intervalSec": "300"}}), "sync.intervalSec"),
+        (
+            json!({"compare": {"intervalSec": 0}}),
+            "compare.intervalSec",
+        ),
+        (
+            json!({"sync": {"aloneIntervalSec": 0}}),
+            "sync.aloneIntervalSec",
+        ),
+        (
+            json!({"sync": {"linkDownIntervalSec": 0}}),
+            "sync.linkDownIntervalSec",
+        ),
+        (
+            json!({"sync": {"linkDownAfterSec": 0}}),
+            "sync.linkDownAfterSec",
+        ),
+        (json!({"sync": {"paceByCopies": "on"}}), "sync.paceByCopies"),
+        (json!({"retention": {"days": 0}}), "retention.days"),
         (
             json!({"seal": {"intervalSec": 9_007_199_254_740_992_u64}}),
             "seal.intervalSec",
@@ -105,6 +130,33 @@ fn a_section_or_sub_section_that_is_no_object_and_an_empty_remote_are_refused() 
             read(Some(section.clone())),
             Err(Invalid(bad.into())),
             "{section}"
+        );
+    }
+}
+
+#[test]
+fn a_ledger_entry_gives_place_and_retention_together() {
+    let config = read(Some(json!({"ledgers": {
+        "project:mailbox": {"durable": "none", "keep": 30},
+        "project": {"durable": "git", "keep": "forever"},
+    }})))
+    .unwrap();
+    let entry = |name: &str| {
+        let entry = config.ledgers[name];
+        (entry.durable_git, entry.keep_days)
+    };
+    assert_eq!(entry("project:mailbox"), (false, Some(30)));
+    assert_eq!(entry("project"), (true, None));
+    for bad in [
+        json!({"durable": "none"}),
+        json!({"keep": "forever"}),
+        json!({"durable": "git", "keep": 30}),
+        json!({"durable": "none", "keep": 0}),
+    ] {
+        assert_eq!(
+            read(Some(json!({"ledgers": {"project:m": bad.clone()}}))),
+            Err(Invalid("ledgers.project:m".into())),
+            "{bad}"
         );
     }
 }
