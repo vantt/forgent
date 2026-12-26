@@ -11,19 +11,19 @@ discussion: open
 
 ## Hand-off
 
-Cho planner, chỉ dùng khi owner đã chọn `Approve` cho thiết kế (câu hỏi `discussion:ds-oeexio66vo-shared-state-fast-front#Q12`, thay các câu duyệt trước).
+Cho planner, chỉ dùng khi owner đã chọn `Approve` cho thiết kế (câu hỏi `discussion:ds-oeexio66vo-shared-state-fast-front#Q13`, thay các câu duyệt trước).
 
 - **Kết quả:** Event Store là cơ sở dữ liệu của hệ đang chạy: đọc, ghi ở tốc độ máy tại chỗ, đồng bộ trong vài giây giữa N máy đã ghép, giữ bền trên git theo lô cho sổ được chọn (§2, §6).
 - **Ràng buộc:** không mất dữ liệu đã trả lời "xong"; không máy trưởng; kho không biết nghĩa của sổ, không giành quyền giữa các máy; ports và adapters áp chặt (D4): lõi không phụ thuộc khoá, cầu, git, và chỗ ghi bền chọn theo từng sổ; dữ liệu cũ vẫn đọc được; chỉ giảm nhịp git sau khi cầu ổn định (`p-67622caw26`).
 - **Không làm:** sổ giành việc giữa các máy (D2, `p-qbrx6up64v`); tách kho thành sản phẩm riêng; các row ở cuối §7.
-- **Nghiệm thu:** 16 tiêu chí ở cuối §6.
+- **Nghiệm thu:** 20 tiêu chí ở cuối §6.
 - **Điểm mở, chỉ chặn từng phần:** SQLite là lựa chọn của thiết kế, `{#task-measure}` xác nhận trên dữ liệu thật và code Rust trước khi chuyển dữ liệu. Các con số nhịp ở §3 chưa đo, đặt thành cấu hình. Bản sửa G1-G6 chưa được soát lại; `{#task-floor}` kiểm bằng mô hình trước khi viết code đồng bộ.
 - **Nguồn:** `p-visehu5hoy`, `ds-oeexio66vo`, `ds-wp7ibx6xtx`, `ds-tavwapf4xk`.
 
 ## 1. Trạng thái hiện tại
 
 Vòng 14 (2026-12-26): owner đổi sứ mệnh Event Store (§2): cơ sở dữ liệu của hệ đang chạy, đồng bộ nhanh liên tục giữa các máy, git chỉ giữ bền cho những sổ được chọn và bị dùng ít nhất có thể.
-Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Vòng 31: thêm §6 phần 10, nhiều project trên một đường nối; rút câu duyệt Q7. Vòng 33-41: mọi gói trên cầu mang nơi gửi (máy, project, bản clone); sổ danh tính rời kho thành việc riêng `p-ofj47ikhk4`; chưa dựng kho cấp máy hay cấp cụm, nhưng lõi kho phải mở được ở phạm vi khác (tiêu chí 13). Vòng 42: owner yêu cầu áp chặt ports và adapters, chỗ ghi bền chọn theo từng sổ (D4, §6 phần 1 và 7, tiêu chí 14). Vòng 43: owner bảo khoan duyệt để tìm công nghệ có sẵn (§3, "Công nghệ có sẵn"). Vòng 45: SQLite là nơi lưu chính trên máy, dữ liệu có hàng và cột (§6 phần 2). Đang chờ: owner trả lời câu duyệt Q12.
+Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Vòng 31: thêm §6 phần 10, nhiều project trên một đường nối; rút câu duyệt Q7. Vòng 33-41: mọi gói trên cầu mang nơi gửi (máy, project, bản clone); sổ danh tính rời kho thành việc riêng `p-ofj47ikhk4`; chưa dựng kho cấp máy hay cấp cụm, nhưng lõi kho phải mở được ở phạm vi khác (tiêu chí 13). Vòng 42: owner yêu cầu áp chặt ports và adapters, chỗ ghi bền chọn theo từng sổ (D4, §6 phần 1 và 7, tiêu chí 14). Vòng 43: owner bảo khoan duyệt để tìm công nghệ có sẵn (§3, "Công nghệ có sẵn"). Vòng 45: SQLite là nơi lưu chính trên máy, dữ liệu có hàng và cột (§6 phần 2). Vòng 47-48: gom các việc tồn đọng cùng gốc (§6 phần 11) và đổi tên component từ Event Store thành Store (§6 phần 12). Đang chờ: owner trả lời câu duyệt Q13.
 
 ## 2. Mục tiêu & đề bài
 
@@ -318,8 +318,9 @@ Bốn phần, viết đầy đủ ở §6. Vòng 8 thêm phần đầu tiên, "g
 | Q8 | Duyệt thiết kế ở §6, gồm phần 10 và các quyết định cũ bị thay? | rút ở vòng 41 (`q-ua6bxq7eqa`), thay bằng Q10 |
 | Q10 | Duyệt thiết kế ở §6 sau vòng 41? | rút ở vòng 42 (`q-povjmtfrdn`), thay bằng Q11 |
 | Q11 | Duyệt thiết kế ở §6 sau vòng 42? | rút ở vòng 45 (`q-d5i7x2umnz`), thay bằng Q12 |
-| Q12 | Duyệt thiết kế ở §6 sau vòng 45? | hỏi qua kho câu hỏi ở vòng 45 |
-| Q9 | Mọi gói trên cầu mang cùng một bộ định danh? | trả lời ở vòng 35-38: nơi gửi (máy, project, bản clone) nằm trên mọi gói; người gửi (phiên agent) nằm trong nội dung, Identity tra ra tên, vai, pane. Owner chốt phần Identity ở vòng 39; phần còn lại xác nhận trong Q12 |
+| Q12 | Duyệt thiết kế ở §6 sau vòng 45? | rút ở vòng 48 (`q-cm3oyrqjoo`), thay bằng Q13 |
+| Q13 | Duyệt thiết kế ở §6 sau vòng 48? | hỏi qua kho câu hỏi ở vòng 48 |
+| Q9 | Mọi gói trên cầu mang cùng một bộ định danh? | trả lời ở vòng 35-38: nơi gửi (máy, project, bản clone) nằm trên mọi gói; người gửi (phiên agent) nằm trong nội dung, Identity tra ra tên, vai, pane. Owner chốt phần Identity ở vòng 39; phần còn lại xác nhận trong Q13 |
 | Q3 | "Không mất": đề xuất giữ như nay. Trả lời khi đã ghi chắc xuống đĩa của máy này; sống qua tiến trình chết và máy tắt đột ngột; **không** sống qua hỏng ổ đĩa trước lần đẩy kế tiếp lên origin. Bắt chờ máy thứ hai giữ bản sao thì mỗi lần ghi thêm ít nhất một lượt mạng | giả định, chờ owner xác nhận khi duyệt thiết kế |
 
 ### Ý kiến cố vấn về ba tầng (vòng 1)
@@ -461,6 +462,9 @@ lần đổi.
 - 2026-12-26 (vòng 45) — Owner hỏi redb, LMDB là gì, có phải key-value không, rồi: "ôi chúng ta là database có row/column mà không phải kv". Shaper đồng ý, rút ý cửa kiểu key-value: sự kiện và trạng thái là hàng có cột, component khai trường cần
   lọc. Điều này cũng làm SQLite hợp hơn LMDB và redb. Viết vào §6, thêm tiêu chí 15, 16, rút Q11, hỏi duyệt lại bằng Q12.
 - 2026-12-26 (vòng 46) — Owner: "ủa chúng ta là kv à". Shaper: không; dữ liệu có hàng và cột, nay trên đĩa là file JSONL, thiết kế mới là bảng trong SQLite.
+- 2026-12-26 (vòng 47) — Owner: "kiểm lại xem có vấn đề gì khác đang tồn đọng có thể nhân cơ hội làm này mà giải quyết tận gốc không?" Shaper lọc 670 row đang mở, đọc các row gần kho nhất: thêm §6 phần 11, tiêu chí 17 tới 19, và mở
+  `p-rbey23p7n3`.
+- 2026-12-26 (vòng 48) — Owner: "nhân tiện đổi tên hệ này từ event-store thành store luôn nhé." Shaper đếm chỗ dùng, thấy tên chưa bị trùng: thêm §6 phần 12, tiêu chí 20. Rút Q12, hỏi duyệt lại bằng Q13.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -586,6 +590,28 @@ một nhưng vẫn ghi sổ cũ; mọi máy lên bản mới rồi mới ghi s�
 - **Mở rộng được về sau:** nơi mở kho đưa vào thư mục, mã người ghi, giá trị cấu hình và các cửa (khoá, đồng bộ, git nếu có); lõi không biết phạm vi đó là project, máy hay cụm. Muốn có kho xuyên máy không thuộc project thì mở thêm một
   kho như vậy và cho cầu một mã phạm vi để chuyển gói; lõi không phải sửa.
 
+**11. Gom việc tồn đọng cùng gốc (vòng 47).** Ba thứ thêm vào cửa của kho, vì thiếu chúng thì lỗi cũ quay lại:
+- **Mất hẳn một người ghi.** Kho của một bản clone mất mà không ai còn bản sao thì các sự kiện dựa trên nó bị hoãn mãi (từng hoãn 5.225 sự kiện, chỉ gỡ được bằng sửa ref tay). Có lời khai "người ghi này đã mất từ số nào", là một sự kiện có
+  người ký tên, không bao giờ tự động; từ đó phần thiếu được coi là đã đủ. Nếu bản gốc xuất hiện lại thì vẫn được nhận.
+- **Đọc rồi ghi có điều kiện trong một giao dịch.** Người ghi đưa số đã đọc tới; kho lấy khoá ngắn, đưa phần mới từ số đó để kiểm lại, rồi ghi. Không còn cảnh thử lại tám lần rồi bỏ cuộc vì "kho cứ đổi", và không phải đọc lại cả sổ
+  trong lúc giữ khoá.
+- **Tự nói tình trạng.** Lệnh trạng thái của kho nêu số sự kiện đang hoãn, đang thiếu và thiếu của ai; `fgos doctor` chỉ trỏ tới lệnh đó.
+
+| Việc đang mở | Sau thiết kế này |
+|---|---|
+| `p-kwhf2xc2mi`, `p-r2x5lpgkpv` (mất một bản sao thì cả hàng đợi từ chối đọc), `p-wm4hdcucmu`, `p-dii7rycmes` | hết gốc; đóng khi có bằng chứng |
+| `p-rh3lqhotp2`, `p-rzfmd4ggov` (bản phát hành hoặc cổng kiểm hỏng vì "event store kept moving") | hết gốc; đóng khi có bằng chứng |
+| `p-7a5iu2ferg` mục 1 tới 3 (giữ khoá ghi việc lâu), `p-r3th6yhciw` (chờ khoá 10 giây) | hết gốc phần đọc lại và phần chờ khoá của kho; đo lại rồi đóng hoặc ghi phần còn lại |
+| `p-v7kgptar2o` (xuất sự kiện không giới hạn), `p-cp5ucx45gk` (component câu hỏi phụ thuộc thẳng vào kho) | giải luôn khi làm cửa đọc và tách phần cắm |
+| `p-7ixrgeamjh` (rà các sổ), `p-psb6nbdcin` (báo máy còn sống bị trễ) | giải một phần; phần còn lại giữ ở row |
+
+Test chập chờn của cơ chế đóng gói cũ (`p-nga3o36bfv`, `p-hjuv72ytaa`, `p-htafr6t4nz`, `p-mg74o2g2lf`, `p-lkankv25yz`, `p-hmx2bqbepf`): cái nào còn canh một hành vi còn tồn tại thì sửa, cái nào canh cơ chế đã bỏ thì bỏ cùng cơ chế và nêu test thay.
+
+**12. Đổi tên thành Store (lệnh owner, vòng 48; thay quyết định 2026-11-27 giữ tên Event Store).** Component, thư mục `packages/store`, `docs/platform/store`, crate `fgos-store`, khoá cấu hình `store`, mã lỗi `store-*` và chữ trong skill, tài liệu.
+- Đổi một lần, thành commit cơ học riêng, trước khi viết code mới; không giữ tên cũ song song trong code. Cấu hình đang có ở các project được chuyển tự động.
+- **Không đổi:** nhánh git `refs/fgos/events/...`, loại sự kiện, định dạng JSONL, lệnh `fgos events` (nó đọc sự kiện, tên vẫn đúng), và văn bản lịch sử trong `plans/` cùng các sổ quyết định.
+- Vì "store" là từ thường, tài liệu viết `Store` khi nói component này; nơi lưu riêng của component khác gọi theo tên của nó.
+
 **"Không mất" nghĩa là gì.** Trả lời "xong" là đã nằm chắc trên đĩa máy này. Vài giây sau có ở máy khác. Sổ lên git có thêm bản ở nơi khác trong 30 phút, hoặc 2 phút khi chưa máy nào có bản sao. Sổ
 không lên git mất nếu mọi máy giữ nó cùng hỏng.
 
@@ -600,7 +626,7 @@ hộ" (D1 của `ds-tavwapf4xk`).
 4. [core] Giết tiến trình ngay sau khi trả lời "xong": dữ liệu còn.
 5. [core] Cầu khoẻ: mỗi máy đẩy sự kiện không quá 48 lần một ngày, mỗi lần tối đa một commit cho mỗi sổ có gì mới (24 giờ tới 2026-12-26: 597 commit). Sổ khai không lên git thì không có trong git.
 6. [core] Origin hay máy kia chậm: không khoá nào của kho bị giữ vì chờ nó.
-7. [core] Máy vắng quá thời hạn giữ, và máy mới, bắt kịp được đúng trạng thái.
+7. [core] Máy vắng quá thời hạn giữ, và máy mới, bắt kịp được đúng trạng thái. Xoá file SQLite khi không có máy nào khác: dựng lại được mọi sổ ghi bền qua git, tới lần đẩy cuối.
 8. [core][live-proof: supervisor] Các máy đã ghép cùng bật: ghi ở một máy, đọc được ở mọi máy còn lại trong 5 giây, p95.
 
 9. [core] Kho không nhắc tên hay luật của component nào; ngoài kho không ai tự lắp việc đọc, ghi sổ hay lấy khoá của kho. Có kiểm tự động trong test kiến trúc.
@@ -617,6 +643,10 @@ hộ" (D1 của `ds-tavwapf4xk`).
 
 15. [core] Lấy các mục còn mở theo trường đã khai: thời gian không tăng quá 10% khi số mục đã đóng gấp đôi. Không có SQL ngoài phần cắm SQLite, có kiểm tự động.
 16. [core] Tám tiến trình cùng ghi, mỗi tiến trình 150 lần: đủ mọi sự kiện, không lần nào chờ quá 1 giây trên máy rảnh. Chép dữ liệu thật sang SQLite rồi xuất lại ra đúng từng byte sự kiện cũ.
+17. [core] Mất hẳn kho của một người ghi: mọi lệnh đọc vẫn trả lời và báo thiếu; sau lời khai đã mất, các sự kiện bị hoãn được áp dụng; trước lời khai thì không.
+18. [core] Tám tiến trình ghi liên tục trong lúc một lệnh đọc rồi ghi có điều kiện: lệnh đó thành công hoặc báo đúng điều kiện đã đổi, không hỏng vì "kho cứ đổi".
+19. [core] Mỗi row ở §6 phần 11 có bằng chứng để đóng, hoặc có ghi phần còn lại.
+20. [core] Không còn tên cũ trong code, cấu hình, mã lỗi, skill và tài liệu đang dùng, trừ các chỗ nêu ở §6 phần 12; project đang chạy bản cũ nâng lên không phải sửa tay.
 
 **Chỉ giảm nhịp git sau khi** cầu đã chứng minh ổn định (`p-67622caw26`).
 
@@ -624,6 +654,9 @@ hộ" (D1 của `ds-tavwapf4xk`).
 
 ### Đo từng phần trên máy chủ {#task-measure}
 Tách thời gian mở một sổ theo bước; đo SQLite bằng code Rust trên bản sao dữ liệu thật, gồm tắt tiến trình giữa lúc ghi. Không đạt tiêu chí 1, 15 hay 16 thì dừng và hỏi owner, không tự đổi thư viện. Làm trước.
+
+### Đổi tên thành Store {#task-rename}
+Phần 12 của §6. Khoảng 350 file đang dùng (226 ở `packages`, `apps`, `domains`; 66 `docs`; 46 test, script, CI; 11 `core`), 48 mã lỗi. Cơ học, một commit riêng, trước mọi code mới.
 
 ### Một cửa đọc, ghi của kho {#task-one-door}
 Phần 7 của §6: Y1, Y2, X2, X3, X4. Làm ngay sau khi đo, vì các phần sau đều xây trên cửa này.
@@ -650,8 +683,10 @@ Phần 4 và 6 của §6. Sau `{#task-sync}`.
 
 ### Không thuộc việc này, đi theo row riêng
 - `query ready` đọc mỗi nguồn một lần, không đọc lại mọi kế hoạch trên main: `p-razedv4um5`. Lệnh chỉ nhanh trọn vẹn khi có cả row này.
-- Ghi việc không giữ khoá sổ việc trong lúc đọc: `p-7a5iu2ferg`.
+- Trả quyền giữ việc dở dang chạy lại được: `p-7a5iu2ferg` mục 4. Mục 1 tới 3 nằm trong việc này (§6 phần 11).
 - Hai máy cùng sửa một việc: `p-yq5c3ffg3c`.
 - Sổ danh tính của cả cụm, ghép máy không qua git: `p-ofj47ikhk4`.
+- Hồ sơ quan sát (`.fgos/observe/records`, khoảng 38.800 file nhỏ theo `p-n6navlplnv`) là ứng viên đầu tiên cho sổ "chỉ ở máy này"; phải xét trước việc mỗi lần ghi chắc tốn khoảng 8 ms: `p-n6navlplnv`, `p-qpdplcfqzh`.
+- File tạm còn sót của việc ghi file an toàn: `p-rbey23p7n3`.
 - Chọn máy nhận việc, đọc tình trạng máy từ cầu: `p-6l2wynngvu`.
 - Giành quyền giữ giữa các máy thành component riêng: `p-qbrx6up64v`. Việc này chỉ gỡ nó khỏi khoá của kho (X1).
