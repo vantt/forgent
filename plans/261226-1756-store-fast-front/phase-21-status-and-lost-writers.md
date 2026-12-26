@@ -22,7 +22,7 @@ The phase's footprint in `plan.md`.
    table, where every other head's request is refused.
 
 ## Verify
-`cargo test -p fgos-store --test all lost_writer` and `fgos coding test run --base store-fast-front/plan`. Pass: criterion 17; the
+`cargo test -p fgos-store-open --test all lost_writer` and `fgos coding test run --base store-fast-front/plan`. Pass: criterion 17; the
 doctor test with one missing predecessor warns; an unbounded export is refused.
 
 ## Rollback

@@ -17,7 +17,7 @@ The phase's footprint in `plan.md`.
    (`apps/fgos/src/invocation_doors.rs`), in the background. Say when each clone was last seen; never conclude that it is dead.
 
 ## Verify
-`cargo test -p fgos-store`. Pass: a disk restored from an older copy, once and twice, loses no event some clone holds and
+`cargo test -p fgos-store-open`. Pass: a disk restored from an older copy, once and twice, loses no event some clone holds and
 gives out no number twice; a clone on the previous release is served through git without interruption.
 
 ## Rollback

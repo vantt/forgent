@@ -117,27 +117,27 @@ Numbered as in the discussion; the wording is a translation, not a narrowing. Te
 `fgos coding test run --base <branch point>` unless a line names its own command.
 
 1. [core] Opening a ledger and taking its kept state, on real data and an idle machine: p95 under 100 ms. Doubling the
-   history raises it by at most 10%. Proof: `cargo run --release -p fgos-store --example read-cost`, output in `reports/`.
+   history raises it by at most 10%. Proof: `cargo run --release -p fgos-store-open --example read-cost`, output in `reports/`.
 2. [core] Kept state equals a fold from zero (from the floor, for a pruned ledger), also when the kept copy is damaged,
-   missing or half written. Proof: `packages/store/rust/store/tests/kept_state.rs`.
+   missing or half written. Proof: `packages/store/rust/open/tests/kept_state.rs`.
 3. [core] Lost, repeated and reordered messages, a machine off, a link cut and restored: every machine ends with the same
    events in the same order. At least three machines, including A linked to B, B to C, A not to C. While something is
    missing the store says from which number. Proof: `apps/fgos/tests/store_link.rs`.
 4. [core] Killing the process right after "done" keeps the data. Proof: `packages/store/rust/sqlite/tests/kill.rs`.
 5. [core] With a healthy link each machine pushes events at most 48 times a day, each push at most one commit per ledger
    that has something new. A ledger declared without git is not in git. Proof: a 24 h run on a driven clock in
-   `packages/store/rust/store/tests/git_pace.rs`.
+   `packages/store/rust/open/tests/git_pace.rs`.
 6. [core] When origin or another machine is slow, no lock of the store is held waiting for it. Proof: a stalled remote and
-   a stalled peer in `packages/store/rust/store/tests/slow_far_side.rs`, reading the lock's hold records.
+   a stalled peer in `packages/store/rust/open/tests/slow_far_side.rs`, reading the lock's hold records.
 7. [core] A machine away longer than the retention, and a new machine, catch up to the right state. With the SQLite file
    deleted and no other machine, every git-durable ledger is rebuilt up to the last push. Proof:
-   `packages/store/rust/store/tests/catch_up.rs`.
+   `packages/store/rust/open/tests/catch_up.rs`.
 8. [core][live-proof: supervisor] Linked machines all on: written on one, readable on every other within 5 s, p95.
    Proof: `linkDelay` of `fgos events status --json` on each machine, over at least 100 events.
 9. [core] The store names no component and no component's rule; outside the store nobody assembles a ledger read or write
    or takes a store lock. Proof: an automatic check in `test/architecture.test.mjs`.
 10. [core] Data written before the split reads identically after it, on a copy of real data. Proof:
-    `cargo run --release -p fgos-store --example split-parity -- <copy>`, output in `reports/`.
+    `cargo run --release -p fgos-store-open --example split-parity -- <copy>`, output in `reports/`.
 11. [core] R1-R10, N1-N5, F1-F3 and G1-G6 of the discussion's §3 each have a test that no longer fails. R10 needs none,
     because the identity ledger is not split. Proof: the table finding -> test name in `reports/red-team-coverage.md`,
     checked against the test list by phase 23.
@@ -150,7 +150,7 @@ Numbered as in the discussion; the wording is a translation, not a narrowing. Te
     adapter without git; in one store a git ledger, a ledger with no durable place and a this-machine-only ledger run
     together, and the last sends no packet. Changing a declaration changes neither the core nor a consumer. An
     architecture test stops the core from depending on `rusqlite`, `holder-lock`, `message-bus`, `fgos-git`, `config` or
-    `identity`. Proof: `packages/store/rust/store/tests/ledger_mix.rs` and `test/architecture.test.mjs`.
+    `identity`. Proof: `packages/store/rust/open/tests/ledger_mix.rs` and `test/architecture.test.mjs`.
 15. [core] Reading open entries by a declared field grows by at most 10% when the closed entries double. No SQL outside
     the SQLite adapter, checked automatically. Proof: the `read-cost` example and `test/architecture.test.mjs`.
 16. [core] Eight processes write 150 times each: every event is there and no write waits over 1 s on an idle machine.
@@ -158,10 +158,10 @@ Numbered as in the discussion; the wording is a translation, not a narrowing. Te
     `packages/store/rust/sqlite/tests/eight_writers.rs` and the `split-parity` example.
 17. [core] When a writer's store is gone for good, every read still answers and names what is missing; the deferred events
     apply after the declaration that the writer is lost, and not before. Proof:
-    `packages/store/rust/store/tests/lost_writer.rs`.
+    `packages/store/rust/open/tests/lost_writer.rs`.
 18. [core] While eight processes write without pause, one conditional read-then-write succeeds or says exactly that its
     condition changed; it never fails because "the store kept moving". Proof:
-    `packages/store/rust/store/tests/conditional_write.rs`.
+    `packages/store/rust/open/tests/conditional_write.rs`.
 19. [core] Each row in the discussion's §6.11 has evidence to close it, or a note of what remains. Proof:
     `reports/rows-evidence.md`.
 20. [core] The old name is gone from code, configuration, refusal codes, skills and documents in use, except the places
@@ -185,12 +185,16 @@ sync, pace and retention on top. Decisions honoured: D1, D2, D3, D4 and the appr
 
 Layout, following `packages/mailbox/rust/{core,store}` and `packages/message-bus/rust/{link,service,program}`:
 
+Each crate is a subcomponent with one hexagon value; [reports/boundary-map.md](reports/boundary-map.md) says what each holds,
+lists 19 places where logic sits on the wrong side today, and names the phase that moves each.
+
 | Crate | Path | Holds | May depend on |
 |---|---|---|---|
 | `fgos-store-core` | `packages/store/rust/core` | envelope, order, ledger declaration, ports, sync and floor rules as pure functions | no adapter, no fgOS infra crate |
 | `fgos-store-sqlite` | `packages/store/rust/sqlite` | the local-storage port | core, `rusqlite` |
 | `fgos-store-git` | `packages/store/rust/git` | the durable port on `refs/fgos/events/*`, and the one door that reads legacy history | core, `fgos-git` |
-| `fgos-store` | `packages/store/rust/store` | opening, lock, clock, link adapter, status, conversion | all of the above, `holder-lock`, `message-bus` service crate, `config`, `identity` |
+| `fgos-store-open` | `packages/store/rust/open` | opening, lock, clock, link adapter, status, conversion | all of the above, `holder-lock`, `message-bus` service crate, `config`, `identity` |
+| `fgos-store` | `packages/store/rust/store` | the renamed old crate, `infra`, until phase 12 deletes it | as today |
 | `fgos-store-model` | `packages/store/rust/model` | the Stateright model; never shipped | core |
 
 **Reused, not rebuilt.** The envelope, canonical hash, topological order, deferral and git object format stay
@@ -221,6 +225,20 @@ conversion has a real way back.
 | The `project` ledger has more owners than X5 counted: supervision, choice, authority, documentation and topics, old work and decision events | `packages/*/contracts/*event-streams*.json` | Kept state is keyed by ledger and fold; phase 13 splits supervision and release checks, phase 15 the rest |
 | Git's publication port accepts only a lock named `event-seal` | `packages/git/rust/src/publication.rs:96` | Phase 4 changes the port, the lock registry and both outside users together |
 
+**Neighbour: `261226-1826-allocator-ledger-and-board` (draft).** It adds one allocator per project whose ledger is events of the
+store. Neither plan blocks the other; the one that lands later merges, and these rules keep both right in either order:
+
+| Meeting point | Rule |
+|---|---|
+| Its events (`supervision.ledger-*`) go into the shared `project` ledger | One ledger of their own, `project:allocation`: `peers`, no durable place, 7 days, `mergeable` (owner, 2026-12-26: it only coordinates, so it lives on the machines and not on git). It still syncs between machines, or the allocator could not hand work to another one. Only history is pruned. Kept state holds no answer that depends on the present seat epoch, present claims or the time of day: those are filters when reading. The floor keeps the highest seat epoch, open entries and waits, holds not yet released, an ended entry an open wait names, and the ids of ended entries, waits and holds, so a late event reopens nothing; "latest" uses the step counter of phase 13. Accepted cost: while a link is down the other machine does not see a new assignment or hold. Before land point 5 git is the only way between machines, so until its switch it travels there |
+| It adds a ref family on origin, `refs/fgos/allocator/seat`, and moves claim reading and writing to `origin_ref.rs` | Phase 4 gives the seat its own row in the table of ref families, with its own lock at rank 59, and edits the code where it is by then |
+| It reads other projects' ledgers and writes holds into them | It asks the other project's own activated `fgos`, never opens that store itself: two projects may be on different releases, and one converted while the other is not |
+| It reads and appends through `clone` and `append_after_read` | One more caller for phase 11: an open ledger and the conditional write |
+| Its core test refuses the name `fgos_event_store` | After the rename the test must refuse `fgos_store` and `fgos_store_*`, or it guards nothing |
+| Both change `supervision.rs` and the keeper | Best order: land points 1 and 2 here, then its branch merges them once; before phase 10 this lead merges whatever of it is on main |
+
+It gains from this plan: the seat's decisions reach the other machine in seconds from land point 5, instead of with the git sync.
+
 **Risk map.**
 
 | Part | Risk | What proves it |
@@ -241,15 +259,31 @@ Estimate: about 9,000 lines of source added and 7,000 removed, 6,000 lines of te
 | New thing | Model row | Note |
 |---|---|---|
 | Component renamed to `store` | event-store | survivor: the same component under the id `store`; retired: packages/event-store, docs/platform/event-store |
-| Ports, ledger declaration, sync and floor rules | event-store | crate core; replaces `scope` branch and local, and `promote.rs` |
-| SQLite adapter | event-store | crate sqlite; survivor: the SQLite file; retired: open JSONL segments, `checkpoint.rs`, both checkpoint files |
-| Git adapter and the legacy-history door | event-store | crate git; survivor: seal and publish code moved; retired: `reads_legacy` in every read |
-| Opening, conditional write, status, lost-writer declaration, conversion | event-store | crate store; survivor: this door; retired: `StoreLog` in apps/fgos/src/wiring/identity_log.rs, `event_reader.rs`, the assembly in `queue.rs` and `clone.rs` |
-| Ledger declaration file | declare: contract store-ledgers | provider store; file packages/store/contracts/ledgers.v1.json; survivor: this file; retired: packages/event-store/contracts/consumers.v1.json |
-| Locks `claim-ref`, `presence-ref`, `mail-body-ref` | holder-lock | rows of the existing lock registry; the publication port of `git` takes the lock its ref class names |
+| Core: envelope, order, ports, rules | declare: component store-core | subcomponent of `store`, because it provides the port and declaration contracts; stack=T3-event, hexagon=kernel, orchestration-ring=none, domain-scope=core |
+| SQLite adapter | declare: component store-sqlite | subcomponent of `store`, owns the only door for SQL on store data; stack=T3-event, hexagon=infra, orchestration-ring=none, domain-scope=core; survivor: the SQLite file; retired: open JSONL segments, `checkpoint.rs`, both checkpoint files |
+| Git adapter and the legacy door | declare: component store-git | subcomponent of `store`, owns the commit form of event refs; stack=T3-event, hexagon=infra, orchestration-ring=none, domain-scope=core; survivor: seal and publish code moved; retired: `reads_legacy` in every read |
+| Opening, conversion, wiring of the ports | declare: component store-open | subcomponent of `store`, owns the only door that opens a store; stack=T3-event, hexagon=entry, orchestration-ring=none, domain-scope=core; survivor: this door; retired: `StoreLog` in apps/fgos/src/wiring/identity_log.rs, `event_reader.rs`, the assembly in `queue.rs`, `clone.rs`, `KeeperHistory`, `knowledge.rs` |
+| Form of a ledger declaration | declare: contract store-ledger-declaration | provider `store-core`; file packages/store/contracts/ledger-declaration.schema.v1.json; each owner's own stream contract is an instance; survivor: those files; retired: packages/event-store/contracts/consumers.v1.json |
+| Door: open a store | declare: door open-a-store | allowed only in `apps/fgos` and the coding pack's `main.rs` |
+| Door: SQL on store data | declare: door sql-on-store-data | allowed only in `store-sqlite` |
+| Door: write an event ref | declare: door write-an-event-ref | allowed only in `store-git` |
+| Table of ref families (prefix, lock, fetch mapping) | git | declared by each owner, handed in by the host; retired: the names inside `publication.rs` and `repository_config.rs` |
+| Locks `claim-ref`, `presence-ref`, `mail-body-ref` | holder-lock | rows of the existing lock registry |
 | Channel `events`, clone id on the frame, turns by project | message-bus | a row and two fields of the existing channel contract |
 | Ledger `project:supervision` | supervision | its events leave `project` |
+| Ledger `project:allocation`, when the allocator's events exist | supervision | declared by whichever plan lands later |
 | Ledger `project:release-check` | supervision | the green-check record leaves the queue code (X6) |
+
+**Authority gate.** Held at every step, not only at the end:
+
+1. Every phase ends with `fgos coding authority check --diff store-fast-front/plan`: 0 new violations and no new `exceptions` line. A
+   phase that needs one stops and asks its lead to change the design; an exception is not a way through.
+2. Every land point runs `fgos coding authority check --all` and `fgos coding authority render --check`: no more violations than at the
+   branch point (1 on 2026-12-26: `watcher.rs` to `steps.rs`), and the rendered pages match.
+3. A row is declared before the code it owns is written, and a retired row leaves in the change that removes its last use.
+4. `mustNotOwn` of `store` names: what an event means, who holds work, whether a machine is dead, whose edit wins, when a command
+   or worker ends, any component's name.
+5. A reviewer of phases 3, 9, 10, 11 and 12 answers the four questions of the boundary map for each file it reads.
 
 ## Phases
 
@@ -258,27 +292,27 @@ Estimate: about 9,000 lines of source added and 7,000 removed, 6,000 lines of te
 | 1 | [Measure on real data](phase-01-measure.md) | - | plans/261226-1756-store-fast-front/reports/measure/** | draft |
 | 2 | [Rename to Store](phase-02-rename.md) | - | packages/event-store/**, packages/store/**, packages/agent-context-engine/**, packages/agent-protocol/**, packages/choice/**, packages/component-authority/**, packages/config/**, packages/distribution/**, packages/documentation/**, packages/execution/**, packages/git/**, packages/holder-lock/**, packages/host-runtime/**, packages/human-gate/**, packages/identity/**, packages/mailbox/**, packages/message-bus/**, packages/observe/**, packages/questions/**, packages/run-supervisor/**, packages/scheduler/**, packages/semantic-search/**, packages/session-host/**, packages/supervision/**, packages/workflow/**, packages/work-item/**, packages/work-state/**, apps/fgos/**, domains/coding/**, core/config-schema/**, core/config-standard/**, core/instructions/**, core/skills/**, .fgos/config.yaml, .fgos/instructions/effective/rules.json, AGENTS.md, Cargo.toml, Cargo.lock, package.json, .github/workflows/**, scripts/**, test/**, docs/**, changelog.d/261226-1756-store-fast-front.md | draft |
 | 3 | [Core, ports and ledger declarations](phase-03-core-and-ports.md) | 2 | packages/store/**, packages/component-authority/model/**, packages/config/**, core/config-standard/store.yaml, core/config-schema/store.schema.yaml, Cargo.toml, Cargo.lock, test/architecture.test.mjs | draft |
-| 4 | [Claims, presence and mail bodies leave the store's lock](phase-04-ref-locks.md) | 2 | packages/git/**, packages/holder-lock/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/mailbox_body.rs, apps/fgos/src/wiring/presence.rs, apps/fgos/src/main.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/mailbox_routes.rs, packages/execution/node-addon/** | draft |
+| 4 | [Claims, presence and mail bodies leave the store's lock](phase-04-ref-locks.md) | 3 | packages/git/**, packages/holder-lock/**, packages/store/rust/store/**, apps/fgos/src/wiring/doctor/git.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/mailbox_body.rs, apps/fgos/src/wiring/presence.rs, apps/fgos/src/main.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/mailbox_routes.rs, packages/execution/node-addon/** | draft |
 | 5 | [Model of sync, clone-id closing and floors](phase-05-model.md) | 3 | packages/store/rust/model/**, packages/store/rust/core/src/sync/**, packages/store/rust/core/src/floor.rs | draft |
 | 6 | [SQLite adapter](phase-06-sqlite.md) | 1, 3 | packages/store/rust/sqlite/** | draft |
 | 7 | [Git adapter and the legacy door](phase-07-git-adapter.md) | 3 | packages/store/rust/git/** | draft |
 | 8 | [The link carries events](phase-08-link-channel.md) | 2 | packages/message-bus/**, apps/fgos/tests/message_bus.rs, apps/fgos/tests/message_bus_world/** | draft |
-| 9 | [One door: opening, folds, conditional write](phase-09-one-door.md) | 6, 7 | packages/store/rust/store/** | draft |
-| 24 | [Conversion and the way back](phase-24-conversion.md) | 4, 9 | packages/store/rust/store/** | draft |
-| 10 | [Host callers move to the one door](phase-10-host-callers.md) | 24 | apps/fgos/**, apps/fgctl/**, packages/distribution/**, packages/host-runtime/** | draft |
+| 9 | [One door: opening, folds, conditional write](phase-09-one-door.md) | 6, 7 | packages/store/rust/open/** | draft |
+| 24 | [Conversion and the way back](phase-24-conversion.md) | 4, 9 | packages/store/rust/open/** | draft |
+| 10 | [Host callers move to the one door](phase-10-host-callers.md) | 24 | packages/store/rust/open/**, apps/fgos/**, apps/fgctl/**, packages/distribution/**, packages/host-runtime/** | draft |
 | 11 | [Package callers move, questions and gates get a port](phase-11-package-callers.md) | 10 | packages/supervision/**, packages/choice/**, packages/work-state/**, packages/questions/**, packages/human-gate/**, domains/coding/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/questions_hook.rs, apps/fgos/src/wiring/human_gate.rs, apps/fgos/tests/**, packages/component-authority/model/**, Cargo.lock | draft |
-| 12 | [The old paths go, ledgers are declared, trial on real data](phase-12-old-paths-go.md) | 5, 11 | packages/store/**, packages/execution/**, packages/component-authority/model/**, scripts/**, test/**, Cargo.toml, Cargo.lock | draft |
+| 12 | [The old paths go, ledgers are declared, trial on real data](phase-12-old-paths-go.md) | 5, 11 | packages/store/**, apps/fgos/**, domains/coding/**, packages/execution/**, packages/component-authority/model/**, scripts/**, test/**, Cargo.toml, Cargo.lock | draft |
 | 13 | [Supervision and release checks: own ledgers, kept state](phase-13-supervision-ledger.md) | 12 | packages/supervision/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/session_write_publish.rs | draft |
 | 14 | [Work, questions and gates on kept state](phase-14-work-questions-gates.md) | 12 | packages/work-item/**, packages/questions/**, packages/human-gate/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/human_gate.rs, apps/fgos/tests/backlog_door.rs | draft |
 | 15 | [Mail, choices, authority scores and documents on kept state](phase-15-remaining-consumers.md) | 12 | packages/mailbox/**, packages/choice/**, packages/documentation/**, packages/component-authority/contracts/**, domains/coding/**, apps/fgos/src/wiring/knowledge.rs, apps/fgos/src/wiring/mailbox_ingest.rs, apps/fgos/src/wiring/mailbox_remote.rs | draft |
 | 16 | [Sync over the link: send, receive, compare](phase-16-sync.md) | 5, 8, 12 | packages/store/**, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/message_bus/**, apps/fgos/src/wiring/mailbox_sync.rs, core/config-standard/scheduler.yaml | draft |
 | 17 | [Clone-id rules and falling back to git](phase-17-clone-ids-and-git-fallback.md) | 16 | packages/store/**, apps/fgos/src/wiring/mailbox_sync.rs, apps/fgos/src/invocation_doors.rs | draft |
 | 18 | [Three machines, two projects](phase-18-three-machines.md) | 17 | packages/store/**, apps/fgos/tests/store_link.rs, apps/fgos/tests/message_bus_world/**, apps/fgos/Cargo.toml | draft |
-| 19 | [Git pace](phase-19-git-pace.md) | 18 | packages/store/rust/git/**, packages/store/rust/core/src/pace.rs, packages/store/rust/store/src/pace.rs, packages/store/rust/store/src/lifecycle.rs, packages/store/rust/store/tests/git_pace.rs, apps/fgos/src/invocation_doors.rs | draft |
-| 20 | [Floors and retention](phase-20-retention.md) | 13, 15, 18 | packages/store/rust/sqlite/**, packages/store/rust/core/src/floor.rs, packages/store/rust/core/src/sync/**, packages/store/rust/store/src/sync/**, packages/store/rust/store/src/retention.rs, packages/store/rust/store/tests/catch_up.rs, packages/supervision/**, packages/mailbox/** | draft |
+| 19 | [Git pace](phase-19-git-pace.md) | 18 | packages/store/rust/git/**, packages/store/rust/core/src/pace.rs, packages/store/rust/open/src/pace.rs, packages/store/rust/open/src/lifecycle.rs, packages/store/rust/open/tests/git_pace.rs, apps/fgos/src/invocation_doors.rs | draft |
+| 20 | [Floors and retention](phase-20-retention.md) | 13, 15, 18 | packages/store/rust/sqlite/**, packages/store/rust/core/src/floor.rs, packages/store/rust/core/src/sync/**, packages/store/rust/open/src/sync/**, packages/store/rust/open/src/retention.rs, packages/store/rust/open/tests/catch_up.rs, packages/supervision/**, packages/mailbox/** | draft |
 | 21 | [Status, lost writers, bounded export](phase-21-status-and-lost-writers.md) | 19, 20 | packages/store/**, apps/fgos/src/wiring/events.rs, apps/fgos/src/wiring/doctor/**, packages/host-runtime/**, packages/distribution/**, packages/session-host/** | draft |
 | 22 | [Law, specs and decisions](phase-22-docs.md) | 21 | docs/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, changelog.d/261226-1756-store-fast-front.md | draft |
-| 23 | [Integration and evidence](phase-23-integration.md) | 14, 22 | plans/261226-1756-store-fast-front/reports/**, packages/store/rust/store/tests/**, packages/store/rust/store/examples/**, apps/fgos/tests/store_link.rs, test/store/** | draft |
+| 23 | [Integration and evidence](phase-23-integration.md) | 14, 22 | plans/261226-1756-store-fast-front/reports/**, packages/store/rust/open/tests/**, packages/store/rust/open/examples/**, apps/fgos/tests/store_link.rs, test/store/** | draft |
 
 `fgos resource-check --plan plans/261226-1756-store-fast-front` prints the waves. `Cargo.toml`, `Cargo.lock`, the lock
 registry and the channel contract each have one writer per wave; generated files are regenerated, never edited.
@@ -292,20 +326,23 @@ with nobody, and land with the callers that use them, so trunk never carries two
 | 1 | 1, 2 | names only | revert |
 | 2 | 3, 4, 8 | claims no longer wait for an event sync; the link's new channel is unused | the chain verb of phase 4, then revert |
 | 3 | 5, 6, 7, 9, 24, 10, 11, 12 | the one cutover: data in SQLite, still synced through git as today | `fgos events revert-conversion` |
-| 4 | 13, 14, 15 | lists answer from kept state | revert; state is rebuilt |
+| 4 | 13, 14, 15 | lists answer from kept state | raise again what is open in the new ledgers, then revert; state is rebuilt |
 | 5 | 16, 17, 18 | machines exchange events directly, git keeps its pace | `messageBus.enabled: false` |
 | 6 | 19, 20, 21, 22, 23 | status, lost writers; pace and retention built but switched off | configuration |
 
-**Public surface.** What stays, and every deliberate change. Anything not listed here that changes is a defect: phases 2, 12 and
-23 compare the command manifest, `--json` answers and refusal codes with the branch point and explain each difference.
+**Public surface.** What stays, and every deliberate change. Anything not listed here that changes is a defect: every land
+point compares the command manifest, `--json` answers and refusal codes with the branch point and explain each difference.
 
 | Surface | Stays | Changes on purpose |
 |---|---|---|
-| Commands of the components above (`backlog`, `questions`, `supervisor`, `mailbox` and others) | names, flags, JSON fields | none |
+| Commands of the components above (`backlog`, `questions`, `supervisor`, `mailbox` and others) | names, flags, JSON fields | none beyond the two behaviours below |
 | `fgos events` | `sync`, `status`, `seal`, `export` with their flags; `seal` still certifies what is open now | `status` gains fields; `export` needs a bound; new `revert-conversion`, `declare-lost` |
 | Git refs, commit form, event JSONL, event types | byte for byte | none |
-| Refusal codes, doctor row ids | meaning and exit codes | `event-store-*` becomes `store-*` (owner's order, criterion 20), once, at point 1 |
-| Configuration | `eventStore` is still read | `store` wins when both exist |
+| Refusal codes, doctor row ids, operation ids (`event-store.status`), fault classes (`event-store-end-trigger`) | meaning and exit codes | `event-store-*` becomes `store-*` (owner's order, criterion 20), once, at point 1; new `store-not-converted` at point 3; `fgctl repair` refuses a converted clone |
+| Configuration | `eventStore` is still read | `store` wins when both exist; the new keys of phase 3 |
+| Locks, permissions | `event-seal`, `event-append` | locks `claim-ref`, `presence-ref`, `mail-body-ref`; the supervisor may run `declare-lost`; `fgos internal git drain-ref-chains` |
+| Two behaviours of existing verbs | | `supervisor queue` warns instead of refusing over another machine's copy; `authority check --record` no longer fails because others write (both rows ask for it) |
+| Node addon | the Git and config parts | its store functions go at point 3, with `scripts/event-store/*`, which use them |
 | Rust API inside the repository | old module paths work by re-export until point 3 | crate name at point 1; opening, reading and appending at point 3, with every caller moved there |
 
 ## Unattended run
@@ -325,19 +362,20 @@ only while the kept copy still matches them by count and hash.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Changes a locked law: L3 clause 1 and its name. Truth is the events in the store, in SQLite on the machine and in each ledger's durable place; kept state stays rebuildable. Also replaces `D-ADR0055`, "no daemon, no signal" in the store's spec, and two lines of D1 in `ds-tavwapf4xk` ("a machine that was off gets it from git", "no machine keeps anything for another") | q-ycmlbncnjf |
-| Widens what the direct link carries: every event of a shared ledger, so also owner answers and approvals, which the message-bus spec says it never carries. They come only from machines the owner confirmed, and git carries the same events today | q-ycmlbncnjf |
-| Irreversible: old JSONL files are deleted 30 days after conversion, and once a ledger without git is pruned its old events are gone from that machine | q-ycmlbncnjf |
-| Edits projects' configuration by itself: the upgrade adds `store` with the values of `eventStore`, in the project file and the global file. The old key stays until no release in use reads it, so criterion 20 ("no old name in configuration") is met for fgOS's own files at `done`, and for existing project files at that later upgrade | q-ycmlbncnjf |
-| Criterion 5 is proven on a driven clock at `done`, not live: the switch to the slower pace comes later, and until then the number of pushes stays as today | q-ycmlbncnjf |
-| New permission: the supervisor may run `fgos events declare-lost`; every other head is refused | q-ycmlbncnjf |
-| `fgos events export` without a bound is refused; it runs today | q-ycmlbncnjf |
-| During this plan and until its release is active, a development build refuses the store of a clone it does not serve | q-ycmlbncnjf |
-| Pre-approved stop: if phase 1 misses criterion 1, 15 or 16 the plan stops and asks; it never switches library by itself | q-ycmlbncnjf |
-| Pre-approved switch after `done`, by the supervisor and with no new question: git every 30 minutes once `p-67622caw26` is closed; one ledger at a time off git, with its 30-day retention in the same change, once every machine active in the last 30 days runs the new release and the link was up for 48 hours. Until then both stay as today | q-ycmlbncnjf |
-| Criterion 15 "no SQL outside the SQLite adapter" is read as SQL on the store's data; the code that reads another tool's SQLite login file stays | q-ycmlbncnjf |
-| Two departures from the approved design: going back to an old release needs origin, because git carries the events; and a normal shutdown pushes at once only when no other machine holds a copy | q-ycmlbncnjf |
-| Machines compare numbers every 60 s instead of the proposed 30 s, because the daemon pulses once a minute | q-ycmlbncnjf |
+| Changes a locked law: L3 clause 1 and its name. Truth is the events in the store, in SQLite on the machine and in each ledger's durable place; kept state stays rebuildable. Also replaces `D-ADR0055`, "no daemon, no signal" in the store's spec, and two lines of D1 in `ds-tavwapf4xk` ("a machine that was off gets it from git", "no machine keeps anything for another") | q-slfvtmfbsu |
+| Widens what the direct link carries: every event of a shared ledger, so also owner answers and approvals, which the message-bus spec says it never carries. They come only from machines the owner confirmed, and git carries the same events today | q-slfvtmfbsu |
+| Irreversible: old JSONL files are deleted 30 days after conversion, and once a ledger without git is pruned its old events are gone from that machine | q-slfvtmfbsu |
+| Edits projects' configuration by itself: the upgrade adds `store` with the values of `eventStore`, in the project file and the global file. The old key stays until no release in use reads it, so criterion 20 ("no old name in configuration") is met for fgOS's own files at `done`, and for existing project files at that later upgrade | q-slfvtmfbsu |
+| Criterion 5 is proven on a driven clock at `done`, not live: the switch to the slower pace comes later, and until then the number of pushes stays as today | q-slfvtmfbsu |
+| New permission: the supervisor may run `fgos events declare-lost`; every other head is refused | q-slfvtmfbsu |
+| `fgos events export` without a bound is refused; it runs today | q-slfvtmfbsu |
+| During this plan and until its release is active, a development build refuses the store of a clone it does not serve | q-slfvtmfbsu |
+| Pre-approved stop: if phase 1 misses criterion 1, 15 or 16 the plan stops and asks; it never switches library by itself | q-slfvtmfbsu |
+| Pre-approved switch after `done`, by the supervisor and with no new question: git every 30 minutes once `p-67622caw26` is closed; one ledger at a time off git, with its retention in the same change (30 days, the allocator's 7), once every machine active in the last 30 days runs the new release and the link was up for 48 hours. Until then both stay as today | q-slfvtmfbsu |
+| Criterion 15 "no SQL outside the SQLite adapter" is read as SQL on the store's data; the code that reads another tool's SQLite login file stays | q-slfvtmfbsu |
+| Four new subcomponents of `store` in the authority model (`store-core`, `store-sqlite`, `store-git`, `store-open`), one per crate; no component outside them may open a store or import an adapter | q-slfvtmfbsu |
+| Two departures from the approved design: going back to an old release needs origin, because git carries the events; and a normal shutdown pushes at once only when no other machine holds a copy | q-slfvtmfbsu |
+| Machines compare numbers every 60 s instead of the proposed 30 s, because the daemon pulses once a minute | q-slfvtmfbsu |
 
 ### Split
 Ports, then adapters in parallel, then one cutover of all callers, because a caller left on the old path would write to a
@@ -351,19 +389,19 @@ The lead asks the secretary for one row for each, with these facts:
 |---|---|---|
 | Criterion 8 measured on the owner's machines | supervisor | 24 h after the release is activated on both |
 | Git pace to 30 minutes | supervisor | `p-67622caw26` closed |
-| Supervision, mail, keeper log and release checks leave git, one at a time | supervisor | the pace switch, plus 48 h of a steady link |
+| `project:allocation` first, then supervision, mail, keeper log and release checks leave git, one at a time | supervisor | the pace switch, plus 48 h of a steady link |
 | `p-7a5iu2ferg` items 2 to 4: 24 h of lock holds measured, item 4 done | its own row, kept open | 24 h after activation |
 
 ## Owner questions
 
-`q-ycmlbncnjf`: approval of this plan and of every item under Beyond the rule. Run frame: dispatches=40,
+`q-slfvtmfbsu`: approval of this plan and of every item under Beyond the rule. Run frame: dispatches=40,
 mutatingDispatches=24, rigorFloor=high. The plan is pinned to `fg-server2-jdp2bv` and starts first there (owner, 2026-12-26).
 
 ## Reality check
 
 Reader: two fresh agents that did not write the plan, on 2026-12-26: a reality check and a red team. Both read the draft of
-19 phases and then the revision of 23. The text below them, phase 24 above all, answers that second reading and nobody has read
-it again. The planner confirmed four findings in the code.
+19 phases and the revision of 23; the first read a third time, on authority, boundaries, land points and the allocator plan.
+What answers that third reading, and phase 24, nobody has read again. The planner confirmed four findings in the code.
 Worst case: before the fixes, one development run converts the shared store and the active release refuses every store verb on
 that clone. After them, the worst is a kill between activating a release and converting: every store verb on that clone refuses until the
 named command is run, and nothing is lost. A way back while origin is unreachable refuses, and the clone stays on the new release.
@@ -406,6 +444,12 @@ and 5 check the first five before any data moves.
 | Second reading: `fgctl repair` on a converted clone | accepted: refused, names the way back (phase 10) |
 | Second reading: phase 9 too large, files without an owner, phase 18 could not fix what it finds | accepted: phase 24 split off, footprints and dependencies corrected |
 | Second reading: "no SQL" would fail on the login store | accepted: scoped to the store's data, named under Beyond the rule |
+| Third reading (authority, boundary map, land points): the entry crate breaks the gate while old callers import it | accepted: a new crate, `packages/store/rust/open`; the old one stays `infra` until phase 12 |
+| Third reading: land point 2 would not compile | accepted: phase 4 after 3 and owning the callers of git's port; `promote` goes in phase 12 |
+| Third reading: the allocator's ledger could reopen a released hold, or lose one off git | accepted: the floor keeps open holds and the ids of released ones; that a hold is not on git is the owner's choice of 2026-12-26; rules for the floor written in Neighbour and phase 13 |
+| Third reading: a program that knows few ledgers could push one that left git | accepted: declarations are recorded in the store, an unknown ledger is never pushed (phase 3) |
+| Third reading: reading another project's store across releases | accepted: through that project's own `fgos` |
+| Third reading: gaps in the boundary map and the public surface | accepted: rows added; every land point compares |
 | Impact analysis recorded as not queried | accepted: posture recorded; the query runs in phases 10 and 11 |
 
 ## Risks and rollback

@@ -21,7 +21,7 @@ The phase's footprint in `plan.md`.
 6. Measure delay on the sending machine, from the write to the receiver's confirmation, so two clocks are never compared.
 
 ## Verify
-`cargo test -p fgos-store` (`slow_far_side`) and `fgos coding test run --base store-fast-front/plan`. Pass: criterion 6; two
+`cargo test -p fgos-store-open` (`slow_far_side`) and `fgos coding test run --base store-fast-front/plan`. Pass: criterion 6; two
 stores over the test adapter converge after lost, repeated and reordered items; an event above the item limit arrives whole;
 1,000 catch-up items keep the send window; 32 lost confirmations do not stop it.
 

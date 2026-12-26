@@ -111,7 +111,24 @@ words, and can hold or release the system with one sentence.
 - **Neighbours.** `ds-ss7bbd5ati` criterion 1 (hold discovery behind 5 settled discussions) is the queue limit of phase 4: its
   planner reuses it and builds none. `261226-1756-store-fast-front` (draft) renames the event store and moves the claim
   refs' lock; both plans touch `packages/supervision` and `backlog_door.rs`. This plan calls only the store's public
-  interface, so either order works and the later one merges. `p-2luzfkxkgd` and `p-mqlopr4wm2` own the order inside the gate's queue.
+  interface, so either order works and the later one merges.
+  **Note from that plan's planner, on the owner's word, 2026-12-26; for this plan's planner to work in** (details: its section
+  "Neighbour"):
+  1. Write to a ledger of its own from the first event, `project:allocation`, instead of `project`; today's stream ids already
+     allow it. The owner decided on 2026-12-26: it only coordinates, so it is not kept on git, it lives on the machines and
+     keeps 7 days. It still syncs between machines over the direct link; until that exists it travels through git. While the link
+     is down another machine does not see a new assignment or hold: say on the board how old its view is. For pruning to be safe
+     the stored state must not depend on the present seat epoch, present claims or the time: apply those when reading. It keeps the
+     highest seat epoch, open entries and waits, holds not yet released, the ids of ended ones, and an order between two entries of
+     one phase, since claim epochs restart at 1. Test: merging two overlapping prunings equals folding all the events.
+     Reach another project's ledger through that project's own `fgos`, never by opening its store.
+  2. `refs/fgos/allocator/seat` becomes one row in that plan's table of ref families, with a lock of its own (its phase 4).
+  3. `append_after_read` and `fgos_event_store::clone` (phase 7 step 6) go away there; the replacement is an opened ledger handed in
+     by `apps/fgos` and one conditional write.
+  4. AC32's test must refuse `fgos_store` and `fgos_store_*` too once the rename is on main, or it guards nothing.
+  5. Suggested order: that plan's land points 1 and 2 first, then this branch merges them once.
+
+  `p-2luzfkxkgd` and `p-mqlopr4wm2` own the order inside the gate's queue.
 
 ## Approach
 

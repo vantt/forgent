@@ -26,7 +26,7 @@ The phase's footprint in `plan.md`.
    operated after the plan (Follow-up in `plan.md`). A ledger that leaves git gets its retention in the same change.
 
 ## Verify
-`cargo test -p fgos-store -p fgos-store-git`. Pass: `git_pace` runs 24 h on a driven clock at the 30-minute setting with at most
+`cargo test -p fgos-store-open -p fgos-store-git`. Pass: `git_pace` runs 24 h on a driven clock at the 30-minute setting with at most
 48 pushes and one commit per changed ledger; a ledger without git appears in no ref; a failing remote delays no write.
 
 ## Rollback

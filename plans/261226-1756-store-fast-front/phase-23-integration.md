@@ -18,6 +18,7 @@ The phase's footprint in `plan.md`.
 5. Run the three-machine world with the previous release on one machine, before and after its upgrade.
 6. Repeat the measurements of criteria 1, 15 and 16 with the shipped code on the scratch copy of real data.
 7. Compare the public surface with the table in `plan.md` and explain each difference.
+   Check every row of `reports/boundary-map.md`: moved, with the file and line it is at now.
 8. Write the closing report with the follow-up table and `## Named debt`.
 
 ## Verify

@@ -11,7 +11,7 @@ Capability: `code:implement`. Decisions: Y3, §6.2, §6.11, criteria 1, 10.
 The phase's footprint in `plan.md`.
 
 ## Steps
-1. Use the three declarations of phase 12 (`ordered`, `git`, `forever`; fields status, area, open).
+1. Declare the three ledgers in their owners' own contract files (`ordered`, `git`, `forever`; fields status, area, open).
 2. Hand each existing fold to the store as its rule, with a version. The rule for two machines editing one item does not
    change here (`p-yq5c3ffg3c`).
 3. Read lists by declared field instead of loading the ledger.

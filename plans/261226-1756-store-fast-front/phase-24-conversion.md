@@ -7,7 +7,7 @@ Capability: `code:implement`. Decisions: §6.8, criteria 10 and 16. Runs between
   binary accepts: `known_receipt_tip`, `own_origin_bounded`); the chain function of phase 4; the conversion time of phase 1.
 
 ## Files
-`packages/store/rust/store/**`.
+`packages/store/rust/open/**`.
 
 ## Steps
 1. Convert a clone once, by an explicit operation, never inside an open or a read. The store lives in the git common directory,
@@ -31,7 +31,7 @@ Capability: `code:implement`. Decisions: §6.8, criteria 10 and 16. Runs between
 5. Write the example `split-parity`.
 
 ## Verify
-`cargo test -p fgos-store`. Pass: killed at every step of both directions, the clone is in one of two whole states and running the
+`cargo test -p fgos-store-open`. Pass: killed at every step of both directions, the clone is in one of two whole states and running the
 same command again finishes it; a writer that never pauses loses no acknowledged event in either direction; a linked worktree's
 development host is refused; the previous release's real binary is refused after conversion and changes nothing (append, read,
 sync, `doctor --fix`), and after the way back does all four plus a claim and a mail body, with a push, a carried commit and an
