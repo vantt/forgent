@@ -32,7 +32,17 @@ pub const COORDINATION_KINDS: [&str; 3] = [
     "coordination-chore",
     "coordination-help",
 ];
-pub const CALLER_KINDS: [&str; 3] = COORDINATION_KINDS;
+/// A caller asks for a release: the only thing that makes the keeper start one. It is the keeper's to serve, so no
+/// supervisor queue, `done` or wake ever sees it, and the machine that raised it serves it whatever its ref names.
+pub const RELEASE_REQUEST_KIND: &str = "release-requested";
+/// A requested release the keeper ran failed, with the ticket and the code: the supervisor's to judge.
+pub const RELEASE_FAILED_KIND: &str = "release-failed";
+pub const CALLER_KINDS: [&str; 4] = [
+    "coordination-handoff",
+    "coordination-chore",
+    "coordination-help",
+    RELEASE_REQUEST_KIND,
+];
 
 /// A refusal with a fixed code (`event-unknown`, `store-unavailable`, `bad-event`) and its cause.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -82,8 +92,7 @@ pub enum Raised {
 impl RaisedEvent {
     /// Build a coordination event for a caller from `kind`, `subject`, `reason`, `next_command`,
     /// and the current instant (`iso_utc_now`), deriving `id` through `watcher::event_id`.
-    /// The kinds a caller may raise are `coordination-handoff`, `coordination-chore`, and
-    /// `coordination-help`. Any other kind is refused with `bad-event`.
+    /// The kinds a caller may raise are [`CALLER_KINDS`]. Any other kind is refused with `bad-event`.
     pub fn coordination(
         kind: &str,
         subject: &str,
@@ -105,7 +114,7 @@ impl RaisedEvent {
             code: "bad-event",
             detail: detail.to_owned(),
         };
-        if !COORDINATION_KINDS.contains(&kind) {
+        if !CALLER_KINDS.contains(&kind) {
             return Err(bad(&format!("unsupported coordination kind: {kind}")));
         }
         if subject.is_empty() {
@@ -296,6 +305,7 @@ impl Queue {
         event: &RaisedEvent,
     ) -> bool {
         claim_host(hosts, &event.subject)
+            .filter(|_| !is_release_kind(&event.kind))
             .or_else(|| folded.owner.get(&event.id))
             .is_none_or(|machine| *machine == self.machine)
     }
@@ -324,7 +334,9 @@ impl Queue {
                 } else {
                     answers.push(Raised::New);
                     // The owner of an event is the machine holding the claim its ref names, else the raising one.
-                    let owner = claim_host(&hosts, &event.subject).unwrap_or(&self.machine);
+                    let owner = claim_host(&hosts, &event.subject)
+                        .filter(|_| !is_release_kind(&event.kind))
+                        .unwrap_or(&self.machine);
                     let mut payload = event.payload();
                     payload["ownerMachine"] = owner.as_str().into();
                     fresh.push((RAISED, payload));
@@ -643,6 +655,19 @@ pub fn is_cleanup_kind(kind: &str) -> bool {
     kind == WORKTREE_DELIVERED_KIND
         || kind == BRANCH_MERGED_KIND
         || CLEANUP_REPORT_KINDS.contains(&kind)
+}
+
+/// A release is this machine's: its request and its failure never follow a claim to another machine.
+fn is_release_kind(kind: &str) -> bool {
+    kind == RELEASE_REQUEST_KIND || kind == RELEASE_FAILED_KIND
+}
+
+/// `events` without the release requests, which the keeper's release job serves: what a supervisor sees and judges.
+pub fn for_supervisor(events: Vec<RaisedEvent>) -> Vec<RaisedEvent> {
+    events
+        .into_iter()
+        .filter(|event| event.kind != RELEASE_REQUEST_KIND)
+        .collect()
 }
 
 /// The row kind that says a live supervisor's queue is not shrinking.
