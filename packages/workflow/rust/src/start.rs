@@ -282,6 +282,8 @@ pub struct Opening<'a> {
     pub legacy: bool,
     pub parent: Option<&'a ParentCharge>,
     pub inherits: Option<&'a Value>,
+    /// The plan the case serves, `{ dir, mainCommit }`: its plan-scoped checks are kept per plan.
+    pub plan: Option<&'a Value>,
     /// The worktree a conductor case is going to write in, with its `(commonDir, ref)`.
     pub worktree: Option<(&'a Path, Value, Value)>,
 }
@@ -331,6 +333,9 @@ pub fn open_case_on_ledger(
     p.insert("openedAt".into(), json!(now_iso()));
     if let Some(inherits) = opening.inherits {
         p.insert("inherits".into(), inherits.clone());
+    }
+    if let Some(plan) = opening.plan {
+        p.insert("plan".into(), plan.clone());
     }
     if let Some(parent) = opening.parent {
         p.insert(

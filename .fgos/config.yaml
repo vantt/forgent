@@ -484,6 +484,9 @@ supervisor:
   # @fgos:doc Free-disk floor in GiB on the filesystem holding the project: below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held. Minimum: 0. Default: 2.
   # @fgos:why [907480] disk floor accepted by the owner (Q1): 20, equal to the sweep trigger
   diskFreeFloorGb: 20
+  # @fgos:doc Most first hops of backlog items (discover, and investigate for a bug) that may be running at once, under one limit: the keeper starts them for committed items with no plan or discussion in pull order and holds the rest with discover-cap. It counts running ones only; an open or settled discussion takes no place. 0 starts none. In discoveries. Minimum: 0. Default: 2.
+  # @fgos:why [5373bf49-4f2d-4f5a-85d4-9fc250ba7be0] owner 2026-12-26: stop opening new discoveries while urgent work runs; remove this key to resume
+  maxDiscoveries: 0
 # @fgos:doc When a long-running head session is rotated into a fresh one, and what the successor rereads.
 sessionRotation:
   # @fgos:doc Per-persona overrides of soft and hard, and the portfolio paths its successor rereads, by bare persona name.

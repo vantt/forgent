@@ -1,7 +1,7 @@
 ---
 id: ds-oeexio66vo
 title: "A fast front for shared state: read and write at local speed, persist to git behind it, with nothing lost and no conflict"
-status: open
+status: settled
 source:
   - p-visehu5hoy
 created: 2026-12-25

@@ -1,0 +1,1 @@
+- Changed: a plan is checked once, not once per case. `workflow start --plan plans/<dir>` takes over the plan check an earlier case of the plan passed, and asks for a new one only when the plan content changed or main changed a file the plan names. A lead head's case is always opened with its plan.

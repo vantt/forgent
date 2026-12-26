@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "The claim-line rule on branch lands is already proven: run the proofs on main and close the row"
-status: draft
-base: d009f1cac2ac322327f6ac0e2f35622113d6e536
+status: running
+lead: head:lead-forgent-261226-1419-plan-g-3b4b7
+host: fg-server2-jdp2bv
+base: 554e13b8f90c80ba23e8f2598b7f3e93c3a3b2b9
 blockedBy: []
 footprint:
   - plans/261226-1419-plan-guard-claim-line-proof/**
@@ -74,7 +76,7 @@ impact-analysis: not needed, no symbol changes.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Run the proofs and record them](phase-01-run-and-record.md) | - | plans/261226-1419-plan-guard-claim-line-proof/** | 1 | draft |
+| 1 | [Run the proofs and record them](phase-01-run-and-record.md) | - | plans/261226-1419-plan-guard-claim-line-proof/** | 1 | parked |
 
 ## Unattended run
 

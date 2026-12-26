@@ -40,6 +40,9 @@ pub use crate::head_request_names::{
     RELEASE_CARGO_TARGET,
 };
 
+mod unattended;
+pub use unattended::{release_on_request, Served, Unattended};
+
 /// How long one request may run before its child is killed (the head's own launch waits up to 45 s).
 pub const VERB_TIMEOUT: Duration = Duration::from_millis(60_000);
 
@@ -2603,6 +2606,8 @@ struct HostRelease {
     request: Request,
     /// Where the recipe argvs write their output.
     log_file: PathBuf,
+    /// The trunk tip the run read last: the commit a failed unattended run remembers.
+    tried: Mutex<Option<String>>,
 }
 
 /// Login-home variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`) read from
@@ -4126,6 +4131,7 @@ fn settle_dead_tickets(cfg: &Arc<Config>, request: &Request) {
                 args: json!({}),
             },
             log_file: cfg.run_dir.join("request-result-reap.log"),
+            tried: Mutex::new(None),
         };
         let mut linked = linked_worktree_roots(&cfg.cwd);
         for root in roots.into_iter().filter(|r| *r != cfg.cwd) {
@@ -4510,7 +4516,12 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
             .map_err(|e| format!("git did not run: {e:?}"))?
             .ok_or_else(|| "the project root is not a git repository".to_string())?;
         match driver.resolve_commit_ref(&repo, "HEAD") {
-            Ok(Some(oid)) => Ok(oid.as_str().to_string()),
+            Ok(Some(oid)) => {
+                if let Ok(mut tried) = self.tried.lock() {
+                    *tried = Some(oid.as_str().to_string());
+                }
+                Ok(oid.as_str().to_string())
+            }
             Ok(None) => Err("git HEAD did not answer".to_string()),
             Err(e) => Err(format!("git did not run: {e:?}")),
         }
@@ -4523,6 +4534,9 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
     fn record_released(&self, commit: &str) -> Result<(), String> {
         let mut state = self.state()?;
         state["released"] = json!(commit);
+        if let Some(state) = state.as_object_mut() {
+            state.remove("failed");
+        }
         self.write_state(&state)
     }
 
@@ -4668,6 +4682,9 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
     }
 
     fn report(&self, line: &str) {
+        if self.cfg.role == unattended::ROLE {
+            return fgos_session_host::release::ReleasePorts::log(self, line);
+        }
         let tail = format!("{}-report", self.request.id);
         if let Err(why) = self.question(
             &tail,
@@ -4938,6 +4955,7 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
             args: json!({}),
         },
         log_file: dir.join(format!("{}.log", request.id)),
+        tried: Mutex::new(None),
     };
     let log = cfg.clone();
     let id = request.id.clone();
@@ -5441,6 +5459,7 @@ fn worktree_ticket(
             args: json!({}),
         },
         log_file: dir.join(format!("{}.log", request.id)),
+        tried: Mutex::new(None),
     };
     let log = cfg.clone();
     let id = request.id.clone();
@@ -5562,9 +5581,11 @@ fn run_verb(
     cmd.args(words)
         .env_clear()
         .envs(cfg.env.iter())
-        .env(HEAD_CWD_ENV, &cfg.cwd)
-        .env(HEAD_ROLE_ENV, &cfg.role)
         .current_dir(&root);
+    if cfg.role != unattended::ROLE {
+        cmd.env(HEAD_CWD_ENV, &cfg.cwd)
+            .env(HEAD_ROLE_ENV, &cfg.role);
+    }
     scrub_agent_env(&mut cmd);
     if let Some(caller) = bound_caller {
         scrub_session_ids(&mut cmd, false);

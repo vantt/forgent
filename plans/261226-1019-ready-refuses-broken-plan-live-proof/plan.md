@@ -1,9 +1,8 @@
 ---
 contract: plan-v1
 title: "Live proof on the activated release: ready refuses a plan that breaks the plan contract"
-status: draft
+status: done
 blockedBy: []
-base: b5c1b7df951ab6803cf7339f2be8390b1d39b7e1
 footprint:
   - plans/261226-1019-ready-refuses-broken-plan-live-proof/**
 source:
@@ -82,7 +81,7 @@ No new thing: the script and the scratch text are evidence of this plan, used on
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Run the proof and note the evidence](phase-01-run-the-proof.md) | - | plans/261226-1019-ready-refuses-broken-plan-live-proof/** | 1 | draft |
+| 1 | [Run the proof and note the evidence](phase-01-run-the-proof.md) | - | plans/261226-1019-ready-refuses-broken-plan-live-proof/** | 1 | done |
 
 ## Unattended run
 

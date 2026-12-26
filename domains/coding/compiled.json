@@ -405,6 +405,7 @@
           ],
           "effects": "none",
           "proof": "plan-check",
+          "scope": "plan",
           "unit": {
             "pattern": "solo",
             "capability": "review",
@@ -1538,7 +1539,7 @@
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "076220dc63b2e629bf0c94637740a5f2a1fb1ce120a3e138b7b2d501c35c69c8"
+      "sha256": "413365e6ae4d346f55e56d0be1a3025fb4242f8aee33bc6baa322c2220c99feb"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",

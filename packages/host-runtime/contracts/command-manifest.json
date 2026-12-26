@@ -2320,7 +2320,8 @@
             "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
               "run",
-              "digest"
+              "digest",
+              "release"
             ]
           }
         },
@@ -2364,6 +2365,19 @@
           "examples": [
             "fgos keeper digest",
             "fgos keeper digest --json"
+          ],
+          "effect": "write"
+        },
+        "release": {
+          "description": "Serve the open release requests (`fgos supervisor raise --kind release-requested`): with none it does nothing; otherwise it runs the release recipe when the trunk tip is new, no release runs, no land holds the merge slot and that commit has not failed. A served request is closed silently; a failed run raises one release-failed event. The release job of the scheduler runs it; a run takes as long as the recipe.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos keeper release",
+            "fgos keeper release --json"
           ],
           "effect": "write"
         }
@@ -2689,7 +2703,7 @@
           "effect": "write"
         },
         "raise": {
-          "description": "Raise one coordination event (a hand-off, an urgent chore or a request for help) on the supervision queue. The supervisor closes it with `handled`.",
+          "description": "Raise one coordination event (a hand-off, an urgent chore or a request for help) on the supervision queue, which the supervisor closes with `handled`. `release-requested` asks this machine for a release instead: only the keeper's release job reads it, and no supervisor sees or is woken for it.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -2699,7 +2713,8 @@
                 "enum": [
                   "coordination-handoff",
                   "coordination-chore",
-                  "coordination-help"
+                  "coordination-help",
+                  "release-requested"
                 ]
               },
               "ref": {

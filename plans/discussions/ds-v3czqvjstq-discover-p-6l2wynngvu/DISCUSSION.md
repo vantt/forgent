@@ -1,7 +1,7 @@
 ---
 id: ds-v3czqvjstq
 title: "Discovery: Choose which machine takes an item across all its phases (shape, plan, execute, close), not only at plan admission"
-status: open
+status: settled
 source:
   - p-6l2wynngvu
 created: 2026-12-24

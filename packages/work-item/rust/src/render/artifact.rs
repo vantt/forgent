@@ -270,6 +270,32 @@ fn patch_frontmatter(
     format!("{}{front}{}{}", parts.head, parts.close, parts.body)
 }
 
+/// What the author of a plan wrote in `text`: the same file without the fields this door writes, the plan's
+/// frontmatter keys and the status of each phase row. A reader that compares two versions of a plan compares these.
+pub fn authored_content(text: &str) -> String {
+    let mut body = text.to_string();
+    for row in phase_rows(text).into_iter().rev() {
+        if row.token.is_empty() {
+            body.replace_range(row.cell, " - ");
+        } else {
+            body.replace_range(row.token, "-");
+        }
+    }
+    let Some(parts) = split(&body) else {
+        return body;
+    };
+    let front: String = parts
+        .front
+        .split_inclusive('\n')
+        .filter(|line| {
+            !PLAN_KEYS
+                .iter()
+                .any(|key| line.strip_prefix(key).is_some_and(|r| r.starts_with(':')))
+        })
+        .collect();
+    format!("{}{front}{}{}", parts.head, parts.close, parts.body)
+}
+
 fn patch_phase_table(wanted: &Fields, text: &str) -> String {
     let mut out = text.to_string();
     for row in phase_rows(text).into_iter().rev() {

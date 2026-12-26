@@ -1652,6 +1652,19 @@ mod event_rules {
     }
 
     #[test]
+    fn a_release_request_is_left_to_the_release_job_while_a_failed_release_wakes_the_supervisor() {
+        let w = World::default();
+        at(&w, 1000);
+        open(&w, "release-requested", "release", "t1");
+        let s = settings(Action::WakeSupervisor);
+        let quiet = run(&w, &s);
+        assert_eq!((quiet.woke, quiet.notified), (0, 0));
+        assert!(w.wakes.borrow().is_empty() && w.handled.borrow().is_empty());
+        open(&w, "release-failed", "keeper-release-1", "t2");
+        assert_eq!(run(&w, &s).woke, 1);
+    }
+
+    #[test]
     fn a_not_before_event_of_a_row_with_an_owner_is_mailed_to_that_owner_once_and_wakes_nobody() {
         // Why no existing test proves it: the follow-up rule is new (criterion 8); the scheduler's event for a
         // `notBefore` is proven in its own crate and the host, so this owns the keeper's side only.

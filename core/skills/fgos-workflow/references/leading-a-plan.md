@@ -53,12 +53,14 @@ each workspace has its own case:
    proposal within the ceiling opens with its own numbers. Only one that needs more asks, once (below). A plan with no
    frame on record (approved before frames were asked) asks for one the same way: its first wave in one question.
 2. Run the proposal's `commands` in order: reuse the workspace when it exists,
-   `fgos workflow start <guide> --request <r> --frame <f> [--inherit <case>] --worktree <path>` (its
+   `fgos workflow start <guide> --request <r> --frame <f> [--inherit <case>] --plan plans/<dir> --worktree <path>` (its
    `workflowRunId` is the case id; `--inherit` when the proposal offers it), then each slice. `--inherit` takes over only
    the milestones that activities which write nothing produced, from a closed case of the same guide, request and base
    commit, so the reads of the plan are not run again; it carries no owner approval (the frame approval stays your one question
-   per plan). The source must be closed (`inherit-source-open`), so a phase case never inherits from a sibling still
-   open.
+   per plan). The source of `--inherit` must be closed (`inherit-source-open`). A check the guide scopes to the plan
+   (`scope: plan`) needs no `--inherit`: `--plan` takes it over from any earlier case of the plan, open or closed, while
+   the plan's content is unchanged and main changed no file the plan names. Skip the activity whose milestone
+   `workflow status` already shows achieved.
 3. **Every phase goes to a worker; you never implement a phase yourself.** The one edit that is yours is the small fix
    of your decision bound (`core/agents/lead.yaml`): tests, then a review by another model, never your own. A phase's
    capability is the

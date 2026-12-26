@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use fgos_execution::handoff::sha256_hex;
 use fgos_execution::handoff_reports::report_digest_of_seat;
@@ -248,34 +249,65 @@ pub fn delivery_subject_digests(
     current
 }
 
-/// The current digest of each milestone whose settle pinned named files as its subject (`subjectFiles`, RUL-WF-44: a
-/// validation's `plan.md`), read in the tree the settle read them in (`subjectRoot`) while it exists, else the main
-/// checkout. A file that is gone has no digest, so its milestone reads stale.
-pub fn pinned_file_digests(milestones: &Value, main_root: &Path) -> CurrentDigests {
+/// What a plan file's author wrote. The fields a record writes into a plan belong to the layer above, which installs
+/// the reading here; with none installed every byte counts, so a check is asked for again rather than carried over.
+static AUTHORED: OnceLock<fn(&str) -> String> = OnceLock::new();
+
+pub fn install_authored_content(reading: fn(&str) -> String) {
+    let _ = AUTHORED.set(reading);
+}
+
+/// The files of the plan `plans/<dir>` under `root`, `plan.md` and its phase files, with their text. `None` when
+/// `plan.md` or one of them cannot be read.
+pub fn plan_texts(root: &Path, dir: &str) -> Option<Vec<(String, String)>> {
+    if dir.is_empty() || dir == ".." || dir.contains(['/', '\\']) {
+        return None;
+    }
+    let base = root.join("plans").join(dir);
+    let mut names: Vec<String> = std::fs::read_dir(&base)
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n == "plan.md" || (n.starts_with("phase") && n.ends_with(".md")))
+        .collect();
+    names.sort();
+    if !names.iter().any(|n| n == "plan.md") {
+        return None;
+    }
+    names
+        .into_iter()
+        .map(|n| std::fs::read_to_string(base.join(&n)).ok().map(|t| (n, t)))
+        .collect()
+}
+
+/// The digest of what a plan's author wrote ([`install_authored_content`]).
+pub fn plan_content_digest(root: &Path, dir: &str) -> Option<String> {
+    let entries: Vec<Value> = plan_texts(root, dir)?
+        .into_iter()
+        .map(|(name, text)| {
+            let text = AUTHORED.get().map_or(text.clone(), |read| read(&text));
+            json!([name, sha256_hex(text.as_bytes())])
+        })
+        .collect();
+    Some(prefixed(&js::json(&Value::Array(entries))))
+}
+
+/// The current digest of each milestone whose settle pinned a plan as its subject (`subjectPlan`, RUL-WF-44), read in
+/// the tree the settle read it in (`subjectRoot`) while it exists, else the main checkout. A plan that is gone has no
+/// digest, so its milestone reads stale.
+pub fn pinned_plan_digests(milestones: &Value, main_root: &Path) -> CurrentDigests {
     let mut current = CurrentDigests::new();
     for (milestone, entry) in milestones.as_object().into_iter().flatten() {
-        let files: Vec<String> = items(entry.get("subjectFiles"))
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect();
-        if files.is_empty()
-            || files
-                .iter()
-                .any(|f| Path::new(f).is_absolute() || f.split('/').any(|p| p == ".."))
-        {
+        let Some(dir) = entry.get("subjectPlan").and_then(Value::as_str) else {
             continue;
-        }
+        };
         let root = entry
             .get("subjectRoot")
             .and_then(Value::as_str)
             .map(PathBuf::from)
             .filter(|r| r.is_dir())
             .unwrap_or_else(|| main_root.to_path_buf());
-        current.insert(
-            milestone.clone(),
-            digest_subject(&Subject::Files(files), &root),
-        );
+        current.insert(milestone.clone(), plan_content_digest(&root, dir));
     }
     current
 }

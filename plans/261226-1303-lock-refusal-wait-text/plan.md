@@ -2,9 +2,11 @@
 contract: plan-v1
 title: "The shared lock-refusal text gives heads the real wait and says which tickets mail them"
 lane: fast
-status: draft
+status: running
 blockedBy: []
-base: d322518f1cc075778820be9c059ff0dc445e4e80
+lead: head:lead-forgent-261226-1303-lock-r-0ff07
+host: fg-server-sqs7es
+base: dc55f2f89328f1b7a16f0dd001872aae65320ff9
 source:
   - plans/discussions/ds-pxomhxf66s-discover-p-w3ix3kxwki/DISCUSSION.md
   - p-w3ix3kxwki
@@ -71,7 +73,7 @@ impact-analysis: not needed, no symbol changes.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Correct the section](phase-01-correct-lock-refusals.md) | - | `plans/261226-1303-lock-refusal-wait-text/**`, `core/skills/_shared/head-doors.md`, `.agents/skills/_shared/head-doors.md`, `plugins/fgOS/skills/_shared/head-doors.md`, `changelog.d/261226-1303-lock-refusal-wait-text.md` | 1 | draft |
+| 1 | [Correct the section](phase-01-correct-lock-refusals.md) | - | `plans/261226-1303-lock-refusal-wait-text/**`, `core/skills/_shared/head-doors.md`, `.agents/skills/_shared/head-doors.md`, `plugins/fgOS/skills/_shared/head-doors.md`, `changelog.d/261226-1303-lock-refusal-wait-text.md` | 1 | parked |
 
 ## Unattended run
 

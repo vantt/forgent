@@ -5,7 +5,7 @@
 //! subject has now is passed in, so replaying the same events with the same digests always gives the same projection.
 //! [`read_case_projection`] is the reader that computes those digests.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use fgos_execution::js::truthy;
@@ -102,6 +102,8 @@ pub(crate) struct Ctx<'a> {
     refused_achievements: Vec<Value>,
     closed: Option<Value>,
     frame_exhausted: bool,
+    /// Steps whose latest park is a worker's wrong brief: its answer is the lead's, not a gate's.
+    wrong_brief_parks: BTreeSet<String>,
 }
 
 impl Ctx<'_> {
@@ -181,6 +183,11 @@ impl Ctx<'_> {
                     let from_case = inherits.and_then(|i| i.get("fromCase")).cloned();
                     let mut inherited = Map::new();
                     assign(&mut inherited, "fromCase", from_case);
+                    assign(
+                        &mut inherited,
+                        "checkedCommit",
+                        item.get("checkedCommit").cloned(),
+                    );
                     self.achieve(
                         &key_of(item.get("milestone")),
                         item.get("subjectDigest"),
@@ -196,8 +203,8 @@ impl Ctx<'_> {
                             ),
                             ("outcome", Some(or_null(item.get("outcome")))),
                             ("inherited", Some(Value::Object(inherited))),
-                            ("subjectFiles", item.get("subjectFiles").cloned()),
                             ("subjectRoot", item.get("subjectRoot").cloned()),
+                            ("subjectPlan", item.get("subjectPlan").cloned()),
                         ],
                     );
                 }
@@ -212,7 +219,19 @@ impl Ctx<'_> {
                     }
                 }
             }
-            "gate.answer" => consent::fold_gate_answer(self, p),
+            "gate.park" => {
+                let step = key_of(p.get("stepId"));
+                if p.get("reason") == Some(&json!("wrong-brief")) {
+                    self.wrong_brief_parks.insert(step);
+                } else {
+                    self.wrong_brief_parks.remove(&step);
+                }
+            }
+            "gate.answer" => {
+                if !self.wrong_brief_parks.contains(&key_of(p.get("stepId"))) {
+                    consent::fold_gate_answer(self, p)
+                }
+            }
             "reservation" => {
                 let mut r = p.as_object().cloned().unwrap_or_default();
                 r.insert("settled".into(), json!(false));
@@ -266,6 +285,11 @@ impl Ctx<'_> {
                 .cloned()
                 .unwrap_or(Value::Null);
             r.insert("unitRunId".into(), unit_run);
+            if truthy(p.get("wrongBrief")) {
+                r.insert("wrongBrief".into(), json!(true));
+            } else {
+                r.shift_remove("wrongBrief");
+            }
             activity = r.get("activity").cloned();
         }
         if truthy(p.get("frameExhausted")) {
@@ -315,8 +339,8 @@ impl Ctx<'_> {
                         ),
                         ("outcome", p.get("outcome").cloned()),
                         ("reservationId", p.get("reservationId").cloned()),
-                        ("subjectFiles", item.get("subjectFiles").cloned()),
                         ("subjectRoot", item.get("subjectRoot").cloned()),
+                        ("subjectPlan", item.get("subjectPlan").cloned()),
                     ],
                 );
             } else {
@@ -405,6 +429,7 @@ pub fn project_case(
         refused_achievements: Vec::new(),
         closed: None,
         frame_exhausted: false,
+        wrong_brief_parks: BTreeSet::new(),
     };
     for event in events {
         ctx.apply(event);
@@ -658,7 +683,7 @@ pub fn read_case_projection(
         &guide,
         main_root,
     ));
-    current.extend(digests::pinned_file_digests(
+    current.extend(digests::pinned_plan_digests(
         &accepted["milestones"],
         main_root,
     ));
