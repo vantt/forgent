@@ -11,19 +11,19 @@ discussion: open
 
 ## Hand-off
 
-Cho planner, chỉ dùng khi owner đã chọn `Approve` cho thiết kế (câu hỏi `discussion:ds-oeexio66vo-shared-state-fast-front#Q11`, thay Q7, Q8 và Q10).
+Cho planner, chỉ dùng khi owner đã chọn `Approve` cho thiết kế (câu hỏi `discussion:ds-oeexio66vo-shared-state-fast-front#Q12`, thay các câu duyệt trước).
 
 - **Kết quả:** Event Store là cơ sở dữ liệu của hệ đang chạy: đọc, ghi ở tốc độ máy tại chỗ, đồng bộ trong vài giây giữa N máy đã ghép, giữ bền trên git theo lô cho sổ được chọn (§2, §6).
 - **Ràng buộc:** không mất dữ liệu đã trả lời "xong"; không máy trưởng; kho không biết nghĩa của sổ, không giành quyền giữa các máy; ports và adapters áp chặt (D4): lõi không phụ thuộc khoá, cầu, git, và chỗ ghi bền chọn theo từng sổ; dữ liệu cũ vẫn đọc được; chỉ giảm nhịp git sau khi cầu ổn định (`p-67622caw26`).
 - **Không làm:** sổ giành việc giữa các máy (D2, `p-qbrx6up64v`); tách kho thành sản phẩm riêng; các row ở cuối §7.
-- **Nghiệm thu:** 14 tiêu chí ở cuối §6.
-- **Điểm mở, chỉ chặn từng phần:** giữ trạng thái bằng file hay SQLite, chọn sau `{#task-measure}`. Các con số nhịp ở §3 chưa đo, đặt thành cấu hình. Bản sửa G1-G6 chưa được soát lại; `{#task-floor}` kiểm bằng mô hình trước khi viết code đồng bộ.
+- **Nghiệm thu:** 16 tiêu chí ở cuối §6.
+- **Điểm mở, chỉ chặn từng phần:** SQLite là lựa chọn của thiết kế, `{#task-measure}` xác nhận trên dữ liệu thật và code Rust trước khi chuyển dữ liệu. Các con số nhịp ở §3 chưa đo, đặt thành cấu hình. Bản sửa G1-G6 chưa được soát lại; `{#task-floor}` kiểm bằng mô hình trước khi viết code đồng bộ.
 - **Nguồn:** `p-visehu5hoy`, `ds-oeexio66vo`, `ds-wp7ibx6xtx`, `ds-tavwapf4xk`.
 
 ## 1. Trạng thái hiện tại
 
 Vòng 14 (2026-12-26): owner đổi sứ mệnh Event Store (§2): cơ sở dữ liệu của hệ đang chạy, đồng bộ nhanh liên tục giữa các máy, git chỉ giữ bền cho những sổ được chọn và bị dùng ít nhất có thể.
-Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Vòng 31: thêm §6 phần 10, nhiều project trên một đường nối; rút câu duyệt Q7. Vòng 33-41: mọi gói trên cầu mang nơi gửi (máy, project, bản clone); sổ danh tính rời kho thành việc riêng `p-ofj47ikhk4`; chưa dựng kho cấp máy hay cấp cụm, nhưng lõi kho phải mở được ở phạm vi khác (tiêu chí 13). Vòng 42: owner yêu cầu áp chặt ports và adapters, chỗ ghi bền chọn theo từng sổ (D4, §6 phần 1 và 7, tiêu chí 14). Vòng 43: owner bảo khoan duyệt để tìm công nghệ có sẵn (§3, "Công nghệ có sẵn"). Đang chờ: owner chọn có dùng SQLite làm phần lưu trên máy không; nếu có thì sửa §6 và hỏi duyệt lại thay Q11.
+Hướng mới ở §3, "Theo sứ mệnh mới". Vòng 15: các sổ chia hai mức, mọi máy và git, hoặc mọi máy không git (Q5). Vòng 17: owner đặt ranh giới: Event Store là kho, chỉ lo dữ liệu mới, đúng, đủ; logic khác thuộc component xây bên trên. §6 và §7 đã viết lại theo đó, chờ owner xem. Vòng 29: soát lần bốn xong, đã sửa. Vòng 30: khoá, cầu, git theo ports và adapters, component kho giữ luôn phần cắm (§6 phần 7), xác nhận trong câu duyệt cuối. Vòng 31: thêm §6 phần 10, nhiều project trên một đường nối; rút câu duyệt Q7. Vòng 33-41: mọi gói trên cầu mang nơi gửi (máy, project, bản clone); sổ danh tính rời kho thành việc riêng `p-ofj47ikhk4`; chưa dựng kho cấp máy hay cấp cụm, nhưng lõi kho phải mở được ở phạm vi khác (tiêu chí 13). Vòng 42: owner yêu cầu áp chặt ports và adapters, chỗ ghi bền chọn theo từng sổ (D4, §6 phần 1 và 7, tiêu chí 14). Vòng 43: owner bảo khoan duyệt để tìm công nghệ có sẵn (§3, "Công nghệ có sẵn"). Vòng 45: SQLite là nơi lưu chính trên máy, dữ liệu có hàng và cột (§6 phần 2). Đang chờ: owner trả lời câu duyệt Q12.
 
 ## 2. Mục tiêu & đề bài
 
@@ -192,7 +192,7 @@ chạy tay 3 lần.
 | F5 | Tranh nhau một việc không phải chỗ nghẽn: không thấy ca nào hai máy cùng thắng; nhiều nhất 14 claim còn thấy trong một ngày | `ds-dewrrfsb7k` §3 | đã đo ở đó, là số tối thiểu |
 | F6 | Kế hoạch `261224-2100` (done) đặt tiêu chí khoá `work-item-record` giữ dưới 1 giây; hồ sơ hôm nay có 106 trên 251 lần vượt | hồ sơ khoá | đã đo; chưa rõ bao nhiêu lần thuộc bản trước bản sửa |
 
-### Công nghệ có sẵn (vòng 43, đề xuất, chưa chốt) {#prior-tech}
+### Công nghệ có sẵn (vòng 43-45, xác nhận trong câu duyệt Q12) {#prior-tech}
 
 | Phần | Ứng viên | Kết luận | Căn cứ |
 |---|---|---|---|
@@ -317,8 +317,9 @@ Bốn phần, viết đầy đủ ở §6. Vòng 8 thêm phần đầu tiên, "g
 | Q6 | Các máy chưa ghép thì sổ "không lên git" đi đường nào? | owner chia ba trường hợp (vòng 21): một máy thì không ghép; hai máy làm đồng thời thì bắt buộc ghép; hai máy không đồng thời: shaper đề xuất bàn giao qua git, xem §6 phần 9. Rút đề xuất "chưa ghép thì mọi sổ qua git" |
 | Q8 | Duyệt thiết kế ở §6, gồm phần 10 và các quyết định cũ bị thay? | rút ở vòng 41 (`q-ua6bxq7eqa`), thay bằng Q10 |
 | Q10 | Duyệt thiết kế ở §6 sau vòng 41? | rút ở vòng 42 (`q-povjmtfrdn`), thay bằng Q11 |
-| Q11 | Duyệt thiết kế ở §6 sau vòng 42? | hỏi qua kho câu hỏi ở vòng 42 |
-| Q9 | Mọi gói trên cầu mang cùng một bộ định danh? | trả lời ở vòng 35-38: nơi gửi (máy, project, bản clone) nằm trên mọi gói; người gửi (phiên agent) nằm trong nội dung, Identity tra ra tên, vai, pane. Owner chốt phần Identity ở vòng 39; phần còn lại xác nhận trong Q11 |
+| Q11 | Duyệt thiết kế ở §6 sau vòng 42? | rút ở vòng 45 (`q-d5i7x2umnz`), thay bằng Q12 |
+| Q12 | Duyệt thiết kế ở §6 sau vòng 45? | hỏi qua kho câu hỏi ở vòng 45 |
+| Q9 | Mọi gói trên cầu mang cùng một bộ định danh? | trả lời ở vòng 35-38: nơi gửi (máy, project, bản clone) nằm trên mọi gói; người gửi (phiên agent) nằm trong nội dung, Identity tra ra tên, vai, pane. Owner chốt phần Identity ở vòng 39; phần còn lại xác nhận trong Q12 |
 | Q3 | "Không mất": đề xuất giữ như nay. Trả lời khi đã ghi chắc xuống đĩa của máy này; sống qua tiến trình chết và máy tắt đột ngột; **không** sống qua hỏng ổ đĩa trước lần đẩy kế tiếp lên origin. Bắt chờ máy thứ hai giữ bản sao thì mỗi lần ghi thêm ít nhất một lượt mạng | giả định, chờ owner xác nhận khi duyệt thiết kế |
 
 ### Ý kiến cố vấn về ba tầng (vòng 1)
@@ -457,6 +458,8 @@ lần đổi.
 - 2026-12-26 (vòng 43) — Owner: "khoan, có nên research công nghệ hoặc lib đặc biệt nào có thể dùng ngay để đạt hiệu năng cao nhất (chúng ta mới viết không chắc tốt và ổn định bằng)." Shaper tra và đo thử: đề xuất SQLite cho phần lưu
   trên máy, Stateright để kiểm đồng bộ; không thấy thư viện đồng bộ nào vừa hợp vừa ổn định. Khác vòng 7: lúc đó SQLite bị rút với vai một view thêm vào, nay là phần lưu chính.
 - 2026-12-26 (vòng 44) — Owner: "tại sao đề xướng redb và lmdb mà loại?" Shaper: lý do vòng 43 quá sơ. Đo tách phần ổ đĩa và đọc changelog redb; giữ đề xuất SQLite, xếp LMDB thứ hai, redb xem lại sau.
+- 2026-12-26 (vòng 45) — Owner hỏi redb, LMDB là gì, có phải key-value không, rồi: "ôi chúng ta là database có row/column mà không phải kv". Shaper đồng ý, rút ý cửa kiểu key-value: sự kiện và trạng thái là hàng có cột, component khai trường cần
+  lọc. Điều này cũng làm SQLite hợp hơn LMDB và redb. Viết vào §6, thêm tiêu chí 15, 16, rút Q11, hỏi duyệt lại bằng Q12.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -494,7 +497,16 @@ flowchart TB
 
 Mọi sổ, kể cả sổ chỉ ở máy này, đều ghi chắc xuống đĩa rồi mới trả lời "xong". Thêm một chỗ ghi bền mới là thêm một phần cắm, không sửa lõi và không sửa component đang dùng sổ. Sổ có chỗ ghi bền thì chưa dọn trong việc này.
 Việc này chỉ làm phần cắm git. Lúc này chưa sổ nào khai "chỉ ở máy này"; bảng hai mức ở §3, "Theo sứ mệnh mới", là giá trị khởi đầu của từng sổ. Giám sát tách khỏi sổ chung thành sổ riêng; sổ danh tính giữ nguyên như nay, không tách, tới khi `p-ofj47ikhk4` đưa nó ra khỏi kho (R10).
-**2. Trạng thái giữ sẵn.** Component đưa luật tính; kho giữ kết quả, cho biết phần mới, và dựng lại khi kết quả không còn khớp. Mỗi trạng thái ghi kèm phiên bản luật; đổi luật của sổ đã có mốc thì component phải đưa cách chuyển từ mốc cũ. Máy gặp phiên bản lạ thì giữ trạng thái đang có và báo mình đang chậm. File hay SQLite: chọn sau khi đo.
+**2. Trạng thái giữ sẵn.** Component đưa luật tính; kho giữ kết quả, cho biết phần mới, và dựng lại khi kết quả không còn khớp. Mỗi trạng thái ghi kèm phiên bản luật; đổi luật của sổ đã có mốc thì component phải đưa cách chuyển từ mốc cũ. Máy gặp phiên bản lạ thì giữ trạng thái đang có và báo mình đang chậm.
+
+Nơi lưu trên máy là **SQLite**, sau một cửa của lõi:
+- **Sự kiện là hàng, vỏ sự kiện là cột** (sổ, mã bản clone, số thứ tự, loại, giờ, mã băm); nội dung để nguyên khối, kho không đọc nghĩa.
+- **Trạng thái cũng là hàng.** Component khai vài trường của trạng thái cần lọc hay xếp thứ tự (ví dụ còn mở, trạng thái, khu vực); kho lập cột và chỉ mục cho các trường đó mà không biết nghĩa. Hỏi "mục còn mở" thì chỉ đọc mục còn mở,
+  không đọc hết 17.252 mục để lấy 9 (§3, "Chỗ chậm lớn nhất"). Ghép nhiều sổ và luật xếp thứ tự vẫn là việc của component.
+- **Sự kiện và trạng thái ghi trong một giao dịch**, xả chắc xuống đĩa rồi mới trả lời "xong", nên trạng thái không lệch sự kiện.
+- **SQL chỉ nằm trong phần cắm SQLite.** Cửa nói lời của kho: ghi một nhóm, đọc từ một số, lấy theo khoá, lọc và xếp theo trường đã khai.
+- Người ghi xếp hàng qua khoá ngắn của kho rồi mới mở giao dịch, vì SQLite không xếp hàng công bằng.
+- Phần cắm git vẫn đọc, ghi JSONL như nay. Phiên bị giới hạn vẫn gọi qua socket, không mở thẳng file.
 **3. Đồng bộ và bắt kịp**, và **4. Nhịp git:** ở §3, "Bắt kịp giữa các máy và nhịp git". Thêm bốn luật:
 - So cả số lẫn mã băm. Máy thấy nơi khác có nhiều hơn mình, hoặc khác mình, trên chính sổ của mình thì ngừng dùng mã sổ cũ, lấy mã mới và ghi lại phần lệch. Sự kiện đầu của mã mới đóng mã cũ: nêu
   chỗ hai bản bắt đầu lệch, vị trí cao nhất đã biết và các mã băm bị rút. Chỉ đúng các mã đó bị bỏ; bản gốc xuất hiện muộn hơn vẫn được nhận. Máy có mốc đã trùm qua chỗ lệch thì lùi về đó và hỏi lại.
@@ -529,9 +541,9 @@ riêng cạnh lõi; crate lõi không phụ thuộc `holder-lock`, `message-bus`
 
 **Cửa ghi bền** nói bằng lời của kho, không nhắc commit, ref hay nhánh. Nó có bốn việc: nhận một lô sự kiện liền số của một người ghi; cho biết đã giữ chắc tới số nào; đưa lại các sự kiện từ một số; báo lỗi mà không chặn việc
 ghi tại máy. Luật chung cho mọi chỗ ghi bền nằm ở lõi: gom lô, không gửi sự kiện dựa trên thứ nơi đó chưa có, gửi hộ máy vắng. Cách git làm các việc đó (commit, nhánh của từng máy, nối tiếp trên origin) nằm trọn trong phần cắm git.
-Các cửa khác của lõi: khoá trong máy, đồng bộ với máy khác, giờ và mã ngẫu nhiên. Phần 3, 4 và 9 viết "git" là nói về các sổ khai chỗ ghi bền là git.
+Các cửa khác của lõi: lưu trên máy (phần 2), khoá trong máy, đồng bộ với máy khác, giờ và mã ngẫu nhiên. Phần 3, 4 và 9 viết "git" là nói về các sổ khai chỗ ghi bền là git.
 
-**8. Chuyển đổi.** Code mới vào dần, nhưng các sổ chỉ rời git ở bước cuối, từng sổ một, bằng cấu hình: khi mọi máy của cụm đã lên bản mới và cầu chạy ổn 48 giờ. Đường quay lại: bật git lại
+**8. Chuyển đổi.** Dữ liệu cũ chép vào SQLite một lần cho mỗi bản clone, so đủ số thứ tự và mã băm rồi mới dùng; file cũ giữ lại 30 ngày làm đường quay lại, kèm lệnh xuất sự kiện mới ra định dạng cũ. Code mới vào dần, nhưng các sổ chỉ rời git ở bước cuối, từng sổ một, bằng cấu hình: khi mọi máy của cụm đã lên bản mới và cầu chạy ổn 48 giờ. Đường quay lại: bật git lại
 cho sổ đó: chưa dọn thì đẩy tiếp từ chỗ dừng, đã dọn thì mở sổ mới trên git bắt đầu bằng trạng thái ngay lúc bật. 30 ngày đầu chưa dọn sổ nào. Trong lúc các máy còn lệch phiên bản, component đọc cả sổ cũ lẫn sổ mới như
 một nhưng vẫn ghi sổ cũ; mọi máy lên bản mới rồi mới ghi sổ mới, và đọc sổ cũ tới khi nó không còn mục mở. Định dạng trên git không đổi.
 
@@ -576,7 +588,7 @@ một nhưng vẫn ghi sổ cũ; mọi máy lên bản mới rồi mới ghi s�
 **"Không mất" nghĩa là gì.** Trả lời "xong" là đã nằm chắc trên đĩa máy này. Vài giây sau có ở máy khác. Sổ lên git có thêm bản ở nơi khác trong 30 phút, hoặc 2 phút khi chưa máy nào có bản sao. Sổ
 không lên git mất nếu mọi máy giữ nó cùng hỏng.
 
-**Thay quyết định cũ (owner duyệt cùng):** luật L3 điều 1; `D-ADR0055`; "không tiến trình thường trực, không gửi tín hiệu" ở spec Event Store; "máy đang tắt lấy phần lỡ từ git" và "không máy nào giữ
+**Thay quyết định cũ (owner duyệt cùng):** luật L3 điều 1 và tên luật ("truth ở JSONL, db là view"): sự kiện trong kho là sự thật, đặt trong SQLite trên máy và ở chỗ ghi bền của từng sổ; trạng thái vẫn là bản dựng lại được; `D-ADR0055`; "không tiến trình thường trực, không gửi tín hiệu" ở spec Event Store; "máy đang tắt lấy phần lỡ từ git" và "không máy nào giữ
 hộ" (D1 của `ds-tavwapf4xk`).
 
 **Tiêu chí nghiệm thu**
@@ -600,14 +612,17 @@ hộ" (D1 của `ds-tavwapf4xk`).
 13. [core] Lõi kho mở được ở một thư mục không phải bản clone git, không có project; hai kho như vậy ghi, đồng bộ với nhau qua phần cắm thử và ra cùng trạng thái.
 
 14. [core] Chỗ ghi bền thay được theo sổ: cùng một bộ kiểm thử chạy qua trên phần cắm git và trên một phần cắm thử không dùng git; trong một kho, sổ ghi bền qua git, sổ không ghi bền và sổ chỉ ở máy này chạy cùng lúc, sổ chỉ ở máy này không gửi gói nào qua cầu.
-    Đổi khai báo của một sổ không sửa lõi hay component dùng nó. Test kiến trúc chặn lõi phụ thuộc `holder-lock`, `message-bus`, `fgos-git`, `config`, `identity`.
+    Đổi khai báo của một sổ không sửa lõi hay component dùng nó. Test kiến trúc chặn lõi phụ thuộc `rusqlite`, `holder-lock`, `message-bus`, `fgos-git`, `config`, `identity`.
+
+15. [core] Lấy các mục còn mở theo trường đã khai: thời gian không tăng quá 10% khi số mục đã đóng gấp đôi. Không có SQL ngoài phần cắm SQLite, có kiểm tự động.
+16. [core] Tám tiến trình cùng ghi, mỗi tiến trình 150 lần: đủ mọi sự kiện, không lần nào chờ quá 1 giây trên máy rảnh. Chép dữ liệu thật sang SQLite rồi xuất lại ra đúng từng byte sự kiện cũ.
 
 **Chỉ giảm nhịp git sau khi** cầu đã chứng minh ổn định (`p-67622caw26`).
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
 ### Đo từng phần trên máy chủ {#task-measure}
-Tách thời gian mở một sổ theo bước; so file với SQLite. Làm trước.
+Tách thời gian mở một sổ theo bước; đo SQLite bằng code Rust trên bản sao dữ liệu thật, gồm tắt tiến trình giữa lúc ghi. Không đạt tiêu chí 1, 15 hay 16 thì dừng và hỏi owner, không tự đổi thư viện. Làm trước.
 
 ### Một cửa đọc, ghi của kho {#task-one-door}
 Phần 7 của §6: Y1, Y2, X2, X3, X4. Làm ngay sau khi đo, vì các phần sau đều xây trên cửa này.
@@ -624,7 +639,7 @@ Phần 1 và 7 của §6: X5, X6, khai ba điều cho mỗi sổ và cửa ghi b
 Phần 2 và 7 của §6: Y3. Các component đang đọc kho chuyển sang dùng trong cùng đợt, bỏ đường cũ.
 
 ### Mốc và đóng mã sổ: kiểm bằng mô hình {#task-floor}
-Phần 3 và 6 của §6, gồm đĩa khôi phục, cầu đứt, và mỗi máy đặt mốc một chỗ khác nhau. Trước `{#task-sync}` và `{#task-git-pace}`: kiểm mọi thứ tự sự kiện với ba máy bằng mô hình nhỏ trước khi viết code thật.
+Phần 3 và 6 của §6, kiểm bằng Stateright nếu nó mô phỏng được rơi, trùng và sai thứ tự gói; gồm đĩa khôi phục, cầu đứt, và mỗi máy đặt mốc một chỗ khác nhau. Trước `{#task-sync}` và `{#task-git-pace}`: kiểm mọi thứ tự sự kiện với ba máy bằng mô hình nhỏ trước khi viết code thật.
 
 ### Đồng bộ qua cầu và bắt kịp {#task-sync}
 Phần 3, 5 và 10 của §6. Thành phần: `event-store`, một kênh mới của `message-bus`, mã bản clone trên phong bì và chia lượt theo project. Phần này rủi ro cao nhất.
