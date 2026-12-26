@@ -892,7 +892,12 @@ fn an_activity_s_persona_and_the_review_activity_s_persona_are_read_from_the_pin
     );
     assert_eq!(
         read("review"),
-        Some(json!({ "persona": "critic", "checkerPersona": "critic", "seatPersonas": { "red-team": "breaker" } }))
+        Some(
+            json!({ "persona": "critic", "checkerPersona": "critic", "seatPersonas": { "red-team": "breaker" } })
+        )
     );
-    assert_eq!(read("look"), Some(json!({ "checkerPersona": "critic", "seatPersonas": { "red-team": "breaker" } })));
+    assert_eq!(
+        read("look"),
+        Some(json!({ "checkerPersona": "critic", "seatPersonas": { "red-team": "breaker" } }))
+    );
 }

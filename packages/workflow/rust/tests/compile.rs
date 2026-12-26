@@ -422,7 +422,10 @@ fn a_declaration_nothing_can_use_and_an_unreachable_closure_fail_the_compile_by_
             "operation \"s/op\" is named by no activity",
         ),
         (
-            base("operation: s/op, unit: { seatPersonas: { red-team: p } }", ""),
+            base(
+                "operation: s/op, unit: { seatPersonas: { red-team: p } }",
+                "",
+            ),
             "activity \"act\" declares seatPersonas",
         ),
         (
@@ -430,7 +433,8 @@ fn a_declaration_nothing_can_use_and_an_unreachable_closure_fail_the_compile_by_
             "declares a persona, and an integrate activity",
         ),
         (
-            base("operation: s/op", "closure: [done, in]\n").replace("produces: [done]", "produces: []"),
+            base("operation: s/op", "closure: [done, in]\n")
+                .replace("produces: [done]", "produces: []"),
             "closure milestone \"done\" is unreachable",
         ),
     ] {
