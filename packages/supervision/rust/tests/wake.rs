@@ -2508,3 +2508,14 @@ fn every_keeper_run_reports_the_heads_still_held_and_the_starts_that_failed() {
     HeadKeeper::new(1, None).run(&f);
     assert!(f.passes.borrow()[0].held.is_empty() && f.passes.borrow()[0].complete);
 }
+
+/// A release request is the keeper's alone: no supervisor queue lists it, `done` passes over it and no wake
+/// starts a supervisor for it.
+#[test]
+fn a_release_request_is_never_the_supervisors() {
+    let f = Fake::new().with_event("release-requested");
+    assert!(supervisor::queue(&f, &Roles).unwrap().is_empty());
+    assert!(supervisor::done(&f).is_ok());
+    assert_eq!(f.wake(), WakeOutcome::NothingUnhandled);
+    assert_eq!(f.events.borrow().len(), 1);
+}

@@ -12,7 +12,7 @@ use crate::{
         admission_order, commitment_hold, flow_targets, plan_item, pull_order, Pull, PullFacts,
         Work, EXECUTE, PLAN,
     },
-    queue::{Queue, QueueError, Raised, RaisedEvent},
+    queue::{for_supervisor, Queue, QueueError, Raised, RaisedEvent},
     supervisor::{fast_lead_load, lead_load, lead_slot_free},
 };
 use std::collections::BTreeSet;
@@ -729,6 +729,7 @@ pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -
 /// Whether every unhandled event is a capacity kind the watcher closes without judgement (and there is one).
 fn only_capacity_events(ports: &Ports) -> bool {
     ports.queue.unhandled().is_ok_and(|events| {
+        let events = for_supervisor(events);
         !events.is_empty()
             && events.iter().all(|e| {
                 CAPACITY_KINDS.contains(&e.kind.as_str())
@@ -1111,7 +1112,7 @@ fn decide(ports: &Ports, s: &Settings, needs_judgement: bool) -> WakeOutcome {
         return WakeOutcome::ProjectIdMissing;
     };
     let unhandled = match ports.queue.unhandled() {
-        Ok(events) => events,
+        Ok(events) => for_supervisor(events),
         Err(e) => return WakeOutcome::StartFailed(e.code.to_owned()),
     };
     if unhandled.is_empty() {

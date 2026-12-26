@@ -895,16 +895,19 @@ fn own_plan_worktree<'a>(
     Ok((worktree, plan))
 }
 
-/// `workflow start <guide> --request <r> --frame <f> [--inherit <case>] --worktree <w>`: opens a conductor case in the
-/// lead's own plan worktree. It answers at once (a guide with activities has no process), so it is no ticket.
+/// `workflow start <guide> --request <r> --frame <f> [--inherit <case>] [--plan plans/<dir>] --worktree <w>`: opens a
+/// conductor case of the lead's own plan in its worktree; the host is always given that plan. It answers at once (a guide with activities has no process), so it is no ticket.
 fn workflow_start(
     args: &Map<String, Value>,
     caller: &Caller,
     ports: &dyn RelayPorts,
 ) -> Result<Value, Refusal> {
-    exact_keys(args, &["guide", "request", "frame", "inherit", "worktree"])?;
-    for key in ["guide", "request", "frame", "inherit"] {
-        let required = key != "inherit";
+    exact_keys(
+        args,
+        &["guide", "request", "frame", "inherit", "plan", "worktree"],
+    )?;
+    for key in ["guide", "request", "frame", "inherit", "plan"] {
+        let required = !matches!(key, "inherit" | "plan");
         if (required || args.contains_key(key)) && non_empty_str(args.get(key)).is_none() {
             return Err(bad_args(format!("{key} must be a non-empty string")));
         }
@@ -912,6 +915,10 @@ fn workflow_start(
     }
     let (worktree, plan) = own_plan_worktree(args, caller, ports)?;
     let text = |key: &str| args[key].as_str().unwrap_or_default().to_string();
+    let own = format!("plans/{}", plan.dir);
+    if args.contains_key("plan") && text("plan").trim_end_matches('/') != own {
+        return Err(bad_args(format!("plan must be the lead's own plan {own}")));
+    }
     if let Some(ceiling) = plan.frame_ceiling {
         within_ceiling(&text("frame"), &ceiling)?;
     }
@@ -923,6 +930,8 @@ fn workflow_start(
         text("request"),
         "--frame".into(),
         text("frame"),
+        "--plan".into(),
+        own,
     ];
     if args.contains_key("inherit") {
         argv.extend(["--inherit".into(), text("inherit")]);

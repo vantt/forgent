@@ -1117,9 +1117,17 @@ pub(crate) fn conduct(ask: &StartAsk, item: &str) -> Result<Value, CategorisedRe
                 },
             )
             .map_err(workflow_start::start_refused)?;
-            let hold =
-                workflow_start::open_case(&r, &case_id, &guide, &frame, Some(&request), None, None)
-                    .map_err(workflow_start::start_refused)?;
+            let hold = workflow_start::open_case(
+                &r,
+                &case_id,
+                &guide,
+                &frame,
+                Some(&request),
+                None,
+                None,
+                None,
+            )
+            .map_err(workflow_start::start_refused)?;
             (case_id, hold, None)
         }
     };

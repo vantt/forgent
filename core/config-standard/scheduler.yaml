@@ -29,6 +29,11 @@ scheduler:
       intervalKey: watcher.activeIntervalSec
       switchKey: watcher.enabled
       leavesProcessesRunning: true
+    - name: release
+      argv: [fgos, keeper, release]
+      intervalKey: watcher.activeIntervalSec
+      switchKey: watcher.enabled
+      leavesProcessesRunning: true
     - name: cleanup-digest
       argv: [fgos, keeper, digest]
       intervalSec: 86400

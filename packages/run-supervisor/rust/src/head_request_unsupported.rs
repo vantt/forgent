@@ -83,6 +83,28 @@ pub fn runner_session_members(_runner: &Value) -> Vec<fgos_process::facts::ProcT
     Vec::new()
 }
 
+/// What a release job runs with.
+pub struct Unattended {
+    pub root: PathBuf,
+    pub host_bin: String,
+    pub environment: std::collections::BTreeMap<String, String>,
+    pub lock_root: PathBuf,
+    pub log: Box<dyn Fn(&str) + Send + Sync>,
+}
+
+/// How a request was served.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Served {
+    Done { outcome: &'static str },
+    Later { why: &'static str },
+    Failed { subject: String, reason: String },
+}
+
+/// A release runs only where the release gate and lock exist.
+pub fn release_on_request(_input: Unattended) -> Result<Served, String> {
+    Err("an unattended release is not served on this platform".to_string())
+}
+
 /// No release run is tracked here, so no ticket is running.
 pub fn running_release_ticket(_head_cwd: &Path, _head: &str) -> Option<String> {
     None

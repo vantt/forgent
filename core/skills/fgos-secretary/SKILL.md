@@ -54,6 +54,9 @@ it still does not come up, she handles the waiting help events herself through t
 `fgos-supervisor/references/answers-and-help.md`, "Help queue"), then reports to the owner in one batch. She stops when the supervisor is live and the
 help queue has nothing past the threshold; then the supervisor owns the queue again.
 
+If your start carries a `Where the talk stood` section, your first reply says where it stood and what is open
+(record it first when the section says it was not recorded).
+
 ## Procedure for each owner request
 
 1. **Intake.** First judge that the request is actionable; only then call `fgos-clarifying` with the request text,

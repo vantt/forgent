@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A caller can no longer write content over a Git conflict, so a lost executable bit is always refused"
-status: draft
+status: running
 blockedBy: []
 footprint:
   - packages/git/rust/src/land.rs
@@ -23,7 +23,9 @@ footprint:
   - scripts/git/e3-bench.mjs
   - docs/platform/git/spec.md
   - plans/261226-1233-drop-declared-files-from-land-and-sync/**
-base: 323ecd316fdbea67184fceaa3b39a0db808fdb2e
+lead: head:lead-forgent-261226-1233-drop-d-5e606
+host: fg-server2-jdp2bv
+base: 506b5b14484a76b6df75c2fe4f97c98c8c6a9281
 source:
   - plans/discussions/ds-grvuf3c2mk-discover-p-qvudub6mti/DISCUSSION.md
   - p-qvudub6mti
@@ -114,7 +116,7 @@ impact-analysis: full (GitNexus present); the evidence used here is a text searc
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Remove declared files](phase-01-remove-declared-files.md) | - | packages/git/rust/src/land.rs, packages/git/rust/src/sync.rs, packages/git/rust/src/wal.rs, packages/git/rust/src/lib.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/git/rust/tests/scoped_commit_sync.rs, packages/git/rust/tests/support/land.rs, packages/git/contracts/wal-record.v1.schema.json, packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, packages/execution/node-addon/src/git/sync.rs, apps/fgos/tests/session_write_publish.rs, apps/fgos/tests/windows_git_custody.rs, test/git/land-fixture.mjs, test/git/land.test.mjs, scripts/git/e3-bench.mjs, docs/platform/git/spec.md | 1 | draft |
+| 1 | [Remove declared files](phase-01-remove-declared-files.md) | - | packages/git/rust/src/land.rs, packages/git/rust/src/sync.rs, packages/git/rust/src/wal.rs, packages/git/rust/src/lib.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/git/rust/tests/scoped_commit_sync.rs, packages/git/rust/tests/support/land.rs, packages/git/contracts/wal-record.v1.schema.json, packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, packages/execution/node-addon/src/git/sync.rs, apps/fgos/tests/session_write_publish.rs, apps/fgos/tests/windows_git_custody.rs, test/git/land-fixture.mjs, test/git/land.test.mjs, scripts/git/e3-bench.mjs, docs/platform/git/spec.md | 1 | parked |
 
 ## Unattended run
 

@@ -130,6 +130,10 @@ a reasoned skip. Unsafe paths and unreadable inputs fail this check rather than
 throwing out the whole doctor run. It is read-only, with no registered fix:
 `npm run fgos:dev -- <verb>` runs working-tree code; build/stage/upgrade updates
 plain `fgos`. Diagnosis never changes the activation implicitly.
+Inside a release run (`FGOS_RELEASE_STAGED_CHECK`, set on apply, probe and
+rollback) the trunk may have moved since the payload was staged: a difference
+that the manifest's `sourceRevision`, a commit `HEAD` contains, explains is not
+drift. A payload that differs from that commit still fails.
 
 `activation-matches-pin` compares the activation's `artifactDigest` with the
 committed `.fgos/distribution.json` pin and warns, never fails or repairs, when

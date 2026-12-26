@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A branch land that writes a plan's claim lines is already refused and tested: confirm it on main and close the row"
-status: draft
+status: withdrawn
 base: a2e777c86752615d0ff93de34fed9757519c9f3d
 blockedBy: []
 footprint:

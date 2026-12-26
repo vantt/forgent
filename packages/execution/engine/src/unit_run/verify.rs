@@ -6,6 +6,8 @@
 use std::time::{Duration, Instant};
 
 use fgos_host_runtime::verify_contract::{self, Report};
+#[cfg(windows)]
+use fgos_process::spawn::run_bounded_command;
 use fgos_process::spawn::{run_bounded, Outcome};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -114,7 +116,17 @@ fn run_shell(
     cwd: &std::path::Path,
     timeout: Duration,
 ) -> std::io::Result<Outcome> {
-    run_bounded("cmd", ["/C", command], env, Some(cwd), None, timeout)
+    use std::os::windows::process::CommandExt;
+    // `cmd` does not read the `\"` escaping that an ordinary argument gets, so the line is appended raw; `/S`
+    // strips exactly the outer quotes and leaves the command's own as written.
+    let mut shell = std::process::Command::new("cmd");
+    shell
+        .args(["/S", "/C"])
+        .raw_arg(format!("\"{command}\""))
+        .env_clear()
+        .envs(env.iter().map(|(name, value)| (name, value)))
+        .current_dir(cwd);
+    run_bounded_command(shell, None, timeout, |_| ())
 }
 
 #[cfg(not(windows))]

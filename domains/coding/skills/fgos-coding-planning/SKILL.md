@@ -34,6 +34,9 @@ question asked, or on the `FINISHED` line of `fgos session finish`.
 
 ## Flow
 
+If your start carries a `Where the talk stood` section, your first reply says where it stood and what is open
+(record it first when the section says it was not recorded).
+
 1. **Read** the settled discussion (`plans/discussions/<dir>/`) or the bound backlog row (`plans/backlog/<id>-*.md`),
    or the shaping report its marker names. When bound to a row, list the row id in the plan's `source:`.
 2. **Approach**: the chosen path, alternatives rejected, a risk map, the files likely touched and their order, and the

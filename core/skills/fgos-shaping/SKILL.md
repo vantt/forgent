@@ -147,6 +147,8 @@ question is refused.
 
 ## Other situations
 
+- Opened after a rotation, sleep or stop with a `Where the talk stood` section: your first reply says where the
+  discussion stood and what is open; if it says the talk was not recorded, record it in DISCUSSION.md first.
 - A design document to turn into a discussion instead of a live one: open [`references/document-to-discussion-mode.md`](references/document-to-discussion-mode.md).
 - The discussion is ready to settle or pause: open [`references/exits.md`](references/exits.md) before you write
   the hand-off block. A shaper asks the owner to `Approve` and ends with `fgos session finish`; this skill invokes no

@@ -19,6 +19,8 @@ use std::fmt;
 
 use fgos_execution::run_request::slug_of;
 use fgos_execution::run_result::evidence::REVIEW_VERDICT;
+use std::path::Path;
+
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -162,6 +164,16 @@ pub trait ProposePorts {
         request: &str,
         base_commit: Option<&str>,
     ) -> Option<Value>;
+    /// The plan-scoped milestones an earlier case of the plan `plans/<dir>` reached that still hold in `worktree`
+    /// (the checkout itself when it does not exist yet).
+    fn find_plan_inherit(
+        &self,
+        _guide: &Value,
+        _dir: &str,
+        _worktree: Option<&str>,
+    ) -> Option<Value> {
+        None
+    }
     fn slice_table(&self, domain: &str) -> Result<SliceTable, Refused>;
     fn unserved(&self, capability: &str) -> bool;
     /// The contract verdict on `plan`, a file of the checkout.
@@ -566,6 +578,16 @@ fn read_objective(task_spec: &str, plan: &str) -> (String, String) {
     }
 }
 
+/// The name of the plan of `plan` (`plans/<name>/plan.md`) when the guide scopes a check to the plan.
+fn scoped_plan_dir(guide: &Value, plan: Option<&str>) -> Option<String> {
+    if crate::inherit::plan_scoped_milestones(guide).is_empty() {
+        return None;
+    }
+    let dir = Path::new(plan?).parent()?;
+    (dir.parent()?.file_name()? == "plans")
+        .then(|| dir.file_name()?.to_str().map(str::to_string))?
+}
+
 fn commands_for(
     proposal: &Map<String, Value>,
     ask: &SliceProposal<'_>,
@@ -618,7 +640,12 @@ fn commands_for(
         "--frame",
         &frame_flag,
     ]);
-    if let Some(found) = inherit {
+    let plan_dir = scoped_plan_dir(guide, plan);
+    if let Some(dir) = &plan_dir {
+        start.extend(args(&["--plan", &format!("plans/{dir}")]));
+    }
+    // A take-over found by plan is made by `start --plan` itself.
+    if let Some(found) = inherit.filter(|f| f.get("plan").is_none()) {
         start.extend(args(&[
             "--inherit",
             str_of(found, "fromCase").unwrap_or_default(),
@@ -1732,7 +1759,11 @@ pub fn propose_from_slices(
         .filter(|s| s.get("dispatch") == Some(&Value::Bool(true)))
         .collect();
     let base_commit = ports.head_commit();
-    let found = ports.find_inherit(guide, &request, base_commit.as_deref());
+    let plan_dir = scoped_plan_dir(guide, ask.plan);
+    let by_plan = plan_dir
+        .as_deref()
+        .and_then(|dir| ports.find_plan_inherit(guide, dir, ask.worktree));
+    let found = by_plan.or_else(|| ports.find_inherit(guide, &request, base_commit.as_deref()));
     // The read-only activities are dropped together, so a case is continued only when it reached what all of
     // them produce, and there is something to drop.
     let read_passes: Vec<&str> = [&roles.judge, &roles.validate]
