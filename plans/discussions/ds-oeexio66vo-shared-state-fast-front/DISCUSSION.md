@@ -95,6 +95,16 @@ Người soát chỉ đọc, không chạy thử. Shaper kiểm lại trong code
 | R9 | Lúc các máy lệch phiên bản, mục giám sát ở sổ cũ bị bỏ sót | phần 8 |
 | R10 | Khoá nối máy và phiên agent chung một sổ (`project:identity`) nhưng khác mức | phần 1 |
 
+**Soát lần hai (vòng 25):** kín R2, R3, R5, R8, R10; kín một phần R1, R4, R6, R7, R9; thêm năm lỗi do bản sửa. Đã sửa ở §6:
+
+| # | Lỗi | Sửa |
+|---|---|---|
+| N1 | Bỏ mã sổ cũ làm kẹt máy đã dựa trên phần bị rút | sự kiện đóng mã cũ (phần 3) |
+| N2 | Hai máy cùng đặt mốc chung khác nhau | bỏ mốc chung, mỗi máy một mốc, trạng thái gộp được (phần 6) |
+| N3 | Mốc là sự kiện trong sổ tự mâu thuẫn thứ tự | hết, vì mốc không còn là sự kiện |
+| N4 | Phần đẩy hộ bị các phép kiểm hiện nay từ chối | nối tiếp nhánh gốc, nhận lại theo mã băm (phần 3) |
+| N5 | Bật git lại từ mốc cũ thì thiếu phần sau mốc | bắt đầu bằng trạng thái lúc bật (phần 8) |
+
 ### Chỗ code đang trộn việc của kho với việc khác (vòng 18, đọc code) {#mixed}
 
 Chiều 1: việc của component khác đang nằm trong kho, hoặc dùng nhờ ruột của kho.
@@ -348,6 +358,8 @@ lần đổi.
 - 2026-12-26 (vòng 23) — Owner: "thì bàn giao qua git cũng đâu khác gì đúng không, tức là nhịp làm việc không có đồng bộ giữa các máy, còn nhịp ghi bền thì vẫn ghi?" Shaper: đúng; bỏ khái niệm
   bàn giao, viết lại §6 phần 9 thành hai nhịp độc lập.
 - 2026-12-26 (vòng 24) — Người soát độc lập tìm được mười chỗ hỏng (§3, "Soát độc lập"). Shaper nhận cả mười, sửa §6 và §7.
+- 2026-12-26 (vòng 25) — Soát lần hai thêm năm lỗi, chủ yếu quanh mốc chung. Owner: "đấy mốc chung, khi xuất hiện n máy trong cluster thì phải cần master không?" Shaper: không cần master; bỏ mốc chung,
+  mỗi máy tự đặt mốc trên trạng thái gộp được.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -378,22 +390,27 @@ flowchart TB
 **1. Khai sổ.** Mỗi sổ khai hai điều: có lên git không, giữ bao lâu. Bảng hai mức ở §3, "Theo sứ mệnh mới". Giám sát tách khỏi sổ chung thành sổ riêng; sổ phiên tách đôi: khoá nối máy lên git, phiên agent mở và đóng thì không (R10).
 **2. Trạng thái giữ sẵn.** Component đưa luật tính; kho giữ kết quả, cho biết phần mới, và dựng lại khi kết quả không còn khớp. Mỗi trạng thái ghi kèm phiên bản luật; đổi luật của sổ đã có mốc thì component phải đưa cách chuyển từ mốc cũ. Máy gặp phiên bản lạ thì giữ trạng thái đang có và báo mình đang chậm. File hay SQLite: chọn sau khi đo.
 **3. Đồng bộ và bắt kịp**, và **4. Nhịp git:** ở §3, "Bắt kịp giữa các máy và nhịp git". Thêm bốn luật:
-- So cả số lẫn mã băm. Máy thấy nơi khác có nhiều hơn mình, hoặc khác mình, trên chính sổ của mình thì ngừng dùng mã sổ cũ, lấy mã mới và ghi lại phần lệch. Sự kiện trùng số khác nội dung bị để riêng,
-  không làm hỏng cả sổ.
-- Không đẩy lên git sự kiện dựa trên thứ origin chưa có: phải mang theo. Máy nào đang giữ phần chưa lên git của máy khác thì đẩy hộ khi quá hạn.
+- So cả số lẫn mã băm. Máy thấy nơi khác có nhiều hơn mình, hoặc khác mình, trên chính sổ của mình thì ngừng dùng mã sổ cũ, lấy mã mới và ghi lại phần lệch. Sự kiện đầu của mã mới đóng mã cũ: nêu
+  vị trí hợp lệ cuối và các mã băm bị rút; mọi máy bỏ phần bị rút, và coi mọi tham chiếu vượt vị trí đó là đã đủ. Trước khi có lời đóng, sự kiện trùng số bị để riêng, không làm hỏng cả sổ.
+- Không đẩy lên git sự kiện dựa trên thứ origin chưa có: phải mang theo. Máy nào đang giữ phần chưa lên git của máy khác thì đẩy hộ khi quá hạn; phần đẩy hộ
+  nối tiếp nhánh của máy đó trên origin, và máy đó nhận lại khi mã băm khớp bản của mình. Định dạng giữ nguyên, nhưng các phép kiểm hiện nay phải nhận được ca này.
 - Xác nhận "đã có bản sao" mất hiệu lực khi máy kia quay lại với ít hơn.
 - Lỗi của một sổ không chặn sổ khác. Đang thiếu một đoạn thì vẫn đọc được phần đủ và vẫn ghi được, kèm lời báo thiếu.
+  Riêng khi chính sổ của máy mình đang bị treo thì từ chối ghi, không trả lời "xong" cho điều không ai thấy.
 
 **5. Không giữ khoá của kho trong lúc chờ mạng hay git.**
-**6. Dọn bằng mốc.** Mốc là trạng thái của sổ tại một vị trí, gồm mọi mục còn mở và mã các mục đã xong cần để chống trùng. Mặc định 30 ngày (đổi được cho từng sổ; owner đồng ý vòng 19): đặt mốc mới, rồi
-xoá trọn phần đầu trước mốc, không xoá lẻ từng mục. Mục còn mở không mất vì nằm trong mốc. Mọi máy dùng chung một mốc cho mỗi sổ, ghi thành sự kiện trong sổ; sự kiện tới muộn chưa nằm trong mốc
-thì xếp sau mốc, ở mọi máy. Máy mới hay máy vắng lâu nhận mốc cộng phần sau. Sổ lên git: không xoá.
+**6. Dọn: mỗi máy tự đặt mốc, không cần máy trưởng.** Mốc là trạng thái của sổ cùng danh sách "đã gồm sổ của từng máy tới số nào". Máy nào cũng tự đặt mốc và tự xoá trọn phần trước mốc của mình,
+không hỏi ai, không cần giống máy khác. Được vậy vì sổ có dọn phải khai trạng thái **gộp được**: cùng tập sự kiện thì ra cùng trạng thái, bất kể thứ tự tới và mốc đặt ở đâu.
+- Mục giám sát, thư, kết quả kiểm xanh: tập "đã báo", "đã xong" chỉ lớn thêm. Mốc giữ mọi mục còn mở và mã các mục đã xong, nên sự kiện tới muộn không mở lại mục cũ.
+- Phiên agent và nhật ký keeper: nay lấy "cái sau cùng theo thứ tự đọc", phải đổi thành so một khoá ghi kèm giá trị (thời điểm, mã sổ, số thứ tự).
+- Sổ mà thứ tự có ảnh hưởng (việc, câu hỏi, duyệt, quyết định) đều lên git và không dọn, nên không cần mốc.
+- Mặc định 30 ngày, đổi được cho từng sổ (owner đồng ý vòng 19). Máy mới hay vắng lâu nhận mốc của bất kỳ máy nào cộng phần sau, rồi gộp với phần mình có.
 
 **7. Tách phần đang trộn.** Chín chỗ X1-X6, Y1-Y3 ở §3, "Chỗ code đang trộn", nằm trong việc này. Mỗi chỗ chuyển mọi người gọi và xoá đường cũ trong cùng đợt. Dữ liệu cũ vẫn đọc được.
 
 **8. Chuyển đổi.** Code mới vào dần, nhưng các sổ chỉ rời git ở bước cuối, từng sổ một, bằng cấu hình: khi mọi máy của cụm đã lên bản mới và cầu chạy ổn 48 giờ. Đường quay lại: bật git lại
-cho sổ đó: chưa dọn thì đẩy tiếp từ chỗ dừng, đã dọn thì mở sổ mới trên git bắt đầu bằng mốc. 30 ngày đầu chưa dọn sổ nào. Trong lúc các máy còn lệch phiên bản, component đọc cả sổ cũ lẫn sổ mới như
-một, chỉ ghi sổ mới, tới khi mọi máy đã lên bản mới và sổ cũ không còn mục mở. Định dạng trên git không đổi.
+cho sổ đó: chưa dọn thì đẩy tiếp từ chỗ dừng, đã dọn thì mở sổ mới trên git bắt đầu bằng trạng thái ngay lúc bật. 30 ngày đầu chưa dọn sổ nào. Trong lúc các máy còn lệch phiên bản, component đọc cả sổ cũ lẫn sổ mới như
+một nhưng vẫn ghi sổ cũ; mọi máy lên bản mới rồi mới ghi sổ mới, và đọc sổ cũ tới khi nó không còn mục mở. Định dạng trên git không đổi.
 
 **9. Một máy, nhiều máy: hai nhịp độc lập.** Không có chế độ "bàn giao" riêng.
 - **Nhịp đồng bộ** giữa các máy: chỉ chạy khi có máy đã ghép đang bật.
@@ -456,8 +473,8 @@ Phần 1 và 7 của §6: X5, X6. Chốt contract trước các phần sau.
 ### Trạng thái giữ sẵn {#task-folded-state}
 Phần 2 và 7 của §6: Y3. Các component đang đọc kho chuyển sang dùng trong cùng đợt, bỏ đường cũ.
 
-### Mốc: định nghĩa và kiểm bằng mô hình {#task-floor}
-Phần 6 của §6. Trước `{#task-sync}` và `{#task-git-pace}`: kiểm mọi thứ tự sự kiện với ba máy bằng mô hình nhỏ trước khi viết code thật.
+### Mốc và đóng mã sổ: kiểm bằng mô hình {#task-floor}
+Phần 3 và 6 của §6, gồm đĩa khôi phục, cầu đứt, và mỗi máy đặt mốc một chỗ khác nhau. Trước `{#task-sync}` và `{#task-git-pace}`: kiểm mọi thứ tự sự kiện với ba máy bằng mô hình nhỏ trước khi viết code thật.
 
 ### Đồng bộ qua cầu và bắt kịp {#task-sync}
 Phần 3 và 5 của §6. Thành phần: `event-store`, một kênh mới của `message-bus`. Phần này rủi ro cao nhất.
