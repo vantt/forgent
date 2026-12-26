@@ -200,111 +200,6 @@ pub struct LandRequest {
     /// Extra paths counted as dirty-main-checkout scope on top of the commit diff; absent and empty both mean the commit diff alone.
     pub footprint: Option<Vec<String>>,
     pub subtree: Option<String>,
-    #[serde(default)]
-    pub files: Vec<LandFile>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LandFile {
-    pub path: String,
-    pub bytes: Option<Vec<u8>>,
-}
-/// Consumer-declared paths are literal, relative and outside `.git`; `kind`
-/// names the refusal (`invalid-land-file`, `invalid-sync-file`).
-pub(crate) fn validate_declared_files(files: &[LandFile], kind: &str) -> Result<()> {
-    if files.iter().all(|f| declared_path_valid(&f.path)) {
-        Ok(())
-    } else {
-        Err(failure(format!("invalid-{kind}-file")))
-    }
-}
-pub(crate) fn declared_path_valid(raw: &str) -> bool {
-    let path = std::path::Path::new(raw);
-    !raw.is_empty()
-        && !path.is_absolute()
-        && path
-            .components()
-            .all(|c| matches!(c, std::path::Component::Normal(_)))
-        && !raw.split('/').any(|s| s == ".git")
-}
-impl GitDriver {
-    /// The intent form of declared files: each path with the blob OID of its
-    /// bytes, hashed without writing the object. Land and Sync record only this.
-    pub(crate) fn intent_files(
-        &self,
-        repo: &RepoHandle,
-        files: &[LandFile],
-    ) -> Result<Vec<wal::IntentFile>> {
-        files
-            .iter()
-            .map(|f| Ok(wal::IntentFile::Blob(self.declared_blob(repo, f)?)))
-            .collect()
-    }
-    /// Recorded declared files as path and blob OID, whichever shape wrote them.
-    pub(crate) fn declared_blobs(
-        &self,
-        repo: &RepoHandle,
-        files: &[wal::IntentFile],
-    ) -> Result<Vec<wal::DeclaredBlob>> {
-        files
-            .iter()
-            .map(|file| match file {
-                wal::IntentFile::Blob(b) => Ok(b.clone()),
-                wal::IntentFile::Bytes(f) => self.declared_blob(repo, f),
-            })
-            .collect()
-    }
-    fn declared_blob(&self, repo: &RepoHandle, file: &LandFile) -> Result<wal::DeclaredBlob> {
-        let blob = match &file.bytes {
-            Some(bytes) => Some(
-                self.hash_object(repo, ObjectType::Blob, bytes)?
-                    .as_str()
-                    .into(),
-            ),
-            None => None,
-        };
-        Ok(wal::DeclaredBlob {
-            path: file.path.clone(),
-            blob,
-        })
-    }
-}
-/// Write one declared file's literal bytes under `root`, or remove it when it
-/// declares an absence. Git never interprets them. Symlink ancestors and
-/// targets are refused rather than written through.
-pub(crate) fn check_declared_file(
-    root: &std::path::Path,
-    file: &LandFile,
-    kind: &str,
-) -> Result<()> {
-    let mut at = root.to_path_buf();
-    for part in std::path::Path::new(&file.path).components() {
-        at.push(part);
-        if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(failure(format!("{kind}-file-symlink")));
-        }
-    }
-    Ok(())
-}
-pub(crate) fn write_declared_file(
-    root: &std::path::Path,
-    file: &LandFile,
-    kind: &str,
-) -> Result<()> {
-    check_declared_file(root, file, kind)?;
-    let full = root.join(&file.path);
-    if let Some(bytes) = &file.bytes {
-        if let Some(p) = full.parent() {
-            std::fs::create_dir_all(p).map_err(failure)?;
-        }
-        std::fs::write(full, bytes).map_err(failure)
-    } else {
-        match std::fs::remove_file(full) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(failure(e)),
-        }
-    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -440,17 +335,23 @@ fn validate_land_request(
     if let Some(p) = &req.footprint {
         fgos_write_scope::canonicalize_all(p).map_err(failure)?;
     }
-    validate_declared_files(&req.files, "land")?;
     Ok((destination, source))
 }
-/// Parameters for writing declared files and committing a candidate tree onto `expected_head`.
+/// The request digest a Land id is bound to. It hashes the recorded form, whose `files` list is
+/// empty, so a retry gives the value earlier releases recorded for the same request.
+fn land_request_digest(req: &LandRequest, writer: &str) -> Result<String> {
+    Ok(wal::canonical_digest(&(
+        wal::LandIntentRequest::of(req),
+        writer,
+    ))?)
+}
+/// Parameters for committing a candidate tree onto `expected_head`.
 struct CandidateCommitSpec<'a> {
     target: &'a str,
     source: &'a str,
     squash: bool,
     message: &'a str,
     expected_head: &'a str,
-    files: &'a [LandFile],
 }
 /// A built candidate: the merged tree and commit, checked out in its detached worktree.
 struct BuiltCandidate {
@@ -1008,7 +909,7 @@ impl GitDriver {
         let operation_repo = self.checkout_repository(repo)?;
         let repo = &operation_repo;
         let wal = Wal::open_with(repo, filesystem)?;
-        let request_digest = wal::canonical_digest(&(req, writer))?;
+        let request_digest = land_request_digest(req, writer)?;
         let mut session = LandSession {
             slot,
             slot_taken: None,
@@ -1192,7 +1093,7 @@ impl GitDriver {
             )?;
             drop(slot_held);
             let kind = OperationKind::Land(Box::new(wal::LandIntent {
-                request: wal::LandIntentRequest::of(req, self.intent_files(repo, &req.files)?),
+                request: wal::LandIntentRequest::of(req),
                 candidate: view.clone(),
             }));
             let binding =
@@ -1309,7 +1210,7 @@ impl GitDriver {
     }
     /// The one candidate construction of Land and of the unslotted gate candidate: materialize the
     /// target's committed state in the detached worktree at `worktree`, merge the source with
-    /// `--no-commit --no-ff`, apply declared `files` to conflicted paths, write the tree and the
+    /// `--no-commit --no-ff` (a failed merge refuses), write the tree and the
     /// candidate commit, and check it out. `scope` holds the lock named `authority` (the slot
     /// under a Land, worktree-admin under a gate candidate).
     fn build_candidate<F: wal::FileSystem>(
@@ -1350,47 +1251,48 @@ impl GitDriver {
         self.refresh_checkout_facts(&candidate_repo)?;
         let merged = merged?;
         if !merged.success {
-            let has_merge = candidate_repo.git_dir().join("MERGE_HEAD").exists();
-            let unresolved = self.land_call(
-                &candidate_repo,
-                scope,
-                &[
-                    "diff",
-                    "--name-only",
-                    "--no-relative",
-                    "--diff-filter=U",
-                    "-z",
-                ],
-                &[],
-            )?;
-            // Only exact consumer-declared bytes may resolve a conflicted path.
-            // Git does not interpret decision rows, event files or either side.
-            let covered = has_merge
-                && unresolved.success
-                && !unresolved.stdout.is_empty()
-                && unresolved
-                    .stdout
-                    .split(|b| *b == 0)
-                    .filter(|p| !p.is_empty())
-                    .all(|p| req.files.iter().any(|f| f.path.as_bytes() == p));
-            if !covered {
-                if has_merge {
-                    self.land_text(&candidate_repo, scope, &["merge", "--abort"], &[])?;
-                }
-                return Err(merged.error("land-conflict-aborted"));
+            let mut unresolved = None;
+            if candidate_repo.git_dir().join("MERGE_HEAD").exists() {
+                // The names only go in the detail: a listing that fails must not hide the refusal.
+                unresolved = self
+                    .land_call(
+                        &candidate_repo,
+                        scope,
+                        &[
+                            "diff",
+                            "--name-only",
+                            "--no-relative",
+                            "--diff-filter=U",
+                            "-z",
+                        ],
+                        &[],
+                    )
+                    .ok()
+                    .filter(|out| out.success);
+                self.land_text(&candidate_repo, scope, &["merge", "--abort"], &[])?;
             }
+            let names: Vec<_> = unresolved
+                .iter()
+                .flat_map(|out| out.stdout.split(|b| *b == 0))
+                .filter(|p| !p.is_empty())
+                .map(String::from_utf8_lossy)
+                .collect();
+            let refusal = merged.error("land-conflict-aborted");
+            return Err(if names.is_empty() {
+                refusal
+            } else {
+                refusal.with_diagnostic(format!("conflicted paths: {}", names.join(", ")))
+            });
         }
-        let (tree, candidate) = self.commit_candidate_files(
+        let (tree, candidate) = self.commit_candidate(
             &candidate_repo,
             scope,
-            worktree,
             CandidateCommitSpec {
                 target: &req.target,
                 source: &req.source,
                 squash: req.squash,
                 message: &req.message,
                 expected_head: &req.target,
-                files: &req.files,
             },
             filesystem,
         )?;
@@ -1400,42 +1302,15 @@ impl GitDriver {
             candidate,
         })
     }
-    /// Writes and stages `spec.files` into `worktree`, writes the candidate tree and commit, and
-    /// moves `HEAD` from `spec.expected_head` to that commit.
-    fn commit_candidate_files<F: wal::FileSystem>(
+    /// Writes the candidate tree and commit from the merged index, and moves `HEAD` from
+    /// `spec.expected_head` to that commit.
+    fn commit_candidate<F: wal::FileSystem>(
         &self,
         candidate_repo: &RepoHandle,
         scope: &LockScope<'_>,
-        worktree: &std::path::Path,
         spec: CandidateCommitSpec<'_>,
         filesystem: &F,
     ) -> Result<(String, String)> {
-        // Consumer transformations are literal bytes; no business-state interpretation.
-        for file in spec.files {
-            write_declared_file(worktree, file, "land")?;
-            if file.bytes.is_none() {
-                // A declared removal of a path git never tracked has nothing to stage.
-                let tracked = self.land_text(
-                    candidate_repo,
-                    scope,
-                    &["--literal-pathspecs", "ls-files", "--", &file.path],
-                    &[],
-                )?;
-                if tracked.trim().is_empty() {
-                    continue;
-                }
-            }
-            let input = format!("{}\0", file.path);
-            let stage_args: &[&str] = &[
-                "--literal-pathspecs",
-                "add",
-                "-f",
-                "-A",
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ];
-            self.land_text(candidate_repo, scope, stage_args, input.as_bytes())?;
-        }
         let tree = self.land_text(candidate_repo, scope, &["write-tree"], &[])?;
         let mut args = vec!["commit-tree", &tree, "-p", spec.target];
         if !spec.squash {
@@ -2349,7 +2224,6 @@ impl GitDriver {
                 squash: false,
                 footprint: Some(vec![]),
                 subtree: None,
-                files: vec![],
             };
             let (store_collision, held_paths) =
                 self.land_gate(repo, &scope, &req, next.as_str())?;
@@ -3689,5 +3563,26 @@ impl GitDriver {
             .err()
             .map(|e| vec![format!("land-compaction-deferred: {}", e.cause)])
             .unwrap_or_default())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use crate::LandRequest;
+
+    #[test]
+    fn request_digest_is_the_value_earlier_releases_recorded() {
+        let request = LandRequest {
+            source: "a".repeat(40),
+            target: "b".repeat(40),
+            destination: "refs/heads/trunk".into(),
+            message: "land".into(),
+            squash: false,
+            footprint: Some(vec!["src".into()]),
+            subtree: None,
+        };
+        assert_eq!(
+            super::land_request_digest(&request, "writer").unwrap(),
+            "3301180c9ba432fb3ed122ebe9d81f22cdfcfec57db1dffbbc4e1a4488b7f95d"
+        );
     }
 }

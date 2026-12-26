@@ -707,7 +707,6 @@ fn dead_writer_child_begins_a_land_and_waits() {
         squash: false,
         footprint: Some(vec![]),
         subtree: None,
-        files: vec![],
     };
     // The writer is a session Identity holds, whose agent head is this very process.
     let pid = std::process::id();
