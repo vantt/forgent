@@ -459,13 +459,14 @@ fn write_review_case(root: &Path, id: &str) {
     );
 }
 
-/// A Unit run record naming the plan its Unit serves and the worktree it ran in.
-fn write_unit_plan(root: &Path, unit_run_id: &str, plan_dir: &str, worktree: &Path) {
+/// A Unit run record naming the plan its Unit serves and the worktree it ran in, in the shape a run records it:
+/// `plans/<name>` (`normalize_plan_ref`).
+fn write_unit_plan(root: &Path, unit_run_id: &str, name: &str, worktree: &Path) {
     let dir = root.join(".fgos/assignments").join(unit_run_id);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("unit.json"),
-        json!({ "unitRunId": unit_run_id, "worktree": worktree, "unit": { "plan": { "dir": plan_dir } } })
+        json!({ "unitRunId": unit_run_id, "worktree": worktree, "unit": { "plan": { "dir": format!("plans/{name}") } } })
             .to_string(),
     )
     .unwrap();
@@ -969,8 +970,7 @@ fn a_plan_scoped_check_is_taken_over_until_the_plan_or_a_file_it_names_moves() {
     std::fs::write(&ledger, text).unwrap();
     let first = tempfile::tempdir().unwrap();
     plan(first.path(), "ready", "todo", "Change");
-    // A Unit record names its plan `plans/<name>`.
-    write_unit_plan(root, "ur-c", "plans/261217-0000-p", first.path());
+    write_unit_plan(root, "ur-c", "261217-0000-p", first.path());
     let port = CasePort::new(root, Machine::default());
     let check = admit_reservation(&port, "wf-first", "check-plan", "u1", first.path());
     let claim = json!({ "agentClaim": { "planCheck": {

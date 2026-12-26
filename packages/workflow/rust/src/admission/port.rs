@@ -552,8 +552,6 @@ fn proposed_achievements(
                 let id = unit_run_id.as_str().filter(|id| !id.is_empty())?;
                 Some(unit_plan_at(&ledger::fgos_dir(main_root), id)?.dir)
             })?;
-            // A Unit record names `plans/<name>`; the milestone keeps the name.
-            let dir = dir.strip_prefix("plans/").unwrap_or(&dir).to_string();
             let root = settle_root(main_root, reservation, &unit_run_id);
             let digest = plan_content_digest(&root, &dir)?;
             Some((dir, root, digest))

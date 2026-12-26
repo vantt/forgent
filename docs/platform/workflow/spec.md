@@ -399,7 +399,7 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
   carries a finding table its verdict agrees with (below); a validation scores the six reality-gate dimensions (mode fit, repo fit, assumptions, smaller path, proof surface,
   impact-analysis posture) PASS or FAIL, each with a concrete citation (an existing file, a URL, an `evidence:` /
   `diff:` / `verify:` / `test:` ref, a command), and backs every medium+ risk of the plan its Unit serves (risk table or
-  `- name: level` list of `plans/<unit.plan.dir>/plan.md`, read in the Unit run's worktree) with a cited feasibility
+  `- name: level` list of `<unit.plan.dir>/plan.md` (the record holds `plans/<name>`), read in the Unit run's worktree; a Unit that names no plan owes no risk row) with a cited feasibility
   row, from claim keys (`realityGate`, `feasibilityMatrix`) or report lines. A `plan-check`, the short check that a
   ready plan still holds, answers two things, "still needed" and "still true", each with the same kind of concrete
   citation, from the claim key `planCheck` (`stillNeeded`, `stillTrue`) or report lines; it asks no gate score and no
@@ -431,7 +431,7 @@ refuses another run of that activity (`wrong-brief-unanswered`) until then. That
 answer: it reaches no milestone, consents to nothing and leaves the step's own approval as it is.
 
 - **RUL-WF-44 (a validation is pinned to the plan it judged).** A plan-scoped check is pinned to the plan's authored content instead (RUL-WF-46). When a `gate-verdict` or `plan-check` activity
-  settles and its Unit run's record names a plan (`unit.plan.dir`) whose `plan.md` can be read in the run's tree (the
+  settles and its Unit run's record names a plan (`unit.plan.dir`, recorded as `plans/<dir>`) whose `plan.md` can be read in the run's tree (the
   Unit run's worktree, else the reservation's, else the main checkout), every non-delivery milestone it produces takes
   that file as its subject: the achieved entry carries `subjectFiles: ["plans/<dir>/plan.md"]`, `subjectRoot` (the
   tree it was read in) and the file's digest (`Subject::Files`), instead of the reports' digest. The projection keeps

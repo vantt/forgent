@@ -896,10 +896,13 @@ fn the_validate_plan_task_spec_example_passes_the_reality_gate_shape_check() {
     assert!(gaps.is_empty(), "{gaps:?}");
 }
 
-/// The medium+ risks of a plan come from its risk table and its `- name: level` lines, never from a low row.
+/// The medium+ risks of a plan come from its risk table and its `- name: level` lines, never from a low row, and a risk
+/// keeps the identifiers it names, so a feasibility row copied from the plan matches.
 #[test]
 fn the_medium_plus_risks_of_a_plan_are_read_from_its_risk_table_and_list() {
     use fgos_execution::run_result::evidence::medium_plus_risks;
     let plan = "| Risk | Severity |\n|---|---|\n| **Lock loss** | High |\n| Slow start | Low |\n| `Drift` | medium |\n\ntext\n- burst: critical\n- calm: low\n";
     assert_eq!(medium_plus_risks(plan), ["Lock loss", "Drift", "burst"]);
+    let named = "| Risk | Level |\n|---|---|\n| __Retry `start_sync`__ | high |\n";
+    assert_eq!(medium_plus_risks(named), ["Retry start_sync"]);
 }

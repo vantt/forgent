@@ -383,7 +383,13 @@ fn is_existing_file(word: &str, exists: &dyn Fn(&str) -> bool) -> bool {
 pub fn medium_plus_risks(plan: &str) -> Vec<String> {
     let mut risks: Vec<String> = Vec::new();
     let mut add = |name: &str| {
-        let name = name.replace(['*', '`', '_'], "").trim().to_string();
+        // An `_` inside a name is part of an identifier (`start_sync`); only one that wraps the name is emphasis.
+        let name = name
+            .replace(['*', '`'], "")
+            .trim()
+            .trim_matches('_')
+            .trim()
+            .to_string();
         if !name.is_empty() && name != "-" && name != "—" && !risks.contains(&name) {
             risks.push(name);
         }
