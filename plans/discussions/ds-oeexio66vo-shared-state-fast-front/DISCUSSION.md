@@ -420,6 +420,8 @@ lần đổi.
 - 2026-12-26 (vòng 39) — Owner: "identity thì có thể chốt như vậy. về kho cấp máy thì sao, có việc gì xảy ra và cần lưu cấp máy không watcher event?" Shaper xem thư mục trạng thái cấp máy trên fg-server2 và tên các loại sự kiện
   giám sát trong code: thứ cấp máy là trạng thái hiện tại (chỗ trống, mức tải, `fgosd`, danh sách project, bản cài, terminal), cộng lịch sử đo tải (`capacity/samples.jsonl`, 1.642 dòng) chỉ một component dùng tại máy. Sự kiện giám sát
   gắn với việc của project; `user-manager-gone` là chuyện của máy nhưng dùng để gọi supervisor của project. Đề xuất: chưa dựng kho cấp máy, giữ cửa mở như §6 phần 10. Chờ owner.
+- 2026-12-26 (vòng 40) — Owner: "thực chất các tiến trình phân việc có thể cần dữ liệu xuyên máy". Shaper: đúng, vòng 39 nói quá hẹp. Phân việc cần ba loại: tình trạng từng máy (bản mới nhất, gửi qua cầu), việc nào sẵn sàng (kho của từng
+  project), ai đang giữ việc (component giành quyền, `p-qbrx6up64v`). Đề xuất: một bảng tình trạng cụm, mỗi máy ghi dòng của mình, không phải kho sự kiện; máy được chọn tự giữ chỗ và từ chối khi hết. Chờ owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
