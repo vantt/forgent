@@ -97,14 +97,16 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The plan is pinned to fg-server; the discussion fixes the baseline but does not name its machine | `q-zccroiougg`, answered Approve |
+| The plan is pinned to fg-server; the discussion fixes the baseline but does not name its machine | `q-ksol2id22n`, answered Approve |
 
 ### Split
 One phase and one land: there is one measurement and one report.
 
 ## Owner questions
 
-- `q-zccroiougg`, the approval of this plan and of its pin to fg-server: answered `Approve` on 2026-12-26.
+- `q-zccroiougg`, the approval of this plan and of its pin to fg-server: answered `Approve` on 2026-12-26, but
+  its run frame named a rigor word the door does not read.
+- `q-ksol2id22n`, the same approval with the right word: answered `Approve` on 2026-12-26.
 
 ## Reality check
 
