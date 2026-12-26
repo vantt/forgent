@@ -11,9 +11,10 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 3 (2026-12-25): owner nói lại mục tiêu (§2). Phạm vi thu về: mọi lệnh đọc, ghi qua Event Store phải nhanh **với người gọi**, dữ liệu an toàn.
-Sổ giành việc ra khỏi phạm vi; gom lượt gọi origin để ở `p-kmxllnn47a`. Đang làm: tách xem người gọi chờ gì ở từng lệnh đọc và ghi.
-Còn mở: mức "nhanh" bằng số, và nghĩa của "không mất" (Q3); cả hai xin duyệt cùng thiết kế.
+Vòng 7 (2026-12-26): đo lại lúc máy rảnh, đổi đề xuất: **chưa cần SQLite**; bớt số lần mở kho và số tiến trình Git trong mỗi lệnh trước (§3, "Hướng đề xuất").
+Đếm được ghi bị mất thật khi hai máy cùng sửa: 2 vụ trong 13 ngày. Phạm vi như vòng 3: mọi đọc, ghi qua Event Store nhanh **với người gọi**, dữ liệu an toàn;
+sổ giành việc ngoài phạm vi, gom lượt gọi origin ở `p-kmxllnn47a`.
+Còn mở: nguyên nhân chính xác của 2,7 giây thêm ở `query ready`, đích đo bằng số, nghĩa của "không mất" (Q3); xin duyệt cùng thiết kế.
 
 ## 2. Mục tiêu & đề bài
 
@@ -56,7 +57,7 @@ chạy tay 3 lần.
 | F3 | Một lần đọc claim là ba lượt tới origin (hỏi; rồi lượt tải tự hỏi lại và tải), một lần đẩy cũng ba (hỏi, đẩy, hỏi lại). Tạo claim: 3 lượt; kết thúc bằng `backlog set`: 6; trả claim: 9. Sửa số "hai đọc, một đẩy" shaper ghi lúc đầu vòng 1 | `read_doc`, `publish_doc` trong `backlog_door.rs`; `packages/git/rust/src/remote.rs` | code: shaper kiểm phần hỏi trước và sau; bảng số lượt theo lệnh là của cố vấn |
 | F3a | Đọc hay ghi claim phải lấy khoá `event-seal`, chờ tối đa 10 giây; lượt đồng bộ sự kiện giữ khoá này suốt lúc tải và đẩy qua mạng | `on_ref` trong `backlog_door.rs`; `sync_guarded` trong `packages/event-store/rust/src/sync.rs`; `p-r3th6yhciw` cũng ghi các lần chờ 10 giây này | đã kiểm trong code |
 | F3b | 11 trên 23 lần giữ khoá dài (6 của keeper, 5 của `set`) có khoảng trống đúng khoảng 10 giây, tức nhiều khả năng là hết giờ chờ `event-seal`. Sáu lần `set` sạch chỉ 5,9-6,8 giây, trong đó mạng khoảng 80% | cố vấn ghép hồ sơ khoá với thời điểm thao tác git | suy luận: chưa thấy ai giữ khoá vì khoá này chưa có hồ sơ |
-| F4 | `query ready` chậm hơn `show` khoảng 10 lần, nên phần thêm không nằm ở việc đọc kho mà ở dữ kiện gom thêm để xếp thứ tự | hai lệnh đọc cùng một view | suy luận, chưa tách |
+| F4 | `query ready` chậm hơn `show` khoảng 10 lần, nên phần thêm không nằm ở việc đọc kho mà ở dữ kiện gom thêm để xếp thứ tự | hai lệnh đọc cùng một view | vòng 7 xác nhận: tải 1,5-2 mà vẫn 3,0-4,4 giây, còn `show` 0,31-0,42 giây; xem "Đo lại lúc máy rảnh" |
 | F5 | Tranh nhau một việc không phải chỗ nghẽn: không thấy ca nào hai máy cùng thắng; nhiều nhất 14 claim còn thấy trong một ngày | `ds-dewrrfsb7k` §3 | đã đo ở đó, là số tối thiểu |
 | F6 | Kế hoạch `261224-2100` (done) đặt tiêu chí khoá `work-item-record` giữ dưới 1 giây; hồ sơ hôm nay có 106 trên 251 lần vượt | hồ sơ khoá | đã đo; chưa rõ bao nhiêu lần thuộc bản trước bản sửa |
 
@@ -77,26 +78,50 @@ giữ việc phải chờ origin trả lời, nên không nằm trong đích nà
   máy cách nhau trung vị 66 và 70 giây, lâu nhất 644 và 991 giây.
 - **Lỗ hổng:** hai máy cùng sửa một việc từ cùng một phiên bản thì khi gộp chỉ một bên có hiệu lực, kể cả khi sửa hai trường khác nhau. Bên thua đã được
   trả lời "xong". Sự kiện vẫn còn trong lịch sử nhưng tác dụng bị bỏ (`apply_converging`, `packages/work-item/rust/src/model/view.rs`). Tìm trong code chưa
-  thấy chỗ nào báo lại. Spec mục 12 đòi ghi thành xung đột. Chưa đếm đã xảy ra bao nhiêu lần.
-- Đề xuất: khác trường thì giữ cả hai; cùng trường thì một bên thắng, bên thua thành xung đột có báo. Tính vào "không mất".
+  thấy chỗ nào báo lại. Spec mục 12 đòi ghi thành xung đột.
+- **Đã đếm (vòng 7):** chạy lại luật gộp trên 7.511 sự kiện việc trong bản lưu của fg-server2 (12/12 trở đi có đủ hai máy, tới 25/12). 27 sự kiện bị bỏ, đều do
+  hai máy ghi gần nhau; 22 trong số đó ở hai ngày 24 và 25/12:
 
-### Tốc độ kiểu SQLite, nhiều máy, vẫn ghi vào git (vòng 6, đề xuất)
-
-Đo trên fg-server2, ext4, tải khoảng 10, dữ liệu giả 5.000 việc (file thử đã xoá):
-
-| Bước | Trung vị | p95 |
+| Loại | Số sự kiện | Hại gì |
 |---|---|---|
-| Ghi một sự kiện và fsync | 7,6 ms | 7,8 ms |
-| SQLite: mở và đọc một việc | 0,28 ms | 0,47 ms |
-| SQLite: 1.000 việc đang mở theo thứ tự | 3,2 ms | 5,7 ms |
-| SQLite: cập nhật view, gồm đóng kết nối | 22,8 ms | 23,5 ms |
-| `backlog query ready` thật, 3 lần, cùng lúc | 3,5 giây | - |
+| Hai máy ghi cùng một giá trị | 18 | Không |
+| Hai máy cùng tự ước lượng rủi ro, ra khác nhau | 3 | Nhẹ: một ước lượng bị bỏ |
+| Mất ý định thật | 6 (2 vụ) | `p-2gepw5ndww` (23/12): mất liên kết "gộp vào" và trạng thái `wontfix`, vì máy kia vừa thêm một liên kết khác. Kế hoạch `261225-1225` (25/12): lệnh `parked` bị `ready` của máy kia đè, 4 lần ghi, kế hoạch vẫn chạy tới `done` |
 
-- Sự thật vẫn là sổ sự kiện; SQLite chỉ là view dựng lại được. Hợp luật L3 và spec mục 15 (người dùng kho được chọn SQLite). Không phải kho thứ hai
-  (spec mục 2). `rusqlite` đã có trong repo, ở `packages/execution/engine`.
-- Ghi: fsync sổ, cập nhật view, trả lời; đóng gói vào git và đẩy origin chạy sau. Máy khác nhận qua git, nhanh hơn khi có bus.
+- Đề xuất: khác trường (hoặc khác liên kết) thì giữ cả hai; cùng trường, cùng giá trị thì coi như xong; cùng trường, khác giá trị thì một bên thắng, bên thua
+  thành xung đột có báo cho người ghi. Luật này xử lý được cả hai vụ mất thật. Tính vào "không mất".
+
+### Đo lại lúc máy rảnh (vòng 7, fg-server2, tải 1,3-2,1)
+
+| Lệnh | Người gọi chờ |
+|---|---|
+| Không mở kho (`friction classes`), 5 lần | 28-36 ms |
+| `backlog show`, 5 lần | 310-420 ms |
+| `backlog query goals`, `health`, `stale-blocked`, mỗi lệnh 1 lần | 306-332 ms |
+| `backlog query ready`, 5 lần | 3,0-4,4 giây |
+| `query ready` và `order` lọc theo `event-store`, mỗi lệnh 1 lần | 3,0 giây: lọc hẹp không bớt gì |
+
+- **Không phải do tải:** máy rảnh vẫn 3 giây. Lệnh gọi từ phiên bị giới hạn đi qua socket ra ngoài; gần hết thời gian là chờ phía ngoài.
+- **Không phải do dữ liệu lớn:** nạp hết các bản lưu (47 MB) bằng Python mất khoảng 0,2 giây, đọc 842 file kế hoạch và thảo luận 18 ms. Riêng sổ việc 6,5 MB là 26 ms.
+- **Đã thấy trong code:** `query ready` dựng trạng thái việc hai lần, đọc file kế hoạch, câu hỏi và trở ngại hai lần, rồi mở thêm hàng đợi giám sát (`lens_inputs`,
+  `flow_facts`, `work_facts`). Mỗi lần mở một luồng là một lượt kiểm ref qua Git; `p-razedv4um5` ghi 4 tiến trình Git và bwrap cho mỗi lệnh.
+- **Suy luận, chưa chứng minh:** 2,7 giây thêm là số lần mở kho nhân với giá kiểm Git mỗi lần. Phiên này không nhìn được tiến trình phía ngoài; bước đầu của kế hoạch
+  là đo từng phần trên máy chủ, ngoài vùng giới hạn.
+
+### Hướng đề xuất (vòng 7, thay đề xuất SQLite của vòng 6)
+
+| # | Làm gì | Người gọi được gì |
+|---|---|---|
+| 1 | Mỗi lệnh mở mỗi luồng đúng một lần, mọi phần tính dùng chung bản đã đọc | `query ready` bớt phần lặp |
+| 2 | Kiểm ref có đổi không mà không sinh tiến trình Git; không đổi thì dùng ngay bản lưu | mọi lệnh đọc, và phần đọc lại sau mỗi lần ghi |
+| 3 | Không giữ khoá ghi, `event-seal` hay lượt vào main trong lúc chờ mạng | `backlog set` không còn chờ 6-12 giây |
+| 4 | Luật gộp hai máy ở trên, có báo xung đột | không mất lặng lẽ |
+
+- **SQLite: để lại, chưa làm.** Đo thử vòng 6 vẫn đúng (đọc một việc 0,28 ms, cập nhật view 22,8 ms), nhưng nó chỉ thay phần nạp và dựng trạng thái, tức vài chục ms trong
+  300, và không chạm vào phần 2,7 giây. Thêm nó lúc này là thêm một bản sao phải giữ đúng mà không nhanh hơn thấy được. Nếu sau này cần thì vẫn hợp luật L3 và
+  spec mục 15: sự thật là sổ sự kiện, SQLite chỉ là view.
+- Mở lại SQLite khi: xong 1 và 2 mà vẫn không đạt đích đo, và số đo cho thấy phần còn lại là nạp và dựng trạng thái; hoặc sổ việc lớn gấp khoảng 5 lần.
 - Không làm nhanh như tại chỗ được: thấy ngay thay đổi của máy khác, và giành quyền giữ việc.
-- Còn phải chọn: SQLite hay một file view; mỗi luồng một view hay chung.
 
 ### Loại dữ liệu nào ghi trước được (đề xuất)
 
@@ -145,12 +170,12 @@ Cố vấn nhận số đo, không nhận kết luận của shaper. Kết luậ
 
 | Việc | Ảnh hưởng | Đề xuất |
 |---|---|---|
-| `p-razedv4um5` (backlog query quá 100 ms), kế hoạch nháp `261216-2346` pha 1 | Nhiều nhất: nguyên nhân đầu ghi ở row là dựng lại trạng thái từ khoảng 15 MB sự kiện mỗi lần, đúng phần read view; pha 1 sửa cùng file | Chờ thiết kế này; nhận read view từ đây, giữ phần tiến trình Git và bwrap. Pha 2, 3 không ảnh hưởng |
+| `p-razedv4um5` (backlog query quá 100 ms), kế hoạch nháp `261216-2346` pha 1 | Nhiều nhất: nguyên nhân đầu ghi ở row là dựng lại trạng thái từ khoảng 15 MB sự kiện mỗi lần, đúng phần read view; pha 1 sửa cùng file | Vòng 7: phần tiến trình Git và bwrap của nó chính là mục 2 của hướng đề xuất, nên làm chung một lần; không cần chờ read view nữa. Pha 2, 3 không ảnh hưởng |
 | `p-7ixrgeamjh` (sổ không qua git mỗi lần) | Trùng một phần: tiêu chí "trả lời sau khi ghi đĩa, không giữ khoá khi git chạy" | Tiêu chí đó về đây; bên kia giữ kiểm kê, gộp, bỏ và dọn sổ |
 | `p-n6navlplnv` (watcher, keeper), nháp `261224-2247` | Một phần: hưởng lợi khi đọc kho nhanh; footprint có `packages/event-store/rust/**`. Một phần code đã ở main (`e8e62e398d`) | Không cần chờ; tránh sửa kho sự kiện cùng lúc |
 
 Row `p-razedv4um5` ghi 106-114 ms (tải máy dưới 4 là điều kiện đo của kế hoạch), shaper đo 6-10 giây ngày 2026-12-25 (tải khoảng 50, gọi từ phiên bị
-giới hạn). Chưa biết bao nhiêu do tải, bao nhiêu do chậm đi thật.
+giới hạn). Vòng 7: máy rảnh vẫn 3,0-4,4 giây, nên phần lớn là chậm đi thật, không phải do tải.
 
 Còn trống, chưa ai lo: luật chung "không giữ khoá trong lúc chờ git hay mạng" cho mọi cửa ghi, và chữ sinh ra từ dữ kiện không phải lên main theo từng
 lần đổi.
@@ -175,6 +200,8 @@ lần đổi.
 - 2026-12-26 (vòng 5) — Owner hỏi bốn việc về tốc độ có bị ảnh hưởng không. Shaper đối chiếu, ghi bảng ở §3.
 - 2026-12-26 (vòng 6) — Owner: "làm sao mà chúng ta có dạng tốc độ như sqlite/cross machine và ghi vào git được không?" Shaper đo và đề xuất SQLite làm
   view trên sổ sự kiện (§3).
+- 2026-12-26 (vòng 7) — Phiên mới tiếp quản, owner chưa trả lời vòng 6. Shaper đo lại lúc máy rảnh và đếm ghi bị mất. Rút đề xuất SQLite vì số đo cho thấy nạp dữ
+  liệu không phải chỗ chậm; thay bằng bốn việc ở "Hướng đề xuất" (§3).
 
 ## 6. Thiết kế đã chốt {#design}
 
