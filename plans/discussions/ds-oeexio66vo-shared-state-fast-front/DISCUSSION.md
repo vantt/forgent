@@ -59,7 +59,7 @@ Hai mức (Q5, sau vòng 15), đếm trên 62.645 sự kiện của fg-server2:
 - Phải thay, cần owner duyệt: luật L3 điều 1 và `D-ADR0055` (sự thật nằm trong git), câu "không có tiến trình thường trực, không gửi tín hiệu" của spec Event Store, và D1 của
   `ds-tavwapf4xk` ("máy đang tắt lấy phần đã lỡ từ git").
 - Không đổi: ghi chắc xuống đĩa rồi mới trả lời; mỗi máy ghi sổ của mình; cùng thứ tự ở mọi máy; luật gộp hai máy; quyền giữ việc vẫn do origin phân xử.
-- SQLite: xét lại. Quyết định "không có cơ sở dữ liệu vận hành thứ hai" (2026-10-17) không còn đứng khi sứ mệnh là một database. Chọn file hay SQLite sau khi đo, sau cùng một cửa.
+- SQLite: xét lại. Quyết định "không có cơ sở dữ liệu vận hành thứ hai" (2026-10-17) không còn đứng khi sứ mệnh là một database. *(Vòng 45: đã chọn SQLite.)* Chọn file hay SQLite sau khi đo, sau cùng một cửa.
 - Cách "đẩy nhánh ngay rồi báo máy kia tải" (vòng 12) rút lại: nó làm tăng số lần đẩy.
 
 ### Bắt kịp giữa các máy và nhịp git (vòng 16, đề xuất; các con số là lựa chọn của shaper, chưa đo, đặt thành cấu hình) {#catch-up}
@@ -292,9 +292,9 @@ giữ việc phải chờ origin trả lời, nên không nằm trong đích nà
 
 Bốn phần, viết đầy đủ ở §6. Vòng 8 thêm phần đầu tiên, "giữ kết quả đã dựng", vì đó là chỗ chậm lớn nhất. Hai máy cùng sửa, và không giữ khoá khi chờ mạng: giữ như vòng 7.
 
-- **SQLite: để lại, chưa làm.** Thứ thiếu là *kết quả đã dựng sẵn*, không phải loại cơ sở dữ liệu: 9 mục đang mở nằm gọn trong một file nhỏ. Bản lưu này đi theo cùng cửa
+- *(Đã thay ở vòng 43-45: SQLite là nơi lưu chính, §6 phần 2.)* **SQLite: để lại, chưa làm.** Thứ thiếu là *kết quả đã dựng sẵn*, không phải loại cơ sở dữ liệu: 9 mục đang mở nằm gọn trong một file nhỏ. Bản lưu này đi theo cùng cửa
   bản lưu đang có, vẫn dựng lại được từ sổ (luật L3, spec Event Store mục 15).
-- Mở lại SQLite khi: làm xong mà vẫn không đạt đích đo, và số đo cho thấy phần còn lại là nạp và dựng trạng thái; hoặc sổ việc (nay 6,5 MB) lớn gấp khoảng 5 lần.
+- *(Đã thay, như trên.)* Mở lại SQLite khi: làm xong mà vẫn không đạt đích đo, và số đo cho thấy phần còn lại là nạp và dựng trạng thái; hoặc sổ việc (nay 6,5 MB) lớn gấp khoảng 5 lần.
 - Không làm nhanh như tại chỗ được: thấy ngay thay đổi của máy khác, và giành quyền giữ việc.
 
 ### Loại dữ liệu nào ghi trước được (đề xuất)
@@ -460,6 +460,7 @@ lần đổi.
 - 2026-12-26 (vòng 44) — Owner: "tại sao đề xướng redb và lmdb mà loại?" Shaper: lý do vòng 43 quá sơ. Đo tách phần ổ đĩa và đọc changelog redb; giữ đề xuất SQLite, xếp LMDB thứ hai, redb xem lại sau.
 - 2026-12-26 (vòng 45) — Owner hỏi redb, LMDB là gì, có phải key-value không, rồi: "ôi chúng ta là database có row/column mà không phải kv". Shaper đồng ý, rút ý cửa kiểu key-value: sự kiện và trạng thái là hàng có cột, component khai trường cần
   lọc. Điều này cũng làm SQLite hợp hơn LMDB và redb. Viết vào §6, thêm tiêu chí 15, 16, rút Q11, hỏi duyệt lại bằng Q12.
+- 2026-12-26 (vòng 46) — Owner: "ủa chúng ta là kv à". Shaper: không; dữ liệu có hàng và cột, nay trên đĩa là file JSONL, thiết kế mới là bảng trong SQLite.
 
 ## 6. Thiết kế đã chốt {#design}
 
