@@ -35,9 +35,13 @@ discussion: open
     its proofs in the same change.
   - Work from outside enters through the item door and waits on the board like any other item. Nothing sends work straight to
     a machine.
-  - The assignments and the running table are one ledger of `supervision`, each entry naming its item and its kind: `assigned` (written
-    only by the seat holder, valid under the seat's epoch) or `waiting` / `yielded` (written by the machine that runs the item, valid under
-    the claim's epoch). "Running table" in the criteria means the entries of the second kind.
+  - `supervision` keeps one ledger of the items being worked on and the items up next. An entry names its item, its machine and its
+    state: `next` (written only by the seat holder, valid under the seat's epoch), `running` or `paused` (gave up its room; written by
+    the machine that holds the claim, valid under the claim's epoch). A machine starts only items of this ledger. "Running table" in the
+    criteria means the `running` and `paused` entries.
+  - The ledger holds the edges between its items: A waits for B until a named condition that a machine can check (B's result is on
+    main, B is released). `dependsOn` stays in the item's record and is read, not copied. An edge never starts an item that has not
+    passed triage or still lacks an approval, and never overrides a pin.
   - That ledger is written and read only through the event store's public interface, never its files or
     refs: the store is being redesigned (`ds-oeexio66vo`) and the owner says its API and signatures are meant to stay.
 - **Non-goals.** Several clones of one project on one machine: the design assumes one per machine (U9);
@@ -80,11 +84,11 @@ discussion: open
     today: 721,587 bytes over a 262,144 limit).
   - AC15 `[core]` An item added through the item door by any caller appears on the board, and is assigned to a machine by
     the allocator, with no step by the caller that names a machine.
-  - AC16 `[core]` The board shows the wait graph of the running items: which running item waits for which running item, and why (a
-    result, or its turn at a heavy step). An item that has not started is never in it; the item list keeps its own graph
-    (`dependsOn`), which this plan neither copies nor changes. A wait for a result is written to the running table of
-    `supervision` when the wait starts and closed when it ends; nothing about it is written to the work-item record. A wait for a
-    heavy step is read from that step's queue and is not written.
+  - AC16 `[core]` The board shows the graph of the ledger's items, running, paused and next: which item waits for which, on what
+    condition, or for its turn at a heavy step. A wait is written to the ledger when it starts and closed when its condition is met;
+    nothing about it is written to the work-item record. A wait for a heavy step is read from that step's queue and is not written.
+    When an item waits for one that has not started, the allocator puts that one ahead of every other unstarted item, bringing it into
+    the ledger if needed; if it cannot start, the board and one notice say what it lacks.
   - AC17 `[core]` When the machine is out of room, a running item that waits gives its room to the running item it waits for. Two
     running items that reach the closing gate or a land on one machine run it one after the other: the later one waits,
     shows in the graph and gives up its room. A running item that waits for nothing is never stopped, a heavy step already
@@ -116,7 +120,7 @@ discussion: open
   - AC26 `[core]` Each project has its own allocator, seat, order and board. With two projects on the same machines, neither
     allocator writes anything into the other project, and the seat of each may be on a different machine. An assignment reserves
     no machine room: between projects the machine's seat pool decides who runs first, as today.
-- **Open points.** None blocks planning. U6, U7 and U8 are answered by a stated default that the approval question names. Accepted
+- **Open points.** None blocks planning; the approval question is asked again after the owner's round 19 changes (U10). U6, U7 and U8 are answered by a stated default that the approval question names. Accepted
   limit of AC24: a project that is not on the allocator's machine is not counted, and two allocators that assign at the same
   moment can pass N by one each until their next count.
   The limit on discussions waiting for a plan (5) belongs to `ds-ss7bbd5ati` D1; the planner builds AC25 on the same check. The planner measures whether the pre-land verification (`fgos coding verify`), which has
@@ -148,7 +152,10 @@ Vòng 17 (2026-12-26). Owner nhắc: một máy có thể có nhiều clone củ
 Vòng 18 (2026-12-26). Owner: trường hợp nhiều clone trên một máy chắc không có. Thiết kế giữ giả định mỗi máy một clone cho mỗi project, không thêm
 gì. Các tiêu chí không đổi so với Q8.
 
-Còn chờ owner: một câu duyệt cả thiết kế (Q9, `q-ilymf4pjlv`), gồm D13, D14, D15, U1, U4, U6, U7, U8.
+Vòng 19 (2026-12-26). Owner định hình sổ điều phối: giữ việc đang làm và sắp làm, máy chỉ chạy các việc trong đó, có đồ thị phụ thuộc theo điều kiện,
+việc đang làm có thể `paused` khi nhường. AC16 đổi, nên câu duyệt `q-ilymf4pjlv` (Q9) đã rút.
+
+Còn chờ owner: xem bản sửa (U10), rồi một câu duyệt cả thiết kế, gồm D13, D14, D15, U1, U4, U6, U7, U8, U10.
 
 ## 2. Mục tiêu & đề bài
 
@@ -170,7 +177,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F8 | Ghim bằng tên ngắn làm việc kẹt mà không báo | đọc code, chưa chạy thử | `valid_machine_id` (`packages/identity/rust/src/machine.rs:21`) chỉ xét ký tự nên nhận `fg-server2`; `admission_hold` so nguyên chuỗi với id `fg-server2-jdp2bv`, nên không máy nào khớp |
 | F9 | Ghim trên việc đã theo sang kế hoạch, chưa theo sang tìm hiểu và thảo luận | đọc code | `plan_on_record` (`portfolio.rs:641`) lấy ghim của việc trong `source`; `preparation` không đọc (F3) |
 | U1 | "Làm ở máy X" mà X đang đầy: chờ X, hay máy nào trống trước thì làm | chờ owner; đề xuất: chờ X | F6: gợi ý mềm gần như luôn bị bỏ qua |
-| Q1 | Duyệt thiết kế | chưa duyệt: owner chọn "Sửa thêm rồi hỏi lại" 2026-12-25 14:29; lần hỏi sau (Q6) hết hạn không có câu trả lời, để mở, vẫn nhận trả lời | `q-aszzd3fd62` (thay `q-6qi3j7gcgn`); `q-jbda4owfi5`; `q-qylr2uswyk` (Q7, rút); `q-3iei2342pm` (Q8, rút); đang chờ `q-ilymf4pjlv` (Q9) |
+| Q1 | Duyệt thiết kế | chưa duyệt: owner chọn "Sửa thêm rồi hỏi lại" 2026-12-25 14:29; lần hỏi sau (Q6) hết hạn không có câu trả lời, để mở, vẫn nhận trả lời | `q-aszzd3fd62` (thay `q-6qi3j7gcgn`); `q-jbda4owfi5`; `q-qylr2uswyk` (Q7, rút); `q-3iei2342pm` (Q8, rút); `q-ilymf4pjlv` (Q9, rút) |
 | Q3 | Owner muốn sửa điểm nào của thiết kế | rõ: thêm đồ thị phụ thuộc để tự nhường | owner nói trong chat 2026-12-25; `q-yjzg4rq3jy` được Q4 thay |
 | Q4 | Chỉ việc đang chờ nhường, hay cả việc đang làm dở | rút: owner đã nói việc đang chờ thì nhường; việc không chờ ai không bị dừng | `q-idti6u6x6m` (cancelled) |
 | U3 | Đồ thị chờ gồm những việc nào | rõ: chỉ việc đang chạy; danh sách việc đã có đồ thị riêng | owner, vòng 7 và 8; D11 |
@@ -188,6 +195,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F30 | Việc, claim, kho sự kiện đều theo từng project; không có chỗ ghi chung cho cả cluster | đọc spec | Event Store "has no user-level stream" (`docs/platform/identity/spec.md`); claim ref nằm trên origin của project; `ds-wp7ibx6xtx` vòng 8: chia đều giữa project là luật trong từng máy, trên cả cluster thì chưa cần, mở lại khi một project chiếm hết các máy |
 | F31 | Hôm nay `fgosd` trên fg-server2 chỉ có một project | chạy `fgos daemon status` 2026-12-26 | chỉ `forgent`; chưa xem trên fg-server |
 | U9 | Một máy có nhiều clone của cùng project thì clone nào nhận việc | rõ: không làm; giả định mỗi máy một clone cho mỗi project. Xem lại khi có máy thật sự chạy hai clone | owner, vòng 18; F33 đến F35 |
+| U10 | Sổ điều phối giữ gì, đồ thị gồm việc nào | hướng rõ (owner, vòng 19), chờ duyệt: sổ giữ việc đang chạy, tạm dừng và sắp làm; đồ thị gồm cả ba. Sửa D11 và câu trả lời của U3 (chỉ việc đang chạy) | AC16. Chưa kiểm: có sẵn dữ liệu nào nói một việc đã được release chưa |
 | F33 | Các clone cùng project dùng chung mã project; các clone trên một máy dùng chung mã máy | đọc spec, code 2026-12-26 | `.fgos/project.json` được git theo dõi nên clone nào cũng đọc cùng mã; mã máy nằm ở mức user (`docs/platform/identity/spec.md`, `docs/platform/event-store/spec.md` 14). Cái phân biệt được hai clone là store id của kho sự kiện (`ds-64l3h22msc` D25) |
 | F34 | Claim, ghim và chỗ trống công bố chỉ ghi tới mức máy, không ghi clone nào | đọc code | `Claim` có `holder`, `host`, `epoch` (`packages/work-item/rust/src/model/item.rs:119`); `refs/fgos/presence/<machine-id>`. Claim thứ hai bị từ chối `held-claimed`, nên không chạy trùng; nhưng keeper của clone kia thấy "máy này đang giữ" mà nhánh và worktree nằm ở clone khác. Chưa chạy thử |
 | F35 | Máy không có clone của project thì không vào danh sách của bộ chia | đọc code, suy luận | presence nằm trên origin của từng project, nên chỉ máy có clone đang chạy mới công bố chỗ. Trên fg-server2 hôm nay thấy một clone của `forgent` trong `~/projects`; fg-server chưa xem |
@@ -389,6 +397,10 @@ chọn `Approve`.
 - 2026-12-26 Owner: "(4) là work-item?" Shaper: đúng, claim ở ref trên origin và trong hồ sơ việc. Owner: "như vậy (1) (2) là một sổ, kèm phân loại
   item trong đó." Gộp phần đã chia và bảng đang chạy thành một sổ có loại dòng; tiêu chí không đổi.
 
+- 2026-12-26 Vòng 19. Owner: "sổ sẽ giữ các item: đang làm, và sắp làm. máy chỉ bật lên làm các item đang làm và sắp làm. các item này có thể có graph
+  để ghi phụ thuộc và ảnh hưởng nhau theo một điều kiện gì đó (em suggest, vd: cái kia phải release trước nên cần đưa lên làm trước), các cái đang
+  làm thì có thể có trạng thái là paused (nhường)." Sửa AC16, §6, thêm U10; rút Q9.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và ghi việc nào cho máy nào. Mỗi máy
@@ -460,8 +472,9 @@ Không phải backlog, cũng không phải một kho mới. Backlog trả lời 
 | Việc được chia cho máy nào, theo luật nào | bộ chia ghi vào kho sự kiện của điều phối |
 | Chỗ trống từng máy, kèm tuổi của số đó | presence của từng máy |
 
-**Một sổ điều phối.** Phần đã chia và bảng đang chạy là một sổ, mỗi dòng gắn với một việc và có loại: được giao (chỉ máy giữ ghế ghi), đang chờ,
-đã nhường (máy đang chạy việc đó ghi). Claim không nằm ở đây, nó thuộc work-item.
+**Một sổ điều phối.** Giữ các việc đang làm và sắp làm; máy chỉ chạy việc có trong sổ. Mỗi việc một dòng, có máy và trạng thái: `next` (sắp làm, chỉ máy
+giữ ghế ghi), `running` (đang chạy) hoặc `paused` (đã nhường chỗ), do máy đang giữ claim ghi. Claim không nằm ở đây, nó thuộc work-item. Việc
+còn lại nằm ở backlog cho tới khi bộ chia đưa vào sổ.
 
 **Bảng đang chạy.** Mỗi dòng là một việc đang có máy giữ, kèm `epoch` của claim lúc ghi. Nó được dựng từ các sự kiện `supervision` trong kho sự kiện
 (kho này đồng bộ giữa các máy và không tạo commit trên main), và dùng lại hình `waitingOn` có sẵn, thêm loại "chờ một việc khác" (F22). Claim
@@ -469,14 +482,13 @@ nhả hay sang máy khác thì dòng cũ hết hiệu lực, nên không có hai
 
 ### Tự nhường khi cạn chỗ {#yield}
 
-- **Đồ thị chỉ gồm việc đang chạy.** Mỗi cạnh nói A chờ B và vì sao: chờ một kết quả của B, hoặc chờ tới lượt ở một bước nặng B đang làm. Loại
-  đầu do phiên đang chờ ghi vào bảng đang chạy của điều phối; loại sau đọc từ hàng đợi có sẵn (F18). Cạnh mất đi khi chờ xong hoặc khi một
-  trong hai việc kết thúc.
+- **Đồ thị gồm mọi việc trong sổ.** Mỗi cạnh nói A chờ B cho tới khi một điều kiện đạt: kết quả của B đã lên main, B đã release, hoặc tới lượt ở
+  một bước nặng. Hai loại đầu do phiên đang chờ ghi vào sổ; loại cuối đọc từ hàng đợi có sẵn (F18). Điều kiện phải máy tự kiểm được. Đạt thì cạnh mất.
+- **Đưa lên làm trước.** B chưa chạy mà có việc chờ nó thì bộ chia xếp B trước mọi việc chưa chạy khác; B chưa có trong sổ thì đưa vào. B vẫn phải qua
+  triage, đủ duyệt và đúng máy ghim. B không chạy được thì bảng và một thông báo nói nó thiếu gì.
 - **Bước nặng.** Hai việc cùng land hay cùng chạy cổng kiểm tra cuối trên một máy thì cả hai cùng chậm. Việc tới sau chờ và nhường; việc đã bắt
   đầu bước nặng thì làm cho xong.
-- **Việc chuẩn bị chạy không nằm trong đồ thị.** Nó qua triage rồi vào thứ tự kéo như hôm nay; danh sách việc đã có đồ
-  thị phụ thuộc của riêng nó. Nếu A cần một việc chưa chạy thì việc đó cũng
-  phải qua triage; bảng chỉ ghi A đang chờ.
+- **Khác `dependsOn`.** `dependsOn` là phụ thuộc lâu dài, ở hồ sơ việc, bộ chia đọc chứ không chép. Cạnh trong sổ là chuyện vận hành, hết điều kiện thì mất.
 - **Khi nào nhường.** Chỉ khi máy hết chỗ: A đang chờ B thì A trả chỗ cho B. Việc không chờ ai thì không bị dừng.
 - **Quay lại.** B xong thì A lên đầu danh sách, trước mọi việc chưa chạy, của đúng máy đang giữ nhánh của nó.
 - **Vòng lặp.** A chờ B, B chờ A: báo một lần, nêu tên các việc.
