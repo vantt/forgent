@@ -30,17 +30,8 @@ pub struct CloneLedger {
     writing: Option<RefCell<OpenStore>>,
 }
 
-/// Whether the project at `dir` has components write ledgers of their own (`store.splitLedgers`). Off until every
-/// machine that shares the store reads them, so a config that cannot be read keeps the ledger older releases read.
-fn moved(dir: &Path) -> bool {
-    fgos_config::provider::effective_value(dir, "store.splitLedgers")
-        .ok()
-        .flatten()
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
-}
-
 /// The ledger `new` of a component whose events were in `old`, read as one with it; `None` outside a repository.
+/// `moved` says which of the two is written: `new` once every machine reads it.
 pub fn split_ledger(
     dir: &Path,
     state_root: Option<&Path>,
@@ -48,12 +39,13 @@ pub fn split_ledger(
     old: &str,
     new: &str,
     writer: &str,
+    moved: bool,
 ) -> Result<Option<Split>, OpenError> {
     let open = |name| CloneLedger::open(dir, state_root, setup, name, writer);
     let (Some(old), Some(new)) = (open(old)?, open(new)?) else {
         return Ok(None);
     };
-    Ok(Some(Split::new(Box::new(old), Box::new(new), moved(dir))))
+    Ok(Some(Split::new(Box::new(old), Box::new(new), moved)))
 }
 
 /// An open failure as the one error of the ledger port, under the store's own codes.

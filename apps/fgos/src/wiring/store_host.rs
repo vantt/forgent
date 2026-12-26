@@ -91,9 +91,20 @@ pub fn ledger(dir: &Path, name: &str, writer: &str) -> Result<Option<CloneLedger
     CloneLedger::open(dir, None, setup, name, writer).map_err(open_failure)
 }
 
+/// Whether components write ledgers of their own (`store.splitLedgers`). Off until every machine that shares the
+/// store reads them, so a config that cannot be read keeps the ledger older releases read.
+fn moved(dir: &Path) -> bool {
+    fgos_config::provider::effective_value(dir, "store.splitLedgers")
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+}
+
 /// The ledger `new` of a component, read as one with `project`, where older releases wrote its events.
 pub fn split_ledger(dir: &Path, new: &str, writer: &str) -> Result<Option<Split>, Error> {
-    fgos_store_open::split_ledger(dir, None, setup, "project", new, writer).map_err(open_failure)
+    fgos_store_open::split_ledger(dir, None, setup, "project", new, writer, moved(dir))
+        .map_err(open_failure)
 }
 
 /// The store of the clone `dir` is in, for a verb that reads it: nothing is written.

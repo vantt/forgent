@@ -37,12 +37,30 @@ fn setup() -> Result<Setup, Error> {
     })
 }
 
+/// Whether components write ledgers of their own (`store.splitLedgers`). Off until every machine that shares the
+/// store reads them, so a config that cannot be read keeps the ledger older releases read.
+fn moved(dir: &Path) -> bool {
+    fgos_config::provider::effective_value(dir, "store.splitLedgers")
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+}
+
 fn score_ledger(root: &Path) -> Result<Box<dyn Ledger>, String> {
     let writer = fgos_identity::resolve::resolve_current().id.to_string();
-    split_ledger(root, None, setup, "project", "project:authority", &writer)
-        .map_err(|e| open_failure(e).to_string())?
-        .map(|ledger| Box::new(ledger) as Box<dyn Ledger>)
-        .ok_or_else(|| format!("{} is not in a repository: no store", root.display()))
+    split_ledger(
+        root,
+        None,
+        setup,
+        "project",
+        "project:authority",
+        &writer,
+        moved(root),
+    )
+    .map_err(|e| open_failure(e).to_string())?
+    .map(|ledger| Box::new(ledger) as Box<dyn Ledger>)
+    .ok_or_else(|| format!("{} is not in a repository: no store", root.display()))
 }
 
 fn run(args: &[OsString]) -> i32 {

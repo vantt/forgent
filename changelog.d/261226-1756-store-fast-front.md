@@ -5,3 +5,4 @@
 - Changed: the Store is kept in one database per clone. Activating this release converts the clone's store; until it is converted, the verbs that read or write it refuse `store-not-converted` and name the upgrade to run again.
 - Changed: events another machine published are seen after `fgos events sync`; a plain `git fetch` no longer makes them visible. `fgos supervisor queue` answers with what this clone holds and warns when another copy's events are missing, instead of refusing.
 - Changed: `fgos coding authority check --record` prints the verdict of the scan even when the score cannot be recorded.
+- Added: `store.splitLedgers` (default false). On, supervision, release checks, choices, authority scores and documents write ledgers of their own instead of the shared project ledger; both are read as one either way. Turn it on only once every machine active in the last 30 days runs a release that reads them.
