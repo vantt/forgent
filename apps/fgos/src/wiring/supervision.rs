@@ -5034,23 +5034,6 @@ impl sources::Resolver for KeeperPlayers<'_> {
         Ok(no_room())
     }
 }
-fn capability_run_args(decision: &keeper::Decision, capability: &str) -> Vec<String> {
-    vec![
-        "run".into(),
-        format!(
-            "Perform activity {} of case {} using its approved frame and activity binding.",
-            decision.step, decision.item
-        ),
-        "--case".into(),
-        decision.item.clone(),
-        "--activity".into(),
-        decision.step.clone(),
-        "--capability".into(),
-        capability.into(),
-        "--json".into(),
-    ]
-}
-
 /// `step` and every Workflow that declares the same input stage: they share one limit.
 fn same_stage(catalog: &[fgos_workflow::definition::CatalogEntry], step: &str) -> BTreeSet<String> {
     let stage = |e: &fgos_workflow::definition::CatalogEntry| {
@@ -5118,12 +5101,11 @@ impl keeper::Players for KeeperPlayers<'_> {
                 )
             }
             keeper::NeedKind::Capability => {
-                let args = if self.seamed.borrow().contains(&decision.item) {
-                    item_start_args(decision)
-                } else {
-                    capability_run_args(decision, &need.reference)
-                };
-                self.start_run(&args)
+                // Only an item's hand-off needs a capability: a case's steps are its driver's to start.
+                if !self.seamed.borrow().contains(&decision.item) {
+                    return Err("keeper-capability-need-names-no-item".into());
+                }
+                self.start_run(&item_start_args(decision))
             }
         }
     }
@@ -10535,7 +10517,7 @@ mod tests {
     #[test]
     fn keeper_source_facts_reach_the_host_doors_without_restarting_a_pending_head() {
         use keeper::{Players, Snapshot};
-        use sources::{Heads, Source};
+        use sources::Heads;
         let root = scratch_root("keeper-doors");
         let host = root.join("host.mjs");
         fgos_process::test_support::install_script(&host, b"#!/usr/bin/env node\nimport fs from 'node:fs'; fs.appendFileSync('calls.jsonl', JSON.stringify(process.argv.slice(2))+'\\n');\n");
@@ -10596,41 +10578,10 @@ mod tests {
             players.sleep_until("head:lead-sleeping").as_deref(),
             Some("2026-12-01T09:00:00Z")
         );
-        let source: sources::WorkflowCases = serde_json::from_value(json!({"records": [
-            {"item": "case-one", "step": "left", "needs": {"kind": "capability", "ref": "review"}},
-            {"item": "case-one", "step": "right", "needs": {"kind": "capability", "ref": "advise"}}
-        ], "closedItems": []}))
-        .unwrap();
-        let records = source.records().unwrap();
-        let inputs = records
-            .iter()
-            .map(|record| keeper::Input {
-                record: record.clone(),
-                actor: keeper::ActorState::NotLive,
-                item_closed: false,
-            })
-            .collect::<Vec<_>>();
-        let decisions = keeper::decide(
-            &inputs,
-            &[],
-            &keeper::Caps {
-                starts: 2.into(),
-                takes: BTreeMap::new(),
-                held: BTreeMap::new(),
-                due: BTreeSet::new(),
-            },
-        );
         let before = std::time::Instant::now();
-        let run_args = decisions
-            .iter()
-            .zip(&records)
-            .map(|(decision, record)| {
-                capability_run_args(decision, &record.needs.as_ref().unwrap().reference)
-            })
-            .collect::<Vec<_>>();
         // current_exe is the test harness here: run a waiting fixture through the
         // same detached door, not the synchronous command's injected executable.
-        for _ in &decisions {
+        for _ in 0..2 {
             players
                 .start_run(&[
                     "--ignored".into(),
@@ -10659,7 +10610,12 @@ mod tests {
         }
         players
             .wake(
-                &decisions[0],
+                &keeper::Decision {
+                    item: "case-pending".into(),
+                    step: "lead".into(),
+                    action: keeper::Action::Wake,
+                    reason: "actor-live".into(),
+                },
                 &keeper::Need {
                     kind: keeper::NeedKind::Actor,
                     reference: "head:lead-pending".into(),
@@ -10673,15 +10629,6 @@ mod tests {
             .map(|line| serde_json::from_str::<Vec<String>>(line).unwrap())
             .collect::<Vec<_>>();
         assert_eq!(calls.len(), 1);
-        for step in ["left", "right"] {
-            let call = run_args
-                .iter()
-                .find(|call| call.windows(2).any(|args| args == ["--activity", step]))
-                .unwrap();
-            assert_eq!(call[0], "run");
-            assert!(call.windows(2).any(|args| args == ["--case", "case-one"]));
-            assert!(call.windows(2).any(|args| args == ["--activity", step]));
-        }
         assert_eq!(calls[0][0..2], ["mailbox", "send"]);
         assert!(calls[0].iter().any(|a| a == "--wake"));
         // The production snapshot implements the existing keeper seam, not a second scheduler.
