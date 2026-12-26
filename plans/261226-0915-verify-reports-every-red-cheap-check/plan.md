@@ -60,7 +60,8 @@ check sees no change. In this repository the behaviour starts when a release tha
 - A repair command per check, new checks, checks in parallel.
 - Formatting or census drift that reaches main without a verify: `p-tf4smfnrei`, `p-uvb6zjvyaa`, `p-6nza57zzsi`.
 - The tests check stopping at the first failing crate: `p-aid6tyusln`.
-- The default Rust checks (check, clippy, build, tests): none is marked, so they behave as today.
+- The default Rust checks (check, clippy, build, tests): their content and order stay, and none is marked unless a project
+  marks it. Turning the defaults and the fixed thresholds into pack data that a project can override is its own backlog row.
 
 ## Design
 
@@ -83,8 +84,13 @@ machine, and an old release simply behaves as today.
 
 **The key's rules.** `x-fgos-scope: project-only`, `x-fgos-sensitivity: command`, like `verify.tests`: it is read whole
 from the trusted main checkout, so a branch cannot choose it. The existing `verify` entry of `protectedConfigPaths`
-covers it. A name that no entry of `verify.checks` carries is refused `settings-invalid`, naming it: a typo must not
-silently leave a check unmarked. That includes a key set while `verify.checks` is empty.
+covers it. The names are matched against the checks verify will run: the project's `verify.checks`, or the pack's default
+checks when that list is empty, so a project can mark a default check without copying the whole list. A name that matches
+none of them is refused `settings-invalid`, naming it: a typo must not silently leave a check unmarked.
+
+**What belongs where** (owner, 2026-12-26). `fgos coding verify` stays the one command that checks a branch; fgOS ships
+the best default checks with the coding pack, and a project customizes them if it wants. Here the code holds only the
+running rule; which checks are cheap is the project's data. The defaults themselves stay as they are in this plan.
 
 **The loop** (`verify` in `domains/coding/rust/src/verify.rs`), over the list in its declared order:
 
@@ -177,6 +183,9 @@ Not checked: nothing was built and no test was run; whether a sandbox can write 
 | Overlap with a wide draft plan was not named | accepted: Risks |
 | `@fgos:why` needs the form `[actor] reason` | accepted: step 5 |
 | The Git spawn declaration of `verify.rs` goes stale if its line or function changes | accepted: step 3 keeps both |
+
+After the reading, on the owner's direction of 2026-12-26, the planner changed one rule (names also match the default
+checks) and dropped this repository's list of checks from the pack's doctrine. The reader did not see these two changes.
 
 ## Risks and rollback
 

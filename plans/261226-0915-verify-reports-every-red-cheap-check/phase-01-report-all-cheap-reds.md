@@ -21,8 +21,9 @@ The phase's footprint in `plan.md`, nothing else.
    and a description that states the rule as an exception to the stop described at `checks`. Do not change the
    description of `checks` (plan, Design: no text passes both hosts). Add the key with `[]` to `core/config-standard/verify.yaml`, its
    `@fgos:doc` lines as the schema renders them.
-2. **The reader.** Give `VerifyCheck` a `cheap: bool`. `verify_checks` reads `verify.cheapChecks` and sets it; a name no
-   declared check carries is an error naming the key and the name. `checks_digest` adds `"cheap": true` to the entry of a
+2. **The reader.** Give `VerifyCheck` a `cheap: bool`. Read `verify.cheapChecks` in `settings.rs` and
+   apply it in `ladder` (`verify.rs`), to the declared checks or to the defaults, whichever will run; a name that matches
+   none is an error naming the key and the name. `checks_digest` adds `"cheap": true` to the entry of a
    marked check and nothing to an unmarked one. The default ladder in `test/cargo.rs` sets `false`.
 3. **The loop.** Implement the four rules of the plan's Design in `verify`. `passed` only ever goes from true to false.
    `Verified` gains the names of the checks that did not start, and `render_text` prints `<name>: not started` for each,
@@ -37,7 +38,8 @@ The phase's footprint in `plan.md`, nothing else.
      is `verify-interrupted` (in its own process, as the interrupt flag is global to one).
    - `tests/test_verbs.rs`: through a real config file, two red cheap checks give exit 1, both names and `notStarted` in the JSON
      answer; the test names contain `verify`; an unknown name in `cheapChecks` is refused `settings-invalid`, exit 2.
-   - The unit test in `settings.rs`: marks are read; an unmarked list keeps the digest it has today (assert the literal
+   - `tests/verify.rs`, `ladder`: with no declared checks, a named default check is marked and the others are not.
+   - The unit test in `settings.rs`: the names are read; an unmarked list keeps the digest it has today (assert the literal
      digest, computed before the change).
    - `golden_snapshot.rs`: extend `verify_checks_and_tests_come_only_from_the_trusted_root_and_never_from_the_global_layer`
      with `cheapChecks`.
@@ -47,7 +49,8 @@ The phase's footprint in `plan.md`, nothing else.
    line that `npm run fgos:dev -- config standard --path verify.cheapChecks` prints and
    `@fgos:why [owner] <the approval question id>: ...`. Commit with the hook on, and confirm with `git show --stat` that
    the file is in the commit.
-6. **The texts.** Say what the command now does in `domains/coding/AGENTS.md` (step 3 of Pre-land verification),
+6. **The texts.** Say what the command now does in `domains/coding/AGENTS.md` (step 3 of Pre-land verification; drop its list of this
+   repository's checks, as the file ships to every project and `verify.checks` is the source),
    `domains/coding/pack.yaml` (the description of `verify`), `docs/how-to/use-fast-test-feedback-commands.md` (section
    `fgos coding verify`; its list of this repository's checks also lacks the plan contract) and
    `docs/platform/component-authority/spec.md` (rule 17, and one decision-history entry: why a second key and not a mark
