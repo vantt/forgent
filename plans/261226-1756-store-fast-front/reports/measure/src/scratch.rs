@@ -2,7 +2,7 @@
 //! project sits in, with one commit that names the legacy ref and one that does not.
 
 use crate::Res;
-use fgos_event_store::{
+use fgos_store::{
     cursor::Cursor,
     layout::{Layout, StreamId},
     read::{read, ReadRequest, ReadResult},
