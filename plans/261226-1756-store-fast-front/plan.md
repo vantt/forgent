@@ -229,7 +229,7 @@ store. Neither plan blocks the other; the one that lands later merges, and these
 
 | Meeting point | Rule |
 |---|---|
-| Its events (`supervision.ledger-*`) go into the shared `project` ledger | They get a ledger of their own, `project:allocation`: `ordered`, on git, kept forever. They must never fall into `project:supervision`, which is pruned after 30 days: the seat's highest epoch, an open wait and an endless hold have to survive |
+| Its events (`supervision.ledger-*`) go into the shared `project` ledger | They get a ledger of their own, `project:allocation`, `mergeable`, kept 2 days (owner, 2026-12-26: it does not need 30; 2 is this plan's choice, a configuration value above the 24 hours an ended entry stays in view). Only history is pruned. The state at the floor keeps what is in force: the seat's highest epoch, open entries, open waits, holds not yet released. Like supervision it stays on git, unpruned, until the switch after `done` |
 | It adds a ref family on origin, `refs/fgos/allocator/seat`, and moves claim reading and writing to `origin_ref.rs` | Phase 4 gives the seat its own row in the table of ref families, with its own lock at rank 59, and edits the code where it is by then |
 | It reads and appends through `clone` and `append_after_read` | One more caller for phase 11: an open ledger and the conditional write |
 | Its core test refuses the name `fgos_event_store` | After the rename the test must refuse `fgos_store` and `fgos_store_*`, or it guards nothing |

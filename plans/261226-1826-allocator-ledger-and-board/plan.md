@@ -111,7 +111,20 @@ words, and can hold or release the system with one sentence.
 - **Neighbours.** `ds-ss7bbd5ati` criterion 1 (hold discovery behind 5 settled discussions) is the queue limit of phase 4: its
   planner reuses it and builds none. `261226-1756-store-fast-front` (draft) renames the event store and moves the claim
   refs' lock; both plans touch `packages/supervision` and `backlog_door.rs`. This plan calls only the store's public
-  interface, so either order works and the later one merges. `p-2luzfkxkgd` and `p-mqlopr4wm2` own the order inside the gate's queue.
+  interface, so either order works and the later one merges.
+  **Note from that plan's planner, on the owner's word, 2026-12-26; for this plan's planner to work in** (details: its section
+  "Neighbour"):
+  1. Declare a ledger of its own for the `supervision.ledger-*` events, `project:allocation`, instead of `project`. The owner does
+     not want 30 days of history for it; the Store plan proposes 2 days. Pruning drops history only, so the fold must give the same
+     state for the same set of events in any order, and that state must hold the seat's highest epoch, open entries, open waits and
+     holds. Phase 1's shuffle test is the proof it needs; add pruning to it.
+  2. `refs/fgos/allocator/seat` becomes one row in that plan's table of ref families, with a lock of its own (its phase 4).
+  3. `append_after_read` and `fgos_event_store::clone` (phase 7 step 6) go away there; the replacement is an opened ledger handed in
+     by `apps/fgos` and one conditional write.
+  4. AC32's test must refuse `fgos_store` and `fgos_store_*` too once the rename is on main, or it guards nothing.
+  5. Suggested order: that plan's land points 1 and 2 first, then this branch merges them once.
+
+  `p-2luzfkxkgd` and `p-mqlopr4wm2` own the order inside the gate's queue.
 
 ## Approach
 

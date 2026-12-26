@@ -13,7 +13,7 @@ Capability: `code:implement`. Decisions: X5, X6, Y3, §6.6, §6.8, R9.
 1. Declare `project:supervision` and `project:release-check` in this component's own contract file, and use the same folds over `project`
    while it is still written.
    Move by listed event type, never by the prefix `supervision.`: the allocator's `supervision.ledger-*` events go to
-   `project:allocation` (`ordered`, git, forever), and a type nobody listed stays where it is.
+   `project:allocation` (`mergeable`, 2 days once it is off git), and a type nobody listed stays where it is.
 2. Write the queue's fold as sets that only grow: raised, handled. When two machines raise one entry, the smallest key
    wins, so every machine sees one owner.
 3. Write the keeper's fold as two sets by first hash: starts, and starts given back, each naming its start. The number of
@@ -28,7 +28,7 @@ Capability: `code:implement`. Decisions: X5, X6, Y3, §6.6, §6.8, R9.
 `cargo test -p fgos-supervision` and `fgos coding test run --base store-fast-front/plan`. Pass: open entries equal those of the
 old fold on the scratch copy of real data; arrival order never changes the state; a machine on the old release loses no
 entry (R9);
-an allocator hold and the seat's highest epoch survive pruning of the supervision ledger; `fgos supervisor queue` opens only open entries.
+an allocator hold and the seat's highest epoch survive pruning of both ledgers; `fgos supervisor queue` opens only open entries.
 
 ## Rollback
 Revert. Entries already in the new ledger: raise them again from its export before reverting.

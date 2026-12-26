@@ -12,7 +12,7 @@ The phase's footprint in `plan.md`.
 1. Place a floor per ledger and clone: the state, up to which number of each clone it covers, and the hash of each number
    covered; then delete the events below it in the same transaction. Ask nobody.
 2. Prune only ledgers declared with a number of days and without a durable place, and never in the first 30 days after this
-   clone's conversion.
+   clone's conversion, whatever the ledger's own number is: those days protect the way back.
 3. Give a clone that is new, or was away longer than the retention, a floor from any clone plus what follows, and merge it
    with what it has. An event that arrives late never reopens a finished entry.
 4. Lower a floor when a clone id is closed below it, and take the events again.
