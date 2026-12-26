@@ -328,6 +328,8 @@ lần đổi.
 - 2026-12-26 (vòng 21) — Owner: "chưa hiểu bối cánh câu hỏi. nếu cluster có 1 máy thì không ghép, 2 máy thì bắt buộc phải ghép nếu làm việc đồng thời, vấn đề là 2 máy khác nhau không ghép và không
   làm việc đồng thời thì xử lý như nào?" Shaper viết §6 phần 9, rút đề xuất ở vòng 20.
 - 2026-12-26 (vòng 22) — Owner: "ở đay 2 máy là nhiều hơn 1 máy chứ không phải chỉ có 2 nha". Shaper soát §6 theo N máy, thêm mục "Cho N máy" và tiêu chí thử ba máy.
+- 2026-12-26 (vòng 23) — Owner: "thì bàn giao qua git cũng đâu khác gì đúng không, tức là nhịp làm việc không có đồng bộ giữa các máy, còn nhịp ghi bền thì vẫn ghi?" Shaper: đúng; bỏ khái niệm
+  bàn giao, viết lại §6 phần 9 thành hai nhịp độc lập.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -366,13 +368,16 @@ flowchart TB
 **8. Chuyển đổi.** Code mới vào dần, nhưng các sổ chỉ rời git ở bước cuối, từng sổ một, bằng cấu hình: khi mọi máy của cụm đã lên bản mới và cầu chạy ổn 48 giờ. Đường quay lại: bật git lại
 cho sổ đó, kho đẩy tiếp từ chỗ git đang dừng; vì vậy trong 30 ngày đầu chưa dọn sổ nào.
 
-**9. Một máy, nhiều máy.** (hai dòng đầu theo lời owner vòng 21; hai dòng sau là đề xuất)
+**9. Một máy, nhiều máy: hai nhịp độc lập.** Không có chế độ "bàn giao" riêng.
+- **Nhịp đồng bộ** giữa các máy: chỉ chạy khi có máy đã ghép đang bật.
+- **Nhịp ghi bền** xuống git: luôn chạy, theo phần 4.
+- Máy bắt đầu làm thì tải phần mới từ git một lần. Bảng dưới chỉ là hệ quả của hai nhịp này.
 
 | Trường hợp | Kho làm gì |
 |---|---|
 | Một máy | không ghép; sổ lên git được đẩy trong 2 phút |
 | Nhiều máy làm đồng thời | bắt buộc ghép; đồng bộ qua cầu |
-| Nhiều máy, dùng lần lượt, không ghép | bàn giao qua git: máy nghỉ đẩy phần chưa đẩy, máy bắt đầu tải về trước khi làm. Chỉ sổ lên git đi theo; sổ khác ở lại máy cũ, chờ máy đó bật lại |
+| Nhiều máy, dùng lần lượt, không ghép | không có nhịp đồng bộ; nhịp ghi bền vẫn chạy, máy bắt đầu tải về trước khi làm. Chỉ sổ lên git đi theo; sổ khác ở lại máy cũ, chờ máy đó bật lại |
 | Nhiều máy đồng thời mà chưa ghép | kho cho biết điều đó và vẫn đồng bộ sổ lên git 5 phút một lần; component bên trên cảnh báo và chỉ cách ghép |
 
 **Cho N máy, không riêng hai:**
