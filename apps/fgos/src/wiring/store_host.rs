@@ -1,8 +1,13 @@
 //! What this program hands the store it opens: the declarations each owner keeps beside its component, and the one
 //! command the installer runs after it activated this release.
 
+#[path = "kept_rules.rs"]
+pub mod kept_rules;
+
 use fgos_git::{GitDriver, RepoHandle};
-use fgos_store_core::{declaration::Declarations, error::Error};
+use fgos_store_core::{
+    declaration::Declarations, error::Error, ports::ledger::Ledger, state::Query,
+};
 use fgos_store_open::{
     convert, open_failure, store_status, CloneLedger, Conversion, Layout, OpenError, OpenStore,
     ResolveError, Setup, StoreForm, Writer,
@@ -30,8 +35,28 @@ pub fn setup() -> Result<Setup, Error> {
     }
     Ok(Setup {
         declarations,
+        rules: kept_rules::rules()?,
         ..Setup::default()
     })
+}
+
+/// Folds every kept state once, so the first command that reads one does not fold its whole ledger. A failure is
+/// not the caller's: the state is folded by the first write of its ledger.
+fn fold_kept_state(dir: &Path) {
+    let Ok(Some(mut store)) = open_for_writing(dir, "fgos") else {
+        return;
+    };
+    let none = Query {
+        limit: Some(0),
+        ..Query::default()
+    };
+    for rule in kept_rules::rules().into_iter().flatten() {
+        if let Ok(mut ledger) = store.ledger(rule.ledger().as_str()) {
+            if let Err(e) = ledger.select(rule.name(), &none) {
+                eprintln!("store: {} is folded at its next write: {e}", rule.ledger());
+            }
+        }
+    }
 }
 
 /// What a caller that keeps refs of its own beside the store needs of the clone a directory is in.
@@ -95,6 +120,9 @@ pub fn convert_main(args: &[String]) -> i32 {
     };
     match convert(&cwd, None, &mut |_| ()) {
         Ok(done) => {
+            if matches!(done, Conversion::Converted(_)) {
+                fold_kept_state(&cwd);
+            }
             println!("{}", answer(done));
             0
         }

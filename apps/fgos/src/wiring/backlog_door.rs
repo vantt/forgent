@@ -204,7 +204,7 @@ impl Door<'_> {
     /// stream is kept between reads: the store orders events across machines, so an event fetched later can sort
     /// before events already read.
     pub fn view(&self) -> Result<View, Refusal> {
-        Ok(View::fold_converging(self.log.read_since(0)?))
+        self.log.view()
     }
 
     // ---- the envelope ---------------------------------------------------------------------------------------
@@ -313,9 +313,7 @@ impl Door<'_> {
                     .map(|claim| claim.epoch);
             }
             let key = event.envelope().idempotency_key.clone();
-            self.log.append(&event)?;
-            view = self.view()?;
-            if !view.key_seen(target, &key) {
+            if !self.log.append_onto(&mut view, &event)? {
                 return Err(Refusal::new(code::STALE_BASE_VERSION)
                     .with("expected", event.envelope().base_version.clone())
                     .with("actual", view.version(target)));

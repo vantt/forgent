@@ -104,6 +104,15 @@ fn applied_note(ledger: &LedgerId) -> String {
     format!("applied:{ledger}")
 }
 
+/// Set while events of a ledger are held back because something they were written after is not here.
+fn waiting_note(ledger: &LedgerId) -> String {
+    format!("waiting:{ledger}")
+}
+
+fn is_waiting(ordered: &Ordered) -> bool {
+    !ordered.deferred.is_empty() || !ordered.missing.is_empty()
+}
+
 fn at(positions: &Positions, writer: &str) -> u64 {
     positions.get(writer).copied().unwrap_or(0)
 }
@@ -319,11 +328,20 @@ impl Store {
 
     /// The positions whose events are in order, which is what kept state has to cover.
     fn applied(&self, ledger: &LedgerId) -> Result<Positions, Error> {
+        Ok(self.applied_and_waiting(ledger)?.0)
+    }
+
+    /// [`Self::applied`], and whether events are held back above it.
+    fn applied_and_waiting(&self, ledger: &LedgerId) -> Result<(Positions, bool), Error> {
         match self.ports.local.note(&applied_note(ledger))? {
-            Some(note) => serde_json::from_value(note).map_err(|e| invalid(e.to_string())),
+            Some(note) => Ok((
+                serde_json::from_value(note).map_err(|e| invalid(e.to_string()))?,
+                self.ports.local.note(&waiting_note(ledger))?.is_some(),
+            )),
             None => {
                 let ordered = self.order_of(ledger, &[])?;
-                Ok(raise(self.floor_covers(ledger)?, &ordered.events))
+                let waiting = is_waiting(&ordered);
+                Ok((raise(self.floor_covers(ledger)?, &ordered.events), waiting))
             }
         }
     }
@@ -420,12 +438,18 @@ impl Store {
         let _guard = self.ports.lock.acquire()?;
         let applied = self.applied(ledger)?;
         let newer = match read_to {
-            Some(read_to) => {
+            // Nothing arrived since the read: no event is loaded under the lock. Positions of other ledgers, which
+            // `read_to` may name too, are not this write's to check.
+            Some(read_to)
+                if !applied
+                    .iter()
+                    .all(|(writer, high)| read_to.get(writer) == Some(high)) =>
+            {
                 let mut events = self.order_of(ledger, &[])?.events;
                 events.retain(|e| e.seq > at(read_to, &stream_key(e)));
                 events
             }
-            None => Vec::new(),
+            _ => Vec::new(),
         };
         let inputs = match check(&newer)? {
             Decision::Write(inputs) => inputs,
@@ -573,7 +597,13 @@ impl Store {
             {
                 continue;
             }
-            let ordered = self.order_of(&ledger, &new)?.events;
+            let ordered = self.order_of(&ledger, &new)?;
+            let waiting = is_waiting(&ordered);
+            let noted = self.ports.local.note(&waiting_note(&ledger))?.is_some();
+            if waiting != noted {
+                notes.push((waiting_note(&ledger), waiting.then(|| true.into())));
+            }
+            let ordered = ordered.events;
             let covers = raise(self.floor_covers(&ledger)?, &ordered);
             if covers == before {
                 continue;
@@ -620,7 +650,7 @@ impl OpenLedger<'_> {
     /// gets the rows folded in memory instead.
     fn refresh(&mut self, fold: &str) -> Result<Freshness, Error> {
         let store = &mut *self.store;
-        let applied = store.applied(&self.id)?;
+        let (applied, waiting) = store.applied_and_waiting(&self.id)?;
         let kept = store.ports.local.kept(&self.id, fold)?;
         let rule = store
             .rules
@@ -633,35 +663,41 @@ impl OpenLedger<'_> {
         {
             let version = rule.map(|r| store.rules[r].rule_version());
             if *covers == applied && version.is_none_or(|v| v == *rule_version) {
-                return Ok(Freshness::current(covers.clone()));
+                return Ok(Freshness::current(covers.clone(), waiting));
             }
         }
-        let behind = |kept: Kept| match kept {
-            Kept::Present { covers, .. } => Freshness {
-                behind: true,
-                ..Freshness::current(covers)
-            },
-            _ => Freshness {
-                behind: true,
-                ..Freshness::current(Positions::new())
-            },
+        let behind = |kept: Kept| Freshness {
+            behind: true,
+            ..Freshness::current(
+                match kept {
+                    Kept::Present { covers, .. } => covers,
+                    _ => Positions::new(),
+                },
+                waiting,
+            )
         };
         let Some(rule) = rule else {
             return Ok(behind(kept));
         };
         if store.writing.is_some() {
             let _guard = store.ports.lock.acquire()?;
-            let covers = store.applied(&self.id)?;
+            let (covers, waiting) = store.applied_and_waiting(&self.id)?;
             let rule = store.rules[rule].as_ref();
             let Some(overlay) = store.folded(rule, None, &[])? else {
                 return Ok(behind(kept));
             };
             let change = overlay.into_change(rule.rule_version(), covers.clone());
+            // The positions are noted with the rows, so a later read does not order the whole ledger again.
+            let note = serde_json::to_value(&covers).map_err(|e| invalid(e.to_string()))?;
             store.ports.local.commit(Group {
                 states: vec![change],
+                notes: vec![
+                    (applied_note(&self.id), Some(note)),
+                    (waiting_note(&self.id), waiting.then(|| true.into())),
+                ],
                 ..Group::default()
             })?;
-            return Ok(Freshness::current(covers));
+            return Ok(Freshness::current(covers, waiting));
         }
         let Some(overlay) = store.folded(store.rules[rule].as_ref(), None, &[])? else {
             return Ok(behind(kept));
@@ -669,7 +705,7 @@ impl OpenLedger<'_> {
         let rows = overlay.changed.into_values().flatten().collect();
         Ok(Freshness {
             folded: Some(rows),
-            ..Freshness::current(applied)
+            ..Freshness::current(applied, waiting)
         })
     }
 }
@@ -677,14 +713,16 @@ impl OpenLedger<'_> {
 struct Freshness {
     covers: Positions,
     behind: bool,
+    incomplete: bool,
     /// The rows themselves, when they are not the kept ones.
     folded: Option<Vec<Row>>,
 }
 
 impl Freshness {
-    fn current(covers: Positions) -> Self {
+    fn current(covers: Positions, incomplete: bool) -> Self {
         Self {
             covers,
+            incomplete,
             behind: false,
             folded: None,
         }
@@ -743,6 +781,7 @@ impl Ledger for OpenLedger<'_> {
             rows,
             covers: fresh.covers,
             behind: fresh.behind,
+            incomplete: fresh.incomplete,
         })
     }
 }
