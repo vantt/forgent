@@ -1,0 +1,1 @@
+- Fixed: `fgos questions ask` refuses a plan approval question whose `Run frame:` line `fgos backlog set --status ready` could not read, naming the accepted rigor words, so the owner is never asked to approve a plan twice; the planning skill now names those words (`low`, not `light`).
