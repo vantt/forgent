@@ -32,3 +32,11 @@ Both rows are delivered already; this plan records the evidence and closes them.
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Record the evidence and close the rows](plan.md) | - | `plans/261226-1845-fast-close-mail-wake-and-windows-engine-tests/**` | 1 | done |
+
+## Owner questions
+
+None.
+
+## Risks and rollback
+
+No code changes. Rollback: revert the commit that records the plan.
