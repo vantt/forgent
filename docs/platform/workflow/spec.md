@@ -789,6 +789,14 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
 
 ## 17. Lịch sử quyết định
 
+### Shaper và planner dẫn chặng của mình; domain được phán lại trong thảo luận (2026-12-25)
+
+- **Trạng thái:** Settled.
+- **Người dẫn:** persona `shaper` và `planner` nạp `fgos-leading` như `lead`; skill `fgos-shaping` cũng dặn nạp nó.
+- **Tay nghề tách khỏi vận hành:** trong `fgos-shaping`, mục *Leading the discussion* là cách dẫn một cuộc thảo luận; mục *Operating rules* là file, save, land. Cả hai vẫn ở một skill, không thêm file.
+- **Domain:** domain lúc tiếp nhận là phán đoán đầu. Shaper được phán lại khi thảo luận lộ ra khác; chủ đề chạm hai domain thì nạp cả hai, mỗi quyết định §4 ghi domain, khối Hand-off ghi các domain.
+- **Giới hạn:** field `domain` của dòng backlog không đổi được qua `backlog set`, nên domain phán lại chỉ nằm trong `DISCUSSION.md`; planner vẫn đọc `domain` của dòng.
+
 ### `coding/deliver` không còn mốc `approved`; lead được tự sửa việc nhỏ (owner 2026-12-25)
 
 - **Mốc `approved` bỏ:** mốc, dòng `must` `consent-before-merge` và decision tại đó bị xoá; `closure` là `merged`, case
@@ -1030,3 +1038,10 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
 - **Vì sao:** capability là tín hiệu định tuyến (ghế nào làm), còn cổng chứng minh cây đã ghép, là việc của activity `integrate`; người gọi phải truyền `--capability` chỉ để chọn lệnh, và lõi `propose` gắn cứng `code:implement` cho mọi domain.
 - **Hệ quả:** `coding/deliver` khai `fgos coding verify`, nên cổng của một dự án chạy `verify.checks` của dự án đó (hoặc thang kiểm mặc định của toolchain), không còn chạy `capabilities.code:implement.verify`; dự án trước đây chỉ khai `verify` của capability phải khai `verify.checks`. `fgos coding verify` đòi worktree sạch: runner đã commit `writes` của mỗi mảnh.
 - **Đảo lại nếu:** owner muốn cổng cuối chạy lệnh khác kiểm trước land; khi đó ghi đè `verify` của activity trong workflow của dự án.
+
+### Persona khai trên activity (owner 2026-12-25)
+
+- **Quyết định:** mỗi activity chạy bằng worker khai `unit.persona`; activity review (`proof: review-verdict`) khai thêm `unit.seatPersonas: { <ghế>: <persona> }` cho ghế kiểm cần góc đứng riêng (ghế `red-team` mang persona `red-team`). Ghế được gọi tên lấy persona đó trước persona chung của bên kiểm. Persona mới: `investigator` (chứng minh nguyên nhân, không sửa) và `red-team` (tìm cách làm hỏng), đều trong `core/agents` và không mang skill của domain nào.
+- **Vì sao:** skill và task-spec nói làm gì, không nói đứng ở góc nào và được quyết gì; không khai thì mọi ghế kiểm cùng một góc.
+- **Cập nhật:** `coding/deliver` không còn mốc duyệt cây ghép; task-spec `approve-merge` không còn người dùng và đã xoá. Bảng Collaboration rời khỏi mọi task-spec: ai gọi ai, lúc nào là việc của workflow (activity, decision) hoặc của skill khi không có workflow.
+- **Compile kiểm thêm (owner 2026-12-25):** ngoài tên không tồn tại, `workflow compile` từ chối thứ khai ra mà không gì dùng được (operation không activity nào gọi tên; `seatPersonas` ngoài activity review; persona trên activity integrate) và milestone trong `closure` không tới được. `coding/deliver` khai thêm activity `land`: `merged` trước đó không activity nào sinh ra.

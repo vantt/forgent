@@ -3,7 +3,7 @@
 domain: coding | stage: retrospective | role: implementer | requires-skill: fgos-coding-knowledge
 
 ## Input
-- A `delivered` item at its Retrospective stage (the status stays `delivered`).
+- A `delivered` item at its `retrospective` stage (the status stays `delivered`).
 - Its outcome record (predicted vs. actual: tier, dep count, kayout, goal
   check, commit count, visit count) and any friction entries logged
   during its life.
@@ -21,9 +21,3 @@ domain: coding | stage: retrospective | role: implementer | requires-skill: fgos
 
 ## Verify-template
 - Each claim has a committed evidence line or a handed-off admission request.
-
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| No trigger matches | — grow the units (or settle with nothing to record) — | | | |

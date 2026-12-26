@@ -19,9 +19,3 @@ domain: coding | role: advisor | reason: advise | authority: product-decisions |
 
 ## Verify-template
 - N/A.
-
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| No trigger — its executor is the owner answering through `fgos questions answer`, and it makes no calls of its own; the shaping skill that asks folds the answer back | — | | | |

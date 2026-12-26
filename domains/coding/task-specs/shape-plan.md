@@ -1,6 +1,6 @@
 # task-spec: shape-plan
 
-domain: coding | stage: planning | role: implementer | requires-skill: fgos-coding-planning
+domain: coding | stage: plan | role: implementer | requires-skill: fgos-coding-planning
 
 ## Input
 - The settled discussion (its decisions table is the only source of truth this task may assume), or the bound backlog
@@ -21,12 +21,5 @@ domain: coding | stage: planning | role: implementer | requires-skill: fgos-codi
 ## Verify-template
 - Each phase's verify command is real and runnable, never a placeholder.
 
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| A named library/pattern/precedent the session cannot resolve from context | consult (sync) | researcher | consult | finding |
-| No trigger matches | — write the plan, hand it to a fresh reader — | | | |
-
-A gap the discussion left open goes back to the discussion: the repair of `fgos-shaping` decides whether the owner is
-asked (`fgos questions ask`). This task has no `advise` call of its own.
+A gap the discussion left open goes back to the discussion: the repair of `fgos-shaping` decides whether the
+owner is asked (`fgos questions ask`). This task asks nobody itself.

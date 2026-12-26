@@ -15,11 +15,3 @@ domain: coding | stage: shape | role: implementer | requires-skill: fgos-coding-
 
 ## Verify-template
 - N/A. This task produces a discussion, not a code artifact.
-
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| A named library/API/concept the session cannot resolve from context surfaces mid-discussion | consult (sync) | researcher | consult | finding + clear/unclear |
-| A question that passes the three filters cannot wait for the owner to be in the session | advise (async) | advisor | advise | answer, written back as a decision |
-| No trigger matches | — pin as an assumption or leave it to `shape-plan` — | | | |
