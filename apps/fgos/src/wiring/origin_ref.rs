@@ -254,6 +254,13 @@ impl<'a> OriginRef<'a> {
         })
     }
 
+    /// The names origin holds under `family`.
+    pub fn list(&self, family: &RefFamily) -> Result<Vec<fgos_git::RefName>, Refusal> {
+        self.driver
+            .list_remote_family(&self.repo, self.held()?, &self.grant, family)
+            .map_err(git_error)
+    }
+
     /// [`Self::read`] with the signature judged: a document with a `sig` must hold for its canonical bytes under
     /// `domain` and be made by the key of the machine it names as `host`; one written before signatures has none and
     /// is read as legacy.

@@ -185,6 +185,30 @@ impl GitDriver {
         }
         Ok(out.stdout)
     }
+    /// The names the remote holds under `family`, a listing only: nothing is fetched or written.
+    pub fn list_remote_family(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        grant: &RemoteGrant,
+        family: &RefFamily,
+    ) -> Result<Vec<RefName>> {
+        if !family.remote || !family.prefix.ends_with('/') {
+            return Err(failure("invalid-remote-mappings"));
+        }
+        let scope = self.remote_scope(held)?;
+        let (url, scheme) = self.remote_target(repo, grant)?;
+        let pattern = format!("{}*", family.prefix);
+        let out = self.ls_remote(repo, &scope, &url, scheme, &[], &[&pattern])?;
+        let mut names = vec![];
+        for line in std::str::from_utf8(&out).map_err(failure)?.lines() {
+            let (_, name) = advertisement_line(line)?;
+            if family.holds(name) {
+                names.push(RefName::parse(name).map_err(failure)?);
+            }
+        }
+        Ok(names)
+    }
     /// Every branch the remote holds (`refs/heads/`), with its tip. Read-only. A branch whose name [`RefName`] cannot
     /// parse is left out, so one oddly named branch does not fail the whole list.
     pub fn list_remote_branches(

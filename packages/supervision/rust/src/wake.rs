@@ -383,17 +383,39 @@ fn keeper_pass(
             ports.raise.raise(d, now)?;
             ports.history.record(d)?;
         } else {
+            let need = matches!(d.action, Action::Start | Action::Wake)
+                .then(|| {
+                    records
+                        .iter()
+                        .find(|r| {
+                            r.record.outcome.is_none()
+                                && r.record.item == d.item
+                                && r.record.step == d.step
+                        })
+                        .and_then(|r| r.record.needs.as_ref())
+                        .ok_or("keeper-needs-missing")
+                })
+                .transpose()?;
+            if let (Action::Start, Some(need)) = (&d.action, need) {
+                // A start refused its claim is a hold, written once per reason.
+                if let Err(reason) = ports.players.claim(d, need) {
+                    let hold = Decision {
+                        action: Action::Hold,
+                        reason,
+                        ..d.clone()
+                    };
+                    let last = past
+                        .iter()
+                        .rev()
+                        .find(|p| p.item == d.item && p.step == d.step);
+                    if last != Some(&hold) {
+                        ports.history.record(&hold)?;
+                    }
+                    continue;
+                }
+            }
             ports.history.record(d)?;
-            if matches!(d.action, Action::Start | Action::Wake) {
-                let need = records
-                    .iter()
-                    .find(|r| {
-                        r.record.outcome.is_none()
-                            && r.record.item == d.item
-                            && r.record.step == d.step
-                    })
-                    .and_then(|r| r.record.needs.as_ref())
-                    .ok_or("keeper-needs-missing")?;
+            if let Some(need) = need {
                 match d.action {
                     Action::Start => match ports.players.start(d, need) {
                         Ok(()) => {}

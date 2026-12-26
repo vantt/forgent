@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 
 use fgos_supervision::portfolio::{
     admission_hold, admission_verdict, body_has_heading, claim_planner_on_record, collisions,
-    head_name, name_tag, plan_on_record, plan_overlaps, read_plan, supervisor_name, widened_text,
-    ArtifactFacts, ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT,
+    head_name, name_tag, plan_on_record, plan_overlaps, planner_claim_ended, read_plan,
+    shaper_claim_ended, supervisor_name, widened_text, ArtifactFacts, ArtifactRecord, Plan,
+    PlannerClaim, DISCUSSION_INPUT, ROW_INPUT, SHAPER_INPUT,
 };
 use fgos_supervision::portfolio_verdict::{evaluate_units, plan_policy, units_of_phases};
 
@@ -18,6 +19,7 @@ struct Record {
     rows: BTreeMap<String, String>,
     refuse_claim: Option<String>,
     claims: RefCell<Vec<(String, String)>>,
+    statuses: RefCell<Vec<(String, String)>>,
 }
 
 impl ArtifactRecord for Record {
@@ -36,7 +38,10 @@ impl ArtifactRecord for Record {
             .push((address.to_owned(), holder.to_owned()));
         Ok(())
     }
-    fn set_status(&self, _: &str, _: &str) -> Result<(), String> {
+    fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
+        self.statuses
+            .borrow_mut()
+            .push((address.to_owned(), status.to_owned()));
         Ok(())
     }
 }
@@ -1306,4 +1311,81 @@ fn admission_waits_for_a_preferred_machine_and_a_hint_needs_a_fresh_one_with_roo
     assert!(!takes_a_lead(true, Some(0)), "full, held or switched off");
     assert!(!takes_a_lead(true, None), "no number: an older release");
     assert!(!takes_a_lead(false, Some(3)), "not fresh: unknown or stale");
+}
+
+// Why no existing test proves it: only a shaper starts on an unsettled discussion, and resumes a paused one.
+#[test]
+fn a_shaper_claims_an_unsettled_discussion_and_a_paused_one_is_open_again_once_claimed() {
+    let take = |record: &Record| {
+        claim_planner_on_record(
+            record,
+            "discussion:ds-aaaaaaaaaa",
+            "head:shaper-d",
+            "m1",
+            &SHAPER_INPUT,
+        )
+    };
+    for (status, reopened) in [("open", false), ("paused", true)] {
+        let record = discussion_record(status);
+        assert_eq!(take(&record), Ok(PlannerClaim::Claim), "{status}");
+        assert_eq!(!record.statuses.borrow().is_empty(), reopened, "{status}");
+    }
+    assert_eq!(take(&Record::default()), Ok(PlannerClaim::Claim));
+    assert_eq!(
+        take(&discussion_record("settled")),
+        Err("discussion-not-open".to_owned())
+    );
+}
+
+// Why no existing test proves it: which recorded facts end a claim is new, and each persona ends on its own.
+#[test]
+fn a_shaper_claim_ends_with_its_discussion_and_a_planner_claim_with_its_plans() {
+    for (holder, status, ended) in [
+        ("head:shaper-d", "settled", true),
+        ("head:shaper-d", "paused", true),
+        ("head:shaper-d", "open", false),
+        ("head:planner-d", "settled", false),
+        ("discover:p-aaaaaaaaaa", "paused", false),
+    ] {
+        assert_eq!(
+            shaper_claim_ended(holder, Some(status)),
+            ended,
+            "{holder} {status}"
+        );
+    }
+    let named = ["plans/discussions/ds-aaaaaaaaaa-topic/DISCUSSION.md".to_owned()];
+    let row = ["p-bbbbbbbbbb".to_owned()];
+    let other = ["p-cccccccccc".to_owned()];
+    let ends = |address: &str, holder: &str, statuses: &[(&[String], &str)]| {
+        planner_claim_ended(address, holder, statuses)
+    };
+    for status in ["ready", "running", "done", "withdrawn"] {
+        assert!(ends(
+            "discussion:ds-aaaaaaaaaa-topic",
+            "head:planner-d",
+            &[(&named, status)]
+        ));
+        assert!(ends(
+            "discussion:p-bbbbbbbbbb",
+            "head:planner-d",
+            &[(&row, status)]
+        ));
+    }
+    let planning = [(&row[..], "ready"), (&row[..], "draft")];
+    assert!(!ends(
+        "discussion:p-bbbbbbbbbb",
+        "head:planner-d",
+        &planning
+    ));
+    let elsewhere = [(&other[..], "done")];
+    assert!(!ends(
+        "discussion:p-bbbbbbbbbb",
+        "head:planner-d",
+        &elsewhere
+    ));
+    assert!(!ends(
+        "discussion:p-bbbbbbbbbb",
+        "head:shaper-d",
+        &[(&row, "done")]
+    ));
 }

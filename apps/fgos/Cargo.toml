@@ -154,6 +154,10 @@ name = "scheduler_verbs"
 [[test]]
 name = "supervision_verbs"
 
+# It kills a start whose worker outlives it, so the file keeps a process of its own.
+[[test]]
+name = "allocator_two_machines"
+
 # Each starts bus processes by re-executing itself with a bare `--exact` name.
 [[test]]
 name = "message_bus"

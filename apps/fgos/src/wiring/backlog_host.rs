@@ -1232,14 +1232,56 @@ pub fn run_call_with_state_root(
     serve_call(root, payload_root, call, caller, state, file)
 }
 
-/// A plan set `ready`, `done` or `withdrawn` (or a discussion closed so) may end its claim, so only an artifact the
-/// record shows claimed opens the claim refs; one with no claim (or a record that cannot be read) needs none.
+/// A plan set `ready`, `done` or `withdrawn`, or a discussion set `settled` or `paused`, may end its claim, so only
+/// an artifact the record shows claimed, under any form of its address, opens the claim refs; one with no claim (or
+/// a record that cannot be read) needs none.
 fn may_end_claim(root: &Path, caller: &AddCaller, call: &DoorCall, first: &str) -> bool {
     call.sub == "set"
         && (first.starts_with("plan:") || first.starts_with("discussion:"))
-        && matches!(call.status.as_deref(), Some("ready" | "done" | "withdrawn"))
-        && view(root, &caller.writer)
-            .is_ok_and(|v| v.artifacts.get(first).is_some_and(|a| a.claim.is_some()))
+        && matches!(
+            call.status.as_deref(),
+            Some("ready" | "done" | "withdrawn" | "settled" | "paused")
+        )
+        && view(root, &caller.writer).is_ok_and(|v| v.claim_of(first).is_some())
+}
+
+/// The pin in force of an address: its own, else that of the row it names, else that of a row its source names.
+/// Every door that refuses, takes over or reports a pinned artifact asks here.
+pub struct Pins {
+    discussions: Vec<fgos_work_item::render::CitingDiscussion>,
+    plans: Vec<fgos_work_item::render::CitingPlan>,
+}
+
+impl Pins {
+    pub fn read(root: &Path) -> Self {
+        let (discussions, plans) = citing_of(&main_root(root));
+        Self { discussions, plans }
+    }
+
+    pub fn of(&self, view: &fgos_work_item::model::view::View, address: &str) -> Option<String> {
+        if let Some(pin) = view.artifact(address).and_then(|a| a.host.clone()) {
+            return Some(pin);
+        }
+        let named = address.split_once(':').map_or(address, |(_, rest)| rest);
+        let cited = super::value_signals::resolve(view, &self.plans, &self.discussions, address);
+        std::iter::once(named.to_owned())
+            .chain(cited)
+            .find_map(|row| view.items.get(&row).and_then(|item| item.host.clone()))
+    }
+}
+
+/// Refuses a claim of `address` by another machine than the one its pin in force names.
+fn check_pin(
+    root: &Path,
+    door: &Door<'_>,
+    address: &str,
+    machine: &str,
+    refusal: fn(String) -> Refusal,
+) -> Result<(), Refusal> {
+    match Pins::read(root).of(&door.view()?, address) {
+        Some(pin) if pin != machine => Err(refusal(pin)),
+        _ => Ok(()),
+    }
 }
 
 /// How `machine`'s presence stands on this machine's clock: what a takeover is judged by.
@@ -1386,6 +1428,9 @@ fn serve_call(
                         door.release(first, holder, call.reason.as_deref(), &opts)
                     } else if call.handoff {
                         let to = call.to.as_deref().unwrap_or_default();
+                        check_pin(root, door, first, to, |pin| {
+                            Refusal::new("item-pinned").with("host", pin)
+                        })?;
                         door.handoff(first, holder, to, call.reason.as_deref(), &opts)
                     } else if call.take_over {
                         let standing_of = |machine: &str| {
@@ -1393,6 +1438,9 @@ fn serve_call(
                                 .expect("a claim call holds the record")
                                 .released(|| standing_of(root, state, machine))
                         };
+                        if let Some(pin) = Pins::read(root).of(&door.view()?, first) {
+                            return Err(Refusal::new("item-pinned").with("host", pin));
+                        }
                         door.take_over(first, holder, call.reason.as_deref(), &standing_of, &opts)
                     } else if call.advance {
                         door.advance(
@@ -1402,6 +1450,9 @@ fn serve_call(
                             &opts,
                         )
                     } else {
+                        check_pin(root, door, first, &caller.machine, |pin| {
+                            Refusal::new("held-other-machine").with("host", pin)
+                        })?;
                         let deviation = claim_deviation(root, door, first, call.why.as_deref())?;
                         door.claim(first, holder, call.claim_base.as_deref(), deviation, &opts)
                     }

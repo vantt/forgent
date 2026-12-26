@@ -89,7 +89,7 @@ impl StartPorts for World {
     fn choose_domain(&self, _: &Task) -> Option<String> {
         self.text("chooseDomain").map(str::to_owned)
     }
-    fn claim_planner(&self, _: &Task, _: &str) -> Result<(), HeadRefusal> {
+    fn claim_head(&self, _: &Task, _: &str) -> Result<(), HeadRefusal> {
         self.refuse("claim")
     }
     fn origin_claim(&self, _: &str) -> Result<Option<start::OriginClaim>, String> {
@@ -295,6 +295,33 @@ impl RotatePorts for World {
 
 fn text(args: &Value, key: &str) -> Option<String> {
     args[key].as_str().map(str::to_owned)
+}
+
+// No vector can say it: only a successor is given a generation, and only it may start on a settled discussion.
+#[test]
+fn a_shapers_successor_starts_although_its_settled_discussion_takes_no_claim() {
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("head-session-successor-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let world = World {
+        w: json!({ "claim": "discussion-not-open", "task": { "kind": "discussion", "dir": "ds-aaaaaaaaaa-d",
+            "path": "plans/discussions/ds-aaaaaaaaaa-d/DISCUSSION.md" } }),
+        ends: Default::default(),
+        opened: Default::default(),
+        launched: Default::default(),
+        bound: Default::default(),
+    };
+    let args = start::StartArgs {
+        persona: "shaper".into(),
+        name: "t-d".into(),
+        for_question: None,
+        beside: None,
+    };
+    let place = |gen| start::place_head(&root, &args, gen, None, false, &world);
+    assert_eq!(place(None).unwrap_err().code, "discussion-not-open");
+    place(Some(2)).expect("the successor is placed");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
