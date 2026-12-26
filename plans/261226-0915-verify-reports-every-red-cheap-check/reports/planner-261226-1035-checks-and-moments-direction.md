@@ -9,19 +9,18 @@ Current state: `planner-261226-0950-where-checks-are-fixed.md` beside this file.
 - fgOS ships the best default checks with the coding pack; a project customizes them if it wants.
 - Changing a check and changing a moment are separate things. The order of a run belongs to the moment.
 
-## Shape agreed (key names are illustrative)
+## Shape agreed
 
-    checks:                      # what is checked, with which command
-      fmt:       { run: cargo fmt --all --check }
-      authority: { run: fgos coding authority check }
-      tests:     { run: fgos coding test run }
-    moments:                     # when, in which order
-      land:
-        - [fmt, authority]
-        - [tests]
-      release:
-        - [fmt, authority]
-        - [tests]
+    verify:
+      checks:                    # what is checked; the list form of today
+        - { name: fmt, run: [cargo, fmt, --all, --check] }
+        - { name: tests, run: [fgos, coding, test, run, --base, "{base}"] }
+      moments:                   # when, in which order
+        land:    [[fmt], [tests]]
+        release: [[fmt], [tests]]
+
+The owner asked whether both keys sit under `verify`. The planner answered yes: that section is protected and read from the
+trusted main checkout. The planner also proposed to keep the entries of `verify.checks` as they are (see Rollout below).
 
 1. In a group every check runs, and all red ones are reported together. The next group starts only when the one before is green.
 2. The defaults ship as pack data. A project overrides one check by name, or writes the whole list of one moment; what it
@@ -44,6 +43,8 @@ The groups give what `p-ecofaploih` asked (all cheap faults in one answer before
 
 - Does clippy run before a land? Does CI call fgOS, or keep its own commands with a test that compares them?
 - How the scope (changed part or whole) reaches a check. The best defaults per language; Node has none today.
+- A declared `verify.checks` replaces all defaults today; here it overrides by name. How a project that already declared a
+  list moves over.
 - D-ADR0099 places the default ladder in the Rust adapter and must be superseded or amended.
 - Rollout: a release that does not know a key inside an entry of `verify.checks` refuses the whole config file (measured
   2026-12-26). An unknown key directly under `verify` is only a warning.
