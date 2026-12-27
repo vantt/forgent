@@ -374,12 +374,15 @@ impl Toolchain for RustToolchain {
 
     /// Every selected test binary runs even after a red one, so one red run names every red binary.
     fn child_spec(&self, request: ChildRequest<'_>) -> ChildSpec {
+        let base: Vec<String> = match &request.settings.rust_junit {
+            Some(runner) => runner.run.clone(),
+            None => ["cargo", "test", "--no-fail-fast"]
+                .map(str::to_owned)
+                .to_vec(),
+        };
         ChildSpec {
-            program: "cargo".to_owned(),
-            args: ["test".to_owned(), "--no-fail-fast".to_owned()]
-                .into_iter()
-                .chain(request.args)
-                .collect(),
+            program: base[0].clone(),
+            args: base.into_iter().skip(1).chain(request.args).collect(),
             env: request.env,
             cwd: request.root.to_path_buf(),
             scrub: true,

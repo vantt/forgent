@@ -527,6 +527,84 @@ fn tee(mut from: impl std::io::Read, mut file: std::fs::File, mut through: impl 
     }
 }
 
+/// Whether the declared runner can start: a `cargo <name>` runner needs `cargo-<name>`; any other is left to the spawn.
+fn runner_installed(run: &[String]) -> bool {
+    let [program, name, ..] = run else {
+        return true;
+    };
+    if program != "cargo" || name == "test" {
+        return true;
+    }
+    let file = format!("cargo-{name}{}", std::env::consts::EXE_SUFFIX);
+    let cargo_home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cargo")));
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .chain(cargo_home.map(|home| home.join("bin")))
+        .any(|dir| dir.join(&file).is_file())
+}
+
+/// Where the runner writes its report: under the cargo target directory of this run.
+fn junit_path(root: &Path, report: &str) -> PathBuf {
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| root.join("target"), |dir| root.join(PathBuf::from(dir)));
+    target.join(report)
+}
+
+fn read_junit(path: &Path) -> Option<super::junit::Report> {
+    super::junit::read(&std::fs::read_to_string(path).ok()?)
+}
+
+/// Prints a report the way `cargo test` says the same things, so a check's log names the failed tests and counts them
+/// whichever runner ran.
+fn print_junit(report: Option<&super::junit::Report>) {
+    let Some(report) = report else { return };
+    for name in &report.failed {
+        println!("test {name} ... FAILED");
+    }
+    let failed = report.failed.len() as u64;
+    println!(
+        "test result: {}. {} passed; {failed} failed;",
+        if failed == 0 { "ok" } else { "FAILED" },
+        report.ran.saturating_sub(failed)
+    );
+}
+
+/// [`rerun_failed_targets`] for a runner that names tests, not targets: the failed tests once more, by exact name.
+fn rerun_failed_names(
+    failed: &[String],
+    cargo_args: &[String],
+    spawn: &dyn Fn(Vec<String>) -> i32,
+) -> Option<Value> {
+    if failed.is_empty() || failed.len() > RERUN_LIMIT {
+        return None;
+    }
+    eprintln!(
+        "coding test: {} test(s) failed; running them once more: {}",
+        failed.len(),
+        failed.join(", ")
+    );
+    let args = cargo_args
+        .iter()
+        .take_while(|a| *a != "--")
+        .cloned()
+        .chain(["--".to_owned(), "--exact".to_owned()])
+        .chain(failed.iter().cloned())
+        .collect();
+    let started = Instant::now();
+    let status = spawn(args);
+    let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
+    let mut out = json!({"targets": failed, "status": status, "seconds": seconds});
+    if status == 0 {
+        eprintln!(
+            "coding test: FLAKY: passed only on the second run: {}",
+            failed.join(", ")
+        );
+        out["flaky"] = json!(failed);
+    }
+    Some(out)
+}
+
 /// The targets cargo names in its `error: test failed, to rerun pass `<target>`` lines, first seen first, once each.
 fn failed_cargo_targets(stderr: &str) -> Vec<String> {
     const MARK: &str = "to rerun pass `";
@@ -1042,17 +1120,41 @@ fn run_body(
         .chain(cache.iter().flat_map(|c| c.env.iter().cloned()))
         .collect();
         let cargo_stdout = scratch.join(format!("cargo-stdout-{pid}.txt"));
-        let cargo_spec = |args: Vec<String>, stderr_copy: Option<PathBuf>| {
-            side(ports.toolchains, CARGO_SIDE)
-                .expect("a cargo side runs only with a Rust adapter")
-                .child_spec(ChildRequest {
-                    settings,
-                    args,
-                    env: env.clone(),
-                    root: &ports.root,
-                    stderr_copy,
-                })
+        // A declared runner the machine does not have leaves the run on `cargo test`, said out loud.
+        let plain = TestSettings {
+            rust_junit: None,
+            ..settings.clone()
         };
+        let junit = settings.rust_junit.as_ref().filter(|runner| {
+            let here = runner_installed(&runner.run);
+            if !here {
+                eprintln!(
+                    "coding test: {} is not installed -- running cargo test instead.",
+                    runner.run.join(" ")
+                );
+            }
+            here
+        });
+        let chosen = if junit.is_some() { settings } else { &plain };
+        let cargo_spec_of =
+            |settings: &TestSettings, args: Vec<String>, stderr_copy: Option<PathBuf>| {
+                side(ports.toolchains, CARGO_SIDE)
+                    .expect("a cargo side runs only with a Rust adapter")
+                    .child_spec(ChildRequest {
+                        settings,
+                        args,
+                        env: env.clone(),
+                        root: &ports.root,
+                        stderr_copy,
+                    })
+            };
+        let cargo_spec = |args: Vec<String>, stderr_copy: Option<PathBuf>| {
+            cargo_spec_of(chosen, args, stderr_copy)
+        };
+        let report = junit.map(|runner| junit_path(&ports.root, &runner.report));
+        if let Some(path) = &report {
+            let _ = std::fs::remove_file(path);
+        }
         let mut spec = cargo_spec(shape.cargo_args.clone(), Some(cargo_stderr.clone()));
         spec.stdout_copy = Some(cargo_stdout.clone());
         let mut code = (ports.spawn)(&spec);
@@ -1063,21 +1165,71 @@ fn run_body(
             .zip(fgos_process::facts::children_cpu_seconds())
             .map(|(before, after)| (after - before).max(0.0));
         load = Some(json!({"start": load_before, "end": fgos_process::facts::load_average_1m()}));
-        let failed =
-            failed_cargo_targets(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
-        let _ = std::fs::remove_file(&cargo_stderr);
-        counts.push(cargo_tests_ran(
-            &std::fs::read_to_string(&cargo_stdout).unwrap_or_default(),
-        ));
-        let _ = std::fs::remove_file(&cargo_stdout);
-        if code != 0 && interrupted().is_none() {
-            cargo_rerun = rerun_failed_targets(&failed, &shape.cargo_args, &|args| {
-                (ports.spawn)(&cargo_spec(args, None))
-            });
-            if cargo_rerun.as_ref().is_some_and(|r| r["status"] == 0) {
-                code = 0;
+        let failed = if let Some(path) = &report {
+            let _ = std::fs::remove_file(&cargo_stderr);
+            let _ = std::fs::remove_file(&cargo_stdout);
+            let read = read_junit(path);
+            print_junit(read.as_ref());
+            let failed = read.as_ref().map(|r| r.failed.clone()).unwrap_or_default();
+            counts.push(read.as_ref().map(|r| r.ran));
+            if read.is_none() && code == 0 {
+                eprintln!(
+                    "coding test: the runner wrote no report at {} -- this proves nothing.",
+                    path.display()
+                );
+                code = 1;
             }
-        }
+            if code != 0 && interrupted().is_none() {
+                cargo_rerun = rerun_failed_names(&failed, &shape.cargo_args, &|args| {
+                    let _ = std::fs::remove_file(path);
+                    let status = (ports.spawn)(&cargo_spec(args, None));
+                    print_junit(read_junit(path).as_ref());
+                    status
+                });
+                if cargo_rerun.as_ref().is_some_and(|r| r["status"] == 0) {
+                    code = 0;
+                }
+            }
+            // The runner builds no doctests: they run beside it, by `cargo test`.
+            if args.only_tests.is_empty() && interrupted().is_none() {
+                let doc_stdout = scratch.join(format!("cargo-doc-{pid}.txt"));
+                let mut spec = cargo_spec_of(
+                    &plain,
+                    vec!["--doc".to_owned(), "--workspace".to_owned()],
+                    Some(cargo_stderr.clone()),
+                );
+                spec.stdout_copy = Some(doc_stdout.clone());
+                let status = (ports.spawn)(&spec);
+                let said = std::fs::read_to_string(&cargo_stderr).unwrap_or_default();
+                counts.extend(
+                    cargo_tests_ran(&std::fs::read_to_string(&doc_stdout).unwrap_or_default())
+                        .map(Some),
+                );
+                let _ = std::fs::remove_file(&doc_stdout);
+                let _ = std::fs::remove_file(&cargo_stderr);
+                if status != 0 && !said.contains("no library targets") {
+                    code = status;
+                }
+            }
+            failed
+        } else {
+            let failed =
+                failed_cargo_targets(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
+            let _ = std::fs::remove_file(&cargo_stderr);
+            counts.push(cargo_tests_ran(
+                &std::fs::read_to_string(&cargo_stdout).unwrap_or_default(),
+            ));
+            let _ = std::fs::remove_file(&cargo_stdout);
+            if code != 0 && interrupted().is_none() {
+                cargo_rerun = rerun_failed_targets(&failed, &shape.cargo_args, &|args| {
+                    (ports.spawn)(&cargo_spec(args, None))
+                });
+                if cargo_rerun.as_ref().is_some_and(|r| r["status"] == 0) {
+                    code = 0;
+                }
+            }
+            failed
+        };
         cargo_status = Some(code);
         cargo_failed = Some(failed);
         if status == 0 {

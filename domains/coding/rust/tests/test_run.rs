@@ -1412,3 +1412,64 @@ fn a_whole_run_given_failing_names_runs_only_those_tests() {
     assert_eq!(ran[0], ["--flag"]);
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_leaves_doctests_to_cargo(
+) {
+    let root = temp("junit-runner");
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let report = root.join("junit.xml");
+    let settings = TestSettings {
+        rust_junit: Some(fgos_coding::settings::JunitRunner {
+            run: strings(&["fake-runner", "run"]),
+            report: report.display().to_string(),
+        }),
+        ..TestSettings::default()
+    };
+    let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
+    let spawn = |spec: &ChildSpec| {
+        let mut call = vec![spec.program.clone()];
+        call.extend(spec.args.clone());
+        calls.borrow_mut().push(call);
+        if spec.program != "fake-runner" {
+            return 0;
+        }
+        let again = spec.args.iter().any(|a| a == "--exact");
+        let red = if again { "" } else { "<failure/>" };
+        fs::write(
+            &report,
+            format!("<testsuite><testcase name=\"m::t\">{red}</testcase></testsuite>"),
+        )
+        .unwrap();
+        if again {
+            0
+        } else {
+            100
+        }
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        toolchains: &toolchains(&strings(&["rust"])),
+    };
+    assert_eq!(
+        run(&full_plan(0), &args(false, &[]), &settings, &ports),
+        Ok(0),
+        "green on the second run is flaky, not red"
+    );
+    assert_eq!(
+        *calls.borrow(),
+        [
+            strings(&["fake-runner", "run", "--workspace"]),
+            strings(&["fake-runner", "run", "--workspace", "--", "--exact", "m::t"]),
+            strings(&["cargo", "test", "--no-fail-fast", "--doc", "--workspace"]),
+        ]
+    );
+    let _ = fs::remove_dir_all(&root);
+}
