@@ -157,12 +157,65 @@ fn clones_with_floors_at_different_points_a_long_absent_one_and_a_lost_database_
 fn the_child_that_prunes() {
     if let Ok(dir) = std::env::var(PRUNE) {
         pruner(Path::new(&dir)).retain_at(START + 10 * DAY).unwrap();
+        loop {
+            thread::sleep(Duration::from_secs(60));
+        }
     }
+}
+
+/// A statement that never ends: the run stops inside the transaction, at the row the trigger fires on.
+const HANG: &str = "SELECT count(*) FROM \
+    (WITH RECURSIVE c(x) AS (VALUES (1) UNION ALL SELECT x + 1 FROM c) SELECT x FROM c);";
+
+/// Where a run is stopped: what fires there, or `None` for after its commit.
+const KILL_POINTS: [(&str, Option<&str>); 5] = [
+    ("before the first removal", Some("BEFORE DELETE ON events")),
+    (
+        "half way through the removals",
+        Some("AFTER DELETE ON events WHEN (SELECT count(*) FROM events) = 101"),
+    ),
+    (
+        "before the floor is written",
+        Some("BEFORE INSERT ON floors"),
+    ),
+    ("before the commit", Some("AFTER INSERT ON floors")),
+    ("after the commit", None),
+];
+
+/// Whether another process holds the database for writing.
+fn being_written(db: &rusqlite::Connection) -> bool {
+    match db.execute_batch("BEGIN IMMEDIATE") {
+        Ok(()) => {
+            db.execute_batch("ROLLBACK").unwrap();
+            false
+        }
+        Err(_) => true,
+    }
+}
+
+/// Waits until the child stands at the kill point: inside its transaction for a second on end, or past the commit.
+fn wait_for(db: &rusqlite::Connection, inside: bool) {
+    let mut held = 0;
+    for _ in 0..6_000 {
+        thread::sleep(Duration::from_millis(10));
+        if inside {
+            held = if being_written(db) { held + 1 } else { 0 };
+            if held == 100 {
+                return;
+            }
+        } else {
+            let floors = db.query_row("SELECT count(*) FROM floors", [], |r| r.get::<_, i64>(0));
+            if floors.is_ok_and(|n| n > 0) {
+                return;
+            }
+        }
+    }
+    panic!("the child never reached the kill point");
 }
 
 #[test]
 fn a_run_killed_while_it_prunes_loses_nothing() {
-    for delay_ms in [0, 2, 5, 10, 20, 40] {
+    for (point, fires) in KILL_POINTS {
         let world = World::new();
         let dir = world.clone("a", "machine-a");
         let mut store = pruner(&dir);
@@ -172,17 +225,30 @@ fn a_run_killed_while_it_prunes_loses_nothing() {
         keep(&mut store, "young", START + 9 * DAY);
         let expected = tags(&mut store);
         drop(store);
+        let db = rusqlite::Connection::open(database(&dir)).unwrap();
+        db.busy_timeout(Duration::ZERO).unwrap();
+        if let Some(fires) = fires {
+            db.execute_batch(&format!(
+                "CREATE TRIGGER stop_here {fires} BEGIN {HANG} END"
+            ))
+            .unwrap();
+        }
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["the_child_that_prunes", "--exact"])
             .envs([(PRUNE, &dir)])
             .stdout(Stdio::null())
             .spawn()
             .unwrap();
-        thread::sleep(Duration::from_millis(delay_ms));
+        wait_for(&db, fires.is_some());
         child.kill().unwrap();
         child.wait().unwrap();
+        db.execute_batch("DROP TRIGGER IF EXISTS stop_here")
+            .unwrap();
+        drop(db);
         let mut store = pruner(&dir);
-        assert_eq!(tags(&mut store), expected, "after {delay_ms} ms");
+        assert_eq!(tags(&mut store), expected, "killed {point}");
+        let left = if fires.is_some() { 201 } else { 1 };
+        assert_eq!(kept_events(&mut store), left, "killed {point}");
         store.retain_at(START + 10 * DAY).unwrap();
         assert_eq!((tags(&mut store), kept_events(&mut store)), (expected, 1));
     }
