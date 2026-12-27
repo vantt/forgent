@@ -552,7 +552,7 @@
   "events": {
     "selector": "events",
     "operation_id": "store.status",
-    "owner_path": "packages/store/rust/store",
+    "owner_path": "packages/store/rust/open",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
@@ -565,6 +565,12 @@
         "out",
         "stream",
         "since"
+      ],
+      "revert-conversion": [
+        "dir",
+        "json",
+        "help",
+        "release-hold"
       ],
       "seal": [
         "dir",

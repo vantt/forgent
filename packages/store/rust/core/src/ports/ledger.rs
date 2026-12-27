@@ -48,6 +48,8 @@ pub struct State {
     pub covers: Positions,
     /// The rows could not be brought up to date: a newer rule wrote them, or no rule was given to this program.
     pub behind: bool,
+    /// Events are held back because something they were written after is not here.
+    pub incomplete: bool,
 }
 
 /// The answer of the check of a conditional write.

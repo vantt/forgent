@@ -35,6 +35,7 @@
     "docs/enduser-docs-index.json",
     "packages/store/contracts",
     "packages/work-item/contracts/work-item-vocabulary.v2.json",
+    "packages/documentation/contracts/event-streams.v1.json",
     "packages/work-state/contracts/event-streams.v1.json",
     "packages/identity/contracts/identity-event-streams.v1.json",
     "packages/choice/contracts/event-streams.v1.json",

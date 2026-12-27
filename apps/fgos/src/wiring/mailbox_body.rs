@@ -19,7 +19,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::mailbox_remote::{ago, WIRE_MAX_BODY_BYTES};
-use fgos_store::clone::{self as store_clone, StoreClone};
+use super::store_host::{self, StoreClone};
 
 /// What the mirror holds for one mail header.
 #[derive(Debug, PartialEq, Eq)]
@@ -87,9 +87,7 @@ fn try_fetch(main: &Path, remote: &str) -> Result<(), String> {
 
 /// The clone of `main`, whose driver carries this family; `timeout` bounds each of its transfers.
 fn open_clone(main: &Path, timeout: Option<Duration>) -> Result<StoreClone, String> {
-    let clone = store_clone::open(main)
-        .map_err(|f| format!("{}: {}", f.reason, f.detail))?
-        .ok_or_else(|| "not a repository".to_owned())?;
+    let clone = store_host::clone_at(main)?.ok_or_else(|| "not a repository".to_owned())?;
     let mut driver = clone.driver.with_ref_families(FAMILIES);
     if let Some(timeout) = timeout {
         driver = driver.with_transfer_timeout(timeout);
@@ -105,9 +103,9 @@ fn body_remote(clone: &StoreClone, remote: &str) -> Result<(RefName, RemoteGrant
     }
     let reference = RefName::parse(&format!("{}{}", FAMILY.prefix, clone.machine))
         .map_err(|e| e.to_string())?;
-    let pinned_url = fgos_store::refspec::pinned_url(&clone.driver, &clone.repo, remote)
+    let pinned_url = fgos_store_open::refspec::pinned_url(&clone.driver, &clone.repo, remote)
         .map_err(|e| e.to_string())?;
-    let retired = clone.layout.seal_lock();
+    let retired = fgos_store_open::publication_lock(&clone.layout.common_dir).path;
     let failed = |e: OperationError| format!("body transfer recovery: {e:?}");
     if fgos_git::has_retired_chains(&clone.repo, FAMILIES, &reference, &retired).map_err(failed)? {
         fgos_git::drain_ref_chains(
@@ -717,8 +715,7 @@ impl<'a> BodyMirror<'a> {
             return Ok(Resolved::Malformed);
         }
         if self.clone.is_none() {
-            let opened =
-                store_clone::open(self.main).map_err(|f| format!("{}: {}", f.reason, f.detail))?;
+            let opened = store_host::clone_at(self.main)?;
             self.clone = Some(opened);
         }
         let clone = self.clone.as_ref().and_then(Option::as_ref);
@@ -894,9 +891,9 @@ mod tests {
             body_remote, mirror_bodies, on_body_ref, push_body_ref, stage_body, stage_rotation,
             Retention, FAMILIES,
         };
+        use crate::wiring::store_host::StoreClone;
         use fgos_git::{GitDriver, ResolveRepo};
-        use fgos_store::clone::StoreClone;
-        use fgos_store::{layout::Layout, registry::Registry};
+        use fgos_store_open::Layout;
         use std::collections::BTreeMap;
         use std::os::unix::fs::PermissionsExt;
 
@@ -927,8 +924,7 @@ mod tests {
         )
         .unwrap();
         let clone = StoreClone {
-            layout: Layout::from_common_dir(Some(repo.common_dir())).unwrap(),
-            registry: Registry::shipped().unwrap(),
+            layout: Layout::new(repo.common_dir()).unwrap(),
             machine: "alpha-abcdef".into(),
             driver,
             repo,
@@ -1013,11 +1009,10 @@ mod tests {
     fn a_body_is_published_over_an_earlier_record_and_not_behind_a_held_event_seal() {
         use super::{publish, write_root, BODY_WRITER, FAMILIES};
         use fgos_git::{
-            ExpectedTip, GitDriver, HolderAuthority, Inspect, Publication, PublicationPort,
-            RefFamily, RefName, ResolveRepo,
+            ExpectedTip, GitDriver, HolderAuthority, Publication, PublicationPort, RefFamily,
+            RefName, ResolveRepo,
         };
         use fgos_holder_lock::{acquire, release, Acquire, Mode, Resource, Wait};
-        use fgos_store::clone as store_clone;
         use std::os::unix::fs::PermissionsExt;
 
         const EARLIER: &[RefFamily] = &[RefFamily::local("refs/fgos/mail-bodies/", "event-seal")];
@@ -1057,11 +1052,13 @@ mod tests {
             "approve",
         )
         .unwrap();
-        let clone = store_clone::open(&owner).unwrap().unwrap();
-        fgos_store::locks::prepare_directories(&clone.layout.root).unwrap();
+        let clone = crate::wiring::store_host::clone_at(&owner)
+            .unwrap()
+            .unwrap();
+        fgos_store_open::prepare_directories(&clone.layout).unwrap();
         let machine = clone.machine.clone();
         let reference = RefName::parse(&format!("refs/fgos/mail-bodies/{machine}")).unwrap();
-        let seal = clone.layout.seal_lock();
+        let seal = fgos_store_open::publication_lock(&clone.layout.common_dir).path;
         let hold_seal = || match acquire(
             &Resource::new("event-seal", &seal),
             Mode::Ex,

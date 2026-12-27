@@ -165,6 +165,7 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::events::STATUS_DESCRIPTOR,
     wiring::events::SEAL_DESCRIPTOR,
     wiring::events::EXPORT_DESCRIPTOR,
+    wiring::events::REVERT_DESCRIPTOR,
     wiring::questions::READ_DESCRIPTOR,
     wiring::questions::WRITE_DESCRIPTOR,
     wiring::git_incidents::STATUS_DESCRIPTOR,
@@ -249,13 +250,12 @@ fn drain_ref_chains(
         fgos_git::ResolveRepo::Repository(repo) => repo,
         _ => return Err("not a repository".into()),
     };
-    let layout = fgos_store::layout::Layout::from_common_dir(Some(repo.common_dir()))
-        .map_err(|e| e.to_string())?;
+    let layout = fgos_store_open::Layout::new(repo.common_dir()).map_err(|e| e.to_string())?;
     fgos_git::drain_ref_chains(
         &driver,
         &repo,
         REF_FAMILIES,
-        &layout.seal_lock(),
+        &fgos_store_open::publication_lock(&layout.common_dir).path,
         None,
         DRAIN_LOCK_WAIT_MS,
     )
@@ -317,6 +317,15 @@ fn main() {
         }
         // `terminal-control <op>`: the key-addressed terminal port, one
         // operation per process (see `fgos_terminal_control::route`).
+        // `store convert`: what the installer runs, as this release, after it activated it.
+        if args.get(2).is_some_and(|a| a == "store") && args.get(3).is_some_and(|a| a == "convert")
+        {
+            let rest: Vec<String> = args[4..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(wiring::store_host::convert_main(&rest));
+        }
         if args.get(2).is_some_and(|a| a == "terminal-control") {
             let rest: Vec<String> = args[3..]
                 .iter()
@@ -643,6 +652,7 @@ fn main() {
         wiring::events::STATUS_DESCRIPTOR,
         wiring::events::SEAL_DESCRIPTOR,
         wiring::events::EXPORT_DESCRIPTOR,
+        wiring::events::REVERT_DESCRIPTOR,
     ] {
         service.register_provider(Arc::new(wiring::events::EventsProvider::for_descriptor(
             descriptor,

@@ -225,25 +225,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fgos-event-store"
-version = "0.2.0"
-dependencies = [
- "fgos-canonical-json",
- "fgos-config",
- "fgos-durable-file",
- "fgos-git",
- "fgos-holder-lock",
- "fgos-identity",
- "fgos-secrets",
- "libc",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "windows-sys",
-]
-
-[[package]]
 name = "fgos-git"
 version = "0.2.0"
 dependencies = [
@@ -318,6 +299,25 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "fgos-store"
+version = "0.2.0"
+dependencies = [
+ "fgos-canonical-json",
+ "fgos-config",
+ "fgos-durable-file",
+ "fgos-git",
+ "fgos-holder-lock",
+ "fgos-identity",
+ "fgos-secrets",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "windows-sys",
 ]
 
 [[package]]
@@ -896,10 +896,11 @@ name = "store-measure"
 version = "0.0.0"
 dependencies = [
  "fgos-durable-file",
- "fgos-event-store",
  "fgos-git",
  "fgos-holder-lock",
+ "fgos-store",
  "fgos-work-item",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",

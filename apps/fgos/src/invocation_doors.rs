@@ -8,16 +8,16 @@
 //!
 //! Each decision lives in its owner: the root in `fgos_git::invocation_root`, admission in
 //! `fgos_git::store_admission`, the fault record in `fgos_observe::invocation_fault`, the trigger policy in
-//! `fgos_store::lifecycle`, the Store section in `fgos_config::store`. This module only orders
+//! `wiring::store_triggers`, the Store section in `fgos_config::store`. This module only orders
 //! them.
 
 use crate::routing::{check_call, declared, Call, CommandRouteDescriptor};
+use crate::wiring::store_triggers::{self, Policy, Timers};
 use fgos_git::invocation_root::{
     resolve_invocation_root, InvocationRoot, Refusal, RootPolicy, RootRequest,
 };
 use fgos_git::store_admission::{admit_store_access, AdmitRequest, StoreMode};
 use fgos_observe::invocation_fault::{record, FaultInput};
-use fgos_store::lifecycle::{self, Policy, Request, Timers};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -34,6 +34,11 @@ const STORE_CHILD: &str = "store-child";
 pub trait Lifecycle {
     fn platform_supported(&self) -> bool;
     fn trigger(&self, root: &Path, policy: Policy) -> Option<String>;
+    /// Called once before an invocation that opens the store: a machine that starts work fetches, in the
+    /// background. Never for a dispatched worker.
+    fn started(&self, _root: &Path) -> Option<String> {
+        None
+    }
 }
 
 /// The lifecycle of the real Store: the crate's policy, the `store` config section and, when a publish
@@ -42,7 +47,7 @@ pub struct StoreLifecycle;
 
 impl Lifecycle for StoreLifecycle {
     fn platform_supported(&self) -> bool {
-        lifecycle::platform_supported()
+        fgos_store_open::platform_supported()
     }
 
     fn trigger(&self, root: &Path, policy: Policy) -> Option<String> {
@@ -63,21 +68,13 @@ impl Lifecycle for StoreLifecycle {
             remote: config.remote,
             seal_interval_sec: config.seal_interval_sec,
             sync_interval_sec: config.sync_interval_sec,
+            link_down_interval_sec: config.link_down_interval_sec,
         };
         let (state_root, _) = fgos_holder_lock::state_root();
         let now_sec = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0.0, |elapsed| elapsed.as_secs_f64());
-        let outcome = lifecycle::maintain(&Request {
-            cwd: root,
-            trusted_main: &main,
-            state_root: &state_root,
-            timers: &timers,
-            policy,
-            held_ranks: &[],
-            hot_lock_depth: 0,
-            now_sec,
-        });
+        let outcome = store_triggers::maintain(root, &state_root, &timers, policy, now_sec);
         let mut error = outcome.error;
         if outcome.sync_due {
             if let Err(cause) = spawn_sync_child(&main) {
@@ -85,6 +82,30 @@ impl Lifecycle for StoreLifecycle {
             }
         }
         error
+    }
+
+    fn started(&self, root: &Path) -> Option<String> {
+        let main = fgos_git::main_checkout_root(root).ok().flatten()?;
+        let now_sec = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let boot = fgos_process::facts::boot_id().unwrap_or_default();
+        if !store_triggers::starts_work(&main, &boot, now_sec) {
+            return None;
+        }
+        // An interval of 0 turns publishing off, this one included.
+        let config = fgos_config::store::StoreConfig::read_project(
+            &main,
+            |key| std::env::var(key).ok(),
+            false,
+        )
+        .ok()?;
+        if config.sync_interval_sec == 0 {
+            return None;
+        }
+        spawn_sync_child(&main)
+            .err()
+            .map(|cause| format!("store-sync-child: {cause}"))
     }
 }
 
@@ -365,6 +386,9 @@ impl<'a> Doors<'a> {
             opens_store,
             child,
         };
+        if entered.opens_store && !self.dispatched && !verb_root.creates_store {
+            self.fetch_at_start(&entered);
+        }
         if entered.opens_store && self.dispatched && !verb_root.creates_store {
             self.trigger(&entered, START_TRIGGER, Policy::default());
         }
@@ -390,6 +414,21 @@ impl<'a> Doors<'a> {
                     end: true,
                     ..Policy::default()
                 },
+            );
+        }
+    }
+
+    /// The fetch of a machine that starts work; it never fails the invocation.
+    fn fetch_at_start(&self, entered: &Entered) {
+        if !self.lifecycle.platform_supported() {
+            return;
+        }
+        if let Some(error) = self.lifecycle.started(&entered.root.root) {
+            self.fault(
+                Some(&entered.root.fgos_dir),
+                entered.sub.as_deref(),
+                START_TRIGGER,
+                &error,
             );
         }
     }

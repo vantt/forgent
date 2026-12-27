@@ -5,8 +5,7 @@
 //! the cases share the fake's call log, so they run one at a time. Each driver takes its Git program
 //! and floor verdict per driver, not from the process.
 #![cfg(target_os = "linux")]
-#[path = "support/families.rs"]
-mod families;
+use crate::families;
 use fgos_git::*;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use std::{

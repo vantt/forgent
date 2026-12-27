@@ -19,7 +19,9 @@ fgos-identity = { path = "../../packages/identity/rust" }
 fgos-choice = { path = "../../packages/choice/rust" }
 fgos-choice-clef = { path = "../../packages/choice/clef" }
 fgos-choice-event-log = { path = "../../packages/choice/event-log" }
-fgos-store = { path = "../../packages/store/rust/store" }
+# The store: this program opens it and converts to it.
+fgos-store-core = { path = "../../packages/store/rust/core" }
+fgos-store-open = { path = "../../packages/store/rust/open" }
 fgos-canonical-json = { path = "../../packages/canonical-json/rust" }
 fgos-git = { path = "../../packages/git/rust" }
 fgos-checkout = { path = "../../packages/execution/checkout" }
@@ -165,6 +167,9 @@ name = "allocator_two_machines"
 # Each starts bus processes by re-executing itself with a bare `--exact` name.
 [[test]]
 name = "message_bus"
+
+[[test]]
+name = "store_link"
 
 [[test]]
 name = "message_bus_notice"

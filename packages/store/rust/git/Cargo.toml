@@ -19,5 +19,5 @@ thiserror.workspace = true
 
 [dev-dependencies]
 fgos-process = { path = "../../../process/rust", features = ["test-support"] }
-# Fixtures from both sides: what the old code wrote is read here, and the reverse.
-fgos-store = { path = "../store" }
+
+

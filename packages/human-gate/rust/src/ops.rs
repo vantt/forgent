@@ -184,7 +184,7 @@ impl Door<'_> {
 
     fn state_of(&self, subject: &Subject) -> Result<Option<SubjectState>, Refusal> {
         Ok(self
-            .states(&self.events()?)?
+            .states(&self.log.read_subject(subject)?)?
             .into_iter()
             .find(|s| s.kind == subject.kind && s.reference == subject.reference))
     }

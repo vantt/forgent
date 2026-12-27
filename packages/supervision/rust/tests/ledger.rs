@@ -505,112 +505,58 @@ fn the_recorded_snapshot_and_the_board_examples_follow_their_contracts() {
     assert_examples("board.v1.json");
 }
 
-#[cfg(target_os = "linux")]
-mod previous_release {
-    //! A release that does not register the ledger's types still reads a stream that holds them.
-    use fgos_git::{GitDriver, ResolveRepo};
-    use fgos_store::{
-        append::{append, AppendRequest, EventInput},
-        cursor::Cursor,
-        layout::{Layout, StreamId},
-        read::{read, ReadRequest},
-        registry::{ConsumerContract, Registry},
+/// A machine whose release does not declare the ledger's types still takes in and reads a ledger that holds them.
+#[test]
+fn a_store_without_the_ledger_types_reads_them() {
+    use fgos_store_core::{
+        memory::MemoryClone,
+        ports::ledger::{EventInput, Ledger},
     };
-    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
-    #[test]
-    fn a_store_without_the_ledger_types_reads_them() {
-        let dir = fgos_process::test_support::temp_dir()
-            .join(format!("sup-ledger-{}", std::process::id()));
-        let root = dir.join("clone");
-        fs::create_dir_all(&root).unwrap();
-        for path in [&dir, &root] {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        assert!(Command::new("git")
-            .args(["init", "-q"])
-            .arg(&root)
-            .status()
+    let present = contract("event-streams.v1.json");
+    let mut previous = present.clone();
+    previous.as_object_mut().unwrap().remove("ledgers");
+    previous["types"].as_array_mut().unwrap().retain(|r| {
+        !r["type"]
+            .as_str()
             .unwrap()
-            .success());
-        let driver = GitDriver::new(&dir).unwrap();
-        let ResolveRepo::Repository(repo) = driver.resolve_repo(&root, &root).unwrap() else {
-            panic!("repository required")
-        };
-        let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-        fs::create_dir_all(layout.root.join("locks")).unwrap();
-        for path in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+            .starts_with("supervision.ledger-")
+    });
+    let present = MemoryClone::new(&[&present.to_string()], 1).unwrap();
+    let previous = MemoryClone::new(&[&previous.to_string()], 2).unwrap();
 
-        let mut rows = super::contract("event-streams.v1.json");
-        let new: ConsumerContract = serde_json::from_value(rows.clone()).unwrap();
-        rows["types"].as_array_mut().unwrap().retain(|r| {
-            !r["type"]
-                .as_str()
-                .unwrap()
-                .starts_with("supervision.ledger-")
-        });
-        let mut present = Registry::default();
-        present.register(new).unwrap();
-        let mut previous = Registry::default();
-        previous
-            .register(serde_json::from_value(rows).unwrap())
-            .unwrap();
+    let examples = contract("allocation-ledger.v1.json");
+    let events: Vec<EventInput> = examples["examples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| EventInput {
+            event_type: e["type"].as_str().unwrap().into(),
+            schema_version: 1,
+            payload: e["payload"].clone(),
+            ts: "2026-12-26T10:00:00.000Z".into(),
+        })
+        .collect();
+    assert!(
+        previous.ledger(STREAM).unwrap().append(&events).is_err(),
+        "the previous release does not know these types"
+    );
+    present.ledger(STREAM).unwrap().append(&events).unwrap();
+    previous.exchange(&present).unwrap();
 
-        let stream = StreamId::parse(super::STREAM).unwrap();
-        let examples = super::contract("allocation-ledger.v1.json");
-        let events: Vec<EventInput> = examples["examples"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|e| EventInput {
-                event_type: e["type"].as_str().unwrap().into(),
-                schema_version: 1,
-                payload: e["payload"].clone(),
-                ts: "2026-12-26T10:00:00.000Z".into(),
-            })
-            .collect();
-        let nothing = Default::default();
-        let request = |events| AppendRequest {
-            stream: &stream,
-            events,
-            cursor: &nothing,
-            writer: "ledger-test",
-            machine: "00000000000000aa",
-            held_ranks: &[],
-        };
-        assert!(
-            append(&layout, &previous, request(&events)).is_err(),
-            "the previous release does not know these types"
-        );
-        let written = append(&layout, &present, request(&events)).unwrap();
-        let result = read(
-            &driver,
-            &repo,
-            ReadRequest {
-                machine: "00000000000000aa",
-                layout: &layout,
-                origin: &written.ack.origin,
-                streams: std::slice::from_ref(&stream),
-                cursor: &Cursor::default(),
-                folded: &[],
-                project: true,
-            },
-        )
+    let read = previous
+        .ledger(STREAM)
+        .unwrap()
+        .read(&Default::default())
         .unwrap();
-        let types: Vec<&str> = result
-            .sequence
+    assert_eq!(
+        read.events
             .iter()
             .map(|e| e.event_type.as_str())
-            .collect();
-        assert_eq!(
-            types,
-            events
-                .iter()
-                .map(|e| e.event_type.as_str())
-                .collect::<Vec<_>>()
-        );
-        fs::remove_dir_all(&dir).unwrap();
-    }
+            .collect::<Vec<_>>(),
+        events
+            .iter()
+            .map(|e| e.event_type.as_str())
+            .collect::<Vec<_>>()
+    );
 }

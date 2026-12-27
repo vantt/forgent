@@ -9,12 +9,14 @@
 //! (`packages/questions/contracts/refusals.v1.json`) in the message and takes the exit status of the code's category.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::OnceLock;
 
 use super::portfolio::question_ports::IdentityCaller;
+use super::store_host::kept_rules::{kept_question, QUESTIONS_FOLD};
 pub(crate) use super::supervision::now_ms;
 use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use fgos_host_runtime::{
@@ -25,9 +27,10 @@ use fgos_host_runtime::{
 use fgos_identity::shared::EntryLog;
 use fgos_questions::caller::CallerSource;
 use fgos_questions::record::STREAM;
-use fgos_questions::store::{LogOpener, LoggedEvent, Question, QuestionLog, State};
+use fgos_questions::store::{Fold, LogOpener, LoggedEvent, Question, QuestionLog, State};
 use fgos_questions::usecase::{shown_label, shown_options, Done, Questions, ShownOption, Which};
 use fgos_questions::Refusal;
+use fgos_store_core::state::{FieldValue, Query};
 use serde_json::{json, Value};
 
 pub const READ_OPERATION_ID: &str = "questions.read";
@@ -160,20 +163,53 @@ impl QuestionsRequest {
 // ---------------------------------------------------------------------------------------------
 // The ports
 
-/// The crate's log port over Identity's entry log (the one adapter of a Store stream).
-struct StreamLog(Box<dyn EntryLog>);
+/// The crate's log port over the clone's questions ledger.
+struct StreamLog(super::identity_log::StoreLog);
 
 fn passed(refusal: fgos_identity::Refusal) -> Refusal {
     Refusal::new(refusal.reason, refusal.detail)
 }
 
+impl StreamLog {
+    /// The kept questions in `state`, or all of them, in the order they were asked; `None` when a newer rule wrote
+    /// the kept state.
+    fn kept(
+        &self,
+        states: &[Option<fgos_questions::store::State>],
+    ) -> Result<Option<Fold>, Refusal> {
+        let mut found = BTreeMap::new();
+        for state in states {
+            let wanted = match state {
+                Some(state) => {
+                    let name = serde_json::to_value(state)
+                        .map_err(|e| Refusal::new("corrupt-log", e.to_string()))?;
+                    vec![(
+                        "state".to_owned(),
+                        FieldValue::Text(name.as_str().unwrap_or_default().to_owned()),
+                    )]
+                }
+                None => Vec::new(),
+            };
+            let query = Query {
+                wanted,
+                ..Query::default()
+            };
+            let Some(kept) = self.0.kept(QUESTIONS_FOLD, &query).map_err(passed)? else {
+                return Ok(None);
+            };
+            found.extend(kept.rows.iter().filter_map(|row| kept_question(&row.value)));
+        }
+        Ok(Some(Fold::from_questions(found.into_values())))
+    }
+}
+
 impl QuestionLog for StreamLog {
     fn append(&self, event_type: &str, payload: Value) -> Result<(), Refusal> {
-        self.0.append(event_type, payload).map_err(passed)
+        EntryLog::append(&self.0, event_type, payload).map_err(passed)
     }
 
     fn read(&self) -> Result<Vec<LoggedEvent>, Refusal> {
-        let (events, _) = self.0.read().map_err(passed)?;
+        let (events, _) = EntryLog::read(&self.0).map_err(passed)?;
         Ok(events
             .into_iter()
             .map(|event| LoggedEvent {
@@ -183,8 +219,23 @@ impl QuestionLog for StreamLog {
             .collect())
     }
 
+    fn folded(&self) -> Result<Fold, Refusal> {
+        match self.kept(&[None])? {
+            Some(fold) => Ok(fold),
+            None => Ok(fgos_questions::store::fold(&self.read()?)),
+        }
+    }
+
+    fn folded_in(&self, states: &[fgos_questions::store::State]) -> Result<Fold, Refusal> {
+        let states: Vec<_> = states.iter().copied().map(Some).collect();
+        match self.kept(&states)? {
+            Some(fold) => Ok(fold),
+            None => self.folded(),
+        }
+    }
+
     fn platform_supported(&self) -> bool {
-        fgos_store::lifecycle::platform_supported()
+        fgos_store_open::platform_supported()
     }
 }
 
@@ -209,33 +260,19 @@ impl HostLogOpener {
 impl LogOpener for HostLogOpener {
     fn open(&self, dir: &Path) -> Result<Option<Box<dyn QuestionLog>>, Refusal> {
         let log = super::identity_log::StoreLogDoor
-            .open_stream(dir, &self.writer, STREAM)
+            .open_store(dir, &self.writer, STREAM)
             .map_err(passed)?;
         Ok(log.map(|log| Box::new(StreamLog(log)) as Box<dyn QuestionLog>))
     }
 }
 
 #[cfg(unix)]
-/// The receipt hook folds a checkpointed stream read, never the potentially stale question view.
-/// Its rebuildable checkpoint lives in machine state so reads leave project state untouched.
-pub(super) fn receipt_fold(dir: &Path) -> Option<(fgos_questions::store::Fold, bool)> {
+/// The receipt hook folds the questions ledger itself, never the potentially stale question view.
+pub(super) fn receipt_fold(dir: &Path) -> Option<fgos_questions::store::Fold> {
     let log = super::identity_log::StoreLogDoor
         .open_store(dir, "questions-reader", STREAM)
         .ok()??;
-    // The verbs refuse only deferred or missing history; a skipped mirror is read as they read it.
-    let (result, _) = log.read_stream().ok()?;
-    // Whether this read certified and saved a new checkpoint: the hook names it when the read was slow.
-    let checkpoint_written = result.checkpoint.written;
-    let events: Vec<_> = result
-        .sequence
-        .into_iter()
-        .filter(|event| event.stream == STREAM)
-        .map(|event| LoggedEvent {
-            event_type: event.event_type,
-            payload: event.payload,
-        })
-        .collect();
-    Some((fgos_questions::store::fold(&events), checkpoint_written))
+    StreamLog(log).folded().ok()
 }
 
 // ---------------------------------------------------------------------------------------------

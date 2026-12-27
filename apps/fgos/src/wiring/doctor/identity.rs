@@ -624,7 +624,7 @@ mod tests {
         use fgos_identity::current::MachineInfo;
         use fgos_identity::directory::Listed;
         use fgos_identity::refusal::Liveness;
-        use fgos_store::layout::Layout;
+        use fgos_store_open::Layout;
         use std::os::unix::fs::PermissionsExt;
         let git = |args: &[&str]| {
             let out = std::process::Command::new("git")
@@ -655,7 +655,7 @@ mod tests {
             ResolveRepo::Repository(repo) => repo,
             _ => panic!("a clone is a repository"),
         };
-        let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+        let layout = Layout::new(repo.common_dir()).unwrap();
         fs::create_dir_all(layout.root.join("locks")).unwrap();
         for dir in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
             fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();

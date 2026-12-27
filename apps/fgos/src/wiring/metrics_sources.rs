@@ -3,22 +3,50 @@
 use fgos_observe::record::types::Record;
 use fgos_observe::sources::claude_transcripts::ClaudeTranscriptsSource;
 use fgos_observe::{ObservationSource, RecordSource, SourceError, Window};
+use fgos_store_core::ports::ledger::Ledger;
+use fgos_store_open::{open_failure, CloneLedger};
 use fgos_supervision::discussion_source::{
     DiscussionHistory, DiscussionSource, GitDiscussionHistory, HistoryCommit,
     DISCUSSION_STATUS_KIND,
 };
-use fgos_work_state::WorkSource;
+use fgos_work_state::{History, WorkSource};
 use std::path::Path;
 
 pub fn build_metrics_sources() -> Vec<Box<dyn ObservationSource>> {
     vec![
         Box::new(ClaudeTranscriptsSource::new()),
-        Box::new(WorkSource::new()),
+        Box::new(WorkSource::new(work_history)),
     ]
 }
 
 pub fn build_work_observation_source() -> Box<dyn fgos_observe::contract::WorkObservationSource> {
-    Box::new(WorkSource::new())
+    Box::new(WorkSource::new(work_history))
+}
+
+/// The Work events of the project at `root`: its sealed history and its `project` ledger.
+fn work_history(root: &Path) -> Result<History, String> {
+    work_history_in(root, None)
+}
+
+/// [`work_history`] on a machine whose state is at `state_root`; `None` is this machine's.
+fn work_history_in(root: &Path, state_root: Option<&Path>) -> Result<History, String> {
+    let ledger = CloneLedger::open(
+        root,
+        state_root,
+        super::store_host::setup,
+        "project",
+        "metrics",
+    )
+    .map_err(|e| open_failure(e).to_string())?
+    .ok_or_else(|| "store-no-repository".to_owned())?;
+    let legacy = fgos_store_open::legacy_events(root, state_root).map_err(|e| e.to_string())?;
+    let current = ledger
+        .read(&Default::default())
+        .map_err(|e| e.to_string())?;
+    Ok(History {
+        legacy: legacy.into_iter().map(|e| e.event).collect(),
+        current,
+    })
 }
 
 pub fn build_unit_summary_scanner() -> fgos_observe::UnitSummaryScanner {
@@ -831,5 +859,57 @@ pub mod question_source {
             assert_eq!(bare["fgos.question.asker.pane"], "");
             assert_eq!(bare["fgos.question.asker.session"], "m-1/s4");
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod work_history_tests {
+    use super::*;
+    use fgos_store_core::ports::ledger::EventInput;
+
+    #[test]
+    fn work_events_written_to_the_real_store_are_read_back_as_history() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-work-history-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (root, state) = (base.join("repo"), base.join("state"));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+        for args in [
+            &["init", "-q"][..],
+            &["config", "fgos.machineid", "m-history"],
+        ] {
+            assert!(std::process::Command::new("git")
+                .args(args)
+                .current_dir(&root)
+                .status()
+                .unwrap()
+                .success());
+        }
+        let mut ledger = CloneLedger::open(
+            &root,
+            Some(&state),
+            crate::wiring::store_host::setup,
+            "project",
+            "test",
+        )
+        .map_err(open_failure)
+        .unwrap()
+        .unwrap();
+        ledger
+            .append(&[EventInput {
+                event_type: "work.add".into(),
+                schema_version: 1,
+                payload: serde_json::json!({"id": "native-one", "kind": "task"}),
+                ts: "2026-10-20T00:00:00.000Z".into(),
+            }])
+            .unwrap();
+        let history = work_history_in(&root, Some(&state)).unwrap();
+        assert!(history.legacy.is_empty());
+        assert_eq!(history.current.events.len(), 1);
+        assert_eq!(history.current.events[0].payload["id"], "native-one");
+        let _ = std::fs::remove_dir_all(base);
     }
 }

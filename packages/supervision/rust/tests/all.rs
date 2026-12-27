@@ -31,11 +31,17 @@ mod fast_lane;
 #[path = "keeper.rs"]
 mod keeper;
 
+#[path = "keeper_history.rs"]
+mod keeper_history;
+
 #[path = "ledger.rs"]
 mod ledger;
 
 #[path = "machine_level.rs"]
 mod machine_level;
+
+#[path = "support/memory_clone.rs"]
+mod memory_clone;
 
 #[path = "moot.rs"]
 mod moot;

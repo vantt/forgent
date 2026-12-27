@@ -35,7 +35,8 @@ use fgos_supervision::queue::{
 };
 use fgos_supervision::steps::Steps;
 use fgos_supervision::{
-    keep, keeper, moot, park, sources, standing_order_source, supervisor, wake, watcher,
+    keep, keeper, keeper_history, moot, park, sources, standing_order_source, supervisor, wake,
+    watcher,
 };
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -3677,22 +3678,36 @@ fn keep_silent_sessions(rows: Vec<watcher::Row>, now: i64, silent_sec: i64) -> V
         .collect()
 }
 
+/// The queue of the project at `root`, or `None` when it has no repository to hold one.
+pub(super) fn queue_of(root: &Path) -> Result<Option<Queue>, fgos_store_core::error::Error> {
+    let writer = writer();
+    let Some(ledger) =
+        super::store_host::split_ledger(root, fgos_supervision::kept::LEDGER, &writer)?
+    else {
+        return Ok(None);
+    };
+    let Some(clone) = super::store_host::clone_at(root).map_err(|e| {
+        fgos_store_core::error::Error::new(fgos_store_core::error::ErrorCode::StoreIo, e)
+    })?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(
+        Queue::new(Box::new(ledger), &clone.machine).with_owners(Box::new(RecordClaimHosts {
+            root: root.to_path_buf(),
+        })),
+    ))
+}
+
 pub(super) fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
-    let clone = fgos_store::clone::open(root)
-        .map_err(|f| refused(f.reason, f.detail))?
+    queue_of(root)
+        .map_err(|e| refused("store-open-failed", e.to_string()))?
         .ok_or_else(|| {
             refused(
                 "store-no-repository",
                 "there is no repository to hold the queue",
             )
-        })?;
-    Queue::open(&clone.layout, &clone.machine, &writer())
-        .map(|queue| {
-            queue.with_owners(Box::new(RecordClaimHosts {
-                root: root.to_path_buf(),
-            }))
         })
-        .map_err(queue_refusal)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -4134,16 +4149,9 @@ pub fn watcher_enabled(root: &Path) -> bool {
 
 /// How many events the watcher raised are still unhandled; `None` when the project has no repository to hold a queue.
 pub fn unhandled_count(root: &Path) -> Result<Option<usize>, String> {
-    let Some(clone) = fgos_store::clone::open(root).map_err(|f| f.detail)? else {
+    let Some(queue) = queue_of(root).map_err(|e| e.to_string())? else {
         return Ok(None);
     };
-    let queue = Queue::open(&clone.layout, &clone.machine, &writer())
-        .map(|queue| {
-            queue.with_owners(Box::new(RecordClaimHosts {
-                root: root.to_path_buf(),
-            }))
-        })
-        .map_err(|e| e.to_string())?;
     let open = queue.unhandled().map_err(|e| e.to_string())?;
     Ok(Some(for_supervisor(open).len()))
 }
@@ -4447,67 +4455,20 @@ fn with_wake_ports<T>(
 struct KeeperHistory {
     root: PathBuf,
 }
-struct KeeperHistorySnapshot {
-    decisions: Vec<keeper::Decision>,
-    /// The newest decision on each item and step, with the instant its event was recorded.
-    latest: BTreeMap<keeper::Key, (keeper::Decision, String)>,
-    cover: BTreeMap<String, u64>,
-    starts: BTreeMap<keeper::Key, u64>,
-    latest_event: Option<String>,
-}
 impl KeeperHistory {
-    fn snapshot(&self) -> Result<KeeperHistorySnapshot, String> {
-        use fgos_store::layout::StreamId;
-        let clone = fgos_store::clone::open(&self.root)
-            .map_err(|e| e.detail)?
-            .ok_or("store-no-repository")?;
-        let stream = StreamId::parse("project").map_err(|e| e.to_string())?;
-        let result = clone.read_stream(&stream)?;
-        if !result.skipped_mirrors.is_empty()
-            || !result.deferred.is_empty()
-            || !result.missing.is_empty()
-        {
+    fn ledger(&self) -> Result<fgos_store_core::split::Split, String> {
+        super::store_host::split_ledger(&self.root, fgos_supervision::kept::LEDGER, &writer())
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "store-no-repository".to_owned())
+    }
+
+    fn snapshot(&self) -> Result<keeper_history::Snapshot, String> {
+        let snapshot = keeper_history::snapshot(&mut self.ledger()?)?;
+        // The keeper starts things on what it reads, so it waits for the events that are missing.
+        if snapshot.incomplete {
             return Err("keeper-history-incomplete".into());
         }
-        let mut decisions = vec![];
-        let mut latest = BTreeMap::new();
-        let mut starts = BTreeMap::new();
-        for event in result
-            .sequence
-            .iter()
-            .filter(|e| e.event_type.starts_with("supervision.keeper-"))
-        {
-            let decision: keeper::Decision =
-                serde_json::from_value(event.payload.clone()).map_err(|e| e.to_string())?;
-            if decision.action == keeper::Action::Start {
-                let at = fgos_identity::text::iso_utc_secs(&event.ts)
-                    .ok_or("keeper-start-time-invalid")?;
-                starts
-                    .entry((decision.item.clone(), decision.step.clone()))
-                    .and_modify(|last: &mut u64| *last = (*last).max(at))
-                    .or_insert(at);
-            }
-            let decision = keeper::Decision {
-                reason: keeper::base_reason(&decision.reason).to_owned(),
-                ..decision
-            };
-            latest.insert(
-                (decision.item.clone(), decision.step.clone()),
-                (decision.clone(), event.ts.clone()),
-            );
-            decisions.push(decision);
-        }
-        Ok(KeeperHistorySnapshot {
-            decisions,
-            latest,
-            starts,
-            latest_event: result
-                .sequence
-                .iter()
-                .max_by_key(|e| fgos_host_runtime::civil_time::parse_rfc3339_millis(&e.ts))
-                .map(|e| e.ts.clone()),
-            cover: result.cursor.cover.into_iter().collect(),
-        })
+        Ok(snapshot)
     }
 }
 impl keeper::History for KeeperHistory {
@@ -4515,26 +4476,7 @@ impl keeper::History for KeeperHistory {
         self.snapshot().map(|s| s.decisions)
     }
     fn record(&self, decision: &keeper::Decision) -> Result<(), String> {
-        use fgos_store::clone::AppendFault;
-        use fgos_store::{append::EventInput, layout::StreamId};
-        let clone = fgos_store::clone::open(&self.root)
-            .map_err(|e| e.detail)?
-            .ok_or("store-no-repository")?;
-        let stream = StreamId::parse("project").map_err(|e| e.to_string())?;
-        clone
-            .append_after_read(&stream, &writer(), 8, || {
-                let event = EventInput {
-                    event_type: decision.event_type().into(),
-                    schema_version: 1,
-                    payload: serde_json::to_value(decision).map_err(|e| e.to_string())?,
-                    ts: iso_of(now_secs()),
-                };
-                Ok((self.snapshot()?.cover, event, ()))
-            })
-            .map_err(|fault| match fault {
-                AppendFault::Stale => "keeper-history-stale".to_owned(),
-                AppendFault::Refused(why) => why,
-            })
+        keeper_history::record(&mut self.ledger()?, decision, &iso_of(now_secs()))
     }
 }
 
@@ -5716,7 +5658,7 @@ impl KeeperSnapshot<'_> {
     fn collect(
         &self,
         report: bool,
-    ) -> Result<(sources::Collected, Vec<String>, KeeperHistorySnapshot), String> {
+    ) -> Result<(sources::Collected, Vec<String>, keeper_history::Snapshot), String> {
         let past = self.history.snapshot()?;
         let players = KeeperPlayers {
             root: self.root.clone(),
@@ -6341,8 +6283,6 @@ pub(super) fn run_tick(
     arrived: &[String],
     lock: &dyn watcher::TickLock,
 ) -> Result<watcher::TickReport, CategorisedRefusal> {
-    // The sealed history of one tip is immutable, so each is walked once however many steps read the store.
-    let _walks = fgos_store::walk::WalkMemo::begin();
     let queue = open_queue(root)?;
     let fetch = FetchTrunk {
         root: root.to_path_buf(),
@@ -6515,7 +6455,6 @@ fn run_keep(
     payload_root: PayloadRoot,
     events_only: bool,
 ) -> Result<keep::Report, CategorisedRefusal> {
-    let _walks = fgos_store::walk::WalkMemo::begin();
     let queue = open_queue(root)?;
     let lock = RepoLock {
         root: root.to_path_buf(),
@@ -9155,7 +9094,13 @@ pub fn answer(
                 ));
             }
             let items: Vec<Value> = events.iter().map(|e| e.to_json()).collect();
-            Ok(done(json!({"events": items, "more": more}), text))
+            let mut answer = json!({"events": items, "more": more});
+            // Another copy that is missing or rewound is said, never a refusal: the queue answers what it holds.
+            if let Some(warning) = queue.warning().map_err(queue_refusal)? {
+                text.push_str(&format!("\nwarning: {warning}"));
+                answer["warnings"] = json!([warning]);
+            }
+            Ok(done(answer, text))
         }
         Verb::Handled { ids } => {
             let queue = open_queue(root)?;

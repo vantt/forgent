@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Message {
-    /// What the sender has on disk: the numbers, and the hash at each highest number.
+    /// What the sender has on disk: the numbers, and the digest of each run of numbers.
     Numbers {
         held: Positions,
         hashes: BTreeMap<String, String>,

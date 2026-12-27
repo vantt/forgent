@@ -168,7 +168,6 @@
   stack: T3-event
   orchestration-ring: none
   paths:
-    - packages/store/rust/store/
     - packages/store/
     - docs/platform/store/
   exceptions: []

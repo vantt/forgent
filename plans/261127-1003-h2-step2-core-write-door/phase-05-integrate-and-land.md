@@ -1,7 +1,7 @@
 ---
 phase: 5
 title: "Integrate, land, retire the draft plan"
-status: ready
+status: done
 dependencies: [1, 2, 3, 4, 7]
 ---
 

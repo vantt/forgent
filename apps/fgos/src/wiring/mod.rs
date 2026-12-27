@@ -104,6 +104,8 @@ pub mod session_rotation_hook;
 pub mod session_rotation_hook;
 pub mod session_write_publish;
 pub mod start_context;
+pub mod store_host;
+pub mod store_triggers;
 pub mod strategic_themes;
 pub mod supervision;
 pub mod terminal_route;

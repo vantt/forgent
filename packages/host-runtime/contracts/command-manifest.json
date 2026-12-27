@@ -4300,8 +4300,8 @@
     },
     {
       "name": "events",
-      "invoke": "fgos events <sync|status|seal|export>",
-      "description": "Synchronize, inspect or export the repository Store. `sync` writes (it pushes event refs to the remote); `status` and `export` only read.",
+      "invoke": "fgos events <sync|status|seal|export|revert-conversion>",
+      "description": "Synchronize, inspect or export the repository Store. `sync` writes (it pushes event refs to the remote); `status` and `export` only read; `revert-conversion` writes (it pushes to the remote and takes a converted store back to files).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4312,7 +4312,8 @@
               "sync",
               "status",
               "seal",
-              "export"
+              "export",
+              "revert-conversion"
             ]
           }
         },
@@ -4418,6 +4419,24 @@
             "required": [
               "out"
             ]
+          },
+          "effect": "write"
+        },
+        "revert-conversion": {
+          "description": "Take the store of this clone from the database back to the form an older release reads. Needs origin; only the activated release runs it.",
+          "examples": [
+            "fgos events revert-conversion",
+            "fgos events revert-conversion --release-hold"
+          ],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "release-hold": {
+                "type": "boolean",
+                "description": "Only remove the marker the way back left, so that the clone may be converted again."
+              }
+            },
+            "required": []
           },
           "effect": "write"
         }

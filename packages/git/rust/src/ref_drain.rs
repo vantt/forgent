@@ -8,7 +8,7 @@ use crate::*;
 use fgos_holder_lock::{Acquire, Handle, Mode, Release, Resource, Wait};
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// What one drain did.
 #[derive(Debug, Default, Serialize)]
@@ -200,7 +200,7 @@ fn settle_ref(
     mut outer: Option<&mut Handle>,
     retired_path: &Path,
     inner: &mut Handle,
-    inner_path: &PathBuf,
+    inner_path: &Path,
     drain: &mut RefDrain,
 ) -> Result<()> {
     let identity = Wal::open(repo)?.repository_identity().to_owned();
