@@ -17,6 +17,7 @@ mod host;
 fn setup(state: &Path) -> Setup {
     Setup {
         state_root: Some(state.to_owned()),
+        link: None,
         ..host::setup().unwrap()
     }
 }
@@ -51,6 +52,18 @@ pub fn events(state: &Path, dir: &Path, ledger: &str) -> Vec<Envelope> {
         .read(&Positions::new())
         .unwrap()
         .events
+}
+
+/// The events of `ledger` the consumer `name` has not taken yet, and how many it has.
+pub fn taken(state: &Path, dir: &Path, ledger: &str, name: &str) -> (Vec<Envelope>, usize) {
+    let id = fgos_store_core::ledger::LedgerId::parse(ledger).unwrap();
+    let left = open_for_reading(dir, setup(state))
+        .unwrap()
+        .expect("a repository")
+        .untaken(name, &id)
+        .unwrap();
+    let taken = events(state, dir, ledger).len() - left.len();
+    (left, taken)
 }
 
 /// The writer of this clone's own events.

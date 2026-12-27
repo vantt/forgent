@@ -153,6 +153,33 @@ impl StoreLog {
         Ok((!state.behind).then_some(state))
     }
 
+    /// The events of this ledger the consumer `name` has not taken yet, whatever order they arrived in and whether
+    /// or not the history is whole, with whether it ever took one.
+    pub fn untaken(&self, name: &str) -> Result<(Vec<Envelope>, bool), Refusal> {
+        self.ledger
+            .borrow()
+            .untaken(name)
+            .map_err(|e| store_fault(reason_of(&e, "store-read-failed"), e))
+    }
+
+    /// Records that the consumer `name` took `events`, after their effect is on disk.
+    pub fn take(&self, name: &str, events: &[Envelope]) -> Result<(), Refusal> {
+        self.ledger
+            .borrow_mut()
+            .take(name, events)
+            .map_err(|e| store_fault(reason_of(&e, "store-append-failed"), e))
+    }
+
+    /// This store's own origin id; empty while the clone has no store yet.
+    pub fn own_origin(&self) -> Result<String, Refusal> {
+        Ok(self
+            .ledger
+            .borrow()
+            .clone_id()
+            .map_err(|e| store_fault(reason_of(&e, "store-read-failed"), e))?
+            .unwrap_or_default())
+    }
+
     /// The kept row of `fold` under `key`, of a fold that [`Self::kept`] found current.
     pub fn kept_row(&self, fold: &str, key: &str) -> Result<Option<Row>, Refusal> {
         self.ledger
