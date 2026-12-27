@@ -1596,6 +1596,31 @@
         "until",
         "end"
       ],
+      "hold": [
+        "dir",
+        "json",
+        "help",
+        "all",
+        "needs-person",
+        "domain",
+        "workflow",
+        "goal",
+        "item",
+        "machine",
+        "level",
+        "until",
+        "reason",
+        "every-project",
+        "id"
+      ],
+      "release-hold": [
+        "dir",
+        "json",
+        "help",
+        "hold",
+        "all",
+        "every-project"
+      ],
       "done": [
         "dir",
         "json",

@@ -1,0 +1,336 @@
+//! The owner's holds on a real clone: a hold placed after an item was listed stops its start, only a person or the
+//! secretary places one, a start by hand is refused to any other agent, a hold with no end is recalled to the owner,
+//! and the write into another project is that project's own `fgos` given a hold or a release and nothing else. The
+//! discovery worker is a script; no head session is started.
+#![cfg(target_os = "linux")]
+
+#[allow(dead_code)]
+#[path = "support/allocation_ledger.rs"]
+mod allocation_ledger;
+#[path = "../src/wiring/allocator/relay.rs"]
+mod relay;
+#[path = "support/two_machines.rs"]
+mod two_machines;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+use std::process::Output;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use fgos_store_core::ports::ledger::{Decision, EventInput, Ledger as _};
+use serde_json::{json, Value};
+use two_machines::{data, git, repo_root, said, Machine, World};
+
+/// Makes the session named after `persona` on `machine` a live head of it.
+fn head(machine: &Machine, persona: &str) {
+    let pid = std::process::id();
+    let start_time = fgos_process::facts::identity_of(fgos_process::ProcId(pid))
+        .unwrap()
+        .start_time;
+    fgos_identity::directory::register_writer(
+        &machine.state,
+        None,
+        &fgos_identity::WriterKey {
+            source: "FGOS_SESSION_ID",
+            value: persona,
+        },
+        &fgos_identity::HeadRef { pid, start_time },
+        &[format!("head:{persona}-door")],
+        false,
+        None,
+    )
+    .unwrap();
+}
+
+/// What makes a command of `machine` run as the head of `persona`.
+fn session(persona: &str) -> [(&'static str, String); 2] {
+    [
+        ("FGOS_SESSION_ID", persona.to_owned()),
+        ("FGOS_HEAD_PERSONA", persona.to_owned()),
+    ]
+}
+
+/// Runs `args` on `machine` as the head of `persona`.
+fn by(machine: &Machine, persona: &str, args: &[&str]) -> Output {
+    head(machine, persona);
+    machine
+        .command(args)
+        .envs(session(persona))
+        .output()
+        .unwrap()
+}
+
+/// Gives the clone the project id the board counts the person by.
+fn init(machine: &Machine) {
+    data(&machine.run(&["identity", "project", "--init", "--json"]));
+}
+
+/// Has the secretary place a hold, and answers its name.
+fn hold(machine: &Machine, scope: &[&str]) -> String {
+    let mut args = vec!["supervisor", "hold"];
+    args.extend(scope);
+    args.extend(["--reason", "quiet night", "--json"]);
+    let answer = data(&by(machine, "secretary", &args));
+    answer["hold"].as_str().unwrap().to_owned()
+}
+
+fn holds(machine: &Machine) -> Value {
+    data(&machine.run(&["supervisor", "board", "--json"]))["holds"].clone()
+}
+
+/// The coding route table and its Workflows, committed where the seam reads them.
+fn install_coding_routes(root: &Path) {
+    let shipped = repo_root().join("domains/coding");
+    let domain = root.join("domains/coding");
+    fs::create_dir_all(domain.join("workflows")).unwrap();
+    for file in ["registry.yaml", "compiled.json"] {
+        fs::copy(shipped.join(file), domain.join(file)).unwrap();
+    }
+    for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
+        fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
+    }
+    git(root, &["add", "-f", "domains"]);
+    git(root, &["commit", "-q", "-m", "coding domain"]);
+}
+
+#[test]
+fn a_hold_that_arrives_after_an_item_was_listed_stops_its_start_until_it_is_released() {
+    let world = World::new("hold-listed");
+    let a = &world.a;
+    install_coding_routes(&a.root);
+    a.watch();
+    data(&a.run(&[
+        "backlog",
+        "set",
+        &world.item,
+        "--ceiling",
+        "execute",
+        "--json",
+    ]));
+    let row = || data(&a.run(&["supervisor", "board", "--json"]))["rows"][0].clone();
+    a.keep();
+    assert_eq!(row()["status"], "next", "{}", row());
+
+    let id = hold(a, &["--item", &world.item]);
+    a.run(&["supervisor", "wake", "--json"]);
+    // A discovery's claim is taken before its start is recorded, in the wake itself.
+    assert_eq!(world.claim_ref(&world.item), None, "{}", row());
+    assert_eq!(a.started(), 0, "{}", row());
+    assert_eq!(row()["heldBy"], id.as_str(), "{}", row());
+    let placed = holds(a)[0].clone();
+    assert_eq!(placed["reason"], "quiet night", "{placed}");
+    let by_whom = placed["by"].as_str().unwrap();
+    assert!(by_whom.starts_with("secretary "), "{placed}");
+    assert!(placed["since"].is_string(), "{placed}");
+
+    let release = ["supervisor", "release-hold", &id, "--json"];
+    data(&by(a, "secretary", &release));
+    a.run(&["supervisor", "wake", "--json"]);
+    let until = Instant::now() + Duration::from_secs(120);
+    while a.started() == 0 {
+        assert!(
+            Instant::now() < until,
+            "nothing started after the release: {}",
+            row()
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+#[test]
+fn a_lead_places_no_hold_and_neither_does_a_scope_that_is_missing_or_unknown() {
+    let world = World::new("hold-refused");
+    let a = &world.a;
+    init(a);
+    let tried = |persona: &str, args: &[&str]| {
+        let mut all = vec!["supervisor"];
+        all.extend(args);
+        let out = by(a, persona, &all);
+        assert!(!out.status.success(), "{}", said(&out));
+        said(&out)
+    };
+    let why = tried("lead", &["hold", "--all", "--reason", "x"]);
+    assert!(why.contains("hold-not-allowed"), "{why}");
+    let why = tried("secretary", &["hold", "--reason", "x"]);
+    assert!(why.contains("exactly one scope"), "{why}");
+    for scope in [["--item", "p-zzzzzzzzzz"], ["--workflow", "coding/none"]] {
+        let why = tried("secretary", &["hold", scope[0], scope[1], "--reason", "x"]);
+        assert!(why.contains("hold-name-unknown"), "{why}");
+    }
+    assert_eq!(holds(a), json!([]));
+
+    hold(a, &["--all"]);
+    let why = tried("lead", &["release-hold", "--all"]);
+    assert!(why.contains("hold-not-allowed"), "{why}");
+    assert_eq!(holds(a).as_array().unwrap().len(), 1);
+
+    // The name of a released hold places nothing again, and the answer must not say it did.
+    data(&by(
+        a,
+        "secretary",
+        &["supervisor", "release-hold", "--all", "--json"],
+    ));
+    let name = hold(a, &["--all", "--id", "h-once"]);
+    data(&by(
+        a,
+        "secretary",
+        &["supervisor", "release-hold", &name, "--json"],
+    ));
+    let again = ["hold", "--all", "--id", "h-once", "--reason", "x"];
+    let why = tried("secretary", &again);
+    assert!(why.contains("hold-name-taken"), "{why}");
+}
+
+#[test]
+fn under_a_hold_a_claimed_piece_goes_on_and_a_new_one_starts_only_on_the_owners_word() {
+    let world = World::new("hold-hand");
+    let a = &world.a;
+    let claim = |dir: &str| {
+        let holder = "head:shaper-door";
+        let args = [
+            "internal",
+            "claim-head",
+            "--discussion",
+            dir,
+            "--head",
+            holder,
+            "--json",
+        ];
+        let out = by(a, "shaper", &args);
+        serde_json::from_slice::<Value>(&out.stdout).unwrap_or_else(|_| panic!("{}", said(&out)))
+    };
+    let (first, second) = ("ds-aaaaaaaaaa-door", "ds-bbbbbbbbbb-wall");
+    assert_eq!(claim(first)["claim"], "claimed");
+    let id = hold(a, &["--all"]);
+
+    // A restart of the head that holds it.
+    assert_eq!(claim(first)["claim"], "ours");
+    let refused = claim(second);
+    assert_eq!(refused["code"], format!("held-by-hold:{id}"), "{refused}");
+
+    let address = format!("discussion:{second}");
+    let args = [
+        "backlog",
+        "claim",
+        &address,
+        "--holder",
+        "head:shaper-wall",
+        "--json",
+    ];
+    let answer = data(&by(a, "secretary", &args));
+    let told = answer["hold"].as_str().unwrap_or_default();
+    assert!(told.contains(&format!("release-hold {id}")), "{answer}");
+}
+
+#[test]
+fn a_hold_with_no_end_reaches_the_owner_as_a_notice_with_its_release_command() {
+    let world = World::new("hold-recall");
+    let a = &world.a;
+    // A hold placed two days ago, as the ledger of this clone holds it.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let since = fgos_identity::text::iso_utc(now.as_secs() - 2 * 86_400 - 60, 0);
+    let mut ledger = allocation_ledger::open(&a.root, &a.state);
+    let covers = ledger.read(&Default::default()).unwrap().positions;
+    ledger
+        .append_after(&covers, &mut |_| {
+            Ok(Decision::Write(vec![EventInput {
+                event_type: "supervision.ledger-hold".into(),
+                schema_version: 1,
+                payload: json!({ "step": 1, "hold": "h-old", "scope": { "kind": "all" },
+                    "level": "no-new", "reason": "away", "by": "owner", "since": since }),
+                ts: since.clone(),
+            }]))
+        })
+        .unwrap();
+    drop(ledger);
+
+    let notices = || -> Vec<Value> {
+        let queue = data(&a.run(&["supervisor", "queue", "--json"]));
+        queue["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["ref"] == "work:hold-h-old#allocator-hold")
+            .cloned()
+            .collect()
+    };
+    data(&a.run(&["scheduler", "pulse", "--json"]));
+    a.keep();
+    let told = notices();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["kind"], "owner-notice", "{told:?}");
+    let text = told[0]["reason"].as_str().unwrap();
+    assert!(
+        text.contains("fgos supervisor release-hold h-old"),
+        "{text}"
+    );
+    // The same day again adds nothing.
+    data(&a.run(&["scheduler", "pulse", "--json"]));
+    a.keep();
+    assert_eq!(notices().len(), 1);
+}
+
+#[test]
+fn a_secretarys_relayed_call_writes_a_hold_or_its_release_in_another_project() {
+    let world = World::new("hold-relay");
+    let (a, b) = (&world.a, &world.b);
+    init(a);
+    init(b);
+    let base = a.home.parent().unwrap();
+    // Project B runs its own activated `fgos`, listed for `fgosd` under a scratch home.
+    let releases = base.join("releases");
+    let digest = format!("sha256:{}", "b".repeat(64));
+    let release = releases.join(&digest);
+    fs::create_dir_all(release.join("bin")).unwrap();
+    let script = format!("#!/bin/sh\nexec '{}' \"$@\"\n", env!("CARGO_BIN_EXE_fgos"));
+    fgos_process::test_support::install_script(&release.join("bin/fgos"), script.as_bytes());
+    fs::write(release.join("manifest.json"), "{}").unwrap();
+    fs::create_dir_all(b.root.join(".fgos/installation")).unwrap();
+    fs::write(
+        b.root.join(".fgos/installation/activation.json"),
+        json!({ "status": "ready", "artifactDigest": digest }).to_string(),
+    )
+    .unwrap();
+    let listed = base.join("scratch-home");
+    let projects = listed.join(".local/state/fgos/fgosd/projects");
+    fs::create_dir_all(&projects).unwrap();
+    // The relayed call carries the caller's session; here it is laid into the project's listed variables.
+    let relayed = |persona: &str| {
+        head(b, persona);
+        let variables: BTreeMap<String, String> = b
+            .command(&[])
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_str()?.to_owned(), v?.to_str()?.to_owned())))
+            .chain(session(persona).map(|(k, v)| (k.to_owned(), v)))
+            .collect();
+        fs::write(
+            projects.join("b.json"),
+            json!({ "v": 1, "directory": b.root, "env": variables }).to_string(),
+        )
+        .unwrap();
+    };
+    let send = |sent: relay::Sent, flags: &[&str]| {
+        let flags: Vec<String> = flags.iter().map(|f| (*f).to_owned()).collect();
+        let timeout = relay::WRITE_TIMEOUT;
+        relay::write_elsewhere(&listed, &releases, &a.root, sent, &flags, timeout)
+    };
+    let placing = ["--all", "--reason", "everywhere", "--id", "h-both"];
+
+    relayed("lead");
+    let written = send(relay::Sent::Hold, &placing);
+    let why = written[0].why.as_deref().unwrap_or_default();
+    assert!(why.contains("hold-not-allowed"), "{written:?}");
+    assert_eq!(holds(b), json!([]));
+
+    relayed("secretary");
+    let written = send(relay::Sent::Hold, &placing);
+    assert_eq!(written.len(), 1, "{written:?}");
+    assert_eq!(written[0].why, None, "{written:?}");
+    assert_eq!(holds(b)[0]["hold"], "h-both");
+    assert_eq!(holds(a), json!([]), "the sender's own is not this write");
+
+    let written = send(relay::Sent::Release, &["h-both"]);
+    assert_eq!(written[0].why, None, "{written:?}");
+    assert_eq!(holds(b), json!([]));
+}

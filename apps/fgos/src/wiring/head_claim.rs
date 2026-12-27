@@ -35,6 +35,14 @@ fn origin_refs(main: &Path, machine: &str) -> Result<GitClaims<'static>, String>
     GitClaims::open(main, &state, machine, &writer).map_err(|r| refusal_text(&r))
 }
 
+/// Whether origin holds a claim of `address`. An origin that cannot be read holds none that is known.
+pub(super) fn claimed_at_origin(root: &Path, address: &str) -> bool {
+    use fgos_work_item::ClaimRef;
+    machine_id()
+        .and_then(|me| origin_refs(&main_of(root), &me))
+        .is_ok_and(|refs| matches!(refs.read_holder(address), Ok(Some(_))))
+}
+
 /// Claims the row of `item` for its discovery. A claim this machine already holds for that discovery is adopted, also
 /// one origin holds and the record does not. `Err` is the door's refusal, `held-other-machine:<host>` among them.
 pub(super) fn claim_discovery(root: &Path, item: &str) -> Result<(), String> {

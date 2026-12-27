@@ -39,6 +39,8 @@
         { "prefix": "land --catch-up", "decision": "deny" },
         { "prefix": "supervisor fast-lane", "decision": "deny" },
         { "prefix": "supervisor wait", "decision": "allow" },
+        { "prefix": "supervisor hold", "decision": "deny" },
+        { "prefix": "supervisor release-hold", "decision": "deny" },
         { "prefix": "backlog add", "decision": "allow" },
         { "prefix": "backlog set", "decision": "allow" },
         { "prefix": "backlog link", "decision": "allow" },
@@ -170,7 +172,9 @@
         { "prefix": "choose", "decision": "allow" },
         { "prefix": "choose settle", "decision": "allow" },
         { "prefix": "land --catch-up", "decision": "deny" },
-        { "prefix": "supervisor done", "decision": "deny", "policy": "node" }
+        { "prefix": "supervisor done", "decision": "deny", "policy": "node" },
+        { "prefix": "supervisor hold", "decision": "allow" },
+        { "prefix": "supervisor release-hold", "decision": "allow" }
       ]
     }
   }

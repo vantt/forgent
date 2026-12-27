@@ -761,6 +761,20 @@ fn the_supervisor_and_the_secretary_send_a_row_to_the_fast_lane_and_no_other_hea
     }
 }
 
+// No other test proves who may place or release a hold: both verbs are new.
+#[test]
+fn the_secretary_alone_among_heads_places_and_releases_the_owners_holds() {
+    for verb in [
+        "supervisor hold --all --reason x",
+        "supervisor release-hold --all",
+    ] {
+        assert_eq!(decision("secretary", verb), Decision::Allow, "{verb}");
+        for persona in ["head", "lead", "planner", "shaper", "supervisor"] {
+            assert_eq!(decision(persona, verb), Decision::Deny, "{persona} {verb}");
+        }
+    }
+}
+
 // No other test proves the coach grant: the persona is new (plan 261122-2110-coach-agent-and-observe-views,
 // criterion 2). It settles frictions, lands only its report by paths, reads like any head, and opens and links a backlog
 // row through the base head's rows (owner decision in chat 2026-12-22, row p-z2gabtgqub) but never changes, imports

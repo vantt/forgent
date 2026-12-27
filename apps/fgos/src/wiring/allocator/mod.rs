@@ -5,11 +5,13 @@
 pub mod board;
 pub mod conditions;
 pub mod entries;
+pub mod holds;
 pub mod items;
 pub mod ledger;
 pub mod pause;
 pub mod person;
 pub mod phases;
+pub mod relay;
 pub mod rooms;
 pub mod run;
 pub mod words;

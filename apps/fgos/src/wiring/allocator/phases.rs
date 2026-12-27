@@ -75,6 +75,28 @@ fn address(facts: &ItemFacts, item: &str) -> String {
     }
 }
 
+/// The row of one phase of the domain `domain`, read off its routes; a domain or workflow that declares none gives
+/// a row that needs no person.
+pub(super) fn row_of(
+    main: &std::path::Path,
+    domain: &str,
+    key: PhaseKey,
+) -> Result<Phase, PortError> {
+    let seam = Seam {
+        fed: &[],
+        entries: &[],
+        routes_of: &|_| Ok(None),
+        step_of_role: |role| role,
+        rounds: &|_, _| Ok(0),
+    };
+    let row = match super::super::supervision::domain_routes(main, domain) {
+        Ok((routes, catalog)) => seam.entry_row(&key, &Routes { routes, catalog })?,
+        Err(e) if e == format!("{domain}-registry-missing") => None,
+        Err(e) => return Err(port_error(e)),
+    };
+    Ok(row.unwrap_or_else(|| unrouted_plan(key, false)))
+}
+
 /// The record key and artifact kind an address stands for.
 pub(super) fn record_of(key: &PhaseKey) -> (&str, &'static str) {
     match key.artifact.split_once(':') {

@@ -8,15 +8,14 @@ use std::path::{Path, PathBuf};
 use fgos_supervision::allocator::pause::{next, Head, Step};
 use fgos_supervision::allocator::ports::{Conditions, Ledger, PortError};
 use fgos_supervision::ledger::{
-    Action, Body, Condition, Entry, Filters, Report, Reported, State, Status, Wait, WaitClosed,
-    WaitOpened, Waiting,
+    Action, Body, Condition, Entry, Filters, Hold, HoldLevel, Report, Reported, State, Status,
+    Wait, WaitClosed, WaitOpened, Waiting,
 };
 use fgos_work_item::model::view::same_artifact;
 
 use super::super::{backlog_host, supervision};
-use super::entries;
 use super::ledger::AllocationLedger;
-use super::Adapters;
+use super::{entries, holds, words, Adapters};
 
 fn failed(port: &'static str, detail: impl ToString) -> PortError {
     PortError {
@@ -31,6 +30,7 @@ pub struct Open {
     pub ledger: AllocationLedger,
     pub entries: Vec<Entry>,
     pub waits: Vec<Wait>,
+    pub holds: Vec<Hold>,
     holders: BTreeMap<String, String>,
 }
 
@@ -71,6 +71,7 @@ impl Open {
             ledger,
             entries: read.entries,
             waits: read.waits,
+            holds: read.holds,
             holders: roles,
         }))
     }
@@ -146,7 +147,12 @@ pub trait Hands {
     fn wake(&self, halted: &Halted, role: &str) -> Result<bool, String>;
 }
 
-fn report(ledger: &AllocationLedger, entry: &Entry, status: Reported) -> Result<(), PortError> {
+fn report(
+    ledger: &AllocationLedger,
+    entry: &Entry,
+    status: Reported,
+    waiting: Waiting,
+) -> Result<(), PortError> {
     ledger
         .append(&mut |state: &State| {
             vec![Body::Report(Report {
@@ -156,7 +162,7 @@ fn report(ledger: &AllocationLedger, entry: &Entry, status: Reported) -> Result<
                 machine: entry.machine.clone(),
                 status,
                 reason: None,
-                waiting: (status == Reported::Paused).then_some(Waiting::Item),
+                waiting: (status == Reported::Paused).then_some(waiting),
                 run: entry.run.clone(),
                 claim: entry.claim.clone(),
                 adopted: entry.adopted,
@@ -182,6 +188,30 @@ pub fn tend(main: &Path, hands: &dyn Hands, raise: &dyn Fn(&str, &str)) -> Resul
         };
         let id = &halted.entry.entry;
         let phase = &halted.entry.phase;
+        // Why the head is told to stop: the owner's hold that covers it, else an item it waits for.
+        let held = match halted.action {
+            Action::Pause => {
+                holds::covering(main, &open.holds, &halted.entry.phase.artifact, role)?
+                    .filter(|hold| hold.level == HoldLevel::Pause)
+            }
+            _ => None,
+        };
+        let waiting = match &held {
+            Some(hold) if hold.until.is_some() => Waiting::Time,
+            Some(_) => Waiting::Person,
+            None => Waiting::Item,
+        };
+        let stop = match &held {
+            Some(hold) => format!(
+                "allocator: the owner's hold stops {}. {} Reach a safe point, save, and end your turn; you are put to sleep and woken when the hold is released.",
+                phase.item,
+                words::hold(hold)
+            ),
+            None => format!(
+                "allocator: {} gives up its room to an item it waits for. Reach a safe point, save, and end your turn; you are put to sleep and woken when the wait ends.",
+                phase.item
+            ),
+        };
         let steps = next(
             halted.entry.status,
             halted.action,
@@ -190,19 +220,11 @@ pub fn tend(main: &Path, hands: &dyn Hands, raise: &dyn Fn(&str, &str)) -> Resul
         );
         for step in steps {
             let done = match step {
-                Step::AskToStop => hands
-                    .mail(
-                        role,
-                        &format!(
-                            "allocator: {} gives up its room to an item it waits for. Reach a safe point, save, and end your turn; you are put to sleep and woken when the wait ends.",
-                            phase.item
-                        ),
-                    )
-                    .map(|()| mailed.insert(id.clone())),
+                Step::AskToStop => hands.mail(role, &stop).map(|()| mailed.insert(id.clone())),
                 Step::GoOn => hands
                     .mail(
                         role,
-                        &format!("allocator: the wait of {} is over before you stopped. Go on.", phase.item),
+                        &format!("allocator: {} no longer has to stop. Go on.", phase.item),
                     )
                     .map(|()| mailed.remove(id)),
                 Step::Sleep => hands.sleep(&halted, role).map(|()| true),
@@ -211,13 +233,13 @@ pub fn tend(main: &Path, hands: &dyn Hands, raise: &dyn Fn(&str, &str)) -> Resul
                     Ok(false) => break,
                     Err(why) => Err(why),
                 },
-                Step::SayPaused => report(&open.ledger, &halted.entry, Reported::Paused)
+                Step::SayPaused => report(&open.ledger, &halted.entry, Reported::Paused, waiting)
                     .map(|()| {
                         freed = true;
                         true
                     })
                     .map_err(|e| e.detail),
-                Step::SayRunning => report(&open.ledger, &halted.entry, Reported::Running)
+                Step::SayRunning => report(&open.ledger, &halted.entry, Reported::Running, waiting)
                     .map(|()| mailed.remove(id))
                     .map_err(|e| e.detail),
             };

@@ -50,6 +50,11 @@ pub trait StartPorts {
     fn choose_domain(&self, task: &Task) -> Option<String>;
     /// Takes the claim on origin of the discussion or backlog row a planner or shaper head starts on.
     fn claim_head(&self, task: &Task, role: &str) -> Result<(), HeadRefusal>;
+    /// What the owner's hold says of a new head on `task`: nothing, words the start answers with (its caller may pass
+    /// the hold), or the refusal.
+    fn held(&self, _task: &Task, _role: &str) -> Result<Option<String>, HeadRefusal> {
+        Ok(None)
+    }
     /// The claim ref of `plan:<dir>` on origin, `None` when the plan has no claim there.
     fn origin_claim(&self, dir: &str) -> Result<Option<OriginClaim>, String>;
     /// This machine's id and handle.
@@ -767,8 +772,18 @@ pub fn start(root: &Path, args: &StartArgs, ports: &dyn StartPorts) -> Result<Va
     let old =
         placement::read(&lineage).map_err(|e| HeadRefusal::new("start-refused", e.to_string()))?;
     let wake_from = old.filter(|o| o["retiredReason"].as_str() == Some("sleep"));
+    // A start by hand opens a new entry only for a head that carries a piece of work and whose claim does not stand
+    // yet; a wake carries a claimed one on.
+    let mut held = None;
+    if wake_from.is_none() && matches!(persona, "lead" | "planner" | "shaper") {
+        // A task that cannot be read is judged by the placing below, in its own words.
+        if let Ok(Some(task)) = ports.task(persona, name) {
+            held = ports.held(&task, &role)?;
+        }
+    }
     ports.recall(persona, name);
-    let placed = place_head(root, args, None, wake_from.as_ref(), false, ports)?;
+    let mut placed = place_head(root, args, None, wake_from.as_ref(), false, ports)?;
+    placed.warnings.extend(held);
     let mut record = json!({
         "role": role, "gen": placed.gen, "placement": placed.placement, "runDir": placed.run_dir,
         "persona": persona, "startedAt": super::iso(ports.now_ms()),
@@ -947,6 +962,20 @@ impl StartPorts for HostStart<'_> {
             self.root,
             serde_json::json!({"title": title, "description": body}),
         )
+    }
+    fn held(&self, task: &Task, role: &str) -> Result<Option<String>, HeadRefusal> {
+        let kind = match task.kind {
+            "plan" => "plan",
+            _ => "discussion",
+        };
+        // A caller Identity cannot tell is judged as any agent: a hold that covers the task refuses it.
+        let (persona, is_agent) = crate::wiring::portfolio::resolve_caller()
+            .map_or(("agent".to_owned(), true), |c| (c.persona, c.is_agent));
+        let address = format!("{kind}:{}", task.dir);
+        crate::wiring::allocator::holds::by_hand(self.root, &address, role, &persona, is_agent)
+            .map_err(|why| {
+                HeadRefusal::new("held-by-hold", format!("{role} was not started: {why}"))
+            })
     }
     fn claim_head(&self, task: &Task, role: &str) -> Result<(), HeadRefusal> {
         let flag = if task.kind == "backlog" {

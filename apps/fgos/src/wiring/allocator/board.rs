@@ -16,7 +16,7 @@ use fgos_supervision::pull_order;
 use super::super::allocator_seat::OriginSeat;
 use super::super::supervision;
 use super::ledger::AllocationLedger;
-use super::{run, Adapters};
+use super::{run, words, Adapters};
 
 fn failed(port: &'static str, detail: impl ToString) -> PortError {
     PortError {
@@ -186,6 +186,9 @@ pub fn text(board: &Board) -> String {
             let _ = write!(out, " held by {held}");
         }
         out.push('\n');
+    }
+    for hold in &board.holds {
+        let _ = writeln!(out, "{}", words::hold(hold));
     }
     if let Some(more) = &board.more {
         let _ = writeln!(out, "{} rows left out: {more}", board.left_out);

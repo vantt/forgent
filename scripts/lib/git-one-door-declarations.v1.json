@@ -175,6 +175,13 @@
       "class": "configured-binary",
       "reason": "the fgos host another project of this machine activated, named by its activation record, asked for its board; it is never git",
       "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
+      "path": "apps/fgos/src/wiring/allocator/relay.rs",
+      "siteId": "send_by_activated:36df9e13fc4032e1c145f5dd01d7279b9066bc2261eeaca63736c5628603b8de",
+      "class": "configured-binary",
+      "reason": "the fgos host another project of this machine activated, named by its activation record, sent a hold or its release; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
     }
   ]
 }

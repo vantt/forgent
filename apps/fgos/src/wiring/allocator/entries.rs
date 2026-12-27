@@ -7,6 +7,7 @@ use std::path::Path;
 
 use fgos_supervision::allocator::entries::{self, Held};
 use fgos_supervision::allocator::ports::{Ledger, PortError};
+use fgos_supervision::allocator::snapshot::Phase;
 use fgos_supervision::ledger::{FailReason, PhaseKey, WORK_FAILED};
 use fgos_supervision::portfolio::{self, Plan};
 use fgos_supervision::pull_order::{self, Work};
@@ -17,7 +18,7 @@ use fgos_workflow::records::phase_of;
 use super::super::{backlog_host, supervision};
 use super::items::{claim_ref, DEFAULT_DOMAIN};
 use super::ledger::AllocationLedger;
-use super::phases::UNROUTED;
+use super::phases::{self, UNROUTED};
 
 /// The claims of the record on phase addresses, each with its holder.
 pub(super) fn claims(view: &View) -> (Vec<Held>, Vec<String>) {
@@ -82,11 +83,8 @@ fn workflow_of(
 }
 
 impl Named {
-    fn phase(&self, main: &Path, held: &Held, holder: &str) -> PhaseKey {
-        let (kind, name) = held
-            .artifact
-            .split_once(':')
-            .unwrap_or(("", &held.artifact));
+    fn phase(&self, main: &Path, address: &str, holder: &str) -> PhaseKey {
+        let (kind, name) = address.split_once(':').unwrap_or(("", address));
         let row = |id: &str| self.work.view.items.get(id);
         let (item, key, artifact, status, fast) = if kind == "plan" {
             let plan = self.plans.iter().find(|p| p.dir == name);
@@ -151,9 +149,54 @@ impl Named {
         PhaseKey {
             item,
             workflow: workflow_of(main, domain, facts, holder),
-            artifact: held.artifact.clone(),
+            artifact: address.to_owned(),
         }
     }
+
+    /// Every item the claim of `address` stands for: a plan answers each of its rows.
+    fn items_of<'a>(&'a self, address: &str, phase: &'a PhaseKey) -> Vec<&'a str> {
+        let plan = address.strip_prefix("plan:");
+        let items: Vec<&str> = self
+            .plans
+            .iter()
+            .filter(|p| Some(p.dir.as_str()) == plan)
+            .flat_map(|p| pull_order::plan_items(p, &self.work))
+            .map(|item| item.id.as_str())
+            .collect();
+        match items.is_empty() {
+            true => vec![&phase.item],
+            false => items,
+        }
+    }
+}
+
+/// An item as `(id, domain, goal)`.
+pub(super) type Row = (String, String, Option<String>);
+
+/// The phase a claim of `address` by `holder` would stand for, read as an adopted one is, with the items it works
+/// for. A name the record holds no row of is its own item, in the default domain.
+pub(super) fn phase_of_claim(
+    main: &Path,
+    address: &str,
+    holder: &str,
+) -> Result<(Phase, Vec<Row>), PortError> {
+    let (plans, work, _) = supervision::plans_and_work(main).map_err(|detail| PortError {
+        port: "items",
+        detail,
+    })?;
+    let named = Named { plans, work };
+    let key = named.phase(main, address, holder);
+    let row = |id: &str| {
+        let found = named.work.view.items.get(id);
+        let domain = found
+            .map(|i| i.domain.clone())
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| DEFAULT_DOMAIN.to_owned());
+        (id.to_owned(), domain, found.and_then(|i| i.goal.clone()))
+    };
+    let items: Vec<Row> = named.items_of(address, &key).into_iter().map(row).collect();
+    let domain = row(&key.item).1;
+    Ok((phases::row_of(main, &domain, key.clone())?, items))
 }
 
 /// Makes the ledger's open entries agree with the claims of the record, for the machine `machine`. `adopted` marks
@@ -198,7 +241,7 @@ pub fn settle(
                 }
             }
             let at = claims.iter().position(|c| c == held)?;
-            Some(named.get()?.phase(main, held, &holders[at]))
+            Some(named.get()?.phase(main, &held.artifact, &holders[at]))
         })
     })?;
     match unreadable {
