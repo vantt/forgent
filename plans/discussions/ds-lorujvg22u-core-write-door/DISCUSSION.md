@@ -14,7 +14,7 @@ discussion: open
 ## 1. Trạng thái hiện tại
 
 Miền: coding. Vòng 1 (27/12): shaper đã đọc kế hoạch nháp, spec và mã, và chạy thử cửa. Chưa chốt gì. Đang chờ owner kể ý
-thiết kế của mình (Q1). Phát hiện chính: phần tìm theo nghĩa của cửa không chạy được trong phiên bị giới hạn ghi (F2), nên con
+thiết kế của mình (Q1, `q-kfc7wye4u6`). Phát hiện chính: phần tìm theo nghĩa của cửa không chạy được trong phiên bị giới hạn ghi (F2), nên con
 số "11 lượt" không chứng minh cửa ít được dùng (F3). Kế hoạch nháp chưa tính tới điều này.
 
 ## 2. Mục tiêu & đề bài
@@ -33,7 +33,7 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 | F3 | Kho số đo có 11 lượt locate từ 24/11. Lượt hỏng ở F2 không được ghi ở worktree lẫn main, nên 11 là số tối thiểu | rõ | `fgos metrics query --kind fgos.doc.locate` ở cả hai nơi |
 | F4 | Từ 01/12 có 686 commit (không kể merge) chạm `docs/`, trong đó 660 chạm `docs/platform/`. Người ghi rút kinh nghiệm chỉ viết vào `docs/knowledge`, `docs/how-to`, `docs/explanation`. Số này gồm cả file được sinh ra | rõ về số; chưa biết bao nhiêu commit nên qua cửa | `git log --since=2026-12-01 --no-merges -- docs` |
 | F5 | Kế hoạch nháp (pha 8 và 6) sửa đường rút kinh nghiệm rồi đo trên 5 plan; nếu worker không gọi được locate thì dừng và báo | rõ | pha 6, bước 2 |
-| O1 | Ý thiết kế của owner cho cửa ghi | chờ owner, Q1 | |
+| O1 | Ý thiết kế của owner cho cửa ghi | chờ owner, Q1 (`q-kfc7wye4u6`) | |
 | O2 | Cửa nhắm người ghi nào trước: người rút kinh nghiệm, hay mọi agent sửa spec trong lúc làm việc | chưa rõ, sau O1 | F4 |
 | O3 | Phiên trong worktree lấy chỉ mục ở đâu để tìm được | chưa rõ | F2 |
 
