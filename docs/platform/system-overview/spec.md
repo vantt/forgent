@@ -152,6 +152,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | path conventions and slugs | `convention` | `docs/platform/convention/spec.md` |
 | convention check | `convention` | `docs/platform/convention/spec.md` |
 | documentation write procedure and template enforcement | `doc-writer-door` | `docs/platform/documentation/subcomponents/doc-writer-door/spec.md` |
+| the write door's ticket and the checks of its write moment (packages/documentation/rust/src/writer_door/); fgos doc ticket sub-verb (wiring apps/fgos/src/wiring/doc_ticket.rs) | `doc-writer-door` | `docs/platform/documentation/subcomponents/doc-writer-door/spec.md` |
 | document axis model, locate before write, and claim units | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | locate port (packages/documentation/rust); its search runs through semantic-search, space doc-locate | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | fgos doc locate sub-verb (wiring apps/fgos/src/wiring/doc_locate.rs) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
