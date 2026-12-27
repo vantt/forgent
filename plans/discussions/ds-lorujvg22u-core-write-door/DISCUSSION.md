@@ -50,6 +50,7 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 | O2 | Cửa phục vụ ai trước | đã chốt: WD-D1 | F4, F8 |
 | O3 | Phiên trong worktree lấy chỉ mục ở đâu | đề xuất của shaper: đọc chỉ mục sẵn của main mà không ghi gì, phần quét chữ vẫn đọc worktree. Chưa kiểm: thư viện tìm (pkm) có mở được chỉ mục khi không có quyền ghi không, và model có nạp được trong sandbox không. Loại: mỗi worktree một chỉ mục (F11); chỉ nhờ máy chủ (F13) | F2, F10-F13 |
 | O4 | Cửa bắt buộc tới đâu | owner vòng 6 hỏi lại: thả cho bỏ qua thì phục vụ mục tiêu gì. Shaper rút đề xuất "chỉ đếm": nó không phục vụ mục tiêu nào của cửa. Đề xuất mới, chờ owner: thêm file hoặc thêm mục mới thì bắt buộc đã tìm, thiếu thì commit bị từ chối; sửa chữ trong mục đã có thì không bắt, chỉ đếm. Bật sau khi lệnh tìm chạy được trong worktree. Việc này kéo một phần của bước 4 lên sớm (D4 của kế hoạch). Chưa kiểm: cổng commit nối lượt tìm với commit bằng cách nào | F1, F14 |
+| O7 | Hình thái của cửa: chỉ tìm chỗ, hay việc ghi cũng đi qua cửa | owner hỏi vòng 7. Hiện nay: cửa là quy trình viết sẵn, chỉ `fgos doc locate` là lệnh; agent sửa file bằng công cụ thường; `attest`/`handoff` chỉ ghi sổ cho tài liệu tri thức, không ghi cho spec. Đề xuất, chờ owner: cửa giữ hai đầu. Đầu vào: tìm, agent chọn chỗ, cửa lưu phiếu chọn chỗ. Giữa: agent viết bằng công cụ thường. Đầu ra: cổng commit đối chiếu file hoặc mục mới với phiếu. Loại: một lệnh ghi hộ nội dung, vì agent vẫn sửa thẳng file được nên vẫn cần cổng commit, và tài liệu thường sửa cùng lúc với mã. Hai lý do cũ của D1 (lệnh Node sẽ phải chuyển, Rust chưa ghi được kho) đã hết hiệu lực; kết luận vẫn giữ vì lý do mới này. Chưa kiểm: phiếu lưu ở đâu để worker bị giới hạn ghi được và cổng commit đọc được | `core/skills/_shared/write-door.md`; D1, D2 của kế hoạch |
 | O5 | Thế nào là cửa có ích | đề xuất: đo hai tuần sau khi bản sửa lỗi tìm được phát hành; giữ cửa nếu ít nhất 1 trong 5 lượt dùng làm agent đổi chỗ ghi. Con số 1/5 là điểm khởi đầu, chưa có căn cứ đo | F3, F7 |
 | O6 | Tên component | owner muốn đổi `write-door` thành `doc-writer-door` (vòng 5). Shaper đề xuất phạm vi: một tên ở mọi chỗ đang dùng, gồm hàng component và các bảng sinh từ nó, thư mục spec, đoạn quy trình chung `write-door.md`, các skill và spec trỏ tới, quy tắc `documentation-door`, `area` của dòng backlog đang mở; tên cũ giữ làm alias trong hàng component; tài liệu lịch sử và kế hoạch cũ không sửa. Tên mới chưa ai dùng; không thấy mã Rust nào dùng tên cũ. `fgos coding authority declare --update` không đổi được `id`, planner phải chọn cách khác (xem tiền lệ `099a04d71c`) | `rg write-door`; `packages/component-authority/model/components.yaml`, hàng `write-door`; help của `declare` |
 
@@ -74,6 +75,8 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
   doc-writer-door". Ghi O6.
 - 2026-12-27, vòng 6. Owner: "tại sao vẫn để thả cho agent bỏ qua cửa ghi, mục tiêu gì?" Shaper đo F14, rút đề xuất chỉ đếm, đề xuất
   bắt buộc khi thêm file hoặc mục mới.
+- 2026-12-27, vòng 7. Owner: "hình thái của cửa ghi là gì, nó chỉ giúp xác định, tìm ra vị trí rồi agent ghi theo cách thông thường
+  hay việc ghi cũng phải thông qua nó?" Shaper đề xuất cửa giữ hai đầu (O7). O4 còn chờ.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -99,6 +102,9 @@ flowchart LR
 ```
 
 Tên component là `doc-writer-door` (đổi từ `write-door`, O6), dùng một tên ở mọi chỗ đang có hiệu lực.
+
+Hình thái (O7, đề xuất): cửa giữ hai đầu, tìm và lưu phiếu chọn chỗ ở đầu vào, đối chiếu phiếu lúc commit ở đầu ra; phần viết ở giữa
+dùng công cụ thường.
 
 Mức bắt buộc (O4, đề xuất): sau khi việc 1 xong, commit thêm file hoặc mục mới mà chưa tìm thì bị từ chối; sửa chữ trong mục đã có
 chỉ được đếm.
