@@ -22,7 +22,7 @@ Related:
 - docs/platform/work-state/contracts/cli-io-contract.md (writer id recorded on every state write)
 - docs/platform/observe/spec.md
 - plans/261015-2102-identity-resolver-rust-crate/plan.md (origin of the local-session resolver)
-- docs/platform/store/spec.md section 5 (machine id, store id) and section 14 (sharing through git)
+- docs/platform/store/spec.md section 6 (clone id), sections 10 and 11 (sharing over the link and through git)
 - docs/platform/agent-mailbox/spec.md section 5.1 (addresses) and section 15.2 (cross-machine delivery)
 - docs/platform/convention/spec.md (format rules for names and paths)
 - plans/261017-1313-fgos-platform-program-board/plan.md (lane IDENT)

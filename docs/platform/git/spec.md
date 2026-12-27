@@ -234,7 +234,7 @@ Phase 06 added the timeout-query and MERGED guard to the existing adapter.
 
 ## 4. Publication port: refs/fgos/*
 
-Store's crate-internal driver (store spec §3/§20) moves behind this port **without a protocol change**. Node reaches publication through the **combined N-API addon** (below) with **no exception** to the exec guard under the `state` lock. Git is forbidden under state 60. Store bounded append/read inside state remains its own in-process/open-log path; no DAG walk or Git call there.
+Store's git adapter (`packages/store/rust/git`, store spec §11) publishes through this port. The Node route described next is the form of the releases before the Store database (D-ADR0105 (events in the Store are the truth)); the Store's verbs run in the Rust host. Node reaches publication through the **combined N-API addon** (below) with **no exception** to the exec guard under the `state` lock. Git is forbidden under state 60. Store bounded append/read inside state remains its own in-process/open-log path; no DAG walk or Git call there.
 
 **One Node load: one combined addon (owner decision Q1, topology (a)).** A Node process reaches exactly one in-process instance of `fgos-git`. Two independent Rust cdylib addons cannot share one in-process crate instance, so the Node payload ships **one combined N-API addon** that links both `fgos-store` and `fgos-git` and exports both facades. Store's seal/sync publication and every Node-reachable Git operation run through that one load. There is no per-operation host-process route (`fgos internal git <op>`) for Git and no JS-bridged second addon; topologies (b) and (c) are not adopted. A second, separate addon load of either crate in the same Node process fails closed, and doctor reports one ABI row for the combined addon. This changes Store's packaging (store spec §17, §21: its own addon of `fgos-store` becomes the combined addon); the signing bundle (2026-10-18) made that amendment, with the Publication port placement in store §3, §4 and §20. Rust consumers (observe, `fgos-work-state`) link `fgos-git` in-process. Reversal trigger: if experiment E3 shows the combined addon fails a budget stated before the run, or fails rollback with live processes (P-RELEASE), Q1 reopens.
 
@@ -248,13 +248,13 @@ Use explicit trusted common-dir plumbing. Validate object types and refs. Store 
 
 Namespace grants are explicit: own events/local-events/branch-events and authorized one-time legacy import; mirrors only fetch-written; Git operation pins reserved to Git. CAS distinguishes absent from exact OID and returns actual tip on loss. No event segment deletion follows a Git receipt alone: Store still verifies coverage and durably records its own sealed receipt.
 
-Required unchanged Store protocol:
+Store protocol on this port (store spec §11, D-ADR0105 (events in the Store are the truth)):
 
-1. Seal/sync owns event-seal 58; event-append 70 protects rotation only and is released before Git.
-2. Write trees/commits, journal intent, CAS `refs/fgos/events/<machine-id>`; retain segments on CAS loss. Store retries by its section 10 rules.
-3. Walk both parents of a DAG with visited set and bounded continuation. Only Store decides certified coverage pruning. Incomplete traversal never claims complete coverage.
-4. Fetch `+refs/fgos/events/*:refs/fgos/remotes/<remote>/events/*` and the existing legacy mirror mapping. `+` is allowed only for mirror refresh as Store §14 requires. Never overwrite own ref by fetch.
-5. Push only own events and authorized legacy ref; never force-push, mirrors, local/branch streams or Git pins. Non-FF triggers Store fetch/reconcile using a two-parent commit then ordinary push. No Git-side event reconciliation.
+1. Closing events into commits and pushing them hold `event-seal` 58. No write of an event waits for it, and `event-append` 70 is not part of publication.
+2. Write trees/commits, journal intent, CAS `refs/fgos/events/<machine-id>`. The events stay in the Store's database whatever the CAS answers, and the next seal takes what the ref lacks.
+3. Read both parents of a `merge` commit. An unreadable or rewound mirror is left out and named; it never claims to be complete.
+4. Fetch `+refs/fgos/events/*:refs/fgos/remotes/<remote>/events/*` and the existing legacy mirror mapping. `+` is allowed only for mirror refresh. Never overwrite own ref by fetch.
+5. Push only own events and authorized legacy ref; never force-push, mirrors, local/branch streams or Git pins. A non-fast-forward push triggers a Store fetch and a two-parent commit, then an ordinary push. No Git-side event reconciliation.
 
 **CAS and pin ordering (V-CAS fold).** A multi-ref `update-ref --stdin` transaction is **not** crash-atomic on the `files` backend: the Git floor proof killed one after the target rename and left target = next, pin = expected and `pin.lock` on disk. Reftable was exercised only for completed transactions. So Git never relies on multi-ref atomicity: the operation pin is written by exact-old CAS and read back as a prepare substep, the prepared WAL record is made durable, the TargetAttempt record of §10 is made durable, and only then is the target moved by a single-ref exact-old CAS. This order is mandatory and has no optimization: Git never puts a target publication in a multi-ref transaction, with the pin or with anything else (the M1 and V-CAS re-checks showed that combining the first pin install with the target publishes before a read-back pin and a durable prepared record). Recovery still admits every observed subset of a multi-ref transaction's effects and any retained native ref lock, because legacy writers and raw Git leave such residue; that admission never authorizes Git to write one. The pin is reachability against GC, not the receipt. The file WAL record remains the authority for intent, phase and attribution, and recovery reconciles target and pin from it (§10).
 
@@ -279,9 +279,9 @@ A fresh Rust scope must not hide the Node caller's held locks. Unknown mutation 
 | 40 | Existing worktree-admin. Holder-lock §16 (amended 2026-10-17, owner decision Q6) wraps add, remove, relocate (move) and prune. Because it serializes worktree registration, Git also holds it across the checkout revalidation, CAS and read-back of every Refs mutation of `refs/heads/*` (§3) and of Land publication (§9 step 4); holder-lock §16 leaves to this section which Git operations take it. |
 | 50 | Existing main-checkout, only short actual main index/tree/HEAD mutation/recovery |
 | 55 | Git-native index.lock, never an fgOS implementation |
-| 58 | Store event-seal; publication cannot acquire 20/40/50 beneath it |
+| 58 | Store event-seal (closing and pushing the event ref); publication cannot acquire 20/40/50 beneath it |
 | 60 | Consumer state; no Git, child, verify/build or lower-rank acquisition |
-| 70 | Store event-append; no Git while held |
+| 70 | Store event-append (conversion of a store and its way back only); no Git while held |
 | 80 | Existing leaves such as recovery, only after all needed lower ranks; release before later state 60 settlement |
 
 The common order remains 20→40→50→60. Operations take only needed locks. Verify/build never runs under 50/60. Publish revalidates under appropriate locks and performs no arbitrary Node callback. Consumer settlement follows release. Recovery requiring main takes 20/40/50 before recovery 80; publication recovery without checkout takes no main/admin and remains compatible with caller seal 58. No invented publication lock rank.
@@ -307,7 +307,7 @@ Execution rejects a mutating Unit that resolves to the main checkout before open
 | SafeRestore (producer worktree) | none | 10, 15, 30 (required) | Missing or stale 30 fails closed. |
 | SafeRestore (main checkout) | 50 | 10, 15, 20, 40 | Holding 60 or 70 is illegal. |
 | Refs ensureBranch/advanceRef/deleteRef/fastForwardCheckedOut on `refs/heads/*` (changed by the 2026-10-18 re-check fold; was "none") | 40, held from the checkout revalidation through the exact-old CAS and read-back | 10, 15, 20, 30 (fastForwardCheckedOut requires the verified 30 on the one worktree that holds the branch) | Holding 40, 50, 60 or 70 is refused with `lock-order-violation` before any effect, so 40 is never taken under main 50 (order 20→40→50). Only Worktree borrows a lent 40; Refs, Land and Remote always take their own. Exact-old CAS serializes the ref value; 40 serializes checkout membership, which the CAS does not see. A branch checked out in any worktree is refused (§3) except under fastForwardCheckedOut. Post-land branch cleanup runs after land, outside the dispatch scope. Refs on `refs/fgos/*` are Publication (row below), never checked out, and take no lock. |
-| Publication (Store seal/sync, `refs/fgos/*`) | none (Store holds event-seal 58) | anything below 58 | Never 20/40/50 under 58; never under 60 or 70. |
+| Publication (Store seal/sync, `refs/fgos/*`) | none (Store holds event-seal 58) | anything below 58 | Never 20/40/50 under 58; never under 60 or 70. The Store's own queue lock is not held across a Git call. |
 | Remote fetch/push of non-event refs | none | anything below 60 | No Git under 60. |
 | RepositoryConfig (fetch mapping and hooks) | repo-config 80 | anything below 60; recovery refuses caller loans | The resource authority serializes fgOS writers and ConfigChange recoverers; native config.lock excludes ordinary Git config writers. ConfigChange recovery takes no peer-rank recovery leaf. |
 | Recovery of an interrupted operation | owning resource authority, then `recovery` 80 last; non-event transfer recovery uses 40 then 80; Publication uses only caller event-seal 58; ConfigChange uses only repo-config 80 | as for that operation; non-event transfer recovery below 40; ConfigChange no caller loans | Recovery 80 never replaces resource authority and is released before any later state 60 settlement. |
