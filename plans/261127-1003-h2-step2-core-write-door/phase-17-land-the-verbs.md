@@ -20,15 +20,16 @@ The row of phase 17 in `plan.md`.
 
 ## Steps
 
-1. Check that nothing on the branch tells an agent to use `fgos doc ticket` or `fgos doc check` yet: `.githooks/pre-commit`, `AGENTS.md`, `core/skills`
-   and `core/instructions` do not name them, and `scripts/doc-health.mjs` still has its callers.
+1. Check that nothing on the branch tells an agent to use `fgos doc ticket` or `fgos doc check` yet: no hook, rule, skill, task-spec or generated copy
+   names them, `coding/retro` still waits at its old entry, and `scripts/doc-health.mjs` still has its callers.
 2. Merge `main`, regenerate, run the closing gate, land the plan branch.
-3. Ask for a release that carries it, active on each machine that runs heads (`plan.md`, Host steps), and wait for it.
+3. Ask for a release that carries it (`plan.md`, Host steps), and in the same call name each machine that runs heads: there the release must be active
+   and the index built, by one `fgos doc locate` in the main checkout outside a cage. Wait for both.
 
 ## Verify
 
 ```bash
-rg -n 'fgos doc (ticket|check)' .githooks AGENTS.md core/skills core/instructions
+rg -n --hidden 'fgos doc (ticket|check)' .githooks AGENTS.md core domains .agents plugins .claude/skills
 npm run fgos:dev -- doc check --all
 fgos coding verify --base main --worktree <path>
 ```

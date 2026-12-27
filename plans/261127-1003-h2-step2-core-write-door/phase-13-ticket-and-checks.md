@@ -25,7 +25,7 @@ The row of phase 13 in `plan.md`.
    `grow`, `move`, `ask`, `create` or `no-place`. `ask` and `no-place` allow no new text.
 2. **The place meant before the search** (D19). `fgos doc locate --intend <path>[#<section>]` (or `--intend none`) puts the writer's first idea in the
    answer and in the locate record, and the ticket copies it from the answer. Criterion 23 compares it with `target`. A ticket whose answer has
-   none is accepted and counted apart.
+   none, or says `none`, is accepted and counted apart, never as a changed place.
 3. **`fgos doc ticket --input <file> --answer <locate answer>`** runs the moment `write` and saves the ticket when it passes, in `.fgos-doc/tickets/` at the
    checkout root. The directory gets its `.gitignore` (`*`) before anything else. Tickets older than 14 days are pruned by the next call.
 4. **The four checks of `write`**, each with one case that passes and one that does not:
@@ -37,7 +37,9 @@ The row of phase 13 in `plan.md`.
      (D18). A message never suggests a new area, a split or another document kind.
 5. **No request to name.** A writer that needs a new file and has neither saves the ticket with `decision: ask`, writes no file and reports it to its
    lead or head, who opens the row or answers no. The refusal says this.
-6. Test that a checkout holding tickets can still be removed by both removal doors (`packages/execution/checkout`).
+6. **Removing a checkout.** `work_remove` keeps ignored files and git's door then refuses, so it would refuse every checkout with a ticket. It
+   removes `.fgos-doc/` of that one checkout first: the directory is fgOS's own scratch, and the work is delivered by then. Any other ignored file
+   still refuses. Test both removal doors.
 
 ## Verify
 

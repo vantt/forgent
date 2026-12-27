@@ -29,10 +29,13 @@ The row of phase 15 in `plan.md`.
    refresh main's index (phase 9 step 3).
 3. **Project checks** get the ticket and the changed places as files named in the environment and answer one finding per line as JSON (file, line,
    reason). They run in the main checkout, so the script is main's copy and never the one on the branch; the changed text is data in those files
-   (D21). A crash, an unreadable answer or running out of time follows the check's `onFail`. Test: a branch that changes the script changes nothing.
+   (D21). They run before the searches. A crash, an
+   unreadable answer or using up its own `timeoutSeconds` follows the check's `onFail`; a check cut off by the shared 12 s is only recorded, so a
+   loaded machine never refuses honest work. A check must not write in its working directory; the example of phase 14 says so. Test: a branch that changes the script changes nothing.
 4. **Records.** One `fgos.doc.write-check` record per judged change: change kind, ticket or not, each check's outcome and time, whether the ticket's
    target differs from the place meant before the search, the moment (`commit` from the hook, `manual` otherwise) and never the text. Only `commit`
-   records are counted, since agents also run the check by hand.
+   records are counted, since agents also run the check by hand. The record carries a `changeId` (path, heading and a digest of the added text),
+   and a change counts once, by its last record: git runs a refused hook twice, and the repaired commit comes after.
 
 ## Verify
 

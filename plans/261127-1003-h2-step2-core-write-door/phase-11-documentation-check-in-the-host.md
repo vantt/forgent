@@ -34,7 +34,8 @@ The row of phase 11 in `plan.md`.
    version of the same file is reported as `old` and does not refuse.
 6. **One time budget.** The whole call ends within 12 seconds. The rules above run first and always; a check that searches gets what is left.
    The hook allows a host call 20 s and git runs a refused hook a second time, and both must fit the 60 s of `session save`. Measure the
-   call on this repository for ten changed documents and put the time in the report; over 5 s without searching, raise it before phase 16.
+   call on this repository for ten changed documents and put the time in the report; over 5 s without searching, narrow
+   the scoped call to the changed documents and those that link to them, and measure again (the script takes 10 s on the whole corpus).
 7. Give the new directory to the `documentation` row of the model, which owns doc checks, and describe the verb in
    `doc-checks` section 6. The sections that name the script as the checker change in phase 14.
 
