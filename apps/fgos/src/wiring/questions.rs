@@ -862,6 +862,15 @@ pub fn answer(
             supersedes,
         } => {
             let input = ask_input(request, reference, input, *migrated, supersedes)?;
+            // The owner approves a plan once: a frame line `ready` would refuse is refused before they see it.
+            let word = |at: &str| input.pointer(at).and_then(Value::as_str).unwrap_or("");
+            if let Some(rule) = super::backlog_host::frame_line_problem(
+                word("/stage"),
+                word("/ref"),
+                word("/parts/scope/allows"),
+            ) {
+                return Err(pass(Refusal::unclear("parts.scope.allows", rule)));
+            }
             let Done { value, warning } = questions.ask(&input).map_err(pass)?;
             warn(warning);
             Ok(present(request, json!({ "id": value }), value))
