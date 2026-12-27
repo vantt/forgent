@@ -1,4 +1,4 @@
-//! The door's own Event Store stream: what was asked (`human-gate.asked`) and what the policy granted
+//! The door's own Store stream: what was asked (`human-gate.asked`) and what the policy granted
 //! (`human-gate.auto`). The question and its answer live in the owner-question store, never here. The crate
 //! reaches the store only through the [`GateLog`] port; the host wires it. Contracts:
 //! `packages/human-gate/contracts/human-gate-event-{streams,payloads}.v1.json`.
@@ -9,7 +9,7 @@ use crate::Refusal;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The Event Store stream the door writes.
+/// The Store stream the door writes.
 pub const STREAM: &str = "project:human-gate";
 pub const ASKED: &str = "human-gate.asked";
 pub const AUTO: &str = "human-gate.auto";
@@ -24,7 +24,7 @@ pub struct LoggedEvent {
     pub origin: Option<String>,
 }
 
-/// The stream of one clone. A refusal of the store passes through with its own code (`event-store-*`).
+/// The stream of one clone. A refusal of the store passes through with its own code (`store-*`).
 pub trait GateLog {
     fn append(&self, event_type: &str, payload: Value) -> Result<(), Refusal>;
     /// Every event of the stream the clone holds, in the store's order (never by timestamp).

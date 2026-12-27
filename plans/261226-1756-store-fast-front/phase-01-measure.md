@@ -11,11 +11,15 @@ A pass says that SQLite is fast enough and keeps every byte, on real events in a
   `packages/execution/engine/src/credentials/sqlite.rs` (how this repository links SQLite).
 - Real data: fetch `refs/fgos/events/*`, `refs/fgos/remotes/origin/events/*` and `refs/fgos/legacy` of the main checkout into a
   scratch repository; a read of `project` also reads the legacy ref. Never open or copy the live store's own directory for writing.
+- The legacy history is read only when the commit at HEAD holds the file `.fgos/events`, which names the legacy ref. Without it the
+  read returns no legacy event and no error; with it but without the ref the read refuses. So the scratch repository gets two
+  commits: one with the main checkout's `.fgos/events`, for every run "with the legacy ref", and one without it, for every run "without".
 
 ## Files
 `reports/measure/**` only: a small Cargo project outside the workspace and `reports/measure/results.md`. Its `Cargo.toml` has its own
 `[workspace]` table, because the root manifest neither lists nor excludes this path; its own `.gitignore` leaves out the build
-output, because the root one does not cover it. No real event content is committed.
+output, because the root one does not cover it. No real event content is committed. Start its `Cargo.lock` as a copy of the root one and
+repeat the root `[patch.crates-io]` table with paths that fit; without either, the crates do not resolve offline.
 
 ## The data and the machine, fixed for every step
 - **State rows.** One row per work item of `project:work-item` and one per raised entry of the supervision queue in `project`, taken
@@ -41,9 +45,11 @@ output, because the root one does not cover it. No real event content is committ
 5. Kill the writer between write and commit, 200 times; check integrity and that every acknowledged event is there.
 6. Measure a full refold of `project`, the largest ledger (36,632 events of this clone on 2026-12-26), and of `project:work-item`
    (4,127). Use the owner's own fold where it is public, else a stand-in that reads every payload, and say which.
-7. Open the database for reading on a read-only mount, with and without its `-wal` and `-shm` files, and record which works.
+7. Open the database for reading on a read-only mount, with and without its `-wal` and `-shm` files, and record which works. If the
+   worker may not make such a mount, write down the exact refusal and tell the lead; it does not decide the pass.
 8. Time a whole conversion of the real history, with and without the legacy ref: read, copy, compare counts and hashes. Then export
-   every event from SQLite and compare it with its source **byte for byte**, the second half of criterion 16. Writers wait at most
+   every event from SQLite and compare it with its source **byte for byte**, the second half of criterion 16. Every run "with the
+   legacy ref" prints how many legacy events it read and fails when that is zero. Writers wait at most
    5 s for `event-append` today, so a longer conversion must say so to phase 24.
 9. Write `results.md`: number, target, load and verdict per criterion, and what was not measured (power loss, macOS, Windows, the
    real schema).

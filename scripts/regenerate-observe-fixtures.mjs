@@ -4,8 +4,7 @@
  *
  * Generates golden fixtures for Observe and owner crates under test/fixtures/observe/.
  * - friction/ and cases/ shards are generated using the native Rust CLI.
- * - owner stores (Event Store, assignments/) are generated
- *   through the combined addon's store handle / standard deterministic store structure in a temporary directory.
+ * - work-events.jsonl (a reader's view of Work events) and assignments/ are written as they stand.
  * - All timestamps, IDs, PIDs, and git hashes are pinned so that running this script
  *   multiple times produces ZERO git diff.
  */
@@ -18,9 +17,6 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { sandboxGit } from './lib/sandbox-git.mjs';
-import { ensureGitAddon } from './git-addon.mjs';
-import { nativeDoor } from './lib/native-door.mjs';
-import { stateRootFromEnv } from './lib/host-bin.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -50,8 +46,6 @@ function pinAppended(file, fromLine, pin) {
 }
 
 function main() {
-  // The Work seed below goes through the native Event Store door, which needs this checkout's addon.
-  ensureGitAddon();
   console.log('Building fgos binary if needed...');
   execFileSync('cargo', ['build', '-p', 'fgos'], {
     cwd: REPO_ROOT,
@@ -75,7 +69,7 @@ function main() {
       stdio: 'pipe',
     });
 
-    // 2. Seed Work through the real store; its events live outside the worktree.
+    // 2. The Work events a reader is shown.
     const workEvents = [
       {
         seq: 1,
@@ -104,15 +98,6 @@ function main() {
         v: 2,
       },
     ];
-
-    // The combined addon's store handle, opened with the shipped consumer registry; no lock is held here.
-    const addon = nativeDoor();
-    const consumers = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'packages/event-store/contracts/consumers.v1.json'), 'utf8')).consumers;
-    const resolved = addon.resolveEventStore(tmpDir, stateRootFromEnv(), tmpDir, false);
-    const workStore = addon.openStore(resolved, resolved.machineId, consumers.map(c => path.join(REPO_ROOT, c.contractFile)), 'origin');
-    workStore.append('project', workEvents.map(e => ({
-      eventType: e.type, schemaVersion: 1, payload: e.payload, ts: e.ts,
-    })), {}, PINNED_SESSION_ID, []);
 
     // 3. Setup deterministic RunResult store (.fgos/assignments/)
     const asgnDir = path.join(fgosDir, 'assignments', 'asgn-golden-01');
@@ -307,8 +292,9 @@ function main() {
     for (const name of ['assignments', 'observe']) {
       fs.cpSync(path.join(fgosDir, name), path.join(FIXTURES_DIR, '.fgos', name), { recursive: true });
     }
-    const history = workStore.read({ streams: ['project'] }, []).sequence;
-    const snapshot = history.map(({ seq, ts, type, payload }) => ({ seq, ts, type, payload, v: 2 }));
+    // Payload keys sorted, as an event reads back.
+    const snapshot = workEvents.map(({ seq, ts, type, payload }) => (
+      { seq, ts, type, payload: Object.fromEntries(Object.entries(payload).sort()), v: 2 }));
     fs.writeFileSync(path.join(FIXTURES_DIR, 'work-events.jsonl'), snapshot.map(e => JSON.stringify(e)).join('\n') + '\n');
 
     console.log('Golden fixtures regenerated successfully.');

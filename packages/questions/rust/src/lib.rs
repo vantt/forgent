@@ -1,8 +1,8 @@
 //! Owner questions: the store behind `fgos questions`. A question is asked, answered, acknowledged or
-//! cancelled in one Event Store stream, with delivery tracked separately; every list folds that stream.
+//! cancelled in one Store stream, with delivery tracked separately; every list folds that stream.
 //!
 //! The crate reaches the store only through the [`store::QuestionLog`] port (the host wires it to the
-//! Event Store), the caller only through [`caller::CallerSource`], the clock, id mint, role rule and checkout head only
+//! Store), the caller only through [`caller::CallerSource`], the clock, id mint, role rule and checkout head only
 //! through [`facts::Facts`], and writes nothing but the per-machine
 //! view `.fgos/cache/questions.json`. Spec: `docs/platform/questions/spec.md`; contracts:
 //! `packages/questions/contracts/`.

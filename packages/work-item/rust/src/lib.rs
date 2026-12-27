@@ -1,5 +1,5 @@
 //! The work item record: facts, status transitions, stages, layer-c names, write-time checks and the fold
-//! from events to view state. The crate knows no Event Store, file system, clock or Identity: it reaches them
+//! from events to view state. The crate knows no Store, file system, clock or Identity: it reaches them
 //! through the ports below, and the host wires the real ones. Contracts: `packages/work-item/contracts/`.
 
 pub mod model;
@@ -15,7 +15,7 @@ pub use model::event::Event;
 pub use model::refusal::Refusal;
 pub use model::stage::StageDecl;
 
-/// The Event Store stream of work-item events, as the crate needs it.
+/// The Store stream of work-item events, as the crate needs it.
 pub trait ItemLog {
     /// Append one event. The caller reads the stream again to learn whether the fold accepted it.
     fn append(&self, event: &Event) -> Result<(), Refusal>;

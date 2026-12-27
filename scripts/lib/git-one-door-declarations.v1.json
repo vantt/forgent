@@ -16,6 +16,13 @@
       "retireWhen": "p-7aqs6rhb2k"
     },
     {
+      "path": "packages/distribution/rust/src/store_form.rs",
+      "siteId": "convert:caa33101d0416a702bd0b6f6ba71892088afe20fa0a6b1d4c5f8dd565709cc0d",
+      "class": "configured-binary",
+      "reason": "the fgos host of the release being activated, at bin/fgos of its staged directory, asked to convert the store; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
       "path": "packages/distribution/rust/src/daemon_install.rs",
       "siteId": "runs:11c906f5dca00ce4ff954836b32c2b0ae39d284cadb1691a2a88cd6a679dab07",
       "class": "configured-binary",

@@ -1485,7 +1485,7 @@ fn a_ready_plan_whose_item_blocks_running_work_is_admitted_before_an_older_plan(
 #[test]
 fn an_unreadable_work_item_record_admits_nothing_and_leaves_judgement() {
     let mut f = admission_fixture(4, 4);
-    f.work_error = Some("work-item-unreadable:event-store-unavailable".into());
+    f.work_error = Some("work-item-unreadable:store-open-failed".into());
     assert_eq!(f.wake(), WakeOutcome::Started);
     assert!(f.admitted.borrow().is_empty());
 }

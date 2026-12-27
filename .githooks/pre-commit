@@ -304,7 +304,7 @@ function stagedFgosDeletions(committingToplevel) {
 
 // During a merge, a staged `.fgos` path whose index entry equals the incoming side's (absent on both,
 // or the same blob), where that side changed it since the merge base, is that side's own change carried in, not a write by this checkout: a branch cut
-// before the Event Store cutover that merges main takes main's retired shards and its fence this way.
+// before the Store cutover that merges main takes main's retired shards and its fence this way.
 function fgosPathsOwnedByMergeHead(committingToplevel, paths) {
   if (paths.length === 0) return new Set();
   const git = (args) => execFileSync('git', args, { cwd: committingToplevel, encoding: 'utf8', maxBuffer: 1024 * 1024 * 64 });

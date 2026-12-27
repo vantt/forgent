@@ -148,8 +148,8 @@ fn platform(log: &dyn QuestionLog) -> Result<(), Refusal> {
         Ok(())
     } else {
         Err(Refusal::new(
-            "event-store-unsupported-platform",
-            "the Event Store does not run on this platform, so questions are unavailable",
+            "store-unsupported-platform",
+            "the Store does not run on this platform, so questions are unavailable",
         ))
     }
 }
@@ -245,7 +245,7 @@ fn check_answer<'a>(
 }
 
 fn io_refusal(detail: impl Into<String>) -> Refusal {
-    Refusal::new("event-store-io", detail)
+    Refusal::new("store-io", detail)
 }
 
 impl Questions<'_> {

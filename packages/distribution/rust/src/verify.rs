@@ -747,6 +747,26 @@ mod tests {
     }
 
     #[test]
+    fn the_manifest_digest_keeps_its_own_number_and_key_order() {
+        // Installed releases are named by these bytes; the event form (JCS) would change them and their digest.
+        for (value, kept, jcs) in [
+            (
+                serde_json::json!({"float": 1.0}),
+                "{\"float\":1.0}",
+                "{\"float\":1}",
+            ),
+            (
+                serde_json::json!({"\u{e000}":1,"😀":2}),
+                "{\"\u{e000}\":1,\"😀\":2}",
+                "{\"😀\":2,\"\u{e000}\":1}",
+            ),
+        ] {
+            assert_eq!(to_canonical_json(&value), kept);
+            assert_eq!(fgos_canonical_json::canonical_json(&value).unwrap(), jcs);
+        }
+    }
+
+    #[test]
     fn test_verify_release_files_success_and_mismatch() {
         let temp_dir = fgos_process::test_support::temp_dir()
             .join(format!("fgos_test_verify_{}", std::process::id()));

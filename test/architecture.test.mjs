@@ -1046,19 +1046,6 @@ test('shell config read guard catches each reader and ignores comments and a lin
 });
 
 
-// The Event Store has no Node facade: product code under src and bin never opens the store through the addon; the host
-// owns it in Rust (packages/event-store/rust). Repo scripts and tests reach the addon's store handle directly.
-test('no Node product code calls the addon Event Store exports', () => {
-  const violations = [];
-  for (const file of onDisk) {
-    const source = fs.readFileSync(path.join(root, file), 'utf8');
-    if (/\b(?:new\s+[^;\n]*\.EventStore\b|\w+\.(?:resolveEventStore|openStore|eventStoreFacts)\s*\()/.test(lexSource(source).code)) {
-      violations.push(`${file}: calls native Event Store exports`);
-    }
-  }
-  assert.deepEqual(violations, []);
-});
-
 test('pattern vocabulary rename is complete with no live retired aliases or deleted modules', () => {
   const forbidden = [
     '\\bPRESETS\\b',
@@ -1378,6 +1365,141 @@ test('no crate the Node addon links, directly or through another crate, is the E
   const closure = pathDependencyClosure('packages/execution/node-addon');
   assert.ok(closure.has('packages/execution/rust') && closure.has('packages/run-supervisor/rust'), 'the walk reaches the crates the addon links');
   assert.ok(!closure.has('packages/execution/engine'), `the addon reaches fgos-execution-engine through: ${[...closure].join(', ')}`);
+});
+
+// The store's kernel stays free of adapters and of every component that uses it: it can be opened anywhere, and a
+// change in a user's meaning never changes it.
+const STORE_CORE = 'packages/store/rust/core';
+const STORE_CORE_BANNED = /^\s*(?:\[(?:[\w.'"()=-]+[.-])?dependencies\.)?(rusqlite|fgos-holder-lock|fgos-message-bus(?:-[\w-]+)?|fgos-git|fgos-config|fgos-identity)\b|package\s*=\s*"(rusqlite|fgos-holder-lock|fgos-message-bus(?:-[\w-]+)?|fgos-git|fgos-config|fgos-identity)"/;
+
+export function storeCoreDependencyFailures(manifests) {
+  const failures = [];
+  for (const [file, toml] of manifests) {
+    toml.split('\n').forEach((line, index) => {
+      const found = STORE_CORE_BANNED.exec(line);
+      if (found) failures.push(`${file}:${index + 1} brings ${found[1] ?? found[2]} into the store core`);
+    });
+  }
+  return failures;
+}
+
+/** The components that keep events in the store: the domains of their stream contracts and the packages that own them. */
+function storeUserNames() {
+  const names = new Set();
+  for (const file of repoFiles('.json').filter((name) => /^packages\/[^/]+\/contracts\/[^/]*event-streams[^/]*\.json$/.test(name))) {
+    names.add(file.split('/')[1]);
+    for (const type of JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')).types) names.add(type.domain);
+  }
+  return names;
+}
+
+/** Lines of Rust code (comments and test code blanked, strings kept) that say the name of a component. */
+export function componentNameFailures(sources, names) {
+  const alternatives = [...names].map((name) => name.replaceAll('-', '[-_]?')).join('|');
+  const word = new RegExp(`(?<![A-Za-z])(?:${alternatives})s?(?![a-z])`, 'i');
+  const failures = [];
+  for (const [file, source] of sources) {
+    doorText(file, source).split('\n').forEach((line, index) => {
+      const found = word.exec(line);
+      if (found) failures.push(`${file}:${index + 1} names ${found[0]}`);
+    });
+  }
+  return failures;
+}
+
+test('the store core depends on no adapter and no fgOS infrastructure crate, itself or through another crate', () => {
+  const closure = pathDependencyClosure(STORE_CORE);
+  assert.ok(closure.size > 1, 'the walk reaches the crates the core links');
+  const manifests = new Map([...closure].map((dir) => [`${dir}/Cargo.toml`, fs.readFileSync(path.join(root, dir, 'Cargo.toml'), 'utf8')]));
+  assert.deepEqual(storeCoreDependencyFailures(manifests), []);
+});
+
+test('store core dependency check: a banned crate in any dependency table fails, under its own name or another', () => {
+  const failures = storeCoreDependencyFailures(new Map([
+    ['a/Cargo.toml', '[dependencies]\nrusqlite = "0.41"\nfgos-git = { path = "x" }\nfgos-identity.workspace = true\n'],
+    ['b/Cargo.toml', '[dev-dependencies.fgos-holder-lock]\npath = "x"\n[dependencies]\nbus = { package = "fgos-message-bus", path = "x" }\n'],
+    ['c/Cargo.toml', '[dependencies]\nfgos-config = { path = "x" }\nfgos-message-bus-link = { path = "x" }\n# rusqlite = "1"\nfgos-canonical-json = { path = "x" }\n'],
+  ]));
+  assert.equal(failures.length, 7, failures.join('\n'));
+  assert.match(failures[0], /^a\/Cargo\.toml:2 brings rusqlite/);
+});
+
+// Git's identity and publication authority, and plain work, are words of the crates around the core.
+const STORE_PLAIN_WORDS = ['identity', 'authority', 'work'];
+
+test('the store names no component that keeps events in it', () => {
+  const names = storeUserNames();
+  assert.ok(names.has('work-item') && names.has('mailbox') && names.has('supervision'), 'the users were found');
+  const store = repoFiles('.rs').filter((file) => /^packages\/store\/rust\/[^/]+\/src\//.test(file));
+  const read = (files) => new Map(files.map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
+  const core = read(store.filter((file) => file.startsWith(`${STORE_CORE}/`)));
+  const around = read(store.filter((file) => !file.startsWith(`${STORE_CORE}/`)));
+  assert.ok(core.size > 10 && around.size > 20, 'the store sources were found');
+  assert.deepEqual(componentNameFailures(core, names), []);
+  assert.deepEqual(componentNameFailures(around, new Set([...names].filter((name) => !STORE_PLAIN_WORDS.includes(name)))), []);
+});
+
+test('component name check: a name in code or a string fails, in a comment or inside another word it passes', () => {
+  const failures = componentNameFailures(new Map([
+    ['a.rs', 'const L: &str = "project:mailbox";\nstruct WorkItem;\nfn f(work: u8) {}\n// the supervision queue\nstruct Network;\n'],
+  ]), new Set(['mailbox', 'work-item', 'work', 'supervision']));
+  assert.equal(failures.length, 3, failures.join('\n'));
+});
+
+// Outside the store a crate takes its kernel and the door that opens it, never an adapter, so nothing assembles a
+// ledger read or write of its own. The one exception: the addon's Git publication port moves event refs, and takes
+// their ref families and the lock they are published under from the git adapter.
+const STORE_ADAPTER_USERS = { 'fgos-store-git': ['packages/execution/node-addon/Cargo.toml'], 'fgos-store-sqlite': [], 'fgos-store-model': [] };
+// SQL belongs to the SQLite adapter; the execution engine reads another tool's login database.
+const SQL_USERS = ['packages/store/rust/sqlite/Cargo.toml', 'packages/execution/engine/Cargo.toml'];
+
+export function storeBoundaryFailures(manifests) {
+  const failures = [];
+  for (const [file, toml] of manifests) {
+    if (/^\s*rusqlite\b/m.test(toml) && !SQL_USERS.includes(file)) failures.push(`${file} links rusqlite`);
+    if (file.startsWith('packages/store/')) continue;
+    for (const [crate, users] of Object.entries(STORE_ADAPTER_USERS)) {
+      if (new RegExp(`^\\s*${crate}\\b`, 'm').test(toml) && !users.includes(file)) failures.push(`${file} links ${crate}`);
+    }
+  }
+  return failures;
+}
+
+/** Product code outside the store that takes one of its locks. */
+export function storeLockFailures(sources) {
+  const failures = [];
+  for (const [file, source] of sources) {
+    const code = doorText(file, source);
+    if (/\bshort_lock\b|\bacquire\w*\s*\(\s*&[^;]*?\bpublication_lock\b/.test(code)) failures.push(`${file} takes a store lock`);
+  }
+  return failures;
+}
+
+test('outside the store no crate links an adapter or SQL, and no product code takes a store lock', () => {
+  const manifests = new Map(['Cargo.toml', ...execFileSync('git', ['ls-files', '*/Cargo.toml', ':!plans'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean)]
+    .map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
+  assert.ok(manifests.size > 40, 'the manifests were found');
+  assert.deepEqual(storeBoundaryFailures(manifests), []);
+  // The addon's publication port is the one lock taken outside: it is a door of the Git component on event refs.
+  const sources = new Map(repoFiles('.rs')
+    .filter((file) => !file.startsWith('packages/store/') && !file.startsWith('packages/execution/node-addon/') && !file.split('/').includes('tests'))
+    .map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
+  assert.ok(sources.size > 500, 'the sources were found');
+  assert.deepEqual(storeLockFailures(sources), []);
+});
+
+test('store boundary check: an adapter, SQL or a store lock outside the store fails', () => {
+  const failures = storeBoundaryFailures(new Map([
+    ['packages/a/Cargo.toml', '[dependencies]\nfgos-store-sqlite = { path = "x" }\nrusqlite = "0.41"\n'],
+    ['packages/b/Cargo.toml', '[dependencies]\nfgos-store-core = { path = "x" }\nfgos-store-open = { path = "x" }\n'],
+  ]));
+  assert.equal(failures.length, 2, failures.join('\n'));
+  const locks = storeLockFailures(new Map([
+    ['a.rs', 'fn f() { let l = short_lock(&layout); }'],
+    ['b.rs', 'fn f() { acquire(&fgos_store_open::publication_lock(dir), Mode::Ex); }'],
+    ['c.rs', 'fn f() { let path = publication_lock(dir).path; }'],
+  ]));
+  assert.equal(locks.length, 2, locks.join('\n'));
 });
 
 test('neither the Node addon nor fgctl links the documentation crate, so pkm and ONNX Runtime stay out of both', () => {

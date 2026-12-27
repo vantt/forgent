@@ -1,11 +1,12 @@
 //! The grown `fgos backlog` door: `add`, `set`, `link`, `show`, `query`, `import` and `claim` over the work-item
-//! record. The pure rules live in `fgos-work-item`; this file wires its ports (the Event Store stream, Identity,
+//! record. The pure rules live in `fgos-work-item`; this file wires its ports (the Store stream, Identity,
 //! the clock, the domain registry, the claim ref) and keeps the per-machine view at `.fgos/cache/work-items.json`.
 //! A write appends events and renders nothing: frontmatter and `plans/backlog.md` reach the trunk with the next
 //! `fgos backlog checkpoint` (`backlog_checkpoint.rs`), and a new row's file waits in the pending-file store until then.
 //!
 //! This file compiles standalone (test binaries include it by path), so it names only external crates.
 
+use fgos_git::RefFamily;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -1537,7 +1538,7 @@ fn pair_digest(view: &View, from: &str, to: &str) -> String {
             .to_owned()
     };
     let text = format!("{from}\n{}\n{to}\n{}", title(from), title(to));
-    fgos_event_store::envelope::sha256(text.as_bytes())
+    fgos_store_core::envelope::sha256(text.as_bytes())
 }
 
 /// Marks each proposed edge of `item` in the shown facts `stale` when either row's text moved since it was written.
@@ -1738,8 +1739,24 @@ pub struct GitClaims<'a> {
     lock_wait_ms: u64,
 }
 
-/// How long a ref read or write waits for the seal lock unless its caller asks for less.
+/// How long a ref read or write waits for its family's lock unless its caller asks for less.
 const CLAIM_LOCK_WAIT_MS: u64 = 10_000;
+
+/// The claim refs' own families: a claim is one ref per plan or discussion, published and released on origin. Local
+/// writes of it are made holding `claim-ref`; earlier releases made them holding `event-seal`.
+const fn claim_family(prefix: &'static str) -> RefFamily {
+    RefFamily {
+        retired_lock: Some("event-seal"),
+        remote: true,
+        remote_delete: true,
+        ..RefFamily::local(prefix, "claim-ref")
+    }
+}
+pub const PLAN_CLAIMS: RefFamily = claim_family("refs/fgos/claims/plan/");
+pub const DISCUSSION_CLAIMS: RefFamily = claim_family("refs/fgos/claims/discussion/");
+
+/// The families this door publishes: claims, and the presence refs it reads and writes for Identity.
+const ORIGIN_FAMILIES: &[RefFamily] = &[PLAN_CLAIMS, DISCUSSION_CLAIMS, super::presence::FAMILY];
 
 /// The signature domain of a claim ref: a claim signature is never a valid signature of anything else.
 const CLAIM_DOMAIN: &str = "fgos-claim/1\n";
@@ -1818,7 +1835,7 @@ impl<'a> GitClaims<'a> {
         };
         Ok(Self {
             held: None,
-            driver,
+            driver: driver.with_ref_families(ORIGIN_FAMILIES),
             repo,
             grant,
             machine: machine.into(),
@@ -1857,24 +1874,32 @@ impl<'a> GitClaims<'a> {
         )
     }
 
+    /// Runs `serve`, local ref work only, on a publication port of `reference` holding its family's lock.
     fn on_ref<T>(
         &self,
         reference: &fgos_git::RefName,
         serve: impl FnOnce(&fgos_git::PublicationPort<'_>) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
-        let layout =
-            fgos_event_store::layout::Layout::from_common_dir(Some(self.repo.common_dir()))
-                .map_err(|e| Refusal::new("claim-git-unavailable").with("detail", e.to_string()))?;
-        fgos_event_store::locks::prepare_directories(&layout.root)
+        let layout = fgos_store_open::Layout::new(self.repo.common_dir())
             .map_err(|e| Refusal::new("claim-git-unavailable").with("detail", e.to_string()))?;
-        let seal = layout.seal_lock();
+        // The fact of a claim is appended after its ref is published: a clone whose first Store write it is gets the
+        // Store's directories here.
+        fgos_store_open::prepare_directories(&layout)
+            .map_err(|e| Refusal::new("claim-git-unavailable").with("detail", e.to_string()))?;
         let scope = fgos_holder_lock::LockScope::seeded(self.held()?)
             .map_err(|e| Refusal::new("lock-busy").with("detail", e.to_string()))?;
+        self.finish_retired(
+            &scope,
+            reference,
+            &fgos_store_open::publication_lock(&layout.common_dir).path,
+        )?;
+        let resource =
+            fgos_git::ref_lock(&self.repo, ORIGIN_FAMILIES, reference).map_err(claim_git_error)?;
         scope
-            .assert_can_acquire("event-seal")
+            .assert_can_acquire(&resource.name)
             .map_err(|e| Refusal::new("lock-busy").with("detail", e.to_string()))?;
         let mut handle = match fgos_holder_lock::acquire(
-            &fgos_holder_lock::Resource::new("event-seal", &seal),
+            &resource,
             fgos_holder_lock::Mode::Ex,
             fgos_holder_lock::Wait::Ms(self.lock_wait_ms),
             2000,
@@ -1886,7 +1911,8 @@ impl<'a> GitClaims<'a> {
             let authority = fgos_git::HolderAuthority::new(
                 &self.repo,
                 &mut handle,
-                &seal,
+                &resource.path,
+                ORIGIN_FAMILIES,
                 reference.clone(),
                 &self.writer,
             )
@@ -1897,8 +1923,39 @@ impl<'a> GitClaims<'a> {
             (Err(e), _) => Err(e),
             (Ok(value), fgos_holder_lock::Release::Released { .. }) => Ok(value),
             (Ok(_), other) => Err(Refusal::new("claim-git-unavailable")
-                .with("detail", format!("seal release: {other:?}"))),
+                .with("detail", format!("ref lock release: {other:?}"))),
         }
+    }
+
+    /// Finishes the records an earlier release made of `reference` holding `event-seal`, at `retired`: one of them
+    /// would refuse this release's next operation on the ref. Only such a record takes that lock.
+    fn finish_retired(
+        &self,
+        scope: &fgos_holder_lock::LockScope<'_>,
+        reference: &fgos_git::RefName,
+        retired: &std::path::Path,
+    ) -> Result<(), Refusal> {
+        if !fgos_git::has_retired_chains(&self.repo, ORIGIN_FAMILIES, reference, retired)
+            .map_err(claim_git_error)?
+        {
+            return Ok(());
+        }
+        scope
+            .assert_can_acquire("event-seal")
+            .map_err(|e| Refusal::new("lock-busy").with("detail", e.to_string()))?;
+        fgos_git::drain_ref_chains(
+            &self.driver,
+            &self.repo,
+            ORIGIN_FAMILIES,
+            retired,
+            Some(reference),
+            self.lock_wait_ms,
+        )
+        .map(|_| ())
+        .map_err(|e| match e.code {
+            fgos_git::ResultCode::Busy => Refusal::new("lock-busy").with("detail", e.cause),
+            _ => claim_git_error(e),
+        })
     }
 
     /// Fetch exactly this ref into its mirror, never into our own ref. Read the object advertised by the fetch: its

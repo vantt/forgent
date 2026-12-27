@@ -152,7 +152,7 @@ The path is a canonical, release-relative `.node` file and must occur in `files[
 with the same digest (the file entry uses the usual `sha256:` prefix). Neither the
 file nor any path component may be a symlink. The target is `linux-x64` or
 `win32-x64` (Node platform spelling), matching the release's Linux/Windows x64
-target. The ABI line is Node-API 8 for the combined Git + Event Store addon.
+target. The ABI line is Node-API 8 for the combined Git + Store addon.
 `crateChecksums` records exactly the three pinned napi toolchain packages and their
 crates.io checksums from the producing build’s `Cargo.lock`. Staging/CI checks
 equality there; later verifiers check exactly three named `name@semver` keys and
@@ -173,7 +173,7 @@ target, checksum provenance and bytes. Absence remains accepted in this phase.
 for linux-x64 activation. That future switch must explicitly reject missing
 `components.nativeAddon`; this additive step does not impose it on older releases.
 
-The combined addon reports Git port/receipt/WAL and Event Store envelope contract
+The combined addon reports Git port/receipt/WAL and Store envelope contract
 versions separately from package versions; the ABI doctor row checks each.
 
 ## 9. Shipped fgctl (additive V1)

@@ -12,7 +12,6 @@ scripts/check-undefined-names.mjs
 scripts/ci-asset-server.mjs
 scripts/convention-conformance.mjs
 scripts/doc-health.mjs
-scripts/event-store/power-loss-driver.mjs
 scripts/explain-command-route.mjs
 scripts/fgos-session-start-hook.mjs
 scripts/git-addon.mjs

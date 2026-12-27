@@ -17,10 +17,10 @@ test('macosGap returns a reason naming the cause and backlog row on darwin', () 
     assert.ok(reason.includes(entry.row), `${name} reason includes row id`);
   }
   assert.equal(macosGap('git-wal', { platform: 'darwin' }), false);
-  const combined = macosGap('lock-driver', 'event-store', { platform: 'darwin' });
+  const combined = macosGap('lock-driver', 'store', { platform: 'darwin' });
   assert.ok(combined.includes('holders are not listable on macOS'));
   assert.ok(combined.includes('p-ciwn2xwl4i'));
-  assert.ok(combined.includes('event-store-unsupported-platform'));
+  assert.ok(combined.includes('store-unsupported-platform'));
   assert.ok(combined.includes('p-udfc3pk6f2'));
 });
 
@@ -29,7 +29,7 @@ test('macosGap returns false off macOS', () => {
     for (const name of KNOWN_MACOS_GAPS) {
       assert.equal(macosGap(name, { platform }), false);
     }
-    assert.equal(macosGap('git-wal', 'event-store', { platform }), false);
+    assert.equal(macosGap('git-wal', 'store', { platform }), false);
   }
 });
 
@@ -43,7 +43,7 @@ test('macosGap returns false on darwin when a known gap entry is removed', () =>
   const withoutGitWal = { ...MACOS_GAPS };
   delete withoutGitWal['git-wal'];
   assert.equal(macosGap('git-wal', { platform: 'darwin', gaps: withoutGitWal }), false);
-  const partial = macosGap('git-wal', 'event-store', { platform: 'darwin', gaps: withoutGitWal });
+  const partial = macosGap('git-wal', 'store', { platform: 'darwin', gaps: withoutGitWal });
   assert.equal(typeof partial, 'string');
   assert.ok(!partial.includes('p-l3hszu75mw'));
   assert.ok(partial.includes('p-udfc3pk6f2'));

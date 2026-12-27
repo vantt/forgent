@@ -551,8 +551,8 @@
   },
   "events": {
     "selector": "events",
-    "operation_id": "event-store.status",
-    "owner_path": "packages/event-store/rust",
+    "operation_id": "store.status",
+    "owner_path": "packages/store/rust/open",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
@@ -565,6 +565,12 @@
         "out",
         "stream",
         "since"
+      ],
+      "revert-conversion": [
+        "dir",
+        "json",
+        "help",
+        "release-hold"
       ],
       "seal": [
         "dir",
@@ -593,7 +599,7 @@
       "sync",
       "seal"
     ],
-    "event_store_child": [
+    "store_child": [
       "seal",
       "sync --opportunistic=true"
     ]
@@ -1463,7 +1469,7 @@
       ]
     },
     "store": "require",
-    "event_store_child": [
+    "store_child": [
       "run"
     ]
   },

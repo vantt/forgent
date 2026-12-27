@@ -111,7 +111,7 @@ jobs:
 
       # These drive fgctl init and the release tree against the runtime, and on Windows
       # they fail for what the runtime does not support there yet (the lock holder script imports a bare drive
-      # path, ready and doctor refuse on Event Store and Config, the staged harness stderr bytes); they are listed
+      # path, ready and doctor refuse on Store and Config, the staged harness stderr bytes); they are listed
       # under the Windows runtime support backlog row.
       - name: Node tests for init and the release tree
         if: runner.os != 'Windows'

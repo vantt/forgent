@@ -8,4 +8,4 @@ allowed:
   - path: apps/fgos/src/wiring/init.rs
     count: 4
 debt: []
-reason: "`fgos init` composes its steps in one place, init.rs, in one order: the machine id, the legacy config settle, the Event Store lock directories, the coexistence manifest, the config files, the headless notice and the Git recovery; only the first three refuse"
+reason: "`fgos init` composes its steps in one place, init.rs, in one order: the machine id, the legacy config settle, the Store lock directories, the coexistence manifest, the config files, the headless notice and the Git recovery; only the first three refuse"

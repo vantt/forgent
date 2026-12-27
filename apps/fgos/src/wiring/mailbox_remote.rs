@@ -840,8 +840,8 @@ pub fn send(
         let log = StoreLogDoor
             .open_stream(main, from.as_str(), STREAM)?
             .ok_or_else(|| Refusal {
-                reason: "event-store-unavailable",
-                detail: "this clone has no Event Store".into(),
+                reason: "store-open-failed",
+                detail: "this clone has no Store".into(),
                 candidates: Vec::new(),
             })?;
         log.append(MAIL_SENT, payload.clone())?;

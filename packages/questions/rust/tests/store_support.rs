@@ -32,7 +32,7 @@ impl QuestionLog for MemLog {
         Ok(self.events.borrow().clone())
     }
 
-    /// Stands for the Event Store's own platform list, so the unsupported-platform proof stays reachable.
+    /// Stands for the Store's own platform list, so the unsupported-platform proof stays reachable.
     fn platform_supported(&self) -> bool {
         cfg!(any(
             target_os = "linux",

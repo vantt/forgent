@@ -1936,7 +1936,7 @@ pub fn open_rows(root: &Path, except: &str) -> Result<Vec<RowFile>, String> {
 
 /// The corpus of the space `rows-closed`, read from the tree: every archived row (`plans/backlog-archive/`, where a
 /// closed row's whole file lives once a checkpoint renders it) under `done/<id>.md`, and every plan whose front
-/// matter says `status: done` (`plans/<dir>/plan.md`, whole) under `done/<dir>.md`. The Event Store keeps a closed
+/// matter says `status: done` (`plans/<dir>/plan.md`, whole) under `done/<dir>.md`. The Store keeps a closed
 /// row's title, not its prose, so the archive is the one place its text is read from. `Err` is the directory that
 /// could not be read.
 pub fn closed_rows(root: &Path) -> Result<Vec<ClosedRow>, String> {

@@ -128,7 +128,7 @@ impl Project {
         fs::write(root.join(".gitignore"), ".fgos/\n").unwrap();
         git(&["add", "README.md", ".gitignore"]);
         git(&["commit", "-q", "-m", "initial"]);
-        // The human gate door appends to the repository's event store, whose lock directory must exist, 0700.
+        // The human gate door appends to the repository's store, whose lock directory must exist, 0700.
         let locks = root.join(".git/fgos/events/locks");
         fs::create_dir_all(&locks).unwrap();
         for dir in [root.join(".git/fgos"), root.join(".git/fgos/events"), locks] {
@@ -847,7 +847,7 @@ fn start_refuses_plain_context_paths_across_repositories_but_not_from_a_linked_w
 }
 
 // From e2e-consumer-noncoding.test.mjs "outside a repository a gated Workflow is refused at start, naming git init":
-// a human gate's approval lives in the repository's event store, so the start refuses and writes nothing.
+// a human gate's approval lives in the repository's store, so the start refuses and writes nothing.
 #[test]
 fn outside_a_repository_a_gated_workflow_is_refused_naming_git_init_and_writes_nothing() {
     let p = Project::new("wf_no_repo");
@@ -859,7 +859,7 @@ fn outside_a_repository_a_gated_workflow_is_refused_naming_git_init_and_writes_n
     assert!(
         text.contains("has a human gate")
             && text.contains("git init")
-            && text.contains("[event-store-no-repository]"),
+            && text.contains("[store-no-repository]"),
         "{text}"
     );
     assert_eq!(
