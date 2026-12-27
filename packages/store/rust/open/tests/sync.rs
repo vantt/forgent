@@ -873,6 +873,18 @@ fn model_an_event_written_before_a_floor_arrives_after_it() {
 }
 
 #[test]
+fn model_floors_placed_apart_merge_and_neither_replaces_the_other() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.links.clear();
+    net.raise(A, "1", 0);
+    net.raise(B, "2", 0);
+    net.prune(A);
+    net.prune(B);
+    net.settle(&ALL);
+    net.all_see(|s| assert_eq!(s.entries(), ["1", "2"]));
+}
+
+#[test]
 fn model_another_event_under_a_floor_is_not_dropped() {
     let mut net = Net::new(&NAMES, &ALL);
     net.links.clear();
