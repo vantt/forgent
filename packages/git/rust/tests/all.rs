@@ -10,6 +10,8 @@ mod common_dir_identity;
 mod contracts;
 #[path = "delete_guard.rs"]
 mod delete_guard;
+#[path = "support/families.rs"]
+mod families;
 #[path = "head_in_listing.rs"]
 mod head_in_listing;
 #[path = "head_switch.rs"]

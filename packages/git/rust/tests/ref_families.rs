@@ -2,8 +2,7 @@
 //! release made of the ref holding `event-seal`, and the way back to that release.
 #![cfg(target_os = "linux")]
 
-#[path = "support/families.rs"]
-mod families;
+use crate::families;
 
 use fgos_git::{
     wal::{self, FileSystem},

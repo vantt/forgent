@@ -8,9 +8,8 @@
 #[allow(dead_code)]
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
-#[allow(dead_code)]
-#[path = "../src/wiring/store_host.rs"]
-mod store_host;
+// One copy of the store host: the fixture's, under the name `identity_log` asks its parent for.
+use store_fixture::host as store_host;
 
 #[path = "support/allocation_ledger.rs"]
 mod allocation_ledger;
