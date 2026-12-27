@@ -399,3 +399,180 @@ fn a_new_section_of_a_file_the_default_branch_holds_needs_a_ticket_for_that_head
         Some(0)
     );
 }
+
+// ---- the checks that search, a project's own commands and the records of the door ------------------------------
+
+const HOUSE_STYLE: &str = r#"#!/bin/sh
+# One finding per changed place that holds the word TODO; reads the changes as data.
+if grep -q TODO "$FGOS_DOC_CHECK_CHANGES"; then
+  printf '{"file":"docs/new.md","line":3,"reason":"a TODO is left in the text"}\n'
+fi
+"#;
+
+fn door_config(command: &str, on_fail: &str, timeout: u32) -> String {
+    format!(
+        "# @fgos:v1\ndocWriterDoor:\n  checks:\n    - name: house-style\n      run: {command}\n      appliesTo: [any]\n      onFail: {on_fail}\n      timeoutSeconds: {timeout}\n  moments:\n    commit:\n      - [links, target-matches, promised-edits, house-style]\n      - [search-again, near-copy]\n"
+    )
+}
+
+/// A project with the house-style script committed on main and a new document staged with its ticket.
+fn project_with_house_style(config: &str, text: &str) -> Project {
+    let project = Project::new();
+    project.write("docs/guide.md", "# Guide\n\ntext\n");
+    project.write("scripts/house-style.sh", HOUSE_STYLE);
+    project.commit_all();
+    project.write(".fgos/config.yaml", config);
+    project.write("docs/new.md", text);
+    git(&project.project(), &["add", "docs/new.md"]);
+    project.save_ticket("docs/new.md");
+    project
+}
+
+fn commit_data(out: &Output) -> Value {
+    data_of(out)["commit"].clone()
+}
+
+fn skipped(commit: &Value, name: &str) -> String {
+    commit["skipped"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["name"] == name))
+        .map(|r| r["reason"].as_str().unwrap_or_default().to_owned())
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_projects_own_check_judges_the_changed_text_as_data_and_a_search_with_no_ready_index_is_recorded_and_never_refuses() {
+    let project = project_with_house_style(
+        &door_config(r#"["sh", "scripts/house-style.sh"]"#, "refuse", 5),
+        "# New\n\nA claim nobody located, TODO later.\n",
+    );
+    let refused = project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let text = String::from_utf8_lossy(&refused.stdout);
+    assert!(
+        text.contains("house-style: docs/new.md:3: a TODO is left in the text"),
+        "{text}"
+    );
+
+    project.write("docs/new.md", "# New\n\nA claim nobody located.\n");
+    git(&project.project(), &["add", "docs/new.md"]);
+    let allowed = project.run_as(Caller::CommitDoor, &["doc", "check", "--staged", "--json"]);
+    assert_eq!(allowed.status.code(), Some(0), "{allowed:?}");
+    let commit = commit_data(&allowed);
+    assert_eq!(commit["passed"], true, "{commit}");
+    // The command ran, before the searches; the searches could not judge on an index that is not ready.
+    let outcomes: Vec<(String, String)> = commit["judged"][0]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            (
+                n["name"].as_str().unwrap().to_owned(),
+                n["outcome"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert!(outcomes.contains(&("house-style".into(), "passed".into())), "{outcomes:?}");
+    let at = |name: &str| outcomes.iter().position(|(n, _)| n == name);
+    assert!(at("house-style") < at("search-again"), "{outcomes:?}");
+    assert!(
+        skipped(&commit, "search-again").starts_with("not judged"),
+        "{commit}"
+    );
+}
+
+#[test]
+fn a_projects_command_that_crashes_gives_unreadable_answers_or_runs_too_long_follows_its_on_fail() {
+    for (command, expected) in [
+        (r#"["sh", "-c", "exit 3"]"#, "the check gave no answer: it exited with"),
+        (r#"["sh", "-c", "echo not-json"]"#, "line 1 of its answer is not a finding"),
+        (r#"["sleep", "5"]"#, "the check used up its own time limit"),
+    ] {
+        let project = project_with_house_style(&door_config(command, "refuse", 1), "# New\n\nA claim.\n");
+        let started = std::time::Instant::now();
+        let refused = project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]);
+        assert_eq!(refused.status.code(), Some(1), "{command}: {refused:?}");
+        assert!(
+            String::from_utf8_lossy(&refused.stdout).contains(expected),
+            "{command}: {refused:?}"
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(4), "{command}: the limit holds");
+        // The same command at `record` lets the commit through.
+        project.write(".fgos/config.yaml", &door_config(command, "record", 1));
+        let recorded = project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]);
+        assert_eq!(recorded.status.code(), Some(0), "{command}: {recorded:?}");
+    }
+}
+
+#[test]
+fn a_branch_that_changes_the_script_changes_nothing_because_the_commit_runs_mains_copy() {
+    let project = Project::new();
+    project.write("docs/guide.md", "# Guide\n\ntext\n");
+    project.write("scripts/house-style.sh", HOUSE_STYLE);
+    project.commit_all();
+    project.write(
+        ".fgos/config.yaml",
+        &door_config(r#"["sh", "scripts/house-style.sh"]"#, "refuse", 5),
+    );
+    let main = project.project();
+    let branch = project.root.join("branch");
+    git(&main, &["worktree", "add", "-q", "-b", "work", branch.to_str().unwrap()]);
+    // The branch empties the script (it would find nothing) and stages a text with a TODO and its ticket.
+    fs::write(branch.join("scripts/house-style.sh"), "#!/bin/sh\n").unwrap();
+    fs::write(branch.join("docs/new.md"), "# New\n\nA claim, TODO.\n").unwrap();
+    git(&branch, &["add", "docs/new.md"]);
+    fs::create_dir_all(branch.join(".fgos-doc/tickets")).unwrap();
+    fs::write(
+        branch.join(".fgos-doc/tickets/t-0123456789ab.json"),
+        r#"{"v":1,"id":"t-0123456789ab","decision":"create","target":{"path":"docs/new.md"},"alsoEdits":[]}"#,
+    )
+    .unwrap();
+    // A worktree has no `.fgos/` of its own, so it names the project by `--dir`.
+    let out = Command::new(fgos_bin())
+        .current_dir(&branch)
+        .env_clear()
+        .env("HOME", project.root.join("home"))
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("FGOS_STATE_ROOT", project.root.join("state"))
+        .env("FGOS_COMMIT_FOR", "worker-1")
+        .args(["doc", "check", "--dir", main.to_str().unwrap(), "--staged"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("a TODO is left in the text"),
+        "main's script judged the branch's text: {out:?}"
+    );
+}
+
+#[test]
+fn each_judged_change_leaves_one_record_with_the_moment_and_whether_the_commit_was_let_through() {
+    let project = project_with_a_staged_new_file();
+    // Refused: no ticket. Let through: a ticket for the file.
+    assert_eq!(
+        project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]).status.code(),
+        Some(1)
+    );
+    project.save_ticket("docs/new.md");
+    assert_eq!(
+        project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]).status.code(),
+        Some(0)
+    );
+    let count = |by: &[&str]| -> Value {
+        let mut args = vec!["metrics", "query", "--kind", "fgos.doc.write-check", "--json"];
+        args.extend_from_slice(by);
+        data_of(&project.run(&args))
+    };
+    let all = count(&[]);
+    assert_eq!(all["rows"][0]["count"], 2, "one record per judged change per call: {all}");
+    let by_let_through = count(&["--by", "fgos.doc.write-check.let_through"]);
+    let rows = by_let_through["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "refused and let through are reported apart: {by_let_through}");
+    let by_moment = count(&["--by", "fgos.doc.write-check.moment"]);
+    assert_eq!(
+        by_moment["rows"][0]["group"]["fgos.doc.write-check.moment"], "manual",
+        "a call the hook did not mark is manual: {by_moment}"
+    );
+    let text = serde_json::to_string(&all).unwrap();
+    assert!(!text.contains("A claim nobody located"), "the text is never recorded");
+}

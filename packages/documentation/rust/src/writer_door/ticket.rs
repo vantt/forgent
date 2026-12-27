@@ -341,6 +341,8 @@ impl Ticket {
 pub struct Saved {
     pub id: String,
     pub decision: Decision,
+    /// The place the writer meant before it searched; `None` when it said so, or the ticket does not hold it.
+    pub intended: Intended,
     pub target: Option<Place>,
     pub from: Option<Place>,
     pub request: Option<String>,
@@ -348,6 +350,31 @@ pub struct Saved {
 }
 
 impl Saved {
+    /// The ticket as a project's own check reads it: what judges a commit, and nothing of the locate file.
+    pub fn to_value(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("id".into(), Value::String(self.id.clone()));
+        map.insert(
+            "decision".into(),
+            Value::String(self.decision.as_str().into()),
+        );
+        map.insert("intended".into(), self.intended.to_value());
+        if let Some(target) = &self.target {
+            map.insert("target".into(), target.to_value());
+        }
+        if let Some(from) = &self.from {
+            map.insert("from".into(), from.to_value());
+        }
+        if let Some(request) = &self.request {
+            map.insert("request".into(), Value::String(request.clone()));
+        }
+        map.insert(
+            "alsoEdits".into(),
+            Value::Array(self.also_edits.iter().map(Place::to_value).collect()),
+        );
+        Value::Object(map)
+    }
+
     /// Reads the file's JSON. A file this reader cannot make sense of is an error, never a guess.
     pub fn from_value(value: &Value) -> Result<Saved, String> {
         let map = value.as_object().ok_or("a ticket is a JSON object")?;
@@ -374,6 +401,7 @@ impl Saved {
                 .ok_or("a ticket has an id")?
                 .to_owned(),
             decision,
+            intended: Intended::from_answer(value),
             target: place("target")?,
             from: place("from")?,
             request: map

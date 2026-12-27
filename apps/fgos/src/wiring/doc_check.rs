@@ -12,18 +12,30 @@
 //! checkout, the documents of `HEAD` and of the default branch at the branch point, and whose commit it is (an agent
 //! named by `FGOS_COMMIT_FOR` or by a session in the environment, else a person, whose commit only records them).
 //! `--staged` reads the index's text of the paths the commit changes and the working tree's for the rest.
+//!
+//! The same moment runs the checks that search (`search-again`, `near-copy`) and the project's own commands, in what
+//! is left of the call's one time budget (`BUDGET`): the commands first, then the searches. A project's command runs
+//! in the trusted main checkout (its script is main's copy, never the branch's), with the tickets and the changed
+//! places as files named in `FGOS_DOC_CHECK_TICKETS` and `FGOS_DOC_CHECK_CHANGES`, and answers one JSON finding
+//! `{"file", "line", "reason"}` per line of its standard output and exit code 0. The call then writes one
+//! `fgos.doc.write-check` record per judged change (never the text), marked `commit` when the hook set
+//! `FGOS_DOC_CHECK_MOMENT=commit` and `manual` otherwise.
 
-use super::doc_locate::linked_checkout;
+use super::agents::PayloadRoot;
+use super::doc_locate::{answer_locate, linked_checkout, write_record, OUTBOX_ENV};
 use super::doc_ticket::{convention_kind, plan_facts, step_of};
 use crate::routing::Call;
-use fgos_config::ladder::door_settings;
+use fgos_config::ladder::{door_settings, AppliesTo, DoorCheck};
+use fgos_documentation::port::Query;
+use fgos_documentation::writer_door::changes::ChangeKind;
 use fgos_documentation::doc_checks::{
     check_documents, check_scoped, Budget, Classification, DocTree, Outside, Placement, Report,
     BUDGET, GOVERNANCE,
 };
 use fgos_documentation::writer_door::checks::{Kind, PlanFacts, Step};
 use fgos_documentation::writer_door::commit::{
-    judge_commit, refusal_message, CommitReport, CommitScene, CommitWorld, Committer,
+    judge_commit, refusal_message, CommitReport, CommitScene, CommitWorld, Committer, Judged,
+    ProjectAnswer, SearchAnswer,
 };
 use fgos_documentation::writer_door::store;
 use fgos_git::{
@@ -35,6 +47,8 @@ use fgos_host_runtime::{
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
     ProviderOutcome, VerbAnswer,
 };
+use fgos_observe::record::store::new_record_id;
+use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,6 +57,7 @@ use std::fmt::Write as _;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::time::Duration;
 
 pub const OPERATION_ID: &str = "doc.check";
 
@@ -573,10 +588,76 @@ fn committer() -> Committer {
     }
 }
 
-/// Convention's kind of a path, and the plans of the main checkout.
+/// The one kind of record a judged change leaves.
+pub const WRITE_CHECK_KIND: &str = "fgos.doc.write-check";
+
+/// Set by the commit hook on its call: the records of that call are the `commit` moment, the ones the measurement
+/// counts. Any other call is `manual`.
+pub const MOMENT_ENV: &str = "FGOS_DOC_CHECK_MOMENT";
+
+/// The files a project's own command reads: the tickets of the checkout and the changed places, as JSON.
+pub const TICKETS_ENV: &str = "FGOS_DOC_CHECK_TICKETS";
+pub const CHANGES_ENV: &str = "FGOS_DOC_CHECK_CHANGES";
+
+/// How many of the first documents a search returns count.
+const SEARCH_TOP: usize = 10;
+
+/// How often a running command is looked at.
+const POLL: Duration = Duration::from_millis(10);
+
+/// The variables a command does not inherit: they would point its own git calls at the committing index.
+const HIDDEN_FROM_COMMANDS: [&str; 4] = ["GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", MOMENT_ENV];
+
+/// Convention's kind of a path, the plans of the main checkout, the search and the project's own commands, the last
+/// two in what is left of the call's time budget.
 struct HostCommitWorld {
+    /// The project root the doors resolved, where the search is asked.
+    root: PathBuf,
+    /// The trusted checkout: where a project's command runs and whose plans are read.
     main: PathBuf,
     platform: bool,
+    budget: Budget,
+    /// The checks of the `commit` moment as the configuration states them.
+    checks: Vec<DoorCheck>,
+    /// The private directory the files of a command live in, made for the first command and emptied at the end.
+    scratch: Option<PathBuf>,
+}
+
+impl HostCommitWorld {
+    fn check(&self, name: &str) -> Option<&DoorCheck> {
+        self.checks.iter().find(|c| c.name == name)
+    }
+
+    fn scratch_dir(&mut self) -> Result<PathBuf, String> {
+        if let Some(dir) = &self.scratch {
+            return Ok(dir.clone());
+        }
+        let dir = std::env::temp_dir()
+            .join("fgos-work")
+            .join(format!("doc-check-{}", std::process::id()));
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&dir)
+                .map_err(|e| format!("could not make {}: {e}", dir.display()))?;
+        }
+        self.scratch = Some(dir.clone());
+        Ok(dir)
+    }
+}
+
+impl Drop for HostCommitWorld {
+    fn drop(&mut self) {
+        // Only the files this call made, then the directory if nothing else is in it.
+        if let Some(dir) = &self.scratch {
+            for name in ["tickets.json", "changes.json", "answer.jsonl"] {
+                let _ = std::fs::remove_file(dir.join(name));
+            }
+            let _ = std::fs::remove_dir(dir);
+        }
+    }
 }
 
 impl CommitWorld for HostCommitWorld {
@@ -591,6 +672,173 @@ impl CommitWorld for HostCommitWorld {
     fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String> {
         plan_facts(&self.main, dir)
     }
+
+    fn time_left(&self) -> Duration {
+        self.budget.left()
+    }
+
+    fn applies(&self, check: &str, kind: ChangeKind) -> bool {
+        let wanted = match kind {
+            ChangeKind::NewFile => AppliesTo::NewFile,
+            ChangeKind::NewSection => AppliesTo::NewSection,
+            ChangeKind::Grown => AppliesTo::Grown,
+        };
+        self.check(check).is_none_or(|c| {
+            c.applies_to
+                .iter()
+                .any(|a| *a == AppliesTo::Any || *a == wanted)
+        })
+    }
+
+    fn search(&mut self, check: &str, words: &str) -> SearchAnswer {
+        let own = self.check(check).map_or(Duration::from_secs(10), |c| {
+            Duration::from_secs(c.timeout_seconds)
+        });
+        let limit = own.min(self.budget.left());
+        if limit.is_zero() {
+            return SearchAnswer::OutOfTime;
+        }
+        let (send, receive) = std::sync::mpsc::channel();
+        let root = self.root.clone();
+        let query = Query {
+            parts: vec![words.to_owned()],
+            ..Query::default()
+        };
+        // The search runs on its own thread so that the limit holds whatever the index does; one still running when
+        // the call ends ends with the process.
+        std::thread::spawn(move || {
+            let _ = send.send(answer_locate(&root, &query));
+        });
+        match receive.recv_timeout(limit) {
+            Ok(Ok(answer)) => SearchAnswer::Top {
+                partial: answer.partial,
+                paths: answer
+                    .parts
+                    .first()
+                    .map(|part| {
+                        part.candidates
+                            .iter()
+                            .take(SEARCH_TOP)
+                            .map(|c| c.path.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            },
+            Ok(Err(refusal)) => SearchAnswer::Failed(refusal.message),
+            Err(_) => SearchAnswer::OutOfTime,
+        }
+    }
+
+    fn project_check(
+        &mut self,
+        check: &str,
+        tickets: &serde_json::Value,
+        changes: &serde_json::Value,
+    ) -> ProjectAnswer {
+        let Some((argv, own)) = self.check(check).and_then(|c| {
+            c.run
+                .clone()
+                .map(|argv| (argv, Duration::from_secs(c.timeout_seconds)))
+        }) else {
+            return ProjectAnswer::Crashed("the configuration holds no command for it".into());
+        };
+        let left = self.budget.left();
+        if left.is_zero() {
+            return ProjectAnswer::OutOfTime;
+        }
+        let shared = left < own;
+        let limit = own.min(left);
+        let dir = match self.scratch_dir() {
+            Ok(dir) => dir,
+            Err(e) => return ProjectAnswer::Crashed(e),
+        };
+        let (tickets_file, changes_file, answer_file) = (
+            dir.join("tickets.json"),
+            dir.join("changes.json"),
+            dir.join("answer.jsonl"),
+        );
+        for (file, value) in [(&tickets_file, tickets), (&changes_file, changes)] {
+            if let Err(e) = std::fs::write(file, value.to_string()) {
+                return ProjectAnswer::Crashed(format!("could not write {}: {e}", file.display()));
+            }
+        }
+        let answer = match std::fs::File::create(&answer_file) {
+            Ok(file) => file,
+            Err(e) => {
+                return ProjectAnswer::Crashed(format!(
+                    "could not write {}: {e}",
+                    answer_file.display()
+                ))
+            }
+        };
+        // A relative program path is the trusted checkout's own file, never one found through the branch's tree.
+        let program = if argv[0].contains('/') && Path::new(&argv[0]).is_relative() {
+            self.main.join(&argv[0])
+        } else {
+            PathBuf::from(&argv[0])
+        };
+        let mut command = std::process::Command::new(program);
+        command
+            .args(&argv[1..])
+            .current_dir(&self.main)
+            .stdin(std::process::Stdio::null())
+            .stdout(answer)
+            .stderr(std::process::Stdio::null());
+        command.env(TICKETS_ENV, &tickets_file);
+        command.env(CHANGES_ENV, &changes_file);
+        for name in HIDDEN_FROM_COMMANDS {
+            command.env_remove(name);
+        }
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(e) => return ProjectAnswer::Crashed(format!("could not start {}: {e}", argv[0])),
+        };
+        let started = std::time::Instant::now();
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if started.elapsed() >= limit => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return if shared {
+                        ProjectAnswer::OutOfTime
+                    } else {
+                        ProjectAnswer::TimedOut
+                    };
+                }
+                Ok(None) => std::thread::sleep(POLL),
+                Err(e) => return ProjectAnswer::Crashed(format!("could not wait for it: {e}")),
+            }
+        };
+        if !status.success() {
+            return ProjectAnswer::Crashed(format!("it exited with {status}"));
+        }
+        let text = match std::fs::read_to_string(&answer_file) {
+            Ok(text) => text,
+            Err(e) => return ProjectAnswer::Crashed(format!("its answer is unreadable: {e}")),
+        };
+        let mut findings = Vec::new();
+        for (n, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+            let parsed: Option<serde_json::Value> = serde_json::from_str(line).ok();
+            let finding = parsed.as_ref().and_then(|v| {
+                Some((
+                    v.get("file")?.as_str()?.to_owned(),
+                    v.get("line")?.as_u64()?,
+                    v.get("reason")?.as_str()?.to_owned(),
+                ))
+            });
+            match finding {
+                Some((file, line, reason)) => findings.push(format!("{file}:{line}: {reason}")),
+                None => {
+                    return ProjectAnswer::Crashed(format!(
+                        "line {} of its answer is not a finding {{file, line, reason}}",
+                        n + 1
+                    ))
+                }
+            }
+        }
+        ProjectAnswer::Findings(findings)
+    }
 }
 
 /// The checks of the `commit` moment over a commit whose documents `after` holds, against `head`.
@@ -604,6 +852,7 @@ fn judge_moment(
     paths: &[String],
     links: &[String],
     merge: bool,
+    budget: Budget,
 ) -> Result<CommitReport, CategorisedRefusal> {
     let linked = linked_checkout();
     let here = linked
@@ -632,8 +881,12 @@ fn judge_moment(
         committer: &committer,
     };
     let mut world = HostCommitWorld {
+        root: root.to_path_buf(),
         platform: here.join(GOVERNANCE).exists(),
         main,
+        budget,
+        checks: settings.commit.iter().flatten().cloned().collect(),
+        scratch: None,
     };
     Ok(judge_commit(&scene, &groups, links, &mut world))
 }
@@ -642,11 +895,14 @@ fn finding_sentence(f: &fgos_documentation::doc_checks::Finding) -> String {
     format!("{}:{}: {}: {}", f.path, f.line, f.kind, f.message)
 }
 
-fn run(request: &DocCheckRequest) -> Result<Checked, CategorisedRefusal> {
+fn run(request: &DocCheckRequest, budget: Budget) -> Result<Checked, CategorisedRefusal> {
+    // From a linked worktree the project root the doors resolved is main's (a worktree names it by `--dir`), but the
+    // documents, the index and the commit are the worktree's own.
+    let checkout = linked_checkout().map_or_else(|| request.root.clone(), |(worktree, _)| worktree);
     let work = WorkingTree {
-        root: request.root.clone(),
+        root: checkout.clone(),
     };
-    let git = GitDriver::open_at(&request.root)
+    let git = GitDriver::open_at(&checkout)
         .map_err(|e| git_fault("the repository could not be opened", e.cause))?;
     let repo = git.as_ref().map(|(driver, handle)| (driver, handle));
     let mut outside = HostOutside {
@@ -741,6 +997,7 @@ fn run(request: &DocCheckRequest) -> Result<Checked, CategorisedRefusal> {
                 &paths,
                 &links,
                 merge,
+                budget,
             )?)
         }
         _ => None,
@@ -792,9 +1049,109 @@ fn text_of(checked: &Checked) -> String {
     text
 }
 
-fn answer(request: &DocCheckRequest) -> Result<VerbAnswer, CategorisedRefusal> {
+fn kind_word<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// The record of one judged change: what it is, whether a ticket covers it and whether the ticket's place is other
+/// than the one meant before the search, each check's outcome and time, and whether the commit was let through.
+/// Never the text; the draft is not here at all.
+fn write_check_record(
+    one: &Judged,
+    committer: &str,
+    moment: &str,
+    let_through: bool,
+) -> Record {
+    let mut attrs = BTreeMap::new();
+    let mut put = |key: &str, value: AttrValue| {
+        attrs.insert(format!("{WRITE_CHECK_KIND}.{key}"), value);
+    };
+    put("moment", AttrValue::Str(moment.to_owned()));
+    put("change", AttrValue::Str(kind_word(&one.kind)));
+    put("committer", AttrValue::Str(committer.to_owned()));
+    put("ticket", AttrValue::Bool(one.ticket));
+    if let Some(retargeted) = one.retargeted {
+        put("retargeted", AttrValue::Str(kind_word(&retargeted)));
+    }
+    put("let_through", AttrValue::Bool(let_through));
+    let checks: Vec<String> = one
+        .checks
+        .iter()
+        .map(|n| format!("{}={}:{}ms", n.name, kind_word(&n.outcome), n.took_ms))
+        .collect();
+    put("checks", AttrValue::Str(checks.join(",")));
+    let took: u64 = one.checks.iter().map(|n| n.took_ms).sum();
+    Record {
+        v: RECORD_VERSION,
+        id: new_record_id(),
+        kind: WRITE_CHECK_KIND.to_owned(),
+        ts: fgos_observe::time::now_iso(),
+        end_ts: None,
+        subject: SubjectRef {
+            kind: "session".to_owned(),
+            id: fgos_identity::resolve::resolve_current().id.to_string(),
+        },
+        refs: Vec::new(),
+        attrs,
+        measures: [
+            (format!("{WRITE_CHECK_KIND}.duration"), took),
+            (format!("{WRITE_CHECK_KIND}.added_words"), one.added_words as u64),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k, v.into()))
+        .collect(),
+        basis: Basis::Observed,
+        origin: Origin {
+            source: "documentation".to_owned(),
+            component: Some("host".to_owned()),
+            host: Some(fgos_process::facts::host()),
+            ..Origin::default()
+        },
+        redaction: None,
+        detail: None,
+    }
+}
+
+/// One `fgos.doc.write-check` record per judged change, to main's store; where that cannot be written (a cage), to
+/// the attempt's outbox. A lost record never changes the answer.
+fn write_check_records(root: &Path, payload_root: PayloadRoot, commit: &CommitReport) {
+    if commit.merge || commit.judged.is_empty() {
+        return;
+    }
+    let moment = if std::env::var(MOMENT_ENV).is_ok_and(|v| v == "commit") {
+        "commit"
+    } else {
+        "manual"
+    };
+    let committer = if commit.committer.starts_with("agent") {
+        "agent"
+    } else {
+        "person"
+    };
+    let store_root = linked_checkout().map_or_else(|| root.to_path_buf(), |(_, main)| main);
+    let outbox = std::env::var_os(OUTBOX_ENV).map(PathBuf::from);
+    for one in &commit.judged {
+        write_record(
+            &store_root,
+            payload_root,
+            outbox.as_deref(),
+            write_check_record(one, committer, moment, commit.passed),
+        );
+    }
+}
+
+fn answer(
+    request: &DocCheckRequest,
+    payload_root: PayloadRoot,
+) -> Result<VerbAnswer, CategorisedRefusal> {
     let budget = Budget::new(BUDGET);
-    let checked = run(request)?;
+    let checked = run(request, budget)?;
+    if let Some(commit) = &checked.commit {
+        write_check_records(&request.root, payload_root, commit);
+    }
     let mut data = serde_json::to_value(&checked.report)
         .map_err(|e| CategorisedRefusal::unexpected(e.to_string()))?;
     if let Some(commit) = &checked.commit {
@@ -817,12 +1174,14 @@ fn answer(request: &DocCheckRequest) -> Result<VerbAnswer, CategorisedRefusal> {
 /// The provider of `doc.check`.
 pub struct DocCheckProvider {
     descriptor: ProviderDescriptor,
+    payload_root: PayloadRoot,
 }
 
 impl DocCheckProvider {
-    pub fn new() -> Self {
+    pub fn new(payload_root: PayloadRoot) -> Self {
         Self {
             descriptor: DESCRIPTOR,
+            payload_root,
         }
     }
 }
@@ -848,7 +1207,7 @@ impl OperationProvider for DocCheckProvider {
                     ProviderError::SemanticValidation("input is not DocCheckRequest".into())
                 })?;
             let contract = self.descriptor.outcome_contract.clone();
-            Ok(match answer(request) {
+            Ok(match answer(request, self.payload_root) {
                 Ok(verb_answer) => ProviderOutcome::completed(contract, Box::new(verb_answer)),
                 Err(refusal) => ProviderOutcome::completed(contract, Box::new(refusal)),
             })

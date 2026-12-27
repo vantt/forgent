@@ -229,7 +229,7 @@ fn open_locator(
 
 /// The locate answer, or the caller's refusal. From a linked worktree the mention scan reads the worktree, the
 /// index is main's, and a candidate whose file is gone from the worktree is dropped.
-fn answer_locate(root: &Path, query: &Query) -> Result<Answer, CategorisedRefusal> {
+pub(super) fn answer_locate(root: &Path, query: &Query) -> Result<Answer, CategorisedRefusal> {
     let linked = linked_checkout();
     let here = linked.as_ref().map_or(root, |(worktree, _)| worktree);
     let main = linked.as_ref().map(|(_, main)| main.clone());
@@ -587,7 +587,7 @@ fn locate_record(
 /// Writes the record of one call to main's store. Where that cannot be written (a cage whose store is read-only),
 /// appends it to `records.jsonl` in the attempt's outbox, which the host collects when the attempt ends. A lost
 /// record never changes the answer.
-fn write_record(
+pub(super) fn write_record(
     store_root: &Path,
     payload_root: PayloadRoot,
     outbox: Option<&Path>,

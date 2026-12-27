@@ -531,9 +531,10 @@ mod commit_moment {
     use fgos_documentation::doc_checks::DocTree;
     use fgos_documentation::writer_door::changes::{changes_of, in_locate_corpus, ChangeKind};
     use fgos_documentation::writer_door::commit::{
-        judge_commit, refusal_message, CommitReport, CommitScene, CommitWorld, Committer,
-        MESSAGE_CHARS, MESSAGE_LINES,
+        judge_commit, refusal_message, CommitReport, CommitScene, CommitWorld, Committer, Outcome,
+        ProjectAnswer, Retargeted, SearchAnswer, MESSAGE_CHARS, MESSAGE_LINES,
     };
+    use std::time::Duration;
     use fgos_documentation::writer_door::ticket::Saved;
 
     #[derive(Default, Clone)]
@@ -562,10 +563,35 @@ mod commit_moment {
         }
     }
 
-    #[derive(Default)]
+    /// The world outside the documents: what Convention and the plans say, and what the search and a project's own
+    /// command answer. `calls` lists, in order, what was asked of the search and of the commands.
     struct Outside {
         generated: Vec<String>,
         plans: BTreeMap<String, PlanFacts>,
+        time_left: Duration,
+        search: SearchAnswer,
+        project: ProjectAnswer,
+        calls: Vec<String>,
+        asked: Vec<String>,
+        tickets_seen: Option<Value>,
+    }
+
+    impl Default for Outside {
+        fn default() -> Outside {
+            Outside {
+                generated: Vec::new(),
+                plans: BTreeMap::new(),
+                time_left: Duration::from_secs(12),
+                search: SearchAnswer::Top {
+                    paths: vec![SPEC.into()],
+                    partial: false,
+                },
+                project: ProjectAnswer::Findings(Vec::new()),
+                calls: Vec::new(),
+                asked: Vec::new(),
+                tickets_seen: None,
+            }
+        }
     }
 
     impl CommitWorld for Outside {
@@ -577,6 +603,23 @@ mod commit_moment {
         }
         fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String> {
             Ok(self.plans.get(dir).cloned())
+        }
+        fn time_left(&self) -> Duration {
+            self.time_left
+        }
+        fn applies(&self, _check: &str, _kind: ChangeKind) -> bool {
+            true
+        }
+        fn search(&mut self, check: &str, words: &str) -> SearchAnswer {
+            self.calls.push(check.to_owned());
+            self.asked.push(words.to_owned());
+            self.search.clone()
+        }
+        fn project_check(&mut self, check: &str, tickets: &Value, changes: &Value) -> ProjectAnswer {
+            self.calls.push(check.to_owned());
+            self.tickets_seen = Some(tickets.clone());
+            self.asked.push(changes.to_string());
+            self.project.clone()
         }
     }
 
@@ -607,6 +650,7 @@ mod commit_moment {
         committer: Committer,
         links: Vec<String>,
         outside: Outside,
+        groups: Vec<Vec<Step>>,
     }
 
     impl Run {
@@ -629,6 +673,7 @@ mod commit_moment {
                 committer: Committer::Agent("worker-1".into()),
                 links: Vec::new(),
                 outside: Outside::default(),
+                groups: commit_moment(),
             }
         }
         fn judge(&mut self) -> CommitReport {
@@ -642,7 +687,7 @@ mod commit_moment {
                 merge: self.merge,
                 committer: &self.committer,
             };
-            judge_commit(&scene, &commit_moment(), &self.links, &mut self.outside)
+            judge_commit(&scene, &self.groups, &self.links, &mut self.outside)
         }
     }
 
@@ -969,5 +1014,225 @@ mod commit_moment {
         assert!(notes.iter().any(|n| n.contains("t-b.json")), "{notes:?}");
         #[cfg(unix)]
         assert!(notes.iter().any(|n| n.contains("t-c.json") && n.contains("not a plain file")), "{notes:?}");
+    }
+
+    // ---- the checks that search, a project's own commands and the record of each change -------------------------
+
+    const RUNNER: &str = "docs/platform/runner/spec.md";
+    const RECLAIM: &str = "\n## Reclaim\n\nA worktree holding uncommitted work is never reclaimed by the keeper, so the owner keeps the unsaved edits.\n";
+
+    /// A corpus of twelve documents: the changed spec, the runner spec that says the same thing, and ten others.
+    fn corpus_run(new_section: &str) -> Run {
+        let mut head: Vec<(String, String)> = vec![
+            (SPEC.into(), OLD.into()),
+            (
+                RUNNER.into(),
+                "# Runner\n\nA worktree holding uncommitted work is never reclaimed by the keeper.\n".into(),
+            ),
+        ];
+        for n in 0..10 {
+            head.push((format!("docs/platform/other{n}/spec.md"), format!("# Other {n}\n\nsomething else entirely {n}\n")));
+        }
+        let head_refs: Vec<(&str, &str)> = head.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let mut after = head.clone();
+        after[0].1 = format!("{OLD}{new_section}");
+        let after_refs: Vec<(&str, &str)> = after.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let mut run = Run::new(&head_refs, &after_refs);
+        run.groups = vec![
+            vec![step("links", Fail::Refuse)],
+            vec![step("search-again", Fail::Record), step("near-copy", Fail::Record)],
+        ];
+        run
+    }
+
+    fn ticket_for_reclaim(intended: Value) -> Saved {
+        saved(json!({
+            "decision": "grow", "target": {"path": SPEC, "section": ["Reclaim"]}, "intended": intended
+        }))
+    }
+
+    fn note(report: &CommitReport, name: &str) -> Outcome {
+        report.judged[0]
+            .checks
+            .iter()
+            .find(|n| n.name == name)
+            .unwrap_or_else(|| panic!("{name}: {:?}", report.judged))
+            .outcome
+    }
+
+    #[test]
+    fn search_again_asks_with_the_distinctive_words_only_and_passes_when_the_edited_document_comes_back() {
+        let mut run = corpus_run(RECLAIM);
+        run.tickets = vec![ticket_for_reclaim(json!("none"))];
+        let report = run.judge();
+        assert!(report.passed);
+        assert_eq!(note(&report, "search-again"), Outcome::Passed);
+        let asked = &run.outside.asked[0];
+        assert!(asked.split(' ').count() <= 12, "{asked}");
+        assert!(asked.contains("uncommitted") && asked.contains("reclaimed"), "{asked}");
+        assert!(!asked.contains("something"), "a word of one document alone tells nothing apart: {asked}");
+    }
+
+    #[test]
+    fn search_again_returns_a_place_the_search_does_not_find_and_a_ticket_for_the_place_settles_it() {
+        let mut run = corpus_run(RECLAIM);
+        run.outside.search = SearchAnswer::Top {
+            paths: vec![RUNNER.into()],
+            partial: false,
+        };
+        // No ticket for this place: it is returned, only recorded, since search-again is at record.
+        let report = run.judge();
+        assert_eq!(note(&report, "search-again"), Outcome::Failed);
+        let returned = report.recorded();
+        assert!(
+            returned.iter().any(|f| f.starts_with("search-again:") && f.contains(RUNNER) && f.contains("save a ticket")),
+            "{returned:?}"
+        );
+        // The same check set to `return` stops the commit.
+        run.groups[1][0] = step("search-again", Fail::Return);
+        assert!(!run.judge().passed);
+        // A ticket for the place settles what was returned.
+        run.tickets = vec![ticket_for_reclaim(json!({"path": SPEC}))];
+        let settled = run.judge();
+        assert!(settled.passed, "{:?}", settled.blocking());
+        assert_eq!(note(&settled, "search-again"), Outcome::Settled);
+    }
+
+    #[test]
+    fn a_search_that_runs_out_of_time_is_partial_or_fails_is_recorded_and_never_refuses() {
+        for (what, search, left) in [
+            ("out of time", SearchAnswer::OutOfTime, 12),
+            ("partial", SearchAnswer::Top { paths: vec![], partial: true }, 12),
+            ("failed", SearchAnswer::Failed("no index".into()), 12),
+            ("no time left", SearchAnswer::OutOfTime, 0),
+        ] {
+            let mut run = corpus_run(RECLAIM);
+            run.groups[1][0] = step("search-again", Fail::Return);
+            run.tickets = vec![ticket_for_reclaim(json!("none"))];
+            run.outside.search = search;
+            run.outside.time_left = Duration::from_secs(left);
+            let report = run.judge();
+            assert!(report.passed, "{what}: {:?}", report.blocking());
+            assert_eq!(note(&report, "search-again"), Outcome::NotJudged, "{what}");
+            assert!(
+                report.skipped.iter().any(|s| s.name == "search-again" && s.reason.starts_with("not judged")),
+                "{what}: {:?}",
+                report.skipped
+            );
+            if left == 0 {
+                assert!(run.outside.calls.is_empty(), "no search is started with no time left");
+            }
+        }
+    }
+
+    #[test]
+    fn near_copy_returns_half_or_more_of_the_runs_found_in_one_other_document_and_leaves_generated_files_out() {
+        let copied = "A worktree holding uncommitted work is never reclaimed by the keeper, so the owner keeps the unsaved edits.";
+        let section = format!("\n## Reclaim\n\n{copied}\n");
+        let mut run = corpus_run(&section);
+        // The runner spec holds the first sentence; the section is a longer text, so the share is below a half.
+        run.outside.search = SearchAnswer::Top { paths: vec![SPEC.into()], partial: false };
+        let report = run.judge();
+        assert_eq!(note(&report, "near-copy"), Outcome::Passed, "{:?}", report.recorded());
+
+        // Another document holds the whole text: it is a copy.
+        let mut copy = corpus_run(&section);
+        let at = copy.after.0.get_mut("docs/platform/other3/spec.md").unwrap();
+        *at = format!("# Other\n\n{copied}\n");
+        copy.head.0.insert("docs/platform/other3/spec.md".into(), "# Other\n".into());
+        let returned = copy.judge();
+        assert_eq!(note(&returned, "near-copy"), Outcome::Failed);
+        assert!(
+            returned.recorded().iter().any(|f| f.starts_with("near-copy:") && f.contains("docs/platform/other3/spec.md")),
+            "{:?}",
+            returned.recorded()
+        );
+        // A generated document is left out, and a ticket for the place settles the return.
+        copy.outside.generated.push("docs/platform/other3/spec.md".into());
+        assert_eq!(note(&copy.judge(), "near-copy"), Outcome::Passed);
+        copy.outside.generated.clear();
+        copy.tickets = vec![ticket_for_reclaim(json!("none"))];
+        assert_eq!(note(&copy.judge(), "near-copy"), Outcome::Settled);
+    }
+
+    #[test]
+    fn a_projects_own_command_runs_before_the_searches_and_follows_its_on_fail() {
+        let project = |on_fail| Step {
+            name: "house-style".into(),
+            on_fail,
+            project_command: true,
+        };
+        let mut run = corpus_run(RECLAIM);
+        run.tickets = vec![ticket_for_reclaim(json!("none"))];
+        // Declared after the searches, it still runs first.
+        run.groups[1].push(project(Fail::Refuse));
+        run.outside.project = ProjectAnswer::Findings(vec![format!("{SPEC}:7: a heading ends in a full stop")]);
+        let report = run.judge();
+        assert!(!report.passed);
+        assert_eq!(run.outside.calls, ["house-style"], "a refusal stops before the searches");
+        assert!(report.blocking()[0].starts_with("house-style: docs/platform/git/spec.md:7"), "{:?}", report.blocking());
+        // The changed text and the tickets are data handed over, with no instruction.
+        assert!(run.outside.asked[0].contains("uncommitted work"), "{}", run.outside.asked[0]);
+        assert_eq!(run.outside.tickets_seen.as_ref().unwrap()[0]["target"]["path"], SPEC);
+
+        // Content: the searches run after it.
+        run.outside.project = ProjectAnswer::Findings(Vec::new());
+        run.outside.calls.clear();
+        assert!(run.judge().passed);
+        assert_eq!(run.outside.calls, ["house-style", "search-again"]);
+
+        // A crash and its own time limit follow `onFail`; the shared time running out is only recorded.
+        for (answer, blocks) in [
+            (ProjectAnswer::Crashed("exit 3".into()), true),
+            (ProjectAnswer::TimedOut, true),
+            (ProjectAnswer::OutOfTime, false),
+        ] {
+            run.outside.project = answer.clone();
+            assert_eq!(!run.judge().passed, blocks, "{answer:?} with refuse");
+        }
+        run.groups[1].pop();
+        run.groups[1].push(project(Fail::Record));
+        run.outside.project = ProjectAnswer::Crashed("exit 3".into());
+        assert!(run.judge().passed, "a crash at record is only recorded");
+    }
+
+    #[test]
+    fn a_merge_and_a_person_judge_the_searches_and_commands_as_they_judge_the_ticket_checks() {
+        let mut run = corpus_run(RECLAIM);
+        run.groups[1].push(Step { name: "house-style".into(), on_fail: Fail::Refuse, project_command: true });
+        run.merge = true;
+        let merged = run.judge();
+        assert!(run.outside.calls.is_empty(), "a merge runs no search and no command");
+        assert!(merged.skipped.iter().any(|s| s.name == "house-style"));
+        run.merge = false;
+        run.committer = Committer::Person;
+        run.outside.search = SearchAnswer::Top { paths: vec![RUNNER.into()], partial: false };
+        run.groups[1][0] = step("search-again", Fail::Return);
+        assert!(run.judge().passed, "a person's commit only records what a search returns");
+    }
+
+    #[test]
+    fn each_change_is_recorded_with_its_ticket_whether_the_place_moved_and_each_checks_outcome_but_never_the_text() {
+        let mut run = corpus_run(RECLAIM);
+        run.groups[0].push(step("target-matches", Fail::Refuse));
+        for (ticket, expected) in [
+            (ticket_for_reclaim(json!("none")), Retargeted::NoFirstIdea),
+            (ticket_for_reclaim(json!({"path": SPEC, "section": "Reclaim"})), Retargeted::No),
+            (ticket_for_reclaim(json!({"path": RUNNER})), Retargeted::Yes),
+        ] {
+            run.tickets = vec![ticket];
+            let report = run.judge();
+            assert_eq!(report.judged.len(), 1);
+            let one = &report.judged[0];
+            assert!(one.ticket);
+            assert_eq!(one.retargeted, Some(expected));
+            let names: Vec<&str> = one.checks.iter().map(|n| n.name.as_str()).collect();
+            assert_eq!(names, ["links", "target-matches", "search-again", "near-copy"]);
+            assert!(!serde_json::to_string(&report.judged).unwrap().contains("uncommitted"), "no text");
+        }
+        run.tickets.clear();
+        let refused = run.judge();
+        assert!(!refused.judged[0].ticket && refused.judged[0].retargeted.is_none());
+        assert!(!refused.passed);
     }
 }

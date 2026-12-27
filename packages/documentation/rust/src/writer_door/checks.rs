@@ -76,6 +76,8 @@ pub struct CheckResult {
     pub on_fail: Fail,
     pub passed: bool,
     pub findings: Vec<String>,
+    /// How long the check took, in milliseconds.
+    pub took_ms: u64,
 }
 
 impl CheckResult {
@@ -132,6 +134,7 @@ pub fn judge_write(
                 });
                 continue;
             }
+            let started = std::time::Instant::now();
             let findings = match step.name.as_str() {
                 "search-complete" => search_complete(answer),
                 "candidates-reviewed" => candidates_reviewed(ticket, answer),
@@ -151,6 +154,7 @@ pub fn judge_write(
                 on_fail: step.on_fail,
                 passed: findings.is_empty(),
                 findings,
+                took_ms: started.elapsed().as_millis() as u64,
             });
         }
         let blocked = results.iter().any(CheckResult::blocks);

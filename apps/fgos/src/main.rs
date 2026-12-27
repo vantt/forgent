@@ -765,7 +765,7 @@ fn main() {
     service.register_provider(Arc::new(wiring::doc_locate::DocProvider::new(
         active_payload_root,
     )));
-    service.register_provider(Arc::new(wiring::doc_check::DocCheckProvider::new()));
+    service.register_provider(Arc::new(wiring::doc_check::DocCheckProvider::new(active_payload_root)));
     service.register_provider(Arc::new(wiring::doc_ticket::DocTicketProvider::new()));
     service.register_provider(Arc::new(wiring::search_space::SearchSpaceProvider::new()));
     for descriptor in [
