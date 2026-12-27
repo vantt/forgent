@@ -33,7 +33,8 @@ The row of phase 10 in `plan.md`.
 5. **Make a rule renamable.** `.fgos/instructions/outside/agentkit/documentation-management.label.json` says it clashes with `documentation-door`, and the
    check refuses every commit of a rule unit while a label names a rule that is not in force. A phase worktree cannot change that label. So
    `outside::check` in `packages/agent-context-engine/rust/src/outside.rs` also accepts a stored label whose target was replaced, when following
-   `superseded_by` leads to a rule in force. The label door stays strict for a new label. Tests: one step, two steps, a chain that ends outside
+   `superseded_by` leads to a rule in force. The label door stays strict for a new label. Correct the sentence on this refusal in
+   `packages/agent-context-engine/contracts/refusals.v1.json`. Tests: one step, two steps, a chain that ends outside
    the set in force is refused. The hook runs the activated release, so the rule itself is renamed in phase 14, after the release.
 6. Regenerate, never by hand: `fgos coding authority render`, `npm run build:skills`, the compiled rules and `AGENTS.md`, `core-rules.json`.
    Add the changelog fragment.

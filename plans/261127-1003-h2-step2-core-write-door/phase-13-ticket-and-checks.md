@@ -39,7 +39,7 @@ The row of phase 13 in `plan.md`.
    lead or head, who opens the row or answers no. The refusal says this.
 6. **Removing a checkout.** `work_remove` keeps ignored files and git's door then refuses, so it would refuse every checkout with a ticket. It
    removes `.fgos-doc/` of that one checkout first: the directory is fgOS's own scratch, and the work is delivered by then. Any other ignored file
-   still refuses. Test both removal doors.
+   still refuses. `fgos worktree remove` does the same before it judges ignored files (`packages/execution/checkout/src/remove.rs`). Test both.
 
 ## Verify
 

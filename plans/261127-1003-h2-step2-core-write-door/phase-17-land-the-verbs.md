@@ -24,7 +24,7 @@ The row of phase 17 in `plan.md`.
    names them, `coding/retro` still waits at its old entry, and `scripts/doc-health.mjs` still has its callers.
 2. Merge `main`, regenerate, run the closing gate, land the plan branch.
 3. Ask for a release that carries it (`plan.md`, Host steps), and in the same call name each machine that runs heads: there the release must be active
-   and the index built, by one `fgos doc locate` in the main checkout outside a cage. Wait for both.
+   before phase 14. Wait for it.
 
 ## Verify
 

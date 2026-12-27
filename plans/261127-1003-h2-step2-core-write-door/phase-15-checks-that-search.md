@@ -34,8 +34,8 @@ The row of phase 15 in `plan.md`.
    loaded machine never refuses honest work. A check must not write in its working directory; the example of phase 14 says so. Test: a branch that changes the script changes nothing.
 4. **Records.** One `fgos.doc.write-check` record per judged change: change kind, ticket or not, each check's outcome and time, whether the ticket's
    target differs from the place meant before the search, the moment (`commit` from the hook, `manual` otherwise) and never the text. Only `commit`
-   records are counted, since agents also run the check by hand. The record carries a `changeId` (path, heading and a digest of the added text),
-   and a change counts once, by its last record: git runs a refused hook twice, and the repaired commit comes after.
+   records are counted, since agents also run the check by hand. The record says whether the commit was let
+   through, and criterion 23 counts only those: git runs a refused hook twice, and a repaired text may differ. Refused ones are reported apart.
 
 ## Verify
 

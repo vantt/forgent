@@ -22,7 +22,8 @@ The row of phase 14 in `plan.md`.
 ## Steps
 
 1. **Live check of the search, before anything refuses** (criteria 15 and 16). On each machine that runs heads, `fgos doc check --help` answers and
-   `fgos search-space status --space doc-locate` says ready; the supervisor reports the other machine (`plan.md`, Host steps). Then, on the
+   on this one `fgos search-space status --space doc-locate` says ready; the supervisor reports the other machine (`plan.md`, Host steps). A machine
+   with no index yet does not hold the door: `search-complete` only records, the scan by name works, and its first call outside a cage builds it. Then, on the
    activated release: the lead itself, one read-only worker and one writing worker each run `fgos doc locate --json` in a linked worktree. Keep the raw
    answers in the phase report: `state: ready`, candidates, main unchanged, one record per call naming its run or session. If one cannot open the
    index, stop here and raise `coordination-help`; the door stays off.
@@ -37,7 +38,9 @@ The row of phase 14 in `plan.md`.
    milestones, the entry of `compound-learn` and the decision. Rebuild `domains/coding/compiled.json` with `fgos workflow compile`. Extend
    `apps/fgos/tests/workflow_verbs.rs`: a case opened with a request accepts `compound-learn`.
 5. **Procedure and rule.** Rename the rule: `core/instructions/doc-writer-door.md` is new with that id, and `documentation-door.md` stays as
-   `lifecycle: replaced` with `superseded_by` and `valid_to`, so the label that names it still resolves (phase 10 step 5). The shared fragment: locate with `--intend`, read, save the ticket, write, run `fgos doc check` before reporting done. Drafts go to
+   `lifecycle: replaced` with `superseded_by` and `valid_to`, so the label that names it still resolves (phase 10 step 5).
+   `valid_from` of the new and `valid_to` of the old are the same day, not later than today in UTC, and the compiled set then holds only the new id;
+   check that before the commit. The shared fragment: locate with `--intend`, read, save the ticket, write, run `fgos doc check` before reporting done. Drafts go to
    `.fgos-doc/`, since a head cannot write `.fgos/` in its worktree. Add the `move` decision and what to do with no request. The rule names the
    commands in one sentence.
 6. **Specs.** Door spec: sections 1, 4, 6.1, 6.2 (a writer may move one section; whole files and other areas go to admission), 8, 12, 13, the known limits
@@ -68,5 +71,5 @@ fgos coding verify --base main --worktree <path>
 
 In this order: undo the hook commit, which brings the script back and stops the refusal with no release, because the hook runs from the
 checkout. It holds no document, so the hook does not judge the undo and no later commit edits the same files. The lead has the undo made by
-one run in a worktree and lands it. Then undo the procedure commit and compile the rules again, so no agent is told to save tickets. The verbs stay and do nothing on
-their own. Projects that are not fgOS are not touched: none calls the verb unless it chose to.
+one run in a worktree and lands it. Then undo the procedure commit and compile the rules again, so no agent is told to save tickets. The verbs
+stay and do nothing on their own. Projects that are not fgOS are not touched: none calls the verb unless it chose to.

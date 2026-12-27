@@ -40,7 +40,7 @@ The row of phase 16 in `plan.md`.
 6. **Whose commit it is** (D20). The Git driver is told the name of the agent it commits for (`GitDriver`, beside its other settings, so no
    signature of the commit door changes) and passes it to the hook as `FGOS_COMMIT_FOR`, also when `checkout_commit_failure` runs a refused hook
    again: without it the second run would pass and the worker would lose its repair round. The
-   runner gives the unit run, `session save` the head's role. The check treats a commit as an agent's when that name is set, or when Identity
+   runner gives the unit run, `session save` the writer id it already gets. The check treats a commit as an agent's when that name is set, or when Identity
    answers a session from the environment. Everything else is a person's: the checks that need a
    ticket or search are recorded, not refused, and the link and header rules refuse a person too, as today. Test the second run of the hook, and four routes: the runner started from a
    shell with no session id, `session save`, `git commit` inside an agent session, and `git commit` by a person.

@@ -30,7 +30,8 @@ The row of phase 9 in `plan.md`.
    **From a linked worktree the index is always opened without writing**, also when the directory could be written: a branch that
    raises the pkm tag must not upgrade the database the active release reads. pkm `v0.9.0` has no read-only session, and opening one opens the
    graph database for writing. So such a session gets a private copy of `graph.db` (36 MB) in the caller's temporary directory, removed when
-   it closes, and reads `search.db` in the reader role that starts no worker (`reports/planner-261227-1650-door-trials.md`, section 1, row 2).
+   it closes. The copy takes the `-wal` file too and is made while holding `graph.db.lock`, so a session writing in main cannot tear it; a busy lock
+   answers `partial`. The session reads `search.db` in the reader role that starts no worker (`reports/planner-261227-1650-door-trials.md`, section 1, row 2).
 2. **Open without writing.** When the space directory cannot be written (`EROFS`, `EACCES`), `open` uses the stored profile, packs
    and database as they are. It writes nothing, starts no worker and never starts over. No index yet answers `starting` with an
    action that names the command and where to run it. An index of another declaration digest answers `broken` with the reason.
@@ -38,8 +39,9 @@ The row of phase 9 in `plan.md`.
 3. **Who refreshes, and how old the answer is.** A call from a linked worktree outside a cage starts main's index worker through the
    installed command of the main checkout (`.fgos/installation/bin/fgos search-space status --space doc-locate --wait 1`, detached), so only
    the active release ever writes that index. It is still "only when someone asks" (semantic-search section 6): no timer, no warming after a
-   land. The commit check is such a caller. Start nothing when a worker already holds the index. A space never opened on this machine is not built by that command: the
-   answer then stays `starting` and names the one call that builds it, `fgos doc locate` in the main checkout outside a cage. The answer gains `indexUpdatedAt` and `staleDocuments`, the number of corpus files in main
+   land. The commit check is such a caller. Start nothing when a worker already holds the index. A space never opened on this machine is not built by that command:
+   there the installed `fgos doc locate` runs in the main checkout with the same draft, once, and its record is marked as a refresh and not counted.
+   So the first call outside a cage builds the index, and nobody has to do it by hand. The answer gains `indexUpdatedAt` and `staleDocuments`, the number of corpus files in main
    changed since; `ready` alone does not say this (on 2026-12-27 it said `ready` over an index last written on 2026-12-19).
 4. **Count every call.** Record a failed and a partial call too. The record goes to main's store. Where that cannot be written, append it
    to `records.jsonl` in the attempt's outbox, whose path the launch passes in the environment.
@@ -63,7 +65,7 @@ fgos coding test run --base h2-step2-core-write-door/plan
 ```
 
 New cases: a space directory with mode 0500 answers with candidates and its files keep their bytes; a call from a linked worktree
-leaves every byte of main's index in place, also when it can write, and leaves no private copy behind; `staleDocuments` counts a changed file; a head's attempt is collected; no index in a read-only directory; a failed call leaves one record; a settled run
+leaves `search.db`, `graph.db`, the profile and the digest of main's index byte for byte, also when it can write, and leaves no private copy behind; `staleDocuments` counts a changed file; a head's attempt is collected; no index in a read-only directory; a failed call leaves one record; a settled run
 with a malformed line records the good ones. Take the exact package and test names from the crates' `Cargo.toml`.
 
 ## Rollback
