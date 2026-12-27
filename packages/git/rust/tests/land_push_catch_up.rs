@@ -1433,3 +1433,63 @@ fn an_undo_that_crashed_after_the_ref_move_is_settled_by_recover_with_the_bytes_
     assert_eq!(git(&f.main, &["status", "--porcelain", "--", "a"]), "M a");
     assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "written\n");
 }
+
+// The dirty-path proof above covers only what Git status reports; these two hold content it does not.
+#[test]
+fn catch_up_refuses_to_replace_submodule_or_nested_repository_content() {
+    let mut lost = Vec::new();
+    for (path, kept) in [("sub", "sub/keep"), ("n", "n/.git/HEAD")] {
+        let f = Fixture::new();
+        fs::create_dir(f.main.join("n")).unwrap();
+        fs::write(f.main.join("n/f"), "tracked\n").unwrap();
+        git(&f.main, &["add", "n/f"]);
+        let module = f.request.target.clone();
+        git(
+            &f.main,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                "160000",
+                &module,
+                "sub",
+            ],
+        );
+        fs::create_dir(f.main.join("sub")).unwrap();
+        git(&f.main, &["commit", "-qm", "submodule and directory"]);
+        let base = git(&f.main, &["rev-parse", "HEAD"]);
+        git(&f.main, &["checkout", "-qb", "replacing"]);
+        git(&f.main, &["rm", "-rfq", "--cached", "--", path]);
+        fs::remove_dir_all(f.main.join(path)).unwrap();
+        fs::write(f.main.join(path), "incoming\n").unwrap();
+        git(&f.main, &["add", path]);
+        git(&f.main, &["commit", "-qm", "replace"]);
+        let tip = git(&f.main, &["rev-parse", "HEAD"]);
+        git(&f.main, &["checkout", "-q", "trunk"]);
+        fs::create_dir_all(f.main.join("sub")).unwrap();
+        git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+        if path == "sub" {
+            fs::write(f.main.join(kept), "precious\n").unwrap();
+        } else {
+            git(&f.main.join("n"), &["init", "-q"]);
+        }
+        let Err(error) = catch_up(&f, &base, "replace") else {
+            lost.push(format!(
+                "{path}: the catch-up went through; {kept} exists: {}",
+                f.main.join(kept).exists()
+            ));
+            continue;
+        };
+        assert_eq!(error.cause, "main-checkout-dirty-overlap", "{path}");
+        let named = if path == "sub" {
+            "dirty path sub/keep "
+        } else {
+            "dirty path n/.git "
+        };
+        let detail = serde_json::to_string(&error.detail).unwrap();
+        assert!(detail.contains(named), "{path}: {detail}");
+        assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), base, "{path}");
+        assert!(f.main.join(kept).exists(), "{path}");
+    }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
+}
