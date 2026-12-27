@@ -56,6 +56,9 @@ impl FoldRule for Component {
     fn rule_version(&self) -> u32 {
         1
     }
+    fn mergeable(&self) -> Option<&dyn MergeRule> {
+        Some(self)
+    }
     fn apply(&self, rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error> {
         match event.event_type.as_str() {
             RAISE | DONE => {

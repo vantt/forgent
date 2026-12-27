@@ -851,7 +851,17 @@ impl Net {
 
     /// Retention at day 10: what is older than day 7 goes under a floor.
     fn prune(&self, at: usize) {
-        self.open(at).retain_at(START_SEC + 10 * DAY_SEC).unwrap();
+        let held = |store: &mut OpenStore| {
+            let ledger = store.ledger(MODEL).unwrap().read(&Default::default());
+            ledger.unwrap().events.len()
+        };
+        let mut store = self.open(at);
+        let before = held(&mut store);
+        store.retain_at(START_SEC + 10 * DAY_SEC).unwrap();
+        assert!(
+            held(&mut store) < before,
+            "nothing went under a floor at clone {at}"
+        );
     }
 
     fn all_see(&self, check: impl Fn(&Seen)) {
@@ -872,6 +882,7 @@ fn model_an_event_written_before_a_floor_arrives_after_it() {
     net.all_see(|s| assert_eq!(s.entries(), ["1", "2"]));
 }
 
+/// C has written nothing and has no database: what it is sent of the two floors is all it can hold.
 #[test]
 fn model_floors_placed_apart_merge_and_neither_replaces_the_other() {
     let mut net = Net::new(&NAMES, &ALL);

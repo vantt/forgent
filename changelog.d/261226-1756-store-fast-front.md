@@ -21,3 +21,4 @@
 - Fixed: `fgos backlog claim --release` records the release when the claim ref is already gone.
 - Fixed: when the recorded approvals of the fetch mappings cannot be ordered, the refusal names `fgos doctor --fix` instead of a Git cause.
 - Changed: reading a ledger no longer hashes every stored event again, so `fgos identity list` and other whole reads are faster.
+- Fixed: a clone that has written nothing keeps the state another clone sends for a pruned ledger; it was dropped without a word.

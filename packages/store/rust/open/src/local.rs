@@ -140,7 +140,8 @@ impl Local {
     /// Called under the store's lock.
     fn commit(&self, mut group: Group) -> Result<(), Error> {
         if self.database()?.is_none() {
-            if group.events.is_empty() && group.set_aside.is_empty() {
+            // A floor is another clone's history: a new clone has nothing else of what is under it.
+            if group.events.is_empty() && group.set_aside.is_empty() && group.floor.is_none() {
                 // Nothing to keep yet; the declarations go with the first event.
                 self.declarations
                     .borrow_mut()
