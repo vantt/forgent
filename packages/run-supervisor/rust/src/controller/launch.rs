@@ -235,11 +235,6 @@ pub fn with_identity_env(env: &Map<String, Value>, identity: Option<&Value>) -> 
     out
 }
 
-/// The environment variable that tells the agent where its attempt's outbox is: a call of the agent that cannot
-/// write the project's stores leaves its records there (`records.jsonl`), and the host collects them when the attempt
-/// ends. The one name every reader and writer of that file uses.
-pub const ATTEMPT_OUTBOX_ENV: &str = "FGOS_ATTEMPT_OUTBOX";
-
 /// The steps an attempt runs after its receipt, in order: the one list the envelope and the intent both carry. A
 /// session attempt holds no run control token, so it has nothing to settle.
 fn attempt_steps(
@@ -419,18 +414,22 @@ pub fn build_envelope(input: &EnvelopeInput) -> Result<Value, DispatchError> {
     let mut launch = Map::new();
     launch.insert("command".into(), input.attempt.command.clone().into());
     launch.insert("args".into(), json!(input.attempt.args));
-    let outbox_dir = terminal
-        .and_then(|t| t.outbox_dir.clone())
-        .unwrap_or_else(|| text(&paths.outbox_dir));
-    let mut agent_env = with_identity_env(&input.attempt.env, input.identity);
-    agent_env.insert(ATTEMPT_OUTBOX_ENV.into(), outbox_dir.clone().into());
-    launch.insert("env".into(), Value::Object(agent_env));
+    launch.insert(
+        "env".into(),
+        Value::Object(with_identity_env(&input.attempt.env, input.identity)),
+    );
     launch.insert("stdinPolicy".into(), "null".into());
     launch.insert(
         "briefPath".into(),
         terminal.map_or(Value::Null, |t| t.brief_path.clone().into()),
     );
-    launch.insert("outboxDir".into(), outbox_dir.into());
+    launch.insert(
+        "outboxDir".into(),
+        terminal
+            .and_then(|t| t.outbox_dir.clone())
+            .unwrap_or_else(|| text(&paths.outbox_dir))
+            .into(),
+    );
     if let Some(max) = input.max_output_bytes.filter(|m| *m > 0) {
         launch.insert("maxOutputBytes".into(), max.into());
     }

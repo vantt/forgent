@@ -10,7 +10,9 @@ use std::path::Path;
 
 use fgos_observe::record::types::{AttrValue, Record, SubjectRef};
 
-pub use fgos_run_supervisor::controller::launch::ATTEMPT_OUTBOX_ENV;
+/// The environment variable that tells the agent where its attempt's outbox is. The launch sets it in the agent's
+/// own environment; a call of the agent that cannot write the project's stores leaves its records there.
+pub const ATTEMPT_OUTBOX_ENV: &str = "FGOS_ATTEMPT_OUTBOX";
 
 /// The file in the outbox the agent appends its records to, one JSON record per line.
 pub const OUTBOX_RECORDS_FILE: &str = "records.jsonl";
