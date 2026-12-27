@@ -35,7 +35,12 @@ impl FoldRule for Rule {
         self.name
     }
     fn rule_version(&self) -> u32 {
-        1
+        // The work-item fold reads a discussion under either form of its address.
+        if self.name == WORK_ITEM_FOLD {
+            2
+        } else {
+            1
+        }
     }
     fn apply(&self, rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error> {
         (self.apply)(rows, event)

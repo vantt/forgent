@@ -1,0 +1,999 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "allocation-snapshot.v1.json",
+  "title": "Allocation snapshot",
+  "description": "Everything one allocator run decides on, recorded as it is so that the decision can be made again. Owner: rust/src/allocator/snapshot.rs. Items are in value order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "takenAt",
+    "machine",
+    "seat",
+    "limits",
+    "items",
+    "phases",
+    "machines",
+    "projects",
+    "conditions",
+    "ledger",
+    "nextStep"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "takenAt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "machine": {
+      "type": "string",
+      "minLength": 1
+    },
+    "seat": {
+      "$ref": "#/$defs/seat"
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "personRunning",
+        "personWaiting",
+        "machineWaiting",
+        "fastLaneLeads"
+      ],
+      "properties": {
+        "personRunning": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "personWaiting": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "machineWaiting": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fastLaneLeads": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "domain",
+          "valueClass",
+          "triaged",
+          "approved",
+          "blockedBy",
+          "claims"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1
+          },
+          "valueClass": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "triaged": {
+            "type": "boolean"
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "artifact",
+                "machine",
+                "id",
+                "epoch"
+              ],
+              "properties": {
+                "artifact": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "machine": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "epoch": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pin": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hint": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "phases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "item",
+          "workflow",
+          "artifact",
+          "room",
+          "mayReachPerson",
+          "hopsLeft",
+          "next",
+          "roundsLeft"
+        ],
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1
+          },
+          "workflow": {
+            "type": "string",
+            "minLength": 1
+          },
+          "artifact": {
+            "type": "string",
+            "minLength": 1
+          },
+          "room": {
+            "enum": [
+              "lead",
+              "fast-lead",
+              "planner",
+              "worker",
+              "session"
+            ]
+          },
+          "mayReachPerson": {
+            "type": "boolean"
+          },
+          "hopsLeft": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "next": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "roundsLeft": {
+            "type": "boolean"
+          },
+          "person": {
+            "enum": [
+              "during",
+              "after"
+            ]
+          }
+        }
+      }
+    },
+    "machines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "fresh",
+          "ageSecs",
+          "plannersAndLeads"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fresh": {
+            "type": "boolean"
+          },
+          "ageSecs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "plannersAndLeads": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rooms": {
+            "$ref": "#/$defs/rooms"
+          }
+        }
+      }
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "load": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "working",
+              "waiting"
+            ],
+            "properties": {
+              "working": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "waiting": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "placeRequest": {
+            "$ref": "#/$defs/place"
+          }
+        }
+      }
+    },
+    "conditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metWaits",
+        "heavyQueues"
+      ],
+      "properties": {
+        "metWaits": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "heavyQueues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "machine",
+              "step",
+              "items"
+            ],
+            "properties": {
+              "machine": {
+                "type": "string",
+                "minLength": 1
+              },
+              "step": {
+                "type": "string",
+                "minLength": 1
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ledger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entries",
+        "waits",
+        "holds"
+      ],
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entry"
+          }
+        },
+        "waits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/wait"
+          }
+        },
+        "holds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hold"
+          }
+        },
+        "placeRequest": {
+          "$ref": "#/$defs/place"
+        }
+      }
+    },
+    "nextStep": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "$defs": {
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "epoch"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "scope": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "all",
+                "needs-person"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "domain",
+                "workflow",
+                "goal",
+                "item",
+                "machine"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entry",
+        "item",
+        "workflow",
+        "artifact",
+        "machine",
+        "status",
+        "at"
+      ],
+      "properties": {
+        "entry": {
+          "type": "string",
+          "minLength": 1
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workflow": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifact": {
+          "type": "string",
+          "minLength": 1
+        },
+        "machine": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "next",
+            "running",
+            "paused",
+            "done",
+            "failed"
+          ]
+        },
+        "at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "enum": [
+            "error",
+            "machine-lost",
+            "cancelled"
+          ]
+        },
+        "waiting": {
+          "enum": [
+            "item",
+            "person",
+            "heavy-step",
+            "time",
+            "room"
+          ]
+        },
+        "run": {
+          "type": "string",
+          "minLength": 1
+        },
+        "claim": {
+          "$ref": "#/$defs/claim"
+        },
+        "decision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string"
+            },
+            "policy": {
+              "$ref": "#/$defs/policy"
+            },
+            "snapshot": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "directed": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "step"
+          ],
+          "properties": {
+            "action": {
+              "enum": [
+                "move",
+                "pause",
+                "resume"
+              ]
+            },
+            "step": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "adopted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "wait": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wait",
+        "item",
+        "on",
+        "condition"
+      ],
+      "properties": {
+        "wait": {
+          "type": "string",
+          "minLength": 1
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1
+        },
+        "condition": {
+          "enum": [
+            "on-main",
+            "released"
+          ]
+        }
+      }
+    },
+    "hold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hold",
+        "scope",
+        "level",
+        "reason"
+      ],
+      "properties": {
+        "hold": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "level": {
+          "enum": [
+            "no-new",
+            "pause"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        }
+      }
+    },
+    "place": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "since",
+        "until"
+      ],
+      "properties": {
+        "since": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "until": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        }
+      }
+    },
+    "rooms": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "lead",
+          "fast-lead",
+          "planner",
+          "worker",
+          "session"
+        ]
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "seat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "epoch"
+      ],
+      "properties": {
+        "epoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "holder": {
+          "type": "string",
+          "minLength": 1
+        },
+        "succeededAt": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "v": 1,
+      "takenAt": 1798279200,
+      "machine": "m-a",
+      "seat": {
+        "holder": "m-a",
+        "epoch": 1,
+        "succeededAt": 1798279100
+      },
+      "limits": {
+        "personRunning": 3,
+        "personWaiting": 3,
+        "machineWaiting": 5,
+        "fastLaneLeads": 1
+      },
+      "items": [
+        {
+          "id": "p-1",
+          "domain": "sample",
+          "valueClass": 0,
+          "triaged": true,
+          "approved": true,
+          "blockedBy": [],
+          "claims": [
+            {
+              "artifact": "p-1",
+              "machine": "m-b",
+              "id": "c-9f1",
+              "epoch": 1
+            }
+          ]
+        }
+      ],
+      "phases": [
+        {
+          "item": "p-1",
+          "workflow": "case/first",
+          "artifact": "p-1",
+          "room": "session",
+          "person": "during",
+          "mayReachPerson": true,
+          "hopsLeft": 2,
+          "next": [
+            "case/second"
+          ],
+          "roundsLeft": true
+        }
+      ],
+      "machines": [
+        {
+          "id": "m-a",
+          "name": "alpha",
+          "fresh": true,
+          "ageSecs": 12,
+          "rooms": {
+            "lead": 1,
+            "session": 2
+          },
+          "plannersAndLeads": 0
+        }
+      ],
+      "projects": [
+        {
+          "id": "here",
+          "load": {
+            "working": 1,
+            "waiting": 0
+          }
+        },
+        {
+          "id": "silent"
+        }
+      ],
+      "conditions": {
+        "metWaits": [],
+        "heavyQueues": [
+          {
+            "machine": "m-b",
+            "step": "gate",
+            "items": [
+              "p-1"
+            ]
+          }
+        ]
+      },
+      "ledger": {
+        "entries": [
+          {
+            "entry": "e-1",
+            "item": "p-1",
+            "workflow": "case/first",
+            "artifact": "p-1",
+            "machine": "m-b",
+            "status": "running",
+            "claim": {
+              "id": "c-9f1",
+              "epoch": 1
+            },
+            "at": 1798279000
+          }
+        ],
+        "waits": [],
+        "holds": []
+      },
+      "nextStep": 2
+    }
+  ],
+  "x-invalidExamples": [
+    {
+      "v": 2,
+      "takenAt": 1798279200,
+      "machine": "m-a",
+      "seat": {
+        "holder": "m-a",
+        "epoch": 1,
+        "succeededAt": 1798279100
+      },
+      "limits": {
+        "personRunning": 3,
+        "personWaiting": 3,
+        "machineWaiting": 5,
+        "fastLaneLeads": 1
+      },
+      "items": [
+        {
+          "id": "p-1",
+          "domain": "sample",
+          "valueClass": 0,
+          "triaged": true,
+          "approved": true,
+          "blockedBy": [],
+          "claims": [
+            {
+              "artifact": "p-1",
+              "machine": "m-b",
+              "id": "c-9f1",
+              "epoch": 1
+            }
+          ]
+        }
+      ],
+      "phases": [
+        {
+          "item": "p-1",
+          "workflow": "case/first",
+          "artifact": "p-1",
+          "room": "session",
+          "person": "during",
+          "mayReachPerson": true,
+          "hopsLeft": 2,
+          "next": [
+            "case/second"
+          ],
+          "roundsLeft": true
+        }
+      ],
+      "machines": [
+        {
+          "id": "m-a",
+          "name": "alpha",
+          "fresh": true,
+          "ageSecs": 12,
+          "rooms": {
+            "lead": 1,
+            "session": 2
+          },
+          "plannersAndLeads": 0
+        }
+      ],
+      "projects": [
+        {
+          "id": "here",
+          "load": {
+            "working": 1,
+            "waiting": 0
+          }
+        },
+        {
+          "id": "silent"
+        }
+      ],
+      "conditions": {
+        "metWaits": [],
+        "heavyQueues": [
+          {
+            "machine": "m-b",
+            "step": "gate",
+            "items": [
+              "p-1"
+            ]
+          }
+        ]
+      },
+      "ledger": {
+        "entries": [
+          {
+            "entry": "e-1",
+            "item": "p-1",
+            "workflow": "case/first",
+            "artifact": "p-1",
+            "machine": "m-b",
+            "status": "running",
+            "claim": {
+              "id": "c-9f1",
+              "epoch": 1
+            },
+            "at": 1798279000
+          }
+        ],
+        "waits": [],
+        "holds": []
+      },
+      "nextStep": 2
+    },
+    {
+      "v": 1,
+      "takenAt": 1798279200,
+      "machine": "m-a",
+      "limits": {
+        "personRunning": 3,
+        "personWaiting": 3,
+        "machineWaiting": 5,
+        "fastLaneLeads": 1
+      },
+      "items": [
+        {
+          "id": "p-1",
+          "domain": "sample",
+          "valueClass": 0,
+          "triaged": true,
+          "approved": true,
+          "blockedBy": [],
+          "claims": [
+            {
+              "artifact": "p-1",
+              "machine": "m-b",
+              "id": "c-9f1",
+              "epoch": 1
+            }
+          ]
+        }
+      ],
+      "phases": [
+        {
+          "item": "p-1",
+          "workflow": "case/first",
+          "artifact": "p-1",
+          "room": "session",
+          "person": "during",
+          "mayReachPerson": true,
+          "hopsLeft": 2,
+          "next": [
+            "case/second"
+          ],
+          "roundsLeft": true
+        }
+      ],
+      "machines": [
+        {
+          "id": "m-a",
+          "name": "alpha",
+          "fresh": true,
+          "ageSecs": 12,
+          "rooms": {
+            "lead": 1,
+            "session": 2
+          },
+          "plannersAndLeads": 0
+        }
+      ],
+      "projects": [
+        {
+          "id": "here",
+          "load": {
+            "working": 1,
+            "waiting": 0
+          }
+        },
+        {
+          "id": "silent"
+        }
+      ],
+      "conditions": {
+        "metWaits": [],
+        "heavyQueues": [
+          {
+            "machine": "m-b",
+            "step": "gate",
+            "items": [
+              "p-1"
+            ]
+          }
+        ]
+      },
+      "ledger": {
+        "entries": [
+          {
+            "entry": "e-1",
+            "item": "p-1",
+            "workflow": "case/first",
+            "artifact": "p-1",
+            "machine": "m-b",
+            "status": "running",
+            "claim": {
+              "id": "c-9f1",
+              "epoch": 1
+            },
+            "at": 1798279000
+          }
+        ],
+        "waits": [],
+        "holds": []
+      },
+      "nextStep": 2
+    }
+  ]
+}

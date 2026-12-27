@@ -185,6 +185,82 @@ impl GitDriver {
         }
         Ok(out.stdout)
     }
+    /// The names the remote holds under `family`, a listing only: nothing is fetched or written.
+    pub fn list_remote_family(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        grant: &RemoteGrant,
+        family: &RefFamily,
+    ) -> Result<Vec<RefName>> {
+        let listed = self.list_remote_families(repo, held, grant, &[family])?;
+        Ok(listed.into_iter().map(|r| r.name).collect())
+    }
+    /// Every ref the remote holds under any of `families`, with its tip, in one remote call.
+    pub fn list_remote_families(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        grant: &RemoteGrant,
+        families: &[&RefFamily],
+    ) -> Result<Vec<RemoteRef>> {
+        if families.is_empty()
+            || families
+                .iter()
+                .any(|f| !f.remote || !f.prefix.ends_with('/'))
+        {
+            return Err(failure("invalid-remote-mappings"));
+        }
+        let scope = self.remote_scope(held)?;
+        let (url, scheme) = self.remote_target(repo, grant)?;
+        let patterns: Vec<String> = families.iter().map(|f| format!("{}*", f.prefix)).collect();
+        let patterns: Vec<&str> = patterns.iter().map(String::as_str).collect();
+        let out = self.ls_remote(repo, &scope, &url, scheme, &[], &patterns)?;
+        let mut listed = vec![];
+        for line in std::str::from_utf8(&out).map_err(failure)?.lines() {
+            let (oid, name) = advertisement_line(line)?;
+            if families.iter().any(|f| f.holds(name)) {
+                listed.push(RemoteRef {
+                    name: RefName::parse(name).map_err(failure)?,
+                    oid: Oid::parse(oid, repo.object_format()).map_err(failure)?,
+                });
+            }
+        }
+        Ok(listed)
+    }
+    /// Downloads the objects of the remote's `names`, all in one fetch that writes no ref, no `FETCH_HEAD` and no
+    /// journal chain. `false` when git could not fetch them all, as when one of the names is gone.
+    pub fn fetch_objects(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        grant: &RemoteGrant,
+        names: &[RefName],
+    ) -> Result<bool> {
+        if names.is_empty()
+            || names.len() > 4096
+            || names
+                .iter()
+                .any(|n| self.remote_family(n.as_str()).is_none())
+        {
+            return Err(failure("invalid-explicit-remote-refs"));
+        }
+        let scope = self.remote_scope(held)?;
+        let (url, scheme) = self.remote_target(repo, grant)?;
+        let mut args: Vec<String> = [
+            "fetch",
+            "--no-write-fetch-head",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-auto-maintenance",
+            "--",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        args.push(url);
+        args.extend(names.iter().map(|n| n.as_str().to_owned()));
+        Ok(self.transfer_call(repo, &scope, scheme, &args)?.success)
+    }
     /// Every branch the remote holds (`refs/heads/`), with its tip. Read-only. A branch whose name [`RefName`] cannot
     /// parse is left out, so one oddly named branch does not fail the whole list.
     pub fn list_remote_branches(

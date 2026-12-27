@@ -1,0 +1,8 @@
+id: sample/edit
+input: { artifact: copy, status: checked, stage: execute }
+output:
+  - { artifact: copy, status: final }
+runner: { kind: role, ref: shaper }
+person: during
+steps:
+  - id: work

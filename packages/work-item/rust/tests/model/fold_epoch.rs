@@ -16,6 +16,7 @@ fn claim_at(epoch: u64, host: &str, key: &str) -> Event {
         base: None,
         claim_ref: None,
         epoch: Some(epoch),
+        claim_id: None,
         deviation: None,
         envelope: envelope("", key),
     })
@@ -80,6 +81,7 @@ fn a_claim_is_lost_when_origin_names_another_machine_or_a_higher_epoch_than_the_
         epoch,
         base: String::new(),
         claim_ref: String::new(),
+        id: String::new(),
     };
     assert!(claim_lost(PLAN, &origin("m1", 2), "m1", 2).is_none());
     assert!(claim_lost(PLAN, &origin("m1", 1), "m1", 2).is_none());

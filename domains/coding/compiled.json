@@ -1012,6 +1012,7 @@
         "ref": "planner",
         "maxRounds": 1
       },
+      "person": "after",
       "steps": [
         {
           "id": "planning",
@@ -1375,6 +1376,7 @@
         "ref": "shaper",
         "maxRounds": 1
       },
+      "person": "during",
       "steps": [
         {
           "id": "shape",
@@ -1555,7 +1557,7 @@
     },
     "plan": {
       "path": "domains/coding/workflows/plan.yaml",
-      "sha256": "48ac5f471ad52aa62ce250a6501e6a1bdb5d901379720aecbcf836cc99184185"
+      "sha256": "551c85bfb20d92817b2d2e8bee10bcbf6f585da5630d6bf7a651743b5d074c39"
     },
     "retro": {
       "path": "domains/coding/workflows/retro.yaml",
@@ -1567,7 +1569,7 @@
     },
     "shape": {
       "path": "domains/coding/workflows/shape.yaml",
-      "sha256": "ef3f9c9d7ba10a51493b5648447d65a953f4b216510da73ff69cf4ef178ccc9d"
+      "sha256": "9143dab652146fc2b2c3e5ab4a530e6b48c27541975503c173ca6197d3f4bedd"
     }
   },
   "loosened": {

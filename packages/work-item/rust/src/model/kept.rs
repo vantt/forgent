@@ -1,14 +1,14 @@
 //! The fold as rows that can be kept: the same [`View::apply_converging`], run on the few rows one event touches.
 //! A row's key says what it holds; [`view_from_rows`] puts them together into the view a fold from zero gives.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::event::Event;
 use super::refusal::Refusal;
-use super::view::View;
+use super::view::{same_artifact, short_address, View};
 use crate::query::is_resolved;
 
 /// One kept row. `kind`, `status`, `area` and `open` are what rows are asked for by.
@@ -36,6 +36,8 @@ struct Target {
 }
 
 const COUNTS: &str = "n";
+/// The row naming the address forms of one discussion that have an artifact row, keyed by its short address.
+const FORMS: &str = "f:";
 const UNREADABLE: &str = "u:";
 
 fn unreadable(detail: impl std::fmt::Display) -> Refusal {
@@ -83,7 +85,20 @@ pub fn apply_kept(
     }
     // An event on `<plan>#<phase>` also reads the claim of `<plan>`.
     let base = target.split('#').next().unwrap_or(target);
-    for address in [target, base] {
+    // What is recorded on one form of a discussion stands on all of them, so every form is read with it.
+    let short = short_address(base);
+    let forms: BTreeSet<String> = match &short {
+        Some(short) => load(&format!("{FORMS}{short}"))?
+            .map(read)
+            .transpose()?
+            .unwrap_or_default(),
+        None => BTreeSet::new(),
+    };
+    for address in [target, base]
+        .into_iter()
+        .chain(short.as_deref())
+        .chain(forms.iter().map(String::as_str))
+    {
         if let Some(value) = load(&format!("a:{address}"))? {
             view.artifacts.insert(address.to_owned(), read(value)?);
         }
@@ -114,6 +129,17 @@ pub fn apply_kept(
             row.status = artifact.status.clone();
             row.open = artifact.status.as_deref().is_none_or(|s| !is_resolved(s));
             rows.push(row);
+        }
+    }
+    if let Some(short) = &short {
+        let known: BTreeSet<String> = view
+            .artifacts
+            .keys()
+            .filter(|address| same_artifact(address, base))
+            .cloned()
+            .collect();
+        if known != forms {
+            rows.push(plain(format!("{FORMS}{short}"), "forms", &known)?);
         }
     }
     if view.version(target) != before.version(target) {

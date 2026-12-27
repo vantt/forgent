@@ -172,7 +172,8 @@ fn every_event_kind_of_the_events_contract_has_a_variant_that_round_trips() {
         json!({"kind": "work-item.facts-set", "id": "p-aaaaaaaa", "title": "t2", "notBefore": null}),
         json!({"kind": "work-item.imported", "target": "p-aaaaaaaa", "source": "reverse-load", "fields": {"title": "x"}}),
         json!({"kind": "work-item.artifact-status-set", "ref": "plan:a", "status": "ready"}),
-        json!({"kind": "work-item.artifact-claim-set", "ref": "plan:a", "holder": "lead", "host": "box-1"}),
+        json!({"kind": "work-item.artifact-claim-set", "ref": "plan:a", "holder": "lead", "host": "box-1",
+               "epoch": 1, "claimId": "0123456789012345678901234567890123456789"}),
         json!({"kind": "work-item.artifact-claim-released", "ref": "plan:a", "holder": "lead", "host": "box-1"}),
         json!({"kind": "work-item.artifact-host-set", "ref": "plan:a", "host": "box-1", "preferHost": null}),
     ];

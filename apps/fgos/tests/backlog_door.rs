@@ -5,6 +5,9 @@
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]
+#[path = "../src/wiring/allocator_seat.rs"]
+mod allocator_seat;
+#[allow(dead_code)]
 #[path = "../src/wiring/backlog_door.rs"]
 mod backlog_door;
 #[allow(dead_code)]
@@ -13,6 +16,9 @@ mod backlog_host;
 #[allow(dead_code)]
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
+#[allow(dead_code)]
+#[path = "../src/wiring/origin_ref.rs"]
+mod origin_ref;
 #[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
@@ -108,6 +114,7 @@ impl ClaimRef for MemoryClaims {
             epoch: 1,
             base: base.into(),
             claim_ref: format!("refs/fgos/claims/{artifact}"),
+            id: String::new(),
         };
         held.insert(artifact.into(), claim.clone());
         Ok(claim)
@@ -1788,9 +1795,22 @@ fn a_signed_claim_ref_carries_handle_and_epoch_and_a_forged_or_legacy_ref_is_jud
     // Another machine reads it: the signature holds and names the host.
     let read = m2.read_holder(PLAN).unwrap().unwrap();
     assert_eq!((read.host.as_str(), read.epoch), ("m1", 1));
-    // An advance by the same machine keeps the epoch.
+    // The claim's id is the commit that made it.
+    assert_eq!(made.id, git(&scene.remote, &["rev-parse", reference]));
+    assert_eq!(read.id, made.id);
+    // An advance by the same machine keeps the epoch and the claim.
     let next = m1.advance(PLAN, "successor", "base-2").unwrap();
-    assert_eq!(next.epoch, 1);
+    assert_eq!((next.epoch, next.id.as_str()), (1, made.id.as_str()));
+    assert_ne!(git(&scene.remote, &["rev-parse", reference]), made.id);
+    let moved = m1.handoff(PLAN, "successor", "m2").unwrap();
+    assert_eq!((moved.epoch, moved.id.as_str()), (2, made.id.as_str()));
+    let back = m2.handoff(PLAN, "successor", "m1").unwrap();
+    assert_eq!(back.id, made.id);
+    // Claimed again after a release, the epoch starts over and the id does not repeat.
+    m1.delete(PLAN, "successor").unwrap();
+    let again = m1.create(PLAN, "lead", "m1", "base").unwrap();
+    assert_eq!(again.epoch, 1);
+    assert_ne!(again.id, made.id);
 
     // Publish a ref commit by hand, forced over the claim: `message` is its whole text.
     let publish = |message: &str| {
@@ -4046,4 +4066,446 @@ fn drain_ref_chains_leaves_no_record_of_a_claim_publication() {
         drain["compacted"].to_string().contains("kept-record"),
         "{text}"
     );
+}
+
+const SHORT_TALK: &str = "discussion:ds-aaaaaaaaaa";
+const LONG_TALK: &str = "discussion:ds-aaaaaaaaaa-topic";
+const SHORT_REF: &str = "refs/fgos/claims/discussion/ds-aaaaaaaaaa";
+const LONG_REF: &str = "refs/fgos/claims/discussion/ds-aaaaaaaaaa-topic";
+
+/// A scene whose checkout holds the discussion's directory, and the host's door as machine `m1`.
+struct Talk {
+    scene: Scene,
+    state: PathBuf,
+}
+
+impl Talk {
+    fn new(label: &str) -> Self {
+        let scene = Scene::new(label);
+        fs::create_dir_all(scene.project.join("plans/discussions/ds-aaaaaaaaaa-topic")).unwrap();
+        let state = machine_state(&scene.base, "m1");
+        git(&scene.project, &["config", "fgos.machineid", "m1"]);
+        // A read before the first write finds the Store's directories.
+        let common = scene
+            .project
+            .join(git(&scene.project, &["rev-parse", "--git-common-dir"]));
+        let layout = fgos_store_open::Layout::new(&common).unwrap();
+        fgos_store_open::prepare_directories(&layout).unwrap();
+        Self { scene, state }
+    }
+
+    /// The claims of another machine, or of an earlier release, which publishes the address it is given.
+    fn raw(&self, machine: &str) -> GitClaims<'static> {
+        GitClaims::open(
+            &self.scene.project,
+            &machine_state(&self.scene.base, machine),
+            machine,
+            machine,
+        )
+        .unwrap()
+    }
+
+    fn call(&self, call: portfolio::DoorCall) -> Result<Value, String> {
+        let caller = portfolio::AddCaller {
+            persona: "planner".into(),
+            handle: "sam".into(),
+            writer: "host-writer".into(),
+            machine: "m1".into(),
+            is_agent: false,
+        };
+        let payload = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+        backlog_host::run_call_with_state_root(
+            &self.scene.project,
+            payload,
+            &call,
+            &caller,
+            &self.state,
+        )
+        .map_err(|refusal| refusal.detail)
+    }
+
+    fn claim(&self, address: &str) -> Result<Value, String> {
+        self.call(portfolio::DoorCall {
+            sub: "claim".into(),
+            positional: vec![address.into()],
+            holder: Some("planner".into()),
+            claim_base: Some(self.scene.head()),
+            ..Default::default()
+        })
+    }
+
+    fn release(&self, address: &str) -> Result<Value, String> {
+        self.call(portfolio::DoorCall {
+            sub: "claim".into(),
+            positional: vec![address.into()],
+            holder: Some("planner".into()),
+            release: true,
+            ..Default::default()
+        })
+    }
+
+    fn show(&self, address: &str) -> Value {
+        self.call(portfolio::DoorCall {
+            sub: "show".into(),
+            positional: vec![address.into()],
+            ..Default::default()
+        })
+        .unwrap()
+    }
+
+    fn status(&self, address: &str, status: &str) {
+        self.call(portfolio::DoorCall {
+            sub: "set".into(),
+            positional: vec![address.into()],
+            status: Some(status.into()),
+            ..Default::default()
+        })
+        .unwrap();
+    }
+
+    fn refs(&self) -> Vec<String> {
+        git(
+            &self.scene.remote,
+            &["for-each-ref", "--format=%(refname)", "refs/fgos/claims"],
+        )
+        .lines()
+        .map(str::to_owned)
+        .collect()
+    }
+}
+
+#[test]
+fn an_earlier_releases_planner_claim_excludes_a_claim_under_the_short_address() {
+    let talk = Talk::new("old-claims-first");
+    talk.raw("m2")
+        .create(LONG_TALK, "planner", "m2", "base")
+        .unwrap();
+    for address in [SHORT_TALK, LONG_TALK] {
+        assert_eq!(
+            talk.claim(address).unwrap_err(),
+            "held-other-machine:m2",
+            "{address}"
+        );
+    }
+    assert_eq!(talk.refs(), [LONG_REF]);
+}
+
+#[test]
+fn a_claim_under_the_short_address_excludes_an_earlier_releases_planner_claim() {
+    let talk = Talk::new("new-claims-first");
+    talk.claim(SHORT_TALK).unwrap();
+    // The ref keeps the directory form, the one an earlier release writes.
+    assert_eq!(talk.refs(), [LONG_REF]);
+    let lost = talk
+        .raw("m2")
+        .create(LONG_TALK, "planner", "m2", "base")
+        .unwrap_err();
+    assert_eq!(backlog_door::refusal_text(&lost), "held-other-machine:m1");
+    // One claim, read and released under either form; its id is recorded with its epoch.
+    let made = git(&talk.scene.remote, &["rev-parse", LONG_REF]);
+    for address in [SHORT_TALK, LONG_TALK] {
+        let shown = talk.show(address);
+        assert_eq!(shown["claim"]["id"], made.as_str(), "{address}");
+        assert_eq!(shown["claim"]["epoch"], 1, "{address}");
+    }
+    assert_eq!(talk.claim(LONG_TALK).unwrap_err(), "held-claimed:planner");
+    talk.release(SHORT_TALK).unwrap();
+    assert!(talk.refs().is_empty());
+    assert_eq!(talk.show(LONG_TALK)["claim"], Value::Null);
+}
+
+#[test]
+fn a_claim_left_under_the_short_ref_is_honoured_and_released_under_its_own_name() {
+    let talk = Talk::new("short-ref");
+    talk.raw("m2")
+        .create(SHORT_TALK, "planner", "m2", "base")
+        .unwrap();
+    for address in [SHORT_TALK, LONG_TALK] {
+        assert_eq!(
+            talk.claim(address).unwrap_err(),
+            "held-other-machine:m2",
+            "{address}"
+        );
+    }
+    assert_eq!(talk.refs(), [SHORT_REF]);
+    // Its holder, asked under the directory form, moves and releases that same ref.
+    let holder = talk.raw("m2");
+    assert_eq!(
+        holder.read_holder(LONG_TALK).unwrap().unwrap().claim_ref,
+        SHORT_REF
+    );
+    holder.advance(LONG_TALK, "planner", "next").unwrap();
+    assert_eq!(talk.refs(), [SHORT_REF]);
+    holder.delete(LONG_TALK, "planner").unwrap();
+    assert!(talk.refs().is_empty());
+}
+
+#[test]
+fn the_latest_status_of_a_discussion_reads_under_both_address_forms() {
+    let talk = Talk::new("latest-status");
+    talk.status(SHORT_TALK, "open");
+    assert_eq!(talk.show(LONG_TALK)["status"], "open");
+    talk.status(LONG_TALK, "paused");
+    assert_eq!(talk.show(SHORT_TALK)["status"], "paused");
+    talk.status(SHORT_TALK, "open");
+    assert_eq!(talk.show(LONG_TALK)["status"], "open");
+}
+
+/// The seat as one machine reaches it from its own clone at `now`.
+fn seat_of(scene: &Scene, machine: &str, now: u64) -> allocator_seat::OriginSeat {
+    let clone = scene.base.join(format!("clone-{machine}"));
+    if !clone.exists() {
+        git(
+            &scene.base,
+            &[
+                "clone",
+                "-q",
+                scene.remote.to_str().unwrap(),
+                clone.to_str().unwrap(),
+            ],
+        );
+        fixture_fence(&clone);
+    }
+    let state = machine_state(&scene.base, machine);
+    allocator_seat::OriginSeat::new(&clone, &state, machine, machine, now)
+}
+
+const SEAT_REF: &str = "refs/fgos/allocator/seat";
+/// The default of `supervisor.claimTakeoverAfterSec`.
+const TAKEOVER: u64 = 1800;
+
+fn seat_tip(scene: &Scene) -> String {
+    git(&scene.remote, &["rev-parse", SEAT_REF])
+}
+
+fn holder(seat: &fgos_supervision::allocator::snapshot::SeatState) -> (&str, u64) {
+    (seat.holder.as_deref().unwrap_or(""), seat.epoch)
+}
+
+#[test]
+fn two_machines_racing_for_an_absent_seat_leave_one_holder_above_the_ledger() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-race");
+    let seats = [seat_of(&scene, "m1", 100), seat_of(&scene, "m2", 100)];
+    let barrier = std::sync::Barrier::new(2);
+    let held: Vec<_> = std::thread::scope(|threads| {
+        let running: Vec<_> = seats
+            .iter()
+            .map(|seat| {
+                let barrier = &barrier;
+                threads.spawn(move || {
+                    barrier.wait();
+                    seat.hold(7).unwrap()
+                })
+            })
+            .collect();
+        running.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    assert_eq!(holder(&held[0]), holder(&held[1]), "{held:?}");
+    assert_eq!(held[0].epoch, 8);
+    let doc: Value = serde_json::from_str(&git(
+        &scene.remote,
+        &["show", "-s", "--format=%B", SEAT_REF],
+    ))
+    .unwrap();
+    assert_eq!(doc["host"], holder(&held[0]).0);
+    assert_eq!(doc["sig"]["machineId"], doc["host"]);
+}
+
+#[test]
+fn a_seat_that_stands_past_the_limit_is_taken_once_even_from_a_present_holder() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-stale");
+    let first = seat_of(&scene, "m1", 100).hold(0).unwrap();
+    assert_eq!(holder(&first), ("m1", 1));
+    // The holder is alive (its presence is fresh), its runs just never succeed.
+    presence::OriginPresence::at(
+        scene.base.join("clone-m1"),
+        machine_state(&scene.base, "m1"),
+    )
+    .heartbeat("one", None)
+    .unwrap();
+    // The other machine counts on its own clock, from when it first saw the value.
+    for now in [50_000, 50_000 + TAKEOVER] {
+        assert_eq!(
+            holder(&seat_of(&scene, "m2", now).hold(0).unwrap()),
+            ("m1", 1),
+            "{now}"
+        );
+    }
+    let taken = seat_of(&scene, "m2", 50_001 + TAKEOVER).hold(0).unwrap();
+    assert_eq!(holder(&taken), ("m2", 2));
+    let tip = seat_tip(&scene);
+    // The old holder sees the new one, can no longer renew, and does not take the seat straight back.
+    let late = seat_of(&scene, "m1", 50_002 + TAKEOVER);
+    assert_eq!(holder(&late.hold(0).unwrap()), ("m2", 2));
+    assert!(late.succeeded(&first).is_err());
+    assert_eq!(seat_tip(&scene), tip);
+}
+
+#[test]
+fn a_successful_run_renews_the_seat_at_most_every_sixth_of_the_limit_and_keeps_it() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-renew");
+    let seat = seat_of(&scene, "m1", 100).hold(0).unwrap();
+    seat_of(&scene, "m1", 100).succeeded(&seat).unwrap();
+    let renewed = seat_tip(&scene);
+    assert_eq!(
+        seat_of(&scene, "m2", 100).hold(0).unwrap().succeeded_at,
+        Some(100)
+    );
+    seat_of(&scene, "m1", 99 + TAKEOVER / 6)
+        .succeeded(&seat)
+        .unwrap();
+    assert_eq!(seat_tip(&scene), renewed, "too soon to write again");
+    seat_of(&scene, "m1", 100 + TAKEOVER / 6)
+        .succeeded(&seat)
+        .unwrap();
+    assert_ne!(seat_tip(&scene), renewed);
+    // The other machine saw the older value long ago; the renewed one starts its count again.
+    let other = seat_of(&scene, "m2", 101 + TAKEOVER).hold(0).unwrap();
+    assert_eq!(holder(&other), ("m1", 1));
+}
+
+#[test]
+fn a_given_up_seat_is_kept_without_a_holder_and_taken_at_once_above_both_epochs() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-given-up");
+    seat_of(&scene, "m1", 100).hold(3).unwrap();
+    // Only the holder gives it up.
+    let tip = seat_tip(&scene);
+    seat_of(&scene, "m2", 100).give_up().unwrap();
+    assert_eq!(seat_tip(&scene), tip);
+    seat_of(&scene, "m1", 101).give_up().unwrap();
+    assert_ne!(seat_tip(&scene), tip, "the ref stays, rewritten");
+    let taken = seat_of(&scene, "m2", 102).hold(2).unwrap();
+    assert_eq!(holder(&taken), ("m2", 5));
+}
+
+#[test]
+fn a_busy_seat_lock_skips_the_run_instead_of_finding_no_holder() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-busy");
+    seat_of(&scene, "m1", 100).hold(0).unwrap();
+    let tip = seat_tip(&scene);
+    let other = seat_of(&scene, "m2", 100);
+    let clone = scene.base.join("clone-m2");
+    // The claim refs' lock is another family's: it does not stop the seat.
+    let claims = hold_ref_lock(&clone, "claim-ref");
+    assert_eq!(holder(&other.hold(0).unwrap()), ("m1", 1));
+    fgos_holder_lock::release(claims);
+    let busy = hold_ref_lock(&clone, "allocator-seat-ref");
+    let asked = std::time::Instant::now();
+    let refused = other.hold(0).unwrap_err();
+    assert!(refused.detail.starts_with("lock-busy"), "{refused}");
+    assert!(asked.elapsed().as_secs() < 8, "{:?}", asked.elapsed());
+    fgos_holder_lock::release(busy);
+    assert_eq!(seat_tip(&scene), tip);
+}
+
+#[test]
+fn claims_of_origin_are_read_in_as_many_remote_calls_for_six_as_for_one() {
+    let scene = Scene::new("claims-batch");
+    let writer_state = machine_state(&scene.base, "m2");
+    let writer = GitClaims::open(&scene.project, &writer_state, "m2", "writer").unwrap();
+    let real = String::from_utf8(
+        Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let (log, wrapper) = (scene.base.join("git.log"), scene.base.join("git-logged"));
+    fgos_process::test_support::install_script(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+            log.display(),
+            real.trim()
+        )
+        .as_bytes(),
+    );
+    let driver = fgos_git::GitDriver::new(&scene.base)
+        .unwrap()
+        .with_git_program(&wrapper)
+        .unwrap();
+    let reader = GitClaims::open_with_driver(
+        &scene.project,
+        driver,
+        &machine_state(&scene.base, "m1"),
+        "m1",
+        "reader",
+    )
+    .unwrap();
+    let read = |wanted: &dyn Fn(&str) -> bool| {
+        fs::write(&log, "").unwrap();
+        let mut found: Vec<String> = reader
+            .claims_on_origin(wanted)
+            .unwrap()
+            .into_iter()
+            .map(|(address, held)| format!("{address} {} {}", held.holder, held.host))
+            .collect();
+        found.sort();
+        let remote = fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .filter(|l| l.contains(" ls-remote ") || l.contains(" fetch "))
+            .count();
+        (found, remote)
+    };
+    let claim = |id: &str| {
+        writer
+            .create(&format!("discussion:{id}"), "lead", "m2", "base")
+            .unwrap();
+    };
+    claim("ds-0");
+    let (found, one) = read(&|_| true);
+    assert_eq!(found, ["discussion:ds-0 lead m2"]);
+    for n in 1..6 {
+        claim(&format!("ds-{n}"));
+    }
+    // A ref whose document no longer matches its signature answers for itself alone.
+    let signed = "refs/fgos/claims/discussion/ds-0";
+    let commit = git(&scene.remote, &["cat-file", "commit", signed]);
+    let forged = commit
+        .split_once("\n\n")
+        .unwrap()
+        .1
+        .replace("\"lead\"", "\"reviewer\"");
+    let tree = format!("{signed}^{{tree}}");
+    let forged = git(
+        &scene.remote,
+        &[
+            "-c",
+            "user.name=x",
+            "-c",
+            "user.email=x@x",
+            "commit-tree",
+            &tree,
+            "-m",
+            &forged,
+        ],
+    );
+    git(
+        &scene.remote,
+        &["update-ref", "refs/fgos/claims/discussion/forged", &forged],
+    );
+    let (found, six) = read(&|_| true);
+    assert_eq!(
+        found,
+        (0..6)
+            .map(|n| format!("discussion:ds-{n} lead m2"))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!((one, six), (2, 2), "one listing and one fetch");
+    let (found, _) = read(&|address| address == "discussion:ds-3");
+    assert_eq!(found, ["discussion:ds-3 lead m2"]);
+    assert_eq!(
+        read(&|_| false),
+        (vec![], 1),
+        "nothing wanted is not fetched"
+    );
+    let refused = reader.read_holder("discussion:forged").unwrap_err();
+    assert_eq!(refused.code, "claim-signature-invalid", "{refused:?}");
 }

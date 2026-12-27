@@ -1,6 +1,11 @@
 //! Source wiring modules for composition root.
 
 pub mod agents;
+// Nothing calls the adapters until the run that appends to the ledger does.
+#[allow(dead_code)]
+pub mod allocator;
+#[allow(dead_code)]
+pub mod allocator_seat;
 pub mod attempt_step;
 pub mod backlog_checkpoint;
 #[allow(dead_code)]
@@ -25,6 +30,7 @@ pub mod gate_level;
 pub mod gateway_control;
 pub mod git_housekeeping;
 pub mod git_incidents;
+pub mod head_claim;
 pub mod head_questions;
 pub mod head_relay;
 pub mod head_session;
@@ -72,6 +78,7 @@ pub mod migrate;
 pub mod observe_declarations;
 pub mod observe_query;
 pub mod observe_sources;
+pub mod origin_ref;
 pub mod outside_text;
 pub mod owner_reaction_hook;
 pub mod plan_branch_push;

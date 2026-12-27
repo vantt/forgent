@@ -89,6 +89,8 @@ pub struct ClaimHolder {
     pub epoch: u64,
     pub base: String,
     pub claim_ref: String,
+    /// The claim's own id, the commit that made it, kept while the claim lives; empty when not known.
+    pub id: String,
 }
 
 /// The one text of `held-other-machine:<host>`: every builder and reader of that refusal goes through it.

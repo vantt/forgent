@@ -29,6 +29,9 @@ mod backlog_host;
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 #[allow(dead_code)]
+#[path = "../src/wiring/origin_ref.rs"]
+mod origin_ref;
+#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 #[allow(dead_code)]
@@ -3127,12 +3130,14 @@ mod verb {
                     Some("head:planner-demo"),
                     None,
                 );
+                // Claimed under the short address, recorded under the directory form: one item under both.
+                let view = scene.view();
                 assert_eq!(
-                    scene.view().artifacts["discussion:ds-demo"]
-                        .claim
-                        .as_ref()
-                        .unwrap()
-                        .holder,
+                    view.claim_address("discussion:ds-demo"),
+                    Some("discussion:ds-demo-topic")
+                );
+                assert_eq!(
+                    view.claim_of("discussion:ds-demo").unwrap().holder,
                     "head:planner-demo"
                 );
                 // A later normal checkpoint must retain both facts, not strip them as stale frontmatter.

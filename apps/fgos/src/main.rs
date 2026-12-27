@@ -231,6 +231,7 @@ const REF_FAMILIES: &[fgos_git::RefFamily] = &[
     wiring::backlog_door::PLAN_CLAIMS,
     wiring::backlog_door::DISCUSSION_CLAIMS,
     wiring::presence::FAMILY,
+    wiring::allocator_seat::FAMILY,
     #[cfg(unix)]
     wiring::mailbox_body::FAMILY,
 ];
@@ -343,14 +344,14 @@ fn main() {
                 .collect();
             std::process::exit(fgos_session_host::route::main(&rest));
         }
-        // `claim-planner (--discussion <dir> | --row <id>) --planner <head name> --json`: takes the planner claim through the
-        // work-item door before a planner head is placed (see `wiring::supervision::claim_planner`).
-        if args.get(2).is_some_and(|a| a == "claim-planner") {
+        // `claim-head (--discussion <dir> | --row <id>) --head <head role> --json`: takes a head's claim through the
+        // work-item door before a planner or shaper head is placed (see `wiring::head_claim::claim_head`).
+        if args.get(2).is_some_and(|a| a == "claim-head") {
             let rest: Vec<String> = args[3..]
                 .iter()
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
-            std::process::exit(wiring::supervision::claim_planner(&rest));
+            std::process::exit(wiring::head_claim::claim_head(&rest));
         }
         // `head-questions --run-dir <dir>`: a confined head's owner-question writes, asked over its request
         // socket and served here with the caller taken from the head's envelope (see `wiring::head_questions`).

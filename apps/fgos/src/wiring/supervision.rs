@@ -1058,7 +1058,7 @@ impl HostPortfolio {
                     line.machine == preferred
                         && portfolio::takes_a_lead(
                             matches!(line.verdict, Verdict::Fresh { .. }),
-                            line.free_leads,
+                            line.offer.free_leads,
                         )
                 })
             });
@@ -1196,7 +1196,7 @@ impl wake::Identity for HostIdentity {
 
 /// This machine's Identity id from the state root, never a hostname; a missing, invalid or unreadable one refuses
 /// admission, each under its own code.
-fn machine_id() -> Result<String, String> {
+pub(super) fn machine_id() -> Result<String, String> {
     let (state, _) = fgos_holder_lock::state_root();
     fgos_identity::machine::read(&state).map_err(|e| {
         match e {
@@ -1339,6 +1339,119 @@ fn leads_to_take(capacity: &wake::Capacity, load: usize) -> u32 {
     let under_cap = capacity.max_leads.saturating_sub(load);
     let seats = capacity.head_seats.saturating_sub(capacity.due_leads.len());
     u32::try_from(under_cap.min(seats)).unwrap_or(u32::MAX)
+}
+
+/// The plans, the work-item record as admission reads it and the items open incidents name: what the allocator's
+/// adapters read.
+pub(super) fn plans_and_work(
+    root: &Path,
+) -> Result<(Vec<Plan>, fgos_supervision::pull_order::Work, Vec<String>), String> {
+    let plans = HostPortfolio {
+        root: root.to_path_buf(),
+    }
+    .read()?;
+    let work = work_facts(root, &plans)?;
+    let incidents = open_queue(root)
+        .map(|queue| wake::incident_items(&queue, &work))
+        .unwrap_or_default();
+    Ok((plans, work, incidents))
+}
+
+/// What the keeper decided so far, for the rounds a record has used.
+pub(super) fn keeper_decisions(root: &Path) -> Result<Vec<keeper::Decision>, String> {
+    KeeperHistory {
+        root: root.to_path_buf(),
+    }
+    .snapshot()
+    .map(|past| past.decisions)
+}
+
+/// What this machine's limits leave now, by the same counts admission and the keeper start by. The running plans in
+/// `released` (by directory) take no lead's room. `None` when a fact cannot be read; all zeros while the watcher
+/// starts nothing.
+pub(super) fn room_facts(
+    root: &Path,
+    released: &BTreeSet<String>,
+) -> Option<super::allocator::rooms::Measured> {
+    use super::allocator::rooms::Measured;
+    let admission = HostAdmission {
+        root: root.to_path_buf(),
+    };
+    if effective_value(root, "watcher.enabled").ok()? != Some(Value::Bool(true))
+        || wake::Admission::capacity_hold(&admission).is_some()
+    {
+        return Some(Measured::default());
+    }
+    lanes::view(
+        &fgos_holder_lock::state_root::lock_root(),
+        &fgos_holder_lock::state_root().0,
+    )?;
+    let capacity = wake::Admission::capacity(&admission).ok()?;
+    let plans = HostPortfolio {
+        root: root.to_path_buf(),
+    }
+    .read()
+    .ok()?;
+    let machine = machine_id().ok()?;
+    let nothing_started = RefCell::new(BTreeSet::new());
+    let load = current_lead_load(root, &nothing_started, &plans).ok()?;
+    let freed: Vec<Plan> = plans
+        .iter()
+        .filter(|p| released.contains(&p.dir) && p.status == "running")
+        .filter(|p| p.host.as_ref().is_none_or(|host| *host == machine))
+        .cloned()
+        .collect();
+    let freed_fast = supervisor::fast_lead_load(&freed, &machine);
+    let project = wake::Project::project(&HostProject {
+        root: root.to_path_buf(),
+    })?;
+    let waiting = planners_waiting_for_approval(root);
+    let (planners, _) =
+        live_or_started_planners(root, &nothing_started, &project.id, &waiting).ok()?;
+    let worker_lanes = match measured_seats(root).ok()? {
+        Some(seats) => seats.free(false),
+        None => free_worker_lanes(root).ok()?,
+    };
+    let payload = crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf());
+    let discovering_workflows: BTreeSet<String> =
+        fgos_workflow::definition::workflow_catalog(Some(root), &payload, None)
+            .ok()?
+            .into_iter()
+            .filter(|e| e.workflow["runner"]["kind"] == "case")
+            .map(|e| e.id)
+            .collect();
+    let starts = KeeperHistory {
+        root: root.to_path_buf(),
+    }
+    .snapshot()
+    .ok()?
+    .starts;
+    let settings = wake_settings(root);
+    let window = settings
+        .active_interval_sec
+        .saturating_mul(settings.overdue_factor)
+        .max(0) as u64;
+    let cases = super::item_discovery::item_cases(root);
+    let discoveries = discovering(
+        &cases,
+        &starts,
+        &discovering_workflows,
+        now_secs().max(0) as u64,
+        window,
+    )
+    .len();
+    Some(Measured {
+        max_leads: capacity.max_leads,
+        fast_lane_leads: capacity.fast_lane_leads,
+        head_seats: capacity.head_seats.saturating_sub(capacity.due_leads.len()),
+        lead_load: load.saturating_sub(freed.len() - freed_fast),
+        running_fast: supervisor::fast_lead_load(&plans, &machine).saturating_sub(freed_fast),
+        planners: planners.len(),
+        worker_lanes,
+        discovery_places: config_count(root, "supervisor.maxDiscoveries")
+            .ok()?
+            .saturating_sub(discoveries),
+    })
 }
 
 /// The attempt id of the head markers the keeper writes.
@@ -1541,14 +1654,14 @@ impl wake::Admission for HostAdmission {
 
 /// The work-item door as the supervision's [`portfolio::ArtifactRecord`]: reads fold the door's view, the claim
 /// and status writes are the door's own `claim` and `set` calls (no file written, no commit, no merge-slot wait).
-struct DoorRecord {
+pub(super) struct DoorRecord {
     root: PathBuf,
     caller: super::portfolio::AddCaller,
 }
 
 impl DoorRecord {
     /// The record as the calling head: the door's claim and set write under its Identity.
-    fn resolved(root: &Path) -> Result<Self, String> {
+    pub(super) fn resolved(root: &Path) -> Result<Self, String> {
         let caller = super::portfolio::resolve_caller().map_err(|e| e.code)?;
         Ok(Self {
             root: root.to_path_buf(),
@@ -1570,7 +1683,7 @@ impl DoorRecord {
         }
     }
 
-    fn call(
+    pub(super) fn call(
         &self,
         call: &super::portfolio::DoorCall,
     ) -> Result<Value, super::portfolio::AddRefusal> {
@@ -1578,7 +1691,7 @@ impl DoorRecord {
     }
 
     /// The door's refusal text: a claim refusal carries its host or role after a colon (`detail`).
-    fn text(refusal: super::portfolio::AddRefusal) -> String {
+    pub(super) fn text(refusal: super::portfolio::AddRefusal) -> String {
         if refusal.code.starts_with("held-") {
             refusal.detail
         } else {
@@ -1689,137 +1802,6 @@ impl portfolio::ArtifactRecord for DoorRecord {
             ..Default::default()
         };
         self.call(&call).map(|_| ()).map_err(Self::text)
-    }
-}
-
-/// A backlog row id: `p-` and ten base32 characters.
-fn is_row_id(id: &str) -> bool {
-    id.strip_prefix("p-").is_some_and(|rest| {
-        rest.len() == 10 && rest.bytes().all(|b| matches!(b, b'a'..=b'z' | b'2'..=b'7'))
-    })
-}
-
-/// The one `plans/backlog/<id>-*.md` of the main checkout: `row-not-found` for none, `claim-usage` for several.
-fn backlog_row_path(main: &Path, id: &str) -> Result<String, &'static str> {
-    let prefix = format!("{id}-");
-    let entries = std::fs::read_dir(main.join("plans/backlog")).map_err(|_| "row-not-found")?;
-    let mut found: Vec<String> = entries
-        .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter(|n| n.starts_with(&prefix) && n.ends_with(".md"))
-        .collect();
-    match found.len() {
-        0 => Err("row-not-found"),
-        1 => Ok(format!("plans/backlog/{}", found.remove(0))),
-        _ => Err("claim-usage"),
-    }
-}
-
-/// `fgos internal claim-planner (--discussion <dir> | --row <id>) --planner <head name> [--wait-ms <n>] --json`: takes
-/// the planner claim through the work-item door (the record's claim fact plus its claim ref; no file is written and
-/// nothing is committed) on the settled discussion or the proposed backlog row; readiness comes from
-/// `portfolio::PLANNER_INPUTS`, before the planner head is placed. `--wait-ms` only bounds the catch-up read of
-/// origin's backlog rows. Prints one JSON line: `{"claim":"claimed"|"ours"}` (exit 0) or `{"code":"<refusal>"}`
-/// (exit 1). A claim held by another machine answers `held-other-machine:<host>`.
-pub fn claim_planner(args: &[String]) -> i32 {
-    let say = |value: Value, code: i32| {
-        println!("{value}");
-        code
-    };
-    let refuse = |code: &str| say(json!({ "code": code }), 1);
-    let (mut dir, mut row, mut planner) = (None, None, None);
-    let mut wait_ms = fgos_holder_lock::BUSY_CEILING_MS;
-    let mut it = args.iter();
-    while let Some(arg) = it.next() {
-        match arg.as_str() {
-            "--discussion" => dir = it.next().cloned(),
-            "--row" => row = it.next().cloned(),
-            "--planner" => planner = it.next().cloned(),
-            "--wait-ms" => match it.next().and_then(|v| v.parse::<u64>().ok()) {
-                Some(ms) => wait_ms = ms,
-                None => return refuse("claim-usage"),
-            },
-            "--json" => {}
-            _ => return refuse("claim-usage"),
-        }
-    }
-    let Some(planner) = planner.filter(|p| !p.is_empty()) else {
-        return refuse("claim-usage");
-    };
-    let (kind, item) = match (dir, row) {
-        (Some(dir), None) => {
-            if dir.is_empty() || dir.contains(['/', '\\']) || dir.starts_with('.') {
-                return refuse("claim-usage");
-            }
-            ("discussion", dir)
-        }
-        (None, Some(row)) => {
-            if !is_row_id(&row) {
-                return refuse("claim-usage");
-            }
-            ("backlog", row)
-        }
-        _ => return refuse("claim-usage"),
-    };
-    let Some(input) = portfolio::PLANNER_INPUTS.iter().find(|i| i.kind == kind) else {
-        return refuse("claim-usage");
-    };
-    let main = match std::env::current_dir()
-        .map_err(|_| "land-root-unreadable")
-        .and_then(|cwd| fgos_git::main_checkout_root(&cwd).map_err(|_| "land-root-unreadable"))
-    {
-        Ok(Some(main)) => main,
-        Ok(None) => return refuse("land-root-not-a-repository"),
-        Err(code) => return refuse(code),
-    };
-    let machine = match machine_id() {
-        Ok(machine) => machine,
-        Err(code) => return refuse(&code),
-    };
-    let path = if kind == "backlog" {
-        // The row file name is resolved from this checkout, so read origin's rows first. A failed catch-up is
-        // not fatal by itself (the edit below catches up again), but when the row file is then missing the
-        // catch-up's refusal is the honest answer, not row-not-found.
-        let caught = super::session_write_publish::catch_up_main_within(&main, &writer(), wait_ms);
-        match backlog_row_path(&main, &item) {
-            Ok(path) => path,
-            Err(code) => {
-                use fgos_run_supervisor::route::CatchUpRefusal;
-                return refuse(&match caught {
-                    Err(CatchUpRefusal::BranchAhead(_)) if code == "row-not-found" => {
-                        "write-branch-ahead".to_owned()
-                    }
-                    Err(CatchUpRefusal::Busy { code: busy, .. }) if code == "row-not-found" => busy,
-                    Err(CatchUpRefusal::Refused(why)) if code == "row-not-found" => why.code,
-                    _ => code.to_owned(),
-                });
-            }
-        }
-    } else {
-        String::new()
-    };
-    // A row needs its `Done when` heading, which the record does not hold: the row file's body is read, never its
-    // frontmatter. Status and claim come from the record.
-    if let Some(heading) = input.needs_heading {
-        let ready = std::fs::read_to_string(main.join(&path))
-            .ok()
-            .and_then(|text| {
-                portfolio::split_frontmatter(&text)
-                    .map(|(_, body)| portfolio::body_has_heading(body, heading))
-            })
-            .unwrap_or(false);
-        if !ready {
-            return refuse(input.not_ready);
-        }
-    }
-    let record = match DoorRecord::resolved(&main) {
-        Ok(record) => record,
-        Err(code) => return refuse(&code),
-    };
-    let address = format!("discussion:{item}");
-    match portfolio::claim_planner_on_record(&record, &address, &planner, &machine, input) {
-        Ok(portfolio::PlannerClaim::Claim) => say(json!({ "claim": "claimed" }), 0),
-        Ok(portfolio::PlannerClaim::Ours) => say(json!({ "claim": "ours" }), 0),
-        Ok(portfolio::PlannerClaim::Refused(code)) | Err(code) => refuse(&code),
     }
 }
 
@@ -3891,41 +3873,46 @@ struct FetchTrunk {
 
 impl watcher::Fetch for FetchTrunk {
     fn fetch(&self) -> Result<(), String> {
-        let (driver, repo) = GitDriver::open_at(&self.root)
-            .map_err(|e| e.cause)?
-            .ok_or_else(|| "not a repository".to_owned())?;
-        let TrunkFact::Known { trunk, .. } =
-            driver.resolve_trunk(&repo, None).map_err(|e| e.cause)?
-        else {
-            return Err("the trunk is not known".to_owned());
-        };
-        let branch = trunk
-            .as_str()
-            .strip_prefix("refs/heads/")
-            .or_else(|| trunk.as_str().strip_prefix("refs/remotes/origin/"))
-            .ok_or_else(|| format!("trunk {} is not a branch", trunk.as_str()))?
-            .to_owned();
-        let name = |text: String| RefName::parse(&text).map_err(|e| e.to_string());
-        let mapping = fgos_git::RefMapping {
-            source: name(format!("refs/heads/{branch}"))?,
-            destination: name(format!("refs/remotes/origin/{branch}"))?,
-        };
-        let grant = RemoteGrant {
-            name: "origin".to_owned(),
-            pinned_url: Inspect::remote_url(&driver, &repo, "origin").map_err(|e| e.cause)?,
-        };
-        driver
-            .fetch_refs(
-                &repo,
-                vec![],
-                &grant,
-                &[mapping],
-                &writer(),
-                &operation_id("fetch"),
-            )
-            .map(|_| ())
-            .map_err(|e| e.cause)
+        fetch_trunk(&self.root).map(drop)
     }
+}
+
+/// Fetches the trunk's remote-tracking ref of `root` through the Git door and names it.
+pub(super) fn fetch_trunk(root: &Path) -> Result<RefName, String> {
+    let (driver, repo) = GitDriver::open_at(root)
+        .map_err(|e| e.cause)?
+        .ok_or_else(|| "not a repository".to_owned())?;
+    let TrunkFact::Known { trunk, .. } = driver.resolve_trunk(&repo, None).map_err(|e| e.cause)?
+    else {
+        return Err("the trunk is not known".to_owned());
+    };
+    let branch = trunk
+        .as_str()
+        .strip_prefix("refs/heads/")
+        .or_else(|| trunk.as_str().strip_prefix("refs/remotes/origin/"))
+        .ok_or_else(|| format!("trunk {} is not a branch", trunk.as_str()))?
+        .to_owned();
+    let name = |text: String| RefName::parse(&text).map_err(|e| e.to_string());
+    let tracking = name(format!("refs/remotes/origin/{branch}"))?;
+    let mapping = fgos_git::RefMapping {
+        source: name(format!("refs/heads/{branch}"))?,
+        destination: tracking.clone(),
+    };
+    let grant = RemoteGrant {
+        name: "origin".to_owned(),
+        pinned_url: Inspect::remote_url(&driver, &repo, "origin").map_err(|e| e.cause)?,
+    };
+    driver
+        .fetch_refs(
+            &repo,
+            vec![],
+            &grant,
+            &[mapping],
+            &writer(),
+            &operation_id("fetch"),
+        )
+        .map(|_| tracking)
+        .map_err(|e| e.cause)
 }
 
 /// Detection uses Observe's query door in process, with the review watermark projection added
@@ -4920,6 +4907,11 @@ impl sources::Resolver for KeeperPlayers<'_> {
             let (_, catalog) = domain_routes(&self.root, "coding")?;
             let workflows = same_stage(&catalog, &record.step);
             let window = self.start_window();
+            if self.discovery_places(&workflows, window) < max {
+                if let Some(hold) = super::head_claim::discovery_hold(&self.root, &record.item) {
+                    return Ok(Some(hold));
+                }
+            }
             // The cap is named before the room, and a start without room claims no place.
             return Ok(match no_room() {
                 Some(hold) if self.discovery_places(&workflows, window) < max => Some(hold),
@@ -4993,7 +4985,7 @@ fn same_stage(catalog: &[fgos_workflow::definition::CatalogEntry], step: &str) -
 /// The items whose discovery takes a place: those a live process runs a case of one of `workflows` of, and those the
 /// keeper started inside `window` whose run has not ended (no case of the item that nothing runs was written to since
 /// the start).
-fn discovering<'a>(
+pub(super) fn discovering<'a>(
     cases: &'a [super::item_discovery::ItemCase],
     starts: &'a BTreeMap<keeper::Key, u64>,
     workflows: &BTreeSet<String>,
@@ -5025,6 +5017,16 @@ fn item_start_args(decision: &keeper::Decision) -> Vec<String> {
 }
 
 impl keeper::Players for KeeperPlayers<'_> {
+    // A discovery's row is claimed before its start is recorded, so a refusal is known at once; the run it starts
+    // adopts the claim.
+    fn claim(&self, decision: &keeper::Decision, need: &keeper::Need) -> Result<(), String> {
+        if need.kind != keeper::NeedKind::Capability
+            || !self.seamed.borrow().contains(&decision.item)
+        {
+            return Ok(());
+        }
+        super::head_claim::claim_discovery(&self.root, &decision.item)
+    }
     fn start(&self, decision: &keeper::Decision, need: &keeper::Need) -> Result<(), String> {
         // Snapshot supplied referee facts before the keeper chose Start. Only the keeper
         // decides a hold; the run door still acquires the actual lane atomically.
@@ -5344,18 +5346,19 @@ pub(crate) fn discussion_sources(root: &Path, dir: &str) -> Vec<String> {
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Vec::new();
     };
-    let Some((front, _)) = portfolio::split_frontmatter(&text) else {
+    sources_of_text(&text, &path.display().to_string())
+}
+
+/// The `source` entries the frontmatter of a discussion's text names; `name` is the file a parse fault would name.
+pub(super) fn sources_of_text(text: &str, name: &str) -> Vec<String> {
+    let Some((front, _)) = portfolio::split_frontmatter(text) else {
         return Vec::new();
     };
-    fgos_yaml_doc::parse(
-        front.as_bytes(),
-        fgos_yaml_doc::Profile::Tool,
-        &path.display().to_string(),
-    )
-    .ok()
-    .and_then(|doc| doc.value().to_json().get("source").cloned())
-    .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
-    .unwrap_or_default()
+    fgos_yaml_doc::parse(front.as_bytes(), fgos_yaml_doc::Profile::Tool, name)
+        .ok()
+        .and_then(|doc| doc.value().to_json().get("source").cloned())
+        .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
+        .unwrap_or_default()
 }
 
 /// The seam's view of one artifact: `key` its record key, its work type and ceiling those of `item` (none known: empty
@@ -5497,7 +5500,7 @@ pub(crate) fn project_workflow_records(root: &Path) -> Result<Value, String> {
 /// The step the keeper keys a seam record by for each head role: the key the hand-off had before it moved onto the
 /// seam (the retired discussions source's `plan`, the plans source's `lead`), so a recorded start keeps counting
 /// against the round cap and a running plan's lead is one record, whichever source projects it.
-fn seam_step(role: &str) -> &str {
+pub(super) fn seam_step(role: &str) -> &str {
     match role {
         "planner" => "plan",
         other => other,
@@ -6185,7 +6188,7 @@ impl watcher::ClaimWatch for HostClaimWatch {
     }
 
     fn claims(&self) -> Result<Vec<portfolio::HeldClaim>, String> {
-        Ok(
+        let mut claims: Vec<portfolio::HeldClaim> =
             portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&self.root))?
                 .into_iter()
                 .filter_map(|(address, facts)| {
@@ -6197,8 +6200,22 @@ impl watcher::ClaimWatch for HostClaimWatch {
                         prefer: facts.prefer,
                     })
                 })
-                .collect(),
-        )
+                .collect();
+        // Origin also holds what a cut-off write never recorded. An origin that cannot be read leaves the record.
+        let recorded = claims.iter().map(|c| c.address.clone()).collect();
+        if let Ok(more) = super::head_claim::unrecorded_claims(&self.main(), &recorded) {
+            claims.extend(more);
+        }
+        // The pin in force of a claimed address also covers the row it names and the rows its source names.
+        if !claims.is_empty() {
+            let view =
+                super::backlog_host::view(&self.main(), "claim-sweep").map_err(|e| e.code)?;
+            let pins = super::backlog_host::Pins::read(&self.main());
+            for claim in &mut claims {
+                claim.pin = pins.of(&view, &claim.address);
+            }
+        }
+        Ok(claims)
     }
 
     fn standings(&self) -> Result<Option<BTreeMap<String, watcher::Standing>>, String> {
@@ -6219,7 +6236,7 @@ impl watcher::ClaimWatch for HostClaimWatch {
                     let since = line.at.clone().unwrap_or_default();
                     let standing = match line.verdict {
                         Verdict::Fresh { .. } => watcher::Standing::Fresh {
-                            takes_lead: portfolio::takes_a_lead(true, line.free_leads),
+                            takes_lead: portfolio::takes_a_lead(true, line.offer.free_leads),
                         },
                         Verdict::Stale { .. } => watcher::Standing::Stale { since },
                         Verdict::Retired { .. } => watcher::Standing::Retired { since },
@@ -6632,12 +6649,51 @@ fn tend_on_keep(root: &Path, queue: &Queue, kept: &RefCell<Vec<keep::Kept>>, lap
         rule_park_lifted(root, &snapshot.plans.borrow(), queue);
         laps.done("park-lifted");
     }
+    rule_release_claims(root, &history, queue);
+    laps.done("claims-release");
     tend_tickets(root, queue);
     laps.done("tickets");
     tend_question_defaults(root, queue);
     laps.done("question-defaults");
     tend_disk(root, queue, kept);
     laps.done("disk");
+}
+
+/// Gives back every claim this machine holds of work that is over; a discovery the keeper started inside its start
+/// window is not judged yet, its process may not show.
+fn rule_release_claims(root: &Path, history: &KeeperHistory, queue: &Queue) {
+    let outcome = history.snapshot().and_then(|past| {
+        let cases = super::item_discovery::item_cases(root);
+        let workflows = past.starts.keys().map(|(_, step)| step.clone()).collect();
+        let settings = wake_settings(root);
+        let window = settings
+            .active_interval_sec
+            .saturating_mul(settings.overdue_factor)
+            .max(0) as u64;
+        let busy = discovering(
+            &cases,
+            &past.starts,
+            &workflows,
+            now_secs().max(0) as u64,
+            window,
+        );
+        let plans: Vec<(Vec<String>, String)> = HostPortfolio {
+            root: root.to_path_buf(),
+        }
+        .read()?
+        .into_iter()
+        .map(|plan| (plan.source, plan.status))
+        .collect();
+        super::head_claim::release_ended_claims(root, &plans, &busy)
+    });
+    match outcome {
+        Ok(failed) => {
+            for (address, why) in failed {
+                raise_tending_failure(queue, "claim-release", &address, &why);
+            }
+        }
+        Err(why) => raise_tending_failure(queue, "claim-release", "claims", &why),
+    }
 }
 
 /// The `fgos.keeper.run` span: the outcome and where the run's time went.
@@ -8891,7 +8947,7 @@ pub fn answer(
                 root,
                 &fgos_holder_lock::state_root().0,
                 0,
-                &|| free_leads(root),
+                &|| Some(super::allocator::offer(root, free_leads(root))),
             );
             // Every run, due or not, whatever the publish above answered.
             super::message_bus::send::on_heartbeat(root);
@@ -9949,6 +10005,7 @@ mod tests {
             base: None,
             claim_ref: None,
             epoch: None,
+            claim_id: None,
             deviation: None,
             envelope: envelope(format!("claim-{dir}")),
         }))

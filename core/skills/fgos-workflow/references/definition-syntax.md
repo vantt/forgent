@@ -32,6 +32,7 @@ release's for the same id.
 | `input` | `{ artifact, status, stage }`; `stage` is a root stage of the work-item vocabulary |
 | `output` | non-empty list of `{ artifact, status }`, or `{ items: discoveredFrom }` for items found while running |
 | `runner` | `{ kind: role \| case, ref, maxRounds? }`: a head persona, or the capability a case runs |
+| `person` | `during` (the phase is worked on together with a person) or `after` (its result waits for a person); left out, the phase uses only the machine. Keep it at the top level: inside `runner` it is refused |
 
 The guide keys of the next sections sit at the top level, or together under `guide:`.
 
