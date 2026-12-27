@@ -12,7 +12,7 @@ use serde_json::Value;
 use std::path::Path;
 
 #[path = "../../src/wiring/store_host.rs"]
-mod host;
+pub mod host;
 
 fn setup(state: &Path) -> Setup {
     Setup {

@@ -8,12 +8,10 @@
 #[allow(dead_code)]
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
-#[allow(dead_code)]
-#[path = "../src/wiring/store_host.rs"]
-mod store_host;
 
 #[path = "support/store_fixture.rs"]
 mod store_fixture;
+use store_fixture::host as store_host;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};

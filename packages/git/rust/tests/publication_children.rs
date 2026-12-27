@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 //! The publication ceremony spends only the Git children whose answers are not already known.
-#[path = "support/families.rs"]
-mod families;
+use crate::families;
 use fgos_git::*;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use std::fs;
