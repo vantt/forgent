@@ -21,6 +21,18 @@ footprint:
   - changelog.d/261127-1003-h2-step2-record-slip.md
   - packages/session-host/contracts/head-permissions.v1.json
   - packages/session-host/rust/tests/permissions.rs
+  - packages/session-host/rust/src/forwarder.rs
+  - packages/session-host/rust/tests/forwarder.rs
+  - packages/run-supervisor/rust/src/head_request.rs
+  - packages/run-supervisor/rust/tests/head_request.rs
+  - packages/run-supervisor/contracts/head-request.v1.json
+  - docs/platform/session-host/spec.md
+  - packages/agent-start-context/goldens/agent-file/docs-manager.md
+  - packages/agent-start-context/goldens/NOTES.md
+  - domains/coding/workflows/retro.yaml
+  - domains/coding/compiled.json
+  - apps/fgos/tests/workflow_verbs.rs
+  - core/agents/docs-manager.yaml
   - domains/coding/skills/fgos-coding-knowledge/SKILL.md
   - domains/coding/task-specs/compound-learn.md
   - .agents/skills/fgos-coding-knowledge/SKILL.md
@@ -53,6 +65,7 @@ history; where they name a path that is gone, this table is right.
 | A handoff names a work item made by `fgos submit` | It names a backlog row made by `fgos backlog add` | `0edcd7f75c`; `core/skills/_shared/write-door.md` step 8 |
 | Phase 6 waits for 5 work items at status `retrospective` | It is a stage derived for a `delivered` item, not a status. Lessons are now taken from a `done` plan by the workflow `coding/retro` | `packages/work-item/rust/src/model/stage.rs`; `domains/coding/workflows/retro.yaml` |
 | The writer runs often enough to be measured | `fgos.doc.locate` holds 11 calls since 2026-11-24 and none since 2026-12-21 | `fgos metrics query --kind fgos.doc.locate --since 2026-11-24 --bucket week --agg count` |
+| `coding/retro` can take a lesson from a done plan | Its only activity waits for the milestone `plan-done`, which nothing reaches, so a case can be opened but never dispatches; no `coding/retro` case is on record. Phase 8 repairs it | `domains/coding/workflows/retro.yaml` (activities); `packages/workflow/rust/src/projection.rs` (only `request-received` is reached at intake); `guard_entry` in `packages/workflow/rust/src/admission/rules.rs` |
 
 The registry still holds 479 topics for 479 documents (`fgos knowledge status`), the same number as before the change.
 That shows no growth, but not why: the door was hardly used.
@@ -176,7 +189,7 @@ it. Phase 6 measures the first two that can be measured now.
 ## Acceptance criteria
 
 Criteria 1 to 5 and 7 to 9 belong to the delivered phases; the command of criterion 1 now names today's tests. What is left
-is criterion 6 and the `missedBySearch` part of criterion 10.
+is criteria 6, 11, 12, 13 and 14, and the `missedBySearch` part of criterion 10.
 
 1. [core] `cargo test -p fgos --test all knowledge` and `cargo test -p fgos-documentation` pass, including a case where `fgos knowledge attest` with a
    locate file records the locate result and `decision: grow`, and a case where attest without one replays as before.
@@ -192,7 +205,9 @@ is criterion 6 and the `missedBySearch` part of criterion 10.
    finished long ago; owner, q-fzcovlnz5u, 2026-11-28.)
 6. [core] The report `reports/lead-261128-1008-h2-step2-topics-per-retrospective-item.md` gives the baseline (done: 0.53
    new topics per item) and the after count over 5 `done` plans run through `coding/retro`, with the queries used. The
-   units differ (a work item then, a plan now) and the report says so beside the numbers.
+   units differ (a work item then, a plan now) and the report says so beside the numbers. It also says that the after
+   count is 0 by rule, since the skill forbids opening a topic, and so proves nothing alone. The answer the report leads
+   with is how the claims split into grown, handed off and already carried, and how many decisions the lead had to change.
 7. [core] `npm test` and `cargo test --workspace` are green on the merged tree, apart from tests that fail the same way on
    `main`.
 8. [core] `cargo test -p fgos-documentation` passes, including cases where locate returns a mention the search missed
@@ -204,12 +219,16 @@ is criterion 6 and the `missedBySearch` part of criterion 10.
     over the measured calls and the English-over-Vietnamese gold-set result (G2).
 
 11. [core] `cargo test -p fgos-session-host` passes with a case where the lead is allowed `knowledge attest` and
-    `knowledge handoff`, and a case where a planner still is not.
+    `knowledge handoff`, a case where a planner still is not, and cases where a file named by an absolute path, through
+    `..`, under `.fgos` or through a symlink, or a file flag given twice, is refused before
+    the host opens it. `cargo test -p fgos-run-supervisor` passes with a case where no private copy is left after the call.
 12. [core] `domains/coding/skills/fgos-coding-knowledge/SKILL.md` tells a worker to hand in a record slip and never to
     commit or attest, tells the lead to check, correct and record it, and names the friction signature
     `knowledge-record-incomplete`; `npm run build:skills` leaves no diff.
-13. [core] The phase 6 report counts the slips handed in, corrected and missing, and which fields, and each correction or
+13. [core] The phase 6 report counts the slips handed in, corrected, sent back and missing, and which fields, and each correction or
     missing slip has its friction record.
+14. [core] `cargo test -p fgos --test all workflow_verbs` passes with a case where a `coding/retro` case opened with a request
+    accepts `compound-learn`.
 
 ## Non-goals
 
@@ -234,6 +253,8 @@ is criterion 6 and the `missedBySearch` part of criterion 10.
 | `mentions`, `missedBySearch`, `--exact` on `fgos doc locate`; the mention scan port and its filesystem adapter | `documentation` (document identity, the locate verb) | Inside the existing documentation crate; no new component |
 | `mentions[].handling` in the locate file of attest and handoff | `documentation` | Same contract row as D2 |
 | Lead rows for `knowledge attest` and `knowledge handoff` | `session-host` | Two rows in the head permission table; no new mechanism |
+| File check of the two verbs in the head window | `session-host` | Reuses the check `config patch` has (`read_patch_file`, `stage_patch`), made general; no second one |
+| Reachable entry of `coding/retro` | `coding-domain` | Data of an existing workflow; no engine change |
 | Record slip of a retrospective worker | `documentation` | A file shape stated in the knowledge skill; it holds the arguments the two verbs already take |
 
 ## Phases
@@ -246,7 +267,7 @@ is criterion 6 and the `missedBySearch` part of criterion 10.
 | 7 | [Locate returns exact mentions beside the ranked candidates](phase-07-locate-returns-exact-mentions.md) | - | packages/documentation/rust/src/**, packages/documentation/rust/tests/**, packages/documentation/rust/observe-kinds.json, apps/fgos/src/wiring/doc_locate.rs | 1 | done |
 | 4 | [Shared write-door procedure; the knowledge skill calls it](phase-04-shared-procedure-and-knowledge-skill.md) | 1, 7 | core/skills/_shared/write-door.md, domains/coding/skills/fgos-coding-knowledge/SKILL.md, .agents/skills/_shared/write-door.md, .agents/skills/fgos-coding-knowledge/SKILL.md, .claude/skills/fgos-coding-knowledge/SKILL.md, plugins/fgOS/skills/_shared/write-door.md, plugins/fgOS/skills/fgos-coding-knowledge/SKILL.md, docs/platform/documentation/operations/how-a-document-is-written.md | 2 | done |
 | 5 | [Integrate, land, retire the draft plan](phase-05-integrate-and-land.md) | 1, 2, 3, 4, 7 | changelog.d/261127-1003-h2-step2-core-write-door.md, docs/platform/documentation/spec.md, docs/platform/documentation/subcomponents/write-door/spec.md, docs/platform/documentation/subcomponents/document-identity/spec.md, plans/261113-0124-docos-retrospective-claim-units/plan.md, plans/backlog/p-ixrbglli5o-the-retrospective-writer-opens-a-new-topic-for.md, plans/backlog.md | 3 | done |
-| 8 | [The writer hands in a record slip; the lead records it](phase-08-record-slip-and-lead-grant.md) | 5 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, domains/coding/skills/fgos-coding-knowledge/SKILL.md, domains/coding/task-specs/compound-learn.md, .agents/skills/fgos-coding-knowledge/SKILL.md, .claude/skills/fgos-coding-knowledge/SKILL.md, plugins/fgOS/skills/fgos-coding-knowledge/SKILL.md, changelog.d/261127-1003-h2-step2-record-slip.md | 4 | draft |
+| 8 | [The writer hands in a record slip; the lead records it](phase-08-record-slip-and-lead-grant.md) | 5 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/forwarder.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/contracts/head-request.v1.json, docs/platform/session-host/spec.md, packages/agent-start-context/goldens/agent-file/docs-manager.md, packages/agent-start-context/goldens/NOTES.md, domains/coding/workflows/retro.yaml, domains/coding/compiled.json, apps/fgos/tests/workflow_verbs.rs, core/agents/docs-manager.yaml, docs/platform/documentation/spec.md, domains/coding/skills/fgos-coding-knowledge/SKILL.md, domains/coding/task-specs/compound-learn.md, .agents/skills/fgos-coding-knowledge/SKILL.md, .claude/skills/fgos-coding-knowledge/SKILL.md, plugins/fgOS/skills/fgos-coding-knowledge/SKILL.md, changelog.d/261127-1003-h2-step2-record-slip.md | 4 | draft |
 | 6 | [Measure topics per retrospective](phase-06-measure-topics-per-item.md) | 5, 8 | plans/261127-1003-h2-step2-core-write-door/reports/**, docs/platform/documentation/spec.md, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/knowledge/**, docs/how-to/**, docs/explanation/** | 5 | draft |
 
 Phase 6 no longer waits for a pool of work items: it starts its own 5 retrospectives on plans that are already `done`
@@ -288,10 +309,16 @@ Capability: phases 1, 2, 4 and 7 are `code:implement`; phase 3 is `code:implemen
 | step | argv | executor |
 |---|---|---|
 | ask for a release that carries phase 8 | fgos supervisor raise --kind release-requested --ref plan:261127-1003-h2-step2-core-write-door --reason <text> | lead |
-| start one retrospective per chosen plan | fgos workflow start coding/retro --plan plans/<done-plan-dir> | lead |
-| land the evidence lines | fgos land <plan-branch> | lead |
-| record a grown unit, after its evidence line is on main | fgos knowledge attest --doc-path <path> --capture-id <done-plan-dir> --locate-file <file> | lead, once phase 8 is activated |
-| record a claim no unit carries | fgos knowledge handoff --capture-id <done-plan-dir> --request <row-id> --decision create --claim <text> --material-file <file> --locate-file <file> | lead, once phase 8 is activated |
+| the same, while the active release still refuses that kind | fgos supervisor raise --kind coordination-help --ref plan:261127-1003-h2-step2-core-write-door --reason <text> | lead |
+| make a worktree per retrospective, n = 1 to 5 | fgos worktree create <absolute-worktrees-dir>/261127-1003-h2-step2-core-write-door-r<n> --branch h2-step2-core-write-door/r<n> --base h2-step2-core-write-door/plan | lead |
+| open its case | fgos workflow start coding/retro --request <retrospective-of-the-done-plan> --frame dispatches=3,mutatingDispatches=2,rigorFloor=standard --worktree <r-worktree> | lead |
+| run the worker | fgos run <objective> --case <caseId> --activity compound-learn --capability <capability> --rigor standard --writes <paths> --worktree <r-worktree> | lead |
+| bring the branch into the plan branch | fgos run --sync h2-step2-core-write-door/r<n> --worktree <plan-worktree> --writes <paths> --case <plan-case> --activity scoped-subtask | lead |
+| land the evidence lines and slips | fgos land h2-step2-core-write-door/plan | lead |
+| open the request row of a claim no unit carries | fgos backlog add --input - | lead |
+| record a grown unit, after its evidence line is on main | fgos knowledge attest --doc-path <path> --capture-id <done-plan-dir> --locate-file <landed-file> | lead, once phase 8 is activated |
+| record a claim no unit carries | fgos knowledge handoff --capture-id <done-plan-dir> --request <row-id> --decision create --claim <text> --material-file <landed-file> --locate-file <landed-file> | lead, once phase 8 is activated |
+| close the plan | fgos backlog set plan:261127-1003-h2-step2-core-write-door --status done | lead |
 | pre-land verify of the plan's own change | fgos coding verify --base main --worktree <path> | lead |
 
 ### Cleanup
@@ -302,7 +329,12 @@ Standing rule.
 
 | item | question |
 |---|---|
-| A new grant: `knowledge attest` and `knowledge handoff` for the lead (phase 8). No head persona has a row for them today | The owner chose this in the planner's session on 2026-12-27 (D11). The approval question of this plan carries it, and its `q-` id goes here once answered |
+| A new grant: `knowledge attest` and `knowledge handoff` for the lead (phase 8). It holds for every lead of every project on that release, for any registered document and any backlog row, not only for this plan. The host opens only a plain project path outside `.fgos` | The owner chose the grant in the planner's session on 2026-12-27 (D11). The approval question carries it with this breadth; its `q-` id goes here once answered |
+| Criterion 6 is measured on 5 done plans, while the backlog row asks for "real items": work items no longer pass through a retrospective | Asked in the approval question; its `q-` id goes here once answered |
+| Fallback: if a retrospective worker has no shell because `docs-manager` lists only Read, Write and Edit, phase 8 adds Bash to that list; the sandbox stays the same | Asked in the approval question; its `q-` id goes here once answered |
+
+The approval question carries exactly this line, which fits both phases; a higher floor would refuse the retrospectives, and
+phase 8 opens its own case at `rigorFloor=high`: `Run frame: dispatches=12, mutatingDispatches=6, rigorFloor=standard`
 
 ### Split
 
@@ -326,6 +358,40 @@ while vectors were computed, ranked the knowledge-registry contract section 7.5,
 how-a-document-is-written 11 at places 4 to 6 under three general documents. D1 (procedure, not a new verb) and D3 (a carrier outside the registry is recorded as a decision) are the
 planner's calls inside the 2026-11-24 frame; the owner may overturn either before `ready`. D7–D10 follow the
 owner's choice of 2026-11-27 (option A: exact mentions in this step, inside locate).
+
+## Reality check
+
+Reader: a fresh code-reviewer agent that did not write the plan, on 2026-12-27, at `02ff571b6d` (not ready), and again at
+`792cf2d5f1`: its nine findings are closed. A second fresh agent tried to break the plan at `792cf2d5f1`.
+Worst case: phase 8 lands and is released, and the measurement then finds the door still hardly used, or a worker that
+cannot reach locate; the plan then keeps the baseline and a report that says so. No existing data is changed or deleted.
+Not checked: whether a worker can run `fgos doc locate` in its sandbox and has a shell at all (phase 8 step 6 and the trial in
+phase 6 settle both); the tests named by the criteria were not run; GitNexus impact analysis was not used.
+
+| finding | disposition |
+|---|---|
+| `coding/retro` can never dispatch its one activity | accepted: phase 8 step 1, criterion 14 |
+| The start argv is refused for a lead (`--request`, `--frame`, `--worktree` missing; only its own plan is allowed) | accepted: Host steps and phase 6 step 2 |
+| A plain grant lets a lead make the host read any file | accepted: phase 8 step 2 reuses the file check of `config patch`; criterion 11 |
+| The slip cannot be passed to the verbs as it was shaped | accepted: the slip names a locate file and a material file beside it (phase 8 step 3) |
+| `release-requested` is refused by the active release | accepted: a second row in Host steps |
+| Measuring plans instead of items narrows the row | accepted: Beyond the rule, for the owner |
+| The task-spec still takes a `delivered` item | accepted: phase 8 step 4 |
+| The acceptance text and the build order row say more is done than is | accepted: the text is corrected; phase 8 step 7 corrects the row |
+| Work sent back is not counted | accepted: criterion 13 and phase 6 |
+| Red team and recheck: handoff needs two private copies, and the code that removes them is in the run supervisor, outside the footprint | accepted: footprint, phase 8 step 2, criterion 11 |
+| Red team: a lead cannot close a retrospective case, so the second one is refused in the same worktree | accepted: one worktree per retrospective; the keeper closes the cases once the plan is `done` |
+| Red team: Host steps left out calls the phases need | accepted: rows added |
+| Both: adding Bash to `docs-manager` breaks a golden file | accepted: footprint and phase 8 step 6 |
+| Red team: a file flag given twice could pass an unchecked path | accepted: phase 8 step 2, criterion 11 |
+| Red team: the locate records do not hold the terms over the cap or the plan, and a failed write is silent | accepted: the worker saves each raw answer (phase 8 step 3, phase 6 step 5) |
+| Red team: 0 new topics is true by rule, so it would read as success | accepted: criterion 6 and phase 6 step 4 |
+| Red team: undoing phase 8 needs a release, and ledger events stay | accepted: phase 8 Rollback |
+| Red team: a retried handoff records twice | accepted: phase 6 step 3 |
+| Both: the approved run frame must fit both phases | accepted: the exact line under Beyond the rule |
+| Red team: the grant is wider than the text said | accepted: the row under Beyond the rule states it, for the owner |
+| Red team recheck at `7877cfdc35`: 11 of its 12 findings closed; the worker row carried `--verify`, which a lead's run may not | accepted: the flag is removed |
+| Red team: a contract text and the verb table of the session host spec would be stale | accepted: footprint and phase 8 step 2 |
 
 ## Risks and rollback
 

@@ -44,7 +44,7 @@ use fgos_supervision::portfolio::{
 };
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::transition::TransitionCtx;
-use fgos_work_item::model::view::View;
+use fgos_work_item::model::view::{same_artifact, View};
 use fgos_work_item::render::{
     archive_moves, artifact_fields, artifact_fields_of_text, blob_sha, classify, diff, item_fields,
     item_fields_of_text, patch_front, render_artifact_keeping, render_index, render_item_over,
@@ -2079,6 +2079,7 @@ impl ClaimRef for PublishedClaim {
             epoch: 0,
             base: self.base.clone(),
             claim_ref: self.claim_ref.clone(),
+            id: String::new(),
         })
     }
     fn advance(
@@ -2358,10 +2359,7 @@ pub fn checkpoint_load(
                 // On an artifact the store holds no claim on, a claim field landed on the tip after this machine's
                 // last render (an ordinary commit that rewrote `base`, say) is the tip's, not this land's: read the
                 // tip's claim fields so the filter below drops it. A held claim stays checked against the tip.
-                let unclaimed = view
-                    .artifacts
-                    .get(&target)
-                    .is_none_or(|artifact| artifact.claim.is_none());
+                let unclaimed = view.claim_of(&target).is_none();
                 let claim_tip = match scope {
                     Scope::Plan | Scope::Discussion if unclaimed => base_cached(&path)?
                         .and_then(|tip_text| fields_of_text(scope, &tip_text).ok()),
@@ -3265,9 +3263,7 @@ impl Deferred {
         match self {
             Self::SupervisionClaim(claim) => {
                 let held = |view: &View| {
-                    view.artifacts
-                        .get(&claim.address)
-                        .and_then(|a| a.claim.as_ref())
+                    view.claim_of(&claim.address)
                         .map(|c| (c.holder.clone(), c.host.clone(), c.epoch))
                 };
                 held(before) != held(now)
@@ -3368,8 +3364,8 @@ fn ask_owner(env: &CheckpointEnv<'_>, key: String, question: &OwnerQuestion) -> 
 /// True when the record never set or released a claim for `address`: it does not own the file's claim lines yet.
 fn never_claimed(events: &[(u64, Event)], address: &str) -> bool {
     !events.iter().any(|(_, e)| match e {
-        Event::ArtifactClaimSet(c) => c.artifact == address,
-        Event::ArtifactClaimReleased(c) => c.artifact == address,
+        Event::ArtifactClaimSet(c) => same_artifact(&c.artifact, address),
+        Event::ArtifactClaimReleased(c) => same_artifact(&c.artifact, address),
         _ => false,
     })
 }

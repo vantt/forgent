@@ -38,19 +38,26 @@ lead's session, answers `allow`. Otherwise the lead asks for a release (`plan.md
 1. **Fix the sample first.** Take the 5 plans that became `done` most recently when the phase starts, leaving out
    `lane: fast` plans and this plan. Write their directories into the report before starting any retrospective. Never swap
    one for a plan with more to say.
-2. **Run one as a trial, then the other four.** Start each with
-   `fgos workflow start coding/retro --plan plans/<done-plan-dir>`. Use the plan's directory name as the item id
-   (`--capture-id`). The trial shows whether the worker can call `fgos doc locate` from its sandbox; if it cannot, the lead
-   stops and raises `coordination-help` instead of falling back to `rg`.
-   The brief gives each worker the slip path `plans/261127-1003-h2-step2-core-write-door/reports/records/<done-plan-dir>-<n>.json`.
+2. **Run one as a trial, then the other four.** Each has its own worktree `261127-1003-h2-step2-core-write-door-r<n>` and its own
+   case, because a lead cannot close a case and an open case holds its worktree. The keeper closes them once this plan is
+   `done`. The commands are in `plan.md`, Host steps.
+   The request names the done plan's directory; `--plan` is left out, because the door ties a lead's case to its own plan. Use
+   the done plan's directory name as the item id (`--capture-id`). The brief gives the worker the slip path
+   `plans/261127-1003-h2-step2-core-write-door/reports/records/<done-plan-dir>-<n>/`. The trial shows whether the worker can
+   call `fgos doc locate` from its sandbox; if it cannot, the lead stops and raises `coordination-help` instead of falling back
+   to `rg`.
 3. **Check, land, record.** Follow the lead part of the knowledge skill (phase 8): check each slip, correct it where needed
-   and record the friction, land the lines with their slips, then run attest or handoff from each slip.
+   and record the lesson. Bring the branch into the plan branch, land the lines with their slips, then run attest or handoff
+   with the paths of the landed files. Handoff appends a new event on every call: write the request row's id into `slip.json`
+   before calling it, reuse that id on a retry, and look for the event before repeating a call whose answer was lost.
 4. **After count (report section 2).** For each plan: claims stated, the decision per claim, units grown, handoffs,
    decisions recorded for a carrier outside the registry, topics or slots opened (expected 0), the locate `partial` flag,
    mentions listed, `missedBySearch` mentions, and whether reading one changed the decision. Confirm the topics with
    `fgos knowledge status` before and after (479 on 2026-12-27). Say beside the numbers that the baseline counts work items
-   and this counts plans.
-5. **Where search lost to the scan (report section 3).** Over the locate calls of these 5 runs: the share of calls with a
+   and this counts plans, and that 0 new topics is true by rule. Lead with the split of claims into grown, handed off and
+   already carried, and with the decisions the lead had to change.
+5. **Where search lost to the scan (report section 3).** From the `locate-answer.json` files of these 5 runs, with the
+   `fgos.doc.locate` count only as a cross-check (its records name no plan, and a failed write is silent): the share of calls with a
    `missedBySearch` mention, the average mentions per call, the terms over the 20-section cap, and each `missedBySearch`
    section the writer then grew or marked `updated`.
 6. **G1 residue (report section 5).** Count drafts with no backticked name and no `--exact` term whose decision was later
@@ -67,7 +74,7 @@ lead's session, answers `allow`. Otherwise the lead asks for a release (`plan.md
 ## Verify
 
 - The report has sections 1 to 5 filled and names the 5 plans fixed in step 1.
-- Slips handed in, corrected and missing are counted, and each corrected or missing one has its friction record.
+- Slips handed in, corrected, sent back and missing are counted, and each one that was not right has its friction record.
 - `fgos knowledge status --json`: the topic total is unchanged, or each new topic names the person who asked for it.
 - `node scripts/doc-health.mjs` passes, and `fgos coding verify --base main --worktree <path>` answers `passed`.
 

@@ -127,6 +127,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
     // Keep the paths explicit: importing a field refusal is a successful answer, not a door refusal.
     const DOOR: &str = "apps/fgos/src/wiring/backlog_door.rs";
     const HOST: &str = "apps/fgos/src/wiring/backlog_host.rs";
+    const ORIGIN: &str = "apps/fgos/src/wiring/origin_ref.rs";
     const PORTFOLIO: &str = "apps/fgos/src/wiring/portfolio.rs";
     const CHECKS: &str = "packages/work-item/rust/src/model/checks.rs";
     const VALUE: &str = "packages/work-item/rust/src/model/value.rs";
@@ -144,8 +145,9 @@ fn every_refusal_code_the_schema_names_is_registered() {
         .map(|r| r["code"].as_str().unwrap())
         .collect();
     let host_codes = constructors(&format!(
-        "{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}",
         source(DOOR),
+        source(ORIGIN),
         source(HOST),
         source(PORTFOLIO),
         source(CHECKPOINT)
@@ -232,12 +234,14 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (DOOR, "record_claim"),
                 (DOOR, "claim_deviation"),
                 (DOOR, "refuse_held"),
-                (DOOR, "claim_git_error"),
-                (DOOR, "remote_holder"),
-                (DOOR, "read_doc"),
-                (DOOR, "publish_doc"),
+                (ORIGIN, "git_error"),
+                (DOOR, "holder_at"),
+                (ORIGIN, "read"),
+                (ORIGIN, "read_advertised"),
+                (ORIGIN, "publish"),
+                (ORIGIN, "publish_signed"),
                 (DOOR, "check_claim_kept"),
-                (DOOR, "check_signature"),
+                (ORIGIN, "check_signature"),
                 ("packages/work-item/rust/src/lib.rs", "claim_lost"),
                 (DOOR, "publish"),
                 (DOOR, "delete"),
