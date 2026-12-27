@@ -189,6 +189,11 @@ fn the_previous_release_is_refused_after_conversion_and_works_again_after_the_wa
     assert_eq!(git(&world.remote, &["for-each-ref"]), refs);
 
     append(&mut write_to(&dir), "written-to-the-database");
+    // An event of a peer that came only over the link: its clone never syncs.
+    let mut peer = write_to(&world.clone("p", "machine-p"));
+    append(&mut peer, "came-only-over-the-link");
+    let only = events(&mut peer).pop().unwrap();
+    write_to(&dir).receive(&[only]).unwrap();
     revert_clone(&dir);
     deactivate(&dir);
     assert_eq!(record(&dir).v, 1);
@@ -198,7 +203,8 @@ fn the_previous_release_is_refused_after_conversion_and_works_again_after_the_wa
         assert!(back.contains(line), "lost: {line}");
     }
     assert!(back.iter().any(|l| l.contains("written-to-the-database")));
-    assert_eq!(back.len(), before.len() + 1);
+    assert!(back.iter().any(|l| l.contains("came-only-over-the-link")));
+    assert_eq!(back.len(), before.len() + 2);
     let (ok, text) = old.add_row("delta dykes hold water");
     assert!(ok, "{text}");
     fs::write(dir.join("carried"), "x\n").unwrap();
