@@ -220,7 +220,7 @@ is criteria 6, 11, 12, 13 and 14, and the `missedBySearch` part of criterion 10.
 
 11. [core] `cargo test -p fgos-session-host` passes with a case where the lead is allowed `knowledge attest` and
     `knowledge handoff`, a case where a planner still is not, and cases where a file named by an absolute path, through
-    `..`, under `.fgos` or through a symlink, or a file flag given twice (`--flag x` and `--flag=x` alike), is refused before
+    `..`, under `.fgos` or through a symlink, or a file flag given twice, is refused before
     the host opens it. `cargo test -p fgos-run-supervisor` passes with a case where no private copy is left after the call.
 12. [core] `domains/coding/skills/fgos-coding-knowledge/SKILL.md` tells a worker to hand in a record slip and never to
     commit or attest, tells the lead to check, correct and record it, and names the friction signature
@@ -310,9 +310,9 @@ Capability: phases 1, 2, 4 and 7 are `code:implement`; phase 3 is `code:implemen
 |---|---|---|
 | ask for a release that carries phase 8 | fgos supervisor raise --kind release-requested --ref plan:261127-1003-h2-step2-core-write-door --reason <text> | lead |
 | the same, while the active release still refuses that kind | fgos supervisor raise --kind coordination-help --ref plan:261127-1003-h2-step2-core-write-door --reason <text> | lead |
-| make a worktree per retrospective, n = 1 to 5 | fgos worktree create <worktrees-dir>/261127-1003-h2-step2-core-write-door-r<n> --branch h2-step2-core-write-door/r<n> --base h2-step2-core-write-door/plan | lead |
+| make a worktree per retrospective, n = 1 to 5 | fgos worktree create <absolute-worktrees-dir>/261127-1003-h2-step2-core-write-door-r<n> --branch h2-step2-core-write-door/r<n> --base h2-step2-core-write-door/plan | lead |
 | open its case | fgos workflow start coding/retro --request <retrospective-of-the-done-plan> --frame dispatches=3,mutatingDispatches=2,rigorFloor=standard --worktree <r-worktree> | lead |
-| run the worker | fgos run <objective> --case <caseId> --activity compound-learn --capability <capability> --rigor standard --writes <paths> --worktree <r-worktree> --verify <command> | lead |
+| run the worker | fgos run <objective> --case <caseId> --activity compound-learn --capability <capability> --rigor standard --writes <paths> --worktree <r-worktree> | lead |
 | bring the branch into the plan branch | fgos run --sync h2-step2-core-write-door/r<n> --worktree <plan-worktree> --writes <paths> --case <plan-case> --activity scoped-subtask | lead |
 | land the evidence lines and slips | fgos land h2-step2-core-write-door/plan | lead |
 | open the request row of a claim no unit carries | fgos backlog add --input - | lead |
@@ -390,6 +390,7 @@ phase 6 settle both); the tests named by the criteria were not run; GitNexus imp
 | Red team: a retried handoff records twice | accepted: phase 6 step 3 |
 | Both: the approved run frame must fit both phases | accepted: the exact line under Beyond the rule |
 | Red team: the grant is wider than the text said | accepted: the row under Beyond the rule states it, for the owner |
+| Red team recheck at `7877cfdc35`: 11 of its 12 findings closed; the worker row carried `--verify`, which a lead's run may not | accepted: the flag is removed |
 | Red team: a contract text and the verb table of the session host spec would be stale | accepted: footprint and phase 8 step 2 |
 
 ## Risks and rollback

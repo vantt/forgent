@@ -36,14 +36,14 @@ The row of phase 8 in `plan.md`.
 2. **Grant, without opening the host's files.** Add `knowledge attest` and `knowledge handoff` as `allow` rows of the lead.
    Both verbs open the files named by `--locate-file` and `--material-file`, and handoff stores the material. So the window
    treats those flags as it treats the file of `config patch`: a plain project-relative path outside `.fgos`, no symlink, a
-   size limit, and the host gets a private copy of the bytes that were checked. Each file flag may appear once, as `--flag x` or
-   `--flag=x`, because the verbs take the last of repeated ones. Make the existing functions general; do not write a second
+   size limit, and the host gets a private copy of the bytes that were checked. Each file flag may appear once, as `--flag x`,
+   because the verbs take the last of repeated ones; the host already refuses `--flag=x`. Make the existing functions general; do not write a second
    check. Handoff has two files and the window stages one today, so the plan it returns lists every staged file and
    `packages/run-supervisor/rust/src/head_request.rs` removes them all after the host answers, also when it fails. State the
    rule in the `matching` text of the contract and in `head-request.v1.json`, and add the two verbs to the verb table of
    `docs/platform/session-host/spec.md`. Tests: the lead is allowed and a planner still
    gets `ask` (`permissions.rs`); an absolute path, `..`,
-   `.fgos`, a symlink and a repeated flag in both spellings are refused (`forwarder.rs`); no copy is left behind
+   `.fgos`, a symlink and a repeated flag are refused (`forwarder.rs`); no copy is left behind
    (`head_request.rs`).
 3. **Slip.** In the skill, define one directory per claim, at the path the brief names inside the worker's write scope:
    - `slip.json`: `captureId`, `claim`, `decision` (`grow`, `create` or `no-place`), `docPath` for `grow`, the names of the two
