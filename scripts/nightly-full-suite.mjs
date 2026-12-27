@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Runs the whole test suite and Rust workspace on the trunk tip, once per new tip. The branch, land and release
-// gates run only the tests a change can affect, so this is the run that certifies the trunk and the only one that
-// reaches the heavy tests those selections leave out. A red is raised to the supervisor.
+// Runs the whole test suite and Rust workspace on the trunk tip, once per new tip. The branch and land gates run only the
+// tests a change can affect, so between releases this is the run that certifies the trunk and reaches the heavy
+// tests those selections leave out. A red is raised to the supervisor.
 //
 // Each run checks the tip out anew in a worktree beside the project; the build output lives in that worktree's
 // cargo target directory beside it, so it is reused from run to run.
