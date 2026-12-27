@@ -67,6 +67,8 @@ pub struct RunArgs {
     pub only_tests: Vec<String>,
     /// The verify report to add this run's test count to.
     pub report: Option<PathBuf>,
+    /// The run proves one unit or one branch: a heavy one takes a build seat, not the machine-wide suite seat.
+    pub shared: bool,
 }
 
 /// One child process: no shell, the caller's environment plus `env`, without what the host set when `scrub`.
@@ -525,6 +527,84 @@ fn tee(mut from: impl std::io::Read, mut file: std::fs::File, mut through: impl 
     }
 }
 
+/// Whether the declared runner can start: a `cargo <name>` runner needs `cargo-<name>`; any other is left to the spawn.
+fn runner_installed(run: &[String]) -> bool {
+    let [program, name, ..] = run else {
+        return true;
+    };
+    if program != "cargo" || name == "test" {
+        return true;
+    }
+    let file = format!("cargo-{name}{}", std::env::consts::EXE_SUFFIX);
+    let cargo_home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cargo")));
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .chain(cargo_home.map(|home| home.join("bin")))
+        .any(|dir| dir.join(&file).is_file())
+}
+
+/// Where the runner writes its report: under the cargo target directory of this run.
+fn junit_path(root: &Path, report: &str) -> PathBuf {
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| root.join("target"), |dir| root.join(PathBuf::from(dir)));
+    target.join(report)
+}
+
+fn read_junit(path: &Path) -> Option<super::junit::Report> {
+    super::junit::read(&std::fs::read_to_string(path).ok()?)
+}
+
+/// Prints a report the way `cargo test` says the same things, so a check's log names the failed tests and counts them
+/// whichever runner ran.
+fn print_junit(report: Option<&super::junit::Report>) {
+    let Some(report) = report else { return };
+    for name in &report.failed {
+        println!("test {name} ... FAILED");
+    }
+    let failed = report.failed.len() as u64;
+    println!(
+        "test result: {}. {} passed; {failed} failed;",
+        if failed == 0 { "ok" } else { "FAILED" },
+        report.ran.saturating_sub(failed)
+    );
+}
+
+/// [`rerun_failed_targets`] for a runner that names tests, not targets: the failed tests once more, by exact name.
+fn rerun_failed_names(
+    failed: &[String],
+    cargo_args: &[String],
+    spawn: &dyn Fn(Vec<String>) -> i32,
+) -> Option<Value> {
+    if failed.is_empty() || failed.len() > RERUN_LIMIT {
+        return None;
+    }
+    eprintln!(
+        "coding test: {} test(s) failed; running them once more: {}",
+        failed.len(),
+        failed.join(", ")
+    );
+    let args = cargo_args
+        .iter()
+        .take_while(|a| *a != "--")
+        .cloned()
+        .chain(["--".to_owned(), "--exact".to_owned()])
+        .chain(failed.iter().cloned())
+        .collect();
+    let started = Instant::now();
+    let status = spawn(args);
+    let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
+    let mut out = json!({"targets": failed, "status": status, "seconds": seconds});
+    if status == 0 {
+        eprintln!(
+            "coding test: FLAKY: passed only on the second run: {}",
+            failed.join(", ")
+        );
+        out["flaky"] = json!(failed);
+    }
+    Some(out)
+}
+
 /// The targets cargo names in its `error: test failed, to rerun pass `<target>`` lines, first seen first, once each.
 fn failed_cargo_targets(stderr: &str) -> Vec<String> {
     const MARK: &str = "to rerun pass `";
@@ -556,7 +636,7 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
 /// queue is switched off (`FGOS_FULL_SUITE_QUEUE=off`); else a seat of the `full-suite` queue under the state root:
 /// the queue lock itself for [`Seat::Suite`], one of the build seats beside it (`full-suite-<k>.lock`) for
 /// [`Seat::Build`]. Both are kernel locks, so a holder that dies frees its seat at once. A wait says who holds what.
-pub fn full_suite_queue(seat: Seat) -> Result<Hold, String> {
+pub fn full_suite_queue(seat: Seat, wait_file: Option<&Path>) -> Result<Hold, String> {
     use fgos_holder_lock::lock_path;
     if std::env::var(QUEUE_SWITCH_ENV).as_deref() == Ok("off")
         || std::env::var(QUEUE_HELD_ENV).as_deref() == Ok("1")
@@ -572,8 +652,8 @@ pub fn full_suite_queue(seat: Seat) -> Result<Hold, String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     match seat {
-        Seat::Suite => suite_seat(&path),
-        Seat::Build { wait } => Ok(build_seat(&path, wait)),
+        Seat::Suite => suite_seat(&path, wait_file),
+        Seat::Build { wait } => Ok(build_seat(&path, wait, wait_file)),
     }
 }
 
@@ -596,8 +676,19 @@ fn holder_pids(resources: &[fgos_holder_lock::Resource]) -> String {
     }
 }
 
+/// Names in the ticket's progress file what this run waits for; `None` clears it.
+fn note_wait(wait_file: Option<&Path>, waiting_on: Option<String>) {
+    let Some(path) = wait_file else { return };
+    let mut fields = serde_json::Map::new();
+    fields.insert(
+        "waitingOn".to_owned(),
+        waiting_on.map_or(Value::Null, Value::from),
+    );
+    fgos_run_supervisor::ticket_progress::record_at(path, &fields);
+}
+
 /// Seat 0, the queue lock, waited for in rounds of [`QUEUE_POLL`].
-fn suite_seat(path: &Path) -> Result<Hold, String> {
+fn suite_seat(path: &Path, wait_file: Option<&Path>) -> Result<Hold, String> {
     use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
     let resource = Resource::new("full-suite", path);
     let mut announced: Option<String> = None;
@@ -608,7 +699,12 @@ fn suite_seat(path: &Path) -> Result<Hold, String> {
             Wait::Ms(QUEUE_POLL.as_millis() as u64),
             fgos_holder_lock::DEFAULT_KILL_WAIT_MS,
         ) {
-            Acquire::Acquired(handle) => return Ok(Box::new(handle)),
+            Acquire::Acquired(handle) => {
+                if announced.is_some() {
+                    note_wait(wait_file, None);
+                }
+                return Ok(Box::new(handle));
+            }
             Acquire::Unavailable { detail, .. } => {
                 return Err(format!(
                     "lock-driver-unavailable: {detail} -- the full-suite queue needs it; set {QUEUE_SWITCH_ENV}=off to run without queuing."
@@ -621,6 +717,10 @@ fn suite_seat(path: &Path) -> Result<Hold, String> {
                 let holder = holder_pids(std::slice::from_ref(&resource));
                 if announced.as_deref() != Some(holder.as_str()) {
                     eprintln!("coding test: another full-suite run holds the machine-wide queue ({holder}) -- waiting. Set {QUEUE_SWITCH_ENV}=off to skip the queue.");
+                    note_wait(
+                        wait_file,
+                        Some(format!("queued for the full-suite lock held by {holder}")),
+                    );
                     announced = Some(holder);
                 }
             }
@@ -631,7 +731,7 @@ fn suite_seat(path: &Path) -> Result<Hold, String> {
 /// The first free build seat, tried every [`QUEUE_POLL`] for at most `wait`. Fails open: with no seat by then, or
 /// no lock driver, the build runs without one and says so. An interrupt while waiting is recorded for the run's exit
 /// and answers no seat; the run then starts no cargo child.
-fn build_seat(suite: &Path, wait: std::time::Duration) -> Hold {
+fn build_seat(suite: &Path, wait: std::time::Duration, wait_file: Option<&Path>) -> Hold {
     use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
     let seats: Vec<Resource> = (1..CARGO_SLOTS)
         .map(|k| {
@@ -646,7 +746,12 @@ fn build_seat(suite: &Path, wait: std::time::Duration) -> Hold {
     loop {
         for seat in &seats {
             match acquire(seat, Mode::Ex, Wait::Try, 0) {
-                Acquire::Acquired(handle) => return Box::new(handle),
+                Acquire::Acquired(handle) => {
+                    if announced {
+                        note_wait(wait_file, None);
+                    }
+                    return Box::new(handle);
+                }
                 Acquire::Unavailable { detail, .. } => {
                     eprintln!("coding test: no build slot (lock-driver-unavailable: {detail}) -- building without one.");
                     return Box::new(());
@@ -670,6 +775,13 @@ fn build_seat(suite: &Path, wait: std::time::Duration) -> Hold {
                 "coding test: waiting for a build slot, {} running ({}). Set {QUEUE_SWITCH_ENV}=off to skip the queue.",
                 seats.len(),
                 holder_pids(&seats)
+            );
+            note_wait(
+                wait_file,
+                Some(format!(
+                    "queued for a build seat, all held: {}",
+                    holder_pids(&seats)
+                )),
             );
             announced = true;
         }
@@ -868,8 +980,17 @@ pub fn run(
     print!("{}", render_text(plan));
     let shape = job_shape(plan, args, &ports.root, ports.toolchains);
     let waited = Instant::now();
+    // A unit's or a branch's proof never holds the machine alone: it shares the build seats, so one plan does not
+    // stop behind another's. A release and a run that certifies the trunk keep the suite seat.
+    let asked = if args.shared {
+        Seat::Build {
+            wait: BUILD_SEAT_WAIT,
+        }
+    } else {
+        Seat::Suite
+    };
     let hold = if shape.heavy() {
-        Some((ports.queue)(Seat::Suite).map_err(|detail| Refusal {
+        Some((ports.queue)(asked).map_err(|detail| Refusal {
             code: "queue-unavailable",
             detail,
         })?)
@@ -999,17 +1120,41 @@ fn run_body(
         .chain(cache.iter().flat_map(|c| c.env.iter().cloned()))
         .collect();
         let cargo_stdout = scratch.join(format!("cargo-stdout-{pid}.txt"));
-        let cargo_spec = |args: Vec<String>, stderr_copy: Option<PathBuf>| {
-            side(ports.toolchains, CARGO_SIDE)
-                .expect("a cargo side runs only with a Rust adapter")
-                .child_spec(ChildRequest {
-                    settings,
-                    args,
-                    env: env.clone(),
-                    root: &ports.root,
-                    stderr_copy,
-                })
+        // A declared runner the machine does not have leaves the run on `cargo test`, said out loud.
+        let plain = TestSettings {
+            rust_junit: None,
+            ..settings.clone()
         };
+        let junit = settings.rust_junit.as_ref().filter(|runner| {
+            let here = runner_installed(&runner.run);
+            if !here {
+                eprintln!(
+                    "coding test: {} is not installed -- running cargo test instead.",
+                    runner.run.join(" ")
+                );
+            }
+            here
+        });
+        let chosen = if junit.is_some() { settings } else { &plain };
+        let cargo_spec_of =
+            |settings: &TestSettings, args: Vec<String>, stderr_copy: Option<PathBuf>| {
+                side(ports.toolchains, CARGO_SIDE)
+                    .expect("a cargo side runs only with a Rust adapter")
+                    .child_spec(ChildRequest {
+                        settings,
+                        args,
+                        env: env.clone(),
+                        root: &ports.root,
+                        stderr_copy,
+                    })
+            };
+        let cargo_spec = |args: Vec<String>, stderr_copy: Option<PathBuf>| {
+            cargo_spec_of(chosen, args, stderr_copy)
+        };
+        let report = junit.map(|runner| junit_path(&ports.root, &runner.report));
+        if let Some(path) = &report {
+            let _ = std::fs::remove_file(path);
+        }
         let mut spec = cargo_spec(shape.cargo_args.clone(), Some(cargo_stderr.clone()));
         spec.stdout_copy = Some(cargo_stdout.clone());
         let mut code = (ports.spawn)(&spec);
@@ -1020,21 +1165,71 @@ fn run_body(
             .zip(fgos_process::facts::children_cpu_seconds())
             .map(|(before, after)| (after - before).max(0.0));
         load = Some(json!({"start": load_before, "end": fgos_process::facts::load_average_1m()}));
-        let failed =
-            failed_cargo_targets(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
-        let _ = std::fs::remove_file(&cargo_stderr);
-        counts.push(cargo_tests_ran(
-            &std::fs::read_to_string(&cargo_stdout).unwrap_or_default(),
-        ));
-        let _ = std::fs::remove_file(&cargo_stdout);
-        if code != 0 && interrupted().is_none() {
-            cargo_rerun = rerun_failed_targets(&failed, &shape.cargo_args, &|args| {
-                (ports.spawn)(&cargo_spec(args, None))
-            });
-            if cargo_rerun.as_ref().is_some_and(|r| r["status"] == 0) {
-                code = 0;
+        let failed = if let Some(path) = &report {
+            let _ = std::fs::remove_file(&cargo_stderr);
+            let _ = std::fs::remove_file(&cargo_stdout);
+            let read = read_junit(path);
+            print_junit(read.as_ref());
+            let failed = read.as_ref().map(|r| r.failed.clone()).unwrap_or_default();
+            counts.push(read.as_ref().map(|r| r.ran));
+            if read.is_none() && code == 0 {
+                eprintln!(
+                    "coding test: the runner wrote no report at {} -- this proves nothing.",
+                    path.display()
+                );
+                code = 1;
             }
-        }
+            if code != 0 && interrupted().is_none() {
+                cargo_rerun = rerun_failed_names(&failed, &shape.cargo_args, &|args| {
+                    let _ = std::fs::remove_file(path);
+                    let status = (ports.spawn)(&cargo_spec(args, None));
+                    print_junit(read_junit(path).as_ref());
+                    status
+                });
+                if cargo_rerun.as_ref().is_some_and(|r| r["status"] == 0) {
+                    code = 0;
+                }
+            }
+            // The runner builds no doctests: they run beside it, by `cargo test`.
+            if args.only_tests.is_empty() && interrupted().is_none() {
+                let doc_stdout = scratch.join(format!("cargo-doc-{pid}.txt"));
+                let mut spec = cargo_spec_of(
+                    &plain,
+                    vec!["--doc".to_owned(), "--workspace".to_owned()],
+                    Some(cargo_stderr.clone()),
+                );
+                spec.stdout_copy = Some(doc_stdout.clone());
+                let status = (ports.spawn)(&spec);
+                let said = std::fs::read_to_string(&cargo_stderr).unwrap_or_default();
+                counts.extend(
+                    cargo_tests_ran(&std::fs::read_to_string(&doc_stdout).unwrap_or_default())
+                        .map(Some),
+                );
+                let _ = std::fs::remove_file(&doc_stdout);
+                let _ = std::fs::remove_file(&cargo_stderr);
+                if status != 0 && !said.contains("no library targets") {
+                    code = status;
+                }
+            }
+            failed
+        } else {
+            let failed =
+                failed_cargo_targets(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
+            let _ = std::fs::remove_file(&cargo_stderr);
+            counts.push(cargo_tests_ran(
+                &std::fs::read_to_string(&cargo_stdout).unwrap_or_default(),
+            ));
+            let _ = std::fs::remove_file(&cargo_stdout);
+            if code != 0 && interrupted().is_none() {
+                cargo_rerun = rerun_failed_targets(&failed, &shape.cargo_args, &|args| {
+                    (ports.spawn)(&cargo_spec(args, None))
+                });
+                if cargo_rerun.as_ref().is_some_and(|r| r["status"] == 0) {
+                    code = 0;
+                }
+            }
+            failed
+        };
         cargo_status = Some(code);
         cargo_failed = Some(failed);
         if status == 0 {

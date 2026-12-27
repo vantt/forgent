@@ -980,7 +980,7 @@ fn head_call(request: &QuestionsRequest) -> Result<(&'static str, Value), Catego
 fn head_text(verb: &Verb, data: &Value) -> String {
     if let Some(ticket) = data["ticket"].as_str() {
         // The write is still waiting on a lock: it is not recorded yet, so say how to read its outcome.
-        return format!("ticket {ticket}: fgos request result {ticket} --wait 50");
+        return format!("ticket {ticket}: fgos ticket wait {ticket}");
     }
     let id = data["id"].as_str().unwrap_or("");
     match verb {

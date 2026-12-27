@@ -35,7 +35,7 @@ properties:
     minimum: 0
     x-fgos-scope: both
   diskFreeFloorGb:
-    description: "Free-disk floor in GiB on the filesystem holding the project: below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held."
+    description: "Free-disk floor in GiB on each filesystem a start writes to (the project, the worktrees directory, a build directory, the checkout the agent works in): below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held."
     type: integer
     minimum: 0
     x-fgos-scope: both

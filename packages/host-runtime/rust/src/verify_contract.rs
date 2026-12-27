@@ -12,8 +12,24 @@ pub const BASE_ENV: &str = "FGOS_VERIFY_BASE";
 pub const CHANGED_FILES_ENV: &str = "FGOS_VERIFY_CHANGED_FILES";
 /// The file the command appends its `{"testsRun": <n>}` lines to.
 pub const REPORT_ENV: &str = "FGOS_VERIFY_REPORT";
+/// What this verify proves: [`UNIT_SCOPE`] one unit of a plan, [`BRANCH_SCOPE`] a branch before it lands. Absent:
+/// a release or a run that certifies the trunk.
+pub const SCOPE_ENV: &str = "FGOS_VERIFY_SCOPE";
+/// The value of [`SCOPE_ENV`] a unit's verify carries. A runner that queues heavy runs does not take the machine
+/// alone for a run that carries either scope.
+pub const UNIT_SCOPE: &str = "unit";
+/// The value of [`SCOPE_ENV`] the checks of a branch verify carry.
+pub const BRANCH_SCOPE: &str = "branch";
+/// The progress file a run that has to wait names what it waits for in; absent outside a ticket.
+pub const WAIT_FILE_ENV: &str = "FGOS_VERIFY_WAIT_FILE";
 /// Every name above: a harness drops inherited values, a runner keeps them from the tests it starts.
-pub const ENV_NAMES: [&str; 3] = [BASE_ENV, CHANGED_FILES_ENV, REPORT_ENV];
+pub const ENV_NAMES: [&str; 5] = [
+    BASE_ENV,
+    CHANGED_FILES_ENV,
+    REPORT_ENV,
+    SCOPE_ENV,
+    WAIT_FILE_ENV,
+];
 
 /// What a report says.
 #[derive(Debug, Clone, PartialEq, Eq)]

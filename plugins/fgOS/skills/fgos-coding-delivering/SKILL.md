@@ -76,6 +76,9 @@ the plan names. Let the first case's check settle before you open the other case
 6. **Record** the phase's progress through the door (`fgos-workflow`, "Recording progress"): `done` once the phase
    is back on the plan branch.
 
+A check that should change nothing (a regeneration or drift check) is not a writing unit: a writer that changes no
+file settles `inconclusive`. Run it through the verify of the worktree or a read-only unit.
+
 ## Bringing branches together
 
 A **sync** is a run with no prompt: the runner merges `<ref>` into the worktree's branch and commits. It starts no
@@ -84,11 +87,11 @@ run counts as any other. It is a writing run of that worktree's case, so the cas
 writing dispatch left:
 
     fgos run --sync <ref> --worktree <path> --writes <paths> --case <caseId> --activity scoped-subtask \
-      --route may-instead --reason "sync <ref>"
+      --capability code:implement --route may-instead --reason "sync <ref>"
 
-`--writes` takes paths of the plan's footprint (for a phase worktree, the phase's). It does not limit what the merge
+A conflict is code work, so it asks for `code:implement`. `--writes` takes paths of the plan's footprint (for a phase worktree, the phase's). It does not limit what the merge
 brings in, and conflicted files join the worker's scope by themselves. The run answers with a ticket
-(`fgos request result <id> --wait 110`) that names the `unitRunId`; `sync.status` in
+(`fgos ticket wait <id>`) that names the `unitRunId`; `sync.status` in
 `.fgos/assignments/<unitRunId>/unit.json` of the main checkout is `up-to-date`, `merged` or `conflicted`. Your
 plan-branch worktree has its own case, opened as any other (`fgos-workflow`, "Running work inside a case"), with the
 plan check as its first run.

@@ -28,6 +28,10 @@ mod runtime;
 mod status;
 mod sync;
 mod transfer;
+#[cfg(windows)]
+mod windows_private_dir;
+
+pub use identity::of as common_dir_identity_of;
 
 pub use clone_ledger::{open_failure, split_ledger, CloneLedger, SetupOf};
 pub use convert::{convert, import_copy, Conversion, ConvertStep, Converted, Imported};

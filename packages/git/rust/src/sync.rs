@@ -54,6 +54,50 @@ fn info(
     }
 }
 impl GitDriver {
+    /// Git does not compare a skip-worktree file with the index, so one rewritten with the same bytes (a new inode or
+    /// time) makes a merge that changes it refuse. Refreshes the index entry of each such path `target` changes and
+    /// marks it again; a file whose bytes really differ keeps its old entry and the merge still refuses it.
+    fn refresh_hidden_paths(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope,
+        target: &str,
+    ) -> Result<()> {
+        let call =
+            |args: &[&str], input: &[u8]| self.checkout_call(repo, scope, args, input, false);
+        let changed = call(
+            &["diff", "--name-only", "--no-renames", "-z", "HEAD", target],
+            &[],
+        )?;
+        let listed = call(&["ls-files", "-v", "-z", "--cached"], &[])?;
+        if !changed.success || !listed.success {
+            return Err(changed.error("sync-hidden-paths-unreadable"));
+        }
+        let changed: std::collections::BTreeSet<&[u8]> =
+            changed.stdout.split(|b| *b == 0).collect();
+        let hidden: Vec<u8> = listed
+            .stdout
+            .split(|b| *b == 0)
+            .filter_map(|record| record.strip_prefix(b"S "))
+            .filter(|path| changed.contains(path))
+            .flat_map(|path| path.iter().copied().chain([0]))
+            .collect();
+        if hidden.is_empty() {
+            return Ok(());
+        }
+        let mark = |flag: &str| {
+            let out = call(&["update-index", flag, "-z", "--stdin"], &hidden)?;
+            if out.success {
+                Ok(())
+            } else {
+                Err(out.error("sync-hidden-paths-unwritable"))
+            }
+        };
+        mark("--no-skip-worktree")?;
+        // Exits non-zero when some path really differs.
+        call(&["update-index", "-q", "--refresh"], &[])?;
+        mark("--skip-worktree")
+    }
     pub fn start_sync(
         &self,
         repo: &RepoHandle,
@@ -170,6 +214,7 @@ impl GitDriver {
         let resources = checkout_resources(repo)?;
         crate::refs::admission(&wal, id, &resources)?;
         self.refuse_lossy_merge(repo, &head_oid, target)?;
+        self.refresh_hidden_paths(repo, &scope, target.as_str())?;
         let binding = binding(handle(&scope, repo)?)?;
         let sync = wal::SyncIntent {
             reference: Some(reference),
