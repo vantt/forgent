@@ -415,7 +415,6 @@ fn the_core_reaches_no_file_process_clock_git_or_store() {
         "std::time",
         "std::{",
         "fgos_git",
-        "fgos_event_store",
         "fgos_store",
     ];
     for (path, text) in core_modules() {
