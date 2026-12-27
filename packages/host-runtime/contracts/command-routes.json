@@ -566,6 +566,11 @@
         "stream",
         "since"
       ],
+      "rebuild": [
+        "dir",
+        "json",
+        "help"
+      ],
       "revert-conversion": [
         "dir",
         "json",
