@@ -209,6 +209,7 @@ fn open(dir: &Path, setup: Setup, writer: Option<Writer>) -> Result<Option<OpenS
     drop(local.database()?);
     if record.is_some() && writer.is_some() {
         identity::remember(&clone.layout)?;
+        local.follow_database()?;
     }
     let ports = Ports {
         local: Box::new(Port(local.clone())),

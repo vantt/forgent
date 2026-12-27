@@ -20,6 +20,7 @@
     "store-unregistered-type",
     "store-unsupported-filesystem",
     "store-integrity",
+    "store-schema-unknown",
     "store-moved",
     "store-refspec-missing",
     "store-ref-tampered",

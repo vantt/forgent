@@ -82,7 +82,12 @@ impl Source {
         for event in advance.added {
             self.add(event, &mut added)?;
         }
-        self.skipped.extend(advance.skipped);
+        // A ref that cannot be read is met again by every pass.
+        for skipped in advance.skipped {
+            if self.skipped.iter().all(|known| known.name != skipped.name) {
+                self.skipped.push(skipped);
+            }
+        }
         Ok(added)
     }
 
@@ -149,6 +154,24 @@ impl Source {
             }
         }
         for event in self.events.values() {
+            if let Some((writer, seq)) = event
+                .seen
+                .iter()
+                .find(|(writer, seq)| project(writer) && at(&highs, writer) < **seq)
+            {
+                let skipped = match self.skipped_text().join("; ") {
+                    text if text.is_empty() => "no ref was skipped".to_owned(),
+                    text => format!("skipped: {text}"),
+                };
+                return Err(Error::new(
+                    ErrorCode::StoreGap,
+                    format!(
+                        "event {} of {} was written after {writer} {seq}, which is nowhere here ({skipped})",
+                        event.seq,
+                        stream_key(event)
+                    ),
+                ));
+            }
             if let Some(writer) = event.seen.keys().find(|writer| !project(writer)) {
                 return Err(invalid(format!(
                     "event {} of {} was written after {writer}, which the new store does not keep",

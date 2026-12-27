@@ -167,6 +167,7 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::events::EXPORT_DESCRIPTOR,
     wiring::events::REVERT_DESCRIPTOR,
     wiring::events::DECLARE_LOST_DESCRIPTOR,
+    wiring::events::REBUILD_DESCRIPTOR,
     wiring::questions::READ_DESCRIPTOR,
     wiring::questions::WRITE_DESCRIPTOR,
     wiring::git_incidents::STATUS_DESCRIPTOR,
@@ -654,6 +655,7 @@ fn main() {
         wiring::events::EXPORT_DESCRIPTOR,
         wiring::events::REVERT_DESCRIPTOR,
         wiring::events::DECLARE_LOST_DESCRIPTOR,
+        wiring::events::REBUILD_DESCRIPTOR,
     ] {
         service.register_provider(Arc::new(wiring::events::EventsProvider::for_descriptor(
             descriptor,

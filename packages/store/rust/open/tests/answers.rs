@@ -30,6 +30,7 @@ fn status_answers_every_key_the_older_status_had() {
             "declaredLost",
             "deferred",
             "guarantee",
+            "held",
             "integrityErrors",
             "lastFetch",
             "lastPush",

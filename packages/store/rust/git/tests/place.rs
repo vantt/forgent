@@ -5,7 +5,7 @@ use fgos_store_core::{
     error::ErrorCode,
     ports::durable::{Batch, DurablePlace},
 };
-use fgos_store_git::EventRefs;
+use fgos_store_git::{Closing, EventRefs};
 use support::{git, World};
 
 fn batch(writer: String, events: Vec<fgos_store_core::envelope::Envelope>) -> Batch {
@@ -230,4 +230,65 @@ fn a_copy_that_cannot_be_verified_is_skipped_by_name_unless_it_is_this_machines(
 
     let own = EventRefs::default().advance(&driver, &repo, "machine-zz");
     assert_eq!(own.err().unwrap().code, ErrorCode::StoreRefTampered);
+}
+
+/// A ref is read whole or not at all: an event kept from a ref that is then refused would never be answered again.
+#[test]
+fn a_mirror_refused_midway_leaves_nothing_behind_that_is_never_reported() {
+    let world = World::new();
+    let one = world.clone("a", "machine-aa", 'a');
+    let two = world.clone("b", "machine-bb", 'b');
+    let w = writer('b', "project:alpha");
+    let first = event('b', "project:alpha", 1, &[], "first");
+    let sent = one.place().take(&[batch(w.clone(), vec![first.clone()])]);
+    assert!(sent.unwrap().refused.is_empty());
+    // The other machine holds another event at that number, behind one of a writer that sorts before it.
+    let early = event('a', "project:alpha", 1, &[], "early");
+    let conflicting = event('b', "project:alpha", 1, &[], "second");
+    let (driver, repo) = two.open_repo();
+    let held = [early, conflicting];
+    let writers: Vec<String> = held
+        .iter()
+        .map(fgos_store_core::ledger::stream_key)
+        .collect();
+    Closing {
+        driver: &driver,
+        repo: &repo,
+        machine: &two.machine,
+        clone_id: &two.id,
+        remote: "origin",
+        date: support::seconds,
+    }
+    .close(
+        &writers,
+        &|writer, _| {
+            Ok(held
+                .iter()
+                .filter(|e| writer.starts_with(&e.origin))
+                .cloned()
+                .collect())
+        },
+        false,
+    )
+    .unwrap();
+    git(
+        &two.root,
+        &["push", "-q", "origin", "refs/fgos/events/machine-bb"],
+    );
+    git(
+        &one.root,
+        &[
+            "fetch",
+            "-q",
+            "origin",
+            "+refs/fgos/events/*:refs/fgos/remotes/origin/events/*",
+        ],
+    );
+    let (driver, repo) = one.open_repo();
+    let mut refs = EventRefs::default();
+    let advance = refs.advance(&driver, &repo, &one.machine).unwrap();
+    let reported: Vec<_> = advance.added.iter().map(|e| e.h.clone()).collect();
+    let held: Vec<_> = refs.events().map(|e| e.h.clone()).collect();
+    assert_eq!(advance.skipped.len(), 1, "{:?}", advance.skipped);
+    assert_eq!(reported, held);
 }

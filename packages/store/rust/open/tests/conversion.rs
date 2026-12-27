@@ -679,3 +679,21 @@ fn the_way_back_ends_while_a_peer_keeps_sending_and_git_holds_what_came_only_ove
         );
     }
 }
+
+/// The new store would hold such an event back for ever, and nothing could be written after it.
+#[test]
+fn an_event_written_after_one_that_is_nowhere_stops_the_conversion_and_names_what_was_skipped() {
+    let (_world, dir, _) = old_world();
+    let lost = format!("{}:{LEDGER}", "c".repeat(32));
+    older::append_seen(&dir, LEDGER, "after-lost", [(lost.clone(), 3)].into()).unwrap();
+    // A mirror that cannot be read: it names no commit of an event ref.
+    let tree = git(&dir, &["mktree"]);
+    let mirror = "refs/fgos/remotes/origin/events/machine-z";
+    git(&dir, &["update-ref", mirror, &tree]);
+    let before = files(&dir);
+    let refused = answer(&run(&dir, "convert", None));
+    assert!(refused.contains("StoreGap"), "{refused}");
+    assert!(refused.contains(&lost), "{refused}");
+    assert!(refused.contains(mirror), "{refused}");
+    assert_eq!(files(&dir), before);
+}

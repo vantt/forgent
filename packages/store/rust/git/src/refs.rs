@@ -4,7 +4,7 @@ use crate::{list_refs, record, walk, walk::Events, EVENT_REF_PREFIX};
 use fgos_git::{GitDriver, Oid, RefPrefix, RefValue, RepoHandle};
 use fgos_store_core::{
     envelope::Envelope,
-    error::{invalid, Error},
+    error::{invalid, Error, ErrorCode},
 };
 use std::collections::BTreeMap;
 
@@ -109,6 +109,21 @@ impl EventRefs {
             return Ok(Vec::new());
         }
         let walked = walk::walk(driver, repo, tip, known, machine)?;
+        // All of the ref is compared before any of it is kept: an event kept from a ref that is then refused would
+        // never be answered as added.
+        for (key, event) in &walked.events {
+            let own_held = if own { self.own.get(key) } else { None };
+            if [self.events.get(key), own_held]
+                .into_iter()
+                .flatten()
+                .any(|held| held.h != event.h)
+            {
+                return Err(Error::new(
+                    ErrorCode::StoreSeqConflict,
+                    "conflicting stream position",
+                ));
+            }
+        }
         let mut added = Vec::new();
         for (key, event) in walked.events {
             if own {
@@ -122,6 +137,21 @@ impl EventRefs {
         self.tips.insert(name.into(), tip.clone());
         Ok(added)
     }
+}
+
+/// The events behind the local event ref of `machine`, this machine: what was sealed here, pushed or not.
+pub fn local_events(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    machine: &str,
+) -> Result<Vec<Envelope>, Error> {
+    Ok(match local_tip(driver, repo, machine)? {
+        Some(tip) => walk::walk(driver, repo, &tip, None, machine)?
+            .events
+            .into_values()
+            .collect(),
+        None => Vec::new(),
+    })
 }
 
 /// The name of the local event ref of `machine`.

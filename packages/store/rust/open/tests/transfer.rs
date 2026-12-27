@@ -402,3 +402,52 @@ fn a_rewritten_event_waits_off_git_while_some_active_machine_is_not_known_to_rea
 fn git_dir() -> String {
     format!(".{}", "git")
 }
+
+/// A closed clone id keeps the events below the fork; they are still this clone's to publish.
+#[cfg(unix)]
+#[test]
+fn what_was_written_under_a_closed_id_and_never_pushed_still_reaches_git() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let older = world.root.join("older");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    let first = store.clone_id().unwrap().unwrap();
+    drop(store);
+    copy_tree(&dir.join(git_dir()), &older);
+    let mut store = write_to(&dir);
+    append(&mut store, "two");
+    let elsewhere = events(&mut store);
+    drop(store);
+    copy_tree(&older, &dir.join(git_dir()));
+    let mut store = write_to(&dir);
+    append(&mut store, "three");
+    store.receive(&elsewhere).unwrap();
+    assert_ne!(store.clone_id().unwrap().unwrap(), first);
+
+    let counted = store.lifecycle().unwrap();
+    assert!(
+        counted.holders.iter().any(|h| h.writer.starts_with(&first)),
+        "{:?}",
+        counted.holders
+    );
+    sync(&mut store);
+    let mut there = write_to(&world.clone("b", "machine-b"));
+    there.pull().unwrap();
+    let mut found = keys(&mut there);
+    found.sort();
+    assert_eq!(found, ["one", "three", "two"]);
+}
+
+#[test]
+fn a_sync_of_a_clone_the_way_back_holds_says_that_nothing_comes_in() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    let root = Layout::new(&dir.join(git_dir())).unwrap().root;
+    fs::write(root.join("hold.json"), "{}\n").unwrap();
+    let warnings = sync(&mut store).warnings.join("\n");
+    assert!(warnings.contains("--release-hold"), "{warnings}");
+    assert_eq!(store.status("origin").unwrap()["held"], true);
+}

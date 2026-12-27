@@ -574,6 +574,11 @@
         "from",
         "reason"
       ],
+      "rebuild": [
+        "dir",
+        "json",
+        "help"
+      ],
       "revert-conversion": [
         "dir",
         "json",

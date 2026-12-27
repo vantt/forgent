@@ -231,10 +231,16 @@ pub(crate) fn value<T: Serialize>(of: &T) -> Result<Option<serde_json::Value>, E
         .map_err(|e| fgos_store_core::error::invalid(e.to_string()))
 }
 
-/// What a rebuild takes into a database that is not yet the store's: everything the place holds.
-pub(crate) fn take_all(store: &mut Store, place: &mut GitPlace) -> Result<Pulled, Error> {
+/// What a rebuild takes into a database that is not yet the store's: everything the place holds, and `sealed`, what
+/// this machine's own ref holds beside it.
+pub(crate) fn take_all(
+    store: &mut Store,
+    place: &mut GitPlace,
+    sealed: Vec<Envelope>,
+) -> Result<Pulled, Error> {
     let taken = place.refresh()?;
-    let events = missing_from(place, &taken.held, &Positions::new(), &|_, _| Ok(None))?;
+    let mut events = missing_from(place, &taken.held, &Positions::new(), &|_, _| Ok(None))?;
+    events.extend(sealed);
     let accepted = store.receive(&events)?;
     Ok(Pulled {
         stored: accepted.stored,

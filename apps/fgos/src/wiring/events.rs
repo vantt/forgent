@@ -1,4 +1,4 @@
-//! The host provider behind `fgos events sync|status|seal|export|declare-lost|revert-conversion`: it opens the clone's store
+//! The host provider behind `fgos events sync|status|seal|export|declare-lost|revert-conversion|rebuild`: it opens the clone's store
 //! through the one door (`fgos_store_open`), runs the one operation the verb names and shapes the answer. It decides
 //! nothing about the store: sealing, publishing, status and export are the store's; the `store` config section is the
 //! config crate's; the main checkout is Git's.
@@ -48,6 +48,7 @@ pub const EXPORT_OPERATION_ID: &str = "store.export";
 
 pub const REVERT_OPERATION_ID: &str = "store.revert-conversion";
 pub const DECLARE_LOST_OPERATION_ID: &str = "store.declare-lost";
+pub const REBUILD_OPERATION_ID: &str = "store.rebuild";
 
 pub const AVAILABLE_SUBCOMMANDS: &[&str] = &[
     "sync",
@@ -56,6 +57,7 @@ pub const AVAILABLE_SUBCOMMANDS: &[&str] = &[
     "export",
     "declare-lost",
     "revert-conversion",
+    "rebuild",
 ];
 
 const fn descriptor(
@@ -105,6 +107,11 @@ pub const REVERT_DESCRIPTOR: ProviderDescriptor = descriptor(
     "store.revert-conversion.request",
     "store.revert-conversion.outcome",
 );
+pub const REBUILD_DESCRIPTOR: ProviderDescriptor = descriptor(
+    REBUILD_OPERATION_ID,
+    "store.rebuild.request",
+    "store.rebuild.outcome",
+);
 
 pub const DECLARE_LOST_DESCRIPTOR: ProviderDescriptor = descriptor(
     DECLARE_LOST_OPERATION_ID,
@@ -142,6 +149,8 @@ pub enum Verb {
     RevertConversion {
         release_hold: bool,
     },
+    /// Fills a new database for a store whose database is gone or damaged; the old files are kept.
+    Rebuild,
 }
 
 /// `root`: the project the verb runs for. `detached`: the call is a seal or publish child.
@@ -162,6 +171,7 @@ impl EventsRequest {
             Verb::Export { .. } => EXPORT_OPERATION_ID,
             Verb::DeclareLost { .. } => DECLARE_LOST_OPERATION_ID,
             Verb::RevertConversion { .. } => REVERT_OPERATION_ID,
+            Verb::Rebuild => REBUILD_OPERATION_ID,
         }
     }
 }
@@ -543,8 +553,28 @@ fn revert_verb(root: &Path, release_hold: bool, env: &Environment) -> Result<Val
     }))
 }
 
+fn rebuild_verb(root: &Path, env: &Environment) -> Result<Value, Refused> {
+    let mut setup = store_host::setup().map_err(store_failure)?;
+    setup.state_root = Some(env.state_root.clone());
+    let rebuilt = fgos_store_open::rebuild(root, setup, fgos_store_open::Writer::named("fgos"))
+        .map_err(open_refusal)?
+        .ok_or_else(|| failed(ErrorCode::StoreNoRepository.to_string()))?;
+    let pulled = rebuilt.pulled;
+    Ok(json!({
+        "cloneId": rebuilt.clone_id,
+        "events": pulled.stored,
+        "setAside": pulled.set_aside.len(),
+        "skipped": pulled.skipped.iter().map(|s| format!("{}: {}: {}", s.writer, s.code, s.detail)).collect::<Vec<_>>(),
+        "kept": rebuilt.aside,
+    }))
+}
+
 fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
     match &request.verb {
+        Verb::Rebuild => {
+            ensure_platform()?;
+            rebuild_verb(&request.root, env)
+        }
         Verb::RevertConversion { release_hold } => {
             ensure_platform()?;
             revert_verb(&request.root, *release_hold, env)

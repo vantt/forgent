@@ -22,6 +22,7 @@ use fgos_store_core::{
         local::{Group, LocalStorage},
         lock::Lock,
     },
+    store::FORMER_IDS,
     sync::closing::WRITER_CLOSED,
 };
 use fgos_store_git::{
@@ -194,7 +195,8 @@ impl OpenStore {
             .ok_or_else(|| Error::new(ErrorCode::StoreNoRepository, "not a repository"))
     }
 
-    /// This clone's own writers in the ledgers that are kept in git.
+    /// This clone's own writers in the ledgers that are kept in git: those of its id, and those of the ids it closed
+    /// that hold something, which stays this clone's to publish and to count.
     pub(crate) fn own_writers(&self) -> Result<Vec<(LedgerId, String)>, Error> {
         let Some(clone_id) = self.clone_id()? else {
             return Ok(Vec::new());
@@ -203,11 +205,26 @@ impl OpenStore {
             Some(db) => db.ledgers()?,
             None => Vec::new(),
         };
+        let former: BTreeSet<String> = match self.local.database()? {
+            Some(db) => note(&*db, FORMER_IDS)?,
+            None => BTreeSet::new(),
+        };
         let mut writers = Vec::new();
         for ledger in ledgers {
-            if self.policy(&ledger)?.durable == Durable::Git {
-                let writer = writer_key(&clone_id, ledger.as_str());
-                writers.push((ledger, writer));
+            if self.policy(&ledger)?.durable != Durable::Git {
+                continue;
+            }
+            let held = match self.local.database()? {
+                Some(db) => db.held(&ledger)?,
+                None => Positions::new(),
+            };
+            // The current writer first: it is the one a reader of one writer per ledger means.
+            writers.push((ledger.clone(), writer_key(&clone_id, ledger.as_str())));
+            for former in former.iter().filter(|former| **former != clone_id) {
+                let writer = writer_key(former, ledger.as_str());
+                if held.contains_key(&writer) {
+                    writers.push((ledger.clone(), writer));
+                }
             }
         }
         Ok(writers)
@@ -261,7 +278,14 @@ impl OpenStore {
         // The older releases' locks live here too, and a clone that never published has none yet.
         prepare_directories(&self.local.layout)?;
         let events_from = |writer: &str, from: u64| match self.local.database()? {
-            Some(db) => db.events_from(writer, from, usize::MAX),
+            // A commit holds an unbroken run: a closed id may hold events above a gap.
+            Some(db) => Ok(db
+                .events_from(writer, from, usize::MAX)?
+                .into_iter()
+                .zip(from..)
+                .take_while(|(event, number)| event.seq == *number)
+                .map(|(event, _)| event)
+                .collect()),
             None => Ok(Vec::new()),
         };
         let closing = Closing {
@@ -386,6 +410,14 @@ impl OpenStore {
         } = pass;
         let remote = request.remote;
         self.seal(None, remote, false)?;
+        if !self.receiving()? {
+            warn(
+                &mut state.warnings,
+                "store-held: the way back holds this clone, so events of other clones are not taken in; finish \
+                 `fgos events revert-conversion`, or run it with `--release-hold`"
+                    .into(),
+            );
+        }
         let clone = self.here()?;
         let clone_id = match self.clone_id()? {
             Some(id) => id,
@@ -465,11 +497,15 @@ impl OpenStore {
                 return Ok(());
             }
             transfer(&mut state.last_push, remote, || {
+                let current = self.clone_id()?.map(|id| format!("{id}:"));
                 for refusal in place.take(&due)?.refused {
-                    if own.contains(&refusal.writer) {
+                    if current
+                        .as_ref()
+                        .is_some_and(|id| refusal.writer.starts_with(id))
+                    {
                         return Err(Error::new(refusal.code, refusal.detail));
                     }
-                    // What is carried for another clone stops nothing of this one's.
+                    // What is carried for another clone, or left of a closed id, stops nothing of the current one.
                     warn(
                         &mut state.warnings,
                         format!("{}: {}", refusal.code.as_str(), refusal.detail),

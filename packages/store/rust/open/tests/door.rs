@@ -309,3 +309,46 @@ fn a_lock_directory_others_can_write_stops_writes_until_it_is_private() {
     append(&mut store, "two");
     assert_eq!(keys(&mut store), ["one", "two"]);
 }
+
+/// Events sealed into this machine's event ref and never pushed are on this disk only there.
+#[test]
+fn a_rebuild_takes_in_what_was_sealed_and_never_pushed() {
+    let world = World::new();
+    let dir = pushed_then_one_more(&world);
+    write_to(&dir).seal(None, "origin", false).unwrap();
+    remove_database(&dir, &[]);
+    rebuild(&dir, setup(&dir), writer()).unwrap().unwrap();
+    assert_eq!(keys(&mut write_to(&dir)), ["one", "two", "unpushed"]);
+}
+
+#[test]
+fn a_database_of_a_newer_schema_is_not_taken_for_a_damaged_one() {
+    let world = World::new();
+    let dir = pushed_then_one_more(&world);
+    rusqlite::Connection::open(layout(&dir).database())
+        .unwrap()
+        .execute_batch("UPDATE meta SET value = '999' WHERE name = 'schema'")
+        .unwrap();
+    assert!(rebuild(&dir, setup(&dir), writer()).is_err());
+    assert!(layout(&dir).database().exists());
+}
+
+/// A kill between the database commit that closes an id and the write of `store.json` leaves the old id there.
+#[test]
+fn a_record_left_naming_a_closed_id_follows_the_database_at_the_next_open() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    let current = record(&dir).store_id;
+    drop(store);
+    Record {
+        store_id: "f".repeat(32),
+        ..record(&dir)
+    }
+    .replace(&layout(&dir))
+    .unwrap();
+    let mut store = write_to(&dir);
+    assert_eq!(record(&dir).store_id, current);
+    append(&mut store, "two");
+}

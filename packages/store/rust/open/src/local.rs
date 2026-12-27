@@ -32,14 +32,14 @@ use std::{
 
 /// Where a damaged or missing database can be filled from, for its error.
 pub(crate) fn refill() -> Vec<String> {
-    vec!["refs/fgos/events/* of the store's remote (store.remote)".to_owned()]
+    vec!["refs/fgos/events/* of this clone and of its remote (store.remote), by `fgos events rebuild`".to_owned()]
 }
 
 pub(crate) fn needs_rebuild() -> Error {
     Error::new(
         ErrorCode::StoreIntegrity,
         format!(
-            "store.json names a database that is not there, which is never read as empty; rebuild the store from {}",
+            "store.json names a database that is not there, which is never read as empty; `fgos events rebuild` fills a new one from {}",
             refill().join(", ")
         ),
     )
@@ -199,14 +199,28 @@ impl Local {
             Some(mut db) => db.commit(group),
             None => Err(needs_rebuild()),
         }?;
-        // A closed clone id: the record follows the database, which is what every write reads it from.
-        if let Some(clone) = renamed {
-            if let Some(mut record) = Record::read(&self.layout)? {
-                if record.store_id != clone {
-                    record.store_id = clone.clone();
-                    record.replace(&self.layout)?;
-                    self.lock.made_record(&clone);
-                }
+        if renamed.is_some() {
+            self.follow_database()?;
+        }
+        Ok(())
+    }
+
+    /// A closed clone id is committed to the database first: the record follows it, here and at the next open of a
+    /// program that was killed in between.
+    pub(crate) fn follow_database(&self) -> Result<(), Error> {
+        let Some(clone) = self.read(|db| db.clone_id())? else {
+            return Ok(());
+        };
+        if Record::read(&self.layout)?.is_none_or(|record| record.store_id == clone) {
+            return Ok(());
+        }
+        let _guard = self.lock.acquire()?;
+        let clone = self.read(|db| db.clone_id())?.unwrap_or(clone);
+        if let Some(mut record) = Record::read(&self.layout)? {
+            if record.store_id != clone {
+                record.store_id = clone.clone();
+                record.replace(&self.layout)?;
+                self.lock.made_record(&clone);
             }
         }
         Ok(())

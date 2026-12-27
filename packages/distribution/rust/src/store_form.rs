@@ -21,9 +21,12 @@ fn form(workspace_root: &Path, store_root: &Path) -> Result<Option<u32>, InitErr
     let failed =
         |detail: String| InitError::Custom(format!("cannot tell the store's form: {detail}"));
     let driver = GitDriver::new(store_root).map_err(|e| failed(e.cause))?;
-    let repo = driver
-        .resolve_repo(workspace_root, workspace_root)
-        .map_err(|e| failed(e.cause))?;
+    let repo = match driver.resolve_repo(workspace_root, workspace_root) {
+        Ok(repo) => repo,
+        // The store refuses such a checkout in every release, so none was ever written there.
+        Err(e) if e.cause == "trusted-main-gitfile-unsupported" => return Ok(None),
+        Err(e) => return Err(failed(e.cause)),
+    };
     let ResolveRepo::Repository(repo) = repo else {
         return Ok(None);
     };
@@ -89,9 +92,20 @@ pub(crate) enum ConvertFailure {
     Failed(String),
 }
 
-/// Has the activated release convert the store. The caller holds no activation lock: the conversion takes
-/// `event-seal`, which ranks below it.
-pub(crate) fn convert(workspace_root: &Path, release_dir: &Path) -> Result<(), ConvertFailure> {
+/// The mirrors the conversion left out, from what it answered.
+fn skipped(answer: &[u8]) -> Vec<String> {
+    serde_json::from_slice::<serde_json::Value>(answer)
+        .ok()
+        .and_then(|answer| serde_json::from_value(answer["skipped"].clone()).ok())
+        .unwrap_or_default()
+}
+
+/// Has the activated release convert the store, and answers what it left out. The caller holds no activation lock:
+/// the conversion takes `event-seal`, which ranks below it.
+pub(crate) fn convert(
+    workspace_root: &Path,
+    release_dir: &Path,
+) -> Result<Vec<String>, ConvertFailure> {
     let host: PathBuf = release_dir
         .join("bin")
         .join(format!("fgos{}", std::env::consts::EXE_SUFFIX));
@@ -101,7 +115,7 @@ pub(crate) fn convert(workspace_root: &Path, release_dir: &Path) -> Result<(), C
         .output()
         .map_err(|e| ConvertFailure::Failed(format!("{}: {e}", host.display())))?;
     if output.status.success() {
-        return Ok(());
+        return Ok(skipped(&output.stdout));
     }
     let said = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     Err(match output.status.code() {
@@ -154,5 +168,38 @@ impl Before {
     /// Whether there was an activation before this one.
     pub(crate) fn had(&self, path: &Path) -> bool {
         self.0.iter().any(|(p, b)| p == path && b.is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_conversion_left_out_is_read_from_its_answer() {
+        let answer = br#"{"result":"converted","skipped":["refs/x: unreadable"]}"#;
+        assert_eq!(skipped(answer), ["refs/x: unreadable"]);
+        assert!(skipped(b"{\"result\":\"nothing-to-convert\"}\n").is_empty());
+    }
+
+    /// The store refuses a checkout whose Git directory is a file, so no store can be there; an upgrade of such a
+    /// project is not for that to stop.
+    #[test]
+    fn a_checkout_whose_git_directory_is_a_file_has_no_store_to_convert() {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("store-form-{}", std::process::id()));
+        let checkout = root.join("checkout");
+        std::fs::create_dir_all(&checkout).unwrap();
+        let admin = format!("--separate-git-dir={}", root.join("admin").display());
+        let made = Command::new("git")
+            .arg("-C")
+            .arg(&checkout)
+            .args(["init", "-q", &admin])
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let answered = form(&checkout, &root.join("state"));
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(matches!(answered, Ok(None)), "{answered:?}");
     }
 }
