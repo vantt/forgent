@@ -1028,6 +1028,8 @@ mod tests {
             None,
         );
         git(&t, &["init", "-q", owner.to_str().unwrap()], None);
+        // The machine id of the fixture's own clone: a machine that never ran fgOS has no id file.
+        git(&owner, &["config", "fgos.machineid", "owner-abcdef"], None);
         git(
             &owner,
             &["remote", "add", "origin", remote.to_str().unwrap()],
