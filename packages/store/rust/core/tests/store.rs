@@ -404,7 +404,21 @@ fn a_ledger_kept_on_git_takes_no_floor_and_goes_on_to_git() {
     let floor = pruned.ports().local.floor(&kept).unwrap().unwrap();
 
     let machine = Machine::new(1);
-    let mut store = machine.open("writer");
+    // The clone that still keeps it where a ledger is kept by default: on git.
+    let mut declarations = declarations();
+    declarations
+        .add_document(
+            r#"{"v":1,"types":[],"ledgers":[{"ledger":"project:kept","state":"mergeable"}]}"#,
+        )
+        .unwrap();
+    let mut store = Store::open_for_writing(
+        machine.ports(),
+        declarations,
+        Vec::new(),
+        "writer",
+        Box::new(|text: &str| text.to_owned()),
+    )
+    .unwrap();
     store
         .ledger(&kept)
         .unwrap()
