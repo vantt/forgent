@@ -2821,3 +2821,181 @@ fn a_state_pin_at_another_object_is_kept_and_refuses_the_next_sync() {
     assert_eq!(checkout_state(&f), before);
     assert_eq!(git(&f.main, &["rev-parse", STATE_PIN]), other);
 }
+
+// The clean and conflicted Sync proofs above hold nothing Git does not track, so neither can show a loss.
+#[test]
+fn sync_refuses_a_merge_that_would_overwrite_ignored_content() {
+    let mut lost = Vec::new();
+    for shape in ["submodule", "nested repository", "ignored file"] {
+        for conflict in [false, true] {
+            let case = format!("{shape}, conflict={conflict}");
+            let f = Fixture::new();
+            let base = git(&f.main, &["rev-parse", "HEAD"]);
+            match shape {
+                "submodule" => {
+                    let entry = format!("160000,{base},held");
+                    git(&f.main, &["update-index", "--add", "--cacheinfo", &entry]);
+                    git(&f.main, &["commit", "-qm", "submodule"]);
+                }
+                "nested repository" => {
+                    fs::create_dir(f.main.join("held")).unwrap();
+                    fs::write(f.main.join("held/tracked"), "tracked\n").unwrap();
+                    git(&f.main, &["add", "held"]);
+                    git(&f.main, &["commit", "-qm", "directory"]);
+                }
+                _ => (),
+            }
+            git(&f.tree, &["merge", "-q", "--ff-only", "trunk"]);
+            // What the producer holds there, and Git does not track.
+            let kept = f.tree.join(match shape {
+                "submodule" => "held/keep",
+                "nested repository" => "held/.git/keep",
+                _ => "held",
+            });
+            if shape == "ignored file" {
+                fs::write(f.main.join(".git/info/exclude"), "held\n").unwrap();
+            } else {
+                git(&f.tree.join("held"), &["init", "-q"]);
+            }
+            if shape == "submodule" {
+                fs::write(f.tree.join("held/.git/info/exclude"), "keep\n").unwrap();
+            }
+            fs::write(&kept, b"precious bytes").unwrap();
+            if conflict {
+                fs::write(f.tree.join("a"), "producer\n").unwrap();
+                git(&f.tree, &["commit", "-qm", "producer", "a"]);
+                fs::write(f.main.join("a"), "target\n").unwrap();
+                git(&f.main, &["add", "a"]);
+            }
+            if shape != "ignored file" {
+                git(&f.main, &["rm", "-rfq", "--cached", "held"]);
+                fs::remove_dir_all(f.main.join("held")).ok();
+            }
+            fs::write(f.main.join("held"), "incoming\n").unwrap();
+            git(&f.main, &["add", "-f", "held"]);
+            git(&f.main, &["commit", "-qm", "replace"]);
+            let target = git(&f.main, &["rev-parse", "HEAD"]);
+            let oid = Oid::parse(&target, ObjectFormat::Sha1).unwrap();
+            let head = git(&f.tree, &["rev-parse", "HEAD"]);
+            let index = git(&f.tree, &["ls-files", "--stage"]);
+            let own = fs::read(f.tree.join("a")).unwrap();
+            let sync = |id: &str| {
+                f.driver
+                    .start_sync(&f.repo, f.held(), &oid, "consumer sync", "fixture", id)
+            };
+            let error = match sync("refused") {
+                Ok(done) => {
+                    let intact = fs::read(&kept).is_ok_and(|bytes| bytes == b"precious bytes");
+                    lost.push(format!(
+                        "{case}: Sync answered {}, content kept={intact}",
+                        done.state
+                    ));
+                    continue;
+                }
+                Err(error) => error,
+            };
+            let text = String::from_utf8_lossy(&error.stderr).into_owned();
+            let named = match shape {
+                "submodule" => "held/",
+                "nested repository" => "held/.git",
+                _ => "held",
+            };
+            assert_eq!(error.cause, "merge-refused", "{case}: {error:?}");
+            assert!(text.contains(named), "{case}: {text}");
+            assert_eq!(
+                error.detail.as_ref().unwrap()["diagnostic"],
+                text.as_str(),
+                "{case}"
+            );
+            assert!(!text.contains("submodule deinit"), "{case}: {text}");
+            assert_eq!(fs::read(&kept).unwrap(), b"precious bytes", "{case}");
+            assert_eq!(git(&f.tree, &["rev-parse", "HEAD"]), head, "{case}");
+            assert_eq!(git(&f.tree, &["ls-files", "--stage"]), index, "{case}");
+            assert_eq!(fs::read(f.tree.join("a")).unwrap(), own, "{case}");
+            let merge_head = git(
+                &f.tree,
+                &[
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--git-path",
+                    "MERGE_HEAD",
+                ],
+            );
+            assert!(!Path::new(&merge_head).exists(), "{case}");
+            assert!(
+                !wal::Wal::open(&f.repo)
+                    .unwrap()
+                    .known_id("refused")
+                    .unwrap(),
+                "{case}"
+            );
+            // The way out: the content leaves, and a submodule's directory stays, empty.
+            if shape == "ignored file" {
+                fs::rename(&kept, f.temp.join("moved-out")).unwrap();
+            } else {
+                let out = f.temp.join("moved-out");
+                fs::create_dir(&out).unwrap();
+                for entry in fs::read_dir(f.tree.join("held")).unwrap() {
+                    let entry = entry.unwrap();
+                    // The nested repository's tracked file belongs to the outer checkout.
+                    if entry.file_name() != "tracked" {
+                        fs::rename(entry.path(), out.join(entry.file_name())).unwrap();
+                    }
+                }
+            }
+            let next = sync("after").expect(&case);
+            let expected = if conflict { "conflicted-open" } else { "done" };
+            assert_eq!(next.state, expected, "{case}");
+        }
+    }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
+}
+
+// The ignored-bytes rollback proof above holds only files, never a repository a listing reports as a directory.
+#[test]
+fn refused_hook_keeps_an_existing_nested_repository_and_removes_a_new_one() {
+    let mut lost = Vec::new();
+    for ignored in [true, false] {
+        let f = Fixture::new();
+        if ignored {
+            fs::write(f.main.join(".git/info/exclude"), "scratch/\n").unwrap();
+        }
+        let existing = f.tree.join("scratch/existing");
+        fs::create_dir_all(&existing).unwrap();
+        git(&existing, &["init", "-q"]);
+        fs::write(existing.join("keep"), b"precious bytes").unwrap();
+        let hooks = f.main.join("hooks");
+        fs::create_dir(&hooks).unwrap();
+        fgos_process::test_support::install_script(
+            &hooks.join("pre-commit"),
+            b"#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\ngit init -q scratch/new\nexit 1\n",
+        );
+        git(&f.main, &["config", "core.hooksPath", "hooks"]);
+        let baseline = f
+            .driver
+            .preflight_commit(&f.repo, f.held(), None, None)
+            .unwrap();
+        fs::write(f.tree.join("a"), b"producer").unwrap();
+        let error = f
+            .driver
+            .scoped_commit(
+                &f.repo,
+                f.held(),
+                &baseline,
+                &CommitRequest {
+                    writes: vec!["a".into(), "scratch/**".into()],
+                    message: "refused hook".into(),
+                },
+                "fixture",
+                "nested-repository",
+                &wal::OsFileSystem,
+            )
+            .unwrap_err();
+        assert_eq!(error.cause, "commit-rejected", "ignored={ignored}");
+        assert!(!f.tree.join("scratch/new").exists(), "ignored={ignored}");
+        if !existing.join(".git/HEAD").exists() || !existing.join("keep").exists() {
+            lost.push(format!("ignored={ignored}: the repository is gone"));
+        }
+    }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
+}
