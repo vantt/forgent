@@ -267,7 +267,10 @@ fn last_event_stop(stdout_tail: &str) -> Option<BlockedReason> {
         Some(402 | 429) => Some(BlockedReason::UsageLimit),
         _ if quota_in_message => Some(BlockedReason::UsageLimit),
         Some(400..=599) => Some(BlockedReason::ProviderError),
-        _ => None,
+        // No status at all: the request broke before the provider answered one (a dropped transfer), and the
+        // turn ended on that error, so the agent did no work even when the CLI exits 0.
+        None => Some(BlockedReason::ProviderError),
+        Some(_) => None,
     }
 }
 
