@@ -39,7 +39,11 @@ impl OpenStore {
 
     /// [`Self::others`] with the time each one's newest event carries.
     pub fn clones(&self) -> Result<Vec<CloneSeen>, Error> {
-        let mut others = self.others(now_ms())?;
+        self.clones_at(now_ms())
+    }
+
+    pub(crate) fn clones_at(&self, now_ms: u64) -> Result<Vec<CloneSeen>, Error> {
+        let mut others = self.others(now_ms)?;
         let Some(db) = self.local.database()? else {
             return Ok(others);
         };
@@ -61,9 +65,22 @@ impl OpenStore {
         Ok(others)
     }
 
+    /// The names this machine goes by: a copy under one of them is on this disk.
+    pub(crate) fn machines_here(&self) -> BTreeSet<String> {
+        let state = self
+            .state_root
+            .clone()
+            .unwrap_or_else(|| fgos_holder_lock::state_root().0);
+        let mut here: BTreeSet<String> = crate::locate::machine_id(None, &state)
+            .into_iter()
+            .collect();
+        here.insert(self.local.machine.clone());
+        here
+    }
+
     /// Every other clone known: ids this clone wrote under, ids a closing names and ids another clone says it left
     /// are not clones any more.
-    fn others(&self, now_ms: u64) -> Result<Vec<CloneSeen>, Error> {
+    pub(crate) fn others(&self, now_ms: u64) -> Result<Vec<CloneSeen>, Error> {
         let link = state::read(&self.local.layout.root)?;
         let mut left = link.former();
         let mut held = Positions::new();

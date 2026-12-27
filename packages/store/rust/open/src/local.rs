@@ -49,7 +49,7 @@ pub(crate) struct Local {
     pub(crate) layout: Layout,
     state_root: Option<PathBuf>,
     writable: bool,
-    machine: String,
+    pub(crate) machine: String,
     lock: Rc<QueueLock>,
     db: RefCell<Option<SqliteStorage>>,
     /// Declarations recorded before there was a database.

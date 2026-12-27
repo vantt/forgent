@@ -110,7 +110,9 @@ impl OpenStore {
             // A part inside a part is nothing this sends.
             Body::Part(_) => (),
             Body::Link { up: false } => (),
-            Body::NotReceiving {} => self.note_peer(&to, now_ms, false, &Positions::new(), None)?,
+            Body::NotReceiving {} => {
+                self.note_peer(&to, now_ms, false, &Positions::new(), None, false)?
+            }
             _ if !receiving => {
                 if !matches!(body, Body::Held { .. } | Body::Numbers { .. }) {
                     self.send_to(&to, &Body::NotReceiving {}, false)?;
@@ -122,18 +124,18 @@ impl OpenStore {
                 self.send_to(&to, &Body::Pulse { ledgers, former }, false)?;
             }
             Body::Pulse { ledgers, former } => {
-                self.note_peer(&to, now_ms, true, &held_of(&ledgers), Some(&former))?;
+                self.note_peer(&to, now_ms, true, &held_of(&ledgers), Some(&former), true)?;
                 self.want(&to, &ledgers, true, batch)?;
                 let ledgers = self.all_numbers(None, batch)?;
                 let former = self.former_ids()?;
                 self.send_to(&to, &Body::Numbers { ledgers, former }, false)?;
             }
             Body::Numbers { ledgers, former } => {
-                self.note_peer(&to, now_ms, true, &held_of(&ledgers), Some(&former))?;
+                self.note_peer(&to, now_ms, true, &held_of(&ledgers), Some(&former), true)?;
                 self.want(&to, &ledgers, false, batch)?;
             }
             Body::Held { ledgers } => {
-                self.note_peer(&to, now_ms, true, &held_of(&ledgers), None)?
+                self.note_peer(&to, now_ms, true, &held_of(&ledgers), None, false)?
             }
             Body::Message { ledger, message } => {
                 let ledger = LedgerId::parse(&ledger)?;
@@ -289,10 +291,14 @@ impl OpenStore {
         receiving: bool,
         held: &Positions,
         former: Option<&BTreeSet<String>>,
+        all: bool,
     ) -> Result<(), Error> {
         self.outward_state(|state| {
             state.heard(&of.0, of.1.as_deref(), now_ms, receiving, former);
             state.confirmed(&of.0, held, now_ms);
+            if receiving {
+                state.holds(&of.0, held, all);
+            }
         })
     }
 

@@ -16,6 +16,10 @@ scheduler:
       argv: [fgos, hook, mailbox-sync]
       intervalKey: store.sync.intervalSec
       switchKey: mailbox.crossMachine.enabled
+    - name: store-pace
+      argv: [fgos, events, sync, --opportunistic]
+      intervalSec: 60
+      switchKey: store.sync.paceByCopies
     - name: account-probe
       argv: [fgos, dispatch, probe-account]
       intervalKey: dispatch.probeAccount.intervalSec

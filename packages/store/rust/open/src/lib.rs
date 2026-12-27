@@ -47,6 +47,7 @@ pub use locate::{
     ResolveError, Resolved, CONFIG_CHANGED_DURING_READ, STATE_ROOT_GONE, UNSUPPORTED_PLATFORM,
 };
 pub use old_files_retention::{delete_old_files, OldFiles, OLD_FILES_KEPT};
+pub use pace::{Due, Paced};
 pub use rebuild::{rebuild, Rebuilt};
 pub use report::facts;
 pub use revert::{release_hold, revert_conversion, RevertStep, Reverted};

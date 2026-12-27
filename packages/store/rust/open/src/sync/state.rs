@@ -42,6 +42,9 @@ pub(crate) struct State {
     sent: Vec<Sent>,
     /// The last delays from a write here to the confirmation of another machine, by machine.
     delays_ms: BTreeMap<String, Vec<u64>>,
+    /// The numbers each machine last said it holds on disk, by machine.
+    #[serde(default)]
+    held: BTreeMap<String, Positions>,
 }
 
 /// One other clone as last heard.
@@ -114,6 +117,32 @@ impl State {
                 delays.drain(..over);
             }
         }
+    }
+
+    /// What `machine` says it holds. `all`: it named every ledger it holds, so a writer it leaves out, or names a
+    /// lower number of, is what it has now: a machine that came back with less confirms less.
+    pub(crate) fn holds(&mut self, machine: &str, held: &Positions, all: bool) {
+        let known = self.held.entry(machine.to_owned()).or_default();
+        if all {
+            known.clone_from(held);
+        } else {
+            known.extend(held.clone());
+        }
+    }
+
+    /// The highest number of each writer some machine other than `here` holds.
+    pub(crate) fn copies(&self, here: &BTreeSet<String>) -> Positions {
+        let mut copies = Positions::new();
+        for (machine, held) in &self.held {
+            if here.contains(machine) {
+                continue;
+            }
+            for (writer, high) in held {
+                let copy = copies.entry(writer.clone()).or_default();
+                *copy = (*copy).max(*high);
+            }
+        }
+        copies
     }
 
     pub(crate) fn peers(&self, now_ms: u64) -> Vec<PeerSeen> {

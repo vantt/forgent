@@ -325,7 +325,10 @@ impl Store {
     pub fn due_for_durable(&self, there: &Positions) -> Result<Vec<Batch>, Error> {
         let mut batches = Vec::new();
         for ledger in self.ports.local.ledgers()? {
-            if self.policy(&ledger)?.durable != Durable::Git {
+            // What is below a floor is gone, so no run of events can continue what the place holds.
+            if self.policy(&ledger)?.durable != Durable::Git
+                || self.ports.local.floor(&ledger)?.is_some()
+            {
                 continue;
             }
             for (writer, high) in self.ports.local.held(&ledger)? {
@@ -340,6 +343,19 @@ impl Store {
             }
         }
         Ok(batches)
+    }
+
+    /// The ledgers that have a durable place again after they were pruned here: their events cannot go back to it.
+    pub fn pruned_off_durable(&self) -> Result<Vec<LedgerId>, Error> {
+        let mut pruned = Vec::new();
+        for ledger in self.ports.local.ledgers()? {
+            if self.policy(&ledger)?.durable == Durable::Git
+                && self.ports.local.floor(&ledger)?.is_some()
+            {
+                pruned.push(ledger);
+            }
+        }
+        Ok(pruned)
     }
 
     /// The highest number held without a gap once `extra` is written too.

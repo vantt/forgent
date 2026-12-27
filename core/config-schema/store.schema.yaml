@@ -9,7 +9,7 @@ properties:
     type: string
     pattern: "^[A-Za-z0-9_-]+$"
   seal:
-    description: The seal timer of the store.
+    description: The seal timer of the store. Commits are made when the store publishes; this only tells doctor when events stayed out of a commit too long.
     type: object
     properties:
       intervalSec:

@@ -7,8 +7,10 @@ use crate::{
     durable::{note, value, Skipped},
     files::io_error,
     locate::prepare_directories,
+    pace::Paced,
     runtime::new_clone_id,
 };
+use fgos_config::store::StoreConfig;
 use fgos_store_core::{
     declaration::Durable,
     envelope::line,
@@ -20,6 +22,7 @@ use fgos_store_core::{
         local::{Group, LocalStorage},
         lock::Lock,
     },
+    sync::closing::WRITER_CLOSED,
 };
 use fgos_store_git::{
     descends, legacy::LegacyDoor, local_tip, publication_busy, tips, Closed, Closing, GitPlace,
@@ -132,6 +135,14 @@ pub struct SyncRequest<'a> {
     pub no_push: bool,
     /// Skip, rather than wait, when another process holds the publication lock.
     pub opportunistic: bool,
+}
+
+/// One sync: what was asked, at what pace and when.
+#[derive(Clone, Copy)]
+struct Pass<'a> {
+    request: SyncRequest<'a>,
+    paced: Option<Paced>,
+    now_sec: u64,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -280,14 +291,40 @@ impl OpenStore {
         })
     }
 
+    /// The pace of this clone, `None` while its project has not turned it on.
+    fn paced(&self) -> Option<Paced> {
+        let root = self.local.layout.common_dir.parent()?;
+        let config = StoreConfig::read_project(root, |key| std::env::var(key).ok(), false).ok()?;
+        Paced::of(&config)
+    }
+
     /// Seals, fetches the remote's event refs and takes in what they hold, and pushes what the remote lacks of this
-    /// clone. What it did, a failure included, is written to the sync record.
+    /// clone. What it did, a failure included, is written to the sync record. At a paced clone an opportunistic call
+    /// does only what is due.
     pub fn sync(&mut self, request: SyncRequest<'_>) -> Result<Synced, Error> {
+        let paced = self.paced();
+        self.sync_at(request, paced, now())
+    }
+
+    /// [`Self::sync`] with the pace and the clock given.
+    pub fn sync_at(
+        &mut self,
+        request: SyncRequest<'_>,
+        paced: Option<Paced>,
+        now_sec: u64,
+    ) -> Result<Synced, Error> {
         if request.opportunistic && self.publishing()? {
             return Ok(Synced {
                 busy: true,
                 ..Synced::default()
             });
+        }
+        let window = paced.filter(|_| request.opportunistic);
+        if let Some(paced) = &window {
+            let due = self.due(paced, now_sec, false)?;
+            if !due.push && !due.fetch {
+                return Ok(Synced::default());
+            }
         }
         prepare_directories(&self.local.layout)?;
         let root = self.local.layout.root.clone();
@@ -300,14 +337,19 @@ impl OpenStore {
         if request.opportunistic {
             // Claim the window before any network work: a command that ends while this publish runs reads this
             // attempt time and starts no second publisher.
-            state.time = now();
+            state.time = now_sec;
             state.remote = request.remote.into();
             state.write(&root)?;
         }
         state.warnings.retain(|w| is_shared_machine_ref(w));
         let mut unpublished = false;
-        let result = self.exchange(request, &mut state, &mut unpublished);
-        state.time = now();
+        let pass = Pass {
+            request,
+            paced,
+            now_sec,
+        };
+        let result = self.exchange(pass, &mut state, &mut unpublished);
+        state.time = now_sec;
         state.remote = request.remote.into();
         state.error = result.as_ref().err().map(ToString::to_string);
         if state.error.is_some() || unpublished {
@@ -333,10 +375,15 @@ impl OpenStore {
 
     fn exchange(
         &mut self,
-        request: SyncRequest<'_>,
+        pass: Pass<'_>,
         state: &mut SyncRecord,
         unpublished: &mut bool,
     ) -> Result<(), Error> {
+        let Pass {
+            request,
+            paced,
+            now_sec,
+        } = pass;
         let remote = request.remote;
         self.seal(None, remote, false)?;
         let clone = self.here()?;
@@ -368,8 +415,23 @@ impl OpenStore {
             None => (),
         }
         let own: Vec<String> = self.own_writers()?.into_iter().map(|(_, w)| w).collect();
+        let overdue = match &paced {
+            Some(paced) => self.overdue(paced, now_sec)?,
+            None => Vec::new(),
+        };
         let mut due = self.store.due_for_durable(&place.held()?)?;
-        due.retain(|batch| own.contains(&batch.writer));
+        due.retain(|batch| {
+            own.contains(&batch.writer)
+                // A rewritten line of another clone is for that clone to publish.
+                || overdue.contains(&batch.writer)
+                    && batch.events.iter().all(|e| e.event_type != WRITER_CLOSED)
+        });
+        for ledger in self.store.pruned_off_durable()? {
+            warn(
+                &mut state.warnings,
+                format!("store-ledger-pruned: {ledger} was pruned here and cannot go back to git"),
+            );
+        }
         let mut waiting = BTreeSet::new();
         for wait in self.waiting_for_upgrade(&place, &clone.machine)? {
             warn(
@@ -389,16 +451,26 @@ impl OpenStore {
             *unpublished = !due.is_empty();
             return Ok(());
         }
-        if local_tip(&clone.driver, &clone.repo, &clone.machine)?.is_some() {
+        if !due.is_empty() {
+            if !self.claim_push(paced.as_ref().filter(|_| request.opportunistic), now_sec)? {
+                *unpublished = true;
+                return Ok(());
+            }
             transfer(&mut state.last_push, remote, || {
-                if due.is_empty() {
-                    return Ok(());
+                for refusal in place.take(&due)?.refused {
+                    if own.contains(&refusal.writer) {
+                        return Err(Error::new(refusal.code, refusal.detail));
+                    }
+                    // What is carried for another clone stops nothing of this one's.
+                    warn(
+                        &mut state.warnings,
+                        format!("{}: {}", refusal.code.as_str(), refusal.detail),
+                    );
                 }
-                match place.take(&due)?.refused.into_iter().next() {
-                    Some(refusal) => Err(Error::new(refusal.code, refusal.detail)),
-                    None => Ok(()),
-                }
+                Ok(())
             })?;
+        } else if local_tip(&clone.driver, &clone.repo, &clone.machine)?.is_some() {
+            transfer(&mut state.last_push, remote, || Ok(()))?;
         }
         match place.publish_legacy() {
             Ok(false) => (),

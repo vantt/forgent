@@ -247,6 +247,8 @@ struct IncidentInput<'a> {
     remote_configured: bool,
     remote: &'a str,
     seal_interval_sec: u64,
+    /// Commits are made by a publish, so events stay open as long as publishes are apart; 0 turns publishing off.
+    sync_interval_sec: u64,
     now_sec: u64,
 }
 
@@ -259,6 +261,7 @@ fn incidents(ctx: &Context, now_sec: u64) -> Result<RowResult, String> {
         remote_configured: ctx.remote_configured(),
         remote: &ctx.config.remote,
         seal_interval_sec: ctx.config.seal_interval_sec,
+        sync_interval_sec: ctx.config.sync_interval_sec,
         now_sec,
     }))
 }
@@ -305,7 +308,8 @@ fn incidents_of(input: &IncidentInput) -> RowResult {
     let unpublished = input.remote_configured && behind_remote && stale_push;
     let orphans = array_len(&status["orphanBranches"]);
     let mut open = Vec::new();
-    if age > 2.0 * input.seal_interval_sec as f64 {
+    let open_for = input.seal_interval_sec.max(input.sync_interval_sec);
+    if input.sync_interval_sec > 0 && age > 2.0 * open_for as f64 {
         open.push(format!("unsealed events age {}s", age as u64));
     }
     if orphans > 0 {
@@ -423,6 +427,7 @@ mod tests {
             remote_configured,
             remote: "origin",
             seal_interval_sec: 300,
+            sync_interval_sec: 300,
             now_sec,
         })
     }

@@ -4,7 +4,7 @@
 store:
   # @fgos:doc Name of the git remote the store publishes to and fetches from; letters, digits, underscore and hyphen only. Default: origin.
   remote: origin
-  # @fgos:doc The seal timer of the store.
+  # @fgos:doc The seal timer of the store. Commits are made when the store publishes; this only tells doctor when events stayed out of a commit too long.
   seal:
     # @fgos:doc Seconds between seals of the open event segment. Minimum: 1. Default: 300.
     intervalSec: 300
