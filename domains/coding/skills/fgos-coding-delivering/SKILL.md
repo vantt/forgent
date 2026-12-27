@@ -75,6 +75,9 @@ the plan names. Let the first case's check settle before you open the other case
 6. **Record** the phase's progress through the door (`fgos-workflow`, "Recording progress"): `done` once the phase
    is back on the plan branch.
 
+A check that should change nothing (a regeneration or drift check) is not a writing unit: a writer that changes no
+file settles `inconclusive`. Run it through the verify of the worktree or a read-only unit.
+
 ## Bringing branches together
 
 A **sync** is a run with no prompt: the runner merges `<ref>` into the worktree's branch and commits. It starts no
