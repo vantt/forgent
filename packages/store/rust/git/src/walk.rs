@@ -38,8 +38,9 @@ fn pages(
                 &stops,
                 cursor,
                 WalkBounds {
-                    max_commits: 256,
-                    max_bytes: 4 * 1024 * 1024,
+                    // Few large pages: each one carries every commit already seen back to the reader.
+                    max_commits: 8192,
+                    max_bytes: 32 * 1024 * 1024,
                 },
             )
             .map_err(git_error)?;
