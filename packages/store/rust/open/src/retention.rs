@@ -9,7 +9,6 @@ use crate::{
     files::{Record, DATABASE_FORM},
     host::{self, Host},
     old_files_retention::{delete_old_files, OLD_FILES_KEPT},
-    transfer::now,
 };
 use fgos_store_core::{
     declaration::{Durable, Keep},
@@ -33,25 +32,30 @@ struct Ran {
 }
 
 impl OpenStore {
-    /// Called at the end of a command that used the store.
-    pub fn retain(&mut self) -> Result<(), Error> {
-        self.retain_at(now())
+    /// Whether this program has a run of retention to do at `now_sec`. A read: a store open for reading asks it
+    /// before it pays for one open for writing.
+    pub fn retention_due(&self, now_sec: u64) -> Result<bool, Error> {
+        let layout = &self.local.layout;
+        let converted = Record::read(layout)?.is_some_and(|r| r.v == DATABASE_FORM);
+        if !converted || host::of(layout, self.state_root.as_deref()) == Host::Other {
+            return Ok(false);
+        }
+        let Some(db) = self.local.database()? else {
+            return Ok(false);
+        };
+        Ok(now_sec >= note::<Ran>(&*db, RETENTION_NOTE)?.done_at + DAY_SEC)
     }
 
-    /// One bounded run at `now_sec`: at most one ledger is pruned, and once nothing is left the next run is a day
-    /// later.
+    /// One bounded run at `now_sec`, on a store open for writing: at most one ledger is pruned, and once nothing
+    /// is left the next run is a day later.
     pub fn retain_at(&mut self, now_sec: u64) -> Result<(), Error> {
-        let layout = self.local.layout.clone();
-        let converted = Record::read(&layout)?.is_some_and(|r| r.v == DATABASE_FORM);
-        if !converted || host::of(&layout, self.state_root.as_deref()) == Host::Other {
+        if !self.retention_due(now_sec)? {
             return Ok(());
         }
+        let layout = self.local.layout.clone();
         let Some(db) = self.local.database()? else {
             return Ok(());
         };
-        if now_sec < note::<Ran>(&*db, RETENTION_NOTE)?.done_at + DAY_SEC {
-            return Ok(());
-        }
         let converted_at = db
             .converted_at()?
             .and_then(|at| fgos_identity::text::iso_utc_secs(&at));

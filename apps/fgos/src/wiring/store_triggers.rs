@@ -66,6 +66,20 @@ fn describe(error: &Error) -> String {
     }
 }
 
+/// Retention writes, which the store a trigger reads with cannot: one open for writing, only when a run is due.
+fn retained(store: &OpenStore, cwd: &Path, state_root: &Path, now_sec: u64) -> Result<(), Error> {
+    if !store.retention_due(now_sec)? {
+        return Ok(());
+    }
+    let mut setup = store_host::setup()?;
+    setup.state_root = Some(state_root.to_owned());
+    let writer = fgos_store_open::Writer::named("store-retention");
+    match fgos_store_open::open_for_writing(cwd, setup, writer).map_err(open_failure)? {
+        Some(mut writing) => writing.retain_at(now_sec),
+        None => Ok(()),
+    }
+}
+
 fn opened(cwd: &Path, state_root: &Path) -> Result<Option<OpenStore>, Error> {
     let mut setup = store_host::setup()?;
     setup.state_root = Some(state_root.to_owned());
@@ -120,8 +134,8 @@ pub fn maintain(
         }
         Err(e) => return failed(e),
     };
-    if policy.end {
-        if let Err(e) = store.retain_at(now_sec as u64) {
+    if policy.end && !policy.dispatched {
+        if let Err(e) = retained(&store, cwd, state_root, now_sec as u64) {
             outcome.error = Some(describe(&e));
         }
     }
