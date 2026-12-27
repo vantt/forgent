@@ -129,7 +129,7 @@ Hand-written registry rows the model does not hold (non-component areas and port
 | [system-overview](system-overview/spec.md) | System overview; use [component boundaries](component-boundary.md#4-current-high-level-components) for current ownership routes |
 | [holder-lock](holder-lock/spec.md) | Kernel lock port, registry, predecessor-domain rules and guarantee levels |
 | [process](process/spec.md) | Process facts and control; shared judge vectors and platform limits |
-| [store](store/spec.md) | Signed durability design ([D-ADR0055, 2026-10-17](store/spec.md#26-decision-record)); implementation not started, acceptance under the [proof gates](store/spec.md#23-proof-gates); navigation does not implement it |
+| [store](store/spec.md) | The database of the running system: ledgers, sync between linked machines, git as durable place ([D-ADR0105](store/spec.md#lịch-sử-quyết-định)); what is not built is in [its limits](store/spec.md#18-support-matrix-and-known-limits) |
 | [agent-confinement](agent-confinement/README.md) | Area portal; retained sources are identified there |
 | claude-plugin (retired area) | Absorbed by the `host-surface` component (spec holder: this README); the retained source stays at [claude-plugin/README.md](claude-plugin/README.md) as history |
 | decision-citation-drift (retired area) | Absorbed by [work-state](work-state/spec.md), which owns `scripts/check-decision-citation-drift.mjs`; the retained source stays at [decision-citation-drift/README.md](decision-citation-drift/README.md) as history |
