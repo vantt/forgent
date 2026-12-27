@@ -950,3 +950,15 @@ fn a_planner_and_a_shaper_may_finish_their_own_session_and_still_may_not_stop_on
         );
     }
 }
+
+// No existing test holds the lead's knowledge grant: the record slip of the write door is recorded by the lead.
+#[test]
+fn a_lead_may_attest_and_hand_off_knowledge_and_a_planner_is_still_asked() {
+    for line in [
+        "knowledge attest --doc-path a.md",
+        "knowledge handoff --request r",
+    ] {
+        assert_eq!(decision("lead", line), Decision::Allow, "{line}");
+        assert_eq!(decision("planner", line), Decision::Ask, "{line}");
+    }
+}

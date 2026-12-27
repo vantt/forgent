@@ -354,8 +354,8 @@ fn a_harmless_config_patch_runs_project_only_and_the_scope_flags_are_the_hosts()
     // The host gets the private copy of the checked bytes, never the caller's path.
     assert_eq!(
         planned,
-        Planned::Run(
-            [
+        Planned::Staged {
+            words: [
                 "config",
                 "patch",
                 stage.to_str().unwrap(),
@@ -365,8 +365,9 @@ fn a_harmless_config_patch_runs_project_only_and_the_scope_flags_are_the_hosts()
                 "--json"
             ]
             .map(String::from)
-            .to_vec()
-        )
+            .to_vec(),
+            staged: vec![stage.clone()],
+        }
     );
     assert_eq!(
         std::fs::read_to_string(&stage).unwrap(),
@@ -910,4 +911,113 @@ fgos: invocation fault recorded in the log\n";
     assert_eq!(plain.code(), None);
     assert_eq!(plain.message(), "Run Failed With Words");
     assert!(read_refusal("nothing here\n").is_none());
+}
+
+fn knowledge_root() -> std::path::PathBuf {
+    let root = scratch("knowledge", "x");
+    std::fs::write(root.join("locate.json"), "{\"query\":\"q\"}").unwrap();
+    std::fs::write(root.join("material.md"), "paragraph").unwrap();
+    root
+}
+
+// The lead's knowledge verbs open files, so the window owns them as it owns a config patch file; the owning proof of
+// the file check is the config patch cases above, this one proves the second and third caller of the same check.
+#[test]
+fn a_handoff_runs_on_private_copies_of_both_files_it_names() {
+    let root = knowledge_root();
+    let stage = stage_path();
+    let planned = plan(
+        "lead",
+        &json!([
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "c",
+            "--request",
+            "r",
+            "--locate-file",
+            "locate.json",
+            "--material-file",
+            "material.md"
+        ]),
+        &root,
+        &stage,
+    )
+    .unwrap();
+    let second = std::path::PathBuf::from(format!("{}.1", stage.display()));
+    let Planned::Staged { words, staged } = planned else {
+        panic!("a handoff stages its files");
+    };
+    assert_eq!(staged, vec![stage.clone(), second.clone()]);
+    let at = |flag: &str| words.iter().position(|w| w == flag).unwrap() + 1;
+    assert_eq!(words[at("--locate-file")], stage.to_str().unwrap());
+    assert_eq!(words[at("--material-file")], second.to_str().unwrap());
+    assert_eq!(
+        std::fs::read_to_string(&stage).unwrap(),
+        "{\"query\":\"q\"}"
+    );
+    assert_eq!(std::fs::read_to_string(&second).unwrap(), "paragraph");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_knowledge_file_flag_that_is_not_a_plain_checked_file_is_refused() {
+    let root = knowledge_root();
+    std::os::unix::fs::symlink("locate.json", root.join("link.json")).unwrap();
+    std::fs::create_dir_all(root.join(".fgos")).unwrap();
+    std::fs::write(root.join(".fgos/locate.json"), "{}").unwrap();
+    let handoff = |locate: &[&str], material: &[&str]| {
+        let mut argv = vec!["knowledge", "handoff", "--capture-id", "c"];
+        argv.extend_from_slice(locate);
+        argv.extend_from_slice(material);
+        run("lead", json!(argv), &root)
+    };
+    let ok_material = ["--material-file", "material.md"];
+    for locate in [
+        ["--locate-file", "/etc/passwd"],
+        ["--locate-file", "../locate.json"],
+        ["--locate-file", ".fgos/locate.json"],
+        ["--locate-file", "link.json"],
+        ["--locate-file", "missing.json"],
+        ["--locate-file=locate.json", "--x"],
+    ] {
+        assert!(handoff(&locate, &ok_material).is_err(), "{locate:?}");
+    }
+    // A repeated flag could carry an unchecked path: the verbs take the last one.
+    assert!(handoff(
+        &[
+            "--locate-file",
+            "locate.json",
+            "--locate-file",
+            "/etc/passwd"
+        ],
+        &ok_material
+    )
+    .is_err());
+    assert!(handoff(
+        &["--locate-file", "locate.json"],
+        &[
+            "--material-file",
+            "material.md",
+            "--material-file",
+            "/etc/passwd"
+        ]
+    )
+    .is_err());
+    // A handoff needs both files; an attest may go without a locate file.
+    assert!(handoff(&["--locate-file", "locate.json"], &[]).is_err());
+    assert!(matches!(
+        run(
+            "lead",
+            json!(["knowledge", "attest", "--doc-path", "a.md"]),
+            &root
+        ),
+        Ok(Planned::Run(_))
+    ));
+    assert!(run(
+        "lead",
+        json!(["knowledge", "attest", "--locate-file", "/etc/passwd"]),
+        &root
+    )
+    .is_err());
 }
