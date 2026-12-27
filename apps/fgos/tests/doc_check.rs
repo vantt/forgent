@@ -260,11 +260,27 @@ impl Project {
         run_as(caller, &self.project(), &self.root, args)
     }
 
+    /// A genuine ticket: its request is a running plan of the project whose footprint names the file.
     fn save_ticket(&self, target: &str) {
+        self.write(
+            "plans/p-run/plan.md",
+            &format!(
+                "---\ncontract: plan-v1\nstatus: running\nfootprint:\n  - {target}\n---\n# Plan\n"
+            ),
+        );
+        self.write_ticket(target, r#","request":"plan:p-run""#);
+    }
+
+    /// A ticket written by hand: the file is the writer's, and it carries no request.
+    fn save_forged_ticket(&self, target: &str) {
+        self.write_ticket(target, "");
+    }
+
+    fn write_ticket(&self, target: &str, request: &str) {
         self.write(
             ".fgos-doc/tickets/t-0123456789ab.json",
             &format!(
-                r#"{{"v":1,"id":"t-0123456789ab","decision":"create","target":{{"path":"{target}"}},"alsoEdits":[]}}"#
+                r#"{{"v":1,"id":"t-0123456789ab","decision":"create","target":{{"path":"{target}"}}{request},"alsoEdits":[]}}"#
             ),
         );
     }
@@ -314,6 +330,14 @@ fn an_agents_commit_that_adds_a_file_with_no_ticket_is_refused_with_the_way_out_
                 .status
                 .code(),
             Some(1)
+        );
+        // A ticket written by hand, with no request, covers nothing: the host judges the request again.
+        project.save_forged_ticket("docs/new.md");
+        let forged = project.run_as(caller, &["doc", "check", "--staged"]);
+        assert_eq!(forged.status.code(), Some(1), "{forged:?}");
+        assert!(
+            String::from_utf8_lossy(&forged.stdout).contains("needs a request"),
+            "{forged:?}"
         );
         project.save_ticket("docs/new.md");
         let allowed = project.run_as(caller, &["doc", "check", "--staged", "--json"]);

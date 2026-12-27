@@ -20,7 +20,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use super::changes::{changes_of, in_locate_corpus, Change, ChangeKind};
-use super::checks::{CheckResult, Fail, Kind, PlanFacts, Skipped, Step};
+use super::checks::{request_findings, CheckResult, Fail, Kind, RequestWorld, Skipped, Step};
 use super::likeness::{Corpus, RUN_WORDS};
 use super::ticket::{Decision, Intended, Place, Saved};
 use crate::doc_checks::markdown::{
@@ -46,11 +46,9 @@ impl Committer {
 }
 
 /// What the judgement asks of the world outside the documents.
-pub trait CommitWorld {
+pub trait CommitWorld: RequestWorld {
     /// Convention's kind of the path; `None` where it classifies nothing (a project that is not fgOS).
     fn kind(&mut self, path: &str) -> Result<Option<Kind>, String>;
-    /// The plan of `plans/<dir>/` in the trusted checkout; `None` when there is none.
-    fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String>;
     /// What is left of the time the whole call has (the 12 s of `doc check`); the checks that search and a project's
     /// own commands share it.
     fn time_left(&self) -> Duration;
@@ -207,6 +205,17 @@ pub fn judge_commit(
 ) -> CommitReport {
     let person = *scene.committer == Committer::Person;
     let (changes, unjudged) = collect_changes(scene, world);
+    // The ticket file is the writer's own: a ticket covers a new file only when its request, judged here against
+    // the trusted checkout, asks for it. The rest of the judgement never sees a ticket that does not.
+    let (vetted, refused) = if scene.merge {
+        (scene.tickets.to_vec(), Vec::new())
+    } else {
+        vet_tickets(scene, &changes, world)
+    };
+    let scene = &CommitScene {
+        tickets: &vetted,
+        ..*scene
+    };
     let mut judged: Vec<Judged> = changes.iter().map(|c| judged_of(scene, c)).collect();
     let mut order: Vec<Vec<&Step>> = Vec::new();
     let mut searches: Vec<&Step> = Vec::new();
@@ -274,7 +283,7 @@ pub fn judge_commit(
                     "links" => links.to_vec(),
                     "target-matches" => {
                         let mut findings = unjudged.clone();
-                        findings.extend(target_matches(scene, &changes, world));
+                        findings.extend(target_matches(scene, &changes, &refused, world));
                         findings
                     }
                     "promised-edits" => promised_edits(scene),
@@ -769,9 +778,69 @@ fn judge_move(scene: &CommitScene<'_>, ticket: &Saved, world: &mut dyn CommitWor
 
 const NO_TICKET: &str = "no ticket names it";
 
+/// The paths the request of a ticket must name for the new file `path` it targets: that file, and for a whole-file
+/// move the old one too.
+fn requested_for(ticket: &Saved, path: &str) -> Vec<String> {
+    let mut paths = vec![path.to_owned()];
+    if let Some(from) = ticket.from.as_ref().filter(|from| {
+        ticket.decision == Decision::Move && from.section.is_empty() && from.path != path
+    }) {
+        paths.insert(0, from.path.clone());
+    }
+    paths
+}
+
+/// What each ticket that targets a new file of this commit is worth, judged again from its request alone (the
+/// creation checks of `fgos doc ticket` ran in the writer's hands and cannot be trusted at commit). A ticket whose
+/// request does not satisfy them is left out, and its reasons come back with the path of the file, for
+/// `target-matches` to say.
+fn vet_tickets(
+    scene: &CommitScene<'_>,
+    changes: &[Change],
+    world: &mut dyn CommitWorld,
+) -> (Vec<Saved>, Vec<(String, String)>) {
+    let mut kept = Vec::new();
+    let mut refused = Vec::new();
+    for ticket in scene.tickets {
+        let mut reasons: Vec<(String, String)> = Vec::new();
+        for change in changes.iter().filter(|c| c.kind == ChangeKind::NewFile) {
+            if !ticket
+                .target
+                .as_ref()
+                .is_some_and(|p| p.path == change.path)
+            {
+                continue;
+            }
+            let found = if ticket.decision.allows_text() {
+                let owned = requested_for(ticket, &change.path);
+                let paths: Vec<&str> = owned.iter().map(String::as_str).collect();
+                request_findings(ticket.request.as_deref(), &paths, world)
+            } else {
+                vec![format!(
+                    "decision {} allows no new text",
+                    ticket.decision.as_str()
+                )]
+            };
+            reasons.extend(found.into_iter().map(|f| {
+                (
+                    change.path.clone(),
+                    format!("ticket {} does not cover {}: {f}", ticket.id, change.path),
+                )
+            }));
+        }
+        if reasons.is_empty() {
+            kept.push(ticket.clone());
+        } else {
+            refused.extend(reasons);
+        }
+    }
+    (kept, refused)
+}
+
 fn target_matches(
     scene: &CommitScene<'_>,
     changes: &[Change],
+    refused: &[(String, String)],
     world: &mut dyn CommitWorld,
 ) -> Vec<String> {
     let mut findings = Vec::new();
@@ -784,7 +853,16 @@ fn target_matches(
                     .iter()
                     .any(|t| t.target.as_ref().is_some_and(|p| p.path == change.path));
                 if !held {
-                    findings.push(format!("{} is a new file and {NO_TICKET}", change.path));
+                    let why: Vec<&str> = refused
+                        .iter()
+                        .filter(|(path, _)| *path == change.path)
+                        .map(|(_, reason)| reason.as_str())
+                        .collect();
+                    if why.is_empty() {
+                        findings.push(format!("{} is a new file and {NO_TICKET}", change.path));
+                    } else {
+                        findings.extend(why.into_iter().map(str::to_owned));
+                    }
                 }
             }
             ChangeKind::NewSection => {

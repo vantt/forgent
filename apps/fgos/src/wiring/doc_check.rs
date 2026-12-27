@@ -23,7 +23,7 @@
 
 use super::agents::PayloadRoot;
 use super::doc_locate::{answer_locate, linked_checkout, write_record, OUTBOX_ENV};
-use super::doc_ticket::{convention_kind, plan_facts, step_of};
+use super::doc_ticket::{convention_kind, plan_facts, row_open_in, step_of};
 use crate::routing::Call;
 use fgos_config::ladder::{door_settings, AppliesTo, DoorCheck};
 use fgos_documentation::doc_checks::{
@@ -32,7 +32,7 @@ use fgos_documentation::doc_checks::{
 };
 use fgos_documentation::port::Query;
 use fgos_documentation::writer_door::changes::ChangeKind;
-use fgos_documentation::writer_door::checks::{Kind, PlanFacts, Step};
+use fgos_documentation::writer_door::checks::{Kind, PlanFacts, RequestWorld, Step};
 use fgos_documentation::writer_door::commit::{
     judge_commit, refusal_message, CommitReport, CommitScene, CommitWorld, Committer, Judged,
     ProjectAnswer, SearchAnswer,
@@ -662,6 +662,16 @@ impl Drop for HostCommitWorld {
     }
 }
 
+impl RequestWorld for HostCommitWorld {
+    fn row_open(&mut self, id: &str) -> Result<Option<bool>, String> {
+        row_open_in(&self.main, id)
+    }
+
+    fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String> {
+        plan_facts(&self.main, dir)
+    }
+}
+
 impl CommitWorld for HostCommitWorld {
     fn kind(&mut self, path: &str) -> Result<Option<Kind>, String> {
         if self.platform {
@@ -669,10 +679,6 @@ impl CommitWorld for HostCommitWorld {
         } else {
             Ok(None)
         }
-    }
-
-    fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String> {
-        plan_facts(&self.main, dir)
     }
 
     fn time_left(&self) -> Duration {
@@ -900,7 +906,8 @@ fn finding_sentence(f: &fgos_documentation::doc_checks::Finding) -> String {
 fn run(request: &DocCheckRequest, budget: Budget) -> Result<Checked, CategorisedRefusal> {
     // From a linked worktree the project root the doors resolved is main's (a worktree names it by `--dir`), but the
     // documents, the index and the commit are the worktree's own.
-    let checkout = linked_checkout()?.map_or_else(|| request.root.clone(), |(worktree, _)| worktree);
+    let checkout =
+        linked_checkout()?.map_or_else(|| request.root.clone(), |(worktree, _)| worktree);
     let work = WorkingTree {
         root: checkout.clone(),
     };

@@ -45,8 +45,17 @@ pub struct PlanFacts {
     pub footprint: Vec<String>,
 }
 
+/// What a request is judged against: the backlog and the plans of the trusted (main) checkout, never of the checkout
+/// the writer stands in. The `write` moment and the `commit` moment judge a request through this one door.
+pub trait RequestWorld {
+    /// Whether the backlog row is open; `None` when there is no such row.
+    fn row_open(&mut self, id: &str) -> Result<Option<bool>, String>;
+    /// The plan of `plans/<dir>/` in the trusted checkout; `None` when there is none.
+    fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String>;
+}
+
 /// Everything a check asks of the world outside the ticket.
-pub trait World {
+pub trait World: RequestWorld {
     /// Whether the file exists in the writer's working tree.
     fn exists(&self, path: &str) -> bool;
     fn read(&self, path: &str) -> Result<String, String>;
@@ -55,10 +64,6 @@ pub trait World {
     /// The sentences of the placement verdicts that block a new file at this path; none where Convention judges
     /// nothing of this project.
     fn placement_blocks(&mut self, path: &str) -> Result<Vec<String>, String>;
-    /// Whether the backlog row is open; `None` when there is no such row.
-    fn row_open(&mut self, id: &str) -> Result<Option<bool>, String>;
-    /// The plan of `plans/<dir>/` in the trusted checkout; `None` when there is none.
-    fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String>;
 }
 
 /// The built-in checks this verb runs.
@@ -333,10 +338,22 @@ fn new_file_admitted(ticket: &Ticket, world: &mut dyn World) -> Vec<String> {
             Err(e) => findings.push(format!("could not judge the path {}: {e}", target.path)),
         }
     }
-    let Some(request) = &ticket.request else {
-        findings.push(NO_REQUEST.into());
-        return findings;
+    findings.extend(request_findings(ticket.request.as_deref(), &paths, world));
+    findings
+}
+
+/// Whether `request` asks for every one of `paths`: an open backlog row, or a running plan whose footprint names each
+/// path exactly. The one judgement of a request, at `write` time over the writer's ticket and at `commit` time over
+/// the request alone: the ticket file is the writer's, so what it claims is never taken for the answer.
+pub fn request_findings(
+    request: Option<&str>,
+    paths: &[&str],
+    world: &mut (impl RequestWorld + ?Sized),
+) -> Vec<String> {
+    let Some(request) = request else {
+        return vec![NO_REQUEST.into()];
     };
+    let mut findings = Vec::new();
     if let Some(dir) = request.strip_prefix("plan:") {
         match world.plan(dir.trim_end_matches('/')) {
             Err(e) => findings.push(format!("could not read plan {dir}: {e}")),
@@ -346,7 +363,7 @@ fn new_file_admitted(ticket: &Ticket, world: &mut dyn World) -> Vec<String> {
                 plan.status
             )),
             Ok(Some(plan)) => {
-                for path in &paths {
+                for path in paths {
                     if !plan.footprint.iter().any(|f| f == path) {
                         findings.push(format!(
                             "request {request}: the footprint of the plan does not name {path}"

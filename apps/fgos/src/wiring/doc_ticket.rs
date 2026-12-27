@@ -12,7 +12,7 @@ use crate::routing::Call;
 use fgos_config::ladder::{door_settings, DoorCheck, OnFail};
 use fgos_documentation::writer_door::answer::AnswerFacts;
 use fgos_documentation::writer_door::checks::{
-    judge_write, Fail, Kind, PlanFacts, Step, World, WriteReport,
+    judge_write, Fail, Kind, PlanFacts, RequestWorld, Step, World, WriteReport,
 };
 use fgos_documentation::writer_door::store;
 use fgos_documentation::writer_door::ticket::Ticket;
@@ -136,23 +136,30 @@ impl World for HostWorld {
             .map(|v| v.message)
             .collect())
     }
+}
 
+impl RequestWorld for HostWorld {
     fn row_open(&mut self, id: &str) -> Result<Option<bool>, String> {
-        let reader = fgos_identity::resolve::resolve_current().id.to_string();
-        let row = super::backlog_host::row(&self.main, &reader, id)
-            .map_err(|refusal| super::backlog_door::refusal_text(&refusal))?;
-        Ok(row.map(|row| {
-            let status = row
-                .get("status")
-                .and_then(|s| s.as_str())
-                .unwrap_or_default();
-            !fgos_work_item::query::is_resolved(status)
-        }))
+        row_open_in(&self.main, id)
     }
 
     fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String> {
         plan_facts(&self.main, dir)
     }
+}
+
+/// Whether the backlog row of the trusted main checkout is open; `None` when there is no such row.
+pub(super) fn row_open_in(main: &Path, id: &str) -> Result<Option<bool>, String> {
+    let reader = fgos_identity::resolve::resolve_current().id.to_string();
+    let row = super::backlog_host::row(main, &reader, id)
+        .map_err(|refusal| super::backlog_door::refusal_text(&refusal))?;
+    Ok(row.map(|row| {
+        let status = row
+            .get("status")
+            .and_then(|s| s.as_str())
+            .unwrap_or_default();
+        !fgos_work_item::query::is_resolved(status)
+    }))
 }
 
 /// Convention's kind of the path, in process; `None` where it classifies nothing.

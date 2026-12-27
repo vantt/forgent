@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use fgos_documentation::writer_door::answer::AnswerFacts;
 use fgos_documentation::writer_door::checks::{
-    judge_write, Fail, Kind, PlanFacts, Step, World, WriteReport,
+    judge_write, Fail, Kind, PlanFacts, RequestWorld, Step, World, WriteReport,
 };
 use fgos_documentation::writer_door::store;
 use fgos_documentation::writer_door::ticket::{Decision, Intended, Search, Ticket};
@@ -114,6 +114,9 @@ impl World for Fake {
     fn placement_blocks(&mut self, _: &str) -> Result<Vec<String>, String> {
         Ok(self.blocks.clone())
     }
+}
+
+impl RequestWorld for Fake {
     fn row_open(&mut self, id: &str) -> Result<Option<bool>, String> {
         Ok(self.rows.get(id).copied())
     }
@@ -568,6 +571,7 @@ mod commit_moment {
     struct Outside {
         generated: Vec<String>,
         plans: BTreeMap<String, PlanFacts>,
+        rows: BTreeMap<String, bool>,
         time_left: Duration,
         search: SearchAnswer,
         project: ProjectAnswer,
@@ -581,6 +585,7 @@ mod commit_moment {
             Outside {
                 generated: Vec::new(),
                 plans: BTreeMap::new(),
+                rows: BTreeMap::new(),
                 time_left: Duration::from_secs(12),
                 search: SearchAnswer::Top {
                     paths: vec![SPEC.into()],
@@ -594,15 +599,21 @@ mod commit_moment {
         }
     }
 
+    impl RequestWorld for Outside {
+        fn row_open(&mut self, id: &str) -> Result<Option<bool>, String> {
+            Ok(self.rows.get(id).copied())
+        }
+        fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String> {
+            Ok(self.plans.get(dir).cloned())
+        }
+    }
+
     impl CommitWorld for Outside {
         fn kind(&mut self, path: &str) -> Result<Option<Kind>, String> {
             Ok(Some(Kind {
                 name: "spec".into(),
                 generated: self.generated.iter().any(|g| g == path),
             }))
-        }
-        fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String> {
-            Ok(self.plans.get(dir).cloned())
         }
         fn time_left(&self) -> Duration {
             self.time_left
@@ -787,9 +798,83 @@ mod commit_moment {
         )];
         assert!(!run.judge().passed);
         run.tickets = vec![saved(
+            json!({"decision": "create", "target": {"path": SPEC}, "request": "plan:260101-0000-x"}),
+        )];
+        run.outside.plans.insert(
+            "260101-0000-x".into(),
+            PlanFacts {
+                status: "running".into(),
+                footprint: vec![SPEC.into()],
+            },
+        );
+        assert!(run.judge().passed);
+    }
+
+    #[test]
+    fn a_ticket_for_a_new_file_covers_it_only_when_its_request_is_judged_good_again_at_commit() {
+        let after = [(SPEC, "# Git\n\ntext\n")];
+        let plan = |status: &str, footprint: &[&str]| PlanFacts {
+            status: status.into(),
+            footprint: footprint.iter().map(|f| (*f).to_owned()).collect(),
+        };
+        let refused_by = |run: &mut Run, needle: &str| {
+            let report = run.judge();
+            assert!(!report.passed, "{:?}", report.blocking());
+            let said = findings(&report, "target-matches").join("\n");
+            assert!(said.contains(needle), "{needle}: {said}");
+            // What the refusal says does not claim that no ticket names the file.
+            assert!(!said.contains("no ticket names it"), "{said}");
+            // The ticket that does not cover the file does not settle anything else for it.
+            assert!(!report.judged[0].ticket);
+        };
+        // A hand-written ticket with no request (the file is the writer's own, and never says what the host judged).
+        let mut run = Run::new(&[], &after);
+        run.tickets = vec![saved(
             json!({"decision": "create", "target": {"path": SPEC}}),
         )];
+        refused_by(&mut run, "needs a request");
+        // The same, whatever decision it claims.
+        run.tickets = vec![saved(json!({"decision": "grow", "target": {"path": SPEC}}))];
+        refused_by(&mut run, "needs a request");
+        // A request that names nothing the main checkout holds.
+        run.tickets = vec![saved(
+            json!({"decision": "create", "target": {"path": SPEC}, "request": "plan:260101-0000-x"}),
+        )];
+        refused_by(&mut run, "there is no such plan");
+        run.outside
+            .plans
+            .insert("260101-0000-x".into(), plan("draft", &[SPEC]));
+        refused_by(&mut run, "not running");
+        run.outside
+            .plans
+            .insert("260101-0000-x".into(), plan("running", &["docs/other.md"]));
+        refused_by(&mut run, "does not name");
+        run.tickets = vec![saved(
+            json!({"decision": "create", "target": {"path": SPEC}, "request": "b-1"}),
+        )];
+        refused_by(&mut run, "no such backlog row");
+        run.outside.rows.insert("b-1".into(), false);
+        refused_by(&mut run, "is closed");
+        // An ask ticket allows no text, whatever request it carries.
+        run.outside.rows.insert("b-1".into(), true);
+        run.tickets = vec![saved(
+            json!({"decision": "ask", "target": {"path": SPEC}, "request": "b-1"}),
+        )];
+        refused_by(&mut run, "allows no new text");
+        // A genuine ticket: a running plan whose footprint names the file, or an open row.
+        run.outside
+            .plans
+            .insert("260101-0000-x".into(), plan("running", &[SPEC]));
+        run.tickets = vec![saved(
+            json!({"decision": "create", "target": {"path": SPEC}, "request": "plan:260101-0000-x"}),
+        )];
         assert!(run.judge().passed);
+        run.tickets = vec![saved(
+            json!({"decision": "create", "target": {"path": SPEC}, "request": "b-1"}),
+        )];
+        let report = run.judge();
+        assert!(report.passed, "{:?}", report.blocking());
+        assert!(report.judged[0].ticket);
     }
 
     #[test]
@@ -950,10 +1035,12 @@ mod commit_moment {
             run.tickets = vec![ticket];
             let refused = run.judge();
             assert!(!refused.passed);
+            // The new file of a whole move is judged by its request like any new file; a section moved across areas
+            // is judged by the move rule.
             assert!(
                 findings(&refused, "target-matches")
                     .iter()
-                    .any(|f| f.contains("fgos backlog add")),
+                    .any(|f| f.contains("fgos backlog add") || f.contains("needs a request")),
                 "{:?}",
                 refused.blocking()
             );
