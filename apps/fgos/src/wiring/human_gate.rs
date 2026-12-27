@@ -673,7 +673,7 @@ fn run(request: &GateRequest) -> Result<Box<dyn std::any::Any + Send>, Categoris
             // The first option is the approving one (`ask` refused a question without one).
             let approve = labels.first().copied().unwrap_or_default();
             let text = format!(
-                "{id}\nanswer it at a terminal (fgos questions answer {id} --option \"{approve}\"), on the dashboard, or in the Claude AskUserQuestion prompt: put [{id}] in the question text and offer these option labels exactly: {}",
+                "{id}\nask the owner with AskUserQuestion, put [{id}] in the question text and offer these option labels exactly: {}. The click is recorded. The dashboard also answers it, and as a fallback a terminal (fgos questions answer {id} --option \"{approve}\")",
                 labels.join(" | ")
             );
             Ok(Box::new(present(request, json!({ "askId": id }), text)))

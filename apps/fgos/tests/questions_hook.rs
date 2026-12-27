@@ -613,6 +613,116 @@ mod real_stream {
         assert_eq!(context(out), format!("{head_id} answered: B"));
     }
 
+    /// Serves `count` head requests on `socket` as a run supervisor does for a `questions click`: each goes to the
+    /// host route of `run_dir`, whose answer becomes the reply. The supervisor's own checks are the supervisor's.
+    fn serve_clicks(
+        scene: &Scene,
+        socket: &Path,
+        run_dir: &Path,
+        count: usize,
+        hook: impl FnOnce() -> Output + Send,
+    ) -> Output {
+        use std::io::Read;
+        let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+        std::thread::scope(|scope| {
+            let child = scope.spawn(hook);
+            for _ in 0..count {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut len = [0; 4];
+                stream.read_exact(&mut len).unwrap();
+                let mut body = vec![0; u32::from_be_bytes(len) as usize];
+                stream.read_exact(&mut body).unwrap();
+                let frame: Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(frame["verb"], "questions click");
+                let (_, line) = scene.request(run_dir, "questions click", frame["args"].clone());
+                let mut reply = json!({ "type": "REPLY", "id": frame["id"] });
+                if line["result"] == "done" {
+                    reply["result"] = json!("done");
+                    reply["data"] = line["data"].clone();
+                } else {
+                    reply["result"] = json!("refused");
+                    reply["code"] = json!("verb-failed");
+                    reply["detail"] = line["code"].clone();
+                }
+                let reply = reply.to_string();
+                stream
+                    .write_all(&(reply.len() as u32).to_be_bytes())
+                    .unwrap();
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+            child.join().unwrap()
+        })
+    }
+
+    #[test]
+    fn a_confined_heads_click_is_recorded_through_its_request_socket_and_checked_against_its_transcript(
+    ) {
+        let scene = Scene::new("forwarded");
+        let planner = scene.head("head:planner-x", "planner");
+        // The launch declared a session folder, as a Claude head's does.
+        let home = scene.root.join("head-home");
+        let finalization = planner.join("protected/confinement-finalization");
+        fs::create_dir_all(&finalization).unwrap();
+        fs::write(
+            finalization.join("att-1.json"),
+            json!({ "resources": [{ "resourceId": "private-home", "pathRef": home, "sessionDir": "projects" }] })
+                .to_string(),
+        )
+        .unwrap();
+        let envelope_path = planner.join("envelope.json");
+        let mut envelope: Value =
+            serde_json::from_slice(&fs::read(&envelope_path).unwrap()).unwrap();
+        envelope["attemptId"] = json!("att-1");
+        fs::write(&envelope_path, envelope.to_string()).unwrap();
+        let (exit, asked) = scene.ask(&planner, json!({}));
+        assert_eq!(exit, 0, "{asked}");
+        let id = asked["data"]["id"].as_str().unwrap().to_owned();
+        let socket = scene.root.join("r.sock");
+        let click = |count: usize| {
+            let _ = fs::remove_file(&socket);
+            let out = serve_clicks(&scene, &socket, &planner, count, || {
+                scene.fgos_with(
+                    &["hook", "questions", "--event", "post-tool-use"],
+                    &tool_result("uuid-planner", &id),
+                    &[
+                        ("FGOS_CONFINED", Path::new("1")),
+                        ("FGOS_HEAD_REQUEST_SOCKET", &socket),
+                    ],
+                )
+            });
+            let doc: Value =
+                serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+            doc["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let question = || {
+            let out = scene.fgos(&["questions", "show", &id, "--json"], b"");
+            serde_json::from_slice::<Value>(&out.stdout).unwrap()["data"]["question"].clone()
+        };
+
+        // No prompt in the head's transcript: nothing is written, and the reason is named.
+        let said = click(1);
+        assert!(
+            said.starts_with(&format!("{id} NOT recorded (click-not-in-transcript): ")),
+            "{said}"
+        );
+        assert_eq!(question()["state"], "open");
+
+        // The CLI has written the prompt, not yet its result: the click is recorded as forwarded.
+        let transcript = home.join("projects/p/00000000-0000-4000-8000-0000000000cc.jsonl");
+        fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        let prompt = json!({ "type": "assistant", "message": { "content": [{
+            "type": "tool_use", "id": "toolu_1", "name": "AskUserQuestion",
+            "input": { "questions": [{ "question": format!("Which store do we use? [{id}]") }] }
+        }] } });
+        fs::write(&transcript, format!("{prompt}\n")).unwrap();
+        assert_eq!(click(1), format!("{id} answered: B"));
+        assert_eq!(question()["answer"]["via"], "hook:claude-forwarded");
+        assert_eq!(question()["answer"]["by"], "owner");
+    }
+
     /// The hook's fold freshness rule is owned by the crate's remote-event proof; this proves the real hook
     /// is wired to that fold rather than to an out-of-date view left by a local writer before a sync.
     #[test]

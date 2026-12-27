@@ -183,7 +183,7 @@ the door's own question given through one of three human channels:
 
 | Channel | How the answer is recorded | Grants |
 |---|---|---|
-| Claude Code `AskUserQuestion` | the questions receipt hook's `post-tool-use` event (matcher `AskUserQuestion`) reads the real tool result; an answer whose question text carries the `[q-<id>]` marker answers that question, only if the payload's own session asked it, with one of its options; `via` `hook:claude` | yes |
+| Claude Code `AskUserQuestion` | the questions receipt hook's `post-tool-use` event (matcher `AskUserQuestion`) reads the real tool result; an answer whose question text carries the `[q-<id>]` marker answers that question, only if that session or a `head:` role of it asked it, with one of its options; `via` `hook:claude`. A confined head's hook forwards it to the host, `via` `hook:claude-forwarded[-unchecked]`; a confined agent can forge that one on its own question ([questions/spec.md §5](../questions/spec.md#5-who-may-answer-ack-and-cancel), owner decision 2026-12-26) | yes |
 | Dashboard (gateway) | the gateway answers with `--source gateway:<caller>`; `via` `gateway:<caller>`, and the answer event records the writer (`src`) and the machine (`origin`) | yes |
 | CLI from a non-agent session | `fgos questions answer`, `fgos gate grant --subject`, `fgos answer <id> --approve` (retired before 468c61e7a6) or `fgos workflow answer --approve` from a terminal with no agent CLI among its process ancestors (the questions owner check); no route | yes |
 | Secretary or shaper relay (`via` `secretary`, `shaper`) | recorded by the questions door | no: decline `not-human-channel` |

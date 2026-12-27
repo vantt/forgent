@@ -24,7 +24,8 @@ answer still reaches it the same way.
 
 ## Coach due
 
-Event `coach-due`: the watcher found friction for the learning loop. Unless a `head:coach-` role is live, run
+Event `coach-due`: the watcher found friction for the learning loop and the keeper found no coach live or started
+since. Unless a `head:coach-` role is live, run
 `fgos session start coach --name <project handle>`; then `fgos supervisor handled <event id>`. Once the coach's report
 is on main, stop it with `fgos session stop coach --name <name> --reason "report landed"`. A `coordination-help` event
 whose reason starts `coach finding:` goes to the secretary's backlog route like any other help event: open its row

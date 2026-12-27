@@ -1,0 +1,1 @@
+- Changed: the keeper closes, with a recorded reason, supervision events it can prove leave nothing to do (`lane-freed`, `discussion-settled`, `plan-drafted`, `coach-due`, `main-notes-outrun-code`, `session-no-result`), and `supervisor queue` and `done` no longer show the cleanup findings the keeper serves itself; what it cannot prove still reaches the supervisor.

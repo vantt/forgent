@@ -2089,7 +2089,9 @@ fn decide(
         return release_check(cfg, request);
     }
     let outcome = route_request(cfg, request);
-    if request.verb == ANSWER_VERB && busy_detail(&outcome).is_some() {
+    if (request.verb == ANSWER_VERB || request.verb == crate::head_request_names::CLICK_VERB)
+        && busy_detail(&outcome).is_some()
+    {
         drop(_busy);
         return wait_busy(cfg, busy, request, outcome, route_request);
     }

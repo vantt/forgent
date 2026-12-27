@@ -4,6 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
+
+/// The verb the questions hook of a confined head forwards the owner's click with.
+pub const CLICK_VERB: &str = "questions click";
 /// The longest request id the socket accepts.
 pub const MAX_ID_LEN: usize = 64;
 /// The variable the host verb is run with to learn the head's own cwd, where the head's release tickets live (the
