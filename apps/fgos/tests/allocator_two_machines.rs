@@ -127,6 +127,7 @@ fn a_keeper_run_gives_back_a_gone_planners_claim_once_its_plan_left_its_hands() 
 #[test]
 fn a_row_pinned_elsewhere_refuses_the_claim_of_its_discussion_address() {
     let world = World::new("pin");
+    world.a.knows(&world.b, &world.b.id);
     data(&world.a.run(&[
         "backlog",
         "set",

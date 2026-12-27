@@ -70,6 +70,58 @@ pub fn standings(
     )
 }
 
+/// A machine a pin or a preference may name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub id: String,
+    /// The short name: the one its presence record holds, for this machine its own.
+    pub name: Option<String>,
+}
+
+/// The machines this one knows, itself included and retired ones left out, each with its short name. When origin
+/// does not answer, the others are still known by id, and `unread` says why their names are missing.
+#[derive(Debug, Clone, Default)]
+pub struct Known {
+    pub machines: Vec<Named>,
+    pub unread: Option<String>,
+}
+
+pub fn known(root: &std::path::Path, state: &std::path::Path) -> Known {
+    let me = fgos_identity::current::machine_info(state).ok();
+    let (mut machines, unread): (Vec<Named>, _) = match standings(root, state) {
+        Ok(lines) => (
+            lines
+                .into_iter()
+                .filter(|line| {
+                    !matches!(
+                        line.verdict,
+                        fgos_identity::presence::Verdict::Retired { .. }
+                    )
+                })
+                .map(|line| Named {
+                    id: line.machine,
+                    name: line.handle,
+                })
+                .collect(),
+            None,
+        ),
+        Err(refusal) => (
+            fgos_identity::presence::known_machines(state)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|id| Named { id, name: None })
+                .collect(),
+            Some(format!("{}: {}", refusal.reason, refusal.detail)),
+        ),
+    };
+    if let Some(me) = me {
+        for machine in machines.iter_mut().filter(|m| m.id == me.id) {
+            machine.name = Some(me.handle.clone());
+        }
+    }
+    Known { machines, unread }
+}
+
 /// [`standings`] for a caller that must not stall: it waits at most `lock_wait_ms` for the lock the refs are read
 /// under, then refuses as [`is_lock_busy`].
 pub fn standings_within(

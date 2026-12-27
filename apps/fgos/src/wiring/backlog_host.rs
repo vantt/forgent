@@ -287,6 +287,21 @@ pub fn install_after_claim(after: AfterClaim) {
     let _ = AFTER_CLAIM.set(after);
 }
 
+/// What says in words where a named machine leaves an address: whether there is something to say, over the view the
+/// door already folded, and then the words, read at the clone they are asked for.
+#[derive(Clone, Copy)]
+pub struct Placement {
+    pub concerns: fn(&Path, &fgos_work_item::model::view::View, &str) -> bool,
+    pub words: fn(&Path, &str) -> Option<String>,
+}
+
+static PLACEMENT: OnceLock<Placement> = OnceLock::new();
+
+/// Installs the composer of placement words (`allocator::words`), as [`install_after_claim`] does its listener.
+pub fn install_placement(placement: Placement) {
+    let _ = PLACEMENT.set(placement);
+}
+
 /// What `query ready|order` read besides the view: the waiting signals of questions and friction, and the flow facts
 /// the supervisor's pull reads, so every reader of the one order gives the same relative order.
 fn lens_inputs(root: &Path, view: &View) -> LensInputs {
@@ -1395,6 +1410,64 @@ fn standing_of(
     ))
 }
 
+/// The `--host` and `--prefer-host` of a call as machine ids: each names a machine by its id or its short name.
+fn resolve_hosts(
+    root: &Path,
+    state: &Path,
+    hosts: &fgos_work_item::HostFacts,
+) -> Result<fgos_work_item::HostFacts, Refusal> {
+    let named = |host: &Option<Option<String>>| matches!(host, Some(Some(_)));
+    if !named(&hosts.host) && !named(&hosts.prefer_host) {
+        return Ok(hosts.clone());
+    }
+    let main = main_root(root);
+    let known = super::presence::known(&main, state);
+    let one = |given: &Option<Option<String>>| -> Result<Option<Option<String>>, Refusal> {
+        let Some(Some(word)) = given else {
+            return Ok(given.clone());
+        };
+        if known.machines.iter().any(|m| m.id == *word) {
+            return Ok(given.clone());
+        }
+        let ids: Vec<&str> = known
+            .machines
+            .iter()
+            .filter(|m| m.name.as_deref() == Some(word))
+            .map(|m| m.id.as_str())
+            .collect();
+        match ids.as_slice() {
+            [id] => Ok(Some(Some((*id).to_owned()))),
+            [] => {
+                let listed: Vec<String> = known
+                    .machines
+                    .iter()
+                    .map(|m| match &m.name {
+                        Some(name) => format!("{name} ({})", m.id),
+                        None => m.id.clone(),
+                    })
+                    .collect();
+                let mut refusal = Refusal::new("host-unknown")
+                    .with("host", word.clone())
+                    .with("known", listed);
+                if let Some(why) = &known.unread {
+                    refusal = refusal.with("detail", why.clone());
+                }
+                Err(refusal)
+            }
+            _ => Err(Refusal::new("host-ambiguous")
+                .with("host", word.clone())
+                .with(
+                    "ids",
+                    ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>(),
+                )),
+        }
+    };
+    Ok(fgos_work_item::HostFacts {
+        host: one(&hosts.host)?,
+        prefer_host: one(&hosts.prefer_host)?,
+    })
+}
+
 fn serve_call(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
@@ -1430,6 +1503,13 @@ fn serve_call(
     let write = !matches!(call.sub.as_str(), "show" | "query");
     let checked = check_ready(root, call, caller)?;
     let claims = call.sub == "claim" || may_end_claim(root, caller, call, first);
+    // Resolved before the door opens, so an unknown machine writes nothing.
+    let hosts = resolve_hosts(root, state, &call.hosts).map_err(|refusal| AddRefusal {
+        code: refusal.code.clone(),
+        detail: refusal_text(&refusal),
+    })?;
+    // Set by a `show` of something a machine is named or listed for.
+    let placed = std::cell::Cell::new(false);
     let mut answer = with_door(
         root,
         payload_root,
@@ -1450,7 +1530,7 @@ fn serve_call(
                             &opts,
                         )?);
                     }
-                    if !call.hosts.is_empty() {
+                    if !hosts.is_empty() {
                         let part = WriteOpts {
                             base: if answer.is_none() {
                                 opts.base.clone()
@@ -1459,7 +1539,7 @@ fn serve_call(
                             },
                             key: opts.key.as_ref().map(|k| format!("{k}@host")),
                         };
-                        answer = Some(door.set_artifact_hosts(first, &call.hosts, &part)?);
+                        answer = Some(door.set_artifact_hosts(first, &hosts, &part)?);
                     }
                     answer.ok_or_else(|| Refusal::new("nothing-to-set").with("id", first))
                 }
@@ -1493,7 +1573,7 @@ fn serve_call(
                         not_before: call.not_before.clone(),
                         waiting_on: call.waiting_on.clone(),
                         value: call.value.clone(),
-                        hosts: call.hosts.clone(),
+                        hosts: hosts.clone(),
                     },
                     &opts,
                 ),
@@ -1553,6 +1633,11 @@ fn serve_call(
                     let view = door.view()?;
                     let mut out = door.show_over(&view, first)?;
                     note_unrendered(root, first, Some(&view), &mut out);
+                    placed.set(
+                        PLACEMENT
+                            .get()
+                            .is_some_and(|p| (p.concerns)(&main_root(root), &view, first)),
+                    );
                     Ok(out)
                 }
                 "query" if first == "suggest" => {
@@ -1609,6 +1694,16 @@ fn serve_call(
             .release
             .then(|| call.reason.as_deref().unwrap_or_default());
         after(root, state, first, released);
+    }
+    // Said after the write and outside its lock: the facts are read as they now stand.
+    let pinned = call.sub == "set" && !hosts.is_empty();
+    if pinned || placed.get() {
+        let words = PLACEMENT
+            .get()
+            .and_then(|p| (p.words)(&main_root(root), first));
+        if let (Some(words), Value::Object(map)) = (words, &mut answer) {
+            map.insert("placement".to_owned(), Value::from(words));
+        }
     }
     if let (Some(PlanCheck::NotShipped), Value::Object(map)) = (checked, &mut answer) {
         map.insert("planCheck".to_owned(), Value::from("not-shipped"));

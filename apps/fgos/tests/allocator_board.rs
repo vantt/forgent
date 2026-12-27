@@ -96,7 +96,14 @@ fn an_item_added_by_any_caller_is_on_the_board_and_gets_a_machine_with_no_caller
     }
 
     // What a run has to tell the owner is raised once: here, a pin on a machine nothing hears from.
-    data(&a.run(&[
+    // Pinned to this machine, the answer says the next phase and the room there, listed or not.
+    let here = data(&a.run(&["backlog", "set", &item, "--host", &a.id, "--json"]));
+    let words = here["placement"].as_str().unwrap();
+    for part in ["Its next phase is coding/", "has room: ", "--no-host"] {
+        assert!(words.contains(part), "{part}: {words}");
+    }
+    a.knows(&world.b, "fg-other-abc123");
+    let away = data(&a.run(&[
         "backlog",
         "set",
         &item,
@@ -104,6 +111,10 @@ fn an_item_added_by_any_caller_is_on_the_board_and_gets_a_machine_with_no_caller
         "fg-other-abc123",
         "--json",
     ]));
+    let words = away["placement"].as_str().unwrap();
+    assert!(words.contains("has not been heard from."), "{words}");
+    let shown = data(&a.run(&["backlog", "show", &item, "--json"]));
+    assert_eq!(shown["placement"].as_str(), Some(words));
     a.keep();
     a.keep();
     let queue = data(&a.run(&["supervisor", "queue", "--json"]));
@@ -141,6 +152,7 @@ fn with_700_items_one_answer_stays_small_and_its_pages_reach_every_item() {
             approved: true,
             blocked_by: Vec::new(),
             pin: None,
+            pin_on: None,
             hint: None,
             claims: Vec::new(),
         })

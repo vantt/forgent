@@ -117,6 +117,13 @@ impl Listing<'_> {
                 .get(*id)
                 .is_some_and(pull_order::is_open)
         };
+        // The pin in force of the address it is worked on at: that address's own, else the row's.
+        let pin = (self.pin_of)(&current).or_else(|| row.host.clone());
+        let own_pin = self
+            .work
+            .view
+            .artifact(&current)
+            .is_some_and(|artifact| artifact.host.is_some());
         Item {
             id: row.id.clone(),
             domain: if row.domain.is_empty() {
@@ -136,7 +143,8 @@ impl Listing<'_> {
                 .filter(open)
                 .cloned()
                 .collect(),
-            pin: row.host.clone().or_else(|| (self.pin_of)(&current)),
+            pin_on: own_pin.then(|| current.clone()),
+            pin,
             hint: row.prefer_host.clone().or_else(|| {
                 let artifact = self.work.view.artifact(&current)?;
                 artifact.prefer_host.clone()
@@ -213,7 +221,8 @@ mod tests {
     fn open_items_come_in_the_lens_order_with_their_commitment_waits_and_claims() {
         let mut work = Work::default();
         work.view.items = [
-            row("p-1", "2026-01-01T00:00:00Z", json!({})),
+            // The pin of the address it is worked on at holds over the row's.
+            row("p-1", "2026-01-01T00:00:00Z", json!({ "host": "m1" })),
             row(
                 "p-2",
                 "2026-01-02T00:00:00Z",

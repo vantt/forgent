@@ -3449,7 +3449,7 @@
               },
               "host": {
                 "type": "string",
-                "description": "Pin the row, plan or discussion to this machine id: only that machine claims it, and a plan made from a pinned row inherits the pin."
+                "description": "Pin the row, plan or discussion to this machine, named by its short name or its id: only that machine claims it, and a plan made from a pinned row inherits the pin."
               },
               "no-host": {
                 "type": "boolean",
@@ -3457,7 +3457,7 @@
               },
               "prefer-host": {
                 "type": "string",
-                "description": "Prefer this machine id: admission waits for it while it is fresh and not busy; never a refusal."
+                "description": "Prefer this machine, named by its short name or its id: admission waits for it while it is fresh and not busy; never a refusal."
               },
               "no-prefer-host": {
                 "type": "boolean",

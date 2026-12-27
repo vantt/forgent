@@ -261,6 +261,7 @@ mod tests {
             approved: true,
             blocked_by: Vec::new(),
             pin: None,
+            pin_on: None,
             hint: None,
             claims: Vec::new(),
         }

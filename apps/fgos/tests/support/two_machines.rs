@@ -205,6 +205,14 @@ impl Machine {
         }
     }
 
+    /// Pins `other`'s key under `id`, as this machine does the first time it verifies something a machine signed.
+    pub fn knows(&self, other: &Machine, id: &str) {
+        let key = fgos_identity::signing::own_public_key(&other.state).unwrap();
+        let print = fgos_identity::signing::fingerprint(&key).unwrap();
+        let pin = fgos_identity::pins::Pin::new(id, &key, &print, "2026-01-01T00:00:00Z");
+        fgos_identity::pins::record(&self.state, &pin).unwrap();
+    }
+
     /// The discovery worker: runs `before`, then reports a clear verdict.
     pub fn judge(&self, before: &str) {
         let claim = json!({ "status": "done", "summary": "Clear", "discovery": {

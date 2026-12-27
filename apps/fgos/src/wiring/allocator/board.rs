@@ -1,6 +1,7 @@
 //! The host's side of the board: one look at the facts an allocator run decides on, and its printed form. Nothing is
 //! written; the view itself is `allocator::board` of supervision.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -26,11 +27,15 @@ fn failed(port: &'static str, detail: impl ToString) -> PortError {
 
 /// One look at the project.
 pub struct Survey {
-    snapshot: Snapshot,
-    decisions: Decisions,
+    pub(super) snapshot: Snapshot,
+    pub(super) decisions: Decisions,
     facts: Facts,
     /// This project's id.
     project: String,
+    /// The items each plan and discussion address stands for.
+    pub(super) addresses: BTreeMap<String, Vec<String>>,
+    /// The rows that carry a preference of their own.
+    pub(super) preferring: BTreeSet<String>,
 }
 
 impl Survey {
@@ -110,7 +115,33 @@ pub fn survey(main: &Path, neighbours: bool) -> Result<Survey, PortError> {
                 })
         })
         .collect();
+    let mut addresses: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for plan in &record.plans {
+        addresses.insert(
+            format!("plan:{}", plan.dir),
+            pull_order::plan_items(plan, &record.work)
+                .into_iter()
+                .map(|item| item.id.clone())
+                .collect(),
+        );
+    }
+    for (dir, ids) in &record.work.discussions {
+        addresses.insert(format!("discussion:{dir}"), ids.clone());
+    }
+    for id in record.work.view.items.keys() {
+        addresses.insert(format!("discussion:{id}"), vec![id.clone()]);
+    }
+    let preferring = record
+        .work
+        .view
+        .items
+        .iter()
+        .filter(|(_, row)| row.prefer_host.is_some())
+        .map(|(id, _)| id.clone())
+        .collect();
     Ok(Survey {
+        addresses,
+        preferring,
         snapshot,
         decisions,
         facts: Facts { titles, plan_holds },

@@ -216,11 +216,12 @@ fn claimed<'a>(item: &'a Item, phase: &PhaseKey) -> Option<&'a str> {
 
 fn silent_pin(item: &Item, machine: Option<&Machine>, pin: &str) -> Notice {
     let name = machine.and_then(|m| m.name.as_deref()).unwrap_or(pin);
+    let pinned = item.pin_on.as_deref().unwrap_or(&item.id);
     Notice {
         key: format!("pinned-silent:{}:{pin}", item.id),
         item: Some(item.id.clone()),
         text: format!(
-            "{id} waits for {name}, which is silent. To let another machine take it: fgos backlog set {id} --no-host",
+            "{id} waits for {name}, which is silent. To let another machine take it: fgos backlog set {pinned} --no-host",
             id = item.id
         ),
     }
@@ -272,24 +273,12 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
     // Sort the phase rows into what is being started, and what is still open to a decision.
     let mut listed = Listed::default();
     let mut unstarted: Vec<Candidate<'_>> = Vec::new();
-    let mut silent: BTreeSet<&str> = BTreeSet::new();
     let mut with_person = 0;
     for phase in &s.phases {
         let Some(&(position, item)) = items.get(phase.key.item.as_str()) else {
             continue;
         };
         let during = u32::from(phase.person == Some(WithPerson::During));
-        if let Some(pin) = item.pin.as_deref() {
-            let wanted = phase.rounds_left
-                && item.triaged
-                && item.approved
-                && item.blocked_by.is_empty()
-                && holds::on_item(&s.ledger.holds, now, item, phase).is_none();
-            if run.heard(pin).is_none() && wanted && silent.insert(&item.id) {
-                out.notices
-                    .push(silent_pin(item, run.machines.get(pin).copied(), pin));
-            }
-        }
         if started.contains(&phase.key) {
             with_person += during;
             continue;
@@ -307,6 +296,30 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
             phase,
             position,
         });
+    }
+    // An item waits for its silent machine while something of it could start, or is claimed or running there.
+    for item in &s.items {
+        let Some(pin) = item.pin.as_deref().filter(|pin| run.heard(pin).is_none()) else {
+            continue;
+        };
+        let waits = item.claims.iter().any(|claim| claim.machine == pin)
+            || s.ledger.entries.iter().any(|e| {
+                e.phase.item == item.id
+                    && e.machine == pin
+                    && matches!(e.status, Status::Running | Status::Paused)
+            })
+            || s.phases.iter().any(|phase| {
+                phase.key.item == item.id
+                    && phase.rounds_left
+                    && item.triaged
+                    && item.approved
+                    && item.blocked_by.is_empty()
+                    && holds::on_item(&s.ledger.holds, now, item, phase).is_none()
+            });
+        if waits {
+            out.notices
+                .push(silent_pin(item, run.machines.get(pin).copied(), pin));
+        }
     }
     unstarted.sort_by_key(|c| value_key(c));
 

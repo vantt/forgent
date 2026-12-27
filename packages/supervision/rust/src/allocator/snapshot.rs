@@ -57,6 +57,9 @@ pub struct Item {
     /// The machine it must run on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<String>,
+    /// The address that holds the pin, when it is not the item's own row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_on: Option<String>,
     /// The machine it would rather run on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
