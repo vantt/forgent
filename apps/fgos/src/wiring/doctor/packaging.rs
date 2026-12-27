@@ -559,16 +559,11 @@ fn test_runner_said(words: &[&str], env: &[(String, String)]) -> RowOutcome {
     let home = var(env, "CARGO_HOME")
         .map(PathBuf::from)
         .or_else(|| var(env, "HOME").map(|home| PathBuf::from(home).join(".cargo")));
-    let dirs =
-        std::env::join_paths(std::env::split_paths(&path).chain(home.map(|home| home.join("bin"))))
-            .unwrap_or_default();
-    match fgos_process::spawn::resolve_program_in(
-        &tool,
-        &dirs.to_string_lossy(),
-        &pathext_of(env),
-        cfg!(windows),
-        true,
-    ) {
+    let look = |dirs: &str| {
+        fgos_process::spawn::resolve_program_in(&tool, dirs, &pathext_of(env), cfg!(windows), true)
+    };
+    // PATH first, then cargo's own bin directory, which a service environment often leaves out of PATH.
+    match look(&path).or_else(|| look(&home?.join("bin").to_string_lossy())) {
         Some(found) => judged(true, format!("{tool} at {}", found.display())),
         None => judged(
             true,

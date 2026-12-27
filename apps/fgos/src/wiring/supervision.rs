@@ -10530,6 +10530,13 @@ mod tests {
             .status()
             .unwrap()
             .success());
+        // The wake reads the store, which needs a machine identity a fresh CI runner does not have.
+        assert!(std::process::Command::new("git")
+            .args(["config", "fgos.machineid", "owner-abcdef"])
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success());
         let host = root.join("host.sh");
         fgos_process::test_support::install_script(&host, b"#!/bin/sh\necho \"$*\" >> calls\n");
         let tickets = root.join(".fgos/runtime/head-tickets/lead-busy");

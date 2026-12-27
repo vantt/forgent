@@ -100,6 +100,10 @@ it cites, writes pending widens into `plan.md` and lands them, and a closed row 
 
 ## Parking
 
+**Told to stop** (by the owner in your pane, the secretary or the supervisor): before you end the turn, park every phase
+not `done`, naming who ordered it, and say what lets the work resume (`--lifts`). An order that lives only in the
+talk is lost at the next rotation or restart, and the successor goes on working.
+
 When parking a phase on another party (an owner answer, another plan or an outside run), run
 `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "parked <phase> on <party>: <what>"`
 in the same turn. Do not end the turn idle without that event. When no phase of the plan can run until the party answers,

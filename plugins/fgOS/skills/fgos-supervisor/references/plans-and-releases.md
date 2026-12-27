@@ -23,7 +23,9 @@ holder in this project). Handle `leadLive: false`, or an event `head-gone` or `p
 (`fgos backlog show plan:<dir>` and the plan directory), then restart the lead (`fgos session start lead --name <headName>`; the lead resumes from the phase
 record and `fgos ticket list`), park the phases with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>"
 --lifts "<q-id | plan dir | row id>"`, or ask the owner. Only the supervisor
-stops a lead (`fgos session stop lead --name <headName> --reason "<why>"`); a lead never does.
+stops a lead (`fgos session stop lead --name <headName> --reason "<why>"`); a lead never does. A stop that was ordered
+(by the owner or the secretary) is recorded first: park every phase not `done` with the order as its reason, or the next
+restart or release goes on with the work.
 
 Event `lead-ended` (the host read the lead's attempt as retired or ended): read the phase statuses (`fgos backlog show
 plan:<dir>`) and the lead's

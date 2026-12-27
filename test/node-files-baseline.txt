@@ -53,6 +53,7 @@ scripts/lib/test-shards.mjs
 scripts/lib/yaml.mjs # reason: the repo-tooling YAML door of D-R10 (HARDEN 5o), moved from src/config/yaml.mjs
 scripts/list-doc-anchors.mjs
 scripts/merge-test-shards.mjs
+scripts/nightly-full-suite.mjs # reason: a scheduler job over fgos verbs, like the other recurring scripts
 scripts/ort-static.mjs
 scripts/package-release-assets.mjs
 scripts/prepare-release.mjs

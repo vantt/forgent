@@ -16,20 +16,20 @@ test('the daily full run certifies each trunk tip once and raises a red to the s
   let suite = 1;
   const run = (program, args) => {
     calls.push([program, ...args].join(' '));
-    if (program === 'git') return { status: 0, stdout: tip, stderr: '' };
     return { status: args[0] === 'coding' ? suite : 0, stdout: '', stderr: '' };
   };
   const once = () => {
     calls.length = 0;
-    return nightlyFullSuite(root, { run, log: () => {}, inherited: {} });
+    return nightlyFullSuite(root, { run, tipOf: () => tip, log: () => {}, inherited: {} });
   };
 
   assert.equal(once(), 1);
+  assert.ok(calls.some((c) => c.startsWith('fgos worktree create') && c.endsWith(`--detach --base ${tip}`)));
   assert.ok(calls.includes('fgos coding test run --base HEAD'));
   assert.ok(calls.some((c) => c.startsWith('fgos supervisor raise --kind coordination-help --ref release')));
 
   assert.equal(once(), 0);
-  assert.deepEqual(calls, ['git rev-parse main']);
+  assert.deepEqual(calls, []);
 
   tip = 'b'.repeat(40);
   suite = 0;
