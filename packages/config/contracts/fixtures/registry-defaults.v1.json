@@ -90,16 +90,6 @@
    "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
   },
   {
-   "path": "store.seal.coalesceSec",
-   "registry": {
-    "absent": true
-   },
-   "standard": {
-    "value": 30
-   },
-   "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
-  },
-  {
    "path": "store.sync.intervalSec",
    "registry": {
     "absent": true
@@ -110,32 +100,12 @@
    "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
   },
   {
-   "path": "store.compare.intervalSec",
-   "registry": {
-    "absent": true
-   },
-   "standard": {
-    "value": 60
-   },
-   "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
-  },
-  {
    "path": "store.ledgers",
    "registry": {
     "absent": true
    },
    "standard": {
     "value": {}
-   },
-   "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
-  },
-  {
-   "path": "store.retention.days",
-   "registry": {
-    "absent": true
-   },
-   "standard": {
-    "value": 30
    },
    "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
   },

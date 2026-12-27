@@ -391,3 +391,29 @@ fn pruning_keeps_what_a_consumer_has_not_taken_and_a_new_rule_version_needs_its_
     machine.storage.damage(&kept, "keys");
     assert_eq!(rows(&mut kept_store(&machine, 2, Some(1))), (2, false));
 }
+
+#[test]
+fn a_ledger_kept_on_git_takes_no_floor_and_goes_on_to_git() {
+    let kept = LedgerId::parse("project:kept").unwrap();
+    let pruned = Machine::new(2);
+    let mut other = kept_store(&pruned, 1, None);
+    for text in ["one", "two"] {
+        other.ledger(&kept).unwrap().append(&[note(text)]).unwrap();
+    }
+    assert_eq!(other.prune(&kept, "2027-01-01T00:00:00.000Z").unwrap(), 2);
+    let floor = pruned.ports().local.floor(&kept).unwrap().unwrap();
+
+    let machine = Machine::new(1);
+    let mut store = machine.open("writer");
+    store
+        .ledger(&kept)
+        .unwrap()
+        .append(&[note("mine")])
+        .unwrap();
+    let due = store.due_for_durable(&Default::default()).unwrap();
+
+    let accepted = store.receive_floor(&floor).unwrap();
+    assert_eq!(accepted.refused.len(), 1, "{:?}", accepted.refused);
+    assert_eq!(store.due_for_durable(&Default::default()).unwrap(), due);
+    assert!(store.pruned_off_durable().unwrap().is_empty());
+}

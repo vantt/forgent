@@ -15,11 +15,8 @@ pub struct StoreConfig {
     /// The git remote the store publishes to and fetches from.
     pub remote: String,
     pub seal_interval_sec: u64,
-    pub seal_coalesce_sec: u64,
     /// Seconds between syncs with the remote; 0 turns the timer off.
     pub sync_interval_sec: u64,
-    /// Seconds between comparisons with the linked machines.
-    pub compare_interval_sec: u64,
     /// Whether the pace of pushes follows the copies other machines hold.
     pub pace_by_copies: bool,
     /// The sync interval while no other machine holds a copy.
@@ -28,7 +25,6 @@ pub struct StoreConfig {
     pub link_down_interval_sec: u64,
     /// How long a link is down before that interval applies.
     pub link_down_after_sec: u64,
-    pub retention_days: u64,
     /// The project's own durable place and retention, by ledger id.
     pub ledgers: BTreeMap<String, LedgerOverride>,
 }
@@ -153,7 +149,7 @@ fn numbers<const N: usize>(
 
 impl StoreConfig {
     /// The section value `section` (`None` when the key is absent) over the bundled standard: a key left unset
-    /// takes the standard's value. Keys are checked in the order seal, compare, sync, retention, ledgers, remote.
+    /// takes the standard's value. Keys are checked in the order seal, sync, ledgers, remote.
     pub fn from_section(section: Option<&Value>, ctx: &Context) -> Result<Self, Invalid> {
         let standard = ctx.standard.value().get("store").unwrap_or(&Value::Null);
         let empty = Value::Object(Default::default());
@@ -162,13 +158,7 @@ impl StoreConfig {
             Some(value) if value.is_object() => value,
             Some(_) => return Err(invalid("store")),
         };
-        let [seal_interval_sec, seal_coalesce_sec] = numbers(
-            input,
-            standard,
-            "seal",
-            [("intervalSec", 1), ("coalesceSec", 1)],
-        )?;
-        let [compare_interval_sec] = numbers(input, standard, "compare", [("intervalSec", 1)])?;
+        let [seal_interval_sec] = numbers(input, standard, "seal", [("intervalSec", 1)])?;
         let [sync_interval_sec] = numbers(input, standard, "sync", [("intervalSec", 0)])?;
         let [alone_interval_sec, link_down_interval_sec, link_down_after_sec] = numbers(
             input,
@@ -186,7 +176,6 @@ impl StoreConfig {
             .unwrap_or(&standard["sync"]["paceByCopies"])
             .as_bool()
             .ok_or_else(|| invalid("sync.paceByCopies"))?;
-        let [retention_days] = numbers(input, standard, "retention", [("days", 1)])?;
         let ledgers = ledgers(input.get("ledgers"))?;
         let remote = match input.get("remote").unwrap_or(&standard["remote"]) {
             Value::String(remote) if !remote.is_empty() => remote.clone(),
@@ -195,14 +184,11 @@ impl StoreConfig {
         let config = Self {
             remote,
             seal_interval_sec,
-            seal_coalesce_sec,
             sync_interval_sec,
-            compare_interval_sec,
             pace_by_copies,
             alone_interval_sec,
             link_down_interval_sec,
             link_down_after_sec,
-            retention_days,
             ledgers,
         };
         Ok(config)

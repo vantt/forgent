@@ -701,20 +701,20 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_malformed_seal_coalescing_window_fails_every_row() {
-        let f = Fixture::new("coalesce");
+    fn a_malformed_seal_interval_fails_every_row() {
+        let f = Fixture::new("seal-interval");
         let config = f.repo.join(".fgos/config.yaml");
         for bad in ["0", "-5", "2.5", "'30'", "null"] {
             std::fs::write(
                 &config,
-                format!("store:\n  seal:\n    coalesceSec: {bad}\n"),
+                format!("store:\n  seal:\n    intervalSec: {bad}\n"),
             )
             .unwrap();
             let row = row_of(&f, "store-open-root");
-            assert!(!row.passed, "coalesceSec {bad}");
-            assert!(text(&row).contains("coalesceSec"), "{}", text(&row));
+            assert!(!row.passed, "intervalSec {bad}");
+            assert!(text(&row).contains("intervalSec"), "{}", text(&row));
         }
-        std::fs::write(&config, "store:\n  seal:\n    coalesceSec: 5\n").unwrap();
+        std::fs::write(&config, "store:\n  seal:\n    intervalSec: 5\n").unwrap();
         assert!(row_of(&f, "store-open-root").passed);
     }
 

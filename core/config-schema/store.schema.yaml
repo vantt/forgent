@@ -16,18 +16,6 @@ properties:
         description: Seconds between seals of the open event segment.
         type: integer
         minimum: 1
-      coalesceSec:
-        description: Seconds a lifecycle seal waits for more events of the same unit of work before it seals them as one.
-        type: integer
-        minimum: 1
-  compare:
-    description: How the store compares what it holds with the owner's other linked machines.
-    type: object
-    properties:
-      intervalSec:
-        description: Seconds between comparisons of the numbers held.
-        type: integer
-        minimum: 1
   sync:
     description: The sync timer of the store.
     type: object
@@ -49,14 +37,6 @@ properties:
         minimum: 1
       linkDownAfterSec:
         description: Seconds a link has to be down before linkDownIntervalSec applies.
-        type: integer
-        minimum: 1
-  retention:
-    description: Retention of the store.
-    type: object
-    properties:
-      days:
-        description: Days a ledger that is pruned keeps its events when nothing else says how long.
         type: integer
         minimum: 1
   splitLedgers:

@@ -1146,7 +1146,16 @@ impl Store {
     ) -> Result<Accepted, Error> {
         let _guard = self.ports.lock.acquire()?;
         for (ledger, message) in messages {
-            if !ledger.is_project() || self.policy(&ledger)?.sync != Reach::Peers {
+            let policy = self.policy(&ledger)?;
+            if !ledger.is_project() || policy.sync != Reach::Peers {
+                continue;
+            }
+            // A ledger with a durable place is never pruned here, and under a floor its events could not be kept
+            // there any more: the floor of a clone that left that place is not taken.
+            if matches!(message, Message::Floor { .. }) && policy.durable == Durable::Git {
+                accepted.refused.push(format!(
+                    "{ledger}: another clone's floor is not taken, because this clone keeps the ledger on git"
+                ));
                 continue;
             }
             let mut again = true;

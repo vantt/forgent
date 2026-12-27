@@ -117,8 +117,13 @@ pub(crate) fn find(
             incomplete: state.incomplete,
         });
     }
-    let reading = ledger.read(&Positions::new())?;
+    // Below a floor there are no events to fold again, only the kept rows: the events above are folded onto them,
+    // which changes nothing for what they hold already, every fold here being a merging one.
     let mut rows = Memory::default();
+    for row in ledger.state(fold)?.rows {
+        rows.put(row);
+    }
+    let reading = ledger.read(&Positions::new())?;
     for event in &reading.events {
         apply(&mut rows, event)?;
     }
@@ -645,3 +650,56 @@ pub fn for_supervisor(events: Vec<RaisedEvent>) -> Vec<RaisedEvent> {
 
 /// The row kind that says a live supervisor's queue is not shrinking.
 pub const STUCK_KIND: &str = "supervisor-stuck";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fgos_store_core::{
+        ledger::LedgerId,
+        ports::ledger::{Ack, Reading, State},
+    };
+
+    /// A ledger whose older events are below a floor: they are in the kept rows and in no read.
+    struct Floored(LedgerId, Vec<Envelope>);
+
+    impl Ledger for Floored {
+        fn id(&self) -> &LedgerId {
+            &self.0
+        }
+        fn append(&mut self, _: &[EventInput]) -> Result<Ack, Error> {
+            unreachable!()
+        }
+        fn append_after(
+            &mut self,
+            _: &Positions,
+            _: &mut dyn FnMut(&[Envelope]) -> Result<Decision, Error>,
+        ) -> Result<Written, Error> {
+            unreachable!()
+        }
+        fn read(&self, _: &Positions) -> Result<Reading, Error> {
+            Ok(Reading {
+                events: self.1.clone(),
+                ..Reading::default()
+            })
+        }
+        fn get(&mut self, _: &str, _: &str) -> Result<Option<Row>, Error> {
+            unreachable!()
+        }
+        fn select(&mut self, _: &str, _: &Query) -> Result<State, Error> {
+            Ok(State {
+                rows: vec![open_row("below-the-floor".into(), Value::Bool(true), true)],
+                covers: Positions::new(),
+                behind: true,
+                incomplete: false,
+            })
+        }
+    }
+
+    #[test]
+    fn a_fold_that_is_behind_keeps_what_a_floor_holds() {
+        let mut ledger = Floored(LedgerId::parse("project:supervision").unwrap(), Vec::new());
+        let found = find(&mut ledger, "queue", queue, &Query::default()).unwrap();
+        assert_eq!(found.rows.len(), 1);
+        assert_eq!(found.rows[0].key, "below-the-floor");
+    }
+}

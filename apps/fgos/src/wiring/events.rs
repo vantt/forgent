@@ -604,7 +604,7 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
         Verb::Seal { stream, history } => {
             let stream = stream
                 .as_deref()
-                .filter(|name| is_stream_name(name))
+                .filter(|name| is_ledger_name(name))
                 .ok_or_else(|| validation("events seal requires --stream <name>"))?;
             ensure_platform()?;
             let open = match open(&request.root, request.detached, None, env)? {
@@ -653,11 +653,9 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
     }
 }
 
-/// A stream name a seal accepts: lowercase letters, digits and dashes, starting with a letter.
-fn is_stream_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars.next().is_some_and(|first| first.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+/// A stream a seal accepts: the id of a ledger the store keeps, `project` or `project:<name>`.
+fn is_ledger_name(name: &str) -> bool {
+    LedgerId::parse(name).is_ok_and(|ledger| ledger.is_project())
 }
 
 /// The provider of the six operations.
@@ -744,12 +742,12 @@ mod tests {
     }
 
     #[test]
-    fn the_stream_name_is_the_one_the_seal_verb_accepts() {
-        for ok in ["project", "work-1", "a"] {
-            assert!(is_stream_name(ok), "{ok}");
+    fn a_seal_accepts_the_id_of_a_ledger_the_store_keeps() {
+        for ok in ["project", "project:questions", "project:work-item"] {
+            assert!(is_ledger_name(ok), "{ok}");
         }
-        for bad in ["", "Bad_1", "1x", "-x", "a b", "a:b"] {
-            assert!(!is_stream_name(bad), "{bad}");
+        for bad in ["", "Bad_1", "a b", "a:b", "project:", "local", "branch:x"] {
+            assert!(!is_ledger_name(bad), "{bad}");
         }
     }
 
