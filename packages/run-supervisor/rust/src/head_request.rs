@@ -5499,7 +5499,9 @@ fn worktree_ticket(
                     settle_panicked_release_ticket(&mut ticket, &*log.log, &id, &kind, panicked);
                 }
             }
-            store_final_ticket(&file, &ticket, &*log.log);
+            if store_final_ticket(&file, &ticket, &*log.log) {
+                wake_ticket_owner(&log, &file, &mut ticket);
+            }
         });
     if let Err(e) = spawned {
         return Outcome::Refused {
@@ -5508,6 +5510,31 @@ fn worktree_ticket(
         };
     }
     Outcome::Done(json!({"ticket": request.id, "state": "running"}))
+}
+
+/// Mails the head whose ticket just settled, so a head that ended its turn to wait is woken, as the runner of a run or
+/// land ticket does. The send is not the head's own session, which the mailbox refuses. A send that fails is recorded
+/// in the ticket as `wake` and changes nothing else.
+fn wake_ticket_owner(cfg: &Config, file: &Path, ticket: &mut Value) {
+    let line = crate::head_ticket::wake_line(ticket);
+    let mut wake = Command::new(&cfg.host_bin);
+    wake.args(["mailbox", "send", "--wake", "--to", &cfg.role, "--", &line])
+        .env_clear()
+        .envs(cfg.env.iter())
+        .current_dir(shared_project_root(cfg.project_root.clone()));
+    scrub_agent_env(&mut wake);
+    scrub_session_ids(&mut wake, false);
+    let refused = match run_bounded_command(wake, None, cfg.verb_timeout, |_| ()) {
+        Ok(BoundedOutcome::Exited(out)) if out.status.success() => return,
+        Ok(BoundedOutcome::Exited(out)) => format!(
+            "refused:{}",
+            out.status.code().map_or("signal".into(), |c| c.to_string())
+        ),
+        Ok(BoundedOutcome::TimedOut { .. }) => "refused:timeout".into(),
+        Err(e) => format!("refused:{}", e.kind()),
+    };
+    ticket["wake"] = json!(refused);
+    store_final_ticket(file, ticket, &*cfg.log);
 }
 
 /// The most of a step's log that is read back for its refusal: the refusal is the last thing the step prints.

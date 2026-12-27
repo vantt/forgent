@@ -58,6 +58,7 @@ fn loader() -> Vec<(String, Result<PackRows, String>)> {
 const HOST: &str = r#"#!/bin/sh
 case "$1" in
 config) echo '{"data":{"value":{}}}';;
+mailbox) echo "$*" >> "$OUT/wake";;
 internal) cat >/dev/null
   [ "$2" = head-questions ] && echo asked >> "$OUT/questions"
   echo '{"v":1,"protocol":1,"result":"done","data":{"id":"q-x"}}';;
@@ -294,6 +295,11 @@ fn a_lead_gets_a_ticket_at_once_and_the_verbs_own_answer_settles_it() {
         });
     assert_eq!(shown["result"], done["result"]);
     assert_eq!(served.said("argv"), "demo verify --base main --json");
+    // The settled ticket mails its head, so a lead that ended its turn to wait is woken.
+    until("the head was not woken", || {
+        served.said("wake")
+            == "mailbox send --wake --to head:lead-x -- ticket ok1 (demo verify) done; read it with fgos request result ok1"
+    });
     assert_eq!(Path::new(&served.said("cwd")), served.worktree);
     assert_eq!(
         Path::new(&served.said("target")),
