@@ -47,7 +47,8 @@ test-only export of the SQL adapter); their own tests, clippy and fmt were.
 6. **N1:** its only proof is the model package, which hangs rather than fails when the fix is removed.
 7. Figures of criteria 1, 15 and 16 come from a loaded host.
 
-`[core]` items 1 is the owner's to accept or to have built; the plan marks criterion 11 `core`.
+The owner accepted item 1 on 2026-12-27: criterion 11 closes without N5. Backlog row `p-afz72h3hic` carries it; it is
+built after the Store is released, and no project turns retention on before that row is done.
 
 ## What changed beyond the plan's text
 
