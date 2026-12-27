@@ -581,6 +581,7 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
         return out;
     }
     let (step, seat_epoch) = (s.next_step, s.seat.epoch);
+    let directing = guard.item_ref();
     for (entry, action, rule) in directed {
         out.bodies.push(Body::Directed(Directed {
             step,
@@ -590,7 +591,7 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
             machine: None,
             decision: Decision {
                 rule: rule.to_owned(),
-                policy: None,
+                policy: Some(directing.clone()),
                 snapshot: Some(out.snapshot.clone()),
             },
         }));

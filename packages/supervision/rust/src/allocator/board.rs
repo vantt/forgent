@@ -6,9 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 
 use super::holds;
+use super::policy::Policies;
 use super::snapshot::{Item, Machine, PersonLoad, Phase, Project, RoomKind, Snapshot, WithPerson};
-use super::{Decisions, Reason};
-use crate::ledger::{Condition, Entry, FailReason, Hold, Status, Waiting};
+use super::{decide, Decisions, Reason};
+use crate::ledger::{Body, Condition, Entry, FailReason, Hold, PhaseKey, Status, Waiting};
 
 /// The size one answer stays under, in bytes of the pretty JSON a verb prints; the rest is room for its envelope.
 pub const ANSWER_BYTES: usize = 56_000;
@@ -26,6 +27,50 @@ pub struct Facts {
     pub titles: BTreeMap<String, String>,
     /// By item.
     pub plan_holds: BTreeMap<String, PlanHold>,
+    /// What [`would_place`] answers.
+    pub would: BTreeMap<PhaseKey, Would>,
+    /// What the last run or this look says of a policy that did not decide.
+    pub fell_back: Vec<String>,
+}
+
+/// A placement this machine would write if it held the seat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Would {
+    pub machine: String,
+    pub rule: String,
+}
+
+/// The placements [`decide`] would make on `snapshot` if the machine that took it held the seat: what a clone that
+/// does not hold it can be read for without a write. Empty when it holds the seat, where the ledger says it.
+pub fn would_place(
+    snapshot: &Snapshot,
+    project: &str,
+    policies: &Policies,
+) -> BTreeMap<PhaseKey, Would> {
+    if snapshot.seat.holder.as_deref() == Some(snapshot.machine.as_str()) {
+        return BTreeMap::new();
+    }
+    let mut seated = snapshot.clone();
+    seated.seat.holder = Some(snapshot.machine.clone());
+    let bodies = decide(&seated, project, policies).bodies;
+    bodies
+        .into_iter()
+        .filter_map(|body| {
+            let (phase, machine, rule) = match body {
+                Body::Assigned(a) => (a.phase, a.machine, a.decision.rule),
+                Body::Directed(d) => {
+                    let entry = snapshot
+                        .ledger
+                        .entries
+                        .iter()
+                        .find(|e| e.entry == d.entry)?;
+                    (entry.phase.clone(), d.machine?, d.decision.rule)
+                }
+                _ => return None,
+            };
+            Some((phase, Would { machine, rule }))
+        })
+        .collect()
 }
 
 /// What one answer is asked to hold.
@@ -88,6 +133,9 @@ pub struct Row {
     pub fail_reason: Option<FailReason>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<u64>,
+    /// Where it would go, on a machine that does not hold the seat.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub would: Option<Would>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -147,6 +195,9 @@ pub struct Board {
     pub machines: Vec<MachineLine>,
     pub projects: Vec<ProjectLine>,
     pub holds: Vec<Hold>,
+    /// Policies that did not decide: their default did.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fell_back: Vec<String>,
     pub left_out: usize,
     /// The command that answers the rows left out.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -228,6 +279,7 @@ impl Builder<'_> {
             held_by: None,
             fail_reason: None,
             since: None,
+            would: None,
         }
     }
 
@@ -268,6 +320,7 @@ impl Builder<'_> {
         row.rule = entry.decision.as_ref().map(|d| d.rule.clone());
         row.fail_reason = entry.reason;
         row.since = Some(entry.at);
+        row.would = self.facts.would.get(&entry.phase).cloned();
         if let Some(waiting) = entry.waiting {
             row.waiting = Some(waiting);
         }
@@ -295,6 +348,15 @@ impl Builder<'_> {
     /// The row of an item nothing of which is listed, running or paused.
     fn of_item(&self, order: u32, item: &Item) -> Row {
         let mut row = self.blank(order, &item.id, Some(item), RowStatus::Open);
+        let would = self.facts.would.iter().find(|(k, _)| k.item == item.id);
+        if let Some((key, would)) = would {
+            if !self.facts.plan_holds.contains_key(&item.id) {
+                row.workflow = Some(key.workflow.clone());
+                row.artifact = Some(key.artifact.clone());
+                row.would = Some(would.clone());
+                return row;
+            }
+        }
         let held = self.decisions.held.iter().find(|h| h.item == item.id);
         let phase = held.and_then(|h| h.phase.as_ref()).or_else(|| {
             let rows = self.snapshot.phases.iter();
@@ -494,6 +556,7 @@ pub fn board(
             })
             .collect(),
         holds: snapshot.ledger.holds.clone(),
+        fell_back: facts.fell_back.clone(),
         left_out: 0,
         more: None,
     };

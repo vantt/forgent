@@ -137,6 +137,23 @@
           "since": {
             "type": "integer",
             "minimum": 0
+          },
+          "would": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "machine",
+              "rule"
+            ],
+            "properties": {
+              "machine": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rule": {
+                "type": "string"
+              }
+            }
           }
         }
       }
@@ -239,6 +256,13 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/hold"
+      }
+    },
+    "fellBack": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "leftOut": {
