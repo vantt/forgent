@@ -137,26 +137,20 @@ pub(super) fn unrecorded_claims(
     root: &Path,
     recorded: &BTreeSet<String>,
 ) -> Result<Vec<portfolio::HeldClaim>, String> {
-    use fgos_work_item::ClaimRef;
     let refs = origin_refs(&main_of(root), &machine_id()?)?;
-    let mut claims = Vec::new();
-    for address in refs.claimed_on_origin().map_err(|r| refusal_text(&r))? {
-        if recorded.iter().any(|known| same_artifact(known, &address)) {
-            continue;
-        }
-        // A ref that cannot be judged (a forged or foreign one) is no claim to act on.
-        let Ok(Some(held)) = refs.read_holder(&address) else {
-            continue;
-        };
-        claims.push(portfolio::HeldClaim {
+    let found = refs
+        .claims_on_origin(|address| !recorded.iter().any(|known| same_artifact(known, address)))
+        .map_err(|r| refusal_text(&r))?;
+    Ok(found
+        .into_iter()
+        .map(|(address, held)| portfolio::HeldClaim {
             address,
             holder: held.holder,
             host: held.host,
             pin: None,
             prefer: None,
-        });
-    }
-    Ok(claims)
+        })
+        .collect())
 }
 
 /// Gives back every claim this machine holds of work that is over: a shaper's once its discussion is settled or
