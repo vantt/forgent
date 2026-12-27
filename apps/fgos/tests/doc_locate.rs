@@ -55,8 +55,12 @@ struct Scene {
 
 impl Scene {
     fn new() -> Self {
-        let root = fgos_process::test_support::temp_dir()
-            .join(format!("fgos-doc-locate-{}", std::process::id()));
+        static SCENES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let root = fgos_process::test_support::temp_dir().join(format!(
+            "fgos-doc-locate-{}-{}",
+            std::process::id(),
+            SCENES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("home")).unwrap();
         fs::create_dir_all(root.join("state")).unwrap();
@@ -278,4 +282,91 @@ fn locate_answers_partial_starts_the_worker_finds_text_candidates_and_logs_every
     );
     let unnamed = scene.run(&["search-space", "stop"]);
     assert_eq!(unnamed.status.code(), Some(4), "{unnamed:?}");
+}
+
+#[test]
+fn a_linked_worktree_reads_the_main_index_without_writing_drops_a_vanished_file_and_every_call_is_counted(
+) {
+    let scene = Scene::new();
+    // Main builds its index; a worker is started by the first call and answers text once it has the documents.
+    scene.data(&["doc", "locate", "--draft", DRAFT, "--json"]);
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while !scene.data(&["doc", "locate", "--draft", DRAFT, "--json"])["parts"][0]["candidates"]
+        .as_array()
+        .is_some_and(|c| !c.is_empty())
+    {
+        assert!(
+            Instant::now() < deadline,
+            "main's index gave no candidates in 120 s"
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let worktree = scene.root.join("linked");
+    git(
+        &scene.project(),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "side",
+            worktree.to_str().unwrap(),
+        ],
+    );
+    let from_worktree = |args: &[&str]| {
+        let out = Command::new(fgos_bin())
+            .current_dir(&worktree)
+            .env_clear()
+            .env("HOME", scene.root.join("home"))
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("FGOS_STATE_ROOT", scene.root.join("state"))
+            .env("FGOS_SESSION_ID", SESSION)
+            // A worktree has no `.fgos/` of its own, so it names the project by `--dir`.
+            .args(&args[..2])
+            .args(["--dir", scene.project().to_str().unwrap()])
+            .args(&args[2..])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()["data"].clone()
+    };
+
+    let answer = from_worktree(&["doc", "locate", "--draft", DRAFT, "--json"]);
+    assert_eq!(
+        answer["parts"][0]["candidates"][0]["path"], "docs/platform/git/decisions/land-door.md",
+        "the worktree is answered from main's index: {answer}"
+    );
+    assert!(answer["indexUpdatedAt"].is_string(), "{answer}");
+    assert!(answer["staleDocuments"].is_number(), "{answer}");
+    assert!(
+        !worktree.join(".fgos/runtime/search-spaces").exists(),
+        "the worktree holds no index of its own"
+    );
+
+    // A document this branch removed is not a candidate, although main's index still holds it.
+    fs::remove_file(worktree.join("docs/platform/git/decisions/land-door.md")).unwrap();
+    let removed = from_worktree(&["doc", "locate", "--draft", DRAFT, "--json"]);
+    assert!(
+        removed["parts"][0]["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["path"] != "docs/platform/git/decisions/land-door.md"),
+        "{removed}"
+    );
+
+    // Every call counts, a refused one too, and all of them reach main's store.
+    let refused = scene.run(&["doc", "locate", "--json"]);
+    assert_eq!(refused.status.code(), Some(4), "{refused:?}");
+    let records = scene.data(&["metrics", "query", "--kind", "fgos.doc.locate", "--json"]);
+    let counted: u64 = records["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["count"].as_u64())
+        .sum();
+    assert!(
+        counted >= 5,
+        "main's calls, the worktree's and the refused one: {records}"
+    );
 }

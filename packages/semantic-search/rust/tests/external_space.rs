@@ -6,8 +6,9 @@ use std::fs;
 use std::time::Duration;
 
 use fgos_semantic_search::{
-    open, reset, run_worker, start_worker, status, stop, worker_running, Corpus, IndexState,
-    LocateRequest, ResetOutcome, SearchError, Session, SpaceInputs, WorkerStart, DOC_LOCATE,
+    open, open_reader, reset, run_worker, start_worker, status, stop, worker_running, Corpus,
+    IndexState, LocateRequest, ResetOutcome, SearchError, Session, SpaceInputs, Unreadable,
+    WorkerStart, DOC_LOCATE,
 };
 
 use crate::support::{inputs, space, Project, Refusing, ThreadLauncher, DOCS_PROFILE, READY_WAIT};
@@ -340,4 +341,193 @@ fn with_no_worker_an_external_space_is_absent_then_not_ready_and_a_refusing_laun
         !root.join("docs/.pkm").exists() && !root.join("docs/.fgos").exists(),
         "nothing is written into the corpus"
     );
+}
+
+/// The files of the space directory a reader must leave as they were, with their bytes.
+fn kept_files(project: &Project) -> Vec<(String, Vec<u8>)> {
+    let dir = project.space_dir(DOC_LOCATE);
+    [
+        "search/search.db",
+        "graph.db",
+        "profile.yaml",
+        "declaration.sha256",
+        "corpus-root",
+    ]
+    .iter()
+    .map(|name| ((*name).to_owned(), fs::read(dir.join(name)).unwrap()))
+    .collect()
+}
+
+/// Builds the index of the project's docs with a worker, waits for it and stops the worker, so nothing writes the
+/// index afterwards.
+fn built_index(project: &Project) {
+    let launcher = ThreadLauncher::new(project);
+    let session = open_docs(project, Some(&launcher), DOCS_PROFILE);
+    session.ensure_ready(READY_WAIT).unwrap();
+    drop(session);
+    stop_workers(project, &launcher);
+}
+
+/// The tests that count the private copies of this process take turns: the copies are named by the process.
+static COPY_COUNT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn private_copies() -> usize {
+    let prefix = format!("fgos-search-reader-{}-", std::process::id());
+    fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(&prefix)
+        })
+        .count()
+}
+
+/// Gives a directory a mode for the test and puts the old one back when dropped, so the temporary tree can go.
+struct Mode(std::path::PathBuf, std::fs::Permissions);
+
+impl Mode {
+    fn set(path: std::path::PathBuf, mode: u32) -> Mode {
+        use std::os::unix::fs::PermissionsExt;
+        let old = fs::metadata(&path).unwrap().permissions();
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        Mode(path, old)
+    }
+}
+
+impl Drop for Mode {
+    fn drop(&mut self) {
+        let _ = fs::set_permissions(&self.0, self.1.clone());
+    }
+}
+
+#[test]
+fn a_reader_answers_from_a_ready_index_it_never_writes_and_leaves_no_private_copy_behind() {
+    let _turn = COPY_COUNT.lock().unwrap_or_else(|e| e.into_inner());
+    let project = Project::new();
+    built_index(&project);
+    let before = kept_files(&project);
+    let (root, models, docs) = (project.root(), project.model_dir(), project.docs());
+    let given = inputs(&root, &models, Corpus::Tree(&docs), DOCS_PROFILE, &[]);
+
+    let reader = open_reader(&space(DOC_LOCATE), &given).unwrap();
+    assert_eq!(reader.worker_start(), &WorkerStart::NoLauncher);
+    reader.ensure_ready(READY_WAIT).unwrap();
+    let reply = reader
+        .locate(&ask(
+            &["the land door rebases and pushes branches to main"],
+            &[],
+        ))
+        .unwrap();
+    assert_eq!(
+        reply.parts[0].candidates[0].path,
+        "platform/git/decisions/land-door.md"
+    );
+    assert!(reader.index_updated_at().is_some());
+    assert_eq!(
+        private_copies(),
+        1,
+        "the session works on its own graph copy"
+    );
+    drop(reader);
+
+    assert_eq!(private_copies(), 0, "the copy goes when the session closes");
+    assert_eq!(
+        kept_files(&project),
+        before,
+        "a reader writes none of the index files"
+    );
+    assert!(
+        !worker_running(&space(DOC_LOCATE), &root),
+        "a reader starts no worker"
+    );
+}
+
+#[test]
+fn a_space_directory_that_cannot_be_written_is_read_as_it_is_and_starts_no_worker() {
+    let _turn = COPY_COUNT.lock().unwrap_or_else(|e| e.into_inner());
+    let project = Project::new();
+    built_index(&project);
+    let before = kept_files(&project);
+    let launcher = ThreadLauncher::new(&project);
+    let _locked = Mode::set(project.space_dir(DOC_LOCATE), 0o500);
+
+    let session = open_docs(&project, Some(&launcher), DOCS_PROFILE);
+    session.ensure_ready(READY_WAIT).unwrap();
+    let reply = session
+        .locate(&ask(
+            &["the land door rebases and pushes branches to main"],
+            &[],
+        ))
+        .unwrap();
+    assert_eq!(reply.status.state, IndexState::Ready);
+    assert!(!reply.parts[0].candidates.is_empty());
+    assert!(
+        launcher.requests.lock().unwrap().is_empty(),
+        "no worker was asked for"
+    );
+    drop(session);
+    assert_eq!(kept_files(&project), before);
+}
+
+#[test]
+fn a_reader_with_no_index_or_another_declaration_or_a_busy_graph_says_so_and_writes_nothing() {
+    let _turn = COPY_COUNT.lock().unwrap_or_else(|e| e.into_inner());
+    let project = Project::new();
+    let (root, models, docs) = (project.root(), project.model_dir(), project.docs());
+    let given = inputs(&root, &models, Corpus::Tree(&docs), DOCS_PROFILE, &[]);
+    let why = |result: Result<Session, SearchError>| match result {
+        Err(SearchError::Unreadable { why, .. }) => why,
+        other => panic!("expected an unreadable index, got {other:?}"),
+    };
+
+    assert_eq!(
+        why(open_reader(&space(DOC_LOCATE), &given)),
+        Unreadable::NotBuilt
+    );
+    assert!(!root.join(".fgos").exists(), "nothing was created");
+    {
+        let _locked = Mode::set(root.clone(), 0o500);
+        assert_eq!(why(open(&space(DOC_LOCATE), &given)), Unreadable::NotBuilt);
+    }
+    assert!(
+        !root.join(".fgos").exists(),
+        "a read-only project gets no space directory"
+    );
+
+    built_index(&project);
+    let before = kept_files(&project);
+    let packs = [fgos_semantic_search::Pack {
+        file_name: "other.yaml",
+        text: "x",
+    }];
+    let other = inputs(&root, &models, Corpus::Tree(&docs), DOCS_PROFILE, &packs);
+    assert!(matches!(
+        why(open_reader(&space(DOC_LOCATE), &other)),
+        Unreadable::OtherDeclaration(_)
+    ));
+    let elsewhere = project.root().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    let moved = inputs(&root, &models, Corpus::Tree(&elsewhere), DOCS_PROFILE, &[]);
+    assert!(matches!(
+        why(open_reader(&space(DOC_LOCATE), &moved)),
+        Unreadable::OtherDeclaration(_)
+    ));
+
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(project.space_dir(DOC_LOCATE).join("graph.db.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    assert_eq!(
+        why(open_reader(&space(DOC_LOCATE), &given)),
+        Unreadable::Busy
+    );
+    assert_eq!(private_copies(), 0, "a refused open leaves no copy");
+    drop(lock);
+    assert_eq!(kept_files(&project), before);
 }

@@ -130,6 +130,8 @@ mod prepare;
 #[cfg(feature = "index")]
 pub mod profile;
 #[cfg(feature = "index")]
+mod reader;
+#[cfg(feature = "index")]
 mod rules;
 #[cfg(feature = "index")]
 mod session;
@@ -137,7 +139,7 @@ mod session;
 mod status;
 
 #[cfg(feature = "index")]
-pub use error::SearchError;
+pub use error::{SearchError, Unreadable};
 #[cfg(feature = "index")]
 pub use inputs::{
     Corpus, MirrorFile, Pack, SpaceInputs, WorkerLauncher, WorkerRequest, WorkerStart,
@@ -155,6 +157,6 @@ pub use options::{index_options, IndexOptions};
 #[cfg(feature = "index")]
 pub use rules::{Finding, InForce};
 #[cfg(feature = "index")]
-pub use session::{open, open_graph, Ask, Hit, Session};
+pub use session::{open, open_graph, open_reader, Ask, Hit, Session};
 #[cfg(feature = "index")]
 pub use status::{IndexState, IndexStatus};

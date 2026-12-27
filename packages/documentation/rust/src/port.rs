@@ -138,6 +138,19 @@ pub struct Answer {
     pub parts: Vec<Part>,
     /// Present only for a call with more than one part.
     pub group: Option<Vec<Group>>,
+    /// When the search index was last written, in unix milliseconds; the host writes it as `indexUpdatedAt`.
+    #[serde(skip)]
+    pub index_updated_ms: Option<i64>,
+    /// Corpus files changed since the index was last written: what `ready` alone does not say.
+    #[serde(rename = "staleDocuments", skip_serializing_if = "Option::is_none")]
+    pub stale_documents: Option<usize>,
+}
+
+/// How old the index is: when it was last written, and how many corpus files changed since.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Freshness {
+    pub updated_ms: Option<i64>,
+    pub stale_documents: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,6 +177,10 @@ pub trait Locator {
     fn state(&self) -> IndexState;
     /// Why the index worker did not start when the locator opened; `None` when it runs or none was needed.
     fn worker_failure(&self) -> Option<String>;
+    /// How old the index is; unknown for a locator that cannot tell.
+    fn freshness(&self) -> Freshness {
+        Freshness::default()
+    }
 }
 
 impl<T: Locator + ?Sized> Locator for &T {
@@ -175,6 +192,9 @@ impl<T: Locator + ?Sized> Locator for &T {
     }
     fn worker_failure(&self) -> Option<String> {
         (**self).worker_failure()
+    }
+    fn freshness(&self) -> Freshness {
+        (**self).freshness()
     }
 }
 
