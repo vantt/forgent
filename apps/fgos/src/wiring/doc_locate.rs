@@ -190,12 +190,35 @@ fn docs_root(root: &Path, purpose: &str) -> Result<PathBuf, CategorisedRefusal> 
 
 /// The linked worktree the call stands in and the main checkout it belongs to; `None` in the main checkout itself
 /// or outside git. The project root the doors resolved is main's whenever the caller passed `--dir <main>`, which a
-/// worktree without its own `.fgos/` must, so the worktree is read from the working directory.
-pub(super) fn linked_checkout() -> Option<(PathBuf, PathBuf)> {
-    let cwd = std::fs::canonicalize(std::env::current_dir().ok()?).ok()?;
-    let main = fgos_git::main_checkout_root(&cwd).ok().flatten()?;
-    let top = cwd.ancestors().find(|dir| dir.join(".git").exists())?;
-    (top != main).then(|| (top.to_path_buf(), main))
+/// worktree without its own `.fgos/` must, so the worktree is read from the working directory. A checkout git does
+/// not vouch for (`untrusted-worktree`, an unreadable main repository) is refused, never read as the main checkout:
+/// the rule that main's copy of the config and scripts is used would be void.
+pub(super) fn linked_checkout() -> Result<Option<(PathBuf, PathBuf)>, CategorisedRefusal> {
+    let Some(cwd) = std::env::current_dir()
+        .ok()
+        .and_then(|dir| std::fs::canonicalize(dir).ok())
+    else {
+        return Ok(None);
+    };
+    let main = match fgos_git::main_checkout_root(&cwd) {
+        Ok(Some(main)) => main,
+        Ok(None) => return Ok(None),
+        Err(e) => {
+            return Err(CategorisedRefusal::new(
+                "precondition",
+                format!(
+                    "the checkout at {} cannot be vouched for as main or as a linked worktree of it: {} \
+                     [untrusted-worktree]",
+                    cwd.display(),
+                    e.cause
+                ),
+            ))
+        }
+    };
+    let Some(top) = cwd.ancestors().find(|dir| dir.join(".git").exists()) else {
+        return Ok(None);
+    };
+    Ok((top != main).then(|| (top.to_path_buf(), main)))
 }
 
 /// Opens the locator of the project at `root` over `docs`, starting the index worker when none runs. From a linked
@@ -230,7 +253,7 @@ fn open_locator(
 /// The locate answer, or the caller's refusal. From a linked worktree the mention scan reads the worktree, the
 /// index is main's, and a candidate whose file is gone from the worktree is dropped.
 pub(super) fn answer_locate(root: &Path, query: &Query) -> Result<Answer, CategorisedRefusal> {
-    let linked = linked_checkout();
+    let linked = linked_checkout()?;
     let here = linked.as_ref().map_or(root, |(worktree, _)| worktree);
     let main = linked.as_ref().map(|(_, main)| main.clone());
     let docs = docs_root(here, "locate in")?;
@@ -631,8 +654,11 @@ fn answer(
             let started = Instant::now();
             let result = answer_locate(&request.root, query);
             // Every call counts: a refused or failed one leaves a record too.
-            let store_root =
-                linked_checkout().map_or_else(|| request.root.clone(), |(_, main)| main);
+            // A refused checkout already refused the answer above; the record then goes to the resolved root.
+            let store_root = linked_checkout()
+                .ok()
+                .flatten()
+                .map_or_else(|| request.root.clone(), |(_, main)| main);
             let outbox = std::env::var_os(OUTBOX_ENV).map(PathBuf::from);
             write_record(
                 &store_root,

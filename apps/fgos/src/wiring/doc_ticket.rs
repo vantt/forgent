@@ -223,7 +223,7 @@ fn answer(request: &DocTicketRequest) -> Result<VerbAnswer, CategorisedRefusal> 
         .map_err(|e| validation(format!("doc ticket: --answer: {e}")))?;
     let ticket = Ticket::from_input(&input, facts.intended.clone(), facts.search())
         .map_err(|refusal| validation(refusal.message))?;
-    let linked = linked_checkout();
+    let linked = linked_checkout()?;
     let here = linked
         .as_ref()
         .map_or_else(|| request.root.clone(), |(worktree, _)| worktree.clone());

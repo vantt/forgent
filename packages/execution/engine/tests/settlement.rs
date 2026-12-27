@@ -2049,6 +2049,7 @@ fn the_outbox_records_of_a_caged_agent_reach_the_record_door_with_the_run_as_a_r
             line(&outbox_record("r-2", "fgos.friction")),
             String::new(),
             line(&outbox_record("r-3", "fgos.doc.locate")),
+            line(&outbox_record("r-5", "fgos.doc.write-check")),
         ],
     );
     let sink = Records::default();
@@ -2058,13 +2059,22 @@ fn the_outbox_records_of_a_caged_agent_reach_the_record_door_with_the_run_as_a_r
     assert_eq!(
         ids,
         ["r-1", "r-3"],
-        "only fgos.doc.* kinds; the bad line is skipped"
+        "only the locate kind (not write-check, not friction); the bad line is skipped"
     );
     assert_eq!(written, 2);
     assert!(got
         .iter()
         .all(|(root, r)| root == &*tree && r.refs == [run_ref("run-9")]));
+    // The worker's line names no subject and no origin: both are the run's and the host's.
+    assert!(got
+        .iter()
+        .all(|(_, r)| r.subject == run_ref("run-9")
+            && r.origin.source == "documentation"
+            && r.origin.component.as_deref() == Some("host")));
     drop(got);
+
+    // With no run to attribute to, nothing is collected.
+    assert_eq!(collect_outbox_records(&sink, &tree, &outbox, &[]), 0);
 
     // No file, and a file that is a link, collect nothing: the agent can write the outbox.
     let empty = scratch("outbox-none");

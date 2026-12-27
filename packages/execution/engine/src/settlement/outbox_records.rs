@@ -1,14 +1,14 @@
 //! The records a caged agent left in its attempt's outbox. A call of the agent that cannot write the project's
 //! stores (a worker or a head in its cage) appends the record to `records.jsonl` in the outbox, whose path the launch
 //! passes in [`ATTEMPT_OUTBOX_ENV`]. When the attempt ends the host hands each line to the record door, as a worker's
-//! frictions are handed to the friction door: only `fgos.doc.*` kinds, with the run or session as a ref. Nothing
+//! frictions are handed to the friction door: only the locate record, with the run as its subject and ref. Nothing
 //! here changes the result of a run: a bad line is warned and skipped.
 
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
 
-use fgos_observe::record::types::{AttrValue, Record, SubjectRef};
+use fgos_observe::record::types::{AttrValue, Origin, Record, SubjectRef};
 
 /// The environment variable that tells the agent where its attempt's outbox is. The launch sets it in the agent's
 /// own environment; a call of the agent that cannot write the project's stores leaves its records there.
@@ -20,11 +20,12 @@ pub const OUTBOX_RECORDS_FILE: &str = "records.jsonl";
 /// The most the host reads of that file; what lies beyond is counted, not read.
 pub const OUTBOX_RECORDS_MAX_BYTES: u64 = 1024 * 1024;
 
-/// Only kinds of this family are taken from an outbox: the agent writes the file, so it is not a door to every kind.
-const KIND_FAMILY: &str = "fgos.doc.";
+/// The one kind an outbox carries (a refresh call is the same kind with an attr): the agent writes the file, so it is
+/// not a door to any other kind, `fgos.doc.write-check` included, which only the host's own check writes.
+const OUTBOX_KIND: &str = "fgos.doc.locate";
 
 /// The kind and measure of the one record that stands for the lines past the cap.
-const DROPPED_KIND: &str = "fgos.doc.locate";
+const DROPPED_KIND: &str = OUTBOX_KIND;
 const DROPPED_MEASURE: &str = "fgos.doc.locate.dropped";
 const STATE_ATTR: &str = "fgos.doc.locate.state";
 
@@ -46,7 +47,9 @@ impl<F: Fn(&Path) -> fgos_observe::record::store::RecordDoor> RecordSink for Obs
     }
 }
 
-/// Hands every record of `<outbox>/records.jsonl` to `sink`, with `refs` added. Returns how many were written.
+/// Hands every record of `<outbox>/records.jsonl` to `sink`, with `refs` added. Returns how many were written. The
+/// subject and the origin are the host's, never the worker's line: the subject is the first of `refs` (the run), and
+/// with none there is nothing to attribute a record to, so nothing is collected.
 ///
 /// Reads at most [`OUTBOX_RECORDS_MAX_BYTES`]; the lines beyond are counted into one last record (the `dropped`
 /// measure), so the number of calls stays right. The agent that wrote the ids minted them, so a second sweep of the
@@ -59,6 +62,9 @@ pub fn collect_outbox_records(
 ) -> usize {
     let file = outbox.join(OUTBOX_RECORDS_FILE);
     let warn = |message: String| eprintln!("fgos: warning: outbox record {message}");
+    let Some(subject) = refs.first() else {
+        return 0;
+    };
     // Never through a link: the agent can write the outbox.
     let Ok(meta) = fs::symlink_metadata(&file) else {
         return 0;
@@ -97,10 +103,10 @@ pub fn collect_outbox_records(
             continue;
         }
         let mut record = match serde_json::from_str::<Record>(text) {
-            Ok(record) if record.kind.starts_with(KIND_FAMILY) => record,
+            Ok(record) if record.kind == OUTBOX_KIND => record,
             Ok(record) => {
                 warn(format!(
-                    "of kind {} skipped: only {KIND_FAMILY}* is taken",
+                    "of kind {} skipped: only {OUTBOX_KIND} is taken",
                     record.kind
                 ));
                 continue;
@@ -110,6 +116,8 @@ pub fn collect_outbox_records(
                 continue;
             }
         };
+        record.subject = subject.clone();
+        record.origin = host_origin();
         for reference in refs {
             if !record.refs.contains(reference) {
                 record.refs.push(reference.clone());
@@ -137,6 +145,16 @@ pub fn collect_outbox_records(
         }
     }
     written
+}
+
+/// The origin of a collected record: the documentation component of the host, whatever the line said.
+fn host_origin() -> Origin {
+    Origin {
+        source: "documentation".to_owned(),
+        component: Some("host".to_owned()),
+        host: Some(fgos_process::facts::host()),
+        ..Origin::default()
+    }
 }
 
 /// The lines of `head` followed by the rest of `rest`, where a last line with no newline counts as one.

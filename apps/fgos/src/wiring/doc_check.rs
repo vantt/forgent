@@ -856,7 +856,7 @@ fn judge_moment(
     merge: bool,
     budget: Budget,
 ) -> Result<CommitReport, CategorisedRefusal> {
-    let linked = linked_checkout();
+    let linked = linked_checkout()?;
     let here = linked
         .as_ref()
         .map_or_else(|| root.to_path_buf(), |(worktree, _)| worktree.clone());
@@ -900,7 +900,7 @@ fn finding_sentence(f: &fgos_documentation::doc_checks::Finding) -> String {
 fn run(request: &DocCheckRequest, budget: Budget) -> Result<Checked, CategorisedRefusal> {
     // From a linked worktree the project root the doors resolved is main's (a worktree names it by `--dir`), but the
     // documents, the index and the commit are the worktree's own.
-    let checkout = linked_checkout().map_or_else(|| request.root.clone(), |(worktree, _)| worktree);
+    let checkout = linked_checkout()?.map_or_else(|| request.root.clone(), |(worktree, _)| worktree);
     let work = WorkingTree {
         root: checkout.clone(),
     };
@@ -1131,7 +1131,11 @@ fn write_check_records(root: &Path, payload_root: PayloadRoot, commit: &CommitRe
     } else {
         "person"
     };
-    let store_root = linked_checkout().map_or_else(|| root.to_path_buf(), |(_, main)| main);
+    // The judged moment already refused a checkout git does not vouch for; the records follow the resolved root.
+    let store_root = linked_checkout()
+        .ok()
+        .flatten()
+        .map_or_else(|| root.to_path_buf(), |(_, main)| main);
     let outbox = std::env::var_os(OUTBOX_ENV).map(PathBuf::from);
     for one in &commit.judged {
         write_record(

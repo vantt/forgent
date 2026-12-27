@@ -574,6 +574,32 @@ fn a_branch_that_changes_the_script_changes_nothing_because_the_commit_runs_main
 }
 
 #[test]
+fn a_checkout_git_does_not_vouch_for_is_refused_and_never_read_as_main() {
+    let project = Project::new();
+    project.write("docs/guide.md", "# Guide\n\ntext\n");
+    project.commit_all();
+    let main = project.project();
+    // A directory whose git file points at no registered worktree: its trust cannot be established.
+    let forged = project.root.join("forged");
+    fs::create_dir_all(forged.join("docs")).unwrap();
+    fs::write(forged.join(".git"), "gitdir: /nonexistent/forged\n").unwrap();
+    let dir = main.to_str().unwrap();
+    for args in [
+        vec!["doc", "locate", "--draft", "a claim", "--dir", dir],
+        vec!["doc", "check", "--staged", "--dir", dir],
+    ] {
+        let out = run_as(Caller::CommitDoor, &forged, &project.root, &args);
+        assert_ne!(out.status.code(), Some(0), "{args:?}: {out:?}");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(text.contains("untrusted-worktree"), "{args:?}: {text}");
+    }
+}
+
+#[test]
 fn each_judged_change_leaves_one_record_with_the_moment_and_whether_the_commit_was_let_through() {
     let project = project_with_a_staged_new_file();
     // Refused: no ticket. Let through: a ticket for the file.
