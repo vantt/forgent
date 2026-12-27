@@ -35,6 +35,8 @@ discussion: open
 
 Vòng 1 (2026-12-25, shaper): đã thử cả hai hướng trên bản sao tạm của repo, cả hai đều làm được bằng công cụ hiện có. Shaper đề xuất giữ hàng và sửa mô tả (B). Hướng này khác câu trả lời "bỏ hàng" của owner ngày 2026-12-19 (q-ah2p6wkbyp), nên cần owner duyệt lại. Owner chưa trả lời câu hỏi duyệt Q1 (q-m7rej36ikg) trước hạn 2026-12-25 07:53 UTC, nên mặc định được áp dụng: thảo luận vẫn mở. Đây không phải là duyệt; chưa có quyết định nào được chốt. Owner vẫn trả lời được câu hỏi này; nếu chọn `Approve` thì D1 và D2 có hiệu lực và thảo luận chuyển sang bước lập kế hoạch.
 
+Vòng 2026-12-27: owner nêu rằng một số nội dung nên về thành phần tương ứng. Dò lại thấy đúng với bốn quyết định (§3 dòng 13-14). Nếu owner chọn hướng này thì Hand-off (phần "Không làm" và tiêu chí) phải sửa và Q1 phải hỏi lại, vì phạm vi đã đổi.
+
 ## 2. Mục tiêu & đề bài
 
 Model thành phần là bản ghi ai sở hữu cái gì. Hàng `platform-foundations` trong đó còn nhận là chủ của các hàm tiện ích về đường dẫn và văn bản, nhưng file cuối cùng của phần đó đã bị xoá ngày 2026-12-16. Cái còn lại là tài liệu luật L1-L10 và 11 quyết định chung của nền tảng. Cần chọn hình dạng cuối cho hàng này để model khớp thực tế và khoản nợ được đóng.
@@ -55,6 +57,9 @@ Model thành phần là bản ghi ai sở hữu cái gì. Hàng `platform-founda
 | 10 | Ngoài `convention` còn hai bên có ghi đường dẫn tài liệu luật để siết thay đổi: `supervision` (chặn fast lane) và domain coding (xếp vào loại `contract`, rigor high). Đây là bên dùng rõ hơn cho contract ở dòng 5; planner chọn. | rõ | `packages/supervision/contracts/plan-vocabulary.v1.json:17`; `domains/coding/slice-kinds.yaml:39` |
 | 11 | Trong các hàm slug xem lại, một cặp trùng thuật toán: `slugify` ở host và `slug` ở `identity`, chỉ khác giá trị khi rỗng. Các hàm slug còn lại làm việc khác nhau. Không đủ lý do cho nhà chung; nếu gom thì host gọi hàm của `identity`, ngoài phạm vi việc này. | rõ | `apps/fgos/src/wiring/portfolio.rs:484`; `packages/identity/rust/src/text.rs:41` |
 | 12 | Nếu chuyển luật đi thì chưa có thành phần nào nhận trọn. Gần nhất là `project-direction` (cùng tầng kernel, T0, chỉ có tài liệu), nhưng nó giữ tầm nhìn, sứ mệnh, chủ đề chiến lược của từng project; nhận luật thì phải mở rộng nghĩa của nó. `component-authority` tự ghi không được giữ L1-L10. `agent-context-engine` giữ cơ chế luật cho agent, không giữ nội dung kiến trúc. `documentation` giữ kho tài liệu và còn `designed`. | rõ (đọc model, chưa thử chuyển) | `packages/component-authority/model/components.yaml`; `docs/platform/component-authority/spec.md:55` |
+| 13 | Đính chính dòng 3: không phải cả 11 quyết định đều có nội dung ở tài liệu luật. Ba cái đã nằm ở thành phần chủ của nó, chỉ còn nhãn scope cũ, nên bảng tra đang dẫn sai ngay hôm nay: D-ADR0055 ở `store`, D-ADR0057 và D-ADR0058 ở `git`. | rõ | `docs/platform/store/spec.md` §26; `docs/platform/git/spec.md:1023-1033` |
+| 14 | Tám cái còn lại có nội dung ở tài liệu luật. D-ADR0009 (chống giao thoa lúc cài) hợp với `packaging-distribution`. D-ADR0035 (sứ mệnh) hợp chủ đề với `project-direction`, nhưng thành phần này giữ sứ mệnh bằng cách trỏ tới tài liệu luật. D-ADR0001, 0014, 0036, 0054, 0061, 0062 áp cho cả nền tảng, chưa có chủ hẹp hơn. | shaper đề xuất, chờ owner | `docs/platform/platform-foundations.md`; `docs/platform/project-direction/spec.md:38` |
+| 15 | Đổi scope của quyết định cũ vướng một câu trong governance: scope cũ không được đổi tên trong quyết định lịch sử. Muốn sửa nhãn thì phải được owner cho phép. | chờ owner | `docs/platform/governance.md:541` |
 
 ## 4. Quyết định đã chốt
 
@@ -73,6 +78,7 @@ Chưa có. Đề xuất chờ owner duyệt ở Q1 (q-m7rej36ikg); khi được 
 - 2026-12-25 07:53 UTC: q-m7rej36ikg hết hạn, chưa có câu trả lời của owner; mặc định áp dụng: "The discussion stays open."
 - 2026-12-25: owner yêu cầu quét lại code; kết quả ở §3 dòng 9-11, đề xuất không đổi.
 - 2026-12-25: owner hỏi nếu chuyển các luật đi thì có thành phần nào phù hợp chưa. Kết quả dò: chưa có chủ nhận trọn (§3 dòng 12). Đây là câu hỏi, chưa phải câu trả lời cho Q1.
+- 2026-12-27: owner hỏi có phải một số tài liệu của platform-foundations nên chuyển sang thành phần tương ứng. Shaper dò từng quyết định trong 11 cái: đúng với một phần (§3 dòng 13-15). Đề xuất mở rộng: giữ hàng, và đưa D-ADR0055, 0057, 0058, 0009 về đúng chủ. Chưa phải câu trả lời cho Q1.
 
 ## 6. Thiết kế đã chốt {#design}
 
