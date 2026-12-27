@@ -111,7 +111,7 @@ measurement (Observe); session identity or roles (Identity).
 - The store is the Store consumer `questions`, with the
   stream contract `packages/questions/contracts/question-event-streams.v1.json`: six types (`asked`, `defaulted`, `answered`, `acked`, `cancelled`, `delivery-pending`), `domain: questions`,
   `scope: project`, `schemaVersion: 1`, `sealOnWrite: true`. A write is in the Store's database when it
-  answers, reaches linked machines over the link, and reaches git at the Store's next seal and push (D-ADR0105 (events in the Store are the truth),
+  answers, reaches linked machines over the link, and reaches git at the Store's next push (D-ADR0105 (events in the Store are the truth),
   `docs/platform/store/spec.md`).
 - The crate holds a port `QuestionLog`; the host wires it to the `StoreLogDoor` adapter Identity already uses. The
   crate writes no adapter of its own. Every list is a fold over a read.

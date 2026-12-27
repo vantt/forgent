@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one component that keeps every ledger of fgOS events: how an event becomes durable, how it reaches other machines, how it reaches git, and how it is read back
 Design status: Accepted by the owner with discussion ds-oeexio66vo section 6 (2026-12-26); decision D-ADR0105, which supersedes D-ADR0055
-Implementation: Built for the database, the ports, sync over the link, clone ids and the conversion. Not built: the paced push to git, placing floors and pruning, deleting the old files, and declaring a writer lost (section 18). It is on main; a clone uses the database only after a release with it is activated there
+Implementation: Built for the database, the ports, sync over the link, clone ids, the conversion, the paced push to git, floors and retention, and declaring a writer lost. The pace and every ledger's way off git are off until a project's config turns them on. Not built: what section 18 lists. A clone uses the database only after a release with it is activated there
 Canonical: Yes (D-ADR0105)
 Owner: Store component
 Source: packages/store/rust (crates fgos-store-core, fgos-store-sqlite, fgos-store-git, fgos-store-open, fgos-store-model)
@@ -105,7 +105,9 @@ A number of days is only allowed for a mergeable ledger with no durable place. A
 types are unique across documents; the domain `store` is the store's own. A document without `ledgers` stands for
 `project` and one `project:<domain>` per domain. A ledger nobody declares and the database has not recorded travels to
 peers, has no durable place and is never pruned. A store keeps no branch or local ledger. `store.ledgers` in a project's
-config is validated but not yet applied (section 18).
+config gives this project's durable place and number of days for a ledger, both together; one the ledger does not
+allow is left out, and `fgos config check` names it. A ledger that was pruned cannot go back to git
+(`store-ledger-pruned`).
 
 Declared today, all `peers`, `git`, `forever`:
 
@@ -155,6 +157,7 @@ The store of a clone lives in the git common directory, shared by every linked w
 | `store.json` | the record: form `v` 2 (database) or 1 (files of older releases), clone id, machine id, common directory and its identity |
 | `locks/` | the store's locks, closed to other users |
 | `sync.json` | what the last sync did |
+| `place-summary.json` | what the last sync saw on git, so `events status` need not walk history while the mirrors are unchanged |
 | `hold.json` | present while the way back holds the clone |
 
 The database is SQLite in WAL mode with `synchronous=FULL` (and `fullfsync` on macOS). One commit holds a group of
@@ -196,7 +199,8 @@ the store keeps the rows, updates them in the write's commit, and answers a quer
 reading the rest. It folds again from the floor when the rows are absent, damaged or older than the events. When a
 newer rule version wrote the rows, or the program has no rule, the answer is the rows as they are, marked `behind`. A
 reading store writes nothing: it folds in memory. A kept state equals a fold from zero (from the floor, on a ledger that
-has one); `packages/store/rust/open/tests/kept_state.rs` holds this.
+has one); `packages/store/rust/open/tests/kept_state.rs` holds this. A stored event was validated when it was stored
+and is not hashed again by a read.
 
 A consumer of a mergeable ledger can also ask for the events it has not taken yet, in whatever order they arrived, and
 records what it took once the effect is on disk. The mailbox reads remote mail this way.
@@ -222,8 +226,7 @@ reordered is asked for again when numbers are next compared.
   in git that was never heard counts as not reachable.
 
 What the link measures of each peer, including the delay from a write here to that machine's confirmation, is kept
-beside the database. A store that was opened without the link (the coding pack's binary) sends nothing itself; its
-writes travel at the next comparison.
+beside the database and shown by `events status` (`linkDelay`). The coding pack's binary writes over the same link.
 
 ## 11. Git: the durable place
 
@@ -233,16 +236,24 @@ the one every release has written: a `seal` commit holds one writer's unbroken r
 by a batch marker, with `seal.json`; its author and committer are `fgOS Event Store <event-store@fgos.invalid>`; a run
 over 8 MiB is split over several commits; a push rejected because another clone moved the ref is joined by a two-parent
 `merge` commit, never forced. Refs move through the Git component's Publication port under the publication lock
-`event-seal`, never under the store's lock.
+`event-seal`, never under the store's lock. No write and no trigger makes a commit: a publish makes them when it
+pushes, and `events seal` on request.
 
 - **Seal** closes what this clone's own ref lacks of the git-durable ledgers into commits, with no contact.
 - **Sync** seals, fetches and takes in what the mirrors hold, refuses a legacy ref that does not match the tracked fence,
-  pushes what the remote lacks of this clone's own writers, and takes in the remote again. A rewound mirror keeps its
-  earlier tip (`store-mirror-rewound`). Only the clone's own writers are pushed; no clone pushes another's events.
+  pushes what the remote lacks of this clone's writers, those of the ids it left among them, and takes in the remote
+  again. A rewound mirror keeps its
+  earlier tip (`store-mirror-rewound`). A paced clone also pushes for a clone it cannot reach once that clone's events are overdue; any other clone pushes
+  only its own.
 - **Pinned remote.** Fetch and push go only to the remote URL the fetch refspecs were approved for
   (`store-refspec-missing`, `store-remote-changed`; `docs/platform/git/spec.md`).
 - **Git carries only git-durable ledgers.** A program that knows few ledgers cannot push one that left git, because an
   undeclared ledger has no durable place.
+- **Pace** (`store.sync.paceByCopies`, default off). Off, a publish is due by `store.sync.intervalSec`. On, a push
+  happens only when git lacks something: at that interval while another machine confirmed it holds the data, at
+  `sync.linkDownIntervalSec` while some clone is not reachable, at `sync.aloneIntervalSec` while the data is on one
+  disk, and at once when a writer closes with no copy. The timed fetch stops while every known clone is reachable
+  (`packages/store/rust/core/src/pace.rs`). `events sync` by hand pushes at once.
 
 ## 12. Clone ids, copies and forks
 
@@ -263,8 +274,13 @@ that wrote past the origin sees the fork through git too.
 ## 13. Floors and retention
 
 The core holds the rules of floors: two floors merge, an event below a floor that has no number in it is still folded,
-and a closed clone id is kept by the floor's closings. A clone takes a floor another clone sends. **No program places a
-floor and no ledger is pruned**, so every ledger keeps every event. No declared ledger has a number of days.
+and a closed clone id is kept by the floor's closings. A floor only moves forward. A clone takes a floor another clone
+sends, except of a ledger it keeps on git, which it never prunes.
+
+Retention runs once a day from the end of a command. It prunes a ledger that is mergeable, has no durable place and has
+a number of days: events older than that are replaced by their floor. A consumer keeps what it has not taken. No ledger
+is declared with a number of days, so none is pruned until a project's `store.ledgers` says so. Nothing is pruned in the
+30 days after the conversion or while a file of the older form is left.
 
 ## 14. Conversion, way back, upgrade
 
@@ -280,8 +296,8 @@ release converts, and a store that is not converted refuses `store-not-converted
   `event-append` and the short lock for what arrived meanwhile, and switches by writing `v` 2 into `store.json`. Killed
   before that write, the files are the truth and the next run starts again. An existing database is moved aside, never
   overwritten. Measured on a copy of this repository's 66,231 events: 20 s in all, writers stopped 0.06 s.
-- **The old files stay.** The code that deletes them 30 days after the conversion, once the database holds every one of
-  them byte for byte, exists and is called by nothing (section 18).
+- **The old files** are deleted by the daily retention run 30 days after the conversion, once the database holds every
+  one of them byte for byte; what a conversion or the way back moved aside goes under the same rule.
 - **Way back.** `fgos events revert-conversion` pushes what git lacks, writes the files an older release reads and sets
   `v` 1. It is refused while a ledger is not on git or origin does not answer. It leaves a hold marker so the clone is
   not converted again and takes no event of another clone in; `--release-hold` removes it. Killed at any step the clone
@@ -291,12 +307,9 @@ release converts, and a store that is not converted refuses `store-not-converted
 
 - **Damaged kept state** is folded again by the read that meets it. Nothing to do.
 - **Damaged or missing database** (`store.json` present): the verbs that read or write it refuse (`store-integrity`),
-  naming the durable place to fill it from. The library rebuild (`fgos_store_open::rebuild`) builds a new database from
-  `refs/fgos/events/*` under a new clone id, keeps the old files aside and records the old id as left. **No verb or
-  doctor fix calls it today.** Until one does: keep `store.db`, `-wal`, `-shm` and `store.json` as they are, delete and
-  edit none of them, copy the directory `<git-common-dir>/fgos/events` aside and record the incident. Events already
-  pushed to git, and those linked machines hold, exist outside the lost file; events that were only in it are gone with
-  it.
+  naming the durable place to fill it from. `fgos events rebuild` builds a new database from the event refs under a
+  new clone id, takes in what was sealed and never pushed, keeps the old files aside and records the old id as left. It
+  changes nothing of a whole store. Events that were only in the lost file are gone with it.
 - **Missing `store.json`** means no store: do not remove it to get rid of an error.
 - **Origin lost or rewound** loses nothing local: each clone keeps its events and pushes them again.
 
@@ -317,28 +330,30 @@ write under them.
 
 | Verb | What |
 |---|---|
-| `fgos events status [--remote <name>]` | refs, ledgers, last fetch and push, set aside, deferred and missing events, other clones and when each was last seen, skipped mirrors. Writes nothing and runs on a read-only mount |
+| `fgos events status [--remote <name>]` | refs, ledgers, last fetch and push, set aside, deferred and missing events, other clones and when each was last seen, skipped mirrors, declared lost writers, `linkDelay`, `switchConditions`, and whether the way back holds the clone. Writes nothing and runs on a read-only mount |
 | `fgos events sync [--no-push] [--opportunistic] [--remote <name>]` | section 11 |
-| `fgos events seal --stream <name>` | closes one ledger into commits; `<name>` is lowercase letters, digits and dashes, so a ledger with a `:` cannot be named |
-| `fgos events export --out <dir> [--stream <ledger>] [--since <cursor>]` | writes `events.jsonl`, the history before the store first; without `--stream` or `--since` it writes everything |
+| `fgos events seal --stream <ledger>` | closes one ledger into commits, for example `project:questions` |
+| `fgos events export --out <dir> (--stream <ledger> \| --since <cursor>)` | writes `events.jsonl`, the history before the store first; one of the two bounds is required |
+| `fgos events declare-lost <clone-id> --from <number> --reason <text>` | says a writer's missing numbers will never come, so what waits for them is applied; for the owner's terminal and the supervisor |
+| `fgos events rebuild` | section 15 |
 | `fgos events revert-conversion [--release-hold]` | section 14 |
 
 **Triggers** (`apps/fgos/src/wiring/store_triggers.rs`, run by the host around a command; a trigger never fails its
 caller):
 
-- a ledger whose oldest event not yet in the own ref is older than `store.seal.intervalSec` is sealed; a clean writer
-  exit seals them all;
-- at the end of a command, a publish child (`events sync --opportunistic`) starts when the last attempt is older than
-  `store.sync.intervalSec`, capped at `store.sync.linkDownIntervalSec` while some clone is not reachable over the link;
-  a dispatched worker never publishes, and no second publisher starts while one runs;
+- at the end of a command, a publish child (`events sync --opportunistic`) starts when a publish is due (section 11):
+  with the pace off, when the last attempt is older than `store.sync.intervalSec`, capped at
+  `store.sync.linkDownIntervalSec` while some clone is not reachable over the link. A dispatched worker never publishes,
+  and no second publisher starts while one runs;
 - the first command after a boot or an hour without one also starts that child;
-- the scheduler's `mailbox-sync` job syncs on its own schedule (`docs/platform/scheduler/spec.md`).
+- at the end of a command, the daily retention run (section 13);
+- the scheduler's `mailbox-sync` job syncs on its own schedule, and `store-pace` every minute while the pace is on
+  (`docs/platform/scheduler/spec.md`).
 
 **Configuration**, section `store` (schema `core/config-schema/store.schema.yaml`, defaults
-`core/config-standard/store.yaml`). Read: `remote` (`origin`), `seal.intervalSec` (300), `sync.intervalSec` (300;
-0 turns publishing off), `sync.linkDownIntervalSec` (300), `splitLedgers` (`false`). Validated and not read by the
-store's triggers or link: `seal.coalesceSec`, `compare.intervalSec` (the bus compares each minute), `sync.paceByCopies`,
-`sync.aloneIntervalSec`, `sync.linkDownAfterSec`, `retention.days`, `ledgers`. The section was `eventStore`, which
+`core/config-standard/store.yaml`): `remote` (`origin`), `seal.intervalSec` (300; only doctor reads it),
+`sync.intervalSec` (300; 0 turns publishing off), `sync.paceByCopies` (`false`), `sync.aloneIntervalSec` (120),
+`sync.linkDownIntervalSec` (300), `sync.linkDownAfterSec` (120), `splitLedgers` (`false`), `ledgers` (empty). The section was `eventStore`, which
 releases still in use read, so each config file is folded on its own before the layers merge (a key set under `store`
 wins), the config write door changes both while a file holds the old key, and `fgos doctor --fix` copies what only the
 old key holds and keeps it (row `config-old-store-section`, `packages/config/rust/src/old_section.rs`). The retired key
@@ -358,15 +373,12 @@ SIGKILL tests do not prove power-loss safety.
   up to the last push.
 - A secret that reached a pushed event cannot be erased: no tombstone exists, and a rewritten history is refused. Revoke
   it at its issuer.
-- Not built: pushing by the age of data on one disk only and the confirmed-copy rule (the pace is the timers of section
-  17); stopping the timed fetch while every clone is reachable; pushing for an absent clone; switching a ledger's durable
-  place; placing floors and pruning; deleting the old files; declaring a writer lost (so events that wait for a clone
-  whose disk is gone stay deferred); a bound on `events export`; a verb for the rebuild; the link's delays in
-  `events status`.
+- Not built: a ledger put back on git after it was pruned does not start a new ledger with its state; a bound on what
+  `events export` holds in memory; a verb that approves a changed remote URL.
 - A machine of the new release that is never linked counts as older, so a restored clone's rewritten line waits for it.
   A git-only clone never gets the other version of a forked number that only link peers hold. The way back pushes
   rewritten events whatever the other machines run.
-- A clone that is dead or rebuilt and never announced it keeps the faster pace of section 17.
+- A clone that is dead or rebuilt and never announced it keeps a paced clone at the faster pace.
 - The rules of floors and closings were checked by a bounded model (`packages/store/rust/model`: three clones, two
   messages in flight, one restorable disk); ordered ledgers were not modelled for closing.
 
