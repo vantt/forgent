@@ -14,7 +14,7 @@ discussion: open
 ## 1. Trạng thái hiện tại
 
 Miền: coding. Vòng 4 (27/12): owner xác nhận đề bài (§2). Đã chốt WD-D1: cửa phục vụ mọi agent sửa tài liệu. Còn mở: O4 (cửa bắt
-buộc tới đâu) và O5 (thế nào là cửa có ích), đều có đề xuất, chờ owner. §6 là bản nháp. Kế hoạch vẫn `draft`; `q-c5xmzcyh3a` chưa
+buộc tới đâu) và O5 (thế nào là cửa có ích), đều có đề xuất, chờ owner. Vòng 5: owner đổi tên component `write-door` thành `doc-writer-door` (O6), làm trong kế hoạch này. §6 là bản nháp. Kế hoạch vẫn `draft`; `q-c5xmzcyh3a` chưa
 nên trả lời vì phạm vi sẽ đổi.
 
 ## 2. Mục tiêu & đề bài
@@ -50,6 +50,7 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 | O3 | Phiên trong worktree lấy chỉ mục ở đâu | đề xuất của shaper: đọc chỉ mục sẵn của main mà không ghi gì, phần quét chữ vẫn đọc worktree. Chưa kiểm: thư viện tìm (pkm) có mở được chỉ mục khi không có quyền ghi không, và model có nạp được trong sandbox không. Loại: mỗi worktree một chỉ mục (F11); chỉ nhờ máy chủ (F13) | F2, F10-F13 |
 | O4 | Agent sửa tài liệu mà bỏ qua cửa thì sao: chỉ đếm, hay nhắc | chờ owner; đề xuất chỉ đếm trước | F1 |
 | O5 | Thế nào là cửa có ích | đề xuất: đo hai tuần sau khi bản sửa lỗi tìm được phát hành; giữ cửa nếu ít nhất 1 trong 5 lượt dùng làm agent đổi chỗ ghi. Con số 1/5 là điểm khởi đầu, chưa có căn cứ đo | F3, F7 |
+| O6 | Tên component | owner muốn đổi `write-door` thành `doc-writer-door` (vòng 5). Shaper đề xuất phạm vi: một tên ở mọi chỗ đang dùng, gồm hàng component và các bảng sinh từ nó, thư mục spec, đoạn quy trình chung `write-door.md`, các skill và spec trỏ tới, quy tắc `documentation-door`, `area` của dòng backlog đang mở; tên cũ giữ làm alias trong hàng component; tài liệu lịch sử và kế hoạch cũ không sửa. Tên mới chưa ai dùng; không thấy mã Rust nào dùng tên cũ. `fgos coding authority declare --update` không đổi được `id`, planner phải chọn cách khác (xem tiền lệ `099a04d71c`) | `rg write-door`; `packages/component-authority/model/components.yaml`, hàng `write-door`; help của `declare` |
 
 ## 4. Quyết định đã chốt
 
@@ -68,6 +69,8 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
   (F11), viết §6 nháp và hỏi O4.
 - 2026-12-27, vòng 3b. Owner: "mục tiêu của thảo luận này nhằm thiết kế cái gì". Shaper nói lại đề bài bằng lời thường.
 - 2026-12-27, vòng 4. Owner: "đúng." Đề bài được xác nhận, WD-D1 được chốt; hỏi lại O4, kèm đề xuất O5.
+- 2026-12-27, vòng 5. Owner hỏi tên component: `write-door`, con của `documentation`. Owner: "anh muốn đổi tên thành
+  doc-writer-door". Ghi O6.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -91,6 +94,8 @@ flowchart LR
   L --> C[bản ghi lượt gọi, kể cả lượt hỏng]
   L --> G[ghi thêm vào nơi đã có, hoặc xin mở tài liệu mới]
 ```
+
+Tên component là `doc-writer-door` (đổi từ `write-door`, O6), dùng một tên ở mọi chỗ đang có hiệu lực.
 
 Ngoài phạm vi: chặn bằng mã khi tạo tài liệu mới (bước 4, admission), gộp 479 tài liệu cũ (bước 6), đổi cách xếp hạng.
 
