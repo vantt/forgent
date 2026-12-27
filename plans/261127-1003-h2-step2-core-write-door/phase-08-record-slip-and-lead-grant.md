@@ -2,7 +2,7 @@
 phase: 8
 title: "The writer hands in a record slip; the lead records it"
 status: draft
-dependencies: [5]
+dependencies: [5, 10]
 ---
 
 # Phase 8: the writer hands in a record slip; the lead records it
@@ -17,7 +17,7 @@ on the spot, records it after the land, and writes down the lesson. Improving th
 - `domains/coding/skills/fgos-coding-knowledge/SKILL.md`: today it tells the writer to commit and then attest. A worker of
   `coding/retro` can do neither: the runner commits, and attest reads the main checkout's HEAD.
 - `domains/coding/task-specs/compound-learn.md`: it takes a `delivered` item and answers with a one-line verdict.
-- `core/skills/_shared/write-door.md` steps 5 and 8: the locate file and the arguments of both verbs. It stays as it is; a
+- `core/skills/_shared/doc-writer-door.md` (named `write-door.md` before phase 10) steps 5 and 8: the locate file and the arguments of both verbs. It stays as it is; a
   writer that lands its own work still follows it.
 - `packages/session-host/contracts/head-permissions.v1.json`: the lead's rows. `packages/session-host/rust/src/forwarder.rs`:
   `read_patch_file`, `stage_patch`, `check_config_patch`.
@@ -49,7 +49,8 @@ The row of phase 8 in `plan.md`.
    - `slip.json`: `captureId`, `claim`, `decision` (`grow`, `create` or `no-place`), `docPath` for `grow`, the names of the two
      files below, and for `create` and `no-place` the `title`, `why`, `doneWhen` and `area` of the request row.
      `corrections` is empty when the worker hands it in.
-   - `locate.json`: exactly the locate file of the write door (`query`, `candidates` with `why_not`, `mentions` with `handling`).
+   - `locate.json`: exactly the locate file of the door (`query`, `candidates` with `why_not`, `mentions` with `handling`), the same
+     object a ticket of phase 13 holds in `locate`. An evidence line is under the 40-word threshold, so it needs no ticket.
    - `locate-answer.json`: the raw answer of every `fgos doc locate --json` call for this claim, `partial`, `truncated` and
      `missedBySearch` included. The measurement reads these files.
    - `material.md`: the drafted paragraph, for `create` and `no-place`.
