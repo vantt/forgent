@@ -559,3 +559,152 @@ fn a_linked_clone_silent_for_two_minutes_leaves_this_one_apart() {
     net.open(0).deliver(&[arrived], now() - 200_000).unwrap();
     assert!(net.open(0).apart().unwrap());
 }
+
+// The counterexamples of the model (`fgos-store-model`, `tests/scenarios.rs`) that need no floor, replayed on real
+// stores: A, B and C are clones 0, 1 and 2. A floor is placed by pruning, which the real store does not do yet.
+const A: usize = 0;
+const B: usize = 1;
+const C: usize = 2;
+const NAMES: [&str; 3] = ["machine-a", "machine-b", "machine-c"];
+const ALL: [(usize, usize); 3] = [(A, B), (B, C), (A, C)];
+
+impl Net {
+    /// Settles the clones of `links` with each other; no other link is up.
+    fn settle(&mut self, links: &[(usize, usize)]) {
+        self.links = links.to_vec();
+        for _ in 0..4 {
+            self.pulse(sound);
+        }
+    }
+
+    /// Writes while every link is down: what was to be carried is lost.
+    fn alone(&mut self, at: usize, keys: &[&str]) {
+        self.links.clear();
+        for key in keys {
+            self.write(at, key);
+            self.carry(|_| Way::Lost);
+        }
+    }
+
+    fn save(&self, at: usize) -> PathBuf {
+        let kept = self.world.root.join(format!("older-{at}"));
+        copy_dir(&layout(&self.clones[at].dir).root, &kept);
+        kept
+    }
+
+    fn restore(&self, at: usize, kept: &Path) {
+        copy_dir(kept, &layout(&self.clones[at].dir).root);
+    }
+
+    /// Hands `to` the newest event `from` holds, and nothing else.
+    fn last_only(&self, from: usize, to: usize) {
+        let last = self
+            .open(from)
+            .ledger(LEDGER)
+            .unwrap()
+            .read(&Default::default())
+            .unwrap()
+            .events
+            .pop()
+            .unwrap();
+        self.open(to).receive(&[last]).unwrap();
+        self.carry(|_| Way::Lost);
+    }
+
+    /// Every clone holds exactly `keys`, in one order.
+    fn all_hold(&self, keys: &[&str]) {
+        self.same(keys.len());
+        assert_eq!(self.keys(A), set(keys));
+    }
+}
+
+#[test]
+fn model_work_built_on_a_withdrawn_part_is_let_go() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.alone(A, &["1"]);
+    let kept = net.save(A);
+    net.alone(A, &["2"]);
+    net.settle(&[(A, C)]);
+    net.restore(A, &kept);
+    net.alone(A, &["3", "4"]);
+    net.settle(&[(A, B)]);
+    net.alone(B, &["5"]);
+    net.settle(&ALL);
+    net.all_hold(&["1", "2", "3", "4", "5"]);
+}
+
+#[test]
+fn model_a_third_clone_handing_a_writers_own_events_back_closes_nothing() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.alone(A, &["1"]);
+    let id = net.open(A).clone_id().unwrap();
+    net.settle(&[(A, B), (B, C)]);
+    let relayed = net
+        .open(B)
+        .ledger(LEDGER)
+        .unwrap()
+        .read(&Default::default())
+        .unwrap()
+        .events;
+    net.open(A).receive(&relayed).unwrap();
+    assert_eq!(net.open(A).clone_id().unwrap(), id);
+    net.all_hold(&["1"]);
+}
+
+#[test]
+fn model_a_stopped_clone_that_holds_more_of_a_closed_line_loses_nothing() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.alone(A, &["1"]);
+    let kept = net.save(A);
+    net.alone(A, &["2"]);
+    net.settle(&ALL);
+    net.alone(A, &["3"]);
+    net.settle(&[(A, C)]);
+    net.restore(A, &kept);
+    net.settle(&[(A, B)]);
+    net.settle(&ALL);
+    net.all_hold(&["1", "2", "3"]);
+}
+
+#[test]
+fn model_a_closed_id_takes_a_further_closing() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.alone(A, &["1"]);
+    let kept = net.save(A);
+    net.alone(A, &["2"]);
+    net.settle(&[(A, B)]);
+    net.restore(A, &kept);
+    net.alone(A, &["3"]);
+    net.settle(&[(A, C)]);
+    net.restore(A, &kept);
+    net.settle(&[(A, B)]);
+    net.settle(&ALL);
+    net.all_hold(&["1", "2", "3"]);
+}
+
+#[test]
+fn model_copies_that_parted_below_the_last_event_are_found() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.alone(A, &["1"]);
+    let kept = net.save(A);
+    net.alone(A, &["2"]);
+    net.settle(&[(A, B)]);
+    net.restore(A, &kept);
+    net.alone(A, &["3", "4"]);
+    net.last_only(A, B);
+    net.settle(&ALL);
+    net.all_hold(&["1", "2", "3", "4"]);
+}
+
+#[test]
+fn model_an_event_above_a_gap_reaches_its_restored_writer() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.alone(A, &["1"]);
+    let kept = net.save(A);
+    net.alone(A, &["2", "3"]);
+    net.last_only(A, B);
+    net.restore(A, &kept);
+    net.settle(&ALL);
+    // The second event is on no disk any more; the third is.
+    net.all_hold(&["1", "3"]);
+}
