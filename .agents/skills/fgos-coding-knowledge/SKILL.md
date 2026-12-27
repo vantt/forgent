@@ -13,7 +13,7 @@ description: >-
 
 Runs on a `done` plan (its directory, closing report and frictions). The plan's story already lives in the work item and the event log; this skill never writes a document per plan. It states what the plan showed as claims, and grows the unit that carries each claim with one line of evidence (write door 6.4, `docs/platform/documentation/subcomponents/doc-writer-door/spec.md`). The procedure is `../_shared/doc-writer-door.md`; worked examples are in `docs/platform/documentation/operations/how-a-document-is-written.md`.
 
-Two roles share the work (D11). The **writer** does its whole job: the evidence line and the record slip for it. The **lead** checks each slip, corrects small things, records it after the land and writes down the lesson.
+Two roles share the work. The **writer** does its whole job: the evidence line and the record slip for it. The **lead** checks each slip, corrects small things, records it after the land and writes down the lesson.
 
 ## Hard rules
 
@@ -34,7 +34,7 @@ One directory per claim, at the path the brief names inside the writer's write s
 - `locate-answer.json`: the raw answer of every `fgos doc locate --json` call for this claim, `partial`, `truncated` and `missedBySearch` included. The measurement reads these files.
 - `material.md`: the drafted paragraph, for `create` and `no-place`.
 
-A claim whose carrier is outside the registry needs no slip; the report names the section (D3).
+A claim whose carrier is outside the registry needs no slip; the report names the section.
 
 ## Flow, writer (per plan)
 

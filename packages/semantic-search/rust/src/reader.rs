@@ -8,7 +8,8 @@
 //! `graph.db` in the caller's temporary directory, taken while holding a shared lock on `graph.db.lock`, and
 //! removed when the session closes. The search index is read in the role that starts no worker.
 
-use std::fs::{self, File, OpenOptions, TryLockError};
+use fgos_holder_lock::port::{lock_description, DescriptionLock, Mode, Wait};
+use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -140,17 +141,17 @@ pub(crate) fn private_graph(space: &SpaceId, dir: &SpaceDir) -> Result<PrivateCo
     // No lock file: nobody has ever written the index through the engine's build lock, so nothing can be torn.
     let lock = File::open(graph.with_file_name(lock_name)).ok();
     if let Some(lock) = &lock {
-        match lock.try_lock_shared() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => {
+        match lock_description(lock, Mode::Sh, Wait::Try) {
+            Ok(DescriptionLock::Locked) => {}
+            Ok(DescriptionLock::Held | DescriptionLock::Timeout { .. }) => {
                 return Err(SearchError::Unreadable {
                     space: space.clone(),
                     why: Unreadable::Busy,
                 })
             }
             // A file system without locks: copy as it is.
-            Err(TryLockError::Error(e)) if e.kind() == ErrorKind::Unsupported => {}
-            Err(TryLockError::Error(e)) => return Err(SearchError::io(&graph, e)),
+            Err(e) if e.kind() == ErrorKind::Unsupported => {}
+            Err(e) => return Err(SearchError::io(&graph, e)),
         }
     }
     let mut wal = graph.as_os_str().to_owned();

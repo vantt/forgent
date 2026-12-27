@@ -149,6 +149,13 @@
       "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
     },
     {
+      "path": "apps/fgos/src/wiring/doc_check.rs",
+      "siteId": "project_check:bfc9b1e590e3c30c968e6fe1911389289da19e0a3dd6639f300df76a70d4f556",
+      "class": "configured-binary",
+      "reason": "a doc-check command of the project's configuration (the run argv of a commit-moment check), run bounded through the process door's run_bounded in the trusted main checkout with the tickets and changes files named in its environment; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
+    },
+    {
       "path": "packages/execution/engine/src/unit_run/verify.rs",
       "siteId": "run_argv:33ac7338d0f94b996d74fbda59f710eb4d76cd74d7689b613f07e3638cdeff24",
       "class": "configured-binary",

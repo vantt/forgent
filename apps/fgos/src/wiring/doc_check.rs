@@ -49,6 +49,7 @@ use fgos_host_runtime::{
 };
 use fgos_observe::record::store::new_record_id;
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
+use fgos_process::spawn::Outcome;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -604,9 +605,6 @@ pub const CHANGES_ENV: &str = "FGOS_DOC_CHECK_CHANGES";
 /// How many of the first documents a search returns count.
 const SEARCH_TOP: usize = 10;
 
-/// How often a running command is looked at.
-const POLL: Duration = Duration::from_millis(10);
-
 /// The variables a command does not inherit: they would point its own git calls at the committing index.
 const HIDDEN_FROM_COMMANDS: [&str; 4] = ["GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", MOMENT_ENV];
 
@@ -743,7 +741,7 @@ impl CommitWorld for HostCommitWorld {
         tickets: &serde_json::Value,
         changes: &serde_json::Value,
     ) -> ProjectAnswer {
-        let Some((argv, own)) = self.check(check).and_then(|c| {
+        let Some((mut argv, own)) = self.check(check).and_then(|c| {
             c.run
                 .clone()
                 .map(|argv| (argv, Duration::from_secs(c.timeout_seconds)))
@@ -760,71 +758,43 @@ impl CommitWorld for HostCommitWorld {
             Ok(dir) => dir,
             Err(e) => return ProjectAnswer::Crashed(e),
         };
-        let (tickets_file, changes_file, answer_file) = (
-            dir.join("tickets.json"),
-            dir.join("changes.json"),
-            dir.join("answer.jsonl"),
-        );
+        let (tickets_file, changes_file) = (dir.join("tickets.json"), dir.join("changes.json"));
         for (file, value) in [(&tickets_file, tickets), (&changes_file, changes)] {
             if let Err(e) = std::fs::write(file, value.to_string()) {
                 return ProjectAnswer::Crashed(format!("could not write {}: {e}", file.display()));
             }
         }
-        let answer = match std::fs::File::create(&answer_file) {
-            Ok(file) => file,
-            Err(e) => {
-                return ProjectAnswer::Crashed(format!(
-                    "could not write {}: {e}",
-                    answer_file.display()
-                ))
-            }
-        };
         // A relative program path is the trusted checkout's own file, never one found through the branch's tree.
-        let program = if argv[0].contains('/') && Path::new(&argv[0]).is_relative() {
-            self.main.join(&argv[0])
-        } else {
-            PathBuf::from(&argv[0])
-        };
-        let mut command = std::process::Command::new(program);
-        command
-            .args(&argv[1..])
-            .current_dir(&self.main)
-            .stdin(std::process::Stdio::null())
-            .stdout(answer)
-            .stderr(std::process::Stdio::null());
-        command.env(TICKETS_ENV, &tickets_file);
-        command.env(CHANGES_ENV, &changes_file);
-        for name in HIDDEN_FROM_COMMANDS {
-            command.env_remove(name);
+        if argv[0].contains('/') && Path::new(&argv[0]).is_relative() {
+            argv[0] = self.main.join(&argv[0]).to_string_lossy().into_owned();
         }
-        let mut child = match command.spawn() {
-            Ok(child) => child,
+        let mut env: Vec<(String, String)> = std::env::vars()
+            .filter(|(name, _)| !HIDDEN_FROM_COMMANDS.contains(&name.as_str()))
+            .collect();
+        env.push((TICKETS_ENV.into(), tickets_file.display().to_string()));
+        env.push((CHANGES_ENV.into(), changes_file.display().to_string()));
+        let output = match fgos_process::spawn::run_bounded(
+            &argv[0],
+            &argv[1..],
+            &env,
+            Some(&self.main),
+            None,
+            limit,
+        ) {
+            Ok(Outcome::Exited(output)) => output,
+            Ok(Outcome::TimedOut { .. }) => {
+                return if shared {
+                    ProjectAnswer::OutOfTime
+                } else {
+                    ProjectAnswer::TimedOut
+                };
+            }
             Err(e) => return ProjectAnswer::Crashed(format!("could not start {}: {e}", argv[0])),
         };
-        let started = std::time::Instant::now();
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if started.elapsed() >= limit => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return if shared {
-                        ProjectAnswer::OutOfTime
-                    } else {
-                        ProjectAnswer::TimedOut
-                    };
-                }
-                Ok(None) => std::thread::sleep(POLL),
-                Err(e) => return ProjectAnswer::Crashed(format!("could not wait for it: {e}")),
-            }
-        };
-        if !status.success() {
-            return ProjectAnswer::Crashed(format!("it exited with {status}"));
+        if !output.status.success() {
+            return ProjectAnswer::Crashed(format!("it exited with {}", output.status));
         }
-        let text = match std::fs::read_to_string(&answer_file) {
-            Ok(text) => text,
-            Err(e) => return ProjectAnswer::Crashed(format!("its answer is unreadable: {e}")),
-        };
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
         let mut findings = Vec::new();
         for (n, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
             let parsed: Option<serde_json::Value> = serde_json::from_str(line).ok();

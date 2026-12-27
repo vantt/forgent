@@ -6,7 +6,10 @@
 //! lifecycle call does is owned by the `fgos-semantic-search` crate's tests.
 #![cfg(target_os = "linux")]
 
-use fgos_semantic_search::{catalogue, stop, worker_running, SpaceId, DOC_LOCATE, RULES};
+use fgos_semantic_search::{
+    catalogue, status, stop, worker_running, EmbedderChoice, IndexHome, IndexState, SpaceId,
+    DOC_LOCATE, RULES,
+};
 use serde_json::Value;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -359,8 +362,15 @@ fn a_linked_worktree_reads_the_main_index_without_writing_drops_a_vanished_file_
     );
     assert!(answer["indexUpdatedAt"].is_string(), "{answer}");
     assert!(answer["staleDocuments"].is_number(), "{answer}");
-    assert!(
-        !worktree.join(".fgos/runtime/search-spaces").exists(),
+    // The model directory is never read: an index that does not exist answers before it.
+    let home = IndexHome {
+        project_root: &worktree,
+        model_dir: &worktree,
+        embedder: EmbedderChoice::Model,
+    };
+    assert_eq!(
+        status(&docs_space(), &home, None).state,
+        IndexState::Absent,
         "the worktree holds no index of its own"
     );
 

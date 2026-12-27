@@ -292,7 +292,7 @@ fn drop_missing(answer: &mut Answer, worktree: &Path) {
 /// built on this machine is not built by `search-space status`: there the installed `fgos doc locate` runs in main
 /// with the same draft, once, marked as a refresh so it is not counted.
 fn refresh_main_index(main: &Path, query: &Query) {
-    let installed = main.join(".fgos/installation/bin/fgos");
+    let installed = fgos_host_runtime::activation::workspace_shim_path(main);
     if !installed.is_file() {
         return;
     }

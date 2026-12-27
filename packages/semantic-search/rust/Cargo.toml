@@ -12,7 +12,7 @@ description = "Semantic search: the declared search spaces and the only crate th
 # Default: the space catalogue and the plain types only. Nothing of pkm is linked.
 default = []
 # The index itself: sessions, workers, queries, the model check and fetch. Links pkm and its ONNX Runtime embedder.
-index = ["dep:pkm-core", "dep:pkm-lifecycle", "dep:pkm-embed", "dep:indexmap", "dep:sha2"]
+index = ["dep:fgos-holder-lock", "dep:pkm-core", "dep:pkm-lifecycle", "dep:pkm-embed", "dep:indexmap", "dep:sha2"]
 # pkm's deterministic embedder, so a test needs no 130 MB model; production always selects the real one.
 test-embedder = ["index", "pkm-core/test-embedder"]
 
@@ -21,6 +21,8 @@ serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
 sha2 = { workspace = true, optional = true }
 indexmap = { version = "2", optional = true }
+# The one door for a kernel lock on an open file: the reader's shared lock on the index build lock goes through it.
+fgos-holder-lock = { path = "../../holder-lock/rust", optional = true }
 # pkm is linked as a library, here and nowhere else (test/architecture.test.mjs). `search` pulls its ONNX Runtime
 # embedder. On Linux x64 the build entry points name a static ONNX Runtime archive (scripts/ort-static.mjs), so the
 # binary stays under the glibc ceiling.
