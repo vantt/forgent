@@ -2921,7 +2921,8 @@
                 "type": "boolean",
                 "description": "Count only this project for the person and ask no other: what another project's allocator asks for."
               }
-            }
+            },
+            "required": []
           },
           "examples": [
             "fgos supervisor board",
