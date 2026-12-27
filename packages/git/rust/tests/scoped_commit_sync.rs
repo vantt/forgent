@@ -305,10 +305,7 @@ fn a_sync_merges_over_a_hidden_file_rewritten_with_the_same_bytes() {
         .start_sync(&f.repo, f.held(), &oid, "consumer sync", "fixture", "sync")
         .unwrap();
     assert_eq!(synced.state, "done");
-    assert_eq!(
-        fs::read_to_string(f.tree.join("a")).unwrap(),
-        "incoming\n"
-    );
+    assert_eq!(fs::read_to_string(f.tree.join("a")).unwrap(), "incoming\n");
 }
 
 /// Rewrites the journal of the open sync `id` so its intent carries `declared`, the shape an earlier

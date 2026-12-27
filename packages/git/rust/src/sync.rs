@@ -63,7 +63,8 @@ impl GitDriver {
         scope: &LockScope,
         target: &str,
     ) -> Result<()> {
-        let call = |args: &[&str], input: &[u8]| self.checkout_call(repo, scope, args, input, false);
+        let call =
+            |args: &[&str], input: &[u8]| self.checkout_call(repo, scope, args, input, false);
         let changed = call(
             &["diff", "--name-only", "--no-renames", "-z", "HEAD", target],
             &[],
@@ -72,7 +73,8 @@ impl GitDriver {
         if !changed.success || !listed.success {
             return Err(changed.error("sync-hidden-paths-unreadable"));
         }
-        let changed: std::collections::BTreeSet<&[u8]> = changed.stdout.split(|b| *b == 0).collect();
+        let changed: std::collections::BTreeSet<&[u8]> =
+            changed.stdout.split(|b| *b == 0).collect();
         let hidden: Vec<u8> = listed
             .stdout
             .split(|b| *b == 0)

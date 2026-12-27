@@ -1026,7 +1026,14 @@ pub fn text_with_pending(text: &str, pending: &[PendingWiden]) -> PendingApplied
     let mut applied = Vec::new();
     let mut dropped = Vec::new();
     for widen in pending {
-        match widen_text(&current, &widen.phase, &widen.paths, widen.criterion, false, None) {
+        match widen_text(
+            &current,
+            &widen.phase,
+            &widen.paths,
+            widen.criterion,
+            false,
+            None,
+        ) {
             Ok(widened) => {
                 if let Some(next) = widened.text {
                     current = next;
