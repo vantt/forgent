@@ -63,7 +63,16 @@ export function gitAddonSourceDigest(cwd = REPO_ROOT, { lock = true } = {}) {
       else if (/\.(rs|toml|json)$/.test(entry.name)) files.push(file);
     }
   };
-  for (const member of new Set([...workspace.matchAll(/"([^"]+)"/g)].map(m => m[1]))) walk(member);
+  const roots = new Set();
+  for (const member of new Set([...workspace.matchAll(/"([^"]+)"/g)].map(m => m[1]))) {
+    roots.add(member);
+    // A crate compiles in the contracts beside it and beside the folders above it (packages/x/contracts).
+    for (let dir = path.dirname(member); dir !== '.'; dir = path.dirname(dir)) {
+      const contracts = path.join(dir, 'contracts');
+      if (fs.existsSync(path.join(cwd, contracts))) roots.add(contracts);
+    }
+  }
+  for (const root of roots) walk(root);
   for (const file of files.sort()) hash.update(file).update('\0').update(fs.readFileSync(path.join(cwd, file)));
   return hash.digest('hex');
 }

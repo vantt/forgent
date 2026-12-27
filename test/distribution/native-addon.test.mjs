@@ -115,6 +115,9 @@ test('the staged addon digest covers every workspace member, the host sources in
     assert.equal(gitAddonSourceDigest(repo), before, 'only .rs, .toml and .json files count');
     write('apps/fgos/src/main.rs', 'fn main() { println!(); }\n');
     assert.notEqual(gitAddonSourceDigest(repo), before, 'a host source change changes the digest');
+    const changed = gitAddonSourceDigest(repo);
+    write('packages/git/contracts/port.v1.json', '{}\n');
+    assert.notEqual(gitAddonSourceDigest(repo), changed, 'a contract beside a member is compiled in, so it changes the digest');
   } finally { fs.rmSync(repo, {recursive: true, force: true}); }
 });
 
