@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use fgos_supervision::portfolio::{
     admission_hold, admission_verdict, body_has_heading, claim_planner_on_record, collisions,
-    head_name, name_tag, plan_on_record, plan_overlaps, read_plan, supervisor_name, widened_text,
+    head_name, name_tag, plan_on_record, plan_overlaps, read_plan, supervisor_name, widened_text, widened_text_on_record,
     ArtifactFacts, ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT,
 };
 use fgos_supervision::portfolio_verdict::{evaluate_units, plan_policy, units_of_phases};
@@ -1273,4 +1273,17 @@ fn admission_waits_for_a_preferred_machine_and_a_hint_needs_a_fresh_one_with_roo
     assert!(!takes_a_lead(true, Some(0)), "full, held or switched off");
     assert!(!takes_a_lead(true, None), "no number: an older release");
     assert!(!takes_a_lead(false, Some(3)), "not fresh: unknown or stale");
+}
+
+#[test]
+fn a_widen_is_judged_by_the_recorded_status_when_the_file_still_says_draft() {
+    let body = format!(
+        "## Acceptance criteria\n\n1. Item one.\n\n{HEAD}| 1 | a | - | `src/**` | 1 | ready |\n"
+    );
+    let text = format!("---\ntitle: t\nstatus: draft\npriority: P1\ncreated: 2026-11-01\nfootprint:\n  - src/**\n---\n\n{body}");
+    let widened =
+        widened_text_on_record(&text, "1", &["lib/new.rs"], 1, Some("running")).unwrap();
+    assert_eq!(widened.added, ["lib/new.rs"]);
+    let err = widened_text_on_record(&text, "1", &["lib/new.rs"], 1, Some("done")).unwrap_err();
+    assert_eq!(err.code(), "plan-not-widenable");
 }

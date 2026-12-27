@@ -6846,11 +6846,16 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         .read_with_warnings(&command.dir)
         .map_err(|e| refused("pending-widen-unreadable", e))?;
     let with_waiting = portfolio::text_with_pending(&original, &waiting).text;
-    let widened = portfolio::widened_text(
+    let record = portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&main))
+        .map_err(|e| refused("portfolio-unreadable", e))?;
+    let widened = portfolio::widened_text_on_record(
         &with_waiting,
         &command.phase,
         &command.paths,
         command.criterion,
+        record
+            .get(&format!("plan:{}", command.dir))
+            .and_then(|facts| facts.status.as_deref()),
     )
     .map_err(|why| refused(why.code(), why))?;
 
@@ -6861,8 +6866,6 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
     let candidate_text = widened.text.as_deref().unwrap_or(&with_waiting);
     let candidate_plan = portfolio::read_plan(&command.dir, candidate_text)
         .map_err(|why| refused(why.code(), why))?;
-    let record = portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&main))
-        .map_err(|e| refused("portfolio-unreadable", e))?;
     let candidate_plan = portfolio::plan_on_record(candidate_plan, &record);
     // The plan as it stands with the waiting widens: a new break is told from one the plan already had.
     let standing_plan = portfolio::plan_on_record(
