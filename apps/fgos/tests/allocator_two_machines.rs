@@ -501,3 +501,274 @@ fn an_unreadable_history_gives_no_decision_and_leaves_the_seat_to_another_machin
     let report = world.b.keep();
     assert_eq!(world.seat_holder(), Some(world.b.id.clone()), "{report}");
 }
+
+/// Writes the record of one machine to the other, as the events sync of either does.
+fn exchange(world: &World) {
+    for machine in [&world.a, &world.b, &world.a] {
+        data(&machine.run(&["events", "sync", "--json"]));
+    }
+}
+
+/// Appends one record of `event_type` to the allocation ledger of `machine`.
+fn record(machine: &Machine, event_type: &str, payload: Value) {
+    use fgos_store_core::ports::ledger::{Decision, EventInput, Ledger as _};
+    let mut ledger = allocation_ledger::open(&machine.root, &machine.state);
+    let covers = ledger.read(&Default::default()).unwrap().positions;
+    ledger
+        .append_after(&covers, &mut |_| {
+            Ok(Decision::Write(vec![EventInput {
+                event_type: event_type.to_owned(),
+                schema_version: 1,
+                payload: payload.clone(),
+                ts: fgos_identity::text::iso_utc_now(),
+            }]))
+        })
+        .unwrap();
+}
+
+/// The row of `item` on the board `machine` prints.
+fn board_row(machine: &Machine, item: &str) -> Value {
+    let board = data(&machine.run(&["supervisor", "board", "--json"]));
+    board["rows"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["item"] == item))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// Every entry of `item` as `machine` reads them: the artifact, the machine, the status and why it failed.
+fn told(
+    machine: &Machine,
+    item: &str,
+) -> Vec<(
+    String,
+    String,
+    fgos_supervision::ledger::Status,
+    Option<fgos_supervision::ledger::FailReason>,
+)> {
+    entries(machine)
+        .into_iter()
+        .filter(|e| e.phase.item == item)
+        .map(|e| (e.phase.artifact, e.machine, e.status, e.reason))
+        .collect()
+}
+
+// The one story over every phase: one item from its row to its plan's last lead, on two machines.
+#[test]
+fn an_item_goes_through_every_phase_across_two_machines() {
+    use fgos_supervision::ledger::{FailReason, Status};
+    let world = World::new("story");
+    let (a, b, item) = (&world.a, &world.b, world.item.as_str());
+    a.watch();
+    b.watch();
+    a.knows(b, &b.id);
+    b.knows(a, &a.id);
+    a.map_events();
+    b.map_events();
+    let row = data(&a.run(&["backlog", "set", item, "--ceiling", "execute", "--json"]));
+    assert!(row.is_object(), "{row}");
+    a.keep();
+    assert_eq!(world.seat_holder(), Some(a.id.clone()));
+    assert_eq!(
+        board_row(a, item)["status"],
+        "next",
+        "{}",
+        board_row(a, item)
+    );
+
+    // Discovery, pinned: the other machine is refused and the pinned one runs it.
+    data(&a.run(&["backlog", "set", item, "--host", &b.id, "--json"]));
+    exchange(&world);
+    let refused = a.discover(item);
+    assert!(
+        said(&refused).contains(&format!("held-other-machine:{}", b.id)),
+        "{}",
+        said(&refused)
+    );
+    // The discovery leaves a point open, so the discussion is one to shape.
+    b.judge(
+        r##"dir=$(dirname "$target"); [ -d "$dir/worker-output/outbox" ] && dir="$dir/worker-output/outbox"; mkdir -p "$dir"
+printf '# Report\nThe request was checked against the repository in full detail here.\n' > "$dir/report-1.md"
+echo '{"status":"done","summary":"Open","discovery":{"verdict":"unclear","summary":"One point is open","missing":"Which side the door opens to","decisions":["Extend the door"],"evidence":["src/door.rs:1 - the door"],"valueFacts":"value-facts: effort=S risk=low level=researched evidence=one file, no contract changes"}}' > "$dir/result-1.json"
+exit 0"##,
+    );
+    let answer = data(&b.discover(item));
+    assert_eq!(answer["verdict"], "unclear", "{answer}");
+    let path = answer["discussion"].as_str().expect("a discussion");
+    let dir = path
+        .split('/')
+        .rev()
+        .nth(1)
+        .expect("a discussion directory")
+        .to_owned();
+    exchange(&world);
+    git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    let discussion = format!("discussion:{dir}");
+
+    // Shaping on the pinned machine; the pin is then lifted.
+    git(&b.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    let shaping = b.claim_head(&dir, "head:shaper-door");
+    assert_eq!(shaping["claim"], "claimed", "{shaping}");
+    exchange(&world);
+    let other = a.claim_head(&dir, "head:shaper-wall");
+    assert_eq!(
+        other["code"],
+        format!("held-other-machine:{}", b.id),
+        "{other}"
+    );
+    data(&b.run(&[
+        "backlog",
+        "set",
+        &discussion,
+        "--status",
+        "settled",
+        "--json",
+    ]));
+    assert_eq!(world.claim_ref(&dir), None);
+    data(&b.run(&["backlog", "set", item, "--no-host", "--json"]));
+    exchange(&world);
+
+    // Planning on the first machine.
+    assert_eq!(a.claim_head(&dir, "head:planner-door")["claim"], "claimed");
+    let plan = "261227-0000-door";
+    let address = format!("plan:{plan}");
+    fs::create_dir_all(a.root.join("plans").join(plan)).unwrap();
+    fs::write(
+        a.root.join("plans").join(plan).join("plan.md"),
+        format!(
+            "---\ncontract: plan-v1\ntitle: door\nstatus: ready\npriority: P2\nsource:\n  - {item}\n  - plans/discussions/{dir}/DISCUSSION.md\nfootprint:\n  - src/**\ncreated: 2026-01-01\n---\n\n# Door\n\n## Phases\n\n| id | title | depends-on | footprint | status |\n| --- | --- | --- | --- | --- |\n| 1 | Door | - | src/** | draft |\n"
+        ),
+    )
+    .unwrap();
+    git(&a.root, &["add", "plans"]);
+    git(&a.root, &["commit", "-q", "-m", "plan"]);
+    git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
+    data(&a.run(&["backlog", "set", &address, "--status", "ready", "--json"]));
+    a.keep();
+    exchange(&world);
+    git(&b.root, &["pull", "-q", "--rebase", "origin", "main"]);
+
+    // A hold stops the plan's start by another agent's hand; released, the second machine leads it. The ledger holds
+    // the hold the owner placed: who may place one is proved where the verb is.
+    let claim = |machine: &Machine, holder: &str, more: &[&str]| {
+        let mut args = vec!["backlog", "claim", &address, "--holder", holder];
+        args.extend(more);
+        args.push("--json");
+        machine.run(&args)
+    };
+    record(
+        b,
+        "supervision.ledger-hold",
+        json!({ "step": 1000, "hold": "h-night", "scope": { "kind": "all" }, "level": "no-new",
+            "reason": "quiet night", "by": "owner", "since": fgos_identity::text::iso_utc_now() }),
+    );
+    let barred = claim(b, "head:lead-door", &[]);
+    assert!(
+        said(&barred).contains("held-by-hold:h-night"),
+        "{}",
+        said(&barred)
+    );
+    let claims = git(&world.remote, &["for-each-ref", "refs/fgos/claims/plan"]);
+    assert!(claims.is_empty(), "{claims}");
+    record(
+        b,
+        "supervision.ledger-hold-ended",
+        json!({ "step": 1001, "hold": "h-night" }),
+    );
+    data(&claim(b, "head:lead-door", &[]));
+    data(&b.run(&["backlog", "set", &address, "--status", "running", "--json"]));
+    data(&b.run(&["presence", "heartbeat", "--json"]));
+    exchange(&world);
+
+    // The item waits for another one.
+    let other_row = a.root.join("other.json");
+    fs::write(
+        &other_row,
+        json!({ "title": "Oil the hinge", "why": "It sticks.", "doneWhen": "It turns.",
+            "notes": "fixture", "area": "workflow" })
+        .to_string(),
+    )
+    .unwrap();
+    let added = data(&a.run(&[
+        "backlog",
+        "add",
+        "--input",
+        other_row.to_str().unwrap(),
+        "--json",
+    ]));
+    let hinge = added["id"].as_str().expect("a row id").to_owned();
+    exchange(&world);
+    data(&b.run(&[
+        "supervisor",
+        "wait",
+        item,
+        "--for",
+        &hinge,
+        "--until",
+        "main",
+        "--json",
+    ]));
+    exchange(&world);
+    a.keep();
+    assert!(
+        board_row(a, item).to_string().contains(&hinge),
+        "{}",
+        board_row(a, item)
+    );
+
+    // The leading machine dies: the other takes the plan over and finishes it.
+    let take = || claim(a, "head:lead-wall", &["--take-over"]);
+    let out = take();
+    assert!(said(&out).contains("holder-fresh"), "{}", said(&out));
+    for origin in fs::read_dir(a.state.join("identity/presence-seen")).unwrap() {
+        let path = origin.unwrap().path().join(&b.id);
+        let Ok(bytes) = fs::read(&path) else { continue };
+        let mut seen: fgos_identity::presence::Seen = serde_json::from_slice(&bytes).unwrap();
+        seen.first_seen_secs -= 7200;
+        fs::write(&path, serde_json::to_vec(&seen).unwrap()).unwrap();
+    }
+    data(&take());
+    let lead = told(a, item);
+    assert!(
+        lead.contains(&(
+            address.clone(),
+            b.id.clone(),
+            Status::Failed,
+            Some(FailReason::MachineLost)
+        )),
+        "{lead:?}"
+    );
+    assert!(
+        lead.contains(&(address.clone(), a.id.clone(), Status::Running, None)),
+        "{lead:?}"
+    );
+
+    // The plan ends: its claim and the planner's are given back and nothing of the item is left open.
+    data(&a.run(&["supervisor", "wait", item, "--end", "--json"]));
+    data(&a.run(&["backlog", "set", &address, "--status", "done", "--json"]));
+    let path = a.root.join("plans").join(plan).join("plan.md");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(&path, text.replace("status: ready", "status: done")).unwrap();
+    git(&a.root, &["add", "plans"]);
+    git(&a.root, &["commit", "-q", "-m", "plan done"]);
+    git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
+    let report = a.keep();
+    let ended = told(a, item);
+    // One entry for each start of a phase, and none left open.
+    let count = |artifact: &str| {
+        ended
+            .iter()
+            .filter(|e| e.0 == artifact && e.3 != Some(FailReason::Cancelled))
+            .count()
+    };
+    assert_eq!(count(&format!("discussion:{item}")), 1, "{ended:?}");
+    assert_eq!(count(&discussion), 2, "shaping and planning: {ended:?}");
+    assert_eq!(count(&address), 2, "the lost lead and its heir: {ended:?}");
+    assert!(
+        ended
+            .iter()
+            .all(|e| matches!(e.2, Status::Done | Status::Failed)),
+        "{ended:?} {report}"
+    );
+}

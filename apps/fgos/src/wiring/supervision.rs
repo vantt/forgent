@@ -7417,20 +7417,18 @@ impl fgos_supervision::fast_lane::PostLand for FastLaneDoor<'_> {
     // The call is a start by hand: a person or the secretary passes a hold and is told it.
     fn claim(&self) -> Result<(), String> {
         let caller = super::portfolio::resolve_caller().map_err(|e| e.code)?;
-        let barred = |main: &Path, address: &str, role: &str| {
-            match super::allocator::holds::by_hand(
-                main,
-                address,
-                role,
-                &caller.persona,
-                caller.is_agent,
-            ) {
-                Ok(words) => {
-                    self.passed_hold.replace(words);
-                    None
-                }
-                Err(why) => Some(why),
+        let barred = |main: &Path, address: &str, role: &str| match super::allocator::holds::by_hand(
+            main,
+            address,
+            role,
+            &caller.persona,
+            caller.is_agent,
+        ) {
+            Ok(words) => {
+                self.passed_hold.replace(words);
+                None
             }
+            Err(why) => Some(why),
         };
         self.admission
             .take_plan(&self.plan, &self.role, barred)
