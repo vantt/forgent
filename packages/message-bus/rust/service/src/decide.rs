@@ -514,6 +514,7 @@ impl Bus {
         };
         if changed {
             self.report(machine, now_ms);
+            self.compare(machine, now_ms);
             self.pump(now_ms, &mut actions);
         }
         actions
@@ -575,6 +576,7 @@ impl Bus {
             let machines: Vec<String> = self.peers.keys().cloned().collect();
             for machine in machines {
                 self.report(&machine, now_ms);
+                self.compare(&machine, now_ms);
             }
         }
         let mut unreachable = Vec::new();
@@ -805,6 +807,53 @@ impl Bus {
         });
     }
 
+    /// Tells the store of every project shared with `machine` that the link is up, so it compares numbers: when the
+    /// link comes up and at each report. Only for a peer that takes `events`.
+    fn compare(&mut self, machine: &str, now_ms: u64) {
+        let (Some(peer), Some(row)) = (self.peers.get(machine), channel(EVENTS)) else {
+            return;
+        };
+        let carried = self
+            .carries
+            .get(machine)
+            .is_some_and(|channels| channels.contains(EVENTS));
+        if !carried || !self.up.contains(machine) {
+            return;
+        }
+        let shared: Vec<(String, PathBuf)> = self
+            .projects
+            .iter()
+            .filter(|project| peer.projects.contains(&project.id))
+            .map(|project| (project.id.clone(), project.dir.clone()))
+            .collect();
+        self.queue.retain(|old| {
+            old.source != Source::Link || old.machine != machine || old.item.channel != EVENTS
+        });
+        for (project, dir) in shared {
+            self.sequence += 1;
+            let job = Job {
+                item: Item {
+                    v: 1,
+                    id: format!("up-{now_ms:x}-{:x}", self.sequence),
+                    channel: row.name.clone(),
+                    to: None,
+                    from: Some(machine.to_owned()),
+                    clone: None,
+                    to_clone: None,
+                    catch_up: false,
+                    created_at_ms: now_ms,
+                    deadline_ms: now_ms + row.deadline_ms,
+                    body: json!({ "kind": "link", "up": true }),
+                },
+                machine: machine.to_owned(),
+                source: Source::Link,
+                project,
+                dirs: VecDeque::from([dir]),
+            };
+            self.queue.push_back(job);
+        }
+    }
+
     /// Queues the link state of `machine` for Identity, in a project shared with it or else any listed one. The
     /// latest state replaces a waiting one.
     fn report(&mut self, machine: &str, now_ms: u64) {
@@ -839,8 +888,11 @@ impl Bus {
             project: project.id.clone(),
             dirs: VecDeque::from([project.dir.clone()]),
         };
-        self.queue
-            .retain(|old| old.source != Source::Link || old.machine != machine);
+        self.queue.retain(|old| {
+            old.source != Source::Link
+                || old.machine != machine
+                || old.item.channel != job.item.channel
+        });
         self.queue.push_back(job);
     }
 
