@@ -99,6 +99,16 @@ fn in_refs(dir: &Path) -> EventRefs {
 /// Takes the older release's write lock and writes only while the record still names the older form, as that release
 /// does: what it acknowledges under the lock, a conversion holding it must find.
 pub fn append_to(dir: &Path, ledger: &str, key: &str) -> Result<(), String> {
+    append_seen(dir, ledger, key, Default::default())
+}
+
+/// [`append_to`] of an event written after `seen`.
+pub fn append_seen(
+    dir: &Path,
+    ledger: &str,
+    key: &str,
+    seen: BTreeMap<String, u64>,
+) -> Result<(), String> {
     record(dir);
     let lock = fgos_holder_lock::Resource::new(
         "event-append",
@@ -130,7 +140,7 @@ pub fn append_to(dir: &Path, ledger: &str, key: &str) -> Result<(), String> {
         origin: record.store_id,
         stream: ledger.into(),
         seq: last + 1,
-        seen: Default::default(),
+        seen,
         ts: "2026-01-02T00:00:00.000Z".into(),
         src: "old".into(),
         schema_version: 1,

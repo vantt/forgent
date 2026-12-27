@@ -33,5 +33,6 @@ libc.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
 fgos-process = { path = "../../../process/rust", features = ["test-support"] }
 fgos-secrets = { path = "../../../secrets/rust" }

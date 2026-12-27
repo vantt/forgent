@@ -37,7 +37,7 @@ use walk::Events;
 
 pub use local::{ahead_behind, descends, local_high, publication_busy, tips, Closed, Closing};
 pub use record::Seal;
-pub use refs::{local_ref, local_tip, Advance, EventRefs, SkippedRef};
+pub use refs::{local_events, local_ref, local_tip, Advance, EventRefs, SkippedRef};
 
 /// The refs this adapter writes: one per machine below this prefix.
 pub const EVENT_REF_PREFIX: &str = "refs/fgos/events/";

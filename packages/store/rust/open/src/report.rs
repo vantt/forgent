@@ -206,6 +206,7 @@ impl OpenStore {
             "missing": missing,
             "skippedMirrors": skipped,
             "machineRefShared": shared,
+            "held": !self.receiving()?,
             "guarantee": fgos_holder_lock::guarantee(&clone.layout.common_dir).to_json(),
             "clones": self.clones()?,
         }))

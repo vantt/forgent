@@ -6,19 +6,22 @@ use crate::{
     door::{clone_of, OpenError, Setup, Writer},
     durable::{git_place, note, take_all, value, Pulled},
     files::{io_error, Layout, Record, DATABASE_FORM},
-    hold, identity,
+    hold,
+    host::{self, Host},
+    identity,
     local::refill,
     lock::QueueLock,
     runtime::{new_clone_id, SystemClock, SystemRandom},
 };
 use fgos_store_core::{
-    error::{invalid, Error},
+    error::{invalid, Error, ErrorCode},
     ports::{
         local::{Group, LocalStorage},
         lock::{Lock, LockGuard},
     },
     store::{Ports, Store, FORMER_IDS},
 };
+use fgos_store_git::local_events;
 use fgos_store_sqlite::SqliteStorage;
 use std::{
     collections::BTreeSet,
@@ -50,7 +53,8 @@ pub(crate) fn beside(path: &Path, suffix: &str) -> PathBuf {
     name.into()
 }
 
-/// Whether the database opens and every event of it reads. Called under the store's lock.
+/// Whether the database opens and every event of it reads; `false` only for one that is gone or damaged. Any other
+/// failure, a newer schema or a disk that does not answer, is no reason to replace it. Called under the store's lock.
 fn whole(layout: &Layout) -> Result<bool, Error> {
     let path = layout.database();
     if !path.try_exists().map_err(|e| io_error(&path, e))? {
@@ -62,7 +66,11 @@ fn whole(layout: &Layout) -> Result<bool, Error> {
         }
         Ok(())
     });
-    Ok(read.is_ok())
+    match read {
+        Ok(()) => Ok(true),
+        Err(error) if error.code == ErrorCode::StoreIntegrity => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 fn require_broken(layout: &Layout) -> Result<(), Error> {
@@ -96,6 +104,11 @@ pub fn rebuild(dir: &Path, setup: Setup, writer: Writer) -> Result<Option<Rebuil
         return Err(OpenError::NotConverted(layout.root));
     }
     identity::require(&layout, &record, &clone.machine)?;
+    if host::of(&layout, setup.state_root.as_deref()) == Host::Other {
+        return Err(
+            invalid("only the host of the clone's activated release may run a rebuild").into(),
+        );
+    }
     require_not_held(&layout)?;
     let lock = QueueLock::plain(&layout);
     {
@@ -130,11 +143,15 @@ pub fn rebuild(dir: &Path, setup: Setup, writer: Writer) -> Result<Option<Rebuil
 
 /// The ids the rebuilt store wrote under before: the old one, and those the old database still tells.
 fn former_ids(layout: &Layout, record: &Record) -> BTreeSet<String> {
-    let mut ids = SqliteStorage::open_read_only(&layout.database(), refill())
+    let old = SqliteStorage::open_read_only(&layout.database(), refill())
         .ok()
-        .flatten()
-        .and_then(|db| note::<BTreeSet<String>>(&db, FORMER_IDS).ok())
+        .flatten();
+    let mut ids = old
+        .as_ref()
+        .and_then(|db| note::<BTreeSet<String>>(db, FORMER_IDS).ok())
         .unwrap_or_default();
+    // The record may name an id the database already left.
+    ids.extend(old.and_then(|db| db.clone_id().ok().flatten()));
     ids.insert(record.store_id.clone());
     ids
 }
@@ -153,7 +170,8 @@ fn build(
         notes: vec![(FORMER_IDS.to_owned(), value(former)?)],
         ..Group::default()
     })?;
-    let mut place = git_place(dir, setup.state_root.as_deref(), clone_id, None)?;
+    let setup_state = setup.state_root.clone();
+    let mut place = git_place(dir, setup_state.as_deref(), clone_id, None)?;
     let ports = Ports {
         local: Box::new(local),
         lock: Box::new(Alone),
@@ -167,7 +185,11 @@ fn build(
         &writer.name,
         writer.masker,
     )?;
-    take_all(&mut store, &mut place)
+    // What was sealed here and never pushed is on this machine's own ref only.
+    let clone = clone_of(dir, setup_state.as_deref())?
+        .ok_or_else(|| Error::new(ErrorCode::StoreNoRepository, "not a repository"))?;
+    let sealed = local_events(&clone.driver, &clone.repo, &clone.machine)?;
+    take_all(&mut store, &mut place, sealed)
 }
 
 fn remove_built(fresh: &Path) {
@@ -176,9 +198,10 @@ fn remove_built(fresh: &Path) {
     }
 }
 
-/// Moves the old files aside and the built database into their place. Called under the store's lock. Killed at
-/// any step, the store has no database and the rebuild is run again: the database goes aside before its log, so
-/// it is never opened without the commits still in that log.
+/// Moves the old files aside and the built database into their place. Called under the store's lock. Killed before
+/// the built database is in place, the store has none and the rebuild is run again; killed after, the next open
+/// makes the record follow it. The old database goes aside before its log, so it is never opened without the commits
+/// still in that log.
 fn swap(
     layout: &Layout,
     record: &Record,
@@ -203,13 +226,13 @@ fn swap(
     let sync =
         || fgos_durable_file::sync_directory(&layout.root).map_err(|e| io_error(&layout.root, e));
     sync()?;
+    fs::rename(fresh, &database).map_err(|e| io_error(&database, e))?;
+    remove_built(fresh);
+    sync()?;
     Record {
         store_id: clone_id.to_owned(),
         ..record.clone()
     }
     .replace(layout)?;
-    fs::rename(fresh, &database).map_err(|e| io_error(&database, e))?;
-    remove_built(fresh);
-    sync()?;
     Ok(aside)
 }

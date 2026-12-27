@@ -330,11 +330,13 @@ impl Store {
             }
             for (writer, high) in self.ports.local.held(&ledger)? {
                 if high > at(there, &writer) {
-                    let events = self.ports.local.events_from(
+                    let mut events = self.ports.local.events_from(
                         &writer,
                         at(there, &writer) + 1,
                         usize::MAX,
                     )?;
+                    // `high` is the last number held without a gap; what lies above one waits for it.
+                    events.retain(|event| event.seq <= high);
                     batches.push(Batch { writer, events });
                 }
             }

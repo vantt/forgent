@@ -217,21 +217,30 @@ fn missing(db: &Connection, tables: &[&'static str]) -> rusqlite::Result<Option<
 
 /// A file at the store's path that is not a whole store is damage, never an empty store.
 fn check(db: &Connection, failure: &Failure) -> Result<(), Error> {
-    if let Some(table) = missing(db, &schema::DATA_TABLES).map_err(|e| failure.sql(e))? {
-        return Err(failure.damaged(format!("the table {table} is missing")));
-    }
-    let version: Option<String> = db
-        .query_row("SELECT value FROM meta WHERE name = 'schema'", [], |r| {
+    // The version first: what a newer program made may lack tables of this one, and is not damage.
+    let version: Option<String> = if missing(db, &["meta"])
+        .map_err(|e| failure.sql(e))?
+        .is_none()
+    {
+        db.query_row("SELECT value FROM meta WHERE name = 'schema'", [], |r| {
             r.get(0)
         })
         .optional()
-        .map_err(|e| failure.sql(e))?;
-    match version {
-        Some(version) if version == schema::VERSION => Ok(()),
-        Some(version) => Err(Error::new(
-            ErrorCode::StoreIntegrity,
+        .map_err(|e| failure.sql(e))?
+    } else {
+        None
+    };
+    if let Some(version) = version.as_deref().filter(|v| *v != schema::VERSION) {
+        return Err(Error::new(
+            ErrorCode::StoreSchemaUnknown,
             format!("schema version {version} is not one this program knows"),
-        )),
+        ));
+    }
+    if let Some(table) = missing(db, &schema::DATA_TABLES).map_err(|e| failure.sql(e))? {
+        return Err(failure.damaged(format!("the table {table} is missing")));
+    }
+    match version {
+        Some(_) => Ok(()),
         None => Err(failure.damaged("the schema version is missing")),
     }
 }

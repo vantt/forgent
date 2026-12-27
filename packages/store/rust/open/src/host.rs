@@ -16,10 +16,11 @@ pub(crate) enum Host {
     Other,
 }
 
-/// The main checkout of a clone: what holds its `.git` directory. A bare repository has none.
+/// The main checkout of a clone: what holds its `.git` directory, and a bare repository itself. A checkout whose
+/// Git directory is elsewhere never gets here: the Git component refuses it before a layout exists.
 fn main_checkout(layout: &Layout) -> Option<PathBuf> {
     if layout.common_dir.file_name()? != ".git" {
-        return None;
+        return Some(layout.common_dir.clone());
     }
     layout.common_dir.parent().map(Path::to_owned)
 }
@@ -45,5 +46,25 @@ pub(crate) fn of(layout: &Layout, state_root: Option<&Path>) -> Host {
     match (activated, this) {
         (Some(activated), Some(this)) if activated == this => Host::Activated,
         _ => Host::Other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bare repository is its own main checkout: the release it activated is the only one that moves its store.
+    #[test]
+    fn a_bare_repository_that_activated_a_release_is_claimed() {
+        let root =
+            fgos_process::test_support::temp_dir().join(format!("host-{}", std::process::id()));
+        let bare = root.join("bare");
+        std::fs::create_dir_all(&bare).unwrap();
+        let record = activation_record_path(&bare);
+        std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+        std::fs::write(record, "{}").unwrap();
+        let answered = of(&Layout::new(&bare).unwrap(), Some(&root));
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(answered, Host::Other);
     }
 }

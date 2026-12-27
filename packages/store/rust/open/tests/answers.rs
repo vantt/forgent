@@ -29,6 +29,7 @@ fn status_answers_every_key_the_older_status_had() {
             "clones",
             "deferred",
             "guarantee",
+            "held",
             "integrityErrors",
             "lastFetch",
             "lastPush",
