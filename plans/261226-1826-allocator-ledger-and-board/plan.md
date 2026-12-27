@@ -299,6 +299,18 @@ Standing rule.
 One plan branch and three land points, set by the Store plan's points and by what is useful alone. No shim: at each point one start path
 exists. The way back is a revert of that point and the previous release; older releases ignore the seat ref and the new events.
 
+## Before releasing
+
+[release-rehearsal.md](release-rehearsal.md) stages the test of real coordination: branch proofs, the old path beside the
+allocator on a copy, two hosts with stubs, one machine with a tiny plan, both machines; with the way to stop and go back. Proposed
+on 2026-12-27 and not yet approved; its decisions D1 to D4 are open, and Split above stands until the owner answers D2.
+
+Notes for the phases not built yet:
+
+- Phase 14: also give the board the placements `decide` would make when this machine does not hold the seat, so a real clone
+  can be read without a write.
+- Phase 16, step 3: run it on a copy (the recipe of stage 1), not on the real clone.
+
 ## Owner questions
 
 - `q-dkut2zvzed`: approval of this plan and of every item under Beyond the rule, answered `Approve` by the owner on 2026-12-26. Run
