@@ -1839,6 +1839,18 @@ impl wake::Admission for HostAdmission {
     }
 
     fn admit(&self, plan: &Plan, role: &str) -> Result<(), wake::AdmitRefusal> {
+        self.take_plan(plan, role, super::allocator::holds::machine_start)
+    }
+}
+
+impl HostAdmission {
+    /// Takes `plan` for `role` unless `barred` refuses it: `barred` reads the owner's holds immediately before.
+    fn take_plan(
+        &self,
+        plan: &Plan,
+        role: &str,
+        mut barred: impl FnMut(&Path, &str, &str) -> Option<String>,
+    ) -> Result<(), wake::AdmitRefusal> {
         let main = fgos_git::main_checkout_root(&self.root)
             .map_err(|_| "land-root-unreadable".to_owned())?
             .ok_or("land-root-not-a-repository".to_owned())?;
@@ -1848,7 +1860,7 @@ impl wake::Admission for HostAdmission {
         let base = trunk_tip(&driver, &repo)?;
         // Read immediately before the plan is taken: a hold placed since the list was composed stops it here.
         let address = format!("plan:{}", plan.dir);
-        if let Some(why) = super::allocator::holds::machine_start(&main, &address, role) {
+        if let Some(why) = barred(&main, &address, role) {
             return Err(why.into());
         }
         let record = DoorRecord::resolved(&main)?;
@@ -7371,6 +7383,8 @@ struct FastLaneDoor<'a> {
     /// Whether the record still needs `ready` written (a fresh land does, a resumed plan already has it).
     record_ready: bool,
     admission: &'a HostAdmission,
+    /// The words of a hold this call passed, for its answer.
+    passed_hold: RefCell<Option<String>>,
 }
 
 impl fgos_supervision::fast_lane::PostLand for FastLaneDoor<'_> {
@@ -7400,8 +7414,27 @@ impl fgos_supervision::fast_lane::PostLand for FastLaneDoor<'_> {
         driver.ancestry(&repo, &landed, &tip).map_err(|e| e.cause)
     }
 
+    // The call is a start by hand: a person or the secretary passes a hold and is told it.
     fn claim(&self) -> Result<(), String> {
-        wake::Admission::admit(self.admission, &self.plan, &self.role).map_err(|r| r.code)
+        let caller = super::portfolio::resolve_caller().map_err(|e| e.code)?;
+        let barred = |main: &Path, address: &str, role: &str| {
+            match super::allocator::holds::by_hand(
+                main,
+                address,
+                role,
+                &caller.persona,
+                caller.is_agent,
+            ) {
+                Ok(words) => {
+                    self.passed_hold.replace(words);
+                    None
+                }
+                Err(why) => Some(why),
+            }
+        };
+        self.admission
+            .take_plan(&self.plan, &self.role, barred)
+            .map_err(|r| r.code)
     }
 
     fn start(&self) -> Result<(), String> {
@@ -7683,6 +7716,7 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         landed,
         record_ready: resumed.is_none(),
         admission: &admission,
+        passed_hold: RefCell::new(None),
     };
     let waits = fast_lane::Waits {
         origin_ms: FAST_LANE_ORIGIN_WAIT_MS,
@@ -7693,6 +7727,9 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         fast_lane::Finish::Admitted => {
             answer["admitted"] = json!(true);
             answer["lead"] = json!(role);
+            if let Some(words) = door.passed_hold.take() {
+                answer["hold"] = json!(words);
+            }
         }
         fast_lane::Finish::Held(hold) => answer["hold"] = json!(hold),
     }
