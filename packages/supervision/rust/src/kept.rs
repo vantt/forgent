@@ -5,22 +5,19 @@
 //! rule keeps sets that only grow, so two clones hold the same rows whatever order the events arrived in.
 
 use crate::keeper::{base_reason, Action, Decision, Key, POOL_FULL};
-use crate::queue::{RaisedEvent, HANDLED, RAISED};
+pub use crate::queue::QUEUE_FOLD;
+use crate::queue::{queue, row, Apply};
 use fgos_store_core::{
     envelope::Envelope,
     error::Error,
     ledger::LedgerId,
-    order::Positions,
-    ports::ledger::Ledger,
-    state::{FieldValue, FoldRule, Query, Row, Rows},
+    state::{FoldRule, Rows},
 };
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 
 pub const SHARED: &str = "project";
 pub const LEDGER: &str = "project:supervision";
 pub const CHECKS_LEDGER: &str = "project:release-check";
-pub const QUEUE_FOLD: &str = "queue";
 pub const KEEPER_FOLD: &str = "keeper";
 pub const CHECKS_FOLD: &str = "release-checks";
 pub const CHECK_GREEN: &str = "supervision.release-check-green";
@@ -29,75 +26,6 @@ pub const CHECK_GREEN: &str = "supervision.release-check-green";
 /// start a `lane-pool-full` hold gives back. Releases that write [`SHARED`] refuse a field they do not know.
 pub(crate) const STEP: &str = "stepNo";
 pub(crate) const RETURNS: &str = "returns";
-
-fn row(key: String, value: Value) -> Row {
-    Row {
-        key,
-        value,
-        fields: Default::default(),
-    }
-}
-
-fn open_row(key: String, value: Value, open: bool) -> Row {
-    Row {
-        fields: [("open".to_owned(), FieldValue::Boolean(open))].into(),
-        ..row(key, value)
-    }
-}
-
-pub(crate) fn raised_key(id: &str) -> String {
-    format!("r:{id}")
-}
-
-pub(crate) fn handled_key(id: &str) -> String {
-    format!("h:{id}")
-}
-
-/// The raised entry a queue row holds: the key two raises of one entry are decided by, the machine it is for, and
-/// the event.
-pub(crate) fn raised_of(value: &Value) -> Option<(String, Option<String>, RaisedEvent)> {
-    let payload = value.get("payload")?;
-    let owner = payload
-        .get("ownerMachine")
-        .and_then(Value::as_str)
-        .filter(|m| !m.is_empty())
-        .map(str::to_owned);
-    Some((
-        value.get("key")?.as_str()?.to_owned(),
-        owner,
-        RaisedEvent::from_payload(payload)?,
-    ))
-}
-
-fn queue(rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error> {
-    let Some(id) = event.payload.get("id").and_then(Value::as_str) else {
-        return Ok(());
-    };
-    match event.event_type.as_str() {
-        RAISED if RaisedEvent::from_payload(&event.payload).is_some() => {
-            let key = format!("{}|{}|{:020}", event.ts, event.origin, event.seq);
-            let smaller = rows
-                .get(&raised_key(id))?
-                .is_some_and(|held| held.value["key"].as_str() <= Some(key.as_str()));
-            if !smaller {
-                let open = rows.get(&handled_key(id))?.is_none();
-                rows.put(open_row(
-                    raised_key(id),
-                    json!({"key": key, "payload": event.payload}),
-                    open,
-                ));
-            }
-        }
-        HANDLED => {
-            rows.put(row(handled_key(id), Value::Bool(true)));
-            if let Some(held) = rows.get(&raised_key(id))? {
-                rows.put(open_row(held.key, held.value, false));
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
 
 fn key_text(key: &Key) -> String {
     format!("{}\u{1}{}", key.0, key.1)
@@ -122,7 +50,7 @@ const COUNTS: &str = "n";
 
 /// Starts and starts given back are two sets named by the start's hash; the rounds of a step are computed from
 /// them and never kept. `latest` is decided by the step number, then by writer and number.
-fn keeper(rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error> {
+pub(crate) fn keeper(rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error> {
     let mut counts = rows.get(COUNTS)?.map_or_else(
         || json!({"ts": "", "step": 0, "records": 0}),
         |held| held.value,
@@ -184,7 +112,7 @@ pub(crate) fn check_key(tip: &str, checks: &str, env: &str) -> String {
     format!("c:{}", json!([tip, checks, env]))
 }
 
-fn checks(rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error> {
+pub(crate) fn checks(rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error> {
     if event.event_type != CHECK_GREEN {
         return Ok(());
     }
@@ -225,7 +153,6 @@ impl FoldRule for Rule {
 
 /// The rules the program that opens the store hands it.
 pub fn rules() -> Result<Vec<Box<dyn FoldRule>>, Error> {
-    type Apply = fn(&mut dyn Rows, &Envelope) -> Result<(), Error>;
     let folds: [(&str, &'static str, Apply); 6] = [
         (SHARED, QUEUE_FOLD, queue),
         (LEDGER, QUEUE_FOLD, queue),
@@ -244,53 +171,4 @@ pub fn rules() -> Result<Vec<Box<dyn FoldRule>>, Error> {
             }) as Box<dyn FoldRule>)
         })
         .collect()
-}
-
-#[derive(Default)]
-struct Memory(BTreeMap<String, Row>);
-
-impl Rows for Memory {
-    fn get(&mut self, key: &str) -> Result<Option<Row>, Error> {
-        Ok(self.0.get(key).cloned())
-    }
-    fn put(&mut self, row: Row) {
-        self.0.insert(row.key.clone(), row);
-    }
-    fn remove(&mut self, key: &str) {
-        self.0.remove(key);
-    }
-}
-
-/// The rows of one fold that answer `query`, how far they read, and whether events are missing. Where the store
-/// keeps no rows of the fold (a newer rule wrote them), the same rule folds the events here.
-pub(crate) struct Found {
-    pub rows: Vec<Row>,
-    pub read_to: Positions,
-    pub incomplete: bool,
-}
-
-pub(crate) fn find(ledger: &mut dyn Ledger, fold: &str, query: &Query) -> Result<Found, Error> {
-    let state = ledger.select(fold, query)?;
-    if !state.behind {
-        return Ok(Found {
-            rows: state.rows,
-            read_to: state.covers,
-            incomplete: state.incomplete,
-        });
-    }
-    let apply = match fold {
-        QUEUE_FOLD => queue,
-        KEEPER_FOLD => keeper,
-        _ => checks,
-    };
-    let reading = ledger.read(&Positions::new())?;
-    let mut rows = Memory::default();
-    for event in &reading.events {
-        apply(&mut rows, event)?;
-    }
-    Ok(Found {
-        rows: query.answer(rows.0.into_values()),
-        read_to: reading.positions,
-        incomplete: !reading.deferred.is_empty() || !reading.missing.is_empty(),
-    })
 }

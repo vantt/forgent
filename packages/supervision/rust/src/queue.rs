@@ -7,7 +7,7 @@ use fgos_store_core::{
     error::Error,
     order::Positions,
     ports::ledger::{Decision, EventInput, Ledger, Written},
-    state::{FieldValue, Query},
+    state::{FieldValue, Query, Row, Rows},
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -16,10 +16,129 @@ use std::{
     collections::{BTreeMap, BTreeSet},
 };
 
-use crate::kept::{find, handled_key, raised_key, raised_of, QUEUE_FOLD};
-
 pub(crate) const RAISED: &str = "supervision.event-raised";
 pub(crate) const HANDLED: &str = "supervision.event-handled";
+pub const QUEUE_FOLD: &str = "queue";
+
+pub(crate) fn row(key: String, value: Value) -> Row {
+    Row {
+        key,
+        value,
+        fields: Default::default(),
+    }
+}
+
+pub(crate) fn open_row(key: String, value: Value, open: bool) -> Row {
+    Row {
+        fields: [("open".to_owned(), FieldValue::Boolean(open))].into(),
+        ..row(key, value)
+    }
+}
+
+pub(crate) fn raised_key(id: &str) -> String {
+    format!("r:{id}")
+}
+
+pub(crate) fn handled_key(id: &str) -> String {
+    format!("h:{id}")
+}
+
+/// The raised entry a queue row holds: the key two raises of one entry are decided by, the machine it is for, and
+/// the event.
+pub(crate) fn raised_of(value: &Value) -> Option<(String, Option<String>, RaisedEvent)> {
+    let payload = value.get("payload")?;
+    let owner = payload
+        .get("ownerMachine")
+        .and_then(Value::as_str)
+        .filter(|m| !m.is_empty())
+        .map(str::to_owned);
+    Some((
+        value.get("key")?.as_str()?.to_owned(),
+        owner,
+        RaisedEvent::from_payload(payload)?,
+    ))
+}
+
+pub(crate) fn queue(rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error> {
+    let Some(id) = event.payload.get("id").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    match event.event_type.as_str() {
+        RAISED if RaisedEvent::from_payload(&event.payload).is_some() => {
+            let key = format!("{}|{}|{:020}", event.ts, event.origin, event.seq);
+            let smaller = rows
+                .get(&raised_key(id))?
+                .is_some_and(|held| held.value["key"].as_str() <= Some(key.as_str()));
+            if !smaller {
+                let open = rows.get(&handled_key(id))?.is_none();
+                rows.put(open_row(
+                    raised_key(id),
+                    json!({"key": key, "payload": event.payload}),
+                    open,
+                ));
+            }
+        }
+        HANDLED => {
+            rows.put(row(handled_key(id), Value::Bool(true)));
+            if let Some(held) = rows.get(&raised_key(id))? {
+                rows.put(open_row(held.key, held.value, false));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The rows of one fold that answer `query`, how far they read, and whether events are missing. Where the store
+/// keeps no rows of the fold (a newer rule wrote them), the same rule folds the events here.
+pub(crate) struct Found {
+    pub rows: Vec<Row>,
+    pub read_to: Positions,
+    pub incomplete: bool,
+}
+
+pub(crate) type Apply = fn(&mut dyn Rows, &Envelope) -> Result<(), Error>;
+
+pub(crate) fn find(
+    ledger: &mut dyn Ledger,
+    fold: &str,
+    apply: Apply,
+    query: &Query,
+) -> Result<Found, Error> {
+    let state = ledger.select(fold, query)?;
+    if !state.behind {
+        return Ok(Found {
+            rows: state.rows,
+            read_to: state.covers,
+            incomplete: state.incomplete,
+        });
+    }
+    let reading = ledger.read(&Positions::new())?;
+    let mut rows = Memory::default();
+    for event in &reading.events {
+        apply(&mut rows, event)?;
+    }
+    Ok(Found {
+        rows: query.answer(rows.0.into_values()),
+        read_to: reading.positions,
+        incomplete: !reading.deferred.is_empty() || !reading.missing.is_empty(),
+    })
+}
+#[derive(Default)]
+struct Memory(BTreeMap<String, Row>);
+
+impl Rows for Memory {
+    fn get(&mut self, key: &str) -> Result<Option<Row>, Error> {
+        Ok(self.0.get(key).cloned())
+    }
+    fn put(&mut self, row: Row) {
+        self.0.insert(row.key.clone(), row);
+    }
+    fn remove(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+}
+
 /// The closed list of coordination event kinds a caller may raise.
 pub const COORDINATION_KINDS: [&str; 3] = [
     "coordination-handoff",
@@ -303,7 +422,7 @@ impl Queue {
             ..Query::default()
         };
         let mut ledger = self.ledger.borrow_mut();
-        find(&mut **ledger, QUEUE_FOLD, &none)
+        find(&mut **ledger, QUEUE_FOLD, queue, &none)
             .map(|found| found.read_to)
             .map_err(unavailable)
     }
@@ -333,7 +452,7 @@ impl Queue {
         };
         let found = {
             let mut ledger = self.ledger.borrow_mut();
-            find(&mut **ledger, QUEUE_FOLD, &open).map_err(unavailable)?
+            find(&mut **ledger, QUEUE_FOLD, queue, &open).map_err(unavailable)?
         };
         let mut entries: BTreeMap<String, (String, Entry)> = BTreeMap::new();
         for (key, owner, event) in found.rows.iter().filter_map(|row| raised_of(&row.value)) {

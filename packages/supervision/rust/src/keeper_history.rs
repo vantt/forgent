@@ -1,7 +1,8 @@
 //! The keeper's history over the ledger the host hands it, read from the kept rows.
 
 use crate::keeper::{base_reason, Action, Decision, History, Key, POOL_FULL};
-use crate::kept::{find, KEEPER_FOLD, RETURNS, SHARED, STEP};
+use crate::kept::{keeper, KEEPER_FOLD, RETURNS, SHARED, STEP};
+use crate::queue::find;
 use fgos_store_core::{
     ports::ledger::{EventInput, Ledger},
     state::Query,
@@ -39,7 +40,7 @@ struct Read {
 }
 
 fn read(ledger: &mut dyn Ledger) -> Result<Read, String> {
-    let found = find(ledger, KEEPER_FOLD, &Query::default()).map_err(|e| e.to_string())?;
+    let found = find(ledger, KEEPER_FOLD, keeper, &Query::default()).map_err(|e| e.to_string())?;
     let mut out = Read {
         steps: BTreeMap::new(),
         latest_event: None,

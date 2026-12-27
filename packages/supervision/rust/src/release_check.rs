@@ -1,7 +1,8 @@
 //! Green `release check` records, in a ledger of the release's own (`project:release-check`), read as one with
 //! `project`, where older releases wrote them.
 
-use crate::kept::{check_key, find, CHECKS_FOLD, CHECK_GREEN};
+use crate::kept::{check_key, CHECKS_FOLD, CHECK_GREEN};
+use crate::queue::find;
 use crate::queue::{unavailable, QueueError};
 use fgos_identity::text::iso_utc_now;
 use fgos_store_core::{
@@ -77,7 +78,13 @@ impl ReleaseChecks {
     ) -> Result<Option<CheckGreen>, QueueError> {
         let key = check_key(tip, checks, env);
         let mut ledger = self.0.borrow_mut();
-        let found = find(&mut **ledger, CHECKS_FOLD, &Query::default()).map_err(unavailable)?;
+        let found = find(
+            &mut **ledger,
+            CHECKS_FOLD,
+            crate::kept::checks,
+            &Query::default(),
+        )
+        .map_err(unavailable)?;
         Ok(found
             .rows
             .iter()
