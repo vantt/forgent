@@ -5,7 +5,10 @@ use crate::{
     files::{Layout, Record, DATABASE_FORM},
     locate::{is_private, prepare_directories},
 };
-use fgos_holder_lock::fair::{FairError, FairPlace, FairQueue};
+use fgos_holder_lock::{
+    fair::{FairError, FairPlace, FairQueue},
+    port::HoldersList,
+};
 use fgos_store_core::{
     error::{Error, ErrorCode},
     ports::lock::{Lock, LockGuard},
@@ -162,18 +165,42 @@ impl QueueLock {
     }
 }
 
+/// Who is at the front of the queue, in words.
+fn holder_of(queue: &FairQueue) -> String {
+    let holders = match queue.front_holders() {
+        Some(HoldersList::List(holders)) => holders,
+        Some(HoldersList::Unlistable(why)) => return format!("the holder cannot be listed: {why}"),
+        None => Vec::new(),
+    };
+    let named: Vec<String> = holders
+        .iter()
+        .map(|holder| {
+            let pid = holder.pid;
+            match fgos_process::facts::command_name_of(pid) {
+                Some(name) => format!("pid {pid} ({name})"),
+                None => format!("pid {pid}"),
+            }
+        })
+        .collect();
+    if named.is_empty() {
+        "the holder left just now".to_owned()
+    } else {
+        format!("held by {}", named.join(", "))
+    }
+}
+
 impl Lock for QueueLock {
     fn acquire(&self) -> Result<Box<dyn LockGuard + '_>, Error> {
         if self.held.get() {
             return Ok(Box::new(Nested));
         }
         self.private_lock_dir()?;
-        let place = self.queue.acquire(WAIT).map_err(|error| {
-            let code = match error {
-                FairError::Timeout { .. } => ErrorCode::StoreLockTimeout,
-                _ => ErrorCode::StoreIo,
-            };
-            Error::new(code, error.to_string())
+        let place = self.queue.acquire(WAIT).map_err(|error| match error {
+            FairError::Timeout { .. } => Error::new(
+                ErrorCode::StoreLockTimeout,
+                format!("{error}; {}", holder_of(&self.queue)),
+            ),
+            _ => Error::new(ErrorCode::StoreIo, error.to_string()),
         })?;
         self.check()?;
         self.held.set(true);

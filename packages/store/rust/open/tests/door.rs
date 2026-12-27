@@ -310,6 +310,27 @@ fn a_lock_directory_others_can_write_stops_writes_until_it_is_private() {
     assert_eq!(keys(&mut store), ["one", "two"]);
 }
 
+#[test]
+fn a_write_that_waited_too_long_names_who_holds_the_store() {
+    use fgos_holder_lock::fair::FairQueue;
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    let _held = FairQueue::new(layout(&dir).queue())
+        .acquire(std::time::Duration::ZERO)
+        .unwrap();
+    let error = store
+        .ledger(LEDGER)
+        .unwrap()
+        .append(&[input("two")])
+        .err()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::StoreLockTimeout, "{}", error.detail);
+    let named = format!("held by pid {}", std::process::id());
+    assert!(error.detail.contains(&named), "{}", error.detail);
+}
+
 /// Events sealed into this machine's event ref and never pushed are on this disk only there.
 #[test]
 fn a_rebuild_takes_in_what_was_sealed_and_never_pushed() {
