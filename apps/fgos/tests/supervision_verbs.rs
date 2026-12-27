@@ -12,6 +12,9 @@ mod identity_log;
 #[path = "../src/wiring/store_host.rs"]
 mod store_host;
 
+#[path = "support/allocation_ledger.rs"]
+mod allocation_ledger;
+
 #[path = "support/store_fixture.rs"]
 mod store_fixture;
 
@@ -269,6 +272,11 @@ impl Scene {
 
     fn project(&self) -> PathBuf {
         self.root.join("project")
+    }
+
+    /// The entries of this clone's allocation ledger.
+    fn entries(&self) -> Vec<fgos_supervision::ledger::Entry> {
+        allocation_ledger::entries(&self.project(), &self.root.join("state"))
     }
 
     /// The machine-level config (`watcher.enabled` belongs to the machine, never to a project).
@@ -1302,6 +1310,18 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
         admitted["claim"]["holder"], "head:lead-demo-260101-0000-demo",
         "{admitted}"
     );
+    let on_ledger: Vec<_> = scene
+        .entries()
+        .into_iter()
+        .map(|e| (e.phase.artifact, e.status))
+        .collect();
+    assert_eq!(
+        on_ledger,
+        [(
+            format!("plan:{PLAN}"),
+            fgos_supervision::ledger::Status::Running
+        )]
+    );
     assert_eq!(
         git(&scene.root.join("remote.git"), &["rev-parse", "main"]),
         origin_tip,
@@ -1583,6 +1603,15 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
     assert_eq!(scene.head_starts().len(), 1, "no second lead");
     let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
     assert_eq!(record["status"], "ready", "{record}");
+    // The admitted plan's claim has its entry; the held one took no claim and has none.
+    use fgos_supervision::ledger::Status;
+    let on_ledger: Vec<_> = scene
+        .entries()
+        .into_iter()
+        .map(|e| (e.phase.artifact, e.status))
+        .collect();
+    let admitted_plan = format!("plan:{}", admitted["plan"].as_str().unwrap());
+    assert_eq!(on_ledger, [(admitted_plan, Status::Running)]);
 
     // A row already in a live plan's source is refused by name.
     let again = scene.run(&["supervisor", "fast-lane", &first, "--json"]);
@@ -5398,6 +5427,20 @@ fn a_refused_fast_lane_lead_start_leaves_the_plan_ready_in_the_record_with_no_le
     let claims = git(&remote, &["for-each-ref", "refs/fgos/claims"]);
     assert!(!claims.contains(dir), "{claims}");
     assert!(scene.head_starts().is_empty());
+    use fgos_supervision::ledger::{FailReason, Status};
+    let on_ledger: Vec<_> = scene
+        .entries()
+        .into_iter()
+        .map(|e| (e.phase.artifact, e.status, e.reason))
+        .collect();
+    assert_eq!(
+        on_ledger,
+        [(
+            format!("plan:{dir}"),
+            Status::Failed,
+            Some(FailReason::Error)
+        )]
+    );
 }
 
 fn queue_text(scene: &Scene) -> String {

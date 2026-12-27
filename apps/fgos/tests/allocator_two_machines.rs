@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+#[path = "support/allocation_ledger.rs"]
+mod allocation_ledger;
+
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -284,6 +287,24 @@ CLAIM
         let mut config: Value = serde_json::from_str(&text[text.find('{').unwrap()..]).unwrap();
         config["watcher"] = json!({ "enabled": true });
         fs::write(&path, yaml(&config)).unwrap();
+    }
+
+    /// Records the mappings an events sync fetches by, as setup does.
+    fn map_events(&self) {
+        use fgos_git::{Inspect, RepositoryConfig, ResolveRepo};
+        let driver = fgos_git::GitDriver::new(&self.state).unwrap();
+        let ResolveRepo::Repository(repo) = driver.resolve_repo(&self.root, &self.root).unwrap()
+        else {
+            panic!("a clone is a repository")
+        };
+        driver
+            .ensure_fetch_mapping(
+                &repo,
+                "origin",
+                &fgos_git::publication_fetch_mappings("origin").unwrap(),
+                &format!("setup-{}", self.id),
+            )
+            .unwrap();
     }
 
     fn run(&self, args: &[&str]) -> Output {
@@ -662,56 +683,12 @@ fn a_heartbeat_publishes_what_the_machine_can_take_for_the_other_to_read() {
     assert!(record["rooms"]["fast-lead"].as_u64() > Some(0), "{record}");
 }
 
-/// The allocation ledger of one machine's clone, as the store holds it.
 fn ledger(machine: &Machine) -> Vec<fgos_supervision::ledger::Event> {
-    use fgos_store_core::ports::ledger::Ledger;
-    fn setup() -> Result<fgos_store_open::Setup, fgos_store_core::error::Error> {
-        let mut declarations = fgos_store_core::declaration::Declarations::new();
-        declarations.add_document(include_str!(
-            "../../../packages/supervision/contracts/event-streams.v1.json"
-        ))?;
-        Ok(fgos_store_open::Setup {
-            declarations,
-            rules: vec![Box::new(
-                fgos_supervision::ledger_rule::AllocationRule::new()?,
-            )],
-            ..Default::default()
-        })
-    }
-    let ledger = fgos_store_open::CloneLedger::open(
-        &machine.root,
-        Some(&machine.state),
-        setup,
-        fgos_supervision::ledger::STREAM,
-        "test",
-    )
-    .unwrap()
-    .expect("a repository");
-    ledger
-        .read(&Default::default())
-        .unwrap()
-        .events
-        .iter()
-        .filter_map(|e| fgos_supervision::ledger_rule::event_of(e).unwrap())
-        .collect()
+    allocation_ledger::events(&machine.root, &machine.state)
 }
 
-/// The entries of one machine's ledger, ended ones included.
 fn entries(machine: &Machine) -> Vec<fgos_supervision::ledger::Entry> {
-    let state = fgos_supervision::ledger::State::fold(&ledger(machine));
-    let claims = state
-        .started()
-        .into_iter()
-        .filter_map(|e| Some((e.phase.artifact, e.claim?)))
-        .collect();
-    state
-        .view(&fgos_supervision::ledger::Filters {
-            seat_epoch: state.highest_seat_epoch(),
-            claims: &claims,
-            now: 0,
-            keep_secs: u64::MAX,
-        })
-        .entries
+    allocation_ledger::entries(&machine.root, &machine.state)
 }
 
 impl World {
@@ -745,6 +722,9 @@ fn one_machine_holds_the_seat_and_a_claim_has_one_entry_until_it_ends() {
         (Status::Running, world.a.id.as_str(), false)
     );
     assert_eq!(open[0].phase.artifact, format!("discussion:{dir}"));
+    // A rotation or a wake of the same head takes its claim again through the same door: no second entry.
+    assert_eq!(world.a.claim_head(dir, "head:shaper-door")["claim"], "ours");
+    assert_eq!(entries(&world.a), open);
 
     let report = world.a.keep();
     assert_eq!(world.seat_holder(), Some(world.a.id.clone()), "{report}");
@@ -805,8 +785,19 @@ fn a_discovery_leaves_one_entry_that_ends_as_its_work_did() {
     world.a.judge("");
     let answer = data(&world.a.discover(&world.item));
     assert_eq!(answer["verdict"], "clear", "{answer}");
+    // The case and its activities ran, and none of them has an entry of its own: one for each claim of the phase.
+    assert!(world.a.started() > 1, "the case and its activity runs");
     let after = entries(&world.a);
-    assert!(after.iter().any(|e| e.status == Status::Done), "{after:?}");
+    assert_eq!(after.len(), 2, "{after:?}");
+    assert!(
+        after.iter().all(|e| e.phase.item == world.item),
+        "{after:?}"
+    );
+    assert_eq!(
+        after.iter().filter(|e| e.status == Status::Done).count(),
+        1,
+        "{after:?}"
+    );
 }
 
 #[test]
@@ -888,4 +879,100 @@ fn two_projects_keep_their_own_seat_and_ledger() {
     assert_eq!(two.seat_holder(), Some(two.b.id.clone()));
     assert_eq!(entries(&one.a).len(), 1);
     assert_eq!(entries(&two.b), []);
+}
+
+#[test]
+fn a_takeover_ends_the_gone_machines_entry_as_machine_lost_and_opens_one() {
+    use fgos_supervision::ledger::{FailReason, Status};
+    let world = World::new("takeover");
+    world.a.watch();
+    world.b.watch();
+    let dir = "ds-aaaaaaaaaa-door";
+    let address = format!("discussion:{dir}");
+    assert_eq!(
+        world.a.claim_head(dir, "head:shaper-door")["claim"],
+        "claimed"
+    );
+    data(&world.a.run(&["presence", "heartbeat", "--json"]));
+    // The entry of `a` reaches `b` as any event does.
+    world.a.map_events();
+    world.b.map_events();
+    data(&world.a.run(&["events", "sync", "--json"]));
+    data(&world.b.run(&["events", "sync", "--json"]));
+    let take = || {
+        world.b.run(&[
+            "backlog",
+            "claim",
+            &address,
+            "--holder",
+            "head:shaper-other",
+            "--take-over",
+            "--json",
+        ])
+    };
+    // The first look is what the limit counts from, on `b`'s own clock; date it back past the limit.
+    let out = take();
+    assert!(said(&out).contains("holder-fresh"), "{}", said(&out));
+    let mut dated = 0;
+    for origin in fs::read_dir(world.b.state.join("identity/presence-seen")).unwrap() {
+        let path = origin.unwrap().path().join(&world.a.id);
+        let mut seen: fgos_identity::presence::Seen =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        seen.first_seen_secs -= 7200;
+        fs::write(&path, serde_json::to_vec(&seen).unwrap()).unwrap();
+        dated += 1;
+    }
+    assert!(dated > 0, "nothing to date back");
+    data(&take());
+
+    let after = entries(&world.b);
+    let told: Vec<_> = after
+        .iter()
+        .map(|e| (e.machine.clone(), e.status, e.reason))
+        .collect();
+    assert_eq!(after.len(), 2, "{told:?}");
+    assert!(
+        told.contains(&(
+            world.a.id.clone(),
+            Status::Failed,
+            Some(FailReason::MachineLost)
+        )),
+        "{told:?}"
+    );
+    assert!(
+        told.contains(&(world.b.id.clone(), Status::Running, None)),
+        "{told:?}"
+    );
+}
+
+// An event this release cannot read makes the history unreadable as a whole.
+#[test]
+fn an_unreadable_history_gives_no_decision_and_leaves_the_seat_to_another_machine() {
+    use fgos_store_core::ports::ledger::{EventInput, Ledger as _};
+    let world = World::new("unreadable");
+    world.a.watch();
+    world.b.watch();
+    data(
+        &world
+            .a
+            .run(&["backlog", "set", &world.item, "--ceiling", "plan", "--json"]),
+    );
+    allocation_ledger::open_unfolded(&world.a.root, &world.a.state)
+        .append(&[EventInput {
+            event_type: fgos_supervision::ledger::ENTRY.to_owned(),
+            schema_version: 1,
+            payload: json!({}),
+            ts: fgos_identity::text::iso_utc_now(),
+        }])
+        .unwrap();
+
+    let report = world.a.keep();
+    assert_eq!(world.seat_holder(), None, "{report}");
+    let queue = data(&world.a.run(&["supervisor", "queue", "--json"])).to_string();
+    assert!(
+        queue.contains("allocator failed: store-integrity"),
+        "{queue} {report}"
+    );
+    let report = world.b.keep();
+    assert_eq!(world.seat_holder(), Some(world.b.id.clone()), "{report}");
 }
