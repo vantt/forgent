@@ -3,7 +3,8 @@
   "subjectKinds": ["session"],
   "attrs": {
     "fgos.doc.locate.partial": { "type": "bool" },
-    "fgos.doc.locate.state": { "type": "string", "values": ["starting", "indexing", "model-missing", "broken", "ready"] },
+    "fgos.doc.locate.state": { "type": "string", "values": ["starting", "indexing", "model-missing", "broken", "ready", "failed"] },
+    "fgos.doc.locate.refresh": { "type": "bool" },
     "fgos.doc.locate.area": { "type": "string" },
     "fgos.doc.locate.question": { "type": "string" }
   },
@@ -12,13 +13,14 @@
     "fgos.doc.locate.parts": { "unit": "1", "aggs": ["sum", "max", "avg"] },
     "fgos.doc.locate.candidates": { "unit": "1", "aggs": ["sum", "max", "avg"] },
     "fgos.doc.locate.mentions": { "unit": "1", "aggs": ["sum", "max", "avg"] },
-    "fgos.doc.locate.missed_by_search": { "unit": "1", "aggs": ["sum", "max", "avg"] }
+    "fgos.doc.locate.missed_by_search": { "unit": "1", "aggs": ["sum", "max", "avg"] },
+    "fgos.doc.locate.dropped": { "unit": "1", "aggs": ["sum"] }
   },
   "kinds": {
     "fgos.doc.locate": {
       "subjects": ["session"],
-      "attrs": ["fgos.doc.locate.partial", "fgos.doc.locate.state", "fgos.doc.locate.area", "fgos.doc.locate.question"],
-      "measures": ["fgos.doc.locate.duration", "fgos.doc.locate.parts", "fgos.doc.locate.candidates", "fgos.doc.locate.mentions", "fgos.doc.locate.missed_by_search"]
+      "attrs": ["fgos.doc.locate.partial", "fgos.doc.locate.state", "fgos.doc.locate.refresh", "fgos.doc.locate.area", "fgos.doc.locate.question"],
+      "measures": ["fgos.doc.locate.duration", "fgos.doc.locate.parts", "fgos.doc.locate.candidates", "fgos.doc.locate.mentions", "fgos.doc.locate.missed_by_search", "fgos.doc.locate.dropped"]
     }
   }
 }

@@ -172,7 +172,7 @@ pub fn run_attempt_step(
         require_step_env(env)?;
         match step_id {
             "settle-attempt" => settle_attempt(run_dir, &envelope, ports),
-            "finalize-home" => finalize_home(&envelope, ports.finalizer),
+            "finalize-home" => finalize_home(&envelope, ports.finalizer, ports.records),
             _ => cleanup_trust(run_dir),
         }
     })();
