@@ -48,6 +48,12 @@ pub struct VerifyCheck {
     pub run: Vec<String>,
 }
 
+impl fgos_config::ladder::Named for VerifyCheck {
+    fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 fn effective(root: &Path, path: &str) -> Result<Option<Value>, String> {
     fgos_config::provider::effective_value(root, path)
         .map_err(|refusal| format!("{path}: {}: {}", refusal.reason, refusal.detail))
