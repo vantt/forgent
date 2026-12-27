@@ -26,7 +26,7 @@ supervisor:
     personWaiting: 3
     # @fgos:doc Most items that may queue in front of a phase that needs only a machine. In items. Minimum: 0. Default: 5.
     machineWaiting: 5
-  # @fgos:doc How long an ended entry stays in the allocation ledger's view; it stays longer while an open wait names its item. The maximum keeps the view inside the ledger's 7 days of history. In hours. Minimum: 1. Maximum: 144. Default: 24.
+  # @fgos:doc How long an ended entry stays in the allocation ledger's view; it stays longer while an open wait names its item. It bounds what is shown, not what is stored: the ledger's history is not compacted and is kept for good. In hours. Minimum: 1. Maximum: 144. Default: 24.
   ledgerKeepHours: 24
   # @fgos:doc Which policies the allocator decides with, and what it keeps of its decisions.
   allocator:
