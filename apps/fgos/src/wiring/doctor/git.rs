@@ -1790,6 +1790,24 @@ mod tests {
         f.with_remote();
         fixed(&f, "git-publication-refspecs");
         seed_unordered_approvals(&f, None);
+        // The Store's own refusal names the repair, not Git's cause.
+        {
+            let run = f.run();
+            let context = run.git().unwrap();
+            let ResolveRepo::Repository(repo) = context
+                .driver
+                .resolve_repo(&context.root, &context.root)
+                .unwrap()
+            else {
+                panic!("the fixture is a repository");
+            };
+            let refused = refspec::pinned_url(&context.driver, &repo, "origin").unwrap_err();
+            assert_eq!(refused.code, ErrorCode::StoreRefspecMissing);
+            assert!(
+                refused.to_string().contains("fgos doctor --fix"),
+                "{refused}"
+            );
+        }
         let row = row_of(&f, "git-repository-config");
         assert!(
             message(&row).contains("store-refspec-missing"),

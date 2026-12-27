@@ -15,6 +15,9 @@ mod open;
 mod schema;
 mod state;
 
+#[cfg(feature = "test-support")]
+pub use rusqlite;
+
 use commit::Refused;
 use error::{is_damage, Failure};
 use fgos_store_core::{
@@ -298,6 +301,27 @@ impl LocalStorage for SqliteStorage {
 
     fn note(&self, name: &str) -> Result<Option<Value>, Error> {
         self.record("SELECT value FROM notes WHERE name = ?1", name)
+    }
+
+    fn notes(&self, prefix: &str) -> Result<Vec<(String, Value)>, Error> {
+        let mut found = Vec::new();
+        let mut statement = self
+            .db
+            .prepare_cached("SELECT name, value FROM notes WHERE name >= ?1 ORDER BY name")
+            .map_err(|e| self.failure().sql(e))?;
+        let mut rows = statement
+            .query([prefix])
+            .map_err(|e| self.failure().sql(e))?;
+        while let Some(row) = rows.next().map_err(|e| self.failure().sql(e))? {
+            let name: String = row.get(0).map_err(|e| self.failure().sql(e))?;
+            if !name.starts_with(prefix) {
+                break;
+            }
+            if let Some(value) = self.note(&name)? {
+                found.push((name, value));
+            }
+        }
+        Ok(found)
     }
 
     fn commit(&mut self, group: Group) -> Result<(), Error> {

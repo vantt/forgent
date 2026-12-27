@@ -9,9 +9,10 @@ use crate::{
     runtime::{SystemClock, SystemRandom},
     sync::{self, Outward},
 };
+use fgos_config::store::StoreConfig;
 use fgos_git::{GitDriver, Inspect, RepoHandle, ResolveRepo};
 use fgos_store_core::{
-    declaration::{Declarations, LedgerPolicy, Reach},
+    declaration::{Declarations, Durable, Keep, LedgerPolicy, Override, Reach},
     envelope::Envelope,
     error::{Error, ErrorCode},
     floor::Floor,
@@ -24,6 +25,7 @@ use fgos_store_core::{
         mask::Masker,
     },
     state::{FoldRule, Query, Row},
+    store::Declared,
     store::{Accepted, OpenLedger, Ports, Store},
 };
 use std::{
@@ -68,6 +70,35 @@ fn project_masked(dir: &Path, masker: Box<dyn Masker>) -> Result<Box<dyn Masker>
     };
     let secrets = fgos_config::secrets_seam::project_redaction(&root);
     Ok(Box::new(move |text: &str| masker.mask(&secrets.mask(text))))
+}
+
+/// `declarations` with the durable place and retention the project set for its own ledgers (`store.ledgers`). One
+/// the ledger does not allow is left out, and a config that cannot be read changes nothing: an open never fails
+/// for it, and `config check` is what names it.
+fn overridden(layout: &Layout, mut declarations: Declarations) -> Declarations {
+    let Some(root) = layout.common_dir.parent() else {
+        return declarations;
+    };
+    let Ok(config) = StoreConfig::read_project(root, |key| std::env::var(key).ok(), false) else {
+        return declarations;
+    };
+    for (name, entry) in config.ledgers {
+        let Ok(ledger) = LedgerId::parse(&name) else {
+            continue;
+        };
+        let _ = declarations.override_ledger(
+            ledger,
+            Override {
+                durable: if entry.durable_git {
+                    Durable::Git
+                } else {
+                    Durable::None
+                },
+                keep: entry.keep_days.map_or(Keep::Forever, Keep::Days),
+            },
+        );
+    }
+    declarations
 }
 
 /// Why a store was not opened.
@@ -162,6 +193,7 @@ fn open(dir: &Path, setup: Setup, writer: Option<Writer>) -> Result<Option<OpenS
             return Err(OpenError::NeedsRebuild(needs_rebuild()));
         }
     }
+    let declarations = overridden(&clone.layout, setup.declarations);
     let lock = Rc::new(QueueLock::of_opened(
         &clone.layout,
         record.as_ref().map(|r| r.store_id.clone()),
@@ -177,6 +209,7 @@ fn open(dir: &Path, setup: Setup, writer: Option<Writer>) -> Result<Option<OpenS
     drop(local.database()?);
     if record.is_some() && writer.is_some() {
         identity::remember(&clone.layout)?;
+        local.follow_database()?;
     }
     let ports = Ports {
         local: Box::new(Port(local.clone())),
@@ -187,12 +220,12 @@ fn open(dir: &Path, setup: Setup, writer: Option<Writer>) -> Result<Option<OpenS
     let store = match writer {
         Some(writer) => Store::open_for_writing(
             ports,
-            setup.declarations,
+            declarations,
             setup.rules,
             &writer.name,
             project_masked(dir, writer.masker)?,
         )?,
-        None => Store::open_for_reading(ports, setup.declarations, setup.rules)?,
+        None => Store::open_for_reading(ports, declarations, setup.rules)?,
     };
     Ok(Some(OpenStore {
         store,
@@ -304,6 +337,16 @@ impl OpenStore {
         };
         self.announce(&accepted.written)?;
         Ok(accepted)
+    }
+
+    /// Declares the clone `lost` gone for good from number `from` on; see [`Store::declare_lost`].
+    pub fn declare_lost(
+        &mut self,
+        lost: &str,
+        from: u64,
+        reason: &str,
+    ) -> Result<Vec<Declared>, Error> {
+        self.store.declare_lost(lost, from, reason)
     }
 
     /// The events of `ledger` the consumer `name` has not taken yet.

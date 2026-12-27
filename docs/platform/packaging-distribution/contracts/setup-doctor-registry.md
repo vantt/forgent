@@ -40,7 +40,7 @@ The registry itself is one contract file, `packages/distribution/contracts/docto
 | Check | `registerCheck` | The body of a row the registry gives to `bridge:<step>`, keyed by its id. |
 | Fix | `registerFix` | The body of a fix the registry gives to `bridge:<step>`. |
 
-The `store` section's standard values (`seal.intervalSec`, `seal.coalesceSec`, `sync.intervalSec`, `remote`) live in `core/config-standard/store.yaml` with its shape in `core/config-schema/store.schema.yaml`; `fgos-config` (`packages/config/rust/src/store.rs`) reads them, and `packages/config/rust/tests/store_section.rs` pins its defaults to the standard. `seal.coalesceSec` (default 30, an integer of at least 1) is the runner's seal batching window, and a malformed value fails every Store doctor row with `store-config: invalid seal.coalesceSec`. The `store.remote` default (`origin`) is the standard's; the `git-repository-config` check diagnoses obsolete exact legacy mappings on the configured remote and on historical `origin`, and the `git-publication-refspecs` fix repairs them.
+The `store` section's standard values (`seal.intervalSec`, `sync.intervalSec`, `remote`) live in `core/config-standard/store.yaml` with its shape in `core/config-schema/store.schema.yaml`; `fgos-config` (`packages/config/rust/src/store.rs`) reads them, and `packages/config/rust/tests/store_section.rs` pins its defaults to the standard. A malformed value fails every Store doctor row with `store-config: invalid <key>`. The `store.remote` default (`origin`) is the standard's; the `git-repository-config` check diagnoses obsolete exact legacy mappings on the configured remote and on historical `origin`, and the `git-publication-refspecs` fix repairs them.
 
 A fix repairs the row with its own id; the registry's `repairs` names the rows it repairs when their ids differ (the Git WAL fix repairs `git-operation-journal`, the fetch-mapping fix `git-repository-config`, a config fix the config rows whose contract row names it). The `git-common-dir-identity` fix lists its own row and both of those, so `fgos doctor --fix --only git-common-dir-identity` judges all three; it changes the identity record only when the identity row fails for a reason it can repair, and like every Git fix it may also prepare the driver directories.
 
@@ -80,7 +80,7 @@ A pointer row reads one component's incident count and names the verb that shows
 | Pointer row | Names | Fails when |
 | --- | --- | --- |
 | `git-incidents` | `fgos git status`, `fgos git recover` | never |
-| `store-incidents` | `fgos events status` | integrity problems, skipped peer mirrors and their sync warnings |
+| `store-incidents` | `fgos events status` | never |
 | `lock-holders` | `fgos lock-status` | never |
 | `machine-pressure-readable` | `fgos presence measure` | never |
 | `run-attempts-stuck` | the next `fgos run` (adopts), `fgos dispatch recover` | never |

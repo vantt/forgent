@@ -342,7 +342,7 @@ pub fn accounts_entry(args: Value) -> Result<String> {
 fn store_json(config: &StoreConfig) -> Value {
     json!({
         "remote": config.remote,
-        "seal": { "intervalSec": config.seal_interval_sec, "coalesceSec": config.seal_coalesce_sec },
+        "seal": { "intervalSec": config.seal_interval_sec },
         "sync": { "intervalSec": config.sync_interval_sec },
     })
 }

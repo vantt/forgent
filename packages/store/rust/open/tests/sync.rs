@@ -9,10 +9,18 @@ use fgos_message_bus::{
     item::{channel, Item},
     outbox::Outbox,
 };
-use fgos_store_core::{ledger::LedgerId, ports::ledger::Ledger};
+use fgos_store_core::{
+    envelope::Envelope,
+    floor::{next_step, step_of},
+    ledger::LedgerId,
+    ports::ledger::{EventInput, Ledger},
+    ports::peers::Message,
+    sync::closing::WRITER_CLOSED,
+};
+use fgos_store_model::component::Component;
 use fgos_store_open::{open_for_writing, Arrived, Layout, OpenStore};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
@@ -44,6 +52,8 @@ struct Net {
     clones: Vec<Checkout>,
     links: Vec<(usize, usize)>,
     carried: Cell<usize>,
+    /// The last closing statement that was carried.
+    statement: RefCell<Option<Envelope>>,
 }
 
 #[derive(PartialEq)]
@@ -92,6 +102,7 @@ impl Net {
             clones,
             links: links.to_vec(),
             carried: Cell::new(0),
+            statement: RefCell::default(),
         }
     }
 
@@ -99,6 +110,10 @@ impl Net {
         let dir = &self.clones[at].dir;
         let mut given = setup(dir);
         given.link = Some(self.bus.clone());
+        given.declarations.add_document(MODEL_DECLARATION).unwrap();
+        given
+            .rules
+            .push(Box::new(Component::new(model_ledger(), None)));
         open_for_writing(dir, given, writer()).unwrap().unwrap()
     }
 
@@ -154,6 +169,13 @@ impl Net {
     }
 
     fn hand_over(&self, from: usize, item: &Item) {
+        if let Ok(Message::Events { events }) = serde_json::from_value(item.body["message"].clone())
+        {
+            let closing = events.into_iter().find(|e| e.event_type == WRITER_CLOSED);
+            if let Some(closing) = closing {
+                self.statement.replace(Some(closing));
+            }
+        }
         for to in 0..self.clones.len() {
             let wanted = item
                 .to
@@ -560,8 +582,8 @@ fn a_linked_clone_silent_for_two_minutes_leaves_this_one_apart() {
     assert!(net.open(0).apart().unwrap());
 }
 
-// The counterexamples of the model (`fgos-store-model`, `tests/scenarios.rs`) that need no floor, replayed on real
-// stores: A, B and C are clones 0, 1 and 2. A floor is placed by pruning, which the real store does not do yet.
+// The counterexamples of the model (`fgos-store-model`, `tests/scenarios.rs`) replayed on real stores: A, B and C
+// are clones 0, 1 and 2. Those that need a floor or the model's component are below, after these.
 const A: usize = 0;
 const B: usize = 1;
 const C: usize = 2;
@@ -707,4 +729,286 @@ fn model_an_event_above_a_gap_reaches_its_restored_writer() {
     net.settle(&ALL);
     // The second event is on no disk any more; the third is.
     net.all_hold(&["1", "3"]);
+}
+
+// The counterexamples that need a floor or a merging component. The floor is placed by retention on the real store.
+// `n2` is owned by `catch_up.rs`. `n5` (a pruned ledger put on a durable place again) has no replay: the store does
+// not do that yet.
+const MODEL: &str = "project:model";
+const MODEL_DECLARATION: &str = r#"{"v":1,"types":[
+  {"type":"model.raise","domain":"model","schemaVersion":1,"sealOnWrite":false},
+  {"type":"model.done","domain":"model","schemaVersion":1,"sealOnWrite":false},
+  {"type":"model.start","domain":"model","schemaVersion":1,"sealOnWrite":false},
+  {"type":"model.back","domain":"model","schemaVersion":1,"sealOnWrite":false},
+  {"type":"model.set","domain":"model","schemaVersion":1,"sealOnWrite":false}],
+ "ledgers":[{"ledger":"project:model","durable":"none","state":"mergeable","keep":3,
+  "folds":[{"name":"entries","ruleVersion":1}]}]}"#;
+/// 2027-01-15, a clock of the test's own.
+const START_SEC: u64 = 1_800_000_000;
+const DAY_SEC: u64 = 24 * 60 * 60;
+
+fn model_ledger() -> LedgerId {
+    LedgerId::parse(MODEL).unwrap()
+}
+
+/// What the kept state of the model ledger says.
+struct Seen(Vec<(String, serde_json::Value)>);
+
+impl Seen {
+    fn entries(&self) -> Vec<&str> {
+        self.0
+            .iter()
+            .filter_map(|(key, _)| key.strip_prefix("entry/"))
+            .collect()
+    }
+
+    /// Starts not given back.
+    fn rounds(&self) -> usize {
+        let given = |start: &str| self.0.iter().any(|(k, _)| *k == format!("back/{start}"));
+        self.0
+            .iter()
+            .filter_map(|(key, _)| key.strip_prefix("start/"))
+            .filter(|start| !given(start))
+            .count()
+    }
+
+    fn latest(&self) -> u64 {
+        let (_, row) = self.0.iter().find(|(key, _)| key == "value").unwrap();
+        row["value"].as_u64().unwrap()
+    }
+}
+
+impl Net {
+    fn seen(&self, at: usize) -> Seen {
+        let state = self
+            .open(at)
+            .ledger(MODEL)
+            .unwrap()
+            .state("entries")
+            .unwrap();
+        let mut rows: Vec<_> = state.rows.into_iter().map(|r| (r.key, r.value)).collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        Seen(rows)
+    }
+
+    /// Writes to the model ledger at `day`, on a machine whose clock runs `ahead_ms` fast; nothing is carried.
+    fn model(
+        &mut self,
+        at: usize,
+        kind: &str,
+        mut payload: serde_json::Value,
+        day: u64,
+        ahead_ms: u64,
+    ) {
+        let mut store = self.open(at);
+        let highest = store
+            .ledger(MODEL)
+            .unwrap()
+            .read(&Default::default())
+            .unwrap()
+            .events
+            .iter()
+            .map(step_of)
+            .max()
+            .unwrap_or(0);
+        let now_sec =
+            START_SEC + day * DAY_SEC + self.carried.replace(self.carried.get() + 1) as u64;
+        payload["step"] = next_step(now_sec * 1000 + ahead_ms, highest).into();
+        store
+            .ledger(MODEL)
+            .unwrap()
+            .append(&[EventInput {
+                event_type: format!("model.{kind}"),
+                schema_version: 1,
+                payload,
+                ts: fgos_identity::text::iso_utc(now_sec, 0),
+            }])
+            .unwrap();
+        drop(store);
+        self.taken(at);
+    }
+
+    fn raise(&mut self, at: usize, entry: &str, day: u64) {
+        self.model(at, "raise", serde_json::json!({ "entry": entry }), day, 0);
+    }
+
+    fn start(&mut self, at: usize, day: u64) {
+        self.model(at, "start", serde_json::json!({}), day, 0);
+    }
+
+    /// Gives back a start the clone holds that was not given back.
+    fn give_back(&mut self, at: usize, day: u64) {
+        let seen = self.seen(at);
+        let start = seen
+            .0
+            .iter()
+            .filter_map(|(key, _)| key.strip_prefix("start/"))
+            .find(|start| !seen.0.iter().any(|(k, _)| *k == format!("back/{start}")))
+            .unwrap()
+            .to_owned();
+        self.model(at, "back", serde_json::json!({ "start": start }), day, 0);
+    }
+
+    /// Retention at day 10: what is older than day 7 goes under a floor.
+    fn prune(&self, at: usize) {
+        let held = |store: &mut OpenStore| {
+            let ledger = store.ledger(MODEL).unwrap().read(&Default::default());
+            ledger.unwrap().events.len()
+        };
+        let mut store = self.open(at);
+        let before = held(&mut store);
+        store.retain_at(START_SEC + 10 * DAY_SEC).unwrap();
+        assert!(
+            held(&mut store) < before,
+            "nothing went under a floor at clone {at}"
+        );
+    }
+
+    fn all_see(&self, check: impl Fn(&Seen)) {
+        for at in 0..self.clones.len() {
+            check(&self.seen(at));
+        }
+    }
+}
+
+#[test]
+fn model_an_event_written_before_a_floor_arrives_after_it() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.links.clear();
+    net.raise(B, "2", 0);
+    net.raise(A, "1", 0);
+    net.prune(A);
+    net.settle(&ALL);
+    net.all_see(|s| assert_eq!(s.entries(), ["1", "2"]));
+}
+
+/// C has written nothing and has no database: what it is sent of the two floors is all it can hold.
+#[test]
+fn model_floors_placed_apart_merge_and_neither_replaces_the_other() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.links.clear();
+    net.raise(A, "1", 0);
+    net.raise(B, "2", 0);
+    net.prune(A);
+    net.prune(B);
+    net.settle(&ALL);
+    net.all_see(|s| assert_eq!(s.entries(), ["1", "2"]));
+}
+
+#[test]
+fn model_another_event_under_a_floor_is_not_dropped() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.links.clear();
+    net.raise(A, "1", 0);
+    let kept = net.save(A);
+    net.raise(A, "2", 0);
+    // C alone gets the first second event, and is away from here on.
+    net.settle(&[(A, C)]);
+    net.restore(A, &kept);
+    net.links.clear();
+    net.raise(A, "3", 0);
+    net.settle(&[(A, B)]);
+    net.prune(B);
+    net.settle(&[(B, C)]);
+    net.settle(&ALL);
+    net.all_see(|s| assert_eq!(s.entries(), ["1", "2", "3"]));
+}
+
+#[test]
+fn model_pruning_keeps_the_keeper_rounds() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.links.clear();
+    net.start(A, 0);
+    net.start(A, 0);
+    net.settle(&[(A, B)]);
+    net.links.clear();
+    net.give_back(A, 0);
+    net.prune(A);
+    net.settle(&ALL);
+    net.all_see(|s| assert_eq!(s.rounds(), 1));
+}
+
+#[test]
+fn model_a_fast_clock_does_not_win_for_good() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.links.clear();
+    net.model(A, "set", serde_json::json!({ "value": 1 }), 0, 10_000_000);
+    net.settle(&[(A, B)]);
+    net.links.clear();
+    net.model(B, "set", serde_json::json!({ "value": 2 }), 0, 0);
+    net.settle(&ALL);
+    net.all_see(|s| assert_eq!(s.latest(), 2));
+}
+
+#[test]
+fn model_a_new_clone_id_neither_loses_nor_doubles_a_round() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.links.clear();
+    net.start(A, 0);
+    let kept = net.save(A);
+    net.start(A, 0);
+    net.settle(&[(A, C)]);
+    net.restore(A, &kept);
+    net.links.clear();
+    net.start(A, 0);
+    net.settle(&[(A, B)]);
+    net.prune(B);
+    net.settle(&[(A, C)]);
+    net.settle(&ALL);
+    net.all_see(|s| assert_eq!(s.rounds(), 3));
+}
+
+#[test]
+fn model_a_floor_between_start_and_give_back_keeps_both() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.links.clear();
+    net.start(A, 0);
+    net.settle(&[(A, B)]);
+    net.links.clear();
+    net.raise(B, "9", 0);
+    net.prune(B);
+    net.give_back(A, 9);
+    net.settle(&[(A, C)]);
+    net.prune(C);
+    net.settle(&ALL);
+    net.all_see(|s| assert_eq!(s.rounds(), 0));
+}
+
+#[test]
+fn model_two_writes_on_one_step_are_ordered_the_same_everywhere() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.links.clear();
+    // Each clone's first write of the ledger, on one clock reading: A's is one second ahead.
+    net.model(A, "set", serde_json::json!({ "value": 1 }), 0, 1_000);
+    net.model(B, "set", serde_json::json!({ "value": 2 }), 0, 0);
+    net.settle(&[(A, C)]);
+    net.prune(C);
+    net.prune(B);
+    net.settle(&ALL);
+    let first = net.seen(A).latest();
+    net.all_see(|s| assert_eq!(s.latest(), first));
+}
+
+/// The statement of a closing can arrive before the events written again, on a link that carries them in batches.
+#[test]
+fn model_a_finished_entry_stays_finished_while_its_copy_is_on_the_way() {
+    let mut net = Net::new(&NAMES, &ALL);
+    net.links.clear();
+    net.raise(A, "1", 0);
+    let kept = net.save(A);
+    net.raise(A, "2", 0);
+    net.settle(&[(A, C)]);
+    net.restore(A, &kept);
+    net.links.clear();
+    net.model(A, "done", serde_json::json!({ "entry": "1" }), 0, 0);
+    net.settle(&[(A, B)]);
+    net.settle(&[(C, A)]);
+    let statement = net.statement.take().expect("A closed its id and said so");
+    net.open(B).receive(&[statement]).unwrap();
+    assert_eq!(
+        net.seen(B).0.iter().find(|r| r.0 == "entry/1").unwrap().1["done"],
+        true
+    );
+    net.settle(&ALL);
+    net.all_see(|s| assert_eq!(s.entries(), ["1", "2"]));
 }

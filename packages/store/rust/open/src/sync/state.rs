@@ -21,6 +21,9 @@ const DELAYS_KEPT: usize = 100;
 struct Heard {
     at_ms: u64,
     receiving: bool,
+    /// Since when numbers were exchanged without a gap longer than it takes to count as unreachable.
+    #[serde(default)]
+    since_ms: u64,
     /// Ids that clone says it wrote under before.
     #[serde(default)]
     former: BTreeSet<String>,
@@ -42,6 +45,9 @@ pub(crate) struct State {
     sent: Vec<Sent>,
     /// The last delays from a write here to the confirmation of another machine, by machine.
     delays_ms: BTreeMap<String, Vec<u64>>,
+    /// The numbers each machine last said it holds on disk, by machine.
+    #[serde(default)]
+    held: BTreeMap<String, Positions>,
 }
 
 /// One other clone as last heard.
@@ -52,6 +58,8 @@ pub struct PeerSeen {
     pub clone: Option<String>,
     /// When numbers were last exchanged, by this machine's clock.
     pub last_ms: u64,
+    /// Since when the link to it has been up without a break.
+    pub since_ms: u64,
     pub reachable: bool,
     /// From a write here to this machine's confirmation, the latest last.
     pub delays_ms: Vec<u64>,
@@ -74,6 +82,10 @@ impl State {
             .peers
             .entry(format!("{machine}/{}", clone.unwrap_or_default()))
             .or_default();
+        let broke = !heard.receiving || now_ms >= heard.at_ms.saturating_add(REACHABLE_MS);
+        if broke || heard.since_ms == 0 {
+            heard.since_ms = now_ms;
+        }
         heard.at_ms = now_ms;
         heard.receiving = receiving;
         if let Some(former) = former {
@@ -116,6 +128,32 @@ impl State {
         }
     }
 
+    /// What `machine` says it holds. `all`: it named every ledger it holds, so a writer it leaves out, or names a
+    /// lower number of, is what it has now: a machine that came back with less confirms less.
+    pub(crate) fn holds(&mut self, machine: &str, held: &Positions, all: bool) {
+        let known = self.held.entry(machine.to_owned()).or_default();
+        if all {
+            known.clone_from(held);
+        } else {
+            known.extend(held.clone());
+        }
+    }
+
+    /// The highest number of each writer some machine other than `here` holds.
+    pub(crate) fn copies(&self, here: &BTreeSet<String>) -> Positions {
+        let mut copies = Positions::new();
+        for (machine, held) in &self.held {
+            if here.contains(machine) {
+                continue;
+            }
+            for (writer, high) in held {
+                let copy = copies.entry(writer.clone()).or_default();
+                *copy = (*copy).max(*high);
+            }
+        }
+        copies
+    }
+
     pub(crate) fn peers(&self, now_ms: u64) -> Vec<PeerSeen> {
         self.peers
             .iter()
@@ -125,6 +163,7 @@ impl State {
                     machine: machine.to_owned(),
                     clone: (!clone.is_empty()).then(|| clone.to_owned()),
                     last_ms: heard.at_ms,
+                    since_ms: heard.since_ms,
                     reachable: heard.receiving && now_ms < heard.at_ms.saturating_add(REACHABLE_MS),
                     delays_ms: self.delays_ms.get(machine).cloned().unwrap_or_default(),
                 }

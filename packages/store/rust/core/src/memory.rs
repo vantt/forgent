@@ -182,6 +182,14 @@ impl LocalStorage for MemoryStorage {
     fn note(&self, name: &str) -> Result<Option<Value>, Error> {
         Ok(held_lock(&self.0).notes.get(name).cloned())
     }
+    fn notes(&self, prefix: &str) -> Result<Vec<(String, Value)>, Error> {
+        Ok(held_lock(&self.0)
+            .notes
+            .iter()
+            .filter(|(name, _)| name.starts_with(prefix))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect())
+    }
     fn commit(&mut self, group: Group) -> Result<(), Error> {
         let mut disk = held_lock(&self.0);
         let mut next = disk.clone();

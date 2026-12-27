@@ -84,7 +84,7 @@ flowchart TD
 - `infra`: Outer-ring adapters to external technology (OS, filesystem, git, process, network); they implement ports declared by use-case and may import kernel, domain, and from use-case only the port they implement with its argument and return types.
   - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
   - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
-  - `store`: Seals fgOS events into durable git object streams under refs/fgos/* and reads them back in causal order.
+  - `store`: Keeps every ledger of fgOS events in a database per clone, exchanges them between machines, puts batches under refs/fgos/* for the ledgers that declare git, and reads them back in causal order.
 - `use-case`: Application sequences that coordinate domain rules and reach external technology only through the ports they declare, never an infra adapter directly.
   - `supervision`: Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance.
   - `land`: Commits a verified branch or exact paths to the trunk through the git and lock ports, with the base-overlap refusal.
@@ -155,7 +155,7 @@ flowchart TD
   - `launch-gate`: Holds the confined agent process root, applies environment scrubbing, and awaits the GO signal before exec.
   - `agent-mailbox`: Routes and delivers inter-agent mail and wake notices to registered live agent heads.
 - `T3-event`: Store, Observe, session host, questions, agent protocol, agent context engine, agent start context
-  - `store`: Seals fgOS events into durable git object streams under refs/fgos/* and reads them back in causal order.
+  - `store`: Keeps every ledger of fgOS events in a database per clone, exchanges them between machines, puts batches under refs/fgos/* for the ledgers that declare git, and reads them back in causal order.
   - `observe`: Collects telemetry, friction entries, and case lifecycle journals to compute entity scorecards.
   - `session-host`: Places, tracks, fronts, and retires interactive or headless agent sessions across terminal and direct adapters.
 - `T2-workspace`: Git, terminal control, worktree and project-root paths
@@ -330,7 +330,7 @@ Component registry rows from the model, one per component and subcomponent, sort
 | `semantic-search` | — | kernel | T0-native | none | live | pkm linking: the only crate whose manifest names a pkm-* dependency, and the one pkm pin (packages/semantic-search/rust); search space declarations (packages/semantic-search/spaces.v1.json): id, owner, question, door, corpus, threshold, worker and worker idle time of every space; index databases, derived from the space id under .fgos/runtime/search-spaces/<id>/; rebuildable views, never source state; index lifecycle of every space: status, stop, reset and run (fgos search-space), and the worker entry a space runs in; the embedding model check and fetch, the machine model folder, and the semanticSearch config namespace (semanticSearch.modelSource); pkm's licence copies (packages/semantic-search/third-party/pkm) | what a consumer's door ranks or filters; process spawning; a query over several spaces or a merged score across spaces | `docs/platform/semantic-search/spec.md` |
 | `session-host` | — | infra | T3-event | none | live | agent session placement port; direct and terminal adapters; lineage folder of a head | pane allocation record; containment or receipts; identity minting | `docs/platform/session-host/spec.md` |
 | `session-rotation` | — | infra | T2-workspace | none | live | session rotation mechanics; session handoff contract | work lifecycle writes; identity minting | `docs/platform/session-host/spec.md` |
-| `store` | — | infra | T3-event | none | live | event sealing, refs/fgos/* publication; event streams and causal ordering | event schema definitions; business projection logic | `docs/platform/store/spec.md` |
+| `store` | — | infra | T3-event | none | live | the event database, exchange between clones, refs/fgos/events publication; event streams and causal ordering | event schema definitions; business projection logic | `docs/platform/store/spec.md` |
 | `store-core` | `store` | kernel | T3-event | none | live | event envelope and causal order; the form of a ledger declaration; the ports of the store | input or output of any kind; a component's name; git, SQL, lock or link mechanics | `docs/platform/store/spec.md` |
 | `store-git` | `store` | infra | T3-event | none | live | the commit form of event refs; reading legacy history | when to push and which ledger goes | `docs/platform/store/spec.md` |
 | `store-open` | `store` | entry | T3-event | none | live | the only door that opens a store; conversion of an old store | rules of the store; anything a component imports | `docs/platform/store/spec.md` |
