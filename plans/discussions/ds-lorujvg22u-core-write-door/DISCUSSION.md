@@ -27,8 +27,9 @@ discussion: open
 ## 1. Trạng thái hiện tại
 
 Miền: coding. Vòng 13 (27/12). Đã chốt: WD-D1, WD-D3, WD-D4, WD-D5. O4, O5 và cách xử lý commit của người là đề xuất, nằm trong lần
-duyệt cuối. §6 và §7 đã viết đủ. Vòng 15: owner
-chọn "Sửa thêm", chưa nói sửa điểm nào; đang chờ owner.
+duyệt cuối. §6 và §7 đã viết đủ. Vòng 16: owner hỏi
+vì sao miễn cho lần sửa và nêu nhu cầu dời chỗ. Shaper đo và thấy giả định của mình sai (F17), đề xuất O10, O11; §6 và §7 chưa sửa
+theo, chờ owner.
 
 ## 2. Mục tiêu & đề bài
 
@@ -61,6 +62,8 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 | F14 | Từ 01/12 có 622 commit chạm tài liệu trong corpus: 9 thêm file mới, 72 thêm mục mới (số tiêu đề thêm nhiều hơn số bỏ), 541 chỉ sửa chữ. Mức bắt buộc đề xuất ở O4 đụng tới 81 commit, khoảng 13%. Đếm theo tiêu đề nên là ước tính; cổng commit cho tài liệu đã có sẵn | gần đúng | `git log -p --since=2026-12-01`; `.githooks/pre-commit`, đoạn documentation gate |
 | F15 | Cổng tài liệu lúc commit đã có và từ chối thật: liên kết sống, phần đầu file, đường dẫn chết, lệnh `fgos` có thật, một mã quy tắc chỉ một nơi định nghĩa. Nó chỉ chạy trong repo fgOS (thoát sớm khi không có `apps/fgos/Cargo.toml`) và là script Node; chạy tay trong worktree bị giới hạn thì hỏng vì không ghi được git-addon | rõ | `.githooks/pre-commit`, `documentationRefusal`; doc-checks spec mục 6, 12; chạy thật 27/12 |
 | F16 | `verify` tách kiểm gì (`verify.checks`: tên và lệnh) khỏi khi nào (`verify.moments`: nhóm tên theo thời điểm); mặc định là dữ liệu của gói coding, dự án ghi đè theo tên hoặc thêm; đọc từ main checkout nên nhánh không tự hạ mức kiểm. Nó thuộc domain coding, chỉ trả qua hoặc không qua theo lệnh | rõ | `core/config-schema/verify.schema.yaml`; `domains/coding/checks.yaml`; D-ADR0103, component-authority spec luật 18 |
+| F17 | Giả định "sửa trong mục đã có thì đã đúng chỗ" không đứng vững: trong 541 commit chỉ sửa chữ, 311 có ít nhất một chỗ dài thêm từ 40 từ, 171 không có chỗ nào thêm tới 25 từ. Nhiều lần sửa thật ra là thêm ý mới | gần đúng, đếm số từ thêm trừ số từ bỏ ở từng chỗ | `git log -p -U0 --since=2026-12-01` |
+| F18 | Dời chỗ gần như không xảy ra: 2 commit đổi chỗ hoặc đổi tên file, 0 commit chuyển nguyên một dòng từ 12 từ trở lên sang file khác. Spec đã ký còn cấm người viết tự dời (write-door 6.2), vì trước đây agent đổi cấu trúc để lách lời từ chối (document identity mục 2, điểm 4) | rõ về số; không đếm được đoạn dời có viết lại | như trên; write-door spec 6.2 |
 | O1 | Ý thiết kế của owner cho cửa ghi | hỏi hẹp lại thành O2, O4; Q1 (`q-kfc7wye4u6`) đã rút | |
 | O2 | Cửa phục vụ ai trước | đã chốt: WD-D1 | F4, F8 |
 | O3 | Phiên trong worktree lấy chỉ mục ở đâu | đề xuất của shaper: đọc chỉ mục sẵn của main mà không ghi gì, phần quét chữ vẫn đọc worktree. Chưa kiểm: thư viện tìm (pkm) có mở được chỉ mục khi không có quyền ghi không, và model có nạp được trong sandbox không. Loại: mỗi worktree một chỉ mục (F11); chỉ nhờ máy chủ (F13) | F2, F10-F13 |
@@ -68,6 +71,8 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 | O7 | Hình thái của cửa | đã chốt: WD-D3. Chưa kiểm: phiếu lưu ở đâu để worker bị giới hạn ghi được và cổng commit đọc được | vòng 7, 8 |
 | O8 | Kiểm những gì ở hai đầu | owner giao shaper tư vấn; bộ mặc định ở §6 | WD-D3, WD-D4; F15 |
 | O9 | Phép kiểm có thêm và mở rộng được như verify không | đã chốt: WD-D4 | F16 |
+| O10 | Lần sửa có phải qua cửa không | đề xuất thay O4: xét theo lượng ý mới, không theo loại thay đổi. Sửa nhỏ thì miễn; một chỗ dài thêm từ 40 từ (ngưỡng cấu hình được) thì cửa tự tìm bằng đoạn vừa viết, không cần phiếu trước; chỗ đang sửa nằm trong kết quả thì cho qua, không nằm thì trả lại để agent giữ kèm lý do hoặc dời. Bắt đầu ở mức chỉ ghi nhận, vì mẫu đo cũ cho thấy tài liệu đúng vắng khỏi 10 kết quả đầu ở 6/17 ca (F9) | F9, F17 |
+| O11 | Dời chỗ khi sửa | đề xuất: thêm lựa chọn "dời" vào phiếu. Agent được dời một mục sang chỗ khác trong cùng một commit: viết ở chỗ mới, bỏ ở chỗ cũ và để lại liên kết, cập nhật các liên kết trỏ tới. Dời cả file hoặc sang khu vực khác thì chỉ mở yêu cầu, chờ bước 4. Việc này sửa write-door spec 6.2 đã ký | F18 |
 | O5 | Thế nào là cửa có ích | đề xuất: đo hai tuần sau khi bản sửa lỗi tìm được phát hành; giữ cửa nếu ít nhất 1 trong 5 lượt dùng làm agent đổi chỗ ghi. Con số 1/5 là điểm khởi đầu, chưa có căn cứ đo | F3, F7 |
 | O6 | Tên component | đã chốt: WD-D5. `fgos coding authority declare --update` không đổi được `id`, planner chọn cách khác (tiền lệ `099a04d71c`) | hàng `write-door` trong `packages/component-authority/model/components.yaml` |
 
@@ -114,6 +119,8 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
   phiên khác, không nêu điểm nào của thiết kế. Thảo luận vẫn mở, chờ owner nói rõ.
 - 2026-12-27, vòng 15. Owner: ghi chú ở vòng 14 là dán nhầm, bỏ qua. Hỏi lại, owner vẫn chọn "Sửa thêm" (`q-gemibfzfzh`). Chưa duyệt;
   shaper hỏi owner muốn sửa điểm nào.
+- 2026-12-27, vòng 16. Owner: "lúc đầu em nói chỉ áp dụng khi tạo mới, còn lúc edit thì không. lý do nào cho quyết đinh này? anh thấy
+  khi edit đôi khi cũng có nhu cầu relocate vị trí tài liệu thì sao?" Shaper đo F17, F18; đề xuất O10, O11.
 
 ## 6. Thiết kế đã chốt {#design}
 
