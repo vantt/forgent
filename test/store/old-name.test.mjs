@@ -20,6 +20,7 @@ const ALLOW = [
   { files: /^docs\/[\s\S]*\.md$/, text: /^(#{1,6}) [^\n]*(?:Lịch sử quyết định|[Dd]ecision history|Decision record)[^\n]*\n(?:(?!\1 |#{1,2} )[^\n]*\n)*/gm, why: 'dated entries of a decision history' },
   { files: /^packages\/store\/rust\/git\/src\/commit\.rs$|^docs\/platform\/store\/spec\.md$/, text: /fgOS Event Store|event-store@fgos\.invalid/g, why: 'the commit author of published events' },
   { files: /^packages\/store\/rust\/git\/src\/lib\.rs$/, text: /"event-store-sync"/g, why: "the writer name Git's recovery journal hashes into each operation" },
+  { files: /^packages\/store\/rust\/git\/tests\/place\.rs$/, text: /`event-store-sync`|"event-store-sync"/g, why: 'the test of a chain an older release published under that writer name' },
   { files: /^packages\/config\/rust\/src\/old_section\.rs$/, why: 'the one place that reads the old configuration key and keeps it' },
   { files: /^packages\/config\/rust\/tests\/store_section\.rs$|^apps\/fgos\/src\/wiring\/scheduler\.rs$/, text: /eventStore/g, why: 'tests of the configuration move' },
   { files: /^packages\/config\/(?:rust\/src\/(?:repair|doctor)\.rs|contracts\/doctor-rows\.v1\.json)$|^docs\/platform\/store\/spec\.md$|^docs\/how-to\/install-fgos-in-a-project-and-use-doctor\.md$/, text: /`eventStore`|eventStore(?![\w.])/g, why: 'the upgrade and the warning that name the old key' },
