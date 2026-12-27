@@ -21,7 +21,7 @@ Phase 23, 2026-12-27, branch `store-fast-front/p6`. `fgos coding verify` and `fg
 | 13 | Met | `store/core/tests/no_project.rs` |
 | 14 | Met | `core/tests/ports.rs` and `git/tests/place.rs` (one suite, both places); `open/tests/ledger_mix.rs` (added by this phase); `test/architecture.test.mjs` |
 | 15 | Met | `read-cost 20000`, figures of criterion 1; SQL boundary in `test/architecture.test.mjs` |
-| 16 | Met | `sqlite/tests/eight_writers.rs` in a release build, three runs: longest write 136, 131, 143 ms; parity as criterion 10 |
+| 16 | Met | `sqlite/tests/eight_writers.rs` in a release build, three runs: longest write 136, 131, 143 ms, and at the end (load 15) 180, 753, 218 ms; parity as criterion 10. A debug build at load 35 took 1874 ms |
 | 17 | Met | `open/tests/lost_writer.rs` |
 | 18 | Met for the store; one caller fixed by this phase | `open/tests/conditional_write.rs`; the documentation registry no longer gives up because unrelated events arrived |
 | 19 | Met | `rows-evidence.md` |
