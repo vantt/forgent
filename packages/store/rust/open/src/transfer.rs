@@ -57,7 +57,8 @@ pub struct SyncRecord {
     pub remote: String,
     /// The mirror tips last taken in; a failure keeps the earlier ones.
     pub tips: BTreeMap<String, String>,
-    /// Written by older releases; kept so their file reads.
+    /// Written by older releases; kept so their file reads. An older release trusts it to say how far the tip in
+    /// `tips` was taken in, so a sync that takes tips in drops it: the older release then reads its refs whole again.
     #[serde(default)]
     pub positions: BTreeMap<String, Positions>,
     pub error: Option<String>,
@@ -548,6 +549,8 @@ impl OpenStore {
             );
         }
         let prefix = format!("refs/fgos/remotes/{remote}/events/");
+        // Positions belong to the tips an older release took in, and the tips move below.
+        state.positions.clear();
         for (name, tip) in tips(&clone.driver, &clone.repo, &prefix)? {
             let Some(machine) = name.strip_prefix(&prefix) else {
                 continue;
