@@ -1587,6 +1587,15 @@
         "after",
         "own-project"
       ],
+      "replay": [
+        "dir",
+        "json",
+        "help",
+        "snapshot",
+        "last",
+        "item-policy",
+        "machine-policy"
+      ],
       "wait": [
         "dir",
         "json",

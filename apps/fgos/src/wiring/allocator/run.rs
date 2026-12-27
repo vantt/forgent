@@ -4,14 +4,16 @@
 //! which [`list`] reads.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::time::Duration;
 
-use fgos_supervision::allocator::policy::Policies;
+use fgos_supervision::allocator::policy::{Policies, Registry};
 use fgos_supervision::allocator::ports::{
     Conditions, Items, Ledger, Person, Phases, PortError, Rooms, Seat,
 };
 use fgos_supervision::allocator::snapshot::{Limits, SeatState, Snapshot, VERSION};
-use fgos_supervision::allocator::{self, Decisions};
+use fgos_supervision::allocator::trial::Answer;
+use fgos_supervision::allocator::{self, Decisions, Notice};
 use fgos_supervision::ledger::{ClaimRef, Filters, State};
 use fgos_supervision::wake::{
     LIST_STALE, NOT_LISTED, NO_SEAT_HOLDER, ORIGIN_UNREACHABLE, STORE_BEHIND,
@@ -21,10 +23,8 @@ use super::super::allocator_seat::OriginSeat;
 use super::super::supervision;
 use super::entries;
 use super::ledger::AllocationLedger;
+use super::record;
 use super::Adapters;
-
-/// Where a decision's snapshot is kept, under the main checkout.
-const SNAPSHOTS: &str = ".fgos/runtime/allocator/snapshots";
 
 fn failed(port: &'static str, detail: impl ToString) -> PortError {
     PortError {
@@ -55,38 +55,6 @@ fn limits(main: &Path) -> Result<Limits, PortError> {
         machine_waiting: count("supervisor.limits.machineWaiting")?,
         fast_lane_leads: count("supervisor.fastLaneLeads")?,
     })
-}
-
-/// Keeps `snapshot` under its digest, and removes the oldest kept ones beyond `keep_bytes`.
-fn store(main: &Path, digest: &str, snapshot: &Snapshot, keep_bytes: u64) -> std::io::Result<()> {
-    let dir: PathBuf = main.join(SNAPSHOTS);
-    std::fs::create_dir_all(&dir)?;
-    let name = format!("{digest}.json");
-    let bytes = serde_json::to_vec(snapshot)?;
-    fgos_durable_file::replace_durably_with_mode(&dir, &name, &bytes, 0o600)
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
-    let mut kept: Vec<_> = std::fs::read_dir(&dir)?
-        .flatten()
-        .filter_map(|e| {
-            let meta = e.metadata().ok()?;
-            Some((meta.modified().ok()?, meta.len(), e.path()))
-        })
-        .collect();
-    // Newest first, this one before any of the same instant.
-    kept.sort_by_key(|(at, _, path)| {
-        (
-            path.file_name() != Some(name.as_ref()),
-            std::cmp::Reverse(*at),
-        )
-    });
-    let mut total = 0;
-    for (_, len, path) in kept {
-        total += len;
-        if total > keep_bytes {
-            std::fs::remove_file(path)?;
-        }
-    }
-    Ok(())
 }
 
 /// What the last run saw that keeps this machine's list from being current, one of the wake door's words.
@@ -228,19 +196,24 @@ pub(super) fn take(
     })
 }
 
-/// The two named policies of the project's configuration.
-pub(super) fn policies(main: &Path) -> Policies {
+/// The names `supervisor.allocator.<prefix>ItemPolicy` and `<prefix>MachinePolicy` of the configuration.
+fn configured(main: &Path, item: &str, machine: &str) -> (String, String) {
     let named = |key: &str| {
-        supervision::config_value(main, key)
+        supervision::config_value(main, &format!("supervisor.allocator.{key}"))
             .and_then(|v| v.as_str().map(str::to_owned))
             .unwrap_or_default()
     };
-    Policies::named(
-        &named("supervisor.allocator.itemPolicy"),
-        &named("supervisor.allocator.machinePolicy"),
-    )
-    .0
+    (named(item), named(machine))
 }
+
+/// The two named policies of the project's configuration, and what is wrong with a name.
+pub(super) fn policies(main: &Path) -> (Policies, Vec<Notice>) {
+    let (item, machine) = configured(main, "itemPolicy", "machinePolicy");
+    Policies::named(&item, &machine)
+}
+
+/// How long a shadow policy is waited for.
+const SHADOW_WAIT: Duration = Duration::from_secs(2);
 
 /// One run for the project at `main`, leaving the word [`list`] answers with.
 pub fn run(main: &Path) -> Result<(), PortError> {
@@ -276,6 +249,7 @@ fn decide_once(main: &Path) -> Result<&'static str, PortError> {
     let seat = OriginSeat::new(main, &state, &machine, &writer, now);
     // A machine whose watcher starts nothing knows it cannot run the allocator.
     if !supervision::watcher_enabled(main) {
+        record::note_fallback(main, &[]);
         seat.give_up()?;
         return Ok(NOT_LISTED);
     }
@@ -287,6 +261,7 @@ fn decide_once(main: &Path) -> Result<&'static str, PortError> {
         let stale = held
             .succeeded_at
             .is_none_or(|at| now.saturating_sub(at) > takeover);
+        record::note_fallback(main, &[]);
         return Ok(match held.holder {
             None => NO_SEAT_HOLDER,
             Some(_) if stale => LIST_STALE,
@@ -313,7 +288,10 @@ fn decide_once(main: &Path) -> Result<&'static str, PortError> {
         .first()
         .map(|p| p.id.clone())
         .ok_or_else(|| failed("person", "project-id-missing"))?;
-    let policies = policies(main);
+    let (policies, mut unknown) = policies(main);
+    let (shadow_item, shadow_machine) = configured(main, "shadowItemPolicy", "shadowMachinePolicy");
+    let registry = Registry::default();
+    unknown.extend(registry.unknown_shadows(&shadow_item, &shadow_machine));
 
     let mut decided = Decisions::default();
     let appended = ledger.append(&mut |state| {
@@ -326,18 +304,30 @@ fn decide_once(main: &Path) -> Result<&'static str, PortError> {
         decided = allocator::decide(&snapshot, &project, &policies);
         decided.bodies.clone()
     })?;
-    if !appended.is_empty() {
+    let keep = if appended.is_empty() {
+        None
+    } else {
         let keep_mb = supervision::config_count(main, "supervisor.allocator.snapshotKeepMb")
             .map_err(|e| failed("ledger", e))?;
-        store(
-            main,
-            &decided.snapshot,
-            &snapshot,
-            keep_mb as u64 * 1024 * 1024,
-        )
-        .map_err(|e| failed("ledger", e))?;
-    }
+        let bytes = keep_mb as u64 * 1024 * 1024;
+        let answer = Answer::new(&project, &policies, &decided);
+        record::keep(main, &snapshot, &answer, bytes).map_err(|e| failed("ledger", e))?;
+        Some((answer, bytes))
+    };
+    decided.notices.extend(unknown);
+    record::note_fallback(main, &decided.notices);
     adapters.report(&decided);
     seat.succeeded(&held)?;
+    // Last, when the real answer is written and reported: nothing of a shadow reaches either.
+    if let Some((answer, bytes)) = keep {
+        let shadow = record::Shadow {
+            registry,
+            item: shadow_item,
+            machine: shadow_machine,
+            wait: SHADOW_WAIT,
+        };
+        // Only the record of the shadow is lost when it cannot be written.
+        let _ = shadow.run(main, &snapshot, &answer, bytes);
+    }
     Ok(NOT_LISTED)
 }

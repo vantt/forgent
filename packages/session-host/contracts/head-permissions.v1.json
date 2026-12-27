@@ -140,6 +140,7 @@
         { "prefix": "release run", "decision": "allow", "policy": "native" },
         { "prefix": "supervisor plans", "decision": "allow", "read": true },
         { "prefix": "supervisor board", "decision": "allow", "read": true },
+        { "prefix": "supervisor replay", "decision": "allow", "read": true },
         { "prefix": "supervisor queue", "decision": "allow", "read": true },
         { "prefix": "slots", "decision": "allow", "read": true },
         { "prefix": "supervisor handled", "decision": "allow" },

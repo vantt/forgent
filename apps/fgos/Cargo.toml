@@ -173,6 +173,10 @@ name = "allocator_two_machines"
 [[test]]
 name = "allocator_holds"
 
+# Its scene runs two clones with their own HOME and state root, and starts the binary under them.
+[[test]]
+name = "allocator_shadow"
+
 # Each starts bus processes by re-executing itself with a bare `--exact` name.
 [[test]]
 name = "message_bus"

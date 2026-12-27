@@ -323,6 +323,7 @@ fn only_the_read_rows_may_be_used_before_a_rotation_successor_holds_the_role() {
             "supervisor board",
             "supervisor plans",
             "supervisor queue",
+            "supervisor replay",
             "workflow propose",
             "workflow status"
         ]

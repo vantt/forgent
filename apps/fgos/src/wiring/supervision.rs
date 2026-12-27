@@ -76,6 +76,7 @@ pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "board",
     "hold",
     "release-hold",
+    "replay",
 ];
 /// The sub-commands of `fgos session`, every one served by the host itself.
 pub const SESSION_SUBCOMMANDS: &[&str] = &[
@@ -176,6 +177,8 @@ pub enum Verb {
     Wait(super::allocator::pause::WaitCommand),
     /// `supervisor hold <scope> --reason <why>` and `supervisor release-hold <id>|--all`.
     Hold(super::allocator::holds::HoldCommand),
+    /// `supervisor replay [--snapshot <digest> | --last N] [--item-policy P] [--machine-policy P]`.
+    Replay(super::allocator::record::Replay),
     /// `supervisor board [--machine M] [--phase W] [--limit N] [--after <item>] [--own-project]`.
     Board {
         page: fgos_supervision::allocator::board::Page,
@@ -261,6 +264,7 @@ impl SupervisionRequest {
             | Verb::Done
             | Verb::Footprint(_)
             | Verb::Records { .. }
+            | Verb::Replay(_)
             | Verb::SessionList
             | Verb::SessionRead { .. } => SUPERVISOR_READ_OPERATION_ID,
             Verb::Slots => SLOTS_OPERATION_ID,
@@ -405,6 +409,7 @@ pub fn project_request(
             Some("wait") => Verb::Wait(wait_command(&call)?),
             Some("hold") => Verb::Hold(hold_command(&call)?),
             Some("release-hold") => Verb::Hold(release_hold_command(&call)?),
+            Some("replay") => Verb::Replay(replay_command(&call)?),
             Some("board") => {
                 let value = |name: &str| {
                     call.value(name)
@@ -500,6 +505,35 @@ fn wait_command(call: &Call) -> Result<super::allocator::pause::WaitCommand, Cat
         item: item.clone(),
         on,
         until,
+    })
+}
+
+fn replay_command(call: &Call) -> Result<super::allocator::record::Replay, CategorisedRefusal> {
+    use super::allocator::record::{Replay, Which};
+    let value = |name: &str| {
+        call.value(name)
+            .map_err(validation)
+            .map(|v| v.filter(|v| !v.is_empty()))
+    };
+    let bad = |what: &str| refused("bad-args", what);
+    let which = match (value("snapshot")?, value("last")?) {
+        (Some(_), Some(_)) => return Err(bad("--snapshot and --last exclude each other")),
+        (Some(digest), None) => Which::Digest(digest),
+        (None, Some(n)) => Which::Last(
+            n.parse()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or_else(|| bad("--last takes a number of snapshots above 0"))?,
+        ),
+        (None, None) => Which::Last(1),
+    };
+    if !call.arguments().is_empty() {
+        return Err(bad("supervisor replay takes flags only"));
+    }
+    Ok(Replay {
+        which,
+        item: value("item-policy")?,
+        machine: value("machine-policy")?,
     })
 }
 
@@ -1365,7 +1399,7 @@ pub(super) fn machine_id() -> Result<String, String> {
 }
 
 /// The main checkout of `root`, else `root` itself.
-fn main_of(root: &Path) -> PathBuf {
+pub(super) fn main_of(root: &Path) -> PathBuf {
     fgos_git::main_checkout_root(root)
         .ok()
         .flatten()
@@ -9351,6 +9385,13 @@ pub fn answer(
             let data = super::allocator::holds::run(&main_of(root), command)
                 .map_err(|(code, detail)| refused(code, detail))?;
             let text = format!("supervisor hold: {data}");
+            Ok(done(data, text))
+        }
+        Verb::Replay(asked) => {
+            use super::allocator::record;
+            let data = record::replay(&main_of(root), asked, &Default::default())
+                .map_err(|(code, detail)| refused(code, detail))?;
+            let text = format!("supervisor replay: {data:#}");
             Ok(done(data, text))
         }
         Verb::Board { page, own_only } => {

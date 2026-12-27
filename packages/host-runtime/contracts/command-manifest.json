@@ -2608,8 +2608,8 @@
     },
     {
       "name": "supervisor",
-      "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane|records|wait|board|hold|release-hold>",
-      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the next `fgos backlog checkpoint` writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free; `records` lists the keeper's scheduling records with its latest decision on each; `hold` and `release-hold` are the owner's stop on new work and its end. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
+      "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane|records|wait|board|hold|release-hold|replay>",
+      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the next `fgos backlog checkpoint` writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free; `records` lists the keeper's scheduling records with its latest decision on each; `replay` decides kept snapshots again, writing nothing; `hold` and `release-hold` are the owner's stop on new work and its end. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2630,7 +2630,8 @@
               "wait",
               "board",
               "hold",
-              "release-hold"
+              "release-hold",
+              "replay"
             ]
           }
         },
@@ -2995,6 +2996,36 @@
             "fgos supervisor hold --item p-abcdef2345 --level pause --reason \"wrong direction\""
           ],
           "effect": "write"
+        },
+        "replay": {
+          "description": "Run the allocator's core again on snapshots this machine kept of its decisions and answer where it says something else than what was recorded, and what a shadow policy said of each. Nothing is written. Without `--snapshot` or `--last` the newest one. A snapshot no longer kept is refused by name.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "snapshot": {
+                "type": "string",
+                "description": "The digest a decision names."
+              },
+              "last": {
+                "type": "integer",
+                "description": "The newest this many."
+              },
+              "item-policy": {
+                "type": "string",
+                "description": "Decide with this item policy instead of the recorded one; an unknown name is refused."
+              },
+              "machine-policy": {
+                "type": "string",
+                "description": "Decide with this machine policy instead of the recorded one; an unknown name is refused."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos supervisor replay",
+            "fgos supervisor replay --last 20 --item-policy value-order --json"
+          ],
+          "effect": "read"
         },
         "release-hold": {
           "description": "Release one hold, or all of them: a person or the secretary only. The next run decides from the present state; nothing is replayed.",

@@ -11,6 +11,7 @@ pub mod ledger;
 pub mod pause;
 pub mod person;
 pub mod phases;
+pub mod record;
 pub mod relay;
 pub mod rooms;
 pub mod run;
