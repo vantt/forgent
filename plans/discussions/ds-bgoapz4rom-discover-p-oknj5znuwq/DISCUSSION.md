@@ -12,7 +12,7 @@ case: wf-run-1798135108453-daf1f77c
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25). Lỗi nêu trong việc không còn xảy ra được với bốn hàng: cả bốn hàng đã đóng. Phần còn lại là ba kế hoạch vẫn ở trạng thái nháp, trong khi lý do đóng hàng ngày 21/12 lại ghi kế hoạch "done or withdrawn". Đang chờ owner trả lời Q1 (q-mexffwqmkj): xử lý ba bản nháp thế nào. Chưa có gì được chốt.
+**Kết thúc (2026-12-27): tạm dừng, không còn gì mở.** Owner chọn phương án A của Q1 (`q-mexffwqmkj`): rút hai kế hoạch nháp thư và multica, giữ kế hoạch doctor kèm một hàng backlog mới, đóng việc p-oknj5znuwq (D1, mục 4). Không có mã và không có kế hoạch mới. Việc còn lại nằm ngoài thảo luận này: kế hoạch doctor phải ghi hàng p-bxrrowpwra vào `source`; đã nhờ supervisor vì shaper không được sửa file kế hoạch.
 
 ## 2. Mục tiêu & đề bài
 
@@ -30,25 +30,30 @@ Vòng 1 (2026-12-25). Lỗi nêu trong việc không còn xảy ra được vớ
 | Multica 261118-1117 | Chỉ là ý tưởng, chưa có phase; 18/11 owner chọn giữ thành kế hoạch riêng. Không đạt kiểm tra kế hoạch; báo cáo 261209-0854 khuyến nghị rút trừ khi còn muốn | `plan.md`, `plans/261209-0854-heads-records-and-doctor/reports/closing.md:35` |
 | Doctor 261106-1216 | Còn việc thật: đo 25/12 được 31,6 giây (một lần, máy đang tải 17), mục tiêu của kế hoạch là 20 giây trở xuống. Bản nháp sửa ngày 12/12, nên căn cứ "không ai đụng từ 06/11" của bản rà soát là sai | `fgos doctor --json`; `git log` 638e4ba17d |
 | Doctor, phần đã cũ | `workflow-case-bindings` đã là pointer; năm hàng Work không còn trong registry; phase 12 trùng một phần với p-uykdzhkrp5 | `packages/distribution/contracts/doctor-registry.v1.json` |
-| Xử lý ba bản nháp | Mở | Q1 (q-mexffwqmkj) |
+| Xử lý ba bản nháp | Rõ: rút thư và multica, giữ doctor (D1) | Q1 (q-mexffwqmkj), owner trả lời 2026-12-27 |
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+| ID | Quyết định | Nguồn |
+|---|---|---|
+| D1 | Rút kế hoạch 261117-0831 (thư) và 261118-1117 (multica); giữ bản nháp 261106-1216 (doctor), theo dõi bằng hàng mới p-bxrrowpwra; đóng p-oknj5znuwq. Quyết định này không cho chạy kế hoạch doctor và không xoá thư mục kế hoạch nào | Owner, q-mexffwqmkj, 2026-12-27 |
 
 ## 5. Q&A log
 
 - 2026-12-25, Q1 (q-mexffwqmkj): rút hai bản nháp thư và multica, giữ bản doctor kèm một hàng mới? Chưa trả lời.
+- 2026-12-27, owner trả lời Q1: "Rút thư và multica, giữ doctor".
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có. Không cần mã ở phương án nào.
+Không có: D1 chỉ đổi hồ sơ, không xây gì.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có.
+Không có.
 
 ## Hand-off
+
+**Tạm dừng, không giao cho planner.** D1 đóng việc p-oknj5znuwq. Phần dưới là nguyên văn việc và điểm mở ban đầu, giữ làm hồ sơ.
 
 **Outcome (the item as written)**
 
