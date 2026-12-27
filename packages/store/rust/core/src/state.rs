@@ -85,4 +85,8 @@ pub trait FoldRule {
     /// Raised whenever the rule gives another result for the same events.
     fn rule_version(&self) -> u32;
     fn apply(&self, rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error>;
+    /// How two clones' states of this fold merge; a ledger is pruned only when every fold of it says.
+    fn mergeable(&self) -> Option<&dyn crate::floor::MergeRule> {
+        None
+    }
 }

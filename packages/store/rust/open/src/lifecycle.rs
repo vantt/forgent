@@ -58,7 +58,7 @@ impl OpenStore {
         let Some(db) = self.local.database()? else {
             return Ok(Vec::new());
         };
-        let mut rows = Vec::new();
+        let mut rows: Vec<Unsealed> = Vec::new();
         for (ledger, writer) in writers {
             let held = db.held(ledger)?.get(writer).copied().unwrap_or(0);
             let above = sealed.get(writer).copied().unwrap_or(0).min(held);
@@ -66,11 +66,19 @@ impl OpenStore {
                 .events_from(writer, above + 1, 1)?
                 .first()
                 .and_then(|e| fgos_identity::text::iso_utc_secs(&e.ts));
-            rows.push(Unsealed {
-                stream: ledger.as_str().into(),
-                unsealed_count: held - above,
-                oldest_unsealed_age_sec: oldest.map_or(0, |then| now().saturating_sub(then)),
-            });
+            let unsealed_count = held - above;
+            let age = oldest.map_or(0, |then| now().saturating_sub(then));
+            match rows.iter_mut().find(|row| row.stream == ledger.as_str()) {
+                Some(row) => {
+                    row.unsealed_count += unsealed_count;
+                    row.oldest_unsealed_age_sec = row.oldest_unsealed_age_sec.max(age);
+                }
+                None => rows.push(Unsealed {
+                    stream: ledger.as_str().into(),
+                    unsealed_count,
+                    oldest_unsealed_age_sec: age,
+                }),
+            }
         }
         Ok(rows)
     }

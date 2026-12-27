@@ -1028,6 +1028,8 @@ mod tests {
             None,
         );
         git(&t, &["init", "-q", owner.to_str().unwrap()], None);
+        // Its own machine id: the test must not need one from the machine that runs it.
+        git(&owner, &["config", "fgos.machineid", "body-fixture"], None);
         git(
             &owner,
             &["remote", "add", "origin", remote.to_str().unwrap()],

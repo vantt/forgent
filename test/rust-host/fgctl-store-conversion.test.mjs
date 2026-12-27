@@ -168,7 +168,7 @@ test('activating a release that reads the database converts the clone, and the w
   const status = JSON.parse(verb(['events', 'status', '--json'])).data;
   assert.ok(status.storeId, JSON.stringify(status));
   const out = path.join(root, 'export');
-  verb(['events', 'export', '--out', out, '--json']);
+  verb(['events', 'export', '--out', out, '--stream', 'project:questions', '--json']);
   assert.match(fs.readFileSync(path.join(out, 'events.jsonl'), 'utf8'), new RegExp(asked));
   assert.match(execFileSync('git', ['for-each-ref', 'refs/fgos/'], { cwd: path.join(root, 'origin.git') }).toString(), /events/);
 

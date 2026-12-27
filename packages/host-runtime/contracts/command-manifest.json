@@ -4300,8 +4300,8 @@
     },
     {
       "name": "events",
-      "invoke": "fgos events <sync|status|seal|export|revert-conversion>",
-      "description": "Synchronize, inspect or export the repository Store. `sync` writes (it pushes event refs to the remote); `status` and `export` only read; `revert-conversion` writes (it pushes to the remote and takes a converted store back to files).",
+      "invoke": "fgos events <sync|status|seal|export|declare-lost|revert-conversion|rebuild>",
+      "description": "Synchronize, inspect or export the repository Store. `sync` writes (it pushes event refs to the remote); `status` and `export` only read; `declare-lost` writes (it records that a writer's numbers from one on are gone); `revert-conversion` writes (it pushes to the remote and takes a converted store back to files); `rebuild` writes (it fills a new database for a lost or damaged one).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4313,7 +4313,9 @@
               "status",
               "seal",
               "export",
-              "revert-conversion"
+              "declare-lost",
+              "revert-conversion",
+              "rebuild"
             ]
           }
         },
@@ -4327,7 +4329,7 @@
       "examples": [
         "fgos events status",
         "fgos events sync --no-push",
-        "fgos events export --out ./export"
+        "fgos events export --out ./export --stream project"
       ],
       "subcommands": {
         "sync": {
@@ -4357,7 +4359,7 @@
           "effect": "write"
         },
         "status": {
-          "description": "Inspect integrity and publication state: refs, streams, unsealed events, deferred and missing predecessors.",
+          "description": "Inspect integrity and publication state: refs, streams, unsealed events, deferred and missing predecessors, writers declared lost, when each clone was last seen, linkDelay, and whether the conditions for switching hold.",
           "examples": [
             "fgos events status"
           ],
@@ -4397,9 +4399,9 @@
           "effect": "write"
         },
         "export": {
-          "description": "Write event history to a new directory as canonical JSONL.",
+          "description": "Write event history to a new directory as canonical JSONL. It needs a bound: --stream or --since.",
           "examples": [
-            "fgos events export --out ./export"
+            "fgos events export --out ./export --stream project"
           ],
           "parameters": {
             "type": "object",
@@ -4422,6 +4424,38 @@
           },
           "effect": "write"
         },
+        "declare-lost": {
+          "description": "Declare that a clone is gone for good from a number on: what waits for its missing events is applied, and an original that turns up later is still taken. Only the owner's terminal and the supervisor.",
+          "examples": [
+            "fgos events declare-lost 0123456789abcdef --from 12 --reason \"disk lost\""
+          ],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "clone": {
+                "type": "string",
+                "description": "The clone id (positional), as events status names it."
+              },
+              "from": {
+                "type": "string",
+                "description": "The first number that will never arrive."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why it is lost; kept in the declaration."
+              }
+            },
+            "positional": [
+              "clone"
+            ],
+            "required": [
+              "clone",
+              "from",
+              "reason"
+            ]
+          },
+          "effect": "write"
+        },
         "revert-conversion": {
           "description": "Take the store of this clone from the database back to the form an older release reads. Needs origin; only the activated release runs it.",
           "examples": [
@@ -4436,6 +4470,18 @@
                 "description": "Only remove the marker the way back left, so that the clone may be converted again."
               }
             },
+            "required": []
+          },
+          "effect": "write"
+        },
+        "rebuild": {
+          "description": "Fill a new database, under a new clone id, for a store whose database is gone or damaged, from this clone's event ref and the remote's. The old files are moved aside, never deleted.",
+          "examples": [
+            "fgos events rebuild"
+          ],
+          "parameters": {
+            "type": "object",
+            "properties": {},
             "required": []
           },
           "effect": "write"

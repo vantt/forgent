@@ -27,6 +27,7 @@
     {"verb":"events","argv":["seal"],"mutates":true,"storeChild":true},
     {"verb":"events","argv":["--dir","/x","seal"],"mutates":true,"storeChild":true},
     {"verb":"events","argv":["status"],"mutates":false,"storeChild":false},
+    {"verb":"events","argv":["declare-lost","c1","--from","2"],"mutates":true,"storeChild":false},
     {"verb":"watcher","argv":["tick"],"mutates":true,"storeChild":false},
     {"verb":"watcher","argv":["tune"],"mutates":true,"storeChild":false},
     {"verb":"watcher","argv":[],"mutates":false,"storeChild":false},

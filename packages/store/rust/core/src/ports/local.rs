@@ -79,6 +79,8 @@ pub trait LocalStorage {
     /// The policy recorded for `ledger`.
     fn policy(&self, ledger: &LedgerId) -> Result<Option<LedgerPolicy>, Error>;
     fn note(&self, name: &str) -> Result<Option<Value>, Error>;
+    /// Every note whose name starts with `prefix`, by name.
+    fn notes(&self, prefix: &str) -> Result<Vec<(String, Value)>, Error>;
     /// One transaction, on disk before this returns.
     fn commit(&mut self, group: Group) -> Result<(), Error>;
 }

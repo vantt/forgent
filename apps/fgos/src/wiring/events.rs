@@ -1,4 +1,4 @@
-//! The host provider behind `fgos events sync|status|seal|export|revert-conversion`: it opens the clone's store
+//! The host provider behind `fgos events sync|status|seal|export|declare-lost|revert-conversion|rebuild`: it opens the clone's store
 //! through the one door (`fgos_store_open`), runs the one operation the verb names and shapes the answer. It decides
 //! nothing about the store: sealing, publishing, status and export are the store's; the `store` config section is the
 //! config crate's; the main checkout is Git's.
@@ -47,9 +47,18 @@ pub const SEAL_OPERATION_ID: &str = "store.seal";
 pub const EXPORT_OPERATION_ID: &str = "store.export";
 
 pub const REVERT_OPERATION_ID: &str = "store.revert-conversion";
+pub const DECLARE_LOST_OPERATION_ID: &str = "store.declare-lost";
+pub const REBUILD_OPERATION_ID: &str = "store.rebuild";
 
-pub const AVAILABLE_SUBCOMMANDS: &[&str] =
-    &["sync", "status", "seal", "export", "revert-conversion"];
+pub const AVAILABLE_SUBCOMMANDS: &[&str] = &[
+    "sync",
+    "status",
+    "seal",
+    "export",
+    "declare-lost",
+    "revert-conversion",
+    "rebuild",
+];
 
 const fn descriptor(
     id: &'static str,
@@ -98,6 +107,17 @@ pub const REVERT_DESCRIPTOR: ProviderDescriptor = descriptor(
     "store.revert-conversion.request",
     "store.revert-conversion.outcome",
 );
+pub const REBUILD_DESCRIPTOR: ProviderDescriptor = descriptor(
+    REBUILD_OPERATION_ID,
+    "store.rebuild.request",
+    "store.rebuild.outcome",
+);
+
+pub const DECLARE_LOST_DESCRIPTOR: ProviderDescriptor = descriptor(
+    DECLARE_LOST_OPERATION_ID,
+    "store.declare-lost.request",
+    "store.declare-lost.outcome",
+);
 
 /// What the caller asked `fgos events` for. A flag the call did not name is `None`/`false`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,10 +139,18 @@ pub enum Verb {
         stream: Option<String>,
         since: Option<String>,
     },
+    /// The clone whose numbers from `from` on will never arrive, and why.
+    DeclareLost {
+        clone: Option<String>,
+        from: Option<String>,
+        reason: Option<String>,
+    },
     /// The way back from the database; with `release_hold` it only removes the marker a way back left.
     RevertConversion {
         release_hold: bool,
     },
+    /// Fills a new database for a store whose database is gone or damaged; the old files are kept.
+    Rebuild,
 }
 
 /// `root`: the project the verb runs for. `detached`: the call is a seal or publish child.
@@ -141,7 +169,9 @@ impl EventsRequest {
             Verb::Status { .. } => STATUS_OPERATION_ID,
             Verb::Seal { .. } => SEAL_OPERATION_ID,
             Verb::Export { .. } => EXPORT_OPERATION_ID,
+            Verb::DeclareLost { .. } => DECLARE_LOST_OPERATION_ID,
             Verb::RevertConversion { .. } => REVERT_OPERATION_ID,
+            Verb::Rebuild => REBUILD_OPERATION_ID,
         }
     }
 }
@@ -519,19 +549,62 @@ fn revert_verb(root: &Path, release_hold: bool, env: &Environment) -> Result<Val
         "open": back.open,
         "setAside": back.set_aside,
         "leftChains": back.left_chains,
+        "unreadableByPreviousRelease": back.unreadable,
+    }))
+}
+
+fn rebuild_verb(root: &Path, env: &Environment) -> Result<Value, Refused> {
+    let mut setup = store_host::setup().map_err(store_failure)?;
+    setup.state_root = Some(env.state_root.clone());
+    let rebuilt = fgos_store_open::rebuild(root, setup, fgos_store_open::Writer::named("fgos"))
+        .map_err(open_refusal)?
+        .ok_or_else(|| failed(ErrorCode::StoreNoRepository.to_string()))?;
+    let pulled = rebuilt.pulled;
+    Ok(json!({
+        "cloneId": rebuilt.clone_id,
+        "events": pulled.stored,
+        "setAside": pulled.set_aside.len(),
+        "skipped": pulled.skipped.iter().map(|s| format!("{}: {}: {}", s.writer, s.code, s.detail)).collect::<Vec<_>>(),
+        "kept": rebuilt.aside,
     }))
 }
 
 fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
     match &request.verb {
+        Verb::Rebuild => {
+            ensure_platform()?;
+            rebuild_verb(&request.root, env)
+        }
         Verb::RevertConversion { release_hold } => {
             ensure_platform()?;
             revert_verb(&request.root, *release_hold, env)
         }
+        Verb::DeclareLost {
+            clone,
+            from,
+            reason,
+        } => {
+            let usage = || {
+                validation("events declare-lost needs <clone-id> --from <number> --reason <text>")
+            };
+            let (Some(clone), Some(from), Some(reason)) = (clone, from, reason) else {
+                return Err(usage());
+            };
+            let from = from.parse().map_err(|_| usage())?;
+            ensure_platform()?;
+            let open = match open(&request.root, request.detached, None, env)? {
+                Opened::Ready(open) => *open,
+                Opened::Gone => return Ok(state_root_gone()),
+            };
+            let declared = store_of(&open, env, true)?
+                .declare_lost(clone, from, reason)
+                .map_err(store_failure)?;
+            Ok(json!({"declared": declared}))
+        }
         Verb::Seal { stream, history } => {
             let stream = stream
                 .as_deref()
-                .filter(|name| is_stream_name(name))
+                .filter(|name| is_ledger_name(name))
                 .ok_or_else(|| validation("events seal requires --stream <name>"))?;
             ensure_platform()?;
             let open = match open(&request.root, request.detached, None, env)? {
@@ -546,6 +619,11 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
                 .as_deref()
                 .filter(|out| !out.is_empty())
                 .ok_or_else(|| failed("events export requires --out <dir>"))?;
+            if stream.is_none() && since.is_none() {
+                return Err(validation(
+                    "events export needs a bound: --stream <name> or --since <cursor json>",
+                ));
+            }
             ensure_platform()?;
             let open = match open(&request.root, request.detached, None, env)? {
                 Opened::Ready(open) => *open,
@@ -575,14 +653,12 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
     }
 }
 
-/// A stream name a seal accepts: lowercase letters, digits and dashes, starting with a letter.
-fn is_stream_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars.next().is_some_and(|first| first.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+/// A stream a seal accepts: the id of a ledger the store keeps, `project` or `project:<name>`.
+fn is_ledger_name(name: &str) -> bool {
+    LedgerId::parse(name).is_ok_and(|ledger| ledger.is_project())
 }
 
-/// The provider of the five operations.
+/// The provider of the six operations.
 pub struct EventsProvider {
     descriptor: ProviderDescriptor,
 }
@@ -666,12 +742,12 @@ mod tests {
     }
 
     #[test]
-    fn the_stream_name_is_the_one_the_seal_verb_accepts() {
-        for ok in ["project", "work-1", "a"] {
-            assert!(is_stream_name(ok), "{ok}");
+    fn a_seal_accepts_the_id_of_a_ledger_the_store_keeps() {
+        for ok in ["project", "project:questions", "project:work-item"] {
+            assert!(is_ledger_name(ok), "{ok}");
         }
-        for bad in ["", "Bad_1", "1x", "-x", "a b", "a:b"] {
-            assert!(!is_stream_name(bad), "{bad}");
+        for bad in ["", "Bad_1", "a b", "a:b", "project:", "local", "branch:x"] {
+            assert!(!is_ledger_name(bad), "{bad}");
         }
     }
 
@@ -726,6 +802,28 @@ mod tests {
                 fgos_host_runtime::exit_codes::unexpected()
             );
         }
+    }
+
+    #[test]
+    fn an_export_without_a_bound_is_refused_with_the_bounded_forms() {
+        let root = tempdir("export-bound");
+        let env = Environment {
+            state_root: root.join("state"),
+            lookup: &none,
+        };
+        let export = request(
+            Verb::Export {
+                out: Some("out".into()),
+                stream: None,
+                since: None,
+            },
+            &root,
+            false,
+        );
+        let refusal = refusal_of(answer(&export, &env));
+        assert_eq!(refusal.category, "validation");
+        assert!(refusal.message.contains("--stream <name> or --since"));
+        assert!(!root.join("state").exists() && !root.join("out").exists());
     }
 
     #[test]

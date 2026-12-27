@@ -8,6 +8,7 @@ use crate::{
     envelope::{Envelope, Scope},
     error::{invalid, Error},
     ledger::{stream_key, writer_key, LedgerId},
+    lost::{Lost, WRITER_LOST},
     state::Row,
     sync::{exchange::reach, LedgerCopy},
 };
@@ -57,6 +58,8 @@ struct Closed {
 #[derive(Debug, Clone, Default)]
 pub struct Closings {
     stated: BTreeMap<String, Closing>,
+    /// The declarations of lost writers, by their event hash.
+    lost: BTreeMap<String, Lost>,
     closed: BTreeMap<String, Closed>,
     /// Each withdrawn hash and the event it was when first written.
     withdrawn: BTreeMap<String, String>,
@@ -82,7 +85,31 @@ impl Closings {
             if let Ok(closing) = serde_json::from_value(event.payload.clone()) {
                 self.add(event.h.clone(), closing);
             }
+        } else if event.event_type == WRITER_LOST {
+            if let Ok(lost) = serde_json::from_value(event.payload.clone()) {
+                self.lost.insert(event.h.clone(), lost);
+            }
         }
+    }
+
+    /// The declarations of lost writers known here.
+    pub fn declared_lost(&self) -> impl Iterator<Item = &Lost> {
+        self.lost.values()
+    }
+
+    /// The runs of numbers that need not be waited for, by writer.
+    pub fn waived_ranges(&self) -> impl Iterator<Item = (&str, u64, u64)> {
+        let closed = self.closed.iter().flat_map(|(writer, closed)| {
+            closed
+                .ranges
+                .iter()
+                .map(|(from, to)| (writer.as_str(), *from, *to))
+        });
+        closed.chain(
+            self.lost
+                .values()
+                .map(|l| (l.writer.as_str(), l.from, l.highest)),
+        )
     }
 
     pub fn add_floor(&mut self, floor: &crate::floor::Floor) {
@@ -90,6 +117,8 @@ impl Closings {
             for row in &state.rows {
                 if let Ok(closing) = serde_json::from_value(row.value.clone()) {
                     self.add(row.key.clone(), closing);
+                } else if let Ok(lost) = serde_json::from_value(row.value.clone()) {
+                    self.lost.insert(row.key.clone(), lost);
                 }
             }
         }
@@ -120,18 +149,24 @@ impl Closings {
     }
 
     pub fn rows(&self) -> Vec<Row> {
+        let row = |hash: &String, value: serde_json::Result<serde_json::Value>| Row {
+            key: hash.clone(),
+            value: value.unwrap_or_default(),
+            fields: BTreeMap::new(),
+        };
         self.stated
             .iter()
-            .map(|(hash, closing)| Row {
-                key: hash.clone(),
-                value: serde_json::to_value(closing).unwrap_or_default(),
-                fields: BTreeMap::new(),
-            })
+            .map(|(hash, closing)| row(hash, serde_json::to_value(closing)))
+            .chain(
+                self.lost
+                    .iter()
+                    .map(|(hash, lost)| row(hash, serde_json::to_value(lost))),
+            )
             .collect()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.stated.is_empty()
+        self.stated.is_empty() && self.lost.is_empty()
     }
     pub fn withdrawn(&self, hash: &str) -> bool {
         self.withdrawn.contains_key(hash)
@@ -159,12 +194,16 @@ impl Closings {
             ranges.iter().map(|r| r.1).max()?,
         ))
     }
-    /// Whether what was written after this number need not wait for it: a closing names it, so it may be that nobody
-    /// holds it any more. A held event at the number is still waited for by the order.
+    /// Whether what was written after this number need not wait for it: a closing names it, or its writer is declared
+    /// lost, so it may be that nobody holds it any more. A held event at the number is still waited for by the order.
     pub fn waives(&self, writer: &str, number: u64) -> bool {
         self.closed
             .get(writer)
             .is_some_and(|c| c.ranges.iter().any(|(a, b)| (*a..=*b).contains(&number)))
+            || self
+                .lost
+                .values()
+                .any(|l| l.writer == writer && (l.from..=l.highest).contains(&number))
     }
     pub fn writers(&self) -> impl Iterator<Item = &String> {
         self.closed.keys()

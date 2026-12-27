@@ -1,32 +1,29 @@
-//! When a command, a worker or a session end calls the store: which ledgers a trigger seals and whether a publish is
-//! due. The store answers how old its data is and who holds a copy; this policy decides. A publish itself runs in the
-//! detached child the caller starts when `sync_due` says so.
+//! When a command, a worker or a session end calls the store: whether a publish is due. Commits are made by the
+//! publish itself and by `events seal`, never by a trigger. The store answers who holds a copy of its data; this
+//! policy decides. A publish runs in the detached child the caller starts.
 
 use super::store_host;
-use fgos_store_core::{error::Error, ledger::LedgerId};
-use fgos_store_open::{open_failure, Lifecycle, OpenStore, Writer};
+use fgos_store_core::error::Error;
+use fgos_store_open::{open_failure, OpenStore, Paced};
 use std::path::Path;
 
-/// The name a trigger's own store opening carries; a seal writes no event.
-const WRITER: &str = "fgos";
-
-/// The three timers and the name a trigger reads from the `store` config section.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What a trigger reads from the `store` config section.
+#[derive(Debug, Clone)]
 pub struct Timers {
     /// The remote a publish goes to; a last attempt that went elsewhere makes a publish due.
     pub remote: String,
-    /// Seconds a ledger may hold unsealed events before a trigger seals it.
-    pub seal_interval_sec: u64,
     /// Seconds between publishes; 0 turns publishing off.
     pub sync_interval_sec: u64,
     /// The longest a publish waits while some clone is not reachable over the link: git is how that one is served.
     pub link_down_interval_sec: u64,
+    /// The pace that follows the copies other machines hold, when the project turned it on.
+    pub paced: Option<Paced>,
 }
 
 /// What kind of trigger this is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Policy {
-    /// A clean writer exit: seal every ledger.
+    /// A clean writer exit: a paced clone whose data is nowhere else publishes at once.
     pub shutdown: bool,
     /// The end of a command: also decide whether a publish is due.
     pub end: bool,
@@ -41,6 +38,8 @@ pub struct Outcome {
     /// A publish is due and the caller starts the one detached child. Only ever set when `end` and not `dispatched`,
     /// and never while another process publishes.
     pub sync_due: bool,
+    /// Events that are on this disk only are to be published now, without the pace.
+    pub sync_now: bool,
 }
 
 /// A publish is due when none was attempted yet, the last one went to another remote, or the last attempt is older
@@ -67,54 +66,24 @@ fn describe(error: &Error) -> String {
     }
 }
 
-fn opened(
-    cwd: &Path,
-    state_root: &Path,
-    writer: Option<Writer>,
-) -> Result<Option<OpenStore>, Error> {
+/// Retention writes, which the store a trigger reads with cannot: one open for writing, only when a run is due.
+fn retained(store: &OpenStore, cwd: &Path, state_root: &Path, now_sec: u64) -> Result<(), Error> {
+    if !store.retention_due(now_sec)? {
+        return Ok(());
+    }
     let mut setup = store_host::setup()?;
     setup.state_root = Some(state_root.to_owned());
-    match writer {
-        Some(writer) => fgos_store_open::open_for_writing(cwd, setup, writer),
-        None => fgos_store_open::open_for_reading(cwd, setup),
+    let writer = fgos_store_open::Writer::named("store-retention");
+    match fgos_store_open::open_for_writing(cwd, setup, writer).map_err(open_failure)? {
+        Some(mut writing) => writing.retain_at(now_sec),
+        None => Ok(()),
     }
-    .map_err(open_failure)
 }
 
-fn seal_due(
-    cwd: &Path,
-    state_root: &Path,
-    facts: &Lifecycle,
-    timers: &Timers,
-    policy: Policy,
-) -> Option<Error> {
-    let due: Vec<&str> = facts
-        .streams
-        .iter()
-        .filter(|row| {
-            row.unsealed_count > 0
-                && (policy.shutdown || row.oldest_unsealed_age_sec >= timers.seal_interval_sec)
-        })
-        .map(|row| row.stream.as_str())
-        .collect();
-    if due.is_empty() {
-        return None;
-    }
-    let mut store = match opened(cwd, state_root, Some(Writer::named(WRITER))) {
-        Ok(Some(store)) => store,
-        Ok(None) => return None,
-        Err(e) => return Some(e),
-    };
-    let mut first = None;
-    for name in due {
-        // A trigger never waits for a publisher; a writer that is exiting does.
-        let sealed = LedgerId::parse(name)
-            .and_then(|id| store.seal(Some(&id), &timers.remote, !policy.shutdown));
-        if let Err(e) = sealed {
-            first.get_or_insert(e);
-        }
-    }
-    first
+fn opened(cwd: &Path, state_root: &Path) -> Result<Option<OpenStore>, Error> {
+    let mut setup = store_host::setup()?;
+    setup.state_root = Some(state_root.to_owned());
+    fgos_store_open::open_for_reading(cwd, setup).map_err(open_failure)
 }
 
 /// A clone idle this long, or not used since the machine booted, is starting work.
@@ -144,7 +113,7 @@ pub fn starts_work(main: &Path, boot: &str, now_sec: u64) -> bool {
 }
 
 /// Run the trigger for the store of `cwd`. Every step is attempted on its own and the first failure is the outcome's
-/// error: a trigger never fails its caller. What is not sealed stays in the store, so the next trigger retries.
+/// error: a trigger never fails its caller. What is not published stays in the store for the next one.
 pub fn maintain(
     cwd: &Path,
     state_root: &Path,
@@ -155,9 +124,9 @@ pub fn maintain(
     let mut outcome = Outcome::default();
     let failed = |error: Error| Outcome {
         error: Some(describe(&error)),
-        sync_due: false,
+        ..Outcome::default()
     };
-    let store = match opened(cwd, state_root, None) {
+    let store = match opened(cwd, state_root) {
         Ok(Some(store)) => store,
         Ok(None) => {
             outcome.error = Some("store-no-repository".into());
@@ -165,44 +134,61 @@ pub fn maintain(
         }
         Err(e) => return failed(e),
     };
-    let facts = match store.lifecycle() {
-        Ok(facts) => facts,
-        Err(e) => return failed(e),
+    if policy.end && !policy.dispatched {
+        if let Err(e) = retained(&store, cwd, state_root, now_sec as u64) {
+            outcome.error = Some(describe(&e));
+        }
+    }
+    if policy.dispatched || !(policy.end || policy.shutdown) {
+        return outcome;
+    }
+    let due = match &timers.paced {
+        Some(paced) => match store.due(paced, now_sec as u64, policy.shutdown) {
+            Ok(due) => (due.push || due.fetch, due.now),
+            Err(e) => {
+                outcome.error.get_or_insert(describe(&e));
+                (false, false)
+            }
+        },
+        None if policy.end => (interval_due(&store, timers, now_sec, &mut outcome), false),
+        None => (false, false),
     };
-    outcome.error = seal_due(cwd, state_root, &facts, timers, policy).map(|e| describe(&e));
-    if policy.end {
-        if let Err(e) = store.retain() {
+    if !due.0 {
+        return outcome;
+    }
+    // A publish already running holds the publication lock: a second child would only find it busy.
+    match store.publishing() {
+        Ok(true) => (),
+        Ok(false) => (outcome.sync_due, outcome.sync_now) = (!due.1, due.1),
+        Err(e) => {
             outcome.error.get_or_insert(describe(&e));
         }
     }
-    if policy.end && !policy.dispatched {
-        let mut pace = timers.clone();
-        if pace.sync_interval_sec > pace.link_down_interval_sec {
-            match store.apart() {
-                Ok(false) => (),
-                Ok(true) => pace.sync_interval_sec = pace.link_down_interval_sec,
-                Err(e) => {
-                    outcome.error.get_or_insert(describe(&e));
-                    pace.sync_interval_sec = pace.link_down_interval_sec;
-                }
+    outcome
+}
+
+/// The publish decision of a clone on the fixed interval.
+fn interval_due(store: &OpenStore, timers: &Timers, now_sec: f64, outcome: &mut Outcome) -> bool {
+    let record = match store.sync_record() {
+        Ok(record) => record,
+        Err(e) => {
+            outcome.error.get_or_insert(describe(&e));
+            return false;
+        }
+    };
+    let mut pace = timers.clone();
+    if pace.sync_interval_sec > pace.link_down_interval_sec {
+        match store.apart() {
+            Ok(false) => (),
+            Ok(true) => pace.sync_interval_sec = pace.link_down_interval_sec,
+            Err(e) => {
+                outcome.error.get_or_insert(describe(&e));
+                pace.sync_interval_sec = pace.link_down_interval_sec;
             }
         }
-        let last = facts
-            .last_attempt
-            .as_ref()
-            .map(|attempt| (attempt.time, attempt.remote.as_str()));
-        // A publish already running holds the publication lock: a second child would only find it busy. The probe
-        // runs after this trigger's own seals dropped the lock, so it sees only another process.
-        outcome.sync_due = sync_due(&pace, last, now_sec)
-            && match store.publishing() {
-                Ok(busy) => !busy,
-                Err(e) => {
-                    outcome.error.get_or_insert(describe(&e));
-                    true
-                }
-            };
     }
-    outcome
+    let last = (record.time > 0).then_some((record.time, record.remote.as_str()));
+    sync_due(&pace, last, now_sec)
 }
 
 #[cfg(test)]
@@ -261,7 +247,10 @@ mod tests {
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .unwrap()
                 .as_secs();
-            let mut store = opened(&self.root, &self.state, Some(Writer::named("writer-one")))
+            let mut setup = store_host::setup().unwrap();
+            setup.state_root = Some(self.state.clone());
+            let writer = fgos_store_open::Writer::named("writer-one");
+            let mut store = fgos_store_open::open_for_writing(&self.root, setup, writer)
                 .unwrap()
                 .unwrap();
             store
@@ -277,7 +266,7 @@ mod tests {
         }
 
         fn unsealed(&self) -> u64 {
-            let store = opened(&self.root, &self.state, None).unwrap().unwrap();
+            let store = opened(&self.root, &self.state).unwrap().unwrap();
             let facts = store.lifecycle().unwrap();
             facts.streams.iter().map(|row| row.unsealed_count).sum()
         }
@@ -291,12 +280,12 @@ mod tests {
         }
     }
 
-    fn timers(seal: u64, sync: u64) -> Timers {
+    fn timers(sync: u64) -> Timers {
         Timers {
             remote: "origin".into(),
-            seal_interval_sec: seal,
             sync_interval_sec: sync,
             link_down_interval_sec: 300,
+            paced: None,
         }
     }
 
@@ -318,20 +307,38 @@ mod tests {
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn a_trigger_seals_only_ledgers_older_than_the_interval_and_shutdown_seals_all() {
+    fn no_trigger_makes_a_commit() {
         let w = World::new("seal");
-        w.add_at(60);
-        assert_eq!(w.run(&timers(300, 0), TRIGGER), Outcome::default());
-        assert_eq!(w.unsealed(), 1, "a young event stays open");
-        assert_eq!(w.run(&timers(300, 0), SHUTDOWN), Outcome::default());
-        assert_eq!(w.unsealed(), 0, "shutdown seals every ledger");
         w.add_at(3600);
-        w.run(&timers(300, 0), TRIGGER);
-        assert_eq!(
-            w.unsealed(),
-            0,
-            "an old event is sealed by the next trigger"
-        );
+        for policy in [TRIGGER, END, SHUTDOWN] {
+            assert_eq!(w.run(&timers(0), policy), Outcome::default());
+        }
+        assert_eq!(w.unsealed(), 1, "commits are made when pushing");
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_paced_writer_that_closes_with_the_only_copy_publishes_at_once() {
+        let w = World::new("paced");
+        w.add_at(1);
+        let paced = Timers {
+            paced: Some(Paced {
+                pace: fgos_store_core::pace::Pace {
+                    copied_sec: 1800,
+                    alone_sec: 120,
+                    apart_sec: 300,
+                },
+                down_after_sec: 120,
+            }),
+            ..timers(1800)
+        };
+        let outcome = w.run(&paced, SHUTDOWN);
+        assert!(outcome.sync_now && !outcome.sync_due, "{outcome:?}");
+        let dispatched = Policy {
+            dispatched: true,
+            ..SHUTDOWN
+        };
+        assert_eq!(w.run(&paced, dispatched), Outcome::default());
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -339,7 +346,7 @@ mod tests {
     fn a_publish_is_due_only_at_an_end_trigger_of_a_worker_that_is_not_dispatched() {
         let w = World::new("due");
         w.add_at(1);
-        let t = timers(300, 300);
+        let t = timers(300);
         assert!(!w.run(&t, TRIGGER).sync_due, "a start never publishes");
         assert!(!w.run(&t, SHUTDOWN).sync_due, "a shutdown never publishes");
         let dispatched = Policy {
@@ -348,7 +355,7 @@ mod tests {
         };
         assert!(!w.run(&t, dispatched).sync_due, "a worker never publishes");
         assert!(w.run(&t, END).sync_due, "no attempt yet");
-        assert!(!w.run(&timers(300, 0), END).sync_due, "interval 0");
+        assert!(!w.run(&timers(0), END).sync_due, "interval 0");
     }
 
     #[cfg(target_os = "linux")]
@@ -367,9 +374,9 @@ mod tests {
         ) else {
             panic!("the publication lock is free");
         };
-        assert_eq!(w.run(&timers(300, 300), END), Outcome::default());
+        assert_eq!(w.run(&timers(300), END), Outcome::default());
         let _ = fgos_holder_lock::release(held);
-        assert!(w.run(&timers(300, 300), END).sync_due);
+        assert!(w.run(&timers(300), END).sync_due);
     }
 
     #[cfg(target_os = "linux")]
@@ -390,7 +397,7 @@ mod tests {
             format!(r#"{{"v":1,"time":{attempted},"remote":"origin","tips":{{}},"error":null,"warnings":[],"unpublishedSince":null}}"#),
         )
         .unwrap();
-        let t = timers(300, 1800);
+        let t = timers(1800);
         assert!(!w.run(&t, END).sync_due, "no other clone is known");
         fs::create_dir_all(layout.root.join("sync")).unwrap();
         fs::write(
@@ -415,51 +422,44 @@ mod tests {
 
     #[test]
     fn the_publish_decision_follows_the_last_attempt_the_remote_and_the_interval() {
-        let t = timers(300, 300);
+        let t = timers(300);
         let now = 10_000.0;
         assert!(sync_due(&t, None, now), "no attempt yet");
         assert!(sync_due(&t, Some((9_000, "origin")), now), "older");
         assert!(sync_due(&t, Some((9_000, "origin")), 9_300.0), "exactly");
         assert!(!sync_due(&t, Some((9_900, "origin")), now), "inside");
         assert!(sync_due(&t, Some((9_900, "other")), now), "other remote");
-        assert!(!sync_due(&timers(300, 0), None, now), "interval 0");
-        assert!(!sync_due(&timers(300, 0), Some((1, "other")), now));
+        assert!(!sync_due(&timers(0), None, now), "interval 0");
+        assert!(!sync_due(&timers(0), Some((1, "other")), now));
     }
 
     #[test]
     fn a_store_that_cannot_be_opened_is_a_code_and_never_a_publish() {
         let w = World::new("outside");
-        let outcome = maintain(&w.state, &w.state, &timers(300, 300), END, 0.0);
+        let outcome = maintain(&w.state, &w.state, &timers(300), END, 0.0);
         assert_eq!(
             outcome,
             Outcome {
                 error: Some("store-no-repository".into()),
-                sync_due: false
+                ..Outcome::default()
             }
         );
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn a_failing_seal_does_not_stop_the_publish_decision_and_no_trigger_reads_the_remote() {
+    fn no_trigger_reads_the_remote() {
         let w = World::new("failing");
         w.git(&["remote", "add", "origin", "/nonexistent/remote.git"]);
         w.add_at(3600);
         assert_eq!(
-            w.run(&timers(7200, 300), END),
+            w.run(&timers(300), END),
             Outcome {
-                error: None,
-                sync_due: true
+                sync_due: true,
+                ..Outcome::default()
             },
             "a bad remote reaches the publish child, not the trigger"
         );
         // A remote whose name no ref can be made under.
-        let unusable = Timers {
-            remote: "no such..remote".into(),
-            ..timers(300, 300)
-        };
-        let outcome = w.run(&unusable, END);
-        assert!(outcome.error.is_some(), "{outcome:?}");
-        assert!(outcome.sync_due, "the step after the failed seal still ran");
     }
 }

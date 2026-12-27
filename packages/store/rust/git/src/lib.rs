@@ -23,9 +23,10 @@ use fgos_store_core::{
     error::{invalid, Error, ErrorCode},
     ids::valid_store_id,
     ledger::stream_key,
-    order::{singles, sort_blocks, Position, Positions},
+    lost::WRITER_LOST,
+    order::{Position, Positions},
     ports::durable::{Batch, DurablePlace, Refusal, Taken},
-    sync::closing::Closings,
+    sync::{closing::Closings, reading::order_above},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -37,7 +38,7 @@ use walk::Events;
 
 pub use local::{ahead_behind, descends, local_high, publication_busy, tips, Closed, Closing};
 pub use record::Seal;
-pub use refs::{local_ref, local_tip, Advance, EventRefs, SkippedRef};
+pub use refs::{local_events, local_ref, local_tip, Advance, EventRefs, SkippedRef};
 
 /// The refs this adapter writes: one per machine below this prefix.
 pub const EVENT_REF_PREFIX: &str = "refs/fgos/events/";
@@ -262,6 +263,8 @@ impl GitPlace {
         )?;
         let mut unusable = BTreeMap::new();
         let mut present = BTreeSet::new();
+        // A hole may be waived by a declaration on a ref read later: such a ref is read once more at the end.
+        let mut holed = Vec::new();
         for entry in listed {
             let Some(machine) = entry.name.as_str().strip_prefix(&prefix) else {
                 continue;
@@ -270,9 +273,21 @@ impl GitPlace {
             let refusals = match self.load_one(machine, &entry.value) {
                 Ok(None) => continue,
                 Ok(Some(rewound)) => rewound,
+                Err(error) if error.code == ErrorCode::StoreGap => {
+                    holed.push((machine.to_owned(), entry.value));
+                    continue;
+                }
                 Err(error) => self.refusals(machine, error.code, &error.detail),
             };
             unusable.insert(machine.to_owned(), refusals);
+        }
+        for (machine, value) in holed {
+            let refusals = match self.load_one(&machine, &value) {
+                Ok(None) => continue,
+                Ok(Some(rewound)) => rewound,
+                Err(error) => self.refusals(&machine, error.code, &error.detail),
+            };
+            unusable.insert(machine, refusals);
         }
         let gone: Vec<String> = self
             .mirrors
@@ -325,13 +340,14 @@ impl GitPlace {
 
     /// Takes a verified copy in, unless it has a hole or disagrees with another machine's.
     fn accept(&mut self, machine: &str, tip: Oid, events: Events) -> Result<(), Error> {
+        let declared = self.declared(events.values());
         let mut high: Option<(&str, u64)> = None;
         for ((writer, seq), event) in &events {
             let expected = match high {
                 Some((last, n)) if last == writer => n + 1,
                 _ => 1,
             };
-            if *seq != expected {
+            if (expected..*seq).any(|at| !declared.waives(writer, at)) {
                 return Err(Error::new(
                     ErrorCode::StoreGap,
                     format!("hole in {writer} before {seq}"),
@@ -373,16 +389,47 @@ impl GitPlace {
             .collect()
     }
 
+    /// The declarations of lost writers on the far side and among `more`: the numbers they waive count as held.
+    fn declared<'a>(&'a self, more: impl IntoIterator<Item = &'a Envelope>) -> Closings {
+        let mut declared = Closings::default();
+        for event in self
+            .mirrors
+            .values()
+            .flat_map(|mirror| mirror.events.values())
+            .chain(more)
+        {
+            if event.event_type == WRITER_LOST {
+                declared.add_event(event);
+            }
+        }
+        declared
+    }
+
     fn event(&self, writer: &str, seq: u64) -> Option<&Envelope> {
         let key = (writer.to_owned(), seq);
         self.mirrors.values().find_map(|m| m.events.get(&key))
     }
 
-    /// The highest number of `writer` held without a gap.
-    fn high(&self, writer: &str) -> u64 {
+    /// The highest number of `writer` held without a gap, a number declared lost being none.
+    fn high(&self, writer: &str, declared: &Closings) -> u64 {
+        let last = self
+            .mirrors
+            .values()
+            .filter_map(|mirror| {
+                let line = (writer.to_owned(), 0)..=(writer.to_owned(), u64::MAX);
+                mirror.events.range(line).next_back().map(|(k, _)| k.1)
+            })
+            .max()
+            .unwrap_or(0);
         let mut high = 0;
-        while self.event(writer, high + 1).is_some() {
-            high += 1;
+        let mut at = 0;
+        while at < last {
+            at += 1;
+            if self.event(writer, at).is_some() {
+                high = at;
+            } else if !declared.waives(writer, at) {
+                break;
+            }
         }
         high
     }
@@ -393,9 +440,10 @@ impl GitPlace {
             .values()
             .flat_map(|m| m.events.keys().map(|k| &k.0))
             .collect();
+        let declared = self.declared([]);
         writers
             .into_iter()
-            .map(|writer| (writer.clone(), self.high(writer)))
+            .map(|writer| (writer.clone(), self.high(writer, &declared)))
             .filter(|(_, high)| *high > 0)
             .collect()
     }
@@ -429,8 +477,10 @@ impl GitPlace {
     fn admit(&self, batches: &[Batch]) -> Result<(Vec<Envelope>, Vec<Refusal>), Error> {
         let mut refused = Vec::new();
         let mut candidates: Vec<&Batch> = Vec::new();
+        // A declaration in one batch waives numbers of another.
+        let declared = self.declared(batches.iter().flat_map(|batch| &batch.events));
         for batch in batches {
-            match self.misfit(batch) {
+            match self.misfit(batch, &declared) {
                 Some(refusal) => refused.push(refusal),
                 None => candidates.push(batch),
             }
@@ -445,20 +495,16 @@ impl GitPlace {
                 }
             }
             let events: Vec<Envelope> = events.into_values().collect();
-            let sorted = sort_blocks(&events, &singles(events.len()), &base)?;
+            let sorted = order_above(events, &declared, base.clone())?;
             if sorted.deferred.is_empty() {
-                return Ok((sorted.take(events).events, refused));
+                return Ok((sorted.events, refused));
             }
             let ready: BTreeSet<Position> = sorted
-                .ready
+                .events
                 .iter()
-                .map(|i| (stream_key(&events[*i]), events[*i].seq))
+                .map(|e| (stream_key(e), e.seq))
                 .collect();
-            let waits: BTreeSet<String> = sorted
-                .deferred
-                .iter()
-                .map(|i| stream_key(&events[*i]))
-                .collect();
+            let waits: BTreeSet<String> = sorted.deferred.iter().map(stream_key).collect();
             candidates.retain(|batch| {
                 if !waits.contains(&batch.writer) {
                     return true;
@@ -481,7 +527,7 @@ impl GitPlace {
     }
 
     /// Why `batch` cannot continue what is held, before what it was written after is looked at.
-    fn misfit(&self, batch: &Batch) -> Option<Refusal> {
+    fn misfit(&self, batch: &Batch, declared: &Closings) -> Option<Refusal> {
         let refusal = |code, detail: &str, missing| {
             Some(Refusal {
                 writer: batch.writer.clone(),
@@ -491,11 +537,13 @@ impl GitPlace {
             })
         };
         let first = batch.events.first()?.seq;
-        for (index, event) in batch.events.iter().enumerate() {
-            if event.validate().is_err()
-                || stream_key(event) != batch.writer
-                || event.seq != first + index as u64
-            {
+        let waived =
+            |from: u64, to: u64| (from..to).all(|number| declared.waives(&batch.writer, number));
+        let mut next = first;
+        for event in &batch.events {
+            let follows = event.seq == next || (event.seq > next && waived(next, event.seq));
+            next = event.seq + 1;
+            if event.validate().is_err() || stream_key(event) != batch.writer || !follows {
                 return refusal(
                     ErrorCode::StoreIntegrity,
                     "not one unbroken run",
@@ -513,7 +561,8 @@ impl GitPlace {
                 );
             }
         }
-        if first > self.high(&batch.writer) + 1 {
+        let high = self.high(&batch.writer, declared);
+        if first > high + 1 && !waived(high + 1, first) {
             return refusal(
                 ErrorCode::StoreChainGap,
                 "does not continue what is held",
@@ -527,6 +576,7 @@ impl GitPlace {
     /// so that one ref is one run whenever the dependencies allow.
     fn runs(&self, mut events: Vec<Envelope>) -> Vec<(String, Vec<Envelope>)> {
         let mut sent = self.positions();
+        let declared = self.declared(&events);
         let mut targets = BTreeMap::new();
         let mut runs = Vec::new();
         while let Some(first) = events.first() {
@@ -536,7 +586,9 @@ impl GitPlace {
                 .clone();
             let mut run = Vec::new();
             events.retain(|event| {
-                let held = |w: &str, n: u64| n <= sent.get(w).copied().unwrap_or(0);
+                let held = |w: &str, n: u64| {
+                    (sent.get(w).copied().unwrap_or(0) + 1..=n).all(|at| declared.waives(w, at))
+                };
                 let ready = *targets
                     .entry(event.origin.clone())
                     .or_insert_with(|| self.target(&event.origin))
@@ -790,20 +842,29 @@ impl GitPlace {
                     .map(|e| (e.seq, e))
                     .collect();
                 let through = new.keys().next_back().copied().unwrap_or(0);
-                // A writer's line on one ref has no holes, so what this ref lacks of it comes along.
+                // A writer's line on one ref has no holes but those a declaration of its loss waives, so what this
+                // ref lacks of it comes along.
+                let declared = self.declared(run);
                 let mut chunk: Vec<Envelope> = Vec::new();
                 let mut bytes = 0;
                 for seq in on_ref + 1..=through {
-                    let event = new
-                        .get(&seq)
-                        .copied()
-                        .or_else(|| self.event(&writer, seq))
-                        .ok_or_else(|| {
-                            Error::new(ErrorCode::StoreGap, format!("{writer} lacks {seq}"))
-                        })?;
-                    bytes += event.canonical_line()?.len();
-                    chunk.push(event.clone());
-                    if bytes >= COMMIT_BYTES || seq == through {
+                    let event = new.get(&seq).copied().or_else(|| self.event(&writer, seq));
+                    match event {
+                        Some(event) => {
+                            bytes += event.canonical_line()?.len();
+                            chunk.push(event.clone());
+                        }
+                        None if declared.waives(&writer, seq) => (),
+                        None => {
+                            return Err(Stopped::Failed(Error::new(
+                                ErrorCode::StoreGap,
+                                format!("{writer} lacks {seq}"),
+                            )))
+                        }
+                    }
+                    // A commit is one unbroken run: it closes before a waived number.
+                    let closes = !chunk.is_empty() && (event.is_none() || seq == through);
+                    if bytes >= COMMIT_BYTES || closes {
                         tip = Some(commit::seal(port, repo, machine, &chunk, tip, self.date)?);
                         for event in chunk.drain(..) {
                             walk::insert(&mut events, event)?;
@@ -817,9 +878,11 @@ impl GitPlace {
             };
             // Kept commits were not admitted by this call: nothing leaves whose predecessor would still be missing.
             let held = self.positions();
+            let declared = self.declared(events.values());
             let has = |writer: &str, seq: u64| {
                 seq <= held.get(writer).copied().unwrap_or(0)
                     || events.contains_key(&(writer.to_owned(), seq))
+                    || declared.waives(writer, seq)
             };
             for event in events.values() {
                 let writer = stream_key(event);
@@ -956,8 +1019,10 @@ impl DurablePlace for GitPlace {
     }
 
     fn give(&self, writer: &str, from: u64, limit: usize) -> Result<Vec<Envelope>, Error> {
-        Ok((from.max(1)..)
-            .map_while(|seq| self.event(writer, seq).cloned())
+        let declared = self.declared([]);
+        let high = self.high(writer, &declared);
+        Ok((from.max(1)..=high)
+            .filter_map(|seq| self.event(writer, seq).cloned())
             .take(limit)
             .collect())
     }

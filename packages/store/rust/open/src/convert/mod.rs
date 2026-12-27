@@ -176,7 +176,7 @@ fn copy_and_install(
 /// way back, is not of this conversion: it is moved aside with its log, the database before the log.
 fn install(layout: &Layout, made: &Path) -> Result<(), Error> {
     let database = layout.database();
-    let aside = layout.root.join("replaced");
+    let aside = layout.root.join(old_files::REPLACED);
     let name = format!("store-{}.db", new_clone_id()?);
     hold::private_dir(&aside)?;
     for suffix in ["", "-wal", "-shm"] {
