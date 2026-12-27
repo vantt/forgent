@@ -3003,7 +3003,8 @@ fn refused_hook_keeps_an_existing_nested_repository_and_removes_a_new_one() {
 /// Why no existing test proves it: a commit hook cannot tell an agent's commit from a person's unless the driver
 /// that commits says so, and a refused hook is run again for its diagnosis, which must see the same name.
 #[test]
-fn a_driver_that_commits_for_an_agent_names_it_to_the_hook_and_to_its_rerun_and_never_forwards_an_inherited_name() {
+fn a_driver_that_commits_for_an_agent_names_it_to_the_hook_and_to_its_rerun_and_never_forwards_an_inherited_name(
+) {
     let f = Fixture::new();
     let log = f.temp.join("hook-env.log");
     // The fgOS-owned hooks directory: a refused hook there is run again for its diagnosis.
@@ -3017,7 +3018,9 @@ fn a_driver_that_commits_for_an_agent_names_it_to_the_hook_and_to_its_rerun_and_
         )
         .as_bytes(),
     );
-    f.driver.ensure_hooks(&f.repo, &hooks, "owned-hooks").unwrap();
+    f.driver
+        .ensure_hooks(&f.repo, &hooks, "owned-hooks")
+        .unwrap();
     let commit = |driver: &GitDriver, id: &str| {
         let repo = match driver.resolve_repo(&f.tree, &f.main).unwrap() {
             ResolveRepo::Repository(r) => r,
@@ -3041,7 +3044,10 @@ fn a_driver_that_commits_for_an_agent_names_it_to_the_hook_and_to_its_rerun_and_
                 &wal::OsFileSystem,
             )
             .unwrap_err();
-        assert_eq!(refused.cause, "hook-refused", "the owned hook refused, and ran again");
+        assert_eq!(
+            refused.cause, "hook-refused",
+            "the owned hook refused, and ran again"
+        );
     };
     let agent = GitDriver::new(&f.temp).unwrap().with_commit_for("worker-7");
     commit(&agent, "agent");

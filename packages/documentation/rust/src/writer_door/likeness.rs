@@ -35,8 +35,9 @@ fn hash_of(word: &str) -> u64 {
 /// The hash of each run of [`RUN_WORDS`] consecutive words.
 fn run_hashes(words: &[u64]) -> impl Iterator<Item = u64> + '_ {
     words.windows(RUN_WORDS).map(|run| {
-        run.iter()
-            .fold(0xcbf2_9ce4_8422_2325_u64, |h, w| (h ^ w).wrapping_mul(0x0100_0000_01b3))
+        run.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, w| {
+            (h ^ w).wrapping_mul(0x0100_0000_01b3)
+        })
     })
 }
 
@@ -121,7 +122,12 @@ impl Corpus {
 
     /// Every document but `own` with the share of `runs` it holds, the largest share first; those that hold none
     /// are left out.
-    pub fn shares(&self, runs: &HashSet<u64>, own: &str, mut more_time: impl FnMut() -> bool) -> Option<Vec<(String, Share)>> {
+    pub fn shares(
+        &self,
+        runs: &HashSet<u64>,
+        own: &str,
+        mut more_time: impl FnMut() -> bool,
+    ) -> Option<Vec<(String, Share)>> {
         let mut found = Vec::new();
         for (n, doc) in self.docs.iter().enumerate() {
             if n % 64 == 0 && !more_time() {
@@ -130,7 +136,9 @@ impl Corpus {
             if doc.path == own {
                 continue;
             }
-            let held: HashSet<u64> = run_hashes(&doc.words).filter(|h| runs.contains(h)).collect();
+            let held: HashSet<u64> = run_hashes(&doc.words)
+                .filter(|h| runs.contains(h))
+                .collect();
             if !held.is_empty() {
                 found.push((
                     doc.path.clone(),

@@ -281,7 +281,8 @@ fn project_with_a_staged_new_file() -> Project {
 }
 
 #[test]
-fn an_agents_commit_that_adds_a_file_with_no_ticket_is_refused_with_the_way_out_and_a_ticket_lets_it_through() {
+fn an_agents_commit_that_adds_a_file_with_no_ticket_is_refused_with_the_way_out_and_a_ticket_lets_it_through(
+) {
     // The runner (the commit door names the agent, no session id) and `git commit` inside an agent session.
     for caller in [Caller::CommitDoor, Caller::Session] {
         let project = project_with_a_staged_new_file();
@@ -372,7 +373,10 @@ fn a_new_section_of_a_file_the_default_branch_holds_needs_a_ticket_for_that_head
     let project = Project::new();
     project.write("docs/guide.md", "# Guide\n\n## Rules\n\ntext\n");
     project.commit_all();
-    project.write("docs/guide.md", "# Guide\n\n## Rules\n\ntext, said better\n");
+    project.write(
+        "docs/guide.md",
+        "# Guide\n\n## Rules\n\ntext, said better\n",
+    );
     git(&project.project(), &["add", "docs/guide.md"]);
     let inside = project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]);
     assert_eq!(inside.status.code(), Some(0), "{inside:?}");
@@ -441,7 +445,8 @@ fn skipped(commit: &Value, name: &str) -> String {
 }
 
 #[test]
-fn a_projects_own_check_judges_the_changed_text_as_data_and_a_search_with_no_ready_index_is_recorded_and_never_refuses() {
+fn a_projects_own_check_judges_the_changed_text_as_data_and_a_search_with_no_ready_index_is_recorded_and_never_refuses(
+) {
     let project = project_with_house_style(
         &door_config(r#"["sh", "scripts/house-style.sh"]"#, "refuse", 5),
         "# New\n\nA claim nobody located, TODO later.\n",
@@ -472,7 +477,10 @@ fn a_projects_own_check_judges_the_changed_text_as_data_and_a_search_with_no_rea
             )
         })
         .collect();
-    assert!(outcomes.contains(&("house-style".into(), "passed".into())), "{outcomes:?}");
+    assert!(
+        outcomes.contains(&("house-style".into(), "passed".into())),
+        "{outcomes:?}"
+    );
     let at = |name: &str| outcomes.iter().position(|(n, _)| n == name);
     assert!(at("house-style") < at("search-again"), "{outcomes:?}");
     assert!(
@@ -484,11 +492,18 @@ fn a_projects_own_check_judges_the_changed_text_as_data_and_a_search_with_no_rea
 #[test]
 fn a_projects_command_that_crashes_gives_unreadable_answers_or_runs_too_long_follows_its_on_fail() {
     for (command, expected) in [
-        (r#"["sh", "-c", "exit 3"]"#, "the check gave no answer: it exited with"),
-        (r#"["sh", "-c", "echo not-json"]"#, "line 1 of its answer is not a finding"),
+        (
+            r#"["sh", "-c", "exit 3"]"#,
+            "the check gave no answer: it exited with",
+        ),
+        (
+            r#"["sh", "-c", "echo not-json"]"#,
+            "line 1 of its answer is not a finding",
+        ),
         (r#"["sleep", "5"]"#, "the check used up its own time limit"),
     ] {
-        let project = project_with_house_style(&door_config(command, "refuse", 1), "# New\n\nA claim.\n");
+        let project =
+            project_with_house_style(&door_config(command, "refuse", 1), "# New\n\nA claim.\n");
         let started = std::time::Instant::now();
         let refused = project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]);
         assert_eq!(refused.status.code(), Some(1), "{command}: {refused:?}");
@@ -496,7 +511,10 @@ fn a_projects_command_that_crashes_gives_unreadable_answers_or_runs_too_long_fol
             String::from_utf8_lossy(&refused.stdout).contains(expected),
             "{command}: {refused:?}"
         );
-        assert!(started.elapsed() < std::time::Duration::from_secs(4), "{command}: the limit holds");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(4),
+            "{command}: the limit holds"
+        );
         // The same command at `record` lets the commit through.
         project.write(".fgos/config.yaml", &door_config(command, "record", 1));
         let recorded = project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]);
@@ -516,7 +534,17 @@ fn a_branch_that_changes_the_script_changes_nothing_because_the_commit_runs_main
     );
     let main = project.project();
     let branch = project.root.join("branch");
-    git(&main, &["worktree", "add", "-q", "-b", "work", branch.to_str().unwrap()]);
+    git(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "work",
+            branch.to_str().unwrap(),
+        ],
+    );
     // The branch empties the script (it would find nothing) and stages a text with a TODO and its ticket.
     fs::write(branch.join("scripts/house-style.sh"), "#!/bin/sh\n").unwrap();
     fs::write(branch.join("docs/new.md"), "# New\n\nA claim, TODO.\n").unwrap();
@@ -550,29 +578,51 @@ fn each_judged_change_leaves_one_record_with_the_moment_and_whether_the_commit_w
     let project = project_with_a_staged_new_file();
     // Refused: no ticket. Let through: a ticket for the file.
     assert_eq!(
-        project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]).status.code(),
+        project
+            .run_as(Caller::CommitDoor, &["doc", "check", "--staged"])
+            .status
+            .code(),
         Some(1)
     );
     project.save_ticket("docs/new.md");
     assert_eq!(
-        project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]).status.code(),
+        project
+            .run_as(Caller::CommitDoor, &["doc", "check", "--staged"])
+            .status
+            .code(),
         Some(0)
     );
     let count = |by: &[&str]| -> Value {
-        let mut args = vec!["metrics", "query", "--kind", "fgos.doc.write-check", "--json"];
+        let mut args = vec![
+            "metrics",
+            "query",
+            "--kind",
+            "fgos.doc.write-check",
+            "--json",
+        ];
         args.extend_from_slice(by);
         data_of(&project.run(&args))
     };
     let all = count(&[]);
-    assert_eq!(all["rows"][0]["count"], 2, "one record per judged change per call: {all}");
+    assert_eq!(
+        all["rows"][0]["count"], 2,
+        "one record per judged change per call: {all}"
+    );
     let by_let_through = count(&["--by", "fgos.doc.write-check.let_through"]);
     let rows = by_let_through["rows"].as_array().unwrap();
-    assert_eq!(rows.len(), 2, "refused and let through are reported apart: {by_let_through}");
+    assert_eq!(
+        rows.len(),
+        2,
+        "refused and let through are reported apart: {by_let_through}"
+    );
     let by_moment = count(&["--by", "fgos.doc.write-check.moment"]);
     assert_eq!(
         by_moment["rows"][0]["group"]["fgos.doc.write-check.moment"], "manual",
         "a call the hook did not mark is manual: {by_moment}"
     );
     let text = serde_json::to_string(&all).unwrap();
-    assert!(!text.contains("A claim nobody located"), "the text is never recorded");
+    assert!(
+        !text.contains("A claim nobody located"),
+        "the text is never recorded"
+    );
 }

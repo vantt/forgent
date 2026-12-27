@@ -100,7 +100,9 @@ pub fn load(checkout: &Path) -> (Vec<Saved>, Vec<String>) {
         }
         let read = fs::read_to_string(&file)
             .map_err(|e| e.to_string())
-            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).map_err(|e| e.to_string()))
+            .and_then(|text| {
+                serde_json::from_str::<serde_json::Value>(&text).map_err(|e| e.to_string())
+            })
             .and_then(|value| Saved::from_value(&value));
         match read {
             Ok(ticket) => tickets.push(ticket),

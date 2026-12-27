@@ -26,12 +26,12 @@ use super::doc_locate::{answer_locate, linked_checkout, write_record, OUTBOX_ENV
 use super::doc_ticket::{convention_kind, plan_facts, step_of};
 use crate::routing::Call;
 use fgos_config::ladder::{door_settings, AppliesTo, DoorCheck};
-use fgos_documentation::port::Query;
-use fgos_documentation::writer_door::changes::ChangeKind;
 use fgos_documentation::doc_checks::{
     check_documents, check_scoped, Budget, Classification, DocTree, Outside, Placement, Report,
     BUDGET, GOVERNANCE,
 };
+use fgos_documentation::port::Query;
+use fgos_documentation::writer_door::changes::ChangeKind;
 use fgos_documentation::writer_door::checks::{Kind, PlanFacts, Step};
 use fgos_documentation::writer_door::commit::{
     judge_commit, refusal_message, CommitReport, CommitScene, CommitWorld, Committer, Judged,
@@ -39,8 +39,8 @@ use fgos_documentation::writer_door::commit::{
 };
 use fgos_documentation::writer_door::store;
 use fgos_git::{
-    DiffScope, DiffSides, GitDriver, Ignored, Oid, ReadObject, RepoHandle, Submodules,
-    TrunkFact, Untracked, COMMIT_FOR_ENV,
+    DiffScope, DiffSides, GitDriver, Ignored, Oid, ReadObject, RepoHandle, Submodules, TrunkFact,
+    Untracked, COMMIT_FOR_ENV,
 };
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
@@ -566,7 +566,9 @@ fn branch_point(driver: &GitDriver, repo: &RepoHandle, head: &Oid) -> Option<Oid
     };
     let tip = driver.resolve_commit_ref(repo, trunk.as_str()).ok()??;
     let facts = driver.compare_commits(repo, &tip, head).ok()?;
-    let base = facts["mergeBase"].as_str().filter(|base| !base.is_empty())?;
+    let base = facts["mergeBase"]
+        .as_str()
+        .filter(|base| !base.is_empty())?;
     driver.resolve_commit_ref(repo, base).ok()?
 }
 
@@ -867,8 +869,8 @@ fn judge_moment(
         .collect();
     let (tickets, _unread) = store::load(&here);
     let head_tree = CommitTree::at(driver, repo, head.clone());
-    let branch_tree = branch_point(driver, repo, &head)
-        .map(|commit| CommitTree::at(driver, repo, commit));
+    let branch_tree =
+        branch_point(driver, repo, &head).map(|commit| CommitTree::at(driver, repo, commit));
     let committer = committer();
     let scene = CommitScene {
         after,
@@ -1059,12 +1061,7 @@ fn kind_word<T: serde::Serialize>(value: &T) -> String {
 /// The record of one judged change: what it is, whether a ticket covers it and whether the ticket's place is other
 /// than the one meant before the search, each check's outcome and time, and whether the commit was let through.
 /// Never the text; the draft is not here at all.
-fn write_check_record(
-    one: &Judged,
-    committer: &str,
-    moment: &str,
-    let_through: bool,
-) -> Record {
+fn write_check_record(one: &Judged, committer: &str, moment: &str, let_through: bool) -> Record {
     let mut attrs = BTreeMap::new();
     let mut put = |key: &str, value: AttrValue| {
         attrs.insert(format!("{WRITE_CHECK_KIND}.{key}"), value);
@@ -1098,7 +1095,10 @@ fn write_check_record(
         attrs,
         measures: [
             (format!("{WRITE_CHECK_KIND}.duration"), took),
-            (format!("{WRITE_CHECK_KIND}.added_words"), one.added_words as u64),
+            (
+                format!("{WRITE_CHECK_KIND}.added_words"),
+                one.added_words as u64,
+            ),
         ]
         .into_iter()
         .map(|(k, v)| (k, v.into()))

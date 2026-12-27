@@ -29,11 +29,7 @@ fn real(path: &Path) -> PathBuf {
 fn driver() -> Result<GitDriver, String> {
     let helper = fgos_holder_lock::HelperExe::current().map_err(|e| e.to_string())?;
     GitDriver::new(&fgos_holder_lock::state_root::state_root().0)
-        .map(|driver| {
-            driver
-                .with_helper(helper)
-                .with_commit_for(&git_writer())
-        })
+        .map(|driver| driver.with_helper(helper).with_commit_for(&git_writer()))
         .map_err(|e| e.cause)
 }
 

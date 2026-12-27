@@ -175,7 +175,10 @@ pub struct Judged {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SearchAnswer {
     /// The paths of the first documents, best first.
-    Top { paths: Vec<String>, partial: bool },
+    Top {
+        paths: Vec<String>,
+        partial: bool,
+    },
     OutOfTime,
     Failed(String),
 }
@@ -276,9 +279,8 @@ pub fn judge_commit(
                     }
                     "promised-edits" => promised_edits(scene),
                     SEARCH_AGAIN | NEAR_COPY => {
-                        let verdict = search_check(
-                            name, scene, &changes, &mut corpus, world, &mut judged,
-                        );
+                        let verdict =
+                            search_check(name, scene, &changes, &mut corpus, world, &mut judged);
                         for reason in &verdict.not_judged {
                             skipped.push(skip(&format!("not judged: {reason}")));
                         }
@@ -612,9 +614,7 @@ fn collect_changes(
 }
 
 fn on_default_branch(scene: &CommitScene<'_>, path: &str) -> bool {
-    scene
-        .branch_point
-        .is_none_or(|tree| is_file_in(tree, path))
+    scene.branch_point.is_none_or(|tree| is_file_in(tree, path))
 }
 
 /// The heading path of the ticket covers the new heading when it names that heading or one above it.
@@ -685,18 +685,18 @@ const NO_MOVE_REQUEST: &str = "moving a whole file, or a section into another ar
 
 /// A move: the new section stands at the target and the old place holds a link to it. A whole file moved, or a
 /// move into another area, is refused unless a running plan's footprint names both paths.
-fn judge_move(
-    scene: &CommitScene<'_>,
-    ticket: &Saved,
-    world: &mut dyn CommitWorld,
-) -> Vec<String> {
+fn judge_move(scene: &CommitScene<'_>, ticket: &Saved, world: &mut dyn CommitWorld) -> Vec<String> {
     let (Some(target), Some(from)) = (&ticket.target, &ticket.from) else {
         return Vec::new();
     };
     let mut findings = Vec::new();
     let whole_file = from.section.is_empty() && from.path != target.path;
     if whole_file || area_of(&from.path) != area_of(&target.path) {
-        let named = match ticket.request.as_deref().and_then(|r| r.strip_prefix("plan:")) {
+        let named = match ticket
+            .request
+            .as_deref()
+            .and_then(|r| r.strip_prefix("plan:"))
+        {
             Some(dir) => match world.plan(dir.trim_end_matches('/')) {
                 Ok(Some(plan)) => {
                     plan.status == "running"
@@ -736,20 +736,26 @@ fn judge_move(
         ));
         return findings;
     };
-    let wanted_fragment = target.section.last().map(|t| (heading_anchor(t), github_slug(t)));
-    let linked = clickable(&old).iter().any(|link| {
-        match local_destination(&from.path, &link.target) {
-            Ok(Some(destination)) if destination.path == target.path => match &wanted_fragment {
-                Some((anchor, slug)) => {
-                    destination.fragment.is_empty()
-                        || destination.fragment == *anchor
-                        || destination.fragment == *slug
+    let wanted_fragment = target
+        .section
+        .last()
+        .map(|t| (heading_anchor(t), github_slug(t)));
+    let linked =
+        clickable(&old)
+            .iter()
+            .any(|link| match local_destination(&from.path, &link.target) {
+                Ok(Some(destination)) if destination.path == target.path => {
+                    match &wanted_fragment {
+                        Some((anchor, slug)) => {
+                            destination.fragment.is_empty()
+                                || destination.fragment == *anchor
+                                || destination.fragment == *slug
+                        }
+                        None => true,
+                    }
                 }
-                None => true,
-            },
-            _ => false,
-        }
-    });
+                _ => false,
+            });
     if !linked {
         findings.push(format!(
             "ticket {} moves a section to {}: the old place {} holds no link to it",
@@ -787,9 +793,9 @@ fn target_matches(
                     continue;
                 }
                 let held = scene.tickets.iter().any(|t| {
-                    t.target
-                        .as_ref()
-                        .is_some_and(|p| p.path == change.path && covers(&p.section, &change.anchors))
+                    t.target.as_ref().is_some_and(|p| {
+                        p.path == change.path && covers(&p.section, &change.anchors)
+                    })
                 });
                 if !held {
                     findings.push(format!(
@@ -870,8 +876,7 @@ pub fn refusal_message(report: &CommitReport) -> Option<String> {
     let header = "doc check refused this commit:";
     let tail: usize = PROCEDURE.iter().map(|l| l.chars().count() + 1).sum();
     let room_lines = MESSAGE_LINES - 1 - PROCEDURE.len() - 1;
-    let mut budget = MESSAGE_CHARS
-        .saturating_sub(header.chars().count() + 1 + tail + 40);
+    let mut budget = MESSAGE_CHARS.saturating_sub(header.chars().count() + 1 + tail + 40);
     let mut shown: Vec<String> = Vec::new();
     for finding in &findings {
         if shown.len() >= room_lines {

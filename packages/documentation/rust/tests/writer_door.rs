@@ -534,8 +534,8 @@ mod commit_moment {
         judge_commit, refusal_message, CommitReport, CommitScene, CommitWorld, Committer, Outcome,
         ProjectAnswer, Retargeted, SearchAnswer, MESSAGE_CHARS, MESSAGE_LINES,
     };
-    use std::time::Duration;
     use fgos_documentation::writer_door::ticket::Saved;
+    use std::time::Duration;
 
     #[derive(Default, Clone)]
     struct Memory(BTreeMap<String, String>);
@@ -615,7 +615,12 @@ mod commit_moment {
             self.asked.push(words.to_owned());
             self.search.clone()
         }
-        fn project_check(&mut self, check: &str, tickets: &Value, changes: &Value) -> ProjectAnswer {
+        fn project_check(
+            &mut self,
+            check: &str,
+            tickets: &Value,
+            changes: &Value,
+        ) -> ProjectAnswer {
             self.calls.push(check.to_owned());
             self.tickets_seen = Some(tickets.clone());
             self.asked.push(changes.to_string());
@@ -706,7 +711,8 @@ mod commit_moment {
     }
 
     #[test]
-    fn a_new_file_a_new_heading_and_a_grown_place_are_the_three_changes_and_a_rewording_or_a_small_edit_is_none() {
+    fn a_new_file_a_new_heading_and_a_grown_place_are_the_three_changes_and_a_rewording_or_a_small_edit_is_none(
+    ) {
         let new_file = changes_of(SPEC, None, "# A\n\ntext here\n", 40);
         assert_eq!(new_file.len(), 1);
         assert_eq!(new_file[0].kind, ChangeKind::NewFile);
@@ -715,7 +721,11 @@ mod commit_moment {
         let sections = changes_of(SPEC, Some(OLD), &with_section, 40);
         assert_eq!(sections.len(), 1, "{sections:?}");
         assert_eq!(sections[0].kind, ChangeKind::NewSection);
-        assert_eq!(sections[0].section, ["Git", "Reclaim"], "the heading path, outermost first");
+        assert_eq!(
+            sections[0].section,
+            ["Git", "Reclaim"],
+            "the heading path, outermost first"
+        );
 
         // A heading reworded in place is not a new section; one added beside it is.
         let reworded = OLD.replace("## Rules", "## The rules");
@@ -766,7 +776,8 @@ mod commit_moment {
         let refused = run.judge();
         assert!(!refused.passed);
         assert!(
-            findings(&refused, "target-matches")[0].contains("is a new file and no ticket names it"),
+            findings(&refused, "target-matches")[0]
+                .contains("is a new file and no ticket names it"),
             "{:?}",
             refused.blocking()
         );
@@ -775,12 +786,15 @@ mod commit_moment {
             json!({"decision": "create", "target": {"path": "docs/platform/other.md"}}),
         )];
         assert!(!run.judge().passed);
-        run.tickets = vec![saved(json!({"decision": "create", "target": {"path": SPEC}}))];
+        run.tickets = vec![saved(
+            json!({"decision": "create", "target": {"path": SPEC}}),
+        )];
         assert!(run.judge().passed);
     }
 
     #[test]
-    fn a_new_section_of_a_file_on_the_default_branch_needs_a_ticket_for_that_file_and_heading_and_it_covers_the_headings_below() {
+    fn a_new_section_of_a_file_on_the_default_branch_needs_a_ticket_for_that_file_and_heading_and_it_covers_the_headings_below(
+    ) {
         let after = format!("{OLD}\n## Reclaim\n\nA claim.\n\n### Detail\n\nMore.\n");
         let mut run = Run::new(&[(SPEC, OLD)], &[(SPEC, &after)]);
         let report = run.judge();
@@ -789,7 +803,10 @@ mod commit_moment {
         run.tickets = vec![saved(json!({
             "decision": "grow", "target": {"path": SPEC, "section": ["Reclaim"]}
         }))];
-        assert!(run.judge().passed, "one ticket covers the heading and those below it");
+        assert!(
+            run.judge().passed,
+            "one ticket covers the heading and those below it"
+        );
         // A ticket for the file alone names no heading; one for a sibling heading covers nothing here.
         run.tickets = vec![saved(json!({"decision": "grow", "target": {"path": SPEC}}))];
         assert!(!run.judge().passed);
@@ -800,7 +817,8 @@ mod commit_moment {
     }
 
     #[test]
-    fn a_file_that_is_not_on_the_default_branch_needs_no_ticket_for_its_further_sections_and_one_that_is_does() {
+    fn a_file_that_is_not_on_the_default_branch_needs_no_ticket_for_its_further_sections_and_one_that_is_does(
+    ) {
         let after = format!("{OLD}\n## Reclaim\n\nA claim.\n");
         let mut run = Run::new(&[(SPEC, OLD)], &[(SPEC, &after)]);
         // Added on this branch: the default branch at the branch point does not hold it.
@@ -815,7 +833,8 @@ mod commit_moment {
     }
 
     #[test]
-    fn an_edit_inside_an_existing_section_needs_no_ticket_and_a_ticket_whose_target_is_not_in_the_commit_is_not_looked_at() {
+    fn an_edit_inside_an_existing_section_needs_no_ticket_and_a_ticket_whose_target_is_not_in_the_commit_is_not_looked_at(
+    ) {
         let edited = OLD.replace("One rule.", "One rule, said better.");
         let mut run = Run::new(&[(SPEC, OLD)], &[(SPEC, &edited)]);
         assert!(run.judge().passed);
@@ -829,7 +848,8 @@ mod commit_moment {
     }
 
     #[test]
-    fn a_promised_edit_counts_when_it_is_in_this_commit_or_already_on_the_branch_and_otherwise_is_refused_with_the_way_out() {
+    fn a_promised_edit_counts_when_it_is_in_this_commit_or_already_on_the_branch_and_otherwise_is_refused_with_the_way_out(
+    ) {
         let other = "docs/platform/runner/spec.md";
         let after_spec = format!("{OLD}\n## Reclaim\n\nA claim.\n");
         let ticket = saved(json!({
@@ -839,20 +859,38 @@ mod commit_moment {
         }));
         let head = [(SPEC, OLD), (other, "# Runner\n\n## Notes\n\nold\n")];
         // Neither staged nor on the branch.
-        let mut run = Run::new(&head, &[(SPEC, &after_spec), (other, "# Runner\n\n## Notes\n\nold\n")]);
+        let mut run = Run::new(
+            &head,
+            &[
+                (SPEC, &after_spec),
+                (other, "# Runner\n\n## Notes\n\nold\n"),
+            ],
+        );
         run.tickets = vec![ticket.clone()];
         let refused = run.judge();
         assert!(!refused.passed);
         let said = &findings(&refused, "promised-edits")[0];
-        assert!(said.contains("commit that edit first, or together"), "{said}");
+        assert!(
+            said.contains("commit that edit first, or together"),
+            "{said}"
+        );
         // Staged with this commit.
-        let mut run = Run::new(&head, &[(SPEC, &after_spec), (other, "# Runner\n\n## Notes\n\nnew\n")]);
+        let mut run = Run::new(
+            &head,
+            &[
+                (SPEC, &after_spec),
+                (other, "# Runner\n\n## Notes\n\nnew\n"),
+            ],
+        );
         run.tickets = vec![ticket.clone()];
         assert!(run.judge().passed);
         // Already on the branch: HEAD holds it, the default branch at the branch point does not.
         let mut run = Run::new(
             &[(SPEC, OLD), (other, "# Runner\n\n## Notes\n\nnew\n")],
-            &[(SPEC, &after_spec), (other, "# Runner\n\n## Notes\n\nnew\n")],
+            &[
+                (SPEC, &after_spec),
+                (other, "# Runner\n\n## Notes\n\nnew\n"),
+            ],
         );
         run.branch = Some(Memory::of(&head));
         run.tickets = vec![ticket];
@@ -860,14 +898,13 @@ mod commit_moment {
     }
 
     #[test]
-    fn a_move_leaves_a_link_in_the_old_place_and_a_whole_file_or_another_area_needs_a_running_plan_naming_both_paths() {
+    fn a_move_leaves_a_link_in_the_old_place_and_a_whole_file_or_another_area_needs_a_running_plan_naming_both_paths(
+    ) {
         let old_file = "docs/platform/git/spec.md";
         let new_file = "docs/platform/git/rules.md";
         let head_old = "# Git\n\n## Reclaim\n\nA claim.\n\n## Rest\n\nx\n";
         let head_new = "# Rules\n\n## Rules\n\nhere\n";
-        let moved = |link: &str| {
-            format!("# Git\n\n## Reclaim\n\n{link}\n\n## Rest\n\nx\n")
-        };
+        let moved = |link: &str| format!("# Git\n\n## Reclaim\n\n{link}\n\n## Rest\n\nx\n");
         let new_after = "# Rules\n\n## Rules\n\nhere\n\n## Reclaim\n\nA claim.\n";
         let ticket = saved(json!({
             "decision": "move",
@@ -877,7 +914,10 @@ mod commit_moment {
         let head = [(old_file, head_old), (new_file, head_new)];
         let mut run = Run::new(
             &head,
-            &[(old_file, &moved("Moved to [rules](rules.md#reclaim).")), (new_file, new_after)],
+            &[
+                (old_file, &moved("Moved to [rules](rules.md#reclaim).")),
+                (new_file, new_after),
+            ],
         );
         run.tickets = vec![ticket.clone()];
         assert!(run.judge().passed, "{:?}", run.judge().blocking());
@@ -903,12 +943,17 @@ mod commit_moment {
         }));
         for ticket in [whole.clone(), cross.clone()] {
             let target = ticket.target.clone().unwrap().path;
-            let mut run = Run::new(&[(old_file, head_old)], &[(old_file, head_old), (&target, new_after)]);
+            let mut run = Run::new(
+                &[(old_file, head_old)],
+                &[(old_file, head_old), (&target, new_after)],
+            );
             run.tickets = vec![ticket];
             let refused = run.judge();
             assert!(!refused.passed);
             assert!(
-                findings(&refused, "target-matches").iter().any(|f| f.contains("fgos backlog add")),
+                findings(&refused, "target-matches")
+                    .iter()
+                    .any(|f| f.contains("fgos backlog add")),
                 "{:?}",
                 refused.blocking()
             );
@@ -918,7 +963,10 @@ mod commit_moment {
             let mut ticket = ticket;
             ticket.request = Some("plan:260101-0000-x".into());
             let target = ticket.target.clone().unwrap().path;
-            let mut run = Run::new(&[(old_file, head_old)], &[(old_file, head_old), (&target, new_after)]);
+            let mut run = Run::new(
+                &[(old_file, head_old)],
+                &[(old_file, head_old), (&target, new_after)],
+            );
             run.tickets = vec![ticket];
             run.outside.plans.insert(
                 "260101-0000-x".into(),
@@ -930,11 +978,20 @@ mod commit_moment {
             run.judge()
         };
         let both = [old_file, "docs/platform/git/moved.md"];
-        assert!(findings(&with_plan(whole.clone(), "running", &both), "target-matches")
-            .iter()
-            .all(|f| !f.contains("fgos backlog add")));
-        assert!(!with_plan(whole.clone(), "running", &[old_file]).passed, "one path is not both");
-        assert!(!with_plan(whole, "draft", &both).passed, "a plan that is not running is no request");
+        assert!(findings(
+            &with_plan(whole.clone(), "running", &both),
+            "target-matches"
+        )
+        .iter()
+        .all(|f| !f.contains("fgos backlog add")));
+        assert!(
+            !with_plan(whole.clone(), "running", &[old_file]).passed,
+            "one path is not both"
+        );
+        assert!(
+            !with_plan(whole, "draft", &both).passed,
+            "a plan that is not running is no request"
+        );
     }
 
     #[test]
@@ -945,7 +1002,10 @@ mod commit_moment {
         let report = run.judge();
         assert!(!report.passed, "the link rule still refuses");
         assert_eq!(report.blocking().len(), 1);
-        assert!(report.skipped.iter().any(|s| s.name == "target-matches" && s.reason.contains("merge")));
+        assert!(report
+            .skipped
+            .iter()
+            .any(|s| s.name == "target-matches" && s.reason.contains("merge")));
         run.links.clear();
         assert!(run.judge().passed, "a new file in a merge needs no ticket");
     }
@@ -969,21 +1029,37 @@ mod commit_moment {
     }
 
     #[test]
-    fn the_refusal_stands_alone_in_twenty_lines_and_two_thousand_characters_however_many_findings() {
+    fn the_refusal_stands_alone_in_twenty_lines_and_two_thousand_characters_however_many_findings()
+    {
         let files: Vec<(String, String)> = (0..60)
-            .map(|n| (format!("docs/platform/area-{n}/{}.md", "very-long-name-".repeat(6)), "# T\n\ntext\n".into()))
+            .map(|n| {
+                (
+                    format!("docs/platform/area-{n}/{}.md", "very-long-name-".repeat(6)),
+                    "# T\n\ntext\n".into(),
+                )
+            })
             .collect();
-        let after: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let after: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect();
         let mut run = Run::new(&[], &after);
         let report = run.judge();
         assert_eq!(report.blocking().len(), 60);
         let text = refusal_message(&report).unwrap();
         assert!(text.lines().count() <= MESSAGE_LINES, "{text}");
-        assert!(text.chars().count() <= MESSAGE_CHARS, "{} chars", text.chars().count());
+        assert!(
+            text.chars().count() <= MESSAGE_CHARS,
+            "{} chars",
+            text.chars().count()
+        );
         for command in ["fgos doc locate ", "fgos doc ticket ", "fgos doc check "] {
             assert!(text.contains(command), "{command} is in {text}");
         }
-        assert!(text.contains("(and "), "the findings left out are counted: {text}");
+        assert!(
+            text.contains("(and "),
+            "the findings left out are counted: {text}"
+        );
         // Nothing refuses: nothing to say.
         run.tickets = Vec::new();
         run.committer = Committer::Person;
@@ -1013,7 +1089,12 @@ mod commit_moment {
         assert_eq!(read[0].id, "t-a");
         assert!(notes.iter().any(|n| n.contains("t-b.json")), "{notes:?}");
         #[cfg(unix)]
-        assert!(notes.iter().any(|n| n.contains("t-c.json") && n.contains("not a plain file")), "{notes:?}");
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("t-c.json") && n.contains("not a plain file")),
+            "{notes:?}"
+        );
     }
 
     // ---- the checks that search, a project's own commands and the record of each change -------------------------
@@ -1031,16 +1112,26 @@ mod commit_moment {
             ),
         ];
         for n in 0..10 {
-            head.push((format!("docs/platform/other{n}/spec.md"), format!("# Other {n}\n\nsomething else entirely {n}\n")));
+            head.push((
+                format!("docs/platform/other{n}/spec.md"),
+                format!("# Other {n}\n\nsomething else entirely {n}\n"),
+            ));
         }
-        let head_refs: Vec<(&str, &str)> = head.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let head_refs: Vec<(&str, &str)> =
+            head.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
         let mut after = head.clone();
         after[0].1 = format!("{OLD}{new_section}");
-        let after_refs: Vec<(&str, &str)> = after.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let after_refs: Vec<(&str, &str)> = after
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect();
         let mut run = Run::new(&head_refs, &after_refs);
         run.groups = vec![
             vec![step("links", Fail::Refuse)],
-            vec![step("search-again", Fail::Record), step("near-copy", Fail::Record)],
+            vec![
+                step("search-again", Fail::Record),
+                step("near-copy", Fail::Record),
+            ],
         ];
         run
     }
@@ -1061,7 +1152,8 @@ mod commit_moment {
     }
 
     #[test]
-    fn search_again_asks_with_the_distinctive_words_only_and_passes_when_the_edited_document_comes_back() {
+    fn search_again_asks_with_the_distinctive_words_only_and_passes_when_the_edited_document_comes_back(
+    ) {
         let mut run = corpus_run(RECLAIM);
         run.tickets = vec![ticket_for_reclaim(json!("none"))];
         let report = run.judge();
@@ -1069,12 +1161,19 @@ mod commit_moment {
         assert_eq!(note(&report, "search-again"), Outcome::Passed);
         let asked = &run.outside.asked[0];
         assert!(asked.split(' ').count() <= 12, "{asked}");
-        assert!(asked.contains("uncommitted") && asked.contains("reclaimed"), "{asked}");
-        assert!(!asked.contains("something"), "a word of one document alone tells nothing apart: {asked}");
+        assert!(
+            asked.contains("uncommitted") && asked.contains("reclaimed"),
+            "{asked}"
+        );
+        assert!(
+            !asked.contains("something"),
+            "a word of one document alone tells nothing apart: {asked}"
+        );
     }
 
     #[test]
-    fn search_again_returns_a_place_the_search_does_not_find_and_a_ticket_for_the_place_settles_it() {
+    fn search_again_returns_a_place_the_search_does_not_find_and_a_ticket_for_the_place_settles_it()
+    {
         let mut run = corpus_run(RECLAIM);
         run.outside.search = SearchAnswer::Top {
             paths: vec![RUNNER.into()],
@@ -1085,7 +1184,9 @@ mod commit_moment {
         assert_eq!(note(&report, "search-again"), Outcome::Failed);
         let returned = report.recorded();
         assert!(
-            returned.iter().any(|f| f.starts_with("search-again:") && f.contains(RUNNER) && f.contains("save a ticket")),
+            returned.iter().any(|f| f.starts_with("search-again:")
+                && f.contains(RUNNER)
+                && f.contains("save a ticket")),
             "{returned:?}"
         );
         // The same check set to `return` stops the commit.
@@ -1102,7 +1203,14 @@ mod commit_moment {
     fn a_search_that_runs_out_of_time_is_partial_or_fails_is_recorded_and_never_refuses() {
         for (what, search, left) in [
             ("out of time", SearchAnswer::OutOfTime, 12),
-            ("partial", SearchAnswer::Top { paths: vec![], partial: true }, 12),
+            (
+                "partial",
+                SearchAnswer::Top {
+                    paths: vec![],
+                    partial: true,
+                },
+                12,
+            ),
             ("failed", SearchAnswer::Failed("no index".into()), 12),
             ("no time left", SearchAnswer::OutOfTime, 0),
         ] {
@@ -1115,40 +1223,66 @@ mod commit_moment {
             assert!(report.passed, "{what}: {:?}", report.blocking());
             assert_eq!(note(&report, "search-again"), Outcome::NotJudged, "{what}");
             assert!(
-                report.skipped.iter().any(|s| s.name == "search-again" && s.reason.starts_with("not judged")),
+                report
+                    .skipped
+                    .iter()
+                    .any(|s| s.name == "search-again" && s.reason.starts_with("not judged")),
                 "{what}: {:?}",
                 report.skipped
             );
             if left == 0 {
-                assert!(run.outside.calls.is_empty(), "no search is started with no time left");
+                assert!(
+                    run.outside.calls.is_empty(),
+                    "no search is started with no time left"
+                );
             }
         }
     }
 
     #[test]
-    fn near_copy_returns_half_or_more_of_the_runs_found_in_one_other_document_and_leaves_generated_files_out() {
+    fn near_copy_returns_half_or_more_of_the_runs_found_in_one_other_document_and_leaves_generated_files_out(
+    ) {
         let copied = "A worktree holding uncommitted work is never reclaimed by the keeper, so the owner keeps the unsaved edits.";
         let section = format!("\n## Reclaim\n\n{copied}\n");
         let mut run = corpus_run(&section);
         // The runner spec holds the first sentence; the section is a longer text, so the share is below a half.
-        run.outside.search = SearchAnswer::Top { paths: vec![SPEC.into()], partial: false };
+        run.outside.search = SearchAnswer::Top {
+            paths: vec![SPEC.into()],
+            partial: false,
+        };
         let report = run.judge();
-        assert_eq!(note(&report, "near-copy"), Outcome::Passed, "{:?}", report.recorded());
+        assert_eq!(
+            note(&report, "near-copy"),
+            Outcome::Passed,
+            "{:?}",
+            report.recorded()
+        );
 
         // Another document holds the whole text: it is a copy.
         let mut copy = corpus_run(&section);
-        let at = copy.after.0.get_mut("docs/platform/other3/spec.md").unwrap();
+        let at = copy
+            .after
+            .0
+            .get_mut("docs/platform/other3/spec.md")
+            .unwrap();
         *at = format!("# Other\n\n{copied}\n");
-        copy.head.0.insert("docs/platform/other3/spec.md".into(), "# Other\n".into());
+        copy.head
+            .0
+            .insert("docs/platform/other3/spec.md".into(), "# Other\n".into());
         let returned = copy.judge();
         assert_eq!(note(&returned, "near-copy"), Outcome::Failed);
         assert!(
-            returned.recorded().iter().any(|f| f.starts_with("near-copy:") && f.contains("docs/platform/other3/spec.md")),
+            returned
+                .recorded()
+                .iter()
+                .any(|f| f.starts_with("near-copy:") && f.contains("docs/platform/other3/spec.md")),
             "{:?}",
             returned.recorded()
         );
         // A generated document is left out, and a ticket for the place settles the return.
-        copy.outside.generated.push("docs/platform/other3/spec.md".into());
+        copy.outside
+            .generated
+            .push("docs/platform/other3/spec.md".into());
         assert_eq!(note(&copy.judge(), "near-copy"), Outcome::Passed);
         copy.outside.generated.clear();
         copy.tickets = vec![ticket_for_reclaim(json!("none"))];
@@ -1166,14 +1300,30 @@ mod commit_moment {
         run.tickets = vec![ticket_for_reclaim(json!("none"))];
         // Declared after the searches, it still runs first.
         run.groups[1].push(project(Fail::Refuse));
-        run.outside.project = ProjectAnswer::Findings(vec![format!("{SPEC}:7: a heading ends in a full stop")]);
+        run.outside.project =
+            ProjectAnswer::Findings(vec![format!("{SPEC}:7: a heading ends in a full stop")]);
         let report = run.judge();
         assert!(!report.passed);
-        assert_eq!(run.outside.calls, ["house-style"], "a refusal stops before the searches");
-        assert!(report.blocking()[0].starts_with("house-style: docs/platform/git/spec.md:7"), "{:?}", report.blocking());
+        assert_eq!(
+            run.outside.calls,
+            ["house-style"],
+            "a refusal stops before the searches"
+        );
+        assert!(
+            report.blocking()[0].starts_with("house-style: docs/platform/git/spec.md:7"),
+            "{:?}",
+            report.blocking()
+        );
         // The changed text and the tickets are data handed over, with no instruction.
-        assert!(run.outside.asked[0].contains("uncommitted work"), "{}", run.outside.asked[0]);
-        assert_eq!(run.outside.tickets_seen.as_ref().unwrap()[0]["target"]["path"], SPEC);
+        assert!(
+            run.outside.asked[0].contains("uncommitted work"),
+            "{}",
+            run.outside.asked[0]
+        );
+        assert_eq!(
+            run.outside.tickets_seen.as_ref().unwrap()[0]["target"]["path"],
+            SPEC
+        );
 
         // Content: the searches run after it.
         run.outside.project = ProjectAnswer::Findings(Vec::new());
@@ -1199,25 +1349,42 @@ mod commit_moment {
     #[test]
     fn a_merge_and_a_person_judge_the_searches_and_commands_as_they_judge_the_ticket_checks() {
         let mut run = corpus_run(RECLAIM);
-        run.groups[1].push(Step { name: "house-style".into(), on_fail: Fail::Refuse, project_command: true });
+        run.groups[1].push(Step {
+            name: "house-style".into(),
+            on_fail: Fail::Refuse,
+            project_command: true,
+        });
         run.merge = true;
         let merged = run.judge();
-        assert!(run.outside.calls.is_empty(), "a merge runs no search and no command");
+        assert!(
+            run.outside.calls.is_empty(),
+            "a merge runs no search and no command"
+        );
         assert!(merged.skipped.iter().any(|s| s.name == "house-style"));
         run.merge = false;
         run.committer = Committer::Person;
-        run.outside.search = SearchAnswer::Top { paths: vec![RUNNER.into()], partial: false };
+        run.outside.search = SearchAnswer::Top {
+            paths: vec![RUNNER.into()],
+            partial: false,
+        };
         run.groups[1][0] = step("search-again", Fail::Return);
-        assert!(run.judge().passed, "a person's commit only records what a search returns");
+        assert!(
+            run.judge().passed,
+            "a person's commit only records what a search returns"
+        );
     }
 
     #[test]
-    fn each_change_is_recorded_with_its_ticket_whether_the_place_moved_and_each_checks_outcome_but_never_the_text() {
+    fn each_change_is_recorded_with_its_ticket_whether_the_place_moved_and_each_checks_outcome_but_never_the_text(
+    ) {
         let mut run = corpus_run(RECLAIM);
         run.groups[0].push(step("target-matches", Fail::Refuse));
         for (ticket, expected) in [
             (ticket_for_reclaim(json!("none")), Retargeted::NoFirstIdea),
-            (ticket_for_reclaim(json!({"path": SPEC, "section": "Reclaim"})), Retargeted::No),
+            (
+                ticket_for_reclaim(json!({"path": SPEC, "section": "Reclaim"})),
+                Retargeted::No,
+            ),
             (ticket_for_reclaim(json!({"path": RUNNER})), Retargeted::Yes),
         ] {
             run.tickets = vec![ticket];
@@ -1227,8 +1394,16 @@ mod commit_moment {
             assert!(one.ticket);
             assert_eq!(one.retargeted, Some(expected));
             let names: Vec<&str> = one.checks.iter().map(|n| n.name.as_str()).collect();
-            assert_eq!(names, ["links", "target-matches", "search-again", "near-copy"]);
-            assert!(!serde_json::to_string(&report.judged).unwrap().contains("uncommitted"), "no text");
+            assert_eq!(
+                names,
+                ["links", "target-matches", "search-again", "near-copy"]
+            );
+            assert!(
+                !serde_json::to_string(&report.judged)
+                    .unwrap()
+                    .contains("uncommitted"),
+                "no text"
+            );
         }
         run.tickets.clear();
         let refused = run.judge();

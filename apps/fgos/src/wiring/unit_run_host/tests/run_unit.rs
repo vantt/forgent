@@ -361,7 +361,11 @@ fn writing_run() {
     );
     git(
         &main,
-        &["config", "core.hooksPath", main.join("hooks").to_str().unwrap()],
+        &[
+            "config",
+            "core.hooksPath",
+            main.join("hooks").to_str().unwrap(),
+        ],
     );
     let (bin, host_bin) = stub_bin(&scratch);
     let port = FreePort::default();

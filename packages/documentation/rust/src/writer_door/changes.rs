@@ -130,11 +130,7 @@ struct Hunk {
 const LCS_CELLS: usize = 4_000_000;
 
 fn hunks(before: &[&str], after: &[&str]) -> Vec<Hunk> {
-    let start = before
-        .iter()
-        .zip(after)
-        .take_while(|(b, a)| b == a)
-        .count();
+    let start = before.iter().zip(after).take_while(|(b, a)| b == a).count();
     let tail = before[start..]
         .iter()
         .rev()

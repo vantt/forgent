@@ -885,10 +885,24 @@ mod tests {
         git(&main, &["config", "core.hooksPath", "hooks"]);
         git(
             &main,
-            &["worktree", "add", "-q", "-b", "head/x", work.to_str().unwrap()],
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "head/x",
+                work.to_str().unwrap(),
+            ],
         );
         std::fs::write(work.join("a.md"), "a edited\n").unwrap();
-        save_in(&state, &work, &["a.md".to_owned()], "docs: save a", "head:x").expect("saved");
+        save_in(
+            &state,
+            &work,
+            &["a.md".to_owned()],
+            "docs: save a",
+            "head:x",
+        )
+        .expect("saved");
         let logged = std::fs::read_to_string(&log).unwrap();
         assert!(
             logged.lines().count() >= 1 && logged.lines().all(|line| line == "head:x"),

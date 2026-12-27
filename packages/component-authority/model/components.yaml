@@ -845,8 +845,8 @@
     - runtime state mutation
     - code execution
   spec: docs/platform/documentation/spec.md
-  status: designed
-  reason: H2 umbrella with live child document-identity; the core door procedure of plans/261127-1003-h2-step2-core-write-door/plan.md (p-ixrbglli5o) is delivered, its later phases are still drafts.
+  status: live
+  reason: H2 umbrella with live child document-identity; the doc checks (`fgos doc check`) are live code here; the door's other phases are in plans/261127-1003-h2-step2-core-write-door/plan.md (p-ixrbglli5o).
 - id: document-identity
   parent: documentation
   canonical: document-identity
