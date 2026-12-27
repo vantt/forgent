@@ -1,0 +1,2 @@
+- Added: `fgos events rebuild` fills a new database when a clone's store database is gone or damaged, also with what was sealed and not yet pushed; the old files are kept.
+- Fixed: events written before a clone id change are published and counted; a conversion that would hold an event it can never read is refused and names what it skipped; `events sync` and `events status` say when the way back holds a clone.

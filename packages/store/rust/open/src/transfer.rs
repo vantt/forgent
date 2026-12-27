@@ -7,8 +7,11 @@ use crate::{
     durable::{note, value, Skipped},
     files::io_error,
     locate::prepare_directories,
+    pace::Paced,
+    place_summary::{self, Summary},
     runtime::new_clone_id,
 };
+use fgos_config::store::StoreConfig;
 use fgos_store_core::{
     declaration::Durable,
     envelope::line,
@@ -20,6 +23,8 @@ use fgos_store_core::{
         local::{Group, LocalStorage},
         lock::Lock,
     },
+    store::FORMER_IDS,
+    sync::closing::WRITER_CLOSED,
 };
 use fgos_store_git::{
     descends, legacy::LegacyDoor, local_tip, publication_busy, tips, Closed, Closing, GitPlace,
@@ -134,6 +139,14 @@ pub struct SyncRequest<'a> {
     pub opportunistic: bool,
 }
 
+/// One sync: what was asked, at what pace and when.
+#[derive(Clone, Copy)]
+struct Pass<'a> {
+    request: SyncRequest<'a>,
+    paced: Option<Paced>,
+    now_sec: u64,
+}
+
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Synced {
@@ -183,7 +196,8 @@ impl OpenStore {
             .ok_or_else(|| Error::new(ErrorCode::StoreNoRepository, "not a repository"))
     }
 
-    /// This clone's own writers in the ledgers that are kept in git.
+    /// This clone's own writers in the ledgers that are kept in git: those of its id, and those of the ids it closed
+    /// that hold something, which stays this clone's to publish and to count.
     pub(crate) fn own_writers(&self) -> Result<Vec<(LedgerId, String)>, Error> {
         let Some(clone_id) = self.clone_id()? else {
             return Ok(Vec::new());
@@ -192,11 +206,26 @@ impl OpenStore {
             Some(db) => db.ledgers()?,
             None => Vec::new(),
         };
+        let former: BTreeSet<String> = match self.local.database()? {
+            Some(db) => note(&*db, FORMER_IDS)?,
+            None => BTreeSet::new(),
+        };
         let mut writers = Vec::new();
         for ledger in ledgers {
-            if self.policy(&ledger)?.durable == Durable::Git {
-                let writer = writer_key(&clone_id, ledger.as_str());
-                writers.push((ledger, writer));
+            if self.policy(&ledger)?.durable != Durable::Git {
+                continue;
+            }
+            let held = match self.local.database()? {
+                Some(db) => db.held(&ledger)?,
+                None => Positions::new(),
+            };
+            // The current writer first: it is the one a reader of one writer per ledger means.
+            writers.push((ledger.clone(), writer_key(&clone_id, ledger.as_str())));
+            for former in former.iter().filter(|former| **former != clone_id) {
+                let writer = writer_key(former, ledger.as_str());
+                if held.contains_key(&writer) {
+                    writers.push((ledger.clone(), writer));
+                }
             }
         }
         Ok(writers)
@@ -250,7 +279,14 @@ impl OpenStore {
         // The older releases' locks live here too, and a clone that never published has none yet.
         prepare_directories(&self.local.layout)?;
         let events_from = |writer: &str, from: u64| match self.local.database()? {
-            Some(db) => db.events_from(writer, from, usize::MAX),
+            // A commit holds an unbroken run: a closed id may hold events above a gap.
+            Some(db) => Ok(db
+                .events_from(writer, from, usize::MAX)?
+                .into_iter()
+                .zip(from..)
+                .take_while(|(event, number)| event.seq == *number)
+                .map(|(event, _)| event)
+                .collect()),
             None => Ok(Vec::new()),
         };
         let closing = Closing {
@@ -280,14 +316,40 @@ impl OpenStore {
         })
     }
 
+    /// The pace of this clone, `None` while its project has not turned it on.
+    fn paced(&self) -> Option<Paced> {
+        let root = self.local.layout.common_dir.parent()?;
+        let config = StoreConfig::read_project(root, |key| std::env::var(key).ok(), false).ok()?;
+        Paced::of(&config)
+    }
+
     /// Seals, fetches the remote's event refs and takes in what they hold, and pushes what the remote lacks of this
-    /// clone. What it did, a failure included, is written to the sync record.
+    /// clone. What it did, a failure included, is written to the sync record. At a paced clone an opportunistic call
+    /// does only what is due.
     pub fn sync(&mut self, request: SyncRequest<'_>) -> Result<Synced, Error> {
+        let paced = self.paced();
+        self.sync_at(request, paced, now())
+    }
+
+    /// [`Self::sync`] with the pace and the clock given.
+    pub fn sync_at(
+        &mut self,
+        request: SyncRequest<'_>,
+        paced: Option<Paced>,
+        now_sec: u64,
+    ) -> Result<Synced, Error> {
         if request.opportunistic && self.publishing()? {
             return Ok(Synced {
                 busy: true,
                 ..Synced::default()
             });
+        }
+        let window = paced.filter(|_| request.opportunistic);
+        if let Some(paced) = &window {
+            let due = self.due(paced, now_sec, false)?;
+            if !due.push && !due.fetch {
+                return Ok(Synced::default());
+            }
         }
         prepare_directories(&self.local.layout)?;
         let root = self.local.layout.root.clone();
@@ -300,14 +362,19 @@ impl OpenStore {
         if request.opportunistic {
             // Claim the window before any network work: a command that ends while this publish runs reads this
             // attempt time and starts no second publisher.
-            state.time = now();
+            state.time = now_sec;
             state.remote = request.remote.into();
             state.write(&root)?;
         }
         state.warnings.retain(|w| is_shared_machine_ref(w));
         let mut unpublished = false;
-        let result = self.exchange(request, &mut state, &mut unpublished);
-        state.time = now();
+        let pass = Pass {
+            request,
+            paced,
+            now_sec,
+        };
+        let result = self.exchange(pass, &mut state, &mut unpublished);
+        state.time = now_sec;
         state.remote = request.remote.into();
         state.error = result.as_ref().err().map(ToString::to_string);
         if state.error.is_some() || unpublished {
@@ -333,12 +400,25 @@ impl OpenStore {
 
     fn exchange(
         &mut self,
-        request: SyncRequest<'_>,
+        pass: Pass<'_>,
         state: &mut SyncRecord,
         unpublished: &mut bool,
     ) -> Result<(), Error> {
+        let Pass {
+            request,
+            paced,
+            now_sec,
+        } = pass;
         let remote = request.remote;
         self.seal(None, remote, false)?;
+        if !self.receiving()? {
+            warn(
+                &mut state.warnings,
+                "store-held: the way back holds this clone, so events of other clones are not taken in; finish \
+                 `fgos events revert-conversion`, or run it with `--release-hold`"
+                    .into(),
+            );
+        }
         let clone = self.here()?;
         let clone_id = match self.clone_id()? {
             Some(id) => id,
@@ -368,8 +448,31 @@ impl OpenStore {
             None => (),
         }
         let own: Vec<String> = self.own_writers()?.into_iter().map(|(_, w)| w).collect();
+        let overdue = match &paced {
+            Some(paced) => self.overdue(paced, now_sec)?,
+            None => Vec::new(),
+        };
         let mut due = self.store.due_for_durable(&place.held()?)?;
-        due.retain(|batch| own.contains(&batch.writer));
+        // What a lost writer left is carried by whoever declared it, or heard of it.
+        let lost: BTreeSet<String> = self
+            .store
+            .declared_lost()?
+            .into_iter()
+            .map(|(_, lost)| lost.writer)
+            .collect();
+        due.retain(|batch| {
+            own.contains(&batch.writer)
+                || lost.contains(&batch.writer)
+                // A rewritten line of another clone is for that clone to publish.
+                || overdue.contains(&batch.writer)
+                    && batch.events.iter().all(|e| e.event_type != WRITER_CLOSED)
+        });
+        for ledger in self.store.pruned_off_durable()? {
+            warn(
+                &mut state.warnings,
+                format!("store-ledger-pruned: {ledger} was pruned here and cannot go back to git"),
+            );
+        }
         let mut waiting = BTreeSet::new();
         for wait in self.waiting_for_upgrade(&place, &clone.machine)? {
             warn(
@@ -389,16 +492,30 @@ impl OpenStore {
             *unpublished = !due.is_empty();
             return Ok(());
         }
-        if local_tip(&clone.driver, &clone.repo, &clone.machine)?.is_some() {
+        if !due.is_empty() {
+            if !self.claim_push(paced.as_ref().filter(|_| request.opportunistic), now_sec)? {
+                *unpublished = true;
+                return Ok(());
+            }
             transfer(&mut state.last_push, remote, || {
-                if due.is_empty() {
-                    return Ok(());
+                let current = self.clone_id()?.map(|id| format!("{id}:"));
+                for refusal in place.take(&due)?.refused {
+                    if current
+                        .as_ref()
+                        .is_some_and(|id| refusal.writer.starts_with(id))
+                    {
+                        return Err(Error::new(refusal.code, refusal.detail));
+                    }
+                    // What is carried for another clone, or left of a closed id, stops nothing of the current one.
+                    warn(
+                        &mut state.warnings,
+                        format!("{}: {}", refusal.code.as_str(), refusal.detail),
+                    );
                 }
-                match place.take(&due)?.refused.into_iter().next() {
-                    Some(refusal) => Err(Error::new(refusal.code, refusal.detail)),
-                    None => Ok(()),
-                }
+                Ok(())
             })?;
+        } else if local_tip(&clone.driver, &clone.repo, &clone.machine)?.is_some() {
+            transfer(&mut state.last_push, remote, || Ok(()))?;
         }
         match place.publish_legacy() {
             Ok(false) => (),
@@ -454,7 +571,13 @@ impl OpenStore {
             state.tips.insert(name, tip);
         }
         if let Some(own) = self.clone_id()? {
-            if place.clones_on(&clone.machine).iter().any(|o| *o != own) {
+            // An id this clone closed or left is its own, also where its events are still on the ref.
+            let former = self.former_ids()?;
+            if place
+                .clones_on(&clone.machine)
+                .iter()
+                .any(|o| *o != own && !former.contains(o))
+            {
                 warn(
                     &mut state.warnings,
                     format!(
@@ -469,6 +592,10 @@ impl OpenStore {
             self.receive(&events)?;
         }
         let mut skipped: Vec<Skipped> = taken.refused.into_iter().map(Into::into).collect();
-        self.note_durable(&taken.held, &mut skipped)
+        self.note_durable(&taken.held, &mut skipped)?;
+        let refs = tips(&clone.driver, &clone.repo, "refs/fgos/")?;
+        Summary::of(place, &clone.machine, place_summary::mirrors(&refs, remote))
+            .keep(&self.local.layout);
+        Ok(())
     }
 }

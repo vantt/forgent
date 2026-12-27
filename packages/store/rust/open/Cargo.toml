@@ -17,6 +17,8 @@ fgos-config = { path = "../../../config/rust" }
 fgos-identity = { path = "../../../identity/rust", default-features = false }
 fgos-durable-file = { path = "../../../durable-file/rust" }
 fgos-secrets = { path = "../../../secrets/rust" }
+# The merging component of the model, so its counterexamples are replayed on real stores.
+fgos-store-model = { path = "../model" }
 fgos-canonical-json = { path = "../../../canonical-json/rust" }
 # Which release is active and which processes still run, for the conversion.
 fgos-host-runtime = { path = "../../../host-runtime/rust" }
@@ -33,5 +35,9 @@ libc.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
+# The tests hold a database the way another writer would.
+fgos-store-sqlite = { path = "../sqlite", features = ["test-support"] }
 fgos-process = { path = "../../../process/rust", features = ["test-support"] }
 fgos-secrets = { path = "../../../secrets/rust" }
+# The merging component of the model, so its counterexamples are replayed on real stores.
+fgos-store-model = { path = "../model" }

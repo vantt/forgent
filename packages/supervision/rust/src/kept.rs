@@ -9,14 +9,16 @@ use crate::keeper::{base_reason, Action, Decision, Key, POOL_FULL};
 use crate::ledger::STREAM as ALLOCATION_LEDGER;
 use crate::ledger_rule::{allocation, FOLD as ALLOCATION_FOLD};
 pub use crate::queue::QUEUE_FOLD;
-use crate::queue::{queue, row, Apply};
+use crate::queue::{is_open, open_row, queue, raised_key, row, Apply};
 use fgos_store_core::{
     envelope::Envelope,
     error::Error,
+    floor::MergeRule,
     ledger::LedgerId,
-    state::{FoldRule, Rows},
+    state::{FoldRule, Row, Rows},
 };
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const SHARED: &str = "project";
 pub const LEDGER: &str = "project:supervision";
@@ -133,6 +135,65 @@ pub(crate) fn checks(rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error>
     Ok(())
 }
 
+/// How the rows of two clones make one, in either order.
+impl MergeRule for Rule {
+    fn merge(&self, ours: &mut Row, theirs: Row) {
+        let order = |v: &Value| v["order"].as_str().unwrap_or_default().to_owned();
+        let text = |v: &Value| v.to_string();
+        match ours.key.split_once(':').map(|(kind, _)| kind) {
+            // Two raises of one entry: the smaller key; handled on either side, handled.
+            Some("r") => {
+                let open = is_open(ours) && is_open(&theirs);
+                if theirs.value["key"].as_str() < ours.value["key"].as_str() {
+                    ours.value = theirs.value;
+                }
+                *ours = open_row(ours.key.clone(), ours.value.take(), open);
+            }
+            Some("l") if order(&theirs.value) > order(&ours.value) => *ours = theirs,
+            Some("c") => {
+                let later = |v: &Value| (v["ts"].as_str().map(str::to_owned), text(v));
+                if later(&theirs.value) > later(&ours.value) {
+                    *ours = theirs;
+                }
+            }
+            Some("o") if text(&theirs.value) > text(&ours.value) => *ours = theirs,
+            None if ours.key == COUNTS => {
+                for field in ["step", "records"] {
+                    let most = theirs.value[field].as_u64().max(ours.value[field].as_u64());
+                    ours.value[field] = json!(most.unwrap_or(0));
+                }
+                let secs =
+                    |v: &Value| fgos_identity::text::iso_utc_secs(v["ts"].as_str().unwrap_or(""));
+                if secs(&theirs.value) > secs(&ours.value) {
+                    ours.value["ts"] = theirs.value["ts"].clone();
+                }
+            }
+            _ => (),
+        }
+    }
+
+    fn finish(&self, rows: &mut BTreeMap<String, Row>) {
+        let handled: Vec<String> = rows
+            .keys()
+            .filter_map(|key| key.strip_prefix("h:").map(raised_key))
+            .collect();
+        for key in handled {
+            if let Some(row) = rows.get_mut(&key) {
+                *row = open_row(key, row.value.take(), false);
+            }
+        }
+        // A start given back on one side is not open on the other.
+        let given: BTreeSet<String> = rows
+            .iter()
+            .filter(|(key, _)| key.starts_with("g:"))
+            .filter_map(|(_, row)| row.value.as_str().map(str::to_owned))
+            .collect();
+        rows.retain(|key, row| {
+            !key.starts_with("o:") || row.value.as_str().is_none_or(|s| !given.contains(s))
+        });
+    }
+}
+
 struct Rule {
     ledger: LedgerId,
     name: &'static str,
@@ -151,6 +212,9 @@ impl FoldRule for Rule {
     }
     fn apply(&self, rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error> {
         (self.apply)(rows, event)
+    }
+    fn mergeable(&self) -> Option<&dyn MergeRule> {
+        Some(self)
     }
 }
 
@@ -175,4 +239,107 @@ pub fn rules() -> Result<Vec<Box<dyn FoldRule>>, Error> {
             }) as Box<dyn FoldRule>)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::queue::{Memory, HANDLED, RAISED};
+    use fgos_store_core::envelope::Scope;
+
+    fn event(n: u64, event_type: &str, payload: Value) -> Envelope {
+        Envelope {
+            v: 1,
+            event_type: event_type.into(),
+            scope: Scope::Project,
+            origin: "clone-a".into(),
+            stream: LEDGER.into(),
+            seq: n,
+            seen: BTreeMap::new(),
+            ts: format!("2027-01-01T00:00:{n:02}.000Z"),
+            src: "test".into(),
+            schema_version: 1,
+            payload,
+            h: format!("h{n}"),
+        }
+    }
+
+    fn keeper_event(n: u64, action: &str, reason: &str, returns: Option<&str>) -> Envelope {
+        let mut payload = json!({
+            "item": "i", "step": "s", "action": {"kind": action}, "reason": reason, "stepNo": n,
+        });
+        if let Some(start) = returns {
+            payload[RETURNS] = json!(start);
+        }
+        event(n, &format!("supervision.keeper-{action}"), payload)
+    }
+
+    fn folded(apply: Apply, events: &[&Envelope]) -> BTreeMap<String, Row> {
+        let mut rows = Memory::default();
+        for event in events {
+            apply(&mut rows, event).unwrap();
+        }
+        rows.0
+    }
+
+    /// The count of records orders only those without a step number, which are in the one ledger that is never
+    /// pruned, so a merge need not add it up.
+    fn read(mut rows: BTreeMap<String, Row>) -> BTreeMap<String, Row> {
+        if let Some(counts) = rows.get_mut(COUNTS) {
+            counts.value["records"] = Value::Null;
+        }
+        rows
+    }
+
+    /// Two clones that pruned apart hold, merged, what one clone that saw everything holds.
+    #[test]
+    fn rows_merged_from_any_split_of_the_events_equal_the_rows_of_all_of_them() {
+        let rule = Rule {
+            ledger: LedgerId::parse(LEDGER).unwrap(),
+            name: KEEPER_FOLD,
+            apply: keeper,
+        };
+        // A start, its give-back, a second start, a raise and its handling: every kind of row.
+        let keeper_events = [
+            keeper_event(1, "start", "go", None),
+            keeper_event(2, "hold", POOL_FULL, Some("h1")),
+            keeper_event(3, "start", "again", None),
+        ];
+        let raised = json!({
+            "id": "0123456789abcdef", "kind": "k", "ref": "s", "ts": "2027-01-01T00:00:00.000Z",
+            "reason": "r", "nextCommand": "c",
+        });
+        let queue_events = [
+            event(1, RAISED, raised.clone()),
+            event(2, HANDLED, json!({"id": "0123456789abcdef"})),
+            event(3, RAISED, raised),
+        ];
+        for (apply, events) in [
+            (keeper as Apply, keeper_events),
+            (queue as Apply, queue_events),
+        ] {
+            let all = folded(apply, &events.iter().collect::<Vec<_>>());
+            for split in 0..1 << events.len() {
+                let side = |mine: bool| {
+                    events
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| (split >> i & 1 == 1) == mine)
+                        .map(|(_, e)| e)
+                        .collect::<Vec<_>>()
+                };
+                let mut ours = folded(apply, &side(true));
+                for (key, row) in folded(apply, &side(false)) {
+                    match ours.get_mut(&key) {
+                        Some(held) => rule.merge(held, row),
+                        None => {
+                            ours.insert(key, row);
+                        }
+                    }
+                }
+                rule.finish(&mut ours);
+                assert_eq!(read(ours), read(all.clone()), "split {split:b}");
+            }
+        }
+    }
 }

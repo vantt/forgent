@@ -5355,7 +5355,14 @@ fn the_previous_release_claims_and_sends_mail_bodies_again_after_the_way_back() 
     alpha_ok(
         &cross,
         &previous,
-        &["events", "export", "--out", out.to_str().unwrap()],
+        &[
+            "events",
+            "export",
+            "--out",
+            out.to_str().unwrap(),
+            "--stream",
+            "project:mailbox",
+        ],
         b"",
     );
     let events = fs::read_to_string(out.join("events.jsonl")).unwrap();

@@ -2,7 +2,7 @@
 phase: 8
 title: "The writer hands in a record slip; the lead records it"
 status: draft
-dependencies: [5]
+dependencies: [5, 10]
 ---
 
 # Phase 8: the writer hands in a record slip; the lead records it
@@ -17,7 +17,7 @@ on the spot, records it after the land, and writes down the lesson. Improving th
 - `domains/coding/skills/fgos-coding-knowledge/SKILL.md`: today it tells the writer to commit and then attest. A worker of
   `coding/retro` can do neither: the runner commits, and attest reads the main checkout's HEAD.
 - `domains/coding/task-specs/compound-learn.md`: it takes a `delivered` item and answers with a one-line verdict.
-- `core/skills/_shared/write-door.md` steps 5 and 8: the locate file and the arguments of both verbs. It stays as it is; a
+- `core/skills/_shared/doc-writer-door.md` (named `write-door.md` before phase 10) steps 5 and 8: the locate file and the arguments of both verbs. It stays as it is; a
   writer that lands its own work still follows it.
 - `packages/session-host/contracts/head-permissions.v1.json`: the lead's rows. `packages/session-host/rust/src/forwarder.rs`:
   `read_patch_file`, `stage_patch`, `check_config_patch`.
@@ -29,10 +29,9 @@ The row of phase 8 in `plan.md`.
 
 ## Steps
 
-1. **Make `coding/retro` runnable.** Replace the milestone `plan-done` by `request-received` (reached at intake) in its
-   milestones, the entry of `compound-learn` and the decision. Rebuild `domains/coding/compiled.json` with
-   `fgos workflow compile`. Extend `apps/fgos/tests/workflow_verbs.rs`: a case opened with a request accepts
-   `compound-learn`. `cleanup.yaml` has the same fault and is not this plan's: open a backlog row for it.
+1. **`coding/retro` stays closed for now.** Its entry is repaired in phase 14 step 4: a project's workflow acts from the checkout at the land, and
+   every `plan:done` is routed to it, while the grant below arrives only with the release. Open a backlog row for `cleanup.yaml`, which has the
+   same fault and is not this plan's.
 2. **Grant, without opening the host's files.** Add `knowledge attest` and `knowledge handoff` as `allow` rows of the lead.
    Both verbs open the files named by `--locate-file` and `--material-file`, and handoff stores the material. So the window
    treats those flags as it treats the file of `config patch`: a plain project-relative path outside `.fgos`, no symlink, a
@@ -49,7 +48,8 @@ The row of phase 8 in `plan.md`.
    - `slip.json`: `captureId`, `claim`, `decision` (`grow`, `create` or `no-place`), `docPath` for `grow`, the names of the two
      files below, and for `create` and `no-place` the `title`, `why`, `doneWhen` and `area` of the request row.
      `corrections` is empty when the worker hands it in.
-   - `locate.json`: exactly the locate file of the write door (`query`, `candidates` with `why_not`, `mentions` with `handling`).
+   - `locate.json`: exactly the locate file of the door (`query`, `candidates` with `why_not`, `mentions` with `handling`), the same
+     object a ticket of phase 13 holds in `locate`. An evidence line is under the 40-word threshold, so it needs no ticket.
    - `locate-answer.json`: the raw answer of every `fgos doc locate --json` call for this claim, `partial`, `truncated` and
      `missedBySearch` included. The measurement reads these files.
    - `material.md`: the drafted paragraph, for `create` and `no-place`.
@@ -81,8 +81,6 @@ The row of phase 8 in `plan.md`.
 cargo test -p fgos-session-host
 cargo test -p fgos-run-supervisor
 cargo test -p fgos-agent-start-context
-cargo test -p fgos --test all workflow_verbs
-fgos workflow show coding/retro
 npm run build:skills && git diff --exit-code -- .agents/skills .claude/skills plugins/fgOS/skills
 fgos coding verify --base main --worktree <path>
 ```
@@ -91,4 +89,4 @@ fgos coding verify --base main --worktree <path>
 
 Revert the commit, then activate a release that carries the revert: the permission table is compiled into the host, so the
 grant holds until then and until running heads have rotated. Attest and handoff events already written stay in the ledger. The
-skill returns to its old text and `coding/retro` stops at its entry again; nothing else depends on them.
+skill returns to its old text; nothing else depends on it.

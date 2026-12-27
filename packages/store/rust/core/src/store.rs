@@ -1,12 +1,13 @@
 //! One opened store: the rules of appending, receiving, ordering and folding, over the ports it is given. It takes
 //! no path, no configuration and no project: whoever opens it hands those in as adapters and values.
 use crate::{
-    declaration::{Declarations, Durable, LedgerPolicy, Reach, Shape},
+    declaration::{Declarations, Durable, Keep, LedgerPolicy, Reach, Shape},
     envelope::{line, valid_seen_key, valid_timestamp, Envelope, Scope},
     error::{invalid, Error, ErrorCode},
-    floor::Floor,
+    floor::{self, Floor, MergeRule},
     ids::MAX_SAFE_COUNTER,
     ledger::{ledger_of, stream_key, writer_key, LedgerId},
+    lost::{is_statement, Lost, WRITER_LOST},
     order::{dedupe, singles, sort_blocks, Ordered, Positions},
     ports::{
         clock::{Clock, Randomness},
@@ -22,7 +23,7 @@ use crate::{
         closing::{Closing, Closings, WRITER_CLOSED},
         exchange,
         intake::Context,
-        reading, CloneIds, LedgerCopy,
+        reading, Change, CloneIds, LedgerCopy,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -128,6 +129,14 @@ impl Consumed {
             self.upto += 1;
         }
     }
+}
+
+/// One ledger a lost writer was declared in, and the last number the declaration waives there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Declared {
+    pub ledger: LedgerId,
+    pub writer: String,
+    pub highest: u64,
 }
 
 /// The rows of one fold with the changes of this write on top.
@@ -325,21 +334,265 @@ impl Store {
     pub fn due_for_durable(&self, there: &Positions) -> Result<Vec<Batch>, Error> {
         let mut batches = Vec::new();
         for ledger in self.ports.local.ledgers()? {
-            if self.policy(&ledger)?.durable != Durable::Git {
+            // What is below a floor is gone, so no run of events can continue what the place holds.
+            if self.policy(&ledger)?.durable != Durable::Git
+                || self.ports.local.floor(&ledger)?.is_some()
+            {
                 continue;
             }
-            for (writer, high) in self.ports.local.held(&ledger)? {
-                if high > at(there, &writer) {
-                    let events = self.ports.local.events_from(
-                        &writer,
-                        at(there, &writer) + 1,
-                        usize::MAX,
-                    )?;
-                    batches.push(Batch { writer, events });
+            let held = self.ports.local.held(&ledger)?;
+            for (writer, high) in &held {
+                if *high > at(there, writer) {
+                    let mut events =
+                        self.ports
+                            .local
+                            .events_from(writer, at(there, writer) + 1, usize::MAX)?;
+                    // `high` is the last number held without a gap; what lies above one waits for it.
+                    events.retain(|event| event.seq <= *high);
+                    batches.push(Batch {
+                        writer: writer.clone(),
+                        events,
+                    });
                 }
             }
+            self.due_past_lost(&ledger, &held, there, &mut batches)?;
         }
         Ok(batches)
+    }
+
+    /// What a writer declared lost left above the numbers nobody has: the run goes on over them, in one batch.
+    fn due_past_lost(
+        &self,
+        ledger: &LedgerId,
+        held: &Positions,
+        there: &Positions,
+        batches: &mut Vec<Batch>,
+    ) -> Result<(), Error> {
+        let events = self.ports.local.events(ledger)?;
+        let closings = self.closings_of(ledger, &events, None, &[])?;
+        let lost: BTreeSet<&str> = closings
+            .declared_lost()
+            .map(|l| l.writer.as_str())
+            .collect();
+        for writer in lost {
+            let mut above: Vec<&Envelope> = events
+                .iter()
+                .filter(|e| stream_key(e) == writer && e.seq > at(there, writer))
+                .collect();
+            above.sort_by_key(|e| e.seq);
+            let mut next = at(there, writer).max(at(held, writer)) + 1;
+            // What is in order from the start is in the batch already.
+            let mut run = Vec::new();
+            let start = next;
+            for event in above.into_iter().filter(|e| e.seq >= start) {
+                if (next..event.seq).any(|number| !closings.waives(writer, number)) {
+                    break;
+                }
+                next = event.seq + 1;
+                run.push(event.clone());
+            }
+            if run.is_empty() {
+                continue;
+            }
+            match batches.iter_mut().find(|b| b.writer == writer) {
+                Some(batch) => batch.events.extend(run),
+                None => batches.push(Batch {
+                    writer: writer.to_owned(),
+                    events: run,
+                }),
+            }
+        }
+        Ok(())
+    }
+
+    /// Every declaration of a lost writer this clone holds, by ledger.
+    pub fn declared_lost(&self) -> Result<Vec<(LedgerId, Lost)>, Error> {
+        let mut declared = Vec::new();
+        for ledger in self.ports.local.ledgers()? {
+            let events = self.ports.local.events(&ledger)?;
+            let floor = self.ports.local.floor(&ledger)?;
+            let closings = self.closings_of(&ledger, &events, floor.as_ref(), &[])?;
+            declared.extend(
+                closings
+                    .declared_lost()
+                    .map(|lost| (ledger.clone(), lost.clone())),
+            );
+        }
+        Ok(declared)
+    }
+
+    /// The ledgers that have a durable place again after they were pruned here: their events cannot go back to it.
+    pub fn pruned_off_durable(&self) -> Result<Vec<LedgerId>, Error> {
+        let mut pruned = Vec::new();
+        for ledger in self.ports.local.ledgers()? {
+            if self.policy(&ledger)?.durable == Durable::Git
+                && self.ports.local.floor(&ledger)?.is_some()
+            {
+                pruned.push(ledger);
+            }
+        }
+        Ok(pruned)
+    }
+
+    /// The merge rules of `ledger`, and whether every fold of it has one.
+    fn merge_rules(&self, ledger: &LedgerId) -> (Vec<&dyn MergeRule>, bool) {
+        let folds: Vec<&dyn FoldRule> = self
+            .rules
+            .iter()
+            .map(AsRef::as_ref)
+            .filter(|rule| rule.ledger() == ledger)
+            .collect();
+        let merging: Vec<&dyn MergeRule> = folds.iter().filter_map(|r| r.mergeable()).collect();
+        let all = merging.len() == folds.len();
+        (merging, all)
+    }
+
+    /// Replaces the events of `ledger` written before `older_than` (a timestamp) with a floor: the state they leave,
+    /// and the number and hash of each. A ledger with a durable place, one kept for ever and one with a fold that
+    /// does not merge are left alone, and a consumer keeps what it has not taken. The number of events removed.
+    pub fn prune(&mut self, ledger: &LedgerId, older_than: &str) -> Result<usize, Error> {
+        let policy = self.policy(ledger)?;
+        if !matches!(policy.keep, Keep::Days(_)) || policy.durable != Durable::None {
+            return Ok(0);
+        }
+        let _guard = self.ports.lock.acquire()?;
+        let copy = self.copy_of(ledger)?;
+        let (rules, all) = self.merge_rules(ledger);
+        if !all {
+            return Ok(0);
+        }
+        // Each writer's numbers ascend: the run stops at its first event that is young enough to keep.
+        let mut upto = Positions::new();
+        let mut young: BTreeSet<&str> = BTreeSet::new();
+        for ((writer, seq), event) in &copy.events {
+            if event.ts.as_str() >= older_than {
+                young.insert(writer);
+            }
+            if !young.contains(writer.as_str()) {
+                upto.insert(writer.clone(), *seq);
+            }
+        }
+        for (name, note) in self.ports.local.notes("consumer:")? {
+            if !name.ends_with(&format!(":{ledger}")) {
+                continue;
+            }
+            let taken: BTreeMap<String, Consumed> =
+                serde_json::from_value(note).map_err(|e| invalid(e.to_string()))?;
+            for (writer, limit) in &mut upto {
+                *limit = (*limit).min(taken.get(writer).map_or(0, |c| c.upto));
+            }
+        }
+        let floor = floor::place(&copy, ledger, &upto, &rules)?;
+        let removed = copy
+            .events
+            .keys()
+            .filter(|(writer, seq)| floor.covers.get(writer).is_some_and(|high| seq <= high))
+            .count();
+        if removed > 0 {
+            self.ports.local.commit(Group {
+                floor: Some(floor),
+                ..Group::default()
+            })?;
+        }
+        Ok(removed)
+    }
+
+    /// Declares that what is missing of the clone `lost` from number `from` on will never come, in every ledger that
+    /// lacks some of it: what waits for those numbers is applied. An original that turns up later is still taken.
+    pub fn declare_lost(
+        &mut self,
+        lost: &str,
+        from: u64,
+        reason: &str,
+    ) -> Result<Vec<Declared>, Error> {
+        let writing = self.writing()?;
+        let src = writing.name.clone();
+        // The reason is free text somebody typed.
+        let reason = match mask_value(&reason.into(), writing.masker.as_ref()) {
+            serde_json::Value::String(masked) => masked,
+            other => other.to_string(),
+        };
+        if from == 0 || reason.trim().is_empty() {
+            return Err(invalid("a number from 1 on and a reason are required"));
+        }
+        let _guard = self.ports.lock.acquire()?;
+        let held_id = self.ports.local.clone_id()?;
+        if held_id.as_deref() == Some(lost) {
+            return Err(invalid("a clone cannot declare its own id lost"));
+        }
+        let (own_clone, mut minted) = match held_id {
+            Some(id) => (id, None),
+            None => {
+                let id = self.mint_clone_id()?;
+                (id.clone(), Some(id))
+            }
+        };
+        let ts = self.ports.clock.timestamp();
+        let mut declared = Vec::new();
+        for ledger in self.ports.local.ledgers()? {
+            let writer = writer_key(lost, ledger.as_str());
+            let copy = self.copy_of(&ledger)?;
+            let waited = self.order_of(&ledger, &Pending::default())?.missing;
+            let highest = waited
+                .iter()
+                .filter(|(w, _)| *w == writer)
+                .map(|(_, number)| *number)
+                .chain([copy.highest(&writer)])
+                .max()
+                .unwrap_or(0);
+            let closings = Closings::of(&copy);
+            let lacking = (from..=highest).any(|number| {
+                !copy.events.contains_key(&(writer.clone(), number))
+                    && number > copy.covered(&writer)
+                    && !closings.waives(&writer, number)
+            });
+            if !lacking {
+                continue;
+            }
+            let own = writer_key(&own_clone, ledger.as_str());
+            let statement = Lost {
+                writer: writer.clone(),
+                from,
+                highest,
+                reason: reason.clone(),
+            };
+            let mut event = Envelope {
+                v: 4,
+                event_type: WRITER_LOST.into(),
+                scope: Scope::Project,
+                origin: own_clone.clone(),
+                stream: ledger.as_str().into(),
+                seq: copy.highest(&own) + 1,
+                seen: BTreeMap::new(),
+                ts: ts.clone(),
+                src: src.clone(),
+                schema_version: 1,
+                payload: serde_json::to_value(&statement).map_err(|e| invalid(e.to_string()))?,
+                h: String::new(),
+            };
+            event.h = event.compute_hash()?;
+            let change = Change {
+                events: vec![event],
+                ..Change::default()
+            };
+            let group = self.taken_group(&ledger, change, minted.take(), None)?;
+            self.ports.local.commit(group)?;
+            declared.push(Declared {
+                ledger,
+                writer,
+                highest,
+            });
+        }
+        if declared.is_empty() {
+            return Err(invalid(format!(
+                "nothing of {lost} from number {from} on is missing here"
+            )));
+        }
+        let mut refused = Vec::new();
+        if let Some(group) = self.unblocked(&mut refused)? {
+            self.ports.local.commit(group)?;
+        }
+        Ok(declared)
     }
 
     /// The highest number held without a gap once `extra` is written too.
@@ -401,7 +654,10 @@ impl Store {
             let copy = self.copy_with(ledger, events, floor, pending.set_aside)?;
             return reading::order_above(reading::live(&copy, &closings), &closings, base);
         }
-        let events = dedupe(events, &base, |_| false)?;
+        // A stored event was validated before it was stored; hashing each one again on every read costs more than
+        // the read itself. What is about to be stored is validated here.
+        let added: BTreeSet<&str> = pending.add.iter().map(|e| e.h.as_str()).collect();
+        let events = dedupe(events, &base, |e| !added.contains(e.h.as_str()))?;
         let blocks = singles(events.len());
         Ok(sort_blocks(&events, &blocks, &base)?.take(events))
     }
@@ -488,7 +744,7 @@ impl Store {
         let mut seen = BTreeSet::new();
         Ok(ordered
             .iter()
-            .filter(|e| e.event_type != WRITER_CLOSED)
+            .filter(|e| !is_statement(&e.event_type))
             .filter_map(|event| {
                 let first = closings.original_of(event);
                 (seen.insert(first.hash) && above(event))
@@ -648,12 +904,21 @@ impl Store {
         };
         if let Some(floor) = floor.clone() {
             match floor.states.into_iter().find(|s| s.fold == rule.name()) {
-                Some(state) if state.rule_version == rule.rule_version() => {
-                    for row in state.rows {
+                Some(state) => {
+                    let rows = if state.rule_version == rule.rule_version() {
+                        Some(state.rows)
+                    } else {
+                        rule.mergeable()
+                            .and_then(|m| m.convert(state.rule_version, &state.rows))
+                    };
+                    let Some(rows) = rows else {
+                        return Ok(None);
+                    };
+                    for row in rows {
                         overlay.put(row);
                     }
                 }
-                _ => return Ok(None),
+                None => return Ok(None),
             }
         }
         let ordered = self.order_of(ledger, pending)?.events;
@@ -884,7 +1149,16 @@ impl Store {
     ) -> Result<Accepted, Error> {
         let _guard = self.ports.lock.acquire()?;
         for (ledger, message) in messages {
-            if !ledger.is_project() || self.policy(&ledger)?.sync != Reach::Peers {
+            let policy = self.policy(&ledger)?;
+            if !ledger.is_project() || policy.sync != Reach::Peers {
+                continue;
+            }
+            // A ledger with a durable place is never pruned here, and under a floor its events could not be kept
+            // there any more: the floor of a clone that left that place is not taken.
+            if matches!(message, Message::Floor { .. }) && policy.durable == Durable::Git {
+                accepted.refused.push(format!(
+                    "{ledger}: another clone's floor is not taken, because this clone keeps the ledger on git"
+                ));
                 continue;
             }
             let mut again = true;
@@ -938,11 +1212,12 @@ impl Store {
         let former = ids.former.clone();
         let ts = self.ports.clock.timestamp();
         let src = self.writing()?.name.clone();
+        let (rules, _) = self.merge_rules(ledger);
         let (change, _) = {
             let mut mint = || self.mint_clone_id();
             let mut context = Context {
                 ledger,
-                rules: &[],
+                rules: &rules,
                 ts: &ts,
                 src: &src,
                 mint: &mut mint,
@@ -962,6 +1237,24 @@ impl Store {
         accepted.written.extend(written.into_iter().cloned());
         accepted.set_aside.extend(change.set_aside.iter().cloned());
 
+        let former_changed = (ids.former != former).then_some(&ids.former);
+        let current = change.new_clone_id.then(|| ids.current.clone()).flatten();
+        Ok(Some(self.taken_group(
+            ledger,
+            change,
+            current,
+            former_changed,
+        )?))
+    }
+
+    /// What a change of `ledger`'s events writes: the change, the state it leads to, and the notes that go with it.
+    fn taken_group(
+        &self,
+        ledger: &LedgerId,
+        change: Change,
+        clone_id: Option<String>,
+        former: Option<&BTreeSet<String>>,
+    ) -> Result<Group, Error> {
         let pending = Pending {
             add: &change.events,
             remove: &change.remove,
@@ -1001,8 +1294,8 @@ impl Store {
             let note = serde_json::to_value(&covers).map_err(|e| invalid(e.to_string()))?;
             notes.push((applied_note(ledger), Some(note)));
         }
-        if ids.former != former {
-            let note = serde_json::to_value(&ids.former).map_err(|e| invalid(e.to_string()))?;
+        if let Some(former) = former {
+            let note = serde_json::to_value(former).map_err(|e| invalid(e.to_string()))?;
             notes.push((FORMER_IDS.to_owned(), Some(note)));
         }
         let closed = self.ids_noted(CLOSED_IDS)?;
@@ -1012,8 +1305,8 @@ impl Store {
             let note = serde_json::to_value(&now_closed).map_err(|e| invalid(e.to_string()))?;
             notes.push((CLOSED_IDS.to_owned(), Some(note)));
         }
-        Ok(Some(Group {
-            clone_id: change.new_clone_id.then(|| ids.current.clone()).flatten(),
+        Ok(Group {
+            clone_id,
             remove: change.remove,
             events: change.events,
             set_aside: change.set_aside,
@@ -1021,7 +1314,7 @@ impl Store {
             states,
             notes,
             ..Group::default()
-        }))
+        })
     }
 
     /// The ledgers that were waiting for something another one has now.

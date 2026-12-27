@@ -2,7 +2,9 @@
 use crate::common::{alpha, declarations, note, Machine, Notes};
 use fgos_store_core::{
     conformance,
-    error::ErrorCode,
+    envelope::Envelope,
+    error::{Error, ErrorCode},
+    floor::MergeRule,
     ledger::LedgerId,
     memory::MemoryLock,
     ports::{
@@ -10,7 +12,7 @@ use fgos_store_core::{
         local::LocalStorage,
         lock::Lock,
     },
-    state::{FieldValue, Query},
+    state::{FieldValue, FoldRule, Query, Row, Rows},
     store::Store,
 };
 use serde_json::json;
@@ -305,4 +307,127 @@ fn outgoing_and_due_batches_follow_the_declaration() {
     .unwrap();
     assert_eq!(bare.due_for_durable(&Default::default()).unwrap(), batches);
     assert_eq!(bare.outgoing(&Default::default()).unwrap().len(), 3);
+}
+
+/// One row per note; `old` is the version whose rows it can read.
+struct Keys {
+    ledger: LedgerId,
+    version: u32,
+    old: Option<u32>,
+}
+
+impl FoldRule for Keys {
+    fn ledger(&self) -> &LedgerId {
+        &self.ledger
+    }
+    fn name(&self) -> &str {
+        "keys"
+    }
+    fn rule_version(&self) -> u32 {
+        self.version
+    }
+    fn apply(&self, rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error> {
+        rows.put(Row {
+            key: event.payload["note"].as_str().unwrap_or("").to_owned(),
+            value: json!(self.version),
+            fields: Default::default(),
+        });
+        Ok(())
+    }
+    fn mergeable(&self) -> Option<&dyn MergeRule> {
+        Some(self)
+    }
+}
+
+impl MergeRule for Keys {
+    fn merge(&self, _ours: &mut Row, _theirs: Row) {}
+    fn convert(&self, from_version: u32, rows: &[Row]) -> Option<Vec<Row>> {
+        (Some(from_version) == self.old).then(|| rows.to_vec())
+    }
+}
+
+fn kept_store(machine: &Machine, version: u32, old: Option<u32>) -> Store {
+    let kept = LedgerId::parse("project:kept").unwrap();
+    let mut declarations = declarations();
+    declarations
+        .add_document(&format!(
+            r#"{{"v":1,"types":[],"ledgers":[{{"ledger":"project:kept","durable":"none","state":"mergeable","keep":1,"folds":[{{"name":"keys","ruleVersion":{version}}}]}}]}}"#,
+        ))
+        .unwrap();
+    let rule = Keys {
+        ledger: kept,
+        version,
+        old,
+    };
+    Store::open_for_writing(
+        machine.ports(),
+        declarations,
+        vec![Box::new(rule)],
+        "writer",
+        Box::new(|text: &str| text.to_owned()),
+    )
+    .unwrap()
+}
+
+#[test]
+fn pruning_keeps_what_a_consumer_has_not_taken_and_a_new_rule_version_needs_its_conversion() {
+    let kept = LedgerId::parse("project:kept").unwrap();
+    let machine = Machine::new(1);
+    let mut store = kept_store(&machine, 1, None);
+    for text in ["one", "two"] {
+        store.ledger(&kept).unwrap().append(&[note(text)]).unwrap();
+    }
+    let first = store.untaken("mail", &kept).unwrap()[..1].to_vec();
+    store.take("mail", &kept, &first).unwrap();
+
+    assert_eq!(store.prune(&kept, "2027-01-01T00:00:00.000Z").unwrap(), 1);
+    assert_eq!(store.untaken("mail", &kept).unwrap().len(), 1);
+
+    let rows = |store: &mut Store| {
+        let state = store.ledger(&kept).unwrap().state("keys").unwrap();
+        (state.rows.len(), state.behind)
+    };
+    assert!(rows(&mut kept_store(&machine, 2, None)).1, "behind");
+    machine.storage.damage(&kept, "keys");
+    assert_eq!(rows(&mut kept_store(&machine, 2, Some(1))), (2, false));
+}
+
+#[test]
+fn a_ledger_kept_on_git_takes_no_floor_and_goes_on_to_git() {
+    let kept = LedgerId::parse("project:kept").unwrap();
+    let pruned = Machine::new(2);
+    let mut other = kept_store(&pruned, 1, None);
+    for text in ["one", "two"] {
+        other.ledger(&kept).unwrap().append(&[note(text)]).unwrap();
+    }
+    assert_eq!(other.prune(&kept, "2027-01-01T00:00:00.000Z").unwrap(), 2);
+    let floor = pruned.ports().local.floor(&kept).unwrap().unwrap();
+
+    let machine = Machine::new(1);
+    // The clone that still keeps it where a ledger is kept by default: on git.
+    let mut declarations = declarations();
+    declarations
+        .add_document(
+            r#"{"v":1,"types":[],"ledgers":[{"ledger":"project:kept","state":"mergeable"}]}"#,
+        )
+        .unwrap();
+    let mut store = Store::open_for_writing(
+        machine.ports(),
+        declarations,
+        Vec::new(),
+        "writer",
+        Box::new(|text: &str| text.to_owned()),
+    )
+    .unwrap();
+    store
+        .ledger(&kept)
+        .unwrap()
+        .append(&[note("mine")])
+        .unwrap();
+    let due = store.due_for_durable(&Default::default()).unwrap();
+
+    let accepted = store.receive_floor(&floor).unwrap();
+    assert_eq!(accepted.refused.len(), 1, "{:?}", accepted.refused);
+    assert_eq!(store.due_for_durable(&Default::default()).unwrap(), due);
+    assert!(store.pruned_off_durable().unwrap().is_empty());
 }

@@ -4,16 +4,10 @@
 store:
   # @fgos:doc Name of the git remote the store publishes to and fetches from; letters, digits, underscore and hyphen only. Default: origin.
   remote: origin
-  # @fgos:doc The seal timer of the store.
+  # @fgos:doc The seal timer of the store. Commits are made when the store publishes; this only tells doctor when events stayed out of a commit too long.
   seal:
     # @fgos:doc Seconds between seals of the open event segment. Minimum: 1. Default: 300.
     intervalSec: 300
-    # @fgos:doc Seconds a lifecycle seal waits for more events of the same unit of work before it seals them as one. Minimum: 1. Default: 30.
-    coalesceSec: 30
-  # @fgos:doc How the store compares what it holds with the owner's other linked machines.
-  compare:
-    # @fgos:doc Seconds between comparisons of the numbers held. Minimum: 1. Default: 60.
-    intervalSec: 60
   # @fgos:doc The sync timer of the store.
   sync:
     # @fgos:doc Seconds between syncs with the remote; 0 turns the timer off. With paceByCopies on, this is the interval while another machine holds a copy. Minimum: 0. Default: 300.
@@ -26,10 +20,6 @@ store:
     linkDownIntervalSec: 300
     # @fgos:doc Seconds a link has to be down before linkDownIntervalSec applies. Minimum: 1. Default: 120.
     linkDownAfterSec: 120
-  # @fgos:doc Retention of the store.
-  retention:
-    # @fgos:doc Days a ledger that is pruned keeps its events when nothing else says how long. Minimum: 1. Default: 30.
-    days: 30
   # @fgos:doc Whether components write the ledgers of their own (supervision, release checks, choices, authority scores, documents) instead of the shared project ledger. Turn it on only once every machine active in the last 30 days runs a release that reads them. Default: false.
   splitLedgers: false
   # @fgos:doc This project's own durable place and retention for a ledger, keyed by ledger id; both are given together.

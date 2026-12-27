@@ -65,8 +65,8 @@ impl Lifecycle for StoreLifecycle {
             Err(error) => return Some(error.code().to_owned()),
         };
         let timers = Timers {
+            paced: fgos_store_open::Paced::of(&config),
             remote: config.remote,
-            seal_interval_sec: config.seal_interval_sec,
             sync_interval_sec: config.sync_interval_sec,
             link_down_interval_sec: config.link_down_interval_sec,
         };
@@ -77,7 +77,12 @@ impl Lifecycle for StoreLifecycle {
         let outcome = store_triggers::maintain(root, &state_root, &timers, policy, now_sec);
         let mut error = outcome.error;
         if outcome.sync_due {
-            if let Err(cause) = spawn_sync_child(&main) {
+            if let Err(cause) = spawn_sync_child(&main, false) {
+                error.get_or_insert(format!("store-sync-child: {cause}"));
+            }
+        }
+        if outcome.sync_now {
+            if let Err(cause) = spawn_sync_child(&main, true) {
                 error.get_or_insert(format!("store-sync-child: {cause}"));
             }
         }
@@ -103,28 +108,28 @@ impl Lifecycle for StoreLifecycle {
         if config.sync_interval_sec == 0 {
             return None;
         }
-        spawn_sync_child(&main)
+        spawn_sync_child(&main, false)
             .err()
             .map(|cause| format!("store-sync-child: {cause}"))
     }
 }
 
 /// The arguments of the detached publish child after the host's own executable.
-fn sync_child_args(main: &Path) -> Vec<OsString> {
-    vec![
-        "events".into(),
-        "sync".into(),
-        "--opportunistic".into(),
-        "--dir".into(),
-        main.as_os_str().to_owned(),
-    ]
+/// `now`: publish without the pace, waiting for another publisher.
+fn sync_child_args(main: &Path, now: bool) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec!["events".into(), "sync".into()];
+    if !now {
+        args.push("--opportunistic".into());
+    }
+    args.extend(["--dir".into(), main.as_os_str().to_owned()]);
+    args
 }
 
 /// Starts the one detached child that publishes for this clone. Only reached where the Store runs.
-fn spawn_sync_child(main: &Path) -> std::io::Result<()> {
+fn spawn_sync_child(main: &Path, now: bool) -> std::io::Result<()> {
     let exe = std::env::current_exe()?;
     let mut argv = vec![exe.into_os_string()];
-    argv.extend(sync_child_args(main));
+    argv.extend(sync_child_args(main, now));
     fgos_process::spawn_detached(&argv, main, &[], &[], None).map(drop)
 }
 
@@ -1153,7 +1158,7 @@ mod tests {
     #[test]
     fn the_publish_child_is_started_with_its_own_arguments() {
         assert_eq!(
-            sync_child_args(Path::new("/p")),
+            sync_child_args(Path::new("/p"), false),
             ["events", "sync", "--opportunistic", "--dir", "/p"]
         );
     }

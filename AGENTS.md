@@ -96,7 +96,7 @@ Platform laws L1-L10 are locked in `docs/platform/platform-foundations.md#luật
 
 - **L1 — Hai vật lý của tri thức: Log vs State** (`docs/platform/platform-foundations.md#l1-hai-vật-lý-của-tri-thức-log-vs-state`)
 - **L2 — Kiến trúc memory hai tầng** (`docs/platform/platform-foundations.md#l2-kiến-trúc-memory-hai-tầng`)
-- **L3 — Luật store: truth ở JSONL, db là view** (`docs/platform/platform-foundations.md#l3-luật-store-truth-ở-jsonl-db-là-view`)
+- **L3 — Luật store: sự kiện trong Store là sự thật, trạng thái là bản dựng lại được** (`docs/platform/platform-foundations.md#l3-luật-store-truth-ở-jsonl-db-là-view`)
 - **L4 — Routing model theo audience của từng interface** (`docs/platform/platform-foundations.md#l4-routing-model-theo-audience-của-từng-interface`)
 - **L5 — Definition of done: sáu câu hỏi** (`docs/platform/platform-foundations.md#l5-definition-of-done-sáu-câu-hỏi`)
 - **L6 — Maturity ladder F0–F5** (`docs/platform/platform-foundations.md#l6-maturity-ladder-f0f5`)

@@ -913,8 +913,17 @@ fn finish_activation(lock: ActivationLockGuard, activated: Activated<'_>) -> Res
         return run_tail(workspace_root, &shim, store_root, activation_id, outcome);
     }
     drop(lock);
-    let failure = store_form::convert(workspace_root, release_dir).err();
+    let converted = store_form::convert(workspace_root, release_dir);
     let lock = ActivationLockGuard::acquire(workspace_root);
+    let failure = match converted {
+        Ok(skipped) => {
+            for left_out in skipped {
+                eprintln!("warning: the converted store does not hold {left_out}");
+            }
+            None
+        }
+        Err(failure) => Some(failure),
+    };
     let Some(failure) = failure else {
         let _lock = lock?;
         return run_tail(workspace_root, &shim, store_root, activation_id, outcome);

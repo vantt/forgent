@@ -79,7 +79,7 @@ Out of scope for the first slice, recorded in section 15 so the interfaces keep 
 Out of scope for good:
 
 - a free-form chat system, threads, channels or broadcast by agents (agents address one session);
-- a scheduler, a durable job queue or a daemon (V-011 and `docs/platform/store/spec.md` section 3 both exclude them);
+- a scheduler, a durable job queue or a daemon (V-011 excludes them);
 - permission decisions: a mail never grants, asks for or answers a permission;
 - locks or leases on files or work items (a separate decision, section 15.4).
 - reaching into the subagents or teammates of a CLI: the mailbox works with the head only (principle, section 15.6);
@@ -685,8 +685,8 @@ Recorded so the interfaces keep room for them and the next decision is not rebui
 
 **Built on main (`apps/fgos/src/wiring/mailbox_remote.rs`, `mailbox_sync.rs`).**
 Cross-machine mail is implemented on main by carrying mails as Store events in the `project:mailbox` stream (head-communication decision of 2026-11-25: the mailbox carries content in both scopes).
-- The sender seals and publishes remote mails to the Store stream (`project:mailbox`).
-- Limit: a remote mail is recorded in the stream until the recipient machine fetches it at `store.sync.intervalSec` (300 s by default on a machine running a runner or gateway; unbounded when no fgOS process runs). There is no real-time cross-machine wake; the delivery report reports `path: remote-recorded`.
+- The sender appends remote mails to the Store ledger `project:mailbox` (`project` while `store.splitLedgers` is off).
+- A linked machine receives the event over the link within seconds (D-ADR0105 (events in the Store are the truth), `docs/platform/store/spec.md` section 10); otherwise it waits for the recipient's next fetch from git (`store.sync.intervalSec`, 300 s by default, or the Store's pace when `store.sync.paceByCopies` is on). The recipient takes mail from the events it has not taken yet, on the `mailbox-sync` job or a detached sync; the direct `mail` channel of message-bus may deliver first. The delivery report reports `path: remote-recorded`.
 - The scheduler's `mailbox-sync` job runs `fgos hook mailbox-sync` with no arguments in the project root, and the sync takes the remote from config (`store.remote`).
 - Local head always wins when resolving names on the same machine.
 - Deduplication by `id`; offline send appends locally and retries publication at the next sync trigger.

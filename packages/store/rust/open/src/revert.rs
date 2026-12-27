@@ -25,7 +25,11 @@ use fgos_store_core::{
     },
 };
 use fgos_store_git::{local_ref, local_tip, open_log, EventRefs, GitPlace};
-use std::{collections::BTreeMap, fs, io, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+    path::Path,
+};
 
 /// Rounds of the push that another writer of the same ref beat.
 const PUSH_ROUNDS: usize = 5;
@@ -60,6 +64,8 @@ pub struct Reverted {
     pub set_aside: usize,
     /// Ref records the older release may still be refused by, each with why.
     pub left_chains: Vec<String>,
+    /// Ledgers whose git history has a number declared lost: the older release refuses to read them.
+    pub unreadable: Vec<LedgerId>,
 }
 
 fn refused(detail: impl Into<String>) -> Error {
@@ -145,6 +151,8 @@ fn back_to_files(
             .into());
         }
     }
+    // The database's id: a program killed while it closed one may have left the record behind.
+    let own = store.clone_id()?.unwrap_or_else(|| record.store_id.clone());
     let mut place = store.durable_place()?;
     place
         .refresh()
@@ -162,7 +170,7 @@ fn back_to_files(
     done.pushed = push(&store, &mut place)?;
     // What git holds. It only grows from here.
     let there = place.held()?;
-    require_on_git(&store, &there, &record.store_id)?;
+    require_on_git(&store, &there, &own)?;
     // Read once here, so that only what was added is read while writers wait.
     let mut refs = EventRefs::default();
     refs.advance(&clone.driver, &clone.repo, &clone.machine)?;
@@ -175,17 +183,19 @@ fn back_to_files(
     if Record::read(layout)?.as_ref() != Some(record) || !hold::held(layout)? {
         return Err(refused("the store changed while it was being pushed").into());
     }
-    require_on_git(&store, &there, &record.store_id)?;
+    require_on_git(&store, &there, &own)?;
     // No publication runs now: the ref's commit and what is behind it stay as read. A sync may have published more
     // of this clone's events since the push, and the files have to agree with the ref.
     refs.advance(&clone.driver, &clone.repo, &clone.machine)?;
     let tip = local_tip(&clone.driver, &clone.repo, &clone.machine)?;
-    let tails = own_tails(&store, &refs, &there, &record.store_id)?;
+    let tails = own_tails(&store, &refs, &there, &own)?;
     done.open = tails.values().map(|tail| tail.open.len()).sum();
     done.set_aside = set_aside(&store)?;
+    done.unreadable = holed(&store)?;
     write_files(clone, &tails, tip.as_ref().map(|oid| oid.as_str()), on_step)?;
     Record {
         v: 1,
+        store_id: own,
         ..record.clone()
     }
     .replace(layout)?;
@@ -198,6 +208,26 @@ fn ledgers(store: &OpenStore) -> Result<Vec<LedgerId>, Error> {
         Some(db) => db.ledgers(),
         None => Ok(Vec::new()),
     }
+}
+
+/// The ledgers that lack a number a declaration waives.
+fn holed(store: &OpenStore) -> Result<Vec<LedgerId>, Error> {
+    let declared = store.store().declared_lost()?;
+    let Some(db) = store.local.database()? else {
+        return Ok(Vec::new());
+    };
+    let mut ledgers = BTreeSet::new();
+    for (ledger, lost) in declared {
+        let held: BTreeSet<(String, u64)> = db
+            .events(&ledger)?
+            .iter()
+            .map(|e| (stream_key(e), e.seq))
+            .collect();
+        if (lost.from..=lost.highest).any(|n| !held.contains(&(lost.writer.clone(), n))) {
+            ledgers.insert(ledger);
+        }
+    }
+    Ok(ledgers.into_iter().collect())
 }
 
 fn set_aside(store: &OpenStore) -> Result<usize, Error> {
@@ -334,7 +364,7 @@ fn write_files(
     on_step: &mut dyn FnMut(RevertStep),
 ) -> Result<(), Error> {
     let root = &clone.layout.root;
-    let replaced = root.join("replaced");
+    let replaced = root.join(old_files::REPLACED);
     let aside = replaced.join(new_clone_id()?);
     let aside_of_new = root.join("revert-staging");
     let put = |dir: &Path, name: &str, bytes: &[u8]| -> Result<(), Error> {

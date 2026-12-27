@@ -2,7 +2,7 @@
 phase: 6
 title: "Measure topics per retrospective"
 status: draft
-dependencies: [5, 8]
+dependencies: [8, 14]
 ---
 
 # Phase 6: measure topics per retrospective
@@ -16,7 +16,7 @@ This phase starts its own 5 retrospectives on plans that are already `done`.
 - `reports/lead-261128-1008-h2-step2-topics-per-retrospective-item.md`: sections 1 (baseline) and 4 (G2) are done;
   sections 2, 3 and 5 wait for this phase.
 - `domains/coding/workflows/retro.yaml` (workflow `coding/retro`), `domains/coding/skills/fgos-coding-knowledge/SKILL.md`
-  and `core/skills/_shared/write-door.md`.
+  and `core/skills/_shared/doc-writer-door.md`.
 - `fgos.doc.locate` records: `fgos metrics query --kind fgos.doc.locate`.
 - `docRegistry.enforce` is `true` in this project, so attest refuses a path that is not a registered current path.
 
@@ -30,7 +30,7 @@ This phase starts its own 5 retrospectives on plans that are already `done`.
 
 ## Before starting
 
-Phase 8 is on main and in the activated release: `fgos can-i knowledge attest --doc-path x --capture-id y`, asked from the
+Phases 8 and 14 are on main and the activated release carries phase 8: `fgos can-i knowledge attest --doc-path x --capture-id y`, asked from the
 lead's session, answers `allow`. Otherwise the lead asks for a release (`plan.md`, Host steps) and waits.
 
 ## Steps
@@ -60,13 +60,17 @@ lead's session, answers `allow`. Otherwise the lead asks for a release (`plan.md
    `fgos.doc.locate` count only as a cross-check (its records name no plan, and a failed write is silent): the share of calls with a
    `missedBySearch` mention, the average mentions per call, the terms over the 20-section cap, and each `missedBySearch`
    section the writer then grew or marked `updated`.
-6. **G1 residue (report section 5).** Count drafts with no backticked name and no `--exact` term whose decision was later
+   **G1 residue (report section 5).** Count drafts with no backticked name and no `--exact` term whose decision was later
    found wrong. Five plans are too few for a rate, so report the count only.
-7. **Collect the lessons.** Read `fgos friction rank` for `knowledge-record-incomplete`. In the report, list per field how many
+6. **Collect the lessons.** Read `fgos friction rank` for `knowledge-record-incomplete`. In the report, list per field how many
    slips lacked it, the cause the lead saw, and the practice it proposes. Do not change the skill during the five runs: the
    runs stay comparable, and improving the skill is later work that starts from this list. Then say, from the number of
    slips and corrections, whether recording by the runner (deferred in D11) is worth a backlog row, and open one backlog
    row for the improvements when the list is not empty.
+7. **Documents changed together with code.** From the `fgos.doc.write-check` records since the release: judged changes by kind, how many had a ticket, how
+   many targets differ from the place meant before the search (`commit` records only), and what `search-again` and `near-copy` would have returned. Read every would-be return by
+   hand and mark it right or wrong. Do not wait for two weeks of data: write what there is and its dates. The full reading is criterion 23, the
+   secretary's follow-up. If criterion 25 is not met by then, name it as debt in the closing report.
 8. **Close.** Add a dated line for G1 to section 12.1 and link the report from the step 2 row of the build order. Land. Then
    set the plan `done` through `fgos backlog set plan:261127-1003-h2-step2-core-write-door --status done`; the row
    `p-ixrbglli5o` closes through this plan.
@@ -76,7 +80,7 @@ lead's session, answers `allow`. Otherwise the lead asks for a release (`plan.md
 - The report has sections 1 to 5 filled and names the 5 plans fixed in step 1.
 - Slips handed in, corrected, sent back and missing are counted, and each one that was not right has its friction record.
 - `fgos knowledge status --json`: the topic total is unchanged, or each new topic names the person who asked for it.
-- `node scripts/doc-health.mjs` passes, and `fgos coding verify --base main --worktree <path>` answers `passed`.
+- `fgos doc check` passes, and `fgos coding verify --base main --worktree <path>` answers `passed`.
 
 A poor number is a finding, not a failure of this phase.
 
