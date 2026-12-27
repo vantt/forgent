@@ -15,5 +15,14 @@
       "scope": "project",
       "sealOnWrite": false
     }
+  ],
+  "ledgers": [
+    {
+      "ledger": "project:mailbox",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "mergeable"
+    }
   ]
 }

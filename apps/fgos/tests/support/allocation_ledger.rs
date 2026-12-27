@@ -13,9 +13,7 @@ fn setup() -> Result<fgos_store_open::Setup, fgos_store_core::error::Error> {
     ))?;
     Ok(fgos_store_open::Setup {
         declarations,
-        rules: vec![Box::new(
-            fgos_supervision::ledger_rule::AllocationRule::new()?,
-        )],
+        rules: fgos_supervision::kept::rules()?,
         ..Default::default()
     })
 }

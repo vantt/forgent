@@ -7,16 +7,19 @@ use crate::{
     local::{needs_rebuild, Local, Port},
     lock::{QueueLock, Shared},
     runtime::{SystemClock, SystemRandom},
+    sync::{self, Outward},
 };
 use fgos_git::{GitDriver, Inspect, RepoHandle, ResolveRepo};
 use fgos_store_core::{
-    declaration::{Declarations, LedgerPolicy},
+    declaration::{Declarations, LedgerPolicy, Reach},
     envelope::Envelope,
     error::{Error, ErrorCode},
-    ledger::LedgerId,
+    floor::Floor,
+    ledger::{writer_key, LedgerId},
     order::Positions,
     ports::{
         ledger::{Ack, Decision, EventInput, Ledger, Reading, State, Written},
+        local::LocalStorage,
         lock::Lock,
         mask::Masker,
     },
@@ -35,6 +38,8 @@ pub struct Setup {
     pub rules: Vec<Box<dyn FoldRule>>,
     /// Where the machine's state is; `None` is the machine's state root.
     pub state_root: Option<PathBuf>,
+    /// The lock the machine's message bus holds while it accepts items. `None` sends nothing over the link.
+    pub link: Option<PathBuf>,
 }
 
 /// What opening for writing also needs.
@@ -126,6 +131,7 @@ pub struct OpenStore {
     pub(crate) lock: Rc<QueueLock>,
     pub(crate) dir: PathBuf,
     pub(crate) state_root: Option<PathBuf>,
+    link: Option<PathBuf>,
 }
 
 /// Opens for reading: nothing is written, also where nothing can be written. `None` outside a repository.
@@ -194,6 +200,7 @@ fn open(dir: &Path, setup: Setup, writer: Option<Writer>) -> Result<Option<OpenS
         lock,
         dir: dir.to_owned(),
         state_root: setup.state_root,
+        link: setup.link,
     }))
 }
 
@@ -201,7 +208,41 @@ impl OpenStore {
     /// The ledger of this name, ready to use.
     pub fn ledger(&mut self, name: &str) -> Result<OpenedLedger<'_>, Error> {
         let id = LedgerId::parse(name)?;
-        Ok(OpenedLedger(self.store.ledger(&id)?))
+        let travels = self.store.policy(&id)?.sync == Reach::Peers;
+        let outward = self.link.as_ref().filter(|_| travels).map(|bus| Sending {
+            bus: bus.clone(),
+            local: self.local.clone(),
+            lock: self.lock.clone(),
+        });
+        Ok(OpenedLedger {
+            ledger: self.store.ledger(&id)?,
+            outward,
+        })
+    }
+
+    /// The way items leave this clone now; `None` while there is none.
+    pub(crate) fn outward(&self) -> Result<Option<Outward<'_>>, Error> {
+        let Some(bus) = &self.link else {
+            return Ok(None);
+        };
+        Ok(Outward::of(
+            bus,
+            &self.local.layout,
+            &self.lock,
+            self.store.clone_id()?,
+        ))
+    }
+
+    /// Changes the measurements of the link under the store's lock.
+    pub(crate) fn outward_state(
+        &mut self,
+        change: impl FnOnce(&mut sync::State),
+    ) -> Result<(), Error> {
+        let lock = self.lock.clone();
+        let _guard = lock.acquire()?;
+        let mut state = sync::read_state(&self.local.layout.root)?;
+        change(&mut state);
+        sync::write_state(&self.local.layout.root, &state)
     }
 
     /// `None` before the first write.
@@ -233,17 +274,81 @@ impl OpenStore {
         // The marker is read under the same take of the lock as the write, so nothing of another clone arrives after
         // the marker was made.
         let lock = self.lock.clone();
-        let _guard = lock.acquire()?;
-        if self.receiving()? {
-            return once_more(|| self.store.receive(events));
+        let accepted = {
+            let _guard = lock.acquire()?;
+            if self.receiving()? {
+                once_more(|| self.store.receive(events))?
+            } else {
+                let own = self.store.clone_id()?;
+                let own: Vec<Envelope> = events
+                    .iter()
+                    .filter(|e| own.as_deref() == Some(e.origin.as_str()))
+                    .cloned()
+                    .collect();
+                once_more(|| self.store.receive(&own))?
+            }
+        };
+        self.announce(&accepted.written)?;
+        Ok(accepted)
+    }
+
+    /// Takes another clone's floor; nothing while the way back holds the store.
+    pub fn receive_floor(&mut self, floor: &Floor) -> Result<Accepted, Error> {
+        let lock = self.lock.clone();
+        let accepted = {
+            let _guard = lock.acquire()?;
+            if !self.receiving()? {
+                return Ok(Accepted::default());
+            }
+            once_more(|| self.store.receive_floor(floor))?
+        };
+        self.announce(&accepted.written)?;
+        Ok(accepted)
+    }
+
+    /// The events of `ledger` the consumer `name` has not taken yet.
+    pub fn untaken(&self, name: &str, ledger: &LedgerId) -> Result<Vec<Envelope>, Error> {
+        self.store.untaken(name, ledger)
+    }
+
+    /// Whether the consumer `name` ever took anything of `ledger`.
+    pub fn has_taken(&self, name: &str, ledger: &LedgerId) -> Result<bool, Error> {
+        self.store.has_taken(name, ledger)
+    }
+
+    pub fn take(
+        &mut self,
+        name: &str,
+        ledger: &LedgerId,
+        events: &[Envelope],
+    ) -> Result<(), Error> {
+        self.store.take(name, ledger, events)
+    }
+}
+
+/// What a write of an opened ledger needs to send what it wrote.
+struct Sending {
+    bus: PathBuf,
+    local: Rc<Local>,
+    lock: Rc<QueueLock>,
+}
+
+impl Sending {
+    /// After the write is answered and its lock released. A failure changes nothing for the writer.
+    fn send(&self, ack: &Ack) {
+        let Some(outward) = Outward::of(
+            &self.bus,
+            &self.local.layout,
+            &self.lock,
+            Some(ack.origin.clone()),
+        ) else {
+            return;
+        };
+        let writer = writer_key(&ack.origin, &ack.stream);
+        let count = usize::try_from(ack.last_seq - ack.first_seq + 1).unwrap_or(usize::MAX);
+        if let Ok(events) = Port(self.local.clone()).events_from(&writer, ack.first_seq, count) {
+            outward.written(&events);
         }
-        let own = self.store.clone_id()?;
-        let own: Vec<Envelope> = events
-            .iter()
-            .filter(|e| own.as_deref() == Some(e.origin.as_str()))
-            .cloned()
-            .collect();
-        once_more(|| self.store.receive(&own))
     }
 }
 
@@ -257,29 +362,40 @@ fn once_more<T>(mut call: impl FnMut() -> Result<T, Error>) -> Result<T, Error> 
 }
 
 /// The ledger handed to a component.
-pub struct OpenedLedger<'a>(OpenLedger<'a>);
+pub struct OpenedLedger<'a> {
+    ledger: OpenLedger<'a>,
+    outward: Option<Sending>,
+}
 
 impl Ledger for OpenedLedger<'_> {
     fn id(&self) -> &LedgerId {
-        self.0.id()
+        self.ledger.id()
     }
     fn append(&mut self, events: &[EventInput]) -> Result<Ack, Error> {
-        once_more(|| self.0.append(events))
+        let ack = once_more(|| self.ledger.append(events))?;
+        if let Some(outward) = &self.outward {
+            outward.send(&ack);
+        }
+        Ok(ack)
     }
     fn append_after(
         &mut self,
         read_to: &Positions,
         check: &mut dyn FnMut(&[Envelope]) -> Result<Decision, Error>,
     ) -> Result<Written, Error> {
-        once_more(|| self.0.append_after(read_to, check))
+        let written = once_more(|| self.ledger.append_after(read_to, check))?;
+        if let (Written::Appended(ack), Some(outward)) = (&written, &self.outward) {
+            outward.send(ack);
+        }
+        Ok(written)
     }
     fn read(&self, after: &Positions) -> Result<Reading, Error> {
-        self.0.read(after)
+        self.ledger.read(after)
     }
     fn get(&mut self, fold: &str, key: &str) -> Result<Option<Row>, Error> {
-        once_more(|| self.0.get(fold, key))
+        once_more(|| self.ledger.get(fold, key))
     }
     fn select(&mut self, fold: &str, query: &Query) -> Result<State, Error> {
-        once_more(|| self.0.select(fold, query))
+        once_more(|| self.ledger.select(fold, query))
     }
 }

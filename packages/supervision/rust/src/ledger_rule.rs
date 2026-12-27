@@ -1,19 +1,16 @@
 //! The allocation ledger's fold as the store keeps it: one row per record of [`crate::ledger::State`], brought up to
-//! date by each event. The host hands the rule to the store it opens, under the name and version the ledger's
-//! declaration gives.
+//! date by each event. [`crate::kept::rules`] hands it to the store, under the name the ledger's declaration gives.
 
 use fgos_store_core::{
     envelope::Envelope,
     error::{Error, ErrorCode},
-    ledger::LedgerId,
-    state::{FoldRule, Row, Rows},
+    state::{Row, Rows},
 };
 
-use crate::ledger::{Body, Event, State, STREAM};
+use crate::ledger::{Body, Event, State};
 
-/// The kept state's name and rule version, as the ledger's declaration names them.
+/// The kept state's name, as the ledger's declaration names it.
 pub const FOLD: &str = "allocation";
-const RULE_VERSION: u32 = 1;
 
 fn refused(detail: impl Into<String>) -> Error {
     Error::new(ErrorCode::StoreIntegrity, detail)
@@ -31,49 +28,23 @@ pub fn event_of(envelope: &Envelope) -> Result<Option<Event>, Error> {
     }))
 }
 
-/// The fold as the Store keeps it.
-pub struct AllocationRule {
-    ledger: LedgerId,
-}
-
-impl AllocationRule {
-    pub fn new() -> Result<Self, Error> {
-        Ok(Self {
-            ledger: LedgerId::parse(STREAM)?,
-        })
-    }
-}
-
-impl FoldRule for AllocationRule {
-    fn ledger(&self) -> &LedgerId {
-        &self.ledger
-    }
-
-    fn name(&self) -> &str {
-        FOLD
-    }
-
-    fn rule_version(&self) -> u32 {
-        RULE_VERSION
-    }
-
-    fn apply(&self, rows: &mut dyn Rows, envelope: &Envelope) -> Result<(), Error> {
-        let Some(event) = event_of(envelope)? else {
-            return Ok(());
-        };
-        for (key, value) in State::fold([&event]).parts() {
-            let mut state = State::part(&key, &value).map_err(refused)?;
-            if let Some(row) = rows.get(&key)? {
-                state.merge(&State::part(&key, &row.value).map_err(refused)?);
-            }
-            if let Some((_, value)) = state.parts().into_iter().find(|(k, _)| *k == key) {
-                rows.put(Row {
-                    key,
-                    value,
-                    fields: Default::default(),
-                });
-            }
+/// Joins one event into the rows: the parts it touches, merged with what is kept of them.
+pub(crate) fn allocation(rows: &mut dyn Rows, envelope: &Envelope) -> Result<(), Error> {
+    let Some(event) = event_of(envelope)? else {
+        return Ok(());
+    };
+    for (key, value) in State::fold([&event]).parts() {
+        let mut state = State::part(&key, &value).map_err(refused)?;
+        if let Some(row) = rows.get(&key)? {
+            state.merge(&State::part(&key, &row.value).map_err(refused)?);
         }
-        Ok(())
+        if let Some((_, value)) = state.parts().into_iter().find(|(k, _)| *k == key) {
+            rows.put(Row {
+                key,
+                value,
+                fields: Default::default(),
+            });
+        }
     }
+    Ok(())
 }

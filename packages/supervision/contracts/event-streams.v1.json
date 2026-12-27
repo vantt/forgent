@@ -108,15 +108,86 @@
     }
   ],
   "ledgers": [
-    { "ledger": "project" },
-    { "ledger": "project:supervision" },
+    {
+      "ledger": "project",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "ordered",
+      "folds": [
+        {
+          "name": "queue",
+          "ruleVersion": 1,
+          "fields": [
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "keeper",
+          "ruleVersion": 1,
+          "fields": []
+        },
+        {
+          "name": "release-checks",
+          "ruleVersion": 1,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "ledger": "project:supervision",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "mergeable",
+      "folds": [
+        {
+          "name": "queue",
+          "ruleVersion": 1,
+          "fields": [
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "keeper",
+          "ruleVersion": 1,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "ledger": "project:release-check",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "mergeable",
+      "folds": [
+        {
+          "name": "release-checks",
+          "ruleVersion": 1,
+          "fields": []
+        }
+      ]
+    },
     {
       "ledger": "project:allocation",
       "sync": "peers",
       "durable": "git",
       "keep": "forever",
       "state": "mergeable",
-      "folds": [{ "name": "allocation", "ruleVersion": 1 }]
+      "folds": [
+        {
+          "name": "allocation",
+          "ruleVersion": 1,
+          "fields": []
+        }
+      ]
     }
   ]
 }

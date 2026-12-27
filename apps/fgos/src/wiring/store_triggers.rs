@@ -19,6 +19,8 @@ pub struct Timers {
     pub seal_interval_sec: u64,
     /// Seconds between publishes; 0 turns publishing off.
     pub sync_interval_sec: u64,
+    /// The longest a publish waits while some clone is not reachable over the link: git is how that one is served.
+    pub link_down_interval_sec: u64,
 }
 
 /// What kind of trigger this is.
@@ -115,6 +117,32 @@ fn seal_due(
     first
 }
 
+/// A clone idle this long, or not used since the machine booted, is starting work.
+const IDLE_SEC: u64 = 3600;
+
+/// Whether this call is the first of the clone at `main` since the machine booted or after an hour without one, and
+/// notes that it was used. Only where there is a store: nothing else is written into a clone. A note that cannot be
+/// written answers no, so that no call starts a fetch of its own.
+pub fn starts_work(main: &Path, boot: &str, now_sec: u64) -> bool {
+    let dir = main.join(".fgos/runtime");
+    if !main.join(".git/fgos/events/store.json").is_file() {
+        return false;
+    }
+    let path = dir.join("store-used");
+    let due = match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            let mut words = text.split_whitespace();
+            let then = words.next().and_then(|at| at.parse::<u64>().ok());
+            words.next() != Some(boot)
+                || then.is_none_or(|then| now_sec >= then.saturating_add(IDLE_SEC))
+        }
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    };
+    let written = std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(&path, format!("{now_sec} {boot}\n")));
+    due && written.is_ok()
+}
+
 /// Run the trigger for the store of `cwd`. Every step is attempted on its own and the first failure is the outcome's
 /// error: a trigger never fails its caller. What is not sealed stays in the store, so the next trigger retries.
 pub fn maintain(
@@ -148,13 +176,24 @@ pub fn maintain(
         }
     }
     if policy.end && !policy.dispatched {
+        let mut pace = timers.clone();
+        if pace.sync_interval_sec > pace.link_down_interval_sec {
+            match store.apart() {
+                Ok(false) => (),
+                Ok(true) => pace.sync_interval_sec = pace.link_down_interval_sec,
+                Err(e) => {
+                    outcome.error.get_or_insert(describe(&e));
+                    pace.sync_interval_sec = pace.link_down_interval_sec;
+                }
+            }
+        }
         let last = facts
             .last_attempt
             .as_ref()
             .map(|attempt| (attempt.time, attempt.remote.as_str()));
         // A publish already running holds the publication lock: a second child would only find it busy. The probe
         // runs after this trigger's own seals dropped the lock, so it sees only another process.
-        outcome.sync_due = sync_due(timers, last, now_sec)
+        outcome.sync_due = sync_due(&pace, last, now_sec)
             && match store.publishing() {
                 Ok(busy) => !busy,
                 Err(e) => {
@@ -257,6 +296,7 @@ mod tests {
             remote: "origin".into(),
             seal_interval_sec: seal,
             sync_interval_sec: sync,
+            link_down_interval_sec: 300,
         }
     }
 
@@ -330,6 +370,47 @@ mod tests {
         assert_eq!(w.run(&timers(300, 300), END), Outcome::default());
         let _ = fgos_holder_lock::release(held);
         assert!(w.run(&timers(300, 300), END).sync_due);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_long_interval_is_cut_while_some_clone_is_not_reachable() {
+        let w = World::new("apart");
+        w.add_at(1);
+        let resolved = fgos_store_open::resolve(&w.root, &w.state, &w.root, false).unwrap();
+        let layout = fgos_store_open::Layout::new(resolved.repo.common_dir()).unwrap();
+        // A publish was attempted ten minutes ago.
+        let attempted = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            - 600;
+        fs::write(
+            layout.root.join("sync.json"),
+            format!(r#"{{"v":1,"time":{attempted},"remote":"origin","tips":{{}},"error":null,"warnings":[],"unpublishedSince":null}}"#),
+        )
+        .unwrap();
+        let t = timers(300, 1800);
+        assert!(!w.run(&t, END).sync_due, "no other clone is known");
+        fs::create_dir_all(layout.root.join("sync")).unwrap();
+        fs::write(
+            layout.root.join("sync/link.json"),
+            r#"{"peers":{"peer/":{"at_ms":1,"receiving":true}},"sent":[],"delays_ms":{}}"#,
+        )
+        .unwrap();
+        assert!(w.run(&t, END).sync_due, "one was last heard long ago");
+    }
+
+    #[test]
+    fn work_starts_at_the_first_call_after_a_boot_or_an_idle_hour() {
+        let w = World::new("start");
+        assert!(!starts_work(&w.root, "boot-1", 10_000), "no store yet");
+        w.add_at(1);
+        assert!(starts_work(&w.root, "boot-1", 10_000), "first use");
+        assert!(!starts_work(&w.root, "boot-1", 13_599), "in use");
+        assert!(!starts_work(&w.root, "boot-1", 17_000), "used 3401 s ago");
+        assert!(starts_work(&w.root, "boot-1", 20_600), "idle an hour");
+        assert!(starts_work(&w.root, "boot-2", 20_601), "booted again");
     }
 
     #[test]

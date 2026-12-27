@@ -540,6 +540,10 @@
   ],
   [
    "store",
+   "splitLedgers"
+  ],
+  [
+   "store",
    "sync"
   ],
   [

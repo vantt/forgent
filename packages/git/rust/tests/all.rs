@@ -4,14 +4,17 @@
 //!
 //! Module names are the file names, so `cargo test -p <crate> <file name>` still selects one file's tests.
 
+// The ref-family table several of the files below hand their driver.
+#[cfg(target_os = "linux")]
+#[path = "support/families.rs"]
+mod families;
+
 #[path = "common_dir_identity.rs"]
 mod common_dir_identity;
 #[path = "contracts.rs"]
 mod contracts;
 #[path = "delete_guard.rs"]
 mod delete_guard;
-#[path = "support/families.rs"]
-mod families;
 #[path = "head_in_listing.rs"]
 mod head_in_listing;
 #[path = "head_switch.rs"]

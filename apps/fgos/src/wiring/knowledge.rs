@@ -10,6 +10,7 @@
 //! makes the append stale and the whole write is judged again. A capture handoff names an admission request item:
 //! a backlog row of the work-item record, or a work item added on the same stream before rows replaced them.
 
+use super::store_host::kept_rules::DOCUMENTATION_FOLD;
 use crate::routing::Call;
 use fgos_documentation::knowledge::resolve::{resolve_doc_path, Resolved};
 use fgos_documentation::knowledge::view::{Doc, Lifecycle, View};
@@ -24,7 +25,11 @@ use fgos_host_runtime::{
 };
 use fgos_store_core::order::Positions;
 use fgos_store_core::ports::ledger::{Decision, EventInput, Ledger, Written as LedgerWritten};
-use fgos_store_open::CloneLedger;
+use fgos_store_core::{
+    envelope::Envelope,
+    split::{interleave, Split},
+    state::Query,
+};
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
@@ -226,15 +231,15 @@ fn opt(arg: Option<Arg>) -> Option<Value> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The project stream, as the registry's log
+// The documentation ledger, as the registry's log
 
-/// The registry's log over the `project` stream of one clone. A read remembers how far it read and the work
+/// The registry's log over `project:documentation` of one clone, read as one with `project`. A read remembers how far it read and the work
 /// items added so far; the append after it is refused as stale when the stream moved. The backlog rows are read
 /// from the work-item record once, the first time a handoff names an id the stream did not add.
 struct ProjectLog<'a> {
     root: &'a Path,
     rows: OnceCell<Result<BTreeSet<String>, String>>,
-    ledger: RefCell<CloneLedger>,
+    ledger: RefCell<Split>,
     writer: String,
     read_to: RefCell<Positions>,
     items: RefCell<HashSet<String>>,
@@ -254,28 +259,24 @@ impl KnowledgeLog for ProjectLog<'_> {
         let opening = |e: String| log_failure("store-open-failed", e);
         let legacy =
             fgos_store_open::legacy_events(self.root, None).map_err(|e| opening(e.to_string()))?;
-        let reading = self
-            .ledger
-            .borrow()
-            .read(&Positions::new())
-            .map_err(|e| opening(e.to_string()))?;
+        let (kept, read_to) = self.kept().map_err(opening)?;
         let of = |event: &Value| KnowledgeEvent {
             event_type: event["type"].as_str().unwrap_or_default().to_owned(),
             payload: event.get("payload").cloned().unwrap_or(Value::Null),
             ts: event["ts"].as_str().unwrap_or_default().to_owned(),
         };
         let mut events: Vec<KnowledgeEvent> = legacy.iter().map(|e| of(&e.event)).collect();
-        events.extend(reading.events.iter().map(|e| KnowledgeEvent {
-            event_type: e.event_type.clone(),
-            payload: e.payload.clone(),
-            ts: e.ts.clone(),
+        events.extend(kept.into_iter().map(|e| KnowledgeEvent {
+            event_type: e.event_type,
+            payload: e.payload,
+            ts: e.ts,
         }));
         *self.items.borrow_mut() = events
             .iter()
             .filter(|e| e.event_type == "work.add")
             .filter_map(|e| e.payload["id"].as_str().map(str::to_owned))
             .collect();
-        *self.read_to.borrow_mut() = reading.positions;
+        *self.read_to.borrow_mut() = read_to;
         Ok(events)
     }
 
@@ -311,7 +312,7 @@ impl KnowledgeLog for ProjectLog<'_> {
             .map_err(|e| refused(e.to_string()))?
             .events
             .into_iter()
-            .find(|e| e.origin == ack.origin && e.seq == ack.first_seq)
+            .find(|e| e.origin == ack.origin && e.stream == ack.stream && e.seq == ack.first_seq)
             .ok_or_else(|| refused("the store acknowledged no event".into()))?;
         serde_json::to_value(stored).map_err(|e| refused(e.to_string()))
     }
@@ -332,6 +333,39 @@ impl RequestItems for ProjectLog<'_> {
 }
 
 impl ProjectLog<'_> {
+    /// The documentation events of both ledgers and how far the read went, from the kept rows; the ledgers are read
+    /// whole only when there are none.
+    fn kept(&self) -> Result<(Vec<Envelope>, Positions), String> {
+        let state = self
+            .ledger
+            .borrow_mut()
+            .select(DOCUMENTATION_FOLD, &Query::default())
+            .map_err(|e| e.to_string())?;
+        if state.behind {
+            let reading = self
+                .ledger
+                .borrow()
+                .read(&Positions::new())
+                .map_err(|e| e.to_string())?;
+            return Ok((reading.events, reading.positions));
+        }
+        let (mut old, mut own) = (Vec::new(), Vec::new());
+        // The fold also keeps its counter, under another key.
+        for row in state
+            .rows
+            .into_iter()
+            .filter(|row| row.key.starts_with("e:"))
+        {
+            let event: Envelope = serde_json::from_value(row.value).map_err(|e| e.to_string())?;
+            if event.stream == "project" {
+                old.push(event);
+            } else {
+                own.push(event);
+            }
+        }
+        Ok((interleave(old, own), state.covers))
+    }
+
     /// `refused` as the caller reports it, unless the work-item record could not be read: then no request item
     /// was judged against the rows, and the unreadable record is the answer.
     fn judged(&self, refused: CategorisedRefusal) -> CategorisedRefusal {
@@ -368,7 +402,7 @@ impl Registry {
 
     fn log(&self) -> Result<ProjectLog<'_>, CategorisedRefusal> {
         let writer = fgos_identity::resolve::resolve_current().id.to_string();
-        let ledger = store_host::ledger(&self.root, STREAM, &writer)
+        let ledger = store_host::split_ledger(&self.root, STREAM, &writer)
             .map_err(|e| CategorisedRefusal::unexpected(e.to_string()))?
             .ok_or_else(|| CategorisedRefusal::unexpected("store-no-repository"))?;
         Ok(ProjectLog {

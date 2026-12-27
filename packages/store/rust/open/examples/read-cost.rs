@@ -224,6 +224,7 @@ fn real_setup(dir: &Path, ledger: &LedgerId) -> Setup {
         declarations,
         rules: vec![Box::new(Latest(ledger.clone()))],
         state_root: Some(state_of(dir)),
+        link: None,
     }
 }
 

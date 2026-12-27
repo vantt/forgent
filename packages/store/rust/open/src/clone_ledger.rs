@@ -9,6 +9,7 @@ use fgos_store_core::{
     ledger::LedgerId,
     order::Positions,
     ports::ledger::{Ack, Decision, EventInput, Ledger, Reading, State, Written},
+    split::Split,
     state::{Query, Row},
 };
 use std::{
@@ -27,6 +28,24 @@ pub struct CloneLedger {
     writer: String,
     reader: RefCell<OpenStore>,
     writing: Option<RefCell<OpenStore>>,
+}
+
+/// The ledger `new` of a component whose events were in `old`, read as one with it; `None` outside a repository.
+/// `moved` says which of the two is written: `new` once every machine reads it.
+pub fn split_ledger(
+    dir: &Path,
+    state_root: Option<&Path>,
+    setup: SetupOf,
+    old: &str,
+    new: &str,
+    writer: &str,
+    moved: bool,
+) -> Result<Option<Split>, OpenError> {
+    let open = |name| CloneLedger::open(dir, state_root, setup, name, writer);
+    let (Some(old), Some(new)) = (open(old)?, open(new)?) else {
+        return Ok(None);
+    };
+    Ok(Some(Split::new(Box::new(old), Box::new(new), moved)))
 }
 
 /// An open failure as the one error of the ledger port, under the store's own codes.
@@ -77,6 +96,20 @@ impl CloneLedger {
     /// What the last sync of this clone did.
     pub fn sync_record(&self) -> Result<crate::SyncRecord, Error> {
         self.current().borrow().sync_record()
+    }
+
+    /// The events of this ledger the consumer `name` has not taken, and whether it ever took one.
+    pub fn untaken(&self, name: &str) -> Result<(Vec<Envelope>, bool), Error> {
+        let store = self.current().borrow();
+        Ok((
+            store.untaken(name, &self.id)?,
+            store.has_taken(name, &self.id)?,
+        ))
+    }
+
+    pub fn take(&mut self, name: &str, events: &[Envelope]) -> Result<(), Error> {
+        let id = self.id.clone();
+        self.for_writing()?.take(name, &id, events)
     }
 
     fn current(&self) -> &RefCell<OpenStore> {

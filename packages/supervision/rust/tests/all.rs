@@ -34,6 +34,8 @@ mod fast_lane;
 #[path = "keeper.rs"]
 mod keeper;
 
+#[path = "keeper_history.rs"]
+mod keeper_history;
 #[path = "ledger.rs"]
 mod ledger;
 

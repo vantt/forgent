@@ -28,7 +28,7 @@ mod status;
 mod sync;
 mod transfer;
 
-pub use clone_ledger::{open_failure, CloneLedger, SetupOf};
+pub use clone_ledger::{open_failure, split_ledger, CloneLedger, SetupOf};
 pub use convert::{convert, import_copy, Conversion, ConvertStep, Converted, Imported};
 pub use door::{
     open_for_reading, open_for_writing, OpenError, OpenStore, OpenedLedger, Setup, Writer,
@@ -51,6 +51,7 @@ pub use rebuild::{rebuild, Rebuilt};
 pub use report::facts;
 pub use revert::{release_hold, revert_conversion, RevertStep, Reverted};
 pub use status::{store_status, StoreForm, StoreStatus};
+pub use sync::{Arrived, CloneSeen, PeerSeen};
 pub use transfer::{
     is_shared_machine_ref, Sealed, SyncRecord, SyncRequest, Synced, TransferRecord,
 };

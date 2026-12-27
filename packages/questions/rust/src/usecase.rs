@@ -250,7 +250,7 @@ fn io_refusal(detail: impl Into<String>) -> Refusal {
 
 impl Questions<'_> {
     fn read(&self) -> Result<Fold, Refusal> {
-        Ok(fold(&self.log.read()?))
+        self.log.folded()
     }
 
     /// Rewrites the view with a durable replace.
@@ -656,7 +656,11 @@ impl Questions<'_> {
     /// The questions of `which`, with how many wait for the owner.
     pub fn list(&self, which: Which) -> Result<Done<Listing>, Refusal> {
         platform(self.log)?;
-        let fold = self.read()?;
+        let fold = match which {
+            Which::Open => self.log.folded_in(&[State::Open])?,
+            Which::Answered => self.log.folded_in(&[State::Open, State::Answered])?,
+            Which::All => self.read()?,
+        };
         let needs_you = fold
             .questions()
             .filter(|q| q.state == State::Open && q.asked.to.is_none())

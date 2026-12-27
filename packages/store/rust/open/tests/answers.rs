@@ -26,6 +26,7 @@ fn status_answers_every_key_the_older_status_had() {
         found,
         [
             "aheadBehind",
+            "clones",
             "deferred",
             "guarantee",
             "integrityErrors",

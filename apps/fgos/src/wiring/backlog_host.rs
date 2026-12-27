@@ -2,6 +2,7 @@
 //! recorder `fgos backlog add` calls: one `created` event plus a pending portfolio file, no commit and no merge-slot
 //! wait. The caller is the one Identity resolved for the verb (`AddCaller`), written as the event's writer.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -11,8 +12,10 @@ use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use fgos_identity::shared::EntryLog;
 use fgos_questions::store::{Fold, LoggedEvent, Question, State};
 use fgos_questions::usecase::{shown_label, shown_options};
+use fgos_store_core::{order::Positions, state::Query};
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
+use fgos_work_item::model::kept::view_from_rows;
 use fgos_work_item::model::view::short_address;
 use fgos_work_item::model::view::View;
 use fgos_work_item::{
@@ -31,6 +34,7 @@ use super::portfolio::{
     citing_of, model_search, AddCaller, AddRefusal, BacklogAddEnv, DoorCall, NewBacklogRow,
     RowSearch,
 };
+use super::store_host::kept_rules::{work_item_event, WORK_ITEM_FOLD};
 use super::strategic_themes;
 use fgos_work_item::model::event::Deviation;
 use fgos_work_item::render::index::closing_plan;
@@ -45,11 +49,13 @@ fn passed(refusal: fgos_identity::Refusal) -> Refusal {
     Refusal::new(refusal.reason).with("detail", refusal.detail)
 }
 
-/// The crate's log port over the clone's Store stream. The position of an envelope in the store's order is
-/// only the order the door folds in: the store orders events across machines, so a position is no identity and
-/// moves when another machine's event is fetched. The door folds the whole stream on every read.
+/// The crate's log port over the clone's Store stream. A read is the view the store keeps folded; a write is
+/// conditional on nothing having changed the target since. The position of an envelope in the store's order is only
+/// the order a fold applies in: the store orders events across machines, so it is no identity.
 pub struct StoreItemLog {
     log: StoreLog,
+    /// The last view read, with how far it read.
+    seen: RefCell<Option<(Positions, View)>>,
 }
 
 impl StoreItemLog {
@@ -58,7 +64,10 @@ impl StoreItemLog {
         Ok(StoreLogDoor
             .open_store(dir, writer, STREAM)
             .map_err(passed)?
-            .map(|log| Self { log }))
+            .map(|log| Self {
+                log,
+                seen: RefCell::new(None),
+            }))
     }
 
     /// Opens the stream of the clone `dir` is in, written as `writer`.
@@ -73,11 +82,7 @@ impl StoreItemLog {
             .into_iter()
             .enumerate()
             .map(|(at, envelope)| {
-                let mut payload = envelope.payload;
-                if let Value::Object(map) = &mut payload {
-                    map.insert("kind".to_owned(), Value::String(envelope.event_type));
-                }
-                serde_json::from_value::<Event>(payload)
+                work_item_event(&envelope.event_type, envelope.payload)
                     .map(|event| (at as u64 + 1, event))
                     .map_err(|e| {
                         Refusal::new("work-item-event-unreadable").with("detail", e.to_string())
@@ -85,20 +90,48 @@ impl StoreItemLog {
             })
             .collect()
     }
+
+    /// The kept view and how far it read; the events themselves are folded only when a newer rule wrote the kept
+    /// one.
+    fn current(&self) -> Result<(Positions, View), Refusal> {
+        let none = Query {
+            limit: Some(0),
+            ..Query::default()
+        };
+        let kept = self.log.kept(WORK_ITEM_FOLD, &none).map_err(passed)?;
+        if let Some(state) = &kept {
+            if let Some(seen) = self.seen.borrow().as_ref() {
+                if seen.0 == state.covers {
+                    return Ok(seen.clone());
+                }
+            }
+        }
+        let all = match kept {
+            Some(_) => self
+                .log
+                .kept(WORK_ITEM_FOLD, &Query::default())
+                .map_err(passed)?,
+            None => None,
+        };
+        let read = match all {
+            Some(state) => (
+                state.covers,
+                view_from_rows(state.rows.into_iter().map(|row| (row.key, row.value)))?,
+            ),
+            None => {
+                let read_to = self.log.read_to().map_err(passed)?;
+                (read_to, View::fold_converging(self.events()?))
+            }
+        };
+        *self.seen.borrow_mut() = Some(read.clone());
+        Ok(read)
+    }
 }
 
 impl ItemLog for StoreItemLog {
     fn append(&self, event: &Event) -> Result<(), Refusal> {
-        let mut payload = serde_json::to_value(event).map_err(|e| {
-            Refusal::new("work-item-event-unwritable").with("detail", e.to_string())
-        })?;
-        let kind = payload
-            .as_object_mut()
-            .and_then(|map| map.remove("kind"))
-            .and_then(|kind| kind.as_str().map(str::to_owned))
-            .ok_or_else(|| Refusal::new("work-item-event-unwritable").with("detail", "no kind"))?;
-        EntryLog::append(&self.log, &kind, payload).map_err(passed)?;
-        Ok(())
+        let (kind, payload) = written(event)?;
+        EntryLog::append(&self.log, &kind, payload).map_err(passed)
     }
 
     fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
@@ -108,6 +141,51 @@ impl ItemLog for StoreItemLog {
             .filter(|(at, _)| *at > sequence)
             .collect())
     }
+
+    fn view(&self) -> Result<View, Refusal> {
+        Ok(self.current()?.1)
+    }
+
+    fn append_onto(&self, view: &mut View, event: &Event) -> Result<bool, Refusal> {
+        let (mut read_to, current) = self.current()?;
+        *view = current;
+        let target = event.target();
+        let envelope = event.envelope();
+        let (kind, payload) = written(event)?;
+        // Under the store's lock only what arrived since the view was read is looked at.
+        let appended = self
+            .log
+            .append_after(&read_to, &kind, payload, &mut |newer| {
+                for arrived in newer {
+                    if let Ok(e) = work_item_event(&arrived.event_type, arrived.payload.clone()) {
+                        view.apply_converging(view.sequence + 1, &e);
+                    }
+                }
+                view.version(target) == envelope.base_version
+                    && !view.key_seen(target, &envelope.idempotency_key)
+            })
+            .map_err(passed)?;
+        let Some((writer, last)) = appended else {
+            return Ok(false);
+        };
+        let applied = view.apply_converging(view.sequence + 1, event);
+        read_to.insert(writer, last);
+        *self.seen.borrow_mut() = Some((read_to, view.clone()));
+        Ok(applied)
+    }
+}
+
+/// The type and payload an event is stored as.
+fn written(event: &Event) -> Result<(String, Value), Refusal> {
+    let unwritable =
+        |detail: String| Refusal::new("work-item-event-unwritable").with("detail", detail);
+    let mut payload = serde_json::to_value(event).map_err(|e| unwritable(e.to_string()))?;
+    let kind = payload
+        .as_object_mut()
+        .and_then(|map| map.remove("kind"))
+        .and_then(|kind| kind.as_str().map(str::to_owned))
+        .ok_or_else(|| unwritable("no kind".to_owned()))?;
+    Ok((kind, payload))
 }
 
 /// The caller Identity resolved for the verb.
