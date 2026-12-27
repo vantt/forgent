@@ -631,12 +631,44 @@ pub fn read_capacity_floors(project_root: &Path) -> Result<(u64, u64), ConfigRea
     ))
 }
 
-/// Why a worker seat must not start now: this machine's free memory or free disk is below its floor, naming the
-/// measured value and the floor. `None` when both floors are met, a fact is unknown, or the config cannot be
-/// read (a missing fact never holds a start).
+/// The directories whose filesystems a disk floor protects: the project root, the main checkout, every declared build
+/// directory below them or beside the worktrees, and each linked worktree. A directory need not exist yet.
+pub fn disk_protected_dirs(project_root: &Path) -> Vec<PathBuf> {
+    let main = fgos_git::main_checkout_root(project_root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| project_root.to_path_buf());
+    let declared = fgos_convention::packaged_rules()
+        .build_directories
+        .iter()
+        .filter_map(|directory| {
+            Some(fgos_git::root_dir(&directory.root, &main)?.join(directory.fixed_path()))
+        });
+    let mut dirs = vec![project_root.to_path_buf(), main.clone()];
+    dirs.extend(declared);
+    dirs.extend(crate::head_request::linked_worktree_roots(&main));
+    dirs
+}
+
+/// Why a worker seat must not start now: this machine's free memory, or the free disk of a filesystem holding one of
+/// [`disk_protected_dirs`], is below its floor, naming the measured value and the floor. `None` when both floors are
+/// met, a fact is unknown, or the config cannot be read (a missing fact never holds a start).
 pub fn worker_start_hold(project_root: &Path) -> Option<String> {
     let (memory_mb, disk_gb) = read_capacity_floors(project_root).ok()?;
-    fgos_process::facts::capacity_hold(project_root, memory_mb, disk_gb)
+    let disk_free = (disk_gb > 0)
+        .then(|| {
+            fgos_process::facts::lowest_free_bytes(
+                &disk_protected_dirs(project_root),
+                &fgos_process::facts::volume_of,
+            )
+        })
+        .flatten();
+    fgos_process::facts::capacity_hold_from(
+        fgos_process::facts::memory_available_bytes(),
+        memory_mb,
+        disk_free,
+        disk_gb,
+    )
 }
 
 /// Who the seat of a launch is for.

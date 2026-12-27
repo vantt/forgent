@@ -387,7 +387,7 @@ fn is_tracked(driver: &GitDriver, repo: &RepoHandle, rel: &str) -> Result<bool> 
 /// Make cargo builds in `worktree` use the one seat target of the main checkout, so no worktree grows a target of its
 /// own and a seat-run cargo and a host-run cargo in a unit worktree share one directory.
 ///
-/// The seat target (`fgos_git::SEAT_CARGO_TARGET`) is the one the confinement resolver binds read-write into a
+/// The seat target (the declared `seat` build directory) is the one the confinement resolver binds read-write into a
 /// confined seat. The land target stays out of the cage, so a confined worker's build outputs never enter the target
 /// land gates and release checks trust.
 ///
@@ -403,7 +403,7 @@ fn point_cargo_at_seat_target(
 ) -> Result<()> {
     let io = |e: std::io::Error| Error::io("pointing cargo at the seat target", &e).at(worktree);
     let repo = git::open(driver, worktree, repo_root)?;
-    let target = repo_root.join(fgos_git::SEAT_CARGO_TARGET);
+    let target = repo_root.join(&fgos_convention::build_directory("seat").path);
     let line = format!(
         "target-dir = {}",
         serde_json::to_string(&target.to_string_lossy())

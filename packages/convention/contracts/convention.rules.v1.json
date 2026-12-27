@@ -343,6 +343,16 @@
       "reserved": []
     }
   ],
+  "buildDirectories": [
+    {"kind":"land","root":"checkout","path":".fgos/runtime/land/cargo-target","properties":{"budgetKey":"cleanup.landTargetBudgetGb"}},
+    {"kind":"release","root":"checkout","path":".fgos/runtime/release/cargo-target","properties":{"budgetKey":"cleanup.releaseTargetBudgetGb"}},
+    {"kind":"seat","root":"checkout","path":".fgos/runtime/seat/cargo-target","properties":{"budgetKey":"cleanup.seatTargetBudgetGb"}},
+    {"kind":"head","root":"worktrees","path":"targets/head-{key}","properties":{"budgetKey":"cleanup.headTargetBudgetGb"}},
+    {"kind":"lane","root":"worktrees","path":"targets/{lane}"},
+    {"kind":"lane-suffixed","root":"worktrees","path":"{lane}-target"},
+    {"kind":"git-addon","root":"worktree","path":".fgos/runtime/git-addon"},
+    {"kind":"dev-host","root":"worktree","path":".fgos/runtime/dev-host"}
+  ],
   "definitionFiles": [
     {
       "id": "workflow-file",

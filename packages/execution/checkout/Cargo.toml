@@ -9,6 +9,7 @@ autotests = false
 description = "Make, provision, remove and resync one linked checkout: the Execution door over the Git worktree port."
 
 [dependencies]
+fgos-convention = { path = "../../convention/rust" }
 fgos-git = { path = "../../git/rust" }
 fgos-process = { path = "../../process/rust" }
 fgos-config = { path = "../../config/rust" }

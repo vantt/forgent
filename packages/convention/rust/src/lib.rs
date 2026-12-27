@@ -13,5 +13,6 @@ pub use provider::{
     ConventionOperation, ConventionProvider, ConventionRequest, CONVENTION_DESCRIPTOR,
 };
 pub use rules::{
-    discussion_root, packaged_rules, Cardinality, Posture, Rule, RuleError, RuleSet, RuleShape,
+    build_directory, discussion_root, packaged_rules, BuildDirectory, Cardinality, Posture, Rule,
+    RuleError, RuleSet, RuleShape,
 };

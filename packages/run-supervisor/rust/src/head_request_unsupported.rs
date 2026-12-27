@@ -5,9 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-pub use crate::head_request_names::{
-    restart_required, HEAD_CWD_ENV, HEAD_ROLE_ENV, MAX_ID_LEN, RELEASE_CARGO_TARGET,
-};
+pub use crate::head_request_names::{restart_required, HEAD_CWD_ENV, HEAD_ROLE_ENV, MAX_ID_LEN};
 
 /// What one pass of [`reap_release_checkouts`] removed, settled and left alone: always nothing here.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]

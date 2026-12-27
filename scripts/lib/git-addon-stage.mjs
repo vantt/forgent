@@ -7,6 +7,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { nativeAddonLibraryName, hashFile, computeArtifactDigest, contentPayloadDigest } from './release-artifact.mjs';
+import { buildDirectoryPath } from './build-directories.mjs';
 import { DEV_ADDON_FILE, devAddonDescriptor, devHostEnv, devHostManifest, readDevAddon, withDevAddon } from './dev-host-manifest.mjs';
 import { loadNativeAddon } from './native-door.mjs';
 import { ensureOrtStatic } from '../ort-static.mjs';
@@ -73,7 +74,7 @@ export const GIT_ADDON_SOURCE_DIGEST_FILE = 'source-digest';
 export function gitAddonRoot(cwd = REPO_ROOT) {
   // Linked checkouts can share .fgos, but their source payloads and manifests cannot.
   const checkout = createHash('sha256').update(fs.realpathSync(cwd)).digest('hex').slice(0, 16);
-  return path.join(cwd, '.fgos/runtime/git-addon', checkout);
+  return path.join(cwd, buildDirectoryPath('git-addon'), checkout);
 }
 /**
  * The staged directory for these sources (the current ones unless a digest is given). A tree whose sources cannot be

@@ -499,3 +499,22 @@ fn definition_file_cases_are_the_behavior_source() {
         assert_eq!(got, case["expectedName"].as_str(), "{file_name:?}");
     }
 }
+
+#[test]
+fn build_directories_answer_strings_and_refuse_a_path_outside_their_root() {
+    let head = fgos_convention::build_directory("head");
+    assert_eq!(head.path_for("lead"), "targets/head-lead");
+    assert_eq!(head.entry_pattern(), Some(("targets", "head-", "")));
+    assert_eq!(head.fixed_path(), "targets");
+    for bad in ["/abs/dir", "a/../b", "{x}/dir"] {
+        let mut value: Value =
+            serde_json::from_str(include_str!("../../contracts/convention.rules.v1.json")).unwrap();
+        value["buildDirectories"][0]["path"] = Value::String(bad.into());
+        let error = parse_rules(&serde_json::to_string(&value).unwrap()).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "invalid-rule: build directory 'land' has invalid fields",
+            "{bad}"
+        );
+    }
+}

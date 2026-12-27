@@ -3182,7 +3182,7 @@ type SweepStep<'a> = (&'static str, Box<dyn Fn() -> Result<(), String> + 'a>);
 /// (`tidy`; what they leave alone goes to `kept`), and in the fgOS source a stale Git addon starts a detached
 /// rebuild (`addon`). Finished and dead land candidates and leftover release-check checkouts are freed on
 /// every tick, since nothing uses them; the shared and head build targets are trimmed and delivered worktrees are
-/// removed only while free disk is under `cleanup.diskFreeFloorGb`. Every step is best-effort: a failure raises one
+/// removed only while a filesystem they protect is under `cleanup.diskFreeFloorGb`. Every step is best-effort: a failure raises one
 /// `disk-sweep` event naming the step and its code, and the next step still runs. The sweep owns no deletion of its
 /// own: each step calls the door that already frees its kind of leftover.
 fn tend_disk(root: &Path, raise: &dyn keeper::Raise, kept: &RefCell<Vec<keep::Kept>>) {
@@ -3467,12 +3467,26 @@ fn run_sweep_steps(raise: &dyn keeper::Raise, steps: Vec<SweepStep<'_>>) {
     }
 }
 
-/// Whether free disk under `main` is under `cleanup.diskFreeFloorGb`; an unknown reading or no floor is never below.
-fn below_disk_floor(main: &Path) -> bool {
+/// Whether a filesystem holding the project, its worktrees or one of its build directories has less free disk than
+/// `cleanup.diskFreeFloorGb`; an unknown reading or no floor is never below.
+pub(super) fn below_disk_floor(main: &Path) -> bool {
+    below_disk_floor_by(main, &fgos_process::facts::volume_of)
+}
+
+fn below_disk_floor_by(
+    main: &Path,
+    probe: &dyn Fn(&Path) -> Option<fgos_process::facts::Volume>,
+) -> bool {
     let floor = config_value(main, "cleanup.diskFreeFloorGb")
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
-    let free = fgos_process::facts::disk_space(main).map(|d| d.free_bytes);
+    if floor == 0 {
+        return false;
+    }
+    let free = fgos_process::facts::lowest_free_bytes(
+        &fgos_run_supervisor::controller::launch::disk_protected_dirs(main),
+        probe,
+    );
     fgos_process::facts::capacity_hold_from(None, 0, free, floor).is_some()
 }
 
@@ -3554,16 +3568,18 @@ fn over_budget_caches(main: &Path, trimmed: &Value) -> Vec<OverBudgetCache> {
         })
     };
     let shared = [
-        ("land", fgos_git::LAND_CARGO_TARGET, trimmed),
-        (
-            "release",
-            fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET,
-            &trimmed["releaseTarget"],
-        ),
-        ("seat", fgos_git::SEAT_CARGO_TARGET, &trimmed["seatTarget"]),
+        ("land", trimmed),
+        ("release", &trimmed["releaseTarget"]),
+        ("seat", &trimmed["seatTarget"]),
     ]
     .into_iter()
-    .filter_map(|(name, dir, cache)| listed(name.to_owned(), main.join(dir), cache));
+    .filter_map(|(name, cache)| {
+        listed(
+            name.to_owned(),
+            super::worktree::declared_dir(main, name),
+            cache,
+        )
+    });
     let heads = trimmed["headTargets"]
         .as_array()
         .into_iter()
@@ -3615,9 +3631,11 @@ fn sweep_targets(main: &Path, raise: &dyn keeper::Raise) -> Result<(), String> {
         || ["releaseTarget", "seatTarget"]
             .iter()
             .any(|k| failed(&trimmed[*k]))
-        || trimmed["headTargets"]
-            .as_array()
-            .is_some_and(|heads| heads.iter().any(failed));
+        || ["headTargets", "otherTargets"].iter().any(|k| {
+            trimmed[*k]
+                .as_array()
+                .is_some_and(|targets| targets.iter().any(failed))
+        });
     if any_failed {
         Err("trim-failed".to_owned())
     } else {
@@ -8605,6 +8623,45 @@ fn run_measure(root: &Path) -> Result<Measured, CategorisedRefusal> {
 }
 
 #[cfg(test)]
+mod disk_floor_tests {
+    use super::*;
+    use fgos_process::facts::{DiskSpace, Volume};
+
+    #[test]
+    fn the_trim_floor_is_crossed_when_only_the_worktrees_filesystem_is_under_it() {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-disk-floor-{}", std::process::id()));
+        let main = root.join("proj");
+        std::fs::create_dir_all(main.join(".fgos")).unwrap();
+        std::fs::write(
+            main.join(".fgos/config.yaml"),
+            "# @fgos:v1\ncleanup:\n  diskFreeFloorGb: 20\n",
+        )
+        .unwrap();
+        const GIB: u64 = 1 << 30;
+        let disks = |worktrees_free: u64| {
+            move |path: &Path| {
+                let other = path.ancestors().any(|p| {
+                    p.file_name()
+                        .is_some_and(|name| name.to_string_lossy().ends_with("-worktrees"))
+                });
+                Some(Volume {
+                    id: u64::from(other),
+                    space: DiskSpace {
+                        total_bytes: 500 * GIB,
+                        free_bytes: if other { worktrees_free } else { 200 * GIB },
+                    },
+                })
+            }
+        };
+
+        assert!(!below_disk_floor_by(&main, &disks(100 * GIB)));
+        assert!(below_disk_floor_by(&main, &disks(GIB)));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[cfg(test)]
 mod head_marker_tests {
     use super::*;
 
@@ -9551,8 +9608,7 @@ mod tests {
     fn each_cache_kept_over_budget_raises_one_event_that_names_it() {
         let (reasons, ids) = over_budget_raised(&two_over_budget(), "m-1", 0);
         assert_eq!(ids.len(), 2, "{ids:?}");
-        let release =
-            Path::new("/repo").join(fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET);
+        let release = Path::new("/repo").join(&fgos_convention::build_directory("release").path);
         assert_eq!(
             reasons[0],
             format!(

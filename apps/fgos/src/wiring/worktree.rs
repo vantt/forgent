@@ -298,8 +298,25 @@ fn refusal_of(error: Error) -> CategorisedRefusal {
 
 /// The directory holding the project's linked worktrees (`<project>-worktrees`, beside the main checkout).
 fn worktrees_dir(main: &Path) -> Option<PathBuf> {
-    let name = main.file_name()?.to_str()?;
-    Some(main.parent()?.join(format!("{name}-worktrees")))
+    fgos_git::root_dir("worktrees", main)
+}
+
+/// The path of the declared build directory of `kind` that has one place under a root: `land`, `release`, `seat`.
+pub(crate) fn declared_dir(main: &Path, kind: &str) -> PathBuf {
+    let directory = fgos_convention::build_directory(kind);
+    fgos_git::root_dir(&directory.root, main)
+        .unwrap_or_else(|| main.to_path_buf())
+        .join(&directory.path)
+}
+
+/// The configured budget of the declared build directory of `kind`, from the key its declaration names.
+fn declared_budget(main: &Path, kind: &str) -> Option<u64> {
+    cleanup_gib(
+        main,
+        fgos_convention::build_directory(kind)
+            .properties
+            .get("budgetKey")?,
+    )
 }
 
 /// A `cleanup.*Gb` key in bytes; its default lives only in the config standard. Unset or zero is `None`
@@ -373,25 +390,34 @@ fn trim_json(trim: fgos_distribution::targets::Trim, budget: Option<u64>) -> Val
     state
 }
 
-/// Trims every kept cargo target (land, release-check, seat and each head's own) to its effective budget through the targets
-/// door, oldest build outputs first, only while no process uses it, and says what happened. The configured budgets
-/// are fitted to the disk total minus `cleanup.diskFreeFloorGb`; a target under its budget is still trimmed while
-/// free disk is under that floor, and what one trim frees counts toward the shortfall of the next. The result
-/// carries the land target's state at the top level (what callers already read) plus `releaseTarget`,
-/// `seatTarget`, `headTargets` (one `{dir, ...state}` per head directory) and `clamped`; `null` when no kept target
-/// exists.
+/// Trims every kept cargo target (land, release-check, seat and each head's own) to its effective budget through the
+/// targets door, oldest build outputs first, only while no process uses it, and says what happened. Budgets and the
+/// floor `cleanup.diskFreeFloorGb` are judged per filesystem (`trim_by_filesystem`): a filesystem under the floor
+/// also loses build outputs of the idle lane, head and worktree builds on it, the longest unbuilt first. The result
+/// carries the land target's state at the top level (what callers already read) plus `releaseTarget`, `seatTarget`,
+/// `headTargets` (one `{dir, ...state}` per head directory), `otherTargets` and `clamped`; `null` when no kept target
+/// exists and no filesystem is under the floor.
 pub(crate) fn trim_land_target(main: &Path) -> Value {
     use fgos_distribution::targets::{
-        effective_budgets, in_use_by_process, trim_shared_to_budget_and_floor,
+        in_use_by_process, rebuildable_dirs, trim_by_filesystem, KeptCache,
     };
-    let land = main.join(fgos_git::LAND_CARGO_TARGET);
-    let release = main.join(fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET);
-    let seat = main.join(fgos_git::SEAT_CARGO_TARGET);
     let heads = worktrees_dir(main)
         .map(|worktrees| fgos_distribution::targets::head_dirs(&worktrees))
         .unwrap_or_default();
-    let dirs: Vec<&PathBuf> = [&land, &release, &seat].into_iter().chain(&heads).collect();
-    if !dirs.iter().any(|dir| dir.is_dir()) {
+    let head_budget = declared_budget(main, "head");
+    let caches: Vec<KeptCache> = ["land", "release", "seat"]
+        .iter()
+        .map(|kind| KeptCache {
+            dir: declared_dir(main, kind),
+            budget: declared_budget(main, kind),
+        })
+        .chain(heads.iter().map(|dir| KeptCache {
+            dir: dir.clone(),
+            budget: head_budget,
+        }))
+        .collect();
+    if !caches.iter().any(|cache| cache.dir.is_dir()) && !super::supervision::below_disk_floor(main)
+    {
         return Value::Null;
     }
     // The trim runs under the trunk's merge slot, taken without waiting, so it never races a land in flight. The
@@ -402,42 +428,26 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
         Err(state) => return json!({"state": state}),
     };
     let floor = cleanup_gib(main, "cleanup.diskFreeFloorGb").unwrap_or(0);
-    let disk = fgos_process::facts::disk_space(main);
-    let head_budget = cleanup_gib(main, "cleanup.headTargetBudgetGb");
-    let configured: Vec<Option<u64>> = [
-        cleanup_gib(main, "cleanup.landTargetBudgetGb"),
-        cleanup_gib(main, "cleanup.releaseTargetBudgetGb"),
-        cleanup_gib(main, "cleanup.seatTargetBudgetGb"),
-    ]
-    .into_iter()
-    .chain(heads.iter().map(|_| head_budget))
-    .collect();
-    let budgets = effective_budgets(
-        &configured
-            .iter()
-            .map(|b| b.unwrap_or(0))
-            .collect::<Vec<_>>(),
-        floor,
-        disk.map(|d| d.total_bytes),
-    );
-    // No configured budget leaves the size unbounded; the free-disk floor still applies.
-    let present: Vec<usize> = (0..dirs.len()).filter(|i| dirs[*i].is_dir()).collect();
-    let shared: Vec<(&Path, u64)> = present
-        .iter()
-        .map(|i| {
-            let budget = configured[*i].map_or(u64::MAX, |_| budgets.bytes[*i]);
-            (dirs[*i].as_path(), budget)
-        })
+    let present: Vec<usize> = (0..caches.len())
+        .filter(|i| caches[*i].dir.is_dir())
         .collect();
-    let trims = trim_shared_to_budget_and_floor(
-        &shared,
-        disk.map(|d| d.free_bytes),
+    let kept: Vec<KeptCache> = present.iter().map(|i| caches[*i].clone()).collect();
+    let idle = || {
+        worktrees_dir(main).map_or_else(Vec::new, |worktrees| {
+            let registered = fgos_run_supervisor::head_request::linked_worktree_roots(main);
+            rebuildable_dirs(&worktrees, &registered)
+        })
+    };
+    let done = trim_by_filesystem(
+        &kept,
+        &idle,
         floor,
+        &fgos_process::facts::volume_of,
         &in_use_by_process,
     );
-    let mut states = vec![Value::Null; dirs.len()];
-    for (i, trim) in present.into_iter().zip(trims) {
-        states[i] = trim_json(trim, configured[i]);
+    let mut states = vec![Value::Null; caches.len()];
+    for (i, trim) in present.into_iter().zip(done.kept) {
+        states[i] = trim_json(trim, caches[i].budget);
     }
     let mut states = states.into_iter();
     let mut result = states.next().unwrap_or(Value::Null);
@@ -446,17 +456,24 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     }
     result["releaseTarget"] = states.next().unwrap_or(Value::Null);
     result["seatTarget"] = states.next().unwrap_or(Value::Null);
+    let at = |dir: &Path, mut state: Value| {
+        state["dir"] = json!(dir);
+        state
+    };
     result["headTargets"] = Value::Array(
         heads
             .iter()
             .zip(states)
-            .map(|(dir, mut state)| {
-                state["dir"] = json!(dir);
-                state
-            })
+            .map(|(dir, state)| at(dir, state))
             .collect(),
     );
-    result["clamped"] = Value::Bool(budgets.clamped);
+    result["otherTargets"] = Value::Array(
+        done.others
+            .into_iter()
+            .map(|(dir, trim)| at(&dir, trim_json(trim, None)))
+            .collect(),
+    );
+    result["clamped"] = Value::Bool(done.clamped);
     result
 }
 
@@ -572,10 +589,10 @@ fn cargo_clean(main: &Path, dir: &Path) -> Result<(), String> {
     }
 }
 
-/// Frees what a role that is over left behind: the head build directory named `head` beside the worktrees, and the
+/// Frees what a role that is over left behind: the head build directory `head` below the worktrees directory, and the
 /// build output of `worktrees`. A directory that stays is named on stderr and left to the periodic reap.
 pub(crate) fn free_role_builds(main: &Path, head: Option<&str>, worktrees: &[PathBuf]) {
-    let head = head.and_then(|name| Some(worktrees_dir(main)?.join("targets").join(name)));
+    let head = head.and_then(|below| Some(worktrees_dir(main)?.join(below)));
     let done = fgos_distribution::targets::free_builds(
         head.as_deref(),
         worktrees,
@@ -598,12 +615,11 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
     let worktrees = worktrees_dir(&main)
         .ok_or_else(|| validation("the project root has no parent directory to hold worktrees"))?;
     let registered = fgos_run_supervisor::head_request::linked_worktree_roots(&main);
-    let land = main.join(fgos_git::LAND_CARGO_TARGET);
     let targets = fgos_distribution::targets::list(
         &worktrees,
-        &land,
-        &main.join(fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET),
-        &main.join(fgos_git::SEAT_CARGO_TARGET),
+        &declared_dir(&main, "land"),
+        &declared_dir(&main, "release"),
+        &declared_dir(&main, "seat"),
         &registered,
         &fgos_distribution::targets::in_use_by_process,
     );
