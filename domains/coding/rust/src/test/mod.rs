@@ -6,6 +6,7 @@
 pub mod cargo;
 pub mod changes;
 pub mod depmap;
+pub mod junit;
 pub mod node;
 pub mod plan;
 pub mod run;

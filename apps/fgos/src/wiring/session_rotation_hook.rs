@@ -768,6 +768,18 @@ fn status_line(head_role: Option<&str>, payload: &Value) -> Option<String> {
     ))
 }
 
+/// What this head's running ticket is doing, so a pane that sits idle says what it sits for.
+fn waiting_of(role: &str) -> Option<String> {
+    let cwd = std::env::current_dir().ok()?;
+    let fgos_dir = fgos_dir_of(
+        std::env::var_os("FGOS_HEAD_PROJECT_ROOT").as_deref(),
+        std::env::var_os("CLAUDE_PROJECT_DIR").as_deref(),
+        &cwd,
+    )?;
+    let now = i64::try_from(now_ms()).ok()?;
+    fgos_run_supervisor::head_ticket::waiting_line(fgos_dir.parent()?, role, now)
+}
+
 fn handle_status_line(head_role: Option<&str>, stdin: impl Read) -> Option<String> {
     let mut text = String::new();
     let _ = stdin.take(MAX_STDIN).read_to_string(&mut text);
@@ -779,7 +791,10 @@ fn run(args: &[OsString]) {
     let Some(event) = parse(args) else { return };
     if event == Event::StatusLine {
         let head_role = std::env::var("FGOS_HEAD_ROLE").ok();
-        if let Some(line) = handle_status_line(head_role.as_deref(), std::io::stdin()) {
+        if let Some(mut line) = handle_status_line(head_role.as_deref(), std::io::stdin()) {
+            if let Some(waiting) = head_role.as_deref().and_then(waiting_of) {
+                line.push_str(&format!("  \u{23F3} {waiting}"));
+            }
             println!("{line}");
         }
         return;

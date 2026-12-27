@@ -320,6 +320,18 @@ invariantChecks:
   # @fgos:why [9548be33-0b94-4fe0-b02c-5d5eb0240a61] [migrate] carried over from config.json, reason never recorded
   commands:
     - node scripts/run-tests.mjs test/architecture.test.mjs
+# @fgos:doc The scheduler: the one pulse of a project that starts each due recurring job in its own process and raises one event for each one-off entry that falls due.
+scheduler:
+  # @fgos:doc Rows a project adds to the job table. A name that clashes with a built-in row is refused. The row shape is packages/scheduler/contracts/job-table.v1.json. Default: [].
+  # @fgos:why owner 2026-12-26: land and release run only affected tests, so the trunk is certified by one daily full run
+  jobs:
+    - name: nightly-full-suite
+      argv:
+        - node
+        - scripts/nightly-full-suite.mjs
+      intervalSec: 86400
+      switchKey: watcher.enabled
+      leavesProcessesRunning: true
 # @fgos:doc Whether the end-user docs index is enforced.
 docRegistry:
   # @fgos:doc When true a stale end-user docs index fails the gate; when false it is only reported. Default: false.
@@ -507,7 +519,7 @@ sessionRotation:
 # @fgos:doc The project's release recipe that `fgos release run` follows: checks, the rollout command, its probe and its rollback.
 release:
   # @fgos:doc Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper. Default: [].
-  # @fgos:why [500b5710-ab7f-4765-8e80-eb1492bf1d7b] the release check runs the tests a change can affect (`fgos coding test run`, the coding pack's selector, plan 261215-1327); the base is the commit the last release put in place (FGOS_RELEASE_BASE, set by the release run; main when none is on record); a missing map or an unresolvable base runs the whole suite and workspace as before; the Node check names no --test-concurrency: the run sizes it from the memory peak per slot its last full-slot run measured in its own scope, the gate.memoryPercent cap and the memory available at start (scripts/run-tests.mjs sizeConcurrency, plan 261213-0816-narrow-test-evidence phase 3), and with no record yet runs at Node's default inside the same capped scope
+  # @fgos:why owner 2026-12-27: the release certifies the trunk, so it runs the whole suite and workspace: with `--base HEAD` the checkout has no change against its base and `fgos coding test run` selects nothing out. The Node check names no --test-concurrency: the run sizes it from the memory peak per slot its last full-slot run measured in its own scope, the gate.memoryPercent cap and the memory available at start (scripts/run-tests.mjs sizeConcurrency, plan 261213-0816-narrow-test-evidence phase 3), and with no record yet runs at Node's default inside the same capped scope
   checks:
     - - env
       - -u
@@ -519,6 +531,8 @@ release:
       - run
       - --only
       - node
+      - --base
+      - HEAD
     - - env
       - -u
       - FGOS_STATE_ROOT
@@ -529,6 +543,8 @@ release:
       - run
       - --only
       - rust
+      - --base
+      - HEAD
     # @fgos:why [9aeccf1d-8732-4366-9d2c-276eb2dc8ed9] the release check records the authority score with the activated host, as the land gate has since 2026-12-09; the working-tree host (npm run fgos:dev) was only needed while the activated release lacked the verb, and built a dev fgos and addon for a sub-second check (owner answer A, 2026-12-11); since plan 261215-1236-coding-pack-and-authority the verb is the coding pack's, `fgos coding authority`
     - - fgos
       - coding

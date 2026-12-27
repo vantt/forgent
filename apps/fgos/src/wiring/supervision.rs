@@ -1851,6 +1851,10 @@ fn tickets_activity(dir: &Path) -> Option<wake::Activity> {
             unreadable = true;
             continue;
         };
+        // Only a `.json` file is a ticket: a settled verb leaves its `.log` beside it, which says nothing.
+        if entry.path().extension().is_none_or(|e| e != "json") {
+            continue;
+        }
         match std::fs::read(entry.path())
             .ok()
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
@@ -2753,9 +2757,44 @@ fn lead_pane_activity(root: &Path, role: &str) -> wake::Activity {
     }
 }
 
+/// Mails an idle lead that has unfinished work, once per idle period after one `watcher.idleIntervalSec`: a lead whose
+/// turn ended on an API error, or that stopped to wait for something that finished without telling it, goes on without
+/// a person or the supervisor. An unread mail is then nudged and raised by [`nudge_idle_heads`].
+fn wake_idle_lead(root: &Path, role: &str, plan: &str, since: i64, now: i64) {
+    let after = if idle_limit_sec(root) <= 0 {
+        0
+    } else {
+        config_int(root, "watcher.idleIntervalSec", 900)
+    };
+    let dir = state_dir(root, "keeper");
+    let mut woken = read_json(&dir.join("lead-wakes.json"))
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    let last = woken.get(role).and_then(Value::as_i64);
+    // A lead whose question the owner has not answered stopped on purpose.
+    if !watcher::lead_wake_due(since, now, after, last) || has_open_question(root, role) {
+        return;
+    }
+    let text = format!(
+        "Your turn ended and plan {plan} still has unfinished phases with no running ticket. Read the state of your \
+         last step and go on; if you are waiting for someone, say for whom."
+    );
+    let sent = std::process::Command::new(host_binary())
+        .args(["mailbox", "send", "--to", role, "--wake", "--"])
+        .arg(text)
+        .current_dir(root)
+        .output()
+        .is_ok_and(|out| out.status.success());
+    // A refused send is tried again by the next run.
+    if sent {
+        woken.insert(role.to_owned(), json!(since));
+        let _ = write_json(&dir, "lead-wakes.json", &Value::Object(woken));
+    }
+}
+
 /// Raises `lead-turn-ended` once per idle period for each live lead (`head:lead-` or `lead:`) of a
 /// running plan on this machine whose pane is idle, with no running request ticket and unfinished
-/// phases left. Never reads a pane for a non-lead head.
+/// phases left, and mails that lead ([`wake_idle_lead`]). Never reads a pane for a non-lead head.
 fn raise_ended_leads(root: &Path, plans: &[Plan], slept: &BTreeSet<String>, queue: &Queue) {
     let Ok(machine) = machine_id() else {
         return;
@@ -2806,6 +2845,7 @@ fn raise_ended_leads(root: &Path, plans: &[Plan], slept: &BTreeSet<String>, queu
         };
         // A failed raise is tried again by the next run: the event id names the idle period.
         let _ = queue.raise(vec![decision.into_event(role, &iso_of(since))]);
+        wake_idle_lead(root, role, &plan.dir, since, now);
     }
 }
 
@@ -5206,7 +5246,16 @@ impl keeper::Players for KeeperPlayers<'_> {
     }
     fn wake(&self, decision: &keeper::Decision, need: &keeper::Need) -> Result<(), String> {
         // The keeper names the recipient; this only mails it.
-        let target = match keeper::delivery(need, self) {
+        // A head waiting on its own running ticket has nothing to read: the ticket wakes it when it settles.
+        let delivery = match keeper::delivery(need, self) {
+            keeper::Delivery::Send(target)
+                if lead_tickets(&self.root, &target) == Some(wake::Activity::Busy) =>
+            {
+                keeper::Delivery::Skip("work-running")
+            }
+            delivery => delivery,
+        };
+        let target = match delivery {
             keeper::Delivery::Send(target) => target,
             keeper::Delivery::Skip(reason) => {
                 eprintln!(
@@ -5313,6 +5362,20 @@ fn row_status(text: &str) -> Option<String> {
         .take_while(|l| *l != "---")
         .find_map(|l| l.strip_prefix("status:"))
         .map(|v| v.trim().trim_matches(['"', '\'']).to_owned())
+}
+
+/// Whether the owner has a question of `role` still unanswered. A store that cannot be read says no.
+fn has_open_question(root: &Path, role: &str) -> bool {
+    super::backlog_host::owner_questions(root).is_ok_and(|fold| {
+        fold.questions().any(|q| {
+            matches!(q.state, fgos_questions::store::State::Open)
+                && q.asked
+                    .asker
+                    .head_roles()
+                    .into_iter()
+                    .any(|r| r.as_str() == role)
+        })
+    })
 }
 
 /// The planner roles whose approval question is unanswered: open, or defaulted (a default approves nothing, so the
@@ -6789,7 +6852,10 @@ fn tend_on_keep(root: &Path, queue: &Queue, kept: &RefCell<Vec<keep::Kept>>, lap
         let slept = sleep_idle_heads(root, &records, &due, &sleepers);
         laps.done("sleep-idle");
         let heads = running_heads(root, &records);
-        rule_release_rotations(root, &heads, &slept, &sleepers, queue);
+        // A release does not restart a lead whose plan is parked: it was told to stop, or it waits on someone.
+        let mut stopped = portfolio::parked_leads(&snapshot.plans.borrow());
+        stopped.extend(slept.iter().cloned());
+        rule_release_rotations(root, &heads, &stopped, &sleepers, queue);
         laps.done("rotations");
         rule_login_refresh(root, &heads, queue);
         laps.done("login-refresh");
@@ -7005,11 +7071,16 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         .read_with_warnings(&command.dir)
         .map_err(|e| refused("pending-widen-unreadable", e))?;
     let with_waiting = portfolio::text_with_pending(&original, &waiting).text;
-    let widened = portfolio::widened_text(
+    let record = portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&main))
+        .map_err(|e| refused("portfolio-unreadable", e))?;
+    let widened = portfolio::widened_text_on_record(
         &with_waiting,
         &command.phase,
         &command.paths,
         command.criterion,
+        record
+            .get(&format!("plan:{}", command.dir))
+            .and_then(|facts| facts.status.as_deref()),
     )
     .map_err(|why| refused(why.code(), why))?;
 
@@ -7020,8 +7091,6 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
     let candidate_text = widened.text.as_deref().unwrap_or(&with_waiting);
     let candidate_plan = portfolio::read_plan(&command.dir, candidate_text)
         .map_err(|why| refused(why.code(), why))?;
-    let record = portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&main))
-        .map_err(|e| refused("portfolio-unreadable", e))?;
     let candidate_plan = portfolio::plan_on_record(candidate_plan, &record);
     // The plan as it stands with the waiting widens: a new break is told from one the plan already had.
     let standing_plan = portfolio::plan_on_record(
@@ -8231,48 +8300,8 @@ fn records_on_stdin() -> Result<Value, String> {
 }
 
 #[cfg(unix)]
-const CONFINED_WAIT_CAP_SECS: f64 = 110.0;
 #[cfg(unix)]
 const CONFINED_WAIT_FRAME_SECS: f64 = 10.0;
-
-#[cfg(unix)]
-fn format_wait_elapsed(elapsed: std::time::Duration) -> String {
-    let secs = elapsed.as_secs();
-    if secs < 60 {
-        format!("{secs}s")
-    } else {
-        format!("{}m{:02}s", secs / 60, secs % 60)
-    }
-}
-
-/// The line printed between frames, equal to the Node client's: `fgos: ` and the server's status string unchanged.
-/// A reply with no status falls back to the ticket's elapsed time counted from its own `startedAt` (`unknown` when
-/// the reply carries none), never from this call.
-#[cfg(unix)]
-fn running_status_line(id: &str, reply: &Value, wall_now_ms: i64) -> String {
-    match reply
-        .get("status")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-    {
-        Some(status) => format!("fgos: {status}"),
-        None => {
-            let elapsed = reply
-                .get("startedAt")
-                .and_then(Value::as_str)
-                .and_then(fgos_host_runtime::civil_time::parse_rfc3339_millis)
-                .map_or_else(
-                    || "unknown".to_owned(),
-                    |started| {
-                        format_wait_elapsed(std::time::Duration::from_millis(
-                            u64::try_from(wall_now_ms - started).unwrap_or(0),
-                        ))
-                    },
-                );
-            format!("fgos: ticket {id} running {elapsed}")
-        }
-    }
-}
 
 #[cfg(unix)]
 fn send_confined_with(
@@ -8283,11 +8312,9 @@ fn send_confined_with(
         &str,
     ) -> Result<Value, fgos_run_supervisor::head_client::ClientError>,
     mut now: impl FnMut() -> std::time::Instant,
-    mut wall_now_ms: impl FnMut() -> i64,
-    mut on_status: impl FnMut(&str),
     mut on_reply: impl FnMut(&Value),
 ) -> Result<(), fgos_run_supervisor::head_client::ClientError> {
-    let ticket_id = (call.verb == "request result")
+    let ticket_id = (call.verb == "ticket")
         .then(|| call.args.get("id").and_then(Value::as_str))
         .flatten();
     let wait_secs = call
@@ -8295,12 +8322,14 @@ fn send_confined_with(
         .get("wait")
         .and_then(Value::as_f64)
         .filter(|w| w.is_finite() && *w > 0.0);
-    let (Some(id), Some(wait_secs)) = (ticket_id, wait_secs) else {
+    let (Some(_), Some(wait_secs)) = (ticket_id, wait_secs) else {
         let reply = request(call.verb, &call.args, "c")?;
         on_reply(&reply);
         return Ok(());
     };
-    let total = std::time::Duration::from_secs_f64(wait_secs.min(CONFINED_WAIT_CAP_SECS));
+    let total = std::time::Duration::from_secs_f64(
+        wait_secs.min(fgos_run_supervisor::head_ticket::RESULT_WAIT_MAX_S),
+    );
     let start = now();
     let deadline = start + total;
     loop {
@@ -8317,7 +8346,6 @@ fn send_confined_with(
             on_reply(&reply);
             return Ok(());
         }
-        on_status(&running_status_line(id, &reply, wall_now_ms()));
     }
 }
 
@@ -8371,6 +8399,8 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
         call.args["name"].as_str().unwrap_or_default()
     );
     let json_out = std::env::args().any(|a| a == "--json");
+    let reads_ticket = call.verb == "ticket";
+    let mut ticket_exit = None;
     let mut failed: Option<(String, String)> = None;
     let sent = send_confined_with(
         call,
@@ -8383,9 +8413,21 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
             }
         },
         std::time::Instant::now,
-        now_ms,
-        |line| eprintln!("{line}"),
         |data| {
+            if reads_ticket {
+                let (text, exit) = fgos_run_supervisor::head_ticket::answer_of(data);
+                ticket_exit = Some(exit);
+                if json_out {
+                    println!("{data}");
+                } else {
+                    print!("{text}");
+                }
+                return;
+            }
+            // A verb that answered with a ticket: say how to wait for it, where the caller is reading.
+            if let (Some(id), Some("running")) = (data["ticket"].as_str(), data["state"].as_str()) {
+                eprintln!("fgos: wait with `fgos ticket wait {id}` (run it in the background, then end your turn)");
+            }
             // A file written but not published stays written and uncommitted: the caller learns it by its code.
             if rotates && data["started"] == json!(false) {
                 let code = data["reason"].as_str().unwrap_or("rotation-not-started");
@@ -8413,7 +8455,7 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
         },
     );
     let (code, detail) = match (sent, failed) {
-        (Ok(()), None) => return fgos_host_runtime::exit_codes::ok(),
+        (Ok(()), None) => return ticket_exit.unwrap_or_else(fgos_host_runtime::exit_codes::ok),
         (Ok(()), Some(failed)) => failed,
         (Err(error), _) => (error.code.clone(), error.explanation()),
     };
@@ -8539,7 +8581,7 @@ fn refuse_done_while_release_runs(
         Some(ticket) => Err(refused(
             "release-run-running",
             format!(
-                "release run ticket {ticket} is still running; ending the wake now would end it runner-gone, so wait for `request result {ticket}` to settle first"
+                "release run ticket {ticket} is still running; ending the wake now would end it runner-gone, so wait for `ticket wait {ticket}` to settle first"
             ),
         )),
         None => Ok(()),
@@ -10000,44 +10042,32 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_confined_request_result_waits_in_short_frames_and_prints_a_status_line_per_frame() {
+    fn a_confined_ticket_wait_asks_in_short_frames_until_the_ticket_settles_or_time_is_up() {
         use std::time::{Duration, Instant};
 
         // Case 1: running without status, then running with status, then done on the 3rd frame.
         let t0 = Instant::now();
         let clock = std::cell::Cell::new(t0);
-        // The wall clock the client reads, derived from the injected one so the fallback elapsed time is exact.
-        let base_ms: i64 = 1_800_000_000_000;
-        let wall = || base_ms + clock.get().saturating_duration_since(t0).as_millis() as i64;
-        // The ticket started 5 s before the client's call: its elapsed time counts from here, not from the call.
-        let started_at =
-            fgos_host_runtime::civil_time::format_unix_millis_rfc3339(base_ms - 5_000, 0)
-                .expect("startedAt formats");
         let mut sent = Vec::new();
-        let mut stderr_lines = Vec::new();
         let mut replies = Vec::new();
         let mut frame = 0usize;
         let out = send_confined_with(
             crate::routing::ConfinedCall {
-                verb: "request result",
+                verb: "ticket",
                 args: json!({"id": "t1", "wait": 25.0}),
             },
             |verb, args, _prefix| {
-                assert_eq!(verb, "request result");
+                assert_eq!(verb, "ticket");
                 sent.push(args.clone());
                 frame += 1;
                 match frame {
                     1 => {
                         clock.set(clock.get() + Duration::from_secs(10));
-                        Ok(json!({"id": "t1", "state": "running", "startedAt": started_at}))
+                        Ok(json!({"id": "t1", "state": "running"}))
                     }
                     2 => {
                         clock.set(clock.get() + Duration::from_secs(10));
-                        Ok(json!({
-                            "id": "t1",
-                            "state": "running",
-                            "status": "ticket t1 running 20s: land gate \"cargo test\" (attempt 1)"
-                        }))
+                        Ok(json!({"id": "t1", "state": "running"}))
                     }
                     _ => {
                         clock.set(clock.get() + Duration::from_secs(2));
@@ -10046,8 +10076,6 @@ mod tests {
                 }
             },
             || clock.get(),
-            wall,
-            |line| stderr_lines.push(line.to_owned()),
             |reply| replies.push(reply.clone()),
         );
         assert!(out.is_ok());
@@ -10058,33 +10086,16 @@ mod tests {
         assert!(sent
             .iter()
             .all(|a| a["wait"].as_f64().is_some_and(|w| w <= 10.0)));
-        assert_eq!(
-            stderr_lines,
-            vec![
-                "fgos: ticket t1 running 15s".to_owned(),
-                "fgos: ticket t1 running 20s: land gate \"cargo test\" (attempt 1)".to_owned(),
-            ]
-        );
-        // A status the server sends is printed after `fgos: ` unchanged, as the Node client does.
-        assert_eq!(
-            running_status_line("t1", &json!({"status": "fgos: odd"}), base_ms),
-            "fgos: fgos: odd"
-        );
-        assert_eq!(
-            running_status_line("t1", &json!({"state": "running"}), base_ms),
-            "fgos: ticket t1 running unknown"
-        );
         assert_eq!(replies, vec![json!({"id": "t1", "state": "done"})]);
 
-        // Case 2: wait > 110 is capped at 110 s and stops once total is reached.
+        // Case 2: a wait stops once its time is up.
         let clock = std::cell::Cell::new(Instant::now());
         let mut sent = Vec::new();
-        let mut stderr_lines = Vec::new();
         let mut replies = Vec::new();
         let out = send_confined_with(
             crate::routing::ConfinedCall {
-                verb: "request result",
-                args: json!({"id": "t2", "wait": 200.0}),
+                verb: "ticket",
+                args: json!({"id": "t2", "wait": 110.0}),
             },
             |_verb, args, _prefix| {
                 let w = args["wait"].as_f64().unwrap();
@@ -10094,24 +10105,20 @@ mod tests {
                 Ok(json!({"id": "t2", "state": "running"}))
             },
             || clock.get(),
-            || 0,
-            |line| stderr_lines.push(line.to_owned()),
             |reply| replies.push(reply.clone()),
         );
         assert!(out.is_ok());
         assert_eq!(sent.len(), 11);
-        assert_eq!(stderr_lines.len(), 10);
         assert_eq!(replies, vec![json!({"id": "t2", "state": "running"})]);
 
         // Case 3: --wait 0 and the list form each send exactly one frame.
         for args in [json!({"id": "t3", "wait": 0.0}), json!({"wait": 30.0})] {
             let clock = std::cell::Cell::new(Instant::now());
             let mut sent = Vec::new();
-            let mut stderr_lines = Vec::new();
             let mut replies = Vec::new();
             let out = send_confined_with(
                 crate::routing::ConfinedCall {
-                    verb: "request result",
+                    verb: "ticket",
                     args: args.clone(),
                 },
                 |_verb, a, _prefix| {
@@ -10119,13 +10126,10 @@ mod tests {
                     Ok(json!({"state": "running"}))
                 },
                 || clock.get(),
-                || 0,
-                |line| stderr_lines.push(line.to_owned()),
                 |reply| replies.push(reply.clone()),
             );
             assert!(out.is_ok());
             assert_eq!(sent, vec![args]);
-            assert!(stderr_lines.is_empty());
             assert_eq!(replies, vec![json!({"state": "running"})]);
         }
     }
@@ -10746,6 +10750,62 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_keeper_wake_is_skipped_while_the_lead_waits_on_its_running_ticket() {
+        use keeper::Players;
+        let root = scratch_root("wake-work-running");
+        assert!(std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success());
+        // The wake reads the store, which needs a machine identity a fresh CI runner does not have.
+        assert!(std::process::Command::new("git")
+            .args(["config", "fgos.machineid", "owner-abcdef"])
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success());
+        let host = root.join("host.sh");
+        fgos_process::test_support::install_script(&host, b"#!/bin/sh\necho \"$*\" >> calls\n");
+        let tickets = root.join(".fgos/runtime/head-tickets/lead-busy");
+        std::fs::create_dir_all(&tickets).unwrap();
+        std::fs::write(tickets.join("a.json"), r#"{"state":"running"}"#).unwrap();
+        let started = RefCell::new(BTreeSet::new());
+        let players = KeeperPlayers {
+            root: root.clone(),
+            started: &started,
+            host,
+            lead_claims: Cell::new(0),
+            planner_claims: Cell::new(0),
+            discovery_claims: Cell::new(0),
+            seamed: &RefCell::new(BTreeSet::new()),
+            starts: BTreeMap::new(),
+            rounds: BTreeMap::new(),
+            cases: OnceCell::new(),
+            budget_plans: OnceCell::new(),
+            budget_waiting: OnceCell::new(),
+        };
+        players
+            .wake(
+                &keeper::Decision {
+                    item: "case-busy".into(),
+                    step: "lead".into(),
+                    action: keeper::Action::Wake,
+                    reason: "actor-live".into(),
+                },
+                &keeper::Need {
+                    kind: keeper::NeedKind::Role,
+                    reference: "head:lead-busy".into(),
+                    max_rounds: None,
+                },
+            )
+            .unwrap();
+        assert!(!root.join("calls").exists(), "no mail to a waiting lead");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn keeper_source_facts_reach_the_host_doors_without_restarting_a_pending_head() {
         use keeper::{Players, Snapshot};
         use sources::Heads;
@@ -10999,6 +11059,20 @@ mod tests {
         assert_eq!(
             head_activity(&root, "supervisor-x", idle_pane),
             wake::Activity::Busy
+        );
+    }
+
+    #[test]
+    fn the_log_a_settled_ticket_leaves_does_not_hide_that_its_head_is_idle() {
+        let root = scratch_root("ticket-log");
+        with_placement(&root, "supervisor-x");
+        let tickets = root.join(".fgos/runtime/head-tickets/supervisor-x");
+        std::fs::create_dir_all(&tickets).unwrap();
+        std::fs::write(tickets.join("a.json"), r#"{"state":"done"}"#).unwrap();
+        std::fs::write(tickets.join("a.log"), "running 3 tests\n").unwrap();
+        assert_eq!(
+            head_activity(&root, "supervisor-x", idle_pane),
+            wake::Activity::Idle
         );
     }
 
@@ -11491,6 +11565,9 @@ mod tests {
         };
         log.append(ASKED, serde_json::to_value(asked("q-open")).unwrap())
             .unwrap();
+        // The mail that wakes an idle lead skips one that stopped on its own unanswered question.
+        assert!(has_open_question(&root, "head:lead-p"));
+        assert!(!has_open_question(&root, "head:lead-other"));
         log.append(ASKED, serde_json::to_value(asked("q-defaulted")).unwrap())
             .unwrap();
         log.append(

@@ -18,9 +18,7 @@ pub const HEAD_ROLE_ENV: &str = "FGOS_HEAD_ROLE";
 /// The variable a ticket runner (`fgos internal head-ticket`, `head_ticket.rs`) gives the host verb it runs:
 /// `<head folder>/<ticket id>`, so a refused land is recorded against its own ticket and the head that asked.
 pub const HEAD_TICKET_ENV: &str = "FGOS_HEAD_TICKET";
-/// The variable a ticket runner gives the host verb for its sidecar progress file (`<ticket dir>/<id>.progress`),
-/// replaced atomically by the running verb through `ticket_progress::record`.
-pub const HEAD_TICKET_PROGRESS_ENV: &str = "FGOS_HEAD_TICKET_PROGRESS";
+pub use crate::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 
 /// What the retired route name `internal head-request` answers: a head whose supervisor still speaks the old
 /// route name is running an older release than this host, so it is refused `head-restart-required` (never served:

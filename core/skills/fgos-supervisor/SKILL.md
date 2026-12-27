@@ -63,7 +63,7 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
    holds `done`: the door is fail-open.
 5. `fgos supervisor done` last, and always: every wake ends with it, and a turn never ends without it. A release is not this wake's to run or wait for (the keeper runs requested ones). Handle every
    event first: mark handled what needs no further action. Except for the `session-idle` check of running plans, a still-running
-   ticket or lead is not a reason to stay or to leave the event open: the next wake reads `fgos request result` and the plan state. An idle open session is never
+   ticket or lead is not a reason to stay or to leave the event open: the next wake reads `fgos ticket list` and the plan state. An idle open session is never
    woken again (nothing types into a live pane), so events queued behind it would be stranded. If `done` refuses,
    handle the events it names and call it again. On an empty queue it ends this session.
 

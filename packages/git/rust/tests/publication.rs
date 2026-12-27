@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 #[path = "support/families.rs"]
 mod families;
+include!("support/in_parallel.rs");
 use fgos_git::wal::{self, FileSystem, Phase};
 use fgos_git::*;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};
@@ -655,8 +656,15 @@ impl FileSystem for CountFault {
 }
 #[test]
 fn every_acknowledged_filesystem_boundary_preserves_attempt_evidence() {
-    for format in ["sha1", "sha256"] {
-        for backend in ["files", "reftable"] {
+    let stores = [
+        ("sha1", "files"),
+        ("sha1", "reftable"),
+        ("sha256", "files"),
+        ("sha256", "reftable"),
+    ];
+    in_parallel(stores.len(), |at| {
+        let (format, backend) = stores[at];
+        {
             let mut boundaries = 1;
             let mut fail = 0;
             while fail <= boundaries {
@@ -732,7 +740,7 @@ fn every_acknowledged_filesystem_boundary_preserves_attempt_evidence() {
                 fail += 1;
             }
         }
-    }
+    });
 }
 
 #[test]

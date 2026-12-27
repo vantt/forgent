@@ -29,7 +29,9 @@ A stranger agent with no chat history should be able to answer, for any change:
    tests green, proven by the one command before a land: the pre-land verify of
    the domain doctrine (for code `fgos coding verify --base <target>`), with no
    new red against the branch point (D-ADR0086, D-ADR0104). `npm test` (state + cli + runner + e2e
-   suite) and `cargo test --workspace` green certify trunk at release. One owning proof per behaviour: rule
+   suite) and `cargo test --workspace` green certify trunk at release, and in the project's daily full run (the
+   `nightly-full-suite` scheduler job) between releases, whose red is raised to the supervisor; land runs only the
+   tests a change can affect. One owning proof per behaviour: rule
    design-principles, principle 8. Before adding a
    test, find the behaviour's owning proof and extend it; deleting or replacing a
    mechanism retires its tests in the same change. Green must come from real

@@ -114,7 +114,7 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("workflow", wiring::workflow::SUBCOMMANDS),
     ("search-space", wiring::search_space::SUBCOMMANDS),
     ("backlog", wiring::portfolio::BACKLOG_SUBCOMMANDS),
-    ("request", wiring::head_relay::REQUEST_SUBCOMMANDS),
+    ("ticket", wiring::head_relay::TICKET_SUBCOMMANDS),
 ];
 
 /// The `doc` sub-commands the host serves: `locate` reads the corpus (`doc_locate`), the rest write the knowledge
@@ -651,7 +651,7 @@ const BUILT_FRAMES: &[&str] = &[
     "worktree create",
     "workflow start",
     "workflow gate",
-    "request result",
+    "ticket",
     "session start",
     "session rotate",
     "session stop",
@@ -703,7 +703,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         "worktree create" => &["branch", "base"],
         "workflow start" => &["request", "frame", "inherit", "plan", "worktree"],
         "workflow gate" => &["worktree", "writes"],
-        "request result" => &["wait"],
+        "ticket" => &["timeout"],
         "session start" => &["name", "for-question"],
         "session rotate" => &["name", "reason"],
         "session stop" => &["name", "reason", "wake-at", "plan", "phase"],
@@ -751,7 +751,7 @@ fn worker_door(selector: &str, sub: Option<&str>) -> Option<WorkerDoor> {
         ("questions", None | Some("list")) => WorkerDoor::Window,
         ("land", _) => WorkerDoor::Frame("land"),
         ("worktree", Some("create")) => WorkerDoor::Frame("worktree create"),
-        ("request", Some("result")) => WorkerDoor::Frame("request result"),
+        ("ticket", _) => WorkerDoor::Frame("ticket"),
         ("session", Some("stop")) => WorkerDoor::Frame("session stop"),
         ("supervisor", Some("done")) => WorkerDoor::Frame("supervisor done"),
         _ => return None,
@@ -827,6 +827,12 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
 ) -> Option<Result<ConfinedCall, String>> {
     use serde_json::{json, Map, Value};
     let selector = cli_args.first()?.to_string_lossy().into_owned();
+    // The old name of `ticket`: a head started before the rename still has it in its context.
+    if selector == "request" {
+        return Some(Err(
+            "bad-args: `request result` is now: fgos ticket wait <id> [--timeout <seconds>] | fgos ticket list".to_owned(),
+        ));
+    }
     let call = Call::new(cli_args);
     let verb: &'static str = if head_socket {
         if selector == CAN_I_SELECTOR {
@@ -1031,19 +1037,23 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     args.insert("writes".to_owned(), json!(writes));
                 }
             }
-            "request result" => {
-                match words.as_slice() {
-                    [] => {}
-                    [id] => {
+            "ticket" => {
+                match (call.sub_word(), words.as_slice()) {
+                    (Some("list"), []) => {}
+                    (Some("wait"), [id]) => {
                         args.insert("id".to_owned(), json!(id));
+                        let seconds = match call.value("timeout")? {
+                            None => fgos_run_supervisor::head_ticket::RESULT_WAIT_MAX_S,
+                            Some(text) => text.parse().map_err(|_| {
+                                format!("bad-args: --timeout needs a number of seconds, got {text}")
+                            })?,
+                        };
+                        args.insert("wait".to_owned(), json!(seconds));
                     }
-                    _ => return Err("bad-args: request result takes at most one id".to_owned()),
-                }
-                if let Some(wait) = call.value("wait")? {
-                    let seconds: f64 = wait
-                        .parse()
-                        .map_err(|_| format!("bad-args: --wait needs a number, got {wait}"))?;
-                    args.insert("wait".to_owned(), json!(seconds));
+                    _ => return Err(
+                        "bad-args: fgos ticket wait <id> [--timeout <seconds>] | fgos ticket list"
+                            .to_owned(),
+                    ),
                 }
             }
             "session start" => {
@@ -1919,6 +1929,7 @@ mod confined_tests {
             }
         }
         let extra: &[&str] = match prefix.join(" ").as_str() {
+            "ticket" => &["wait", "t1"],
             "run" => &["p"],
             "worktree create" => &["../w"],
             "workflow start" => &["coding/deliver"],
@@ -2063,6 +2074,12 @@ mod confined_tests {
         // The flags a host verb accepts, read from the data that registers it, never typed here: the native route
         // table, or the command manifest for a verb with no flag list of its own.
         fn host_flags(frame: &str) -> Vec<String> {
+            // The `ticket` frame carries the flags of its waiting sub-command.
+            let frame = if frame == "ticket" {
+                "ticket wait"
+            } else {
+                frame
+            };
             let words: Vec<&str> = frame.split(' ').collect();
             let routes = command_routes();
             if let Some(route) = routes.get(words[0]).filter(|r| r.selector != RAW_KIND_VERB) {
@@ -2358,14 +2375,14 @@ mod confined_tests {
             json!({"prompt": "do it", "sync": "main", "plan": "plans/p", "phase": "2", "timeout": "30m", "effort": "high"})
         );
         assert_eq!(
-            built(&["request", "result", "t1", "--wait", "30"]).args,
+            built(&["ticket", "wait", "t1", "--timeout", "30"]).args,
             json!({"id": "t1", "wait": 30.0})
         );
         assert_eq!(
-            built(&["request", "result", "--wait", "50", "t1", "--json"]).args,
+            built(&["ticket", "wait", "--timeout", "50", "t1", "--json"]).args,
             json!({"id": "t1", "wait": 50.0})
         );
-        assert_eq!(built(&["request", "result"]).args, json!({}));
+        assert_eq!(built(&["ticket", "list"]).args, json!({}));
         assert_eq!(
             built(&["worktree", "create", "../w", "--branch", "b"]).args,
             json!({"path": "../w", "branch": "b"})

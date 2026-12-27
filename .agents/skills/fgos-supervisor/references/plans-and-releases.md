@@ -21,19 +21,21 @@ A `running` plan with `leadUnnamed: true` names no lead: do not start a lead for
 owner, and leave it held. Restart only a `running` plan whose `leadLive` is `false` (its named `lead` role has no live
 holder in this project). Handle `leadLive: false`, or an event `head-gone` or `plan-no-progress`: read the phase statuses
 (`fgos backlog show plan:<dir>` and the plan directory), then restart the lead (`fgos session start lead --name <headName>`; the lead resumes from the phase
-record and `fgos request result`), park the phases with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>"
+record and `fgos ticket list`), park the phases with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>"
 --lifts "<q-id | plan dir | row id>"`, or ask the owner. Only the supervisor
-stops a lead (`fgos session stop lead --name <headName> --reason "<why>"`); a lead never does.
+stops a lead (`fgos session stop lead --name <headName> --reason "<why>"`); a lead never does. A stop that was ordered
+(by the owner or the secretary) is recorded first: park every phase not `done` with the order as its reason, or the next
+restart or release goes on with the work.
 
 Event `lead-ended` (the host read the lead's attempt as retired or ended): read the phase statuses (`fgos backlog show
 plan:<dir>`) and the lead's
-result (`fgos request result` of any ticket the plan names), record what you found in the plan, then mark the event
+result (`fgos ticket list` of any ticket the plan names), record what you found in the plan, then mark the event
 handled. Do not free the lane by hand: the wake close step does.
 
 On every wake, read `fgos supervisor plans --json` and the phase statuses of all running plans (`fgos backlog show
 plan:<dir>`), not only plans named by
 an event. An empty queue and `leadLive: true` prove neither progress nor a real wait. For a live lead with unfinished
-phases and no recorded progress, use `fgos session read head:lead-<headName>` and `fgos request result <ticket id>` for
+phases and no recorded progress, use `fgos session read head:lead-<headName>` and `fgos ticket list` for
 any pending ticket named in the plan. Leave a busy lead or a genuinely running ticket alone; park an external wait with
 its reason with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>" --lifts "<q-id | plan dir | row id>"`. If the lead is idle without a verified ongoing wait and no open event names it, run
 `fgos supervisor raise --kind coordination-help --ref head:lead-<headName> --reason "idle lead with unfinished phases; no fresh watcher event"`
@@ -105,4 +107,4 @@ The event `release-failed` names a ticket (`.fgos/runtime/head-tickets/keeper/<i
 code. Read them, then raise `fgos supervisor raise --kind coordination-help` with the ticket id, the code and the
 failing test names, and mark the event handled. The open requests wait for a newer trunk commit by themselves: never
 run the same commit again. `recipe-irreversible` is the one case you run by hand: `fgos release run` asks the owner
-with the exact apply command; read it with `fgos request result <id> --wait 30`.
+with the exact apply command; read it with `fgos ticket wait <id>`.

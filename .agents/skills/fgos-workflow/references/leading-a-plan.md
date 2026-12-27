@@ -32,7 +32,7 @@ A wake is one turn: end it only at the workflow's closing, with a park raised as
 3. Read `fgos backlog show <row>` of each source row the supervisor did not already decide: keep a proposed edge with
    `fgos backlog link <row> --accept --<relation> <id> --evidence "<why>"` or drop it with `--remove`; a `stale`
    proposal is re-read first. Never write a blocking edge without `--proposed`.
-4. **Resume tickets:** `fgos request result` with no id lists this role's tickets. A restarted lead reads them first and
+4. **Resume tickets:** `fgos ticket list` shows this role's running tickets and the newest settled ones. A restarted lead reads them first and
    resumes runs already started instead of starting them again.
 5. Read `plan.md` (outcome, footprint, phase table) and the phase files of the next wave. Phases not `done` and whose
    dependencies are done form the wave.
@@ -77,10 +77,11 @@ each workspace has its own case:
    `fgos workflow status <caseId>`. Every later writing run of the phase names a case too, with an activity
    `fgos workflow status` lists as eligible. Cases are machine-local and do not travel with a claim advanced to another
    machine (`fgos backlog claim --advance`): a successor lead there proposes its own cases.
-4. Read the outcome with `fgos request result <id> --wait <seconds>` (at most 110; one status line every 10 s). A failed
-   ticket's `code` and `message` (with `argv` and `stderrTail`) say why; read it, never retry blind. After starting a
-   `run` or `land` ticket you may end your turn: the runner mails you when it settles, and you then read the ticket. A
-   watcher wake that finds the ticket still `running` means read it again.
+4. After a `run` or `land` ticket, wait with `fgos ticket wait <id>`: it returns when the ticket settles, prints one
+   line and exits 0 (ended well), 1 (failed or a check is red) or 2 (still running at `--timeout`). Run it in the
+   background and end your turn, with no shell loop around it; the runner also mails you when the ticket settles. A
+   failed ticket's `code` and `message` (with `--json`, also `argv` and `stderrTail`) say why; read them, never retry
+   blind.
 
 ## Recording progress
 
@@ -98,6 +99,10 @@ You hold no checkpoint grant: the supervisor's next `fgos backlog checkpoint` re
 it cites, writes pending widens into `plan.md` and lands them, and a closed row cannot be reopened.
 
 ## Parking
+
+**Told to stop** (by the owner in your pane, the secretary or the supervisor): before you end the turn, park every phase
+not `done`, naming who ordered it, and say what lets the work resume (`--lifts`). An order that lives only in the
+talk is lost at the next rotation or restart, and the successor goes on working.
 
 When parking a phase on another party (an owner answer, another plan or an outside run), run
 `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "parked <phase> on <party>: <what>"`
@@ -132,12 +137,12 @@ in .fgos/instructions/effective/rules.json).
 | `frame-over-approved` | open the case inside the named ceiling (split the slices if they fit that way). A phase that truly needs more: ask once, `fgos questions ask` at stage `approve-end-state`, ref `plan:<dir>`, five-part form, first option `Approve`, `scope.allows` carrying the whole new `Run frame:` line, and go on with the other phases. Only the owner's own `Approve` raises the ceiling; never answer or record the answer yourself |
 | `resource-recovery-required`, `merge-in-progress` | an earlier run left a sync unfinished in that workspace: `fgos run --resume <that unitRunId> --abort-sync --worktree <path>` takes it off (no worker starts), then run again |
 | `lead-run-outside-case` | the run writes and names no case: open the phase's case and run it again with `--case <caseId> --activity <a>` |
-| `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos request result <id> --wait 110`, then retry the run; otherwise ask the owner in the five-part form (`../../_shared/owner-communication.md#decision-question`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
+| `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos ticket wait <id>`, then retry the run; otherwise ask the owner in the five-part form (`../../_shared/owner-communication.md#decision-question`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
 | `widen-breaks-plan` | the widen would give a phase a blocking resource finding, usually one path in two phases of the same wave: widen the phase that owns the path, or order the two phases, then widen again; never retry the same widen |
 | `pending-widen-not-found` | a `--withdraw` named a path that is not pending in that phase; read the pending paths with `fgos supervisor footprint <dir> --json` and name only those |
 | `footprint-change-refused` | remove the hand edit of the footprint and use `fgos supervisor widen`; a change beyond approved acceptance criteria goes to the owner in the five-part form |
 | `lane-change-refused` | a land never adds, drops or changes a plan's `lane`: restore the line |
-| `lock-busy` | the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 110` (a busy `session write`, and a land waiting for the merge slot at its start, wait up to the 15-minute ceiling `BUSY_CEILING_MS`); never an owner question |
+| `lock-busy` | the request is waiting on its ticket, not broken: read it with `fgos ticket wait <id>` (a busy `session write`, and a land waiting for the merge slot at its start, wait up to the 15-minute ceiling `BUSY_CEILING_MS`); never an owner question |
 | `lock-unavailable` | the lock cannot be taken at all, not contention: raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "lock-unavailable <lock>: <reason and cause>"`; never an owner question |
 
 `--override` and `--account` are the owner's argv: your request socket refuses them (`bad-args`, detail

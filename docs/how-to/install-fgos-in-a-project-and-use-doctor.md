@@ -276,6 +276,7 @@ manual step.
 | `bwrap-available` | `bwrap` resolves and passes a smoke test (`bwrap --ro-bind / / -- true`) | `bwrap is unavailable or failed smoke test: ...` | you | Install bubblewrap; on a restricted kernel allow user namespaces |
 | `curl-available` | `curl` runs (`fgctl init` downloads releases through it) | `warning: curl is not usable on PATH ...` (never a failure: local `--from` paths do not need it) | you | Install curl, or pass a local `--from` path |
 | `compile-cache-tool` | When the opt-in local compile cache is on (`verify.compileCache: sccache` in `~/.fgos/config.yaml`), `sccache` resolves on PATH and prints its version | `warning: verify.compileCache is sccache but sccache is not on PATH ...` (never a failure: `fgos coding test run` builds without the cache and says why) | you | Install sccache 0.21.0 or later, or set `verify.compileCache: off` |
+| `test-runner-tool` | A declared cargo plugin test runner (`verify.tests.rust.run`) is installed; it only warns. | `warning: verify.tests.rust.run needs cargo-nextest, which is not installed ...` (never a failure: `fgos coding test run` uses `cargo test`) |
 
 ### 4.4. Confinement
 
@@ -338,7 +339,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-126 rows, in the order the doctor runs them.
+127 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -368,6 +369,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `curl-available` | curl resolves on PATH (fgctl init downloads releases through it); a missing curl only blocks the download paths | none registered |
 | `bwrap-available` | bwrap binary resolves on PATH and minimal smoke test (bwrap --ro-bind / / -- true) exits 0 | none registered |
 | `compile-cache-tool` | when the opt-in local compile cache is on (verify.compileCache: sccache, a global-only key), sccache resolves on PATH and answers --version; report only, it warns and never fails, since fgos coding test run builds without the cache and says why | none registered |
+| `test-runner-tool` | when a project declares a cargo plugin as its Rust test runner (verify.tests.rust.run), that plugin is installed; report only, it warns and never fails, since fgos coding test run uses cargo test without it | none registered |
 | `provider-capacity-state` | provider-capacity account leases/quarantine state is reportable; doctor never auto-clears quarantine | none registered |
 | `lock-kernel-semantics` | the holder-lock driver gives kernel lock exclusion on <fgosDir>/locks and <lockRoot>, proven by a two-process probe on each mount | none registered |
 | `lock-borrow-vectors` | a lock description borrowed by a git child never leaks to a background process (fgos internal lock-borrow-vectors) | none registered |

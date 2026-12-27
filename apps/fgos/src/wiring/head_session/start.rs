@@ -327,7 +327,8 @@ pub fn merge_claude_settings(args: &[Value]) -> Vec<Value> {
     let set = |mut settings: Map<String, Value>| {
         settings.insert(
             "statusLine".into(),
-            json!({ "type": "command", "command": STATUS_LINE_COMMAND }),
+            // Redrawn on a timer too: a head waiting on a ticket has no turn to redraw it.
+            json!({ "type": "command", "command": STATUS_LINE_COMMAND, "refreshInterval": 15 }),
         );
         settings.insert("promptSuggestionEnabled".into(), json!(false));
         Value::Object(settings).to_string()
@@ -1392,7 +1393,7 @@ mod tests {
         let settings: Value = serde_json::from_str(merged[1].as_str().unwrap()).unwrap();
         assert_eq!(
             settings,
-            json!({ "a": 1, "statusLine": { "type": "command", "command": STATUS_LINE_COMMAND }, "promptSuggestionEnabled": false })
+            json!({ "a": 1, "statusLine": { "type": "command", "command": STATUS_LINE_COMMAND, "refreshInterval": 15 }, "promptSuggestionEnabled": false })
         );
         let appended = merge_claude_settings(&[json!("--x")]);
         assert_eq!(appended.len(), 3);
