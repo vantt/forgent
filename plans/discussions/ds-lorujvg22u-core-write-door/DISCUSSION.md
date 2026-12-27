@@ -15,7 +15,8 @@ discussion: open
 
 Miền: coding. Vòng 9 (27/12). Đã chốt: WD-D1 (cửa cho mọi agent sửa tài liệu), WD-D3 (cửa kiểm ở hai đầu, agent tự viết; thay
 WD-D2 vì owner nói rõ việc kiểm không giới hạn ở vị trí). Owner để shaper tư vấn các phép kiểm: bộ đề xuất nằm ở O8 và §6. Tạm chốt:
-O4 (bắt buộc khi thêm file hoặc mục mới), O6 (tên `doc-writer-door`). Còn mở: O5 (thước đo có ích). Kế hoạch vẫn `draft`;
+O4 (bắt buộc khi thêm file hoặc mục mới), O6 (tên `doc-writer-door`). Còn mở: O9 (phép kiểm là dữ liệu mở rộng được, owner gợi ý vòng
+10), O5 (thước đo có ích). Kế hoạch vẫn `draft`;
 `q-c5xmzcyh3a` chưa nên trả lời vì phạm vi sẽ đổi.
 
 ## 2. Mục tiêu & đề bài
@@ -48,12 +49,14 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 | F13 | Head có kênh nhờ máy chủ chạy lệnh; worker của một lượt chạy thì không. Cách sửa chỉ qua kênh đó sẽ bỏ sót worker | rõ theo chú thích mã, chưa chạy thử với worker | `apps/fgos/src/routing.rs`, `head-request.v1.json` |
 | F14 | Từ 01/12 có 622 commit chạm tài liệu trong corpus: 9 thêm file mới, 72 thêm mục mới (số tiêu đề thêm nhiều hơn số bỏ), 541 chỉ sửa chữ. Mức bắt buộc đề xuất ở O4 đụng tới 81 commit, khoảng 13%. Đếm theo tiêu đề nên là ước tính; cổng commit cho tài liệu đã có sẵn | gần đúng | `git log -p --since=2026-12-01`; `.githooks/pre-commit`, đoạn documentation gate |
 | F15 | Cổng tài liệu lúc commit đã có và từ chối thật: liên kết sống, phần đầu file, đường dẫn chết, lệnh `fgos` có thật, một mã quy tắc chỉ một nơi định nghĩa. Nó chỉ chạy trong repo fgOS (thoát sớm khi không có `apps/fgos/Cargo.toml`) và là script Node; chạy tay trong worktree bị giới hạn thì hỏng vì không ghi được git-addon | rõ | `.githooks/pre-commit`, `documentationRefusal`; doc-checks spec mục 6, 12; chạy thật 27/12 |
+| F16 | `verify` tách kiểm gì (`verify.checks`: tên và lệnh) khỏi khi nào (`verify.moments`: nhóm tên theo thời điểm); mặc định là dữ liệu của gói coding, dự án ghi đè theo tên hoặc thêm; đọc từ main checkout nên nhánh không tự hạ mức kiểm. Nó thuộc domain coding, chỉ trả qua hoặc không qua theo lệnh | rõ | `core/config-schema/verify.schema.yaml`; `domains/coding/checks.yaml`; D-ADR0103, component-authority spec luật 18 |
 | O1 | Ý thiết kế của owner cho cửa ghi | hỏi hẹp lại thành O2, O4; Q1 (`q-kfc7wye4u6`) đã rút | |
 | O2 | Cửa phục vụ ai trước | đã chốt: WD-D1 | F4, F8 |
 | O3 | Phiên trong worktree lấy chỉ mục ở đâu | đề xuất của shaper: đọc chỉ mục sẵn của main mà không ghi gì, phần quét chữ vẫn đọc worktree. Chưa kiểm: thư viện tìm (pkm) có mở được chỉ mục khi không có quyền ghi không, và model có nạp được trong sandbox không. Loại: mỗi worktree một chỉ mục (F11); chỉ nhờ máy chủ (F13) | F2, F10-F13 |
 | O4 | Cửa bắt buộc tới đâu | owner vòng 6 hỏi lại: thả cho bỏ qua thì phục vụ mục tiêu gì. Shaper rút đề xuất "chỉ đếm": nó không phục vụ mục tiêu nào của cửa. Đề xuất mới, chờ owner: thêm file hoặc thêm mục mới thì bắt buộc đã tìm, thiếu thì commit bị từ chối; sửa chữ trong mục đã có thì không bắt, chỉ đếm. Bật sau khi lệnh tìm chạy được trong worktree. Việc này kéo một phần của bước 4 lên sớm (D4 của kế hoạch). Chưa kiểm: cổng commit nối lượt tìm với commit bằng cách nào | F1, F14 |
 | O7 | Hình thái của cửa | đã chốt: WD-D3. Chưa kiểm: phiếu lưu ở đâu để worker bị giới hạn ghi được và cổng commit đọc được | vòng 7, 8 |
 | O8 | Kiểm những gì ở hai đầu | owner giao shaper tư vấn (vòng 9): dùng mọi phép kiểm đúng đắn. Bộ đề xuất ở §6, chưa chốt. Các phép kiểm đầu ra chạy trong bộ kiểm tài liệu sẵn có (doc-checks), không lập bộ thứ hai (doc-checks mục 7, quy tắc 1). Để cửa phục vụ được dự án khác, phần kiểm phải nằm trong lệnh của host, không chỉ trong hook của repo fgOS (F15). Chưa đo: thời gian tìm lại lúc commit, tỷ lệ báo nhầm | WD-D3; F15; document identity 8.1, 8.3 |
+| O9 | Phép kiểm có thêm và mở rộng được như verify không | owner gợi ý vòng 10, để ngỏ bàn. Shaper đồng ý, đề xuất ở §6 "Mở rộng phép kiểm". Hỏi owner: dự án có được tắt phép kiểm mặc định không; đề xuất: được, trừ hai phép làm nên cửa (V2 đã tìm và xét, R1 ghi đúng chỗ). Để planner kiểm: phần chạy danh sách lệnh của `domains/coding/rust/src/checks.rs` có tách xuống chỗ dùng chung được không, để không có hai bộ chạy; cửa không được phụ thuộc domain coding | F16; design-principles 1, 2 |
 | O5 | Thế nào là cửa có ích | đề xuất: đo hai tuần sau khi bản sửa lỗi tìm được phát hành; giữ cửa nếu ít nhất 1 trong 5 lượt dùng làm agent đổi chỗ ghi. Con số 1/5 là điểm khởi đầu, chưa có căn cứ đo | F3, F7 |
 | O6 | Tên component | owner muốn đổi `write-door` thành `doc-writer-door` (vòng 5). Shaper đề xuất phạm vi: một tên ở mọi chỗ đang dùng, gồm hàng component và các bảng sinh từ nó, thư mục spec, đoạn quy trình chung `write-door.md`, các skill và spec trỏ tới, quy tắc `documentation-door`, `area` của dòng backlog đang mở; tên cũ giữ làm alias trong hàng component; tài liệu lịch sử và kế hoạch cũ không sửa. Tên mới chưa ai dùng; không thấy mã Rust nào dùng tên cũ. `fgos coding authority declare --update` không đổi được `id`, planner phải chọn cách khác (xem tiền lệ `099a04d71c`) | `rg write-door`; `packages/component-authority/model/components.yaml`, hàng `write-door`; help của `declare` |
 
@@ -86,6 +89,8 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
   chỉ kiểm tra tính đúng của vị trí." Chốt WD-D2; hỏi O8.
 - 2026-12-27, vòng 9. Owner: "kiểm đúng vị trí là anh nói theo em thôi, chứ không phải giới hạn trong đó nha, có bao nhiêu phép kiểm
   đúng đắn thì nên dùng. ý anh chỉ đồng ý là kiểm 2 đầu. cac phép kiểm thì open cho em advise." WD-D3 thay WD-D2; viết bộ phép kiểm.
+- 2026-12-27, vòng 10. Owner: "các phép kiểm này có thể thêm và mở rộng dạng như verify/test được không. này anh chỉ đề xuất thôi, anh
+  sợ hardcode thì cứng. open for discuss." Shaper đọc verify (F16), đồng ý theo cùng dạng, nêu ba điểm khác và hỏi O9.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -136,6 +141,16 @@ Các phép kiểm (O8, đề xuất). "Có" là đã chạy hôm nay, "mới" l�
 Nguyên tắc: điều máy biết chắc thì từ chối; điều chỉ là giống nhau thì trả lại để agent giải thích, không từ chối vì điểm số; điều
 cần phán đoán (hai chỗ nói ngược nhau, ý có đúng không) thì không chặn commit, để người duyệt mở tài liệu mới (bước 4) và bước rà
 soát định kỳ (bước 6). R5 chạy cho mọi lần sửa; các phép còn lại chạy khi thêm file hoặc mục mới.
+
+Mở rộng phép kiểm (O9, đề xuất). Danh sách phép kiểm là dữ liệu, cùng dạng với verify, không nằm cứng trong mã:
+
+- Mỗi phép kiểm khai: tên, thời điểm (`write` hoặc `commit`), áp dụng khi nào (file mới, mục mới, mọi lần sửa), khi không qua thì sao
+  (từ chối, trả lại, chỉ ghi nhận).
+- Hai loại: có sẵn (cần hiểu phiếu và kết quả tìm, như V2, R1, R2) và lệnh của dự án (một danh sách từ, chạy không qua shell).
+- Lệnh của dự án nhận phiếu và danh sách chỗ thay đổi, trả về từng phát hiện kèm file, dòng, lý do. Chỉ qua hoặc không qua là không
+  đủ, vì "trả lại để giải thích" cần biết giải thích điều gì.
+- Bộ mặc định đi theo fgOS; dự án thêm phép mới hoặc ghi đè theo tên. Đọc từ main checkout, nên nhánh không tự hạ mức kiểm của mình.
+- Không làm: hệ plugin, ngôn ngữ luật riêng, phép kiểm gọi agent. Mỗi phép có giới hạn thời gian.
 
 Mức bắt buộc (O4, đề xuất): sau khi việc 1 xong, commit thêm file hoặc mục mới mà chưa tìm thì bị từ chối; sửa chữ trong mục đã có
 chỉ được đếm.
