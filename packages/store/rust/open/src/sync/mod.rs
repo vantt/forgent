@@ -7,6 +7,7 @@ mod clones;
 mod parts;
 mod send;
 mod state;
+mod upgrade;
 mod wire;
 
 pub use clones::CloneSeen;

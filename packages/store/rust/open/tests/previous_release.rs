@@ -5,13 +5,15 @@
 mod common;
 
 use common::{host::*, *};
-use fgos_store_open::{Layout, Record, DATABASE_FORM};
+use fgos_store_core::ports::ledger::Ledger;
+use fgos_store_open::{Arrived, Layout, OpenStore, Record, SyncRequest, DATABASE_FORM};
 use std::{
     collections::BTreeMap,
     fs,
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 #[test]
@@ -213,4 +215,97 @@ fn the_previous_release_is_refused_after_conversion_and_works_again_after_the_wa
         assert!(end.contains(line), "lost: {line}");
     }
     assert!(end.len() > back.len());
+}
+
+/// What the older release reads once a clone closed its id and wrote events again: one copy while it counts as an
+/// active machine, and two once the line is published, which is why the line waits.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs FGOS_PREVIOUS_RELEASE, the directory of the previous release"]
+fn the_previous_release_reads_a_rewritten_event_once_while_it_is_active_and_twice_if_published() {
+    use std::os::unix::fs::PermissionsExt;
+    let release = PathBuf::from(
+        std::env::var_os("FGOS_PREVIOUS_RELEASE").expect("FGOS_PREVIOUS_RELEASE names the release"),
+    );
+    let world = World::new();
+    let older_dir = world.clone("b", "machine-b");
+    git(&older_dir, &["commit", "-q", "--allow-empty", "-m", "base"]);
+    for private in ["state", "home"] {
+        let path = world.root.join(private);
+        fs::create_dir_all(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let old = Previous {
+        bin: release.join("bin/fgos"),
+        dir: older_dir,
+    };
+    old.ok(&["init"], "");
+    old.ok(&["doctor", "--fix"], "");
+    assert!(old.add_row("alpha apples ripen early").0);
+    old.ok(&["events", "sync"], "");
+
+    let dir = world.clone("a", "machine-a");
+    let kept = world.root.join("kept");
+    let publish = |store: &mut OpenStore| {
+        let request = SyncRequest {
+            remote: "origin",
+            no_push: false,
+            opportunistic: false,
+        };
+        store.sync(request).unwrap();
+    };
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    publish(&mut store);
+    drop(store);
+    let repository = dir.join(format!(".{}", "git"));
+    copy_over(&repository, &kept);
+    let mut store = write_to(&dir);
+    append(&mut store, "original-only-on-the-link");
+    let held_elsewhere = store
+        .ledger(LEDGER)
+        .unwrap()
+        .read(&Default::default())
+        .unwrap()
+        .events;
+    drop(store);
+    copy_over(&kept, &repository);
+    let mut store = write_to(&dir);
+    append(&mut store, "written-after-the-restore");
+    publish(&mut store);
+    store.receive(&held_elsewhere).unwrap();
+    publish(&mut store);
+
+    let copies = |name: &str| {
+        old.ok(&["events", "sync"], "");
+        old.export(name)
+            .iter()
+            .filter(|line| line.contains("written-after-the-restore"))
+            .count()
+    };
+    assert_eq!(copies("while-held-back"), 1);
+
+    // Had the older release been taken for one that reads closings, the line would have left.
+    let numbers = Arrived {
+        from: "machine-b".to_owned(),
+        clone: None,
+        body: serde_json::json!({"kind": "numbers", "ledgers": {}}),
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    store.deliver(&[numbers], now).unwrap();
+    publish(&mut store);
+    assert_eq!(copies("published"), 2);
+}
+
+fn copy_over(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    let copied = Command::new("cp")
+        .arg("-af")
+        .args([&from.join("."), &to.to_path_buf()])
+        .status()
+        .unwrap();
+    assert!(copied.success());
 }

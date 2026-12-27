@@ -2,8 +2,10 @@
 mod common;
 
 use common::*;
-use fgos_store_core::ledger::LedgerId;
-use fgos_store_open::{is_shared_machine_ref, short_lock, Layout, OpenStore, SyncRequest, Synced};
+use fgos_store_core::{ledger::LedgerId, ports::ledger::Ledger};
+use fgos_store_open::{
+    is_shared_machine_ref, short_lock, Arrived, Layout, OpenStore, SyncRequest, Synced,
+};
 use std::{
     fs,
     path::Path,
@@ -330,4 +332,73 @@ fn a_restored_clone_that_wrote_past_the_origin_publishes_under_a_new_id_and_lose
     let mut found = keys(&mut there);
     found.sort();
     assert_eq!(found, ["four", "one", "three", "two"]);
+}
+
+fn count(store: &mut OpenStore, key: &str) -> usize {
+    keys(store).iter().filter(|held| *held == key).count()
+}
+
+/// A release older than closings would read a rewritten event and the one it replaces as two events.
+#[cfg(unix)]
+#[test]
+fn a_rewritten_event_waits_off_git_while_some_active_machine_is_not_known_to_read_closings() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let older = world.root.join("older");
+    let mut other = write_to(&world.clone("b", "machine-b"));
+    // Active: its newest event is of today.
+    let mut of_b = input("of-b");
+    of_b.ts = fgos_identity::text::iso_utc_now();
+    other.ledger(LEDGER).unwrap().append(&[of_b]).unwrap();
+    sync(&mut other);
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    sync(&mut store);
+    drop(store);
+    copy_tree(&dir.join(git_dir()), &older);
+    let mut store = write_to(&dir);
+    append(&mut store, "original");
+    let held_elsewhere = store
+        .ledger(LEDGER)
+        .unwrap()
+        .read(&Default::default())
+        .unwrap()
+        .events;
+    drop(store);
+    copy_tree(&older, &dir.join(git_dir()));
+    let mut store = write_to(&dir);
+    append(&mut store, "restored");
+    sync(&mut store);
+    // The other version comes back over the link; this clone closes its id and writes its own version again.
+    store.receive(&held_elsewhere).unwrap();
+    append(&mut store, "after");
+    sync(&mut store);
+    let warnings = store.sync_record().unwrap().warnings.join("\n");
+    assert!(warnings.contains("wait to be published"), "{warnings}");
+    assert!(warnings.contains("machine-b"), "{warnings}");
+    let look = |name: &str| {
+        let mut there = write_to(&world.clone(name, name));
+        there.pull().unwrap();
+        (count(&mut there, "restored"), count(&mut there, "after"))
+    };
+    assert_eq!(look("machine-c"), (1, 0));
+
+    let numbers = Arrived {
+        from: "machine-b".to_owned(),
+        clone: other.clone_id().unwrap(),
+        body: serde_json::json!({"kind": "numbers", "ledgers": {}}),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    store.deliver(&[numbers], now).unwrap();
+    sync(&mut store);
+    // Published now; a release that reads closings counts each once.
+    assert_eq!(look("machine-d"), (1, 1));
+}
+
+/// The directory of a clone's repository.
+fn git_dir() -> String {
+    format!(".{}", "git")
 }

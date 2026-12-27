@@ -31,7 +31,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const CHILD: &str = "MBUS_E2E_CHILD";
 const PUBLISH: &str = "MBUS_E2E_PUBLISH";
 const ACCOUNT_HOME: &str = "MBUS_ACCOUNT_HOME";
-const PROJECT_ID: &str = "0123456789abcdef0123456789abcdef";
+pub const PROJECT_ID: &str = "0123456789abcdef0123456789abcdef";
 
 const SHIM: &str = r#"
 #define _GNU_SOURCE
@@ -279,6 +279,18 @@ impl Drop for World {
     }
 }
 
+/// A checkout [`Host::add_checkout`] makes.
+pub struct Checkout<'a> {
+    pub name: &'a str,
+    pub stem: &'a str,
+    pub origin: &'a Path,
+    pub project_id: &'a str,
+    /// The clone that pushes the first commit of its origin.
+    pub first: bool,
+    /// What tells its first event from another clone's.
+    pub event: &'a str,
+}
+
 /// One machine of a [`World`].
 pub struct Host {
     pub root: PathBuf,
@@ -290,7 +302,8 @@ pub struct Host {
 }
 
 impl Host {
-    fn new(root: &Path, name: &str, origin: &Path, first: bool) -> Self {
+    /// A machine with a clone of the project at `<root>/main`.
+    pub fn new(root: &Path, name: &str, origin: &Path, first: bool) -> Self {
         let state = state_of(root);
         fs::create_dir_all(&state).unwrap();
         fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
@@ -298,8 +311,52 @@ impl Host {
         let (_, machine) = fgos_identity::machine::mint(&state, name).unwrap();
         signing::mint_key(&state).unwrap();
 
-        let main = root.join("main");
-        git(root, &["init", "-q", "-b", "main", "main"]);
+        let digest = "a".repeat(64);
+        let release = state.join(format!("releases/sha256-{digest}"));
+        install_release(root, &release);
+        // The link stays on loopback: this `tailscale` names no other address.
+        let status = json!({
+            "BackendState": "Running",
+            "Self": { "UserID": 1, "TailscaleIPs": ["127.0.0.1"] },
+            "Peer": { "other": { "UserID": 1, "TailscaleIPs": ["127.0.0.1"] } },
+        });
+        script(
+            &root.join("bin/tailscale"),
+            &format!("#!/bin/sh\ncat <<'EOF'\n{status}\nEOF\n"),
+        );
+        let host = Self {
+            root: root.to_owned(),
+            machine,
+            release,
+            bus: None,
+            publish: None,
+            heads: Vec::new(),
+        };
+        host.add_checkout(Checkout {
+            name: "main",
+            stem: "demo",
+            origin,
+            project_id: PROJECT_ID,
+            first,
+            event: name,
+        });
+        host
+    }
+
+    /// Another checkout on this machine, listed for its bus: a clone of a second project, or a second clone.
+    pub fn add_checkout(&self, checkout: Checkout<'_>) -> PathBuf {
+        let Checkout {
+            name,
+            stem,
+            origin,
+            project_id,
+            first,
+            event,
+        } = checkout;
+        let root = &self.root;
+        let state = state_of(root);
+        let main = root.join(name);
+        git(root, &["init", "-q", "-b", "main", name]);
         git(
             &main,
             &["remote", "add", "origin", origin.to_str().unwrap()],
@@ -329,7 +386,7 @@ impl Host {
         fs::write(fgos.join("events"), "fence\n").unwrap();
         fs::write(
             fgos.join("project.json"),
-            format!(r#"{{"v":1,"projectId":"{PROJECT_ID}","handle":"demo","createdAt":"2026-10-24T00:00:00.000Z"}}"#),
+            format!(r#"{{"v":1,"projectId":"{project_id}","handle":"{stem}","createdAt":"2026-10-24T00:00:00.000Z"}}"#),
         )
         .unwrap();
         let (driver, repo, layout) = store(&state, &main);
@@ -353,11 +410,9 @@ impl Host {
             &main,
             "project",
             "fixture",
-            vec![("work.add", json!({ "id": format!("p-{name}") }))],
+            vec![("work.add", json!({ "id": format!("p-{event}") }))],
         );
         let digest = "a".repeat(64);
-        let release = state.join(format!("releases/sha256-{digest}"));
-        install_release(root, &release);
         fs::create_dir_all(fgos.join("installation")).unwrap();
         fs::write(
             fgos.join("installation/activation.json"),
@@ -366,29 +421,12 @@ impl Host {
         .unwrap();
         Account::of_home(&root.join("home"))
             .write_entry(&ProjectEntry {
-                stem: "demo".into(),
-                directory: main,
+                stem: stem.into(),
+                directory: main.clone(),
                 env: Default::default(),
             })
             .unwrap();
-        // The link stays on loopback: this `tailscale` names no other address.
-        let status = json!({
-            "BackendState": "Running",
-            "Self": { "UserID": 1, "TailscaleIPs": ["127.0.0.1"] },
-            "Peer": { "other": { "UserID": 1, "TailscaleIPs": ["127.0.0.1"] } },
-        });
-        script(
-            &root.join("bin/tailscale"),
-            &format!("#!/bin/sh\ncat <<'EOF'\n{status}\nEOF\n"),
-        );
-        Self {
-            root: root.to_owned(),
-            machine,
-            release,
-            bus: None,
-            publish: None,
-            heads: Vec::new(),
-        }
+        main
     }
 
     pub fn main(&self) -> PathBuf {
@@ -404,7 +442,7 @@ impl Host {
         fgos_store_open::publication_lock(&store(&self.state(), &self.main()).2.common_dir).path
     }
 
-    fn configure(&self, config: Value) {
+    pub fn configure(&self, config: Value) {
         fs::write(self.main().join(".fgos/config.json"), config.to_string()).unwrap();
     }
 
@@ -532,7 +570,7 @@ impl Host {
         }
     }
 
-    fn stop_everything(&mut self) {
+    pub fn stop_everything(&mut self) {
         self.kill();
         for mut head in self.heads.drain(..) {
             let _ = head.kill();

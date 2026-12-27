@@ -27,6 +27,7 @@ use fgos_store_git::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
+    collections::BTreeSet,
     fs, io,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
@@ -369,6 +370,21 @@ impl OpenStore {
         let own: Vec<String> = self.own_writers()?.into_iter().map(|(_, w)| w).collect();
         let mut due = self.store.due_for_durable(&place.held()?)?;
         due.retain(|batch| own.contains(&batch.writer));
+        let mut waiting = BTreeSet::new();
+        for wait in self.waiting_for_upgrade(&place, &clone.machine)? {
+            warn(
+                &mut state.warnings,
+                format!(
+                    "events written again under {} wait to be published until these machines run this release \
+                     (each shows it once linked): {}",
+                    wait.writer,
+                    wait.machines.into_iter().collect::<Vec<_>>().join(", ")
+                ),
+            );
+            waiting.insert(wait.writer);
+        }
+        due.retain(|batch| !waiting.contains(&batch.writer));
+        place.hold_back(waiting);
         if request.no_push {
             *unpublished = !due.is_empty();
             return Ok(());
