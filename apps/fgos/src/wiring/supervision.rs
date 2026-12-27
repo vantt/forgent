@@ -5092,7 +5092,16 @@ impl keeper::Players for KeeperPlayers<'_> {
     }
     fn wake(&self, decision: &keeper::Decision, need: &keeper::Need) -> Result<(), String> {
         // The keeper names the recipient; this only mails it.
-        let target = match keeper::delivery(need, self) {
+        // A head waiting on its own running ticket has nothing to read: the ticket wakes it when it settles.
+        let delivery = match keeper::delivery(need, self) {
+            keeper::Delivery::Send(target)
+                if lead_tickets(&self.root, &target) == Some(wake::Activity::Busy) =>
+            {
+                keeper::Delivery::Skip("work-running")
+            }
+            delivery => delivery,
+        };
+        let target = match delivery {
             keeper::Delivery::Send(target) => target,
             keeper::Delivery::Skip(reason) => {
                 eprintln!(
@@ -10495,6 +10504,55 @@ mod tests {
             "done"
         )
         .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_keeper_wake_is_skipped_while_the_lead_waits_on_its_running_ticket() {
+        use keeper::Players;
+        let root = scratch_root("wake-work-running");
+        assert!(std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success());
+        let host = root.join("host.sh");
+        fgos_process::test_support::install_script(&host, b"#!/bin/sh\necho \"$*\" >> calls\n");
+        let tickets = root.join(".fgos/runtime/head-tickets/lead-busy");
+        std::fs::create_dir_all(&tickets).unwrap();
+        std::fs::write(tickets.join("a.json"), r#"{"state":"running"}"#).unwrap();
+        let started = RefCell::new(BTreeSet::new());
+        let players = KeeperPlayers {
+            root: root.clone(),
+            started: &started,
+            host,
+            lead_claims: Cell::new(0),
+            planner_claims: Cell::new(0),
+            discovery_claims: Cell::new(0),
+            seamed: &RefCell::new(BTreeSet::new()),
+            starts: BTreeMap::new(),
+            rounds: BTreeMap::new(),
+            cases: OnceCell::new(),
+            budget_plans: OnceCell::new(),
+            budget_waiting: OnceCell::new(),
+        };
+        players
+            .wake(
+                &keeper::Decision {
+                    item: "case-busy".into(),
+                    step: "lead".into(),
+                    action: keeper::Action::Wake,
+                    reason: "actor-live".into(),
+                },
+                &keeper::Need {
+                    kind: keeper::NeedKind::Role,
+                    reference: "head:lead-busy".into(),
+                    max_rounds: None,
+                },
+            )
+            .unwrap();
+        assert!(!root.join("calls").exists(), "no mail to a waiting lead");
     }
 
     #[cfg(unix)]
