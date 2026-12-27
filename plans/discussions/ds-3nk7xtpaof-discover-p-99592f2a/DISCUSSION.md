@@ -12,7 +12,7 @@ case: wf-run-1798127338992-832aa8d4
 
 ## 1. Trạng thái hiện tại
 
-**Vòng 1 (2026-12-24).** Phiên shaper đã kiểm lại kết luận của lượt discovery và đồng ý: cổng chống lặp mà việc này đòi sửa đã bị xoá, và không có chỗ nào đang chạy kế thừa lỗi đó. Đề nghị đóng việc p-99592f2a là không làm. Đang mở: Q1, chờ chủ trả lời (mã câu hỏi ở mục 3).
+**Kết thúc (2026-12-27): tạm dừng, không còn gì mở.** Chủ chọn đóng việc p-99592f2a và không xây gì (D1, mục 4), vì cổng chống lặp mà việc này đòi sửa đã bị xoá và không chỗ nào đang chạy kế thừa lỗi đó. Quyết định này phủ cả thảo luận trùng ds-eydma2xjff. Không có thiết kế, không có kế hoạch. Muốn cho giới hạn hiện tại đếm lại khi có người can thiệp thì mở việc mới, vì đó là tính năng khác.
 
 ### Kết quả lượt discovery (trích nguyên văn)
 
@@ -47,25 +47,31 @@ Cổng chống lặp cũ (`src/runner/anti-loop.mjs`) chặn một việc đã �
 | Giới hạn mới có tự đếm lại khi người can thiệp không | Rõ: không thấy; đây là hành vi khác, việc này không đòi | Như trên |
 | RUL29 vẫn viết như luật hiện hành | Rõ: tài liệu lỗi thời, ngoài phạm vi thảo luận; đã có việc riêng p-2uy33tnyo7 | `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md:56`, `docs/platform/runner/spec.md:93`, `:158-159`. Cần: gỡ hoặc đánh dấu đã bỏ mọi luật chỉ mô tả bộ chạy Work đã xoá |
 | Thảo luận trùng ds-eydma2xjff (máy fg-server2, cùng việc) | Rõ: q-2quuz5b5iu phủ cả hai; đã báo giám sát (sự kiện 49bb7959a40a4257) | Nguyên nhân đã có việc p-cqzv55d2w6 |
-| Q1: đóng việc hay giữ một mục tiêu mới | Mở, q-2quuz5b5iu | Chỉ chủ quyết được |
+| Q1: đóng việc hay giữ một mục tiêu mới | Rõ: đóng, không xây gì (D1) | q-2quuz5b5iu, chủ trả lời 2026-12-27 |
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+| ID | Quyết định | Nguồn |
+|---|---|---|
+| D1 | Đóng p-99592f2a là không làm, không xây gì; dừng cả ds-3nk7xtpaof và ds-eydma2xjff. Lý do: cổng cần sửa đã bị xoá ở `c59e306753`, giới hạn đang chạy không đoán can thiệp theo vai người | Chủ, q-2quuz5b5iu, 2026-12-27 |
 
 ## 5. Q&A log
 
 - 2026-12-24, vòng 1: shaper kiểm lại bằng chứng, hỏi chủ Q1 (q-2quuz5b5iu).
+- 2026-12-26: kiểm lại trên main `d322518f1c` sau khi phần giám sát thay đổi; kết luận vòng 1 giữ nguyên (chỉ đọc mã, chưa chạy thử).
+- 2026-12-27: chủ trả lời Q1: "Đóng việc, không xây gì".
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có. Nếu Q1 là đóng việc thì không cần thiết kế.
+Không có: D1 đóng việc, không xây gì.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có.
+Không có.
 
 ## Hand-off
+
+**Tạm dừng, không giao cho planner.** D1 đóng việc p-99592f2a; không còn điểm mở. Phần dưới là nguyên văn việc và điểm mở ban đầu, giữ làm hồ sơ.
 
 **Outcome (the item as written)**
 
