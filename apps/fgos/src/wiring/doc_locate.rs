@@ -182,10 +182,14 @@ fn docs_root(root: &Path, purpose: &str) -> Result<PathBuf, CategorisedRefusal> 
     ))
 }
 
-/// The main checkout when `root` is a linked worktree of it; `None` in the main checkout itself or outside git.
-fn linked_main(root: &Path) -> Option<PathBuf> {
-    let main = fgos_git::main_checkout_root(root).ok().flatten()?;
-    (main != std::fs::canonicalize(root).ok()?).then_some(main)
+/// The linked worktree the call stands in and the main checkout it belongs to; `None` in the main checkout itself
+/// or outside git. The project root the doors resolved is main's whenever the caller passed `--dir <main>`, which a
+/// worktree without its own `.fgos/` must, so the worktree is read from the working directory.
+fn linked_checkout() -> Option<(PathBuf, PathBuf)> {
+    let cwd = std::fs::canonicalize(std::env::current_dir().ok()?).ok()?;
+    let main = fgos_git::main_checkout_root(&cwd).ok().flatten()?;
+    let top = cwd.ancestors().find(|dir| dir.join(".git").exists())?;
+    (top != main).then(|| (top.to_path_buf(), main))
 }
 
 /// Opens the locator of the project at `root` over `docs`, starting the index worker when none runs. From a linked
@@ -220,9 +224,11 @@ fn open_locator(
 /// The locate answer, or the caller's refusal. From a linked worktree the mention scan reads the worktree, the
 /// index is main's, and a candidate whose file is gone from the worktree is dropped.
 fn answer_locate(root: &Path, query: &Query) -> Result<Answer, CategorisedRefusal> {
-    let docs = docs_root(root, "locate in")?;
+    let linked = linked_checkout();
+    let here = linked.as_ref().map_or(root, |(worktree, _)| worktree);
+    let main = linked.as_ref().map(|(_, main)| main.clone());
+    let docs = docs_root(here, "locate in")?;
     profile::check_region(&docs, &query.area, &query.question).map_err(validation)?;
-    let main = linked_main(root);
     let mut answer = locate(
         || open_locator(root, &docs, main.as_deref()),
         &FsMentionScanner::new(&docs),
@@ -233,7 +239,7 @@ fn answer_locate(root: &Path, query: &Query) -> Result<Answer, CategorisedRefusa
         LocateError::Failed(message) => CategorisedRefusal::unexpected(message),
     })?;
     if let Some(main) = &main {
-        drop_missing(&mut answer, root);
+        drop_missing(&mut answer, here);
         if std::env::var_os(CONFINED_MARKER_ENV).is_none() {
             refresh_main_index(main, query);
         }
@@ -603,7 +609,8 @@ fn answer(
             let started = Instant::now();
             let result = answer_locate(&request.root, query);
             // Every call counts: a refused or failed one leaves a record too.
-            let store_root = linked_main(&request.root).unwrap_or_else(|| request.root.clone());
+            let store_root =
+                linked_checkout().map_or_else(|| request.root.clone(), |(_, main)| main);
             let outbox = std::env::var_os(OUTBOX_ENV).map(PathBuf::from);
             write_record(
                 &store_root,
