@@ -1,7 +1,7 @@
 //! Owning proofs of source projection and source-specific need facts, not the keeper's rules.
 use fgos_supervision::{
     keeper::{self, *},
-    portfolio,
+    portfolio::{self, Halt},
     sources::*,
     wake,
 };
@@ -738,4 +738,28 @@ fn a_lead_is_due_without_a_seat_only_when_nothing_but_room_keeps_it_from_startin
     // It has a live head.
     facts.live.set(ActorState::Live);
     assert!(due(&records, &facts).is_empty());
+}
+
+#[test]
+fn a_paused_plans_lead_waits_with_no_time_limit_whether_it_sleeps_or_not() {
+    let facts = Facts {
+        until: Some("2026-12-01T09:00:00Z".to_owned()),
+        ..Facts::default()
+    };
+    for halt in [Halt::Told, Halt::Paused] {
+        let mut held = plan("running");
+        held.halt = Some(halt);
+        for actor in [ActorState::Live, ActorState::NotLive] {
+            facts.live.set(actor);
+            let plans = [held.clone()];
+            let records = Plans {
+                plans: &plans,
+                heads: &facts,
+            }
+            .records()
+            .unwrap();
+            let wait = records[0].waiting_on.as_ref().expect("it waits");
+            assert_eq!(wait.until, None, "{halt:?} {actor:?}");
+        }
+    }
 }

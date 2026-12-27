@@ -6,7 +6,7 @@ use fgos_supervision::{
     allocator::{Decisions, Held, Reason},
     keeper::{self, Action, Caps, Decision, History, Input, Need, Players, Raise, Snapshot},
     portfolio::RefusedItem,
-    portfolio::{head_name, read_plan, supervisor_name, Plan},
+    portfolio::{head_name, read_plan, supervisor_name, Halt, Plan},
     pull_notice::decision_jumps,
     pull_order::{pull_order, PullFacts, PLAN},
     queue::{QueueError, RaisedEvent},
@@ -2564,4 +2564,29 @@ fn a_start_refused_its_claim_is_one_hold_and_no_start() {
     assert_eq!(history.len(), 1, "{history:?}");
     assert_eq!(history[0].action, Action::Hold);
     assert_eq!(history[0].reason, "held-other-machine:m2");
+}
+
+#[test]
+fn a_paused_or_queued_plan_holds_no_lead_slot_and_one_only_told_to_pause_still_does() {
+    let halted = |halt| {
+        let mut plan = running("alpha", Some("lead:A"));
+        plan.halt = halt;
+        let fast = {
+            let mut fast = plan.clone();
+            fast.lane = Some("fast".to_owned());
+            fast
+        };
+        let live = vec!["lead:A".to_owned()];
+        (
+            supervisor::lead_load(&[plan.clone()], &[], HANDLE, "p1", &live_here, M),
+            supervisor::lead_load(&[plan], &live, HANDLE, "p1", &live_here, M),
+            supervisor::fast_lead_load(&[fast], M),
+        )
+    };
+    assert_eq!(halted(None), (1, 1, 1));
+    assert_eq!(halted(Some(Halt::Told)), (1, 1, 1));
+    // Asleep it takes nothing; a session that is up again is room taken like any other.
+    assert_eq!(halted(Some(Halt::Paused)), (0, 1, 0));
+    // Behind another at a heavy step the plan gives no room, and its live lead is not counted back as a stray.
+    assert_eq!(halted(Some(Halt::Queued)), (0, 0, 0));
 }

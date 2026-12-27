@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use fgos_supervision::allocator::pause::{next, Head, Step};
 use fgos_supervision::allocator::snapshot::{
     HeavyQueue, Machine, PersonLoad, Phase, RoomKind, Snapshot, WithPerson,
 };
@@ -514,4 +515,44 @@ fn over_a_simulated_clock_every_waiting_item_runs_again_and_finishes() {
         pauses += world.pauses;
     }
     assert!(pauses > 50, "the runs do give up room: {pauses}");
+}
+
+#[test]
+fn a_discovery_finishes_and_is_never_told_to_pause() {
+    let mut s = case(&["needed", "waiter"], vec![leads("m-a", 0)]);
+    enter(&mut s, "waiter", "m-a", Status::Running);
+    wait(&mut s, "waiter", "needed");
+    s.phases[1].room = RoomKind::Worker;
+    assert!(directions(&run(&s)).is_empty());
+}
+
+#[test]
+fn a_head_is_asked_once_slept_only_when_idle_and_woken_when_told_to_go_on() {
+    use Action::{Pause, Resume};
+    use Head::{Busy, Gone, Idle};
+    use Status::{Paused, Running};
+    use Step::{AskToStop, GoOn, SayPaused, SayRunning, Sleep, Wake};
+    let table: &[(Status, Action, Head, bool, &[Step])] = &[
+        (Running, Pause, Idle, false, &[AskToStop]),
+        (Running, Pause, Busy, false, &[AskToStop]),
+        // A head that does not stop stays running.
+        (Running, Pause, Busy, true, &[]),
+        (Running, Pause, Idle, true, &[Sleep, SayPaused]),
+        // A machine that restarted between the direction and the sleep has no head to ask.
+        (Running, Pause, Gone, false, &[SayPaused]),
+        // The wait ended before the head slept: go on, or start again if it left.
+        (Running, Resume, Busy, true, &[GoOn]),
+        (Running, Resume, Gone, true, &[Wake]),
+        (Running, Resume, Idle, false, &[]),
+        (Paused, Resume, Gone, false, &[Wake, SayRunning]),
+        (Paused, Resume, Idle, false, &[SayRunning]),
+        (Paused, Pause, Gone, false, &[]),
+    ];
+    for (status, action, head, asked, steps) in table {
+        assert_eq!(
+            next(*status, *action, *head, *asked),
+            *steps,
+            "{status:?} {action:?} {head:?} {asked}"
+        );
+    }
 }

@@ -66,6 +66,7 @@ fn plan_answering(dir: &str, status: &str, item: &str) -> Plan {
         lead: None,
         host: None,
         lane: None,
+        halt: None,
         phases: vec![],
     }
 }

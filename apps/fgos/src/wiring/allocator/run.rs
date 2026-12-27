@@ -3,7 +3,7 @@
 //! then renew the seat's time. Nothing is started here: admission and the keeper start from this machine's list,
 //! which [`list`] reads.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use fgos_supervision::allocator::policy::Policies;
@@ -12,7 +12,7 @@ use fgos_supervision::allocator::ports::{
 };
 use fgos_supervision::allocator::snapshot::{Limits, Snapshot, VERSION};
 use fgos_supervision::allocator::{self, Decisions};
-use fgos_supervision::ledger::{Filters, Status};
+use fgos_supervision::ledger::Filters;
 use fgos_supervision::wake::{
     LIST_STALE, NOT_LISTED, NO_SEAT_HOLDER, ORIGIN_UNREACHABLE, STORE_BEHIND,
 };
@@ -203,6 +203,8 @@ fn decide_once(main: &Path) -> Result<&'static str, PortError> {
     };
     // Work running at the first start of the release, and a start cut off before its entry, get one here.
     entries::settle(&ledger, main, &machine, true, None)?;
+    // A wait is closed by the machine that holds its item, seat or no seat.
+    super::pause::close_met_waits(main, &machine)?;
 
     let now = u64::try_from(supervision::now_secs()).unwrap_or(0);
     let seat = OriginSeat::new(main, &state, &machine, &writer, now);
@@ -226,14 +228,8 @@ fn decide_once(main: &Path) -> Result<&'static str, PortError> {
         });
     }
 
-    let started = recorded.started();
-    let paused: BTreeSet<String> = started
-        .iter()
-        .filter(|e| e.status == Status::Paused)
-        .filter_map(|e| e.phase.artifact.strip_prefix("plan:").map(str::to_owned))
-        .collect();
-    let phases_of = started.into_iter().map(|e| e.phase).collect();
-    let adapters = Adapters::new(main, phases_of, paused)?;
+    let phases_of = recorded.started().into_iter().map(|e| e.phase).collect();
+    let adapters = Adapters::new(main, phases_of)?;
 
     let items = adapters.open_items()?;
     let claims: BTreeMap<String, _> = items

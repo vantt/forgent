@@ -250,6 +250,8 @@ impl<'a> Graph<'a> {
             .filter(|e| !coming.contains(e.machine.as_str()))
             .filter(|e| !self.at_heavy_step(&e.machine, &e.phase.item))
             .filter_map(|e| Some((e, row(s, e)?.room)))
+            // A discovery is one short run with no session to stop: it finishes.
+            .filter(|(_, room)| *room != RoomKind::Worker)
             .find(|(e, room)| fits(&e.machine, *room))
     }
 

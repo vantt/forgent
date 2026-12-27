@@ -29,7 +29,7 @@ use fgos_supervision::machine_level::{
     self, Level, LevelInput, LevelReason, StandardRun, Thresholds,
 };
 use fgos_supervision::pending::PendingStore;
-use fgos_supervision::portfolio::{self, PendingWiden, Plan};
+use fgos_supervision::portfolio::{self, Halt, PendingWiden, Plan};
 use fgos_supervision::queue::{
     event_id, for_supervisor, Queue, QueueError, Raised, RaisedEvent, RELEASE_FAILED_KIND,
     RELEASE_REQUEST_KIND,
@@ -72,6 +72,7 @@ pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "footprint",
     "fast-lane",
     "records",
+    "wait",
 ];
 /// The sub-commands of `fgos session`, every one served by the host itself.
 pub const SESSION_SUBCOMMANDS: &[&str] = &[
@@ -168,6 +169,8 @@ pub enum Verb {
     Records {
         item: Option<String>,
     },
+    /// `supervisor wait <item> --for <item> --until main|released`, or `--end`.
+    Wait(super::allocator::pause::WaitCommand),
     Slots,
     Tune(TuneCommand),
     /// `session list`: live, sleeping and retired heads (`head_session::list`).
@@ -236,6 +239,7 @@ impl SupervisionRequest {
             | Verb::Tune(_)
             | Verb::Widen(_)
             | Verb::FastLane(_)
+            | Verb::Wait(_)
             | Verb::SessionType { .. }
             | Verb::SessionStart(_)
             | Verb::SessionRotate(_)
@@ -281,13 +285,17 @@ fn refused(code: &str, detail: impl std::fmt::Display) -> CategorisedRefusal {
         | "lock-busy"
         | "write-branch-ahead"
         | "release-run-running"
-        | "admission-path-dirty" => CategorisedRefusal::new("precondition", message),
+        | "admission-path-dirty"
+        | "wait-item-not-own"
+        | "wait-item-has-no-entry"
+        | "wait-release-unmeasurable" => CategorisedRefusal::new("precondition", message),
         "event-unknown"
         | "session-not-found"
         | "plan-not-found"
         | "phase-not-found"
         | "pending-widen-not-found"
-        | "criterion-not-found" => CategorisedRefusal::new("not-found", message),
+        | "criterion-not-found"
+        | "wait-item-unknown" => CategorisedRefusal::new("not-found", message),
         "bad-event" | "bad-args" | "footprint-entry-invalid" | "comment-would-be-lost" => {
             CategorisedRefusal::new("validation", message)
         }
@@ -377,6 +385,7 @@ pub fn project_request(
                     ))
                 }
             },
+            Some("wait") => Verb::Wait(wait_command(&call)?),
             Some("wake") => Verb::Wake,
             Some("plans") => Verb::Plans,
             Some("queue") => Verb::Queue,
@@ -417,6 +426,38 @@ pub fn project_request(
         other => return Err(validation(format!("no supervision verb named {other}"))),
     };
     Ok(SupervisionRequest { root, verb, json })
+}
+
+fn wait_command(call: &Call) -> Result<super::allocator::pause::WaitCommand, CategorisedRefusal> {
+    use fgos_supervision::ledger::Condition;
+    let bad = || {
+        refused(
+            "bad-args",
+            "supervisor wait takes one item, and either --for <item> --until main|released or --end",
+        )
+    };
+    let [item] = &call.arguments()[..] else {
+        return Err(bad());
+    };
+    let on = call
+        .value("for")
+        .map_err(validation)?
+        .filter(|v| !v.is_empty());
+    let until = match call.value("until").map_err(validation)?.as_deref() {
+        Some("main") => Some(Condition::OnMain),
+        Some("released") => Some(Condition::Released),
+        Some(_) => return Err(bad()),
+        None => None,
+    };
+    let end = call.switch("end").map_err(validation)?;
+    if end == until.is_some() || (until.is_some() && on.is_none()) {
+        return Err(bad());
+    }
+    Ok(super::allocator::pause::WaitCommand {
+        item: item.clone(),
+        on,
+        until,
+    })
 }
 
 fn named_value(call: &Call, name: &str) -> Result<String, CategorisedRefusal> {
@@ -973,6 +1014,29 @@ impl HostPortfolio {
 
     /// The plans the supervisor can read, and the ones it cannot: a plan that breaks its contract is skipped and
     /// named, never a reason to hide the rest.
+    /// Marks the running plans this machine's allocator holds back. A ledger that cannot be read marks none: the
+    /// allocator raises that itself.
+    fn mark_halts(&self, plans: &mut [Plan]) {
+        let main = main_of(&self.root);
+        let halted = super::allocator::pause::halted(&main).unwrap_or_default();
+        let running: Vec<String> = plans
+            .iter()
+            .filter(|p| p.status == "running")
+            .map(|p| p.dir.clone())
+            .collect();
+        let queued = super::allocator::queued_behind(&main, &running);
+        for plan in plans.iter_mut().filter(|p| p.status == "running") {
+            let of_ledger = halted
+                .iter()
+                .find(|h| h.plan() == Some(&plan.dir))
+                .and_then(|h| match h.entry.status {
+                    fgos_supervision::ledger::Status::Paused => Some(Halt::Paused),
+                    _ => h.waits().then_some(Halt::Told),
+                });
+            plan.halt = of_ledger.or_else(|| queued.contains(&plan.dir).then_some(Halt::Queued));
+        }
+    }
+
     fn read_with_refusals(&self) -> Result<(Vec<Plan>, Vec<Value>), String> {
         let Some((driver, repo)) = GitDriver::open_at(&self.root).map_err(|e| e.cause)? else {
             return Err("not a repository".to_owned());
@@ -1039,6 +1103,7 @@ impl HostPortfolio {
                 })),
             }
         }
+        self.mark_halts(&mut plans);
         Ok((plans, refused))
     }
 
@@ -1345,10 +1410,7 @@ pub(super) fn keeper_decisions(root: &Path) -> Result<Vec<keeper::Decision>, Str
 /// What this machine's limits leave now, by the same counts admission and the keeper start by. The running plans in
 /// `released` (by directory) take no lead's room. `None` when a fact cannot be read; all zeros while the watcher
 /// starts nothing.
-pub(super) fn room_facts(
-    root: &Path,
-    released: &BTreeSet<String>,
-) -> Option<super::allocator::rooms::Measured> {
+pub(super) fn room_facts(root: &Path) -> Option<super::allocator::rooms::Measured> {
     use super::allocator::rooms::Measured;
     let admission = HostAdmission {
         root: root.to_path_buf(),
@@ -1371,13 +1433,6 @@ pub(super) fn room_facts(
     let machine = machine_id().ok()?;
     let nothing_started = RefCell::new(BTreeSet::new());
     let load = current_lead_load(root, &nothing_started, &plans).ok()?;
-    let freed: Vec<Plan> = plans
-        .iter()
-        .filter(|p| released.contains(&p.dir) && p.status == "running")
-        .filter(|p| p.host.as_ref().is_none_or(|host| *host == machine))
-        .cloned()
-        .collect();
-    let freed_fast = supervisor::fast_lead_load(&freed, &machine);
     let project = wake::Project::project(&HostProject {
         root: root.to_path_buf(),
     })?;
@@ -1420,8 +1475,8 @@ pub(super) fn room_facts(
         max_leads: capacity.max_leads,
         fast_lane_leads: capacity.fast_lane_leads,
         head_seats: capacity.head_seats.saturating_sub(capacity.due_leads.len()),
-        lead_load: load.saturating_sub(freed.len() - freed_fast),
-        running_fast: supervisor::fast_lead_load(&plans, &machine).saturating_sub(freed_fast),
+        lead_load: load,
+        running_fast: supervisor::fast_lead_load(&plans, &machine),
         planners: planners.len(),
         worker_lanes,
         discovery_places: config_count(root, "supervisor.maxDiscoveries")
@@ -5554,6 +5609,13 @@ fn keeper_workflow_cases(
             .collect(),
         list,
     };
+    // The head of a paused entry waits with no time limit until it is told to resume.
+    let waiting: BTreeSet<String> = super::allocator::pause::halted(&main)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|h| h.waits())
+        .filter_map(|h| h.role)
+        .collect();
     let seam = fgos_workflow::records::Seam {
         items: &items,
         routes: &routes,
@@ -5563,8 +5625,16 @@ fn keeper_workflow_cases(
         .map_err(|e| sources::SourceError(e.0))?;
     keeper_form(&mut answer, &items, handle);
     *seamed.borrow_mut() = discovery_form(&mut answer, &items, item_cases, &catalog);
-    serde_json::from_value::<sources::WorkflowCases>(answer)
-        .map_err(|e| sources::SourceError(e.to_string()))
+    let mut cases = serde_json::from_value::<sources::WorkflowCases>(answer)
+        .map_err(|e| sources::SourceError(e.to_string()))?;
+    for record in &mut cases.records {
+        if let Some(need) = record.needs.as_ref() {
+            if waiting.contains(&need.reference) {
+                record.waiting_on = Some(sources::paused_wait(&need.reference));
+            }
+        }
+    }
+    Ok(cases)
 }
 
 /// Names each seam role record as this project's head for its item and keys it by [`seam_step`]; a lead record waits
@@ -6416,14 +6486,150 @@ fn run_digest(root: &Path) -> Result<u64, CategorisedRefusal> {
     keep::digest(&queue, &notifier).map_err(|e| refused("keeper-digest-unsent", e))
 }
 
+/// The head doors a pause and a resume go through.
+struct PauseHands {
+    root: PathBuf,
+    /// The lead slots this run's wakes have taken.
+    woken: Cell<usize>,
+}
+
+impl PauseHands {
+    /// Whether a slot is free for the head to come back into: a lead asks for its slot again, as a planner does.
+    fn slot_free(
+        &self,
+        halted: &super::allocator::pause::Halted,
+        persona: &str,
+    ) -> Result<bool, String> {
+        if !matches!(persona, "lead" | "planner") {
+            return Ok(true);
+        }
+        let root = self.root.as_path();
+        if wake::Admission::capacity_hold(&HostAdmission {
+            root: self.root.clone(),
+        })
+        .is_some()
+        {
+            return Ok(false);
+        }
+        let plans = HostPortfolio {
+            root: self.root.clone(),
+        }
+        .read()?;
+        let nothing = RefCell::new(BTreeSet::new());
+        let load = current_lead_load(root, &nothing, &plans)? + self.woken.get();
+        let max = required_capacity(root, "supervisor.maxLeads")?;
+        if persona == "planner" {
+            let project = wake::Project::project(&HostProject {
+                root: self.root.clone(),
+            })
+            .ok_or("project-id-missing")?;
+            let waiting = planners_waiting_for_approval(root);
+            let (planners, _) = live_or_started_planners(root, &nothing, &project.id, &waiting)?;
+            return Ok(load + planners.len() < max.min(fgos_supervision::allocator::PLAN_CAP));
+        }
+        let fast = plans
+            .iter()
+            .any(|p| Some(p.dir.as_str()) == halted.plan() && p.is_fast());
+        let reserve = config_count(root, "supervisor.fastLaneLeads")?;
+        Ok(load < max || (fast && supervisor::fast_lead_load(&plans, &machine_id()?) < reserve))
+    }
+}
+
+impl super::allocator::pause::Hands for PauseHands {
+    fn head(&self, role: &str) -> fgos_supervision::allocator::pause::Head {
+        use fgos_supervision::allocator::pause::Head;
+        let identity = HostIdentity {
+            root: self.root.clone(),
+        };
+        if wake::Identity::holder(&identity, role) == wake::Holder::NotLive {
+            return Head::Gone;
+        }
+        let sleepers = KeeperSleepers {
+            root: self.root.clone(),
+        };
+        match keeper::Sleepers::activity(&sleepers, role) {
+            wake::Activity::Idle if keeper::Sleepers::may_retire(&sleepers, role) => Head::Idle,
+            _ => Head::Busy,
+        }
+    }
+
+    fn mail(&self, role: &str, text: &str) -> Result<(), String> {
+        let out = Command::new(host_binary())
+            .args(["mailbox", "send", "--to", role, "--wake", "--"])
+            .arg(text)
+            .current_dir(&self.root)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("mail-unavailable: {e}"))?;
+        match out.status.success() {
+            true => Ok(()),
+            false => Err(refusal_code_of(&out, "mailbox-send")),
+        }
+    }
+
+    fn sleep(&self, halted: &super::allocator::pause::Halted, role: &str) -> Result<(), String> {
+        let limit = required_capacity(&self.root, "watcher.conversationSleepMaxSec")?;
+        let order = keeper::SleepOrder {
+            role: role.to_owned(),
+            wake_at: iso_of(now_secs().saturating_add(i64::try_from(limit).unwrap_or(0))),
+            records: halted
+                .plan()
+                .map(|dir| (dir.to_owned(), "lead".to_owned()))
+                .into_iter()
+                .collect(),
+        };
+        keeper::Sleepers::sleep(
+            &KeeperSleepers {
+                root: self.root.clone(),
+            },
+            &order,
+        )
+    }
+
+    fn wake(&self, halted: &super::allocator::pause::Halted, role: &str) -> Result<bool, String> {
+        let (persona, name) = head_target(role).ok_or("wake-role-unknown")?;
+        if !self.slot_free(halted, persona)? {
+            return Ok(false);
+        }
+        let started = RefCell::new(BTreeSet::new());
+        wake::StartSession::start(
+            &HostStart {
+                root: self.root.clone(),
+                started: &started,
+            },
+            persona,
+            name,
+        )?;
+        if persona == "lead" {
+            self.woken.set(self.woken.get() + 1);
+        }
+        Ok(true)
+    }
+}
+
 /// One allocator run for the project of `root`; a failure is raised, and what it left is what admission reads.
-fn run_allocator(root: &Path, queue: &Queue) {
+fn run_allocator(root: &Path, payload_root: PayloadRoot, queue: &Queue) {
     let main = fgos_git::main_checkout_root(root)
         .ok()
         .flatten()
         .unwrap_or_else(|| root.to_path_buf());
     if let Err(why) = super::allocator::run::run(&main) {
         raise_tending_failure(queue, "allocator", why.port, &why.detail);
+    }
+    // Right after the directions are written and before any start: a resume goes ahead of the unstarted.
+    let hands = PauseHands {
+        root: root.to_path_buf(),
+        woken: Cell::new(0),
+    };
+    let failed = |subject: &str, why: &str| raise_tending_failure(queue, "pause", subject, why);
+    match super::allocator::pause::tend(&main, &hands, &failed) {
+        // A slot given up raises no event: what the list holds next is admitted into it now.
+        Ok(true) => keep::Wake::admit_waiting(&WakeInProcess {
+            root: root.to_path_buf(),
+            payload_root,
+        }),
+        Ok(false) => {}
+        Err(why) => raise_tending_failure(queue, "pause", why.port, &why.detail),
     }
 }
 
@@ -6459,7 +6665,7 @@ fn run_keep(
         .flatten()
         .unwrap_or_else(|| root.to_path_buf());
     // Before admission: admission starts from the list this leaves.
-    run_allocator(root, &queue);
+    run_allocator(root, payload_root, &queue);
     laps.done("allocator");
     let wake_adapter = WakeInProcess {
         root: root.to_path_buf(),
@@ -8966,13 +9172,24 @@ pub fn answer(
         }
         Verb::Wake => {
             // A wake by hand may run where no keeper does: it lists before it admits, as a keeper run does.
-            run_allocator(root, &open_queue(root)?);
+            run_allocator(root, payload_root, &open_queue(root)?);
             let outcome = run_wake(root, payload_root, "manual", "")?;
             let text = format!("supervisor wake: {}", outcome.as_str());
             let mut data = json!({"outcome": outcome.as_str()});
             if let wake::WakeOutcome::StartFailed(code) = &outcome {
                 data["code"] = json!(code);
             }
+            Ok(done(data, text))
+        }
+        Verb::Wait(command) => {
+            let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+            let caller = super::allocator::pause::Caller {
+                role: env("FGOS_HEAD_ROLE"),
+                persona: env("FGOS_HEAD_PERSONA"),
+            };
+            let data = super::allocator::pause::wait(&main_of(root), &caller, command)
+                .map_err(|(code, detail)| refused(code, detail))?;
+            let text = format!("supervisor wait: {data}");
             Ok(done(data, text))
         }
         Verb::Plans => {
@@ -9401,6 +9618,7 @@ mod tests {
             lead: None,
             host: None,
             lane: None,
+            halt: None,
             phases: vec![],
         }
     }
@@ -10316,6 +10534,7 @@ mod tests {
                 lead: None,
                 host: None,
                 lane: None,
+                halt: None,
                 phases: vec![],
             }
         }

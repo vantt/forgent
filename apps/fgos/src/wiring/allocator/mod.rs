@@ -6,6 +6,7 @@ pub mod conditions;
 pub mod entries;
 pub mod items;
 pub mod ledger;
+pub mod pause;
 pub mod person;
 pub mod phases;
 pub mod rooms;
@@ -191,23 +192,33 @@ fn project_of(main: &Path) -> Option<fgos_identity::ProjectInfo> {
 
 /// Who queues at this machine's heavy steps.
 fn heavy_queues(main: &Path, record: &Record, machine: &str) -> Vec<HeavyQueue> {
-    let handle = project_of(main).map(|p| p.handle).unwrap_or_default();
     let running: Vec<String> = record
         .plans
         .iter()
         .filter(|p| p.status == "running")
         .map(|p| p.dir.clone())
         .collect();
+    queues_of(main, &running, machine, &|dir| record.items_of_plan(dir))
+}
+
+/// The queues of the heavy steps, each holder named by what `of_plan` answers for the running plan it serves.
+fn queues_of(
+    main: &Path,
+    running: &[String],
+    machine: &str,
+    of_plan: &dyn Fn(&str) -> Vec<String>,
+) -> Vec<HeavyQueue> {
+    let handle = project_of(main).map(|p| p.handle).unwrap_or_default();
     let of_role = |role: &str| {
         running
             .iter()
             .find(|dir| role == format!("head:lead-{}", portfolio::head_name(&handle, dir)))
-            .map(|dir| record.items_of_plan(dir))
+            .map(|dir| of_plan(dir))
             .unwrap_or_default()
     };
     let of_branch = |branch: &str| {
-        plan_of_branch(branch, &running)
-            .map(|dir| record.items_of_plan(&dir))
+        plan_of_branch(branch, running)
+            .map(|dir| of_plan(&dir))
             .unwrap_or_default()
     };
     let gate =
@@ -216,25 +227,18 @@ fn heavy_queues(main: &Path, record: &Record, machine: &str) -> Vec<HeavyQueue> 
     conditions::heavy_queues(machine, main, &state, &gate, &of_role, &of_branch)
 }
 
-/// The plan directories whose rooms are not counted as taken: every plan waiting behind another at a heavy step.
-fn queued_behind(record: &Record, queues: &[HeavyQueue]) -> BTreeSet<String> {
-    queues
-        .iter()
-        .flat_map(|queue| queue.items.iter().skip(1))
-        .flat_map(|item| record.plans_of(item))
-        .filter(|plan| plan.status == "running")
-        .map(|plan| plan.dir.clone())
+/// The plan directories among `running` that wait behind another at a heavy step of this machine.
+pub fn queued_behind(main: &Path, running: &[String]) -> BTreeSet<String> {
+    queues_of(main, running, "", &|dir| vec![dir.to_owned()])
+        .into_iter()
+        .flat_map(|queue| queue.items.into_iter().skip(1))
         .collect()
 }
 
 /// What this machine publishes it can take: `free_leads` as the record already carried it, and its rooms. A fact
 /// that cannot be read leaves the rooms out.
 pub fn offer(main: &Path, free_leads: Option<u32>) -> Offer {
-    let released = match (Record::read(main), supervision::machine_id()) {
-        (Ok(record), Ok(machine)) => queued_behind(&record, &heavy_queues(main, &record, &machine)),
-        _ => BTreeSet::new(),
-    };
-    match supervision::room_facts(main, &released) {
+    match supervision::room_facts(main) {
         Some(measured) => measured.offer(free_leads),
         None => Offer {
             free_leads,
@@ -249,8 +253,6 @@ pub struct Adapters {
     machine: String,
     /// The phases of the ledger's running and paused entries.
     entries: Vec<PhaseKey>,
-    /// The plan directories of the paused entries: their rooms are free.
-    paused: BTreeSet<String>,
     record: OnceCell<Record>,
     /// Asked once: listing the claims asks origin.
     items: OnceCell<Vec<Item>>,
@@ -271,16 +273,11 @@ impl Adapters {
         }
     }
 
-    pub fn new(
-        main: &Path,
-        entries: Vec<PhaseKey>,
-        paused: BTreeSet<String>,
-    ) -> Result<Adapters, PortError> {
+    pub fn new(main: &Path, entries: Vec<PhaseKey>) -> Result<Adapters, PortError> {
         Ok(Adapters {
             main: main.to_path_buf(),
             machine: supervision::machine_id().map_err(|e| port_error("rooms", e))?,
             entries,
-            paused,
             record: OnceCell::new(),
             items: OnceCell::new(),
         })
@@ -335,10 +332,6 @@ impl Phases for Adapters {
 
 impl Rooms for Adapters {
     fn machines(&self) -> Result<Vec<Machine>, PortError> {
-        let record = self.record("rooms")?;
-        let mut released = self.paused.clone();
-        let queues = heavy_queues(&self.main, record, &self.machine);
-        released.extend(queued_behind(record, &queues));
         let (state, _) = fgos_holder_lock::state_root();
         let lines = super::presence::standings(&self.main, &state)
             .map_err(|e| port_error("rooms", format!("{}: {}", e.reason, e.detail)))?;
@@ -347,7 +340,7 @@ impl Rooms for Adapters {
             name: fgos_identity::current::machine_info(&state)
                 .ok()
                 .map(|m| m.handle),
-            measured: supervision::room_facts(&self.main, &released),
+            measured: supervision::room_facts(&self.main),
             lines,
         }
         .machines()

@@ -3,7 +3,7 @@
 use crate::{
     portfolio::{
         admission_hold, admission_verdict, all_parked, head_name, lead_head_name, placement,
-        plan_overlaps, Placement, Plan,
+        plan_overlaps, Halt, Placement, Plan,
     },
     pull_order::commitment_hold,
     queue::{for_supervisor, QueueError, RaisedEvent},
@@ -56,8 +56,15 @@ pub struct PlansView {
     pub max_leads: usize,
 }
 
+/// Whether a running plan takes a lead slot: not one paused, nor one queued behind another at a heavy step.
+fn holds_slot(plan: &Plan) -> bool {
+    !matches!(plan.halt, Some(Halt::Paused | Halt::Queued))
+}
+
 /// The one count `supervisor.maxLeads` caps, for admission, the keeper's lead-slot check and the plans view: each
-/// `running` plan on this machine counts once, with or without a live lead and whether or not it waits on the owner.
+/// `running` plan on this machine counts once, with or without a live lead and whether or not it waits on the owner,
+/// unless it gave its slot up ([`Halt::Paused`], [`Halt::Queued`]). The live lead of a queued plan counts nowhere; a
+/// paused plan has none, so a live one there is a resume under way and counts.
 /// A live (or unknown: never free) lead of this project adds one more only when no running plan accounts for it:
 /// a role is accounted for when a running plan names it as its `lead`, or when it is the lead role of that plan's own
 /// head name. A lead whose plan is done or absent therefore counts once as unknown, never twice for one plan.
@@ -71,14 +78,17 @@ pub fn lead_load(
 ) -> usize {
     let running: Vec<&Plan> = plans.iter().filter(|p| p.status == "running").collect();
     let accounted = |role: &str| {
-        running.iter().any(|p| {
-            p.lead.as_deref() == Some(role)
-                || role == format!("head:lead-{}", head_name(project_handle, &p.dir))
-        })
+        running
+            .iter()
+            .filter(|p| p.halt != Some(Halt::Paused))
+            .any(|p| {
+                p.lead.as_deref() == Some(role)
+                    || role == format!("head:lead-{}", head_name(project_handle, &p.dir))
+            })
     };
     let here = running
         .iter()
-        .filter(|p| !matches!(placement(p, machine), Placement::Elsewhere(_)))
+        .filter(|p| holds_slot(p) && !matches!(placement(p, machine), Placement::Elsewhere(_)))
         .count();
     let mut unaccounted: Vec<&String> = roles.iter().filter(|r| !accounted(r)).collect();
     unaccounted.sort();
@@ -98,7 +108,7 @@ pub fn lead_load(
 pub fn fast_lead_load(plans: &[Plan], machine: &str) -> usize {
     plans
         .iter()
-        .filter(|p| p.status == "running" && p.is_fast())
+        .filter(|p| p.status == "running" && p.is_fast() && holds_slot(p))
         .filter(|p| !matches!(placement(p, machine), Placement::Elsewhere(_)))
         .count()
 }

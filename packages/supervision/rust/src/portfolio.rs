@@ -271,6 +271,9 @@ pub struct Plan {
     pub host: Option<String>,
     /// The plan's `lane` (`fast` for a fast-lane plan); `None` for a normal plan.
     pub lane: Option<String>,
+    /// How this machine's allocator holds a running plan back; `None` for one that just runs. The host reads it
+    /// from the ledger and the heavy steps' queues, never from the file.
+    pub halt: Option<Halt>,
     pub phases: Vec<Phase>,
 }
 
@@ -370,6 +373,7 @@ pub fn read_plan(dir: &str, text: &str) -> Result<Plan, PlanRefusal> {
         lead: Some(scalar("lead")).filter(|l| !l.is_empty()),
         host,
         lane,
+        halt: None,
         phases,
     })
 }
@@ -534,6 +538,17 @@ pub fn keeper_plans(plans: &[Plan], machine: &str, not_live: &dyn Fn(&str) -> bo
             }
         })
         .collect()
+}
+
+/// Why a running plan is not simply running, as the allocator sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Halt {
+    /// Told to pause and not stopped yet: it still holds its lead slot.
+    Told,
+    /// Paused: it holds no lead slot, and waits until it is told to resume.
+    Paused,
+    /// Behind another at a heavy step: its lead keeps its session and holds no lead slot.
+    Queued,
 }
 
 /// What the work-item record holds of one plan or discussion: its status and the claim fact.

@@ -710,6 +710,7 @@ fn plan_with_phases(status: &str, phase_statuses: &[&str]) -> fgos_supervision::
         lead: Some("head:lead-demo".into()),
         host: None,
         lane: None,
+        halt: None,
         phases: phase_statuses
             .iter()
             .enumerate()

@@ -1,7 +1,7 @@
 //! Domain projections and their read ports. A failed source contributes no guessed records.
 use crate::{
     keeper::*,
-    portfolio::{all_parked, Plan},
+    portfolio::{all_parked, Halt, Plan},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,6 +24,15 @@ pub trait Heads {
     fn sleep_until(&self, role: &str) -> Option<String>;
 }
 
+/// The wait of a head the allocator paused: no time ends it.
+pub fn paused_wait(role: &str) -> WaitingOn {
+    WaitingOn {
+        kind: WaitKind::Event,
+        reference: role.to_owned(),
+        until: None,
+    }
+}
+
 pub struct Plans<'a> {
     pub plans: &'a [Plan],
     pub heads: &'a dyn Heads,
@@ -36,16 +45,19 @@ impl Source for Plans<'_> {
             .filter(|p| p.status == "running")
             .map(|p| {
                 let role = p.lead.as_deref();
-                let waiting_on = role
-                    .filter(|role| self.heads.state(role) == ActorState::NotLive)
-                    .and_then(|role| self.heads.sleep_until(role))
-                    // The keeper's codec is the authority for instants. Invalid wakeAt is not a wait.
-                    .and_then(|until| {
-                        serde_json::from_value::<WaitingOn>(serde_json::json!({
-                            "kind": "time", "ref": role, "until": until
-                        }))
-                        .ok()
-                    });
+                // A paused plan, or one told to pause, waits with no time limit until it is told to resume.
+                let paused = matches!(p.halt, Some(Halt::Told | Halt::Paused));
+                let waiting_on = role.filter(|_| paused).map(paused_wait).or_else(|| {
+                    role.filter(|role| self.heads.state(role) == ActorState::NotLive)
+                        .and_then(|role| self.heads.sleep_until(role))
+                        // The keeper's codec is the authority for instants. Invalid wakeAt is not a wait.
+                        .and_then(|until| {
+                            serde_json::from_value::<WaitingOn>(serde_json::json!({
+                                "kind": "time", "ref": role, "until": until
+                            }))
+                            .ok()
+                        })
+                });
                 Record {
                     item: p.dir.clone(),
                     step: "lead".into(),

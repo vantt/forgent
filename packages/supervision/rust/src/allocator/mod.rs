@@ -11,6 +11,7 @@ mod assign;
 pub mod entries;
 pub mod holds;
 mod limits;
+pub mod pause;
 pub mod policy;
 pub mod ports;
 pub mod snapshot;

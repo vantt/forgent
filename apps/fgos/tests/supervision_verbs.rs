@@ -279,6 +279,17 @@ impl Scene {
         allocation_ledger::entries(&self.project(), &self.root.join("state"))
     }
 
+    /// Switches the watcher on in the machine config, beside whatever it holds already: the executor a test's heads
+    /// run on stays the stub.
+    fn watch(&self) {
+        let path = self.root.join("home/.fgos/config.yaml");
+        match fs::read_to_string(&path) {
+            Ok(config) if config.contains("\nwatcher:") => {}
+            Ok(config) => self.set_global(&format!("{config}watcher:\n  enabled: true\n")),
+            Err(_) => self.set_global(WATCHER_ON),
+        }
+    }
+
     /// The machine-level config (`watcher.enabled` belongs to the machine, never to a project).
     fn set_global(&self, config: &str) {
         let dir = self.root.join("home/.fgos");
@@ -1393,7 +1404,7 @@ fn seed_ready_plan(scene: &Scene) {
     git(&scene.project(), &["add", "-f", "domains/coding"]);
     git(&scene.project(), &["commit", "-q", "-m", "coding domain"]);
     // Only a machine whose watcher starts things lists, and admission starts from the list.
-    scene.set_global(WATCHER_ON);
+    scene.watch();
     scene.data(&["backlog", "set", &item, "--ceiling", "execute"]);
     scene.data(&[
         "backlog",
@@ -6406,4 +6417,143 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
             }
         }
     }
+}
+
+/// A second ready plan on the trunk, committed to by its own row.
+fn seed_plan(scene: &Scene, dir: &str, footprint: &str) -> String {
+    let project = scene.project();
+    let item = add_backlog_row(scene, "Work another waits for");
+    fs::create_dir_all(project.join(format!("plans/{dir}"))).unwrap();
+    let plan = fs::read_to_string(project.join(format!("plans/{PLAN}/plan.md")))
+        .unwrap()
+        .replace("src/**", footprint);
+    fs::write(project.join(format!("plans/{dir}/plan.md")), plan).unwrap();
+    git(&project, &["add", "-f", &format!("plans/{dir}")]);
+    git(&project, &["commit", "-q", "-m", "second plan"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    scene.data(&["backlog", "set", &item, "--ceiling", "execute"]);
+    let source = format!("plans/{dir}/plan.md");
+    scene.data(&["backlog", "link", &item, "--source", &source]);
+    let address = format!("plan:{dir}");
+    scene.data(&["backlog", "set", &address, "--status", "ready"]);
+    item
+}
+
+#[test]
+fn with_one_slot_a_waiting_lead_sleeps_the_awaited_plan_runs_to_its_end_and_the_waiter_wakes() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: with_one_slot_a_waiting_lead_sleeps_the_awaited_plan_runs_to_its_end_and_the_waiter_wakes: running under the fgOS gate");
+        return;
+    }
+    use fgos_supervision::ledger::Status;
+    const OTHER: &str = "260102-0000-awaited";
+    let config = WATCHER_CONFIG.replace("supervisor:\n", "supervisor:\n  maxLeads: 1\n");
+    let scene = Scene::new("pause", &config);
+    let heads = scene.serve_heads();
+    heads.keep_briefed_heads_running();
+    seed_ready_plan(&scene);
+    let wake = || scene.data(&["supervisor", "wake", "--json"]);
+    let held = |dir: &str| {
+        scene
+            .entries()
+            .into_iter()
+            .find(|e| e.phase.artifact == format!("plan:{dir}"))
+    };
+    let status = |dir: &str| held(dir).map(|e| e.status);
+    wake();
+    assert_eq!(status(PLAN), Some(Status::Running), "{:?}", scene.entries());
+    let waiter = held(PLAN).unwrap().phase.item;
+    let awaited = seed_plan(&scene, OTHER, "other/**");
+
+    // A head writes a wait only for the item its own role is bound to.
+    let wait = [
+        "supervisor",
+        "wait",
+        &waiter,
+        "--for",
+        &awaited,
+        "--until",
+        "main",
+        "--json",
+    ];
+    let as_lead = |dir: &str| {
+        let role = format!("head:lead-demo-{dir}");
+        scene.vars.borrow_mut().extend([
+            ("FGOS_HEAD_ROLE".to_owned(), role),
+            ("FGOS_HEAD_PERSONA".to_owned(), "lead".to_owned()),
+        ]);
+        let out = scene.run(&wait);
+        let kept = scene.vars.borrow().len() - 2;
+        scene.vars.borrow_mut().truncate(kept);
+        out
+    };
+    let other = as_lead(OTHER);
+    assert!(
+        !other.status.success() && text(&other).contains("wait-item-not-own"),
+        "{}",
+        text(&other)
+    );
+    let own = as_lead(PLAN);
+    assert!(own.status.success(), "{}", text(&own));
+
+    // Out of room for the item it waits for: the waiter is asked to stop, then put to sleep, and holds no slot.
+    for _ in 0..4 {
+        keep(&scene);
+    }
+    assert_eq!(status(PLAN), Some(Status::Paused), "{:?}", scene.entries());
+    assert_eq!(
+        status(OTHER),
+        Some(Status::Running),
+        "{:?}",
+        scene.entries()
+    );
+    let record = scene
+        .project()
+        .join(".fgos/runtime/session-rotation/lead-demo-260101-0000-demo/placement.json");
+    let read = |file: &Path| -> Value { serde_json::from_slice(&fs::read(file).unwrap()).unwrap() };
+    assert_eq!(
+        read(&record)["retiredReason"],
+        "sleep",
+        "{} {:?} {} {:?}",
+        read(&record),
+        scene.head_starts(),
+        scene.data(&["session", "list", "--json"]),
+        fs::read_to_string(
+            scene
+                .project()
+                .join(".fgos/runtime/keeper/pause-asked.json")
+        )
+    );
+    let started = scene.head_starts();
+
+    // The awaited plan ends: it and its row are done in the record and its lead leaves.
+    let address = format!("plan:{OTHER}");
+    scene.data(&["backlog", "set", &address, "--status", "done"]);
+    // The row closes through its plan: the plan file of the main checkout says done and cites it.
+    let file = scene.project().join(format!("plans/{OTHER}/plan.md"));
+    let body = fs::read_to_string(&file).unwrap();
+    let done = format!("status: done\nsource:\n  - {awaited}");
+    fs::write(&file, body.replace("status: ready", &done)).unwrap();
+    git(&scene.project(), &["add", "-f", "."]);
+    git(
+        &scene.project(),
+        &["commit", "-q", "-m", "awaited plan done"],
+    );
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    scene.data(&["backlog", "set", &awaited, "--status", "done"]);
+    scene.data(&[
+        "session",
+        "stop",
+        "lead",
+        "--name",
+        "demo-260102-0000-awaited",
+        "--json",
+    ]);
+    for _ in 0..3 {
+        keep(&scene);
+    }
+    assert_eq!(status(PLAN), Some(Status::Running), "{:?}", scene.entries());
+    let woken = read(&record);
+    assert!(woken["wake"].is_object(), "{woken}");
+    assert_eq!(scene.head_starts().len(), started.len() + 1);
 }

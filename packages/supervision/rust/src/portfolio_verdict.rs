@@ -537,6 +537,7 @@ mod tests {
             lead: None,
             host: None,
             lane: None,
+            halt: None,
             phases,
         }
     }

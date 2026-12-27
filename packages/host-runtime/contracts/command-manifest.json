@@ -2608,7 +2608,7 @@
     },
     {
       "name": "supervisor",
-      "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane|records>",
+      "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane|records|wait>",
       "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the next `fgos backlog checkpoint` writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free; `records` lists the keeper's scheduling records with its latest decision on each. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
       "parameters": {
         "type": "object",
@@ -2858,6 +2858,41 @@
             "fgos supervisor records --item 261125-1125-orchestration-skeleton-players --json"
           ],
           "effect": "read"
+        },
+        "wait": {
+          "description": "Record in the allocation ledger that an item waits for another, or end such a wait (`--end`, with `--for` only the waits for that item). A head writes only for the item its own role is bound to; the supervisor, the secretary and a person write any. The allocator may give the waiting entry's room to the awaited item: its head is then mailed, put to sleep, and woken when the wait ends. A circle of waits is accepted and raised. `--until released` is refused where this project runs no release to see it in.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string",
+                "description": "Positional: the item that waits."
+              },
+              "for": {
+                "type": "string",
+                "description": "The item it waits for."
+              },
+              "until": {
+                "type": "string",
+                "description": "`main`: the awaited item is done. `released`: it is done and in the release this project runs."
+              },
+              "end": {
+                "type": "boolean",
+                "description": "End the item's waits instead of opening one."
+              }
+            },
+            "positional": [
+              "item"
+            ],
+            "required": [
+              "item"
+            ]
+          },
+          "examples": [
+            "fgos supervisor wait p-abcdef2345 --for p-ghjkmn6789 --until main",
+            "fgos supervisor wait p-abcdef2345 --end"
+          ],
+          "effect": "write"
         }
       },
       "touchesState": true,

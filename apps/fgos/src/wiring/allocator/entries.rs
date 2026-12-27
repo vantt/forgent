@@ -22,7 +22,7 @@ use super::ledger::AllocationLedger;
 const UNROUTED: &str = "unrouted";
 
 /// The claims of the record on phase addresses, each with its holder.
-fn claims(view: &View) -> (Vec<Held>, Vec<String>) {
+pub(super) fn claims(view: &View) -> (Vec<Held>, Vec<String>) {
     let mut claims: Vec<Held> = Vec::new();
     let mut holders = Vec::new();
     for (address, artifact) in &view.artifacts {

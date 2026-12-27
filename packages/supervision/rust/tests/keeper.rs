@@ -926,6 +926,7 @@ impl Portfolio for Fake {
                 lead: None,
                 host: None,
                 lane: None,
+                halt: None,
                 phases: vec![],
             }],
             vec![],
