@@ -29,17 +29,22 @@ The row of phase 12 in `plan.md`.
    - `newTextWords`: 40. How much longer one place must become before the door looks at an edit.
    - `checks`: a list of `{name, run?, appliesTo, onFail, timeoutSeconds}`. `run` is a list of words, no shell; without it the name must be a
      built-in. `appliesTo` holds `new-file`, `new-section`, `grown` and `any`. `onFail` is `refuse`, `return` or `record`.
+     `timeoutSeconds` is at most 10.
    - `moments`: `write` and `commit`, each a list of groups of names.
    - The defaults are the nine rows of discussion section 6, with `search-again` and `near-copy` at `record`.
 3. **Refuse by name**: moments that leave out `candidates-reviewed` or `target-matches`, or an entry that turns their `onFail` down
    (`door-check-required`); a check that judges by likeness set to `refuse` (`likeness-cannot-refuse`).
-4. Tests: a project adds one, overrides one and drops one by configuration alone; each refusal; a branch's own configuration changes nothing.
+4. **Protect the key in the same change.** Mark `run` as the commands of `verify.schema.yaml` are (`x-fgos-sensitivity: command`) and add
+   `docWriterDoor` to `protectedConfigPaths`: the test `every_command_sensitive_config_key_is_a_protected_config_path` fails otherwise.
+   Update `packages/config/contracts/fixtures/repo-differences.v1.json`, as each earlier new section did.
+5. Tests: a project adds one, overrides one and drops one by configuration alone; each refusal; a branch's own configuration changes nothing.
 
 ## Verify
 
 ```bash
 cargo test -p fgos-config
 cargo test -p fgos-coding
+cargo test -p fgos-session-host
 npm run fgos:dev -- config standard
 fgos coding test run --base h2-step2-core-write-door/plan
 ```

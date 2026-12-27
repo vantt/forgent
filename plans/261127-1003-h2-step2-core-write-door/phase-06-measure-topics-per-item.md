@@ -30,7 +30,7 @@ This phase starts its own 5 retrospectives on plans that are already `done`.
 
 ## Before starting
 
-Phases 8 and 14 are on main and in the activated release: `fgos can-i knowledge attest --doc-path x --capture-id y`, asked from the
+Phases 8 and 14 are on main and the activated release carries phase 8: `fgos can-i knowledge attest --doc-path x --capture-id y`, asked from the
 lead's session, answers `allow`. Otherwise the lead asks for a release (`plan.md`, Host steps) and waits.
 
 ## Steps
@@ -68,7 +68,7 @@ lead's session, answers `allow`. Otherwise the lead asks for a release (`plan.md
    slips and corrections, whether recording by the runner (deferred in D11) is worth a backlog row, and open one backlog
    row for the improvements when the list is not empty.
 7. **Documents changed together with code.** From the `fgos.doc.write-check` records since the release: judged changes by kind, how many had a ticket, how
-   many targets differ from the first place named, and what `search-again` and `near-copy` would have returned. Read every would-be return by
+   many targets differ from the place meant before the search (`commit` records only), and what `search-again` and `near-copy` would have returned. Read every would-be return by
    hand and mark it right or wrong. Do not wait for two weeks of data: write what there is and its dates. The full reading is criterion 23, the
    secretary's follow-up. If criterion 25 is not met by then, name it as debt in the closing report.
 8. **Close.** Add a dated line for G1 to section 12.1 and link the report from the step 2 row of the build order. Land. Then

@@ -27,21 +27,26 @@ The row of phase 9 in `plan.md`.
 1. **One index per project.** From a linked worktree, `fgos doc locate` resolves the main checkout (`fgos_git::main_checkout_root`)
    and opens its index with main's `docs/` as the corpus. Never hand the worktree's `docs/` to that index: `prepare` would delete
    it and build it again. The mention scan keeps reading the worktree. A candidate whose file is gone from the worktree is dropped.
+   **From a linked worktree the index is always opened without writing**, also when the directory could be written: a branch that
+   raises the pkm tag must not upgrade the database the active release reads.
 2. **Open without writing.** When the space directory cannot be written (`EROFS`, `EACCES`), `open` uses the stored profile, packs
    and database as they are. It writes nothing, starts no worker and never starts over. No index yet answers `starting` with an
    action that names the command and where to run it. An index of another declaration digest answers `broken` with the reason.
-   When the directory can be written, everything stays as it is today, so a call outside a cage still refreshes the index.
-3. **Say how old the answer is.** Add `indexUpdatedAt` to the answer, from the index itself. The index is refreshed only when someone
-   asks from outside a cage (semantic-search section 6); the commit check of phase 14 is such a caller, so no timer is added.
+   A call from the main checkout that can write stays as it is today.
+3. **Who refreshes, and how old the answer is.** A call from a linked worktree outside a cage starts main's index worker through the
+   installed command of the main checkout (`.fgos/installation/bin/fgos search-space status --space doc-locate --wait 1`, detached), so only
+   the active release ever writes that index. It is still "only when someone asks" (semantic-search section 6): no timer, no warming after a
+   land. The commit check is such a caller. The answer gains `indexUpdatedAt` and `staleDocuments`, the number of corpus files in main
+   changed since; `ready` alone does not say this (on 2026-12-27 it said `ready` over an index last written on 2026-12-19).
 4. **Count every call.** Record a failed and a partial call too. The record goes to main's store. Where that cannot be written, append it
    to `records.jsonl` in the attempt's outbox, whose path the launch passes in the environment.
-5. **Collect them.** After a run is settled, hand each line of that file to `RecordDoor`: only `fgos.doc.*` kinds, at most 50 lines, with
-   the run as a ref. A bad line is warned and skipped, and nothing changes the run's result. Ids are deduplicated, so a second
-   sweep is harmless. Find out whether a head's attempt settles through the same step; if not, call the same function where its
-   attempt is finalized.
-6. **Prove it with a real worker.** The lead runs one read-only worker in the plan worktree whose only job is `fgos doc locate`, and one
-   that writes. Keep both raw answers in the phase report: `state: ready`, candidates present, `git status` of main unchanged, and one
-   record per call naming the run. If a worker cannot open the index, stop and raise `coordination-help`: criterion 15 is `core`.
+5. **Collect them.** One function hands each line of that file to `RecordDoor`: only `fgos.doc.*` kinds, with the run or session as a ref.
+   It reads at most 1 MiB; what lies beyond is counted into one last record (`dropped`), so the number of calls stays right. A bad line is
+   warned and skipped, and nothing changes the run's result. The caller in the cage mints the record id (today `locate_record` leaves it
+   empty), so a second sweep is harmless. A worker's run calls it in `settle-attempt`; a head's attempt has no such step
+   (`attempt_steps` in `packages/run-supervisor/rust/src/controller/launch.rs`), so `finalize-home` calls it there, before the homes go.
+6. **What is proven here and what is proven live.** Launch, settle and `fgos` in a cage all run the activated release, so a real worker cannot
+   run this phase's code before a release. Here: the tests below. Live: phase 14 step 1, on the activated release, before anything refuses.
 7. **Spec.** Semantic-search sections 6, 11 and 12: a linked worktree reads main's index; the row "Per-worktree index" is no longer true.
 
 ## Verify
@@ -49,13 +54,13 @@ The row of phase 9 in `plan.md`.
 ```bash
 cargo test -p fgos-semantic-search
 cargo test -p fgos-documentation
-cargo test -p fgos-execution-engine --test all settle
+cargo test -p fgos-execution-engine --test settlement
 cargo test -p fgos --test all doc_locate
 fgos coding test run --base h2-step2-core-write-door/plan
 ```
 
 New cases: a space directory with mode 0500 answers with candidates and its files keep their bytes; a call from a linked worktree
-leaves main's index in place, also when it can write; no index in a read-only directory; a failed call leaves one record; a settled run
+leaves every byte of main's index in place, also when it can write; `staleDocuments` counts a changed file; a head's attempt is collected; no index in a read-only directory; a failed call leaves one record; a settled run
 with a malformed line records the good ones. Take the exact package and test names from the crates' `Cargo.toml`.
 
 ## Rollback

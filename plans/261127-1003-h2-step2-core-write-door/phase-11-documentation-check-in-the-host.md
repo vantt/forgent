@@ -8,8 +8,9 @@ dependencies: [9, 10]
 # Phase 11: the documentation check runs in the host
 
 Decision D14. The check that says whether links and headers hold is a Node script of this repository. A release ships no Node, so
-another project cannot run it, and a confined worktree cannot either. There stays one checker (doc-checks rule 1): it moves, and the
-script goes in the same change.
+another project cannot run it, and a confined worktree cannot either. There stays one checker (doc-checks rule 1). This phase builds it
+in the host and proves the two answer alike; the callers move and the script goes in phase 14, once a release carries the verb. Until then
+the hook keeps calling the script, so no commit goes unchecked in between.
 
 ## Inputs
 
@@ -31,24 +32,24 @@ The row of phase 11 in `plan.md`.
    checks the corpus. It writes nothing. Copy the wiring set of the last `doc` sub-verbs (`00e0f0835d`).
 5. **A finding that was there before does not count against the writer** (criterion 20). With a scope, a finding also present in the base
    version of the same file is reported as `old` and does not refuse.
-6. Move every caller and delete the script: the hook, the live test, the shared fragment, `core/task-specs/fgos-indexing.md` and the documents that
-   name the command. Keep the identity test that shares the test file. The hook refuses on a host error as today, but only warns where
-   the active host does not know the verb yet, so the land that brings it does not block commits before the release.
-7. Give the new directory to the `documentation` row of the model, which owns doc checks, and correct `doc-checks` sections 2.2, 6, 9 and 12.
+6. **One time budget.** The whole call ends within 12 seconds. The rules above run first and always; a check that searches gets what is left.
+   The hook allows a host call 20 s and git runs a refused hook a second time, and both must fit the 60 s of `session save`. Measure the
+   call on this repository for ten changed documents and put the time in the report; over 5 s without searching, raise it before phase 16.
+7. Give the new directory to the `documentation` row of the model, which owns doc checks, and describe the verb in
+   `doc-checks` section 6. The sections that name the script as the checker change in phase 14.
 
 ## Verify
 
 ```bash
 cargo test -p fgos-documentation
 cargo test -p fgos --test all doc_check
-node scripts/run-tests.mjs test/e2e/root-file-guard-hook.test.mjs test/cli/fgos-manifest.test.mjs
+node scripts/run-tests.mjs test/scripts/doc-health.test.mjs test/cli/fgos-manifest.test.mjs
 npm run fgos:dev -- doc check --all
-rg -n 'doc-health\.mjs' .githooks core domains scripts test docs/platform
 fgos coding test run --base h2-step2-core-write-door/plan
 ```
 
-Pass: the new code gives the recorded answers, and `rg` returns only dated history.
+Pass: the new code gives the recorded answers, and the script still passes its own test.
 
 ## Rollback
 
-Revert the commit; the script and its callers come back together.
+Revert the commit. Nothing calls the verb yet. Once phases 13, 15 and 16 are merged on top, revert those first.
