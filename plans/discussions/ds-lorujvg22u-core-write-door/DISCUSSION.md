@@ -13,11 +13,15 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Miền: coding. Vòng 3 (27/12): owner chọn A cho O2, cửa phục vụ trước hết mọi agent sửa tài liệu khi đang làm việc. Chưa mint
-D-ID (mới giữ một vòng). §6 có bản nháp đầu tiên, chưa chốt. Còn mở: O4 (bỏ qua cửa thì sao), vừa hỏi owner trong chat. Kế hoạch
-vẫn `draft`; `q-c5xmzcyh3a` chưa nên trả lời vì phạm vi sẽ đổi.
+Miền: coding. Vòng 4 (27/12): owner xác nhận đề bài (§2). Đã chốt WD-D1: cửa phục vụ mọi agent sửa tài liệu. Còn mở: O4 (cửa bắt
+buộc tới đâu) và O5 (thế nào là cửa có ích), đều có đề xuất, chờ owner. §6 là bản nháp. Kế hoạch vẫn `draft`; `q-c5xmzcyh3a` chưa
+nên trả lời vì phạm vi sẽ đổi.
 
 ## 2. Mục tiêu & đề bài
+
+Thiết kế cách agent ghi một điều mới vào tài liệu của dự án sao cho nó vào đúng chỗ đã có, thay vì tạo thêm một bản khác (owner xác
+nhận 27/12). Thảo luận chốt ba điều: ai phải đi qua cửa và khi nào; cửa bắt buộc tới đâu; thế nào là cửa có ích để biết nên giữ,
+sửa hay bỏ. Không thuộc phạm vi: ai duyệt việc mở tài liệu mới, gộp 479 tài liệu cũ, cách trình bày tài liệu cho người đọc.
 
 Ngày 27/12 owner đồng ý mở thảo luận về cửa ghi tài liệu trước khi kế hoạch nháp
 `plans/261127-1003-h2-step2-core-write-door` được duyệt: kế hoạch đã được làm mới mà chưa qua thảo luận, nên các ý
@@ -42,11 +46,16 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 | F12 | Dữ liệu chỉ mục của main ghi lần cuối 19/12; từ đó 113 file tài liệu đã đổi. Phần quét chữ đọc đĩa của worktree nên không cũ | rõ | ngày của `search.db`; `git log` |
 | F13 | Head có kênh nhờ máy chủ chạy lệnh; worker của một lượt chạy thì không. Cách sửa chỉ qua kênh đó sẽ bỏ sót worker | rõ theo chú thích mã, chưa chạy thử với worker | `apps/fgos/src/routing.rs`, `head-request.v1.json` |
 | O1 | Ý thiết kế của owner cho cửa ghi | hỏi hẹp lại thành O2, O4; Q1 (`q-kfc7wye4u6`) đã rút | |
-| O2 | Cửa phục vụ ai trước | tạm chốt: mọi agent sửa tài liệu khi đang làm việc (owner chọn A, vòng 3); cùng hướng "cửa chung" ngày 24/11 | F4, F8 |
+| O2 | Cửa phục vụ ai trước | đã chốt: WD-D1 | F4, F8 |
 | O3 | Phiên trong worktree lấy chỉ mục ở đâu | đề xuất của shaper: đọc chỉ mục sẵn của main mà không ghi gì, phần quét chữ vẫn đọc worktree. Chưa kiểm: thư viện tìm (pkm) có mở được chỉ mục khi không có quyền ghi không, và model có nạp được trong sandbox không. Loại: mỗi worktree một chỉ mục (F11); chỉ nhờ máy chủ (F13) | F2, F10-F13 |
 | O4 | Agent sửa tài liệu mà bỏ qua cửa thì sao: chỉ đếm, hay nhắc | chờ owner; đề xuất chỉ đếm trước | F1 |
+| O5 | Thế nào là cửa có ích | đề xuất: đo hai tuần sau khi bản sửa lỗi tìm được phát hành; giữ cửa nếu ít nhất 1 trong 5 lượt dùng làm agent đổi chỗ ghi. Con số 1/5 là điểm khởi đầu, chưa có căn cứ đo | F3, F7 |
 
 ## 4. Quyết định đã chốt
+
+| D-ID | Quyết định | Vòng giữ | Nguồn |
+|---|---|---|---|
+| WD-D1 | Cửa ghi tài liệu phục vụ mọi agent sửa tài liệu khi đang làm việc; người viết rút kinh nghiệm là một trong các bên dùng, không phải đích riêng | 3-4 | owner chọn A vòng 3, xác nhận lại trong đề bài vòng 4; cùng hướng "cửa chung" owner chốt 24/11 |
 
 ## 5. Q&A log
 
@@ -57,10 +66,12 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
   hết kế hoạch, thêm F6-F9, và hỏi O2: cửa phục vụ trước hết người rút kinh nghiệm hay mọi agent sửa tài liệu khi làm việc.
 - 2026-12-27, vòng 3. Owner: "A" (mọi agent sửa tài liệu khi đang làm việc). Shaper thử `--dir` sang main (F10), đo cỡ chỉ mục
   (F11), viết §6 nháp và hỏi O4.
+- 2026-12-27, vòng 3b. Owner: "mục tiêu của thảo luận này nhằm thiết kế cái gì". Shaper nói lại đề bài bằng lời thường.
+- 2026-12-27, vòng 4. Owner: "đúng." Đề bài được xác nhận, WD-D1 được chốt; hỏi lại O4, kèm đề xuất O5.
 
 ## 6. Thiết kế đã chốt {#design}
 
-**Bản nháp, chưa điểm nào được chốt.**
+**Bản nháp: mới chốt WD-D1; các điểm khác là đề xuất.**
 
 Cửa ghi tài liệu là cửa chung: agent nào sửa tài liệu trong lúc làm việc cũng tìm nơi đã giữ ý đó trước khi viết. Người viết rút
 kinh nghiệm là một trong các bên dùng. Thứ tự việc:
@@ -69,7 +80,7 @@ kinh nghiệm là một trong các bên dùng. Thứ tự việc:
    worktree, bằng chỉ mục sẵn của main (O3). Không cấp thêm quyền ghi. Khi chỉ mục chưa sẵn hoặc cũ, câu trả lời nói rõ.
 2. **Đếm đúng.** Mọi lượt gọi, kể cả lượt hỏng, để lại bản ghi nối được với phiên hoặc kế hoạch đã gọi (F3).
 3. **Đường rút kinh nghiệm chạy được:** pha 8 của kế hoạch, giữ nguyên (D11).
-4. **Đo hai nhóm:** 5 plan đã xong (pha 6), và các thay đổi tài liệu đi kèm mã: bao nhiêu có qua cửa, cửa có đổi quyết định không.
+4. **Đo hai nhóm, theo O5:** 5 plan đã xong (pha 6), và các thay đổi tài liệu đi kèm mã: bao nhiêu có qua cửa, cửa có đổi quyết định không.
 
 ```mermaid
 flowchart LR
