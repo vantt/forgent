@@ -128,7 +128,7 @@ The overlay's location and filename are intentionally undecided (Q13). Plan B mu
 - `path`: relative and `/`-separated, never absolute and never with `..`; only the last segment may hold one `{name}` placeholder;
 - `properties`: a map of strings that Convention stores and returns and never reads or branches on. A consumer gives a property its meaning (`budgetKey` names the config key of the cache's size budget).
 
-The section holds no size, no free space and no list of directories that exist: those are asked of the operating system by the component that owns the data. A value that must differ per project is configuration, not convention. Directories an agent invents are not declared. Rust callers use `build_directory` and `packaged_rules().build_directories`; the loader refuses a malformed entry with `invalid-rule`. The one exception to the one-door rule of section 7 is the scripts that build the host (`scripts/lib/build-directories.mjs`): they run before a host exists and read this section of the contract file.
+The section holds no size, no free space and no list of directories that exist: those are asked of the operating system by the component that owns the data. A value that must differ per project is configuration, not convention. Directories an agent invents are not declared. Rust callers use `build_directory` and `packaged_rules().build_directories`; the loader refuses a malformed entry with `invalid-rule`. The one exception to the one-door rule of section 7 is the scripts that build the host (`buildDirectoryPath` in `scripts/lib/git-addon-stage.mjs`): they run before a host exists and read this section of the contract file.
 
 ## 4. Operations
 

@@ -3470,11 +3470,16 @@ fn run_sweep_steps(raise: &dyn keeper::Raise, steps: Vec<SweepStep<'_>>) {
 /// Whether a filesystem holding the project, its worktrees or one of its build directories has less free disk than
 /// `cleanup.diskFreeFloorGb`; an unknown reading or no floor is never below.
 pub(super) fn below_disk_floor(main: &Path) -> bool {
-    below_disk_floor_by(main, &fgos_process::facts::volume_of)
+    below_disk_floor_by(
+        main,
+        &fgos_run_supervisor::controller::launch::disk_protected_dirs(main),
+        &fgos_process::facts::volume_of,
+    )
 }
 
 fn below_disk_floor_by(
     main: &Path,
+    dirs: &[PathBuf],
     probe: &dyn Fn(&Path) -> Option<fgos_process::facts::Volume>,
 ) -> bool {
     let floor = config_value(main, "cleanup.diskFreeFloorGb")
@@ -3483,10 +3488,7 @@ fn below_disk_floor_by(
     if floor == 0 {
         return false;
     }
-    let free = fgos_process::facts::lowest_free_bytes(
-        &fgos_run_supervisor::controller::launch::disk_protected_dirs(main),
-        probe,
-    );
+    let free = fgos_process::facts::lowest_free_bytes(dirs, probe);
     fgos_process::facts::capacity_hold_from(None, 0, free, floor).is_some()
 }
 
@@ -8655,8 +8657,9 @@ mod disk_floor_tests {
             }
         };
 
-        assert!(!below_disk_floor_by(&main, &disks(100 * GIB)));
-        assert!(below_disk_floor_by(&main, &disks(GIB)));
+        let dirs = fgos_run_supervisor::controller::launch::disk_protected_dirs(&main);
+        assert!(!below_disk_floor_by(&main, &dirs, &disks(100 * GIB)));
+        assert!(below_disk_floor_by(&main, &dirs, &disks(GIB)));
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -870,3 +870,30 @@ fn launch_path_builds_scoped_and_plain_commands_and_binding_carries_failure_doma
         json!({ "kind": "inherited", "reason": "unrecorded" })
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn another_linked_worktree_counts_for_the_trim_floor_and_not_for_a_start() {
+    let dir = std::fs::canonicalize(scratch("start-dirs")).unwrap();
+    let main = dir.join("proj");
+    let elsewhere = dir.join("elsewhere");
+    std::fs::create_dir_all(&main).unwrap();
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .current_dir(&main)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{args:?}: {done:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "base"]);
+    git(&["worktree", "add", "-q", elsewhere.to_str().unwrap()]);
+
+    let start = start_write_dirs(&main);
+    assert!(start.contains(&main));
+    assert!(start.contains(&dir.join("proj-worktrees/targets")));
+    assert!(!start.contains(&elsewhere));
+    assert!(disk_protected_dirs(&main).contains(&elsewhere));
+}

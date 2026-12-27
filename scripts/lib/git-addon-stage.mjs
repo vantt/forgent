@@ -7,7 +7,6 @@ import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { nativeAddonLibraryName, hashFile, computeArtifactDigest, contentPayloadDigest } from './release-artifact.mjs';
-import { buildDirectoryPath } from './build-directories.mjs';
 import { DEV_ADDON_FILE, devAddonDescriptor, devHostEnv, devHostManifest, readDevAddon, withDevAddon } from './dev-host-manifest.mjs';
 import { loadNativeAddon } from './native-door.mjs';
 import { ensureOrtStatic } from '../ort-static.mjs';
@@ -70,6 +69,15 @@ export function gitAddonSourceDigest(cwd = REPO_ROOT, { lock = true } = {}) {
 }
 /** Sidecar of the staged addon directory: the source digest the staged bytes were built from. */
 export const GIT_ADDON_SOURCE_DIGEST_FILE = 'source-digest';
+// Where fgOS's build directories lie, read from Convention's declaration. These scripts build the host, so they run
+// before any host can be asked and read the contract file itself.
+const CONVENTION_RULES = new URL('../../packages/convention/contracts/convention.rules.v1.json', import.meta.url);
+/** The declared path of the build directory of `kind`, `/`-separated and relative to its root. */
+export function buildDirectoryPath(kind) {
+  const found = JSON.parse(fs.readFileSync(CONVENTION_RULES, 'utf8')).buildDirectories.find((entry) => entry.kind === kind);
+  if (!found) throw new Error(`no build directory of kind ${kind} is declared in the convention rules`);
+  return found.path;
+}
 /** The checkout's own folder of staged addons: one digest-keyed directory per build, so a rebuild never replaces bytes a running suite loaded. */
 export function gitAddonRoot(cwd = REPO_ROOT) {
   // Linked checkouts can share .fgos, but their source payloads and manifests cannot.

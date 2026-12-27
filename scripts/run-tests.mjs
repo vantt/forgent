@@ -14,7 +14,7 @@
 // exact same invocation works unchanged on every OS's default shell.
 
 import fs from 'node:fs';
-import { REPO_ROOT, cargoToolchainEnv, ensureGitAddon, ensureHostBin, ensureStagedOrBuiltGitAddon, gitAddonDirectory } from './lib/git-addon-stage.mjs';
+import { buildDirectoryPath, REPO_ROOT, cargoToolchainEnv, ensureGitAddon, ensureHostBin, ensureStagedOrBuiltGitAddon, gitAddonDirectory } from './lib/git-addon-stage.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as spawnAsync, spawnSync, execFileSync } from 'node:child_process';
@@ -32,7 +32,6 @@ import { parseShard, partitionFiles, repoRelative, shardLoads } from './lib/test
 import { uniqueTmpTag } from './lib/fs-safe.mjs';
 import { invokeHost } from './lib/host-bin.mjs';
 import { judge, loadNativeAddon, nativeDoor, processesInside, scan, selfRecord, stopProcessesInside } from './lib/native-door.mjs';
-import { buildDirectoryPath } from './lib/build-directories.mjs';
 import { readStagedManifest } from './lib/dev-host-manifest.mjs';
 
 export { REPO_ROOT };

@@ -30,11 +30,12 @@ footprint:
   - apps/fgos/src/wiring/supervision.rs
   - apps/fgos/src/wiring/head_session/stop.rs
   - Cargo.lock
-  - scripts/lib/build-directories.mjs
   - scripts/lib/git-addon-stage.mjs
   - scripts/run-rust-dev-host.mjs
   - scripts/run-tests.mjs
-  - test/scripts/run-tests.test.mjs
+  - test/distribution/git-addon-if-stale.test.mjs
+  - packages/run-supervisor/rust/tests/controller_launch.rs
+  - .fgos/config.yaml
   - core/config-standard/cleanup.yaml
   - core/config-standard/supervisor.yaml
   - core/config-schema/cleanup.schema.yaml
@@ -89,7 +90,7 @@ and the cleanup ask it.
 | The filesystem holding a path, as one fact | process | at: packages/process/rust/src/facts.rs; extends `disk_space` |
 | The directory a root name stands for | git | at: packages/git/rust/src/land.rs; survivor: `root_dir`; retired: the worktrees-directory copies in `worktree.rs` and `head_request.rs` |
 | Trim judged per filesystem | packaging-distribution | at: packages/distribution/rust/src/targets.rs; reuses `trim_shared_to_budget_and_floor` |
-| The directories a disk floor protects | run-supervisor | at: packages/run-supervisor/rust/src/controller/launch.rs; one list for the start floor and the trim floor |
+| The directories a disk floor protects | run-supervisor | at: packages/run-supervisor/rust/src/controller/launch.rs; the start floor judges what a start writes, the trim floor adds every linked worktree |
 
 ## Phases
 
@@ -134,7 +135,7 @@ None.
 
 ## Risks and rollback
 
-- Starts are now held when any protected filesystem is under `supervisor.diskFreeFloorGb`, also a small one such as a
-  linked worktree on a tmpfs.
+- Starts are now held when a filesystem they write to is under `supervisor.diskFreeFloorGb`. A full worktree elsewhere
+  holds no start; it does turn the cleanup trim on, which cuts only what sits on it.
 - The floor trim walks idle builds to order them; on a full disk this adds file reads to a keeper run.
 - Rollback: revert the merge. Deleted build output is rebuilt by cargo.
