@@ -2626,7 +2626,9 @@
               "footprint",
               "widen",
               "fast-lane",
-              "records"
+              "records",
+              "wait",
+              "board"
             ]
           }
         },
