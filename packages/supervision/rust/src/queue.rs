@@ -339,6 +339,7 @@ pub struct Queue {
     ledger: RefCell<Box<dyn Ledger>>,
     machine: String,
     owners: Option<Box<dyn Owners>>,
+    cleanup_digested: bool,
 }
 
 impl Queue {
@@ -348,6 +349,7 @@ impl Queue {
             ledger: RefCell::new(ledger),
             machine: machine.to_owned(),
             owners: None,
+            cleanup_digested: false,
         }
     }
 
@@ -355,6 +357,16 @@ impl Queue {
     pub fn with_owners(mut self, owners: Box<dyn Owners>) -> Self {
         self.owners = Some(owners);
         self
+    }
+
+    /// The same queue of a project whose cleanup digest has a recipient (see [`for_supervisor`]).
+    pub fn with_cleanup_digest(mut self, has_recipient: bool) -> Self {
+        self.cleanup_digested = has_recipient;
+        self
+    }
+
+    pub fn cleanup_digested(&self) -> bool {
+        self.cleanup_digested
     }
 
     fn claim_hosts(&self) -> BTreeMap<String, String> {
@@ -640,11 +652,16 @@ fn is_release_kind(kind: &str) -> bool {
     kind == RELEASE_REQUEST_KIND || kind == RELEASE_FAILED_KIND
 }
 
-/// `events` without the release requests, which the keeper's release job serves: what a supervisor sees and judges.
-pub fn for_supervisor(events: Vec<RaisedEvent>) -> Vec<RaisedEvent> {
+/// What a supervisor sees and judges: `events` without the release requests, which the keeper's release job serves,
+/// and, when `cleanup_digested` (the daily digest has a recipient), without the cleanup findings, which the keeper's
+/// cleanup rule and digest serve. With no recipient nothing else would show them, so they stay.
+pub fn for_supervisor(events: Vec<RaisedEvent>, cleanup_digested: bool) -> Vec<RaisedEvent> {
     events
         .into_iter()
-        .filter(|event| event.kind != RELEASE_REQUEST_KIND)
+        .filter(|event| {
+            event.kind != RELEASE_REQUEST_KIND
+                && !(cleanup_digested && is_cleanup_kind(&event.kind))
+        })
         .collect()
 }
 

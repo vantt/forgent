@@ -14,7 +14,7 @@
 // exact same invocation works unchanged on every OS's default shell.
 
 import fs from 'node:fs';
-import { REPO_ROOT, cargoToolchainEnv, ensureGitAddon, ensureHostBin, ensureStagedOrBuiltGitAddon, gitAddonDirectory } from './lib/git-addon-stage.mjs';
+import { buildDirectoryPath, REPO_ROOT, cargoToolchainEnv, ensureGitAddon, ensureHostBin, ensureStagedOrBuiltGitAddon, gitAddonDirectory } from './lib/git-addon-stage.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as spawnAsync, spawnSync, execFileSync } from 'node:child_process';
@@ -723,10 +723,11 @@ export function describeLeftoverTemps(root) {
 }
 
 /** The dev door's own run directories: runtime state it creates and prunes itself (scripts/run-rust-dev-host.mjs). */
-const DEV_HOST_DIR = 'runtime/dev-host';
 export function isDevHostRunPath(relPath) {
+  // `relPath` is relative to `.fgos`.
+  const devHost = buildDirectoryPath('dev-host').replace(/^\.fgos\//, '');
   const norm = relPath.split(path.sep).join('/');
-  return norm === DEV_HOST_DIR || norm.startsWith(`${DEV_HOST_DIR}/`);
+  return norm === devHost || norm.startsWith(`${devHost}/`);
 }
 
 export const SENSITIVE_FGOS_FILES = new Set(['secrets.local.env', 'secrets.env']);

@@ -89,6 +89,13 @@
       "identity": "held",
       "rule": "refusals: answer-not-owner, question-already-answered, question-not-open, question-unknown (carried as verb-failed detail)"
     },
+    "questions click": {
+      "args": { "id": "string, required", "selected": "string, required: the option the owner picked" },
+      "does": "as questions ask: records the owner's click in the head's own AskUserQuestion prompt, which the head's questions hook cannot write from inside the sandbox. Sent only by that hook, no `fgos` argv spells it; granted to every persona. The asker is the envelope's; only an open question that session or its head role asked, only one of its options; never the consent of a merge (the human gate's stream names it, and an unreadable stream refuses). When the launch declared a session folder, the head's own transcript must show the prompt carrying the question id (and no result that differs; the result is not yet written while the hook runs), else click-not-in-transcript. `via` is hook:claude-forwarded, or hook:claude-forwarded-unchecked when no folder was declared; `writer` is the asker's session id. A head can forge a click on its own question: it can send this frame and write its own transcript",
+      "data": "{id}; {ticket, state} when the store lock is held",
+      "identity": "held",
+      "rule": "refusals: click-cannot-grant-merge, click-not-in-transcript, not-asker, question-not-open, question-unclear, question-unknown (carried as verb-failed detail)"
+    },
     "session bind session": {
       "args": { "source": "string, required: the CLI's own session variable the agent names itself by (CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, PI_SESSION_ID), never FGOS_SESSION_ID", "value": "string, required: the agent's session id under that variable", "mailbox": "object {fgosDir, name}, optional, both strings: the mailbox name the agent's hooks bound in the project of fgosDir, recorded as the bound entry's Identity `mailbox` group; no other key is accepted" },
       "does": "answered by the supervisor itself, no route child: Identity's bind_agent_session registers the agent session on the attempt's gate and moves every role the attempt holds to it (take), with the `terminal` and `head` identifier groups, so the head resolves as its CLI session and a role alias reaches the mailbox key its hooks bind. The bound entry also records its `cliSession` group (the variable and id; for CLAUDE_CODE_SESSION_ID also the name, name source, messaging socket, pid and start time the CLI keeps in `<config dir>/sessions/<agent pid>.json` outside the sandbox, read only when that file names the agent's pid, the bound id and the agent's start time; the agent is the gate's direct child above the connecting process) and the `mailbox` group of the args. A bind of the session already bound refreshes these groups. The connecting process (SO_PEERCRED pid, as the supervisor's PID namespace names it) must be the gate or run under it; Identity refuses an attempt with no live entry on the gate and an agent id that is a live session on another head. Afterwards the role checks of this socket ask for the session the attempt is (the bound one when there is one) and a role move registers on it",
@@ -289,15 +296,15 @@
     }
   },
   "busyTickets": {
-    "verbs": ["session write", "questions answer"],
-    "when": "only an explicit pre-effect refusal; session write maps CatchUpRefusal::Busy to this code before installing content, and questions answer is retried when its route refuses store-lock-timeout (the store lock was not obtained, nothing appended). A publish refusal after installation is never retried",
+    "verbs": ["session write", "questions answer", "questions click"],
+    "when": "only an explicit pre-effect refusal; session write maps CatchUpRefusal::Busy to this code before installing content, and questions answer and questions click are retried when their route refuses store-lock-timeout (the store lock was not obtained, nothing appended). A publish refusal after installation is never retried",
     "reply": {"ticket": "request id", "state": "running", "code": "lock-busy"},
     "ceiling": "fgos_holder_lock::BUSY_CEILING_MS (900000 ms), one retry budget; backoff doubles from 500 ms to 4000 ms",
     "ticket": "the existing .fgos/runtime/head-tickets/<role>/<id>.json layout, runner the supervisor's process identity, code lock-busy and message the latest holder detail while running; request result reads done with result or failed with code and message",
     "safety": "the fast path stays synchronous. Retried writes keep the original blob base, including when omitted by the request; role ownership is checked on every retry, and each attempt uses the ordinary request slot. request result takes no busy flag and stays answerable throughout retry execution. Land and supervisor widen retain their route-owned tickets"
   },
   "questionsRoute": {
-    "argv": "`<hostBin> internal head-questions --run-dir <attemptDir>`, one request on stdin, `{\"v\":1,\"verb\":\"questions ask|ack|cancel|answer\",\"args\":{...}}`",
+    "argv": "`<hostBin> internal head-questions --run-dir <attemptDir>`, one request on stdin, `{\"v\":1,\"verb\":\"questions ask|ack|cancel|answer|click\",\"args\":{...}}`",
     "answer": "one stdout line, `{\"result\":\"done\",\"data\":{...}}` or `{\"result\":\"error\",\"code\":\"<code>\",\"message\":\"...\"}`; exit 0 or 70",
     "owner": "apps/fgos main.rs dispatches it before the route table, beside seat-binding (it is not in command-routes.json or help); internal-route.run-supervisor.v1.json and route.rs stay the supervisor's own routes",
     "caller": "the supervisor runs it as the route child of the four questions verbs and returns its line unchanged; inside a head the `fgos questions` write sub-verbs send these verbs through this socket when FGOS_HEAD_REQUEST_SOCKET is set, retrying a busy reply 3 times, 1 s apart; reads go straight to the store"

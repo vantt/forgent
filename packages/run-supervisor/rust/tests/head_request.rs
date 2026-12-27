@@ -24,7 +24,7 @@ use fgos_run_supervisor::head_request::{
     identity_bind, identity_holds, identity_pending_rotation, identity_registered, identity_take,
     release_on_request, store_final_ticket, BusyWait, CatchUpRefusal, Config, HeadRequests,
     HoldError, PublishRefusal, Served as ReleaseServed, Unattended, WritePublisher, BIND_VERB,
-    MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, RELEASE_CARGO_TARGET, WRITE_VERB,
+    MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, WRITE_VERB,
 };
 use serde_json::{json, Value};
 
@@ -2410,10 +2410,10 @@ fn release_checks_carry_the_dedicated_release_cargo_target_never_the_land_target
     assert_eq!(settled["state"], "done", "{settled}");
     let expected_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(RELEASE_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("release").path);
     let land_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(fgos_git::LAND_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("land").path);
     assert_ne!(expected_target, land_target);
     for out in ["check-cargo-target", "check-cargo-target-2"] {
         assert_eq!(
@@ -2462,7 +2462,7 @@ fn a_release_check_step_holds_the_release_build_target_open_while_it_runs_so_a_t
     assert!(started.exists(), "the check step never started");
     let target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(RELEASE_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("release").path);
     let meta =
         fs::metadata(&target).expect("the release target directory exists while the step runs");
     let users = facts::file_users(meta.dev(), meta.ino());
@@ -2519,7 +2519,7 @@ fn release_run_checks_carry_the_dedicated_release_cargo_target_and_keep_checkout
     assert_eq!(settled["state"], "done", "{settled}");
     let expected_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(RELEASE_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("release").path);
     assert_eq!(
         fs::read_to_string(served.dir.join("run-cargo-target")).unwrap(),
         expected_target.to_string_lossy()
@@ -4630,6 +4630,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "questions answer",
             "questions ask",
             "questions cancel",
+            "questions click",
             "release check",
             "release run",
             "request result",

@@ -37,7 +37,6 @@ use fgos_durable_file::{open_dir_beneath, BeneathError, BeneathRefusal, Dir};
 use crate::go_channel::{peer_pid, peer_uid, write_frame, MAX_FRAME_BYTES};
 pub use crate::head_request_names::{
     restart_required, HEAD_CWD_ENV, HEAD_ROLE_ENV, HEAD_TICKET_ENV, MAX_ID_LEN,
-    RELEASE_CARGO_TARGET,
 };
 
 mod unattended;
@@ -2090,7 +2089,9 @@ fn decide(
         return release_check(cfg, request);
     }
     let outcome = route_request(cfg, request);
-    if request.verb == ANSWER_VERB && busy_detail(&outcome).is_some() {
+    if (request.verb == ANSWER_VERB || request.verb == crate::head_request_names::CLICK_VERB)
+        && busy_detail(&outcome).is_some()
+    {
         drop(_busy);
         return wait_busy(cfg, busy, request, outcome, route_request);
     }
@@ -2744,7 +2745,7 @@ impl HostRelease {
     /// With `dir` (a check's checkout) the argv runs there, with no inherited `FGOS_*` variable (a check that needs
     /// one sets it itself, so it never reads this machine's live state or reaches the supervisor), with `TMPDIR`
     /// at `<dir>/.fgos/runtime/tmp` (an ignored disk directory made here, so no check fills the shared `/tmp`), and
-    /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/release/cargo-target`, one fixed target that only
+    /// with `CARGO_TARGET_DIR` at the `release` build directory of the main checkout, one fixed target that only
     /// release checks use (never the land door's shared target, whose builds would rewrite the rlibs a check's
     /// doc-tests read). Without `dir` the argv runs from the project root with the inherited environment.
     /// That target directory is made here and returned open as the third element: the caller keeps it until the
@@ -2813,7 +2814,7 @@ impl HostRelease {
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| self.cfg.cwd.clone());
-            let cargo_target = main.join(RELEASE_CARGO_TARGET);
+            let cargo_target = main.join(&fgos_convention::build_directory("release").path);
             std::fs::create_dir_all(&cargo_target)?;
             target_handle = Some(std::fs::File::open(&cargo_target)?);
             cmd.envs(
@@ -3482,9 +3483,7 @@ struct ReleaseTicketEntry {
 }
 
 fn check_worktrees_dir(project_root: &Path) -> Option<PathBuf> {
-    let name = project_root.file_name()?.to_string_lossy();
-    let parent = project_root.parent()?;
-    Some(parent.join(format!("{name}-worktrees")))
+    fgos_git::root_dir("worktrees", project_root)
 }
 
 fn checkout_head_tip(worktree: &Path) -> Result<String, String> {

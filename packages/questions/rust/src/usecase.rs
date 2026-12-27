@@ -31,6 +31,30 @@ const SECRETARY_ROLE: &str = "head:secretary";
 const SHAPER_PERSONA: &str = "shaper";
 /// The route (`via`) of an answer the Claude Code hook read from the asking session's `AskUserQuestion` result.
 pub const HOOK_CLAUDE_ROUTE: &str = "hook:claude";
+/// The route of a click a confined head's hook forwarded over its request socket, when the host found the prompt in
+/// the head's own transcript.
+pub const HOOK_CLAUDE_FORWARDED_ROUTE: &str = "hook:claude-forwarded";
+/// As [`HOOK_CLAUDE_FORWARDED_ROUTE`], when the head's launch declared no session folder, so nothing was checked.
+pub const HOOK_CLAUDE_UNCHECKED_ROUTE: &str = "hook:claude-forwarded-unchecked";
+
+/// How the asking session's `AskUserQuestion` result reached the door.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClickRoute {
+    /// The session's own hook wrote the store.
+    Hook,
+    /// A confined head's hook asked the host; `checked` says the host found the prompt in the head's transcript.
+    Forwarded { checked: bool },
+}
+
+impl ClickRoute {
+    fn via(self) -> &'static str {
+        match self {
+            Self::Hook => HOOK_CLAUDE_ROUTE,
+            Self::Forwarded { checked: true } => HOOK_CLAUDE_FORWARDED_ROUTE,
+            Self::Forwarded { checked: false } => HOOK_CLAUDE_UNCHECKED_ROUTE,
+        }
+    }
+}
 /// The route (`via`) of an answer an agent recorded on the owner's word (`--on-word-of`); not a human route.
 pub const AGENT_ROUTE: &str = "agent";
 
@@ -448,7 +472,7 @@ impl Questions<'_> {
         if !owner {
             return Err(Refusal::new(
                 "answer-not-owner",
-                "only the owner answers a question: an agent CLI is among this caller's process ancestors",
+                "only the owner answers a question: an agent CLI is among this caller's process ancestors. For your own question, ask the owner with AskUserQuestion carrying its [q-id]; the click is recorded",
             ));
         }
         let (option, text) = (
@@ -493,25 +517,28 @@ impl Questions<'_> {
     }
 
     /// Records the option the owner picked in the asking session's own `AskUserQuestion` prompt, as the Claude
-    /// Code hook read it from the tool's result: `questions.answered` with `by` the owner and `via`
-    /// [`HOOK_CLAUDE_ROUTE`]. The question must be open, asked by `session_id`, and `selected` must name one of its
-    /// options ([`resolve_option`]); otherwise nothing is written and the refusal names why (`question-unknown`,
-    /// `question-not-open`, `not-asker`, `question-unclear`). The caller-ancestry rule of [`Self::answer`] does not
-    /// apply: the answer is the tool result the agent CLI recorded, not a verb an agent typed (the same-user limit
-    /// the spec states).
+    /// Code hook read it from the tool's result: `questions.answered` with `by` the owner and `via` the route's. The
+    /// question must be open, asked by the calling session or by a `head:` role it holds (a rotation successor), and
+    /// `selected` must name one of its options ([`resolve_option`]); otherwise nothing is written and the refusal
+    /// names why (`question-unknown`, `question-not-open`, `not-asker`, `question-unclear`). The caller-ancestry rule
+    /// of [`Self::answer`] does not apply: the answer is the tool result the agent CLI recorded, not a verb an agent
+    /// typed (the limits the spec states).
     pub fn answer_from_tool_result(
         &self,
         id: &str,
         selected: &str,
-        session_id: &str,
+        route: ClickRoute,
     ) -> Result<Done<()>, Refusal> {
         platform(self.log)?;
+        let caller = self.caller.caller()?;
         let fold = self.read()?;
         let question = fold.get(id).ok_or_else(|| unknown(id))?;
         if question.state != State::Open {
             return Err(not_open(id, "answer_from_tool_result", question.state));
         }
-        if question.asked.asker.session_id != session_id {
+        if question.asked.asker.session_id != caller.session_id
+            && !same_head_role(&caller, question)
+        {
             return Err(Refusal::new(
                 "not-asker",
                 format!(
@@ -532,12 +559,13 @@ impl Questions<'_> {
                 option: Some(option.label.clone()),
                 text: None,
                 by: OWNER.to_owned(),
-                via: Some(HOOK_CLAUDE_ROUTE.to_owned()),
+                via: Some(route.via().to_owned()),
                 answered_at: self.facts.now(),
                 answerer: None,
                 channel: None,
                 untrusted: false,
-                writer: None,
+                // A forwarded click keeps who sent it, for audit.
+                writer: (route != ClickRoute::Hook).then(|| caller.session_id.clone()),
                 on_word_of: None,
             },
         )?;

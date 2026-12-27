@@ -1905,6 +1905,7 @@ mod confined_tests {
         "questions ack",
         "questions cancel",
         "questions answer",
+        "questions click",
     ];
 
     /// A prefix as an argv a caller could type: a flag word of the prefix gets a value, and the frames this client

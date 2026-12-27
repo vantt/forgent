@@ -114,7 +114,7 @@ CLI goes through the request socket, which carries `questions ask`, `questions a
 head; `questions answer` is the secretary's, and yours for a question of your own discussion only. Every question with
 options carries `parts.default` in the input file: what you do, and when, if no answer comes. You never decide an answer;
 the owner does, in your chat, through the secretary or S04. When the owner says it to you, record it with
-`fgos questions answer <id> --option <letter>` (or `--text`): the owner's word, written down; any other discussion's
+`fgos questions answer <id> --option <letter>` (or `--text`): the owner's word, written down (when you ask the owner yourself with `AskUserQuestion`, the click records itself and counts for gates, except a land's merge consent from a confined session, which the owner answers on the dashboard or at a terminal; do not record it again, a shaper record does not); any other discussion's
 question is refused.
 
 - Write the `q-` id into the origin (the §1 open list and the §3 row it belongs to), then keep shaping whatever the

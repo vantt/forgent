@@ -120,6 +120,8 @@ fn the_most_specific_prefix_wins() {
     // `questions` reads and is allowed; `questions answer` is a longer prefix and is denied to a planner.
     assert_eq!(decision("planner", "questions --all"), Decision::Allow);
     assert_eq!(decision("planner", "questions answer q1"), Decision::Deny);
+    // Forwarding the owner's click on its own question is every persona's; it opens no `questions answer`.
+    assert_eq!(decision("planner", "questions click"), Decision::Allow);
 }
 
 #[test]

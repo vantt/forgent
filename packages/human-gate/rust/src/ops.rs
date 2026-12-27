@@ -370,7 +370,7 @@ impl Door<'_> {
         Err(Refusal::new(
             "merge-consent-missing",
             format!(
-                "{} {} needs the owner's consent ({}); {ask_id} waits for an answer: at a terminal (fgos questions answer {ask_id} --option \"{option}\"), on the dashboard, or in the Claude AskUserQuestion prompt",
+                "{} {} needs the owner's consent ({}); {ask_id} waits for an answer: a click in the asking session's AskUserQuestion prompt (put [{ask_id}] in the question text; never counted from a confined head), on the dashboard, or at a terminal (fgos questions answer {ask_id} --option \"{option}\")",
                 subject.kind.as_str(),
                 subject.reference,
                 decision.reasons.join(", ")

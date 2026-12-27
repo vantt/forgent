@@ -25,7 +25,7 @@ use fgos_run_supervisor::go_channel::{read_frame, write_frame};
 use fgos_run_supervisor::head_request::runner_session_members;
 use fgos_run_supervisor::head_request::{
     reap_release_checkouts, settle_dead_runner, BusyWait, Config, HeadRequests, HoldError,
-    PublishRefusal, Settled, RELEASE_CARGO_TARGET,
+    PublishRefusal, Settled,
 };
 use fgos_session_host::permissions::{self, PackRows};
 use serde_json::{json, Value};
@@ -297,7 +297,9 @@ fn a_lead_gets_a_ticket_at_once_and_the_verbs_own_answer_settles_it() {
     assert_eq!(Path::new(&served.said("cwd")), served.worktree);
     assert_eq!(
         Path::new(&served.said("target")),
-        served.dir.join(RELEASE_CARGO_TARGET)
+        served
+            .dir
+            .join(&fgos_convention::build_directory("release").path)
     );
     // The worktree is only read: nothing made in it, and its tip is where it was.
     assert!(!served.worktree.join(".fgos").exists());

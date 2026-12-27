@@ -8,6 +8,7 @@ rust-version.workspace = true
 autotests = false
 
 [dependencies]
+fgos-convention = { path = "../../convention/rust" }
 fgos-git = { path = "../../git/rust" }
 # The record that says which form a clone's store is in; activation opens no store.
 fgos-store-core = { path = "../../store/rust/core" }

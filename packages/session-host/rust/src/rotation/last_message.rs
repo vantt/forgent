@@ -179,6 +179,81 @@ pub fn last_message_of(transcript: &Path) -> LastMessage {
     }
 }
 
+/// Whether a session of `projects_dir` shows an `AskUserQuestion` prompt whose question text holds `marker`, and, when
+/// the transcript already has that prompt's result, whether the result is `selected`. Only transcripts one level
+/// under `projects_dir` are read (never a subagent's), newest entries first, at most [`TAIL_CAP`] bytes each. While
+/// the CLI's `PostToolUse` hook runs, the prompt is written and its result is not yet.
+pub fn asked_the_owner(projects_dir: &Path, marker: &str, selected: &str) -> bool {
+    if !std::fs::symlink_metadata(projects_dir).is_ok_and(|m| m.file_type().is_dir()) {
+        return false;
+    }
+    real_dirs(projects_dir)
+        .into_iter()
+        .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten())
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|e| e.file_name().to_str().is_some_and(transcript_name))
+        .any(|e| prompt_in(&e.path(), marker, selected))
+}
+
+/// [`asked_the_owner`] of one transcript: its newest such prompt decides.
+fn prompt_in(transcript: &Path, marker: &str, selected: &str) -> bool {
+    // Results seen so far (newest first), by tool-use id: whether each is `selected`.
+    let mut results = std::collections::HashMap::<String, bool>::new();
+    let mut found = false;
+    scan_back(transcript, TAIL_CAP, |entry| {
+        if entry.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+            return false;
+        }
+        let Some(blocks) = entry.pointer("/message/content").and_then(Value::as_array) else {
+            return false;
+        };
+        for block in blocks {
+            match block.get("type").and_then(Value::as_str) {
+                Some("tool_result") => {
+                    let failed = block.get("is_error").and_then(Value::as_bool) == Some(true);
+                    let other = entry
+                        .pointer("/toolUseResult/answers")
+                        .and_then(Value::as_object)
+                        .is_some_and(|answers| {
+                            !answers.iter().any(|(question, answer)| {
+                                question.contains(marker) && answer.as_str() == Some(selected)
+                            })
+                        });
+                    if let Some(id) = block.get("tool_use_id").and_then(Value::as_str) {
+                        results.insert(id.to_owned(), !failed && !other);
+                    }
+                }
+                Some("tool_use")
+                    if main_assistant(entry)
+                        && block.get("name").and_then(Value::as_str) == Some("AskUserQuestion") =>
+                {
+                    let asked = block
+                        .pointer("/input/questions")
+                        .and_then(Value::as_array)
+                        .is_some_and(|questions| {
+                            questions.iter().any(|q| {
+                                q.get("question")
+                                    .and_then(Value::as_str)
+                                    .is_some_and(|text| text.contains(marker))
+                            })
+                        });
+                    if asked {
+                        found = block
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .is_some_and(|id| results.get(id).copied().unwrap_or(true));
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    });
+    found
+}
+
 /// The last assistant message of the session whose folder is `projects_dir`.
 pub fn last_message(projects_dir: &Path) -> Result<LastMessage, LastMessageError> {
     session_transcript(projects_dir).map(|t| last_message_of(&t))
@@ -205,6 +280,43 @@ mod tests {
     }
     fn assistant(id: &str, blocks: Value, stop: Option<&str>) -> Value {
         json!({ "type": "assistant", "message": { "id": id, "content": blocks, "stop_reason": stop } })
+    }
+
+    #[test]
+    fn a_prompt_counts_only_from_the_session_itself_and_not_against_a_result_that_differs() {
+        let d = dir("asked");
+        let t = d.join("p").join(format!("{ID_A}.jsonl"));
+        let prompt = |sidechain: bool| {
+            let mut entry = assistant(
+                "m1",
+                json!([{ "type": "tool_use", "id": "t1", "name": "AskUserQuestion",
+                    "input": { "questions": [{ "question": "Which? [q-ab]" }] } }]),
+                None,
+            );
+            entry["isSidechain"] = json!(sidechain);
+            entry
+        };
+        let result = |failed: bool, answer: &str| {
+            json!({ "type": "user",
+                "message": { "content": [{ "type": "tool_result", "tool_use_id": "t1", "is_error": failed }] },
+                "toolUseResult": { "answers": { "Which? [q-ab]": answer } } })
+        };
+        let asked = |lines: &[Value]| {
+            write(&t, lines);
+            asked_the_owner(&d, "[q-ab]", "B")
+        };
+        assert!(asked(&[prompt(false)]));
+        assert!(asked(&[prompt(false), result(false, "B")]));
+        assert!(!asked(&[prompt(false), result(false, "A")]));
+        assert!(!asked(&[prompt(false), result(true, "B")]));
+        assert!(!asked(&[prompt(true)]));
+        // A transcript deeper than one level is a subagent's.
+        std::fs::remove_file(&t).unwrap();
+        write(
+            &d.join("p/s").join(format!("{ID_B}.jsonl")),
+            &[prompt(false)],
+        );
+        assert!(!asked_the_owner(&d, "[q-ab]", "B"));
     }
 
     #[test]

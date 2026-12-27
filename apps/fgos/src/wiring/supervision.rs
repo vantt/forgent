@@ -2894,29 +2894,155 @@ fn rule_park_lifted(root: &Path, plans: &[Plan], queue: &Queue) {
     }
 }
 
-/// Closes the open events whose cause is gone ([`moot::close_moot`]).
-fn rule_moot_events(root: &Path, queue: &Queue) {
-    use fgos_questions::store::State;
-    let question = question_states(root);
-    let closed = |id: &str| matches!(question(id), Some(State::Acked | State::Cancelled));
-    let coach_live = || {
+/// The facts of [`moot::close_moot`], each read on first use: a queue with no event of a kind reads nothing for it.
+struct HostMootFacts<'a, Q: Fn(&str) -> Option<fgos_questions::store::State>> {
+    root: &'a Path,
+    question: Q,
+    settings: keep::Settings,
+    plans: std::cell::OnceCell<Option<Vec<Plan>>>,
+}
+
+impl<Q: Fn(&str) -> Option<fgos_questions::store::State>> HostMootFacts<'_, Q> {
+    /// Whether the head `head:<persona>-<name>` of this project is live, `name` built from its handle.
+    fn head_live(&self, persona: &str, name: impl FnOnce(&str) -> String) -> bool {
         let Some(project) = wake::Project::project(&HostProject {
-            root: root.to_path_buf(),
+            root: self.root.to_path_buf(),
         }) else {
             return false;
         };
-        let role = format!("head:coach-{}", portfolio::supervisor_name(&project.handle));
+        let role = format!("head:{persona}-{}", name(&project.handle));
         matches!(
             wake::Identity::holder(
                 &HostIdentity {
-                    root: root.to_path_buf()
+                    root: self.root.to_path_buf()
                 },
                 &role
             ),
             wake::Holder::Live { project_id } if project_id == project.id
         )
+    }
+}
+
+impl<Q: Fn(&str) -> Option<fgos_questions::store::State>> moot::Facts for HostMootFacts<'_, Q> {
+    fn routed(&self, kind: &str) -> bool {
+        matches!(
+            self.settings.actions.get(kind),
+            Some(keep::Action::Notify | keep::Action::StartReview)
+        )
+    }
+    fn question_closed(&self, id: &str) -> bool {
+        use fgos_questions::store::State;
+        matches!((self.question)(id), Some(State::Acked | State::Cancelled))
+    }
+    fn coach_live(&self) -> bool {
+        self.head_live("coach", portfolio::supervisor_name)
+    }
+    fn coach_started_since(&self, ts: &str) -> bool {
+        let millis = fgos_host_runtime::civil_time::parse_rfc3339_millis;
+        let Some(since) = millis(ts) else {
+            return false;
+        };
+        let Some(project) = wake::Project::project(&HostProject {
+            root: self.root.to_path_buf(),
+        }) else {
+            return false;
+        };
+        let lineage = format!("coach-{}", portfolio::supervisor_name(&project.handle));
+        read_json(&placement_file(self.root, &lineage))
+            .and_then(|p| p["startedAt"].as_str().and_then(millis))
+            .is_some_and(|started| started >= since)
+    }
+    fn plans(&self) -> Option<&[Plan]> {
+        self.plans
+            .get_or_init(|| {
+                HostPortfolio {
+                    root: self.root.to_path_buf(),
+                }
+                .read()
+                .ok()
+            })
+            .as_deref()
+    }
+    fn discussion_dirs(&self, topic: &str) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(self.root.join("plans/discussions")) else {
+            return Vec::new();
+        };
+        entries
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|dir| fgos_supervision::discussion_source::topic_of_dir(dir) == topic)
+            .collect()
+    }
+    fn planner_live(&self, item: &str) -> bool {
+        self.head_live("planner", |handle| portfolio::head_name(handle, item))
+    }
+    fn unit_run(&self, run: &str) -> Option<moot::UnitRun> {
+        unit_run_of(
+            &self.root.join(".fgos/assignments"),
+            unit_run_dir_name(run)?,
+        )
+    }
+    fn later_results(&self, run: &str) -> Vec<moot::UnitRun> {
+        let assignments = self.root.join(".fgos/assignments");
+        let Some(after) = unit_run_dir_name(run).and_then(unit_run_started) else {
+            return Vec::new();
+        };
+        let Ok(entries) = std::fs::read_dir(&assignments) else {
+            return Vec::new();
+        };
+        entries
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|name| unit_run_started(name).is_some_and(|at| at > after))
+            // The summary alone first: `unit.json` carries the whole config snapshot.
+            .filter(|name| unit_has_result(&assignments.join(name)))
+            .filter_map(|name| unit_run_of(&assignments, &name))
+            .collect()
+    }
+}
+
+/// The Unit run directory of a run id (`run_unit-run-<ms>-<hex>/<seat>/...`); `None` for a run of no Unit.
+fn unit_run_dir_name(run: &str) -> Option<&str> {
+    let dir = run.strip_prefix("run_").unwrap_or(run).split('/').next()?;
+    (unit_run_started(dir).is_some() && !dir.contains('\\')).then_some(dir)
+}
+
+/// The start instant, in milliseconds, a `unit-run-<ms>-<hex>` name carries.
+fn unit_run_started(dir: &str) -> Option<u64> {
+    dir.strip_prefix("unit-run-")?
+        .split('-')
+        .next()?
+        .parse()
+        .ok()
+}
+
+fn unit_has_result(dir: &Path) -> bool {
+    read_json(&dir.join("unit-summary.json"))
+        .is_some_and(|s| matches!(s["outcome"].as_str(), Some("pass" | "findings")))
+}
+
+fn unit_run_of(assignments: &Path, name: &str) -> Option<moot::UnitRun> {
+    let dir = assignments.join(name);
+    let record = read_json(&dir.join("unit.json"))?;
+    let text = |pointer: &str| record.pointer(pointer).and_then(Value::as_str);
+    Some(moot::UnitRun {
+        unit: text("/unit/id")?.to_owned(),
+        capability: text("/unit/capability")?.to_owned(),
+        plan: text("/unit/plan/dir").map(|d| d.strip_prefix("plans/").unwrap_or(d).to_owned()),
+        workflow: text("/workflow/caseId")
+            .zip(text("/workflow/activity"))
+            .map(|(case, activity)| (case.to_owned(), activity.to_owned())),
+        settled_with_result: unit_has_result(&dir),
+    })
+}
+
+/// Closes the open events that ask nobody for anything ([`moot::close_moot`]).
+fn rule_moot_events(root: &Path, queue: &Queue) {
+    let facts = HostMootFacts {
+        root,
+        question: question_states(root),
+        settings: keeper_settings(root),
+        plans: std::cell::OnceCell::new(),
     };
-    if let Err(e) = moot::close_moot(queue, &closed, &coach_live) {
+    if let Err(e) = moot::close_moot(queue, &facts) {
         raise_tending_failure(queue, "moot-events", "queue", e.code);
     }
 }
@@ -3164,7 +3290,7 @@ type SweepStep<'a> = (&'static str, Box<dyn Fn() -> Result<(), String> + 'a>);
 /// (`tidy`; what they leave alone goes to `kept`), and in the fgOS source a stale Git addon starts a detached
 /// rebuild (`addon`). Finished and dead land candidates and leftover release-check checkouts are freed on
 /// every tick, since nothing uses them; the shared and head build targets are trimmed and delivered worktrees are
-/// removed only while free disk is under `cleanup.diskFreeFloorGb`. Every step is best-effort: a failure raises one
+/// removed only while a filesystem they protect is under `cleanup.diskFreeFloorGb`. Every step is best-effort: a failure raises one
 /// `disk-sweep` event naming the step and its code, and the next step still runs. The sweep owns no deletion of its
 /// own: each step calls the door that already frees its kind of leftover.
 fn tend_disk(root: &Path, raise: &dyn keeper::Raise, kept: &RefCell<Vec<keep::Kept>>) {
@@ -3449,12 +3575,28 @@ fn run_sweep_steps(raise: &dyn keeper::Raise, steps: Vec<SweepStep<'_>>) {
     }
 }
 
-/// Whether free disk under `main` is under `cleanup.diskFreeFloorGb`; an unknown reading or no floor is never below.
-fn below_disk_floor(main: &Path) -> bool {
+/// Whether a filesystem holding the project, its worktrees or one of its build directories has less free disk than
+/// `cleanup.diskFreeFloorGb`; an unknown reading or no floor is never below.
+pub(super) fn below_disk_floor(main: &Path) -> bool {
+    below_disk_floor_by(
+        main,
+        &fgos_run_supervisor::controller::launch::disk_protected_dirs(main),
+        &fgos_process::facts::volume_of,
+    )
+}
+
+fn below_disk_floor_by(
+    main: &Path,
+    dirs: &[PathBuf],
+    probe: &dyn Fn(&Path) -> Option<fgos_process::facts::Volume>,
+) -> bool {
     let floor = config_value(main, "cleanup.diskFreeFloorGb")
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
-    let free = fgos_process::facts::disk_space(main).map(|d| d.free_bytes);
+    if floor == 0 {
+        return false;
+    }
+    let free = fgos_process::facts::lowest_free_bytes(dirs, probe);
     fgos_process::facts::capacity_hold_from(None, 0, free, floor).is_some()
 }
 
@@ -3536,16 +3678,18 @@ fn over_budget_caches(main: &Path, trimmed: &Value) -> Vec<OverBudgetCache> {
         })
     };
     let shared = [
-        ("land", fgos_git::LAND_CARGO_TARGET, trimmed),
-        (
-            "release",
-            fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET,
-            &trimmed["releaseTarget"],
-        ),
-        ("seat", fgos_git::SEAT_CARGO_TARGET, &trimmed["seatTarget"]),
+        ("land", trimmed),
+        ("release", &trimmed["releaseTarget"]),
+        ("seat", &trimmed["seatTarget"]),
     ]
     .into_iter()
-    .filter_map(|(name, dir, cache)| listed(name.to_owned(), main.join(dir), cache));
+    .filter_map(|(name, cache)| {
+        listed(
+            name.to_owned(),
+            super::worktree::declared_dir(main, name),
+            cache,
+        )
+    });
     let heads = trimmed["headTargets"]
         .as_array()
         .into_iter()
@@ -3597,9 +3741,11 @@ fn sweep_targets(main: &Path, raise: &dyn keeper::Raise) -> Result<(), String> {
         || ["releaseTarget", "seatTarget"]
             .iter()
             .any(|k| failed(&trimmed[*k]))
-        || trimmed["headTargets"]
-            .as_array()
-            .is_some_and(|heads| heads.iter().any(failed));
+        || ["headTargets", "otherTargets"].iter().any(|k| {
+            trimmed[*k]
+                .as_array()
+                .is_some_and(|targets| targets.iter().any(failed))
+        });
     if any_failed {
         Err("trim-failed".to_owned())
     } else {
@@ -3693,9 +3839,13 @@ pub(super) fn queue_of(root: &Path) -> Result<Option<Queue>, fgos_store_core::er
         return Ok(None);
     };
     Ok(Some(
-        Queue::new(Box::new(ledger), &clone.machine).with_owners(Box::new(RecordClaimHosts {
-            root: root.to_path_buf(),
-        })),
+        Queue::new(Box::new(ledger), &clone.machine)
+            .with_owners(Box::new(RecordClaimHosts {
+                root: root.to_path_buf(),
+            }))
+            .with_cleanup_digest(
+                config_value(root, "watcher.notifyTo").is_some_and(|v| v.is_string()),
+            ),
     ))
 }
 
@@ -4153,7 +4303,7 @@ pub fn unhandled_count(root: &Path) -> Result<Option<usize>, String> {
         return Ok(None);
     };
     let open = queue.unhandled().map_err(|e| e.to_string())?;
-    Ok(Some(for_supervisor(open).len()))
+    Ok(Some(for_supervisor(open, queue.cleanup_digested()).len()))
 }
 
 /// The rows of a `metrics query --def` answer, mapped as `core/watcher/README.md` ("Row to event") says: kind,
@@ -4400,6 +4550,7 @@ fn with_scheduled_ports<T>(
                 players: &players,
                 raise: &queue,
             },
+            moot: &|| rule_moot_events(root, &queue),
         })
     })
 }
@@ -8661,6 +8812,46 @@ fn run_measure(root: &Path) -> Result<Measured, CategorisedRefusal> {
 }
 
 #[cfg(test)]
+mod disk_floor_tests {
+    use super::*;
+    use fgos_process::facts::{DiskSpace, Volume};
+
+    #[test]
+    fn the_trim_floor_is_crossed_when_only_the_worktrees_filesystem_is_under_it() {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-disk-floor-{}", std::process::id()));
+        let main = root.join("proj");
+        std::fs::create_dir_all(main.join(".fgos")).unwrap();
+        std::fs::write(
+            main.join(".fgos/config.yaml"),
+            "# @fgos:v1\ncleanup:\n  diskFreeFloorGb: 20\n",
+        )
+        .unwrap();
+        const GIB: u64 = 1 << 30;
+        let disks = |worktrees_free: u64| {
+            move |path: &Path| {
+                let other = path.ancestors().any(|p| {
+                    p.file_name()
+                        .is_some_and(|name| name.to_string_lossy().ends_with("-worktrees"))
+                });
+                Some(Volume {
+                    id: u64::from(other),
+                    space: DiskSpace {
+                        total_bytes: 500 * GIB,
+                        free_bytes: if other { worktrees_free } else { 200 * GIB },
+                    },
+                })
+            }
+        };
+
+        let dirs = fgos_run_supervisor::controller::launch::disk_protected_dirs(&main);
+        assert!(!below_disk_floor_by(&main, &dirs, &disks(100 * GIB)));
+        assert!(below_disk_floor_by(&main, &dirs, &disks(GIB)));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[cfg(test)]
 mod head_marker_tests {
     use super::*;
 
@@ -9213,6 +9404,8 @@ pub fn answer(
                     .as_deref(),
             )?;
             let queue = open_queue(root)?;
+            // What the keeper would close on its next run never holds the wake open.
+            rule_moot_events(root, &queue);
             supervisor::done(&queue).map_err(queue_refusal)?;
             Ok(done(supervisor::done_json(), "done".to_owned()))
         }
@@ -9607,8 +9800,7 @@ mod tests {
     fn each_cache_kept_over_budget_raises_one_event_that_names_it() {
         let (reasons, ids) = over_budget_raised(&two_over_budget(), "m-1", 0);
         assert_eq!(ids.len(), 2, "{ids:?}");
-        let release =
-            Path::new("/repo").join(fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET);
+        let release = Path::new("/repo").join(&fgos_convention::build_directory("release").path);
         assert_eq!(
             reasons[0],
             format!(
@@ -9968,6 +10160,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_run_is_judged_from_the_unit_records_on_disk() {
+        let root = scratch_root("moot-unit-run");
+        let assignments = root.join(".fgos/assignments");
+        let write = |name: &str, outcome: &str| {
+            let dir = assignments.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let record = json!({
+                "unit": {"id": "u", "capability": "review", "plan": {"dir": "plans/p"}},
+                "workflow": {"caseId": "c", "activity": "review-item"},
+            });
+            std::fs::write(dir.join("unit.json"), record.to_string()).unwrap();
+            let summary = json!({"outcome": outcome}).to_string();
+            std::fs::write(dir.join("unit-summary.json"), summary).unwrap();
+        };
+        write("unit-run-100-aa", "blocked");
+        write("unit-run-200-bb", "pass");
+        let facts = HostMootFacts {
+            root: &root,
+            question: |_: &str| None,
+            settings: keep::Settings {
+                default_action: keep::Action::WakeSupervisor,
+                actions: BTreeMap::new(),
+            },
+            plans: std::cell::OnceCell::new(),
+        };
+        let run = "run_unit-run-100-aa/producer/1_01";
+        let first = moot::Facts::unit_run(&facts, run).unwrap();
+        assert!(!first.settled_with_result);
+        assert_eq!(first.plan.as_deref(), Some("p"));
+        let later = moot::Facts::later_results(&facts, run);
+        assert_eq!(later.len(), 1);
+        assert!(later[0].settled_with_result && later[0].workflow == first.workflow);
+        assert!(moot::Facts::unit_run(&facts, "run_head-1").is_none());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The two events a plan's admission writes through the work-item door — the lead's claim, then the status —

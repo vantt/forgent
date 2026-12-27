@@ -36,6 +36,7 @@
         { "prefix": "questions ack", "decision": "allow", "policy": "node" },
         { "prefix": "questions cancel", "decision": "allow", "policy": "node" },
         { "prefix": "questions answer", "decision": "deny", "policy": "node" },
+        { "prefix": "questions click", "decision": "allow", "policy": "node" },
         { "prefix": "land --catch-up", "decision": "deny" },
         { "prefix": "events declare-lost", "decision": "deny" },
         { "prefix": "supervisor fast-lane", "decision": "deny" },
