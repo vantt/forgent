@@ -1,0 +1,388 @@
+//! The locks of the handed ref families: which lock a publication of a ref is made under, the records an earlier
+//! release made of the ref holding `event-seal`, and the way back to that release.
+#![cfg(target_os = "linux")]
+
+use crate::families;
+
+use fgos_git::{
+    wal::{self, FileSystem},
+    *,
+};
+use fgos_holder_lock::{acquire, Acquire, BorrowedHandle, Handle, LockScope, Mode, Resource, Wait};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+/// The same families as an earlier release published them: every one under `event-seal`.
+const fn old(prefix: &'static str) -> RefFamily {
+    RefFamily::local(prefix, "event-seal")
+}
+const EARLIER: &[RefFamily] = &[
+    old("refs/fgos/claims/plan/"),
+    old("refs/fgos/presence/"),
+    old("refs/fgos/mail-bodies/"),
+];
+
+fn git(path: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+struct World {
+    root: PathBuf,
+    driver: GitDriver,
+    repo: RepoHandle,
+    seal: PathBuf,
+}
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+impl World {
+    fn new() -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = fgos_process::test_support::temp_dir().join(format!(
+            "fgos-ref-families-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+        git(&root, &["init", "-q", "repo"]);
+        let path = root.join("repo");
+        let fence = path.join(".fgos/locks/activation.lock");
+        std::fs::create_dir_all(&fence).unwrap();
+        std::fs::write(
+            fence.join("TOMBSTONE"),
+            r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
+        )
+        .unwrap();
+        let driver = GitDriver::new(&root).unwrap();
+        let repo = match driver.resolve_repo(&path, &path).unwrap() {
+            ResolveRepo::Repository(repo) => repo,
+            _ => panic!("a repository"),
+        };
+        let seal = root.join("event-seal.lock");
+        Self {
+            root,
+            driver,
+            repo,
+            seal,
+        }
+    }
+    fn lock(&self, name: &str) -> (Handle, PathBuf) {
+        let path = if name == "event-seal" {
+            self.seal.clone()
+        } else {
+            self.root.join(format!("{name}.lock"))
+        };
+        match acquire(
+            &Resource::new(name, &path),
+            Mode::Ex,
+            Wait::Ms(30_000),
+            2000,
+        ) {
+            Acquire::Acquired(handle) => (handle, path),
+            other => panic!("{other:?}"),
+        }
+    }
+    /// Runs `work` on a port of `reference` as `families` say it is published, under `stop` if it names a step.
+    fn publish<T>(
+        &self,
+        families: &'static [RefFamily],
+        reference: &RefName,
+        writer: &str,
+        stop: &'static str,
+        work: impl FnOnce(&PublicationPort<'_, Stop>) -> Result<T>,
+    ) -> Result<T> {
+        let lock = ref_family_of(families, reference.as_str()).unwrap().lock;
+        let (mut handle, path) = if lock == "event-seal" {
+            self.lock(lock)
+        } else {
+            let resource = ref_lock(&self.repo, families, reference).unwrap();
+            match acquire(&resource, Mode::Ex, Wait::Ms(30_000), 2000) {
+                Acquire::Acquired(handle) => (handle, resource.path),
+                other => panic!("{other:?}"),
+            }
+        };
+        let authority = HolderAuthority::new(
+            &self.repo,
+            &mut handle,
+            &path,
+            families,
+            reference.clone(),
+            writer,
+        )?;
+        work(&PublicationPort::with_filesystem(
+            &self.driver,
+            authority,
+            Stop(stop),
+        ))
+    }
+    fn tip(&self, reference: &RefName) -> ExpectedTip {
+        match self
+            .driver
+            .resolve_commit_ref(&self.repo, reference.as_str())
+            .unwrap()
+        {
+            Some(oid) => ExpectedTip::Oid(oid),
+            None => ExpectedTip::Absent,
+        }
+    }
+    /// One publication of a new commit on `reference`: whether this invocation's swap won.
+    fn swap(
+        &self,
+        families: &'static [RefFamily],
+        reference: &RefName,
+        writer: &str,
+        stop: &'static str,
+        id: &str,
+        expected: &ExpectedTip,
+    ) -> Result<bool> {
+        self.publish(families, reference, writer, stop, |port| {
+            let tree = port.write_tree(&self.repo, &[])?;
+            let who = || Identity {
+                name: "a".into(),
+                email: "a@b".into(),
+            };
+            let next = port.write_commit(
+                &self.repo,
+                &CommitInput {
+                    tree,
+                    parents: vec![],
+                    author: who(),
+                    committer: who(),
+                    author_date: "1 +0000".into(),
+                    committer_date: "1 +0000".into(),
+                    message: id.as_bytes().to_vec(),
+                },
+            )?;
+            let receipt = port.compare_and_swap(
+                &self.repo,
+                reference,
+                expected,
+                &ExpectedTip::Oid(next),
+                id,
+            )?;
+            Ok(matches!(
+                receipt.attribution,
+                Attribution::ThisInvocationWonCas
+            ))
+        })
+    }
+    fn chains(&self) -> usize {
+        wal::Wal::open(&self.repo)
+            .unwrap()
+            .retained(100)
+            .unwrap()
+            .len()
+    }
+    fn drain(&self) -> RefDrain {
+        drain_ref_chains(
+            &self.driver,
+            &self.repo,
+            families::FAMILIES,
+            &self.seal,
+            None,
+            30_000,
+        )
+        .unwrap()
+    }
+}
+struct Stop(&'static str);
+impl FileSystem for Stop {
+    fn checkpoint(&self, step: &'static str) -> std::io::Result<()> {
+        if step == self.0 {
+            Err(std::io::Error::other("crash probe"))
+        } else {
+            Ok(())
+        }
+    }
+}
+fn name(name: &str) -> RefName {
+    RefName::parse(name).unwrap()
+}
+
+#[test]
+fn a_port_takes_only_the_lock_the_family_of_its_ref_names() {
+    let world = World::new();
+    for (lock, reference, granted) in [
+        ("claim-ref", "refs/fgos/claims/plan/a", true),
+        ("event-seal", "refs/fgos/claims/plan/a", false),
+        ("presence-ref", "refs/fgos/claims/plan/a", false),
+        ("event-seal", "refs/fgos/events/m", true),
+        ("claim-ref", "refs/fgos/events/m", false),
+        ("claim-ref", "refs/fgos/claims/plan/a/b", false),
+        ("event-seal", "refs/fgos/unknown/m", false),
+    ] {
+        let (mut handle, path) = world.lock(lock);
+        let authority = HolderAuthority::new(
+            &world.repo,
+            &mut handle,
+            &path,
+            families::FAMILIES,
+            name(reference),
+            "writer",
+        );
+        assert_eq!(authority.is_ok(), granted, "{lock} for {reference}");
+    }
+}
+
+#[test]
+fn a_ref_lock_follows_event_seal_and_never_another_ref_lock() {
+    let world = World::new();
+    let order = |held: &str, next: &str| {
+        let (handle, _) = world.lock(held);
+        let scope = LockScope::seeded(vec![BorrowedHandle::new(&handle).unwrap()]).unwrap();
+        scope.assert_can_acquire(next).is_ok()
+    };
+    for lock in ["claim-ref", "presence-ref", "mail-body-ref"] {
+        assert!(order("event-seal", lock), "{lock} under event-seal");
+        assert!(!order(lock, "event-seal"), "event-seal under {lock}");
+        for other in ["claim-ref", "presence-ref", "mail-body-ref"] {
+            assert!(!order(lock, other), "{other} under {lock}");
+        }
+    }
+}
+
+#[test]
+fn records_of_an_earlier_release_are_finished_before_the_new_lock_publishes() {
+    // A finished record, one that never reached its attempt, and one whose attempt has no outcome.
+    for stop in ["", "after-pin-cas", "before-target-cas"] {
+        let world = World::new();
+        let body = name("refs/fgos/mail-bodies/machine");
+        world
+            .swap(
+                EARLIER,
+                &body,
+                "mailbox-body",
+                "",
+                "first",
+                &ExpectedTip::Absent,
+            )
+            .unwrap();
+        let tip = world.tip(&body);
+        let left = world.swap(EARLIER, &body, "mailbox-body", stop, "second", &tip);
+        assert_eq!(left.is_err(), !stop.is_empty(), "{stop}: {left:?}");
+        let tip = world.tip(&body);
+        let blocked = world.swap(families::FAMILIES, &body, "mailbox-body", "", "new", &tip);
+        assert!(
+            blocked.is_err(),
+            "{stop}: the earlier record stands in the way"
+        );
+        assert!(has_retired_chains(&world.repo, families::FAMILIES, &body, &world.seal).unwrap());
+
+        let drain = world.drain();
+
+        assert_eq!(drain.left, Vec::<String>::new(), "{stop}");
+        assert_eq!(world.chains(), 0, "{stop}");
+        assert!(!has_retired_chains(&world.repo, families::FAMILIES, &body, &world.seal).unwrap());
+        let tip = world.tip(&body);
+        assert!(
+            world
+                .swap(families::FAMILIES, &body, "mailbox-body", "", "after", &tip)
+                .unwrap(),
+            "{stop}"
+        );
+    }
+}
+
+#[test]
+fn the_way_back_leaves_an_earlier_release_nothing_of_the_new_locks_in_its_way() {
+    for (reference, stop) in [
+        "refs/fgos/claims/plan/example",
+        "refs/fgos/presence/machine",
+        "refs/fgos/mail-bodies/machine",
+    ]
+    .into_iter()
+    .flat_map(|r| ["", "after-pin-cas", "before-target-cas"].map(|stop| (r, stop)))
+    {
+        let world = World::new();
+        let claim = name(reference);
+        world
+            .swap(
+                families::FAMILIES,
+                &claim,
+                "one",
+                "",
+                "first",
+                &ExpectedTip::Absent,
+            )
+            .unwrap();
+        let tip = world.tip(&claim);
+        let left = world.swap(families::FAMILIES, &claim, "one", stop, "second", &tip);
+        assert_eq!(
+            left.is_err(),
+            !stop.is_empty(),
+            "{reference} {stop}: {left:?}"
+        );
+        let tip = world.tip(&claim);
+        assert!(
+            world
+                .swap(EARLIER, &claim, "two", "", "early", &tip)
+                .is_err(),
+            "{reference} {stop}: the earlier release is refused while the record stands"
+        );
+
+        let drain = world.drain();
+
+        assert_eq!(drain.left, Vec::<String>::new(), "{reference} {stop}");
+        assert_eq!(world.chains(), 0, "{reference} {stop}");
+        let tip = world.tip(&claim);
+        assert!(
+            world
+                .swap(EARLIER, &claim, "two", "", "back", &tip)
+                .unwrap(),
+            "{reference} {stop}"
+        );
+    }
+}
+
+/// During an upgrade an earlier release still guards a ref with `event-seal` while this one holds the family's lock:
+/// the two exclude nothing, so the swap of the ref decides between them.
+#[test]
+fn of_an_earlier_and_a_new_writer_racing_on_one_tip_at_most_one_wins() {
+    let world = World::new();
+    let claim = name("refs/fgos/claims/plan/example");
+    let mut wins = 0;
+    for round in 0..12 {
+        // What a release finds left of the other one is finished first, as its door does.
+        world.drain();
+        let tip = world.tip(&claim);
+        let barrier = std::sync::Barrier::new(2);
+        let (old, new) = std::thread::scope(|threads| {
+            let race = |families: &'static [RefFamily], writer: &'static str| {
+                let (world, claim, tip, barrier) = (&world, &claim, &tip, &barrier);
+                threads.spawn(move || {
+                    barrier.wait();
+                    let id = format!("{writer}-{round}");
+                    world.swap(families, claim, writer, "", &id, tip)
+                })
+            };
+            let old = race(EARLIER, "earlier");
+            let new = race(families::FAMILIES, "new");
+            (old.join().unwrap(), new.join().unwrap())
+        });
+        let won = [&old, &new]
+            .iter()
+            .filter(|r| matches!(r, Ok(true)))
+            .count();
+        assert!(won <= 1, "round {round}: {old:?} {new:?}");
+        assert_eq!(world.tip(&claim) != tip, won == 1, "round {round}");
+        wins += won;
+    }
+    assert!(wins > 0, "no round was decided by the swap");
+}

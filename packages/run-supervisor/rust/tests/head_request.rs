@@ -4214,22 +4214,35 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
                 );
             }
         }
-        let events =
-            fs::read_to_string(served.dir.join(".git/fgos/events/project/active.jsonl")).unwrap();
-        let stored: Value = events
-            .lines()
-            .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .find(|event| event["payload"]["ref"] == "plan:store-proof")
+        // A test reads no file of the store: the host, asked from the project's root, answers what it kept.
+        let asked = std::process::Command::new(&host)
+            .args(["supervisor", "queue", "--json"])
+            .current_dir(&project)
+            .envs([("HOME", &home), ("FGOS_STATE_ROOT", &state)])
+            .output()
             .unwrap();
-        let event_id = stored["payload"]["id"].as_str().unwrap();
+        let answered = String::from_utf8_lossy(&asked.stdout).into_owned();
+        assert!(
+            asked.status.success(),
+            "{answered}{}",
+            String::from_utf8_lossy(&asked.stderr)
+        );
+        let queue: Value = serde_json::from_str(&answered).unwrap();
+        let stored = queue["data"]["events"]
+            .as_array()
+            .expect("queue events")
+            .iter()
+            .find(|event| event["ref"] == "plan:store-proof")
+            .unwrap_or_else(|| panic!("the raised event is not in the store: {queue}"));
         assert_eq!(
-            reply["data"]["id"], event_id,
+            reply["data"]["id"], stored["id"],
             "the reply names the stored event"
         );
-        assert!(events.contains("plan:store-proof"), "{events}");
         assert!(
-            events.contains("linked checkout needs coordination"),
-            "{events}"
+            stored
+                .to_string()
+                .contains("linked checkout needs coordination"),
+            "{stored}"
         );
         assert_eq!(
             fs::read_to_string(snapshot.join("installation/snapshot.json")).unwrap(),
@@ -4299,7 +4312,7 @@ if [ -e "$OUT/fail-raise" ] && [ "${1-}" = "supervisor" ] && [ "${2-}" = "raise"
 fi
 if [ -e "$OUT/refuse-ask" ] && grep -q 'questions ask' "$OUT/in.$$"; then
   rm -f "$OUT/in.$$"
-  echo '{"result":"error","code":"event-store-no-repository","message":"there is no repository"}'
+  echo '{"result":"error","code":"store-no-repository","message":"there is no repository"}'
   exit 70
 fi
 rm -f "$OUT/in.$$"
@@ -4421,7 +4434,7 @@ fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_
     assert_eq!(refused["code"], "verb-failed", "{refused}");
     let calls = calls_after(&served, "mailbox send");
     assert!(
-        calls.contains("--reason questions ask: event-store-no-repository"),
+        calls.contains("--reason questions ask: store-no-repository"),
         "{calls}"
     );
     assert!(
@@ -7007,6 +7020,34 @@ fn a_dead_release_runner_of_another_boot_is_settled_without_signalling_its_sessi
 }
 
 /// Write a waiting marker for a lead check into the served project's gate pool.
+#[test]
+fn the_gate_queue_names_the_seat_holder_before_the_waiting_and_skips_a_record_no_one_holds() {
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-gate-queue-{}", std::process::id()));
+    let gate = root.join("locks/gate");
+    write_waiting_marker(&root, "chk-late", &iso_at(-10));
+    let holder = |k: u64, role: &str| {
+        fs::write(
+            gate.join(format!("{k}.holder.json")),
+            json!({"role": role, "ticket": "run", "since": iso_at(-20)}).to_string(),
+        )
+        .unwrap();
+    };
+    holder(0, "head:lead-crashed");
+    holder(1, "head:lead-inside");
+    let _seat = fgos_holder_lock::acquire(
+        &fgos_holder_lock::Resource::new("gate", gate.join("1.lock")),
+        fgos_holder_lock::Mode::Ex,
+        fgos_holder_lock::Wait::Try,
+        0,
+    );
+    assert_eq!(
+        fgos_run_supervisor::head_request::gate_queue(&root.join("locks")),
+        ["head:lead-inside", "head:lead-x"]
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
 fn write_waiting_marker(root: &Path, ticket: &str, since: &str) -> PathBuf {
     let dir = root.join("locks/gate");
     fs::create_dir_all(&dir).unwrap();

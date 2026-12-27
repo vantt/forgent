@@ -13,7 +13,7 @@ Provenance: plans/261119-0030-resource-referee-graph-write-scope-stack/plan.md, 
 Writer type: Agent draft writer
 Canonical for: The graph input, the edge-kind registry, the outputs and their tie-break rules, the split between refusals and results, the limits, and how the package differs from the Work verb `fgos graph`
 Use this when: Asking which layers a set of units fits in, what the critical path is, which units are independent, or what cycle blocks an order
-Do not use this for: What a path scope means (write-scope), whether a layout is acceptable (resource-referee), Work state or the Work frontier (Work layer), event ordering (Event Store)
+Do not use this for: What a path scope means (write-scope), whether a layout is acceptable (resource-referee), Work state or the Work frontier (Work layer), event ordering (Store)
 Last reviewed: 2026-11-19
 Related:
 - plans/261119-0030-resource-referee-graph-write-scope-stack/plan.md
@@ -163,7 +163,7 @@ The ordering and cycle code in the repository today, and what this plan does wit
 | Unit dependency cycle | `packages/execution/rust/src/plan_lint.rs` (`cycles`) | Moved with plan-lint into the Execution crate |
 | Kahn ordering | `packages/agent-context-engine/rust/src/compose.rs` (rule composer, Kahn order) | Not a target of the graph component; recorded follow-up |
 | `dependencyOrder` | `src/workflow/steps.mjs:12` (deleted after e7cb13c089) | Not a target; recorded follow-up |
-| Event ordering | `packages/event-store/rust/src/order.rs` | Not a target; event store stability comes first |
+| Event ordering | `packages/store/rust/core/src/order.rs` | Not a target; store stability comes first |
 
 **Intended differences from `src/state/graph-metrics.mjs` (deleted in c59e306753)** (each is listed by name in the phase-4 port of
 `test/state/graph-metrics.test.mjs` (deleted in c59e306753)):

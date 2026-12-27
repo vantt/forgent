@@ -7,7 +7,7 @@ autotests = false
 
 [dependencies]
 fgos-choice = { path = "../rust" }
-fgos-event-store = { path = "../../event-store/rust" }
+fgos-store-core = { path = "../../store/rust/core" }
 fgos-identity = { path = "../../identity/rust", default-features = false }
 serde_json = { workspace = true }
 
@@ -15,10 +15,8 @@ serde_json = { workspace = true }
 # `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
 fgos-process = { path = "../../process/rust", features = ["test-support"] }
 fgos-choice = { path = "../rust", features = ["testing"] }
-fgos-holder-lock = { path = "../../holder-lock/rust" }
 serde_json = { workspace = true }
 
-# Sets the process environment (the Git driver's state root) and lays out a store, so it keeps its own process.
 [[test]]
-name = "real_store"
-path = "tests/real_store.rs"
+name = "ledger"
+path = "tests/ledger.rs"

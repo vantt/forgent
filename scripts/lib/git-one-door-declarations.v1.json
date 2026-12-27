@@ -16,6 +16,13 @@
       "retireWhen": "p-7aqs6rhb2k"
     },
     {
+      "path": "packages/distribution/rust/src/store_form.rs",
+      "siteId": "convert:caa33101d0416a702bd0b6f6ba71892088afe20fa0a6b1d4c5f8dd565709cc0d",
+      "class": "configured-binary",
+      "reason": "the fgos host of the release being activated, at bin/fgos of its staged directory, asked to convert the store; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
       "path": "packages/distribution/rust/src/daemon_install.rs",
       "siteId": "runs:11c906f5dca00ce4ff954836b32c2b0ae39d284cadb1691a2a88cd6a679dab07",
       "class": "configured-binary",
@@ -154,6 +161,20 @@
       "class": "configured-binary",
       "reason": "the executable that plays the holder-lock helper roles (HelperExe::current: the process's own executable or the host named once per process), which the lock semantics probe starts with its probe-holder role; it is the fgos host, never git",
       "retireWhen": "the scanner follows a helper executable handed through HelperExe to the spawn that starts it"
+    },
+    {
+      "path": "apps/fgos/src/wiring/allocator/person.rs",
+      "siteId": "load:4f600cf241cf74b4eed0f1a4fc27fa1e5b47f8b930dc8e4afb712d841eed6243",
+      "class": "configured-binary",
+      "reason": "the fgos host another project of this machine activated, named by its activation record, asked for its open questions; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
+      "path": "apps/fgos/src/wiring/allocator/person.rs",
+      "siteId": "load:cbd4f81af191c8e155393a91a5bffaed73b0bcd893c472872598ddd30845a520",
+      "class": "configured-binary",
+      "reason": "the fgos host another project of this machine activated, named by its activation record, asked for its board; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
     }
   ]
 }

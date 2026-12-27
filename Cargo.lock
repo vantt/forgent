@@ -92,6 +92,12 @@ name = "arraydeque"
 version = "0.5.1"
 
 [[package]]
+name = "ascii"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d92bec98840b8f03a5ff5413de5293bfcd8bf96467cf5452609f939ec6f5de16"
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -223,6 +229,18 @@ dependencies = [
  "cpufeatures 0.3.2",
  "rand_core 0.10.1",
 ]
+
+[[package]]
+name = "choice"
+version = "0.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3b71fc821deaf602a933ada5c845d088156d0cdf2ebf43ede390afe93466553"
+
+[[package]]
+name = "chunked_transfer"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
 
 [[package]]
 name = "clap"
@@ -411,6 +429,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "dashmap"
+version = "6.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e6361d5c062261c78a176addb82d4c821ae42bed6089de0e12603cd25de2059c"
+dependencies = [
+ "cfg-if",
+ "crossbeam-utils",
+ "hashbrown 0.14.5",
+ "lock_api",
+ "once_cell",
+ "parking_lot_core",
+]
+
+[[package]]
 name = "data-encoding"
 version = "2.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -563,7 +595,6 @@ dependencies = [
  "fgos-distribution",
  "fgos-documentation",
  "fgos-durable-file",
- "fgos-event-store",
  "fgos-execution",
  "fgos-execution-engine",
  "fgos-fgosd",
@@ -588,6 +619,8 @@ dependencies = [
  "fgos-seat-binding",
  "fgos-semantic-search",
  "fgos-session-host",
+ "fgos-store-core",
+ "fgos-store-open",
  "fgos-supervision",
  "fgos-terminal-control",
  "fgos-work-item",
@@ -690,10 +723,9 @@ name = "fgos-choice-event-log"
 version = "0.2.0"
 dependencies = [
  "fgos-choice",
- "fgos-event-store",
- "fgos-holder-lock",
  "fgos-identity",
  "fgos-process",
+ "fgos-store-core",
  "serde_json",
 ]
 
@@ -704,7 +736,7 @@ dependencies = [
  "fgos-canonical-json",
  "fgos-config",
  "fgos-durable-file",
- "fgos-event-store",
+ "fgos-fgosd",
  "fgos-git",
  "fgos-holder-lock",
  "fgos-host-runtime",
@@ -713,6 +745,8 @@ dependencies = [
  "fgos-run-supervisor",
  "fgos-semantic-search",
  "fgos-session-host",
+ "fgos-store-core",
+ "fgos-store-open",
  "fgos-write-scope",
  "fgos-yaml-doc",
  "regex",
@@ -756,6 +790,7 @@ dependencies = [
 name = "fgos-distribution"
 version = "0.2.0"
 dependencies = [
+ "fgos-canonical-json",
  "fgos-config",
  "fgos-durable-file",
  "fgos-fgosd",
@@ -763,6 +798,7 @@ dependencies = [
  "fgos-holder-lock",
  "fgos-host-runtime",
  "fgos-process",
+ "fgos-store-core",
  "flate2",
  "libc",
  "serde",
@@ -794,27 +830,6 @@ dependencies = [
  "libc",
  "rustix",
  "sha2",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "fgos-event-store"
-version = "0.2.0"
-dependencies = [
- "fgos-canonical-json",
- "fgos-config",
- "fgos-distribution",
- "fgos-durable-file",
- "fgos-git",
- "fgos-holder-lock",
- "fgos-identity",
- "fgos-process",
- "fgos-secrets",
- "libc",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
  "windows-sys 0.61.2",
 ]
 
@@ -935,11 +950,10 @@ name = "fgos-human-gate"
 version = "0.2.0"
 dependencies = [
  "fgos-config",
- "fgos-event-store",
- "fgos-git",
  "fgos-host-runtime",
  "fgos-process",
  "fgos-questions",
+ "fgos-store-core",
  "fgos-write-scope",
  "serde",
  "serde_json",
@@ -1048,7 +1062,6 @@ dependencies = [
  "fgos-checkout",
  "fgos-config",
  "fgos-durable-file",
- "fgos-event-store",
  "fgos-execution",
  "fgos-git",
  "fgos-graph",
@@ -1058,6 +1071,7 @@ dependencies = [
  "fgos-run-result",
  "fgos-run-supervisor",
  "fgos-session-host",
+ "fgos-store-git",
  "fgos-write-scope",
  "fgos-yaml-doc",
  "libc",
@@ -1103,11 +1117,9 @@ name = "fgos-questions"
 version = "0.2.0"
 dependencies = [
  "fgos-convention",
- "fgos-event-store",
- "fgos-git",
- "fgos-holder-lock",
  "fgos-host-runtime",
  "fgos-process",
+ "fgos-store-core",
  "serde",
  "serde_json",
  "unicode-general-category",
@@ -1221,12 +1233,91 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgos-store-core"
+version = "0.2.0"
+dependencies = [
+ "fgos-canonical-json",
+ "fgos-process",
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "fgos-store-git"
+version = "0.2.0"
+dependencies = [
+ "fgos-canonical-json",
+ "fgos-durable-file",
+ "fgos-git",
+ "fgos-holder-lock",
+ "fgos-process",
+ "fgos-store-core",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "fgos-store-model"
+version = "0.2.0"
+dependencies = [
+ "fgos-store-core",
+ "serde",
+ "serde_json",
+ "stateright",
+]
+
+[[package]]
+name = "fgos-store-open"
+version = "0.2.0"
+dependencies = [
+ "fgos-canonical-json",
+ "fgos-config",
+ "fgos-durable-file",
+ "fgos-git",
+ "fgos-holder-lock",
+ "fgos-host-runtime",
+ "fgos-identity",
+ "fgos-message-bus",
+ "fgos-process",
+ "fgos-secrets",
+ "fgos-store-core",
+ "fgos-store-git",
+ "fgos-store-model",
+ "fgos-store-sqlite",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "fgos-store-sqlite"
+version = "0.2.0"
+dependencies = [
+ "fgos-durable-file",
+ "fgos-holder-lock",
+ "fgos-process",
+ "fgos-store-core",
+ "libc",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "fgos-supervision"
 version = "0.2.0"
 dependencies = [
  "fgos-convention",
  "fgos-durable-file",
- "fgos-event-store",
  "fgos-git",
  "fgos-graph",
  "fgos-holder-lock",
@@ -1234,9 +1325,11 @@ dependencies = [
  "fgos-observe",
  "fgos-process",
  "fgos-resource-referee",
+ "fgos-store-core",
  "fgos-work-item",
  "fgos-write-scope",
  "fgos-yaml-doc",
+ "jsonschema",
  "serde",
  "serde_json",
  "sha2",
@@ -1271,11 +1364,9 @@ dependencies = [
 name = "fgos-work-state"
 version = "0.2.0"
 dependencies = [
- "fgos-event-store",
- "fgos-git",
- "fgos-holder-lock",
  "fgos-observe",
  "fgos-process",
+ "fgos-store-core",
  "serde",
  "serde_json",
 ]
@@ -1461,6 +1552,12 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
+version = "0.14.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
+
+[[package]]
+name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
@@ -1476,7 +1573,7 @@ version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb"
 dependencies = [
- "hashbrown",
+ "hashbrown 0.17.1",
 ]
 
 [[package]]
@@ -1519,6 +1616,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
+name = "httpdate"
+version = "1.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62d75c6c4b2ce8385bdbe2bd2355b3df6a50f75d42b18d460d05c6e094c025b3"
+
+[[package]]
+name = "id-set"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9633fadf6346456cf8531119ba4838bc6d82ac4ce84d9852126dd2aa34d49264"
+
+[[package]]
 name = "ident_case"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1547,7 +1656,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
- "hashbrown",
+ "hashbrown 0.17.1",
  "serde",
  "serde_core",
 ]
@@ -1956,6 +2065,12 @@ dependencies = [
  "portable-atomic-util",
  "rawpointer",
 ]
+
+[[package]]
+name = "nohash-hasher"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
 
 [[package]]
 name = "nom"
@@ -2538,7 +2653,7 @@ dependencies = [
  "ahash",
  "fluent-uri",
  "getrandom 0.3.4",
- "hashbrown",
+ "hashbrown 0.17.1",
  "itoa",
  "micromap",
  "parking_lot",
@@ -2843,6 +2958,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "stateright"
+version = "0.31.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd1157f21b11916f90fe1f2ac9a8d0e09a8813b28701584141060f414eedf6ba"
+dependencies = [
+ "ahash",
+ "choice",
+ "crossbeam-utils",
+ "dashmap",
+ "id-set",
+ "log",
+ "nohash-hasher",
+ "parking_lot",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "tiny_http",
+]
+
+[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2921,7 +3056,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -2945,6 +3080,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.5",
+]
+
+[[package]]
+name = "tiny_http"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "389915df6413a2e74fb181895f933386023c71110878cd0825588928e64cdc82"
+dependencies = [
+ "ascii",
+ "chunked_transfer",
+ "httpdate",
+ "log",
 ]
 
 [[package]]

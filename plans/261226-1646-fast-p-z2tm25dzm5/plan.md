@@ -9,6 +9,7 @@ lead: head:lead-forgent-261226-1646-fast-p-98405
 host: fg-server2-jdp2bv
 source:
   - p-z2tm25dzm5
+  - p-phzosj6tal
 footprint:
   - plans/261226-1646-fast-p-z2tm25dzm5/**
   - apps/fgos/tests/backlog_add.rs

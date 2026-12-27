@@ -1,7 +1,8 @@
 //! The findings engine behind `fgos config check` and the doctor rows of spec section 11. Every
 //! source (project, global, accounts) and the machine's loose files are judged on their own, so a
 //! broken project file never hides a finding about the others. A finding names the row, file,
-//! position and path, never a value. Severity per consumer, descriptions and fix ids live in
+//! position and path, never a value
+//! (the one exception is the old `store` section, which holds nothing secret). Severity per consumer, descriptions and fix ids live in
 //! `contracts/doctor-rows.v1.json`; Node reads the same file and holds no row logic.
 //! The machine files are observed here through `machine` and `relocate`: modes, the token file and
 //! whether a moved key already sits in its destination. Repairs live in `repair`.
@@ -18,6 +19,7 @@ use crate::files::{read_beneath, select_source, FileError, LoadedFile, Source};
 use crate::files::{JSON_NAME, YAML_NAME};
 use crate::grammar::{is_migrated_reason, parse_block};
 use crate::machine::{modes, unready};
+use crate::old_section;
 use crate::relocate::{classify, Held};
 use crate::schema::{descend, json_at, key_span};
 use crate::scope::{judge, SourceKind};
@@ -307,6 +309,36 @@ impl Judged<'_> {
         out.push(Finding::new(row, detail).at(&self.name, path, Some(self.doc)));
     }
 
+    /// The old `store` section of the raw file: not yet copied, differing from `store`, or only kept.
+    fn old_section_rows(&self, json: &Value, legacy: bool, out: &mut Vec<Finding>) {
+        const ROW: &str = "config-old-store-section";
+        if !old_section::held(json) {
+            return;
+        }
+        let at = |detail: &str, path: &[Segment]| {
+            let mut found = Finding::new(ROW, detail).at(&self.name, path, Some(self.doc));
+            // Only a YAML file is copied, and only a missing value is.
+            found.fix = found.fix.filter(|_| detail == "not-copied" && !legacy);
+            found
+        };
+        let mut quiet = true;
+        let leaves = old_section::leaves(json);
+        if leaves.iter().any(|leaf| leaf.new.is_none()) {
+            out.push(at("not-copied", &[key(old_section::OLD)]));
+            quiet = false;
+        }
+        let global = self.kind == SourceKind::Global;
+        for leaf in &leaves {
+            if let Some(new) = leaf.new.filter(|new| *new != leaf.old) {
+                out.push(at(&old_section::difference(leaf, new, global), &leaf.path));
+                quiet = false;
+            }
+        }
+        if quiet {
+            out.push(at("kept-older-releases-read-it", &[key(old_section::OLD)]));
+        }
+    }
+
     /// Every row of the file's own content (scope, placement, comments, values).
     fn rows(&self, legacy: bool, out: &mut Vec<Finding>) {
         let (ctx, json) = (self.ctx, self.doc.to_json().unwrap_or(Value::Null));
@@ -343,7 +375,11 @@ impl Judged<'_> {
                 self.put(out, "config-empty-provider-accounts", &path, "empty");
             }
         }
-        if legacy || self.kind == SourceKind::Accounts {
+        if self.kind == SourceKind::Accounts {
+            return;
+        }
+        self.old_section_rows(&json, legacy, out);
+        if legacy {
             return;
         }
         for change in plan(ctx, self.doc).unwrap_or_default() {
@@ -368,12 +404,17 @@ impl Judged<'_> {
             found.fix = found.fix.filter(|_| !stuck);
             out.push(found);
         }
-        for path in ctx.schemas.undescribed(&json) {
+        let old_held = old_section::held(&json);
+        for path in old_section::undescribed(&json, |value| ctx.schemas.undescribed(value)) {
             let gone = crate::retired::retired(&path).is_some();
             let detail = if gone { "retired" } else { "unknown" };
             self.put(out, "config-unknown-key", &path, detail);
         }
         for path in leaves(&json) {
+            // The old section is a copy older releases read; its own row speaks for it.
+            if path.first() == Some(&key(old_section::OLD)) {
+                continue;
+            }
             // A key in the wrong place is reported once, as that; its comments are not.
             if blocked
                 .iter()
@@ -389,7 +430,10 @@ impl Judged<'_> {
                 }
                 Some(_) => {}
             }
-            if json_at(&json, &path).is_some_and(|v| ctx.standard.value_at(&path) == Some(v)) {
+            let kept_for_old = old_held && old_section::in_section(&path);
+            let redundant = !kept_for_old
+                && json_at(&json, &path).is_some_and(|v| ctx.standard.value_at(&path) == Some(v));
+            if redundant {
                 let note = block.why.is_some() || !block.free.is_empty();
                 let detail = if note {
                     "needs-acknowledgement"

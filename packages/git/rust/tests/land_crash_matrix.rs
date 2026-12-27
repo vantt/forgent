@@ -446,6 +446,72 @@ fn attempted_listed(f: &Fixture, id: &str) -> LandCandidate {
         .unwrap();
     c
 }
+/// Rewrites the journal of the open land `id` so its intent carries `declared`, the shape an earlier
+/// release recorded; every later record is written again on top of it.
+fn record_declared_files(f: &Fixture, id: &str, declared: wal::IntentFile) {
+    struct Seed;
+    impl wal::PublicationAuthority for Seed {
+        fn validate_publication_borrow(&self, _: &wal::Intent) -> wal::WalResult<()> {
+            Ok(())
+        }
+    }
+    let journal = wal::Wal::open(&f.repo).unwrap();
+    let written = journal.inspect(id).unwrap();
+    let mut intent = written.intent().clone();
+    let wal::OperationKind::Land(ref mut payload) = intent.kind else {
+        panic!("not a land intent")
+    };
+    payload.request.files = vec![declared];
+    fs::remove_dir_all(f.main.join(".git/fgos/git/operations").join(id)).unwrap();
+    let wal::Begin::Created(mut chain) = journal.begin(id, intent, &Seed).unwrap() else {
+        panic!()
+    };
+    for record in &written.records()[1..] {
+        chain = journal.append(&chain, record.phase.clone()).unwrap();
+    }
+}
+#[test]
+fn recovery_of_a_land_record_with_declared_files_reconciles_both_recorded_forms() {
+    for (id, declared) in [
+        (
+            "content",
+            wal::IntentFile::Bytes(wal::DeclaredBytes {
+                path: "a".into(),
+                bytes: Some(b"declared\n".to_vec()),
+            }),
+        ),
+        (
+            "blob",
+            wal::IntentFile::Blob(wal::DeclaredBlob {
+                path: "a".into(),
+                blob: Some("e".repeat(40)),
+            }),
+        ),
+    ] {
+        let f = Fixture::new();
+        let c = attempted(&f, id);
+        record_declared_files(&f, id, declared);
+        git(
+            &f.main,
+            &[
+                "update-ref",
+                &f.request.destination,
+                &c.candidate,
+                &c.target,
+            ],
+        );
+        let recovered = f.driver.recover_land(&f.repo, vec![], "fixture", id);
+        assert!(
+            matches!(recovered.unwrap().checkout, Checkout::Reconciled),
+            "{id}"
+        );
+        assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), c.candidate);
+        assert_eq!(git(&f.main, &["rev-parse", "source"]), c.source);
+        assert_eq!(git(&f.main, &["diff", "--cached", "--name-only"]), "");
+        assert_eq!(git(&f.main, &["diff", "--name-only"]), "");
+        assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+    }
+}
 #[test]
 fn recovery_of_a_land_reads_the_digest_record_and_the_listed_record_alike() {
     for listed in [false, true] {

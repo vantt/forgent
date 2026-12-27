@@ -4,6 +4,9 @@
 //! transport is owned by the run supervisor's and the session-host tests; this file proves the host route between them.
 #![cfg(target_os = "linux")]
 
+#[path = "support/store_fixture.rs"]
+mod store_fixture;
+
 use serde_json::{json, Value};
 use std::fs;
 use std::io::Write;
@@ -930,7 +933,8 @@ fn socket_request(socket: &Path, frame: &Value) -> Value {
     use std::io::Read;
     let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
     stream
-        .set_read_timeout(Some(Duration::from_secs(30)))
+        // Past the time a writer waits for its turn at the store, after which the reply names the ticket.
+        .set_read_timeout(Some(Duration::from_secs(60)))
         .unwrap();
     let body = frame.to_string();
     stream
@@ -945,9 +949,7 @@ fn socket_request(socket: &Path, frame: &Value) -> Value {
 }
 
 #[test]
-fn an_answer_sent_while_the_event_store_lock_is_held_waits_on_a_ticket_and_is_recorded_once_it_is_free(
-) {
-    use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
+fn an_answer_sent_while_the_store_lock_is_held_waits_on_a_ticket_and_is_recorded_once_it_is_free() {
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: running under the fgOS gate");
         return;
@@ -960,18 +962,11 @@ fn an_answer_sent_while_the_event_store_lock_is_held_waits_on_a_ticket_and_is_re
     let mut served =
         ServedSupervisor::start_as(&scene, &socket, &[], "head:secretary-miu", "secretary");
 
-    let lock = scene
-        .project()
-        .join(".git/fgos/events/locks/event-append.lock");
-    let holder = match acquire(
-        &Resource::new("event-append", lock),
-        Mode::Ex,
-        Wait::Ms(0),
-        DEFAULT_KILL_WAIT_MS,
-    ) {
-        Acquire::Acquired(handle) => handle,
-        _ => panic!("the test could not take the event-append lock"),
-    };
+    // The store's short lock: its holder is what a writer waits behind.
+    let layout = fgos_store_open::Layout::new(&scene.project().join(concat!(".g", "it"))).unwrap();
+    let holder = fgos_holder_lock::fair::FairQueue::new(layout.queue())
+        .acquire(Duration::from_secs(1))
+        .unwrap();
     let reply = socket_request(
         &socket,
         &json!({"type": "REQUEST", "id": "ans1", "verb": "questions answer",
@@ -1014,51 +1009,26 @@ fn an_answer_sent_while_the_event_store_lock_is_held_waits_on_a_ticket_and_is_re
 
 #[test]
 fn a_head_can_ack_a_defaulted_question_through_its_socket() {
-    use fgos_event_store::{
-        append::{append, AppendRequest, EventInput},
-        layout::{Layout, StreamId},
-        registry::Registry,
-    };
-    use fgos_git::{GitDriver, ResolveRepo};
-
     let scene = Scene::new("ack-defaulted");
     let shaper = scene.head("head:shaper-bob", "shaper");
     let (_, asked) = scene.ask(&shaper, json!({}));
     let id = asked["data"]["id"].as_str().unwrap().to_owned();
 
-    let driver = GitDriver::new(&scene.root.join("state")).unwrap();
-    let repo = match driver
-        .resolve_repo(&scene.project(), &scene.project())
-        .unwrap()
-    {
-        ResolveRepo::Repository(repo) => repo,
-        _ => panic!("fixture repository"),
-    };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    let stream = StreamId::parse("project:questions").unwrap();
-    append(
-        &layout,
-        &Registry::shipped().unwrap(),
-        AppendRequest {
-            stream: &stream,
-            events: &[EventInput {
-                event_type: "questions.defaulted".into(),
-                schema_version: 1,
-                payload: json!({
-                    "id": id,
-                    "at": "2026-11-18T12:00:00.000Z",
-                    "default": "Without an answer the asker keeps store A for this plan",
-                    "deadline": "2026-11-18T12:00:00.000Z"
-                }),
-                ts: "2026-11-18T12:00:00.000Z".into(),
-            }],
-            cursor: &Default::default(),
-            writer: "fixture",
-            machine: "m-test",
-            held_ranks: &[],
-        },
-    )
-    .unwrap();
+    crate::store_fixture::append(
+        &scene.root.join("state"),
+        &scene.project(),
+        "project:questions",
+        "fixture",
+        vec![(
+            "questions.defaulted",
+            json!({
+                "id": id,
+                "at": "2026-11-18T12:00:00.000Z",
+                "default": "Without an answer the asker keeps store A for this plan",
+                "deadline": "2026-11-18T12:00:00.000Z"
+            }),
+        )],
+    );
     assert_eq!(scene.show(&id)["state"], json!("defaulted"));
 
     let (exit, acked) = scene.request(&shaper, "questions ack", json!({ "id": id }));

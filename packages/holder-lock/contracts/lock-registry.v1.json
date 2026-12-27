@@ -13,6 +13,7 @@
     "56": { "kinds": ["mutex"], "note": "work-item-effect--<key>: one verb whose slow part runs outside work-item-record" },
     "57": { "kinds": ["mutex"], "note": "work-item-record: serialises the checks and the append of one work-item write before event-seal; never held across git, network or a merge slot" },
     "58": { "kinds": ["mutex"], "note": "event-seal" },
+    "59": { "kinds": ["mutex"], "note": "claim-ref, presence-ref, mail-body-ref, allocator-seat-ref: local writes of one ref family outside the Store, never held across git transport; taken after event-seal only to finish records made under it, and never two of them" },
     "60": { "kinds": ["hot-mutex"], "note": "hot state (events + claims)" },
     "70": { "kinds": ["mutex"], "note": "event-append" },
     "75": { "kinds": ["mutex"], "note": "lane-door: the machine's seat decision, taken before a seat" },
@@ -334,7 +335,43 @@
       "scope": "repo",
       "rank": 58,
       "v3Path": "<eventOpenRoot>/locks/event-seal.lock",
-      "owner": "event-store"
+      "owner": "store"
+    },
+    {
+      "name": "claim-ref",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 59,
+      "v3Path": "<common>/fgos/git/locks/claim-ref.lock",
+      "owner": "work-item",
+      "note": "local writes of the claim refs (apps/fgos/src/wiring/backlog_door.rs)"
+    },
+    {
+      "name": "presence-ref",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 59,
+      "v3Path": "<common>/fgos/git/locks/presence-ref.lock",
+      "owner": "identity",
+      "note": "local writes of the presence refs (apps/fgos/src/wiring/presence.rs)"
+    },
+    {
+      "name": "mail-body-ref",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 59,
+      "v3Path": "<common>/fgos/git/locks/mail-body-ref.lock",
+      "owner": "mailbox",
+      "note": "local writes of the mail-body ref (apps/fgos/src/wiring/mailbox_body.rs)"
+    },
+    {
+      "name": "allocator-seat-ref",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 59,
+      "v3Path": "<common>/fgos/git/locks/allocator-seat-ref.lock",
+      "owner": "supervision",
+      "note": "local writes of the allocator's seat ref (apps/fgos/src/wiring/allocator_seat.rs)"
     },
     {
       "name": "event-append",
@@ -342,7 +379,7 @@
       "scope": "repo",
       "rank": 70,
       "v3Path": "<eventOpenRoot>/locks/event-append.lock",
-      "owner": "event-store"
+      "owner": "store"
     },
     {
       "name": "repo-config",

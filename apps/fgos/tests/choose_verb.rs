@@ -257,14 +257,8 @@ fn a_choose_call_records_the_models_answer_and_a_settle_records_the_final_pick()
     );
     assert!(settled.status.success(), "settle: {settled:?}");
 
-    let clone = fgos_event_store::clone::open(&scene.project())
-        .unwrap()
-        .unwrap();
-    let read = clone
-        .read_stream(&fgos_event_store::layout::StreamId::parse("project").unwrap())
-        .unwrap();
+    let read = crate::store_fixture::events(&scene.root.join("state"), &scene.project(), "project");
     let types: Vec<&str> = read
-        .sequence
         .iter()
         .filter_map(|e| e.event_type.strip_prefix("choice."))
         .collect();

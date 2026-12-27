@@ -1,0 +1,8 @@
+id: sample/publish
+input: { artifact: copy, status: final, stage: execute }
+output:
+  - { artifact: copy, status: published }
+runner: { kind: role, ref: lead }
+person: after
+steps:
+  - id: work

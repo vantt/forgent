@@ -17,8 +17,6 @@ mod authoring_equivalence;
 mod cache;
 #[path = "detect_path.rs"]
 mod detect_path;
-#[path = "event_store_section.rs"]
-mod event_store_section;
 #[path = "failure_matrix.rs"]
 mod failure_matrix;
 #[path = "files_open.rs"]
@@ -69,6 +67,8 @@ mod registry_defaults;
 mod relocate;
 #[path = "session.rs"]
 mod session;
+#[path = "store_section.rs"]
+mod store_section;
 #[path = "validator_acceptance.rs"]
 mod validator_acceptance;
 #[path = "write_concurrency.rs"]

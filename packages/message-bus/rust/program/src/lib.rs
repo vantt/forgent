@@ -13,14 +13,14 @@ mod world;
 use fgos_fgosd::files::Machine;
 use fgos_holder_lock::port::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use fgos_identity::bridge::Endpoint;
-use fgos_message_bus::decide::{Action, Bus, Carried, End, Frame, Project};
+use fgos_message_bus::decide::{Action, Bus, Carried, End, Frame, Project, PEER_QUEUE};
 use fgos_message_bus::deliver::Deliverer;
-use fgos_message_bus::item::{channels, Answer};
+use fgos_message_bus::item::{channel as bus_channel, channels, Answer};
 use fgos_message_bus::outbox::Outbox;
 use fgos_message_bus_link::{LinkError, LinkKey};
 use files::Files;
-use serde_json::json;
-use std::collections::BTreeMap;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -160,6 +160,23 @@ fn watch_parent(events: Sender<Event>) {
     });
 }
 
+/// The channels a peer's hello lists.
+fn listed(hello: &[u8]) -> BTreeSet<String> {
+    serde_json::from_slice::<Value>(hello)
+        .ok()
+        .and_then(|hello| serde_json::from_value(hello["channels"].clone()).ok())
+        .unwrap_or_default()
+}
+
+/// Which queue of a peer a frame waits in, and how many that queue holds.
+fn lane(frame: &Frame) -> (&'static str, usize) {
+    match frame {
+        Frame::Item { item, .. } => bus_channel(&item.channel)
+            .map_or(("", PEER_QUEUE), |row| (row.name.as_str(), row.peer_queue)),
+        Frame::Answer { .. } => ("answer", PEER_QUEUE),
+    }
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -252,11 +269,16 @@ impl Process {
         }
     }
 
-    /// Tells the services which links are up.
+    /// Tells the services which links are up and what each peer's hello lists.
     fn links(&mut self) {
         let states = self.wire.as_ref().map(Wire::states).unwrap_or_default();
         for machine in self.paired_with.clone() {
-            let up = states.get(&machine).is_some_and(|s| s.hello.is_some());
+            let hello = states.get(&machine).and_then(|s| s.hello.as_deref());
+            let up = hello.is_some();
+            if let Some(hello) = hello {
+                let actions = self.bus.hello(&machine, listed(hello), now_ms());
+                self.perform(actions);
+            }
             let actions = self.bus.link(&machine, up, now_ms());
             self.perform(actions);
         }
@@ -283,8 +305,9 @@ impl Process {
         for action in actions {
             match action {
                 Action::Send { machine, frame } => {
-                    if let (Some(wire), Ok(bytes)) = (&self.wire, serde_json::to_vec(&frame)) {
-                        wire.send(&machine, bytes, Some(frame.carried()));
+                    if let (Some(wire), Ok(bytes)) = (&mut self.wire, serde_json::to_vec(&frame)) {
+                        let (lane, cap) = lane(&frame);
+                        wire.send(&machine, lane, cap, bytes, Some(frame.carried()));
                     }
                 }
                 Action::Start(run) => {
@@ -313,6 +336,8 @@ impl Process {
                     "up": link.is_some_and(|l| l.hello.is_some()),
                     "lastContactMs": self.contact.get(machine),
                     "lastError": link.and_then(|l| l.last_error.as_deref()),
+                    // What the peer's bus understands; a sender of a channel it lacks takes its usual way.
+                    "channels": link.and_then(|l| l.hello.as_deref()).map(listed),
                 });
                 (machine, peer)
             })

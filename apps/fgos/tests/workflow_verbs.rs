@@ -128,7 +128,7 @@ impl Project {
         fs::write(root.join(".gitignore"), ".fgos/\n").unwrap();
         git(&["add", "README.md", ".gitignore"]);
         git(&["commit", "-q", "-m", "initial"]);
-        // The human gate door appends to the repository's event store, whose lock directory must exist, 0700.
+        // The human gate door appends to the repository's store, whose lock directory must exist, 0700.
         let locks = root.join(".git/fgos/events/locks");
         fs::create_dir_all(&locks).unwrap();
         for dir in [root.join(".git/fgos"), root.join(".git/fgos/events"), locks] {
@@ -847,7 +847,7 @@ fn start_refuses_plain_context_paths_across_repositories_but_not_from_a_linked_w
 }
 
 // From e2e-consumer-noncoding.test.mjs "outside a repository a gated Workflow is refused at start, naming git init":
-// a human gate's approval lives in the repository's event store, so the start refuses and writes nothing.
+// a human gate's approval lives in the repository's store, so the start refuses and writes nothing.
 #[test]
 fn outside_a_repository_a_gated_workflow_is_refused_naming_git_init_and_writes_nothing() {
     let p = Project::new("wf_no_repo");
@@ -859,7 +859,7 @@ fn outside_a_repository_a_gated_workflow_is_refused_naming_git_init_and_writes_n
     assert!(
         text.contains("has a human gate")
             && text.contains("git init")
-            && text.contains("[event-store-no-repository]"),
+            && text.contains("[store-no-repository]"),
         "{text}"
     );
     assert_eq!(
@@ -2561,6 +2561,8 @@ fn clear_claim() -> Value {
 impl Discovery {
     fn new(prefix: &str) -> Self {
         let p = Project::new(prefix);
+        // A discovery claims its row on origin, and a claim ref is signed with the machine key.
+        fgos_identity::signing::mint_key(&p.state).unwrap();
         let machine: Value = serde_json::from_str(
             fs::read_to_string(p.home.join(".fgos/config.yaml"))
                 .unwrap()
@@ -2615,6 +2617,15 @@ impl Discovery {
         let d = Discovery { p, item, worker };
         d.judge("", &clear_claim());
         d
+    }
+
+    /// Refuses every push of the trunk until the returned file is removed, as another writer's ref lock does. The
+    /// claim refs stay writable, so a start still runs and only its land fails.
+    fn hold_trunk(&self) -> PathBuf {
+        let remote = git_in(&self.p.root, &["remote", "get-url", "origin"]);
+        let lock = Path::new(remote.trim()).join("refs/heads/main.lock");
+        fs::write(&lock, "").unwrap();
+        lock
     }
 
     fn judge(&self, before: &str, claim: &Value) {
@@ -2774,17 +2785,13 @@ fn a_judge_with_no_verdict_writes_nothing_and_the_next_start_carries_the_same_ca
 #[test]
 fn a_refused_land_keeps_the_verdict_and_the_next_start_writes_it_without_judging_again() {
     let d = Discovery::new("wf_item_land");
-    let remote = git_in(&d.p.root, &["remote", "get-url", "origin"]);
-    git_in(
-        &d.p.root,
-        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
-    );
+    let held = d.hold_trunk();
     let first = d.start(&[]);
     let refused = first.failed();
     assert!(refused.contains("discovery-unfinished"), "{refused}");
     assert!(d.discussions().is_empty());
     let cases = d.p.runs();
-    git_in(&d.p.root, &["remote", "set-url", "origin", remote.trim()]);
+    fs::remove_file(held).unwrap();
     d.judge("exit 1", &clear_claim());
     let framed = d.start(&["--frame", "dispatches=2"]);
     let second = framed.failed();
@@ -2799,13 +2806,9 @@ fn a_refused_land_keeps_the_verdict_and_the_next_start_writes_it_without_judging
 fn a_discussion_cut_off_before_its_status_was_recorded_is_finished_by_the_next_start() {
     let d = Discovery::new("wf_item_cut");
     // One real start judges clear and records the facts, then cannot land: the case stays open holding the verdict.
-    let remote = git_in(&d.p.root, &["remote", "get-url", "origin"]);
-    git_in(
-        &d.p.root,
-        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
-    );
+    let held = d.hold_trunk();
     d.start(&[]).failed();
-    git_in(&d.p.root, &["remote", "set-url", "origin", remote.trim()]);
+    fs::remove_file(held).unwrap();
     // What a process killed between the land and the status write leaves: the case's file on the trunk, no status.
     let case = d.p.runs()[0].clone();
     let path = "plans/discussions/ds-cccccccccc-cut/DISCUSSION.md";

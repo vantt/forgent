@@ -1,4 +1,6 @@
 #![cfg(target_os = "linux")]
+#[path = "support/families.rs"]
+mod families;
 use fgos_git::wal::{self, FileSystem, Phase};
 use fgos_git::*;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};
@@ -74,8 +76,11 @@ fn resolve(driver: &GitDriver, path: &Path) -> RepoHandle {
     }
 }
 fn handle(path: &Path) -> Handle {
+    locked("event-seal", path)
+}
+fn locked(name: &str, path: &Path) -> Handle {
     match acquire(
-        &Resource::new("event-seal", path),
+        &Resource::new(name, path),
         Mode::Ex,
         // Sibling test threads fork children holding a copy of the descriptor until exec.
         Wait::Ms(30_000),
@@ -91,7 +96,14 @@ fn reference() -> RefName {
 fn authority<'a>(repo: &RepoHandle, h: &'a mut Handle) -> HolderAuthority<'a> {
     {
         let path = h.path().to_path_buf();
-        HolderAuthority::new(repo, h, &path, reference(), "test-writer")
+        HolderAuthority::new(
+            repo,
+            h,
+            &path,
+            families::FAMILIES,
+            reference(),
+            "test-writer",
+        )
     }
     .unwrap()
 }
@@ -113,11 +125,11 @@ fn commit<P: Publication>(p: &P, r: &RepoHandle, parents: Vec<Oid>, msg: &str) -
             tree,
             parents,
             author: Identity {
-                name: "Event Store".into(),
+                name: "Store".into(),
                 email: "store@fgos.invalid".into(),
             },
             committer: Identity {
-                name: "Event Store".into(),
+                name: "Store".into(),
                 email: "store@fgos.invalid".into(),
             },
             author_date: "1792300000 +0700".into(),
@@ -248,9 +260,15 @@ fn objects_walk_stop_set_cas_delete_and_gc_all_formats_and_backends() {
             drop(port);
             let branch = RefName::parse("refs/fgos/branch-events/machine/branch").unwrap();
             let resource = h.path().to_path_buf();
-            let authority =
-                HolderAuthority::new(&repo, &mut h, &resource, branch.clone(), "test-writer")
-                    .unwrap();
+            let authority = HolderAuthority::new(
+                &repo,
+                &mut h,
+                &resource,
+                families::FAMILIES,
+                branch.clone(),
+                "test-writer",
+            )
+            .unwrap();
             let branch_port = PublicationPort::new(&driver, authority);
             branch_port
                 .compare_and_swap(
@@ -329,8 +347,14 @@ fn hooks_symbolic_refs_and_replaced_authority_are_refused() {
 fn remote_mirrors_and_non_fast_forward_are_typed() {
     for format in ["sha1", "sha256"] {
         for backend in ["files", "reftable"] {
-            // The same namespace/transport proof owns claims and presence too; no parallel proof of these guarantees.
-            for family in ["events/machine", "claims/plan/example", "presence/machine"] {
+            // The same namespace/transport proof owns claims, presence and the allocator's seat too; no parallel proof
+            // of these guarantees.
+            for family in [
+                "events/machine",
+                "claims/plan/example",
+                "presence/machine",
+                "allocator/seat",
+            ] {
                 let reference = || RefName::parse(&format!("refs/fgos/{family}")).unwrap();
                 let t = Temp::new();
                 let root = t.0.join("repo");
@@ -357,11 +381,20 @@ fn remote_mirrors_and_non_fast_forward_are_typed() {
                 }
                 let driver = GitDriver::new(&t.0).unwrap();
                 let repo = resolve(&driver, &root);
-                let mut h = handle(&t.0.join("seal.lock"));
+                let lock = fgos_git::ref_family_of(families::FAMILIES, reference().as_str())
+                    .unwrap()
+                    .lock;
+                let mut h = locked(lock, &t.0.join("seal.lock"));
                 let seal_path = h.path().to_path_buf();
-                let bound =
-                    HolderAuthority::new(&repo, &mut h, &seal_path, reference(), "test-writer")
-                        .unwrap();
+                let bound = HolderAuthority::new(
+                    &repo,
+                    &mut h,
+                    &seal_path,
+                    families::FAMILIES,
+                    reference(),
+                    "test-writer",
+                )
+                .unwrap();
                 let port = PublicationPort::new(&driver, bound).with_remote(RemoteGrant {
                     name: "origin".into(),
                     pinned_url: remote.to_str().unwrap().into(),
@@ -401,9 +434,9 @@ fn remote_mirrors_and_non_fast_forward_are_typed() {
                     pushed.refs
                 );
                 assert!(!marker.exists(), "remote receive hooks must be suppressed");
-                let namespace = family.split('/').next().unwrap();
-                let mapping =
-                    format!("+refs/fgos/{namespace}/*:refs/fgos/remotes/origin/{namespace}/*");
+                let mapping = fgos_git::ref_family_of(families::FAMILIES, reference().as_str())
+                    .unwrap()
+                    .fetch_mapping("origin");
                 port.fetch_refs(&repo, "origin", &[mapping]).unwrap();
                 let discovered = port
                     .list_refs(&repo, &[RefPrefix::parse("refs/fgos/").unwrap()], None, 100)
@@ -2872,7 +2905,7 @@ fn event_publication_recovery_ignores_unrelated_recovery_leaf() {
     )
     .unwrap();
     port.recover(&repo, "live-recovery").unwrap();
-    // Same-id publication invokes recover on the live Event Store path too.
+    // Same-id publication invokes recover on the live Store path too.
     port.compare_and_swap(
         &repo,
         &reference(),
@@ -2982,12 +3015,27 @@ fn a_borrow_that_is_unavailable_has_one_cause_name_whichever_check_finds_it() {
     // Route one: the authority itself refuses a resource path that is not the borrowed lock.
     let wrong_path = t.0.join("not-the-seal.lock");
     fs::write(&wrong_path, b"").unwrap();
-    let built = HolderAuthority::new(&repo, &mut h, &wrong_path, reference(), "test-writer")
-        .err()
-        .expect("a borrow bound to another path");
+    let built = HolderAuthority::new(
+        &repo,
+        &mut h,
+        &wrong_path,
+        families::FAMILIES,
+        reference(),
+        "test-writer",
+    )
+    .err()
+    .expect("a borrow bound to another path");
 
     // Route two: another writer meets the unresolved operation during admission.
-    let other = HolderAuthority::new(&repo, &mut h, &path, reference(), "other-writer").unwrap();
+    let other = HolderAuthority::new(
+        &repo,
+        &mut h,
+        &path,
+        families::FAMILIES,
+        reference(),
+        "other-writer",
+    )
+    .unwrap();
     let port = PublicationPort::new(&driver, other);
     let admitted = port
         .compare_and_swap(
@@ -3132,7 +3180,15 @@ fn body_reference() -> RefName {
 }
 fn body_authority<'a>(repo: &RepoHandle, h: &'a mut Handle) -> HolderAuthority<'a> {
     let path = h.path().to_path_buf();
-    HolderAuthority::new(repo, h, &path, body_reference(), "test-writer").unwrap()
+    HolderAuthority::new(
+        repo,
+        h,
+        &path,
+        families::FAMILIES,
+        body_reference(),
+        "test-writer",
+    )
+    .unwrap()
 }
 /// A parentless commit built outside the port, as another writer's reset would be.
 fn foreign_root(path: &Path, msg: &str) -> String {
@@ -3155,6 +3211,77 @@ fn foreign_root(path: &Path, msg: &str) -> String {
     .to_owned()
 }
 
+/// The Remote port of a driver that carries the handed families, and the body ref's local writes under its own lock.
+struct Bodies {
+    driver: GitDriver,
+    repo: RepoHandle,
+    grant: RemoteGrant,
+    lock: PathBuf,
+}
+impl Bodies {
+    fn open(state: &Path, root: &Path, remote: &Path) -> Self {
+        let driver = GitDriver::new(state)
+            .unwrap()
+            .with_ref_families(families::FAMILIES);
+        let repo = resolve(&driver, root);
+        Self {
+            driver,
+            repo,
+            grant: RemoteGrant {
+                name: "origin".into(),
+                pinned_url: remote.to_str().unwrap().into(),
+            },
+            lock: root.join("body.lock"),
+        }
+    }
+    /// A parentless commit set as the body ref, as a reset of the ref is.
+    fn reset(&self, message: &str) -> Oid {
+        let mut h = locked("mail-body-ref", &self.lock);
+        let port = PublicationPort::new(&self.driver, body_authority(&self.repo, &mut h));
+        let next = commit(&port, &self.repo, vec![], message);
+        let old = match port.read_ref(&self.repo, &body_reference()).unwrap() {
+            RefValue::Direct(oid) => ExpectedTip::Oid(oid),
+            _ => ExpectedTip::Absent,
+        };
+        let id = format!("body-{message}");
+        port.compare_and_swap(
+            &self.repo,
+            &body_reference(),
+            &old,
+            &ExpectedTip::Oid(next.clone()),
+            &id,
+        )
+        .unwrap();
+        port.release_pin_and_compact(&self.repo, &id).unwrap();
+        next
+    }
+    fn mirror(&self, id: &str) -> Option<Oid> {
+        let family =
+            fgos_git::ref_family_of(families::FAMILIES, body_reference().as_str()).unwrap();
+        assert!(self
+            .driver
+            .fetch_family(&self.repo, &self.grant, family, "test-writer", id)
+            .unwrap());
+        let mirror = RefName::parse("refs/fgos/remotes/origin/mail-bodies/machine").unwrap();
+        self.driver
+            .resolve_commit_ref(&self.repo, mirror.as_str())
+            .unwrap()
+    }
+    fn push(&self, lease: Option<&Oid>, id: &str) -> Remote {
+        self.driver
+            .push_replacing(
+                &self.repo,
+                &self.grant,
+                &body_reference(),
+                lease,
+                "test-writer",
+                id,
+            )
+            .unwrap()
+            .remote
+    }
+}
+
 #[test]
 fn a_mail_body_ref_is_reset_to_a_new_root_under_lease_and_peers_mirror_the_reset() {
     for format in ["sha1", "sha256"] {
@@ -3162,114 +3289,68 @@ fn a_mail_body_ref_is_reset_to_a_new_root_under_lease_and_peers_mirror_the_reset
         let remote = t.0.join("remote");
         let owner = t.0.join("owner");
         let peer = t.0.join("peer");
-        let other = t.0.join("other");
-        for path in [&remote, &owner, &peer, &other] {
+        for path in [&remote, &owner, &peer] {
             init(path, format, "files");
         }
         for path in [&owner, &peer] {
             git(path, &["remote", "add", "origin", remote.to_str().unwrap()]);
         }
-        let driver = GitDriver::new(&t.0).unwrap();
-        let repo = resolve(&driver, &owner);
-        let mut h = handle(&t.0.join("owner-seal.lock"));
-        let port =
-            PublicationPort::new(&driver, body_authority(&repo, &mut h)).with_remote(RemoteGrant {
-                name: "origin".into(),
-                pinned_url: remote.to_str().unwrap().into(),
-            });
-        // The lease is the mirror tip, so each push follows a fetch of the namespace.
-        let granted = granted_fetch_mappings("origin").unwrap();
-        let push = || {
-            port.fetch_refs(&repo, "origin", &granted).unwrap();
-            port.push_refs(&repo, "origin", &[(body_reference(), body_reference())])
-                .unwrap()
-                .refs
-                .remove(0)
-                .1
-        };
-        let cas = |old: ExpectedTip, next: &Oid, id: &str| {
-            port.compare_and_swap(
-                &repo,
-                &body_reference(),
-                &old,
-                &ExpectedTip::Oid(next.clone()),
-                id,
+        let owner = Bodies::open(&t.0, &owner, &remote);
+        let peer = Bodies::open(&t.0, &peer, &remote);
+        let first = owner.reset("bodies-1");
+        assert!(matches!(owner.push(None, "push-1"), Remote::Acknowledged));
+        {
+            // A Store transfer of the events does not mirror the bodies with them.
+            let path = t.0.join("peer-seal.lock");
+            let mut h = locked("event-seal", &path);
+            let authority = HolderAuthority::new(
+                &peer.repo,
+                &mut h,
+                &path,
+                families::FAMILIES,
+                RefName::parse("refs/fgos/events/peer").unwrap(),
+                "peer-writer",
             )
             .unwrap();
-        };
-        // The same port that builds an event commit builds the root: no parents.
-        let first = commit(&port, &repo, vec![], "bodies-1");
-        cas(ExpectedTip::Absent, &first, "body-create");
-        assert!(matches!(push(), PushOutcome::Accepted));
+            let port =
+                PublicationPort::new(&peer.driver, authority).with_remote(peer.grant.clone());
+            port.fetch_refs(
+                &peer.repo,
+                "origin",
+                &publication_fetch_mappings("origin").unwrap(),
+            )
+            .unwrap();
+            let mirror = RefName::parse("refs/fgos/remotes/origin/mail-bodies/machine").unwrap();
+            assert!(matches!(
+                port.read_ref(&peer.repo, &mirror).unwrap(),
+                RefValue::Absent
+            ));
+        }
+        assert_eq!(peer.mirror("peer-1"), Some(first.clone()));
         // The reset is not a descendant of what the remote holds, and still lands.
-        let second = commit(&port, &repo, vec![], "bodies-2");
-        cas(ExpectedTip::Oid(first.clone()), &second, "body-reset");
-        assert!(matches!(push(), PushOutcome::Accepted));
+        let second = owner.reset("bodies-2");
+        assert!(matches!(
+            owner.push(Some(&first), "push-2"),
+            Remote::Acknowledged
+        ));
         assert_eq!(
             git(&remote, &["rev-parse", body_reference().as_str()]),
             format!("{}\n", second.as_str()).as_bytes()
         );
-        // A peer with the third mapping mirrors the ref, and a reset to an
-        // unrelated root mirrors as cleanly as a fast-forward.
-        let peer_repo = resolve(&driver, &peer);
-        let mut ph = handle(&t.0.join("peer-seal.lock"));
-        let peer_port = PublicationPort::new(
-            &driver,
-            HolderAuthority::new(
-                &peer_repo,
-                &mut ph,
-                &t.0.join("peer-seal.lock"),
-                RefName::parse("refs/fgos/events/peer").unwrap(),
-                "peer-writer",
-            )
-            .unwrap(),
-        )
-        .with_remote(RemoteGrant {
-            name: "origin".into(),
-            pinned_url: remote.to_str().unwrap().into(),
-        });
-        let mirror = RefName::parse("refs/fgos/remotes/origin/mail-bodies/machine").unwrap();
-        let events_only = &publication_fetch_mappings("origin").unwrap();
-        peer_port
-            .fetch_refs(&peer_repo, "origin", events_only)
-            .unwrap();
-        assert!(matches!(
-            peer_port.read_ref(&peer_repo, &mirror).unwrap(),
-            RefValue::Absent
-        ));
-        peer_port
-            .fetch_refs(&peer_repo, "origin", &granted)
-            .unwrap();
-        assert!(matches!(
-            peer_port.read_ref(&peer_repo, &mirror).unwrap(),
-            RefValue::Direct(o) if o == second
-        ));
-        let fourth = commit(&port, &repo, vec![], "bodies-4");
-        cas(ExpectedTip::Oid(second.clone()), &fourth, "body-reset-last");
-        assert!(matches!(push(), PushOutcome::Accepted));
-        peer_port
-            .fetch_refs(&peer_repo, "origin", &granted)
-            .unwrap();
-        assert!(matches!(
-            peer_port.read_ref(&peer_repo, &mirror).unwrap(),
-            RefValue::Direct(o) if o == fourth
-        ));
-    }
-}
-
-/// Runs a closure at the checkpoint just before the push child starts.
-struct BeforePush<G: Fn() + Send + Sync>(G);
-impl<G: Fn() + Send + Sync> FileSystem for BeforePush<G> {
-    fn checkpoint(&self, step: &'static str) -> std::io::Result<()> {
-        if step == "before-push" {
-            (self.0)();
-        }
-        Ok(())
+        // A reset to an unrelated root mirrors as cleanly as a fast-forward.
+        assert_eq!(peer.mirror("peer-2"), Some(second));
+        // Every finished push is compacted at once: nothing is left to stand in a later publication's way.
+        assert!(wal::Wal::open(&owner.repo)
+            .unwrap()
+            .retained(100)
+            .unwrap()
+            .iter()
+            .all(|chain| chain.intent().resource_set != [body_reference().as_str()]));
     }
 }
 
 #[test]
-fn a_mail_body_reset_loses_to_a_remote_that_moved_after_its_tip_was_read() {
+fn a_mail_body_reset_loses_to_a_remote_that_moved_since_the_tip_it_was_built_on() {
     let t = Temp::new();
     let remote = t.0.join("remote");
     let owner = t.0.join("owner");
@@ -3281,116 +3362,24 @@ fn a_mail_body_reset_loses_to_a_remote_that_moved_after_its_tip_was_read() {
         &owner,
         &["remote", "add", "origin", remote.to_str().unwrap()],
     );
-    let driver = GitDriver::new(&t.0).unwrap();
-    let repo = resolve(&driver, &owner);
-    let mut h = handle(&t.0.join("owner-seal.lock"));
+    let owner = Bodies::open(&t.0, &owner, &remote);
+    owner.reset("bodies-1");
     let stolen = foreign_root(&other, "stolen");
-    let steal = || {
-        let target = format!("{stolen}:{}", body_reference().as_str());
-        git(
-            &other,
-            &["push", "--force", remote.to_str().unwrap(), &target],
-        );
-    };
-    let port =
-        PublicationPort::with_filesystem(&driver, body_authority(&repo, &mut h), BeforePush(steal))
-            .with_remote(RemoteGrant {
-                name: "origin".into(),
-                pinned_url: remote.to_str().unwrap().into(),
-            });
-    let first = commit(&port, &repo, vec![], "bodies-1");
-    port.compare_and_swap(
-        &repo,
-        &body_reference(),
-        &ExpectedTip::Absent,
-        &ExpectedTip::Oid(first),
-        "body-create",
-    )
-    .unwrap();
-    // The mirror holds no tip, so the lease is "absent"; the other writer creates the ref
-    // before the push child runs, so that lease is stale.
-    let pushed = port
-        .push_refs(&repo, "origin", &[(body_reference(), body_reference())])
-        .unwrap();
-    assert!(
-        matches!(pushed.refs[0].1, PushOutcome::RejectedNonFastForward { .. }),
-        "{:?}",
-        pushed.refs
+    let target = format!("{stolen}:{}", body_reference().as_str());
+    git(
+        &other,
+        &["push", "--force", remote.to_str().unwrap(), &target],
     );
+    // Neither "still absent" nor a tip the remote no longer holds may replace what it holds.
+    assert!(matches!(owner.push(None, "push-absent"), Remote::Rejected));
+    let gone = owner.reset("bodies-2");
+    assert!(matches!(
+        owner.push(Some(&gone), "push-moved"),
+        Remote::Rejected
+    ));
     assert_eq!(
         git(&remote, &["rev-parse", body_reference().as_str()]),
         format!("{stolen}\n").as_bytes()
-    );
-}
-
-#[test]
-fn a_mail_body_push_built_on_a_mirror_that_differs_from_the_remote_is_refused_and_the_remote_keeps_its_tip(
-) {
-    let t = Temp::new();
-    let remote = t.0.join("remote");
-    let owner = t.0.join("owner");
-    let other = t.0.join("other");
-    for path in [&remote, &owner, &other] {
-        init(path, "sha1", "files");
-    }
-    git(
-        &owner,
-        &["remote", "add", "origin", remote.to_str().unwrap()],
-    );
-    let driver = GitDriver::new(&t.0).unwrap();
-    let repo = resolve(&driver, &owner);
-    let mut h = handle(&t.0.join("owner-seal.lock"));
-    let port =
-        PublicationPort::new(&driver, body_authority(&repo, &mut h)).with_remote(RemoteGrant {
-            name: "origin".into(),
-            pinned_url: remote.to_str().unwrap().into(),
-        });
-    let granted = granted_fetch_mappings("origin").unwrap();
-    let push = || {
-        port.push_refs(&repo, "origin", &[(body_reference(), body_reference())])
-            .unwrap()
-            .refs
-            .remove(0)
-            .1
-    };
-    let first = commit(&port, &repo, vec![], "bodies-1");
-    port.compare_and_swap(
-        &repo,
-        &body_reference(),
-        &ExpectedTip::Absent,
-        &ExpectedTip::Oid(first.clone()),
-        "body-create",
-    )
-    .unwrap();
-    port.fetch_refs(&repo, "origin", &granted).unwrap();
-    assert!(matches!(push(), PushOutcome::Accepted));
-    // Another writer of the same ref moves the remote after the mirror was fetched.
-    let moved = foreign_root(&other, "moved");
-    git(
-        &other,
-        &[
-            "push",
-            "--force",
-            remote.to_str().unwrap(),
-            &format!("{moved}:{}", body_reference().as_str()),
-        ],
-    );
-    let second = commit(&port, &repo, vec![first.clone()], "bodies-2");
-    port.compare_and_swap(
-        &repo,
-        &body_reference(),
-        &ExpectedTip::Oid(first),
-        &ExpectedTip::Oid(second),
-        "body-extend",
-    )
-    .unwrap();
-    assert!(
-        matches!(push(), PushOutcome::RejectedNonFastForward { .. }),
-        "a commit built on a stale mirror must not replace what the remote holds"
-    );
-    assert_eq!(
-        git(&remote, &["rev-parse", body_reference().as_str()]),
-        format!("{moved}\n").as_bytes()
     );
 }
 

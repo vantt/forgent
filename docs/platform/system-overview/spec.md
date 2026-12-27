@@ -54,7 +54,6 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `config` | `config` | Configuration authority: project and global config and schema. | `docs/platform/config/spec.md` |
 | `convention` | `convention` | Deterministic artifact names, repository-relative placement, path classification, and conformance checking. | `docs/platform/convention/spec.md` |
 | `documentation` | `documentation` | Platform documentation umbrella, architecture docs, and maintained doc tree. | `docs/platform/documentation/spec.md` |
-| `event-store` | `event-store` | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/event-store/spec.md` |
 | `fgosd` | `fgosd` | The one daemon of a user account: a guard keeps a worker alive, and the worker pulses the scheduler of every fgOS project on the machine. It does no business work, and stopping it never ends what a pulse started. | `docs/platform/fgosd/spec.md` |
 | `git` | `git` | Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery. | `docs/platform/git/spec.md` |
 | `graph` | `graph` | Deterministic facts about directed graphs with typed edges and exclusion pairs. | `docs/platform/graph/spec.md` |
@@ -78,9 +77,10 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `secrets` | `secrets` | Secrets vault and safe token management. | `docs/platform/secrets/spec.md` |
 | `semantic-search` | `semantic-search` | The one door to search by meaning: the only crate that links pkm and opens an index database. Each search space is declared once (id, owner, question, door, corpus, threshold, worker) and a query names exactly one space. | `docs/platform/semantic-search/spec.md` |
 | `session-host` | `session-host`, `session-rotation` | Authority for placing an agent session, worker or head: start, alive, front, retire.; Session handoff and rotation mechanics across session boundaries. | `docs/platform/session-host/spec.md` |
+| `store` | `store` | Authority for how an fgOS event becomes durable on this machine, is passed between machines, is put into git on refs/fgos/*, and is read back. | `docs/platform/store/spec.md` |
 | `supervision` | `supervision` | Coordinates the plans of a project with no person sitting by. In agent-harness terms it is the top of the orchestration layer: it lets fgOS coordinate many agents, choose the next work and hand off between agents, with runner, work-state, workflow and the agent mailbox beneath it. | `docs/platform/supervision/spec.md` |
 | `terminal-control` | `terminal-control` | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` |
-| `work-state` | `work-item` | The domain-agnostic work item record: identity, structured facts in the Event Store, the `fgos backlog` door, the view and its queries, and the status and stage design. | `docs/platform/work-state/spec.md` |
+| `work-state` | `work-item` | The domain-agnostic work item record: identity, structured facts in the Store, the `fgos backlog` door, the view and its queries, and the status and stage design. | `docs/platform/work-state/spec.md` |
 | `workflow` | `workflow` | Workflow guide schema, case ledger, reservations, admission, and worktree binding. | `docs/platform/workflow/spec.md` |
 | `write-scope` | `write-scope` | Authority for what a declared path scope means and whether two scopes overlap. | `docs/platform/write-scope/spec.md` |
 | `yaml-document` | `yaml-document` | Lossless reading, editing, and merging of YAML documents with positions. | `docs/platform/yaml-document/spec.md` |
@@ -99,7 +99,7 @@ Hand-written shared entities (Meaning / Touched by) retained from the prior over
 |---|---|---|
 | Nguồn tham chiếu (reference source) | Một repo/tài liệu ngoài được quét để học feature | distillery (owns), distill-skill (đọc/ghi index) |
 | Luật nền (platform law) | Một luật thiết kế đã khóa, có D-ID và ngưỡng xem lại | platform-foundations (owns); mọi area tương lai tuân theo |
-| Work item (`work`) | Đơn vị việc duy nhất của forgent, nay là bản ghi `work-item` (spec: `docs/platform/work-state/spec.md` section 1a): sự kiện trong Event Store sau một cửa ghi `fgos backlog` (`add`/`set`/`link`/`show`/`query`/`import`/`claim`), status chung ba lớp a/b/c, stage gốc, deps, goal, ceiling; văn xuôi giữ ở markdown, frontmatter và `plans/backlog.md` là bản render. Một việc có thể đậu lại chờ người quyết (`awaiting-human`, mang câu hỏi) — bất đồng bộ, không chặn việc khác | work-state (owns), runner (đọc frontier — frontier LOẠI việc `awaiting-human`, runner không bao giờ pick việc đang chờ người) |
+| Work item (`work`) | Đơn vị việc duy nhất của forgent, nay là bản ghi `work-item` (spec: `docs/platform/work-state/spec.md` section 1a): sự kiện trong Store sau một cửa ghi `fgos backlog` (`add`/`set`/`link`/`show`/`query`/`import`/`claim`), status chung ba lớp a/b/c, stage gốc, deps, goal, ceiling; văn xuôi giữ ở markdown, frontmatter và `plans/backlog.md` là bản render. Một việc có thể đậu lại chờ người quyết (`awaiting-human`, mang câu hỏi) — bất đồng bộ, không chặn việc khác | work-state (owns), runner (đọc frontier — frontier LOẠI việc `awaiting-human`, runner không bao giờ pick việc đang chờ người) |
 | Bản ghi kết quả (outcome) | Bản ghi hai nửa gắn theo id work item — dự đoán lúc nhận việc, thực tế lúc việc tới trạng thái cuối (thành công lẫn thất bại) — cộng dồn theo id, không bao giờ đè nhau; nguồn tín hiệu cho vòng học compound. Mang thêm nhãn Diataxis `docType` và con trỏ tài-liệu `docPath` (cộng-thêm, tùy chọn) khi capture khai — là móc linkage tài-liệu↔việc | work-state (owns fold + đọc qua `fgos metrics outcomes`); mọi skill claim/return/settle ghi; enduser-docs-authoring đọc `docType`/`docPath` |
 | Cổng chờ-người (human-gate) | Điểm một bước gác (chấp nhận context, materialize plan, merge lên trunk, bước Workflow có consent) chỉ chạy khi có grant: human gate door quyết có cần người không, hỏi qua kho câu hỏi, chỉ nhận câu trả lời qua kênh người, và từ chối bước không có grant. Item Work có thể đậu `awaiting-human` mang câu hỏi để hiển thị | human-gate (owns — `fgos gate`, `docs/platform/human-gate/spec.md`); questions (câu hỏi và câu trả lời); work-state (chỗ đậu `fgos ask` (retired before 468c61e7a6)/`answer`, hiển thị trường `gate` qua `fgos show`/`fgos list`) |
 
@@ -130,7 +130,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | fixed-option choice judgments and their decision records | `choice` | `docs/platform/choice/spec.md` |
 | choice kind declarations and option builders | `choice` | `docs/platform/choice/spec.md` |
 | the Clef Workers AI call | `choice-clef` | `docs/platform/choice/spec.md` |
-| choice decision records appended to the Event Store | `choice-event-log` | `docs/platform/choice/spec.md` |
+| choice decision records appended to the Store | `choice-event-log` | `docs/platform/choice/spec.md` |
 | coding domain policies, worktree isolation doctrine, merge/catchup, code verification doctrine | `coding-domain` | `docs/platform/component-boundary.md` |
 | the pre-land verification a code branch passes before `fgos land` (domains/coding/AGENTS.md) and the verify config namespace (core/config-standard/verify.yaml, core/config-schema/verify.schema.yaml) | `coding-domain` | `docs/platform/component-boundary.md` |
 | product/design, cook, bugfix, and small-change policies | `coding-domain` | `docs/platform/component-boundary.md` |
@@ -167,8 +167,6 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | workflow/stage/operation declarations, task-spec/skill references, roles | `domain-registry-loader` | `docs/platform/component-boundary.md` |
 | workflow definition validation/projection | `domain-registry-loader` | `docs/platform/component-boundary.md` |
 | atomic and durable file write primitives, fsync | `durable-file` | `docs/platform/component-boundary.md` |
-| event sealing, refs/fgos/* publication | `event-store` | `docs/platform/event-store/spec.md` |
-| event streams and causal ordering | `event-store` | `docs/platform/event-store/spec.md` |
 | unit run execution loop | `execution-core` | `docs/platform/runner/spec.md` |
 | run admission and settlement | `execution-core` | `docs/platform/runner/spec.md` |
 | posture enforcement | `execution-core` | `docs/platform/runner/spec.md` |
@@ -288,6 +286,16 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | lineage folder of a head | `session-host` | `docs/platform/session-host/spec.md` |
 | session rotation mechanics | `session-rotation` | `docs/platform/session-host/spec.md` |
 | session handoff contract | `session-rotation` | `docs/platform/session-host/spec.md` |
+| the event database, exchange between clones, refs/fgos/events publication | `store` | `docs/platform/store/spec.md` |
+| event streams and causal ordering | `store` | `docs/platform/store/spec.md` |
+| event envelope and causal order | `store-core` | `docs/platform/store/spec.md` |
+| the form of a ledger declaration | `store-core` | `docs/platform/store/spec.md` |
+| the ports of the store | `store-core` | `docs/platform/store/spec.md` |
+| the commit form of event refs | `store-git` | `docs/platform/store/spec.md` |
+| reading legacy history | `store-git` | `docs/platform/store/spec.md` |
+| the only door that opens a store | `store-open` | `docs/platform/store/spec.md` |
+| conversion of an old store | `store-open` | `docs/platform/store/spec.md` |
+| SQL on store data | `store-sqlite` | `docs/platform/store/spec.md` |
 | project supervisor orchestration | `supervision` | `docs/platform/supervision/spec.md` |
 | plan admission and the pending footprint widen records | `supervision` | `docs/platform/supervision/spec.md` |
 | portfolio status and plan lane pool | `supervision` | `docs/platform/supervision/spec.md` |
@@ -295,7 +303,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | terminal pane allocation and lifecycle | `terminal-control` | `docs/platform/terminal-control/spec.md` |
 | multiplexer driver port | `terminal-control` | `docs/platform/terminal-control/spec.md` |
 | work item identity, status, and stage | `work-item` | `docs/platform/work-state/spec.md` |
-| structured item facts as Event Store events | `work-item` | `docs/platform/work-state/spec.md` |
+| structured item facts as Store events | `work-item` | `docs/platform/work-state/spec.md` |
 | the `fgos backlog` door and the item view and its queries | `work-item` | `docs/platform/work-state/spec.md` |
 | related refs, context refs, document refs | `work-item` | `docs/platform/work-state/spec.md` |
 | human gates on an item | `work-item` | `docs/platform/work-state/spec.md` |

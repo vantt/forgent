@@ -176,7 +176,7 @@ A **component** is the unit of ownership; a **module** is the unit of packaging 
 | Context manager | the context window of one session | `agent-start-context` (`agent context manager`), `agent-context-engine`, `session-rotation` |
 | Planning module | the steps inside one turn | `coding-domain` (`agent planning module`), `workflow`, `supervision` (plan admission) |
 | Execution engine | the model-tool loop | `execution-core` (`agent execution engine`, which took in `dispatch-transport` in harden 5n), `run-supervisor`, `launch-gate` |
-| Memory system | the CLI's file memory | `learning-docs-registry` (`agent memory system`), `event-store`, `document-identity`, `observe` (friction) |
+| Memory system | the CLI's file memory | `learning-docs-registry` (`agent memory system`), `store`, `document-identity`, `observe` (friction) |
 | Feedback and observation loop | none | `observe` (`agent feedback loop`), `run-result`, the watcher of `supervision` |
 | Safety and guardrails | the CLI's own permissions | `agent-confinement` (`agent guardrails`), `launch-gate`, `containment-port`, `write-scope`, `holder-lock`, `component-authority` (architecture gate) |
 | Orchestration | none | `supervision` (`agent orchestration layer`), `runner`, `work-item`, `workflow`, `session-host`, `agent-mailbox` |

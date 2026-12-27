@@ -28,6 +28,24 @@ pub struct Retirement {
     pub reason: String,
 }
 
+/// What a machine says it can take, as it judged itself. An absent field was not said, never zero.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Offer {
+    /// How many more leads the machine can take.
+    #[serde(rename = "freeLeads", default, skip_serializing_if = "Option::is_none")]
+    pub free_leads: Option<u32>,
+    /// Free starts by kind of room; the caller owns the names of the kinds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rooms: Option<BTreeMap<String, u32>>,
+    /// The planners and leads the machine runs now, as its cap counts them.
+    #[serde(
+        rename = "plannersAndLeads",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub planners_and_leads: Option<u32>,
+}
+
 /// One presence record: a heartbeat of `machine`, or the retired marker another machine put in its place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PresenceRecord {
@@ -36,10 +54,9 @@ pub struct PresenceRecord {
     /// Grows by one at every publish of the ref.
     pub seq: u64,
     pub at: String,
-    /// How many more leads the machine can take, as it judged itself. Absent means it did not say, never zero; a
-    /// retirement never carries it.
-    #[serde(rename = "freeLeads", default, skip_serializing_if = "Option::is_none")]
-    pub free_leads: Option<u32>,
+    /// What the machine can take; a retirement never carries any of it.
+    #[serde(flatten)]
+    pub offer: Offer,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retired: Option<Retirement>,
     pub sig: Signature,
@@ -70,11 +87,11 @@ impl PresenceRecord {
         state_root: &Path,
         handle: &str,
         seq: u64,
-        free_leads: Option<u32>,
+        offer: Offer,
     ) -> Result<Self, Refusal> {
         let machine = machine_id(state_root)?;
         let handle = handle.to_owned();
-        Self::signed(state_root, machine, handle, seq, free_leads, None)
+        Self::signed(state_root, machine, handle, seq, offer, None)
     }
 
     /// The marker this machine puts in `machine`'s place: `machine` is retired, by this machine, for `reason`.
@@ -106,7 +123,7 @@ impl PresenceRecord {
             machine.to_owned(),
             String::new(),
             seq,
-            None,
+            Offer::default(),
             Some(retired),
         )
     }
@@ -116,15 +133,14 @@ impl PresenceRecord {
         machine: String,
         handle: String,
         seq: u64,
-        free_leads: Option<u32>,
+        offer: Offer,
         retired: Option<Retirement>,
     ) -> Result<Self, Refusal> {
-        let mut value = serde_json::json!({
-            "machine": machine, "handle": handle, "seq": seq, "at": iso_utc_now(),
-        });
-        if let Some(free_leads) = free_leads {
-            value["freeLeads"] = free_leads.into();
-        }
+        let mut value = serde_json::to_value(&offer).expect("Offer serializes");
+        value["machine"] = machine.as_str().into();
+        value["handle"] = handle.as_str().into();
+        value["seq"] = seq.into();
+        value["at"] = iso_utc_now().into();
         if let Some(retired) = &retired {
             value["retired"] = serde_json::to_value(retired).expect("Retirement serializes");
         }
@@ -134,7 +150,7 @@ impl PresenceRecord {
             handle,
             seq,
             at: value["at"].as_str().unwrap_or_default().to_owned(),
-            free_leads,
+            offer,
             retired,
             sig,
         })
@@ -272,6 +288,8 @@ pub fn observe(
 
 /// What one read of origin found for one machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
+// One value per known machine, read and dropped at once: its size is not worth an indirection.
+#[allow(clippy::large_enum_variant)]
 pub enum Found {
     /// No presence ref of this machine exists on origin.
     Absent,
@@ -306,10 +324,13 @@ pub struct Line {
     /// machine publishes again. Read by callers in process; not part of `identity presence`'s answer.
     #[serde(skip)]
     pub at: Option<String>,
-    /// The record's free lead number; `None` when it says none or there is no valid record. Read by callers in
-    /// process; not part of `identity presence`'s answer.
+    /// What the record says the machine can take; empty when it says none or there is no valid record. Read by
+    /// callers in process; not part of `identity presence`'s answer.
     #[serde(skip)]
-    pub free_leads: Option<u32>,
+    pub offer: Offer,
+    /// The record's machine handle; `None` without a valid record. Read by callers in process.
+    #[serde(skip)]
+    pub handle: Option<String>,
 }
 
 /// The machines this machine can ask about: itself and every machine whose key it pinned.
@@ -336,16 +357,19 @@ pub fn survey(
     let origin = door.origin_key()?;
     let mut lines = Vec::new();
     for (machine, found) in machines.into_iter().zip(found) {
-        let (verdict, detail, at, free_leads) = match &found {
-            Found::Absent => (Verdict::Unknown, None, None, None),
-            Found::Invalid(why) => (Verdict::Unknown, Some(why.clone()), None, None),
+        let mut offer = Offer::default();
+        let mut handle = None;
+        let (verdict, detail, at) = match &found {
+            Found::Absent => (Verdict::Unknown, None, None),
+            Found::Invalid(why) => (Verdict::Unknown, Some(why.clone()), None),
             Found::Record(record) => {
+                offer = record.offer.clone();
+                handle = Some(record.handle.clone()).filter(|handle| !handle.is_empty());
                 let seen = observe(state_root, &origin, record, now)?;
                 (
                     judge(Some(record), Some(&seen), now, stale_after),
                     None,
                     Some(record.at.clone()),
-                    record.free_leads,
                 )
             }
         };
@@ -354,7 +378,8 @@ pub fn survey(
             verdict,
             detail,
             at,
-            free_leads,
+            offer,
+            handle,
         });
     }
     Ok(lines)

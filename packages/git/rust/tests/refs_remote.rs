@@ -1,6 +1,7 @@
 // Linux only: its Git children run through a borrowed lock, which on Windows needs a helper executable that a library test harness is not; the Windows proof of this port runs from apps/fgos/tests/windows_git_custody.rs.
 #![cfg(target_os = "linux")]
 include!("support/child.rs");
+use crate::families;
 use fgos_git::{
     wal::{self, FileSystem, Phase},
     *,
@@ -2025,4 +2026,354 @@ fn replaying_a_compacted_acknowledged_transfer_answers_from_the_ledger_without_a
             "compacted-push"
         )
         .is_err());
+}
+
+/// Records a submodule entry in the fixture's index at `path`; no repository is needed for that.
+fn index_submodule(f: &Fixture, path: &str, commit: &Oid) {
+    git(
+        &f.path,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000",
+            commit.as_str(),
+            path,
+        ],
+    );
+}
+fn commit_index(f: &Fixture, message: &str) -> Oid {
+    git(&f.path, &["commit", "-qm", message, "--allow-empty"]);
+    current_tip(f)
+}
+fn stage_file(f: &Fixture, path: &str, bytes: &str) {
+    let target = f.path.join(path);
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    fs::write(target, bytes).unwrap();
+    git(&f.path, &["add", "-f", "--", path]);
+}
+/// Drops `path` and everything below it from the fixture's index and disk.
+fn drop_path(f: &Fixture, path: &str) {
+    git(&f.path, &["rm", "-rfq", "--cached", "--", path]);
+    let target = f.path.join(path);
+    if target.is_dir() {
+        fs::remove_dir_all(target).unwrap();
+    } else if target.exists() {
+        fs::remove_file(target).unwrap();
+    }
+}
+/// A clone of the fixture at `commit`, clean, with one file its own rules ignore.
+fn populate_submodule(f: &Fixture, at: &Path, commit: &Oid) {
+    fs::create_dir_all(at).unwrap();
+    git(
+        &f.path,
+        &[
+            "clone",
+            "-q",
+            f.path.to_str().unwrap(),
+            at.to_str().unwrap(),
+        ],
+    );
+    git(at, &["checkout", "-q", commit.as_str()]);
+    fs::write(at.join(".git/info/exclude"), "keep\n").unwrap();
+    fs::write(at.join("keep"), b"precious submodule bytes").unwrap();
+}
+/// Every path under `root` with what it holds. Git's own index caches are left out: a status may rewrite them.
+fn snapshot(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = std::collections::BTreeMap::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let kind = entry.file_type().unwrap();
+            let bytes = if kind.is_dir() {
+                pending.push(path.clone());
+                b"directory".to_vec()
+            } else if kind.is_symlink() {
+                fs::read_link(&path)
+                    .unwrap()
+                    .into_os_string()
+                    .into_encoded_bytes()
+            } else if entry.file_name() == "index" {
+                continue;
+            } else {
+                fs::read(&path).unwrap()
+            };
+            found.insert(path.strip_prefix(root).unwrap().to_path_buf(), bytes);
+        }
+    }
+    found
+}
+/// Asserts the fast-forward is refused before anything moves, naming `named`.
+fn assert_move_refused(f: &Fixture, linked: &Path, old: &Oid, next: &Oid, named: &str, case: &str) {
+    let files = snapshot(linked);
+    let index = git(linked, &["ls-files", "--stage"]);
+    let error = match forward_linked(f, linked, old, next, "refused") {
+        Ok(_) => panic!(
+            "{case}: the move went through; {} of {} paths are left",
+            files.keys().filter(|p| linked.join(p).exists()).count(),
+            files.len()
+        ),
+        Err(error) => error,
+    };
+    assert_eq!(
+        error.cause, "checkout-preflight-failed",
+        "{case}: {error:?}"
+    );
+    let detail = serde_json::to_string(&error.detail).unwrap();
+    assert!(detail.contains(named), "{case}: {detail}");
+    assert_eq!(
+        git(&f.path, &["rev-parse", "topic"]),
+        old.as_str(),
+        "{case}"
+    );
+    assert_eq!(git(linked, &["ls-files", "--stage"]), index, "{case}");
+    assert_eq!(snapshot(linked), files, "{case}");
+}
+/// Runs one case of a table and keeps what it failed with, so one red case does not hide the others.
+fn collect_failure(lost: &mut Vec<String>, case: &str, body: impl FnOnce()) {
+    if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
+        let text = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            .unwrap_or("?");
+        let short: String = text.chars().take(300).collect();
+        lost.push(format!("{case}: {short}"));
+    }
+}
+
+// No shape above starts from a submodule or from a directory holding its own repository.
+#[test]
+fn replaced_submodule_and_nested_repository_content_is_preserved() {
+    let mut lost = Vec::new();
+    for (kind, inside) in [
+        ("file", false),
+        ("symlink", false),
+        ("colliding-file", false),
+        ("colliding-directory", false),
+        ("file", true),
+        ("symlink", true),
+    ] {
+        for own_repository in [true, false] {
+            let case = format!("submodule to {kind}, inside={inside}, repository={own_repository}");
+            collect_failure(&mut lost, &case, || {
+                let f = Fixture::new("files");
+                let module = if inside { "d/sub" } else { "sub" };
+                let replaced = if inside { "d" } else { "sub" };
+                index_submodule(&f, module, &f.second);
+                let old = commit_index(&f, "submodule");
+                drop_path(&f, module);
+                match kind {
+                    "file" => stage_file(&f, replaced, "incoming"),
+                    "symlink" => {
+                        let link = f.path.join(replaced);
+                        if link.is_dir() {
+                            fs::remove_dir(&link).unwrap();
+                        }
+                        std::os::unix::fs::symlink("elsewhere", link).unwrap();
+                        git(&f.path, &["add", "-f", "--", replaced]);
+                    }
+                    _ => stage_file(&f, "sub/keep", "incoming"),
+                }
+                let next = commit_index(&f, "replace");
+                let linked = linked_at(&f, &old);
+                fs::write(f.path.join(".git/info/exclude"), "keep\n").unwrap();
+                let content = linked.join(module);
+                if own_repository {
+                    populate_submodule(&f, &content, &f.second);
+                } else {
+                    fs::create_dir_all(&content).unwrap();
+                    fs::write(content.join("keep"), b"precious submodule bytes").unwrap();
+                }
+                if kind == "colliding-directory" {
+                    fs::remove_file(content.join("keep")).unwrap();
+                    fs::create_dir(content.join("keep")).unwrap();
+                    fs::write(content.join("keep/deep"), b"precious deep bytes").unwrap();
+                }
+                assert_move_refused(&f, &linked, &old, &next, &format!("{module}/"), &case);
+                // The way out: the content leaves, the empty directory stays.
+                let out = f.root.join("moved-out");
+                fs::create_dir(&out).unwrap();
+                for entry in fs::read_dir(&content).unwrap() {
+                    let entry = entry.unwrap();
+                    fs::rename(entry.path(), out.join(entry.file_name())).unwrap();
+                }
+                forward_linked(&f, &linked, &old, &next, "emptied").expect(&case);
+                assert_eq!(git(&f.path, &["rev-parse", "topic"]), next.as_str());
+            });
+        }
+    }
+    for (tracked, repository, separate) in [
+        ("n/f", "n", false),
+        ("n/a/f", "n/a", false),
+        ("n/f", "n", true),
+    ] {
+        let case = format!("repository at {repository} to file, separate git dir={separate}");
+        collect_failure(&mut lost, &case, || {
+            let f = Fixture::new("files");
+            stage_file(&f, tracked, "tracked");
+            let old = commit_index(&f, "tracked directory");
+            drop_path(&f, "n");
+            stage_file(&f, "n", "incoming");
+            let next = commit_index(&f, "replace");
+            let linked = linked_at(&f, &old);
+            let at = linked.join(repository);
+            if separate {
+                let elsewhere = f.root.join("separate");
+                git(
+                    &at,
+                    &[
+                        "init",
+                        "-q",
+                        &format!("--separate-git-dir={}", elsewhere.display()),
+                    ],
+                );
+            } else {
+                git(&at, &["init", "-q"]);
+            }
+            let named = format!("{repository}/.git");
+            assert_move_refused(&f, &linked, &old, &next, &named, &case);
+        });
+    }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
+}
+
+// The refusal proof above cannot show that ordinary submodule moves are still allowed.
+#[test]
+fn moves_that_keep_submodule_and_nested_repository_content_are_not_collisions() {
+    for case in [
+        "empty-to-file",
+        "only-empty-directories-to-file",
+        "changed-commit",
+        "removed",
+        "directory-to-submodule",
+        "directory-of-submodule-to-submodule",
+        "submodule-to-directory",
+        "submodule-to-submodule-in-standing-directory",
+    ] {
+        let f = Fixture::new("files");
+        match case {
+            "directory-to-submodule" => stage_file(&f, "sub/f", "tracked"),
+            "directory-of-submodule-to-submodule" => index_submodule(&f, "sub/m", &f.second),
+            _ => index_submodule(&f, "sub", &f.second),
+        }
+        let old = commit_index(&f, "old");
+        match case {
+            "empty-to-file" | "only-empty-directories-to-file" => {
+                drop_path(&f, "sub");
+                stage_file(&f, "sub", "incoming");
+            }
+            "changed-commit" => index_submodule(&f, "sub", &f.first),
+            "removed" => drop_path(&f, "sub"),
+            "directory-to-submodule" | "directory-of-submodule-to-submodule" => {
+                drop_path(&f, "sub");
+                index_submodule(&f, "sub", &f.second);
+            }
+            "submodule-to-directory" => {
+                drop_path(&f, "sub");
+                stage_file(&f, "sub/other", "incoming");
+            }
+            _ => {
+                drop_path(&f, "sub");
+                index_submodule(&f, "sub/inner", &f.second);
+            }
+        }
+        let next = commit_index(&f, "next");
+        let linked = linked_at(&f, &old);
+        fs::write(f.path.join(".git/info/exclude"), "keep\n").unwrap();
+        let sub = linked.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        let kept = match case {
+            "empty-to-file" => None,
+            "only-empty-directories-to-file" => {
+                fs::create_dir_all(sub.join("a/b")).unwrap();
+                None
+            }
+            "changed-commit" | "removed" => {
+                populate_submodule(&f, &sub, &f.second);
+                Some("sub/keep")
+            }
+            "directory-to-submodule" => {
+                git(&sub, &["init", "-q"]);
+                Some("sub/.git/HEAD")
+            }
+            "directory-of-submodule-to-submodule" => {
+                populate_submodule(&f, &sub.join("m"), &f.second);
+                Some("sub/m/keep")
+            }
+            "submodule-to-directory" => {
+                fs::write(sub.join("keep"), b"precious").unwrap();
+                Some("sub/keep")
+            }
+            _ => {
+                fs::create_dir(sub.join("inner")).unwrap();
+                fs::write(sub.join("inner/keep"), b"precious").unwrap();
+                Some("sub/inner/keep")
+            }
+        };
+        let before = kept.map(|path| fs::read(linked.join(path)).unwrap());
+        if let Err(error) = forward_linked(&f, &linked, &old, &next, "allowed") {
+            assert_ne!(
+                error.cause, "checkout-preflight-failed",
+                "{case}: {error:?}"
+            );
+        }
+        if let Some(path) = kept {
+            assert_eq!(
+                fs::read(linked.join(path)).ok(),
+                before,
+                "{case}: content is alive"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_a_deletable_family_is_released_on_the_remote() {
+    let f = Fixture::new("files");
+    let remote = f.remote();
+    let driver = GitDriver::new(&f.root)
+        .unwrap()
+        .with_ref_families(families::FAMILIES);
+    for (n, name) in [
+        "refs/fgos/claims/plan/example",
+        "refs/fgos/events/machine",
+        "refs/fgos/presence/machine",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        git(
+            &f.path,
+            &[
+                "push",
+                "-q",
+                &remote.pinned_url,
+                &format!("{}:{name}", f.first.as_str()),
+            ],
+        );
+        let release = |driver: &GitDriver, id: &str| {
+            driver.delete_claim_ref(
+                &f.repo,
+                vec![],
+                &remote,
+                &RefName::parse(name).unwrap(),
+                &f.first,
+                "fixture",
+                id,
+            )
+        };
+        // A driver that was handed no table carries none of our refs.
+        assert!(release(&f.driver, &format!("bare-{n}")).is_err());
+        let released = release(&driver, &format!("release-{n}"));
+        assert_eq!(released.is_ok(), n == 0, "{name}: {released:?}");
+        let held = !git(
+            Path::new(&remote.pinned_url),
+            &["for-each-ref", "--format=%(refname)", name],
+        )
+        .is_empty();
+        assert_eq!(held, n != 0, "{name}");
+    }
 }

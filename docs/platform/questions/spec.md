@@ -5,21 +5,21 @@ Document type: BA-grade area specification
 Audience: Owner, maintainer, implementation agent
 Purpose: One authority for the questions a session sends to the owner: how one is asked, stored, answered, received and cancelled, and where the owner sees them all
 Design status: Settled in plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md (OQ-D1..D7, 2026-11-18); planned in plans/261118-1159-owner-question-store (QP-1..QP-23)
-Implementation: Built: `packages/questions/rust` (crate fgos-questions, a domain crate that reaches infrastructure only through its ports), wired in `apps/fgos/src/wiring/questions.rs` and `apps/fgos/src/wiring/questions_hook.rs`; verbs `fgos questions` (list), `show`, `ask`, `answer`, `ack`, `cancel`; a head's `answer` under a held Event Store lock waits on a `lock-busy` ticket (`packages/run-supervisor/rust/src/head_request.rs`)
+Implementation: Built: `packages/questions/rust` (crate fgos-questions, a domain crate that reaches infrastructure only through its ports), wired in `apps/fgos/src/wiring/questions.rs` and `apps/fgos/src/wiring/questions_hook.rs`; verbs `fgos questions` (list), `show`, `ask`, `answer`, `ack`, `cancel`; a head's `answer` under a held Store lock waits on a `lock-busy` ticket (`packages/run-supervisor/rust/src/head_request.rs`)
 Canonical: Yes for the scope below, from the day the plan lands
 Owner: Questions component
 Source: packages/questions/rust (crate fgos-questions)
 Contracts: packages/questions/contracts/ and packages/questions/rust/observe-kinds.json
 Provenance: plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md and plans/261118-1159-owner-question-store/plan.md at 4f8243230 (2026-11-18)
 Writer type: Agent draft writer
-Canonical for: The question entity, its states, its Event Store consumer, its verbs, who may answer, ack and cancel, its refusals, its events and its receipt hook
+Canonical for: The question entity, its states, its Store consumer, its verbs, who may answer, ack and cancel, its refusals, its events and its receipt hook
 Use this when: Asking, answering or listing owner questions, or changing how a session learns an answer
 Do not use this for: deciding or enforcing a gate (human gate door, docs/platform/human-gate/spec.md), waking an idle asker (supervisor plan), measuring owner wait (Observe)
 Last reviewed: 2026-12-15
 Related:
 - plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md
 - plans/261118-1159-owner-question-store/plan.md
-- docs/platform/event-store/spec.md
+- docs/platform/store/spec.md
 - docs/platform/identity/spec.md
 - docs/platform/observe/spec.md
 - docs/platform/session-host/spec.md
@@ -116,10 +116,11 @@ measurement (Observe); session identity or roles (Identity).
 
 ## 3. Store
 
-- The store is the Event Store consumer `questions` (`packages/event-store/contracts/consumers.v1.json`), with the
+- The store is the Store consumer `questions`, with the
   stream contract `packages/questions/contracts/question-event-streams.v1.json`: six types (`asked`, `defaulted`, `answered`, `acked`, `cancelled`, `delivery-pending`), `domain: questions`,
-  `scope: project`, `schemaVersion: 1`, `sealOnWrite: true`. Each write is sealed at once and leaves at the store's
-  next push.
+  `scope: project`, `schemaVersion: 1`, `sealOnWrite: true`. A write is in the Store's database when it
+  answers, reaches linked machines over the link, and reaches git at the Store's next push (D-ADR0105 (events in the Store are the truth),
+  `docs/platform/store/spec.md`).
 - The crate holds a port `QuestionLog`; the host wires it to the `StoreLogDoor` adapter Identity already uses. The
   crate writes no adapter of its own. Every list is a fold over a read.
 - **Fold.** Each id has one state: `open` (asked), `defaulted`, `answered`, `acked` or `cancelled`. `defaulted` needs
@@ -129,15 +130,15 @@ measurement (Observe); session identity or roles (Identity).
   `defaulted` question never counts as answered for an approval (`authority declare` and Beyond-the-rule gates require
   `answered` or an ack of an owner answer).
 - **Cross-machine conflict rule.** `answer` refuses a second answer with `question-already-answered` against the local
-  read. When two machines answer before they sync, the fold keeps the first answer in the Event Store's causal order
+  read. When two machines answer before they sync, the fold keeps the first answer in the Store's causal order
   (the reader's order, never a wall clock) and shows the other as a conflict on `show`.
 - **Per-machine view** `.fgos/cache/questions.json` holds the fold after a successful write verb (`ask`, `answer`,
   `ack`, `cancel`). Only the write completion refreshes it; a refresh failure is a warning because the event is already
   durable. Read verbs (`list`, `show`) fold the stream without writing any file or warning about an unwritable cache.
-  After `fgos events sync`, reads and the receipt hook see remote events directly through the crate's fold; no local
+  Once another machine's events have arrived (over the link or by `fgos events sync`), reads and the receipt hook see them directly through the crate's fold; no local
   write or cache refresh is needed. The view has no causal watermark, so its file timestamp cannot certify freshness.
-- **Linux only.** The Event Store runs on Linux only (`docs/platform/event-store/spec.md`, section 22). On every other
-  platform each `fgos questions` verb refuses with `event-store-unsupported-platform`. This is an owner question, not a
+- **Linux only.** The Store runs on Linux only (`docs/platform/store/spec.md`, section 22). On every other
+  platform each `fgos questions` verb refuses with `store-unsupported-platform`. This is an owner question, not a
   silent limit.
 
 ## 4. Verbs
@@ -211,14 +212,14 @@ Each refusal is a stable code with an exit category from `packages/host-runtime/
 (`packages/questions/contracts/refusals.v1.json`): `asker-unresolved`, `ref-invalid`, `parts-incomplete`,
 `question-unclear` (names the field and the rule), `recipient-invalid`, `answerer-mismatch`, `channel-unavailable`
 (delivery, recorded as `delivery-pending`, not raised to the asker), `question-unknown`, `question-already-answered`,
-`question-not-open`, `answer-not-owner`, `not-asker`, and the Event Store refusals the verbs pass through
-(`event-store-unsupported-platform`, `event-store-no-repository`, `event-store-lock-timeout`, `event-store-integrity`,
-`event-store-io`).
+`question-not-open`, `answer-not-owner`, `not-asker`, and the Store refusals the verbs pass through
+(`store-unsupported-platform`, `store-no-repository`, `store-lock-timeout`, `store-integrity`,
+`store-io`).
 
 ## 7. Events
 
 - The six store events of section 3 (`asked`, `defaulted`, `answered`, `acked`, `cancelled`, `delivery-pending`) are the only writes.
-- **Observe sees them as a record source, not as a second write.** The host metrics source projects the Event Store fold into records
+- **Observe sees them as a record source, not as a second write.** The host metrics source projects the Store fold into records
   of the kinds `fgos.question.asked`, `answered`, `acked` and `cancelled`, declared in
   `packages/questions/rust/observe-kinds.json`, with the question id as subject. Attrs carry the asker's session,
   handle, role, persona, pane and machine, the origin ref, `answeredAt`, `by` and `via`. `fgos.question.defaulted`
@@ -233,9 +234,8 @@ Each refusal is a stable code with an exit category from `packages/host-runtime/
 
 `fgos hook questions` exits 0 always. On its receipt events (`user-prompt-submit`, `stop`) it writes no project state
 (it may initialize machine Git state); the one event that writes is `post-tool-use` (below). In a
-repository it folds the questions stream through the Event Store's checkpointed reader, not a write door or the
-potentially stale per-machine view. Its rebuildable history checkpoint lives in machine state, keyed by the clone's
-common Git directory; unchanged sealed history is reused across hook processes. This includes answers received from
+repository it reads the questions ledger from the Store, not through a write door or the
+potentially stale per-machine view. This includes answers received from
 another machine, even when no local write has refreshed the view or the view is missing. Outside a repository or
 when the stream read fails (including Git/floor access failures in a confined head), it falls back to the existing
 bounded per-machine view reader. That fallback may deliver a stale notice; an unreadable or invalid view is silent.
@@ -271,7 +271,7 @@ Work layer's `fgos ask` validator (deleted in 3c685f853b) and was deleted in har
 |---|---|
 | Observe | Observe owns measurement and the kind registry. Questions declares its kinds and exposes a record source; it never writes a record. Owner wait is measured by ops-metrics |
 | Identity | Identity mints `q-` ids, resolves the asker, holds roles, and owns the agent-ancestry check. Questions never reads env to learn who called |
-| Event Store | Event Store owns durability, seal, sync, locks and the platform limit. Questions registers one consumer and imports nothing from other consumers |
+| Store | Store owns durability, seal, sync, locks and the platform limit. Questions registers one consumer and imports nothing from other consumers |
 | Session Host | Session Host owns placement; the pane is read when available and shown only, never used to wake. The head request socket carries the head-verbs |
 | Supervision | The supervisor plan owns the watcher, the action table and the successor session; it acts on `question-answered` minus `acked`, own machine only. Its keeper reads the store through the question door as the `questions` scheduling source: an unseen open owner question makes the secretary's record actionable, so a new question wakes her with no event |
 | Human gate | Gate questions are store questions: the door asks them (ref `work:<id>#<gate>` or `case:<run>#<step>`) and reads their answers to decide grants; this door records every answer, a gate's ask included, with its `via`, writer and machine, and still decides no gate; the gate door records no answer of its own (section 1). The `fgos.question.answered` record carries `fgos.question.human_channel`, judged by the door's channel rule, for the scorecard |

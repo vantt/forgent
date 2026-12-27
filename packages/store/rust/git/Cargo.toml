@@ -1,0 +1,23 @@
+[package]
+name = "fgos-store-git"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+# The durable port on `refs/fgos/events/*`, and the one door that reads legacy history.
+[dependencies]
+fgos-store-core = { path = "../core" }
+fgos-git = { path = "../../../git/rust" }
+# Git's publication port takes a held lock as proof of the right to move a ref.
+fgos-holder-lock = { path = "../../../holder-lock/rust" }
+fgos-durable-file = { path = "../../../durable-file/rust" }
+fgos-canonical-json = { path = "../../../canonical-json/rust" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+fgos-process = { path = "../../../process/rust", features = ["test-support"] }
+
+

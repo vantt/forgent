@@ -22,6 +22,7 @@
         "config-comment-missing-why": "project",
         "config-comment-migrated-why": "project",
         "config-redundant-value": "project",
+        "config-old-store-section": "project",
         "config-key-in-wrong-file": "project",
         "config-global-permissions": "machine",
         "config-secret-outside-private": "machine",
@@ -607,33 +608,33 @@
       "pointer": true
     },
     {
-      "id": "event-store-open-root",
-      "description": "Event Store open-root",
-      "owner": "rust:event-store",
+      "id": "store-open-root",
+      "description": "Store open-root",
+      "owner": "rust:store",
       "scope": "release"
     },
     {
-      "id": "event-store-machine-id",
-      "description": "Event Store machine-id",
-      "owner": "rust:event-store",
+      "id": "store-machine-id",
+      "description": "Store machine-id",
+      "owner": "rust:store",
       "scope": "release"
     },
     {
-      "id": "event-store-legacy-layout",
-      "description": "Event Store legacy-layout",
-      "owner": "rust:event-store",
+      "id": "store-legacy-layout",
+      "description": "Store legacy-layout",
+      "owner": "rust:store",
       "scope": "release"
     },
     {
-      "id": "event-store-incidents",
-      "description": "Event Store incidents",
-      "owner": "rust:event-store",
+      "id": "store-incidents",
+      "description": "Store incidents",
+      "owner": "rust:store",
       "scope": "machine",
       "pointer": true
     },
     {
       "id": "git-common-dir-identity",
-      "description": "The names the event store and the git journal recorded for the common directory still name it (a renumbered disk changes them; judged on Linux only)",
+      "description": "The names the store and the git journal recorded for the common directory still name it (a renumbered disk changes them; judged on Linux only)",
       "owner": "rust:git",
       "scope": "machine"
     },
@@ -645,7 +646,7 @@
     },
     {
       "id": "git-repository-config",
-      "description": "Repository transport settings refused by Publication/Remote, and the Event Store mirror fetch mappings",
+      "description": "Repository transport settings refused by Publication/Remote, and the Store mirror fetch mappings",
       "owner": "rust:git",
       "scope": "release"
     },
@@ -787,8 +788,8 @@
       "owner": "rust:identity"
     },
     {
-      "id": "event-store-lock-dirs",
-      "owner": "rust:event-store"
+      "id": "store-lock-dirs",
+      "owner": "rust:store"
     },
     {
       "id": "workflow-case-binding-sentinel",

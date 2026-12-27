@@ -12,6 +12,7 @@ use crate::store::{
     list_releases, now_millis, quarantine_dir_path, release_dir_path,
     resolve_machine_release_store_root, stage_release, ReleaseStatusEntry, StageOutcome,
 };
+use crate::store_form::{self, Before, ConvertFailure};
 use crate::verify::{
     recompute_artifact_digest, verify_payload, verify_release_files, write_release_stamp,
     VerificationError,
@@ -582,7 +583,7 @@ pub struct ReadyFacts {
     /// How the user types `fgos`: bare, or the launcher's absolute path when
     /// its directory is not on PATH.
     pub run_command: String,
-    /// Lines the init step asked the user to see (`legacyConfigNote`, `legacyConfigWarning`, `eventStoreNote`).
+    /// Lines the init step asked the user to see (`legacyConfigNote`, `legacyConfigWarning`, `storeNote`).
     pub notes: Vec<String>,
 }
 
@@ -633,7 +634,7 @@ pub fn init_notes(init_stdout: &[u8]) -> Vec<String> {
         return Vec::new();
     };
     let data = value.get("data").unwrap_or(&value);
-    ["legacyConfigNote", "legacyConfigWarning", "eventStoreNote"]
+    ["legacyConfigNote", "legacyConfigWarning", "storeNote"]
         .iter()
         .filter_map(|key| data.get(*key).and_then(|v| v.as_str()))
         .map(str::to_string)
@@ -881,6 +882,86 @@ pub fn run_tail(
     }
     mark_transaction_status(&tx_path, "complete")?;
     Ok(())
+}
+
+/// What follows an activation, also a repeated one: the conversion of a store the release can read, then the tail.
+/// A conversion that fails puts `before` back, so that the previous release is active again, unless the store was
+/// converted meanwhile or only this release can clear what stops it. Killed between the two, the release is active over
+/// the old store and activating it again runs this once more.
+struct Activated<'a> {
+    workspace_root: &'a Path,
+    store_root: &'a Path,
+    release_dir: &'a Path,
+    manifest: &'a ReleaseManifest,
+    activation_id: &'a str,
+    outcome: TailOutcome,
+    before: Option<Before>,
+}
+
+fn finish_activation(lock: ActivationLockGuard, activated: Activated<'_>) -> Result<(), InitError> {
+    let Activated {
+        workspace_root,
+        store_root,
+        release_dir,
+        manifest,
+        activation_id,
+        outcome,
+        before,
+    } = activated;
+    let shim = fgos_host_runtime::activation::workspace_shim_path(workspace_root);
+    if !store_form::wants_conversion(workspace_root, store_root, manifest)? {
+        return run_tail(workspace_root, &shim, store_root, activation_id, outcome);
+    }
+    drop(lock);
+    let converted = store_form::convert(workspace_root, release_dir);
+    let lock = ActivationLockGuard::acquire(workspace_root);
+    let failure = match converted {
+        Ok(skipped) => {
+            for left_out in skipped {
+                eprintln!("warning: the converted store does not hold {left_out}");
+            }
+            None
+        }
+        Err(failure) => Some(failure),
+    };
+    let Some(failure) = failure else {
+        let _lock = lock?;
+        return run_tail(workspace_root, &shim, store_root, activation_id, outcome);
+    };
+    let tx_path = store_root
+        .join(crate::store::StoreEntryKind::Install.dir())
+        .join(format!("{activation_id}.json"));
+    mark_transaction_status(&tx_path, "ready-degraded")?;
+    let why = match failure {
+        ConvertFailure::Held(why) => return Err(InitError::Custom(format!(
+            "the release is active and the store was not converted, so store commands refuse until it is: {why}\n\
+             Run `fgos events revert-conversion --release-hold`, then activate this release again with \
+             `fgctl upgrade --from <release>`."
+        ))),
+        ConvertFailure::Failed(why) => why,
+    };
+    let activation_path = fgos_host_runtime::activation::activation_record_path(workspace_root);
+    let _lock = lock?;
+    let still_ours = std::fs::read_to_string(&activation_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<WorkspaceActivationBinding>(&s).ok())
+        .is_some_and(|current| current.activation_id == activation_id);
+    let restorable = before.filter(|b| b.had(&activation_path));
+    match restorable {
+        Some(before)
+            if still_ours
+                && store_form::wants_conversion(workspace_root, store_root, manifest)? =>
+        {
+            before.restore()?;
+            Err(InitError::Custom(format!(
+                "the store was not converted, so the previous release is active again: {why}"
+            )))
+        }
+        _ => Err(InitError::Custom(format!(
+            "the release is active and the store was not converted, so store commands refuse until it is; activate \
+             this release again with `fgctl upgrade --from <release>`, or return to the previous one with `fgctl repair`: {why}"
+        ))),
+    }
 }
 
 fn mark_transaction_status(tx_path: &Path, status: &str) -> std::io::Result<()> {
@@ -1204,13 +1285,17 @@ fn init_workspace_tagged(
                     )?;
                     cleanup_stale_activation_tmp_files(&installation_dir);
 
-                    let shim_fgos = installation_dir.join("bin").join("fgos");
-                    run_tail(
-                        &workspace_root,
-                        &shim_fgos,
-                        &store_root,
-                        &current.activation_id,
-                        TailOutcome::AlreadyCurrent,
+                    finish_activation(
+                        _activation_lock,
+                        Activated {
+                            workspace_root: &workspace_root,
+                            store_root: &store_root,
+                            release_dir: &release_dir_path(&store_root, &current.artifact_digest),
+                            manifest: &active_manifest,
+                            activation_id: &current.activation_id,
+                            outcome: TailOutcome::AlreadyCurrent,
+                            before: None,
+                        },
                     )?;
                     return Ok(());
                 }
@@ -1258,13 +1343,17 @@ fn init_workspace_tagged(
                     )?;
                     cleanup_stale_activation_tmp_files(&installation_dir);
 
-                    let shim_fgos = installation_dir.join("bin").join("fgos");
-                    run_tail(
-                        &workspace_root,
-                        &shim_fgos,
-                        &store_root,
-                        &current.activation_id,
-                        TailOutcome::AlreadyCurrent,
+                    finish_activation(
+                        _activation_lock,
+                        Activated {
+                            workspace_root: &workspace_root,
+                            store_root: &store_root,
+                            release_dir: &release_dir_path(&store_root, &current.artifact_digest),
+                            manifest: &active_manifest,
+                            activation_id: &current.activation_id,
+                            outcome: TailOutcome::AlreadyCurrent,
+                            before: None,
+                        },
                     )?;
                     return Ok(());
                 }
@@ -1313,13 +1402,17 @@ fn init_workspace_tagged(
                     )?;
                     cleanup_stale_activation_tmp_files(&installation_dir);
 
-                    let shim_fgos = installation_dir.join("bin").join("fgos");
-                    run_tail(
-                        &workspace_root,
-                        &shim_fgos,
-                        &store_root,
-                        &current.activation_id,
-                        TailOutcome::AlreadyCurrent,
+                    finish_activation(
+                        _activation_lock,
+                        Activated {
+                            workspace_root: &workspace_root,
+                            store_root: &store_root,
+                            release_dir: &release_dir_path(&store_root, &current.artifact_digest),
+                            manifest: &active_manifest,
+                            activation_id: &current.activation_id,
+                            outcome: TailOutcome::AlreadyCurrent,
+                            before: None,
+                        },
                     )?;
                     return Ok(());
                 }
@@ -1406,13 +1499,17 @@ fn init_workspace_tagged(
             && is_release_staged(&store_root, &current.artifact_digest)
         {
             crate::git_gate::admit(&workspace_root, &store_root, &manifest, &_activation_lock)?;
-            let shim_fgos = installation_dir.join("bin").join("fgos");
-            run_tail(
-                &workspace_root,
-                &shim_fgos,
-                &store_root,
-                &current.activation_id,
-                TailOutcome::AlreadyCurrent,
+            finish_activation(
+                _activation_lock,
+                Activated {
+                    workspace_root: &workspace_root,
+                    store_root: &store_root,
+                    release_dir: &candidate_dir,
+                    manifest: &manifest,
+                    activation_id: &current.activation_id,
+                    outcome: TailOutcome::AlreadyCurrent,
+                    before: None,
+                },
             )?;
             return Ok(());
         }
@@ -1442,7 +1539,7 @@ fn init_workspace_tagged(
         update_pin: false,
         release_tag,
         pin_override_reason,
-        _lock: &_activation_lock,
+        lock: _activation_lock,
     })
 }
 
@@ -1461,7 +1558,7 @@ pub struct PublishArgs<'a> {
     /// Recorded in the activation when `fgctl init --override-pin` chose a
     /// release other than the tracked pin's.
     pub pin_override_reason: Option<&'a str>,
-    pub _lock: &'a ActivationLockGuard,
+    pub lock: ActivationLockGuard,
 }
 
 /// What the holder-lock gate found when it let an activation through.
@@ -1534,6 +1631,8 @@ pub fn holder_lock_gate(
 
 /// Holder-lock gate, preflight, capsule creation, atomic activation publishing, and post-activation tail.
 pub fn publish_and_tail(args: PublishArgs<'_>) -> Result<(), InitError> {
+    store_form::admit(args.workspace_root, args.store_root, args.manifest)?;
+
     // Before the capsule is written, so a refusal leaves no capsule behind
     // (only the two lock directories the gate probed).
     let helper = fgos_holder_lock::HelperExe::current().map_err(|err| {
@@ -1550,7 +1649,7 @@ pub fn publish_and_tail(args: PublishArgs<'_>) -> Result<(), InitError> {
         args.workspace_root,
         args.store_root,
         args.manifest,
-        args._lock,
+        &args.lock,
     )?;
 
     let workspace_id = compute_workspace_id(args.workspace_root);
@@ -1570,7 +1669,6 @@ pub fn publish_and_tail(args: PublishArgs<'_>) -> Result<(), InitError> {
     std::fs::create_dir_all(installation_dir.join("projections"))?;
 
     // The sh pair (Linux, macOS, Git Bash) and the .cmd pair (PowerShell, cmd.exe).
-    let shim_fgos = bin_dir.join("fgos");
     write_workspace_shims(&bin_dir)?;
 
     // Write root.json
@@ -1640,6 +1738,7 @@ pub fn publish_and_tail(args: PublishArgs<'_>) -> Result<(), InitError> {
         },
     };
 
+    let before = Before::read(&[&activation_path, &distribution_path])?;
     publish_activation_file(&activation_path, &activation_binding)?;
 
     // Write the tracked pin when an update was requested, or when none exists yet.
@@ -1701,16 +1800,19 @@ pub fn publish_and_tail(args: PublishArgs<'_>) -> Result<(), InitError> {
         tx_bytes,
     )?;
 
-    // R8: Run the tail through the just-written shim
-    run_tail(
-        args.workspace_root,
-        &shim_fgos,
-        args.store_root,
-        &activation_id,
-        TailOutcome::Activated,
-    )?;
-
-    Ok(())
+    // R8: Convert the store where this release reads it, then run the tail through the just-written shim
+    finish_activation(
+        args.lock,
+        Activated {
+            workspace_root: args.workspace_root,
+            store_root: args.store_root,
+            release_dir: args.candidate_dir,
+            manifest: args.manifest,
+            activation_id: &activation_id,
+            outcome: TailOutcome::Activated,
+            before: Some(before),
+        },
+    )
 }
 
 /// Reads currentStateSchema from <workHistoryRoot>/schema.json (defaults to "1" if missing)
@@ -1911,13 +2013,17 @@ fn upgrade_workspace_tagged(
             std::fs::create_dir_all(workspace_root.join(".fgos"))?;
             std::fs::write(&distribution_path, pin_bytes)?;
         }
-        let shim_fgos = installation_dir.join("bin").join("fgos");
-        run_tail(
-            &workspace_root,
-            &shim_fgos,
-            &store_root,
-            &current_activation.activation_id,
-            TailOutcome::AlreadyCurrent,
+        finish_activation(
+            _activation_lock,
+            Activated {
+                workspace_root: &workspace_root,
+                store_root: &store_root,
+                release_dir: &release_dir_path(&store_root, &current_activation.artifact_digest),
+                manifest: &active_manifest,
+                activation_id: &current_activation.activation_id,
+                outcome: TailOutcome::AlreadyCurrent,
+                before: None,
+            },
         )?;
         return Ok(());
     }
@@ -2000,13 +2106,17 @@ fn upgrade_workspace_tagged(
                 std::fs::write(&distribution_path, pin_bytes)?;
             }
             crate::git_gate::admit(&workspace_root, &store_root, &manifest, &lock)?;
-            let shim_fgos = installation_dir.join("bin").join("fgos");
-            run_tail(
-                &workspace_root,
-                &shim_fgos,
-                &store_root,
-                &current.activation_id,
-                TailOutcome::AlreadyCurrent,
+            finish_activation(
+                lock,
+                Activated {
+                    workspace_root: &workspace_root,
+                    store_root: &store_root,
+                    release_dir: &candidate_dir,
+                    manifest: &manifest,
+                    activation_id: &current.activation_id,
+                    outcome: TailOutcome::AlreadyCurrent,
+                    before: None,
+                },
             )?;
             return Ok(());
         }
@@ -2035,7 +2145,7 @@ fn upgrade_workspace_tagged(
         update_pin,
         release_tag,
         pin_override_reason: override_reason,
-        _lock: &lock,
+        lock,
     })
 }
 
@@ -2055,6 +2165,8 @@ pub fn repair_workspace(start_dir: &Path) -> Result<(), InitError> {
             "no active runtime found in workspace -- run 'fgctl init' first".to_string(),
         ));
     }
+
+    store_form::admit_repair(&workspace_root, &store_root)?;
 
     let current_activation: WorkspaceActivationBinding = {
         let content = std::fs::read_to_string(&activation_path)?;
@@ -2221,7 +2333,7 @@ pub fn repair_workspace(start_dir: &Path) -> Result<(), InitError> {
         update_pin,
         release_tag: release_tag.as_deref(),
         pin_override_reason: override_reason,
-        _lock: &lock,
+        lock,
     })
 }
 
@@ -3183,15 +3295,15 @@ mod tests {
     }
 
     #[test]
-    fn the_event_store_note_of_a_platform_without_one_reaches_every_closing_block() {
+    fn the_store_note_of_a_platform_without_one_reaches_every_closing_block() {
         let init = serde_json::json!({
-            "data": { "eventStore": "unsupported-platform", "eventStoreNote": "The Event Store is not available on this platform yet", "dir": "x" }
+            "data": { "store": "unsupported-platform", "storeNote": "The Store is not available on this platform yet", "dir": "x" }
         })
         .to_string();
         let notes = init_notes(init.as_bytes());
         assert_eq!(
             notes,
-            vec!["The Event Store is not available on this platform yet".to_string()]
+            vec!["The Store is not available on this platform yet".to_string()]
         );
         let mut f = facts(false);
         f.notes = notes;
@@ -3199,7 +3311,7 @@ mod tests {
         assert!(
             ready
                 .text
-                .contains("Note: The Event Store is not available on this platform yet"),
+                .contains("Note: The Store is not available on this platform yet"),
             "{}",
             ready.text
         );
@@ -3207,13 +3319,11 @@ mod tests {
         assert!(
             not_ready
                 .text
-                .contains("Note: The Event Store is not available on this platform yet"),
+                .contains("Note: The Store is not available on this platform yet"),
             "{}",
             not_ready.text
         );
-        assert!(
-            noop_block(&f).contains("Note: The Event Store is not available on this platform yet")
-        );
+        assert!(noop_block(&f).contains("Note: The Store is not available on this platform yet"));
     }
 
     #[test]

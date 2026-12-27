@@ -18,6 +18,7 @@ use crate::files::{JSON_NAME, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, YAML_NAME};
 use crate::grammar::{block_for_changed_key, block_for_new_key, doc_lines, header_lines};
 use crate::grammar::{Actor, Reason};
 use crate::locks::{hold, GLOBAL_CONFIG, PROJECT_CONFIG};
+use crate::old_section;
 use crate::schema::{json_at, json_put};
 use crate::scope::{judge, SourceKind};
 use crate::snapshot::{build, read_sources, Context, SessionClass, Snapshot};
@@ -348,6 +349,13 @@ fn all_redundant(ctx: &Context, req: &WriteRequest, base: Option<&LoadedFile>, n
         Some(file) => parse(&file.bytes, Profile::StrictConfig, name).and_then(|doc| doc.to_json()),
     };
     let Ok(held) = held else { return false };
+    let both = |edit: &Edit| match edit {
+        Edit::Set { path, .. } | Edit::Unset { path } => old_section::in_section(path),
+        Edit::Docs => false,
+    };
+    if old_section::held(&held) && req.edits.iter().any(both) {
+        return false;
+    }
     !req.edits.is_empty()
         && req.edits.iter().all(|edit| match edit {
             Edit::Set { path, value } => {
@@ -383,6 +391,14 @@ pub(crate) fn produce(
     };
     let (mut applied, mut notices) = (Vec::new(), Vec::new());
     let node = |path: &[Segment]| Some(ctx.schemas.resolve(path)?.node.clone());
+    let keeps_old = old_section::held(&doc.to_json()?);
+    let mirrored;
+    let edits = if keeps_old {
+        mirrored = old_section::mirrored(edits);
+        &mirrored[..]
+    } else {
+        edits
+    };
     for edit in edits {
         let (Edit::Set { path, .. } | Edit::Unset { path }) = edit else {
             for change in docs::plan(ctx, &doc)? {
@@ -393,9 +409,21 @@ pub(crate) fn produce(
         };
         let before = doc.to_json()?;
         let held = json_at(&before, path).is_some();
+        // Beside the old section a `store` value is written even when it equals the standard, or the old value would
+        // stay in force; a key that already says what the edit says is left alone.
+        let both = keeps_old && old_section::in_section(path);
+        let unchanged = match edit {
+            Edit::Set { value, .. } => json_at(&before, path) == Some(value),
+            _ => !held,
+        };
+        if both && unchanged {
+            continue;
+        }
         // A value equal to the standard is no value: a no-op on a missing key, an unset on a present one.
         let value = match edit {
-            Edit::Set { value, .. } if ctx.standard.value_at(path) != Some(value) => Some(value),
+            Edit::Set { value, .. } if both || ctx.standard.value_at(path) != Some(value) => {
+                Some(value)
+            }
             Edit::Set { .. } if !held => {
                 notices.push(("redundant-noop", format_path(path)));
                 continue;

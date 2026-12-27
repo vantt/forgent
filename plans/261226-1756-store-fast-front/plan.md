@@ -260,7 +260,7 @@ Estimate: about 9,000 lines of source added and 7,000 removed, 6,000 lines of te
 
 | New thing | Model row | Note |
 |---|---|---|
-| Component renamed to `store` | event-store | survivor: the same component under the id `store`; retired: packages/event-store, docs/platform/event-store |
+| Component renamed to `store` | store | survivor: the same component under the id `store`; retired: packages/event-store, docs/platform/event-store |
 | Core: envelope, order, ports, rules | declare: component store-core | subcomponent of `store`, because it provides the port and declaration contracts; stack=T3-event, hexagon=kernel, orchestration-ring=none, domain-scope=core |
 | SQLite adapter | declare: component store-sqlite | subcomponent of `store`, owns the only door for SQL on store data; stack=T3-event, hexagon=infra, orchestration-ring=none, domain-scope=core; survivor: the SQLite file; retired: open JSONL segments, `checkpoint.rs`, both checkpoint files |
 | Git adapter and the legacy door | declare: component store-git | subcomponent of `store`, owns the commit form of event refs; stack=T3-event, hexagon=infra, orchestration-ring=none, domain-scope=core; survivor: seal and publish code moved; retired: `reads_legacy` in every read |
@@ -358,6 +358,7 @@ point compares the command manifest, `--json` answers and refusal codes with the
 | right after land point 1 and before phase 3 starts, name `packages/store/**` beside `packages/event-store/**` in the high-risk path class of this repository | fgos config patch <file> --reason <text> | supervisor |
 | land that change at once, so the main checkout stays clean | fgos land --paths .fgos/config.yaml --message <text> | supervisor |
 | once a release that holds point 1 is activated, land the `store` section its upgrade wrote into this repository's configuration | fgos land --paths .fgos/config.yaml --message <text> | supervisor |
+| after the release that holds point 3 is activated on a clone, run the upgrade a second time: the first one is performed by the previous `fgctl`, which cannot convert, and every store verb refuses `store-not-converted` until the second one. Never run the previous release's `events export` on the real clone: it exhausts memory | fgctl upgrade | supervisor |
 | read the live proof of criterion 8 on each machine | fgos events status --json | supervisor |
 | after the live conditions below hold, switch the pace or one ledger | fgos config patch <file> --reason <text> | supervisor |
 

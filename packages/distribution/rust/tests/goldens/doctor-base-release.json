@@ -76,8 +76,8 @@
         "message": "activation-matches-pin skipped: no committed pin"
       },
       {
-        "id": "event-store-open-root",
-        "description": "Event Store open-root",
+        "id": "store-open-root",
+        "description": "Store open-root",
         "passed": false,
         "status": "fail",
         "message": "ENOENT: no such file or directory, lstat '/work/project/.git/fgos/events'",

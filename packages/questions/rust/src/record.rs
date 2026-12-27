@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The Event Store stream the questions live in.
+/// The Store stream the questions live in.
 pub const STREAM: &str = "project:questions";
 pub const ASKED: &str = "questions.asked";
 pub const ANSWERED: &str = "questions.answered";

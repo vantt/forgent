@@ -106,7 +106,7 @@ Work view (`fgos show` (retired before 468c61e7a6), `fgos list`), the dashboard 
 | `show [--work <id> \| --case <run>] [--pending]` | display only: per subject, the pending asks, the grants and the declines |
 | `risk --paths <file\|->` | the risk class of a list of paths and the classes they matched (section 6) |
 
-Ports of the crate: `log::GateLog` (the door's Event Store stream, wired to the store log adapter `StoreLogDoor`),
+Ports of the crate: `log::GateLog` (the door's Store stream, wired to the store log adapter `StoreLogDoor`),
 `ops::Asker` (the owner-question store, reached only through the questions door, caller from Identity),
 `ops::Clock`, and `ops::Policy` (the project's level and `riskPaths` classes). A `work:` ref is checked against the
 work-item record (the backlog row of that id) before `ask`, `grant --subject` and `check`
@@ -170,7 +170,7 @@ Decide reads no words: no title, description or heavy-keyword list reaches it
   `apps/fgos/src/wiring/backlog_door.rs`, `packages/work-item/rust/src/model/transition.rs`,
   `packages/work-item/rust/src/model/stage.rs`, `packages/workflow/rust/src/propose/classify.rs`,
   `packages/workflow/rust/src/definition/catalog.rs`, `packages/distribution/rust/src/bin_cache.rs`), `cores`
-  (`packages/git/**`, `packages/holder-lock/**`, `packages/event-store/**`), `human-gate` (`packages/human-gate/**`),
+  (`packages/git/**`, `packages/holder-lock/**`, `packages/store/**`), `human-gate` (`packages/human-gate/**`),
   `contracts` (`packages/*/contracts/**`) and `config-schema` (`core/config-schema/**`).
 - **No class carries a second verdict.** The `iron-law` class is only a `high` class: the Iron Law refusal and the
   class field `ironLaw` were retired (D-ADR0096 (the Iron Law refusal leaves the land)); a config that still holds
@@ -252,16 +252,16 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
 
 ## 9. Stream and projection
 
-- Event Store consumer `human-gate` (`packages/event-store/contracts/consumers.v1.json`), project scope, sealed on
-  write, no Node cache. The door is the only writer of its two types: `human-gate.asked {askId, subject, frame,
+- Store consumer `human-gate` (`packages/human-gate/contracts/human-gate-event-streams.v1.json`), project scope, no Node
+  cache. The door is the only writer of its two types: `human-gate.asked {askId, subject, frame,
   approveOption, askedAt}` and `human-gate.auto {subject, frame, reasons, at}`. The question and its answer live once,
   in the owner-question store; the door never copies them.
-- The projection is a pure fold of the stream and the answers of its own asks, rebuilt on every read (no cache
-  file): per subject (ref and kind), the pending asks, the grants and the declines. A human-answer grant shows no writer
+- The projection is a pure fold of the stream and the answers of its own asks. The Store keeps the folded `subjects`
+  rows (Store spec §9, D-ADR0105 (events in the Store are the truth)); there is no cache file. It holds, per subject (ref and kind), the pending asks, the grants and the declines. A human-answer grant shows no writer
   or origin (they are on the answer event in the questions store); a policy grant shows the envelope's `src` and
   `origin`.
-- **Across machines.** A grant written on one machine is honoured by `require` on another after `fgos events sync`;
-  until then `require` names the pending `q-` id.
+- **Across machines.** A grant written on one machine is honoured by `require` on another once its events have
+  arrived, over the link or by `fgos events sync` (D-ADR0105 (events in the Store are the truth)); until then `require` names the pending `q-` id.
 - **Display.** `fgos show` (retired before 468c61e7a6) always carries `gate: {pending[{ref, askId}], granted[{ref, source, via?, askId?, at}]}`;
   `fgos list` (retired before 468c61e7a6) adds it only to items with gate state. A door that cannot answer (no host, no repository) leaves the field
   out. The dashboard's task detail (pending q- ids open S04) and S04 read the same state; the scorecard counts, per
@@ -275,9 +275,9 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
   `packages/host-runtime/contracts/exit-codes.v1.json`: `consent-missing`, `consent-stale`,
   `consent-subject-unknown`, `grant-outside-frame`, `merge-consent-missing`, `ask-pending`,
   `approve-option-missing`, `subject-invalid`, `agent-channel-cannot-grant`, and, passed through,
-  `answer-not-owner`, `question-already-answered`, `question-not-open` (questions) and the Event Store's
-  `event-store-unsupported-platform`, `event-store-no-repository`, `event-store-lock-timeout`,
-  `event-store-integrity`, `event-store-io`. The host adds `work-item-unknown` for a `work:` ref the work-item record lacks.
+  `answer-not-owner`, `question-already-answered`, `question-not-open` (questions) and the Store's
+  `store-unsupported-platform`, `store-no-repository`, `store-lock-timeout`,
+  `store-integrity`, `store-io`. The host adds `work-item-unknown` for a `work:` ref the work-item record lacks.
 - Config keys: `gateBypass.level` (section 3) and `riskPaths.classes` (section 6), both through the config door
   (standard, schema, bundle). An older release reading `riskPaths` warns `config-unknown-key`; it does not refuse.
 - Doctor coverage: none new. The `AskUserQuestion` hook row is a row of the agent hook table
@@ -287,12 +287,12 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
 
 **Option A, confirmed by the owner (q-dwutzjmlz6, 2026-12-15).** Owner decision 2026-10-18 (Git plan Q1, `docs/platform/git/spec.md` section 18 item 8) lets a read-only
 Workflow run in a directory that is not a repository. The door's stream and the questions store both need a
-repository, and no store outside a repository exists (the Event Store refuses one with `event-store-no-repository`
+repository, and no store outside a repository exists (the Store refuses one with `store-no-repository`
 and adds no second storage form), so a gate there could never be approved.
 
 **Behaviour.** `workflow start` outside a repository refuses a Workflow whose definition can stop at a human gate (a
 step with `gate.kind: human`, or a guide row guarded `human-consent`) before any run exists, with code
-`event-store-no-repository` and a message that says to run `git init` (`src/workflow/case-start.mjs` (retired; last at `3fda0e6433`)). A read-only
+`store-no-repository` and a message that says to run `git init` (`src/workflow/case-start.mjs` (retired; last at `3fda0e6433`)). A read-only
 Workflow with no human gate still runs there. Proof: `test/git/e2e-consumer-noncoding.test.mjs`, "outside a repository
 a gated Workflow is refused at start, naming git init, and a gate-less read-only one completes". No fallback store was
 built: an unguarded consent outside a repository would be a second consent source.
@@ -300,7 +300,7 @@ built: an unguarded consent outside a repository would be a second consent sourc
 | Option | What it does | Cost |
 |---|---|---|
 | A (built, default) | refuse a Workflow that has a gate at `workflow start` outside a repository, naming the fix (`git init`) | narrows the 2026-10-18 decision to ungated Workflows |
-| B | a per-machine consent store outside a repository | a new storage mechanism the Event Store spec rules out; a second consent source |
+| B | a per-machine consent store outside a repository | a new storage mechanism the Store spec rules out; a second consent source |
 | C | create a repository for the run | contradicts "nothing creates one" of the same decision |
 
 ## 12. Lịch sử quyết định

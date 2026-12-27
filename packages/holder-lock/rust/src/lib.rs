@@ -22,6 +22,7 @@ pub mod borrow_vectors;
 #[cfg(windows)]
 mod borrow_windows;
 pub mod driver;
+pub mod fair;
 pub mod fence;
 pub mod helper;
 pub mod hot_record;

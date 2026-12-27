@@ -704,6 +704,73 @@ mod seam {
             json!("sample/plan")
         );
     }
+
+    #[test]
+    fn the_phase_read_answers_each_phase_of_two_unlike_chains_with_its_person_its_distance_and_what_follows(
+    ) {
+        use fgos_workflow::records::{phase_of, Person};
+        let (catalog, routes) = sample();
+        type Seen<'a> = (Option<&'a str>, Option<Person>, usize, &'a [&'a str], bool);
+        let check = |work_type: &str, at: &str, ceiling: Option<&str>, want: Seen| {
+            let (artifact, status) = at.split_once(':').unwrap();
+            let read = phase_of(
+                &facts(work_type, artifact, status, ceiling),
+                &routes,
+                &catalog,
+            );
+            let next: Vec<&str> = read.next.iter().map(String::as_str).collect();
+            assert_eq!(
+                (
+                    read.phase.as_deref(),
+                    read.person,
+                    read.hops,
+                    next.as_slice(),
+                    read.to_person
+                ),
+                want,
+                "{work_type} at {at}"
+            );
+            assert_eq!(read.runner.is_some(), read.phase.is_some(), "{at}");
+        };
+        let during = Some(Person::During);
+        let after = Some(Person::After);
+        #[rustfmt::skip]
+        let rows: &[(&str, &str, Seen)] = &[
+            // The first chain. No workflow of it says it needs a person.
+            ("feature", "item:init", (Some("sample/discover"), None, 5, &["sample/plan", "sample/shape"], false)),
+            ("feature", "discussion:open", (Some("sample/shape"), None, 4, &["sample/plan"], false)),
+            ("feature", "discussion:settled", (Some("sample/plan"), None, 3, &["sample/deliver"], false)),
+            ("feature", "plan:ready", (Some("sample/deliver"), None, 2, &["sample/retro", "sample/cleanup"], false)),
+            // The second, five phases long.
+            ("feature", "request:new", (Some("sample/brief"), during, 5, &["sample/draft"], false)),
+            ("feature", "brief:agreed", (Some("sample/draft"), None, 4, &["sample/check"], false)),
+            ("feature", "copy:drafted", (Some("sample/check"), None, 3, &["sample/edit"], true)),
+            ("feature", "copy:checked", (Some("sample/edit"), during, 2, &["sample/publish"], false)),
+            ("feature", "copy:final", (Some("sample/publish"), after, 1, &[], true)),
+            // A work type's own row skips a phase, so the draft before it is nearer the end and goes to a person.
+            ("notice", "brief:agreed", (Some("sample/draft"), None, 3, &["sample/edit"], true)),
+            ("notice", "copy:drafted", (Some("sample/edit"), during, 2, &["sample/publish"], false)),
+            // Left to judgement: no phase, and the listed routes are what it may be sent into.
+            ("feature", "plan:done", (None, None, 0, &["sample/retro", "sample/cleanup"], false)),
+            // Inside a phase there is nothing to read.
+            ("feature", "plan:running", (None, None, 0, &[], false)),
+        ];
+        for (work_type, at, want) in rows {
+            check(work_type, at, None, *want);
+        }
+        check(
+            "feature",
+            "discussion:settled",
+            Some("shape"),
+            (None, None, 0, &[], false),
+        );
+        check(
+            "feature",
+            "discussion:settled",
+            Some("plan"),
+            (Some("sample/plan"), None, 1, &[], false),
+        );
+    }
 }
 
 // Owns the work-type variant of a decision: which activity the engine says is next for a case of that work type.

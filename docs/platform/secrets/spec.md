@@ -126,7 +126,7 @@ Secrets crate never imports Config. `Registry::from_config_map` (Secrets) turns 
 declarations (an entry it cannot read is left out and named), and `secrets_seam::project_redaction` builds the
 `Registry` and `Resolver` of the project (environment, then the project file, then the global file, whose directory is
 `machine::global_dir`) into the `RedactionSet` that stored event payloads and friction detail are masked with. The
-Event Store's public `append` calls that function itself, so every writer (the Node addon and the host-side
+Store's public `append` calls that function itself, so every writer (the Node addon and the host-side
 writers alike) is masked without asking: the set is built once per project root and kept for the process, so a
 config edited after the first append is not seen until the process restarts. The root is the parent of a `.git`
 common directory; a store with no such parent (a bare repository, a store in a plain directory) masks nothing.
@@ -313,7 +313,7 @@ An adapter passes these before it is enabled; the core passes the first four wit
 
 ## 15. Open questions for the owner
 
-1. **Language.** Answered 2026-10-20: Rust. What stays open is the bridge from the Node callers (dispatch, config loading, the lease code): a host verb or a Node addon like the event store. The first slice report recommends a host verb; this is decided when the Node cutover starts.
+1. **Language.** Answered 2026-10-20: Rust. What stays open is the bridge from the Node callers (dispatch, config loading, the lease code): a host verb or a Node addon like the store. The first slice report recommends a host verb; this is decided when the Node cutover starts.
 2. **Encryption adapter.** `pass`, `gpg` or `systemd-creds` behind the `SecretSource` port, with a non-interactive unlock for cron. Which, and when? The port is built so the file adapter can be replaced without a caller change.
 3. **Per-provider spend-capped keys.** Does the owner create a dedicated, capped, revocable key per provider and accept rotating them? Without it, section 7.3 gives no bound.
 4. **Agent read protection for unconfined interactive sessions.** Options: deny rules for the secret paths in the agent CLI's own settings, extending the privacy patterns of section 7.4 to `secrets.local.env` and `auth.json`, and extending confinement `hostRead: blind` to secret paths. The first two are safety nets only; the third needs the confinement owner. Which of them, and in what order?

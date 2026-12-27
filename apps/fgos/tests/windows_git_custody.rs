@@ -305,7 +305,6 @@ fn a_land_publishes_a_candidate_onto_the_target_branch_while_custody_stays_held(
         squash: false,
         footprint: Some(vec![]),
         subtree: None,
-        files: vec![],
     };
     let main_repo = match f.driver.resolve_repo(&f.main, &f.main).unwrap() {
         ResolveRepo::Repository(r) => r,

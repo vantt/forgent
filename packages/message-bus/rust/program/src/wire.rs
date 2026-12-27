@@ -5,6 +5,7 @@ use fgos_message_bus::decide::Carried;
 use fgos_message_bus_link::{Link, LinkError, LinkKey, Peer, Received};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Sender as Events;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,13 +19,30 @@ const IN_FLIGHT: usize = 16;
 /// side can dial. The receiving program ignores an empty frame.
 const PROBE_IDLE: Duration = Duration::from_secs(2);
 
-/// Bytes for a peer, and what they carry.
-type Outgoing = (Vec<u8>, Option<Carried>);
+/// Bytes for a peer, what they carry, and the count of the queue they wait in.
+type Outgoing = (Vec<u8>, Option<Carried>, Option<Arc<AtomicUsize>>);
+
+/// What waits to be sent to one peer. Each lane has a cap of its own, so a full one pushes out nothing of another.
+struct PeerQueue {
+    queue: mpsc::UnboundedSender<Outgoing>,
+    held: HashMap<&'static str, Arc<AtomicUsize>>,
+}
+
+impl PeerQueue {
+    fn push(&mut self, lane: &'static str, cap: usize, bytes: Vec<u8>, carried: Option<Carried>) {
+        let held = self.held.entry(lane).or_default();
+        if held.load(Ordering::Relaxed) >= cap {
+            return;
+        }
+        held.fetch_add(1, Ordering::Relaxed);
+        let _ = self.queue.send((bytes, carried, Some(held.clone())));
+    }
+}
 
 pub(crate) struct Wire {
     link: Arc<Link>,
     pub inbox: mpsc::Receiver<Received>,
-    senders: HashMap<String, (mpsc::Sender<Outgoing>, AbortHandle)>,
+    senders: HashMap<String, (PeerQueue, AbortHandle)>,
     events: Events<Event>,
     /// The addresses asked for.
     pub own: BTreeSet<IpAddr>,
@@ -81,7 +99,11 @@ impl Wire {
         });
         for machine in peers.keys() {
             if !self.senders.contains_key(machine) {
-                let (queue, waiting) = mpsc::channel(fgos_message_bus::decide::PEER_QUEUE);
+                let (queue, waiting) = mpsc::unbounded_channel();
+                let queue = PeerQueue {
+                    queue,
+                    held: HashMap::new(),
+                };
                 let task = tokio::spawn(sender(
                     self.link.clone(),
                     machine.clone(),
@@ -95,10 +117,18 @@ impl Wire {
         self.link.set_peers(peers);
     }
 
-    /// Queues bytes for `machine`. A full queue loses them; a call and its answer are sent again by the services.
-    pub fn send(&self, machine: &str, bytes: Vec<u8>, carried: Option<Carried>) {
-        if let Some((queue, _)) = self.senders.get(machine) {
-            let _ = queue.try_send((bytes, carried));
+    /// Queues bytes for `machine` in `lane`, which holds `cap`. A full lane loses them; a call and its answer are
+    /// sent again by the services.
+    pub fn send(
+        &mut self,
+        machine: &str,
+        lane: &'static str,
+        cap: usize,
+        bytes: Vec<u8>,
+        carried: Option<Carried>,
+    ) {
+        if let Some((queue, _)) = self.senders.get_mut(machine) {
+            queue.push(lane, cap, bytes, carried);
         }
     }
 
@@ -118,19 +148,22 @@ impl Drop for Wire {
 async fn sender(
     link: Arc<Link>,
     machine: String,
-    mut waiting: mpsc::Receiver<Outgoing>,
+    mut waiting: mpsc::UnboundedReceiver<Outgoing>,
     events: Events<Event>,
 ) {
     let slots = Arc::new(Semaphore::new(IN_FLIGHT));
     loop {
-        let (bytes, carried) = match tokio::time::timeout(PROBE_IDLE, waiting.recv()).await {
+        let (bytes, carried, held) = match tokio::time::timeout(PROBE_IDLE, waiting.recv()).await {
             Ok(Some(outgoing)) => outgoing,
             Ok(None) => return,
-            Err(_) => (Vec::new(), None),
+            Err(_) => (Vec::new(), None, None),
         };
         let Ok(slot) = slots.clone().acquire_owned().await else {
             return;
         };
+        if let Some(held) = held {
+            held.fetch_sub(1, Ordering::Relaxed);
+        }
         let (link, machine, events) = (link.clone(), machine.clone(), events.clone());
         tokio::spawn(async move {
             let _slot = slot;
@@ -138,5 +171,28 @@ async fn sender(
                 let _ = events.send(Event::Confirmed(machine, carried));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_lane_loses_only_its_own_frames() {
+        let (queue, mut waiting) = mpsc::unbounded_channel();
+        let mut peer = PeerQueue {
+            queue,
+            held: HashMap::new(),
+        };
+        for _ in 0..2_000 {
+            peer.push("events", 200, b"event".to_vec(), None);
+        }
+        peer.push("notice", 200, b"notice".to_vec(), None);
+        let held: Vec<Vec<u8>> = std::iter::from_fn(|| waiting.try_recv().ok())
+            .map(|(bytes, _, _)| bytes)
+            .collect();
+        assert_eq!(held.len(), 201);
+        assert_eq!(held.last().map(Vec::as_slice), Some(b"notice".as_slice()));
     }
 }

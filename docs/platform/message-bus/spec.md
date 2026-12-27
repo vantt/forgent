@@ -3,7 +3,7 @@
 ```txt
 Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
-Purpose: Define the component that lets the owner's machines learn of each other's work within seconds
+Purpose: Define the component that lets the owner's machines learn of each other's work within seconds, and carries the Store's events between them (D-ADR0105)
 Design status: Accepted (settled discussion ds-tavwapf4xk)
 Implementation: Level 1 is built. The process links the machines, `fgosd` keeps it alive, the release ships and installs it, and doctor looks at it. It runs on no real machine until a release with it is activated, and the path between two real machines is not yet measured
 Canonical: Yes
@@ -15,28 +15,30 @@ Writer type: Agent
 Canonical for: The link between the owner's machines, the channels carried over it, the outbox, and the delivery door
 Use this when: Sending something to another of the owner's machines, adding a channel, or changing what trusts a peer
 Do not use this for: Mail itself (docs/platform/agent-mailbox/spec.md), machine keys and pins (docs/platform/identity/spec.md), what a notice leads to (docs/platform/supervision/spec.md), keeping the process alive (docs/platform/fgosd/spec.md)
-Last reviewed: 2026-12-25
+Last reviewed: 2026-12-27
 Installed by: packaging-distribution (release manifest `entries.messageBus`)
 Related:
 - docs/platform/agent-mailbox/spec.md
 - docs/platform/identity/spec.md
 - docs/platform/fgosd/spec.md
+- docs/platform/store/spec.md
 - plans/discussions/ds-tavwapf4xk-machine-bridge-and-local-bus/DISCUSSION.md
 ```
 
 ## 1. Purpose
 
 Mail to another machine is there at once, a notice calls the other machine's watcher at once, and each machine knows
-whether the other is up. The machines talk directly, pair by pair: fgOS runs no server, elects no leader, and no
-machine forwards or keeps anything for another. If the network or `message-bus` fails, nothing is lost; everything
-falls back to the pace of git.
+whether the other is up, and what one machine writes into the Store is readable on the other. The machines talk
+directly, pair by pair: fgOS runs no server and elects no leader. `message-bus` itself forwards and keeps nothing for
+another machine; the Store does hand on the events it holds (D-ADR0105 (events in the Store are the truth)). If the network or `message-bus` fails, nothing
+is lost; everything falls back to the pace of git.
 
 ## 2. How it differs from mail
 
-The mailbox keeps mail: it records it, limits it, wakes an agent and settles it, and it reaches another machine
-through git. `message-bus` carries a copy of a mail early and keeps nothing. The git original stays; the mailbox
-recognises the second copy by the mail's id. A machine that was off gets what it missed from git, never from
-`message-bus`.
+The mailbox keeps mail: it records it, limits it, wakes an agent and settles it, and its original reaches another
+machine as a Store event, over the link or through git. `message-bus` carries a copy of a mail early and keeps
+nothing; the mailbox recognises the second copy by the mail's id. A machine that was off gets a mail it missed from the
+Store: from any linked machine that holds the event, or from git.
 
 ## 3. Ownership boundary
 
@@ -50,9 +52,10 @@ recognises the second copy by the mail's id. A machine that was off gets what it
 - Mail, its records, its limits and its wake (agent-mailbox).
 - The machine key, the pins and who is who (identity). `message-bus` never reads the machine key.
 - What a receiver does with an item. It reads the channel name and never the body.
-- Truth: who holds work and whether it is done stays in git and the Event Store.
-- Never carried: keys, passwords, model accounts, an answer or approval given for the owner, a change of permissions
-  or configuration, code onto main, the activation of a release.
+- Truth: who holds work and whether it is done stays in git and the Store.
+- Never carried as an item of the bus's own: keys, passwords, model accounts, a change of permissions or
+  configuration, code onto main, the activation of a release. An owner's answer or approval travels only as a Store
+  event of a shared ledger, between machines the owner confirmed (D-ADR0105 (events in the Store are the truth)).
 
 ## 4. Parts
 
@@ -69,14 +72,15 @@ The link names neither the services nor any fgOS receiver, and `fgos` links only
 
 | Service | Promise | Level |
 |---|---|---|
-| cast | to every usable machine, fast, may be lost | 1 |
+| cast | to every usable machine or one named, fast, may be lost | 1 |
 | call | to one machine, with an answer; unreachable is said at once | 1 (mail's "received") |
 | bulk | large, resumed after a break, gives way to the others | 4, not built |
 
 A call and its answer are each sent again every 2 s until the other machine's bus confirms it has them: the call until
 its deadline, the answer for 60 s. Neither outlives a restart of the bus that holds it.
 
-Guaranteed delivery is not a service here: it is the Event Store and the mailbox over git.
+Guaranteed delivery is not a service here: it is the Store, which compares numbers over the link and keeps git as its
+durable place (`docs/platform/store/spec.md`, sections 10 and 11), and the mailbox on top of it.
 
 ## 6. Channels
 
@@ -85,9 +89,18 @@ Guaranteed delivery is not a service here: it is the Event Store and the mailbox
 | `mail` | call, one item each | agent-mailbox | same checks as git mail, records it, answers "received" |
 | `notice` | cast, merged per project directory | watcher | fetches events and runs one tick |
 | `status` | cast, merged per machine and kind | identity | replaces that machine's entry in the register |
+| `events` | cast, each | store | stores events another clone wrote and compares numbers with it |
+
+When the link to a peer that takes `events` comes up, and again each minute, the bus itself hands the store of every
+project shared with that peer the item `{ kind: link, up: true }`, which asks it to compare numbers.
 
 The receiver of a channel is the component that owns that kind of goods, never an agent or a person. A new channel is
 a new row of the contract.
+
+The `events` channel carries every event of every ledger the Store shares with peers, not only mail or work: questions
+and owner answers, approvals, supervision and the rest travel with it. It reaches only confirmed machines that have the
+project (section 8). A machine that was off is served by any machine that holds the events. Its limits and the order of
+projects and catch-up traffic are in the contract.
 
 ## 7. Outbox and delivery
 
@@ -120,7 +133,7 @@ that the oldest cast item makes room.
 | What fails | What happens |
 |---|---|
 | no process, or no usable peer | `not-running`; nothing is written |
-| the peer is off or the path is cut | the item expires at its deadline; mail arrives through git |
+| the peer is off or the path is cut | the item expires at its deadline; the Store asks again when numbers are next compared, and git carries its durable ledgers |
 | the receiver cannot take the item | `not-ready`; nothing is recorded |
 | a project on a release without the delivery door | git carries it until the project activates another release |
 
@@ -135,12 +148,17 @@ built from a newer commit than the installed bus does. A bus that does not answe
 fails `fgosd`; a `fgosd` that does not come up takes its bus back with it; uninstall removes both. `fgosd` restarts the
 part when its file changes (`docs/platform/fgosd/spec.md`, section 8).
 
-`messageBus.enabled: false` closes the link; the process stays up and everything travels through git.
+`messageBus.enabled: false` closes the link; the process stays up and everything travels through git. Events of a
+ledger with no git durable place then wait for the link.
 
 The doctor row `message-bus` warns, and has no fix, when another machine is confirmed, the switch is on, and the process
 is not running, finds no Tailscale, or has never reached a confirmed machine. With no confirmed other machine it passes.
 
 ## Lịch sử quyết định
+
+**D-ADR0105 (2026-12-27; `docs/platform/store/spec.md` § Lịch sử quyết định).** It replaces two statements of the
+first decision below: a machine that was off no longer gets what it missed only from git, and a machine does hand on
+what it holds. The Store does the handing on; the bus still keeps nothing.
 
 The settled discussion `ds-tavwapf4xk` (2026-12-24) decided the direct link with no machine in the middle, one
 component with a link crate that does not know the services, one receiving component per kind of goods, a key of the

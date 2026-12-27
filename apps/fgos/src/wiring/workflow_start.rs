@@ -242,10 +242,10 @@ pub(super) fn resolve_start(ask: &StartAsk) -> Result<Resolved, CategorisedRefus
             "fgos run must run inside a git repository (cwd: {cwd}): not a working repository"
         )));
     }
-    // A human gate's consent lives in the repository's event store: no store, no consent.
+    // A human gate's consent lives in the repository's store: no store, no consent.
     if roots.not_a_repository && has_human_gate(&workflow) {
         return Err(validation(format!(
-            "workflow {workflow_id} has a human gate, and its approval is recorded in the repository's event store: run \"git init\" in {cwd} first (a Workflow with no human gate runs outside a repository) [event-store-no-repository]"
+            "workflow {workflow_id} has a human gate, and its approval is recorded in the repository's store: run \"git init\" in {cwd} first (a Workflow with no human gate runs outside a repository) [store-no-repository]"
         )));
     }
     let effort = match &ask.effort {
@@ -630,9 +630,11 @@ pub(crate) fn start(ask: &StartAsk) -> Result<Value, CategorisedRefusal> {
         &guide,
         &frame,
         request,
-        parent.as_ref(),
-        inherits.as_ref(),
-        plan_name(&ask.plan_flags).as_deref(),
+        Lineage {
+            parent: parent.as_ref(),
+            inherits: inherits.as_ref(),
+            plan: plan_name(&ask.plan_flags).as_deref(),
+        },
     );
     let hold = match opened {
         Ok(hold) => hold,
@@ -675,6 +677,14 @@ pub(crate) fn start(ask: &StartAsk) -> Result<Value, CategorisedRefusal> {
     Ok(attach_warning(started, warning))
 }
 
+/// What a case is opened from, when it is opened from something: a charging parent, inherited state, a plan.
+#[derive(Default)]
+pub(super) struct Lineage<'a> {
+    pub parent: Option<&'a ParentCharge>,
+    pub inherits: Option<&'a Value>,
+    pub plan: Option<&'a str>,
+}
+
 /// Open the recorded run's case under its `advance`: the hold, for the caller to advance under or let go.
 pub(super) fn open_case(
     r: &Resolved,
@@ -682,10 +692,13 @@ pub(super) fn open_case(
     guide: &Value,
     frame: &Value,
     request: Option<&str>,
-    parent: Option<&ParentCharge>,
-    inherits: Option<&Value>,
-    plan: Option<&str>,
+    lineage: Lineage<'_>,
 ) -> Result<AdvanceHold, LedgerError> {
+    let Lineage {
+        parent,
+        inherits,
+        plan,
+    } = lineage;
     let consent = HostConsent(&r.main_root);
     let hold = acquire_advance(&r.main_root, run_id, Some(&consent))?;
     // A conductor case binds the worktree it is going to write in; a playbook case binds when it admits a writer.

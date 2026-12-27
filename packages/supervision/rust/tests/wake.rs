@@ -1485,7 +1485,7 @@ fn a_ready_plan_whose_item_blocks_running_work_is_admitted_before_an_older_plan(
 #[test]
 fn an_unreadable_work_item_record_admits_nothing_and_leaves_judgement() {
     let mut f = admission_fixture(4, 4);
-    f.work_error = Some("work-item-unreadable:event-store-unavailable".into());
+    f.work_error = Some("work-item-unreadable:store-open-failed".into());
     assert_eq!(f.wake(), WakeOutcome::Started);
     assert!(f.admitted.borrow().is_empty());
 }
@@ -2518,4 +2518,38 @@ fn a_release_request_is_never_the_supervisors() {
     assert!(supervisor::done(&f).is_ok());
     assert_eq!(f.wake(), WakeOutcome::NothingUnhandled);
     assert_eq!(f.events.borrow().len(), 1);
+}
+
+/// A keeper whose start cannot have its claim.
+struct Unclaimable(HeadKeeper);
+
+impl Players for Unclaimable {
+    fn claim(&self, _: &Decision, _: &Need) -> Result<(), String> {
+        Err("held-other-machine:m2".into())
+    }
+    fn start(&self, _: &Decision, _: &Need) -> Result<(), String> {
+        panic!("a start refused its claim is never made")
+    }
+    fn wake(&self, _: &Decision, _: &Need) -> Result<(), String> {
+        panic!("no live head")
+    }
+}
+
+// Why no existing test proves it: a pool refusal is recorded after its start; this one records no start at all.
+#[test]
+fn a_start_refused_its_claim_is_one_hold_and_no_start() {
+    use fgos_supervision::wake::run_keeper;
+    let keeper = Unclaimable(HeadKeeper::new(1, None));
+    let ports = keeper::Ports {
+        snapshot: &keeper.0,
+        history: &keeper.0,
+        players: &keeper,
+        raise: &keeper.0,
+    };
+    run_keeper(&ports, 0).unwrap();
+    run_keeper(&ports, 0).unwrap();
+    let history = keeper.0.history.borrow();
+    assert_eq!(history.len(), 1, "{history:?}");
+    assert_eq!(history[0].action, Action::Hold);
+    assert_eq!(history[0].reason, "held-other-machine:m2");
 }

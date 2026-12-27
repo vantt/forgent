@@ -15,5 +15,35 @@
       "scope": "project",
       "sealOnWrite": false
     }
+  ],
+  "ledgers": [
+    {
+      "ledger": "project",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "ordered",
+      "folds": [
+        {
+          "name": "decisions",
+          "ruleVersion": 1,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "ledger": "project:choice",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "ordered",
+      "folds": [
+        {
+          "name": "decisions",
+          "ruleVersion": 1,
+          "fields": []
+        }
+      ]
+    }
   ]
 }

@@ -1,5 +1,5 @@
 //! Domain-neutral scheduling. The decision function is pure; ports supply source facts, current
-//! actor/capacity facts and the keeper's Event Store history, and execute its decisions.
+//! actor/capacity facts and the keeper's Store history, and execute its decisions.
 use fgos_identity::text::{iso_utc, iso_utc_secs};
 use serde::{de::Error, Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -226,7 +226,7 @@ pub enum Action {
     },
 }
 
-/// The payload of the corresponding `supervision.keeper-*` Event Store record. Only executed
+/// The payload of the corresponding `supervision.keeper-*` Store record. Only executed
 /// decisions enter history: starts are recorded before attempting the effect (a failed attempt
 /// consumes a round); raises are recorded after the raise door accepts them so failures retry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -393,6 +393,11 @@ pub trait History {
 }
 
 pub trait Players {
+    /// Takes what a start needs before the start is recorded. `Err` is the reason the start is held for: it is
+    /// recorded as a hold, so it uses no round.
+    fn claim(&self, _decision: &Decision, _need: &Need) -> Result<(), String> {
+        Ok(())
+    }
     fn start(&self, decision: &Decision, need: &Need) -> Result<(), String>;
     fn wake(&self, decision: &Decision, need: &Need) -> Result<(), String>;
 }

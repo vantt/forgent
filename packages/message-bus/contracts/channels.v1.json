@@ -8,7 +8,9 @@
       "delivery": "each",
       "maxBytes": 32768,
       "deadlineMs": 30000,
-      "receiver": "agent-mailbox"
+      "receiver": "agent-mailbox",
+      "outboxCap": 500,
+      "peerQueue": 200
     },
     {
       "name": "notice",
@@ -17,7 +19,9 @@
       "mergeKey": "project directory",
       "maxBytes": 1024,
       "deadlineMs": 30000,
-      "receiver": "watcher"
+      "receiver": "watcher",
+      "outboxCap": 500,
+      "peerQueue": 200
     },
     {
       "name": "status",
@@ -26,14 +30,35 @@
       "mergeKey": "source machine and kind",
       "maxBytes": 4096,
       "deadlineMs": 60000,
-      "receiver": "identity"
+      "receiver": "identity",
+      "outboxCap": 500,
+      "peerQueue": 200
+    },
+    {
+      "name": "events",
+      "service": "cast",
+      "delivery": "each",
+      "maxBytes": 49152,
+      "deadlineMs": 60000,
+      "receiver": "store",
+      "outboxCap": 2000,
+      "peerQueue": 200
     }
   ],
+  "caps": {
+    "outboxCap": "items of this channel one outbox holds, and items of it the sending bus holds back for one machine and project",
+    "peerQueue": "items of this channel from one machine and project waiting for a delivery (items marked catchUp counted apart), calls of it waiting for one machine and project, and items of it the sending bus has on the link to one machine"
+  },
+  "events": {
+    "slots": "one delivery at a time for each project directory, apart from the other channels",
+    "sending": "for each machine and project at most 32 items the peer has not confirmed, at most 20 a second after a burst of 32; a place frees on confirmation or at the item's deadline; projects take turns, and in a project an item marked catchUp goes after the others",
+    "peers": "sent only to a machine whose hello lists the channel; status.json lists what each peer's hello says",
+    "linkUp": "an item with body { kind: link, up: true } that the bus hands the store itself, when the link to a peer that takes events comes up and again each minute, in every listed directory of every project shared with that peer; from is the machine of the link"
+  },
   "item": {
-    "file": "<main checkout>/.fgos/runtime/message-bus/outbox/<createdAtMs, 13 digits>.<cast|call>.<id>.json",
+    "file": "<main checkout>/.fgos/runtime/message-bus/outbox/<createdAtMs, 13 digits>.<cast|call>.<channel>.<id>.json",
     "write": "temporary file, then rename; a reader takes only names of this shape",
-    "cap": 500,
-    "overCap": "the oldest cast item is removed to make room; with no cast item left the new item is refused queue-full",
+    "overCap": "over the channel's outboxCap the oldest cast item of that channel is removed to make room; with no cast item left the new item is refused queue-full",
     "fields": {
       "v": "required number, 1",
       "id": "required string of ASCII letters, digits and dashes, unique on the sending machine",
@@ -42,13 +67,17 @@
       "from": "optional string, the source machine; the receiving message-bus sets it from the peer's proved key and overwrites what the peer sent",
       "createdAtMs": "required number, wall clock of the sender in milliseconds",
       "deadlineMs": "required number, the instant after which the item is dropped as expired",
-      "body": "required JSON value only the sender and the receiver read; its serialised length is what maxBytes caps"
-    }
+      "body": "required JSON value only the sender and the receiver read; its serialised length is what maxBytes caps",
+      "clone": "optional string, the clone id of the sending clone: the sending machine's own statement, used to route, never to grant anything",
+      "toClone": "optional string, the clone the item is for; absent means every clone of the project on the receiving machine",
+      "catchUp": "optional boolean, true for an item that waits for new ones of its project"
+    },
+    "cloneFile": "<main checkout>/.fgos/runtime/message-bus/clone: the clone id of the last item with one that a sender of this checkout submitted; the bus reads it to know which directory a toClone names"
   },
   "peerFrame": {
     "description": "What one link frame carries between two buses, as one JSON object: an item, or the answer to a call item. Either is sent again every 2 s until the peer's program confirms it: an item until its deadline, an answer for 60 s. The project id is the same for every clone of the project on every machine. An empty frame carries nothing: it is sent to a peer that has had nothing for 2 s, so a lost connection is noticed, and a receiver ignores it.",
     "item": { "frame": "item", "project": "required string, the project id", "item": "required object, an item as item declares it" },
-    "answer": { "frame": "answer", "project": "required string, the project id", "answer": "required object, an answer as answer declares it" }
+    "answer": { "frame": "answer", "project": "required string, the project id", "clone": "optional string, the clone id of the answering clone", "answer": "required object, an answer as answer declares it" }
   },
   "answerItem": {
     "description": "What the sending component of a call item receives on the same channel, delivered in the project directory the call was offered from.",

@@ -1,6 +1,6 @@
 //! `fgos gate <check|ask|grant|require|show|risk>`: the human gate door, served natively. The crate
 //! `fgos-human-gate` owns every rule (decide, frame coverage, the projection, the refusals); this module wires its
-//! ports: the door's Event Store stream (`StoreLogDoor::open_store`), the owner-question store through the questions
+//! ports: the door's Store stream (`StoreLogDoor::open_store`), the owner-question store through the questions
 //! door (`Questions` over its own stream, the caller from Identity), the clock, and the policy (the project's
 //! gate-bypass level and `riskPaths` classes). A refusal keeps its stable code
 //! (`packages/human-gate/contracts/refusals.v1.json`) in the message and takes the exit status of the code's category.
@@ -11,7 +11,7 @@ use fgos_host_runtime::{
     ProviderLifecycle, ProviderOutcome, VerbAnswer,
 };
 use fgos_human_gate::decide::Verdict;
-use fgos_human_gate::log::{GateLog, LoggedEvent, STREAM};
+use fgos_human_gate::log::{Event, GateLog, LoggedEvent, STREAM};
 use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Door, LevelPolicy, Policy};
 use fgos_human_gate::project::AskState;
 use fgos_human_gate::risk::{classes_from_config, risk_of, PathClass};
@@ -23,6 +23,7 @@ use fgos_identity::shared::EntryLog;
 use fgos_questions::caller::CallerSource;
 use fgos_questions::store::{fold, LogOpener, State};
 use fgos_questions::usecase::Questions;
+use fgos_store_core::state::Query;
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::ffi::OsString;
@@ -33,6 +34,7 @@ use std::sync::OnceLock;
 
 use super::portfolio::question_ports::IdentityCaller;
 use super::questions::{HostFacts, HostLogOpener};
+use super::store_host::kept_rules::{kept_subject, subject_key, GATE_FOLD};
 
 pub const READ_OPERATION_ID: &str = "gate.read";
 pub const WRITE_OPERATION_ID: &str = "gate.write";
@@ -197,7 +199,7 @@ fn refused(refusal: &Refusal) -> CategorisedRefusal {
 // ---------------------------------------------------------------------------------------------
 // The ports
 
-/// The door's log port over the Event Store stream `project:human-gate`.
+/// The door's log port over the Store stream `project:human-gate`.
 struct HostGateLog(super::identity_log::StoreLog);
 
 impl GateLog for HostGateLog {
@@ -205,6 +207,32 @@ impl GateLog for HostGateLog {
         self.0
             .append(event_type, payload)
             .map_err(|r| Refusal::new(r.reason, r.detail))
+    }
+
+    fn read_subject(&self, subject: &Subject) -> Result<Vec<LoggedEvent>, Refusal> {
+        let passed = |r: fgos_identity::Refusal| Refusal::new(r.reason, r.detail);
+        let none = Query {
+            limit: Some(0),
+            ..Query::default()
+        };
+        if self.0.kept(GATE_FOLD, &none).map_err(passed)?.is_none() {
+            let mut events = self.read()?;
+            events.retain(|event| {
+                Event::parse(event).is_some_and(|e| {
+                    let held = e.subject();
+                    held.kind == subject.kind && held.reference == subject.reference
+                })
+            });
+            return Ok(events);
+        }
+        let row = self
+            .0
+            .kept_row(GATE_FOLD, &subject_key(subject))
+            .map_err(passed)?;
+        Ok(row
+            .and_then(|row| kept_subject(&row.value))
+            .map(|(_, events)| events)
+            .unwrap_or_default())
     }
 
     fn read(&self) -> Result<Vec<LoggedEvent>, Refusal> {
@@ -317,7 +345,7 @@ impl Asker for HostAsker<'_> {
 
 fn no_repository() -> Refusal {
     Refusal::new(
-        "event-store-no-repository",
+        "store-no-repository",
         "there is no repository to hold the gate's stream",
     )
 }
@@ -525,7 +553,7 @@ fn check(request: &GateRequest, root: &Path, door: &Door<'_>) -> Result<Value, C
     }
     subject.hint.work = Some(work);
     // The decision is the answer; its record is a policy grant a later `require` reads. A store that refuses the
-    // record (no Event Store in this clone) leaves the answer standing and says so.
+    // record (no Store in this clone) leaves the answer standing and says so.
     let (decision, recorded) = match door.decide(&subject) {
         Ok(decision) => (decision, Value::Bool(true)),
         Err(refusal) => {

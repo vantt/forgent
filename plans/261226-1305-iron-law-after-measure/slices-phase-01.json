@@ -1,0 +1,19 @@
+{
+ "request": "Deliver the plan at plans/261226-1305-iron-law-after-measure/plan.md: one report, from the records of both machines, of what the first 80 commits after the Iron Law refusal left the land showed.",
+ "slices": [
+  {
+   "id": "report",
+   "objective": "Write the report plans/261218-1217-iron-law-refusal-from-facts/reports/measure-261226-1305-iron-law-after.md: steps 5 and 6 of plans/261226-1305-iron-law-after-measure/phase-01-measure-and-record.md (acceptance criteria 1, 2 and 3 of plans/261226-1305-iron-law-after-measure/plan.md; D1 to D5). Steps 1 to 4 are done by the lead: do not run the measurement script and do not try to read .fgos. Take the two outputs from plans/261226-1305-iron-law-after-measure/reports/measure-fg-server2.txt and plans/261226-1305-iron-law-after-measure/reports/measure-fg-server.txt and paste both whole in code blocks; take the reading of steps 3 and 4 for fg-server from plans/261226-1305-iron-law-after-measure/reports/evidence-fg-server-lead.md, and for fg-server2 from the plan's Facts. Your own reading is step 5: one table row per phase of each of the four plans the script lists as turned done (read each plan's phase table, not only file names; open every listed report; 261219-1634-fast-p-7t2jdbzscj has no report, so its phase row says none). For each phase: the note's path or none; when it was written, and whether that is before fg-server2's activation (2026-12-19 03:44:56 +07); whether the phase changes behaviour; the failing line before the change, quoted exactly from the note, or none; the passing line after it, quoted exactly, or none. A red from the environment or load does not count. Quote only what the file says, with its path; never infer a red that is not written. The report must say plainly, near the top and not only in a footnote: the one class commit of the window, 326eaa4931, was not refused, but the release that landed it is unknown and fg-server had no installed release without the refusal code until 2026-12-20T04:14:16Z, so that land does not prove the removal; the three later lands named in the evidence file are what shows a release without the code letting such a change through, they are outside the 80 commits and change no count. State the likely explanation as likely, not as fact. Do not write a 'refused before activation' line, since none was found. Include the exact line forms of step 6, one line per acceptance criterion, and the merge-consent evidence: class iron-law risk high with the same paths at both ends, and what the removal took out of risk.rs and human_gate.rs (read git diff f3be42cb96 bf94bbff0a -- packages/human-gate/rust/src apps/fgos/src/wiring/human_gate.rs yourself). For criterion 4 say that no such refusal and no missing record was found. English, plain words, short; change no other file.",
+   "writes": [
+    "plans/261218-1217-iron-law-refusal-from-facts/reports/measure-261226-1305-iron-law-after.md"
+   ],
+   "verify": "report=plans/261218-1217-iron-law-refusal-from-facts/reports/measure-261226-1305-iron-law-after.md; for line in '^window: 80 commits' '^class met: [0-9]+ of 80' '^refused iron-law-unacknowledged: 0 of 80' '^machines checked: fg-server2, fg-server$' '^merge consent: ' '^hand-back notes: [0-9]+ read'; do grep -qE \"$line\" \"$report\" || { echo \"missing: $line\"; exit 1; }; done",
+   "dependsOn": [],
+   "inputs": [
+    "plans/261226-1305-iron-law-after-measure/plan.md",
+    "plans/261226-1305-iron-law-after-measure/phase-01-measure-and-record.md",
+    "plans/261226-1305-iron-law-after-measure/reports/measure-fg-server2.txt"
+   ]
+  }
+ ]
+}

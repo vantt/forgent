@@ -1,0 +1,12 @@
+job: start a detached Store child
+kind: door
+severity: low
+patterns:
+  - "['\"]events['\"],\\s*['\"](?:sync|seal)['\"]"
+  - "\"events\"\\.into\\(\\)"
+allowed:
+  - path: apps/fgos/src/invocation_doors.rs
+    count: 1
+    reason: the host lifecycle starts its own executable for the publish child
+debt: []
+reason: a seal or publish child is always the host's native `events` verb, started from the host lifecycle; a second place that spells the child's argv is a second way to start one (a Node child would be refused by the native verb)

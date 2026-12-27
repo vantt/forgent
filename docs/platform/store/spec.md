@@ -1,0 +1,456 @@
+# Store Component Specification
+
+```txt
+Document type: BA-grade area specification
+Audience: Human reviewer, maintainer, implementation agent
+Purpose: Define the one component that keeps every ledger of fgOS events: how an event becomes durable, how it reaches other machines, how it reaches git, and how it is read back
+Design status: Accepted by the owner with discussion ds-oeexio66vo section 6 (2026-12-26); decision D-ADR0105, which supersedes D-ADR0055
+Implementation: Built for the database, the ports, sync over the link, clone ids, the conversion, the paced push to git, floors and retention, and declaring a writer lost. The pace and every ledger's way off git are off until a project's config turns them on. Not built: what section 18 lists. A clone uses the database only after a release with it is activated there
+Canonical: Yes (D-ADR0105)
+Owner: Store component
+Source: packages/store/rust (crates fgos-store-core, fgos-store-sqlite, fgos-store-git, fgos-store-open, fgos-store-model)
+Contracts: packages/store/contracts/
+Provenance: First committed in 6a614a669 (2026-10-17) as the signed design of D-ADR0055; rewritten for D-ADR0105 (2026-12-27). The text before the rewrite is this file at commit 4b617278b9
+Writer type: Human + agent coauthor
+Last reviewed: 2026-12-27
+Canonical for: How an fgOS event becomes durable, is kept on disk, is passed between machines, is put into git and is read back
+Use this when: Changing or reviewing the store, its ports, ledger declarations, refs or readers, or a component that keeps a ledger in it
+Do not use this for: What an event means (the owning component's spec), the link itself (docs/platform/message-bus/spec.md), git's ports (docs/platform/git/spec.md)
+Related:
+- docs/platform/platform-foundations.md (L3, L7, L10)
+- docs/platform/message-bus/spec.md
+- docs/platform/git/spec.md (Publication port)
+- docs/platform/holder-lock/spec.md
+- docs/platform/identity/spec.md
+- plans/discussions/ds-oeexio66vo-shared-state-fast-front/DISCUSSION.md
+- plans/261226-1756-store-fast-front/plan.md
+```
+
+## 1. Purpose
+
+Store is the database of the running system. A command reads and writes shared state at the speed of the local disk;
+what one machine writes, another linked machine reads within seconds over the direct link; git receives batches, only
+for the ledgers that declare it. A write answered "done" is on this machine's disk. Store keeps every ledger of every
+component and knows none of their meanings.
+
+An event is not a signal. An event is a durable past fact with its full payload, pulled by whoever reads the ledger;
+losing one is a defect. A signal only says that something changed; losing one only delays a reaction. Store owns events.
+Its exchange over the link is a copy that may be lost and is asked for again (section 10); Store runs no process of its
+own.
+
+## 2. Words
+
+| Word | Meaning |
+|---|---|
+| ledger | one stream of events, for example `project:work-item` |
+| clone id | the random 32-hex id this component mints for a clone at its first write (`store.json`, the event's `origin`) |
+| writer | a clone id together with a ledger; its events are numbered 1, 2, 3 without gaps |
+| machine id | owned by Identity (`docs/platform/identity/spec.md`), or the clone's `git config fgos.machineId`; it names the machine's ref |
+| kept state | the folded result the store keeps beside the events |
+| floor | the point below which one clone has replaced a ledger's events by state |
+| durable place | somewhere outside this machine's disk that keeps a ledger's events; today git or none |
+
+## 3. Ownership boundary
+
+Store owns the event envelope, the numbering and order of events, the declaration form of a ledger, the database, the
+kept state, the rules of exchange between clones, what is written to `refs/fgos/events/*`, the reader of the history
+written before it, and the conversion of older stores.
+
+Store does not own:
+
+- what an event means, which events a component writes, or how two writes of one item are reconciled: the component
+  that keeps the ledger does;
+- the link and its trust (`message-bus`, identity); Store puts items into the outbox and takes what is delivered;
+- git transport and ref mechanics: the Git component's ports;
+- when a command ends, a worker is dispatched or a session stops: the host decides when to call the store;
+- work ownership, claims and locks of other components. Claims, presence and mail bodies under `refs/fgos/` belong to
+  their components and take their own locks.
+
+No ledger or component decides which machine holds work.
+
+## 4. Parts and ports
+
+| Crate | Path | Holds |
+|---|---|---|
+| `fgos-store-core` | `packages/store/rust/core` | envelope, order, ledger declaration, the ports, and the rules of exchange and floors as pure functions; no input or output |
+| `fgos-store-sqlite` | `packages/store/rust/sqlite` | the local-storage port: every SQL statement of the store |
+| `fgos-store-git` | `packages/store/rust/git` | the durable port on git, and the one door that reads the history written before the store |
+| `fgos-store-open` | `packages/store/rust/open` | opening a store: the adapters put into the ports, the lock, sync over the link, the transfer to git, status, conversion, the way back and rebuild |
+| `fgos-store-model` | `packages/store/rust/model` | the model of sync, clone-id closing and floors; never shipped |
+
+The ports of the core are local storage, durable place, peers, lock, clock and random ids, masker, and the ledger port
+that components are handed (`append`, `append_after`, `read`, `get`, `select`). `packages/store/rust/core/src/memory.rs`
+holds one in-memory adapter per port and `packages/store/rust/core/src/conformance.rs` the suite every adapter passes,
+so the core opens without git and without a project.
+
+A component imports `fgos-store-core` only and is handed an open ledger. Only a program's entry opens a store
+(`apps/fgos/src/wiring/store_host.rs`, the coding pack's `domains/coding/rust/src/main.rs`); it hands in every
+component's declarations and fold rules. `test/architecture.test.mjs` holds the boundary: no other crate links the
+SQLite, model or git adapter (the Git publication port of the add-on links the git one), no product code takes the
+store's lock, the core depends on no adapter, and the store names no component.
+
+## 5. Ledgers and their declarations
+
+A component keeps its declaration in its own contract file, in the form of
+`packages/store/contracts/ledger-declaration.schema.v1.json`: its event types and, per ledger, four values.
+
+| Value | Choices | Default |
+|---|---|---|
+| `sync` | `peers`, `machine` (never sent to another machine) | `peers` |
+| `durable` | `git`, `none` | `git` |
+| `keep` | `forever`, or a number of days | `forever` |
+| `state` | `ordered`, `mergeable` (the same events give the same state in any order, and one applied twice changes nothing) | `ordered` |
+
+A number of days is only allowed for a mergeable ledger with no durable place. A dotted type starts with its domain;
+types are unique across documents; the domain `store` is the store's own. A document without `ledgers` stands for
+`project` and one `project:<domain>` per domain. A ledger nobody declares and the database has not recorded travels to
+peers, has no durable place and is never pruned. A store keeps no branch or local ledger. `store.ledgers` in a project's
+config gives this project's durable place and number of days for a ledger, both together; one the ledger does not
+allow is left out, and `fgos config check` names it. A ledger that was pruned cannot go back to git
+(`store-ledger-pruned`).
+
+Declared today, all `peers`, `git`, `forever`:
+
+| Ledger | Component | State |
+|---|---|---|
+| `project` | the shared ledger of older releases, and work-state types | ordered |
+| `project:work-item` | work item | ordered |
+| `project:questions` | questions | ordered |
+| `project:human-gate` | human gate | ordered |
+| `project:identity` | identity | ordered |
+| `project:mailbox` | mailbox | mergeable |
+| `project:supervision` | supervision queue and keeper history | mergeable |
+| `project:release-check` | release checks | mergeable |
+| `project:documentation`, `project:choice`, `project:authority` | documentation, choice, component authority | ordered |
+
+The last three rows of the table (supervision, release checks, documentation, choice, authority) are ledgers that left
+`project`. `store.splitLedgers` (default `false`) says which one takes the writes: off, a component writes `project` as
+before; on, it writes its own ledger. Both are read as one either way (`packages/store/rust/core/src/split.rs`),
+interleaved by each writer's time, and for good, because a machine on an older release may still write the old one. Turn
+it on only once every machine active in the last 30 days runs a release that reads the new ledgers.
+
+## 6. Events and identities
+
+An event is a canonical JSON object, `v` 4: `type`, `scope`, `origin`, `stream`, `seq`, `seen`, `ts`, `src`,
+`schemaVersion`, `payload`, `h` (the hash of the rest). Its exact form is
+`packages/store/contracts/envelope.v4.schema.json`; the hash vectors are under `packages/store/contracts/vectors/`.
+`seen` names the positions of other writers it was written after. `ts` is the writing machine's clock and is only the
+last tie-break of the order. Refusal codes are listed in `packages/store/contracts/result-codes.v1.json`.
+
+- An undeclared type or schema version is refused (`store-unregistered-type`). The store adds its own types, such as
+  `store.writer-closed`.
+- Every payload is masked before it is checked, hashed and stored: the project's declared secrets for every writer, and
+  what the writer's own masker hides.
+- History converted from releases before the database may carry `eventStoreId` (origin, stream, sequence), an extension
+  no reader uses.
+- A clone id is random, made at the first write and never given out twice. A copied clone is refused, a moved one keeps
+  its store: the record holds the identity of the git common directory (`fgos_git::common_dir_identity`,
+  `docs/platform/git/spec.md`; on Linux a disk that gets another device number stays the same repository).
+
+## 7. Local storage
+
+The store of a clone lives in the git common directory, shared by every linked worktree:
+
+| File under `<git-common-dir>/fgos/events` | What |
+|---|---|
+| `store.db` (with `-wal`, `-shm`) | the database |
+| `store.json` | the record: form `v` 2 (database) or 1 (files of older releases), clone id, machine id, common directory and its identity |
+| `locks/` | the store's locks, closed to other users |
+| `sync.json` | what the last sync did |
+| `place-summary.json` | what the last sync saw on git, so `events status` need not walk history while the mirrors are unchanged |
+| `hold.json` | present while the way back holds the clone |
+
+The database is SQLite in WAL mode with `synchronous=FULL` (and `fullfsync` on macOS). One commit holds a group of
+events together with the kept state they change and the store's notes: all of it or none. Data tables hold events, set
+aside events, per-writer counts, floors, recorded policies and notes; the three kept-state tables are derived and may be
+dropped and made again. A damaged database is reported at the open, never read as empty; a record that names a database
+that is not there refuses (section 15).
+
+## 8. Writing
+
+1. The writer takes the store's short lock, a first-come queue (`locks/queue`), and waits at most 5 s
+   (`store-lock-timeout`). Each take checks that the record and database are still those opened, else `store-moved`.
+2. It checks the types, masks, assigns the writer's next numbers and commits events and kept state together.
+3. The answer is given only after the commit is on disk. Then, outside the lock, the new events go to the link
+   (section 10). Nothing waits for another machine or for git, and no lock of the store is held while anything does.
+
+`append_after` is the read-then-write: the caller gives what it read, the check is handed under the lock only what
+arrived since, and answers what to write or that its condition changed. There is nothing to retry, and a busy store
+never fails such a write for having moved.
+
+While this clone's own events of a ledger are held back because something they were written after is missing, a write to
+that ledger is refused (`store-seq-recovery-conflict`): nothing is answered "done" that nobody could see. Other ledgers
+are unaffected.
+
+A write makes no git call and starts no child.
+
+## 9. Order, missing events, kept state
+
+**Order.** Events are ordered by causality: an event comes after its writer's previous number and after everything in its
+`seen`; among the ready ones the smallest (`ts`, clone, ledger, number) goes first. The result depends only on the set
+of events, so every clone that holds the same set reads the same order. A cycle is corruption (`store-order-cycle`).
+
+**Missing.** An event whose predecessor is not held is deferred. A read answers what is complete, lists the deferred
+events and what they wait for, and marks kept state `incomplete`. A missing event of one writer defers only what was
+written after it.
+
+**Kept state.** A component gives a fold rule, with a version, and names the fields its rows are filtered and sorted by;
+the store keeps the rows, updates them in the write's commit, and answers a query on those fields by index without
+reading the rest. It folds again from the floor when the rows are absent, damaged or older than the events. When a
+newer rule version wrote the rows, or the program has no rule, the answer is the rows as they are, marked `behind`. A
+reading store writes nothing: it folds in memory. A kept state equals a fold from zero (from the floor, on a ledger that
+has one); `packages/store/rust/open/tests/kept_state.rs` holds this. A stored event was validated when it was stored
+and is not hashed again by a read.
+
+A consumer of a mergeable ledger can also ask for the events it has not taken yet, in whatever order they arrived, and
+records what it took once the effect is on disk. The mailbox reads remote mail this way.
+
+## 10. Exchange between machines over the link
+
+While the message bus of the machine accepts items, the events of ledgers with `sync: peers` travel on its `events`
+channel (`packages/message-bus/contracts/channels.v1.json`). Nothing remembers a message: what is lost, repeated or
+reordered is asked for again when numbers are next compared.
+
+- **A write** goes to the outbox after it is answered. A body over the item limit is cut into parts and put together
+  before anything is written.
+- **Comparison.** When a link comes up, and again each minute, the bus hands the store of every project shared with that
+  peer a link item, and the two clones compare, per ledger, numbers and hashes, not numbers alone. Each asks for what it
+  lacks; a restored or diverged writer is asked for from number 1.
+- **Receiving.** The receiver writes first and then answers with the numbers on disk. One invalid event, or one ledger
+  that cannot take its events, refuses only itself. While the way back holds the clone nothing is taken and the sender
+  is told.
+- **Passing on.** New events are handed on to reachable machines that did not give them (at most 32 at once; a larger
+  batch is a clone catching up, which compares numbers for itself), so a machine in the middle serves two that are not
+  linked.
+- **Reachable.** A clone counts as reachable for two minutes after numbers were exchanged with it. A clone with events
+  in git that was never heard counts as not reachable.
+
+What the link measures of each peer, including the delay from a write here to that machine's confirmation, is kept
+beside the database and shown by `events status` (`linkDelay`). The coding pack's binary writes over the same link.
+
+## 11. Git: the durable place
+
+Each machine writes one ref, `refs/fgos/events/<machine-id>`; the mirrors of the remote's refs live under
+`refs/fgos/remotes/<remote>/events/*` through the fetch refspec that setup installs and doctor checks. Git's format is
+the one every release has written: a `seal` commit holds one writer's unbroken run of events in `events.jsonl`, closed
+by a batch marker, with `seal.json`; its author and committer are `fgOS Event Store <event-store@fgos.invalid>`; a run
+over 8 MiB is split over several commits; a push rejected because another clone moved the ref is joined by a two-parent
+`merge` commit, never forced. Refs move through the Git component's Publication port under the publication lock
+`event-seal`, never under the store's lock. No write and no trigger makes a commit: a publish makes them when it
+pushes, and `events seal` on request.
+
+- **Seal** closes what this clone's own ref lacks of the git-durable ledgers into commits, with no contact.
+- **Sync** seals, fetches and takes in what the mirrors hold, refuses a legacy ref that does not match the tracked fence,
+  pushes what the remote lacks of this clone's writers, those of the ids it left among them, and takes in the remote
+  again. A rewound mirror keeps its
+  earlier tip (`store-mirror-rewound`). A paced clone also pushes for a clone it cannot reach once that clone's events are overdue; any other clone pushes
+  only its own.
+- **Pinned remote.** Fetch and push go only to the remote URL the fetch refspecs were approved for
+  (`store-refspec-missing`, `store-remote-changed`; `docs/platform/git/spec.md`).
+- **Git carries only git-durable ledgers.** A program that knows few ledgers cannot push one that left git, because an
+  undeclared ledger has no durable place.
+- **Pace** (`store.sync.paceByCopies`, default off). Off, a publish is due by `store.sync.intervalSec`. On, a push
+  happens only when git lacks something: at that interval while another machine confirmed it holds the data, at
+  `sync.linkDownIntervalSec` while some clone is not reachable, at `sync.aloneIntervalSec` while the data is on one
+  disk, and at once when a writer closes with no copy. The timed fetch stops while every known clone is reachable
+  (`packages/store/rust/core/src/pace.rs`). `events sync` by hand pushes at once.
+
+## 12. Clone ids, copies and forks
+
+A number held with another hash is never overwritten: the arriving event is set aside, kept beside its ledger, shown by
+`events status` and passed on, so that it reaches the clone that answers for that id.
+
+A clone that is shown something under its own id that it did not write (a copy, a restored disk) closes that id: it
+mints a new one, writes again under it everything it holds from the place the two copies part, and writes a
+`store.writer-closed` event naming the fork, the highest number known and the withdrawn hashes. Only those hashes are
+dropped; a number above the highest, or another hash at a withdrawn number, is still taken. An event written again
+counts once, as the event it first was. A rebuild records the old id among the ids the clone left.
+
+A release older than closings reads a rewritten event and the one it replaces as two events. So the rewritten line stays
+off git while the replaced one is there and some machine with an event in the last 30 days was never heard over the
+link; `events sync` warns and names the machines. A restored clone's own unpushed commits do not block it, and a clone
+that wrote past the origin sees the fork through git too.
+
+## 13. Floors and retention
+
+The core holds the rules of floors: two floors merge, an event below a floor that has no number in it is still folded,
+and a closed clone id is kept by the floor's closings. A floor only moves forward. A clone takes a floor another clone
+sends, except of a ledger it keeps on git, which it never prunes.
+
+Retention runs once a day from the end of a command. It prunes a ledger that is mergeable, has no durable place and has
+a number of days: events older than that are replaced by their floor. A consumer keeps what it has not taken. No ledger
+is declared with a number of days, so none is pruned until a project's `store.ledgers` says so. Nothing is pruned in the
+30 days after the conversion or while a file of the older form is left.
+
+## 14. Conversion, way back, upgrade
+
+A store of older releases is files (`store.json` `v` 1); the database is `v` 2. Only the host of the clone's activated
+release converts, and a store that is not converted refuses `store-not-converted`, naming the upgrade to run again.
+
+- A release declares `store-database` in its manifest. Activating it runs `fgos internal store convert`; `fgctl`
+  refuses to activate a release without it over a converted clone, and refuses `fgctl repair` of one.
+- **Two upgrades.** The `fgctl` of the previous release performs the first activation and cannot convert. The clone
+  answers `store-not-converted` until `fgctl upgrade` is run a second time, with the new `fgctl` in place. Every clone
+  must expect this once.
+- **Conversion** copies the events of git and of the open files without any lock, compares them, then takes `event-seal`,
+  `event-append` and the short lock for what arrived meanwhile, and switches by writing `v` 2 into `store.json`. Killed
+  before that write, the files are the truth and the next run starts again. An existing database is moved aside, never
+  overwritten. Measured on a copy of this repository's 66,231 events: 20 s in all, writers stopped 0.06 s.
+- **The old files** are deleted by the daily retention run 30 days after the conversion, once the database holds every
+  one of them byte for byte; what a conversion or the way back moved aside goes under the same rule.
+- **Way back.** `fgos events revert-conversion` pushes what git lacks, writes the files an older release reads and sets
+  `v` 1. It is refused while a ledger is not on git or origin does not answer. It leaves a hold marker so the clone is
+  not converted again and takes no event of another clone in; `--release-hold` removes it. Killed at any step the clone
+  is converted or not, and the same command finishes. Set aside events stay in the database and are not in git.
+
+## 15. Lost or damaged files
+
+- **Damaged kept state** is folded again by the read that meets it. Nothing to do.
+- **Damaged or missing database** (`store.json` present): the verbs that read or write it refuse (`store-integrity`),
+  naming the durable place to fill it from. `fgos events rebuild` builds a new database from the event refs under a
+  new clone id, takes in what was sealed and never pushed, keeps the old files aside and records the old id as left. It
+  changes nothing of a whole store. Events that were only in the lost file are gone with it.
+- **Missing `store.json`** means no store: do not remove it to get rid of an error.
+- **Origin lost or rewound** loses nothing local: each clone keeps its events and pushes them again.
+
+## 16. Locks
+
+| Lock | Kind | Holds |
+|---|---|---|
+| `locks/queue` | the store's own first-come queue | one commit: a write, a receive, a note of the link |
+| `event-seal` (rank 58) | mutex of holder-lock | closing and pushing the own ref; the conversion and the way back |
+| `event-append` (rank 70) | mutex of holder-lock | taken only by the conversion and the way back, so that no older release appends while the form changes |
+| `locks/conversion` | queue | one change of the store's form at a time |
+
+No lock of the store is held while waiting for the network or for git (`packages/store/rust/open/tests/sync.rs`).
+`event-seal` and `event-append` are declared in `packages/holder-lock/contracts/lock-registry.v1.json`; older releases
+write under them.
+
+## 17. Verbs, configuration, doctor
+
+| Verb | What |
+|---|---|
+| `fgos events status [--remote <name>]` | refs, ledgers, last fetch and push, set aside, deferred and missing events, other clones and when each was last seen, skipped mirrors, declared lost writers, `linkDelay`, `switchConditions`, and whether the way back holds the clone. Writes nothing and runs on a read-only mount |
+| `fgos events sync [--no-push] [--opportunistic] [--remote <name>]` | section 11 |
+| `fgos events seal --stream <ledger>` | closes one ledger into commits, for example `project:questions` |
+| `fgos events export --out <dir> (--stream <ledger> \| --since <cursor>)` | writes `events.jsonl`, the history before the store first; one of the two bounds is required |
+| `fgos events declare-lost <clone-id> --from <number> --reason <text>` | says a writer's missing numbers will never come, so what waits for them is applied; for the owner's terminal and the supervisor |
+| `fgos events rebuild` | section 15 |
+| `fgos events revert-conversion [--release-hold]` | section 14 |
+
+**Triggers** (`apps/fgos/src/wiring/store_triggers.rs`, run by the host around a command; a trigger never fails its
+caller):
+
+- at the end of a command, a publish child (`events sync --opportunistic`) starts when a publish is due (section 11):
+  with the pace off, when the last attempt is older than `store.sync.intervalSec`, capped at
+  `store.sync.linkDownIntervalSec` while some clone is not reachable over the link. A dispatched worker never publishes,
+  and no second publisher starts while one runs;
+- the first command after a boot or an hour without one also starts that child;
+- at the end of a command, the daily retention run (section 13);
+- the scheduler's `mailbox-sync` job syncs on its own schedule, and `store-pace` every minute while the pace is on
+  (`docs/platform/scheduler/spec.md`).
+
+**Configuration**, section `store` (schema `core/config-schema/store.schema.yaml`, defaults
+`core/config-standard/store.yaml`): `remote` (`origin`), `seal.intervalSec` (300; only doctor reads it),
+`sync.intervalSec` (300; 0 turns publishing off), `sync.paceByCopies` (`false`), `sync.aloneIntervalSec` (120),
+`sync.linkDownIntervalSec` (300), `sync.linkDownAfterSec` (120), `splitLedgers` (`false`), `ledgers` (empty). The section was `eventStore`, which
+releases still in use read, so each config file is folded on its own before the layers merge (a key set under `store`
+wins), the config write door changes both while a file holds the old key, and `fgos doctor --fix` copies what only the
+old key holds and keeps it (row `config-old-store-section`, `packages/config/rust/src/old_section.rs`). The retired key
+`eventStore.rebuild.maxAttempts` is dropped by `fgos config migrate`.
+
+**Doctor** (`packages/distribution/contracts/doctor-registry.v1.json`): `store-open-root`, `store-machine-id`,
+`store-legacy-layout`, and the read-only pointer row `store-incidents`; `store-lock-dirs` has the repair. The fetch
+refspecs are judged and repaired by the Git rows (`docs/platform/git/spec.md`).
+
+## 18. Support matrix and known limits
+
+Linux, macOS and Windows (`store-unsupported-filesystem` where the file system gives no stable identity). One user; the
+lock directory is private to its owner. A file system without reliable `fsync` weakens the promise of section 7;
+SIGKILL tests do not prove power-loss safety.
+
+- A ledger that is not in git survives only as long as one machine that holds it does. A ledger that is in git survives
+  up to the last push.
+- A secret that reached a pushed event cannot be erased: no tombstone exists, and a rewritten history is refused. Revoke
+  it at its issuer.
+- Not built: a ledger put back on git after it was pruned does not start a new ledger with its state; a bound on what
+  `events export` holds in memory; a verb that approves a changed remote URL.
+- A machine of the new release that is never linked counts as older, so a restored clone's rewritten line waits for it.
+  A git-only clone never gets the other version of a forked number that only link peers hold. The way back pushes
+  rewritten events whatever the other machines run.
+- A clone that is dead or rebuilt and never announced it keeps a paced clone at the faster pace.
+- The rules of floors and closings were checked by a bounded model (`packages/store/rust/model`: three clones, two
+  messages in flight, one restorable disk); ordered ledgers were not modelled for closing.
+
+## 19. Proof
+
+Each behaviour has its owning test: `packages/store/rust/core/tests/no_project.rs` (the core without git or project),
+`packages/store/rust/sqlite/tests/kill.rs` and `eight_writers.rs` (kill after "done", eight writers), and under
+`packages/store/rust/open/tests/`: `kept_state.rs`, `conditional_write.rs`, `sync.rs` (lost, repeated, reordered,
+stalled far side), `conversion.rs`, `previous_release.rs`; `apps/fgos/tests/store_link.rs` (three machines, two projects,
+two clones on one machine). `cargo run --release -p fgos-store-open --example split-parity` compares a copy of real data
+read from the older form and from the database, byte for byte; `--example read-cost` measures reads.
+
+## Lịch sử quyết định
+
+### D-ADR0105 — The Store's events are the truth, kept in a database per clone and passed between linked machines
+
+**D-ADR0105 (events in the Store are the truth): (approved by the owner with section 6 of discussion `ds-oeexio66vo-shared-state-fast-front`, 2026-12-26;
+recorded 2026-12-27; plan `261226-1756-store-fast-front`).** The events in the Store are the truth: in SQLite on each
+machine and in each ledger's durable place; every state is a view that can be folded again. Machines the owner linked
+pass events to each other directly, one that was off is served by any machine that holds them, and git receives batches
+of the ledgers that declare it. A component declares per ledger whether it travels, where it is durable and how long it
+is kept.
+
+It supersedes:
+
+- platform law L3 clause 1 and the law's name ("truth in JSONL, the database is a view"); clauses 2 and 3 stand;
+- D-ADR0055 (event truth is sealed changesets as git objects on per-machine refs): an event is no longer an open log
+  line that becomes truth when sealed;
+- in the Store spec of D-ADR0055 (sealed event changesets on per-machine refs), "no daemon and no signal" as a rule of how events move;
+- the first decision of `ds-tavwapf4xk` as the message-bus spec stated it: a machine that was off no longer gets what it
+  missed only from git, and a machine does hand on what it holds.
+
+Why: a command waited on git for state that only the running system needs; one day made 597 commits and reads folded
+whole ledgers. Kept: git's format and refs, the event format, `fgos events`, and the commit author of published events.
+Rejected: a second machine-level or cluster-level store, and a ledger that decides which machine holds work. The
+component was renamed from Event Store to Store the same day (owner).
+
+Choices made in the build, not in the approved design, recorded here for the owner:
+
+- A floor does not lower its covered number on a closing; it only removes the withdrawn hashes, because lowering could
+  strand later events that only that floor holds. Reasoned from the model, not shown. The owner settled this on
+  2026-12-27: the floor only moves forward, replacing the lowering in section 6.3 of the design.
+- Rules the model needed: events held above a gap are sent with the set aside ones; two floors with different events at
+  one number keep both hashes; comparison hashes the whole run; a withdrawn event is kept until its rewritten copy is
+  held; a closed id takes further closings.
+- The switch to the split ledgers is a config key, `store.splitLedgers`, because nothing tells which releases the other
+  machines run.
+
+### D-ADR0055 — Event truth is sealed changesets as git objects on per-machine refs (superseded by D-ADR0105 (events in the Store are the truth))
+
+The record as it was signed, unchanged:
+
+[valid_from:: 2026-10-17T10:13:47.517Z] [amends:: L3]
+
+**D-ADR0055 (signed by the owner 2026-10-17, decision log seq 65) — Event truth is sealed changesets as git objects on per-machine refs.** An event is acknowledged when it is `fsync`ed in the store's open log outside the work tree, and becomes git truth when sealed, by compare-and-swap, into a commit on `refs/fgos/events/<machine-id>`; machines share by pushing the own ref and fetching the others; every view is a rebuildable cache. Supersedes L3 clause 1 ("truth = changeset JSONL committed in git, appended in the same transaction as the mutation") and clause 4 ("every write through one CLI door, single writer") of D-ID `ae461c8b`, and the data layout of D-ADR0003 (tracked `events.jsonl`, gitignored `state.json`). L3 clauses 2 and 3 (database is a view, graph store is a second-level view) stand. Review threshold: a recorded cross-machine conflict that a person had to resolve by hand more than once a month, or any acknowledged event lost while fgOS was running.
+
+Its amendments of 2026-10-17 to 2026-10-23 (the model check corrections, the Git Publication port and combined add-on,
+the facade, migration and checkpoint contracts) described the file store that this decision replaced; they are in this
+file at commit 4b617278b9, together with the open items of its proof gate. The first migration's converted records
+carry `eventStoreId` (origin, stream, sequence), an ignored extension that history still holds. That migration moved the
+tracked event files once into `refs/fgos/legacy`; its importer, the `events migrate` verb and the rollback export were
+removed in b6927cce91.
+
+### Dated clarifications that still hold
+
+- **2026-12-13, one opportunistic publisher at a time** (plan `261213-0816-stop-self-congestion`): 14 to 18 publish
+  children ran at once, each reading the whole ledger before it found the lock busy. A trigger now sees the running
+  publisher, and the child takes the lock before it reads.
+- **2026-12-20, the Store runs on Windows** (plan `261220-1626-windows-ci-green`): the identity is
+  `<volume-serial>:<file-id>`, a private lock directory is one whose access list lets no broad account write. NTFS has no
+  directory `fsync`, so power-loss safety there is reasoned, not measured.
+- **2026-12-23, identity survives a renumbered disk** (plan `261223-0017-reboot-keeps-repository-identity`): a reboot
+  gave the root disk another device number and every store was refused; the store now uses the Git component's identity.
+- **2026-12-25, porting reads retired** (owner): the distill skill left the repository and no workspace held a porting
+  log.

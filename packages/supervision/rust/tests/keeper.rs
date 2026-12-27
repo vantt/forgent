@@ -1002,47 +1002,10 @@ impl Telemetry for Fake {
     fn emit(&self, _: &WakeSpan) {}
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn the_queue_adapter_encodes_logical_ids_stably_without_colliding_domain_keys() {
     // Queue boundary proof: use the real raise door, including deduplication after handling.
-    use fgos_event_store::layout::Layout;
-    use fgos_supervision::queue::Queue;
-    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
-    let root =
-        fgos_process::test_support::temp_dir().join(format!("keeper-queue-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
-    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-    struct Fixture(std::path::PathBuf);
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    let fixture = Fixture(root);
-    let output = Command::new("git")
-        .args(["init", "-q"])
-        .arg(&fixture.0)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let layout = Layout::from_common_dir(Some(&fixture.0.join(".git"))).unwrap();
-    let fence = fixture.0.join(".fgos/locks/activation.lock");
-    fs::create_dir_all(&fence).unwrap();
-    fs::write(
-        fence.join("TOMBSTONE"),
-        "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
-    )
-    .unwrap();
-    fs::create_dir_all(layout.root.join("locks")).unwrap();
-    for path in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    let queue = Queue::open(&layout, "keeper-test", "keeper-test").unwrap();
+    let queue = crate::memory_clone::MemoryClone::new("keeper-test", 1).queue();
     let mut decision = Decision {
         item: "a:b".into(),
         step: "c".into(),

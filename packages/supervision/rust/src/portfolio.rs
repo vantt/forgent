@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 
 use crate::portfolio_verdict::{portfolio_verdict, EvalRefusal};
 
+use fgos_work_item::model::view::{same_artifact, short_address};
 use fgos_yaml_doc::{parse, CommentLoss, Profile, Refusal, Segment, Value};
 use serde::{Deserialize, Serialize};
 
@@ -645,30 +646,87 @@ pub enum PlannerClaim {
     Refused(String),
 }
 
-/// One artifact a planner may start on: the status it must be in, a heading it must carry, and the refusal codes.
-/// The single declaration of a planner's source; no other code checks a planner input's readiness.
+/// One artifact a head may start on: the statuses it may be in, a heading it must carry, and the refusal code.
+/// The single declaration of a head's claim input; no other code checks its readiness.
 pub struct PlannerInput {
     pub kind: &'static str,
-    pub ready_status: &'static str,
+    pub ready: &'static [&'static str],
+    /// Whether an artifact the record holds no status of is ready too.
+    pub unrecorded_ready: bool,
+    /// The status a start takes the artifact out of: the claim is followed by `open`.
+    pub reopens: Option<&'static str>,
     pub needs_heading: Option<&'static str>,
     pub not_ready: &'static str,
 }
 
 pub const DISCUSSION_INPUT: PlannerInput = PlannerInput {
     kind: "discussion",
-    ready_status: "settled",
+    ready: &["settled"],
+    unrecorded_ready: false,
+    reopens: None,
     needs_heading: None,
     not_ready: "discussion-not-settled",
 };
 
 pub const ROW_INPUT: PlannerInput = PlannerInput {
     kind: "backlog",
-    ready_status: "proposed",
+    ready: &["proposed"],
+    unrecorded_ready: false,
+    reopens: None,
     needs_heading: Some("Done when"),
     not_ready: "row-not-ready",
 };
 
 pub const PLANNER_INPUTS: [PlannerInput; 2] = [DISCUSSION_INPUT, ROW_INPUT];
+
+/// A shaper's one input: a discussion that is not settled. A paused one is resumed by the start, so its claim is not
+/// one that a paused discussion gives back.
+pub const SHAPER_INPUT: PlannerInput = PlannerInput {
+    kind: "discussion",
+    ready: &["open", "paused"],
+    unrecorded_ready: true,
+    reopens: Some("paused"),
+    needs_heading: None,
+    not_ready: "discussion-not-open",
+};
+
+/// The role a discovery of row `id` holds the row's claim under: the start that claims and the run it starts name the
+/// same one, so the run adopts the claim.
+pub fn discovery_holder(id: &str) -> String {
+    format!("discover:{id}")
+}
+
+/// The persona of the head a claim holder names (`head:<persona>-<name>`).
+pub fn claim_persona(holder: &str) -> Option<&str> {
+    crate::keeper::head_persona(holder)
+}
+
+/// Whether a discussion's recorded status gives back a shaper's claim of it.
+pub fn shaper_claim_ended(holder: &str, status: Option<&str>) -> bool {
+    claim_persona(holder) == Some("shaper") && matches!(status, Some("settled" | "paused"))
+}
+
+/// Whether a planner's claim of the discussion or row `address` has ended: some plan names it under `source`, and
+/// every plan that does has left the planner's hands. `plans` is each plan's `source` list and recorded status.
+pub fn planner_claim_ended(address: &str, holder: &str, plans: &[(&[String], &str)]) -> bool {
+    if claim_persona(holder) != Some("planner") {
+        return false;
+    }
+    let name = address.strip_prefix("discussion:").unwrap_or(address);
+    let names = |entry: &String| {
+        entry == name
+            || same_artifact(entry, address)
+            || crate::discussion_source::discussion_dir(entry)
+                .is_some_and(|dir| same_artifact(&format!("discussion:{dir}"), address))
+            || discussion_id(name).as_deref() == Some(entry.as_str())
+    };
+    let mut naming = plans
+        .iter()
+        .filter(|(source, _)| source.iter().any(names))
+        .peekable();
+    naming.peek().is_some()
+        && naming.all(|(_, status)| matches!(*status, "ready" | "running" | "done" | "withdrawn"))
+}
 
 /// True when the body carries an ATX heading (1 to 6 `#`, a space, then `text`, trailing whitespace ignored)
 /// outside fenced code blocks (opened by three backticks or three tildes).
@@ -717,7 +775,18 @@ pub fn claim_planner_on_record(
     input: &PlannerInput,
 ) -> Result<PlannerClaim, String> {
     let artifacts = record.artifacts()?;
-    let facts = artifacts.get(address).cloned().unwrap_or_default();
+    // The claim may be recorded under the other address form of a discussion.
+    let facts = artifacts
+        .get(address)
+        .filter(|f| f.host.is_some())
+        .or_else(|| {
+            artifacts
+                .iter()
+                .find(|(key, f)| f.host.is_some() && same_artifact(key, address))
+                .map(|(_, f)| f)
+        })
+        .cloned()
+        .unwrap_or_default();
     if let Some(host) = &facts.host {
         let held = facts.holder.clone().unwrap_or_default();
         return Ok(if host != machine {
@@ -729,51 +798,48 @@ pub fn claim_planner_on_record(
         });
     }
     let status = if input.kind == "discussion" {
-        discussion_status_on_record(&artifacts, address, input.ready_status)
+        discussion_status_on_record(&artifacts, address)
     } else {
         record.item_status(address.strip_prefix("discussion:").unwrap_or(address))?
     };
-    if status.as_deref() != Some(input.ready_status) {
+    let ready = match status.as_deref() {
+        Some(status) => input.ready.contains(&status),
+        None => input.unrecorded_ready,
+    };
+    if !ready {
         return Err(input.not_ready.to_owned());
     }
     match record.claim(address, planner, None, "planner-take") {
-        Ok(()) => Ok(PlannerClaim::Claim),
+        Ok(()) => {
+            if status.is_some() && status.as_deref() == input.reopens {
+                record.set_status(address, "open")?;
+            }
+            Ok(PlannerClaim::Claim)
+        }
         Err(text) if text.starts_with("held-") => Ok(PlannerClaim::Refused(text)),
         Err(other) => Err(other),
     }
 }
 
-/// `ds-<id>` of a discussion directory name `ds-<id>-<slug>` or of a short id `ds-<id>`; `None` without one.
-pub fn discussion_id(dir: &str) -> Option<String> {
-    let mut parts = dir.splitn(3, '-');
-    let (ds, id) = (parts.next()?, parts.next()?);
-    (ds == "ds" && !id.is_empty()).then(|| format!("ds-{id}"))
-}
+pub use fgos_work_item::model::view::discussion_id;
 
-/// The status of a discussion, read under every address the record may hold it by: the given address, the short
-/// `discussion:ds-<id>` and every `discussion:<dir>` of the same id. The ready status under any of them wins;
-/// otherwise the status under the given address.
-fn discussion_status_on_record(
+/// The status of a discussion. Its two address forms are one item: the record holds the latest status, under
+/// whichever form it was written, on the short address. A record with no short entry answers with the given
+/// address's status, else any form's.
+pub fn discussion_status_on_record(
     artifacts: &std::collections::BTreeMap<String, ArtifactFacts>,
     address: &str,
-    ready_status: &str,
 ) -> Option<String> {
-    let given = artifacts.get(address).and_then(|f| f.status.clone());
-    let Some(id) = address.strip_prefix("discussion:").and_then(discussion_id) else {
-        return given;
-    };
-    let settled = artifacts.iter().any(|(key, facts)| {
-        key.strip_prefix("discussion:")
-            .and_then(discussion_id)
-            .as_deref()
-            == Some(id.as_str())
-            && facts.status.as_deref() == Some(ready_status)
-    });
-    if settled {
-        Some(ready_status.to_owned())
-    } else {
-        given
-    }
+    let status = |key: &str| artifacts.get(key).and_then(|f| f.status.clone());
+    short_address(address)
+        .and_then(|short| status(&short))
+        .or_else(|| status(address))
+        .or_else(|| {
+            artifacts
+                .iter()
+                .filter(|(key, _)| same_artifact(key, address))
+                .find_map(|(_, facts)| facts.status.clone())
+        })
 }
 
 /// Widens a plan's footprint by one or more paths for a numbered acceptance criterion.

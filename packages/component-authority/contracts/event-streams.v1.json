@@ -8,5 +8,35 @@
       "scope": "project",
       "sealOnWrite": false
     }
+  ],
+  "ledgers": [
+    {
+      "ledger": "project",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "ordered",
+      "folds": [
+        {
+          "name": "score",
+          "ruleVersion": 1,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "ledger": "project:authority",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "ordered",
+      "folds": [
+        {
+          "name": "score",
+          "ruleVersion": 1,
+          "fields": []
+        }
+      ]
+    }
   ]
 }

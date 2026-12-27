@@ -204,7 +204,7 @@ fn verb_route(
         subcommand_flags,
         store: pack.store.clone(),
         mutates_store: None,
-        event_store_child: None,
+        store_child: None,
         retired_flags: None,
         argv_tail: None,
         pack: None,
@@ -242,7 +242,7 @@ pub fn run(route: &CommandRouteDescriptor, pack: &str, cli_args: &[OsString]) ->
         &verb_route,
         &verb_call,
         cli_args,
-        &invocation_doors::EventStoreLifecycle,
+        &invocation_doors::StoreLifecycle,
     );
     let entered = match doors.enter() {
         Ok(entered) => entered,

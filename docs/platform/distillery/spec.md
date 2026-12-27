@@ -22,7 +22,7 @@ Use this when: Reading or changing the stated scope and its contracts
 Do not use this for: Standalone implemented-behavior proof or claims outside the stated scope
 Last reviewed: No current review date recorded; retained source dates are historical
 Related:
-- docs/platform/event-store/spec.md
+- docs/platform/store/spec.md
 Supersedes: The mapped source location at atomic cutover
 Superseded by: None
 ```

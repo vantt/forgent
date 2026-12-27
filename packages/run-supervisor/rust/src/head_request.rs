@@ -87,12 +87,12 @@ pub const BIND_VERB: &str = "session bind session";
 /// `<dir>/*` entry, which may create it) and be a regular file reached without a symlink, and the new content is installed atomically through the durable-file door ([`install_granted`]), then published through [`WritePublisher`].
 pub const WRITE_VERB: &str = "session write";
 
-/// The owner-answer verb. Its route reports a held event-store lock as `event-store-lock-timeout` before anything is
+/// The owner-answer verb. Its route reports a held store lock as `store-lock-timeout` before anything is
 /// appended, so a head's answer waits on a ticket the way [`WRITE_VERB`] does.
 const ANSWER_VERB: &str = "questions answer";
 
-/// The code the questions route passes through when the event store's lock was not obtained in time.
-const STORE_LOCK_TIMEOUT: &str = "event-store-lock-timeout";
+/// The code the questions route passes through when the store's lock was not obtained in time.
+const STORE_LOCK_TIMEOUT: &str = "store-lock-timeout";
 /// The verb of a head committing paths of its own linked worktree: `{paths, message}`, every path inside
 /// `envelope.session.writes`; answered by the supervisor, one commit on the checked-out branch, nothing fetched or pushed.
 pub const SAVE_VERB: &str = "session save";
@@ -2974,7 +2974,7 @@ const WAITING_TICKET_REFRESH: Duration = Duration::from_secs(60);
 /// few seconds ahead of now and at most `WAITING_FRESH_MS` behind it; an older marker is a crashed waiter's and a
 /// marker dated in the future never expires, so both are ignored. Freshness never depends on how long a gate waits
 /// for a seat: a waiter that keeps its marker current stays fresh however long the queue is.
-fn read_fresh_waiting(lock_root: &Path) -> Vec<(String, String)> {
+fn read_fresh_waiting(lock_root: &Path) -> Vec<FreshWaiting> {
     let Ok(entries) = std::fs::read_dir(lock_root.join(crate::lanes::GATE_POOL)) else {
         return Vec::new();
     };
@@ -3017,13 +3017,64 @@ fn read_fresh_waiting(lock_root: &Path) -> Vec<(String, String)> {
                 .unwrap_or(since_ms);
             waiting.push((
                 arrived_ms,
-                ticket.to_string(),
-                format!("{role}, ticket {ticket}, since {since}"),
+                FreshWaiting {
+                    ticket: ticket.to_string(),
+                    role: role.to_string(),
+                    line: format!("{role}, ticket {ticket}, since {since}"),
+                },
             ));
         }
     }
-    waiting.sort();
-    waiting.into_iter().map(|(_, t, w)| (t, w)).collect()
+    waiting.sort_by(|a, b| (a.0, &a.1.ticket).cmp(&(b.0, &b.1.ticket)));
+    waiting.into_iter().map(|(_, w)| w).collect()
+}
+
+/// One fresh waiting marker.
+struct FreshWaiting {
+    ticket: String,
+    role: String,
+    /// `"role, ticket X, since T"`.
+    line: String,
+}
+
+/// Who is at the release gate of this machine, in the gate's own order: the roles holding a seat, then the waiting
+/// ones, the longest waiting first. A holder record whose seat lock nobody holds is a crashed run's and is left out.
+/// Read-only.
+pub fn gate_queue(lock_root: &Path) -> Vec<String> {
+    let pool = lock_root.join(crate::lanes::GATE_POOL);
+    let mut seats: Vec<u64> = std::fs::read_dir(&pool)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            name.to_str()?.strip_suffix(".holder.json")?.parse().ok()
+        })
+        .collect();
+    seats.sort_unstable();
+    let holding = seats.into_iter().filter_map(|k| {
+        let lock = fgos_holder_lock::Resource::new(
+            crate::lanes::GATE_POOL,
+            pool.join(format!("{k}.lock")),
+        );
+        if !matches!(
+            fgos_holder_lock::probe(&lock),
+            Ok(fgos_holder_lock::Probe::Held)
+        ) {
+            return None;
+        }
+        let text = std::fs::read_to_string(gate_holder_file(lock_root, k)).ok()?;
+        let doc: Value = serde_json::from_str(&text).ok()?;
+        doc["role"].as_str().map(str::to_owned)
+    });
+    let waiting = read_fresh_waiting(lock_root).into_iter().map(|w| w.role);
+    let mut queue: Vec<String> = Vec::new();
+    for role in holding.chain(waiting) {
+        if !role.is_empty() && !queue.contains(&role) {
+            queue.push(role);
+        }
+    }
+    queue
 }
 
 /// A queued check's waiting marker: the gate record plus its place in line (`arrived`) and the process that waits.
@@ -3104,16 +3155,16 @@ fn gate_busy_message(
     own_ticket: &str,
 ) -> String {
     let mut holders = read_gate_holders(lock_root, ceiling);
-    let checks: Vec<(String, String)> = read_fresh_waiting(lock_root)
+    let checks: Vec<FreshWaiting> = read_fresh_waiting(lock_root)
         .into_iter()
-        .filter(|(ticket, _)| ticket != own_ticket)
+        .filter(|w| w.ticket != own_ticket)
         .collect();
     let yielding = caller == GateCaller::Run && !checks.is_empty();
-    let yield_target = checks.first().map(|(t, _)| t.clone()).unwrap_or_default();
+    let yield_target = checks.first().map(|w| w.ticket.clone()).unwrap_or_default();
     holders.extend(
         checks
             .into_iter()
-            .map(|(_, w)| format!("waiting check: {w}")),
+            .map(|w| format!("waiting check: {}", w.line)),
     );
     // An unset wait has no bound to name: the seat is yielded or refused without a number of seconds.
     let bounded = wait_sec.map(|secs| format!(" for {secs}s"));
@@ -3208,7 +3259,7 @@ impl HostRelease {
             let line = read_fresh_waiting(&self.cfg.lock_root);
             let yields = match caller {
                 GateCaller::Run => !line.is_empty(),
-                GateCaller::Check => line.first().is_some_and(|(t, _)| *t != self.request.id),
+                GateCaller::Check => line.first().is_some_and(|w| w.ticket != self.request.id),
             };
             if !yields {
                 match crate::lanes::take(
@@ -5055,7 +5106,9 @@ fn busy_detail(outcome: &Outcome) -> Option<&str> {
             code: "lock-busy",
             detail,
         } => detail.as_deref(),
-        Outcome::RouteRefused { code, message } if code == STORE_LOCK_TIMEOUT => {
+        // The route runs the activated release, which may spell the component name in front of the ending
+        // differently from this head.
+        Outcome::RouteRefused { code, message } if code.ends_with(STORE_LOCK_TIMEOUT) => {
             Some(message.as_deref().unwrap_or(STORE_LOCK_TIMEOUT))
         }
         _ => None,
@@ -5063,7 +5116,7 @@ fn busy_detail(outcome: &Outcome) -> Option<&str> {
 }
 
 /// Reuse the release ticket layout. Two refusals are retried here, both raised before any effect: the pre-write
-/// catch-up of `session write` and the held event-store lock of `questions answer`. Land and widen own a route
+/// catch-up of `session write` and the held store lock of `questions answer`. Land and widen own a route
 /// ticket runner. `retry` runs the verb again once the slot is taken.
 fn wait_busy(
     cfg: &Arc<Config>,
@@ -5855,6 +5908,23 @@ pub fn session(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The questions route runs the activated release, which may spell the component either way.
+    #[test]
+    fn a_busy_lock_reported_by_either_spelling_of_the_code_waits_on_a_ticket() {
+        for code in ["store-lock-timeout", "event-store-lock-timeout"] {
+            let outcome = Outcome::RouteRefused {
+                code: code.into(),
+                message: Some("held".into()),
+            };
+            assert_eq!(busy_detail(&outcome), Some("held"), "{code}");
+        }
+        let other = Outcome::RouteRefused {
+            code: "store-io".into(),
+            message: None,
+        };
+        assert_eq!(busy_detail(&other), None);
+    }
 
     #[test]
     fn a_gate_step_gets_its_own_memory_capped_scope_only_when_a_user_manager_is_reachable() {

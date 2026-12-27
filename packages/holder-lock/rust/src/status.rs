@@ -1465,7 +1465,7 @@ mod tests {
         for entry in scope::registry()["locks"].as_array().unwrap() {
             let scope_name = entry["scope"].as_str().unwrap();
             let template = entry["v3Path"].as_str().unwrap();
-            // Rows rooted outside the fgOS dir and lock root (the event store's
+            // Rows rooted outside the fgOS dir and lock root (the store's
             // open root, a repository's git common dir) are not scannable from it.
             if !["repo", "machine"].contains(&scope_name)
                 || template.contains("<eventOpenRoot>")

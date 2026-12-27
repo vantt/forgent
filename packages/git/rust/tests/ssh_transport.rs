@@ -5,6 +5,7 @@
 //! the cases share the fake's call log, so they run one at a time. Each driver takes its Git program
 //! and floor verdict per driver, not from the process.
 #![cfg(target_os = "linux")]
+use crate::families;
 use fgos_git::*;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use std::{
@@ -456,7 +457,7 @@ fn handle(path: &Path) -> Handle {
 
 #[test]
 fn publication_accepts_the_pin_it_is_given_for_an_ssh_url_with_a_user_name() {
-    // No existing case proves it: the publication cases pin path origins. The Event Store pins what
+    // No existing case proves it: the publication cases pin path origins. The Store pins what
     // `Inspect::remote_url` answers, and that is the pin used here.
     let (_serial, log) = serial();
     let f = Fixture::new();
@@ -481,8 +482,15 @@ fn publication_accepts_the_pin_it_is_given_for_an_ssh_url_with_a_user_name() {
     let pin = Inspect::remote_url(&f.driver, &repo, "origin").unwrap();
     let mut h = handle(&f.root.join("seal.lock"));
     let seal = h.path().to_path_buf();
-    let authority =
-        HolderAuthority::new(&repo, &mut h, &seal, reference.clone(), "test-writer").unwrap();
+    let authority = HolderAuthority::new(
+        &repo,
+        &mut h,
+        &seal,
+        families::FAMILIES,
+        reference.clone(),
+        "test-writer",
+    )
+    .unwrap();
     let port = PublicationPort::new(&f.driver, authority).with_remote(RemoteGrant {
         name: "origin".into(),
         pinned_url: pin,
@@ -499,7 +507,7 @@ fn publication_accepts_the_pin_it_is_given_for_an_ssh_url_with_a_user_name() {
         )
         .unwrap();
     let who = || Identity {
-        name: "Event Store".into(),
+        name: "Store".into(),
         email: "store@fgos.invalid".into(),
     };
     let commit = port

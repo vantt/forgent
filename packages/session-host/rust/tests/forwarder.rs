@@ -119,6 +119,36 @@ fn can_i_answers_from_the_same_check_plan_runs() {
 }
 
 #[test]
+fn only_the_supervisor_may_declare_a_writer_lost() {
+    use fgos_session_host::forwarder::can_i;
+    use fgos_session_host::permissions::Decision;
+    let argv = json!([
+        "events",
+        "declare-lost",
+        "c1",
+        "--from",
+        "2",
+        "--reason",
+        "gone"
+    ]);
+    for (persona, expected) in [
+        ("supervisor", Decision::Allow),
+        ("secretary", Decision::Deny),
+        ("lead", Decision::Deny),
+        ("planner", Decision::Deny),
+        ("shaper", Decision::Deny),
+        ("coach", Decision::Deny),
+        ("head", Decision::Deny),
+    ] {
+        assert_eq!(
+            can_i(persona, &argv, Path::new("/p")).0,
+            expected,
+            "{persona}"
+        );
+    }
+}
+
+#[test]
 fn an_exact_args_value_still_matches_only_exactly() {
     let raise = |kind: &str| {
         plan(
@@ -719,15 +749,12 @@ fn the_hosts_answer_is_its_data_or_its_own_refusal() {
     );
     let line = read_answer(
         false,
-        "{\"code\": \"event-store-no-repository\", \"message\": \"no\"}",
+        "{\"code\": \"store-no-repository\", \"message\": \"no\"}",
         "",
         Some(70),
     )
     .unwrap_err();
-    assert_eq!(
-        line,
-        ("event-store-no-repository".to_string(), "no".to_string())
-    );
+    assert_eq!(line, ("store-no-repository".to_string(), "no".to_string()));
     let printed =
         read_answer(false, "", "fgos: nothing to do [nothing-to-do]\n", Some(1)).unwrap_err();
     assert_eq!(

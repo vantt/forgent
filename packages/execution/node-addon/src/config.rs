@@ -12,11 +12,11 @@ use std::sync::{Mutex, PoisonError};
 
 use fgos_config::cache::{machine_cached, snapshot_cached, SnapshotCache};
 use fgos_config::detect::{Detectors, NoDetectors, PathDetectors};
-use fgos_config::event_store::{EventStoreConfig, Invalid, ReadError};
 use fgos_config::files::{select_source, FileError, Source, JSON_NAME, YAML_NAME};
 use fgos_config::machine::{self, accounts};
 use fgos_config::snapshot::{AccountsState, Context, SessionClass, Snapshot};
 use fgos_config::snapshot::{SnapshotError, SnapshotRequest};
+use fgos_config::store::{Invalid, ReadError, StoreConfig};
 use fgos_config::ConfigRefusal;
 use fgos_git::GitDriver;
 use fgos_yaml_doc::path::{format_path, parse_path};
@@ -48,9 +48,9 @@ struct Request {
     acknowledge: bool,
     target: Option<String>,
     path: Option<String>,
-    /// `eventStoreConfig`: the config object whose `eventStore` section is validated.
+    /// `storeConfig`: the config object whose `store` section is validated.
     config: Option<Value>,
-    /// `eventStore`: a refused config file reaches the caller instead of degrading to a config that never publishes.
+    /// `store`: a refused config file reaches the caller instead of degrading to a config that never publishes.
     strict: bool,
     /// `globalDir`: the home variables of the caller's environment.
     env: Option<std::collections::HashMap<String, String>>,
@@ -339,10 +339,10 @@ pub fn accounts_entry(args: Value) -> Result<String> {
     })
 }
 
-fn event_store_json(config: &EventStoreConfig) -> Value {
+fn store_json(config: &StoreConfig) -> Value {
     json!({
         "remote": config.remote,
-        "seal": { "intervalSec": config.seal_interval_sec, "coalesceSec": config.seal_coalesce_sec },
+        "seal": { "intervalSec": config.seal_interval_sec },
         "sync": { "intervalSec": config.sync_interval_sec },
     })
 }
@@ -371,35 +371,33 @@ impl From<ReadError> for Failure {
 
 impl From<Invalid> for Failure {
     fn from(Invalid(name): Invalid) -> Failure {
-        failure("event-store-config", name)
+        failure("store-config", name)
     }
 }
 
-/// The `eventStore` section of an in-memory config object, validated over the bundled standard: `{ config }`, the
-/// object whose `eventStore` key is read (absent means every default). Answers every key of the section.
-#[napi(namespace = "config", js_name = "eventStoreConfig")]
-pub fn event_store_config_entry(args: Value) -> Result<String> {
+/// The `store` section of an in-memory config object, validated over the bundled standard: `{ config }`, the
+/// object whose `store` key is read (absent means every default). Answers every key of the section.
+#[napi(namespace = "config", js_name = "storeConfig")]
+pub fn store_config_entry(args: Value) -> Result<String> {
     entry(args, |a| {
         let ctx = context(&NoDetectors)?;
         let config = a.config.as_ref().ok_or_else(|| invalid("config"))?;
-        Ok(event_store_json(&EventStoreConfig::from_config(
-            config, &ctx,
-        )?))
+        Ok(store_json(&StoreConfig::from_config(config, &ctx)?))
     })
 }
 
-/// The `eventStore` section the config files of a project give: `{ projectRoot, globalDir, class, strict? }`. A refused
-/// file never yields the defaults for a publish decision: a `strict` caller, or a refusal that names an `eventStore`
+/// The `store` section the config files of a project give: `{ projectRoot, globalDir, class, strict? }`. A refused
+/// file never yields the defaults for a publish decision: a `strict` caller, or a refusal that names an `store`
 /// value, gets the refusal; any other caller gets a config that never publishes (`sync.intervalSec` 0).
-#[napi(namespace = "config", js_name = "eventStore")]
-pub fn event_store_entry(args: Value) -> Result<String> {
+#[napi(namespace = "config", js_name = "store")]
+pub fn store_entry(args: Value) -> Result<String> {
     entry(args, |a| {
         a.project()?;
         let detectors = on_path();
         let ctx = context(&detectors)?;
         let roots = a.roots(true)?;
         with_snapshot(&roots, false, &ctx, |held| {
-            Ok(event_store_json(&EventStoreConfig::from_snapshot(
+            Ok(store_json(&StoreConfig::from_snapshot(
                 held, a.strict, &ctx,
             )?))
         })

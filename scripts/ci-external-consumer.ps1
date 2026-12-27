@@ -190,7 +190,7 @@ try {
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $badProject '.fgos\installation\activation.json'))) 'nothing may be activated after a checksum mismatch'
 
     # init, upgrade and repair exit 0 when the runtime is ready and 2 when it is activated but doctor still lists
-    # checks (precondition). On Windows doctor is not ok yet (Windows runtime: Config, Event Store, confinement not
+    # checks (precondition). On Windows doctor is not ok yet (Windows runtime: Config, Store, confinement not
     # supported yet), so activation is what these steps prove; a failure to activate exits with another code.
     $activatedCodes = @(0, 2)
 
@@ -243,7 +243,7 @@ try {
         $env:PATH = "$installDir;$env:PATH"
         $doctor = ((& fgos doctor --json) -join "`n") | ConvertFrom-Json
         $failingRows = @($doctor.data.checks | Where-Object { $_.status -eq 'fail' } | ForEach-Object { "$($_.id): $($_.message)" })
-        # Windows installs and activates; its runtime (Config, Event Store and confinement) is not supported yet,
+        # Windows installs and activates; its runtime (Config, Store and confinement) is not supported yet,
         # so doctor is not ok there and this proof asks only for a valid report with a rows array. The Linux
         # proof (ci-external-consumer.sh) keeps requiring ok: true.
         Assert-True ($null -ne $doctor.data.checks) 'fgos doctor --json must return a checks array'
@@ -412,7 +412,7 @@ try {
             Assert-True (($afterAct.artifactDigest -eq $manifest.artifactDigest) -and ($afterAct.artifactDigest -ne $beforeAct.artifactDigest)) "upgrade from $prevTag did not activate the candidate (before $($beforeAct.artifactDigest), after $($afterAct.artifactDigest), candidate $($manifest.artifactDigest))"
             Assert-True ($afterAct.previousArtifactDigest -eq $beforeAct.artifactDigest) "previousArtifactDigest after the upgrade is $($afterAct.previousArtifactDigest), expected $($beforeAct.artifactDigest)"
             # The project's config values and the doctor config rows are not asserted here: Config is not
-            # supported on Windows yet (Windows runtime: Config, Event Store, confinement), so `fgos config show`
+            # supported on Windows yet (Windows runtime: Config, Store, confinement), so `fgos config show`
             # and the config rows refuse. The Linux proof asserts both.
             $r = Invoke-Native $fgctl @('verify') $upProject
             Assert-True ($r.Code -eq 0) "fgctl verify on the project upgraded from ${prevTag}: $($r.Text)"

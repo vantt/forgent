@@ -89,8 +89,7 @@ pub struct Door<'a> {
 }
 
 fn payload<P: serde::Serialize>(value: &P) -> Result<Value, Refusal> {
-    serde_json::to_value(value)
-        .map_err(|e| Refusal::new("event-store-io", format!("event payload: {e}")))
+    serde_json::to_value(value).map_err(|e| Refusal::new("store-io", format!("event payload: {e}")))
 }
 
 /// `consent-subject-unknown` for a digest-bound subject without a digest.
@@ -185,7 +184,7 @@ impl Door<'_> {
 
     fn state_of(&self, subject: &Subject) -> Result<Option<SubjectState>, Refusal> {
         Ok(self
-            .states(&self.events()?)?
+            .states(&self.log.read_subject(subject)?)?
             .into_iter()
             .find(|s| s.kind == subject.kind && s.reference == subject.reference))
     }

@@ -21,3 +21,4 @@ Recorded: pulses come back by themselves after a reboot of fg-server2; on a real
 # Notes
 
 fgosd on fg-server2 was activated on 2026-12-25.
+2026-12-27 13:02 +07: not measured. The supervisor on fg-server cannot read fg-server2 or a Windows machine; the 24-hour, reboot and logon proofs must be taken there.

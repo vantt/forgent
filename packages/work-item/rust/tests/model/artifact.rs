@@ -5,6 +5,7 @@ use fgos_work_item::model::artifact::{
 };
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::view::View;
+use fgos_work_item::Event;
 
 use crate::model::support::*;
 
@@ -209,4 +210,54 @@ fn a_claim_that_carries_a_deviation_is_listed_and_one_without_is_not() {
         ),
         ("plan:other", "p-1", "p-2", "owner asked")
     );
+}
+
+#[test]
+fn a_discussion_answers_its_latest_status_and_one_claim_under_both_address_forms() {
+    const SHORT: &str = "discussion:ds-x";
+    const LONG: &str = "discussion:ds-x-a-topic";
+    let status = |v: &View, at: &str| v.artifact(at).and_then(|a| a.status.clone());
+    for (first, second) in [(SHORT, LONG), (LONG, SHORT)] {
+        let v = view(vec![
+            artifact_status(first, "settled", "a"),
+            artifact_status(second, "open", "b"),
+        ]);
+        for at in [SHORT, LONG] {
+            assert_eq!(
+                status(&v, at).as_deref(),
+                Some("open"),
+                "{first} then {second}: {at}"
+            );
+        }
+        // The short entry is what the wake view reads.
+        assert_eq!(v.artifacts[SHORT].status.as_deref(), Some("open"));
+    }
+    // A form that enters the view through its claim starts with the status the discussion holds, and the claim is
+    // found from either form.
+    let v = view(vec![
+        artifact_status(SHORT, "settled", "a"),
+        claim(LONG, "b"),
+    ]);
+    assert_eq!(v.artifacts[LONG].status.as_deref(), Some("settled"));
+    assert_eq!(v.claim_address(SHORT), Some(LONG));
+    assert_eq!(v.claim_address(LONG), Some(LONG));
+    // The claim's epoch holds against a status written under the other form by a machine that lost it.
+    let Event::ArtifactClaimSet(mut taken) = claim(LONG, "c") else {
+        unreachable!()
+    };
+    taken.epoch = Some(2);
+    let Event::ArtifactStatusSet(mut late) = artifact_status(SHORT, "open", "d") else {
+        unreachable!()
+    };
+    late.envelope.claim_epoch = Some(1);
+    let held = view(vec![
+        artifact_status(SHORT, "settled", "a"),
+        Event::ArtifactClaimSet(taken),
+        Event::ArtifactStatusSet(late),
+    ]);
+    assert_eq!(status(&held, LONG).as_deref(), Some("settled"));
+    assert_eq!(held.stale_epoch_events.len(), 1);
+    // Another discussion is another item.
+    assert_eq!(v.claim_address("discussion:ds-y"), None);
+    assert_eq!(status(&v, "discussion:ds-y-a-topic"), None);
 }

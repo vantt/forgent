@@ -21,3 +21,4 @@ linkReceipts in fgos mailbox status --json on fg-server and fg-server2 show p99 
 # Notes
 
 Needs the release activated on both, fgosd running, and the owner confirming the other machine key.
+Read 2026-12-27 13:02 +07 on fg-server (fgos mailbox status --json, linkReceipts): submitted 10, answered 4, unanswered 6, no median and no p99. Not met: 100 mails are needed. fgosd runs here. fg-server2 is not measured.

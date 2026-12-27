@@ -15,5 +15,26 @@
       "scope": "project",
       "sealOnWrite": true
     }
+  ],
+  "ledgers": [
+    {
+      "ledger": "project:human-gate",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "ordered",
+      "folds": [
+        {
+          "name": "subjects",
+          "ruleVersion": 1,
+          "fields": [
+            {
+              "name": "order",
+              "type": "integer"
+            }
+          ]
+        }
+      ]
+    }
   ]
 }

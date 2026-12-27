@@ -14,7 +14,7 @@ discussion: open
 
 ## Hand-off
 
-**Kết quả cần có.** Observe chỉ còn một hình dữ liệu đọc: bản ghi v2 (`RecordSource`). Phần đo dựa trên kho công việc cũ (Work) được bỏ, vì kho đó không còn ai ghi. Các số còn sống (token, lỗi gọi lệnh, lượt chạy, case) vẫn đọc được như trước.
+**Kết quả cần có.** Observe chỉ còn một hình dữ liệu đọc: bản ghi v2 (`RecordSource`). Phần đo dựa trên kho công việc cũ (Work) được bỏ, vì kho đó không còn ai ghi. Các số còn sống (token, lỗi gọi lệnh, lượt chạy, case) vẫn đọc được như trước. Ba số đo cuối của kho Work được giữ dưới dạng chữ trong tài liệu, không giữ code để tính lại.
 
 **Ràng buộc.** Không xoá hay sửa sự kiện trong Event Store, cũng không xoá bản ghi snapshot đã có. Giữ khai báo sự kiện `work.*` (`packages/work-state/contracts/event-streams.v1.json`) vì phần tri thức còn đọc `work.add`. Đổi mọi nơi dùng và xoá đường cũ trong cùng một đợt (L10). Không thêm loại bản ghi mới cho Work.
 
@@ -26,15 +26,17 @@ discussion: open
 2. [core] `fgos metrics harness` không còn mục `work`. Các mục còn lại, gồm token và lỗi, cho cùng kết quả như trước trên cùng dữ liệu mẫu, và đọc từ bản ghi v2.
 3. [core] `fgos metrics outcomes`, `entropy`, `snapshot` không còn trong lệnh, trợ giúp, skill `metrics` và tài liệu đang sống; gọi chúng thì nhận lỗi "unknown metrics subcommand" như mọi tên lạ.
 4. [core] `fgos metrics faults` giữ nguyên các cờ và hình kết quả.
-5. [core] `docs/platform/observe/spec.md` ghi quyết định bỏ; các chỗ tài liệu sống còn chỉ tới ba lệnh trên được sửa; có một file trong `changelog.d/`.
+5. [core] `docs/platform/observe/spec.md` ghi quyết định bỏ, kèm bảng số đo cuối của kho Work (§6); không có script hay code nào ở lại trong repo để tính các số đó; các chỗ tài liệu sống còn chỉ tới ba lệnh trên được sửa; có một file trong `changelog.d/`.
 
-**Điểm còn mở, không chặn.** (a) Kế hoạch của p-3sy6timboa cũng chuyển nguồn lỗi sang bản ghi v2: planner xếp thứ tự để chỉ một bên làm phần này. (b) Bản ghi snapshot cũ còn được đọc bằng `metrics query` hay chỉ nằm yên trên đĩa: planner chọn. (c) Dòng STR36 (số đo riêng cho từng lần sửa) lấy xu hướng entropy làm điều kiện mở; khi việc này xong, điều kiện đó không còn, dòng cần được xem lại.
+**Điểm còn mở, không chặn.** (a) Kế hoạch của p-3sy6timboa cũng chuyển nguồn lỗi sang bản ghi v2: planner xếp thứ tự để chỉ một bên làm phần này. (b) Bản ghi snapshot cũ còn được đọc bằng `metrics query` hay chỉ nằm yên trên đĩa: planner chọn. (c) Dòng STR36 (số đo riêng cho từng lần sửa) lấy xu hướng entropy làm điều kiện mở; khi việc này xong, điều kiện đó không còn, dòng cần được xem lại. (d) `metrics case migrate` phải tiếp tục chạy được sau khi bỏ `metrics snapshot` (§3 dòng 11).
 
 **Nguồn.** p-l5qm6qo5zu, ds-hgasg5d34x.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25, shaper): hai điểm discovery để mở đã có căn cứ trả lời. Lớp Work cũ không quay lại, nên không còn gì để chờ. Đề xuất: xoá nguồn Work cùng các lệnh chỉ sống nhờ nó, chuyển hai nguồn còn lại sang v2. Câu hỏi còn mở: Q1, bước duyệt của owner (đây là việc bỏ tính năng).
+Vòng 3 (2026-12-27): owner chốt hướng cho số đo cũ: đo một lần rồi bỏ công cụ đo, không để code chết. Lệnh hiện có đã cho đủ số nên không cần viết script; số nằm ở §6. Phương án giữ mục `work` bị loại. Còn chờ owner chọn `Approve` ở câu hỏi duyệt Q2, thay cho Q1.
+
+Vòng 2 (2026-12-25): quét lại code theo yêu cầu của owner, hiện trạng và đề xuất không đổi. Vòng 1 (2026-12-25, shaper): hai điểm discovery để mở đã có căn cứ trả lời. Lớp Work cũ không quay lại, nên không còn gì để chờ. Đề xuất: xoá nguồn Work cùng các lệnh chỉ sống nhờ nó, chuyển hai nguồn còn lại sang v2. Câu hỏi còn mở: Q1 (`q-ur2q5kg3sk`), bước duyệt của owner (đây là việc bỏ tính năng). Q1 đã quá hạn trả lời ngày 2026-12-25 nên mặc định được áp dụng: thảo luận vẫn mở, D1-D3 vẫn chỉ là đề xuất. Owner vẫn trả lời được Q1; khi owner chọn `Approve` thì mới chốt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -53,6 +55,9 @@ Observe đang có hai hình dữ liệu đọc. Hình v1 còn ba nguồn: Work, 
 | 7 | Transcript đã có đường v2 song song, có test đối chiếu với v1. | rõ | `packages/observe/rust/tests/transcript_records_test.rs:121`, `:186` |
 | 8 | Số đo thay thế gần nhất đã có ở v2: đổi trạng thái kế hoạch (`fgos.plan.status`) và câu hỏi đã trả lời (`fgos.question.answered`). Chúng đo kế hoạch và câu hỏi, không đo item Work. | rõ | khai báo trong `packages/observe`, `packages/questions` |
 | 9 | Kế hoạch 261216-2346 đã ghi ý "bỏ nguồn Work đóng băng" và nói rõ cần owner chọn vì mất số đo lịch sử. | rõ | `plans/261216-2346-work-item-leftovers-after-harden/plan.md:202` |
+| 10 | Quét lại trên `origin/main` 432e69e156: dòng 2, 3, 4, 5 vẫn đúng. Bốn thành phần của điểm entropy đều lấy từ nguồn Work. Trong repo, không script, hook, CI hay gateway nào gọi ba lệnh; chỉ có code của chính chúng, test, danh sách lệnh, skill `metrics` và tài liệu. | rõ | `packages/observe/rust/src/metrics_cli/entropy.rs`; tìm chữ, 2026-12-25 |
+| 11 | `metrics case migrate` gọi hàm chép snapshot cũ nằm trong `snapshot.rs`, nên không xoá trọn file đó được nếu chưa xử lý hàm này. | rõ, planner xử lý | `packages/observe/rust/src/metrics_cli/case.rs:124`; `snapshot.rs:220` |
+| 12 | Test khoá ghi nhiều tiến trình dùng `metrics snapshot` làm lệnh ghi mẫu. Hành vi khoá còn sống, nên test phải chuyển sang lệnh ghi khác, không xoá. | rõ, planner xử lý | `packages/observe/rust/tests/store_lock_multiprocess.rs:85`, `:209` |
 
 ## 4. Quyết định đã chốt
 
@@ -63,10 +68,15 @@ Chưa có. Đề xuất chờ owner duyệt ở Q1; khi được duyệt thì c�
 | D1 | Không chờ lớp Work nữa. | §3 dòng 1-2 |
 | D2 | Xoá nguồn Work, mục `work` của `harness` và ba lệnh `outcomes`, `entropy`, `snapshot`; không chuyển sang v2. | §3 dòng 3-6, 8 |
 | D3 | Chuyển nguồn transcript và nguồn lỗi sang v2 rồi xoá hình v1 trong cùng đợt. | §3 dòng 7; L10 |
+| D4 | Số đo cũ của Work: đo một lần, ghi số vào tài liệu, bỏ công cụ đo. Không giữ code hay script. | owner, vòng 3 |
 
 ## 5. Q&A log
 
 - 2026-12-25, vòng 1: shaper đo lại các lệnh, tra lịch sử, đề xuất D1-D3, hỏi owner duyệt (Q1).
+- 2026-12-25 09:18 UTC, Q1 (`q-ur2q5kg3sk`): chưa có câu trả lời của owner, mặc định được áp dụng: "The discussion stays open." Đây không phải là duyệt; không quyết định nào được chốt.
+- 2026-12-25, vòng 2: owner hỏi việc này bàn gì, lệnh mới ra sao, rồi yêu cầu quét lại code. Trả lời: không có lệnh mới. Quét lại xác nhận hiện trạng, thêm §3 dòng 10-12; đề xuất không đổi. Q1 vẫn chờ owner.
+
+- 2026-12-27, vòng 3: owner hỏi "giữ số đo gì?"; shaper chạy `fgos metrics harness` và nêu ba số. Owner: "giữ số đo nên là script chạy 1 lần rồi vứt, đừng để code chết sau khi dùng xong". Ghi thành D4 (đề xuất); hỏi duyệt lại ở Q2 vì tiêu chí 5 đổi.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -80,6 +90,14 @@ Bản đề xuất, chờ duyệt.
 
 Sau đó xoá `Observation`, `ObservationSource` và file contract v1. Crate `packages/work-state/rust` chỉ chứa nguồn Work, nên cũng được bỏ; các contract JSON cạnh nó còn nơi dùng thì ở lại.
 
+Số đo cuối của kho Work, để chép vào `docs/platform/observe/spec.md`. Lấy bằng `fgos metrics harness` trên repo này, máy fg-server, 2026-12-27, toàn bộ lịch sử, 772 việc:
+
+| Số đo | p50 | p90 | Trung bình |
+|---|---|---|---|
+| Từ lúc tạo việc đến lúc giao xong (giờ) | 3,04 | 72,18 | - |
+| Từ lúc bắt đầu làm đến lúc chờ duyệt (giờ) | 0,11 | 0,46 | - |
+| Số lần người can thiệp mỗi việc | - | 2,0 | 1,01 |
+
 Phương án đã xét và không chọn:
 
 - Chuyển nguồn Work sang v2: thêm loại bản ghi mới để đọc một dòng dữ liệu không còn ai ghi.
@@ -90,8 +108,8 @@ Phương án đã xét và không chọn:
 
 ### Bỏ hình v1 và phần đo Work {#task-retire-v1-observation}
 
-- Mục tiêu: năm tiêu chí ở Hand-off. Quyết định: D1-D3. Item: p-l5qm6qo5zu. Liên quan: p-3sy6timboa (nguồn lỗi).
-- Nơi chạm: `packages/observe`, `packages/work-state`, `packages/run-result/rust/tests`, `apps/fgos` (nối dây, routes), `packages/host-runtime/contracts`, `packages/component-authority/model`, skill `metrics`, tài liệu observe và runner. Ước lượng: bỏ khoảng 1.000-1.500 dòng, thêm dưới 300; chưa lập danh sách file đầy đủ.
+- Mục tiêu: năm tiêu chí ở Hand-off. Quyết định: D1-D4. Item: p-l5qm6qo5zu. Liên quan: p-3sy6timboa (nguồn lỗi).
+- Nơi chạm: `packages/observe`, `packages/work-state`, `packages/run-result/rust/tests`, `test/observe`, `packages/session-host/rust/tests/permissions.rs`, `apps/fgos` (nối dây, routes), `packages/host-runtime/contracts`, `packages/component-authority/model`, skill `metrics`, tài liệu observe và runner. Ước lượng: bỏ khoảng 1.000-1.500 dòng, thêm dưới 300; chưa lập danh sách file đầy đủ.
 - Lệnh kiểm tra nháp: `cargo test -p fgos-observe -p fgos`, `fgos coding test run --base <điểm rẽ nhánh>`, và `rg` không còn thấy các tên ở tiêu chí 1.
 
 ## Kết quả của vòng discovery (trích, là dữ liệu)

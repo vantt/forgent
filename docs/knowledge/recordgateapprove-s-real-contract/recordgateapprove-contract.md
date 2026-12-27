@@ -4,7 +4,7 @@ mode: reference
 ---
 # `recordGateApprove`'s real contract
 
-> **Current state (2026-12-15): `recordGateApprove` and `fgos gate-approve` are removed.** A self-declared approval record decided nothing and is replaced by the human gate door's grants (`docs/platform/human-gate/spec.md`): a policy grant (`human-gate.auto`) or an owner answer through a human channel. Old `work.gate-approve` events stay readable in the Event Store and are ignored by replay.
+> **Current state (2026-12-15): `recordGateApprove` and `fgos gate-approve` are removed.** A self-declared approval record decided nothing and is replaced by the human gate door's grants (`docs/platform/human-gate/spec.md`): a policy grant (`human-gate.auto`) or an owner answer through a human channel. Old `work.gate-approve` events stay readable in the Store and are ignored by replay.
 
 `recordGateApprove(dir, { id, gate, actor, verify })`
 (`src/state/store.mjs`, `tsk-19j-1`, child of `tsk-19j`) logs a

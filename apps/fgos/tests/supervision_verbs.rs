@@ -9,6 +9,10 @@
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 
+#[path = "support/store_fixture.rs"]
+mod store_fixture;
+use store_fixture::host as store_host;
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -660,10 +664,13 @@ fn a_delivered_notice_runs_the_watcher_tick_only_where_the_watcher_is_on_and_sen
     std::thread::sleep(std::time::Duration::from_millis(1200));
     let next = scene.data(&["watcher", "tick", "--json"]);
     assert_eq!(next["duplicate"], 1, "{next}");
-    assert!(!scene
-        .project()
-        .join(".fgos/runtime/message-bus/outbox")
-        .exists());
+    // Only the store's own writes may be on their way, where this host has a bus that accepts them.
+    let outbox = scene.project().join(".fgos/runtime/message-bus/outbox");
+    for entry in std::fs::read_dir(outbox).into_iter().flatten() {
+        let item = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        let item: Value = serde_json::from_str(&item).unwrap();
+        assert_eq!(item["channel"], "events", "{item}");
+    }
 }
 
 /// Asks one decision question in `scene` with its own `deadline`; returns its id.
@@ -712,29 +719,15 @@ fn question_state(scene: &Scene, id: &str) -> Value {
     scene.data(&["questions", "show", id, "--json"])["question"]["state"].clone()
 }
 
-/// How many `event_type` events the project's event store files hold, read as bytes under `.git/fgos/events`.
+/// How many `event_type` events the project's store files hold, read as bytes under `.git/fgos/events`.
 fn git_events(scene: &Scene, event_type: &str) -> usize {
-    fn count(dir: &Path, needle: &str) -> usize {
-        let Ok(entries) = fs::read_dir(dir) else {
-            return 0;
-        };
-        entries
-            .map(|e| e.unwrap().path())
-            .map(|path| {
-                if path.is_dir() {
-                    count(&path, needle)
-                } else {
-                    fs::read(&path)
-                        .map(|bytes| String::from_utf8_lossy(&bytes).matches(needle).count())
-                        .unwrap_or(0)
-                }
-            })
-            .sum()
-    }
-    count(
-        &scene.project().join(".git/fgos/events"),
-        &format!("\"{event_type}\""),
-    )
+    ["project", "project:questions"]
+        .iter()
+        .flat_map(|ledger| {
+            store_fixture::events(&scene.root.join("state"), &scene.project(), ledger)
+        })
+        .filter(|event| event.event_type == event_type)
+        .count()
 }
 
 // No other test proves the tick applies due defaults: the step is new (plan 261213-0816-fast-lane-and-unblocking,
@@ -1781,19 +1774,19 @@ fn two_concurrent_fast_lane_calls_for_one_row_leave_one_plan_and_refuse_the_seco
     assert_eq!(scene.head_starts().len(), 1, "one lead");
 }
 
-/// What `fgos internal claim-planner --row <id>` answered: its exit success and its one JSON line.
+/// What `fgos internal claim-head --row <id>` answered: its exit success and its one JSON line.
 fn claim_row(scene: &Scene, id: &str) -> (bool, Value) {
     let out = scene.run(&[
         "internal",
-        "claim-planner",
+        "claim-head",
         "--row",
         id,
-        "--planner",
+        "--head",
         "head:planner-demo",
         "--json",
     ]);
     let line: Value = serde_json::from_slice(&out.stdout)
-        .unwrap_or_else(|e| panic!("claim-planner {id}: {e}: {}", text(&out)));
+        .unwrap_or_else(|e| panic!("claim-head {id}: {e}: {}", text(&out)));
     (out.status.success(), line)
 }
 
@@ -6356,6 +6349,26 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         }
         drop(seat);
         write_level(&scene, 4);
+        // Another machine discovers the first row in pull order: it takes no place, and the places go to those behind.
+        let elsewhere = limit.is_none().then(|| {
+            let tag = format!("discoveries-{started}-other");
+            let other = Scene::clone_of(&scene, &tag, WATCHER_CONFIG);
+            other.data(&[
+                "backlog",
+                "claim",
+                &format!("discussion:{}", rows[0]),
+                "--holder",
+                &format!("discover:{}", rows[0]),
+                "--why",
+                "discovery on the other machine",
+                "--json",
+            ]);
+            let host = fgos_identity::machine::mint_here(&other.root.join("state"))
+                .unwrap()
+                .1;
+            format!("held-other-machine:{host}")
+        });
+        let taken = usize::from(elsewhere.is_some());
         let (found, records) = wake();
         let bug = records["records"]
             .as_array()
@@ -6369,10 +6382,10 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         let listed: Vec<&String> = found.iter().map(|f| &f.0).collect();
         assert_eq!(listed, rows.iter().collect::<Vec<_>>(), "{records}");
         for (i, (item, action, reason)) in found.iter().enumerate() {
-            let expected = if i < started {
-                ("start", "actionable")
-            } else {
-                ("hold", "discover-cap")
+            let expected = match &elsewhere {
+                Some(held) if i == 0 => ("hold", held.as_str()),
+                _ if i < started + taken => ("start", "actionable"),
+                _ => ("hold", "discover-cap"),
             };
             assert_eq!(
                 (action.as_str(), reason.as_str()),
@@ -6383,7 +6396,7 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         assert_eq!(git_events(&scene, "supervision.keeper-raise"), 0);
         // A started discovery is the Workflow's own start on its item, not a case activity: it opens the item's case.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        for item in rows.iter().take(started) {
+        for item in rows.iter().skip(taken).take(started) {
             let named = format!("\"work:{item}\"");
             loop {
                 let cases: String = fs::read_dir(scene.project().join(".fgos/workflow-runs"))

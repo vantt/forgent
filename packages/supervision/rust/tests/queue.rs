@@ -1,126 +1,24 @@
-#![cfg(target_os = "linux")]
-//! The event queue over real clones: one Event Store per clone, peers joined through a bare remote.
-use fgos_event_store::layout::Layout;
-use fgos_git::{GitDriver, ResolveRepo};
-use fgos_supervision::queue::event_id;
-use fgos_supervision::queue::{CheckGreen, Queue, Raised, RaisedEvent, COORDINATION_KINDS};
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-    process::Command,
-    sync::atomic::{AtomicU64, Ordering},
+//! The event queue over the ledger it is handed: one ledger per clone, peers exchanging events.
+use crate::memory_clone::MemoryClone;
+use fgos_store_core::{
+    envelope::Envelope,
+    error::{Error, ErrorCode},
+    ledger::LedgerId,
+    order::Positions,
+    ports::ledger::{Ack, Decision, EventInput, Ledger, Reading, State, Written},
+    state::{Query, Row},
 };
+use fgos_supervision::queue::event_id;
+use fgos_supervision::queue::{Queue, Raised, RaisedEvent, COORDINATION_KINDS};
+use fgos_supervision::release_check::CheckGreen;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-fn git(root: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-struct World {
-    root: PathBuf,
-    remote: PathBuf,
-}
+struct World;
 impl World {
     fn new() -> Self {
-        let root = fgos_process::test_support::temp_dir().join(format!(
-            "sup-queue-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        let remote = root.join("remote.git");
-        git(&root, &["init", "--bare", "-q", remote.to_str().unwrap()]);
-        World { root, remote }
+        World
     }
-    fn clone(&self, name: &str, machine: &str) -> Clone {
-        let root = self.root.join(name);
-        git(
-            &self.root,
-            &[
-                "clone",
-                "-q",
-                self.remote.to_str().unwrap(),
-                root.to_str().unwrap(),
-            ],
-        );
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        let driver = GitDriver::new(&self.root).unwrap();
-        let repo = match driver.resolve_repo(&root, &root).unwrap() {
-            ResolveRepo::Repository(r) => r,
-            _ => panic!("repository required"),
-        };
-        let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-        let fence = root.join(".fgos/locks/activation.lock");
-        fs::create_dir_all(&fence).unwrap();
-        fs::write(
-            fence.join("TOMBSTONE"),
-            "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
-        )
-        .unwrap();
-        fs::create_dir_all(layout.root.join("locks")).unwrap();
-        for p in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
-            fs::set_permissions(p, fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        fgos_git::RepositoryConfig::ensure_fetch_mapping(
-            &driver,
-            &repo,
-            "origin",
-            &fgos_git::publication_fetch_mappings("origin").unwrap(),
-            &format!("queue-test-{}", NEXT.fetch_add(1, Ordering::Relaxed)),
-        )
-        .unwrap();
-        Clone {
-            driver,
-            repo,
-            layout,
-            machine: machine.into(),
-        }
-    }
-}
-impl Drop for World {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
-}
-
-struct Clone {
-    driver: GitDriver,
-    repo: fgos_git::RepoHandle,
-    layout: Layout,
-    machine: String,
-}
-impl Clone {
-    fn queue(&self) -> Queue {
-        Queue::open(&self.layout, &self.machine, "queue-test").unwrap()
-    }
-    fn sync(&self) {
-        fgos_event_store::sync::sync(
-            &self.driver,
-            &self.repo,
-            fgos_event_store::sync::SyncRequest {
-                layout: &self.layout,
-                machine: &self.machine,
-                remote: "origin",
-                no_push: false,
-                opportunistic: false,
-                held_ranks: &[],
-                hot_lock_depth: 0,
-            },
-        )
-        .unwrap();
+    fn clone(&self, name: &str, machine: &str) -> MemoryClone {
+        MemoryClone::new(machine, name.bytes().map(u64::from).sum())
     }
 }
 
@@ -243,10 +141,8 @@ fn two_machines_events_share_one_stream_and_each_machine_sees_waits_for_and_clos
     let b = w.clone("b", "machine-bb");
     a.queue().raise(vec![about(A, "head:lead-x")]).unwrap();
     b.queue().raise(vec![about(B, "head:lead-y")]).unwrap();
-    a.sync();
-    b.sync();
-    a.sync();
-    let ids = |c: &Clone| -> Vec<String> {
+    a.exchange(&b);
+    let ids = |c: &MemoryClone| -> Vec<String> {
         c.queue()
             .unhandled()
             .unwrap()
@@ -268,8 +164,7 @@ fn two_machines_events_share_one_stream_and_each_machine_sees_waits_for_and_clos
     assert_eq!(refused.code, "event-other-machine");
     // Closing its own is seen by the peer's queue too (the stream is shared), and leaves the peer's own alone.
     a.queue().mark_handled(&[A.into()], "supervisor").unwrap();
-    a.sync();
-    b.sync();
+    a.exchange(&b);
     assert!(ids(&a).is_empty());
     assert_eq!(ids(&b), vec![B.to_owned()]);
 }
@@ -281,9 +176,7 @@ fn one_id_raised_on_two_machines_is_one_event_owned_by_one_of_them() {
     let b = w.clone("b", "machine-bb");
     a.queue().raise(vec![about(A, "head:lead-x")]).unwrap();
     b.queue().raise(vec![about(A, "head:lead-x")]).unwrap();
-    a.sync();
-    b.sync();
-    a.sync();
+    a.exchange(&b);
     let (here, there) = (
         a.queue().unhandled().unwrap().len(),
         b.queue().unhandled().unwrap().len(),
@@ -302,12 +195,10 @@ fn a_plan_event_follows_the_claims_host_so_a_takeover_moves_it_to_the_taker() {
         .lock()
         .unwrap()
         .insert("plan:x".into(), "machine-aa".into());
-    let queue = |c: &Clone| c.queue().with_owners(Box::new(claims.clone()));
+    let queue = |c: &MemoryClone| c.queue().with_owners(Box::new(claims.clone()));
     // Raised on b about a plan a holds: it is a's from the start.
     queue(&b).raise(vec![about(A, "plan:x#phase-01")]).unwrap();
-    a.sync();
-    b.sync();
-    a.sync();
+    a.exchange(&b);
     assert_eq!(queue(&a).unhandled().unwrap().len(), 1);
     assert!(queue(&b).unhandled().unwrap().is_empty());
     // The claim moves to b: so does the event, and a no longer waits for it.
@@ -348,7 +239,7 @@ fn a_watcher_detection_and_a_keeper_report_about_a_claim_are_owned_by_the_claim_
         .lock()
         .unwrap()
         .insert("plan:held".into(), "machine-aa".into());
-    let queue = |c: &Clone| c.queue().with_owners(Box::new(claims.clone()));
+    let queue = |c: &MemoryClone| c.queue().with_owners(Box::new(claims.clone()));
     let raised = |kind: &str, id: &str, subject: &str| RaisedEvent {
         kind: kind.into(),
         ..about(id, subject)
@@ -362,10 +253,8 @@ fn a_watcher_detection_and_a_keeper_report_about_a_claim_are_owned_by_the_claim_
             raised(CLAIM_TAKEN_OVER_KIND, "00000000000000dd", "plan:free"),
         ])
         .unwrap();
-    a.sync();
-    b.sync();
-    a.sync();
-    let ids = |c: &Clone| -> Vec<String> {
+    a.exchange(&b);
+    let ids = |c: &MemoryClone| -> Vec<String> {
         queue(c)
             .unhandled()
             .unwrap()
@@ -377,95 +266,118 @@ fn a_watcher_detection_and_a_keeper_report_about_a_claim_are_owned_by_the_claim_
     assert_eq!(ids(&b), vec![C.to_owned(), "00000000000000dd".to_owned()]);
 }
 
+/// A ledger that cannot be read.
+struct Unreadable(LedgerId);
+impl Ledger for Unreadable {
+    fn id(&self) -> &LedgerId {
+        &self.0
+    }
+    fn append(&mut self, _: &[EventInput]) -> Result<Ack, Error> {
+        Err(Error::new(ErrorCode::StoreIo, "unreadable"))
+    }
+    fn append_after(
+        &mut self,
+        _: &Positions,
+        _: &mut dyn FnMut(&[Envelope]) -> Result<Decision, Error>,
+    ) -> Result<Written, Error> {
+        Err(Error::new(ErrorCode::StoreIo, "unreadable"))
+    }
+    fn read(&self, _: &Positions) -> Result<Reading, Error> {
+        Err(Error::new(ErrorCode::StoreIntegrity, "unreadable"))
+    }
+    fn get(&mut self, _: &str, _: &str) -> Result<Option<Row>, Error> {
+        Err(Error::new(ErrorCode::StoreIo, "unreadable"))
+    }
+    fn select(&mut self, _: &str, _: &Query) -> Result<State, Error> {
+        Err(Error::new(ErrorCode::StoreIo, "unreadable"))
+    }
+}
+
 #[test]
 fn an_unreadable_store_is_store_unavailable_not_an_empty_list() {
-    let w = World::new();
-    let c = w.clone("a", "machine-aa");
-    let q = c.queue();
-    raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap();
-    fs::write(c.layout.store(), b"not json").unwrap();
+    let ledger = Unreadable(LedgerId::parse("project").unwrap());
+    let q = Queue::new(Box::new(ledger), "machine-aa");
     assert_eq!(q.unhandled().unwrap_err().code, "store-unavailable");
     assert_eq!(q.unhandled_count().unwrap_err().code, "store-unavailable");
 }
 
 #[test]
-fn a_skipped_foreign_mirror_refuses_store_unavailable_not_a_quiet_queue() {
+fn another_copys_missing_event_warns_and_the_queue_still_answers_and_writes() {
     let w = World::new();
-    let c = w.clone("a", "machine-aa");
-    let q = c.queue();
-    raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap();
-    let dir = c.layout.common_dir.clone();
-    let out = Command::new("git")
-        .current_dir(&dir)
-        .args(["hash-object", "-t", "tree", "-w", "/dev/null"])
-        .output()
+    let a = w.clone("a", "machine-aa");
+    let b = w.clone("b", "machine-bb");
+    b.queue()
+        .raise(vec![event(B, "2026-11-18T01:00:00.000Z")])
         .unwrap();
-    let tree = String::from_utf8(out.stdout).unwrap().trim().to_owned();
-    let out = Command::new("git")
-        .current_dir(&dir)
-        .args([
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.invalid",
-            "commit-tree",
-            &tree,
-            "-m",
-            "not an event commit",
-        ])
-        .output()
+    b.queue()
+        .raise(vec![event(C, "2026-11-18T01:00:00.000Z")])
         .unwrap();
-    let commit = String::from_utf8(out.stdout).unwrap().trim().to_owned();
-    git(
-        &dir,
-        &[
-            "update-ref",
-            "refs/fgos/remotes/origin/events/machine-bb",
-            &commit,
-        ],
-    );
-    assert_eq!(q.unhandled().unwrap_err().code, "store-unavailable");
+    // Only the second event of the other copy arrives.
+    let events = b.events();
+    a.store.receive(&events[1..]).unwrap();
+    let q = a.queue();
+    assert!(q.warning().unwrap().unwrap().contains("fgos events sync"));
     assert_eq!(
-        q.raise(vec![event(B, "2026-11-18T02:00:00.000Z")])
-            .unwrap_err()
-            .code,
-        "store-unavailable"
+        raise_one(&q, event(A, "2026-11-18T02:00:00.000Z")).unwrap(),
+        Raised::New
     );
+    assert_eq!(q.unhandled_count().unwrap(), 1);
+    a.store.receive(&events[..1]).unwrap();
+    assert_eq!(q.warning().unwrap(), None);
+    assert_eq!(
+        q.unhandled_count().unwrap(),
+        1,
+        "the peer's events are its own"
+    );
+}
+
+/// Another writer raises between the queue's read and its conditional write.
+struct Overtaken {
+    inner: Box<dyn Ledger>,
+    rival: Option<(MemoryClone, RaisedEvent)>,
+}
+impl Ledger for Overtaken {
+    fn id(&self) -> &LedgerId {
+        self.inner.id()
+    }
+    fn append(&mut self, events: &[EventInput]) -> Result<Ack, Error> {
+        self.inner.append(events)
+    }
+    fn append_after(
+        &mut self,
+        read_to: &Positions,
+        check: &mut dyn FnMut(&[Envelope]) -> Result<Decision, Error>,
+    ) -> Result<Written, Error> {
+        if let Some((clone, event)) = self.rival.take() {
+            raise_one(&clone.queue(), event).unwrap();
+        }
+        self.inner.append_after(read_to, check)
+    }
+    fn read(&self, after: &Positions) -> Result<Reading, Error> {
+        self.inner.read(after)
+    }
+    fn get(&mut self, fold: &str, key: &str) -> Result<Option<Row>, Error> {
+        self.inner.get(fold, key)
+    }
+    fn select(&mut self, fold: &str, query: &Query) -> Result<State, Error> {
+        self.inner.select(fold, query)
+    }
 }
 
 #[test]
 fn two_overlapping_raises_of_one_id_append_one_new_and_one_duplicate() {
     let w = World::new();
     let c = w.clone("a", "machine-aa");
-    c.queue()
-        .raise(vec![event(B, "2026-11-18T00:00:00.000Z")])
-        .unwrap();
-    for round in 0..4 {
-        let id = format!("{:016x}", 0xa000 + round);
-        let barrier = std::sync::Barrier::new(2);
-        let results: Vec<Raised> = std::thread::scope(|s| {
-            let handles: Vec<_> = (0..2)
-                .map(|_| {
-                    s.spawn(|| {
-                        let q = c.queue();
-                        barrier.wait();
-                        raise_one(&q, event(&id, "2026-11-18T01:00:00.000Z")).unwrap()
-                    })
-                })
-                .collect();
-            handles.into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        assert_eq!(
-            results.iter().filter(|r| **r == Raised::New).count(),
-            1,
-            "{results:?}"
-        );
-        assert_eq!(
-            results.iter().filter(|r| **r == Raised::Duplicate).count(),
-            1,
-            "{results:?}"
-        );
-    }
+    let raced = event(A, "2026-11-18T01:00:00.000Z");
+    let q = Queue::new(
+        Box::new(Overtaken {
+            inner: Box::new(c.ledger()),
+            rival: Some((c.clone(), raced.clone())),
+        }),
+        "machine-aa",
+    );
+    assert_eq!(raise_one(&q, raced).unwrap(), Raised::Duplicate);
+    assert_eq!(c.events().len(), 1, "appended once");
 }
 
 #[test]
@@ -603,72 +515,13 @@ fn a_batch_answers_one_verdict_per_event_and_appends_only_the_new_ids_once_each(
 }
 
 #[test]
-fn a_checkpoint_file_of_garbage_bytes_still_answers_the_events_raised() {
-    let w = World::new();
-    let c = w.clone("a", "machine-aa");
-    let cache = c.layout.common_dir.parent().unwrap().join(".fgos/cache");
-    fs::create_dir_all(&cache).unwrap();
-    fs::write(cache.join("event-history.json"), b"not a checkpoint\n").unwrap();
-    let q = c.queue();
-    assert_eq!(
-        raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap(),
-        Raised::New
-    );
-    let ids: Vec<_> = q.unhandled().unwrap().into_iter().map(|e| e.id).collect();
-    assert_eq!(
-        ids,
-        [A],
-        "a file the store cannot read never hides an event"
-    );
-}
-
-#[test]
-fn a_fresh_queue_sees_an_event_another_queue_appended_after_its_checkpoint() {
-    let w = World::new();
-    let c = w.clone("a", "machine-aa");
-    let first = c.queue();
-    assert_eq!(
-        raise_one(&first, event(A, "2026-11-18T01:00:00.000Z")).unwrap(),
-        Raised::New
-    );
-    c.sync();
-    assert_eq!(c.queue().unhandled_count().unwrap(), 1);
-    let checkpoint = c
-        .layout
-        .common_dir
-        .parent()
-        .unwrap()
-        .join(".fgos/cache/event-history.json");
-    assert!(
-        checkpoint.is_file(),
-        "the fold leaves its checkpoint behind for the next process"
-    );
-    assert_eq!(
-        raise_one(&c.queue(), event(B, "2026-11-18T02:00:00.000Z")).unwrap(),
-        Raised::New
-    );
-    let ids: Vec<_> = c
-        .queue()
-        .unhandled()
-        .unwrap()
-        .into_iter()
-        .map(|e| e.id)
-        .collect();
-    assert_eq!(
-        ids,
-        [A, B],
-        "a queue opened after the appends sees both events"
-    );
-}
-
-#[test]
 fn an_empty_batch_writes_nothing() {
     let w = World::new();
     let c = w.clone("a", "machine-aa");
     let q = c.queue();
     assert!(q.raise(Vec::new()).unwrap().is_empty());
     assert!(q.unhandled().unwrap().is_empty());
-    assert!(!c.layout.store().exists(), "an empty batch opens no store");
+    assert!(c.events().is_empty(), "an empty batch writes nothing");
 }
 
 #[test]
@@ -684,7 +537,7 @@ fn one_bad_event_in_a_batch_refuses_bad_event_and_writes_nothing() {
     assert_eq!(refused.code, "bad-event");
     assert!(q.unhandled().unwrap().is_empty());
     assert!(
-        !c.layout.store().exists(),
+        c.events().is_empty(),
         "a refused batch writes none of its events"
     );
 }
@@ -724,14 +577,11 @@ fn a_green_check_recorded_on_one_machine_is_found_on_a_synced_peer_for_the_same_
     let w = World::new();
     let a = w.clone("a", "machine-aa");
     let b = w.clone("b", "machine-bb");
-    a.queue()
-        .record_check_green(&green("tip1", "linux"))
-        .unwrap();
-    a.sync();
-    b.sync();
+    a.checks().record(&green("tip1", "linux")).unwrap();
+    a.exchange(&b);
     let found = b
-        .queue()
-        .check_green("tip1", "[[\"cargo\",\"test\"]]", "linux")
+        .checks()
+        .find("tip1", "[[\"cargo\",\"test\"]]", "linux")
         .unwrap()
         .expect("the peer reads the recorded green run");
     assert_eq!(found.machine, "machine-aa");
@@ -745,9 +595,27 @@ fn a_green_check_recorded_on_one_machine_is_found_on_a_synced_peer_for_the_same_
         ("tip1", "[[\"cargo\",\"test\"]]", "macos"),
     ] {
         assert_eq!(
-            b.queue().check_green(tip, checks, env).unwrap(),
+            b.checks().find(tip, checks, env).unwrap(),
             None,
             "a changed tip, check list or environment is not a match"
         );
     }
+}
+
+#[test]
+fn an_event_raised_by_a_release_from_before_the_move_is_closed_by_one_that_moved_and_stays_closed()
+{
+    let c = World::new().clone("a", "machine-aa");
+    let old = Queue::new(Box::new(c.shared()), "machine-aa");
+    raise_one(&old, event(A, "2026-11-18T01:00:00.000Z")).unwrap();
+
+    let new = c.queue();
+    assert_eq!(new.unhandled_count().unwrap(), 1);
+    assert_eq!(
+        raise_one(&new, event(A, "2026-11-18T02:00:00.000Z")).unwrap(),
+        Raised::Duplicate
+    );
+    assert_eq!(new.mark_handled(&[A.into()], "supervisor").unwrap(), 1);
+    assert_eq!(new.unhandled_count().unwrap(), 0);
+    assert_eq!(new.mark_handled(&[A.into()], "supervisor").unwrap(), 0);
 }

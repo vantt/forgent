@@ -19,7 +19,7 @@ Last reviewed: 2026-12-21
 Related:
 - plans/discussions/ds-hdz2aqwonh-one-decision-component/DISCUSSION.md
 - plans/261220-2314-one-decision-component-choose/plan.md
-- docs/platform/event-store/spec.md
+- docs/platform/store/spec.md
 - docs/platform/secrets/spec.md
 - docs/platform/config/spec.md
 ```
@@ -82,7 +82,7 @@ right 92 to 99% of the time).
   `ModelError` (`Off`, `Timeout`, `Unreachable`, `Http(status)`, `Malformed`). One call asks every question at once.
 - `DecisionLog`: `answered(record) -> decision id` and `settled(decision id, question id, pick, by)`.
 
-The use case is `choose(request, kinds, model: Option<&dyn ChoiceModel>, log)`. The Event Store adapter of the log is its own crate, `fgos-choice-event-log` (`packages/choice/event-log`), as the
+The use case is `choose(request, kinds, model: Option<&dyn ChoiceModel>, log)`. The Store adapter of the log is its own crate, `fgos-choice-event-log` (`packages/choice/event-log`), as the
 Clef adapter is `fgos-choice-clef`: the core crate depends on no infrastructure. A model is selected by config through the existing
 `bind()` door as the tool executor of capability `choice-model` (section 8); this component never selects one.
 
@@ -102,8 +102,8 @@ crate; a test of the host pins these ids to the value model's. A kind without a 
 ## 6. The decision record
 
 Event types `choice.answered` and `choice.settled`, domain `choice`, scope `project`, `sealOnWrite: false`,
-registered by the consumer `choice` of `packages/event-store/contracts/consumers.v1.json` with contract
-`packages/choice/contracts/event-streams.v1.json`, on the `project` stream. `project` scope because the trust
+declared by the consumer `choice` in
+`packages/choice/contracts/event-streams.v1.json`, which the program hands to the store, on the `project` stream. `project` scope because the trust
 measurement reads every machine's records. The decision id is `<origin>:<seq>` of the answered event, minted by the
 store.
 

@@ -1,29 +1,26 @@
 //! Work observation source (Lane A - Phase F6/F7).
 //!
 //! Implements `ObservationSource` with `source_id: "work"`.
-//! Reads the Event Store project stream for timing events
+//! Reads the Store project stream for timing events
 //! (`added`, `moved`, `asked`, `answered`). Gate consent is the human gate door's, read from its own stream.
 //!
 //! The folded Work view (`.fgos/cache/state.json`) has had no writer since the Node Work store was deleted, so the
 //! outcome, settlement, learning and entropy channels it fed answer empty, and nothing reads a cache an older release
 //! left on disk.
 
+use crate::event_reader::ReadHistory;
 use fgos_observe::contract::{OutcomeEntryRecord, WorkEntropySignalsRecord, WorkOutcomesRecord};
 use fgos_observe::{Observation, ObservationSource, SourceError, Subject, SubjectKind, Window};
 use serde_json::{Map, Value};
 use std::path::Path;
 
-pub struct WorkSource;
-
-impl WorkSource {
-    pub fn new() -> Self {
-        Self
-    }
+pub struct WorkSource {
+    history: ReadHistory,
 }
 
-impl Default for WorkSource {
-    fn default() -> Self {
-        Self::new()
+impl WorkSource {
+    pub fn new(history: ReadHistory) -> Self {
+        Self { history }
     }
 }
 
@@ -34,7 +31,7 @@ impl ObservationSource for WorkSource {
 
     fn observations(&self, root: &Path, w: &Window) -> Result<Vec<Observation>, SourceError> {
         let mut observations = Vec::new();
-        for (_default_src, val) in crate::event_reader::events(root)? {
+        for val in crate::event_reader::events(self.history, root)? {
             let event_type = val.get("type").and_then(|t| t.as_str()).unwrap_or("");
             let ts = val.get("ts").and_then(|t| t.as_str()).unwrap_or("");
             if ts.is_empty() {
@@ -185,31 +182,40 @@ impl fgos_observe::contract::WorkObservationSource for WorkSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::History;
+    use fgos_store_core::{
+        ledger::LedgerId,
+        memory::MemoryClone,
+        order::Positions,
+        ports::ledger::{EventInput, Ledger},
+    };
+    use serde_json::json;
     use std::fs;
+
+    const DECLARATIONS: &str = include_str!("../../contracts/event-streams.v1.json");
+
+    fn legacy(_: &Path) -> Result<History, String> {
+        let events = [
+            json!({"type":"work.add","seq":1,"ts":"2026-09-01T10:00:00Z","payload":{"id":"tsk-1","kind":"feature","size":"standard"}}),
+            json!({"type":"work.move","seq":2,"ts":"2026-09-01T10:05:00Z","payload":{"id":"tsk-1","from":"todo","to":"awaiting-human","ask":"what is this?"}}),
+            json!({"type":"work.move","seq":3,"ts":"2026-09-01T10:10:00Z","payload":{"id":"tsk-1","from":"awaiting-human","to":"doing","answer":"it is X"}}),
+            // A self-declared approval of an older release decided nothing; it is no longer observed.
+            json!({"type":"work.gate-approve","seq":4,"ts":"2026-09-01T10:15:00Z","payload":{"id":"tsk-1","gate":"plan","actor":"human"}}),
+        ];
+        Ok(History {
+            legacy: events.to_vec(),
+            ..History::default()
+        })
+    }
 
     #[test]
     fn test_work_source_parses_events() {
-        let dir = fgos_process::test_support::temp_dir()
-            .join(format!("fgos_test_work_src_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let fgos_dir = dir.join(".fgos");
-        fs::create_dir_all(&fgos_dir).unwrap();
-
-        let event1 = r#"{"type":"work.add","seq":1,"ts":"2026-09-01T10:00:00Z","payload":{"id":"tsk-1","kind":"feature","size":"standard"}}"#;
-        let event2 = r#"{"type":"work.move","seq":2,"ts":"2026-09-01T10:05:00Z","payload":{"id":"tsk-1","from":"todo","to":"awaiting-human","ask":"what is this?"}}"#;
-        let event3 = r#"{"type":"work.move","seq":3,"ts":"2026-09-01T10:10:00Z","payload":{"id":"tsk-1","from":"awaiting-human","to":"doing","answer":"it is X"}}"#;
-        // A self-declared approval of an older release decided nothing; it is no longer observed.
-        let event4 = r#"{"type":"work.gate-approve","seq":4,"ts":"2026-09-01T10:15:00Z","payload":{"id":"tsk-1","gate":"plan","actor":"human"}}"#;
-
-        let content = format!("{}\n{}\n{}\n{}\n", event1, event2, event3, event4);
-        crate::event_reader::import_fixture(&dir, &content);
-
-        let source = WorkSource::new();
+        let source = WorkSource::new(legacy);
         let w = Window {
             since: None,
             until: None,
         };
-        let obs = source.observations(&dir, &w).unwrap();
+        let obs = source.observations(Path::new("unused"), &w).unwrap();
 
         assert_eq!(obs.len(), 5); // added, moved, asked, moved, answered
         assert_eq!(obs[0].kind, "work.added");
@@ -217,8 +223,51 @@ mod tests {
         assert_eq!(obs[2].kind, "work.asked");
         assert_eq!(obs[3].kind, "work.moved");
         assert_eq!(obs[4].kind, "work.answered");
+    }
 
-        let _ = fs::remove_dir_all(&dir);
+    /// Two events another copy wrote, of which `from` arrived.
+    fn peers_events(from: usize) -> Result<History, String> {
+        let peer = MemoryClone::new(&[DECLARATIONS], 1).map_err(|e| e.to_string())?;
+        let here = MemoryClone::new(&[DECLARATIONS], 2).map_err(|e| e.to_string())?;
+        let id = LedgerId::parse("project").map_err(|e| e.to_string())?;
+        let mut ledger = peer.ledger(id.as_str()).map_err(|e| e.to_string())?;
+        for work in ["native-one", "native-two"] {
+            ledger
+                .append(&[EventInput {
+                    event_type: "work.add".into(),
+                    schema_version: 1,
+                    payload: json!({"id":work,"kind":"task"}),
+                    ts: "2026-10-20T00:00:00.000Z".into(),
+                }])
+                .map_err(|e| e.to_string())?;
+        }
+        let events = ledger
+            .read(&Positions::new())
+            .map_err(|e| e.to_string())?
+            .events;
+        here.receive(&events[from..]).map_err(|e| e.to_string())?;
+        let current = here
+            .ledger(id.as_str())
+            .and_then(|ledger| ledger.read(&Positions::new()))
+            .map_err(|e| e.to_string())?;
+        Ok(History {
+            current,
+            ..History::default()
+        })
+    }
+
+    #[test]
+    fn a_history_with_a_missing_event_is_refused_and_a_whole_one_is_observed() {
+        let window = Window {
+            since: None,
+            until: None,
+        };
+        let whole = WorkSource::new(|_| peers_events(0));
+        let got = whole.observations(Path::new("unused"), &window).unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].subject.id, "native-one");
+        let gapped = WorkSource::new(|_| peers_events(1));
+        assert!(gapped.observations(Path::new("unused"), &window).is_err());
     }
 
     #[test]
@@ -233,7 +282,7 @@ mod tests {
             r#"{ "viewSchemaVersion": 7, "work": { "tsk-1": { "id": "tsk-1", "status": "done" } }, "outcomes": { "tsk-1": { "actual": null } } }"#,
         )
         .unwrap();
-        let source = WorkSource::new();
+        let source = WorkSource::new(legacy);
 
         let all = source.read_outcomes_report(&dir, None).unwrap();
         assert!(all.outcomes.is_empty());

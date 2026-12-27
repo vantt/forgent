@@ -1,0 +1,3 @@
+- Added: with `message-bus` running, the events of shared ledgers reach the other clones of a project over the link as they are written, and anything lost on the way is asked for again when the link comes up and each minute. Git publication works as before.
+- Changed: mail from another machine is taken by what this clone has not yet read, not by a position kept per writer, so one missing event no longer holds back the mail after it. Mail held back, and why, is listed in `remote-held.json` beside the mailbox record.
+- Fixed: a store no longer ignores an event sent to it below a floor it holds.

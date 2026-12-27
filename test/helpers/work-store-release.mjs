@@ -11,7 +11,7 @@ import { pinLegacyHistory } from './legacy-fence-fixture.mjs';
 // the one in-process native door loads exactly that addon file (a second image of it is refused by design).
 ensureGitAddon();
 
-/** A fixture repository the Event Store can open: a machine id and the activation fence a cutover leaves. */
+/** A fixture repository the Store can open: a machine id and the activation fence a cutover leaves. */
 export function initializeWorkRepository(repo) {
   fs.mkdirSync(repo, { recursive: true });
   const git = (...args) => sandboxGit(repo)(['-C', repo, ...args], { stdio: 'pipe' });

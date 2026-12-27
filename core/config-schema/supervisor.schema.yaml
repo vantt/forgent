@@ -44,3 +44,53 @@ properties:
     type: integer
     minimum: 300
     x-fgos-scope: both
+  limits:
+    description: "How much of each resource the allocator lets be in use."
+    type: object
+    properties:
+      personRunning:
+        description: "Most entries worked on together with the person at once, counted over every project on the allocator's machine. In entries."
+        type: integer
+        minimum: 0
+        x-fgos-scope: both
+      personWaiting:
+        description: "Most results that may wait for the person: a phase whose result goes to a person is held while the queue is full, except the first item of the value order. In results."
+        type: integer
+        minimum: 0
+        x-fgos-scope: both
+      machineWaiting:
+        description: "Most items that may queue in front of a phase that needs only a machine. In items."
+        type: integer
+        minimum: 0
+        x-fgos-scope: both
+  ledgerKeepHours:
+    description: "How long an ended entry stays in the allocation ledger's view; it stays longer while an open wait names its item. The maximum keeps the view inside the ledger's 7 days of history. In hours."
+    type: integer
+    minimum: 1
+    maximum: 144
+    x-fgos-scope: both
+  allocator:
+    description: "Which policies the allocator decides with, and what it keeps of its decisions."
+    type: object
+    properties:
+      itemPolicy:
+        description: "The policy that orders the items that may start."
+        type: string
+        x-fgos-scope: both
+      machinePolicy:
+        description: "The policy that picks a machine for an item no pin or hint places."
+        type: string
+        x-fgos-scope: both
+      shadowItemPolicy:
+        description: "An item policy run beside the real one with no effect, its answer recorded apart; empty runs none."
+        type: string
+        x-fgos-scope: both
+      shadowMachinePolicy:
+        description: "A machine policy run beside the real one with no effect, its answer recorded apart; empty runs none."
+        type: string
+        x-fgos-scope: both
+      snapshotKeepMb:
+        description: "Most disk the recorded decision snapshots take on the allocating machine, oldest removed first. In MiB."
+        type: integer
+        minimum: 0
+        x-fgos-scope: both

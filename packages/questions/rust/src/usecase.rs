@@ -148,8 +148,8 @@ fn platform(log: &dyn QuestionLog) -> Result<(), Refusal> {
         Ok(())
     } else {
         Err(Refusal::new(
-            "event-store-unsupported-platform",
-            "the Event Store does not run on this platform, so questions are unavailable",
+            "store-unsupported-platform",
+            "the Store does not run on this platform, so questions are unavailable",
         ))
     }
 }
@@ -245,12 +245,12 @@ fn check_answer<'a>(
 }
 
 fn io_refusal(detail: impl Into<String>) -> Refusal {
-    Refusal::new("event-store-io", detail)
+    Refusal::new("store-io", detail)
 }
 
 impl Questions<'_> {
     fn read(&self) -> Result<Fold, Refusal> {
-        Ok(fold(&self.log.read()?))
+        self.log.folded()
     }
 
     /// Rewrites the view with a durable replace.
@@ -656,7 +656,11 @@ impl Questions<'_> {
     /// The questions of `which`, with how many wait for the owner.
     pub fn list(&self, which: Which) -> Result<Done<Listing>, Refusal> {
         platform(self.log)?;
-        let fold = self.read()?;
+        let fold = match which {
+            Which::Open => self.log.folded_in(&[State::Open])?,
+            Which::Answered => self.log.folded_in(&[State::Open, State::Answered])?,
+            Which::All => self.read()?,
+        };
         let needs_you = fold
             .questions()
             .filter(|q| q.state == State::Open && q.asked.to.is_none())

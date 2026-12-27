@@ -11,6 +11,9 @@ mod beacon;
 #[path = "borrow_io.rs"]
 mod borrow_io;
 
+#[path = "fair_queue.rs"]
+mod fair_queue;
+
 #[path = "handle_file.rs"]
 mod handle_file;
 

@@ -96,7 +96,7 @@ Platform laws L1-L10 are locked in `docs/platform/platform-foundations.md#luật
 
 - **L1 — Hai vật lý của tri thức: Log vs State** (`docs/platform/platform-foundations.md#l1-hai-vật-lý-của-tri-thức-log-vs-state`)
 - **L2 — Kiến trúc memory hai tầng** (`docs/platform/platform-foundations.md#l2-kiến-trúc-memory-hai-tầng`)
-- **L3 — Luật store: truth ở JSONL, db là view** (`docs/platform/platform-foundations.md#l3-luật-store-truth-ở-jsonl-db-là-view`)
+- **L3 — Luật store: sự kiện trong Store là sự thật, trạng thái là bản dựng lại được** (`docs/platform/platform-foundations.md#l3-luật-store-truth-ở-jsonl-db-là-view`)
 - **L4 — Routing model theo audience của từng interface** (`docs/platform/platform-foundations.md#l4-routing-model-theo-audience-của-từng-interface`)
 - **L5 — Definition of done: sáu câu hỏi** (`docs/platform/platform-foundations.md#l5-definition-of-done-sáu-câu-hỏi`)
 - **L6 — Maturity ladder F0–F5** (`docs/platform/platform-foundations.md#l6-maturity-ladder-f0f5`)
@@ -255,7 +255,7 @@ The standing rule is RUL45 (worker-discovered work reports: once per run, fail-s
 Land on main only what another session must rely on later: code, a settled decision, or a backlog row's prose; never a wake or progress report, a "waiting" or "parked" note, a discussion round, a review note or an owner answer the question store already holds.
 A status, a claim or a link is not landed at all: it is a fact written through the work-item door (`fgos backlog set|link|claim`), which makes no commit, and the file it renders (`plan.md`'s frontmatter, a phase table, `plans/backlog.md`) is rendered and landed by `fgos backlog checkpoint`, once, at a checkpoint.
 Every commit on main passes the land door's merge slot and gate, so each one makes every other head's land wait or rerun; on 2026-11-25 main took about 21 commits an hour, 88% of them not code, and lands starved.
-Put the rest where it already lives: the event store (`fgos supervisor raise`, `fgos questions`), or a local file that stays untracked (wake reports are in `.gitignore`).
+Put the rest where it already lives: the store (`fgos supervisor raise`, `fgos questions`), or a local file that stays untracked (wake reports are in `.gitignore`).
 When a record must reach main, land it once at a checkpoint (a phase `done`, a discussion settled or paused), not once per step.
 Never leave an edit uncommitted in the main checkout while you wait: land it or restore it, because a dirty tracked file there refuses every land that writes the same path.
 
@@ -488,7 +488,7 @@ Standing process law for every plan. A planner's plan becomes `ready` only on th
 
 - There are two different ways to split a plan. (1) Split into the smallest pieces that can run in parallel. This is always right and does not change (`plan-contract.md` §4: phases, waves, an integration phase).
 - (2) Split into step-by-step releases that keep the running system stable and compatible. This is a habit from human-speed work and often does not fit when an agent is far faster than a person. Example: work A takes a person 7 days and an agent about 2 hours. A person plans the 7 days as 7 releases, and each release carries a pile of work only to stay stable and compatible with the old system part by part (shims, twins, staged migrations, temporary guards). All of it is thrown away when the 7 days end. An agent that finishes in hours should not plan that way. It can do the whole change in one big step: there may be temporary disruption inside the step, but when the step ends the work is done.
-- The condition: before starting, the agent works out a real path to reverse. It never "just does it". The reverse path covers the state the step touches, inside the worktree and outside it (event store, config, release activation, remote), or the step does not touch outside state before it lands; and the closing check is strict, because it carries the weight.
+- The condition: before starting, the agent works out a real path to reverse. It never "just does it". The reverse path covers the state the step touches, inside the worktree and outside it (store, config, release activation, remote), or the step does not touch outside state before it lands; and the closing check is strict, because it carries the weight.
 - Where it comes from: the owner drew it from the angle "cost of waiting vs cost of being wrong" that the agents raised in ds-jxoz3h2qgk, and from the evidence that 193 hours went to waiting, much of it on side work of this kind.
 - It is a lens, not a rule that forces. It is one consideration when choosing; the owner said so explicitly (ds-jxoz3h2qgk §5 round 11, 14:28: "a mindset used while deciding, not a large technical expectation"). Where the cost of being wrong is high and no reliable reverse path exists, staged releases stay a valid choice. The plan says which split it chose and why.
 

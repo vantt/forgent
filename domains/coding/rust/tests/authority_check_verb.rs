@@ -365,7 +365,7 @@ fn a_linked_worktree_without_a_fgos_directory_reads_the_configured_model_from_th
     );
 }
 
-/// The event store of a repository: a directory beside its objects, named by the store layout.
+/// The store of a repository: a directory beside its objects, named by the store layout.
 #[test]
 fn a_whole_tree_run_fails_naming_a_status_the_code_contradicts_and_a_consumer_with_no_edge() {
     let project = project();

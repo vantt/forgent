@@ -27,7 +27,7 @@ facets:
       distillery: "distillery"
       documentation: "documentation"
       domainization: "domainization"
-      event-store: "event-store"
+      store: "store"
       git: "git"
       herdr-web-dashboard: "herdr-web-dashboard"
       holder-lock: "holder-lock"

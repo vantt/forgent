@@ -1,30 +1,152 @@
-//! The supervisor's event queue: Event Store truth on the `project` stream. The watcher raises an
-//! event once, the supervisor drains it. Raised minus handled, folded across every machine's
-//! mirror, is the queue; the fold continues from a checkpoint file that the store overrides when
-//! it does not match, and nothing else touches the stream.
-use fgos_event_store::{
-    append::{append, AppendRequest, EventInput},
-    checkpoint::Checkpoint,
-    clone::EventStoreClone,
-    cursor::Cursor,
-    errors::ErrorCode,
-    identity::StoreIdentity,
-    layout::{Layout, StreamId},
-    read::{read, read_checkpointed, ReadRequest},
-    registry::Registry,
-};
-use fgos_git::{GitDriver, RepoHandle, ResolveRepo};
+//! The supervisor's event queue: Store truth on the ledger the host hands it (`project:supervision`, read as one
+//! with `project`). The watcher raises an event once, the supervisor drains it. Raised minus handled, as the store
+//! keeps it folded ([`crate::kept`]), is the queue.
 use fgos_identity::text::iso_utc_now;
+use fgos_store_core::{
+    envelope::Envelope,
+    error::Error,
+    order::Positions,
+    ports::ledger::{Decision, EventInput, Ledger, Written},
+    state::{FieldValue, Query, Row, Rows},
+};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+};
 
-const RAISED: &str = "supervision.event-raised";
-const HANDLED: &str = "supervision.event-handled";
-const CHECK_GREEN: &str = "supervision.release-check-green";
-const STREAM: &str = "project";
-const STALE: &str = "stale-view";
-const MAX_ATTEMPTS: usize = 8;
+pub(crate) const RAISED: &str = "supervision.event-raised";
+pub(crate) const HANDLED: &str = "supervision.event-handled";
+pub const QUEUE_FOLD: &str = "queue";
+
+pub(crate) fn row(key: String, value: Value) -> Row {
+    Row {
+        key,
+        value,
+        fields: Default::default(),
+    }
+}
+
+pub(crate) fn open_row(key: String, value: Value, open: bool) -> Row {
+    Row {
+        fields: [("open".to_owned(), FieldValue::Boolean(open))].into(),
+        ..row(key, value)
+    }
+}
+
+pub(crate) fn is_open(row: &Row) -> bool {
+    row.fields.get("open") == Some(&FieldValue::Boolean(true))
+}
+
+pub(crate) fn raised_key(id: &str) -> String {
+    format!("r:{id}")
+}
+
+pub(crate) fn handled_key(id: &str) -> String {
+    format!("h:{id}")
+}
+
+/// The raised entry a queue row holds: the key two raises of one entry are decided by, the machine it is for, and
+/// the event.
+pub(crate) fn raised_of(value: &Value) -> Option<(String, Option<String>, RaisedEvent)> {
+    let payload = value.get("payload")?;
+    let owner = payload
+        .get("ownerMachine")
+        .and_then(Value::as_str)
+        .filter(|m| !m.is_empty())
+        .map(str::to_owned);
+    Some((
+        value.get("key")?.as_str()?.to_owned(),
+        owner,
+        RaisedEvent::from_payload(payload)?,
+    ))
+}
+
+pub(crate) fn queue(rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error> {
+    let Some(id) = event.payload.get("id").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    match event.event_type.as_str() {
+        RAISED if RaisedEvent::from_payload(&event.payload).is_some() => {
+            let key = format!("{}|{}|{:020}", event.ts, event.origin, event.seq);
+            let smaller = rows
+                .get(&raised_key(id))?
+                .is_some_and(|held| held.value["key"].as_str() <= Some(key.as_str()));
+            if !smaller {
+                let open = rows.get(&handled_key(id))?.is_none();
+                rows.put(open_row(
+                    raised_key(id),
+                    json!({"key": key, "payload": event.payload}),
+                    open,
+                ));
+            }
+        }
+        HANDLED => {
+            rows.put(row(handled_key(id), Value::Bool(true)));
+            if let Some(held) = rows.get(&raised_key(id))? {
+                rows.put(open_row(held.key, held.value, false));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The rows of one fold that answer `query`, how far they read, and whether events are missing. Where the store
+/// keeps no rows of the fold (a newer rule wrote them), the same rule folds the events here.
+pub(crate) struct Found {
+    pub rows: Vec<Row>,
+    pub read_to: Positions,
+    pub incomplete: bool,
+}
+
+pub(crate) type Apply = fn(&mut dyn Rows, &Envelope) -> Result<(), Error>;
+
+pub(crate) fn find(
+    ledger: &mut dyn Ledger,
+    fold: &str,
+    apply: Apply,
+    query: &Query,
+) -> Result<Found, Error> {
+    let state = ledger.select(fold, query)?;
+    if !state.behind {
+        return Ok(Found {
+            rows: state.rows,
+            read_to: state.covers,
+            incomplete: state.incomplete,
+        });
+    }
+    // Below a floor there are no events to fold again, only the kept rows: the events above are folded onto them,
+    // which changes nothing for what they hold already, every fold here being a merging one.
+    let mut rows = Memory::default();
+    for row in ledger.state(fold)?.rows {
+        rows.put(row);
+    }
+    let reading = ledger.read(&Positions::new())?;
+    for event in &reading.events {
+        apply(&mut rows, event)?;
+    }
+    Ok(Found {
+        rows: query.answer(rows.0.into_values()),
+        read_to: reading.positions,
+        incomplete: !reading.deferred.is_empty() || !reading.missing.is_empty(),
+    })
+}
+#[derive(Default)]
+pub(crate) struct Memory(pub(crate) BTreeMap<String, Row>);
+
+impl Rows for Memory {
+    fn get(&mut self, key: &str) -> Result<Option<Row>, Error> {
+        Ok(self.0.get(key).cloned())
+    }
+    fn put(&mut self, row: Row) {
+        self.0.insert(row.key.clone(), row);
+    }
+    fn remove(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+}
 
 /// The closed list of coordination event kinds a caller may raise.
 pub const COORDINATION_KINDS: [&str; 3] = [
@@ -52,7 +174,7 @@ pub struct QueueError {
     pub detail: String,
 }
 
-fn unavailable(error: impl std::fmt::Debug) -> QueueError {
+pub(crate) fn unavailable(error: impl std::fmt::Debug) -> QueueError {
     QueueError {
         code: "store-unavailable",
         detail: format!("{error:?}"),
@@ -178,7 +300,7 @@ impl RaisedEvent {
         })
     }
 
-    fn from_payload(payload: &Value) -> Option<Self> {
+    pub(crate) fn from_payload(payload: &Value) -> Option<Self> {
         let text = |key: &str| payload.get(key).and_then(Value::as_str).map(str::to_owned);
         Some(Self {
             id: text("id")?,
@@ -198,88 +320,35 @@ pub fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
-/// A green `release check` some machine recorded for one commit: the committed tip, the exact `release.checks`
-/// argv lists (as one JSON text), the environment fingerprint they ran under, the machine that ran them and when.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CheckGreen {
-    pub tip: String,
-    pub checks: String,
-    pub env: String,
-    pub machine: String,
-    pub at: String,
+/// One raised entry: the machine it is for, when the raise named one, and the event.
+struct Entry {
+    owner: Option<String>,
+    event: RaisedEvent,
 }
 
-impl CheckGreen {
-    fn payload(&self) -> Value {
-        json!({"tip": self.tip, "checks": self.checks, "env": self.env, "machine": self.machine})
+fn input(event_type: &str, payload: Value) -> EventInput {
+    EventInput {
+        event_type: event_type.to_owned(),
+        schema_version: 1,
+        payload,
+        ts: iso_utc_now(),
     }
-
-    /// `None` when a field is missing, not text or empty: such a record is ignored, never half-trusted.
-    fn from_payload(payload: &Value, at: &str) -> Option<Self> {
-        let text = |key: &str| {
-            payload
-                .get(key)
-                .and_then(Value::as_str)
-                .filter(|v| !v.is_empty())
-                .map(str::to_owned)
-        };
-        Some(CheckGreen {
-            tip: text("tip")?,
-            checks: text("checks")?,
-            env: text("env")?,
-            machine: text("machine")?,
-            at: at.to_owned(),
-        })
-    }
-
-    fn answers(&self, tip: &str, checks: &str, env: &str) -> bool {
-        self.tip == tip && self.checks == checks && self.env == env
-    }
-}
-
-/// The folded stream: raised events (the first one wins its body) and the handled ids.
-struct Folded {
-    raised: BTreeMap<String, RaisedEvent>,
-    /// The `ownerMachine` each raised event carried; an event raised before the field existed has none.
-    owner: BTreeMap<String, String>,
-    handled: BTreeSet<String>,
-    /// Green check records, oldest first.
-    check_greens: Vec<CheckGreen>,
-    /// Positions already covered, this store's own included, for the append's stale check.
-    cover: BTreeMap<String, u64>,
 }
 
 pub struct Queue {
-    driver: GitDriver,
-    repo: RepoHandle,
-    layout: Layout,
-    registry: Registry,
+    ledger: RefCell<Box<dyn Ledger>>,
     machine: String,
-    writer: String,
     owners: Option<Box<dyn Owners>>,
 }
 
 impl Queue {
-    /// The queue of the clone whose Event Store `layout` names, written as `writer` from `machine`.
-    pub fn open(layout: &Layout, machine: &str, writer: &str) -> Result<Queue, QueueError> {
-        let (state, _) = fgos_holder_lock::state_root();
-        let driver = GitDriver::new(&state).map_err(unavailable)?;
-        let repo = match driver
-            .resolve_repo(&layout.common_dir, &layout.common_dir)
-            .map_err(unavailable)?
-        {
-            ResolveRepo::Repository(repo) => repo,
-            ResolveRepo::NotARepository => return Err(unavailable("not a repository")),
-        };
-        Ok(Queue {
-            driver,
-            repo,
-            layout: layout.clone(),
-            registry: Registry::shipped().map_err(unavailable)?,
+    /// The queue kept in `ledger` of one clone, seen from `machine`.
+    pub fn new(ledger: Box<dyn Ledger>, machine: &str) -> Queue {
+        Queue {
+            ledger: RefCell::new(ledger),
             machine: machine.to_owned(),
-            writer: writer.to_owned(),
             owners: None,
-        })
+        }
     }
 
     /// The same queue deciding whose an event is by the claims `owners` shows.
@@ -298,23 +367,17 @@ impl Queue {
     /// Whether `event` is this machine's to handle: the machine holding the claim its ref names, else the machine
     /// that raised it (`ownerMachine`). An event raised before the field existed names none and is owned by every
     /// machine that reads it, as it was.
-    fn owned_here(
-        &self,
-        folded: &Folded,
-        hosts: &BTreeMap<String, String>,
-        event: &RaisedEvent,
-    ) -> bool {
-        claim_host(hosts, &event.subject)
-            .filter(|_| !is_release_kind(&event.kind))
-            .or_else(|| folded.owner.get(&event.id))
+    fn owned_here(&self, hosts: &BTreeMap<String, String>, entry: &Entry) -> bool {
+        claim_host(hosts, &entry.event.subject)
+            .filter(|_| !is_release_kind(&entry.event.kind))
+            .or(entry.owner.as_ref())
             .is_none_or(|machine| *machine == self.machine)
     }
 
-    /// Append every event of `events` whose id is not already raised on any machine, folding the
-    /// stream once for the whole batch, and answer one verdict per event in input order. Every
-    /// event is validated first: one bad event refuses `bad-event` and nothing is written. An id
-    /// already raised answers `Duplicate`; an id twice in one batch is appended once and answers
-    /// `New` then `Duplicate`. An empty batch, or one with nothing new, writes nothing.
+    /// Append every event of `events` whose id is not already raised on any machine, in one group, and answer one
+    /// verdict per event in input order. Every event is validated first: one bad event refuses `bad-event` and
+    /// nothing is written. An id already raised answers `Duplicate`; an id twice in one batch is appended once and
+    /// answers `New` then `Duplicate`. An empty batch, or one with nothing new, writes nothing.
     pub fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError> {
         for event in &events {
             event.validate()?;
@@ -322,14 +385,21 @@ impl Queue {
         if events.is_empty() {
             return Ok(Vec::new());
         }
-        self.retrying(|| {
-            let (folded, origin) = self.fold()?;
+        let hosts = self.claim_hosts();
+        let read_to = self.read_to()?;
+        let mut held = BTreeSet::new();
+        for event in &events {
+            if self.row(&raised_key(&event.id))?.is_some() {
+                held.insert(event.id.clone());
+            }
+        }
+        let mut answers = Vec::new();
+        let decide = |held: &BTreeSet<String>, answers: &mut Vec<Raised>| {
             let mut seen = BTreeSet::new();
-            let mut answers = Vec::with_capacity(events.len());
             let mut fresh = Vec::new();
-            let hosts = self.claim_hosts();
+            answers.clear();
             for event in &events {
-                if folded.raised.contains_key(&event.id) || !seen.insert(event.id.clone()) {
+                if held.contains(&event.id) || !seen.insert(event.id.clone()) {
                     answers.push(Raised::Duplicate);
                 } else {
                     answers.push(Raised::New);
@@ -339,63 +409,111 @@ impl Queue {
                         .unwrap_or(&self.machine);
                     let mut payload = event.payload();
                     payload["ownerMachine"] = owner.as_str().into();
-                    fresh.push((RAISED, payload));
+                    fresh.push(input(RAISED, payload));
                 }
             }
-            if !fresh.is_empty() {
-                self.append(&fresh, folded.cover, &origin)?;
-            }
-            Ok(answers)
-        })
+            fresh
+        };
+        if decide(&held, &mut answers).is_empty() {
+            return Ok(answers);
+        }
+        self.write(&read_to, |newer| {
+            held.extend(ids_of(newer, RAISED));
+            decide(&held, &mut answers)
+        })?;
+        Ok(answers)
     }
 
-    /// Records that `green.checks` passed on `green.tip` under `green.env`, for every machine that syncs this store.
-    pub fn record_check_green(&self, green: &CheckGreen) -> Result<(), QueueError> {
-        self.retrying(|| {
-            let (folded, origin) = self.fold()?;
-            self.append(&[(CHECK_GREEN, green.payload())], folded.cover, &origin)?;
-            Ok(())
-        })
+    /// How far the kept queue read, which a conditional write starts from.
+    fn read_to(&self) -> Result<Positions, QueueError> {
+        let none = Query {
+            limit: Some(0),
+            ..Query::default()
+        };
+        let mut ledger = self.ledger.borrow_mut();
+        find(&mut **ledger, QUEUE_FOLD, queue, &none)
+            .map(|found| found.read_to)
+            .map_err(unavailable)
     }
 
-    /// The newest recorded green run of exactly this tip, check list and environment, from any machine whose
-    /// store reached this one; a store that cannot be read completely answers an error, never a guess.
-    pub fn check_green(
-        &self,
-        tip: &str,
-        checks: &str,
-        env: &str,
-    ) -> Result<Option<CheckGreen>, QueueError> {
-        let (folded, _) = self.fold()?;
-        Ok(folded
-            .check_greens
-            .into_iter()
-            .rev()
-            .find(|green| green.answers(tip, checks, env)))
+    /// The kept row under `key`, of either ledger.
+    fn row(&self, key: &str) -> Result<Option<Value>, QueueError> {
+        let mut ledger = self.ledger.borrow_mut();
+        let row = ledger.get(QUEUE_FOLD, key).map_err(unavailable)?;
+        Ok(row.map(|row| row.value))
     }
 
-    /// Run `attempt` again, refolding, while the append refuses a stale own-stream position.
-    fn retrying<T>(
-        &self,
-        mut attempt: impl FnMut() -> Result<T, QueueError>,
-    ) -> Result<T, QueueError> {
-        for _ in 0..MAX_ATTEMPTS {
-            match attempt() {
-                Err(e) if e.code == STALE => continue,
-                other => return other,
+    /// The raised entry of `id`; `None` when nothing raised it.
+    fn entry(&self, id: &str) -> Result<Option<Entry>, QueueError> {
+        Ok(self
+            .row(&raised_key(id))?
+            .as_ref()
+            .and_then(raised_of)
+            .map(|(_, owner, event)| Entry { owner, event }))
+    }
+
+    /// The entries raised and not handled, oldest first. Only open ones are read. Where both ledgers raised one
+    /// entry the smallest key wins, so every machine sees one owner.
+    fn open_entries(&self) -> Result<(Vec<Entry>, bool), QueueError> {
+        let open = Query {
+            wanted: vec![("open".to_owned(), FieldValue::Boolean(true))],
+            ..Query::default()
+        };
+        let found = {
+            let mut ledger = self.ledger.borrow_mut();
+            find(&mut **ledger, QUEUE_FOLD, queue, &open).map_err(unavailable)?
+        };
+        let mut entries: BTreeMap<String, (String, Entry)> = BTreeMap::new();
+        for (key, owner, event) in found.rows.iter().filter_map(|row| raised_of(&row.value)) {
+            if entries.get(&event.id).is_none_or(|held| key < held.0) {
+                entries.insert(event.id.clone(), (key, Entry { owner, event }));
             }
         }
-        Err(unavailable("own stream kept changing: retry"))
+        let mut open = Vec::new();
+        for (id, (_, entry)) in entries {
+            // The other ledger may have closed it.
+            if self.row(&handled_key(&id))?.is_none() {
+                open.push(entry);
+            }
+        }
+        open.sort_by(|a, b| (&a.event.ts, &a.event.id).cmp(&(&b.event.ts, &b.event.id)));
+        Ok((open, found.incomplete))
+    }
+
+    /// The conditional write: `decide` sees what arrived after the read and answers what to write; nothing to write
+    /// leaves the ledger as it is.
+    fn write(
+        &self,
+        read_to: &Positions,
+        mut decide: impl FnMut(&[Envelope]) -> Vec<EventInput>,
+    ) -> Result<(), QueueError> {
+        let written = self
+            .ledger
+            .borrow_mut()
+            .append_after(read_to, &mut |newer| {
+                let inputs = decide(newer);
+                Ok::<_, Error>(if inputs.is_empty() {
+                    Decision::Changed("another writer did it".into())
+                } else {
+                    Decision::Write(inputs)
+                })
+            })
+            .map_err(unavailable)?;
+        match written {
+            Written::Appended(_) | Written::Changed(_) => Ok(()),
+        }
     }
 
     /// Raised and not handled, and this machine's to handle (see `owned_here`), ordered by `ts` then `id`: each
     /// machine's supervisor sees and waits for only its own.
     pub fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
-        let (folded, _) = self.fold()?;
         let hosts = self.claim_hosts();
-        Ok(open_events(&folded)
+        Ok(self
+            .open_entries()?
+            .0
             .into_iter()
-            .filter(|event| self.owned_here(&folded, &hosts, event))
+            .filter(|entry| self.owned_here(&hosts, entry))
+            .map(|entry| entry.event)
             .collect())
     }
 
@@ -403,202 +521,62 @@ impl Queue {
         Ok(self.unhandled()?.len())
     }
 
+    /// What a reader of the queue should be told when another machine's events are not all here: the queue answers
+    /// from what it holds, and this says so.
+    pub fn warning(&self) -> Result<Option<String>, QueueError> {
+        Ok(self.open_entries()?.1.then(|| {
+            "incomplete history: events of another copy are missing; run `fgos events sync`".into()
+        }))
+    }
+
     /// Close `ids`. Already handled ids are skipped; an id never raised refuses `event-unknown`
     /// and nothing is written. Returns how many ids this call closed.
     pub fn mark_handled(&self, ids: &[String], by: &str) -> Result<usize, QueueError> {
-        self.retrying(|| {
-            let (folded, origin) = self.fold()?;
-            let mut closing = BTreeSet::new();
-            let hosts = self.claim_hosts();
-            for id in ids {
-                let Some(event) = folded.raised.get(id) else {
-                    return Err(QueueError {
-                        code: "event-unknown",
-                        detail: format!("no event raised with id {id}"),
-                    });
-                };
-                // Another machine's event is closed by that machine's supervisor, never from here.
-                if !self.owned_here(&folded, &hosts, event) {
-                    return Err(QueueError {
-                        code: "event-other-machine",
-                        detail: format!("event {id} belongs to another machine"),
-                    });
-                }
-                if !folded.handled.contains(id) {
-                    closing.insert(id.clone());
-                }
+        let read_to = self.read_to()?;
+        let hosts = self.claim_hosts();
+        let mut closing = BTreeSet::new();
+        for id in ids {
+            let Some(entry) = self.entry(id)? else {
+                return Err(QueueError {
+                    code: "event-unknown",
+                    detail: format!("no event raised with id {id}"),
+                });
+            };
+            // Another machine's event is closed by that machine's supervisor, never from here.
+            if !self.owned_here(&hosts, &entry) {
+                return Err(QueueError {
+                    code: "event-other-machine",
+                    detail: format!("event {id} belongs to another machine"),
+                });
             }
-            let mut cover = folded.cover;
-            let mut origin = origin;
-            for id in &closing {
-                let (next, own) =
-                    self.append(&[(HANDLED, json!({"id": id, "by": by}))], cover, &origin)?;
-                cover = next;
-                origin = own;
+            if self.row(&handled_key(id))?.is_none() {
+                closing.insert(id.clone());
             }
-            Ok(closing.len())
-        })
-    }
-
-    fn stream() -> Result<StreamId, QueueError> {
-        StreamId::parse(STREAM).map_err(unavailable)
-    }
-
-    /// Append `events` (`(event_type, payload)` in order) as one append; returns the cover and the
-    /// store id for the next append of the same call. A stale own-stream position is refused with
-    /// `stale-view` so the caller refolds.
-    fn append(
-        &self,
-        events: &[(&str, Value)],
-        cover: BTreeMap<String, u64>,
-        origin: &str,
-    ) -> Result<(BTreeMap<String, u64>, String), QueueError> {
-        if events.is_empty() {
-            return Ok((cover, origin.to_owned()));
         }
-        let ts = iso_utc_now();
-        let inputs: Vec<EventInput> = events
-            .iter()
-            .map(|(event_type, payload)| EventInput {
-                event_type: (*event_type).to_owned(),
-                schema_version: 1,
-                payload: payload.clone(),
-                ts: ts.clone(),
-            })
-            .collect();
-        let result = append(
-            &self.layout,
-            &self.registry,
-            AppendRequest {
-                stream: &Self::stream()?,
-                events: &inputs,
-                cursor: &cover,
-                writer: &self.writer,
-                machine: &self.machine,
-                held_ranks: &[],
-            },
-        )
-        .map_err(|e| {
-            if e.code == ErrorCode::StaleCursor {
-                QueueError {
-                    code: STALE,
-                    detail: e.detail,
-                }
-            } else {
-                unavailable(e)
+        if closing.is_empty() {
+            return Ok(0);
+        }
+        self.write(&read_to, |newer| {
+            for id in ids_of(newer, HANDLED) {
+                closing.remove(&id);
             }
+            closing
+                .iter()
+                .map(|id| input(HANDLED, json!({"id": id, "by": by})))
+                .collect()
         })?;
-        // The store minted its identity on the first append when it had none.
-        let own = if origin.is_empty() {
-            result.ack.origin.clone()
-        } else {
-            origin.to_owned()
-        };
-        let mut next = cover;
-        next.insert(format!("{own}:{STREAM}"), result.ack.last_seq);
-        Ok((next, own))
-    }
-
-    fn fold(&self) -> Result<(Folded, String), QueueError> {
-        let origin = match std::fs::symlink_metadata(self.layout.store()) {
-            Ok(_) => {
-                StoreIdentity::open(&self.layout, &self.machine)
-                    .map_err(unavailable)?
-                    .store_id
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(unavailable(e)),
-        };
-        let stream = Self::stream()?;
-        let request = ReadRequest {
-            machine: &self.machine,
-            layout: &self.layout,
-            origin: &origin,
-            streams: std::slice::from_ref(&stream),
-            cursor: &Cursor::default(),
-            folded: &[],
-            project: true,
-        };
-        let result = match EventStoreClone::checkpoint_file(&self.layout) {
-            Some(path) => read_checkpointed(
-                &self.driver,
-                &self.repo,
-                request,
-                None,
-                &Checkpoint { path, reuse: true },
-                None,
-            ),
-            None => read(&self.driver, &self.repo, request),
-        }
-        .map_err(unavailable)?;
-        if let Some(skipped) = result.skipped_mirrors.first() {
-            return Err(unavailable(format!(
-                "mirror {} skipped ({}): run `fgos events sync` and retry",
-                skipped.ref_name, skipped.code
-            )));
-        }
-        if !result.deferred.is_empty() || !result.missing.is_empty() {
-            return Err(unavailable(
-                "incomplete history: run `fgos events sync` and retry",
-            ));
-        }
-        let mut raised = BTreeMap::new();
-        let mut owner = BTreeMap::new();
-        let mut handled = BTreeSet::new();
-        let mut check_greens = Vec::new();
-        for envelope in result.sequence.iter().filter(|e| e.stream == STREAM) {
-            match envelope.event_type.as_str() {
-                RAISED => {
-                    if let Some(event) = RaisedEvent::from_payload(&envelope.payload) {
-                        if !raised.contains_key(&event.id) {
-                            if let Some(machine) = envelope
-                                .payload
-                                .get("ownerMachine")
-                                .and_then(Value::as_str)
-                                .filter(|m| !m.is_empty())
-                            {
-                                owner.insert(event.id.clone(), machine.to_owned());
-                            }
-                            raised.insert(event.id.clone(), event);
-                        }
-                    }
-                }
-                HANDLED => {
-                    if let Some(id) = envelope.payload.get("id").and_then(Value::as_str) {
-                        handled.insert(id.to_owned());
-                    }
-                }
-                CHECK_GREEN => {
-                    if let Some(green) = CheckGreen::from_payload(&envelope.payload, &envelope.ts) {
-                        check_greens.push(green);
-                    }
-                }
-                _ => {}
-            }
-        }
-        let cover: BTreeMap<String, u64> = result.cursor.cover.into_iter().collect();
-        Ok((
-            Folded {
-                raised,
-                owner,
-                handled,
-                check_greens,
-                cover,
-            },
-            origin,
-        ))
+        Ok(closing.len())
     }
 }
 
-fn open_events(folded: &Folded) -> Vec<RaisedEvent> {
-    let mut open: Vec<RaisedEvent> = folded
-        .raised
-        .values()
-        .filter(|e| !folded.handled.contains(&e.id))
-        .cloned()
-        .collect();
-    open.sort_by(|a, b| (&a.ts, &a.id).cmp(&(&b.ts, &b.id)));
-    open
+/// The entry ids the events of `event_type` among `events` name.
+fn ids_of(events: &[Envelope], event_type: &str) -> Vec<String> {
+    events
+        .iter()
+        .filter(|e| e.event_type == event_type)
+        .filter_map(|e| e.payload.get("id").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The bytes of event JSON one `supervisor queue` reply carries, under the 60 000 bytes a head
@@ -672,3 +650,56 @@ pub fn for_supervisor(events: Vec<RaisedEvent>) -> Vec<RaisedEvent> {
 
 /// The row kind that says a live supervisor's queue is not shrinking.
 pub const STUCK_KIND: &str = "supervisor-stuck";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fgos_store_core::{
+        ledger::LedgerId,
+        ports::ledger::{Ack, Reading, State},
+    };
+
+    /// A ledger whose older events are below a floor: they are in the kept rows and in no read.
+    struct Floored(LedgerId, Vec<Envelope>);
+
+    impl Ledger for Floored {
+        fn id(&self) -> &LedgerId {
+            &self.0
+        }
+        fn append(&mut self, _: &[EventInput]) -> Result<Ack, Error> {
+            unreachable!()
+        }
+        fn append_after(
+            &mut self,
+            _: &Positions,
+            _: &mut dyn FnMut(&[Envelope]) -> Result<Decision, Error>,
+        ) -> Result<Written, Error> {
+            unreachable!()
+        }
+        fn read(&self, _: &Positions) -> Result<Reading, Error> {
+            Ok(Reading {
+                events: self.1.clone(),
+                ..Reading::default()
+            })
+        }
+        fn get(&mut self, _: &str, _: &str) -> Result<Option<Row>, Error> {
+            unreachable!()
+        }
+        fn select(&mut self, _: &str, _: &Query) -> Result<State, Error> {
+            Ok(State {
+                rows: vec![open_row("below-the-floor".into(), Value::Bool(true), true)],
+                covers: Positions::new(),
+                behind: true,
+                incomplete: false,
+            })
+        }
+    }
+
+    #[test]
+    fn a_fold_that_is_behind_keeps_what_a_floor_holds() {
+        let mut ledger = Floored(LedgerId::parse("project:supervision").unwrap(), Vec::new());
+        let found = find(&mut ledger, "queue", queue, &Query::default()).unwrap();
+        assert_eq!(found.rows.len(), 1);
+        assert_eq!(found.rows[0].key, "below-the-floor");
+    }
+}

@@ -157,29 +157,27 @@
     - state store writes
   spec: docs/platform/convention/spec.md
   status: live
-- id: event-store
-  canonical: event-store
+- id: store
+  canonical: store
   aliases:
     - kho sự kiện
-    - event-store-core
     - git-event-streams
-  meaning: "Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back."
-  summary: "Seals fgOS events into durable git object streams under refs/fgos/* and reads them back in causal order."
+  meaning: "Authority for how an fgOS event becomes durable on this machine, is passed between machines, is put into git on refs/fgos/*, and is read back."
+  summary: "Keeps every ledger of fgOS events in a database per clone, exchanges them between machines, puts batches under refs/fgos/* for the ledgers that declare git, and reads them back in causal order."
   hexagon: infra
   stack: T3-event
   orchestration-ring: none
   paths:
-    - packages/event-store/rust/
-    - packages/event-store/
-    - docs/platform/event-store/
+    - packages/store/
+    - docs/platform/store/
   exceptions: []
   owns:
-    - "event sealing, refs/fgos/* publication"
+    - "the event database, exchange between clones, refs/fgos/events publication"
     - event streams and causal ordering
   mustNotOwn:
     - event schema definitions
     - business projection logic
-  spec: docs/platform/event-store/spec.md
+  spec: docs/platform/store/spec.md
   status: live
 - id: git
   canonical: git
@@ -444,8 +442,8 @@
     - trạng thái công việc
     - decision-kind:work-state
     - quyết định trạng thái công việc
-  meaning: "The domain-agnostic work item record: identity, structured facts in the Event Store, the `fgos backlog` door, the view and its queries, and the status and stage design."
-  summary: "Maintains work item identity and structured facts as Event Store events behind the one `fgos backlog` door, with a fast view and the status and stage design."
+  meaning: "The domain-agnostic work item record: identity, structured facts in the Store, the `fgos backlog` door, the view and its queries, and the status and stage design."
+  summary: "Maintains work item identity and structured facts as Store events behind the one `fgos backlog` door, with a fast view and the status and stage design."
   hexagon: domain
   stack: T8-delivery
   orchestration-ring: launcher
@@ -465,11 +463,11 @@
       reason: reads the work stream from the file system with std::fs, a source adapter for the Rust consumers
       hexagon: infra
     - path: packages/work-state/rust/src/event_reader.rs
-      reason: reads the event store layout with std::fs, a reader adapter over the event store
+      reason: reads the store layout with std::fs, a reader adapter over the store
       hexagon: infra
   owns:
     - "work item identity, status, and stage"
-    - "structured item facts as Event Store events"
+    - "structured item facts as Store events"
     - "the `fgos backlog` door and the item view and its queries"
     - "related refs, context refs, document refs"
     - "human gates on an item"
@@ -1312,7 +1310,7 @@
   canonical: component-authority-adapters
   aliases:
     - authority adapters
-  meaning: "The adapters of the component authority verb: the checkout's tracked files and commit trees, the backlog row files, the model directory, the score measure in the event store, and the owner answers asked of the host."
+  meaning: "The adapters of the component authority verb: the checkout's tracked files and commit trees, the backlog row files, the model directory, the score measure in the store, and the owner answers asked of the host."
   summary: "Reads the checkout, the backlog rows, the model directory, the score store and the host's answers for the authority verb."
   hexagon: infra
   stack: T7-domain
@@ -1579,8 +1577,8 @@
   canonical: choice-event-log
   aliases:
     - choice-decision-log
-  meaning: "The DecisionLog adapter of the choice use case: appends choice.answered and choice.settled to the Event Store under the caller's writer identity."
-  summary: Event Store adapter behind the choice DecisionLog port.
+  meaning: "The DecisionLog adapter of the choice use case: appends choice.answered and choice.settled to the Store under the caller's writer identity."
+  summary: Store adapter behind the choice DecisionLog port.
   parent: choice
   hexagon: infra
   stack: T3-event
@@ -1589,7 +1587,7 @@
     - packages/choice/event-log/
   exceptions: []
   owns:
-    - choice decision records appended to the Event Store
+    - choice decision records appended to the Store
   mustNotOwn:
     - choice judgment
     - adapter selection (bind)
@@ -1663,6 +1661,89 @@
     - mail and its records (agent-mailbox)
     - the machine key, pins and who is who (identity)
     - what a receiver does with an item
-    - truth about work (git and the event store)
+    - truth about work (git and the store)
   spec: docs/platform/message-bus/spec.md
+  status: live
+- id: store-core
+  canonical: store-core
+  aliases:
+    - store kernel
+  meaning: The store's envelope, order, ledger declaration, ports and the rules over them, with no input or output.
+  summary: Holds the envelope, causal order, ledger declarations and the ports of the store as pure rules over handed-in adapters.
+  parent: store
+  hexagon: kernel
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/store/rust/core/
+  exceptions: []
+  owns:
+    - event envelope and causal order
+    - the form of a ledger declaration
+    - the ports of the store
+  mustNotOwn:
+    - input or output of any kind
+    - a component's name
+    - git, SQL, lock or link mechanics
+  spec: docs/platform/store/spec.md
+  status: live
+- id: store-sqlite
+  canonical: store-sqlite
+  aliases:
+    - store SQLite adapter
+  meaning: The local-storage port of the store over SQLite.
+  summary: Keeps a store's events and kept state in SQLite; every SQL statement on store data lives here.
+  parent: store
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/store/rust/sqlite/
+  exceptions: []
+  owns:
+    - SQL on store data
+  mustNotOwn:
+    - rules of sync, order or pace
+  spec: docs/platform/store/spec.md
+  status: live
+- id: store-git
+  canonical: store-git
+  aliases:
+    - store git adapter
+  meaning: The durable port of the store on git, and the door that reads legacy history.
+  summary: Puts events into refs on git and reads them back, including history written in the old layouts.
+  parent: store
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/store/rust/git/
+  exceptions: []
+  owns:
+    - the commit form of event refs
+    - reading legacy history
+  mustNotOwn:
+    - when to push and which ledger goes
+  spec: docs/platform/store/spec.md
+  status: live
+- id: store-open
+  canonical: store-open
+  aliases:
+    - store opening
+  meaning: "Opening a store: the adapters put into the ports, and the conversion of an old store."
+  summary: Opens a store for a program's entry by wiring the adapters into the ports, and converts old stores.
+  parent: store
+  hexagon: entry
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/store/rust/open/
+  exceptions: []
+  owns:
+    - the only door that opens a store
+    - conversion of an old store
+  mustNotOwn:
+    - rules of the store
+    - anything a component imports
+  spec: docs/platform/store/spec.md
   status: live

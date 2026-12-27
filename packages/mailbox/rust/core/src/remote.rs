@@ -4,7 +4,7 @@
 //! the caps the same-machine mailbox has, applied to each verified sender on
 //! its own (`remote.v1.json`, `perSenderCaps`). A taken mail becomes a
 //! header like any other, marked with its [`Origin`]; it never has a parent,
-//! and a refusal of it reaches its sender through the Event Store, not as a
+//! and a refusal of it reaches its sender through the Store, not as a
 //! local notice (the sender has no head here). It wakes only when its signed
 //! sender asked and the wake rules allow it, with a wake budget of its own
 //! per verified sender (`mailbox.wake.remoteLifetimeCap`).

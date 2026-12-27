@@ -1,7 +1,8 @@
-//! The host's adapters of the work-item crate's ports onto the Event Store stream `project:work-item`, and the
+//! The host's adapters of the work-item crate's ports onto the Store stream `project:work-item`, and the
 //! recorder `fgos backlog add` calls: one `created` event plus a pending portfolio file, no commit and no merge-slot
 //! wait. The caller is the one Identity resolved for the verb (`AddCaller`), written as the event's writer.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -11,8 +12,11 @@ use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use fgos_identity::shared::EntryLog;
 use fgos_questions::store::{Fold, LoggedEvent, Question, State};
 use fgos_questions::usecase::{shown_label, shown_options};
+use fgos_store_core::{order::Positions, state::Query};
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
+use fgos_work_item::model::kept::view_from_rows;
+use fgos_work_item::model::view::short_address;
 use fgos_work_item::model::view::View;
 use fgos_work_item::{
     Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry,
@@ -30,12 +34,13 @@ use super::portfolio::{
     citing_of, model_search, AddCaller, AddRefusal, BacklogAddEnv, DoorCall, NewBacklogRow,
     RowSearch,
 };
+use super::store_host::kept_rules::{work_item_event, WORK_ITEM_FOLD};
 use super::strategic_themes;
 use fgos_work_item::model::event::Deviation;
 use fgos_work_item::render::index::closing_plan;
 use fgos_work_item::render::{render_item_over, DEFAULT_DOMAIN};
 
-/// The registered Event Store stream of the work-item record.
+/// The registered Store stream of the work-item record.
 pub const STREAM: &str = "project:work-item";
 /// Rows opened through `backlog add` belong to the default domain's `task` work type until the row names its own.
 const ADD_WORK_TYPE: &str = "task";
@@ -44,11 +49,13 @@ fn passed(refusal: fgos_identity::Refusal) -> Refusal {
     Refusal::new(refusal.reason).with("detail", refusal.detail)
 }
 
-/// The crate's log port over the clone's Event Store stream. The position of an envelope in the store's order is
-/// only the order the door folds in: the store orders events across machines, so a position is no identity and
-/// moves when another machine's event is fetched. The door folds the whole stream on every read.
+/// The crate's log port over the clone's Store stream. A read is the view the store keeps folded; a write is
+/// conditional on nothing having changed the target since. The position of an envelope in the store's order is only
+/// the order a fold applies in: the store orders events across machines, so it is no identity.
 pub struct StoreItemLog {
     log: StoreLog,
+    /// The last view read, with how far it read.
+    seen: RefCell<Option<(Positions, View)>>,
 }
 
 impl StoreItemLog {
@@ -57,14 +64,16 @@ impl StoreItemLog {
         Ok(StoreLogDoor
             .open_store(dir, writer, STREAM)
             .map_err(passed)?
-            .map(|log| Self { log }))
+            .map(|log| Self {
+                log,
+                seen: RefCell::new(None),
+            }))
     }
 
     /// Opens the stream of the clone `dir` is in, written as `writer`.
     pub fn open(dir: &Path, writer: &str) -> Result<Self, Refusal> {
-        Self::open_if_present(dir, writer)?.ok_or_else(|| {
-            Refusal::new("event-store-unavailable").with("detail", "not in a repository")
-        })
+        Self::open_if_present(dir, writer)?
+            .ok_or_else(|| Refusal::new("store-open-failed").with("detail", "not in a repository"))
     }
 
     fn events(&self) -> Result<Vec<(u64, Event)>, Refusal> {
@@ -73,11 +82,7 @@ impl StoreItemLog {
             .into_iter()
             .enumerate()
             .map(|(at, envelope)| {
-                let mut payload = envelope.payload;
-                if let Value::Object(map) = &mut payload {
-                    map.insert("kind".to_owned(), Value::String(envelope.event_type));
-                }
-                serde_json::from_value::<Event>(payload)
+                work_item_event(&envelope.event_type, envelope.payload)
                     .map(|event| (at as u64 + 1, event))
                     .map_err(|e| {
                         Refusal::new("work-item-event-unreadable").with("detail", e.to_string())
@@ -85,20 +90,48 @@ impl StoreItemLog {
             })
             .collect()
     }
+
+    /// The kept view and how far it read; the events themselves are folded only when a newer rule wrote the kept
+    /// one.
+    fn current(&self) -> Result<(Positions, View), Refusal> {
+        let none = Query {
+            limit: Some(0),
+            ..Query::default()
+        };
+        let kept = self.log.kept(WORK_ITEM_FOLD, &none).map_err(passed)?;
+        if let Some(state) = &kept {
+            if let Some(seen) = self.seen.borrow().as_ref() {
+                if seen.0 == state.covers {
+                    return Ok(seen.clone());
+                }
+            }
+        }
+        let all = match kept {
+            Some(_) => self
+                .log
+                .kept(WORK_ITEM_FOLD, &Query::default())
+                .map_err(passed)?,
+            None => None,
+        };
+        let read = match all {
+            Some(state) => (
+                state.covers,
+                view_from_rows(state.rows.into_iter().map(|row| (row.key, row.value)))?,
+            ),
+            None => {
+                let read_to = self.log.read_to().map_err(passed)?;
+                (read_to, View::fold_converging(self.events()?))
+            }
+        };
+        *self.seen.borrow_mut() = Some(read.clone());
+        Ok(read)
+    }
 }
 
 impl ItemLog for StoreItemLog {
     fn append(&self, event: &Event) -> Result<(), Refusal> {
-        let mut payload = serde_json::to_value(event).map_err(|e| {
-            Refusal::new("work-item-event-unwritable").with("detail", e.to_string())
-        })?;
-        let kind = payload
-            .as_object_mut()
-            .and_then(|map| map.remove("kind"))
-            .and_then(|kind| kind.as_str().map(str::to_owned))
-            .ok_or_else(|| Refusal::new("work-item-event-unwritable").with("detail", "no kind"))?;
-        EntryLog::append(&self.log, &kind, payload).map_err(passed)?;
-        Ok(())
+        let (kind, payload) = written(event)?;
+        EntryLog::append(&self.log, &kind, payload).map_err(passed)
     }
 
     fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
@@ -108,6 +141,51 @@ impl ItemLog for StoreItemLog {
             .filter(|(at, _)| *at > sequence)
             .collect())
     }
+
+    fn view(&self) -> Result<View, Refusal> {
+        Ok(self.current()?.1)
+    }
+
+    fn append_onto(&self, view: &mut View, event: &Event) -> Result<bool, Refusal> {
+        let (mut read_to, current) = self.current()?;
+        *view = current;
+        let target = event.target();
+        let envelope = event.envelope();
+        let (kind, payload) = written(event)?;
+        // Under the store's lock only what arrived since the view was read is looked at.
+        let appended = self
+            .log
+            .append_after(&read_to, &kind, payload, &mut |newer| {
+                for arrived in newer {
+                    if let Ok(e) = work_item_event(&arrived.event_type, arrived.payload.clone()) {
+                        view.apply_converging(view.sequence + 1, &e);
+                    }
+                }
+                view.version(target) == envelope.base_version
+                    && !view.key_seen(target, &envelope.idempotency_key)
+            })
+            .map_err(passed)?;
+        let Some((writer, last)) = appended else {
+            return Ok(false);
+        };
+        let applied = view.apply_converging(view.sequence + 1, event);
+        read_to.insert(writer, last);
+        *self.seen.borrow_mut() = Some((read_to, view.clone()));
+        Ok(applied)
+    }
+}
+
+/// The type and payload an event is stored as.
+fn written(event: &Event) -> Result<(String, Value), Refusal> {
+    let unwritable =
+        |detail: String| Refusal::new("work-item-event-unwritable").with("detail", detail);
+    let mut payload = serde_json::to_value(event).map_err(|e| unwritable(e.to_string()))?;
+    let kind = payload
+        .as_object_mut()
+        .and_then(|map| map.remove("kind"))
+        .and_then(|kind| kind.as_str().map(str::to_owned))
+        .ok_or_else(|| unwritable("no kind".to_owned()))?;
+    Ok((kind, payload))
 }
 
 /// The caller Identity resolved for the verb.
@@ -328,15 +406,36 @@ pub fn needs_approval(address: &str, status: &str) -> bool {
             || (address.starts_with("discussion:") && status == "settled"))
 }
 
-/// Whether two addresses name one artifact: the same text, or two forms (`ds-<id>`, `ds-<id>-<topic>`) of one
-/// discussion.
-pub fn same_artifact(a: &str, b: &str) -> bool {
-    let id = |address: &str| {
-        address
-            .strip_prefix("discussion:")
-            .and_then(fgos_supervision::portfolio::discussion_id)
+pub use fgos_work_item::model::view::same_artifact;
+
+/// The address a `claim` of a discussion acts on: the form the record holds the claim under, else the
+/// directory form, `discussion:ds-<id>-<topic>`, when the record or a discussion directory names exactly one.
+/// Any other address is itself.
+fn resolved_address(root: &Path, caller: &AddCaller, address: &str) -> String {
+    let Some(short) = short_address(address) else {
+        return address.to_owned();
     };
-    a == b || id(a).is_some_and(|found| id(b) == Some(found))
+    let view = view(root, &caller.writer).unwrap_or_default();
+    if let Some(claimed) = view.claim_address(address) {
+        return claimed.to_owned();
+    }
+    let listed = [main_root(root), root.to_path_buf()]
+        .into_iter()
+        .filter_map(|at| std::fs::read_dir(at.join("plans/discussions")).ok())
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
+        .map(|dir| format!("discussion:{dir}"));
+    let forms: BTreeSet<String> = view
+        .artifacts
+        .keys()
+        .cloned()
+        .chain(listed)
+        .filter(|form| *form != short && same_artifact(form, &short))
+        .collect();
+    match forms.first() {
+        Some(form) if forms.len() == 1 => form.clone(),
+        _ => address.to_owned(),
+    }
 }
 
 /// Whether this caller must hold the owner's approval: a planner or a shaper, and a call a head made whose persona
@@ -732,7 +831,7 @@ pub fn add_env(payload_root: fn() -> Result<PathBuf, String>) -> BacklogAddEnv {
 /// refuses; the bound stays under what a head's client waits for.
 const WRITE_WAIT_MS: u64 = 30_000;
 
-/// The clone's main checkout: the root its pending files, its Event Store and its lock directory belong to.
+/// The clone's main checkout: the root its pending files, its Store and its lock directory belong to.
 fn main_root(root: &Path) -> PathBuf {
     fgos_git::main_checkout_root(root)
         .ok()
@@ -1238,14 +1337,56 @@ pub fn run_call_with_state_root(
     serve_call(root, payload_root, call, caller, state, file)
 }
 
-/// A plan set `ready`, `done` or `withdrawn` (or a discussion closed so) may end its claim, so only an artifact the
-/// record shows claimed opens the claim refs; one with no claim (or a record that cannot be read) needs none.
+/// A plan set `ready`, `done` or `withdrawn`, or a discussion set `settled` or `paused`, may end its claim, so only
+/// an artifact the record shows claimed, under any form of its address, opens the claim refs; one with no claim (or
+/// a record that cannot be read) needs none.
 fn may_end_claim(root: &Path, caller: &AddCaller, call: &DoorCall, first: &str) -> bool {
     call.sub == "set"
         && (first.starts_with("plan:") || first.starts_with("discussion:"))
-        && matches!(call.status.as_deref(), Some("ready" | "done" | "withdrawn"))
-        && view(root, &caller.writer)
-            .is_ok_and(|v| v.artifacts.get(first).is_some_and(|a| a.claim.is_some()))
+        && matches!(
+            call.status.as_deref(),
+            Some("ready" | "done" | "withdrawn" | "settled" | "paused")
+        )
+        && view(root, &caller.writer).is_ok_and(|v| v.claim_of(first).is_some())
+}
+
+/// The pin in force of an address: its own, else that of the row it names, else that of a row its source names.
+/// Every door that refuses, takes over or reports a pinned artifact asks here.
+pub struct Pins {
+    discussions: Vec<fgos_work_item::render::CitingDiscussion>,
+    plans: Vec<fgos_work_item::render::CitingPlan>,
+}
+
+impl Pins {
+    pub fn read(root: &Path) -> Self {
+        let (discussions, plans) = citing_of(&main_root(root));
+        Self { discussions, plans }
+    }
+
+    pub fn of(&self, view: &fgos_work_item::model::view::View, address: &str) -> Option<String> {
+        if let Some(pin) = view.artifact(address).and_then(|a| a.host.clone()) {
+            return Some(pin);
+        }
+        let named = address.split_once(':').map_or(address, |(_, rest)| rest);
+        let cited = super::value_signals::resolve(view, &self.plans, &self.discussions, address);
+        std::iter::once(named.to_owned())
+            .chain(cited)
+            .find_map(|row| view.items.get(&row).and_then(|item| item.host.clone()))
+    }
+}
+
+/// Refuses a claim of `address` by another machine than the one its pin in force names.
+fn check_pin(
+    root: &Path,
+    door: &Door<'_>,
+    address: &str,
+    machine: &str,
+    refusal: fn(String) -> Refusal,
+) -> Result<(), Refusal> {
+    match Pins::read(root).of(&door.view()?, address) {
+        Some(pin) if pin != machine => Err(refusal(pin)),
+        _ => Ok(()),
+    }
 }
 
 /// How `machine`'s presence stands on this machine's clock: what a takeover is judged by.
@@ -1277,15 +1418,30 @@ fn serve_call(
     state: &Path,
     file: Option<String>,
 ) -> Result<Value, AddRefusal> {
-    let opts = WriteOpts {
+    let mut opts = WriteOpts {
         base: call.base.clone(),
         key: call.key.clone(),
     };
-    let first = call
+    let given = call
         .positional
         .first()
         .map(String::as_str)
         .unwrap_or_default();
+    // A status is written where the caller names it (the fold reads it under every form); a claim goes to one form.
+    let resolved = if call.sub == "claim" {
+        resolved_address(root, caller, given)
+    } else {
+        given.to_owned()
+    };
+    let first = resolved.as_str();
+    // The base a caller read under the given form stands for the same version of the resolved one.
+    if first != given && opts.base.is_some() {
+        if let Ok(view) = view(root, &caller.writer) {
+            if opts.base.as_deref() == Some(view.version(given)) {
+                opts.base = Some(view.version(first).to_owned());
+            }
+        }
+    }
     let write = !matches!(call.sub.as_str(), "show" | "query");
     let checked = check_ready(root, call, caller)?;
     let mut answer = with_door(
@@ -1377,6 +1533,9 @@ fn serve_call(
                         door.release(first, holder, call.reason.as_deref(), &opts)
                     } else if call.handoff {
                         let to = call.to.as_deref().unwrap_or_default();
+                        check_pin(root, door, first, to, |pin| {
+                            Refusal::new("item-pinned").with("host", pin)
+                        })?;
                         door.handoff(first, holder, to, call.reason.as_deref(), &opts)
                     } else if call.take_over {
                         let standing_of = |machine: &str| {
@@ -1384,6 +1543,9 @@ fn serve_call(
                                 .expect("a claim call holds the record")
                                 .released(|| standing_of(root, state, machine))
                         };
+                        if let Some(pin) = Pins::read(root).of(&door.view()?, first) {
+                            return Err(Refusal::new("item-pinned").with("host", pin));
+                        }
                         door.take_over(first, holder, call.reason.as_deref(), &standing_of, &opts)
                     } else if call.advance {
                         door.advance(
@@ -1393,6 +1555,9 @@ fn serve_call(
                             &opts,
                         )
                     } else {
+                        check_pin(root, door, first, &caller.machine, |pin| {
+                            Refusal::new("held-other-machine").with("host", pin)
+                        })?;
                         let deviation = claim_deviation(root, door, first, call.why.as_deref())?;
                         door.claim(first, holder, call.claim_base.as_deref(), deviation, &opts)
                     }

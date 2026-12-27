@@ -3,7 +3,7 @@
 //!
 //! 1. the machine id (`fgos-identity`);
 //! 2. the legacy JSON config an older release left, moved to the files the Config component reads (`fgos-config`);
-//! 3. on platforms with an Event Store: its lock directories;
+//! 3. on platforms with a Store: its lock directories;
 //! 4. the outside instruction text of the project, held and cut from its files before anything composes or
 //!    writes instruction files (`wiring::outside_text`); its summary is in the answer;
 //! 5. the harness coexistence manifest;
@@ -49,7 +49,7 @@ pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
     health: None,
 };
 
-const EVENT_STORE_NOTE: &str = "The Event Store is not available on this platform yet: it runs on Linux only, so fgOS installs and activates here but the verbs that record events refuse.";
+const STORE_NOTE: &str = "The Store is not available on this platform yet: it runs on Linux only, so fgOS installs and activates here but the verbs that record events refuse.";
 
 /// What a person needs to know after the global file moved: older releases on this machine read that file.
 pub const GLOBAL_MOVED_NOTE: &str =
@@ -111,8 +111,8 @@ const FENCE_MISSING_WAL: &str = "git-fence-missing; run `fgctl init` (or `fgctl 
 pub trait Steps {
     fn mint_machine_id(&self) -> Result<(), StepFailure>;
     fn settle_legacy_config(&self, root: &Path) -> Result<Legacy, StepFailure>;
-    /// Whether this platform has an Event Store, and with it lock directories to prepare.
-    fn event_store_supported(&self) -> bool;
+    /// Whether this platform has a Store, and with it lock directories to prepare.
+    fn store_supported(&self) -> bool;
     fn prepare_store_directories(&self, root: &Path) -> Result<(), StepFailure>;
     /// Holds the outside instruction text of the project and cuts it from its files, before anything composes or
     /// writes instruction files. `Ok(None)` when there was nothing to report.
@@ -142,9 +142,9 @@ pub struct InitData {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub legacy_config_warning: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub event_store: Option<&'static str>,
+    pub store: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub event_store_note: Option<&'static str>,
+    pub store_note: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outside_text: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -167,10 +167,10 @@ pub fn run(steps: &dyn Steps, root: &Path) -> Result<InitData, CategorisedRefusa
     let legacy = steps
         .settle_legacy_config(root)
         .map_err(StepFailure::refusal)?;
-    // The Event Store exists on Linux only: elsewhere init settles the machine and the project around it and
+    // The Store exists on Linux only: elsewhere init settles the machine and the project around it and
     // leaves its directories out.
-    let event_store = steps.event_store_supported();
-    if event_store {
+    let store = steps.store_supported();
+    if store {
         steps
             .prepare_store_directories(root)
             .map_err(StepFailure::refusal)?;
@@ -206,8 +206,8 @@ pub fn run(steps: &dyn Steps, root: &Path) -> Result<InitData, CategorisedRefusa
         legacy_config: (!legacy.steps.is_empty()).then_some(legacy.steps),
         legacy_config_note: legacy.note,
         legacy_config_warning: legacy.warning,
-        event_store: (!event_store).then_some("unsupported-platform"),
-        event_store_note: (!event_store).then_some(EVENT_STORE_NOTE),
+        store: (!store).then_some("unsupported-platform"),
+        store_note: (!store).then_some(STORE_NOTE),
         outside_text,
         outside_text_warning,
         config,
@@ -244,12 +244,12 @@ impl Steps for Live {
         legacy::settle(root).map_err(StepFailure::plain)
     }
 
-    fn event_store_supported(&self) -> bool {
-        fgos_event_store::lifecycle::platform_supported()
+    fn store_supported(&self) -> bool {
+        fgos_store_open::platform_supported()
     }
 
     fn prepare_store_directories(&self, root: &Path) -> Result<(), StepFailure> {
-        super::doctor::event_store::prepare_store_directories(root, &self.state_root)
+        super::doctor::store::prepare_store_directories(root, &self.state_root)
             .map(|_| ())
             .map_err(StepFailure::plain)
     }
@@ -586,7 +586,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         calls: RefCell<Vec<&'static str>>,
-        event_store: bool,
+        store: bool,
         fail_at: Option<&'static str>,
         legacy: Legacy,
         harnesses: Vec<Value>,
@@ -617,8 +617,8 @@ mod tests {
             self.note("legacy-config")?;
             Ok(self.legacy.clone())
         }
-        fn event_store_supported(&self) -> bool {
-            self.event_store
+        fn store_supported(&self) -> bool {
+            self.store
         }
         fn prepare_store_directories(&self, _: &Path) -> Result<(), StepFailure> {
             self.note("lock-dirs")
@@ -656,7 +656,7 @@ mod tests {
     #[test]
     fn the_steps_run_in_the_order_of_the_module() {
         let fake = Fake {
-            event_store: true,
+            store: true,
             ..Fake::default()
         };
         data(run(&fake, Path::new("/p")));
@@ -693,7 +693,7 @@ mod tests {
     }
 
     #[test]
-    fn without_an_event_store_its_directories_are_left_out_and_the_answer_says_so() {
+    fn without_an_store_its_directories_are_left_out_and_the_answer_says_so() {
         let fake = Fake::default();
         let answer = data(run(&fake, Path::new("/p")));
         assert_eq!(
@@ -709,11 +709,11 @@ mod tests {
                 "git-recovery"
             ]
         );
-        assert_eq!(answer.event_store, Some("unsupported-platform"));
+        assert_eq!(answer.store, Some("unsupported-platform"));
         assert!(answer
-            .event_store_note
+            .store_note
             .unwrap()
-            .starts_with("The Event Store is not available on this platform"));
+            .starts_with("The Store is not available on this platform"));
     }
 
     #[test]
@@ -721,7 +721,7 @@ mod tests {
     ) {
         for (at, ran) in [("machine-id", 1), ("legacy-config", 2), ("lock-dirs", 3)] {
             let fake = Fake {
-                event_store: true,
+                store: true,
                 fail_at: Some(at),
                 ..Fake::default()
             };
@@ -779,7 +779,7 @@ mod tests {
         };
         let plain = serde_json::to_value(data(run(
             &Fake {
-                event_store: true,
+                store: true,
                 ..Fake::default()
             },
             Path::new("/p"),
@@ -808,8 +808,8 @@ mod tests {
                 "legacyConfig",
                 "legacyConfigNote",
                 "legacyConfigWarning",
-                "eventStore",
-                "eventStoreNote",
+                "store",
+                "storeNote",
                 "config",
                 "gitHeadless",
                 "gitRecovery"

@@ -10,6 +10,10 @@ use std::path::{Path, PathBuf};
 
 /// `mail` deliveries running at once. Every channel has slots of its own.
 pub const MAIL_RUNS: usize = 4;
+/// The channel that carries store events: paced by the sender, with a delivery slot per project directory.
+const EVENTS: &str = "events";
+/// Event items of one machine and project the peer has not confirmed, at most.
+pub const EVENT_WINDOW: usize = 32;
 /// Items one delivery process takes at most.
 pub const BATCH: usize = 20;
 /// How long after a send an unconfirmed call or answer is sent again.
@@ -19,7 +23,7 @@ pub const COOLDOWN_MS: u64 = 30_000;
 /// Items a peer may hand in per second, after a burst of [`BURST`].
 pub const RATE_PER_SECOND: u64 = 20;
 pub const BURST: u64 = 100;
-/// Items of one peer that may wait for a delivery, or for that peer to confirm them.
+/// Answers to one peer and project that wait for its confirmation.
 pub const PEER_QUEUE: usize = 200;
 /// How often the link state of every peer is told again.
 pub const LINK_REPORT_MS: u64 = 60_000;
@@ -39,9 +43,11 @@ pub struct Project {
     pub id: String,
     /// What the project's entry adds to the environment of a delivery.
     pub env: BTreeMap<String, String>,
+    /// The clone id of this directory, once one of its senders named it.
+    pub clone: Option<String>,
 }
 
-/// A usable peer and the projects in whose event store its bridge record was found.
+/// A usable peer and the projects in whose store its bridge record was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Peer {
     pub machine: String,
@@ -52,8 +58,14 @@ pub struct Peer {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "frame", rename_all = "lowercase")]
 pub enum Frame {
+    /// The sending clone is the item's.
     Item { project: String, item: Item },
-    Answer { project: String, answer: Answer },
+    Answer {
+        project: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clone: Option<String>,
+        answer: Answer,
+    },
 }
 
 /// What the peer's program confirmed it has: the item or the answer of this id.
@@ -168,19 +180,82 @@ struct Notice {
     starts: VecDeque<u64>,
 }
 
+/// The event items of this machine for one peer and project.
+#[derive(Debug)]
+struct Lane {
+    new: VecDeque<Item>,
+    catch_up: VecDeque<Item>,
+    /// Sent and not confirmed: id and deadline.
+    unconfirmed: BTreeMap<String, u64>,
+    pace: Bucket,
+}
+
+impl Lane {
+    fn new(now_ms: u64) -> Self {
+        Self {
+            new: VecDeque::new(),
+            catch_up: VecDeque::new(),
+            unconfirmed: BTreeMap::new(),
+            pace: Bucket::full(EVENT_WINDOW as u64, now_ms),
+        }
+    }
+
+    /// Holds `item`; over `cap` the oldest catch-up item makes room first.
+    fn hold(&mut self, item: Item, cap: usize) {
+        if item.catch_up {
+            self.catch_up.push_back(item);
+        } else {
+            self.new.push_back(item);
+        }
+        while self.new.len() + self.catch_up.len() > cap {
+            if self.catch_up.pop_front().is_none() {
+                self.new.pop_front();
+            }
+        }
+    }
+
+    /// The next item that may go now.
+    fn release(&mut self, now_ms: u64) -> Option<Item> {
+        let waiting = !self.new.is_empty() || !self.catch_up.is_empty();
+        if !waiting || self.unconfirmed.len() >= EVENT_WINDOW || !self.pace.take(now_ms) {
+            return None;
+        }
+        let item = self.new.pop_front().or_else(|| self.catch_up.pop_front())?;
+        self.unconfirmed.insert(item.id.clone(), item.deadline_ms);
+        Some(item)
+    }
+
+    /// Forgets what is past its deadline, which frees the places those items held.
+    fn expire(&mut self, now_ms: u64) {
+        self.new.retain(|item| item.deadline_ms > now_ms);
+        self.catch_up.retain(|item| item.deadline_ms > now_ms);
+        self.unconfirmed.retain(|_, deadline| *deadline > now_ms);
+    }
+}
+
 #[derive(Debug)]
 struct Bucket {
+    /// Items saved up at most.
+    burst: u64,
     /// Thousandths of an item.
     tokens: u64,
     at_ms: u64,
 }
 
 impl Bucket {
+    fn full(burst: u64, now_ms: u64) -> Self {
+        Self {
+            burst,
+            tokens: burst * 1000,
+            at_ms: now_ms,
+        }
+    }
+
     fn take(&mut self, now_ms: u64) -> bool {
         let gained = now_ms
             .saturating_sub(self.at_ms)
             .saturating_mul(RATE_PER_SECOND);
-        self.tokens = self.tokens.saturating_add(gained).min(BURST * 1000);
+        self.tokens = self.tokens.saturating_add(gained).min(self.burst * 1000);
         self.at_ms = now_ms;
         let allowed = self.tokens >= 1000;
         if allowed {
@@ -197,14 +272,20 @@ pub struct Bus {
     peers: BTreeMap<String, Peer>,
     up: BTreeSet<String>,
     sent: BTreeMap<(String, String), Sent>,
-    /// At most [`PEER_QUEUE`] of one peer; one over it is sent once.
+    /// At most [`PEER_QUEUE`] of one peer and project; one over it is sent once.
     replies: BTreeMap<(String, String), Reply>,
-    /// Waiting `mail` and `status`.
+    /// Waiting `mail`, `status` and `events`.
     queue: VecDeque<Job>,
     notices: BTreeMap<PathBuf, Notice>,
     running: BTreeMap<u64, Running>,
     cooling: HashMap<(PathBuf, &'static str), u64>,
-    buckets: BTreeMap<String, Bucket>,
+    /// Rate of what peers hand in, by machine, project and channel.
+    buckets: BTreeMap<(String, String, &'static str), Bucket>,
+    /// The channels each connected peer's hello lists.
+    carries: BTreeMap<String, BTreeSet<String>>,
+    lanes: BTreeMap<(String, String), Lane>,
+    /// The lane that sent last, so projects take turns.
+    turn: Option<(String, String)>,
     reported_ms: Option<u64>,
     sequence: u64,
 }
@@ -224,7 +305,14 @@ impl Bus {
         let peers = &self.peers;
         self.up.retain(|machine| peers.contains_key(machine));
         self.buckets
+            .retain(|(machine, _, _), _| peers.contains_key(machine));
+        self.carries
             .retain(|machine, _| peers.contains_key(machine));
+        self.lanes.retain(|(machine, project), _| {
+            peers
+                .get(machine)
+                .is_some_and(|peer| peer.projects.contains(project))
+        });
         self.sent
             .retain(|(machine, _), _| peers.contains_key(machine));
         self.replies
@@ -272,9 +360,22 @@ impl Bus {
             self.pump(now_ms, &mut actions);
             return actions;
         }
+        if row.name == EVENTS {
+            for machine in targets {
+                self.lanes
+                    .entry((machine, project.clone()))
+                    .or_insert_with(|| Lane::new(now_ms))
+                    .hold(item.clone(), row.outbox_cap);
+            }
+            self.pump(now_ms, &mut actions);
+            return actions;
+        }
         for machine in targets {
             if call {
-                if self.sent.keys().filter(|(to, _)| *to == machine).count() >= PEER_QUEUE {
+                let waited = self.sent.iter().filter(|((to, _), sent)| {
+                    *to == machine && sent.project == project && sent.channel.name == row.name
+                });
+                if waited.count() >= row.peer_queue {
                     let answer = Answer::refusal(&item.id, Refusal::QueueFull);
                     self.give_back(
                         row,
@@ -316,6 +417,11 @@ impl Bus {
                 if let Some(sent) = self.sent.get_mut(&(machine.to_owned(), id.clone())) {
                     sent.unconfirmed = None;
                 }
+                for ((to, _), lane) in &mut self.lanes {
+                    if to == machine {
+                        lane.unconfirmed.remove(id);
+                    }
+                }
             }
             Carried::Answer(id) => {
                 self.replies.remove(&(machine.to_owned(), id.clone()));
@@ -329,13 +435,23 @@ impl Bus {
         &mut self,
         machine: String,
         project: String,
+        clone: Option<String>,
         answer: Answer,
         now_ms: u64,
         actions: &mut Vec<Action>,
     ) {
         let key = (machine.clone(), answer.id.clone());
-        let frame = Frame::Answer { project, answer };
-        if self.replies.keys().filter(|(to, _)| *to == machine).count() < PEER_QUEUE {
+        let held = self.replies.iter().filter(|((to, _), reply)| {
+            *to == machine
+                && matches!(&reply.frame, Frame::Answer { project: of, .. } if *of == project)
+        });
+        let room = held.count() < PEER_QUEUE;
+        let frame = Frame::Answer {
+            project,
+            clone,
+            answer,
+        };
+        if room {
             let reply = Reply {
                 frame: frame.clone(),
                 at_ms: now_ms + RESEND_MS,
@@ -356,7 +472,7 @@ impl Bus {
             Frame::Item { project, item } => {
                 self.accept(machine, project, item, now_ms, &mut actions)
             }
-            Frame::Answer { answer, .. } => {
+            Frame::Answer { answer, clone, .. } => {
                 // Only an answer to a call still waited for is taken, so a peer cannot make deliveries up.
                 if let Some(sent) = self.sent.remove(&(machine.to_owned(), answer.id.clone())) {
                     self.give_back(
@@ -367,10 +483,23 @@ impl Bus {
                         answer,
                         now_ms,
                     );
+                    if let Some(back) = self.queue.back_mut() {
+                        back.item.clone = clone;
+                    }
                 }
             }
         }
         self.pump(now_ms, &mut actions);
+        actions
+    }
+
+    /// The channels the hello of the connected `machine` lists.
+    pub fn hello(&mut self, machine: &str, channels: BTreeSet<String>, now_ms: u64) -> Vec<Action> {
+        let mut actions = Vec::new();
+        if self.carries.get(machine) != Some(&channels) {
+            self.carries.insert(machine.to_owned(), channels);
+            self.pump(now_ms, &mut actions);
+        }
         actions
     }
 
@@ -380,10 +509,12 @@ impl Bus {
         let changed = if up {
             self.up.insert(machine.to_owned())
         } else {
+            self.carries.remove(machine);
             self.up.remove(machine)
         };
         if changed {
             self.report(machine, now_ms);
+            self.compare(machine, now_ms);
             self.pump(now_ms, &mut actions);
         }
         actions
@@ -445,6 +576,7 @@ impl Bus {
             let machines: Vec<String> = self.peers.keys().cloned().collect();
             for machine in machines {
                 self.report(&machine, now_ms);
+                self.compare(&machine, now_ms);
             }
         }
         let mut unreachable = Vec::new();
@@ -499,6 +631,9 @@ impl Bus {
             job.dirs.truncate(1);
             self.settle(job, answer, now_ms, &mut actions);
         }
+        for lane in self.lanes.values_mut() {
+            lane.expire(now_ms);
+        }
         self.cooling.retain(|_, until| *until > now_ms);
         self.pump(now_ms, &mut actions);
         actions
@@ -515,27 +650,45 @@ impl Bus {
     ) {
         item.from = Some(machine.to_owned());
         let row = channel(&item.channel);
+        let shared = self.peers[machine].projects.contains(&project);
+        // Each project and channel has its own allowance, so one catching up takes no other's. What names no
+        // shared project or known channel counts together, so a peer cannot grow this map.
+        let spent = match row {
+            Some(row) if shared => (machine.to_owned(), project.clone(), row.name.as_str()),
+            _ => (machine.to_owned(), String::new(), ""),
+        };
         let allowed = self
             .buckets
-            .entry(machine.to_owned())
-            .or_insert(Bucket {
-                tokens: BURST * 1000,
-                at_ms: now_ms,
-            })
+            .entry(spent)
+            .or_insert_with(|| Bucket::full(BURST, now_ms))
             .take(now_ms);
-        let dirs: VecDeque<PathBuf> = self
-            .projects
-            .iter()
-            .filter(|found| found.id == project)
+        let clones = || self.projects.iter().filter(|found| found.id == project);
+        // The clone named, or one that has not said which it is.
+        let wanted = item
+            .to_clone
+            .as_ref()
+            .map(|to| clones().any(|found| found.clone.as_ref() == Some(to)));
+        let dirs: VecDeque<PathBuf> = clones()
+            .filter(|found| match wanted {
+                None => true,
+                Some(true) => found.clone == item.to_clone,
+                Some(false) => found.clone.is_none(),
+            })
             .map(|found| found.dir.clone())
             .collect();
-        let shared = self.peers[machine].projects.contains(&project);
         // A cast is never awaited, so only a call, or a channel this side does not know, is told why.
         let tell = row.is_none_or(|row| row.service == Service::Call);
         let refuse = |bus: &mut Self, refusal: Refusal, id: &str, actions: &mut Vec<Action>| {
             if tell {
                 let answer = Answer::refusal(id, refusal);
-                bus.reply(machine.to_owned(), project.clone(), answer, now_ms, actions);
+                bus.reply(
+                    machine.to_owned(),
+                    project.clone(),
+                    None,
+                    answer,
+                    now_ms,
+                    actions,
+                );
             }
         };
         let Some(row) = row else {
@@ -586,6 +739,29 @@ impl Bus {
         if taken {
             return;
         }
+        // New items have a room of their own, so those catching up never fill it.
+        let held = |bus: &Self, dir: Option<&Path>| {
+            bus.queue
+                .iter()
+                .filter(|job| {
+                    job.machine == machine
+                        && job.source == Source::Peer
+                        && job.project == project
+                        && job.item.channel == row.name
+                        && job.item.catch_up == item.catch_up
+                        && dir.is_none_or(|dir| job.dir() == dir)
+                })
+                .count()
+        };
+        if row.name == EVENTS {
+            for dir in dirs {
+                if held(self, Some(&dir)) < row.peer_queue {
+                    self.queue
+                        .push_back(job(item.clone(), VecDeque::from([dir])));
+                }
+            }
+            return;
+        }
         let mut dirs = dirs;
         if row.delivery == Delivery::Merge {
             self.queue.retain(|job| {
@@ -593,12 +769,7 @@ impl Bus {
             });
             dirs.truncate(1);
         }
-        let held = self
-            .queue
-            .iter()
-            .filter(|job| job.machine == machine && job.source == Source::Peer)
-            .count();
-        if held >= PEER_QUEUE {
+        if held(self, None) >= row.peer_queue {
             refuse(self, Refusal::QueueFull, &item.id, actions);
             return;
         }
@@ -622,6 +793,9 @@ impl Bus {
                 channel: row.name.clone(),
                 to: None,
                 from: Some(machine.to_owned()),
+                clone: None,
+                to_clone: None,
+                catch_up: false,
                 created_at_ms: now_ms,
                 deadline_ms: now_ms + row.deadline_ms,
                 body: json!(answer),
@@ -631,6 +805,53 @@ impl Bus {
             project,
             dirs: VecDeque::from([origin]),
         });
+    }
+
+    /// Tells the store of every project shared with `machine` that the link is up, so it compares numbers: when the
+    /// link comes up and at each report. Only for a peer that takes `events`.
+    fn compare(&mut self, machine: &str, now_ms: u64) {
+        let (Some(peer), Some(row)) = (self.peers.get(machine), channel(EVENTS)) else {
+            return;
+        };
+        let carried = self
+            .carries
+            .get(machine)
+            .is_some_and(|channels| channels.contains(EVENTS));
+        if !carried || !self.up.contains(machine) {
+            return;
+        }
+        let shared: Vec<(String, PathBuf)> = self
+            .projects
+            .iter()
+            .filter(|project| peer.projects.contains(&project.id))
+            .map(|project| (project.id.clone(), project.dir.clone()))
+            .collect();
+        self.queue.retain(|old| {
+            old.source != Source::Link || old.machine != machine || old.item.channel != EVENTS
+        });
+        for (project, dir) in shared {
+            self.sequence += 1;
+            let job = Job {
+                item: Item {
+                    v: 1,
+                    id: format!("up-{now_ms:x}-{:x}", self.sequence),
+                    channel: row.name.clone(),
+                    to: None,
+                    from: Some(machine.to_owned()),
+                    clone: None,
+                    to_clone: None,
+                    catch_up: false,
+                    created_at_ms: now_ms,
+                    deadline_ms: now_ms + row.deadline_ms,
+                    body: json!({ "kind": "link", "up": true }),
+                },
+                machine: machine.to_owned(),
+                source: Source::Link,
+                project,
+                dirs: VecDeque::from([dir]),
+            };
+            self.queue.push_back(job);
+        }
     }
 
     /// Queues the link state of `machine` for Identity, in a project shared with it or else any listed one. The
@@ -655,6 +876,9 @@ impl Bus {
                 channel: row.name.clone(),
                 to: None,
                 from: Some(machine.to_owned()),
+                clone: None,
+                to_clone: None,
+                catch_up: false,
                 created_at_ms: now_ms,
                 deadline_ms: now_ms + row.deadline_ms,
                 body: json!({ "kind": "link", "up": self.up.contains(machine) }),
@@ -664,8 +888,11 @@ impl Bus {
             project: project.id.clone(),
             dirs: VecDeque::from([project.dir.clone()]),
         };
-        self.queue
-            .retain(|old| old.source != Source::Link || old.machine != machine);
+        self.queue.retain(|old| {
+            old.source != Source::Link
+                || old.machine != machine
+                || old.item.channel != job.item.channel
+        });
         self.queue.push_back(job);
     }
 
@@ -680,7 +907,12 @@ impl Bus {
             self.queue.push_back(job);
             return;
         }
-        self.reply(job.machine, job.project, answer, now_ms, actions);
+        let clone = self
+            .projects
+            .iter()
+            .find(|project| project.dir == job.dirs[0])
+            .and_then(|project| project.clone.clone());
+        self.reply(job.machine, job.project, clone, answer, now_ms, actions);
     }
 
     /// Starts every delivery that has a free slot.
@@ -719,6 +951,8 @@ impl Bus {
                 self.start(row, dir, batch, actions);
             }
         }
+        self.pump_events(actions);
+        self.release(now_ms, actions);
         let Some(row) = channel("notice") else { return };
         let dirs: Vec<PathBuf> = self.notices.keys().cloned().collect();
         for dir in dirs {
@@ -751,6 +985,96 @@ impl Bus {
             let run = self.start(row, dir.clone(), vec![job], actions);
             if let (Some(run), Some(notice)) = (run, self.notices.get_mut(&dir)) {
                 notice.running = Some((run, false));
+            }
+        }
+    }
+
+    /// One delivery of events at a time for each directory, new items before those catching up.
+    fn pump_events(&mut self, actions: &mut Vec<Action>) {
+        let Some(row) = channel(EVENTS) else { return };
+        loop {
+            let busy: BTreeSet<&Path> = self
+                .running
+                .values()
+                .filter(|running| running.channel.name == EVENTS)
+                .map(|running| running.dir.as_path())
+                .collect();
+            let mut free: Vec<usize> = (0..self.queue.len())
+                .filter(|&at| {
+                    let job = &self.queue[at];
+                    job.item.channel == EVENTS && !busy.contains(job.dir())
+                })
+                .collect();
+            free.sort_by_key(|&at| (self.queue[at].item.catch_up, at));
+            let Some(&first) = free.first() else { return };
+            let dir = self.queue[first].dir().to_owned();
+            let mut ids = BTreeSet::new();
+            let taken: Vec<usize> = free
+                .into_iter()
+                .filter(|&at| {
+                    let job = &self.queue[at];
+                    job.dir() == dir && ids.insert(job.item.id.as_str())
+                })
+                .take(BATCH)
+                .collect();
+            let mut batch: Vec<(usize, Job)> = Vec::new();
+            let mut removing = taken.clone();
+            removing.sort_unstable();
+            for at in removing.into_iter().rev() {
+                if let (Some(rank), Some(job)) = (
+                    taken.iter().position(|&found| found == at),
+                    self.queue.remove(at),
+                ) {
+                    batch.push((rank, job));
+                }
+            }
+            batch.sort_by_key(|(rank, _)| *rank);
+            let batch = batch.into_iter().map(|(_, job)| job).collect();
+            self.start(row, dir, batch, actions);
+        }
+    }
+
+    /// Sends what the lanes may send now, one item of each in turn. A machine gets no more on the link than the
+    /// channel's peer queue holds, so events never push another channel's frames out of it.
+    fn release(&mut self, now_ms: u64, actions: &mut Vec<Action>) {
+        let Some(row) = channel(EVENTS) else { return };
+        let mut lanes: Vec<(String, String)> = self.lanes.keys().cloned().collect();
+        let after = lanes.partition_point(|key| Some(key) <= self.turn.as_ref());
+        lanes.rotate_left(after);
+        let mut sent = true;
+        while sent {
+            sent = false;
+            for key in &lanes {
+                let (machine, project) = key;
+                let carried = self
+                    .carries
+                    .get(machine)
+                    .is_some_and(|channels| channels.contains(EVENTS));
+                let on_link: usize = self
+                    .lanes
+                    .iter()
+                    .filter(|((to, _), _)| to == machine)
+                    .map(|(_, lane)| lane.unconfirmed.len())
+                    .sum();
+                if !carried || on_link >= row.peer_queue {
+                    continue;
+                }
+                let Some(item) = self
+                    .lanes
+                    .get_mut(key)
+                    .and_then(|lane| lane.release(now_ms))
+                else {
+                    continue;
+                };
+                actions.push(Action::Send {
+                    machine: machine.clone(),
+                    frame: Frame::Item {
+                        project: project.clone(),
+                        item,
+                    },
+                });
+                self.turn = Some(key.clone());
+                sent = true;
             }
         }
     }

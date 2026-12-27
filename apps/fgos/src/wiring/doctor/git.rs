@@ -1,6 +1,6 @@
 //! The Git rows of `fgos doctor`, the Node-and-Git floor row, the hooks row and the four Git fixes. Every fact
 //! comes from `fgos-git` (`repository_facts`, `incidents`, RepositoryConfig, `common_dir_identity`) or, for the
-//! store's recorded identity and the machine id, from `fgos-event-store`; this file only turns them into the
+//! store's recorded identity and the machine id, from `fgos-store`; this file only turns them into the
 //! sentences a row says. Rows judge readiness: open incidents are `fgos git status` and `fgos git recover`, which
 //! `git-incidents` points to.
 
@@ -8,10 +8,8 @@ use super::{Rows, Run};
 use crate::wiring::events::resolve_message;
 use crate::wiring::git_incidents::describe_operation_error as describe;
 use crate::wiring::git_incidents::writer_is_dead;
-use fgos_config::event_store::EventStoreConfig;
+use fgos_config::store::StoreConfig;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult, Status};
-use fgos_event_store::errors::{Error as StoreError, ErrorCode};
-use fgos_event_store::{identity::StoreIdentity, layout::Layout, refspec, resolve};
 use fgos_git::common_dir_identity::{self, IdentityError};
 use fgos_git::incidents::{pending_writers, writer_proven_dead, FactError, JournalFacts};
 use fgos_git::repository_facts::{inspect_repository, Inspection, RepositoryFacts};
@@ -22,6 +20,8 @@ use fgos_git::{
     granted_fetch_mappings, publication_fetch_mappings, GitDriver, Inspect, RepositoryConfig,
     ResolveRepo,
 };
+use fgos_store_core::error::{Error as StoreError, ErrorCode};
+use fgos_store_open::{refspec, Layout, Record, ResolveError};
 use serde_json::{json, Value};
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
@@ -98,13 +98,13 @@ fn describe_fact(error: &FactError) -> String {
 }
 
 /// The remote the project publishes to. A refused config file is the rows' failure (every Git fact starts here);
-/// a value of the `eventStore` section that breaks its own rules is the Event Store rows' business.
+/// a value of the `store` section that breaks its own rules is the Store rows' business.
 fn project_remote(root: &Path) -> Result<String, String> {
-    use fgos_config::event_store::ReadError;
+    use fgos_config::store::ReadError;
     if let Some(refusal) = super::project_root_refusal(root) {
         return Err(refusal.to_owned());
     }
-    match EventStoreConfig::read_project(root, |key| std::env::var(key).ok(), true) {
+    match StoreConfig::read_project(root, |key| std::env::var(key).ok(), true) {
         Ok(config) => Ok(config.remote),
         Err(ReadError::Invalid(_)) => Ok("origin".to_owned()),
         Err(error) => Err(super::config_read_text(error)),
@@ -309,17 +309,13 @@ fn approved_urls(common: &Path, remote: &str) -> Result<Vec<String>, String> {
 
 /// The store's own line for a moved remote, `<code>: <text>`; the row and the fix both print it.
 fn remote_changed() -> String {
-    StoreError::new(
-        ErrorCode::EventStoreRemoteChanged,
-        refspec::REMOTE_URL_CHANGED,
-    )
-    .to_string()
+    StoreError::new(ErrorCode::StoreRemoteChanged, refspec::REMOTE_URL_CHANGED).to_string()
 }
 
-/// What is wrong with the Event Store's Git mappings: an unsafe publication refspec, a missing mapping provenance,
-/// a remote that moved since setup. Facts that cannot be read are the Event Store rows' own failure.
-fn event_store_mapping_problems(run: &Run) -> Vec<String> {
-    let Ok(context) = run.event_store() else {
+/// What is wrong with the Store's Git mappings: an unsafe publication refspec, a missing mapping provenance,
+/// a remote that moved since setup. Facts that cannot be read are the Store rows' own failure.
+fn store_mapping_problems(run: &Run) -> Vec<String> {
+    let Ok(context) = run.store() else {
         return Vec::new();
     };
     let facts = context.facts();
@@ -366,11 +362,12 @@ fn event_store_mapping_problems(run: &Run) -> Vec<String> {
         .and_then(|context| mapping_record(context, &context.remote))
     {
         Ok(MappingRecord::Current) => Vec::new(),
-        Ok(MappingRecord::Incomplete) => vec![StoreError::new(
-            ErrorCode::EventStoreRefspecMissing,
-            refspec::MAPPINGS_UNRECORDED,
-        )
-        .to_string()],
+        Ok(MappingRecord::Incomplete) => {
+            vec![
+                StoreError::new(ErrorCode::StoreRefspecMissing, refspec::MAPPINGS_UNRECORDED)
+                    .to_string(),
+            ]
+        }
         Ok(MappingRecord::RemoteChanged) => vec![remote_changed()],
         Err(message) => vec![message],
     }
@@ -383,9 +380,7 @@ fn repository_config(run: &Run, context: &Context, facts: &RepositoryFacts) -> R
             Ok(obsolete) => obsolete,
             Err(message) => return result(false, message, None),
         };
-    let has_remote = run
-        .event_store()
-        .map_or(true, |event_store| event_store.remote_configured());
+    let has_remote = run.store().map_or(true, |store| store.remote_configured());
     let missing_mapping = has_remote
         && granted_fetch_mappings(&context.remote)
             .map(|wanted| wanted.iter().any(|w| !facts.fetch_refspecs.contains(w)))
@@ -408,7 +403,7 @@ fn repository_config(run: &Run, context: &Context, facts: &RepositoryFacts) -> R
             )
         }),
     ];
-    problems.extend(event_store_mapping_problems(run).into_iter().map(Some));
+    problems.extend(store_mapping_problems(run).into_iter().map(Some));
     let judged = row(
         problems,
         "repository transport settings and fetch mappings are as fgOS expects".to_owned(),
@@ -762,8 +757,8 @@ fn unjudged(problem: String) -> Identity {
 }
 
 fn common_dir_identity_of(run: &Run) -> Identity {
-    let resolved = resolve::resolve_repo(run.root, &run.state_root, run.root, false);
-    if matches!(resolved, Err(resolve::ResolveError::NoRepository)) {
+    let resolved = fgos_store_open::resolve_repo(run.root, &run.state_root, run.root, false);
+    if matches!(resolved, Err(ResolveError::NoRepository)) {
         return Identity::Sound("info: not a Git repository".to_owned());
     }
     // Only Linux keeps a record and compares these names: a macOS store records a volume UUID.
@@ -791,16 +786,16 @@ fn common_dir_identity_of(run: &Run) -> Identity {
             );
         }
     };
-    let layout = match Layout::from_common_dir(Some(common)) {
+    let layout = match Layout::new(common) {
         Ok(layout) => layout,
         Err(error) => return unjudged(error.to_string()),
     };
-    let store = match StoreIdentity::recorded(&layout) {
+    let store = match Record::read(&layout) {
         Ok(store) => store,
         Err(error) => {
             return unjudged(format!(
                 "the store identity {} cannot be read: {error}",
-                layout.store().display()
+                layout.record().display()
             ));
         }
     };
@@ -885,7 +880,7 @@ fn common_dir_identity_of(run: &Run) -> Identity {
         );
     };
     let trusted_main = repo.trusted_main_root();
-    let machine = match resolve::resolve(run.root, &run.state_root, trusted_main, false) {
+    let machine = match fgos_store_open::resolve(run.root, &run.state_root, trusted_main, false) {
         Ok(resolved) => resolved.machine,
         Err(error) => {
             let error = resolve_message(&error);
@@ -1101,7 +1096,7 @@ fn install_fetch_mapping(run: &Run) -> Result<(bool, String), String> {
     };
     let facts = repository(&context).expect("read_before keeps a repository");
     let remote = &context.remote;
-    let has_remote = build_event_store_remote(run);
+    let has_remote = build_store_remote(run);
     let mut repairs: Vec<&str> = Vec::new();
     let mapped = granted_fetch_mappings(remote)
         .map_err(|e| describe(&e))?
@@ -1204,8 +1199,8 @@ fn install_fetch_mapping(run: &Run) -> Result<(bool, String), String> {
 }
 
 /// Whether the configured remote exists; facts that cannot be read count as configured, so the rows keep judging.
-fn build_event_store_remote(run: &Run) -> bool {
-    run.event_store()
+fn build_store_remote(run: &Run) -> bool {
+    run.store()
         .map_or(true, |context| context.remote_configured())
 }
 
@@ -1380,23 +1375,23 @@ mod tests {
 
     /// The store's own line for a refusal, `<code>: <text>`, which the row and the fix print.
     #[cfg(target_os = "linux")]
-    fn refusal(code: fgos_event_store::errors::ErrorCode, text: &str) -> String {
-        fgos_event_store::errors::Error::new(code, text).to_string()
+    fn refusal(code: fgos_store_core::error::ErrorCode, text: &str) -> String {
+        fgos_store_core::error::Error::new(code, text).to_string()
     }
 
     #[cfg(target_os = "linux")]
     fn unrecorded_line() -> String {
         refusal(
-            fgos_event_store::errors::ErrorCode::EventStoreRefspecMissing,
-            fgos_event_store::refspec::MAPPINGS_UNRECORDED,
+            fgos_store_core::error::ErrorCode::StoreRefspecMissing,
+            fgos_store_open::refspec::MAPPINGS_UNRECORDED,
         )
     }
 
     #[cfg(target_os = "linux")]
     fn moved_line() -> String {
         refusal(
-            fgos_event_store::errors::ErrorCode::EventStoreRemoteChanged,
-            fgos_event_store::refspec::REMOTE_URL_CHANGED,
+            fgos_store_core::error::ErrorCode::StoreRemoteChanged,
+            fgos_store_open::refspec::REMOTE_URL_CHANGED,
         )
     }
 
@@ -1623,7 +1618,7 @@ mod tests {
         assert!(message(&row_of(&f, "git-repository-config"))
             .contains("the required fetch mapping is missing"));
         assert!(message(&row_of(&f, "git-repository-config"))
-            .contains(fgos_event_store::refspec::MAPPING_MISSING));
+            .contains(fgos_store_open::refspec::MAPPING_MISSING));
         // A clone set up before the mail-body mirror existed carries only the event and legacy mappings.
         f.git(&[
             "config",
@@ -1678,9 +1673,7 @@ mod tests {
             "origin",
             f.temp.join("other").to_str().unwrap(),
         ]);
-        assert!(
-            message(&row_of(&f, "git-repository-config")).contains("event-store-remote-changed")
-        );
+        assert!(message(&row_of(&f, "git-repository-config")).contains("store-remote-changed"));
         assert!(message(&row_of(&f, "git-repository-config")).contains(&moved_line()));
     }
 
@@ -1709,7 +1702,7 @@ mod tests {
         let row = row_of(&f, "git-repository-config");
         assert!(!row.passed);
         assert!(
-            message(&row).contains("event-store-refspec-missing"),
+            message(&row).contains("store-refspec-missing"),
             "{}",
             message(&row)
         );
@@ -1797,9 +1790,27 @@ mod tests {
         f.with_remote();
         fixed(&f, "git-publication-refspecs");
         seed_unordered_approvals(&f, None);
+        // The Store's own refusal names the repair, not Git's cause.
+        {
+            let run = f.run();
+            let context = run.git().unwrap();
+            let ResolveRepo::Repository(repo) = context
+                .driver
+                .resolve_repo(&context.root, &context.root)
+                .unwrap()
+            else {
+                panic!("the fixture is a repository");
+            };
+            let refused = refspec::pinned_url(&context.driver, &repo, "origin").unwrap_err();
+            assert_eq!(refused.code, ErrorCode::StoreRefspecMissing);
+            assert!(
+                refused.to_string().contains("fgos doctor --fix"),
+                "{refused}"
+            );
+        }
         let row = row_of(&f, "git-repository-config");
         assert!(
-            message(&row).contains("event-store-refspec-missing"),
+            message(&row).contains("store-refspec-missing"),
             "{}",
             message(&row)
         );
@@ -1830,11 +1841,11 @@ mod tests {
         let outcome = fixed(&f, "git-publication-refspecs");
         assert_eq!(outcome.changed, Some(false), "{:?}", outcome.message);
         let said = outcome.message.unwrap();
-        assert!(said.contains("event-store-remote-changed"), "{said}");
+        assert!(said.contains("store-remote-changed"), "{said}");
         assert!(said.contains(&moved_line()), "{said}");
         assert_eq!(config_state(&f), before);
         let text = message(&row_of(&f, "git-repository-config"));
-        assert!(text.contains("event-store-remote-changed"), "{text}");
+        assert!(text.contains("store-remote-changed"), "{text}");
         assert!(text.contains(&moved_line()), "{text}");
     }
 
@@ -1871,7 +1882,7 @@ mod tests {
             let outcome = fixed(&f, "git-publication-refspecs");
             assert_eq!(outcome.changed, Some(false), "{:?}", outcome.message);
             let said = outcome.message.unwrap();
-            assert!(said.contains("event-store-remote-changed"), "{said}");
+            assert!(said.contains("store-remote-changed"), "{said}");
             assert!(said.contains(&moved_line()), "{said}");
             assert_eq!(config_state(&f), before);
             let row = row_of(&f, "git-repository-config");
@@ -1879,8 +1890,7 @@ mod tests {
             let text = message(&row);
             assert!(text.contains(&moved_line()), "{text}");
             assert!(
-                text.contains("event-store-remote-changed")
-                    && !text.contains("event-store-refspec-missing"),
+                text.contains("store-remote-changed") && !text.contains("store-refspec-missing"),
                 "{text}"
             );
         }
@@ -1888,7 +1898,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn the_repository_config_row_allows_ordinary_pushes_and_protective_negative_fetches_but_refuses_event_store_pushes(
+    fn the_repository_config_row_allows_ordinary_pushes_and_protective_negative_fetches_but_refuses_store_pushes(
     ) {
         let f = Fixture::new("pushes");
         f.with_remote();
@@ -2053,7 +2063,7 @@ mod tests {
         std::fs::create_dir_all(f.repo.join(".fgos")).unwrap();
         std::fs::write(
             f.repo.join(".fgos/config.yaml"),
-            "eventStore:\n  remote: upstream\n",
+            "store:\n  remote: upstream\n",
         )
         .unwrap();
         f.git(&["config", "--add", "remote.upstream.fetch", &obsolete]);
@@ -2096,7 +2106,7 @@ mod tests {
         let said = fixed(&f, "git-publication-refspecs").message.unwrap();
         assert!(
             said.contains("left the fetch mappings of origin as they are")
-                && said.contains("event-store-remote-changed"),
+                && said.contains("store-remote-changed"),
             "{said}"
         );
         assert!(said.contains(&moved_line()), "{said}");
@@ -2120,7 +2130,7 @@ mod tests {
         std::fs::create_dir_all(f.repo.join(".fgos")).unwrap();
         std::fs::write(
             f.repo.join(".fgos/config.yaml"),
-            "eventStore:\n  remote: upstream\n",
+            "store:\n  remote: upstream\n",
         )
         .unwrap();
         let obsolete = granted_fetch_mappings("upstream")
@@ -2207,13 +2217,30 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     fn layout(f: &Fixture) -> Layout {
-        Layout::from_common_dir(Some(&f.repo.join(".git"))).unwrap()
+        Layout::new(&f.repo.join(".git")).unwrap()
     }
 
     /// The store write every event append starts with.
     #[cfg(target_os = "linux")]
-    fn write_store(f: &Fixture, machine: &str) -> Result<(), fgos_event_store::errors::Error> {
-        StoreIdentity::initialize_under_append_lock(&layout(f), machine, "2026-01-01T00:00:00.000Z")
+    fn write_store(f: &Fixture, machine: &str) -> Result<(), fgos_store_core::error::Error> {
+        use fgos_store_core::ports::ledger::{EventInput, Ledger};
+        f.git(&["config", "fgos.machineid", machine]);
+        let mut ledger = fgos_store_open::CloneLedger::open(
+            &f.repo,
+            Some(&f.state),
+            crate::wiring::store_host::setup,
+            "project",
+            "doctor-test",
+        )
+        .map_err(fgos_store_open::open_failure)?
+        .unwrap();
+        ledger
+            .append(&[EventInput {
+                event_type: "work.add".into(),
+                schema_version: 1,
+                payload: serde_json::json!({"id": "fixture"}),
+                ts: fgos_identity::text::iso_utc_now(),
+            }])
             .map(drop)
     }
 
@@ -2226,9 +2253,9 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     fn set_store_name(f: &Fixture, name: &str) {
-        let mut store = StoreIdentity::recorded(&layout(f)).unwrap().unwrap();
-        store.common_dir_dev_ino = name.to_owned();
-        std::fs::write(layout(f).store(), serde_json::to_vec(&store).unwrap()).unwrap();
+        let mut record = Record::read(&layout(f)).unwrap().unwrap();
+        record.common_dir_dev_ino = name.to_owned();
+        std::fs::write(layout(f).record(), serde_json::to_vec(&record).unwrap()).unwrap();
     }
 
     /// A store and a journal written under another device number, with no record left. Answers that name.
@@ -2337,7 +2364,7 @@ mod tests {
 
         let storeless = Fixture::new("storeless");
         let old = renumber(&storeless, "fixture-machine");
-        std::fs::remove_file(layout(&storeless).store()).unwrap();
+        std::fs::remove_file(layout(&storeless).record()).unwrap();
         left_alone(&storeless, &old, "there is no store.json");
     }
 
@@ -2364,7 +2391,7 @@ mod tests {
 
         // Without store.json no sentence speaks for the store.
         write_store(&f, "fixture-machine").unwrap();
-        std::fs::remove_file(layout(&f).store()).unwrap();
+        std::fs::remove_file(layout(&f).record()).unwrap();
         let none_read =
             "no recorded name was read (no store.json, and no journal operation shows one)";
         assert_eq!(
@@ -2415,7 +2442,7 @@ mod tests {
         assert!(!record_path(&f).exists());
 
         // Neither sentence speaks for a store.json that is not there.
-        std::fs::remove_file(layout(&f).store()).unwrap();
+        std::fs::remove_file(layout(&f).record()).unwrap();
         let unread = "warning: there is no store.json and the journal's names were not checked, so no name was judged";
         let text = message(&row_of(&f, IDENTITY));
         assert!(
@@ -2427,7 +2454,7 @@ mod tests {
                 .unwrap();
         }
         write_store(&f, "fixture-machine").unwrap();
-        std::fs::remove_file(layout(&f).store()).unwrap();
+        std::fs::remove_file(layout(&f).record()).unwrap();
         std::fs::set_permissions(
             f.repo.join(".git/fgos/git/operations"),
             std::fs::Permissions::from_mode(0o770),
@@ -2487,7 +2514,7 @@ mod tests {
         assert!(row_of(&f, IDENTITY).passed);
 
         // With no store.json and no name that needs a record, removing the file is the whole repair.
-        std::fs::remove_file(layout(&f).store()).unwrap();
+        std::fs::remove_file(layout(&f).record()).unwrap();
         write_private(&record_path(&f), b"not a record");
         let step = row_of(&f, IDENTITY).fix_command.expect("a manual step");
         assert!(
@@ -2504,7 +2531,7 @@ mod tests {
         // A journal name that needs a record keeps the advice to clone.
         let unproven = Fixture::new("malformed-unproven");
         renumber(&unproven, "fixture-machine");
-        std::fs::remove_file(layout(&unproven).store()).unwrap();
+        std::fs::remove_file(layout(&unproven).record()).unwrap();
         write_private(&record_path(&unproven), b"not a record");
         let row = row_of(&unproven, IDENTITY);
         assert_eq!(row.fix_command.as_deref(), Some(FRESH_CLONE));
@@ -2608,7 +2635,7 @@ mod tests {
     fn a_row_or_fix_is_handled_only_when_it_is_a_git_one() {
         let root = std::env::temp_dir();
         let run = Run::new(&root);
-        assert!(judge(&run, "event-store-open-root").is_none());
-        assert!(fix(&run, "event-store-lock-dirs").is_none());
+        assert!(judge(&run, "store-open-root").is_none());
+        assert!(fix(&run, "store-lock-dirs").is_none());
     }
 }

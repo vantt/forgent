@@ -321,3 +321,39 @@ fn a_proposed_edge_is_held_by_nothing_until_a_held_add_keeps_its_evidence() {
     let links = &removed.items["p-bbbbbbbb"].links;
     assert!(links.waits_for.is_empty() && links.edge_evidence.is_empty());
 }
+
+#[test]
+fn the_kept_rows_of_a_stream_are_the_view_of_a_fold_from_zero() {
+    use fgos_work_item::model::kept::{apply_kept, view_from_rows};
+    use std::collections::BTreeMap;
+
+    // A discussion written under both forms of its address is one, whichever row an event names.
+    let (short, long) = ("discussion:ds-abc", "discussion:ds-abc-topic");
+    let events: Vec<_> = stream()
+        .into_iter()
+        .map(|(_, event)| event)
+        .chain([
+            artifact_status(short, "open", "d1"),
+            artifact_status(long, "paused", "d2"),
+            // The next write on the short form, after its first.
+            {
+                let mut next = artifact_status(short, "open", "d3");
+                if let fgos_work_item::Event::ArtifactStatusSet(set) = &mut next {
+                    set.envelope.base_version = "d1".into();
+                }
+                next
+            },
+        ])
+        .collect();
+
+    let mut rows = BTreeMap::new();
+    for (_, event) in sequenced(events.clone()) {
+        let changed = apply_kept(&mut |key| Ok(rows.get(key).cloned()), &event).unwrap();
+        rows.extend(changed.into_iter().map(|row| (row.key, row.value)));
+    }
+    let kept = view_from_rows(rows).unwrap();
+
+    let folded = View::fold_converging(sequenced(events));
+    assert_eq!(folded.artifacts[long].status.as_deref(), Some("open"));
+    assert_eq!(kept, folded);
+}
