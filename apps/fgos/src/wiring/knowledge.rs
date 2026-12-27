@@ -247,6 +247,12 @@ struct ProjectLog<'a> {
 
 const STALE: &str = "stale-cursor";
 
+/// Whether an event of this type changes what a registry write was judged on. The shared ledger carries the events
+/// of other components too, which must not make a write give up.
+fn judged_on(event_type: &str) -> bool {
+    event_type == "work.add" || EventKind::parse(event_type).is_some()
+}
+
 fn log_failure(code: &str, detail: impl Into<String>) -> LogFailure {
     LogFailure {
         code: code.to_owned(),
@@ -289,12 +295,12 @@ impl KnowledgeLog for ProjectLog<'_> {
         };
         let refused = |e: String| log_failure("store-append-failed", e);
         let read_to = self.read_to.borrow().clone();
-        // Judged against what was read: any later event of the stream means it is judged again.
+        // Judged against what was read: a later event the registry reads means it is judged again.
         let written = self
             .ledger
             .borrow_mut()
             .append_after(&read_to, &mut |newer| {
-                Ok(if newer.is_empty() {
+                Ok(if !newer.iter().any(|e| judged_on(&e.event_type)) {
                     Decision::Write(vec![input.clone()])
                 } else {
                     Decision::Changed("the stream moved".into())
@@ -943,5 +949,19 @@ impl OperationProvider for KnowledgeProvider {
                 Err(refusal) => ProviderOutcome::completed(contract, Box::new(refusal)),
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_event_the_registry_reads_makes_a_write_judged_again() {
+        assert!(EventKind::ALL.iter().all(|k| judged_on(k.as_str())));
+        assert!(judged_on("work.add"));
+        for other in ["work.move", "choice.answered", "supervision.keeper-start"] {
+            assert!(!judged_on(other), "{other}");
+        }
     }
 }
