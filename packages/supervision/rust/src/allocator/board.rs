@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
+use super::holds;
 use super::snapshot::{Item, Machine, PersonLoad, Phase, Project, RoomKind, Snapshot, WithPerson};
 use super::{Decisions, Reason};
 use crate::ledger::{Condition, Entry, FailReason, Hold, Status, Waiting};
@@ -272,6 +273,21 @@ impl Builder<'_> {
         }
         if started(entry) && self.queued_at_heavy_step(&entry.phase.item) {
             row.waiting = Some(Waiting::HeavyStep);
+        }
+        // The owner's hold: it says why running work is, or is about to be, stopped, and why a listed item's entry
+        // was taken back.
+        if started(entry) {
+            if let Some(hold) = holds::pausing(self.snapshot, entry) {
+                row.held_by = Some(hold.hold.clone());
+            }
+        } else if row.status == RowStatus::Failed {
+            let held = self.decisions.held.iter();
+            row.held_by =
+                held.filter(|h| h.item == entry.phase.item)
+                    .find_map(|h| match &h.reason {
+                        Reason::Held(hold) => Some(hold.clone()),
+                        _ => None,
+                    });
         }
         row
     }

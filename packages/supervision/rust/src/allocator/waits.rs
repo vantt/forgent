@@ -10,7 +10,7 @@ use super::holds;
 use super::limits::Listed;
 use super::snapshot::{Item, Phase, RoomKind, Snapshot};
 use super::{Notice, Reason};
-use crate::ledger::{Action, Condition, Entry, HoldLevel, Status};
+use crate::ledger::{Action, Condition, Entry, Status};
 
 /// The rule of a resume, and of a pause taken back.
 pub(super) const WAIT_ENDED: &str = "wait-ended";
@@ -178,23 +178,6 @@ impl<'a> Graph<'a> {
     /// `pause` hold keeps an entry where it is.
     pub(super) fn to_resume(&self) -> Vec<&'a Entry> {
         let s = self.snapshot;
-        let pausing: Vec<_> = s
-            .ledger
-            .holds
-            .iter()
-            .filter(|h| h.level == HoldLevel::Pause)
-            .cloned()
-            .collect();
-        let held = |entry: &Entry| {
-            holds::on_machine(&pausing, s.taken_at, &entry.machine).is_some()
-                || s.items
-                    .iter()
-                    .find(|i| i.id == entry.phase.item)
-                    .zip(row(s, entry))
-                    .is_some_and(|(item, phase)| {
-                        holds::on_item(&pausing, s.taken_at, item, phase).is_some()
-                    })
-        };
         s.ledger
             .entries
             .iter()
@@ -206,7 +189,7 @@ impl<'a> Graph<'a> {
                     _ => false,
                 }
             })
-            .filter(|e| !self.waits(&e.phase.item) && !held(e))
+            .filter(|e| !self.waits(&e.phase.item) && holds::pausing(s, e).is_none())
             .collect()
     }
 

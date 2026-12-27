@@ -16,6 +16,9 @@ use crate::ledger::{
     PlaceRequested, Report, Reported, Status,
 };
 
+/// The rule of a pause the owner's hold asks for.
+const HELD: &str = "held";
+
 /// How long a request for a place with the person stands unless renewed, in seconds.
 pub const PLACE_REQUEST_SECS: u64 = 1800;
 
@@ -334,11 +337,25 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
         .iter()
         .map(|e| (e.entry.as_str(), Action::Resume, WAIT_ENDED))
         .collect();
+    // A standing `pause` hold stops what runs in its scope at its next safe point. A discovery is one short run with
+    // no session to stop: it finishes.
+    for entry in &s.ledger.entries {
+        let told = entry.directed.as_ref().map(|d| d.action);
+        let runs = match entry.status {
+            Status::Running => told != Some(Action::Pause),
+            Status::Paused => told == Some(Action::Resume),
+            _ => false,
+        };
+        let worker = waits::row(s, entry).is_some_and(|row| row.room == RoomKind::Worker);
+        if runs && !worker && holds::pausing(s, entry).is_some() {
+            directed.push((&entry.entry, Action::Pause, HELD));
+        }
+    }
     let mut back: Vec<&Entry> = s
         .ledger
         .entries
         .iter()
-        .filter(|e| e.status == Status::Paused)
+        .filter(|e| e.status == Status::Paused && holds::pausing(s, e).is_none())
         .filter(|e| {
             e.directed
                 .as_ref()
@@ -363,7 +380,9 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
                         .heard(machine)
                         .is_some_and(|m| Listed::frees(m, room, phase, &s.limits))
             });
-            if let Some((giver, room)) = gave {
+            if let Some((giver, room)) =
+                gave.filter(|(giver, _)| directed.iter().all(|(entry, ..)| *entry != giver.entry))
+            {
                 listed.give(&giver.machine, room);
                 directed.push((&giver.entry, Action::Pause, GIVEN_ROOM));
             }

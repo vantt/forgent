@@ -96,6 +96,8 @@ fn hold(step: u64, id: &str, until: Option<&str>) -> Body {
             level: HoldLevel::NoNew,
             reason: "quiet".into(),
             until: until.map(str::to_owned),
+            by: None,
+            since: None,
         },
     })
 }
