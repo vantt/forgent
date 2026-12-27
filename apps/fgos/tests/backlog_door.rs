@@ -4389,3 +4389,110 @@ fn a_busy_seat_lock_skips_the_run_instead_of_finding_no_holder() {
     fgos_holder_lock::release(busy);
     assert_eq!(seat_tip(&scene), tip);
 }
+
+#[test]
+fn claims_of_origin_are_read_in_as_many_remote_calls_for_six_as_for_one() {
+    let scene = Scene::new("claims-batch");
+    let writer_state = machine_state(&scene.base, "m2");
+    let writer = GitClaims::open(&scene.project, &writer_state, "m2", "writer").unwrap();
+    let real = String::from_utf8(
+        Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let (log, wrapper) = (scene.base.join("git.log"), scene.base.join("git-logged"));
+    fgos_process::test_support::install_script(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+            log.display(),
+            real.trim()
+        )
+        .as_bytes(),
+    );
+    let driver = fgos_git::GitDriver::new(&scene.base)
+        .unwrap()
+        .with_git_program(&wrapper)
+        .unwrap();
+    let reader = GitClaims::open_with_driver(
+        &scene.project,
+        driver,
+        &machine_state(&scene.base, "m1"),
+        "m1",
+        "reader",
+    )
+    .unwrap();
+    let read = |wanted: &dyn Fn(&str) -> bool| {
+        fs::write(&log, "").unwrap();
+        let mut found: Vec<String> = reader
+            .claims_on_origin(wanted)
+            .unwrap()
+            .into_iter()
+            .map(|(address, held)| format!("{address} {} {}", held.holder, held.host))
+            .collect();
+        found.sort();
+        let remote = fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .filter(|l| l.contains(" ls-remote ") || l.contains(" fetch "))
+            .count();
+        (found, remote)
+    };
+    let claim = |id: &str| {
+        writer
+            .create(&format!("discussion:{id}"), "lead", "m2", "base")
+            .unwrap();
+    };
+    claim("ds-0");
+    let (found, one) = read(&|_| true);
+    assert_eq!(found, ["discussion:ds-0 lead m2"]);
+    for n in 1..6 {
+        claim(&format!("ds-{n}"));
+    }
+    // A ref whose document no longer matches its signature answers for itself alone.
+    let signed = "refs/fgos/claims/discussion/ds-0";
+    let commit = git(&scene.remote, &["cat-file", "commit", signed]);
+    let forged = commit
+        .split_once("\n\n")
+        .unwrap()
+        .1
+        .replace("\"lead\"", "\"reviewer\"");
+    let tree = format!("{signed}^{{tree}}");
+    let forged = git(
+        &scene.remote,
+        &[
+            "-c",
+            "user.name=x",
+            "-c",
+            "user.email=x@x",
+            "commit-tree",
+            &tree,
+            "-m",
+            &forged,
+        ],
+    );
+    git(
+        &scene.remote,
+        &["update-ref", "refs/fgos/claims/discussion/forged", &forged],
+    );
+    let (found, six) = read(&|_| true);
+    assert_eq!(
+        found,
+        (0..6)
+            .map(|n| format!("discussion:ds-{n} lead m2"))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!((one, six), (2, 2), "one listing and one fetch");
+    let (found, _) = read(&|address| address == "discussion:ds-3");
+    assert_eq!(found, ["discussion:ds-3 lead m2"]);
+    assert_eq!(
+        read(&|_| false),
+        (vec![], 1),
+        "nothing wanted is not fetched"
+    );
+    let refused = reader.read_holder("discussion:forged").unwrap_err();
+    assert_eq!(refused.code, "claim-signature-invalid", "{refused:?}");
+}

@@ -12,6 +12,15 @@ use serde_json::Value;
 /// How long a ref read or write waits for its family's lock unless its caller asks for less.
 const LOCK_WAIT_MS: u64 = 10_000;
 
+/// How many times a read asks origin again when its fetch fails.
+const FETCH_ATTEMPTS: u32 = 3;
+
+/// The most the commits of one read may weigh together.
+const MAX_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
+
+/// One ref read from origin: its name, and its document with the commit that carries it.
+pub type Listed = (fgos_git::RefName, Result<(Value, fgos_git::Oid), Refusal>);
+
 /// Distinguishes the operations one process starts within one clock reading.
 static OPERATIONS: AtomicU64 = AtomicU64::new(0);
 
@@ -25,6 +34,23 @@ pub struct OriginRef<'a> {
     state: PathBuf,
     families: &'static [RefFamily],
     lock_wait_ms: u64,
+}
+
+/// The JSON document that is the message of a commit.
+fn document(object: fgos_git::ReadObject) -> Result<Value, Refusal> {
+    let unreadable = || Refusal::new("claim-unreadable");
+    let fgos_git::ReadObject::Present {
+        kind: fgos_git::ObjectType::Commit,
+        bytes,
+    } = object
+    else {
+        return Err(unreadable());
+    };
+    bytes
+        .windows(2)
+        .position(|w| w == b"\n\n")
+        .and_then(|at| serde_json::from_slice(&bytes[at + 2..]).ok())
+        .ok_or_else(unreadable)
 }
 
 fn git_error(e: fgos_git::OperationError) -> Refusal {
@@ -196,73 +222,90 @@ impl<'a> OriginRef<'a> {
         })
     }
 
-    /// Fetch exactly this ref into its mirror, never into our own ref. Read the object advertised by the fetch: its
-    /// commit message is one JSON document. `None` when origin holds no such ref.
+    /// Reads the refs `advertise` names: all of their objects in one fetch, which writes no ref here, then each
+    /// commit's message as one JSON document. A ref that goes while it is fetched fails that whole fetch, so the
+    /// refs are asked for again.
+    fn read_advertised(
+        &self,
+        advertise: impl Fn() -> Result<Vec<fgos_git::RemoteRef>, Refusal>,
+    ) -> Result<Vec<Listed>, Refusal> {
+        for _ in 0..FETCH_ATTEMPTS {
+            let advertised = advertise()?;
+            if advertised.is_empty() {
+                return Ok(Vec::new());
+            }
+            let (names, oids): (Vec<_>, Vec<_>) =
+                advertised.into_iter().map(|r| (r.name, r.oid)).unzip();
+            let fetched = self
+                .driver
+                .fetch_objects(&self.repo, self.held()?, &self.grant, &names)
+                .map_err(git_error)?;
+            if !fetched {
+                continue;
+            }
+            let objects = self
+                .driver
+                .read_objects(&self.repo, &oids, MAX_DOCUMENT_BYTES)
+                .map_err(git_error)?;
+            return Ok(names
+                .into_iter()
+                .zip(oids)
+                .zip(objects)
+                .map(|((name, oid), object)| (name, document(object).map(|doc| (doc, oid))))
+                .collect());
+        }
+        Err(Refusal::new("claim-fetch-rejected"))
+    }
+
+    /// The document `reference` holds on origin, and the commit that carries it. `None` when origin holds no such
+    /// ref. A ref that is read may be written next, so this waits for its family's lock and settles what an
+    /// earlier release left under it, as a write does.
     pub fn read(
         &self,
         reference: &fgos_git::RefName,
     ) -> Result<Option<(Value, fgos_git::Oid)>, Refusal> {
-        use fgos_git::Publication;
-        let advertised = self
-            .driver
-            .inspect_remote(
-                &self.repo,
-                self.held()?,
-                &self.grant,
-                std::slice::from_ref(reference),
-            )
-            .map_err(git_error)?;
-        if advertised.is_empty() {
+        let found = self.read_advertised(|| {
+            self.driver
+                .inspect_remote(
+                    &self.repo,
+                    self.held()?,
+                    &self.grant,
+                    std::slice::from_ref(reference),
+                )
+                .map_err(git_error)
+        })?;
+        let Some((_, found)) = found.into_iter().next() else {
             return Ok(None);
-        }
-        let mirror = fgos_git::RefName::parse(&format!(
-            "refs/fgos/remotes/origin/{}",
-            &reference.as_str()["refs/fgos/".len()..]
-        ))
-        .unwrap();
-        let receipt = self
-            .driver
-            .fetch_refs(
-                &self.repo,
-                self.held()?,
-                &self.grant,
-                &[fgos_git::RefMapping {
-                    source: reference.clone(),
-                    destination: mirror.clone(),
-                }],
-                &self.writer,
-                &self.operation(),
-            )
-            .map_err(git_error)?;
-        if !matches!(receipt.remote, fgos_git::Remote::Acknowledged) {
-            return Err(Refusal::new("claim-fetch-rejected"));
-        }
-        self.on_ref(reference, |port| {
-            let fgos_git::RefValue::Direct(oid) =
-                port.read_ref(&self.repo, &mirror).map_err(git_error)?
-            else {
-                return Err(Refusal::new("claim-unreadable"));
-            };
-            let fgos_git::ReadObject::Present { bytes, .. } = port
-                .read_object(&self.repo, &oid, fgos_git::ObjectType::Commit)
-                .map_err(git_error)?
-            else {
-                return Err(Refusal::new("claim-unreadable"));
-            };
-            let doc: Value = bytes
-                .windows(2)
-                .position(|w| w == b"\n\n")
-                .and_then(|at| serde_json::from_slice(&bytes[at + 2..]).ok())
-                .ok_or_else(|| Refusal::new("claim-unreadable"))?;
-            Ok(Some((doc, oid)))
-        })
+        };
+        self.on_ref(reference, |_| found.map(Some))
     }
 
-    /// The names origin holds under `family`.
-    pub fn list(&self, family: &RefFamily) -> Result<Vec<fgos_git::RefName>, Refusal> {
-        self.driver
-            .list_remote_family(&self.repo, self.held()?, &self.grant, family)
-            .map_err(git_error)
+    /// [`Self::read_signed`] of every ref of `families` that `wanted` picks by name, in one listing and one fetch
+    /// however many they are. Each answers for itself: one that cannot be judged does not fail the others.
+    pub fn read_listed_signed(
+        &self,
+        families: &[&RefFamily],
+        domain: &str,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<Vec<Listed>, Refusal> {
+        let found = self.read_advertised(|| {
+            let mut listed = self
+                .driver
+                .list_remote_families(&self.repo, self.held()?, &self.grant, families)
+                .map_err(git_error)?;
+            listed.retain(|r| wanted(r.name.as_str()));
+            Ok(listed)
+        })?;
+        Ok(found
+            .into_iter()
+            .map(|(name, found)| {
+                let judged = found.and_then(|(doc, tip)| {
+                    self.check_signature(domain, &doc)?;
+                    Ok((doc, tip))
+                });
+                (name, judged)
+            })
+            .collect())
     }
 
     /// [`Self::read`] with the signature judged: a document with a `sig` must hold for its canonical bytes under

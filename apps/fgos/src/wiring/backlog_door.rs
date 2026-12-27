@@ -1875,9 +1875,18 @@ impl<'a> GitClaims<'a> {
 
     /// The claim one ref holds, its signature judged.
     fn holder_at(&self, reference: fgos_git::RefName) -> Result<Option<Held>, Refusal> {
-        let Some((doc, tip)) = self.origin.read_signed(&reference, CLAIM_DOMAIN)? else {
-            return Ok(None);
-        };
+        match self.origin.read_signed(&reference, CLAIM_DOMAIN)? {
+            Some((doc, tip)) => Self::held_from(doc, tip, reference).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The claim a document of a claim ref states.
+    fn held_from(
+        doc: Value,
+        tip: fgos_git::Oid,
+        reference: fgos_git::RefName,
+    ) -> Result<Held, Refusal> {
         let field = |key: &str| {
             doc[key]
                 .as_str()
@@ -1885,7 +1894,7 @@ impl<'a> GitClaims<'a> {
                 .map(str::to_owned)
                 .ok_or_else(|| Refusal::new("claim-unreadable"))
         };
-        Ok(Some(Held {
+        Ok(Held {
             holder: ClaimHolder {
                 holder: field("holder")?,
                 host: field("host")?,
@@ -1897,22 +1906,34 @@ impl<'a> GitClaims<'a> {
             },
             tip,
             reference,
-        }))
+        })
     }
 
-    /// The address of every claim ref origin holds.
-    pub fn claimed_on_origin(&self) -> Result<Vec<String>, Refusal> {
-        let mut addresses = Vec::new();
-        for family in CLAIM_FAMILIES {
-            addresses.extend(self.origin.list(family)?.iter().filter_map(|name| {
-                let (kind, id) = name
-                    .as_str()
-                    .strip_prefix("refs/fgos/claims/")?
-                    .split_once('/')?;
-                Some(format!("{kind}:{id}"))
-            }));
-        }
-        Ok(addresses)
+    /// The claims origin holds of the addresses `wanted` picks, read together. A ref that cannot be judged (a forged
+    /// or foreign one) is left out: it is no claim to act on.
+    pub fn claims_on_origin(
+        &self,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<Vec<(String, ClaimHolder)>, Refusal> {
+        let address = |name: &str| {
+            let (kind, id) = name.strip_prefix("refs/fgos/claims/")?.split_once('/')?;
+            Some(format!("{kind}:{id}"))
+        };
+        let families: Vec<&RefFamily> = CLAIM_FAMILIES.iter().collect();
+        let found = self
+            .origin
+            .read_listed_signed(&families, CLAIM_DOMAIN, |name| {
+                address(name).is_some_and(|address| wanted(&address))
+            })?;
+        Ok(found
+            .into_iter()
+            .filter_map(|(reference, found)| {
+                let found_at = address(reference.as_str())?;
+                let (doc, tip) = found.ok()?;
+                let held = Self::held_from(doc, tip, reference).ok()?;
+                Some((found_at, held.holder))
+            })
+            .collect())
     }
 
     /// The claim of `artifact`: under its own ref, else, for a discussion, under the short-address ref, which is
