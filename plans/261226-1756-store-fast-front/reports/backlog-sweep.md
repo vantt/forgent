@@ -144,3 +144,24 @@ Sizes: S = under 50 lines with its test; M = 50-200; L = more, or needs other ho
 `p22`'s spec §18 lists as "Not built" the pace, pruning, lost writer, export bound and link delay that `p19` builds
 (it was written against main), and both branches edit `docs/platform/store/spec.md`. The paragraph has to be
 reconciled when they meet.
+
+## What was done (2026-12-27)
+
+The owner kept only the rows with a real better outcome. No backlog state was written.
+
+| Row | Done | Left |
+|---|---|---|
+| p-7a5iu2ferg, part (a) | `fgos backlog claim --release` records the release when the claim ref is already gone (`1c1272678d`; `apps/fgos/tests/backlog_door.rs`). This lifts the plan's non-goal on item 4 for this one behaviour | Parts (b) to (d): dropped by the filter; the row stays open |
+| p-lkankv25yz, p-qicpyi3xui | A `store-lock-timeout` refusal names the holder, by pid and name (`ce55dc9521`; `open/tests/door.rs`). The wait stays 5 s. Under load here the two named tests stayed green (`questions_head` 29 of 30, the failure an `EEXIST` race of its own fixture between concurrent runs; `test/store/verbs.test.mjs` 10 of 10) | The other members of p-lkankv25yz and Windows were not run, so neither row is shown closable |
+| p-akhcma4lxw | Approvals that cannot be ordered now answer a refusal that names `fgos doctor --fix` (`9a895d167e`; `apps/fgos/src/wiring/doctor/git.rs`) | The status listing of approved URLs: dropped by the filter |
+
+Dropped, with the reason:
+
+| Row | Reason |
+|---|---|
+| p-kwhf2xc2mi, p-r2x5lpgkpv, p-wy7jm3xhsa (mirror ref check in the release recipe) | The harm is gone; the check would only catch a culprit next time |
+| p-hmx2bqbepf (census test timeout) | A Git census, not a store path. It is in the plan's `source` and is not closable by this plan |
+| p-idrdttjvvn (`events approve-remote`) | A new verb, so a wider public surface, for a rare manual case |
+| p-gpvhdblttq (streaming export) | The cause of the growth is not shown; the export now needs a bound |
+| p-rbey23p7n3 (old temporary files) | Disk litter with no effect on behaviour |
+| p-ychq22hffn (power-loss proof) | Needs real macOS, NTFS and WSL2 hosts; not closable here |

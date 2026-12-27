@@ -27,7 +27,11 @@ fn a_ledger_of_this_machine_sends_no_packet_and_only_the_git_one_reaches_git() {
     given.link = Some(bus);
     given.declarations.add_document(MIXED).unwrap();
     let mut store = open_for_writing(&dir, given, writer()).unwrap().unwrap();
-    for (ledger, key) in [(LEDGER, "shared"), ("project:offgit", "linked"), ("project:here", "kept-here")] {
+    for (ledger, key) in [
+        (LEDGER, "shared"),
+        ("project:offgit", "linked"),
+        ("project:here", "kept-here"),
+    ] {
         store.ledger(ledger).unwrap().append(&[input(key)]).unwrap();
     }
     // The link comes up, which makes the store send what it holds by itself.
@@ -52,7 +56,10 @@ fn a_ledger_of_this_machine_sends_no_packet_and_only_the_git_one_reaches_git() {
     );
 
     let place = store.durable_place().unwrap();
-    let due = store.store().due_for_durable(&place.held().unwrap()).unwrap();
+    let due = store
+        .store()
+        .due_for_durable(&place.held().unwrap())
+        .unwrap();
     let streams: Vec<&str> = due
         .iter()
         .flat_map(|batch| batch.events.iter().map(|event| event.stream.as_str()))

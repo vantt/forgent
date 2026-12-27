@@ -39,3 +39,37 @@ ends as fixed (with its test) or as "not a defect" (with the proof). Where only 
 ## Needs an idle host or live machines (phase 23 and after release)
 27. Criterion 16 and the growth criteria (1, 15) measured on an idle host.
 28. `linkDelay` across the two real machines (criterion 8).
+
+## Outcomes (2026-12-27)
+
+The owner then applied an impact filter: items 2, 3, 4, 12, 13, 14, 16, 19, 20, 22, 24, 25, 26 and 27 are done; item 28
+waits for the release; items 1, 5 to 11, 15, 17, 18, 21 and 23 are dropped.
+
+| Item | Outcome | Proof or reason |
+|---|---|---|
+| 2 | Fixed: a ledger kept on git takes no floor | `005dbc9a15`; `core/tests/store.rs::a_ledger_kept_on_git_takes_no_floor_and_goes_on_to_git` |
+| 3 | Fixed: the refold keeps what a floor holds | `005dbc9a15`; `supervision/rust/src/queue.rs::a_fold_that_is_behind_keeps_what_a_floor_holds` |
+| 4 | Fixed: `store.seal.coalesceSec`, `store.compare.intervalSec` and `store.retention.days` removed. `store.seal.intervalSec` stays: doctor reads it | `005dbc9a15`, `cab64426a8` |
+| 12 | Fixed: `events seal --stream` takes a ledger id | `005dbc9a15`; `apps/fgos/src/wiring/events.rs::a_seal_accepts_the_id_of_a_ledger_the_store_keeps` |
+| 13 | Improved, not removed. Event refs are walked in larger pages, and `events status` and its doctor row answer from what the last sync saw. `sync` still opens the place: 8.6 to 13.4 s on 66,497 events at load 6 to 17 (16.4 s before) | `9b28d958c6`, `c49a9e2359` |
+| 14 | Fixed: a read no longer hashes every stored event again. `identity list` on the copy of real data: p95 95.8, 99.4 and 179.6 ms in three runs of 100 at load 8 (median 82.5 to 106.7); 122.8 ms median before. The third run over 100 ms is the loaded host; an idle one was not available | `3a287a9d03` |
+| 16 | Fixed: test added | `99b86e789d`, `660cad93bb`; `git/tests/place.rs::a_finished_publication_of_an_older_release_stops_no_later_one` |
+| 19 | Fixed: the counterexamples that need a floor or a component run on real stores. `n5` has none, because the store does not put a pruned ledger back on git (item 1) | `571c6509bb`; `open/tests/sync.rs::model_*`, `n2` in `open/tests/catch_up.rs` |
+| 20 | Fixed: the run is killed at five named points of its transaction | `efa26b85f7`; `open/tests/catch_up.rs::a_run_killed_while_it_prunes_loses_nothing` |
+| 22 | Not a defect: on the real data (66,497 events) every kept fold equals a fold from zero, in 61 incremental batches too. Differences: 0 in the project queue (31,512 rows), keeper (2,798), release checks (23), score (1), choices (2), human gate subjects (102), questions (792), work items (5,311) | A temporary harness, not kept in the tree |
+| 24 | Fixed | `b573b38392` |
+| 25 | Fixed | `b573b38392` |
+| 26 | Fixed | `b573b38392` |
+| 27 | Measured on a loaded host, every target met (`acceptance.md`, criteria 1, 15, 16). An idle host was not available | `acceptance.md` |
+| 28 | Waits for the release | Needs two activated machines |
+
+Dropped by the owner's filter. 1: needs a design change (the store would have to start a new ledger from state), so a
+pruned ledger put back on git is skipped with `store-ledger-pruned`; nothing is pruned until a project asks for it.
+5 to 9, 15, 17, 18, 23: no better outcome for a user now. 10: already covered,
+`open/tests/sync.rs::a_new_event_is_handed_on_to_a_clone_the_writer_is_not_linked_to`. 11: `events status` shows
+`switchConditions`. 21: covered by the release rehearsal. For item 6, `events sync` by hand publishing at once is now
+stated in the spec; sends in `apps/fgos/src/wiring/message_bus/send.rs` also publish outside the pace.
+
+Also found by the fix work: a machine ref holding events under this clone's own former id no longer reads as shared
+(`c49a9e2359`). The `fgos-run-supervisor` failures seen under load did not recur: 334 of 334 passed four times, and the
+crate has no difference from `main`.
