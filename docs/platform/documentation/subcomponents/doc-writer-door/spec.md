@@ -1,4 +1,4 @@
-# Documentation Write Door Specification
+# Doc Writer Door Specification
 
 ```txt
 Document type: BA-grade subcomponent specification

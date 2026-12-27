@@ -151,6 +151,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | artifact placement rules | `convention` | `docs/platform/convention/spec.md` |
 | path conventions and slugs | `convention` | `docs/platform/convention/spec.md` |
 | convention check | `convention` | `docs/platform/convention/spec.md` |
+| documentation write procedure and template enforcement | `doc-writer-door` | `docs/platform/documentation/subcomponents/doc-writer-door/spec.md` |
 | document axis model, locate before write, and claim units | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | locate port (packages/documentation/rust); its search runs through semantic-search, space doc-locate | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | fgos doc locate sub-verb (wiring apps/fgos/src/wiring/doc_locate.rs) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
@@ -313,7 +314,6 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | workflow guide and case ledger | `workflow` | `docs/platform/workflow/spec.md` |
 | admission port implementation | `workflow` | `docs/platform/workflow/spec.md` |
 | reservations and route events | `workflow` | `docs/platform/workflow/spec.md` |
-| documentation write procedure and template enforcement | `write-door` | `docs/platform/documentation/subcomponents/write-door/spec.md` |
 | write scope parsing, overlap detection, and set-level collisions | `write-scope` | `docs/platform/write-scope/spec.md` |
 | lossless YAML document parsing and modification | `yaml-document` | `docs/platform/yaml-document/spec.md` |
 <!-- /generated:component-authority:system-overview-shared-entities -->

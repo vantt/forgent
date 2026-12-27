@@ -2,7 +2,7 @@
 //! vectors of `contracts/vectors/outside/` are adopted here; the label door's refusals are also run over every vector
 //! in `tests/vectors.rs`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -152,7 +152,7 @@ fn a_tampered_unit_is_refused_naming_the_file() {
     );
     // The check reports it and hold never writes over a corrupt store.
     assert_eq!(
-        check(root.path(), &in_force(), &NoLiveValues)[0].code,
+        check(root.path(), &in_force(), &BTreeMap::new(), &NoLiveValues)[0].code,
         RefusalCode::SetDigestMismatch
     );
     let again = hold(
@@ -393,7 +393,7 @@ fn a_standing_label_is_stored_only_from_the_owner_channel() {
     stored["writer"] = json!("agent");
     fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
     assert_eq!(
-        check(root.path(), &in_force(), &NoLiveValues)[0].code,
+        check(root.path(), &in_force(), &BTreeMap::new(), &NoLiveValues)[0].code,
         RefusalCode::OutsideLabelStandingNeedsOwner
     );
 }
@@ -449,7 +449,7 @@ fn a_pending_unit_compiles_as_a_skill_line_and_a_clash_unit_as_off() {
         rules(root.path()).unwrap()[1].origin.as_ref().unwrap().load,
         Load::Skill
     );
-    assert!(check(root.path(), &in_force(), &NoLiveValues).is_empty());
+    assert!(check(root.path(), &in_force(), &BTreeMap::new(), &NoLiveValues).is_empty());
 }
 
 #[test]
@@ -469,9 +469,14 @@ fn the_check_refuses_a_label_whose_clash_target_has_left_the_rules_in_force() {
         &NoLiveValues,
     )
     .unwrap();
-    assert!(check(root.path(), &in_force(), &NoLiveValues).is_empty());
+    assert!(check(root.path(), &in_force(), &BTreeMap::new(), &NoLiveValues).is_empty());
 
-    let refusals = check(root.path(), &BTreeSet::new(), &NoLiveValues);
+    let refusals = check(
+        root.path(),
+        &BTreeSet::new(),
+        &BTreeMap::new(),
+        &NoLiveValues,
+    );
     assert_eq!(refusals.len(), 1);
     assert_eq!(
         refusals[0].code,
@@ -530,4 +535,57 @@ fn the_label_prompt_quotes_the_unit_text_as_data_and_names_the_clash_candidates_
     assert!(prompt.contains(&format!("forDigest: {}", digest_a())));
     assert!(prompt.contains("- sessionType: head, worker, hand-opened"));
     assert!(label_prompt(&unit, Err("no model"), &NoLiveValues).contains("cannot run: no model"));
+}
+
+#[test]
+fn a_stored_clash_label_survives_its_target_being_replaced_by_a_rule_in_force_through_a_chain() {
+    let root = project();
+    hold_example(root.path());
+    let clash = json!({
+        "forDigest": digest_a(), "job": "Says the opposite of example-rule.", "kind": "clash",
+        "clashesWith": "example-rule", "when": {}, "load": "off"
+    });
+    set_label(
+        root.path(),
+        "exampletool/exampletool",
+        &clash,
+        Writer::Agent,
+        &in_force(),
+        &NoLiveValues,
+    )
+    .unwrap();
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+
+    // One step: example-rule was replaced by the rule in force.
+    let in_force_now: BTreeSet<String> = ["newer-rule".to_string()].into();
+    let one: BTreeMap<String, String> = [pair("example-rule", "newer-rule")].into();
+    assert!(check(root.path(), &in_force_now, &one, &NoLiveValues).is_empty());
+
+    // Two steps.
+    let two: BTreeMap<String, String> = [
+        pair("example-rule", "middle-rule"),
+        pair("middle-rule", "newer-rule"),
+    ]
+    .into();
+    assert!(check(root.path(), &in_force_now, &two, &NoLiveValues).is_empty());
+
+    // A chain that ends outside the set in force, or loops, is refused.
+    let ends_out: BTreeMap<String, String> = [
+        pair("example-rule", "middle-rule"),
+        pair("middle-rule", "gone-rule"),
+    ]
+    .into();
+    let looped: BTreeMap<String, String> = [
+        pair("example-rule", "middle-rule"),
+        pair("middle-rule", "example-rule"),
+    ]
+    .into();
+    for successors in [ends_out, looped] {
+        let refusals = check(root.path(), &in_force_now, &successors, &NoLiveValues);
+        assert_eq!(refusals.len(), 1);
+        assert_eq!(
+            refusals[0].code,
+            RefusalCode::OutsideLabelClashTargetUnknown
+        );
+    }
 }

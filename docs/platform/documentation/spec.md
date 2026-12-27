@@ -18,7 +18,7 @@ Related:
 - docs/platform/documentation/subcomponents/document-identity/spec.md
 - docs/platform/documentation/subcomponents/doc-checks/spec.md
 - docs/platform/documentation/subcomponents/admission/spec.md
-- docs/platform/documentation/subcomponents/write-door/spec.md
+- docs/platform/documentation/subcomponents/doc-writer-door/spec.md
 - docs/platform/governance.md
 - docs/platform/convention/spec.md
 - docs/platform/work-state/contracts/knowledge-registry.md
@@ -41,7 +41,7 @@ H2, the Knowledge and Documentation Engine, makes documentation grow by improvin
 | Document identity | the four stops, claim units, the axes in three tiers, locate before write through pkm with OHS, self-improvement | [document-identity](subcomponents/document-identity/spec.md) | signed 2026-11-12 |
 | doc-checks | the one check command, its body rules, the commit gate, where registry lints run | [doc-checks](subcomponents/doc-checks/spec.md) | signed 2026-11-12 |
 | Admission | which effects open or move authority, the independent reviewer, the frame, the owner's batch, the admission record | [admission](subcomponents/admission/spec.md) | signed 2026-11-12 |
-| Write door | the documentation skill, its steps and dispositions, the pointer line, live templates, the retrospective writer's default | [write-door](subcomponents/write-door/spec.md) | signed 2026-11-12 |
+| Write door | the documentation skill, its steps and dispositions, the pointer line, live templates, the retrospective writer's default | [doc-writer-door](subcomponents/doc-writer-door/spec.md) | signed 2026-11-12 |
 | Reading surfaces | generated surfaces from one source: decision index, docs index, the user-document index, the distilled agent surface (A6) | not written yet | planned |
 
 Owned outside this area and consumed here:
@@ -150,7 +150,7 @@ D-tsk28x-8 (2026-08-25) set one engine with two tiers, a human tier that accepts
 |---|---|
 | design proposal | [documentation-system-unification.md](../proposals/documentation-system-unification.md) |
 | design rationale | [documentation-system-design.md](architecture/documentation-system-design.md) |
-| subcomponents | [document identity](subcomponents/document-identity/spec.md), [doc-checks](subcomponents/doc-checks/spec.md), [admission](subcomponents/admission/spec.md), [write door](subcomponents/write-door/spec.md) |
+| subcomponents | [document identity](subcomponents/document-identity/spec.md), [doc-checks](subcomponents/doc-checks/spec.md), [admission](subcomponents/admission/spec.md), [write door](subcomponents/doc-writer-door/spec.md) |
 | governance | [governance.md](../governance.md) |
 | placement rules | [Convention spec](../convention/spec.md) |
 | registry contract | [knowledge-registry.md](../work-state/contracts/knowledge-registry.md) |

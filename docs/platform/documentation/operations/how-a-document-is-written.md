@@ -14,14 +14,14 @@ Use this when: Writing or reviewing any maintained document, or explaining why a
 Do not use this for: The rules themselves; each step links the spec that owns its rule
 Last reviewed: 2026-11-13
 Related:
-- docs/platform/documentation/subcomponents/write-door/spec.md
+- docs/platform/documentation/subcomponents/doc-writer-door/spec.md
 - docs/platform/documentation/subcomponents/document-identity/spec.md
 - docs/platform/documentation/subcomponents/admission/spec.md
 - docs/platform/documentation/subcomponents/doc-checks/spec.md
 - docs/platform/convention/spec.md
 ```
 
-Read with: [write door](../subcomponents/write-door/spec.md) (the order of the steps), [document identity](../subcomponents/document-identity/spec.md) (locate and the axes), [admission](../subcomponents/admission/spec.md) (who allows a creation), [doc-checks](../subcomponents/doc-checks/spec.md) (what is checked), [Convention](../../convention/spec.md) (paths and kinds).
+Read with: [write door](../subcomponents/doc-writer-door/spec.md) (the order of the steps), [document identity](../subcomponents/document-identity/spec.md) (locate and the axes), [admission](../subcomponents/admission/spec.md) (who allows a creation), [doc-checks](../subcomponents/doc-checks/spec.md) (what is checked), [Convention](../../convention/spec.md) (paths and kinds).
 
 ## 1. Two Kinds Of Write
 
@@ -45,7 +45,7 @@ A spec is never made atomic. Thirty sections about one area are normal: the whol
         ─► 6 write, with links to owners ─► 7 check, regenerate, log, commit
 ```
 
-The order is the write door's ([6.1](../subcomponents/write-door/spec.md#61-a-write-step-by-step)). Steps 3 and 4 run once per write, not once per section. The commands for one claim (draft in English, `fgos doc locate`, reading every mention, the grow, ask, create and no-place records) are the shared procedure `core/skills/_shared/write-door.md`; this guide holds the worked examples and does not restate those steps.
+The order is the write door's ([6.1](../subcomponents/doc-writer-door/spec.md#61-a-write-step-by-step)). Steps 3 and 4 run once per write, not once per section. The commands for one claim (draft in English, `fgos doc locate`, reading every mention, the grow, ask, create and no-place records) are the shared procedure `core/skills/_shared/doc-writer-door.md`; this guide holds the worked examples and does not restate those steps.
 
 ## 3. Step 1: Draft The Narrative
 
@@ -92,7 +92,7 @@ For a purposeful document, each checked statement ends in one of these:
 | **grow elsewhere** | it is new, but another area owns its kind of statement (a config key, a rule for every doctor row) | written in the owner; the draft keeps one sentence plus a link at the same place |
 | **ask** | two candidates could own it | ask the owner with the decision-question template |
 
-For a knowledge note the four decisions are `grow`, `ask`, `create` and `no-place` ([write door 6.1](../subcomponents/write-door/spec.md#61-a-write-step-by-step)):
+For a knowledge note the four decisions are `grow`, `ask`, `create` and `no-place` ([write door 6.1](../subcomponents/doc-writer-door/spec.md#61-a-write-step-by-step)):
 
 - `grow`: a note carries the claim; add the evidence line (section 10);
 - `ask`: two notes fit;
@@ -112,7 +112,7 @@ Growing needs no new name. A creation needs a place and a name, and both come fr
 5. **Path.**
    - Platform document: the path follows the Convention placement rule for its kind, for example an area spec at `docs/platform/<area>/spec.md` or a guide under `docs/platform/<area>/operations/`. Confirm it with `fgos convention classify --dir $PWD -- <path>`, which names the kind; the pre-commit hook refuses a path no placement rule admits.
    - User document: the slot is (area, sub-area, question), as in `docs/knowledge/<area>/<sub-area>/<question>.md` ([identity 5.7](../subcomponents/document-identity/spec.md#57-locating-axis-area-rules)), opened with `fgos doc reserve` after admission.
-6. **Name and title.** The title states what the document asserts. For a user note, it is the claim. For a platform document, it follows the kind ("Runner Area Specification"). Copy the live template for the kind, with its real header fields ([write door 6.3](../subcomponents/write-door/spec.md#63-live-templates)).
+6. **Name and title.** The title states what the document asserts. For a user note, it is the claim. For a platform document, it follows the kind ("Runner Area Specification"). Copy the live template for the kind, with its real header fields ([write door 6.3](../subcomponents/doc-writer-door/spec.md#63-live-templates)).
 
 ## 8. Step 6: Write, With Links To Owners
 
@@ -120,13 +120,13 @@ These are the ways the parts of a document relate to the parts of others:
 
 | Relation | How to write it | Rule owner |
 |---|---|---|
-| A statement another document owns | one sentence plus a link to the owning **section anchor**, not to the top of the file | [write door 7](../subcomponents/write-door/spec.md#7-rules-and-invariants) |
+| A statement another document owns | one sentence plus a link to the owning **section anchor**, not to the top of the file | [write door 7](../subcomponents/doc-writer-door/spec.md#7-rules-and-invariants) |
 | A rule with an id | cite the holder; never define the same id and title in a second holder | [doc-checks 6.3](../subcomponents/doc-checks/spec.md#63-rule-claim-owner-rule) |
 | A decision | cite its id (`D-ADR####`); the narrative stays in the owner's decision history | [governance holder table](../../governance.md#decision-scope-to-holder-table) |
-| A fact and the steps that use it | split: the fact grows its `current-truth` owner; the procedure links to it | [write door 10](../subcomponents/write-door/spec.md#10-edge-cases) |
+| A fact and the steps that use it | split: the fact grows its `current-truth` owner; the procedure links to it | [write door 10](../subcomponents/doc-writer-door/spec.md#10-edge-cases) |
 | A pitfall and the rule it breaks | the pitfall tells what goes wrong and links to the rule | [identity 8.6.1](../subcomponents/document-identity/spec.md#861-a-pitfall-about-reclaiming-a-worktree) |
 | A name a register can confirm (verb, path, rule id, tool, decision) | write it in backticks so the indexer extracts it; it must resolve | [identity 5.6](../subcomponents/document-identity/spec.md#56-narrowing-axis-identifiers-what-counts-and-the-common-kinds), [doc-checks 6.2](../subcomponents/doc-checks/spec.md#62-verb-reference-rule) |
-| A surface for another audience | link to the owner or generate from it; never a hand copy | [write door 5](../subcomponents/write-door/spec.md#5-concepts) |
+| A surface for another audience | link to the owner or generate from it; never a hand copy | [write door 5](../subcomponents/doc-writer-door/spec.md#5-concepts) |
 | Documents read together | the `Related` header list and a clickable "Read with" line | project documentation rules |
 
 When the new document becomes the owner of something an existing document mentioned only in passing (example A, the fallback), grow that existing document with a link to the new owner. Links then run from mentions to the owner, never between two copies.
@@ -194,7 +194,7 @@ The claim, from a developer's note translated to English: "`pick` is refused wit
 
 then commits and runs `fgos knowledge attest --doc-path <that note> --capture-id tsk-xxx`. No topic, no new file. The guessed region was wrong, and `outside-region` still showed the owner of the rule itself (`holder-lock` 14); the note links to that section rather than restating it.
 
-If no note had carried the claim, the writer would open a backlog row "Admission request: <claim>" with `fgos backlog add` and record `fgos knowledge handoff` with the claim, the drafted paragraph and the locate result; the retrospective item then reaches cleanup on that record ([write door 6.4](../subcomponents/write-door/spec.md#64-the-retrospective-writer)).
+If no note had carried the claim, the writer would open a backlog row "Admission request: <claim>" with `fgos backlog add` and record `fgos knowledge handoff` with the claim, the drafted paragraph and the locate result; the retrospective item then reaches cleanup on that record ([write door 6.4](../subcomponents/doc-writer-door/spec.md#64-the-retrospective-writer)).
 
 ## 12. Example C: New Content Whose Parts Belong To Two Homes
 
@@ -215,7 +215,7 @@ Both are `create`, and both go through admission. Part 1 becomes a guide in `doc
 | Piece | Today | Target |
 |---|---|---|
 | Locate | pkm `v0.2.1` outside fgOS; recall on this corpus 91.7% at top 3, 95.8% at top 10 | `fgos doc locate` through a locate port, pkm linked into the host (build step 3) |
-| Locate for the retrospective writer | `fgos doc locate`, with exact `mentions` and `--exact`, through the shared procedure `core/skills/_shared/write-door.md` | unchanged |
+| Locate for the retrospective writer | `fgos doc locate`, with exact `mentions` and `--exact`, through the shared procedure `core/skills/_shared/doc-writer-door.md` | unchanged |
 | Region of user notes | none: 505 of 691 documents are `unplaced` | `area` filled when a note is next edited, checked by doc-checks |
 | Platform paths | written by the writer from the placement rules; `fgos convention classify` and the pre-commit hook check them; `fgos convention path` generates names only for reports, plans and journals | unchanged unless the door needs generation |
 | User-note paths | `docs/knowledge/<topic>/<slug>.md`; `fgos doc reserve` records the path the writer passes | the (area, sub-area, question) slot |
@@ -225,7 +225,7 @@ Both are `create`, and both go through admission. Part 1 becomes a guide in `doc
 
 ## 14. Related
 
-- [Write door](../subcomponents/write-door/spec.md): the steps and dispositions this guide walks.
+- [Write door](../subcomponents/doc-writer-door/spec.md): the steps and dispositions this guide walks.
 - [Document identity](../subcomponents/document-identity/spec.md): locate (8.1), the search view (8.2), the axes (5), fgOS values (7).
 - [Admission](../subcomponents/admission/spec.md): which effects need a reviewer, the frame and the ceiling.
 - [Doc-checks](../subcomponents/doc-checks/spec.md): the check command and its rules.

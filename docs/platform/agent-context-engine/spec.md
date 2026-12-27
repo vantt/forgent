@@ -239,7 +239,7 @@ pending.
 does not match the schema, `writer` in the body included: the door takes `writer` from the channel, `label --as owner`
 from the owner's own command, stdin from an agent being `agent`, never from the JSON), `outside-label-digest-stale`,
 `rule-when-key-unknown`, `rule-when-value-invalid` (the existing codes), `outside-label-clash-target-unknown` (the
-named rule is not in force) and `outside-label-standing-needs-owner`. The four `outside-label-*` codes join
+named rule is not in force) and `outside-label-standing-needs-owner`. The check of a label already stored also accepts a clash target that was replaced, when following `superseded_by` (one step or a chain) ends at a rule in force; a chain that ends elsewhere or loops is refused, and the door stays strict for a new label. The four `outside-label-*` codes join
 `refusals.v1.json` and `RefusalCode::ALL`.
 
 **Where the store is read.** From the project root's own `.fgos/instructions/outside/`; a linked worktree that holds no `held.json` (the worktree door strips the tracked `.fgos/`) reads the one of its main checkout, so a compile there carries the same outside rules and `AGENTS.md` keeps its `Outside tools` section. Writing a unit still goes to the root the command runs in.

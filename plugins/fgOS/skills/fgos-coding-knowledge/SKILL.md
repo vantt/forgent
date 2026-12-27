@@ -10,7 +10,7 @@ description: >-
 
 # fgos-coding-knowledge
 
-Runs at a delivered item's Retrospective stage (the status stays `delivered`; the stage is derived). The item's story already lives in the work item and the event log; this skill never writes a document per item. It states what the item showed as claims, and grows the unit that carries each claim with one line of evidence (write door 6.4, `docs/platform/documentation/subcomponents/write-door/spec.md`). The procedure is `../_shared/write-door.md`; worked examples are in `docs/platform/documentation/operations/how-a-document-is-written.md`.
+Runs at a delivered item's Retrospective stage (the status stays `delivered`; the stage is derived). The item's story already lives in the work item and the event log; this skill never writes a document per item. It states what the item showed as claims, and grows the unit that carries each claim with one line of evidence (write door 6.4, `docs/platform/documentation/subcomponents/doc-writer-door/spec.md`). The procedure is `../_shared/doc-writer-door.md`; worked examples are in `docs/platform/documentation/operations/how-a-document-is-written.md`.
 
 ## Hard rules
 
@@ -24,7 +24,7 @@ Runs at a delivered item's Retrospective stage (the status stays `delivered`; th
 ## Flow (per item)
 
 1. **State the claims.** One to three, one sentence each: a fact, rule, failure mode, decision or procedure. If the item showed nothing reusable, say so in one sentence with its reason; that sentence is the verdict of step 3.
-2. **Write each claim through the door.** Follow `../_shared/write-door.md` for each claim: locate, read the candidates and every mention, decide, then grow and attest, or hand off. The evidence line names this item's `<id>`.
+2. **Write each claim through the door.** Follow `../_shared/doc-writer-door.md` for each claim: locate, read the candidates and every mention, decide, then grow and attest, or hand off. The evidence line names this item's `<id>`.
 3. **Return the verdict to its caller** once every claim was grown and attested or handed off (or the item showed nothing reusable): one line naming the units grown, the admission requests and the commits.
 
 ## Red flags

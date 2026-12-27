@@ -647,7 +647,7 @@ Measured evidence behind the first two: [the 2026-11-12 recall measurement](../.
 5. **Threshold, top-N and initial kind coefficients.** *Decided 2026-11-12: from the measurement.* Recommendation: set them from the measurement in section 15, not in advance.
 6. **A closed second level under `area`.** *Decided 2026-11-12: allowed, one level, as written in 5.7.* Without it, a user-document slot (area, question) holds one document per area, which grows large. Option: allow sub-areas, each opened like an area with its own overview (the fgOS runner area already has 8 subcomponents). Recommendation: allow it.
 7. **Where domain profiles live.** *Decided 2026-11-12: the standard profiles stay in this spec so the model reads as one document; extensions and new domains go under `domains/<domain>/` (section 6).*
-8. **Relation to the documentation area spec.** *Done 2026-11-12:* the area spec became a map of subcomponents; its declared-subject matching is replaced by locate here, its write steps moved to the [write door](../write-door/spec.md), and topic admission moved to [admission](../admission/spec.md), where no writer mints a topic name because `area` is closed.
+8. **Relation to the documentation area spec.** *Done 2026-11-12:* the area spec became a map of subcomponents; its declared-subject matching is replaced by locate here, its write steps moved to the [write door](../doc-writer-door/spec.md), and topic admission moved to [admission](../admission/spec.md), where no writer mints a topic name because `area` is closed.
 
 ## 14. Implementation Alignment
 

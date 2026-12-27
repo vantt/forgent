@@ -61,6 +61,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `config` | — | Configuration authority: project and global config and schema. | `docs/platform/config/spec.md` | `packages/config/rust/`, `packages/config/` |
 | `containment-port` | `process` | OS-neutral process domain per attempt with drivers and containment guarantees. | `docs/platform/process/spec.md` | `packages/process/contracts/`, `packages/process/rust/src/containment/` |
 | `convention` | — | Deterministic artifact names, repository-relative placement, path classification, and conformance checking. | `docs/platform/convention/spec.md` | `packages/convention/rust/`, `packages/convention/` |
+| `doc-writer-door` | `documentation` | Defines the one door through which any agent writes, changes, or moves documentation. | `docs/platform/documentation/subcomponents/doc-writer-door/spec.md` | `docs/platform/documentation/subcomponents/doc-writer-door/` |
 | `document-identity` | `documentation` | Defines how maintained documentation is placed in axes so writers find before create. | `docs/platform/documentation/subcomponents/document-identity/spec.md` | `docs/platform/documentation/subcomponents/document-identity/`, `packages/documentation/` |
 | `documentation` | — | Platform documentation umbrella, architecture docs, and maintained doc tree. | `docs/platform/documentation/spec.md` | `docs/platform/documentation/` |
 | `domain-components` | — | Domain-specific behavior, workflows, skills, task specs, and doctrine. | `docs/platform/component-boundary.md` | `domains/` |
@@ -107,7 +108,6 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `terminal-control` | — | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` | `packages/terminal-control/rust/`, `packages/terminal-control/` |
 | `work-item` | — | The domain-agnostic work item record: identity, structured facts in the Store, the `fgos backlog` door, the view and its queries, and the status and stage design. | `docs/platform/work-state/spec.md` | `packages/work-state/`, `packages/work-item/`, `docs/platform/work-state/`, `scripts/check-decision-citation-drift.mjs` |
 | `workflow` | — | Workflow guide schema, case ledger, reservations, admission, and worktree binding. | `docs/platform/workflow/spec.md` | `packages/workflow/`, `docs/platform/workflow/` |
-| `write-door` | `documentation` | Defines the one door through which any agent writes, changes, or moves documentation. | `docs/platform/documentation/subcomponents/write-door/spec.md` | `docs/platform/documentation/subcomponents/write-door/` |
 | `write-scope` | — | Authority for what a declared path scope means and whether two scopes overlap. | `docs/platform/write-scope/spec.md` | `packages/write-scope/` |
 | `yaml-document` | — | Lossless reading, editing, and merging of YAML documents with positions. | `docs/platform/yaml-document/spec.md` | `packages/yaml-doc/` |
 <!-- /generated:component-authority:readme-owner-table -->

@@ -844,7 +844,7 @@
     - code execution
   spec: docs/platform/documentation/spec.md
   status: designed
-  reason: H2 umbrella with live child document-identity; plan plans/261127-1003-h2-step2-core-write-door/plan.md (p-ixrbglli5o) is still a draft, not active.
+  reason: H2 umbrella with live child document-identity; the core door procedure of plans/261127-1003-h2-step2-core-write-door/plan.md (p-ixrbglli5o) is delivered, its later phases are still drafts.
 - id: document-identity
   parent: documentation
   canonical: document-identity
@@ -896,10 +896,11 @@
     - the search engine link, index databases, index lifecycle and the embedding model (semantic-search is the search door)
   spec: docs/platform/documentation/subcomponents/document-identity/spec.md
   status: live
-- id: write-door
+- id: doc-writer-door
   parent: documentation
-  canonical: write-door
+  canonical: doc-writer-door
   aliases:
+    - write-door
     - cửa ghi tài liệu
     - documentation-write-door-skill
     - doc-write-procedure
@@ -909,16 +910,16 @@
   stack: T8-delivery
   orchestration-ring: none
   paths:
-    - docs/platform/documentation/subcomponents/write-door/
+    - docs/platform/documentation/subcomponents/doc-writer-door/
   exceptions: []
   owns:
     - documentation write procedure and template enforcement
   mustNotOwn:
     - document identity axes
     - admission policy
-  spec: docs/platform/documentation/subcomponents/write-door/spec.md
+  spec: docs/platform/documentation/subcomponents/doc-writer-door/spec.md
   status: designed
-  reason: Core write-door procedure is delivered by plans/261127-1003-h2-step2-core-write-door/plan.md (p-ixrbglli5o).
+  reason: The core door procedure is delivered (plans/261127-1003-h2-step2-core-write-door/plan.md, p-ixrbglli5o); the component was renamed doc-writer-door in phase 10 and keeps write-door as an alias.
 - id: containment-port
   parent: process
   canonical: containment-port
