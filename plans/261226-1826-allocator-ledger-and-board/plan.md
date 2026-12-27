@@ -303,7 +303,9 @@ exists. The way back is a revert of that point and the previous release; older r
 
 [release-rehearsal.md](release-rehearsal.md) stages the test of real coordination: branch proofs, the old path beside the
 allocator on a copy, two hosts with stubs, one machine with a tiny plan, both machines; with the way to stop and go back. Proposed
-on 2026-12-27 and not yet approved; its decisions D1 to D4 are open, and Split above stands until the owner answers D2.
+on 2026-12-27. The owner answered D1 and D2 with A on 2026-12-27: the Store is released first and the allocator later, and
+the allocator stays on its branch, synced with main, until phases 12 to 16 are done and stages 0 to 3 have passed. That
+replaces the three land points of Split above. D3 and D4 are open until the live stages.
 
 Notes for the phases not built yet:
 
