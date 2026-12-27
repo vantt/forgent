@@ -12,6 +12,7 @@ pub mod person;
 pub mod phases;
 pub mod rooms;
 pub mod run;
+pub mod words;
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};

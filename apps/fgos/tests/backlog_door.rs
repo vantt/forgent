@@ -28,6 +28,8 @@ mod presence;
 #[allow(dead_code)]
 #[path = "../src/wiring/store_host.rs"]
 mod store_host;
+#[path = "support/two_machines.rs"]
+mod two_machines;
 
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;
@@ -4495,4 +4497,126 @@ fn claims_of_origin_are_read_in_as_many_remote_calls_for_six_as_for_one() {
     );
     let refused = reader.read_holder("discussion:forged").unwrap_err();
     assert_eq!(refused.code, "claim-signature-invalid", "{refused:?}");
+}
+
+/// The built binary over two machines and one origin: how a machine is named, and what a pin answers.
+mod pins_in_words {
+    use super::two_machines::{data, said, Machine, World};
+    use serde_json::Value;
+
+    fn alias(machine: &Machine, name: &str) {
+        data(&machine.run(&["identity", "machine", "--alias", name, "--json"]));
+    }
+
+    fn set(machine: &Machine, address: &str, flags: &[&str]) -> Value {
+        data(&machine.run(&[&["backlog", "set", address], flags, &["--json"]].concat()))
+    }
+
+    fn show(machine: &Machine, address: &str) -> Value {
+        data(&machine.run(&["backlog", "show", address, "--json"]))
+    }
+
+    fn placement(answer: &Value) -> &str {
+        answer["placement"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{answer}"))
+    }
+
+    /// Both machines named, `b` published on origin, `a` a project the allocator's view can be read in.
+    fn world(tag: &str) -> World {
+        let world = World::new(tag);
+        alias(&world.a, "alpha");
+        alias(&world.b, "beta");
+        data(&world.b.run(&["presence", "heartbeat", "--json"]));
+        world.a.knows(&world.b, &world.b.id);
+        world.a.watch();
+        world
+    }
+
+    #[test]
+    fn a_machine_is_named_by_its_short_name_or_id_and_an_unknown_or_shared_name_writes_nothing() {
+        let world = world("named");
+        let (a, b, item) = (&world.a, &world.b, world.item.as_str());
+        assert!(show(a, item).get("placement").is_none());
+
+        set(a, item, &["--host", "beta"]);
+        assert_eq!(show(a, item)["host"], b.id.as_str());
+        set(a, item, &["--prefer-host", &a.id]);
+        assert_eq!(show(a, item)["preferHost"], a.id.as_str());
+        set(a, item, &["--prefer-host", "alpha"]);
+        assert_eq!(show(a, item)["preferHost"], a.id.as_str());
+
+        let refused = |flags: &[&str], code: &str, carries: &[&str]| {
+            let before = show(a, item)["version"].clone();
+            let out = a.run(&[&["backlog", "set", item], flags, &["--json"]].concat());
+            assert!(!out.status.success(), "{}", said(&out));
+            for part in [code].iter().chain(carries) {
+                assert!(said(&out).contains(part), "{part}: {}", said(&out));
+            }
+            assert_eq!(show(a, item)["version"], before, "nothing is written");
+        };
+        refused(
+            &["--host", "gamma"],
+            "host-unknown",
+            &["alpha", "beta", &a.id, &b.id],
+        );
+        refused(&["--prefer-host", "fg-gone-000000"], "host-unknown", &[]);
+        alias(a, "beta");
+        refused(&["--host", "beta"], "host-ambiguous", &[&a.id, &b.id]);
+    }
+
+    #[test]
+    fn a_pin_answers_in_words_the_machine_the_items_ahead_what_runs_elsewhere_and_the_undo() {
+        let world = world("words");
+        let (a, b, item) = (&world.a, &world.b, world.item.as_str());
+        let row = a.root.join("second.json");
+        std::fs::write(
+            &row,
+            serde_json::json!({ "title": "Paint the door", "why": "It peels.",
+                "doneWhen": "It is painted.", "notes": "fixture", "area": "workflow" })
+            .to_string(),
+        )
+        .unwrap();
+        let added = data(&a.run(&["backlog", "add", "--input", row.to_str().unwrap(), "--json"]));
+        let second = added["id"].as_str().unwrap();
+        for id in [item, second] {
+            set(a, id, &["--ceiling", "execute"]);
+        }
+
+        // A discovery runs here while the owner sends the item to the other machine.
+        let mut running = a.discover_slowly(item, 20);
+        let answer = set(a, item, &["--host", "beta"]);
+        let words = placement(&answer);
+        for part in [
+            format!("{item} is pinned to beta ({}).", b.id),
+            "No item is ahead of it there.".to_owned(),
+            format!(
+                "discussion:{item} still runs on alpha ({}) and ends there.",
+                a.id
+            ),
+            format!("To undo: fgos backlog set {item} --no-host"),
+        ] {
+            assert!(words.contains(&part), "{part}: {words}");
+        }
+        running.wait().unwrap();
+
+        set(a, second, &["--host", "beta"]);
+        let shown = show(a, second);
+        let words = placement(&shown);
+        let behind = placement(&show(a, item)).contains("1 item is ahead of it there.");
+        assert!(
+            behind || words.contains("1 item is ahead of it there."),
+            "one of the two waits behind the other: {words}"
+        );
+
+        // A machine known by its key and never heard from.
+        let silent = "fg-silent-abc123";
+        a.knows(b, silent);
+        let answer = set(a, second, &["--host", silent]);
+        let words = placement(&answer);
+        assert!(
+            words.contains(&format!("{silent} has not been heard from.")),
+            "{words}"
+        );
+    }
 }

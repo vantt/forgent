@@ -26,6 +26,7 @@ pub fn item(id: &str) -> Item {
         approved: true,
         blocked_by: Vec::new(),
         pin: None,
+        pin_on: None,
         hint: None,
         claims: Vec::new(),
     }
@@ -252,6 +253,16 @@ fn a_silent_pin_raises_one_notice_with_the_unpin_command_and_a_full_one_none() {
     assert_eq!(d.notices.len(), 1);
     assert!(d.notices[0].text.contains("fgos backlog set a --no-host"));
     assert_eq!(assigned(&d), pairs(&[("b", "m-a")]));
+
+    // Claimed there with nothing left to start: it waits all the same, and the pin may sit on a plan.
+    let mut claimed = s.clone();
+    claimed.phases.retain(|p| p.key.item == "b");
+    claimed.items[0].pin_on = Some("plan:x".into());
+    let d = run(&claimed);
+    assert_eq!(d.notices.len(), 1);
+    assert!(d.notices[0]
+        .text
+        .contains("fgos backlog set plan:x --no-host"));
 
     s.phases.retain(|p| p.key.item == "b");
     s.items[0] = item("z");

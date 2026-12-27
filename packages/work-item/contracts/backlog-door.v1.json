@@ -45,14 +45,14 @@
         "--evidence": { "type": "string", "description": "Why the mission, tier, effort or risk given in the same call holds; recorded with each fact." },
         "--fact-source": { "type": "string", "description": "Who judged the facts: set (default) or decide." },
         "--done-when-facet": { "type": "string", "description": "The Done-when facet label of a row that serves a goal; an empty value clears it." },
-        "--host": { "type": "string", "description": "Pin the row, plan or discussion to this machine id: only that machine claims it, and a plan made from a pinned row inherits the pin." },
+        "--host": { "type": "string", "description": "Pin the row, plan or discussion to this machine, named by its short name or its id: only that machine claims it, and a plan made from a pinned row inherits the pin." },
         "--no-host": { "type": "boolean", "description": "Clear the pin." },
-        "--prefer-host": { "type": "string", "description": "Prefer this machine id: admission waits for it while it is fresh and not busy; never a refusal." },
+        "--prefer-host": { "type": "string", "description": "Prefer this machine, named by its short name or its id: admission waits for it while it is fresh and not busy; never a refusal." },
         "--no-prefer-host": { "type": "boolean", "description": "Clear the preference." }
       },
       "required": [],
-      "answer": { "target": "item id or artifact address", "versions": ["accepted event keys in write order; last is the current version"], "planCheck": "not-shipped, only on a plan set ready under a release that ships no coding pack to check it" },
-      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "not-a-goal", "strategic-theme-unknown", "value-fact-unknown", "value-fact-evidence-required", "value-fact-on-goal", "facet-needs-goal", "lifts-not-checkable", "nothing-to-set", "host-invalid", "host-change-refused", "lock-busy", "plan-contract-failed", "end-state-not-approved"]
+      "answer": { "target": "item id or artifact address", "versions": ["accepted event keys in write order; last is the current version"], "planCheck": "not-shipped, only on a plan set ready under a release that ships no coding pack to check it", "placement": "only after a pin or preference was set or cleared: in words, the machine of the next phase, its room or silence, the items ahead there, what still runs elsewhere and the undo command" },
+      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "not-a-goal", "strategic-theme-unknown", "value-fact-unknown", "value-fact-evidence-required", "value-fact-on-goal", "facet-needs-goal", "lifts-not-checkable", "nothing-to-set", "host-invalid", "host-unknown", "host-ambiguous", "host-change-refused", "lock-busy", "plan-contract-failed", "end-state-not-approved"]
     },
     {
       "verb": "link",
@@ -108,7 +108,7 @@
       "positional": ["item id or artifact address"],
       "arguments": {},
       "required": [],
-      "answer": { "...facts": "folded item or artifact fields at TOP LEVEL (no item wrapper)", "version": "last accepted event key", "claimed": "false for items; artifacts carry their claim in their facts", "pendingFile": "optional pending row path, only when present" },
+      "answer": { "...facts": "folded item or artifact fields at TOP LEVEL (no item wrapper)", "version": "last accepted event key", "claimed": "false for items; artifacts carry their claim in their facts", "pendingFile": "optional pending row path, only when present", "placement": "optional, only while a machine is pinned, preferred or listed for it: the same words a pin answers" },
       "refusals": ["unknown-item"]
     },
     {
