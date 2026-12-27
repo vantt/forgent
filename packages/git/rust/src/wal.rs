@@ -2559,10 +2559,9 @@ impl<F: FileSystem> Wal<F> {
                 return Err(WalError::RecoveryRequired);
             }
             let id = entry?.file_name().to_string_lossy().into_owned();
-            if self.compacted(&id)?.is_some() || !self.has_intent(&self.operation(&id, false)?)? {
+            let Some(chain) = self.observe(&id, || self.read_chain(&id))? else {
                 continue;
-            }
-            let chain = self.read_chain(&id)?;
+            };
             chains.push(ChainName {
                 name: chain.intent().repo_identity.clone(),
                 unfinished: chain.outcome().is_none(),
@@ -2571,6 +2570,29 @@ impl<F: FileSystem> Wal<F> {
             });
         }
         Ok(chains)
+    }
+    /// The chain `id` for a reader of the whole journal, which holds no lock of the chain's writer: `None` when
+    /// there is no intent yet or the chain is compacted. Compaction installs the ledger entry before it removes a
+    /// record, so the ledger is read again after a failed observation.
+    fn observe(
+        &self,
+        id: &str,
+        read: impl FnOnce() -> WalResult<Chain>,
+    ) -> WalResult<Option<Chain>> {
+        if self.compacted(id)?.is_some() {
+            return Ok(None);
+        }
+        let seen = self.operation(id, false).and_then(|dir| {
+            if self.has_intent(&dir)? {
+                read().map(Some)
+            } else {
+                Ok(None)
+            }
+        });
+        match seen {
+            Err(_) if self.compacted(id)?.is_some() => Ok(None),
+            seen => seen,
+        }
     }
     /// The chain `id` as its records say, without judging whose it is.
     fn read_chain(&self, id: &str) -> WalResult<Chain> {
@@ -3972,6 +3994,10 @@ impl<F: FileSystem> Wal<F> {
         for entry in fs::read_dir(dir.path())? {
             let name = entry?.file_name().to_string_lossy().into_owned();
             if !is_own_temporary(&name) {
+                // A writer may have installed the intent since it was looked for above.
+                if dir.path().join(record_name(0)).try_exists()? {
+                    return Ok(true);
+                }
                 return Err(corrupt("unknown pre-intent artifact"));
             }
         }
@@ -4018,15 +4044,7 @@ impl<F: FileSystem> Wal<F> {
                 return Err(WalError::RecoveryRequired);
             }
             let id = entry?.file_name().to_string_lossy().into_owned();
-            if self.compacted(&id)?.is_some() {
-                continue;
-            }
-            let dir = self.operation(&id, false)?;
-            if !self.has_intent(&dir)? {
-                continue;
-            }
-            let chain = self.inspect(&id)?;
-            chains.push(chain);
+            chains.extend(self.observe(&id, || self.inspect(&id))?);
         }
         Ok(chains)
     }
@@ -5243,6 +5261,30 @@ mod tests {
         let mut r = reader(c.intent());
         r.pin = ObservedRef::Direct(Tip::Absent);
         w.compact(&c, &r, &Authority).unwrap();
+    }
+    /// A door reads the unfinished chains holding no lock another family's writer holds, so chains appear and are
+    /// compacted under the reader; neither is an unreadable journal.
+    #[test]
+    fn reading_the_active_chains_survives_chains_being_created_and_compacted_beside_it() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let t = Temp::new();
+        let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
+        let reader_wal = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let reads = scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    reader_wal.active(WAL_SCAN_BOUND).unwrap();
+                }
+            });
+            for n in 0..200 {
+                compacted_chain(&w, &format!("op-{n}"));
+                if reads.is_finished() {
+                    break;
+                }
+            }
+            done.store(true, Ordering::Relaxed);
+        });
     }
     #[test]
     fn a_counting_scan_reads_no_ledger_entry_while_the_verifying_scan_still_reports_a_damaged_one()
