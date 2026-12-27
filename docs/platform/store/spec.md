@@ -121,6 +121,7 @@ Declared today, all `peers`, `git`, `forever`:
 | `project:mailbox` | mailbox | mergeable |
 | `project:supervision` | supervision queue and keeper history | mergeable |
 | `project:release-check` | release checks | mergeable |
+| `project:allocation` | the allocation ledger ([supervision spec §1.5](../supervision/spec.md#15-the-allocator)); not compacted yet | mergeable |
 | `project:documentation`, `project:choice`, `project:authority` | documentation, choice, component authority | ordered |
 
 The last three rows of the table (supervision, release checks, documentation, choice, authority) are ledgers that left

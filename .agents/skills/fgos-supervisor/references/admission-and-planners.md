@@ -4,16 +4,25 @@
 For the supervisor: a ready plan, a freed lane, an owner notice, the standing order, a settled discussion and a planner
 or shaper that waits.
 
+## Read the board, choose no machine and no order
+
+The allocator decides which item starts next and on which machine; every machine starts only what is listed for it
+(supervision spec §1.5). You never pick either. When something waits and you need to know why, read
+`fgos supervisor board --json`: each row's status, machine, rule, what it waits for and `heldBy`, plus `holds`,
+`fellBack` and the machines. `heldBy` names a hold, a limit (`person-running`, `no-room`, `pinned-silent`, ...) or a
+plan's own hold code; a limit needs no action, it clears by itself. To move work, the owner's levers are the secretary's
+(a goal, P0, a pin or a hold); a hold is never yours to lift.
+
 ## Admission judgement only
 
 The wake door admits a ready plan only when an item it answers carries a `ceiling` of `execute` or later (otherwise
-`held-no-ceiling` or `held-ceiling:<stage>`; a `lane: fast` plan is exempt), in the one pull order, enforces `supervisor.maxLeads` and the lane ceiling, writes
+`held-no-ceiling` or `held-ceiling:<stage>`; a `lane: fast` plan is exempt) and only when this machine's list names it (otherwise `held-not-listed` and its siblings; an owner hold answers `held-by-hold:<id>`), enforces `supervisor.maxLeads` and the lane ceiling, writes
 `status: running` and the claim (`lead`, `host`, `base`) through the work-item door; it starts no lead. The keeper
 starts the lead of a `running` plan on its next pass. Known live leads waiting on open
 owner questions keep the existing slot exemption; unknown Identity never means a free slot. Capacity-only events
 (`lane-freed`), `plan-became-ready` and `pull-jump` are handled in code when no judgement is needed. Never repeat admission or bypass a hold here. A held-no-ceiling plan is the owner's commitment to make, never yours: do not set a ceiling.
 
-The keeper also prepares committed items in the same pull order; which step each one gets is the route table's. A
+The keeper also prepares committed items in the same value order and starts each only from this machine's list; which step each one gets is the route table's. A
 `pull-jump` event (work taken
 ahead of the goal order) is a decided report: the watcher closes it, and you only mention it in your wake report.
 
@@ -27,7 +36,7 @@ waits for the answer and you never edit the goal list or a ceiling yourself.
 `fgos supervisor plans --json` is the read view (`admissible`, `headName`, `leadLive` or `leadUnnamed`, `leadsLive`,
 `leadsWaiting`, `maxLeads`, `overlaps`). The read view lists `overlaps` as advice; the supervisor admits regardless
 and may mention the overlap to the lead of the newly admitted plan. Use it to judge what the keeper cannot classify:
-ties, an invalid plan, a role collision or a failed start. Apply the owner/secretary priority order; correct a portfolio decision through
+an invalid plan, a role collision or a failed start. Correct a portfolio fact through
 the work-item door when it is a fact (a status, a claim, a link) and `fgos land --paths` when it is text, or ask the
 owner if intent is missing. A failed start leaves its plan running with the named
 lead: use the running-plan recovery of `plans-and-releases.md`, never admit it a second time. Admission claims the plan through the
@@ -35,20 +44,19 @@ work-item door (no `land --paths` commit of `status: running`). A refused claim 
 `admission-claim-refused:<code>` followed by `item=<id> rule=<rule>` pairs (or `plan=plans/<dir>/plan.md source=[<ids>]` when the door named no item), leaves the plan ready and stops further admissions for that wake. It is not a failed
 session start: resolve the claim refusal before retrying admission in priority order.
 
-## Standing order: the next step's planner
+## Standing order: a step with no input
 
-The keeper runs this rule, not you: on every tick its `standing-orders` source reads the newest dated section of
-`plans/standing-orders.md`, finds the first step that no plan's `source:` names and whose row is not `done`, and starts
-that step's planner within the cap (the tighter of `maxLeads` and 2) with no wake (supervision spec, section 1.2). You
-handle only the step it reports as needing judgement: one that names no item a planner can bind to. First check that the
-order step is in force (an order whose stages start only after named plans are done is not yet in force: start
-nothing). Then raise it once: skip when an open `coordination-help` with this standing-order ref is already on the queue;
-otherwise raise
+The keeper reads the newest dated section of `plans/standing-orders.md` and finds the first step that no plan's `source:`
+names and whose row is not `done`. It starts nothing for it: the step's items take their place in the value order and the
+allocator starts them. You handle only the step it reports as needing judgement: one that names no item a planner can bind
+to. First check that the order step is in force (an order whose stages start only after named plans are done is not yet in
+force: do nothing). Then raise it once: skip when an open `coordination-help` with this standing-order ref is already on
+the queue; otherwise raise
 `fgos supervisor raise --kind coordination-help --ref <the step's row id or plan dir> --reason "standing order step <n> has no planner input to plan it"`
 and mail `head:secretary-*` the same line: the secretary opens the discussion, and its planner follows from the
 keeper. A planner claim refused (`row-not-ready`, `discussion-not-settled`) is a `coordination-help` raise as well, with
-the refusals and their one-raise rule in the "Waiting planners and shapers" section. An exhausted order is
-`standing-order-exhausted`: start nothing, invent no work; an order is only replaced by a newer section in that file.
+the refusals and their one-raise rule in the "Waiting planners and shapers" section. You invent no work; an order is only
+replaced by a newer section in that file.
 
 A plan that exists only as a `draft` (no settled discussion to plan from) is taken to ready by a planner started on the
 plan itself: `fgos session start planner --name <headName>` (`<handle>-<plan dir>`, cut by the headName rule). A planner name that matches no discussion binds to the
@@ -56,7 +64,7 @@ one plan it names when that plan's status is `draft`; any other status or no mat
 `fgos session list` first and start none when a planner for that plan is already live.
 
 You never write `plans/standing-orders.md`, never open a plan or a plan draft, and never start a plan's lead: the order
-chooses the step, the planner writes the plan, the wake door admits it, and the keeper starts its lead.
+names the step, the planner writes the plan, the wake door admits it, and the keeper starts its lead.
 
 ## Proposed edges
 
@@ -67,7 +75,7 @@ Sweep (only on a release that carries plan `261220-1731-backlog-meaning-graph`):
 ## Settled discussion
 
 You start no planner for a settled discussion on your own account: the keeper computes it each tick from the trunk and
-starts it (one round; a second is raised as `round-cap`). A `discussion-settled` event is only a report, closed with
+starts it when this machine's list names it (one round; a second is raised as `round-cap`). A `discussion-settled` event is only a report, closed with
 `fgos supervisor handled`. No wake close step stops a planner: it ends itself with `fgos session finish`.
 
 ## Waiting planners and shapers
@@ -82,6 +90,7 @@ When you do start one by hand, `fgos session start planner` claims the discussio
 
 - `held-other-machine:<host>`: another machine holds this discussion. Start nothing here, and record the holder in
   your wake report.
+- `held-by-hold`: the owner's hold covers it. Start nothing and leave the hold.
 - `held-claimed:<planner>`: this machine holds it under another planner name. Never take the claim over: raise it
   once with `fgos supervisor raise --kind coordination-help --ref discussion:<dir> --reason "claimed by <planner>: <what you saw>"`
   and mark the event handled only after it is answered.

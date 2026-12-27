@@ -20,7 +20,11 @@ test('the skill leaves admission and caps to the wake door and keeps judgement o
   const section = flat.slice(flat.indexOf('## Admission judgement only'), flat.indexOf('## Running plans'));
   assert.ok(section.length > 0, 'the admission judgement section is missing');
   assert.match(section, /The wake door admits a ready plan only when an item it answers carries a `ceiling` of `execute` or later/);
-  assert.match(section, /in the one pull order, enforces `supervisor\.maxLeads` and the lane ceiling/);
+  assert.match(section, /only when this machine's list names it/);
+  assert.match(section, /enforces `supervisor\.maxLeads` and the lane ceiling/);
+  assert.doesNotMatch(flat, /in the one pull order/);
+  // The allocator chooses the order and the machine; the supervisor reads the board.
+  assert.match(flat, /You never pick either\. When something waits and you need to know why, read `fgos supervisor board --json`/);
   // The pull's reminders are asked by the supervisor, once per ref; the pull never waits (D18, D19).
   assert.match(section, /An `owner-notice` event is the pull asking the owner/);
   assert.match(section, /Skip it when an open question already carries that ref/);

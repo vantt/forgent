@@ -34,7 +34,8 @@ On every wake, read `fgos supervisor plans --json` and the phase statuses of all
 plan:<dir>`), not only plans named by
 an event. An empty queue and `leadLive: true` prove neither progress nor a real wait. For a live lead with unfinished
 phases and no recorded progress, use `fgos session read head:lead-<headName>` and `fgos request result <ticket id>` for
-any pending ticket named in the plan. Leave a busy lead or a genuinely running ticket alone; park an external wait with
+any pending ticket named in the plan. A plan `fgos supervisor board` shows paused, or waiting for another item, is on a
+verified ongoing wait: leave its lead alone, the allocator resumes it. Leave a busy lead or a genuinely running ticket alone; park an external wait with
 its reason with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>" --lifts "<q-id | plan dir | row id>"`. If the lead is idle without a verified ongoing wait and no open event names it, run
 `fgos supervisor raise --kind coordination-help --ref head:lead-<headName> --reason "idle lead with unfinished phases; no fresh watcher event"`
 before typing; an event naming only the plan does not authorize typing into its lead. Apply the same idle check below

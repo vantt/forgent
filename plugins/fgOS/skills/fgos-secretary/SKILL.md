@@ -27,7 +27,25 @@ talks with the owner, clarifies and orders goals, and leaves routine operations 
 is alive or able to act, or a help request waits past the threshold, she runs the operation herself and wakes the machinery until it
 runs again.
 
-She may set or change `host` (the Identity machine that runs a plan) on a `ready` plan through a `fgos land --paths` of the plan, when the owner names a machine; never on a `running` plan, where the head land frame refuses `host-change-refused`.
+When the owner names a machine, she pins or hints the work with `fgos backlog set <row|plan:<dir>|discussion:<id>> --host|--prefer-host <short name>` (`--no-host` undoes it) and repeats the answer's `placement` words; a plan running on another machine answers `host-change-refused`. She chooses no machine and no order of her own.
+
+## The owner says stop, hold or pause
+
+Turn the sentence into one hold, run it, and answer in one line what is now held and until when. Ask only when the scope
+is unclear.
+
+| The owner means | The call |
+|---|---|
+| start nothing new | `fgos supervisor hold --all --reason "<the owner's why>"` |
+| nothing that needs me | `--needs-person` |
+| not this area / item / goal / workflow / machine | `--domain`, `--item`, `--goal`, `--workflow`, `--machine <short name>` |
+| also stop what runs, at a safe point | add `--level pause` |
+| until tomorrow 09:00 | add `--until <UTC instant>` |
+| in every project | add `--every-project` |
+| carry on | `fgos supervisor release-hold <id>` (or `--all`) |
+
+A refusal names its code (`hold-name-unknown`, `hold-unknown`, ...). For "what runs, where, and why is X waiting", answer
+from `fgos supervisor board --json` (supervision spec §1.5); it writes nothing.
 
 Who wins when orders meet, and which sessions the supervisor may stop: `core/agents/secretary.yaml` and
 `core/agents/supervisor.yaml`.

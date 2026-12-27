@@ -1,0 +1,8 @@
+- Added: one allocator decides what starts next and on which machine, for discovery, shaping, planning and delivery alike; each machine starts only what is listed for it.
+- Added: `fgos supervisor board` shows what runs, what is next, where, and why something waits.
+- Added: `fgos supervisor hold` and `release-hold` stop new work, or pause running work, by area, item, goal, workflow or machine, in one project or all of them.
+- Added: `fgos supervisor wait` lets work say it waits for other work, and the machine's room goes to what is waited for.
+- Added: `fgos supervisor replay` tries another allocation policy on recorded decisions without any effect.
+- Changed: `fgos backlog set --host` and `--prefer-host` accept a machine's short name and answer in words what the pin or preference changes.
+- Changed: `fgos doctor` warns when a configured allocation policy failed and the default decided instead.
+- Changed: every machine of a project must run this release; while an older one is heard from, no discovery or shaping starts.
