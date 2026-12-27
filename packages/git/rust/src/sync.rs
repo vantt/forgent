@@ -169,6 +169,7 @@ impl GitDriver {
         }
         let resources = checkout_resources(repo)?;
         crate::refs::admission(&wal, id, &resources)?;
+        self.refuse_lossy_merge(repo, &head_oid, target)?;
         let binding = binding(handle(&scope, repo)?)?;
         let sync = wal::SyncIntent {
             reference: Some(reference),
@@ -327,6 +328,31 @@ impl GitDriver {
         receipt.staged = staged;
         receipt.warnings.extend(admission_warnings);
         Ok(receipt)
+    }
+    /// `git merge` overwrites ignored files without a word, so what it would delete is judged on the tree it
+    /// would produce, before any journal chain or checkout effect exists. Store paths keep their own handling.
+    fn refuse_lossy_merge(&self, repo: &RepoHandle, head: &Oid, target: &Oid) -> Result<()> {
+        let merged = self.merge_tree(repo, head, target).map_err(|mut error| {
+            if error.cause == "merge-tree-failed" {
+                error.cause = "merge-refused".into();
+            }
+            error
+        })?;
+        let lost = self
+            .ignored_checkout_collisions(repo, head.as_str(), merged.tree.as_str())?
+            .into_iter()
+            .find(|path| !is_store_path(&String::from_utf8_lossy(path)));
+        let Some(path) = lost else {
+            return Ok(());
+        };
+        let text = format!(
+            "the merge would delete {}; move that content elsewhere (a submodule's directory stays, \
+             empty) and run again",
+            String::from_utf8_lossy(&path)
+        );
+        let mut error = failure("merge-refused").with_diagnostic(&text);
+        error.stderr = text.into_bytes();
+        Err(error)
     }
     /// Records what the merge left: in the record itself when it fits one, else
     /// as a durable blob that is pinned before the record names it.

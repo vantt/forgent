@@ -1566,7 +1566,16 @@ impl GitDriver {
             args.extend(group.iter().map(String::as_str));
             listed.extend(paths(&self.checkout_bytes(repo, scope, &args)?)?);
         }
-        Ok(listed.into_iter().collect())
+        // Git reports a nested repository with a trailing slash; it is named as `dirty_paths` names it.
+        Ok(listed
+            .into_iter()
+            .map(|mut path| {
+                if path.ends_with('/') {
+                    path.pop();
+                }
+                path
+            })
+            .collect())
     }
     #[allow(clippy::too_many_arguments)]
     fn commit_scoped(
@@ -1987,7 +1996,6 @@ impl GitDriver {
                 .into_iter()
                 .chain(self.written_ignored_paths(repo, scope, &writes)?)
             {
-                let p = p.strip_suffix('/').unwrap_or(&p).to_owned();
                 if !gitlinks.contains(&p)
                     && fgos_write_scope::matches(p.as_bytes(), &writes).map_err(failure)?
                 {
