@@ -655,3 +655,34 @@ fn no_discovery_or_shaping_is_listed_beside_a_machine_that_states_no_rooms() {
     assert!(assigned(&beside).is_empty());
     assert_eq!(reason(&beside, "a"), Some(Reason::OlderMachine));
 }
+
+#[test]
+fn either_machine_in_the_seat_given_the_same_facts_lists_the_same() {
+    let ids = ["a", "b", "c", "d", "e"];
+    let mut mine = snapshot(
+        ids.iter().map(|id| item(id)).collect(),
+        ids.iter().map(|id| phase(id, PLAN)).collect(),
+        vec![machine("m-a", 1), machine("m-b", 2)],
+    );
+    mine.items[3].pin = Some("m-a".into());
+    mine.items[4].hint = Some("m-b".into());
+    // The other machine's own look at them: it decides, and reads what has no order of its own the other way round.
+    let mut theirs = mine.clone();
+    theirs.machine = "m-b".into();
+    theirs.seat.holder = Some("m-b".into());
+    theirs.phases.reverse();
+    theirs.machines.reverse();
+    let listed = |s| {
+        run(&s)
+            .bodies
+            .iter()
+            .filter_map(|b| match b {
+                Body::Assigned(a) => Some((a.entry.clone(), a.machine.clone())),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let list = listed(mine);
+    assert_eq!(list.len(), ids.len(), "{list:?}");
+    assert_eq!(listed(theirs), list);
+}
