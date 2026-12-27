@@ -84,9 +84,9 @@ run counts as any other. It is a writing run of that worktree's case, so the cas
 writing dispatch left:
 
     fgos run --sync <ref> --worktree <path> --writes <paths> --case <caseId> --activity scoped-subtask \
-      --route may-instead --reason "sync <ref>"
+      --capability code:implement --route may-instead --reason "sync <ref>"
 
-`--writes` takes paths of the plan's footprint (for a phase worktree, the phase's). It does not limit what the merge
+A conflict is code work, so it asks for `code:implement`. `--writes` takes paths of the plan's footprint (for a phase worktree, the phase's). It does not limit what the merge
 brings in, and conflicted files join the worker's scope by themselves. The run answers with a ticket
 (`fgos request result <id> --wait 110`) that names the `unitRunId`; `sync.status` in
 `.fgos/assignments/<unitRunId>/unit.json` of the main checkout is `up-to-date`, `merged` or `conflicted`. Your
