@@ -487,16 +487,10 @@ pub const CATALOG: &[OperationDescriptor] = &[
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
-        operation_id: OperationId::from_static("run-supervisor.request-result"),
+        operation_id: OperationId::from_static("run-supervisor.ticket"),
         owning_component_id: Cow::Borrowed("run-supervisor"),
-        request_contract: ContractRef::from_static(
-            "run-supervisor.request-result.request",
-            "1.0.0",
-        ),
-        outcome_contract: ContractRef::from_static(
-            "run-supervisor.request-result.outcome",
-            "1.0.0",
-        ),
+        request_contract: ContractRef::from_static("run-supervisor.ticket.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("run-supervisor.ticket.outcome", "1.0.0"),
         effect: OperationEffect::Read,
         idempotency: OperationIdempotency::Safe,
         authority_policy_id: Cow::Borrowed("run-supervisor.read"),
@@ -904,7 +898,7 @@ mod tests {
         assert!(ids.contains(&"scheduler.run"));
         assert!(ids.contains(&"daemon.status"));
         assert!(ids.contains(&"daemon.run"));
-        assert!(ids.contains(&"run-supervisor.request-result"));
+        assert!(ids.contains(&"run-supervisor.ticket"));
         assert!(ids.contains(&"holder-lock.fence"));
         assert!(ids.contains(&"doctor.run"));
         assert!(ids.contains(&"wire-agents.run"));

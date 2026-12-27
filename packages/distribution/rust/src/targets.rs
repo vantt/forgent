@@ -1,12 +1,15 @@
 //! Cargo target directories this project's lanes created outside any worktree: which lane each belongs to, whether
 //! a process uses it, and the one way a closed lane's target is removed (`cargo clean --target-dir`, never a hand
-//! delete). The shared land target (`fgos_git::LAND_CARGO_TARGET`) is listed and never reaped whole; it is trimmed to
+//! delete). The shared land target (the `land` build directory) is listed and never reaped whole; it is trimmed to
 //! a size budget instead (`trim_to_budget`), oldest build outputs first, only while no process uses it. Its
 //! `pool/<k>` children, left by the retired land gate pool, are listed as leftovers and reaped.
 //!
-//! Where targets live: `<worktrees>/targets/<lane>` and `<worktrees>/<lane>-target`, beside the linked worktrees.
+//! Where targets live is declared in Convention's `buildDirectories`; this module asks it and names no path of its
+//! own.
 //! A lane is open while a registered worktree carries its name (one name containing the other counts: keeping a
 //! target by mistake costs disk, reaping an open lane's target by mistake costs a rebuild, so doubt keeps it).
+use fgos_convention::{build_directory, packaged_rules};
+use fgos_process::facts::Volume;
 #[cfg(unix)]
 use fgos_process::facts::{scan, ProcView, Scan, ScanFilter};
 use std::path::{Path, PathBuf};
@@ -96,16 +99,51 @@ fn lane_is_open(lane: &str, registered: &[PathBuf]) -> bool {
     })
 }
 
-/// The directory name prefix of a head's own target under `<worktrees>/targets`.
-const HEAD_TARGET_PREFIX: &str = "head-";
-
-/// The head targets present under `<worktrees>/targets`: the directories the budget trim covers.
-pub fn head_dirs(worktrees: &Path) -> Vec<PathBuf> {
-    lanes_in(&worktrees.join("targets"), "")
+/// The directories present below `worktrees` that match the declared build directory of `kind`, each with the text
+/// in place of its placeholder.
+fn declared_entries(worktrees: &Path, kind: &str) -> Vec<(PathBuf, String)> {
+    let Some((parent, prefix, suffix)) = build_directory(kind).entry_pattern() else {
+        return Vec::new();
+    };
+    lanes_in(&worktrees.join(parent), suffix)
         .into_iter()
-        .filter(|(_, name)| name.starts_with(HEAD_TARGET_PREFIX))
+        .filter_map(|(dir, name)| Some((dir, name.strip_prefix(prefix)?.to_owned())))
+        .filter(|(_, value)| !value.is_empty())
+        .collect()
+}
+
+/// Whether `name` is the directory name of a head's own target.
+fn is_head_name(name: &str) -> bool {
+    build_directory("head")
+        .entry_pattern()
+        .is_some_and(|(_, prefix, suffix)| name.starts_with(prefix) && name.ends_with(suffix))
+}
+
+/// The head targets present beside the worktrees: the directories the head budget covers.
+pub fn head_dirs(worktrees: &Path) -> Vec<PathBuf> {
+    declared_entries(worktrees, "head")
+        .into_iter()
         .map(|(dir, _)| dir)
         .collect()
+}
+
+/// Every build directory outside the shared targets that a cargo build refills: the lane and head targets beside the
+/// worktrees and the build output inside each of `registered`. The floor trim takes these first.
+pub fn rebuildable_dirs(worktrees: &Path, registered: &[PathBuf]) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = ["lane", "lane-suffixed"]
+        .iter()
+        .flat_map(|kind| declared_entries(worktrees, kind))
+        .map(|(dir, _)| dir)
+        .chain(
+            registered
+                .iter()
+                .filter(|worktree| !is_check_checkout(worktree))
+                .flat_map(|worktree| worktree_builds(worktree)),
+        )
+        .collect();
+    dirs.sort();
+    dirs.dedup();
+    dirs
 }
 
 /// The project's cargo target directories. `worktrees` is the directory holding the linked worktrees, `land_target`
@@ -146,16 +184,16 @@ pub fn list(
             in_use,
         });
     }
-    let found = lanes_in(&worktrees.join("targets"), "")
+    let found = declared_entries(worktrees, "lane")
         .into_iter()
         .map(|(dir, lane)| (dir, lane, true))
         .chain(
-            lanes_in(worktrees, "-target")
+            declared_entries(worktrees, "lane-suffixed")
                 .into_iter()
                 .map(|(dir, lane)| (dir, lane, false)),
         );
     for (dir, lane, under_targets) in found {
-        let kind = if under_targets && lane.starts_with(HEAD_TARGET_PREFIX) {
+        let kind = if under_targets && is_head_name(&lane) {
             TargetKind::Head
         } else {
             TargetKind::Lane
@@ -190,13 +228,11 @@ fn is_check_checkout(worktree: &Path) -> bool {
         .is_some_and(|name| name.starts_with("release-check-"))
 }
 
-/// fgOS's own build stages below a worktree's `.fgos/runtime`.
-const WORKTREE_STAGES: [&str; 2] = ["git-addon", "dev-host"];
 /// How deep below a worktree a cargo `target` directory is looked for (`apps/<name>/rust/target`).
 const BUILD_SEARCH_DEPTH: usize = 4;
 
 /// The build output inside one worktree: every directory named `target` that cargo marked with `CACHEDIR.TAG`, and
-/// fgOS's own build stages under `.fgos/runtime`. Only real directories are walked and named, so nothing is ever
+/// fgOS's own declared build stages (the build directories under the `worktree` root). Only real directories are walked and named, so nothing is ever
 /// reached through a link; hidden directories and `node_modules` are not searched.
 pub fn worktree_builds(worktree: &Path) -> Vec<PathBuf> {
     fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
@@ -210,14 +246,19 @@ pub fn worktree_builds(worktree: &Path) -> Vec<PathBuf> {
     }
     let mut found = Vec::new();
     walk(worktree, BUILD_SEARCH_DEPTH, &mut found);
-    let runtime = worktree.join(".fgos/runtime");
-    if !is_symlink(&worktree.join(".fgos")) && !is_symlink(&runtime) {
-        found.extend(
-            WORKTREE_STAGES
-                .iter()
-                .map(|stage| runtime.join(stage))
-                .filter(|dir| std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir())),
-        );
+    for stage in &packaged_rules().build_directories {
+        if stage.root != "worktree" {
+            continue;
+        }
+        // Real directories only, all the way down: nothing is reached through a link.
+        let mut dir = worktree.to_path_buf();
+        let real = stage.path.split('/').all(|part| {
+            dir.push(part);
+            std::fs::symlink_metadata(&dir).is_ok_and(|meta| meta.is_dir())
+        });
+        if real {
+            found.push(dir);
+        }
     }
     found
 }
@@ -271,18 +312,17 @@ fn built_since(dir: &Path, cutoff: std::time::SystemTime) -> bool {
         .any(|entry| built_since(&entry.path(), cutoff))
 }
 
-/// Writes the marker into a real, direct child directory of `<worktrees>/targets` named `head-*` when it has none,
+/// Writes the marker into a real directory that matches the declared `head` build directory when it has none,
 /// so `cargo clean --target-dir` accepts it. A symlink or anything else is left alone.
 fn mark_head_dir(dir: &Path) -> Result<(), String> {
     let real_dir = std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir());
     let named_head = dir
         .file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with(HEAD_TARGET_PREFIX));
+        .is_some_and(is_head_name);
     let under_targets = dir
         .parent()
-        .and_then(Path::file_name)
-        .is_some_and(|name| name == "targets");
+        .is_some_and(|parent| parent.ends_with(build_directory("head").fixed_path()));
     if !(real_dir && named_head && under_targets) {
         return Err(format!("{}: not a head target directory", dir.display()));
     }
@@ -435,6 +475,179 @@ pub fn trim_shared_to_budget_and_floor(
             trim
         })
         .collect()
+}
+
+/// A kept cache the disk trim covers, with its configured budget in bytes (`None`: no budget).
+#[derive(Debug, Clone)]
+pub struct KeptCache {
+    pub dir: PathBuf,
+    pub budget: Option<u64>,
+}
+
+/// What [`trim_by_filesystem`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilesystemTrim {
+    /// One answer per kept cache, in the order given.
+    pub kept: Vec<Trim>,
+    /// The other rebuildable directories the floor trim took something from, or failed on.
+    pub others: Vec<(PathBuf, Trim)>,
+    /// Some filesystem's configured budgets plus the floor exceeded its size, so those budgets shrank.
+    pub clamped: bool,
+}
+
+/// The newest modification below `dir`, never through a link; an entry that cannot be read counts as just built.
+fn last_built(dir: &Path) -> std::time::SystemTime {
+    let now = std::time::SystemTime::now;
+    let Ok(meta) = std::fs::symlink_metadata(dir) else {
+        return now();
+    };
+    let own = meta.modified().unwrap_or_else(|_| now());
+    if !meta.is_dir() {
+        return own;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return now();
+    };
+    entries
+        .flatten()
+        .map(|entry| last_built(&entry.path()))
+        .fold(own, std::cmp::Ord::max)
+}
+
+/// Two trims of one directory as one answer.
+fn combined(first: Trim, second: Trim) -> Trim {
+    match (first, second) {
+        (first, Trim::WithinBudget { .. }) => first,
+        (
+            Trim::Trimmed {
+                before, removed, ..
+            },
+            Trim::Trimmed {
+                after,
+                removed: more,
+                ..
+            },
+        ) => Trim::Trimmed {
+            before,
+            after,
+            removed: removed + more,
+        },
+        (_, second) => second,
+    }
+}
+
+/// Trims the kept caches and, where a floor asks for it, the other rebuildable directories, each against the
+/// filesystem that holds it as `probe` reads it. First every kept cache is brought within its budget (the budgets of
+/// one filesystem fitted to its size minus `floor`). A filesystem still under `floor` then loses build outputs, only
+/// from directories on it: first from the `idle` ones and the kept caches among them, the longest unbuilt first,
+/// then from the remaining kept caches in the order given. A directory a process uses is kept whole, and a directory
+/// without `CACHEDIR.TAG` is left alone. Only the kept caches are ever given that mark. `idle` is listed only when a
+/// floor is set.
+pub fn trim_by_filesystem(
+    kept: &[KeptCache],
+    idle: &dyn Fn() -> Vec<PathBuf>,
+    floor: u64,
+    probe: &dyn Fn(&Path) -> Option<Volume>,
+    in_use: &dyn Fn(&Path) -> bool,
+) -> FilesystemTrim {
+    // Read before anything here writes: marking a kept cache for its budget trim stamps the directory as just built.
+    // A trim only frees, so no filesystem becomes short later than this.
+    let listed = if floor > 0 { idle() } else { Vec::new() };
+    let mut oldest: Vec<(std::time::SystemTime, PathBuf)> = listed
+        .into_iter()
+        .filter(|dir| {
+            probe(dir).is_some_and(|volume| volume.space.free_bytes < floor)
+                && dir.join("CACHEDIR.TAG").is_file()
+        })
+        .map(|dir| (last_built(&dir), dir))
+        .collect();
+    oldest.sort();
+
+    let volumes: Vec<Option<Volume>> = kept.iter().map(|cache| probe(&cache.dir)).collect();
+    let mut free: std::collections::BTreeMap<u64, u64> = volumes
+        .iter()
+        .flatten()
+        .map(|volume| (volume.id, volume.space.free_bytes))
+        .collect();
+    let freed = |free: &mut std::collections::BTreeMap<u64, u64>, id: Option<u64>, trim: &Trim| {
+        if let (Trim::Trimmed { before, after, .. }, Some(left)) =
+            (trim, id.and_then(|id| free.get_mut(&id)))
+        {
+            *left = left.saturating_add(before.saturating_sub(*after));
+        }
+    };
+
+    let mut answers: Vec<Trim> = vec![Trim::WithinBudget { bytes: 0 }; kept.len()];
+    let mut clamped = false;
+    let mut ids: Vec<Option<u64>> = volumes.iter().map(|v| v.map(|v| v.id)).collect();
+    ids.sort();
+    ids.dedup();
+    for id in ids {
+        let on: Vec<usize> = (0..kept.len())
+            .filter(|i| volumes[*i].map(|v| v.id) == id)
+            .collect();
+        let total = on
+            .iter()
+            .find_map(|i| volumes[*i])
+            .map(|volume| volume.space.total_bytes);
+        let configured: Vec<u64> = on.iter().map(|i| kept[*i].budget.unwrap_or(0)).collect();
+        let budgets = effective_budgets(&configured, floor, total);
+        clamped |= budgets.clamped;
+        let shared: Vec<(&Path, u64)> = on
+            .iter()
+            .zip(&budgets.bytes)
+            .map(|(i, bytes)| {
+                let budget = kept[*i].budget.map_or(u64::MAX, |_| *bytes);
+                (kept[*i].dir.as_path(), budget)
+            })
+            .collect();
+        for (i, trim) in on
+            .iter()
+            .zip(trim_shared_to_budget_and_floor(&shared, None, 0, in_use))
+        {
+            freed(&mut free, id, &trim);
+            answers[*i] = trim;
+        }
+    }
+
+    // What a filesystem still under the floor can give up: the idle directories on it, longest unbuilt first, then
+    // the kept caches.
+    let short = |free: &std::collections::BTreeMap<u64, u64>, dir: &Path| {
+        probe(dir)
+            .is_some_and(|volume| *free.get(&volume.id).unwrap_or(&volume.space.free_bytes) < floor)
+    };
+    let mut order: Vec<PathBuf> = oldest
+        .into_iter()
+        .map(|(_, dir)| dir)
+        .filter(|dir| short(&free, dir))
+        .collect();
+    for cache in kept {
+        if !order.contains(&cache.dir) {
+            order.push(cache.dir.clone());
+        }
+    }
+    let mut others = Vec::new();
+    for dir in order {
+        let Some(volume) = probe(&dir) else {
+            continue;
+        };
+        let left = *free.entry(volume.id).or_insert(volume.space.free_bytes);
+        if left >= floor {
+            continue;
+        }
+        let trim = trim_to_budget_and_floor(&dir, u64::MAX, Some(left), floor, in_use);
+        freed(&mut free, Some(volume.id), &trim);
+        match kept.iter().position(|cache| cache.dir == dir) {
+            Some(i) => answers[i] = combined(answers[i].clone(), trim),
+            None if !matches!(trim, Trim::WithinBudget { .. }) => others.push((dir, trim)),
+            None => {}
+        }
+    }
+    FilesystemTrim {
+        kept: answers,
+        others,
+        clamped,
+    }
 }
 
 /// Where a budget trim left a shared target.

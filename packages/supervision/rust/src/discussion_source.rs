@@ -241,7 +241,7 @@ const PRE_MIGRATION_DISCUSSION_ROOT: &str = "docs/discussions";
 
 /// The topic of a discussion directory: the name after its `ds-<10 characters>-` id, or the whole name for a
 /// directory that has none.
-pub(crate) fn topic_of_dir(name: &str) -> &str {
+pub fn topic_of_dir(name: &str) -> &str {
     match name.strip_prefix("ds-") {
         Some(rest) if rest.len() > 11 && rest.as_bytes()[10] == b'-' => &rest[11..],
         _ => name,

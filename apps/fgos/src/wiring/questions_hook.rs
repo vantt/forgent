@@ -23,14 +23,17 @@
 //!   CLI's bare id; this process's caller is `<machine>/<id>`, and either form matches. One context line per marked
 //!   answer: recorded, or `NOT recorded (<code>)` with what to do (a subagent's event, another session's payload, a
 //!   refusal, a store this process cannot write, or no confirmation within `RECORD_DEADLINE`). A result with no
-//!   marker or another tool writes and prints nothing.
+//!   marker or another tool writes and prints nothing. A confined head cannot write the store, so its hook forwards
+//!   each answer to the host over the head's request socket (`questions click`, `wiring::head_questions`).
 use super::portfolio::question_ports::{IdentityCaller, PayloadKeyCaller};
 use fgos_mailbox::hook::{Adapter, HookEvent};
 use fgos_observe::friction::{record_unless_recent, FrictionInput};
 use fgos_observe::record::types::SubjectRef;
 use fgos_questions::caller::{Caller, CallerSource};
 use fgos_questions::store::LogOpener;
-use fgos_questions::usecase::{Questions, VIEW_FILE};
+use fgos_questions::usecase::{ClickRoute, Questions, VIEW_FILE};
+use fgos_run_supervisor::head_client::{request_head_waiting, RotationWait};
+use fgos_run_supervisor::head_request_names::{CLICK_VERB, MAX_ID_LEN};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom};
@@ -418,6 +421,8 @@ fn not_recorded(id: &str, code: &str, detail: &str) -> String {
             format!("`fgos questions show {id}` has its outcome; do not ask the owner again.")
         }
         "question-unclear" => format!("Then {again} and the option labels copied exactly."),
+        // The detail names the dashboard and the exact terminal command.
+        "click-cannot-grant-merge" => "Tell the owner to answer it there; do not ask again with AskUserQuestion.".to_owned(),
         "not-asker" | "session-mismatch" | "subagent-event" => "A click counts only in the session that asked: ask your own question with `fgos questions ask`, then ask the owner with AskUserQuestion carrying its [q-id]. Do not hand the owner a command to type.".to_owned(),
         _ => format!(
             "Then {again}. If it is still not recorded, report this code to the secretary; do not hand the owner a command to type."
@@ -483,6 +488,13 @@ fn record_answers(
             "a subagent's prompt is not the asker's own",
         );
     }
+    // A confined head cannot write the store: its supervisor's request socket takes the click to the host, which
+    // names the asker itself (no session field is sent).
+    if super::supervision::is_confined() {
+        if let Some(socket) = super::supervision::head_socket() {
+            return forward_answers(&socket, &answers);
+        }
+    }
     let caller = match (IdentityCaller {
         state_root: fgos_holder_lock::state_root().0,
         pid: std::process::id(),
@@ -525,9 +537,54 @@ fn record_answers(
     answers
         .iter()
         .map(|(id, selected)| {
-            match questions.answer_from_tool_result(id, selected, &caller.session_id) {
+            match questions.answer_from_tool_result(id, selected, ClickRoute::Hook) {
                 Ok(_) => format!("{id} answered: {selected}"),
                 Err(refusal) => not_recorded(id, &refusal.code, &refusal.detail),
+            }
+        })
+        .collect()
+}
+
+/// The most a forwarded click may take, retries of a busy socket included: under [`RECORD_DEADLINE`].
+const FORWARD_BUDGET: Duration = Duration::from_secs(7);
+const BUSY_PAUSE: Duration = Duration::from_millis(300);
+
+/// Sends each marked answer to the host as a [`CLICK_VERB`] request, one connection each.
+fn forward_answers(socket: &Path, answers: &[(String, String)]) -> Vec<String> {
+    let until = Instant::now() + FORWARD_BUDGET;
+    answers
+        .iter()
+        .map(|(id, selected)| {
+            let args = serde_json::json!({ "id": id, "selected": selected });
+            let mut request_id = format!("click-{}-{id}", std::process::id());
+            request_id.truncate(MAX_ID_LEN);
+            loop {
+                let left = until.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return not_recorded(
+                        id,
+                        "record-unconfirmed",
+                        "the record did not finish in time",
+                    );
+                }
+                match request_head_waiting(
+                    socket,
+                    CLICK_VERB,
+                    &args,
+                    &request_id,
+                    left,
+                    RotationWait::NONE,
+                ) {
+                    // The store lock was held: the supervisor keeps retrying under a ticket.
+                    Ok(data) if data["state"] == "running" => {
+                        return format!(
+                            "{id} not confirmed yet (lock-busy): the host is still recording it; check `fgos questions show {id}` before asking again."
+                        )
+                    }
+                    Ok(_) => return format!("{id} answered: {selected}"),
+                    Err(e) if e.code == "busy" => std::thread::sleep(BUSY_PAUSE.min(left)),
+                    Err(e) => return not_recorded(id, &e.code, &e.explanation()),
+                }
             }
         })
         .collect()

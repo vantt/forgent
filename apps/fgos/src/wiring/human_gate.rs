@@ -672,8 +672,13 @@ fn run(request: &GateRequest) -> Result<Box<dyn std::any::Any + Send>, Categoris
                 .collect();
             // The first option is the approving one (`ask` refused a question without one).
             let approve = labels.first().copied().unwrap_or_default();
+            let click = if subject.kind == SubjectKind::Merge {
+                "The click is recorded, except from a confined head: a merge is then answered on the dashboard or at a terminal"
+            } else {
+                "The click is recorded. The dashboard also answers it, and as a fallback a terminal"
+            };
             let text = format!(
-                "{id}\nanswer it at a terminal (fgos questions answer {id} --option \"{approve}\"), on the dashboard, or in the Claude AskUserQuestion prompt: put [{id}] in the question text and offer these option labels exactly: {}",
+                "{id}\nask the owner with AskUserQuestion, put [{id}] in the question text and offer these option labels exactly: {}. {click} (fgos questions answer {id} --option \"{approve}\")",
                 labels.join(" | ")
             );
             Ok(Box::new(present(request, json!({ "askId": id }), text)))
@@ -815,6 +820,13 @@ pub(crate) fn land_subject(
     };
     subject.hint.approved_scope = approved_scope;
     subject
+}
+
+/// The approving option of `ask_id` when the gate's stream of `root` holds it as the consent of a merge
+/// (`fgos_human_gate::project::merge_ask`). An unreadable stream is an error, never a "no".
+pub(crate) fn merge_ask(root: &Path, ask_id: &str) -> Result<Option<String>, Refusal> {
+    let events = open_log(root, "human-gate-reader")?.read()?;
+    Ok(fgos_human_gate::project::merge_ask(&events, ask_id))
 }
 
 /// The trunk boundary of a land, asked in process as the calling process: the door's consent to the merge of the

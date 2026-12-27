@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::LazyLock;
 
 const PACKAGED_RULES: &str = include_str!("../../contracts/convention.rules.v1.json");
@@ -14,6 +14,61 @@ pub struct RuleSet {
     pub identifiers: Vec<IdentifierRule>,
     #[serde(default, rename = "definitionFiles")]
     pub definition_files: Vec<DefinitionFileRule>,
+    #[serde(default, rename = "buildDirectories")]
+    pub build_directories: Vec<BuildDirectory>,
+}
+
+/// A build directory fgOS creates: a classification (`kind`), the name of the root it sits under, the path below
+/// that root and properties this component stores and returns without reading. The caller resolves the root name
+/// to a real directory; this component touches no filesystem.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuildDirectory {
+    pub kind: String,
+    pub root: String,
+    /// Relative, `/`-separated; the last segment may hold one `{name}` placeholder.
+    pub path: String,
+    #[serde(default)]
+    pub properties: BTreeMap<String, String>,
+}
+
+impl BuildDirectory {
+    /// The path with `value` in place of its placeholder.
+    pub fn path_for(&self, value: &str) -> String {
+        match self.entry_pattern() {
+            Some(("", prefix, suffix)) => {
+                format!("{prefix}{value}{suffix}")
+            }
+            Some((parent, prefix, suffix)) => format!("{parent}/{prefix}{value}{suffix}"),
+            None => self.path.clone(),
+        }
+    }
+
+    /// `(parent, prefix, suffix)` of a path with a placeholder: the entries of `parent` named `prefix…suffix`.
+    pub fn entry_pattern(&self) -> Option<(&str, &str, &str)> {
+        let (parent, name) = self.path.rsplit_once('/').unwrap_or(("", &self.path));
+        let (prefix, rest) = name.split_once('{')?;
+        let (_, suffix) = rest.split_once('}')?;
+        Some((parent, prefix, suffix))
+    }
+
+    /// The part of the path every entry shares: the parent of the placeholder segment, or the whole path.
+    pub fn fixed_path(&self) -> &str {
+        self.entry_pattern()
+            .map_or(self.path.as_str(), |(parent, _, _)| parent)
+    }
+}
+
+/// The declared build directory of `kind`.
+///
+/// # Panics
+/// When the packaged rules declare no such kind.
+pub fn build_directory(kind: &str) -> &'static BuildDirectory {
+    packaged_rules()
+        .build_directories
+        .iter()
+        .find(|directory| directory.kind == kind)
+        .unwrap_or_else(|| panic!("packaged convention rules declare no `{kind}` build directory"))
 }
 
 /// The file name of a definition (`wf.<name>.yaml`, `agent.<name>.yaml`): a fixed prefix and suffix
@@ -242,6 +297,37 @@ fn validate_rules(rules: &RuleSet) -> Result<(), RuleError> {
                     left.id, right.id
                 )));
             }
+        }
+    }
+    validate_build_directories(&rules.build_directories)
+}
+
+fn validate_build_directories(directories: &[BuildDirectory]) -> Result<(), RuleError> {
+    let mut kinds = HashSet::new();
+    for directory in directories {
+        let segments: Vec<&str> = directory.path.split('/').collect();
+        let relative = segments
+            .iter()
+            .all(|s| !s.is_empty() && *s != "." && *s != ".." && !s.contains(['\\', ':']));
+        let braces = |s: &&str| (s.matches('{').count(), s.matches('}').count());
+        let placeholder = match segments.split_last() {
+            Some((last, parents)) => {
+                parents.iter().all(|s| braces(s) == (0, 0))
+                    && (braces(last) == (0, 0)
+                        || braces(last) == (1, 1) && last.find('{') < last.find('}'))
+            }
+            None => false,
+        };
+        if !kinds.insert(directory.kind.as_str())
+            || directory.kind.is_empty()
+            || directory.root.is_empty()
+            || !relative
+            || !placeholder
+        {
+            return Err(RuleError::InvalidRule(format!(
+                "build directory '{}' has invalid fields",
+                directory.kind
+            )));
         }
     }
     Ok(())

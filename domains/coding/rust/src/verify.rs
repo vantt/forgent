@@ -20,7 +20,10 @@ use crate::settings::checks_digest;
 use crate::test::changes::{collect_range, commit_and_tree, head_and_merge_base, status_clean};
 use crate::test::run::{interrupted, ChildSpec, Refusal};
 use fgos_host_runtime::child_env::ONLY_TESTS_VAR;
-use fgos_host_runtime::verify_contract::{BASE_ENV, CHANGED_FILES_ENV, REPORT_ENV};
+use fgos_host_runtime::verify_contract::{
+    BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, REPORT_ENV, SCOPE_ENV, WAIT_FILE_ENV,
+};
+use fgos_run_supervisor::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 use fgos_session_host::release::{
     failing_tests, mark_origins, CheckPorts, CheckResult, CheckoutPorts, Origin, RunOptions,
 };
@@ -105,6 +108,7 @@ impl Offer {
             std::fs::write(&list, paths.join("\n") + "\n").is_ok()
         });
         let mut env = vec![
+            (SCOPE_ENV.to_owned(), BRANCH_SCOPE.to_owned()),
             (BASE_ENV.to_owned(), merge_base.to_owned()),
             (
                 CHANGED_FILES_ENV.to_owned(),
@@ -113,6 +117,13 @@ impl Offer {
         ];
         if std::env::var_os(REPORT_ENV).is_none() && made {
             env.push((REPORT_ENV.to_owned(), text(&dir.join("report"))));
+        }
+        // Under a ticket, a check that has to wait says so in the ticket's progress.
+        if let Some(progress) = std::env::var_os(HEAD_TICKET_PROGRESS_ENV) {
+            env.push((
+                WAIT_FILE_ENV.to_owned(),
+                progress.to_string_lossy().into_owned(),
+            ));
         }
         Offer { dir, env }
     }

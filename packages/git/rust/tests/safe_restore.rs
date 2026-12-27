@@ -2,6 +2,7 @@
 #![cfg(unix)]
 // Keep the existing real-repository fixture and its platform-safe driver setup.
 include!("support/child.rs");
+include!("support/in_parallel.rs");
 include!("support/land.rs");
 use fgos_git::wal::{FileSystem, Outcome, Wal};
 use fgos_holder_lock::{acquire, Acquire, BorrowedHandle, Mode, Resource, Wait};
@@ -230,7 +231,8 @@ fn every_durable_snapshot_wal_and_effect_boundary_preserves_bytes_and_allows_fre
                 .iter()
                 .any(|s| s.ends_with("restore-after-worktree-delta"))
     );
-    for (n, step) in steps.iter().enumerate() {
+    in_parallel(steps.len(), |n| {
+        let step = &steps[n];
         use std::os::unix::process::ExitStatusExt;
         let (f, reached, status) = run_child(n + 1);
         assert_eq!(
@@ -277,7 +279,7 @@ fn every_durable_snapshot_wal_and_effect_boundary_preserves_bytes_and_allows_fre
                 &wal::OsFileSystem,
             )
             .unwrap_or_else(|e| panic!("{n}: {step}: {e:?}"));
-    }
+    });
     println!("SIGKILL boundaries verified: {}", steps.len());
 }
 #[test]

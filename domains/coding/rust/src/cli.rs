@@ -5,7 +5,10 @@
 use fgos_host_runtime::child_env::ONLY_TESTS_VAR;
 use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::packs::{self, PackManifest};
-use fgos_host_runtime::verify_contract::{BASE_ENV, ENV_NAMES, REPORT_ENV};
+use fgos_host_runtime::verify_contract::{
+    BASE_ENV, BRANCH_SCOPE, ENV_NAMES, REPORT_ENV, SCOPE_ENV, UNIT_SCOPE, WAIT_FILE_ENV,
+};
+use fgos_run_supervisor::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 use std::ffi::OsString;
 
 /// The pack's name: the host's selector and the `domains/<name>/` directory.
@@ -246,9 +249,15 @@ fn test_verb(
     }
     let rest = call.arguments();
     let graph = |root: &std::path::Path| toolchain::workspace_crates(root);
+    // Read before the contract is scrubbed. A unit's verify names the file; a gate under a ticket inherits it.
+    let wait_file = [WAIT_FILE_ENV, HEAD_TICKET_PROGRESS_ENV]
+        .iter()
+        .find_map(|name| std::env::var_os(name).filter(|v| !v.is_empty()))
+        .map(std::path::PathBuf::from);
+    let queue = |seat| run::full_suite_queue(seat, wait_file.as_deref());
     let ports = run::RunPorts {
         spawn: &run::spawn_child,
-        queue: &run::full_suite_queue,
+        queue: &queue,
         pressure: &run::pressure_now,
         agents: &run::agents_now,
         root: root.to_path_buf(),
@@ -298,10 +307,13 @@ fn test_verb(
     std::env::remove_var(ONLY_TESTS_VAR);
     // The verify contract is this run's: the tests it starts neither narrow by it nor report into it.
     let report = std::env::var_os(REPORT_ENV).map(std::path::PathBuf::from);
+    let shared =
+        std::env::var(SCOPE_ENV).is_ok_and(|scope| scope == UNIT_SCOPE || scope == BRANCH_SCOPE);
     for name in ENV_NAMES {
         std::env::remove_var(name);
     }
     let args = run::RunArgs {
+        shared,
         only_tests,
         base,
         only,

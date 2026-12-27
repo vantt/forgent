@@ -13,10 +13,6 @@ use std::{
     path::PathBuf,
 };
 
-/// The Cargo target every land and release check command builds into, under the main checkout: it outlives each
-/// candidate or check checkout.
-pub const LAND_CARGO_TARGET: &str = ".fgos/runtime/land/cargo-target";
-
 /// The 43-byte signature every cargo target directory carries in `CACHEDIR.TAG`.
 pub const CACHEDIR_TAG_SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55";
 
@@ -83,9 +79,19 @@ pub fn write_cachedir_tag(dir: &std::path::Path) -> std::io::Result<()> {
     }
 }
 
-/// The Cargo target a confined write seat and the unit worktrees it builds share, under the main checkout. The land
-/// target stays separate so a seat never writes where a land builds.
-pub const SEAT_CARGO_TARGET: &str = ".fgos/runtime/seat/cargo-target";
+/// The directory a root name stands for: `checkout` is the main checkout `main`, `worktrees` is the
+/// `<project>-worktrees` directory beside it, which holds its linked worktrees. `None` for any other name, and for
+/// `worktrees` when `main` has no name or parent.
+pub fn root_dir(root: &str, main: &std::path::Path) -> Option<PathBuf> {
+    match root {
+        "checkout" => Some(main.to_path_buf()),
+        "worktrees" => {
+            let name = main.file_name()?.to_str()?;
+            Some(main.parent()?.join(format!("{name}-worktrees")))
+        }
+        _ => None,
+    }
+}
 
 /// Take lock `name`; a holder still there after `wait_ms` (Held or Timeout) is `busy_code`
 /// (Busy, retryable), any other lock error stays a refusal.

@@ -1353,21 +1353,26 @@
     ],
     "store": "none"
   },
-  "request": {
-    "selector": "request",
-    "operation_id": "run-supervisor.request-result",
+  "ticket": {
+    "selector": "ticket",
+    "operation_id": "run-supervisor.ticket",
     "owner_path": "packages/run-supervisor/rust",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
     "subcommands": true,
     "subcommand_flags": {
-      "result": [
+      "wait": [
         "dir",
         "json",
         "help",
         "id",
-        "wait"
+        "timeout"
+      ],
+      "list": [
+        "dir",
+        "json",
+        "help"
       ]
     },
     "store": "none"
