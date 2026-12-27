@@ -551,12 +551,33 @@ pub(super) struct RunFrame {
 
 /// The words that open the frame line of an approval question's `scope.allows`.
 const FRAME_MARKER: &str = "Run frame:";
-const FRAME_SHAPE: &str = "Run frame: dispatches=<n>, mutatingDispatches=<n>, rigorFloor=<rigor>";
 
-/// The frame `question` asks the owner to allow: exactly one `Run frame:` line in `scope.allows`, naming the two
+/// The frame line as the door reads it, with the rigor words it accepts.
+fn frame_shape() -> String {
+    format!(
+        "{FRAME_MARKER} dispatches=<n>, mutatingDispatches=<n>, rigorFloor=<{}>",
+        RIGOR_ORDER.join("|")
+    )
+}
+
+/// Why the `Run frame:` line in the `scope.allows` of a question at `stage` about `reference` would be refused when
+/// the approved plan is set `ready`; `None` for a line that reads, for no line, and for a question that approves no
+/// plan.
+pub(super) fn frame_line_problem(stage: &str, reference: &str, allows: &str) -> Option<String> {
+    let read =
+        stage == APPROVAL_STAGE && reference.starts_with("plan:") && allows.contains(FRAME_MARKER);
+    (read && stated_frame(allows).is_none()).then(|| {
+        format!(
+            "a plan's approval states its run frame in exactly one `{}` line",
+            frame_shape()
+        )
+    })
+}
+
+/// The frame a question's `scope.allows` asks the owner to allow: exactly one `Run frame:` line, naming the two
 /// counts and the rigor floor once each and nothing else, ended by the line or by a `.` or `;`.
-pub(super) fn stated_frame(question: &Question) -> Option<RunFrame> {
-    let mut parts = question.asked.parts.scope.allows.split(FRAME_MARKER);
+fn stated_frame(allows: &str) -> Option<RunFrame> {
+    let mut parts = allows.split(FRAME_MARKER);
     let (_, rest, None) = (parts.next()?, parts.next()?, parts.next()) else {
         return None;
     };
@@ -636,7 +657,12 @@ pub(super) fn approved_frame(
     Ok(approval_questions(&fold, &address, &[dir.to_owned()])
         .into_iter()
         .filter(|q| approves(q) && !spent(&q.asked.asked_at, reopened))
-        .find_map(|q| Some((q.asked.id.clone(), stated_frame(q)?))))
+        .find_map(|q| {
+            Some((
+                q.asked.id.clone(),
+                stated_frame(&q.asked.parts.scope.allows)?,
+            ))
+        }))
 }
 
 /// Passes when the newest approval question about `address` that is not cancelled was asked after the artifact last
@@ -677,9 +703,10 @@ fn check_approval(main: &Path, address: &str, writer: &str, frame: bool) -> Resu
             "{id} approved an earlier state, and the artifact was reopened since"
         ));
     }
-    if frame && stated_frame(question).is_none() {
+    if frame && stated_frame(&question.asked.parts.scope.allows).is_none() {
         return unapproved(&format!(
-            "{id} approves no run frame: its scope.allows needs exactly one `{FRAME_SHAPE}` line"
+            "{id} approves no run frame: its scope.allows needs exactly one `{}` line",
+            frame_shape()
         ));
     }
     Ok(())

@@ -205,6 +205,68 @@ fn a_blank_default_is_refused_by_the_ask_door_and_nothing_is_stored() {
     );
 }
 
+// The ready door's reading of the line is owned by `backlog_door.rs`; no test there or here reads what the planning skill
+// tells a planner to write, or stops a line that door refuses before the owner is asked.
+#[test]
+fn the_ask_door_takes_each_rigor_word_the_planning_skill_names_and_refuses_a_frame_line_ready_would_refuse(
+) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: the_ask_door_takes_each_rigor_word_the_planning_skill_names_and_refuses_a_frame_line_ready_would_refuse: running under the fgOS gate");
+        return;
+    }
+    let skill = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../domains/coding/skills/fgos-coding-planning/SKILL.md"),
+    )
+    .unwrap();
+    let line = skill
+        .split('`')
+        .find(|code| code.starts_with("Run frame:"))
+        .expect("the skill states the frame line");
+    let (head, words) = line.split_once("rigorFloor=<").unwrap();
+    let words = words.strip_suffix('>').unwrap();
+    let framed = |floor: &str| format!("{}rigorFloor={floor}", head.replace("<n>", "2"));
+
+    let scene = Scene::new("frame-line");
+    let ask = |stage: &str, allows: &str| {
+        let mut question: serde_json::Value = serde_json::from_str(QUESTION).unwrap();
+        question["stage"] = stage.into();
+        question["parts"]["scope"]["allows"] = allows.into();
+        scene.run(
+            &["questions", "ask", "--ref", "plan:p", "--input", "-"],
+            question.to_string().as_bytes(),
+        )
+    };
+    let twice = format!("{}. {}", framed("low"), framed("low"));
+    for bad in [&framed("light"), &twice] {
+        let asked = ask("approve-end-state", bad);
+        assert_eq!(asked.status.code(), Some(4), "{bad}: {asked:?}");
+        let why = stderr(&asked);
+        // The refusal states the line exactly as the skill does, so the two name the same words.
+        for named in ["[question-unclear]", "parts.scope.allows", line] {
+            assert!(why.contains(named), "{bad}: {why}");
+        }
+    }
+    let listed = scene.run(&["questions"], b"");
+    assert!(
+        text(&listed).starts_with("needs you: 1\n"),
+        "nothing was stored: {}",
+        text(&listed)
+    );
+
+    for word in words.split('|') {
+        let asked = ask("approve-end-state", &framed(word));
+        assert!(asked.status.success(), "{word}: {asked:?}");
+    }
+    for (stage, allows) in [
+        ("approve-end-state", "ready"),
+        ("planning", framed("light").as_str()),
+    ] {
+        let asked = ask(stage, allows);
+        assert!(asked.status.success(), "{stage}, {allows}: {asked:?}");
+    }
+}
+
 #[test]
 fn the_list_puts_the_needs_you_count_first_then_the_store_rows_then_the_work_section() {
     if fgos_identity::confined_by_os() == Some(true) {

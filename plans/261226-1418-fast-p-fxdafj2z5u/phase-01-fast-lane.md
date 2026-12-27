@@ -22,7 +22,23 @@
 
 ## Verify
 
-The pre-land verification passes on the branch, then `fgos land <branch>` lands it.
+Run in this order; each must exit 0:
+
+```bash
+cargo test -p fgos --test questions_verb --test questions_head
+cargo test -p fgos --test backlog_door a_plan_goes_ready
+fgos coding verify --base origin/main --worktree /home/vantt/projects/forgent-worktrees/261226-1418-fast-p-fxdafj2z5u-p01
+```
+
+The new test of `questions_verb` skips itself inside an fgOS sandbox, so only its run in the last command, on the host,
+is proof of criterion 1. The verify runs in the `-p01` worktree at the tip of the plan branch, because the plan-branch
+worktree holds the untracked `.fgos/installation` link that session start makes and is refused `verify-tree-dirty`
+(row `p-kbt7sccrmj`). Then `fgos land fast-p-fxdafj2z5u/plan` lands that same tip.
+
+Impact-analysis posture: degraded. `fgos dispatch decide --for impact-analysis` names GitNexus, but its MCP tool is not
+exposed to this lead or its reviewers, so the blast radius is not confirmed by the graph. By `git grep`: `stated_frame`
+is read only in `apps/fgos/src/wiring/backlog_host.rs`, and `frame_line_problem` is called only by the ask arm of
+`apps/fgos/src/wiring/questions.rs`, which the CLI and the confined head route share.
 
 ## Rollback
 
