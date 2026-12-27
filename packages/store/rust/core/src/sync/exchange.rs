@@ -118,6 +118,22 @@ pub fn give(copy: &LedgerCopy, writer: &str, from: u64) -> Vec<Message> {
     messages
 }
 
+/// What a comparison or a request is answered with: nothing is written for either.
+pub fn answer(copy: &LedgerCopy, message: &Message) -> Vec<Message> {
+    match message {
+        Message::Numbers { held, hashes } => {
+            let mut replies = wants(copy, held, hashes);
+            let events = unsettled(copy, &Closings::of(copy));
+            if !events.is_empty() {
+                replies.push(Message::Events { events });
+            }
+            replies
+        }
+        Message::Want { writer, from } => give(copy, writer, *from),
+        Message::Events { .. } | Message::Floor { .. } => Vec::new(),
+    }
+}
+
 /// Handles one message about one ledger: the change to commit, and what to send back to the sender.
 pub fn receive(
     context: &mut Context<'_>,
@@ -126,15 +142,9 @@ pub fn receive(
     message: &Message,
 ) -> Result<(Change, Vec<Message>), Error> {
     Ok(match message {
-        Message::Numbers { held, hashes } => {
-            let mut replies = wants(copy, held, hashes);
-            let events = unsettled(copy, &Closings::of(copy));
-            if !events.is_empty() {
-                replies.push(Message::Events { events });
-            }
-            (Change::default(), replies)
+        Message::Numbers { .. } | Message::Want { .. } => {
+            (Change::default(), answer(copy, message))
         }
-        Message::Want { writer, from } => (Change::default(), give(copy, writer, *from)),
         Message::Events { events } => (intake::events(context, ids, copy, events)?, Vec::new()),
         Message::Floor { floor } => (intake::floor(context, ids, copy, floor)?, Vec::new()),
     })
