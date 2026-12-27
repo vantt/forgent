@@ -247,6 +247,8 @@ struct IncidentInput<'a> {
     remote_configured: bool,
     remote: &'a str,
     seal_interval_sec: u64,
+    /// Commits are made by a publish, so events stay open as long as publishes are apart; 0 turns publishing off.
+    sync_interval_sec: u64,
     now_sec: u64,
 }
 
@@ -259,6 +261,7 @@ fn incidents(ctx: &Context, now_sec: u64) -> Result<RowResult, String> {
         remote_configured: ctx.remote_configured(),
         remote: &ctx.config.remote,
         seal_interval_sec: ctx.config.seal_interval_sec,
+        sync_interval_sec: ctx.config.sync_interval_sec,
         now_sec,
     }))
 }
@@ -305,7 +308,8 @@ fn incidents_of(input: &IncidentInput) -> RowResult {
     let unpublished = input.remote_configured && behind_remote && stale_push;
     let orphans = array_len(&status["orphanBranches"]);
     let mut open = Vec::new();
-    if age > 2.0 * input.seal_interval_sec as f64 {
+    let open_for = input.seal_interval_sec.max(input.sync_interval_sec);
+    if input.sync_interval_sec > 0 && age > 2.0 * open_for as f64 {
         open.push(format!("unsealed events age {}s", age as u64));
     }
     if orphans > 0 {
@@ -317,10 +321,15 @@ fn incidents_of(input: &IncidentInput) -> RowResult {
     if unpublished {
         open.push("unpublished events".to_owned());
     }
+    let missing = array_len(&status["missing"]);
+    if missing > 0 {
+        open.push(format!(
+            "{missing} missing predecessor(s), {} event(s) deferred",
+            array_len(&status["deferred"])
+        ));
+    }
     let point = format!("{}; run `fgos events status`", open.join("; "));
-    if integrity > 0 {
-        fail(point)
-    } else if !open.is_empty() {
+    if !open.is_empty() {
         warn(point)
     } else {
         pass("no unsealed backlog, integrity problem or unpublished event")
@@ -423,6 +432,7 @@ mod tests {
             remote_configured,
             remote: "origin",
             seal_interval_sec: 300,
+            sync_interval_sec: 300,
             now_sec,
         })
     }
@@ -456,8 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn incidents_counts_orphan_branch_streams_and_integrity_problems_and_fails_closed_only_on_integrity(
-    ) {
+    fn incidents_counts_what_is_open_and_only_ever_warns() {
         let clean = pointer(&status(json!([]), json!({})), true, 0);
         assert_eq!(
             text(&clean),
@@ -481,12 +490,24 @@ mod tests {
             0,
         );
         assert!(
-            !broken.passed,
-            "an integrity error fails: the store does not heal and events status exits 0"
+            broken.passed,
+            "the row is a pointer: the verb it names settles it"
         );
         assert_eq!(
             text(&broken),
-            "1 orphan branch stream(s); 1 integrity problem(s); run `fgos events status`"
+            "warning: 1 orphan branch stream(s); 1 integrity problem(s); run `fgos events status`"
+        );
+        let waiting = pointer(
+            &status(
+                json!([]),
+                json!({"missing": [{"origin": "c1", "stream": "project", "seq": 2}], "deferred": [{}]}),
+            ),
+            false,
+            0,
+        );
+        assert_eq!(
+            text(&waiting),
+            "warning: 1 missing predecessor(s), 1 event(s) deferred; run `fgos events status`"
         );
     }
 
@@ -498,10 +519,9 @@ mod tests {
             json!({"skippedMirrors": ["peer-bb"], "sync": {"warnings": ["peer-bb skipped", "store-machine-ref-shared: x"]}}),
         );
         let row = pointer(&status, false, 0);
-        assert!(!row.passed);
         assert_eq!(
             text(&row),
-            "2 integrity problem(s); run `fgos events status`"
+            "warning: 2 integrity problem(s); run `fgos events status`"
         );
     }
 
@@ -606,7 +626,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn two_events_under_one_number_fail_the_incidents_row() {
+    fn two_events_under_one_number_warn_in_the_incidents_row() {
         use fgos_store_core::{
             memory::MemoryClone,
             order::Positions,
@@ -642,10 +662,10 @@ mod tests {
         store.receive(&events("first")).unwrap();
         store.receive(&events("second")).unwrap();
         let row = row_of(&f, "store-incidents");
-        assert!(!row.passed);
+        assert!(row.passed);
         assert_eq!(
             text(&row),
-            "1 integrity problem(s); run `fgos events status`"
+            "warning: 1 integrity problem(s); run `fgos events status`"
         );
     }
 
@@ -681,20 +701,20 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_malformed_seal_coalescing_window_fails_every_row() {
-        let f = Fixture::new("coalesce");
+    fn a_malformed_seal_interval_fails_every_row() {
+        let f = Fixture::new("seal-interval");
         let config = f.repo.join(".fgos/config.yaml");
         for bad in ["0", "-5", "2.5", "'30'", "null"] {
             std::fs::write(
                 &config,
-                format!("store:\n  seal:\n    coalesceSec: {bad}\n"),
+                format!("store:\n  seal:\n    intervalSec: {bad}\n"),
             )
             .unwrap();
             let row = row_of(&f, "store-open-root");
-            assert!(!row.passed, "coalesceSec {bad}");
-            assert!(text(&row).contains("coalesceSec"), "{}", text(&row));
+            assert!(!row.passed, "intervalSec {bad}");
+            assert!(text(&row).contains("intervalSec"), "{}", text(&row));
         }
-        std::fs::write(&config, "store:\n  seal:\n    coalesceSec: 5\n").unwrap();
+        std::fs::write(&config, "store:\n  seal:\n    intervalSec: 5\n").unwrap();
         assert!(row_of(&f, "store-open-root").passed);
     }
 

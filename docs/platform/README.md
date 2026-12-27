@@ -99,7 +99,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `semantic-search` | — | The one door to search by meaning: the only crate that links pkm and opens an index database. Each search space is declared once (id, owner, question, door, corpus, threshold, worker) and a query names exactly one space. | `docs/platform/semantic-search/spec.md` | `packages/semantic-search/` |
 | `session-host` | — | Authority for placing an agent session, worker or head: start, alive, front, retire. | `docs/platform/session-host/spec.md` | `packages/session-host/`, `docs/platform/session-host/` |
 | `session-rotation` | — | Session handoff and rotation mechanics across session boundaries. | `docs/platform/session-host/spec.md` | `packages/session-host/rust/src/rotation/` |
-| `store` | — | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/store/spec.md` | `packages/store/`, `docs/platform/store/` |
+| `store` | — | Authority for how an fgOS event becomes durable on this machine, is passed between machines, is put into git on refs/fgos/*, and is read back. | `docs/platform/store/spec.md` | `packages/store/`, `docs/platform/store/` |
 | `store-core` | `store` | The store's envelope, order, ledger declaration, ports and the rules over them, with no input or output. | `docs/platform/store/spec.md` | `packages/store/rust/core/` |
 | `store-git` | `store` | The durable port of the store on git, and the door that reads legacy history. | `docs/platform/store/spec.md` | `packages/store/rust/git/` |
 | `store-open` | `store` | Opening a store: the adapters put into the ports, and the conversion of an old store. | `docs/platform/store/spec.md` | `packages/store/rust/open/` |
@@ -129,7 +129,7 @@ Hand-written registry rows the model does not hold (non-component areas and port
 | [system-overview](system-overview/spec.md) | System overview; use [component boundaries](component-boundary.md#4-current-high-level-components) for current ownership routes |
 | [holder-lock](holder-lock/spec.md) | Kernel lock port, registry, predecessor-domain rules and guarantee levels |
 | [process](process/spec.md) | Process facts and control; shared judge vectors and platform limits |
-| [store](store/spec.md) | Signed durability design ([D-ADR0055, 2026-10-17](store/spec.md#26-decision-record)); implementation not started, acceptance under the [proof gates](store/spec.md#23-proof-gates); navigation does not implement it |
+| [store](store/spec.md) | The database of the running system: ledgers, sync between linked machines, git as durable place ([D-ADR0105](store/spec.md#lịch-sử-quyết-định)); what is not built is in [its limits](store/spec.md#18-support-matrix-and-known-limits) |
 | [agent-confinement](agent-confinement/README.md) | Area portal; retained sources are identified there |
 | claude-plugin (retired area) | Absorbed by the `host-surface` component (spec holder: this README); the retained source stays at [claude-plugin/README.md](claude-plugin/README.md) as history |
 | decision-citation-drift (retired area) | Absorbed by [work-state](work-state/spec.md), which owns `scripts/check-decision-citation-drift.mjs`; the retained source stays at [decision-citation-drift/README.md](decision-citation-drift/README.md) as history |

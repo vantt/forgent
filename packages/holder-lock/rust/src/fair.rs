@@ -23,7 +23,7 @@ use std::{
 };
 
 use crate::driver::{self, LockDriver, TryLock};
-use crate::port::Mode;
+use crate::port::{HoldersList, Mode};
 
 /// The longest pause between two tries. Each lock has one waiter, so a short pause costs little and bounds the time
 /// a hand-over takes.
@@ -137,6 +137,18 @@ impl FairQueue {
 
     fn tickets(&self) -> PathBuf {
         self.dir.join("tickets")
+    }
+
+    /// The processes holding the place at the front of the queue, for a refusal to name them; `None` when the
+    /// queue is empty or its front place left meanwhile.
+    pub fn front_holders(&self) -> Option<HoldersList> {
+        let tickets = self.tickets();
+        let numbers = fs::read_dir(&tickets).ok()?.filter_map(|entry| {
+            let name = entry.ok()?.file_name();
+            name.to_str()?.parse::<u64>().ok()
+        });
+        let front = File::open(tickets.join(numbers.min()?.to_string())).ok()?;
+        Some(driver::current().holders(&front))
     }
 
     /// Take a place at the back of the queue and wait, at most `wait`, until every place taken before it has left.

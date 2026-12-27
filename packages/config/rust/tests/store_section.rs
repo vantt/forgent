@@ -38,14 +38,11 @@ fn an_unset_section_takes_every_value_of_the_standard() {
         StoreConfig {
             remote: "origin".into(),
             seal_interval_sec: 300,
-            seal_coalesce_sec: 30,
             sync_interval_sec: 300,
-            compare_interval_sec: 60,
             pace_by_copies: false,
             alone_interval_sec: 120,
             link_down_interval_sec: 300,
             link_down_after_sec: 120,
-            retention_days: 30,
             ledgers: Default::default(),
         }
     );
@@ -58,14 +55,7 @@ fn a_key_that_is_set_wins_and_the_others_keep_the_standard() {
         json!({"seal": {"intervalSec": 7}, "sync": {"intervalSec": 0}, "remote": "backup"}),
     ))
     .unwrap();
-    assert_eq!(
-        (
-            config.seal_interval_sec,
-            config.seal_coalesce_sec,
-            config.sync_interval_sec
-        ),
-        (7, 30, 0)
-    );
+    assert_eq!((config.seal_interval_sec, config.sync_interval_sec), (7, 0));
     assert_eq!(config.remote, "backup");
 }
 
@@ -73,14 +63,9 @@ fn a_key_that_is_set_wins_and_the_others_keep_the_standard() {
 fn every_numeric_key_refuses_a_value_under_its_minimum_or_that_is_no_integer() {
     for (section, bad) in [
         (json!({"seal": {"intervalSec": 0}}), "seal.intervalSec"),
-        (json!({"seal": {"coalesceSec": 0}}), "seal.coalesceSec"),
         (json!({"sync": {"intervalSec": -1}}), "sync.intervalSec"),
         (json!({"sync": {"intervalSec": 1.5}}), "sync.intervalSec"),
         (json!({"sync": {"intervalSec": "300"}}), "sync.intervalSec"),
-        (
-            json!({"compare": {"intervalSec": 0}}),
-            "compare.intervalSec",
-        ),
         (
             json!({"sync": {"aloneIntervalSec": 0}}),
             "sync.aloneIntervalSec",
@@ -94,7 +79,6 @@ fn every_numeric_key_refuses_a_value_under_its_minimum_or_that_is_no_integer() {
             "sync.linkDownAfterSec",
         ),
         (json!({"sync": {"paceByCopies": "on"}}), "sync.paceByCopies"),
-        (json!({"retention": {"days": 0}}), "retention.days"),
         (
             json!({"seal": {"intervalSec": 9_007_199_254_740_992_u64}}),
             "seal.intervalSec",

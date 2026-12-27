@@ -556,16 +556,16 @@ Standing rule.
 
 | item | question |
 |---|---|
-| A new grant: `knowledge attest` and `knowledge handoff` for the lead (phase 8). It holds for every lead of every project on that release, for any registered document and any backlog row. The host opens only a plain project path outside `.fgos` | The owner chose it on 2026-12-27 (D11); asked in the approval question |
-| A new protected configuration key: `docWriterDoor` joins the keys no head may change, because its checks are commands the host runs at commit, outside the cage. The host runs main's copy of the script, never the branch's (phases 12 and 15, D21) | Asked in the approval question |
-| Criterion 6 is measured on 5 done plans, while the backlog row asks for "real items": work items no longer pass through a retrospective | Asked in the approval question |
-| A running plan whose footprint names the exact file counts as the request for a new file, and for moving a whole file when it names both paths (D18). The second narrows criterion 24 | Asked in the approval question |
-| What the refusal does not see (narrows criterion 17): text added in a merge, cherry-pick, `rebase --continue` or revert, because git runs no hook there or the parts were written before; `git commit --no-verify`, which any agent that commits by itself can type; an agent program that names no session, which counts as a person; further sections of a new file until it is on the default branch; and headings below a heading that has a ticket | Asked in the approval question |
-| A person's commit is refused for a dead link or a broken header, as today. The approved design says a person's commit is only recorded; the plan reads that as the new checks only | Asked in the approval question |
-| After the door is on, a machine that goes back to a release without the verb refuses every commit that touches documents or rule units, a person's too, and the regenerate step of the pre-land verify fails, until the release is raised again. The other choice, a warning, would leave documents unchecked without anyone noticing | Asked in the approval question |
-| Fallback: if a retrospective worker has no shell because `docs-manager` lists only Read, Write and Edit, phase 8 adds Bash to that list; the sandbox stays the same | Asked in the approval question |
+| A new grant: `knowledge attest` and `knowledge handoff` for the lead (phase 8). It holds for every lead of every project on that release, for any registered document and any backlog row. The host opens only a plain project path outside `.fgos` | The owner chose it on 2026-12-27 (D11); approved in `q-rco25u4fzm` |
+| A new protected configuration key: `docWriterDoor` joins the keys no head may change, because its checks are commands the host runs at commit, outside the cage. The host runs main's copy of the script, never the branch's (phases 12 and 15, D21) | Approved in `q-rco25u4fzm` |
+| Criterion 6 is measured on 5 done plans, while the backlog row asks for "real items": work items no longer pass through a retrospective | Approved in `q-rco25u4fzm` |
+| A running plan whose footprint names the exact file counts as the request for a new file, and for moving a whole file when it names both paths (D18). The second narrows criterion 24 | Approved in `q-rco25u4fzm` |
+| What the refusal does not see (narrows criterion 17): text added in a merge, cherry-pick, `rebase --continue` or revert, because git runs no hook there or the parts were written before; `git commit --no-verify`, which any agent that commits by itself can type; an agent program that names no session, which counts as a person; further sections of a new file until it is on the default branch; and headings below a heading that has a ticket | Approved in `q-rco25u4fzm` |
+| A person's commit is refused for a dead link or a broken header, as today. The approved design says a person's commit is only recorded; the plan reads that as the new checks only | Approved in `q-rco25u4fzm` |
+| After the door is on, a machine that goes back to a release without the verb refuses every commit that touches documents or rule units, a person's too, and the regenerate step of the pre-land verify fails, until the release is raised again. The other choice, a warning, would leave documents unchecked without anyone noticing | Approved in `q-rco25u4fzm` |
+| Fallback: if a retrospective worker has no shell because `docs-manager` lists only Read, Write and Edit, phase 8 adds Bash to that list; the sandbox stays the same | Approved in `q-rco25u4fzm` |
 
-Its `q-` id goes into each row once answered. The question carries exactly this line, which fits every phase, since the frame holds per case and each phase has its own; phases 8, 12, 13 and 16
+The owner answered `Approve` on 2026-12-27. The question carries exactly this line, which fits every phase, since the frame holds per case and each phase has its own; phases 8, 12, 13 and 16
 open theirs at `rigorFloor=high`: `Run frame: dispatches=14, mutatingDispatches=8, rigorFloor=standard`
 
 ### Split
@@ -578,7 +578,8 @@ Improving the skill from the lessons comes after the plan.
 
 ## Owner questions
 
-The design was approved on 2026-12-27 (`q-i5t76qlofs`, discussion ds-lorujvg22u). The approval question of this plan replaces `q-c5xmzcyh3a`,
+The design was approved on 2026-12-27 (`q-i5t76qlofs`, discussion ds-lorujvg22u). The plan was approved on
+2026-12-27 (`q-rco25u4fzm`, `Approve`), run frame included. That question replaces `q-c5xmzcyh3a`,
 which asked about phases 8 and 6 only, was never answered and was withdrawn on 2026-12-27.
 
 

@@ -60,11 +60,11 @@ test('sync waits, seals and records actual fetch/push; no-push preserves last pu
 test('JSONL export writes canonical reader order, cursors and refuses existing output', { skip: macosGap('store') }, (t) => {
   const f = fixture(t); f.write();
   const lines = (dir) => fs.readFileSync(path.join(dir, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
-  const out = path.join(f.temp, 'export'); const result = f.events(['export', '--out', out]);
+  const out = path.join(f.temp, 'export'); const result = f.events(['export', '--out', out, '--stream', LEDGER]);
   const first = lines(out);
   assert.ok(first.length >= 1);
   assert.deepEqual(first.map((e) => e.seq), first.map((_, i) => i + 1));
-  assert.notEqual(f.run(['events', 'export', '--out', out]).status, 0);
+  assert.notEqual(f.run(['events', 'export', '--out', out, '--stream', LEDGER]).status, 0);
   const none = path.join(f.temp, 'none'); f.events(['export', '--out', none, '--since', JSON.stringify(result.cursor)]);
   assert.deepEqual(lines(none), []);
   f.write('Which late form do we keep?');

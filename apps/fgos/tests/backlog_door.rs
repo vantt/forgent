@@ -2206,6 +2206,19 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
     );
     door.claim(PLAN, "planner", None, None, &WriteOpts::default())
         .unwrap();
+    // A ref that is already gone does not leave the claim in the record for ever.
+    claims.delete(PLAN, "planner").unwrap();
+    door.release(PLAN, "planner", None, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(
+        door.release(PLAN, "planner", None, &WriteOpts::default())
+            .unwrap_err()
+            .code,
+        "claim-not-held",
+        "the release was recorded"
+    );
+    door.claim(PLAN, "planner", None, None, &WriteOpts::default())
+        .unwrap();
 
     // Extend the owning release proof: replace the checked tip before push's own
     // advertisement. A server-hook race alone would also reject a plain delete.

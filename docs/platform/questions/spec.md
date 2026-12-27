@@ -110,8 +110,9 @@ measurement (Observe); session identity or roles (Identity).
 
 - The store is the Store consumer `questions`, with the
   stream contract `packages/questions/contracts/question-event-streams.v1.json`: six types (`asked`, `defaulted`, `answered`, `acked`, `cancelled`, `delivery-pending`), `domain: questions`,
-  `scope: project`, `schemaVersion: 1`, `sealOnWrite: true`. Each write is sealed at once and leaves at the store's
-  next push.
+  `scope: project`, `schemaVersion: 1`, `sealOnWrite: true`. A write is in the Store's database when it
+  answers, reaches linked machines over the link, and reaches git at the Store's next push (D-ADR0105 (events in the Store are the truth),
+  `docs/platform/store/spec.md`).
 - The crate holds a port `QuestionLog`; the host wires it to the `StoreLogDoor` adapter Identity already uses. The
   crate writes no adapter of its own. Every list is a fold over a read.
 - **Fold.** Each id has one state: `open` (asked), `defaulted`, `answered`, `acked` or `cancelled`. `defaulted` needs
@@ -126,7 +127,7 @@ measurement (Observe); session identity or roles (Identity).
 - **Per-machine view** `.fgos/cache/questions.json` holds the fold after a successful write verb (`ask`, `answer`,
   `ack`, `cancel`). Only the write completion refreshes it; a refresh failure is a warning because the event is already
   durable. Read verbs (`list`, `show`) fold the stream without writing any file or warning about an unwritable cache.
-  After `fgos events sync`, reads and the receipt hook see remote events directly through the crate's fold; no local
+  Once another machine's events have arrived (over the link or by `fgos events sync`), reads and the receipt hook see them directly through the crate's fold; no local
   write or cache refresh is needed. The view has no causal watermark, so its file timestamp cannot certify freshness.
 - **Linux only.** The Store runs on Linux only (`docs/platform/store/spec.md`, section 22). On every other
   platform each `fgos questions` verb refuses with `store-unsupported-platform`. This is an owner question, not a
@@ -225,9 +226,8 @@ Each refusal is a stable code with an exit category from `packages/host-runtime/
 
 `fgos hook questions` exits 0 always. On its receipt events (`user-prompt-submit`, `stop`) it writes no project state
 (it may initialize machine Git state); the one event that writes is `post-tool-use` (below). In a
-repository it folds the questions stream through the Store's checkpointed reader, not a write door or the
-potentially stale per-machine view. Its rebuildable history checkpoint lives in machine state, keyed by the clone's
-common Git directory; unchanged sealed history is reused across hook processes. This includes answers received from
+repository it reads the questions ledger from the Store, not through a write door or the
+potentially stale per-machine view. This includes answers received from
 another machine, even when no local write has refreshed the view or the view is missing. Outside a repository or
 when the stream read fails (including Git/floor access failures in a confined head), it falls back to the existing
 bounded per-machine view reader. That fallback may deliver a stale notice; an unreadable or invalid view is silent.

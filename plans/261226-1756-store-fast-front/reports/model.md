@@ -21,7 +21,7 @@ can leave an acknowledged event on disk and never apply it.
 ## Departure from section 6.3
 
 A floor does not lower its covered number; it only removes the withdrawn hashes. Lowering could strand later events
-that only that floor holds. This is reasoned, not demonstrated. The owner has not seen it yet.
+that only that floor holds. This is reasoned, not demonstrated. The owner settled it on 2026-12-27: keep the floor; it only moves forward.
 
 ## Left open
 

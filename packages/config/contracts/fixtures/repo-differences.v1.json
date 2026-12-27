@@ -527,15 +527,7 @@
   ],
   [
    "store",
-   "compare"
-  ],
-  [
-   "store",
    "ledgers"
-  ],
-  [
-   "store",
-   "retention"
   ],
   [
    "store",

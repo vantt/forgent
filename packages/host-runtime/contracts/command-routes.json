@@ -582,6 +582,19 @@
         "stream",
         "since"
       ],
+      "declare-lost": [
+        "dir",
+        "json",
+        "help",
+        "clone",
+        "from",
+        "reason"
+      ],
+      "rebuild": [
+        "dir",
+        "json",
+        "help"
+      ],
       "revert-conversion": [
         "dir",
         "json",
@@ -613,7 +626,8 @@
     "store": "open",
     "mutates_store": [
       "sync",
-      "seal"
+      "seal",
+      "declare-lost"
     ],
     "store_child": [
       "seal",

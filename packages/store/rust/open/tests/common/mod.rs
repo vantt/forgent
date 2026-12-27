@@ -9,6 +9,7 @@ use fgos_store_core::{
     declaration::Declarations,
     envelope::Envelope,
     error::Error,
+    floor::MergeRule,
     ledger::LedgerId,
     ports::{durable::DurablePlace, ledger::EventInput, ledger::Ledger},
     state::{FieldValue, FoldRule, Row, Rows},
@@ -195,6 +196,75 @@ pub fn setup(dir: &Path) -> Setup {
         state_root: Some(state_of(dir)),
         link: None,
     }
+}
+
+/// A ledger pruned after three days: nothing keeps it outside the machines, and its one fold merges.
+pub const KEPT: &str = "project:kept";
+pub const TAGS: &str = "tags";
+
+struct Tags(LedgerId);
+impl FoldRule for Tags {
+    fn ledger(&self) -> &LedgerId {
+        &self.0
+    }
+    fn name(&self) -> &str {
+        TAGS
+    }
+    fn rule_version(&self) -> u32 {
+        1
+    }
+    fn apply(&self, rows: &mut dyn Rows, event: &Envelope) -> Result<(), Error> {
+        rows.put(Row {
+            key: event.payload["key"].as_str().unwrap_or_default().to_owned(),
+            value: true.into(),
+            fields: BTreeMap::new(),
+        });
+        Ok(())
+    }
+    fn mergeable(&self) -> Option<&dyn MergeRule> {
+        Some(self)
+    }
+}
+impl MergeRule for Tags {
+    fn merge(&self, _ours: &mut Row, _theirs: Row) {}
+}
+
+/// [`setup`] with [`KEPT`] declared.
+pub fn kept_setup(dir: &Path) -> Setup {
+    let mut given = setup(dir);
+    given
+        .declarations
+        .add_document(
+            r#"{"v":1,"types":[],"ledgers":[{"ledger":"project:kept","durable":"none","state":"mergeable","keep":3,"folds":[{"name":"tags","ruleVersion":1}]}]}"#,
+        )
+        .unwrap();
+    given
+        .rules
+        .push(Box::new(Tags(LedgerId::parse(KEPT).unwrap())));
+    given
+}
+
+pub fn keep(store: &mut OpenStore, key: &str, at_sec: u64) {
+    let ts = fgos_identity::text::iso_utc(at_sec, 0);
+    store
+        .ledger(KEPT)
+        .unwrap()
+        .append(&[input_at(key, &ts)])
+        .unwrap();
+}
+
+/// The keys the kept state of [`KEPT`] holds.
+pub fn tags(store: &mut OpenStore) -> Vec<String> {
+    let rows = store.ledger(KEPT).unwrap().state(TAGS).unwrap().rows;
+    let mut keys: Vec<String> = rows.into_iter().map(|row| row.key).collect();
+    keys.sort();
+    keys
+}
+
+/// How many events of [`KEPT`] are still events here.
+pub fn kept_events(store: &mut OpenStore) -> usize {
+    let ledger = store.ledger(KEPT).unwrap().read(&Default::default());
+    ledger.unwrap().events.len()
 }
 
 pub fn writer() -> Writer {

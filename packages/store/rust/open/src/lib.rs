@@ -19,6 +19,7 @@ mod locate;
 mod lock;
 mod old_files_retention;
 mod pace;
+mod place_summary;
 mod rebuild;
 mod report;
 mod retention;
@@ -34,6 +35,7 @@ pub use door::{
     open_for_reading, open_for_writing, OpenError, OpenStore, OpenedLedger, Setup, Writer,
 };
 pub use durable::{Pulled, Skipped};
+pub use fgos_store_core::store::Declared;
 pub use fgos_store_git::{
     legacy::LegacyEvent,
     publication_lock,
@@ -47,6 +49,7 @@ pub use locate::{
     ResolveError, Resolved, CONFIG_CHANGED_DURING_READ, STATE_ROOT_GONE, UNSUPPORTED_PLATFORM,
 };
 pub use old_files_retention::{delete_old_files, OldFiles, OLD_FILES_KEPT};
+pub use pace::{Due, Paced};
 pub use rebuild::{rebuild, Rebuilt};
 pub use report::facts;
 pub use revert::{release_hold, revert_conversion, RevertStep, Reverted};

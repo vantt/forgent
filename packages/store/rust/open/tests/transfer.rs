@@ -402,3 +402,81 @@ fn a_rewritten_event_waits_off_git_while_some_active_machine_is_not_known_to_rea
 fn git_dir() -> String {
     format!(".{}", "git")
 }
+
+/// A closed clone id keeps the events below the fork; they are still this clone's to publish.
+#[cfg(unix)]
+#[test]
+fn what_was_written_under_a_closed_id_and_never_pushed_still_reaches_git() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let older = world.root.join("older");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    let first = store.clone_id().unwrap().unwrap();
+    drop(store);
+    copy_tree(&dir.join(git_dir()), &older);
+    let mut store = write_to(&dir);
+    append(&mut store, "two");
+    let elsewhere = events(&mut store);
+    drop(store);
+    copy_tree(&older, &dir.join(git_dir()));
+    let mut store = write_to(&dir);
+    append(&mut store, "three");
+    store.receive(&elsewhere).unwrap();
+    assert_ne!(store.clone_id().unwrap().unwrap(), first);
+
+    let counted = store.lifecycle().unwrap();
+    assert!(
+        counted.holders.iter().any(|h| h.writer.starts_with(&first)),
+        "{:?}",
+        counted.holders
+    );
+    sync(&mut store);
+    // The ref now holds events of the closed id too: they are this clone's, not another's on the same machine.
+    let again = sync(&mut store);
+    assert!(
+        !again.warnings.iter().any(|w| is_shared_machine_ref(w)),
+        "{:?}",
+        again.warnings
+    );
+    assert_eq!(store.status("origin").unwrap()["machineRefShared"], false);
+    let mut there = write_to(&world.clone("b", "machine-b"));
+    there.pull().unwrap();
+    let mut found = keys(&mut there);
+    found.sort();
+    assert_eq!(found, ["one", "three", "two"]);
+}
+
+#[test]
+fn a_sync_of_a_clone_the_way_back_holds_says_that_nothing_comes_in() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    let root = Layout::new(&dir.join(git_dir())).unwrap().root;
+    fs::write(root.join("hold.json"), "{}\n").unwrap();
+    let warnings = sync(&mut store).warnings.join("\n");
+    assert!(warnings.contains("--release-hold"), "{warnings}");
+    assert_eq!(store.status("origin").unwrap()["held"], true);
+}
+
+#[test]
+fn status_reads_what_the_last_sync_saw_while_the_mirrors_are_unchanged() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    sync(&mut store);
+    let summary = dir.join(git_dir()).join("fgos/events/place-summary.json");
+    let kept = std::fs::read_to_string(&summary).unwrap();
+    assert_eq!(store.status("origin").unwrap()["machineRefShared"], false);
+    // The same tips with another answer in the file: the answer is the file's, so no mirror was walked.
+    let mut other: serde_json::Value = serde_json::from_str(&kept).unwrap();
+    other["ownClones"] = serde_json::json!(["ffffffffffffffffffffffffffffffff"]);
+    std::fs::write(&summary, other.to_string()).unwrap();
+    assert_eq!(store.status("origin").unwrap()["machineRefShared"], true);
+    // Other tips: the file is left alone and the mirrors are read.
+    other["tips"] = serde_json::json!({});
+    std::fs::write(&summary, other.to_string()).unwrap();
+    assert_eq!(store.status("origin").unwrap()["machineRefShared"], false);
+}

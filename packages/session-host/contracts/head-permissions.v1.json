@@ -37,6 +37,7 @@
         { "prefix": "questions cancel", "decision": "allow", "policy": "node" },
         { "prefix": "questions answer", "decision": "deny", "policy": "node" },
         { "prefix": "land --catch-up", "decision": "deny" },
+        { "prefix": "events declare-lost", "decision": "deny" },
         { "prefix": "supervisor fast-lane", "decision": "deny" },
         { "prefix": "backlog add", "decision": "allow" },
         { "prefix": "backlog set", "decision": "allow" },
@@ -135,6 +136,7 @@
         { "prefix": "land", "decision": "allow", "policy": "node" },
         { "prefix": "land --catch-up", "decision": "allow", "refuseFlags": ["--branch", "--paths", "--message", "--footprint", "--target", "--squash"] },
         { "prefix": "request result", "decision": "allow", "policy": "node" },
+        { "prefix": "events declare-lost", "decision": "allow" },
         { "prefix": "backlog checkpoint", "decision": "allow" },
         { "prefix": "release run", "decision": "allow", "policy": "native" },
         { "prefix": "supervisor plans", "decision": "allow", "read": true },
@@ -170,7 +172,8 @@
         { "prefix": "choose", "decision": "allow" },
         { "prefix": "choose settle", "decision": "allow" },
         { "prefix": "land --catch-up", "decision": "deny" },
-        { "prefix": "supervisor done", "decision": "deny", "policy": "node" }
+        { "prefix": "supervisor done", "decision": "deny", "policy": "node" },
+        { "prefix": "events declare-lost", "decision": "deny" }
       ]
     }
   }

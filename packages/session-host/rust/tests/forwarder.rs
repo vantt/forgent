@@ -119,6 +119,36 @@ fn can_i_answers_from_the_same_check_plan_runs() {
 }
 
 #[test]
+fn only_the_supervisor_may_declare_a_writer_lost() {
+    use fgos_session_host::forwarder::can_i;
+    use fgos_session_host::permissions::Decision;
+    let argv = json!([
+        "events",
+        "declare-lost",
+        "c1",
+        "--from",
+        "2",
+        "--reason",
+        "gone"
+    ]);
+    for (persona, expected) in [
+        ("supervisor", Decision::Allow),
+        ("secretary", Decision::Deny),
+        ("lead", Decision::Deny),
+        ("planner", Decision::Deny),
+        ("shaper", Decision::Deny),
+        ("coach", Decision::Deny),
+        ("head", Decision::Deny),
+    ] {
+        assert_eq!(
+            can_i(persona, &argv, Path::new("/p")).0,
+            expected,
+            "{persona}"
+        );
+    }
+}
+
+#[test]
 fn an_exact_args_value_still_matches_only_exactly() {
     let raise = |kind: &str| {
         plan(

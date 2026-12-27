@@ -33,6 +33,12 @@ fn setup() -> Result<Setup, Error> {
     Ok(Setup {
         declarations,
         rules: fgos_coding::authority::score_rules()?,
+        // Where the machine's bus says it takes items, as the host's own open does.
+        link: fgos_process::facts::account_home().map(|home| {
+            fgos_fgosd::files::Machine::of_home(&home)
+                .lock_root()
+                .join("message-bus-open.lock")
+        }),
         ..Setup::default()
     })
 }

@@ -1157,7 +1157,12 @@ impl Door<'_> {
         view.check_claim_release(address, holder)?;
         self.envelope(&view, &who, address, opts, 0)?;
         self.check_claim_kept(&view, address, &who.machine)?;
-        self.claims.delete(address, holder)?;
+        match self.claims.delete(address, holder) {
+            // The ref is already gone and the record still names this holder: the release is still to be written.
+            Err(e) if e.code == "claim-not-held" && self.claims.read_holder(address)?.is_none() => {
+            }
+            other => other?,
+        }
         let (a, h, host, r) = (
             address.to_owned(),
             holder.to_owned(),

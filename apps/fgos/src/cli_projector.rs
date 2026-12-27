@@ -135,7 +135,9 @@ pub fn project_cli_invocation(
         | crate::wiring::events::STATUS_OPERATION_ID
         | crate::wiring::events::SEAL_OPERATION_ID
         | crate::wiring::events::EXPORT_OPERATION_ID
-        | crate::wiring::events::REVERT_OPERATION_ID => (
+        | crate::wiring::events::DECLARE_LOST_OPERATION_ID
+        | crate::wiring::events::REVERT_OPERATION_ID
+        | crate::wiring::events::REBUILD_OPERATION_ID => (
             ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
             Box::new(project_events_request(args, root?)?),
         ),
@@ -552,8 +554,8 @@ fn project_questions_request(
 }
 
 /// `fgos events sync [--remote <name>] [--no-push] [--opportunistic]`, `status [--remote <name>]`, `seal --stream
-/// <name> [--history <file>]`, `export --out <dir> [--stream <name>] [--since <cursor json>]`, `revert-conversion
-/// [--release-hold]`, read only through the shared parser. A flag that takes a value and a flag that takes none are each refused when given the other
+/// <name> [--history <file>]`, `export --out <dir> (--stream <name> | --since <cursor json>)`, `declare-lost
+/// <clone-id> --from <number> --reason <text>`, `revert-conversion [--release-hold]`, `rebuild`, read only through the shared parser. A flag that takes a value and a flag that takes none are each refused when given the other
 /// way: the Node CLI hands the wrong shape to the store and fails there. Whether the call is a seal or publish
 /// child is the registry's declaration, the same one the invocation doors read.
 fn project_events_request(
@@ -609,9 +611,15 @@ fn project_events_request(
             stream: value("--stream")?,
             since: value("--since")?,
         },
+        "declare-lost" => Verb::DeclareLost {
+            clone: parsed.positional.get(1).cloned(),
+            from: value("--from")?,
+            reason: value("--reason")?,
+        },
         "revert-conversion" => Verb::RevertConversion {
             release_hold: switch("--release-hold")?,
         },
+        "rebuild" => Verb::Rebuild,
         other => {
             return Err(refuse(format!(
                 "unknown events subcommand \"{other}\". Available: {}",
@@ -1535,6 +1543,11 @@ mod tests {
             (&["events", "seal", "--stream", "p"], "store.seal"),
             (&["events", "export", "--out", "o"], "store.export"),
             (&["events", "revert-conversion"], "store.revert-conversion"),
+            (
+                &["events", "declare-lost", "c1", "--from", "2"],
+                "store.declare-lost",
+            ),
+            (&["events", "rebuild"], "store.rebuild"),
         ] {
             let args: Vec<OsString> = args.iter().map(OsString::from).collect();
             assert_eq!(

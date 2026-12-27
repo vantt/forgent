@@ -27,11 +27,14 @@ fn status_answers_every_key_the_older_status_had() {
         [
             "aheadBehind",
             "clones",
+            "declaredLost",
             "deferred",
             "guarantee",
+            "held",
             "integrityErrors",
             "lastFetch",
             "lastPush",
+            "linkDelay",
             "machineId",
             "machineRefShared",
             "missing",
@@ -40,6 +43,7 @@ fn status_answers_every_key_the_older_status_had() {
             "skippedMirrors",
             "storeId",
             "streams",
+            "switchConditions",
             "sync",
             "v",
         ]
