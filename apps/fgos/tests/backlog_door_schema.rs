@@ -237,6 +237,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (ORIGIN, "git_error"),
                 (DOOR, "holder_at"),
                 (ORIGIN, "read"),
+                (ORIGIN, "read_advertised"),
                 (ORIGIN, "publish"),
                 (ORIGIN, "publish_signed"),
                 (DOOR, "check_claim_kept"),
