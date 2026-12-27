@@ -462,8 +462,8 @@
         "exact",
         "area",
         "question",
-        "eval",
-        "intend"
+        "intend",
+        "eval"
       ],
       "promote": [
         "dir",
