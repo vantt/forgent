@@ -16,3 +16,8 @@
 - Added: `fgos events declare-lost <clone-id> --from <n> --reason <text>` releases events that wait for a machine that is gone for good. `fgos events status` lists what was declared, the measured link delay and whether the conditions for switching hold.
 - Changed: `fgos events export` needs a bound, `--stream <name>` or `--since <cursor>`.
 - Changed: the `store-incidents` doctor row only warns, and also counts missing events.
+- Changed: `store.seal.coalesceSec`, `store.compare.intervalSec` and `store.retention.days` are removed; nothing read them. `fgos config migrate` drops the retired keys.
+- Changed: a `store-lock-timeout` refusal names the process holding the store.
+- Fixed: `fgos backlog claim --release` records the release when the claim ref is already gone.
+- Fixed: when the recorded approvals of the fetch mappings cannot be ordered, the refusal names `fgos doctor --fix` instead of a Git cause.
+- Changed: reading a ledger no longer hashes every stored event again, so `fgos identity list` and other whole reads are faster.
