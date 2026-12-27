@@ -2066,11 +2066,9 @@ fn the_outbox_records_of_a_caged_agent_reach_the_record_door_with_the_run_as_a_r
         .iter()
         .all(|(root, r)| root == &*tree && r.refs == [run_ref("run-9")]));
     // The worker's line names no subject and no origin: both are the run's and the host's.
-    assert!(got
-        .iter()
-        .all(|(_, r)| r.subject == run_ref("run-9")
-            && r.origin.source == "documentation"
-            && r.origin.component.as_deref() == Some("host")));
+    assert!(got.iter().all(|(_, r)| r.subject == run_ref("run-9")
+        && r.origin.source == "documentation"
+        && r.origin.component.as_deref() == Some("host")));
     drop(got);
 
     // With no run to attribute to, nothing is collected.
