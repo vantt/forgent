@@ -573,7 +573,7 @@ fn forward_answers(socket: &Path, answers: &[(String, String)]) -> Vec<String> {
                     left,
                     RotationWait::NONE,
                 ) {
-                    // The event store lock was held: the supervisor keeps retrying under a ticket.
+                    // The store lock was held: the supervisor keeps retrying under a ticket.
                     Ok(data) if data["state"] == "running" => {
                         return format!(
                             "{id} not confirmed yet (lock-busy): the host is still recording it; check `fgos questions show {id}` before asking again."

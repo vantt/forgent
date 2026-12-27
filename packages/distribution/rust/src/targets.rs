@@ -550,6 +550,19 @@ pub fn trim_by_filesystem(
     probe: &dyn Fn(&Path) -> Option<Volume>,
     in_use: &dyn Fn(&Path) -> bool,
 ) -> FilesystemTrim {
+    // Read before anything here writes: marking a kept cache for its budget trim stamps the directory as just built.
+    // A trim only frees, so no filesystem becomes short later than this.
+    let listed = if floor > 0 { idle() } else { Vec::new() };
+    let mut oldest: Vec<(std::time::SystemTime, PathBuf)> = listed
+        .into_iter()
+        .filter(|dir| {
+            probe(dir).is_some_and(|volume| volume.space.free_bytes < floor)
+                && dir.join("CACHEDIR.TAG").is_file()
+        })
+        .map(|dir| (last_built(&dir), dir))
+        .collect();
+    oldest.sort();
+
     let volumes: Vec<Option<Volume>> = kept.iter().map(|cache| probe(&cache.dir)).collect();
     let mut free: std::collections::BTreeMap<u64, u64> = volumes
         .iter()
@@ -603,14 +616,11 @@ pub fn trim_by_filesystem(
         probe(dir)
             .is_some_and(|volume| *free.get(&volume.id).unwrap_or(&volume.space.free_bytes) < floor)
     };
-    let listed = if floor > 0 { idle() } else { Vec::new() };
-    let mut oldest: Vec<(std::time::SystemTime, PathBuf)> = listed
+    let mut order: Vec<PathBuf> = oldest
         .into_iter()
-        .filter(|dir| short(&free, dir) && dir.join("CACHEDIR.TAG").is_file())
-        .map(|dir| (last_built(&dir), dir))
+        .map(|(_, dir)| dir)
+        .filter(|dir| short(&free, dir))
         .collect();
-    oldest.sort();
-    let mut order: Vec<PathBuf> = oldest.into_iter().map(|(_, dir)| dir).collect();
     for cache in kept {
         if !order.contains(&cache.dir) {
             order.push(cache.dir.clone());

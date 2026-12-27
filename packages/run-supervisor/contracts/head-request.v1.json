@@ -92,7 +92,7 @@
     "questions click": {
       "args": { "id": "string, required", "selected": "string, required: the option the owner picked" },
       "does": "as questions ask: records the owner's click in the head's own AskUserQuestion prompt, which the head's questions hook cannot write from inside the sandbox. Sent only by that hook, no `fgos` argv spells it; granted to every persona. The asker is the envelope's; only an open question that session or its head role asked, only one of its options. When the launch declared a session folder, the head's own transcript must show the prompt carrying the question id (and no result that differs; the result is not yet written while the hook runs), else click-not-in-transcript. `via` is hook:claude-forwarded, or hook:claude-forwarded-unchecked when no folder was declared; `writer` is the asker's session id. A head can forge a click on its own question: it can send this frame and write its own transcript",
-      "data": "{id}; {ticket, state} when the event store lock is held",
+      "data": "{id}; {ticket, state} when the store lock is held",
       "identity": "held",
       "rule": "refusals: click-not-in-transcript, not-asker, question-not-open, question-unclear, question-unknown (carried as verb-failed detail)"
     },
