@@ -1869,6 +1869,10 @@ fn tickets_activity(dir: &Path) -> Option<wake::Activity> {
             unreadable = true;
             continue;
         };
+        // Only a `.json` file is a ticket: a settled verb leaves its `.log` beside it, which says nothing.
+        if entry.path().extension().is_none_or(|e| e != "json") {
+            continue;
+        }
         match std::fs::read(entry.path())
             .ok()
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
@@ -10713,6 +10717,20 @@ mod tests {
         assert_eq!(
             head_activity(&root, "supervisor-x", idle_pane),
             wake::Activity::Busy
+        );
+    }
+
+    #[test]
+    fn the_log_a_settled_ticket_leaves_does_not_hide_that_its_head_is_idle() {
+        let root = scratch_root("ticket-log");
+        with_placement(&root, "supervisor-x");
+        let tickets = root.join(".fgos/runtime/head-tickets/supervisor-x");
+        std::fs::create_dir_all(&tickets).unwrap();
+        std::fs::write(tickets.join("a.json"), r#"{"state":"done"}"#).unwrap();
+        std::fs::write(tickets.join("a.log"), "running 3 tests\n").unwrap();
+        assert_eq!(
+            head_activity(&root, "supervisor-x", idle_pane),
+            wake::Activity::Idle
         );
     }
 
