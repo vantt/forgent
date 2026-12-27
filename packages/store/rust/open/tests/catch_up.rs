@@ -134,8 +134,11 @@ fn clones_with_floors_at_different_points_a_long_absent_one_and_a_lost_database_
     assert_eq!(kept_events(&mut mesh.open(1)), 1, "b-new is young");
     assert!(kept_events(&mut mesh.open(0)) > 0);
     assert_eq!(tags(&mut mesh.open(0)), ["a-mid", "a-old", "b-old"]);
+    // Its own floor leaves no hole: a clone that pruned writes on, and reads what it wrote.
+    keep(&mut mesh.open(1), "b-pruned", START + 40 * DAY);
+    assert!(tags(&mut mesh.open(1)).contains(&"b-pruned".to_owned()));
 
-    let all = ["a-mid", "a-old", "b-new", "b-old", "c-away"];
+    let all = ["a-mid", "a-old", "b-new", "b-old", "b-pruned", "c-away"];
     mesh.meet(&[0, 1, 2], START + 40 * DAY);
     for at in 0..3 {
         assert_eq!(tags(&mut mesh.open(at)), all, "clone {at}");
