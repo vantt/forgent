@@ -42,7 +42,7 @@ Around it, on a plan branch:
    the project's configuration; never copy the list here or into a skill or plan. It writes evidence for the tree under
    the main checkout's `.fgos/runtime/coding/verify/`. A dirty tree is refused; commit first. A confined lead adds
    `--worktree <path>`: its supervisor runs the verb outside the cage and answers with a ticket, read with
-   `fgos request result`.
+   `fgos ticket list`.
 4. Any merge of the target after step 3 means steps 2 and 3 again.
 
 Then `fgos land <branch>`; the host passes the `verify.regenerate.files` globs to the land as derived paths, so no

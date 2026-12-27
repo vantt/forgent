@@ -287,7 +287,7 @@ fn a_lead_gets_a_ticket_at_once_and_the_verbs_own_answer_settles_it() {
         done["result"],
         json!({"passed": true, "checks": [{"name": "ok", "exit": 0}]})
     );
-    // `request result` shows the answer from the same ticket, as it does for a release check.
+    // `ticket` shows the answer from the same ticket, as it does for a release check.
     let tickets = served.ticket_file("lead-x", "ok1");
     let shown =
         fgos_run_supervisor::head_ticket::view(&done, tickets.parent().unwrap(), true, 0, &|_| {
@@ -298,7 +298,7 @@ fn a_lead_gets_a_ticket_at_once_and_the_verbs_own_answer_settles_it() {
     // The settled ticket mails its head, so a lead that ended its turn to wait is woken.
     until("the head was not woken", || {
         served.said("wake")
-            == "mailbox send --wake --to head:lead-x -- ticket ok1 (demo verify) done; read it with fgos request result ok1"
+            == "mailbox send --wake --to head:lead-x -- ticket ok1 (demo verify) done; read it with fgos ticket wait ok1"
     });
     assert_eq!(Path::new(&served.said("cwd")), served.worktree);
     assert_eq!(
@@ -489,7 +489,7 @@ fn a_tmpdir_is_kept_while_a_process_of_the_step_could_not_be_stopped() {
 
     let reply = ask(
         &served.socket,
-        &json!({"type": "REQUEST", "id": "r1", "verb": "request result", "args": {"id": "stays"}}),
+        &json!({"type": "REQUEST", "id": "r1", "verb": "ticket", "args": {"id": "stays"}}),
     );
     let kept = tmp.is_dir();
     // End the chain before judging, so a failed assertion leaves no process behind.
@@ -549,7 +549,7 @@ fn a_dead_supervisors_ticket_is_settled_on_read_with_its_step_stopped() {
     assert!(!stopped(step));
     let reply = ask(
         &served.socket,
-        &json!({"type": "REQUEST", "id": "r1", "verb": "request result", "args": {"id": "gone"}}),
+        &json!({"type": "REQUEST", "id": "r1", "verb": "ticket", "args": {"id": "gone"}}),
     );
     assert_eq!(reply["result"], "done", "{reply}");
     assert_settled_and_stopped(&file, &tmp, step);

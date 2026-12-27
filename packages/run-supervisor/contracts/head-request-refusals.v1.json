@@ -164,11 +164,11 @@
     { "name": "a session finish by a head that is neither planner nor shaper", "persona": "lead", "verb": "session finish", "args": {}, "code": "role-mismatch" },
     { "name": "a session finish with something outstanding", "persona": "shaper", "verb": "session finish", "args": {}, "fixture": { "role": "head:shaper-x", "finish": { "outstanding": ["question q-a is open", "ticket t9 (land) is still running"] } }, "code": "finish-outstanding" },
 
-    { "name": "a request result with an unknown key", "persona": "lead", "verb": "request result", "args": { "id": "t1", "all": true }, "code": "bad-args" },
-    { "name": "a request result wait that is no number", "persona": "lead", "verb": "request result", "args": { "id": "t1", "wait": "5" }, "code": "bad-args" },
-    { "name": "a request result id that is no string", "persona": "lead", "verb": "request result", "args": { "id": 1 }, "code": "bad-args" },
-    { "name": "a request result of a ticket this role does not have", "persona": "lead", "verb": "request result", "args": { "id": "nope" }, "code": "ticket-unknown" },
-    { "name": "a request result of an id that is no ticket id", "persona": "lead", "verb": "request result", "args": { "id": "../lead-other/t1" }, "code": "ticket-unknown" },
-    { "name": "a request result of a role that is no head role", "persona": "lead", "verb": "request result", "args": {}, "fixture": { "role": "head:../x" }, "code": "bad-role" }
+    { "name": "a ticket read with an unknown key", "persona": "lead", "verb": "ticket", "args": { "id": "t1", "all": true }, "code": "bad-args" },
+    { "name": "a ticket read wait that is no number", "persona": "lead", "verb": "ticket", "args": { "id": "t1", "wait": "5" }, "code": "bad-args" },
+    { "name": "a ticket read id that is no string", "persona": "lead", "verb": "ticket", "args": { "id": 1 }, "code": "bad-args" },
+    { "name": "a ticket read of a ticket this role does not have", "persona": "lead", "verb": "ticket", "args": { "id": "nope" }, "code": "ticket-unknown" },
+    { "name": "a ticket read of an id that is no ticket id", "persona": "lead", "verb": "ticket", "args": { "id": "../lead-other/t1" }, "code": "ticket-unknown" },
+    { "name": "a ticket read of a role that is no head role", "persona": "lead", "verb": "ticket", "args": {}, "fixture": { "role": "head:../x" }, "code": "bad-role" }
   ]
 }

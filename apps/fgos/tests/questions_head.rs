@@ -524,7 +524,7 @@ fn a_confined_answer_the_supervisor_parks_on_a_ticket_prints_the_ticket_and_how_
     assert!(out.status.success(), "{out:?}");
     assert!(!stdout.contains("answered"), "{stdout}");
     assert!(
-        stdout.contains("ans1") && stdout.contains("fgos request result ans1 --wait 50"),
+        stdout.contains("ans1") && stdout.contains("fgos ticket wait ans1"),
         "{stdout}"
     );
 }

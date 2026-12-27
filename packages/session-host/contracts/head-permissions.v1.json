@@ -70,7 +70,7 @@
         { "prefix": "plan-branch-push", "decision": "allow" },
         { "prefix": "supervisor widen", "decision": "allow", "policy": "node" },
         { "prefix": "release check", "decision": "allow", "policy": "native" },
-        { "prefix": "request result", "decision": "allow", "policy": "node" },
+        { "prefix": "ticket", "decision": "allow", "policy": "node" },
         { "prefix": "workflow propose", "decision": "allow", "read": true },
         { "prefix": "workflow status", "decision": "allow", "read": true },
         { "prefix": "workflow start", "decision": "allow", "policy": "node" },
@@ -86,7 +86,7 @@
         { "prefix": "mailbox send", "decision": "allow", "args": { "--to": ["head:secretary-*", "head:supervisor-*"] } },
         { "prefix": "session finish", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
-        { "prefix": "request result", "decision": "allow", "policy": "node" }
+        { "prefix": "ticket", "decision": "allow", "policy": "node" }
       ]
     },
     "shaper": {
@@ -101,7 +101,7 @@
         { "prefix": "session finish", "decision": "allow", "policy": "node" },
         { "prefix": "questions answer", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
-        { "prefix": "request result", "decision": "allow", "policy": "node" }
+        { "prefix": "ticket", "decision": "allow", "policy": "node" }
       ]
     },
     "coach": {
@@ -132,7 +132,7 @@
         { "prefix": "session write", "decision": "allow", "policy": "native" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
         { "prefix": "land --catch-up", "decision": "allow", "refuseFlags": ["--branch", "--paths", "--message", "--footprint", "--target", "--squash"] },
-        { "prefix": "request result", "decision": "allow", "policy": "node" },
+        { "prefix": "ticket", "decision": "allow", "policy": "node" },
         { "prefix": "backlog checkpoint", "decision": "allow" },
         { "prefix": "release run", "decision": "allow", "policy": "native" },
         { "prefix": "supervisor plans", "decision": "allow", "read": true },

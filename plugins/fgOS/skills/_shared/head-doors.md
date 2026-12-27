@@ -15,7 +15,7 @@ without the request socket.
 ## Lock refusals
 
 A `lock-busy` refusal means the request is waiting on its ticket, not broken: read it with
-`fgos request result <id> --wait 50` (a busy `session write`, and a land waiting for the merge slot at its start, wait
+`fgos ticket wait <id>` (a busy `session write`, and a land waiting for the merge slot at its start, wait
 up to the 15-minute ceiling `BUSY_CEILING_MS`), or retry the same argv. A `lock-unavailable` refusal means the lock
 cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref <plan, discussion or head> --reason
 "lock-unavailable <lock>: <reason and cause>"`. Neither is ever an owner question.

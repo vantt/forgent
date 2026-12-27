@@ -1,5 +1,5 @@
 //! The relay verbs of a head's request socket (`head-request.v1.json`): `land`, `supervisor widen`, `run`,
-//! `request result`, `worktree create`, `workflow start`, `workflow gate`, `metrics record`, `supervisor done` and
+//! `ticket`, `worktree create`, `workflow start`, `workflow gate`, `metrics record`, `supervisor done` and
 //! `session finish`. The supervisor already decided the persona may ask for the verb; here each verb re-checks its arguments, because
 //! they come from the sandbox, and turns them into the host argv it runs (a long verb as a ticket). Every refusal code is one vector of
 //! `head-request-refusals.v1.json`. What the rules need of the world (the caller's plan, its discussion, the
@@ -31,7 +31,7 @@ pub const RELAY_VERBS: [&str; 10] = [
     "land",
     "supervisor widen",
     "run",
-    "request result",
+    "ticket",
     "worktree create",
     "workflow start",
     "workflow gate",
@@ -128,7 +128,7 @@ pub trait RelayPorts {
     fn host_call(&self, argv: &[String], input: Option<&str>) -> Result<Value, Refusal>;
     /// Writes the ticket of the request (`verb`, `argv`), starts its detached runner and answers `{ticket, state}`.
     fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal>;
-    /// `request result`: the caller's tickets, or ticket `id` (waiting up to `wait_s` seconds while it runs).
+    /// `ticket`: the caller's tickets, or ticket `id` (waiting up to `wait_s` seconds while it runs).
     fn read_tickets(&self, id: Option<&str>, wait_s: f64) -> Result<Value, Refusal>;
     /// Starts the detached stop of the caller's own session after this request ends, recording `reason`. Whether the
     /// stop started.
@@ -316,7 +316,7 @@ pub fn relay(
         "land" => land(args, caller, ports),
         "supervisor widen" => widen(args, caller, ports),
         "run" => run(args, caller, ports),
-        "request result" => request_result(args, ports),
+        "ticket" => read_ticket(args, ports),
         "worktree create" => worktree_create(args, caller, ports),
         "workflow start" => workflow_start(args, caller, ports),
         "workflow gate" => workflow_gate(args, caller, ports),
@@ -1051,7 +1051,7 @@ fn workflow_gate(
     ports.start_ticket("workflow gate", argv)
 }
 
-fn request_result(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<Value, Refusal> {
+fn read_ticket(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<Value, Refusal> {
     exact_keys(args, &["id", "wait"])?;
     let wait = match args.get("wait") {
         None => 0.0,

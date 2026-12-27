@@ -91,7 +91,7 @@ writing dispatch left:
 
 A conflict is code work, so it asks for `code:implement`. `--writes` takes paths of the plan's footprint (for a phase worktree, the phase's). It does not limit what the merge
 brings in, and conflicted files join the worker's scope by themselves. The run answers with a ticket
-(`fgos request result <id> --wait 110`) that names the `unitRunId`; `sync.status` in
+(`fgos ticket wait <id>`) that names the `unitRunId`; `sync.status` in
 `.fgos/assignments/<unitRunId>/unit.json` of the main checkout is `up-to-date`, `merged` or `conflicted`. Your
 plan-branch worktree has its own case, opened as any other (`fgos-workflow`, "Running work inside a case"), with the
 plan check as its first run.

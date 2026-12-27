@@ -557,8 +557,8 @@ fn the_verbs_each_persona_held_before_are_still_allowed() {
         "questions cancel",
     ];
     holds("planner", &head);
-    holds("planner", &["land", "request result"]);
-    holds("shaper", &["land", "request result"]);
+    holds("planner", &["land", "ticket"]);
+    holds("shaper", &["land", "ticket"]);
     // Every persona holds the help channel, inherited from the base head.
     for persona in [
         "head",
@@ -578,7 +578,7 @@ fn the_verbs_each_persona_held_before_are_still_allowed() {
             "land",
             "worktree create",
             "supervisor widen",
-            "request result",
+            "ticket",
         ],
     );
     holds("lead", &head);
@@ -587,7 +587,7 @@ fn the_verbs_each_persona_held_before_are_still_allowed() {
         "session stop",
         "session write",
         "land",
-        "request result",
+        "ticket",
         "supervisor plans",
         "supervisor queue",
         "slots",

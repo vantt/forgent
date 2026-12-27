@@ -22,7 +22,7 @@ Claim the plan and set it `running` (`fgos-workflow`, "Leading a plan", "Start")
        fgos run "<brief>" --capability code:review --rigor high --worktree <plan-branch worktree>
 
    The brief names the plan and its row, asks for a verdict on `git diff origin/<target>...HEAD`, and asks in so many
-   words: **is this still a fast job?** Read the ticket with `fgos request result <id> --wait 110`. If the reviewer ran
+   words: **is this still a fast job?** Read the ticket with `fgos ticket wait <id>`. If the reviewer ran
    on your own model, run it again on another (`--provider`). A blocking finding gets one fix round, then the reviewer
    reads that diff too. You never review your own work.
 4. **Verify** as the domain doctrine's pre-land verification says, then `fgos plan-branch-push` and `fgos land <plan slug>/plan --note <text>` (the note, as the
