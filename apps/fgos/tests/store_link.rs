@@ -344,7 +344,11 @@ fn a_second_project_stays_off_the_third_machine_and_two_clones_of_one_never_mix_
     }
     connect(
         &mut three,
-        [&[a_b.clone(), second.clone()], &[b_b.clone()], &[]],
+        [
+            &[a_b.clone(), second.clone()],
+            std::slice::from_ref(&b_b),
+            &[],
+        ],
     );
 
     // While the second machine catches up with much of project A, what is new in project B passes.

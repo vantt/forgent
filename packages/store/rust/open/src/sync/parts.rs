@@ -44,7 +44,7 @@ pub(super) fn cut(bytes: &[u8], max: usize) -> Vec<Part> {
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 || !text.is_ascii() {
+    if !text.len().is_multiple_of(2) || !text.is_ascii() {
         return None;
     }
     (0..text.len())

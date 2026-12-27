@@ -88,6 +88,9 @@ pub(crate) fn git_place(
     )
 }
 
+/// What this store holds at a writer's number.
+pub(crate) type Ours<'a> = dyn Fn(&str, u64) -> Result<Option<String>, Error> + 'a;
+
 /// The events the place holds that `held` lacks. The highest number held is taken again, so that another event at
 /// that number is seen. Where the place holds less of a writer than this store does, its last event is compared
 /// with `ours`: a disk that went back and wrote more than the other copy would else never see that they part.
@@ -95,7 +98,7 @@ pub(crate) fn missing_from(
     place: &GitPlace,
     there: &Positions,
     held: &Positions,
-    ours: &dyn Fn(&str, u64) -> Result<Option<String>, Error>,
+    ours: &Ours<'_>,
 ) -> Result<Vec<Envelope>, Error> {
     let mut events = Vec::new();
     for (writer, high) in there {
