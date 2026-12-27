@@ -98,6 +98,20 @@ impl CloneLedger {
         self.current().borrow().sync_record()
     }
 
+    /// The events of this ledger the consumer `name` has not taken, and whether it ever took one.
+    pub fn untaken(&self, name: &str) -> Result<(Vec<Envelope>, bool), Error> {
+        let store = self.current().borrow();
+        Ok((
+            store.untaken(name, &self.id)?,
+            store.has_taken(name, &self.id)?,
+        ))
+    }
+
+    pub fn take(&mut self, name: &str, events: &[Envelope]) -> Result<(), Error> {
+        let id = self.id.clone();
+        self.for_writing()?.take(name, &id, events)
+    }
+
     fn current(&self) -> &RefCell<OpenStore> {
         self.writing.as_ref().unwrap_or(&self.reader)
     }

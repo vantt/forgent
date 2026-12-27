@@ -193,6 +193,7 @@ pub fn setup(dir: &Path) -> Setup {
         declarations: declarations(),
         rules: rules(),
         state_root: Some(state_of(dir)),
+        link: None,
     }
 }
 

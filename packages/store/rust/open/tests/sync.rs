@@ -1,0 +1,397 @@
+//! Exchange over the link. The test adapter is the bus's own outbox of each scratch clone: what a clone writes there
+//! is carried by hand, and lost, repeated or reordered on the way.
+#![cfg(unix)]
+mod common;
+
+use common::*;
+use fgos_holder_lock::port::{acquire, Acquire, Handle, Mode, Resource, Wait};
+use fgos_message_bus::{
+    item::{channel, Item},
+    outbox::Outbox,
+};
+use fgos_store_core::{ledger::LedgerId, ports::ledger::Ledger};
+use fgos_store_open::{open_for_writing, Arrived, Layout, OpenStore};
+use std::{
+    cell::Cell,
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+fn layout(dir: &Path) -> Layout {
+    let common = git(dir, &["rev-parse", "--git-common-dir"]);
+    Layout::new(&dir.join(common)).unwrap()
+}
+
+struct Checkout {
+    dir: PathBuf,
+    machine: &'static str,
+}
+
+/// Clones of one project and the links between them.
+struct Net {
+    world: World,
+    bus: PathBuf,
+    _accepting: Handle,
+    clones: Vec<Checkout>,
+    links: Vec<(usize, usize)>,
+    carried: Cell<usize>,
+}
+
+#[derive(PartialEq)]
+enum Way {
+    Once,
+    Lost,
+    Twice,
+    Late,
+}
+
+/// What happens to the `n`th item carried.
+type Fate = fn(usize) -> Way;
+
+fn sound(_: usize) -> Way {
+    Way::Once
+}
+
+fn rough(n: usize) -> Way {
+    match n % 7 {
+        1 => Way::Lost,
+        3 => Way::Twice,
+        5 => Way::Late,
+        _ => Way::Once,
+    }
+}
+
+impl Net {
+    fn new(names: &[&'static str], links: &[(usize, usize)]) -> Self {
+        let world = World::new();
+        let bus = world.root.join("message-bus-open.lock");
+        let resource = Resource::new("message-bus-open", &bus);
+        let Acquire::Acquired(accepting) = acquire(&resource, Mode::Ex, Wait::Try, 0) else {
+            panic!("the lock is free")
+        };
+        let clones = names
+            .iter()
+            .map(|name| Checkout {
+                dir: world.clone(name, name),
+                machine: name,
+            })
+            .collect();
+        Self {
+            world,
+            bus,
+            _accepting: accepting,
+            clones,
+            links: links.to_vec(),
+            carried: Cell::new(0),
+        }
+    }
+
+    fn open(&self, at: usize) -> OpenStore {
+        let dir = &self.clones[at].dir;
+        let mut given = setup(dir);
+        given.link = Some(self.bus.clone());
+        open_for_writing(dir, given, writer()).unwrap().unwrap()
+    }
+
+    fn write(&self, at: usize, key: &str) {
+        append(&mut self.open(at), key);
+    }
+
+    fn linked(&self, a: usize, b: usize) -> bool {
+        self.links.contains(&(a, b)) || self.links.contains(&(b, a))
+    }
+
+    /// Takes everything out of the outbox of `from`, as its bus would.
+    fn taken(&self, from: usize) -> Vec<Item> {
+        let outbox = Outbox::of_checkout(&self.clones[from].dir);
+        outbox
+            .list()
+            .iter()
+            .filter_map(|e| outbox.take(e))
+            .collect()
+    }
+
+    /// Carries items until none is left.
+    fn carry(&self, fate: Fate) {
+        loop {
+            let mut moved = false;
+            for from in 0..self.clones.len() {
+                let mut late = Vec::new();
+                for item in self.taken(from) {
+                    moved = true;
+                    assert!(
+                        item.body.to_string().len() <= channel("events").unwrap().max_bytes,
+                        "over the item limit"
+                    );
+                    let n = self.carried.replace(self.carried.get() + 1);
+                    match fate(n) {
+                        Way::Lost => (),
+                        Way::Late => late.push(item),
+                        Way::Once => self.hand_over(from, &item),
+                        Way::Twice => {
+                            self.hand_over(from, &item);
+                            self.hand_over(from, &item);
+                        }
+                    }
+                }
+                for item in late.iter().rev() {
+                    self.hand_over(from, item);
+                }
+            }
+            if !moved {
+                return;
+            }
+        }
+    }
+
+    fn hand_over(&self, from: usize, item: &Item) {
+        for to in 0..self.clones.len() {
+            let wanted = item
+                .to
+                .as_deref()
+                .is_none_or(|machine| machine == self.clones[to].machine);
+            if to != from && wanted && self.linked(from, to) {
+                self.arrive(
+                    to,
+                    self.clones[from].machine,
+                    item.clone.clone(),
+                    &item.body,
+                );
+            }
+        }
+    }
+
+    fn arrive(&self, at: usize, from: &str, clone: Option<String>, body: &serde_json::Value) {
+        let arrived = Arrived {
+            from: from.to_owned(),
+            clone,
+            body: body.clone(),
+        };
+        self.open(at).deliver(&[arrived], now()).unwrap();
+    }
+
+    /// The bus's word to every clone that each of its links is up.
+    fn pulse(&self, fate: Fate) {
+        let body = serde_json::json!({"kind": "link", "up": true});
+        for at in 0..self.clones.len() {
+            for peer in 0..self.clones.len() {
+                if at != peer && self.linked(at, peer) {
+                    self.arrive(at, self.clones[peer].machine, None, &body);
+                    self.carry(fate);
+                }
+            }
+        }
+    }
+
+    fn keys(&self, at: usize) -> BTreeSet<String> {
+        keys(&mut self.open(at)).into_iter().collect()
+    }
+
+    /// Every clone holds `count` events, the same ones, in one order, and its kept state is that of a fold from zero.
+    fn same(&self, count: usize) {
+        let first = keys(&mut self.open(0));
+        assert_eq!(first.len(), count, "{first:?}");
+        for at in 0..self.clones.len() {
+            let mut store = self.open(at);
+            assert_eq!(keys(&mut store), first, "clone {at}");
+            for fold in [ITEMS, LOG] {
+                assert_eq!(rows(&mut store, fold), from_zero(&mut store, fold), "{at}");
+            }
+        }
+    }
+}
+
+#[test]
+fn two_stores_converge_after_lost_repeated_and_reordered_items() {
+    let net = Net::new(&["machine-a", "machine-b"], &[(0, 1)]);
+    for n in 0..30 {
+        net.write(n % 2, &format!("k{n}"));
+        if n % 5 == 0 {
+            net.carry(rough);
+        }
+    }
+    for _ in 0..4 {
+        net.pulse(rough);
+    }
+    net.pulse(sound);
+    net.same(30);
+}
+
+#[test]
+fn a_write_reaches_a_linked_clone_at_once_and_its_delay_is_measured_on_the_sender() {
+    let net = Net::new(&["machine-a", "machine-b"], &[(0, 1)]);
+    net.write(0, "one");
+    net.carry(sound);
+    assert!(net.keys(1).contains("one"));
+    let peers = net.open(0).peers(now()).unwrap();
+    assert_eq!(peers.len(), 1);
+    assert_eq!(peers[0].machine, "machine-b");
+    assert!(peers[0].reachable);
+    assert_eq!(peers[0].delays_ms.len(), 1, "one write, one confirmation");
+    assert!(
+        !net.open(0).peers(now() + 200_000).unwrap()[0].reachable,
+        "an old exchange is not reachable"
+    );
+}
+
+#[test]
+fn a_link_that_is_up_makes_no_clone_reachable_until_numbers_are_exchanged() {
+    let net = Net::new(&["machine-a", "machine-b"], &[(0, 1)]);
+    net.write(0, "one");
+    net.carry(|_| Way::Lost);
+    assert!(net.open(0).peers(now()).unwrap().is_empty());
+}
+
+#[test]
+fn a_clone_hands_on_what_it_holds_to_one_the_writer_cannot_reach() {
+    let net = Net::new(&["machine-a", "machine-b", "machine-c"], &[(0, 1), (1, 2)]);
+    net.write(0, "from-a");
+    net.carry(sound);
+    net.pulse(sound);
+    net.pulse(sound);
+    net.same(1);
+}
+
+#[test]
+fn an_event_above_the_item_limit_arrives_whole_even_when_pieces_are_lost() {
+    let net = Net::new(&["machine-a", "machine-b"], &[(0, 1)]);
+    let long = "x".repeat(200_000);
+    net.write(0, &long);
+    net.carry(rough);
+    for _ in 0..3 {
+        net.pulse(rough);
+    }
+    net.pulse(sound);
+    assert_eq!(net.keys(1).iter().next().map(String::len), Some(200_000));
+}
+
+#[test]
+fn slow_far_side_delays_no_write_and_loses_nothing() {
+    let net = Net::new(&["machine-a", "machine-b"], &[(0, 1)]);
+    // Nothing is carried while a writes, and the outbox keeps its cap.
+    for n in 0..300 {
+        net.write(0, &format!("k{n}"));
+    }
+    let outbox = Outbox::of_checkout(&net.clones[0].dir);
+    assert!(outbox.list().len() <= channel("events").unwrap().outbox_cap);
+    net.carry(|_| Way::Lost);
+    assert!(net.keys(1).is_empty());
+    net.pulse(sound);
+    net.same(300);
+}
+
+#[test]
+fn a_clone_the_way_back_holds_stores_nothing_it_is_sent() {
+    let net = Net::new(&["machine-a", "machine-b"], &[(0, 1)]);
+    net.write(1, "of-b");
+    net.carry(sound);
+    fs::write(layout(&net.clones[1].dir).root.join("hold.json"), "{}\n").unwrap();
+    net.write(0, "of-a");
+    net.carry(sound);
+    net.pulse(sound);
+    assert_eq!(net.keys(1), ["of-b".to_owned()].into());
+    let peers = net.open(0).peers(now()).unwrap();
+    assert!(peers.iter().all(|peer| !peer.reachable), "{peers:?}");
+}
+
+#[test]
+fn without_a_bus_accepting_items_nothing_is_written_to_the_outbox() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let mut given = setup(&dir);
+    given.link = Some(world.root.join("nobody-holds-this.lock"));
+    let mut store = open_for_writing(&dir, given, writer()).unwrap().unwrap();
+    append(&mut store, "one");
+    assert!(Outbox::of_checkout(&dir).list().is_empty());
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::remove_dir_all(to);
+    fs::create_dir_all(to).unwrap();
+    fs::set_permissions(to, fs::metadata(from).unwrap().permissions()).unwrap();
+    fs::set_permissions(to, fs::Permissions::from_mode(0o700)).unwrap();
+    for entry in fs::read_dir(from).unwrap().flatten() {
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_disk_restored_from_an_older_copy_loses_no_event_and_repeats_no_number() {
+    let net = Net::new(&["machine-a", "machine-b"], &[(0, 1)]);
+    let store = layout(&net.clones[0].dir).root;
+    let kept = net.world.root.join("older");
+    net.write(0, "one");
+    net.carry(sound);
+    let first_id = net.open(0).clone_id().unwrap();
+    copy_dir(&store, &kept);
+    net.write(0, "two");
+    net.write(0, "three");
+    net.carry(sound);
+    copy_dir(&kept, &store);
+    // Number 2 is given out again, to another event.
+    net.write(0, "again");
+    net.carry(sound);
+    for _ in 0..4 {
+        net.pulse(sound);
+    }
+    net.same(4);
+    assert_ne!(
+        net.open(0).clone_id().unwrap(),
+        first_id,
+        "the id is closed"
+    );
+    // The record follows, so the next program writes.
+    net.write(0, "after");
+    net.pulse(sound);
+    net.same(5);
+}
+
+#[test]
+fn a_consumer_is_given_each_event_once_in_whatever_order_they_arrive() {
+    let net = Net::new(&["machine-a", "machine-b"], &[(0, 1)]);
+    for key in ["one", "two", "three"] {
+        net.write(0, key);
+    }
+    let events = net
+        .open(0)
+        .ledger(LEDGER)
+        .unwrap()
+        .read(&Default::default())
+        .unwrap()
+        .events;
+    net.carry(|_| Way::Lost);
+    let ledger = LedgerId::parse(LEDGER).unwrap();
+    let new = |store: &OpenStore| {
+        store
+            .untaken("reader", &ledger)
+            .unwrap()
+            .iter()
+            .map(|e| e.payload["key"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let mut store = net.open(1);
+    store.receive(&events[2..]).unwrap();
+    assert_eq!(new(&store), ["three"], "nothing waits for the gap");
+    let third = store.untaken("reader", &ledger).unwrap();
+    store.take("reader", &ledger, &third).unwrap();
+    store.receive(&events[..2]).unwrap();
+    assert_eq!(new(&store), ["one", "two"]);
+    let rest = store.untaken("reader", &ledger).unwrap();
+    store.take("reader", &ledger, &rest).unwrap();
+    assert!(new(&store).is_empty());
+}
