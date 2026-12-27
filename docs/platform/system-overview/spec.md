@@ -77,7 +77,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `secrets` | `secrets` | Secrets vault and safe token management. | `docs/platform/secrets/spec.md` |
 | `semantic-search` | `semantic-search` | The one door to search by meaning: the only crate that links pkm and opens an index database. Each search space is declared once (id, owner, question, door, corpus, threshold, worker) and a query names exactly one space. | `docs/platform/semantic-search/spec.md` |
 | `session-host` | `session-host`, `session-rotation` | Authority for placing an agent session, worker or head: start, alive, front, retire.; Session handoff and rotation mechanics across session boundaries. | `docs/platform/session-host/spec.md` |
-| `store` | `store` | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/store/spec.md` |
+| `store` | `store` | Authority for how an fgOS event becomes durable on this machine, is passed between machines, is put into git on refs/fgos/*, and is read back. | `docs/platform/store/spec.md` |
 | `supervision` | `supervision` | Coordinates the plans of a project with no person sitting by. In agent-harness terms it is the top of the orchestration layer: it lets fgOS coordinate many agents, choose the next work and hand off between agents, with runner, work-state, workflow and the agent mailbox beneath it. | `docs/platform/supervision/spec.md` |
 | `terminal-control` | `terminal-control` | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` |
 | `work-state` | `work-item` | The domain-agnostic work item record: identity, structured facts in the Store, the `fgos backlog` door, the view and its queries, and the status and stage design. | `docs/platform/work-state/spec.md` |
@@ -286,7 +286,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | lineage folder of a head | `session-host` | `docs/platform/session-host/spec.md` |
 | session rotation mechanics | `session-rotation` | `docs/platform/session-host/spec.md` |
 | session handoff contract | `session-rotation` | `docs/platform/session-host/spec.md` |
-| event sealing, refs/fgos/* publication | `store` | `docs/platform/store/spec.md` |
+| the event database, exchange between clones, refs/fgos/events publication | `store` | `docs/platform/store/spec.md` |
 | event streams and causal ordering | `store` | `docs/platform/store/spec.md` |
 | event envelope and causal order | `store-core` | `docs/platform/store/spec.md` |
 | the form of a ledger declaration | `store-core` | `docs/platform/store/spec.md` |

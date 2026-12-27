@@ -98,7 +98,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `semantic-search` | — | The one door to search by meaning: the only crate that links pkm and opens an index database. Each search space is declared once (id, owner, question, door, corpus, threshold, worker) and a query names exactly one space. | `docs/platform/semantic-search/spec.md` | `packages/semantic-search/` |
 | `session-host` | — | Authority for placing an agent session, worker or head: start, alive, front, retire. | `docs/platform/session-host/spec.md` | `packages/session-host/`, `docs/platform/session-host/` |
 | `session-rotation` | — | Session handoff and rotation mechanics across session boundaries. | `docs/platform/session-host/spec.md` | `packages/session-host/rust/src/rotation/` |
-| `store` | — | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/store/spec.md` | `packages/store/`, `docs/platform/store/` |
+| `store` | — | Authority for how an fgOS event becomes durable on this machine, is passed between machines, is put into git on refs/fgos/*, and is read back. | `docs/platform/store/spec.md` | `packages/store/`, `docs/platform/store/` |
 | `store-core` | `store` | The store's envelope, order, ledger declaration, ports and the rules over them, with no input or output. | `docs/platform/store/spec.md` | `packages/store/rust/core/` |
 | `store-git` | `store` | The durable port of the store on git, and the door that reads legacy history. | `docs/platform/store/spec.md` | `packages/store/rust/git/` |
 | `store-open` | `store` | Opening a store: the adapters put into the ports, and the conversion of an old store. | `docs/platform/store/spec.md` | `packages/store/rust/open/` |

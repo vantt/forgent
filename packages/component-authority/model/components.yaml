@@ -162,8 +162,8 @@
   aliases:
     - kho sự kiện
     - git-event-streams
-  meaning: "Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back."
-  summary: "Seals fgOS events into durable git object streams under refs/fgos/* and reads them back in causal order."
+  meaning: "Authority for how an fgOS event becomes durable on this machine, is passed between machines, is put into git on refs/fgos/*, and is read back."
+  summary: "Keeps every ledger of fgOS events in a database per clone, exchanges them between machines, puts batches under refs/fgos/* for the ledgers that declare git, and reads them back in causal order."
   hexagon: infra
   stack: T3-event
   orchestration-ring: none
@@ -172,7 +172,7 @@
     - docs/platform/store/
   exceptions: []
   owns:
-    - "event sealing, refs/fgos/* publication"
+    - "the event database, exchange between clones, refs/fgos/events publication"
     - event streams and causal ordering
   mustNotOwn:
     - event schema definitions
