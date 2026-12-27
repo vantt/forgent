@@ -93,6 +93,8 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
   sợ hardcode thì cứng. open for discuss." Shaper đọc verify (F16), đồng ý theo cùng dạng, nêu ba điểm khác và hỏi O9.
 - 2026-12-27, vòng 11. Owner: "verify chia phép kiểm và thời điểm ra 2 cấu hình riêng". Ví dụ vòng 10 của shaper gộp thời điểm vào từng
   phép là sai dạng; sửa §6 thành hai cấu hình. Câu O9 về tắt phép mặc định còn chờ.
+- 2026-12-27, vòng 12. Owner: "chỗ chúng ta có nên học không" (shaper hiểu: có nên học cách tách hai cấu hình của verify không). Trả lời:
+  nên; ghi thêm phần nào học, phần nào không.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -151,6 +153,9 @@ Mở rộng phép kiểm (O9, đề xuất). Danh sách phép kiểm là dữ li
   chối, trả lại, chỉ ghi nhận). Không khai thời điểm ở đây.
 - `moments`: hai thời điểm `write` và `commit`, mỗi thời điểm là các nhóm tên phép kiểm. Các phép trong một nhóm chạy hết và báo chung;
   nhóm trước còn lỗi thì nhóm sau chưa chạy, nên phép rẻ xếp trước phép tìm lại tốn thời gian. Một phép dùng được ở cả hai thời điểm.
+- Học thêm từ verify: phép đã khai mà không có trong thời điểm nào thì cảnh báo; tên không tồn tại thì từ chối cấu hình; lỗi có sẵn từ
+  trước không tính cho người đang sửa. Không học: cách chạy dự phòng khi thiếu `moments` (verify giữ để tương thích, cửa này chưa có gì
+  phải tương thích).
 - Hai loại: có sẵn (cần hiểu phiếu và kết quả tìm, như V2, R1, R2) và lệnh của dự án (một danh sách từ, chạy không qua shell).
 - Lệnh của dự án nhận phiếu và danh sách chỗ thay đổi, trả về từng phát hiện kèm file, dòng, lý do. Chỉ qua hoặc không qua là không
   đủ, vì "trả lại để giải thích" cần biết giải thích điều gì.
