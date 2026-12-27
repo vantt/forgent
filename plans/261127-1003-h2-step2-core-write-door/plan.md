@@ -18,6 +18,14 @@ footprint:
   - docs/knowledge/**
   - docs/how-to/**
   - docs/explanation/**
+  - changelog.d/261127-1003-h2-step2-record-slip.md
+  - packages/session-host/contracts/head-permissions.v1.json
+  - packages/session-host/rust/tests/permissions.rs
+  - domains/coding/skills/fgos-coding-knowledge/SKILL.md
+  - domains/coding/task-specs/compound-learn.md
+  - .agents/skills/fgos-coding-knowledge/SKILL.md
+  - .claude/skills/fgos-coding-knowledge/SKILL.md
+  - plugins/fgOS/skills/fgos-coding-knowledge/SKILL.md
 lead: head:lead-forgent-261127-1003-h2-ste-f47e4
 ---
 
@@ -31,8 +39,8 @@ writer path) and before locate existed.
 
 ## State on 2026-12-27 (read this first)
 
-Refreshed against `12ab378827`, 7,698 commits after the base. **Phases 1 to 5 and 7 are delivered and on main. Only
-phase 6, the measurement after the change, is left.** The plan went back to `draft` on 2026-12-03 only to free a lead
+Refreshed against `12ab378827`, 7,698 commits after the base. **Phases 1 to 5 and 7 are delivered and on main. What
+is left is phase 8 (who fills in and who records, D11) and phase 6 (the measurement after the change).** The plan went back to `draft` on 2026-12-03 only to free a lead
 slot. The facts F1 to F17 and the phase files of the done phases describe the code of 2026-11-27 and are kept as
 history; where they name a path that is gone, this table is right.
 
@@ -137,6 +145,15 @@ per retrospective item are measured before and after.
   scan cannot rescue a prose claim with no names (F15). The term list (`--exact`) stays in the source wording, since
   names are the same in both languages.
 
+- **D11. The writer fills in the record; the lead checks it, corrects it and records it after the land** (owner,
+  2026-12-27). The one who wrote the evidence line is the one who knows why this unit and not the others, so the worker
+  hands in a complete record slip with its line. The lead runs attest or handoff from the slip once the line is on main,
+  because attest checks only that the file is on main, not that the new line is: a worker that recorded at once could leave
+  a record for a line that never landed. The lead may correct a slip, and every correction, or missing slip, is one
+  friction record, so the cause is fixed in the skill instead of by the lead each time. Rejected: the worker records by
+  itself (the reason above). Deferred: the runner records from the slip after the land, as it does for a worker's
+  `frictions`; phase 6 shows whether the door is used enough to pay for it.
+
 ## What the door still cannot do (recorded, not fixed here)
 
 Phase 3 writes these into document identity section 12 as known limits, each with the evidence that would close
@@ -184,6 +201,14 @@ is criterion 6 and the `missedBySearch` part of criterion 10.
 10. [core] Document identity section 12 lists G1–G8 as known limits; the phase 6 report gives the `missedBySearch` count
     over the measured calls and the English-over-Vietnamese gold-set result (G2).
 
+11. [core] `cargo test -p fgos-session-host` passes with a case where the lead is allowed `knowledge attest` and
+    `knowledge handoff`, and a case where a planner still is not.
+12. [core] `domains/coding/skills/fgos-coding-knowledge/SKILL.md` tells a worker to hand in a record slip and never to
+    commit or attest, tells the lead to check, correct and record it, and names the friction signature
+    `knowledge-record-incomplete`; `npm run build:skills` leaves no diff.
+13. [core] The phase 6 report counts the slips handed in, corrected and missing, and which fields, and each correction or
+    missing slip has its friction record.
+
 ## Non-goals
 
 - The code refusal at `topic register`, `doc reserve`, `doc register` (admission, step 4; D4).
@@ -205,6 +230,8 @@ is criterion 6 and the `missedBySearch` part of criterion 10.
 | Rule-versus-claim boundary sentence in documentation spec 6.1 | `documentation` | Spec text only; no model change |
 | `mentions`, `missedBySearch`, `--exact` on `fgos doc locate`; the mention scan port and its filesystem adapter | `documentation` (document identity, the locate verb) | Inside the existing documentation crate; no new component |
 | `mentions[].handling` in the locate file of attest and handoff | `documentation` | Same contract row as D2 |
+| Lead rows for `knowledge attest` and `knowledge handoff` | `session-host` | Two rows in the head permission table; no new mechanism |
+| Record slip of a retrospective worker | `documentation` | A file shape stated in the knowledge skill; it holds the arguments the two verbs already take |
 
 ## Phases
 
@@ -216,10 +243,12 @@ is criterion 6 and the `missedBySearch` part of criterion 10.
 | 7 | [Locate returns exact mentions beside the ranked candidates](phase-07-locate-returns-exact-mentions.md) | - | packages/documentation/rust/src/**, packages/documentation/rust/tests/**, packages/documentation/rust/observe-kinds.json, apps/fgos/src/wiring/doc_locate.rs | 1 | done |
 | 4 | [Shared write-door procedure; the knowledge skill calls it](phase-04-shared-procedure-and-knowledge-skill.md) | 1, 7 | core/skills/_shared/write-door.md, domains/coding/skills/fgos-coding-knowledge/SKILL.md, .agents/skills/_shared/write-door.md, .agents/skills/fgos-coding-knowledge/SKILL.md, .claude/skills/fgos-coding-knowledge/SKILL.md, plugins/fgOS/skills/_shared/write-door.md, plugins/fgOS/skills/fgos-coding-knowledge/SKILL.md, docs/platform/documentation/operations/how-a-document-is-written.md | 2 | done |
 | 5 | [Integrate, land, retire the draft plan](phase-05-integrate-and-land.md) | 1, 2, 3, 4, 7 | changelog.d/261127-1003-h2-step2-core-write-door.md, docs/platform/documentation/spec.md, docs/platform/documentation/subcomponents/write-door/spec.md, docs/platform/documentation/subcomponents/document-identity/spec.md, plans/261113-0124-docos-retrospective-claim-units/plan.md, plans/backlog/p-ixrbglli5o-the-retrospective-writer-opens-a-new-topic-for.md, plans/backlog.md | 3 | done |
-| 6 | [Measure topics per retrospective](phase-06-measure-topics-per-item.md) | 5 | plans/261127-1003-h2-step2-core-write-door/reports/**, docs/platform/documentation/spec.md, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/knowledge/**, docs/how-to/**, docs/explanation/** | 4 | draft |
+| 8 | [The writer hands in a record slip; the lead records it](phase-08-record-slip-and-lead-grant.md) | 5 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, domains/coding/skills/fgos-coding-knowledge/SKILL.md, domains/coding/task-specs/compound-learn.md, .agents/skills/fgos-coding-knowledge/SKILL.md, .claude/skills/fgos-coding-knowledge/SKILL.md, plugins/fgOS/skills/fgos-coding-knowledge/SKILL.md, changelog.d/261127-1003-h2-step2-record-slip.md | 4 | draft |
+| 6 | [Measure topics per retrospective](phase-06-measure-topics-per-item.md) | 5, 8 | plans/261127-1003-h2-step2-core-write-door/reports/**, docs/platform/documentation/spec.md, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/knowledge/**, docs/how-to/**, docs/explanation/**, domains/coding/skills/fgos-coding-knowledge/SKILL.md, domains/coding/task-specs/compound-learn.md, .agents/skills/fgos-coding-knowledge/SKILL.md, .claude/skills/fgos-coding-knowledge/SKILL.md, plugins/fgOS/skills/fgos-coding-knowledge/SKILL.md | 5 | draft |
 
 Phase 6 no longer waits for a pool of work items: it starts its own 5 retrospectives on plans that are already `done`
-(phase file, step 1). The baseline and G2 are landed (`cabe510d1a`).
+(phase file, step 1). It needs phase 8 landed and in the activated release, because a confined lead is judged by the
+permission table of that release. The baseline and G2 are landed (`cabe510d1a`).
 
 The rest of this section is the record of waves 1 to 3, which are delivered.
 
@@ -255,10 +284,11 @@ Capability: phases 1, 2, 4 and 7 are `code:implement`; phase 3 is `code:implemen
 
 | step | argv | executor |
 |---|---|---|
+| ask for a release that carries phase 8 | fgos supervisor raise --kind release-requested --ref plan:261127-1003-h2-step2-core-write-door --reason <text> | lead |
 | start one retrospective per chosen plan | fgos workflow start coding/retro --plan plans/<done-plan-dir> | lead |
 | land the evidence lines | fgos land <plan-branch> | lead |
-| record a grown unit, after its evidence line is on main | fgos knowledge attest --doc-path <path> --capture-id <done-plan-dir> --locate-file <file> | lead, only once the grant below exists |
-| record a claim no unit carries | fgos knowledge handoff --capture-id <done-plan-dir> --request <row-id> --decision create --claim <text> --material-file <file> --locate-file <file> | lead, only once the grant below exists |
+| record a grown unit, after its evidence line is on main | fgos knowledge attest --doc-path <path> --capture-id <done-plan-dir> --locate-file <file> | lead, once phase 8 is activated |
+| record a claim no unit carries | fgos knowledge handoff --capture-id <done-plan-dir> --request <row-id> --decision create --claim <text> --material-file <file> --locate-file <file> | lead, once phase 8 is activated |
 | pre-land verify of the plan's own change | fgos coding verify --base main --worktree <path> | lead |
 
 ### Cleanup
@@ -269,17 +299,16 @@ Standing rule.
 
 | item | question |
 |---|---|
-| A new grant: no head persona has a row for `knowledge attest` or `knowledge handoff` in `packages/session-host/contracts/head-permissions.v1.json`, so each call would file one owner question. Proposed: allow both for the lead | not asked yet; ask with the approval question |
-
-If the owner grants it, the contract file and its test join the footprint and get a phase before phase 6.
+| A new grant: `knowledge attest` and `knowledge handoff` for the lead (phase 8). No head persona has a row for them today | The owner chose this in the planner's session on 2026-12-27 (D11). The approval question of this plan carries it, and its `q-` id goes here once answered |
 
 ### Split
 
-One step: the only work left is one measurement, and it changes nothing but evidence lines, a report and two spec tables.
+Two steps, because the second needs the first in an activated release: the grant and the skill text, then the measurement.
 
 ## Owner questions
 
-Open on 2026-12-27: the grant under Beyond the rule. It is asked together with the approval of this plan, not before.
+None open. Answered 2026-12-27 in the planner's session: the lead records from the worker's slip, may correct it, and records
+a friction for what the worker left out (D11). The approval question is not asked yet.
 
 
 Answered 2026-11-30: q-iwoehdmzfj = leave the draft unchanged (phase 5 step 4 is dropped; the pre-commit gate refuses
@@ -296,8 +325,10 @@ owner's choice of 2026-11-27 (option A: exact mentions in this step, inside loca
 
 ## Risks and rollback
 
-For phase 6, the only phase left:
+For phases 8 and 6, the ones left:
 
+- **The lead quietly does the worker's job.** Correcting is allowed, so it could become the habit. The friction record per
+  correction and the count in the report make it visible.
 - **Few claims to measure.** A plan may teach nothing reusable. The report counts such plans; it does not replace them, so
   the sample stays the one chosen in step 1.
 - **The sample is chosen by the one who measures.** Step 1 fixes the rule before any retrospective starts.
