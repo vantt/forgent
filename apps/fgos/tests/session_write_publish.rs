@@ -24,6 +24,9 @@ mod backlog_host;
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 #[allow(dead_code)]
+#[path = "../src/wiring/origin_ref.rs"]
+mod origin_ref;
+#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 #[allow(dead_code)]

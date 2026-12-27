@@ -10,6 +10,7 @@ output:
   - { artifact: discussion, status: paused }
   - { items: discoveredFrom }
 runner: { kind: role, ref: shaper, maxRounds: 1 }
+person: during
 
 steps:
   - id: shape

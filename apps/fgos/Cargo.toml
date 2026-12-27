@@ -105,6 +105,10 @@ path = "tests/all.rs"
 [[test]]
 name = "daemon_verbs"
 
+# It runs other projects' stand-ins and holds a lock from a child.
+[[test]]
+name = "allocator_projects"
+
 # sets process-global env (`std::env::set_var`)
 [[test]]
 name = "backlog_add"
@@ -155,6 +159,10 @@ name = "scheduler_verbs"
 # in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
 [[test]]
 name = "supervision_verbs"
+
+# It kills a start whose worker outlives it, so the file keeps a process of its own.
+[[test]]
+name = "allocator_two_machines"
 
 # Each starts bus processes by re-executing itself with a bare `--exact` name.
 [[test]]

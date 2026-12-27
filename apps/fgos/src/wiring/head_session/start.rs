@@ -48,8 +48,8 @@ pub trait StartPorts {
     /// The domain a sure model answer names for the item `task` binds (its title and text, as data), `None` for
     /// anything else: an unsure or failed answer, or no model configured.
     fn choose_domain(&self, task: &Task) -> Option<String>;
-    /// Lands the planner's claim of its discussion or backlog row on origin.
-    fn claim_planner(&self, task: &Task, planner: &str) -> Result<(), HeadRefusal>;
+    /// Takes the claim on origin of the discussion or backlog row a planner or shaper head starts on.
+    fn claim_head(&self, task: &Task, role: &str) -> Result<(), HeadRefusal>;
     /// The claim ref of `plan:<dir>` on origin, `None` when the plan has no claim there.
     fn origin_claim(&self, dir: &str) -> Result<Option<OriginClaim>, String>;
     /// This machine's id and handle.
@@ -566,12 +566,20 @@ pub fn place_head(
         .flatten();
     let cage = permissions::head_cage(persona, lead_dir)
         .map_err(|r| HeadRefusal::new("grant-invalid", r.to_string()))?;
-    if persona == "planner" {
-        if let Some(task) = task
-            .as_ref()
-            .filter(|t| t.kind == "discussion" || t.kind == "backlog")
-        {
-            ports.claim_planner(task, &role)?;
+    // The claim on origin comes before the worktree and the session, so a refused start leaves nothing behind.
+    let claimed_kinds: &[&str] = match persona {
+        "planner" => &["discussion", "backlog"],
+        "shaper" => &["discussion"],
+        _ => &[],
+    };
+    if let Some(task) = task.as_ref().filter(|t| claimed_kinds.contains(&t.kind)) {
+        match ports.claim_head(task, &role) {
+            // A shaper that settled its discussion gave the claim back; its rotation and its wake still start.
+            Err(refused)
+                if persona == "shaper"
+                    && refused.code == "discussion-not-open"
+                    && (gen.is_some() || wake_from.is_some()) => {}
+            claimed => claimed?,
         }
     }
     let mut warnings = Vec::new();
@@ -800,8 +808,8 @@ pub struct HostStart<'a> {
     pub root: &'a Path,
 }
 
-/// The planner claim waits for the merge slot up to the land door's busy ceiling (15 min) per git step.
-const CLAIM_PLANNER_TIMEOUT: Duration = Duration::from_secs(16 * 60);
+/// A head's claim waits for the merge slot up to the land door's busy ceiling (15 min) per git step.
+const CLAIM_HEAD_TIMEOUT: Duration = Duration::from_secs(16 * 60);
 /// How long a resumed launch is watched for the CLI exiting on a session it refused.
 const RESUME_WINDOW: Duration = Duration::from_secs(6);
 const RESUME_POLL: Duration = Duration::from_millis(500);
@@ -940,30 +948,31 @@ impl StartPorts for HostStart<'_> {
             serde_json::json!({"title": title, "description": body}),
         )
     }
-    fn claim_planner(&self, task: &Task, planner: &str) -> Result<(), HeadRefusal> {
+    fn claim_head(&self, task: &Task, role: &str) -> Result<(), HeadRefusal> {
         let flag = if task.kind == "backlog" {
             "--row"
         } else {
             "--discussion"
         };
+        let persona = fgos_supervision::portfolio::claim_persona(role).unwrap_or("planner");
         let unavailable = |why: String| {
             HeadRefusal::new(
-                "planner-claim-unavailable",
-                format!("the planner claim did not run: {why}"),
+                format!("{persona}-claim-unavailable"),
+                format!("the {persona} claim did not run: {why}"),
             )
         };
         let (status, stdout, _) = self
             .host(
                 &[
                     "internal",
-                    "claim-planner",
+                    "claim-head",
                     flag,
                     &task.dir,
-                    "--planner",
-                    planner,
+                    "--head",
+                    role,
                     "--json",
                 ],
-                CLAIM_PLANNER_TIMEOUT,
+                CLAIM_HEAD_TIMEOUT,
             )
             .map_err(unavailable)?;
         let answer: Value = stdout
@@ -975,10 +984,11 @@ impl StartPorts for HostStart<'_> {
         if status == 0 && matches!(answer["claim"].as_str(), Some("claimed" | "ours")) {
             return Ok(());
         }
+        let fallback = format!("{persona}-claim-failed");
         let code = answer["code"]
             .as_str()
             .filter(|c| !c.is_empty())
-            .unwrap_or("planner-claim-failed");
+            .unwrap_or(&fallback);
         let what = if task.kind == "backlog" {
             "row"
         } else {
@@ -987,7 +997,7 @@ impl StartPorts for HostStart<'_> {
         Err(HeadRefusal::new(
             code,
             format!(
-                "{planner} was not started: the {what} {} was not claimed ({code})",
+                "{role} was not started: the {what} {} was not claimed ({code})",
                 task.dir
             ),
         ))

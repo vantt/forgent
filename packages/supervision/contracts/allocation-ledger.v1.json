@@ -1,0 +1,816 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "allocation-ledger.v1.json",
+  "title": "Allocation ledger",
+  "description": "The payload of each event of the ledger project:allocation. Fold (owner: rust/src/ledger.rs): the same events give the same state in any order; the later record is the one with the greater step (seat epoch first for what the seat writes), then the writing store's position; no clock orders anything. Read-time filters, never state: an assignment or direction under an older seat epoch is dropped; a running or paused report counts only under the claim now held on its artifact (claim id and epoch); done and failed stay after the claim is released; an assignment is next only when no report of its entry has its step or a later one; at most one entry of a phase (item, workflow, artifact) is next, running or paused; a wait shows while its waiting item has an open entry; a hold until released or past its until; an ended entry leaves the view after supervisor.ledgerKeepHours, never while a shown wait names its item. Ended entries, waits and holds are never reopened. Kept when history is pruned: the highest seat epoch and step, open entries and waits, holds not released, an ended entry an open wait names, and the ids of ended entries, waits and holds. A reader ignores a field it does not know.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "enum": [
+        "supervision.ledger-assigned",
+        "supervision.ledger-directed",
+        "supervision.ledger-entry",
+        "supervision.ledger-wait",
+        "supervision.ledger-wait-ended",
+        "supervision.ledger-hold",
+        "supervision.ledger-hold-ended",
+        "supervision.ledger-place-requested"
+      ]
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "supervision.ledger-assigned"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/supervision.ledger-assigned"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "supervision.ledger-directed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/supervision.ledger-directed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "supervision.ledger-entry"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/supervision.ledger-entry"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "supervision.ledger-wait"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/supervision.ledger-wait"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "supervision.ledger-wait-ended"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/supervision.ledger-wait-ended"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "supervision.ledger-hold"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/supervision.ledger-hold"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "supervision.ledger-hold-ended"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/supervision.ledger-hold-ended"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "supervision.ledger-place-requested"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/supervision.ledger-place-requested"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "epoch"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "scope": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "all",
+                "needs-person"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "domain",
+                "workflow",
+                "goal",
+                "item",
+                "machine"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "supervision.ledger-assigned": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "entry",
+        "item",
+        "workflow",
+        "artifact",
+        "machine",
+        "seatEpoch",
+        "rule"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "entry": {
+          "type": "string",
+          "minLength": 1
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workflow": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifact": {
+          "type": "string",
+          "minLength": 1
+        },
+        "machine": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seatEpoch": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "policy": {
+          "$ref": "#/$defs/policy"
+        },
+        "snapshot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "waiting": {
+          "enum": [
+            "item",
+            "person",
+            "heavy-step",
+            "time",
+            "room"
+          ]
+        }
+      }
+    },
+    "supervision.ledger-directed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "entry",
+        "seatEpoch",
+        "action",
+        "rule"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "entry": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seatEpoch": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "action": {
+          "enum": [
+            "move",
+            "pause",
+            "resume"
+          ]
+        },
+        "rule": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string",
+          "minLength": 1
+        },
+        "policy": {
+          "$ref": "#/$defs/policy"
+        },
+        "snapshot": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "if": {
+        "properties": {
+          "action": {
+            "const": "move"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "required": [
+          "machine"
+        ]
+      }
+    },
+    "supervision.ledger-entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "entry",
+        "item",
+        "workflow",
+        "artifact",
+        "machine",
+        "status"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "entry": {
+          "type": "string",
+          "minLength": 1
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workflow": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifact": {
+          "type": "string",
+          "minLength": 1
+        },
+        "machine": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "running",
+            "paused",
+            "done",
+            "failed"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "error",
+            "machine-lost",
+            "cancelled"
+          ]
+        },
+        "waiting": {
+          "enum": [
+            "item",
+            "person",
+            "heavy-step",
+            "time",
+            "room"
+          ]
+        },
+        "run": {
+          "type": "string",
+          "minLength": 1
+        },
+        "claim": {
+          "$ref": "#/$defs/claim"
+        },
+        "adopted": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "running",
+                  "paused"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "claim"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "failed"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "reason"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "reason"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "supervision.ledger-wait": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "wait",
+        "item",
+        "on",
+        "condition"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "wait": {
+          "type": "string",
+          "minLength": 1
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1
+        },
+        "condition": {
+          "enum": [
+            "on-main",
+            "released"
+          ]
+        }
+      }
+    },
+    "supervision.ledger-wait-ended": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "wait"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "wait": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "supervision.ledger-hold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "hold",
+        "scope",
+        "level",
+        "reason"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "hold": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "level": {
+          "enum": [
+            "no-new",
+            "pause"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        }
+      }
+    },
+    "supervision.ledger-hold-ended": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "hold"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "hold": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "supervision.ledger-place-requested": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "since",
+        "until"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "since": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "until": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "supervision.ledger-assigned",
+      "payload": {
+        "step": 1,
+        "entry": "e-1",
+        "item": "p-1",
+        "workflow": "case/first",
+        "artifact": "p-1",
+        "machine": "m-a",
+        "seatEpoch": 1,
+        "rule": "most-room",
+        "policy": {
+          "name": "most-room",
+          "version": 1
+        },
+        "snapshot": "sha256-ab"
+      }
+    },
+    {
+      "type": "supervision.ledger-directed",
+      "payload": {
+        "step": 2,
+        "entry": "e-1",
+        "seatEpoch": 1,
+        "action": "move",
+        "machine": "m-b",
+        "rule": "pin"
+      }
+    },
+    {
+      "type": "supervision.ledger-directed",
+      "payload": {
+        "step": 3,
+        "entry": "e-1",
+        "seatEpoch": 1,
+        "action": "pause",
+        "rule": ""
+      }
+    },
+    {
+      "type": "supervision.ledger-entry",
+      "payload": {
+        "step": 4,
+        "entry": "e-1",
+        "item": "p-1",
+        "workflow": "case/first",
+        "artifact": "p-1",
+        "machine": "m-b",
+        "status": "running",
+        "run": "run-1",
+        "claim": {
+          "id": "c-9f1",
+          "epoch": 1
+        }
+      }
+    },
+    {
+      "type": "supervision.ledger-entry",
+      "payload": {
+        "step": 5,
+        "entry": "e-1",
+        "item": "p-1",
+        "workflow": "case/first",
+        "artifact": "p-1",
+        "machine": "m-b",
+        "status": "failed",
+        "reason": "machine-lost"
+      }
+    },
+    {
+      "type": "supervision.ledger-wait",
+      "payload": {
+        "step": 6,
+        "wait": "w-1",
+        "item": "p-1",
+        "on": "p-2",
+        "condition": "on-main"
+      }
+    },
+    {
+      "type": "supervision.ledger-wait-ended",
+      "payload": {
+        "step": 7,
+        "wait": "w-1"
+      }
+    },
+    {
+      "type": "supervision.ledger-hold",
+      "payload": {
+        "step": 8,
+        "hold": "h-1",
+        "scope": {
+          "kind": "all"
+        },
+        "level": "no-new",
+        "reason": "quiet night",
+        "until": "2026-12-27T06:00:00Z"
+      }
+    },
+    {
+      "type": "supervision.ledger-hold",
+      "payload": {
+        "step": 9,
+        "hold": "h-2",
+        "scope": {
+          "kind": "item",
+          "value": "p-2"
+        },
+        "level": "pause",
+        "reason": "wrong direction"
+      }
+    },
+    {
+      "type": "supervision.ledger-hold-ended",
+      "payload": {
+        "step": 10,
+        "hold": "h-1"
+      }
+    },
+    {
+      "type": "supervision.ledger-place-requested",
+      "payload": {
+        "step": 11,
+        "since": "2026-12-26T10:00:00Z",
+        "until": "2026-12-26T10:30:00Z"
+      }
+    }
+  ],
+  "x-invalidExamples": [
+    {
+      "type": "supervision.ledger-entry",
+      "payload": {
+        "step": 1,
+        "entry": "e-1",
+        "item": "p-1",
+        "workflow": "case/first",
+        "artifact": "p-1",
+        "machine": "m-a",
+        "status": "running"
+      }
+    },
+    {
+      "type": "supervision.ledger-entry",
+      "payload": {
+        "step": 1,
+        "entry": "e-1",
+        "item": "p-1",
+        "workflow": "case/first",
+        "artifact": "p-1",
+        "machine": "m-a",
+        "status": "failed"
+      }
+    },
+    {
+      "type": "supervision.ledger-directed",
+      "payload": {
+        "step": 1,
+        "entry": "e-1",
+        "seatEpoch": 1,
+        "action": "move",
+        "rule": "pin"
+      }
+    },
+    {
+      "type": "supervision.ledger-hold",
+      "payload": {
+        "step": 1,
+        "hold": "h-1",
+        "scope": {
+          "kind": "all"
+        },
+        "level": "no-new",
+        "reason": "r",
+        "until": "tonight"
+      }
+    }
+  ]
+}

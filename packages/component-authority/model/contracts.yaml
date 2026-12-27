@@ -1572,6 +1572,33 @@
   path: packages/session-host/contracts/rotation-files.v1.json
   evidence: []
   status: live
+- id: supervision/allocation-ledger.v1
+  canonical: supervision/allocation-ledger.v1
+  aliases: []
+  meaning: "Payload of each event of the allocation ledger and the rules of its fold; read by the board, a gateway and other machines."
+  provider: supervision
+  consumers: []
+  path: packages/supervision/contracts/allocation-ledger.v1.json
+  evidence: []
+  status: live
+- id: supervision/allocation-snapshot.v1
+  canonical: supervision/allocation-snapshot.v1
+  aliases: []
+  meaning: "Everything one allocator run decides on, recorded and read back by a replay."
+  provider: supervision
+  consumers: []
+  path: packages/supervision/contracts/allocation-snapshot.v1.json
+  evidence: []
+  status: live
+- id: supervision/board.v1
+  canonical: supervision/board.v1
+  aliases: []
+  meaning: "The one view of open items with phase, machine and wait, served as it is by a gateway."
+  provider: supervision
+  consumers: []
+  path: packages/supervision/contracts/board.v1.json
+  evidence: []
+  status: live
 - id: supervision/event-streams.v1
   canonical: supervision/event-streams.v1
   aliases: []

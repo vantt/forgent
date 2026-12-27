@@ -33,6 +33,11 @@ pub const FAMILIES: &[RefFamily] = &[
     },
     RefFamily {
         published: true,
+        remote: true,
+        ..RefFamily::local("refs/fgos/allocator/seat", "allocator-seat-ref")
+    },
+    RefFamily {
+        published: true,
         ..RefFamily::local("refs/fgos/legacy", "event-seal")
     },
     RefFamily {

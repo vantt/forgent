@@ -91,6 +91,7 @@ pub fn claim(address: &str, holder: &str, host: &str, base: Option<&str>, key: &
         base: base.map(str::to_string),
         claim_ref: None,
         epoch: None,
+        claim_id: None,
         deviation: None,
         envelope: envelope(key),
     })

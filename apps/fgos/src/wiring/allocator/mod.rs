@@ -1,0 +1,366 @@
+//! The host's adapters of the allocator's ports that need no ledger: items, phases, rooms, person and conditions,
+//! one file each. Here the facts they share are read once, through the doors that exist; the seat's adapter is
+//! `allocator_seat`.
+
+pub mod conditions;
+pub mod items;
+pub mod person;
+pub mod phases;
+pub mod rooms;
+
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use fgos_identity::presence::Offer;
+use fgos_supervision::allocator::ports::{Conditions, Items, Person, Phases, PortError, Rooms};
+use fgos_supervision::allocator::snapshot::{
+    HeavyQueue, Item, Judged, Machine, PersonLoad, Phase, Project,
+};
+use fgos_supervision::ledger::{PhaseKey, Wait};
+use fgos_supervision::portfolio::{self, HeldClaim, Plan};
+use fgos_supervision::pull_order::{self, Work};
+use fgos_work_item::model::vocabulary::vocabulary;
+use fgos_work_item::query::{owner_lens, Filter, LensFacts, OwnerOrder, ValueProjection};
+
+use super::supervision;
+
+/// The work-item record and the plans of one project, read once.
+struct Record {
+    plans: Vec<Plan>,
+    work: Work,
+    /// The owner lens over every open item.
+    order: OwnerOrder,
+}
+
+impl Record {
+    fn read(main: &Path) -> Result<Record, String> {
+        let (plans, work, incidents) = supervision::plans_and_work(main)?;
+        let targets = pull_order::flow_targets(&plans, &work);
+        let order = owner_lens(
+            &ValueProjection::from_view(work.view.clone(), work.signals.iter().cloned()),
+            &LensFacts {
+                now: &work.now,
+                flow_targets: &targets,
+                incidents: &incidents,
+            },
+            &Filter::default(),
+        );
+        Ok(Record { plans, work, order })
+    }
+
+    /// The items, with the claims origin holds: asked only here, so a reader of the queues asks origin nothing.
+    fn items(&self, main: &Path) -> Result<Vec<Item>, PortError> {
+        let recorded = self
+            .work
+            .view
+            .artifacts
+            .iter()
+            .filter(|(_, artifact)| artifact.claim.is_some())
+            .map(|(address, _)| address.clone())
+            .collect();
+        let unrecorded: Vec<HeldClaim> = super::head_claim::unrecorded_claims(main, &recorded)
+            .map_err(|e| port_error("items", e))?;
+        let pins = super::backlog_host::Pins::read(main);
+        let pin_of = |address: &str| pins.of(&self.work.view, address);
+        items::Listing {
+            plans: &self.plans,
+            work: &self.work,
+            order: &self.order,
+            unrecorded: &unrecorded,
+            pin_of: &pin_of,
+        }
+        .open_items()
+    }
+
+    /// What the workflow seam is fed, each with the item it stands for.
+    fn fed(&self) -> Vec<phases::Fed> {
+        let pull = &self.order;
+        let mut of_record: BTreeMap<String, String> = self
+            .plans
+            .iter()
+            .filter(|p| p.status == "ready")
+            .filter_map(|p| {
+                let item = pull_order::plan_items(p, &self.work).into_iter().next()?;
+                Some((p.dir.clone(), item.id.clone()))
+            })
+            .collect();
+        of_record.extend(
+            pull_order::preparation(&self.plans, &self.work, pull)
+                .into_iter()
+                .map(|prepared| (prepared.key, prepared.item)),
+        );
+        supervision::seam_items(&self.plans, &self.work, pull)
+            .into_iter()
+            .filter_map(|facts| {
+                let item = of_record.get(&facts.item)?.clone();
+                Some(phases::Fed { item, facts })
+            })
+            .collect()
+    }
+
+    /// The plans, of any status, that name `item`.
+    fn plans_of(&self, item: &str) -> Vec<&Plan> {
+        let source = self.work.view.items.get(item).map(|i| &i.links.source);
+        self.plans
+            .iter()
+            .filter(|plan| {
+                let named = [
+                    plan.dir.clone(),
+                    format!("plan:{}", plan.dir),
+                    format!("plans/{}", plan.dir),
+                    format!("plans/{}/plan.md", plan.dir),
+                ];
+                source.is_some_and(|s| s.iter().any(|s| named.contains(s)))
+                    || plan.source.iter().any(|entry| {
+                        entry == item
+                            || fgos_supervision::discussion_source::discussion_dir(entry)
+                                .and_then(|dir| self.work.discussions.get(dir))
+                                .is_some_and(|ids| ids.iter().any(|id| id == item))
+                    })
+            })
+            .collect()
+    }
+
+    /// The items a plan directory works for.
+    fn items_of_plan(&self, dir: &str) -> Vec<String> {
+        self.plans
+            .iter()
+            .filter(|plan| plan.dir == dir)
+            .flat_map(|plan| pull_order::plan_items(plan, &self.work))
+            .map(|item| item.id.clone())
+            .collect()
+    }
+}
+
+/// The directory of the plan among `dirs` that a land of `branch` serves.
+fn plan_of_branch(branch: &str, dirs: &[String]) -> Option<String> {
+    let command = fgos_land::land::LandCommand {
+        branch: Some(branch.to_owned()),
+        ..Default::default()
+    };
+    let plan = super::land::land_plan(&command, &|| dirs.to_vec())?;
+    let dir = plan.strip_prefix("plans/")?;
+    dirs.iter().find(|d| *d == dir).cloned()
+}
+
+fn project_of(main: &Path) -> Option<fgos_identity::ProjectInfo> {
+    let (state, _) = fgos_holder_lock::state_root();
+    fgos_identity::project_info(&state, main).ok()
+}
+
+/// Who queues at this machine's heavy steps.
+fn heavy_queues(main: &Path, record: &Record, machine: &str) -> Vec<HeavyQueue> {
+    let handle = project_of(main).map(|p| p.handle).unwrap_or_default();
+    let running: Vec<String> = record
+        .plans
+        .iter()
+        .filter(|p| p.status == "running")
+        .map(|p| p.dir.clone())
+        .collect();
+    let of_role = |role: &str| {
+        running
+            .iter()
+            .find(|dir| role == format!("head:lead-{}", portfolio::head_name(&handle, dir)))
+            .map(|dir| record.items_of_plan(dir))
+            .unwrap_or_default()
+    };
+    let of_branch = |branch: &str| {
+        plan_of_branch(branch, &running)
+            .map(|dir| record.items_of_plan(&dir))
+            .unwrap_or_default()
+    };
+    let gate =
+        fgos_run_supervisor::head_request::gate_queue(&fgos_holder_lock::state_root::lock_root());
+    let state = fgos_holder_lock::state_root().0;
+    conditions::heavy_queues(machine, main, &state, &gate, &of_role, &of_branch)
+}
+
+/// The plan directories whose rooms are not counted as taken: every plan waiting behind another at a heavy step.
+fn queued_behind(record: &Record, queues: &[HeavyQueue]) -> BTreeSet<String> {
+    queues
+        .iter()
+        .flat_map(|queue| queue.items.iter().skip(1))
+        .flat_map(|item| record.plans_of(item))
+        .filter(|plan| plan.status == "running")
+        .map(|plan| plan.dir.clone())
+        .collect()
+}
+
+/// What this machine publishes it can take: `free_leads` as the record already carried it, and its rooms. A fact
+/// that cannot be read leaves the rooms out.
+pub fn offer(main: &Path, free_leads: Option<u32>) -> Offer {
+    let released = match (Record::read(main), supervision::machine_id()) {
+        (Ok(record), Ok(machine)) => queued_behind(&record, &heavy_queues(main, &record, &machine)),
+        _ => BTreeSet::new(),
+    };
+    match supervision::room_facts(main, &released) {
+        Some(measured) => measured.offer(free_leads),
+        None => Offer {
+            free_leads,
+            ..Offer::default()
+        },
+    }
+}
+
+/// One run's adapters of the project at `main`.
+pub struct Adapters {
+    main: PathBuf,
+    machine: String,
+    /// The phases of the ledger's running and paused entries.
+    entries: Vec<PhaseKey>,
+    /// The plan directories of the paused entries: their rooms are free.
+    paused: BTreeSet<String>,
+    record: OnceCell<Record>,
+}
+
+fn port_error(port: &'static str, detail: impl ToString) -> PortError {
+    PortError {
+        port,
+        detail: detail.to_string(),
+    }
+}
+
+impl Adapters {
+    pub fn new(
+        main: &Path,
+        entries: Vec<PhaseKey>,
+        paused: BTreeSet<String>,
+    ) -> Result<Adapters, PortError> {
+        Ok(Adapters {
+            main: main.to_path_buf(),
+            machine: supervision::machine_id().map_err(|e| port_error("rooms", e))?,
+            entries,
+            paused,
+            record: OnceCell::new(),
+        })
+    }
+
+    fn record(&self, port: &'static str) -> Result<&Record, PortError> {
+        if let Some(record) = self.record.get() {
+            return Ok(record);
+        }
+        let record = Record::read(&self.main).map_err(|e| port_error(port, e))?;
+        Ok(self.record.get_or_init(|| record))
+    }
+}
+
+impl Items for Adapters {
+    fn open_items(&self) -> Result<Vec<Item>, PortError> {
+        self.record("items")?.items(&self.main)
+    }
+}
+
+impl Phases for Adapters {
+    fn phases(&self, items: &[Item]) -> Result<Vec<Phase>, PortError> {
+        let record = self.record("phases")?;
+        let fed = record.fed();
+        let decisions = OnceCell::new();
+        let rounds = |key: &str, step: &str| -> Result<usize, String> {
+            if decisions.get().is_none() {
+                let _ = decisions.set(supervision::keeper_decisions(&self.main)?);
+            }
+            let past = decisions.get().map_or(&[][..], Vec::as_slice);
+            Ok(fgos_supervision::keeper::rounds(past, key, step))
+        };
+        let routes_of = |domain: &str| match supervision::domain_routes(&self.main, domain) {
+            Ok((routes, catalog)) => Ok(Some(Rc::new(phases::Routes { routes, catalog }))),
+            Err(e) if e == format!("{domain}-registry-missing") => Ok(None),
+            Err(e) => Err(e),
+        };
+        phases::Seam {
+            fed: &fed,
+            entries: &self.entries,
+            routes_of: &routes_of,
+            step_of_role: supervision::seam_step,
+            rounds: &rounds,
+        }
+        .phases(items)
+    }
+}
+
+impl Rooms for Adapters {
+    fn machines(&self) -> Result<Vec<Machine>, PortError> {
+        let record = self.record("rooms")?;
+        let mut released = self.paused.clone();
+        let queues = heavy_queues(&self.main, record, &self.machine);
+        released.extend(queued_behind(record, &queues));
+        let (state, _) = fgos_holder_lock::state_root();
+        let lines = super::presence::standings(&self.main, &state)
+            .map_err(|e| port_error("rooms", format!("{}: {}", e.reason, e.detail)))?;
+        rooms::Surveyed {
+            machine: self.machine.clone(),
+            name: fgos_identity::current::machine_info(&state)
+                .ok()
+                .map(|m| m.handle),
+            measured: supervision::room_facts(&self.main, &released),
+            lines,
+        }
+        .machines()
+    }
+}
+
+impl Person for Adapters {
+    fn projects(&self) -> Result<Vec<Project>, PortError> {
+        let own =
+            project_of(&self.main).ok_or_else(|| port_error("person", "project-id-missing"))?;
+        let waiting = super::backlog_host::owner_questions(&self.main)
+            .map_err(|e| port_error("person", e))?
+            .questions()
+            .filter(|q| q.state == fgos_questions::store::State::Open)
+            .count();
+        person::Neighbours {
+            own: Project {
+                id: own.id,
+                load: Some(PersonLoad {
+                    working: 0,
+                    waiting: u32::try_from(waiting).unwrap_or(u32::MAX),
+                }),
+                place_request: None,
+            },
+            main: self.main.clone(),
+            home: fgos_process::facts::account_home(),
+            releases: fgos_holder_lock::state_root::release_root(),
+            state: fgos_holder_lock::state_root().0,
+            timeout: person::ASK_TIMEOUT,
+        }
+        .projects()
+    }
+}
+
+impl Conditions for Adapters {
+    fn judge(&self, waits: &[Wait]) -> Result<Judged, PortError> {
+        let record = self.record("conditions")?;
+        let items = record.items(&self.main)?;
+        let done = |id: &str| {
+            record
+                .work
+                .view
+                .items
+                .get(id)
+                .is_some_and(|i| vocabulary().category(&i.status).as_str() == "completed")
+        };
+        let held_elsewhere = |id: &str| {
+            items.iter().find(|i| i.id == id).is_some_and(|item| {
+                item.pin.as_ref().is_some_and(|pin| *pin != self.machine)
+                    || item.claims.iter().any(|c| c.machine != self.machine)
+            })
+        };
+        let lands = |id: &str, branch: &str| {
+            let dirs: Vec<String> = record.plans_of(id).iter().map(|p| p.dir.clone()).collect();
+            plan_of_branch(branch, &dirs).is_some()
+        };
+        conditions::Trunk {
+            done: &done,
+            held_elsewhere: &held_elsewhere,
+            lands: &lands,
+            release: conditions::Release::of(
+                &self.main,
+                &fgos_holder_lock::state_root::release_root(),
+            ),
+            heavy_queues: heavy_queues(&self.main, record, &self.machine),
+        }
+        .judge(waits)
+    }
+}

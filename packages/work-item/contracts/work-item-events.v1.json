@@ -428,6 +428,7 @@
         "base": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
         "claimRef": { "type": "string", "pattern": "^refs/fgos/claims/(plan|discussion)/[A-Za-z0-9._-]+$" },
         "epoch": { "type": "integer", "minimum": 0, "description": "The claim ref's epoch (1 at creation, kept by an advance); absent reads as 0." },
+        "claimId": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$", "description": "The claim's own id, the commit that made it; kept while the claim lives. The epoch restarts at 1 when an address is claimed again, the id does not." },
         "writer": { "$ref": "#/$defs/writer" },
         "baseVersion": { "$ref": "#/$defs/baseVersion" },
         "idempotencyKey": { "$ref": "#/$defs/text" },
