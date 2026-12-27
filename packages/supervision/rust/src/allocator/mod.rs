@@ -16,6 +16,7 @@ pub mod pause;
 pub mod policy;
 pub mod ports;
 pub mod snapshot;
+pub mod trial;
 pub mod waits;
 
 pub use assign::{decide, digest, PLACE_REQUEST_SECS};

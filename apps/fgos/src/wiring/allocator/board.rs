@@ -16,7 +16,7 @@ use fgos_supervision::pull_order;
 use super::super::allocator_seat::OriginSeat;
 use super::super::supervision;
 use super::ledger::AllocationLedger;
-use super::{run, Adapters};
+use super::{record, run, words, Adapters};
 
 fn failed(port: &'static str, detail: impl ToString) -> PortError {
     PortError {
@@ -84,7 +84,15 @@ pub fn survey(main: &Path, neighbours: bool) -> Result<Survey, PortError> {
         .first()
         .map(|p| p.id.clone())
         .ok_or_else(|| failed("person", "project-id-missing"))?;
-    let decisions = allocator::decide(&snapshot, &project, &run::policies(main));
+    let (policies, unknown) = run::policies(main);
+    let decisions = allocator::decide(&snapshot, &project, &policies);
+    let mut fell_back = record::fell_back(main);
+    for notice in unknown.iter().chain(&decisions.notices) {
+        if record::is_policy(notice) && !fell_back.contains(&notice.text) {
+            fell_back.push(notice.text.clone());
+        }
+    }
+    let would = allocator::board::would_place(&snapshot, &project, &policies);
     // Asked once already, so this is the same list.
     let open = adapters.open_items()?;
     let record = adapters.record("items")?;
@@ -144,7 +152,12 @@ pub fn survey(main: &Path, neighbours: bool) -> Result<Survey, PortError> {
         preferring,
         snapshot,
         decisions,
-        facts: Facts { titles, plan_holds },
+        facts: Facts {
+            titles,
+            plan_holds,
+            would,
+            fell_back,
+        },
         project,
     })
 }
@@ -185,7 +198,16 @@ pub fn text(board: &Board) -> String {
         if let Some(held) = &row.held_by {
             let _ = write!(out, " held by {held}");
         }
+        if let Some(would) = &row.would {
+            let _ = write!(out, " would go to {} ({})", would.machine, would.rule);
+        }
         out.push('\n');
+    }
+    for line in &board.fell_back {
+        let _ = writeln!(out, "{line}");
+    }
+    for hold in &board.holds {
+        let _ = writeln!(out, "{}", words::hold(hold));
     }
     if let Some(more) = &board.more {
         let _ = writeln!(out, "{} rows left out: {more}", board.left_out);

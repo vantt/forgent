@@ -287,6 +287,29 @@ pub fn install_after_claim(after: AfterClaim) {
     let _ = AFTER_CLAIM.set(after);
 }
 
+/// What judges a plain claim before the door takes it, by the checkout, the address, the holder and the caller's
+/// persona and whether it is an agent: `Ok` with words to add to the answer, or the text of the refusal.
+pub type StartGate = fn(&Path, &str, &str, &str, bool) -> Result<Option<String>, String>;
+
+static START_GATE: OnceLock<StartGate> = OnceLock::new();
+
+/// Installs the judge of new claims (`allocator::holds::by_hand`), as [`install_after_claim`] does its listener.
+pub fn install_start_gate(gate: StartGate) {
+    let _ = START_GATE.set(gate);
+}
+
+/// The machine `word` names, by its id or its short name; `Err` is the refusal in words.
+pub(super) fn resolve_machine(root: &Path, state: &Path, word: &str) -> Result<String, String> {
+    let named = fgos_work_item::HostFacts {
+        host: Some(Some(word.to_owned())),
+        prefer_host: None,
+    };
+    match resolve_hosts(root, state, &named) {
+        Ok(facts) => Ok(facts.host.flatten().unwrap_or_else(|| word.to_owned())),
+        Err(refusal) => Err(refusal_text(&refusal)),
+    }
+}
+
 /// What says in words where a named machine leaves an address: whether there is something to say, over the view the
 /// door already folded, and then the words, read at the clone they are asked for.
 #[derive(Clone, Copy)]
@@ -1508,6 +1531,21 @@ fn serve_call(
         code: refusal.code.clone(),
         detail: refusal_text(&refusal),
     })?;
+    // A plain claim opens a new piece of work; a release, a hand-off, a take-over and an advance carry one on.
+    let takes =
+        call.sub == "claim" && !(call.release || call.handoff || call.take_over || call.advance);
+    let barred = match (START_GATE.get(), call.holder.as_deref()) {
+        (Some(gate), Some(holder)) if takes => {
+            let root = main_root(root);
+            gate(&root, first, holder, &caller.persona, caller.is_agent).map_err(|why| {
+                AddRefusal {
+                    code: why.split(':').next().unwrap_or_default().to_owned(),
+                    detail: why,
+                }
+            })?
+        }
+        _ => None,
+    };
     // Set by a `show` of something a machine is named or listed for.
     let placed = std::cell::Cell::new(false);
     let mut answer = with_door(
@@ -1694,6 +1732,9 @@ fn serve_call(
             .release
             .then(|| call.reason.as_deref().unwrap_or_default());
         after(root, state, first, released);
+    }
+    if let (Some(words), Value::Object(map)) = (barred, &mut answer) {
+        map.insert("hold".to_owned(), Value::from(words));
     }
     // Said after the write and outside its lock: the facts are read as they now stand.
     let pinned = call.sub == "set" && !hosts.is_empty();

@@ -2608,8 +2608,8 @@
     },
     {
       "name": "supervisor",
-      "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane|records|wait|board>",
-      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the next `fgos backlog checkpoint` writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free; `records` lists the keeper's scheduling records with its latest decision on each. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
+      "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane|records|wait|board|hold|release-hold|replay>",
+      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the next `fgos backlog checkpoint` writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free; `records` lists the keeper's scheduling records with its latest decision on each; `replay` decides kept snapshots again, writing nothing; `hold` and `release-hold` are the owner's stop on new work and its end. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2628,7 +2628,10 @@
               "fast-lane",
               "records",
               "wait",
-              "board"
+              "board",
+              "hold",
+              "release-hold",
+              "replay"
             ]
           }
         },
@@ -2927,6 +2930,129 @@
           "examples": [
             "fgos supervisor board",
             "fgos supervisor board --after p-abcdef2345 --limit 50 --json"
+          ],
+          "effect": "read"
+        },
+        "hold": {
+          "description": "Stop new work, on the owner's order: a person or the secretary only. Exactly one scope; an unknown name is refused, and no scope is refused. A start the allocator or a machine would make under it does not happen, read again immediately before it starts; running work finishes, or at `--level pause` stops at its next safe point. What restarts, rotates or wakes the head of a claimed phase goes on. A start by hand passes for a person or the secretary, who is told of the hold. A hold with no end is recalled to the owner once a day.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "all": {
+                "type": "boolean",
+                "description": "Hold everything."
+              },
+              "needs-person": {
+                "type": "boolean",
+                "description": "Hold all work that needs the person."
+              },
+              "domain": {
+                "type": "string",
+                "description": "Hold one domain."
+              },
+              "workflow": {
+                "type": "string",
+                "description": "Hold one workflow, by its id."
+              },
+              "goal": {
+                "type": "string",
+                "description": "Hold the items of one goal."
+              },
+              "item": {
+                "type": "string",
+                "description": "Hold one open item."
+              },
+              "machine": {
+                "type": "string",
+                "description": "Hold one machine, by id or short name."
+              },
+              "level": {
+                "type": "string",
+                "description": "`no-new` (default) or `pause`."
+              },
+              "until": {
+                "type": "string",
+                "description": "When it ends, a UTC instant such as 2030-01-31T06:00:00Z."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why, in words."
+              },
+              "every-project": {
+                "type": "boolean",
+                "description": "Also write it into every other project `fgosd` lists on this machine, through that project's own `fgos`; the answer names any not written."
+              },
+              "id": {
+                "type": "string",
+                "description": "The hold's name; minted when not given. One name stands in every project a hold is written to."
+              }
+            },
+            "required": [
+              "reason"
+            ]
+          },
+          "examples": [
+            "fgos supervisor hold --all --reason \"quiet night\" --until 2030-01-31T06:00:00Z",
+            "fgos supervisor hold --item p-abcdef2345 --level pause --reason \"wrong direction\""
+          ],
+          "effect": "write"
+        },
+        "release-hold": {
+          "description": "Release one hold, or all of them: a person or the secretary only. The next run decides from the present state; nothing is replayed.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "hold": {
+                "type": "string",
+                "description": "Positional: the hold id."
+              },
+              "all": {
+                "type": "boolean",
+                "description": "Release every standing hold."
+              },
+              "every-project": {
+                "type": "boolean",
+                "description": "Also release it in every other project `fgosd` lists on this machine."
+              }
+            },
+            "positional": [
+              "hold"
+            ],
+            "required": []
+          },
+          "examples": [
+            "fgos supervisor release-hold h-m1.1893456000000",
+            "fgos supervisor release-hold --all --every-project"
+          ],
+          "effect": "write"
+        },
+        "replay": {
+          "description": "Run the allocator's core again on snapshots this machine kept of its decisions and answer where it says something else than what was recorded, and what a shadow policy said of each. Nothing is written. Without `--snapshot` or `--last` the newest one. A snapshot no longer kept is refused by name.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "snapshot": {
+                "type": "string",
+                "description": "The digest a decision names."
+              },
+              "last": {
+                "type": "integer",
+                "description": "The newest this many."
+              },
+              "item-policy": {
+                "type": "string",
+                "description": "Decide with this item policy instead of the recorded one; an unknown name is refused."
+              },
+              "machine-policy": {
+                "type": "string",
+                "description": "Decide with this machine policy instead of the recorded one; an unknown name is refused."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos supervisor replay",
+            "fgos supervisor replay --last 20 --item-policy value-order --json"
           ],
           "effect": "read"
         }

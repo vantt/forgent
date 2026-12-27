@@ -7,13 +7,41 @@ use std::path::Path;
 use fgos_supervision::allocator::ports::Ledger;
 use fgos_supervision::allocator::snapshot::{Item, Machine, Phase, RoomKind};
 use fgos_supervision::allocator::Reason;
-use fgos_supervision::ledger::{Entry, Status};
+use fgos_supervision::ledger::{Entry, Hold, HoldLevel, HoldScope, Status};
 use fgos_work_item::model::view::View;
 
 use super::super::backlog_host::Pins;
 use super::super::supervision;
 use super::board::{self, Survey};
 use super::ledger::AllocationLedger;
+
+/// A hold in words: what it covers, how hard, who placed it, since when, why, until when and how to release it.
+pub fn hold(hold: &Hold) -> String {
+    let scope = match &hold.scope {
+        HoldScope::All => "everything".to_owned(),
+        HoldScope::NeedsPerson => "all work that needs the person".to_owned(),
+        HoldScope::Domain(name) => format!("the domain {name}"),
+        HoldScope::Workflow(name) => format!("the workflow {name}"),
+        HoldScope::Goal(id) => format!("the goal {id}"),
+        HoldScope::Item(id) => format!("the item {id}"),
+        HoldScope::Machine(id) => format!("the machine {id}"),
+    };
+    let level = match hold.level {
+        HoldLevel::NoNew => "nothing new starts and running work finishes",
+        HoldLevel::Pause => "nothing new starts and running work stops at its next safe point",
+    };
+    let by = hold.by.as_deref().unwrap_or("someone");
+    let since = hold.since.as_deref().unwrap_or("an unknown time");
+    let end = match &hold.until {
+        Some(until) => format!("It ends at {until}"),
+        None => "It has no end".to_owned(),
+    };
+    format!(
+        "The hold {id} is on {scope}: {level}. Placed by {by} since {since}: {reason}. {end}. To release: fgos supervisor release-hold {id}",
+        id = hold.hold,
+        reason = hold.reason
+    )
+}
 
 /// Whether there is something to say of `address`: a pin or a preference is in force, or the ledger of this clone
 /// holds an entry of it. Read without asking origin.

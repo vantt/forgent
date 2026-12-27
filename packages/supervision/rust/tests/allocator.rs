@@ -559,6 +559,8 @@ pub fn generated(seed: u64) -> Snapshot {
             level: ledger::HoldLevel::NoNew,
             reason: "why".into(),
             until: None,
+            by: None,
+            since: None,
         });
     }
     s

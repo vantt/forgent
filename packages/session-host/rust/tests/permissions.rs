@@ -323,6 +323,7 @@ fn only_the_read_rows_may_be_used_before_a_rotation_successor_holds_the_role() {
             "supervisor board",
             "supervisor plans",
             "supervisor queue",
+            "supervisor replay",
             "workflow propose",
             "workflow status"
         ]
@@ -758,6 +759,20 @@ fn the_supervisor_and_the_secretary_send_a_row_to_the_fast_lane_and_no_other_hea
             Decision::Deny,
             "{persona}"
         );
+    }
+}
+
+// No other test proves who may place or release a hold: both verbs are new.
+#[test]
+fn the_secretary_alone_among_heads_places_and_releases_the_owners_holds() {
+    for verb in [
+        "supervisor hold --all --reason x",
+        "supervisor release-hold --all",
+    ] {
+        assert_eq!(decision("secretary", verb), Decision::Allow, "{verb}");
+        for persona in ["head", "lead", "planner", "shaper", "supervisor"] {
+            assert_eq!(decision(persona, verb), Decision::Deny, "{persona} {verb}");
+        }
     }
 }
 

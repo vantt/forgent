@@ -303,6 +303,13 @@
       "pointer": true
     },
     {
+      "id": "allocator-policy",
+      "description": "project supervision: whether an allocation policy did not decide in the last allocator run, its default deciding instead; a pointer to fgos supervisor board that warns and never fails",
+      "owner": "rust:supervision",
+      "scope": "machine",
+      "pointer": true
+    },
+    {
       "id": "supervision-pace",
       "description": "project supervision: runs the read-only pace definitions watcher-overdue and supervisor-idle-burn and warns with their rows, since a stopped watcher cannot report itself",
       "owner": "rust:supervision",

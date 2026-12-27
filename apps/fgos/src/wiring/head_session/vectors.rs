@@ -89,6 +89,10 @@ impl StartPorts for World {
     fn choose_domain(&self, _: &Task) -> Option<String> {
         self.text("chooseDomain").map(str::to_owned)
     }
+    fn held(&self, _: &Task, _: &str) -> Result<Option<String>, HeadRefusal> {
+        self.refuse("held")?;
+        Ok(self.text("told").map(str::to_owned))
+    }
     fn claim_head(&self, _: &Task, _: &str) -> Result<(), HeadRefusal> {
         self.refuse("claim")
     }
@@ -321,6 +325,37 @@ fn a_shapers_successor_starts_although_its_settled_discussion_takes_no_claim() {
     let place = |gen| start::place_head(&root, &args, gen, None, false, &world);
     assert_eq!(place(None).unwrap_err().code, "discussion-not-open");
     place(Some(2)).expect("the successor is placed");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+// No vector can say it: the hold is read before anything of the start exists, and whoever may pass it is told.
+#[test]
+fn a_held_start_is_refused_before_its_claim_and_one_that_may_pass_is_told_of_the_hold() {
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("head-session-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let task = json!({ "kind": "discussion", "dir": "ds-aaaaaaaaaa-d",
+        "path": "plans/discussions/ds-aaaaaaaaaa-d/DISCUSSION.md" });
+    let world = |w: Value| World {
+        w,
+        ends: Default::default(),
+        opened: Default::default(),
+        launched: Default::default(),
+        bound: Default::default(),
+    };
+    let args = StartArgs {
+        persona: "shaper".into(),
+        name: "t-d".into(),
+        ..Default::default()
+    };
+    let held = world(json!({ "held": "held-by-hold", "claim": "not-reached", "task": task }));
+    let refused = start::start(&root, &args, &held).unwrap_err();
+    assert_eq!(refused.code, "held-by-hold");
+    let passing = world(json!({ "told": "The hold h is on everything", "task": task }));
+    let answer = start::start(&root, &args, &passing).unwrap();
+    let warnings = answer["warnings"].to_string();
+    assert!(warnings.contains("The hold h"), "{answer}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

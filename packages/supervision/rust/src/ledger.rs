@@ -220,6 +220,12 @@ pub struct Hold {
     /// An RFC 3339 UTC instant; none holds until released.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
+    /// Who placed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// When it was placed, an RFC 3339 UTC instant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -350,8 +356,10 @@ impl Body {
             ),
             Body::WaitEnded(w) => require(!w.wait.is_empty(), "the end of a wait names it"),
             Body::Hold(h) => require(
-                !h.hold.hold.is_empty() && h.hold.until.as_deref().is_none_or(is_instant),
-                "a hold names itself, and its end is an instant",
+                !h.hold.hold.is_empty()
+                    && h.hold.until.as_deref().is_none_or(is_instant)
+                    && h.hold.since.as_deref().is_none_or(is_instant),
+                "a hold names itself, and its instants are instants",
             ),
             Body::HoldEnded(h) => require(!h.hold.is_empty(), "the end of a hold names it"),
             Body::PlaceRequested(p) => require(

@@ -74,6 +74,9 @@ pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "records",
     "wait",
     "board",
+    "hold",
+    "release-hold",
+    "replay",
 ];
 /// The sub-commands of `fgos session`, every one served by the host itself.
 pub const SESSION_SUBCOMMANDS: &[&str] = &[
@@ -172,6 +175,10 @@ pub enum Verb {
     },
     /// `supervisor wait <item> --for <item> --until main|released`, or `--end`.
     Wait(super::allocator::pause::WaitCommand),
+    /// `supervisor hold <scope> --reason <why>` and `supervisor release-hold <id>|--all`.
+    Hold(super::allocator::holds::HoldCommand),
+    /// `supervisor replay [--snapshot <digest> | --last N] [--item-policy P] [--machine-policy P]`.
+    Replay(super::allocator::record::Replay),
     /// `supervisor board [--machine M] [--phase W] [--limit N] [--after <item>] [--own-project]`.
     Board {
         page: fgos_supervision::allocator::board::Page,
@@ -246,6 +253,7 @@ impl SupervisionRequest {
             | Verb::Widen(_)
             | Verb::FastLane(_)
             | Verb::Wait(_)
+            | Verb::Hold(_)
             | Verb::Board { .. }
             | Verb::SessionType { .. }
             | Verb::SessionStart(_)
@@ -256,6 +264,7 @@ impl SupervisionRequest {
             | Verb::Done
             | Verb::Footprint(_)
             | Verb::Records { .. }
+            | Verb::Replay(_)
             | Verb::SessionList
             | Verb::SessionRead { .. } => SUPERVISOR_READ_OPERATION_ID,
             Verb::Slots => SLOTS_OPERATION_ID,
@@ -295,14 +304,19 @@ fn refused(code: &str, detail: impl std::fmt::Display) -> CategorisedRefusal {
         | "admission-path-dirty"
         | "wait-item-not-own"
         | "wait-item-has-no-entry"
-        | "wait-release-unmeasurable" => CategorisedRefusal::new("precondition", message),
+        | "wait-release-unmeasurable"
+        | "hold-not-allowed"
+        | "hold-name-taken"
+        | "hold-ledger-unreadable" => CategorisedRefusal::new("precondition", message),
         "event-unknown"
         | "session-not-found"
         | "plan-not-found"
         | "phase-not-found"
         | "pending-widen-not-found"
         | "criterion-not-found"
-        | "wait-item-unknown" => CategorisedRefusal::new("not-found", message),
+        | "wait-item-unknown"
+        | "hold-unknown"
+        | "hold-name-unknown" => CategorisedRefusal::new("not-found", message),
         "bad-event" | "bad-args" | "footprint-entry-invalid" | "comment-would-be-lost" => {
             CategorisedRefusal::new("validation", message)
         }
@@ -393,6 +407,9 @@ pub fn project_request(
                 }
             },
             Some("wait") => Verb::Wait(wait_command(&call)?),
+            Some("hold") => Verb::Hold(hold_command(&call)?),
+            Some("release-hold") => Verb::Hold(release_hold_command(&call)?),
+            Some("replay") => Verb::Replay(replay_command(&call)?),
             Some("board") => {
                 let value = |name: &str| {
                     call.value(name)
@@ -488,6 +505,116 @@ fn wait_command(call: &Call) -> Result<super::allocator::pause::WaitCommand, Cat
         item: item.clone(),
         on,
         until,
+    })
+}
+
+fn replay_command(call: &Call) -> Result<super::allocator::record::Replay, CategorisedRefusal> {
+    use super::allocator::record::{Replay, Which};
+    let value = |name: &str| {
+        call.value(name)
+            .map_err(validation)
+            .map(|v| v.filter(|v| !v.is_empty()))
+    };
+    let bad = |what: &str| refused("bad-args", what);
+    let which = match (value("snapshot")?, value("last")?) {
+        (Some(_), Some(_)) => return Err(bad("--snapshot and --last exclude each other")),
+        (Some(digest), None) => Which::Digest(digest),
+        (None, Some(n)) => Which::Last(
+            n.parse()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or_else(|| bad("--last takes a number of snapshots above 0"))?,
+        ),
+        (None, None) => Which::Last(1),
+    };
+    if !call.arguments().is_empty() {
+        return Err(bad("supervisor replay takes flags only"));
+    }
+    Ok(Replay {
+        which,
+        item: value("item-policy")?,
+        machine: value("machine-policy")?,
+    })
+}
+
+/// The scope a named flag of `supervisor hold` gives.
+type Scope = fn(String) -> fgos_supervision::ledger::HoldScope;
+
+fn hold_command(call: &Call) -> Result<super::allocator::holds::HoldCommand, CategorisedRefusal> {
+    use super::allocator::holds::{Change, HoldCommand};
+    use fgos_supervision::ledger::{HoldLevel, HoldScope};
+    let bad = |what: &str| refused("bad-args", what);
+    let value = |name: &str| {
+        call.value(name)
+            .map_err(validation)
+            .map(|v| v.filter(|v| !v.trim().is_empty()))
+    };
+    let mut scopes = Vec::new();
+    for (flag, scope) in [
+        ("all", HoldScope::All),
+        ("needs-person", HoldScope::NeedsPerson),
+    ] {
+        if call.switch(flag).map_err(validation)? {
+            scopes.push(scope);
+        }
+    }
+    let named: [(&str, Scope); 5] = [
+        ("domain", HoldScope::Domain),
+        ("workflow", HoldScope::Workflow),
+        ("goal", HoldScope::Goal),
+        ("item", HoldScope::Item),
+        ("machine", HoldScope::Machine),
+    ];
+    for (flag, scope) in named {
+        if let Some(name) = value(flag)? {
+            scopes.push(scope(name));
+        }
+    }
+    let [scope] = &scopes[..] else {
+        return Err(bad(
+            "supervisor hold takes exactly one scope: --all, --needs-person, --domain, --workflow, --goal, --item or \
+             --machine",
+        ));
+    };
+    let level = match value("level")?.as_deref() {
+        None | Some("no-new") => HoldLevel::NoNew,
+        Some("pause") => HoldLevel::Pause,
+        Some(_) => return Err(bad("--level is no-new or pause")),
+    };
+    let reason = value("reason")?.ok_or_else(|| bad("supervisor hold needs --reason \"<why>\""))?;
+    if !call.arguments().is_empty() {
+        return Err(bad("supervisor hold takes flags only"));
+    }
+    Ok(HoldCommand {
+        change: Change::Place {
+            scope: scope.clone(),
+            level,
+            until: value("until")?,
+            reason,
+            id: value("id")?,
+        },
+        every_project: call.switch("every-project").map_err(validation)?,
+    })
+}
+
+fn release_hold_command(
+    call: &Call,
+) -> Result<super::allocator::holds::HoldCommand, CategorisedRefusal> {
+    use super::allocator::holds::{Change, HoldCommand};
+    let all = call.switch("all").map_err(validation)?;
+    let id = match (&call.arguments()[..], all) {
+        ([], true) => None,
+        ([id], false) if !id.is_empty() => Some(id.clone()),
+        _ => {
+            return Err(refused(
+                "bad-args",
+                "supervisor release-hold takes one hold id, or --all",
+            ))
+        }
+    };
+    Ok(HoldCommand {
+        change: Change::Release { id },
+        every_project: call.switch("every-project").map_err(validation)?,
     })
 }
 
@@ -1272,7 +1399,7 @@ pub(super) fn machine_id() -> Result<String, String> {
 }
 
 /// The main checkout of `root`, else `root` itself.
-fn main_of(root: &Path) -> PathBuf {
+pub(super) fn main_of(root: &Path) -> PathBuf {
     fgos_git::main_checkout_root(root)
         .ok()
         .flatten()
@@ -1719,6 +1846,11 @@ impl wake::Admission for HostAdmission {
             .map_err(|_| "land-git-unavailable")?
             .ok_or("land-root-not-a-repository")?;
         let base = trunk_tip(&driver, &repo)?;
+        // Read immediately before the plan is taken: a hold placed since the list was composed stops it here.
+        let address = format!("plan:{}", plan.dir);
+        if let Some(why) = super::allocator::holds::machine_start(&main, &address, role) {
+            return Err(why.into());
+        }
         let record = DoorRecord::resolved(&main)?;
         let why = self.admitted_order(plan);
         wake::admit_on_record(&record, plan, role, base.as_str(), &why)
@@ -3320,6 +3452,7 @@ fn close_dead_runner_tickets(
 const QUESTION_DEADLINE_KIND: &str = "question-deadline";
 /// The kind of the `due` entry a backlog row's `notBefore` raises.
 const NOT_BEFORE_KIND: &str = "not-before";
+const HOLD_RECALL_KIND: &str = "hold-recall";
 
 /// The second a question deadline falls due: the door defaults at `deadline <= now`, so the first whole second
 /// at or after it.
@@ -3369,7 +3502,8 @@ fn with_question_log<T>(
 }
 
 /// What the scheduler raises `due` events for, read-only and each source on its own: a record's timed wait (a
-/// lead's `wakeAt` included), an open question's default deadline, an open backlog row's `notBefore`. The first
+/// lead's `wakeAt` included), an open question's default deadline, an open backlog row's `notBefore`, the daily
+/// recall of a hold with no end. The first
 /// failure is the answer only when no source could be read; a source that read contributes its entries.
 pub(super) fn due_entries(root: &Path) -> Result<Vec<fgos_scheduler::DueEntry>, String> {
     use fgos_scheduler::DueEntry;
@@ -3439,6 +3573,16 @@ pub(super) fn due_entries(root: &Path) -> Result<Vec<fgos_scheduler::DueEntry>, 
             })
             .collect())
     };
+    let holds = || -> Result<Vec<DueEntry>, String> {
+        Ok(super::allocator::holds::recalls(&main_of(root))?
+            .into_iter()
+            .map(|(reference, instant)| DueEntry {
+                kind: HOLD_RECALL_KIND.to_owned(),
+                reference,
+                instant,
+            })
+            .collect())
+    };
     for (name, source) in [
         (
             "waits",
@@ -3446,6 +3590,7 @@ pub(super) fn due_entries(root: &Path) -> Result<Vec<fgos_scheduler::DueEntry>, 
         ),
         ("questions", &questions),
         ("backlog", &rows),
+        ("holds", &holds),
     ] {
         match source() {
             Ok(found) => {
@@ -3505,6 +3650,43 @@ fn tend_question_defaults(root: &Path, queue: &Queue) {
     };
     if let Err(code) = apply() {
         raise_tending_failure_with_detail(queue, "question-defaults", "questions", &code, None);
+    }
+}
+
+/// The recall of a hold with no end: each open `due` event of one becomes an owner notice with the hold in words and
+/// the command that releases it, and is closed. One released since is only closed. The keeper reads no clock here:
+/// the scheduler's event says the day passed.
+fn tend_hold_recalls(root: &Path, queue: &Queue) {
+    let apply = || -> Result<(), String> {
+        let prefix = format!("{HOLD_RECALL_KIND} ");
+        let due: Vec<_> = queue
+            .unhandled()
+            .map_err(|e| e.code.to_owned())?
+            .into_iter()
+            .filter(|e| e.kind == "due" && e.reason.starts_with(&prefix))
+            .collect();
+        if due.is_empty() {
+            return Ok(());
+        }
+        let main = main_of(root);
+        let ts = fgos_identity::text::iso_utc_now();
+        let mut notices = Vec::new();
+        for event in &due {
+            if let Some(notice) =
+                super::allocator::holds::recall_notice(&main, &event.subject, &event.id)?
+            {
+                notices.push(notice.event(&ts));
+            }
+        }
+        queue.raise(notices).map_err(|e| e.code.to_owned())?;
+        let ids: Vec<String> = due.into_iter().map(|e| e.id).collect();
+        queue
+            .mark_handled(&ids, "keeper-hold-recall")
+            .map(|_| ())
+            .map_err(|e| e.code.to_owned())
+    };
+    if let Err(code) = apply() {
+        raise_tending_failure_with_detail(queue, "hold-recall", "holds", &code, None);
     }
 }
 
@@ -4660,6 +4842,30 @@ fn head_target(role: &str) -> Option<(&str, &str)> {
     (!name.is_empty() && !name.contains('/') && !name.contains("..")).then_some((persona, name))
 }
 
+impl KeeperPlayers<'_> {
+    /// Why the owner's hold stops the new entry this start would open: an item's discovery, or the shaper or planner
+    /// the seam offers. A lead's entry is opened by admission, which reads the holds itself, and whatever carries a
+    /// claimed phase on (a restart, a rotation, a wake, the secretary and the supervisor) is never stopped.
+    fn held_by_the_owner(&self, item: &str, need: &keeper::Need) -> Option<String> {
+        let holder = match need.kind {
+            keeper::NeedKind::Capability if self.seamed.borrow().contains(item) => {
+                portfolio::discovery_holder(item)
+            }
+            keeper::NeedKind::Capability => return None,
+            keeper::NeedKind::Role | keeper::NeedKind::Actor => {
+                let (persona, name) = self.successor(&need.reference)?;
+                let offered = self.offered.borrow().records.contains(item);
+                if !offered || !matches!(persona.as_str(), "shaper" | "planner") {
+                    return None;
+                }
+                format!("head:{persona}-{name}")
+            }
+        };
+        let main = main_of(&self.root);
+        super::allocator::holds::machine_start(&main, &format!("discussion:{item}"), &holder)
+    }
+}
+
 impl sources::Heads for KeeperPlayers<'_> {
     fn state(&self, role: &str) -> keeper::ActorState {
         if self.started.borrow().contains(role) {
@@ -4947,6 +5153,11 @@ impl sources::Resolver for KeeperPlayers<'_> {
         }
     }
     fn start_hold(&self, record: &keeper::Record) -> Result<Option<String>, String> {
+        if let Some(need) = record.needs.as_ref() {
+            if let Some(why) = self.held_by_the_owner(&record.item, need) {
+                return Ok(Some(why));
+            }
+        }
         {
             // A discovery, a shaper or a planner the seam offers starts only from this machine's list.
             let offered = self.offered.borrow();
@@ -5108,6 +5319,10 @@ impl keeper::Players for KeeperPlayers<'_> {
     // A discovery's row is claimed before its start is recorded, so a refusal is known at once; the run it starts
     // adopts the claim.
     fn claim(&self, decision: &keeper::Decision, need: &keeper::Need) -> Result<(), String> {
+        // Read again immediately before the start: a hold placed since the records were judged stops it.
+        if let Some(why) = self.held_by_the_owner(&decision.item, need) {
+            return Err(why);
+        }
         if need.kind != keeper::NeedKind::Capability
             || !self.seamed.borrow().contains(&decision.item)
         {
@@ -6628,6 +6843,9 @@ fn run_keep(
     if !events_only {
         tend_on_keep(root, &queue, &tidied, &mut laps);
     }
+    // Before any wake, and on a run for events alone too: the recall a hold's due event stands for reaches the
+    // owner, and the event wakes nobody.
+    tend_hold_recalls(root, &queue);
     // Before any wake: an event whose cause is gone wakes nobody.
     rule_moot_events(root, &queue);
     laps.done("moot");
@@ -9161,6 +9379,19 @@ pub fn answer(
             let data = super::allocator::pause::wait(&main_of(root), &caller, command)
                 .map_err(|(code, detail)| refused(code, detail))?;
             let text = format!("supervisor wait: {data}");
+            Ok(done(data, text))
+        }
+        Verb::Hold(command) => {
+            let data = super::allocator::holds::run(&main_of(root), command)
+                .map_err(|(code, detail)| refused(code, detail))?;
+            let text = format!("supervisor hold: {data}");
+            Ok(done(data, text))
+        }
+        Verb::Replay(asked) => {
+            use super::allocator::record;
+            let data = record::replay(&main_of(root), asked, &Default::default())
+                .map_err(|(code, detail)| refused(code, detail))?;
+            let text = format!("supervisor replay: {data:#}");
             Ok(done(data, text))
         }
         Verb::Board { page, own_only } => {

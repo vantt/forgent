@@ -254,6 +254,8 @@ fn a_standing_pause_hold_keeps_an_entry_paused_and_a_no_new_hold_does_not() {
             level: HoldLevel::Pause,
             reason: "why".into(),
             until: None,
+            by: None,
+            since: None,
         }];
         assert!(run(&s).bodies.is_empty());
         s.ledger.holds[0].level = HoldLevel::NoNew;
