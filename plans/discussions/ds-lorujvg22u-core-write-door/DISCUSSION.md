@@ -45,10 +45,11 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 | F11 | Chỉ mục của main nặng 395 MB; repo có 58 worktree (kể cả main). Mỗi worktree một chỉ mục là khoảng 22 GB, và lần dựng đầu mất 5 đến 20 phút | rõ về cỡ; tổng là ước tính | `du`; `git worktree list`; semantic-search spec mục 11, 12 |
 | F12 | Dữ liệu chỉ mục của main ghi lần cuối 19/12; từ đó 113 file tài liệu đã đổi. Phần quét chữ đọc đĩa của worktree nên không cũ | rõ | ngày của `search.db`; `git log` |
 | F13 | Head có kênh nhờ máy chủ chạy lệnh; worker của một lượt chạy thì không. Cách sửa chỉ qua kênh đó sẽ bỏ sót worker | rõ theo chú thích mã, chưa chạy thử với worker | `apps/fgos/src/routing.rs`, `head-request.v1.json` |
+| F14 | Từ 01/12 có 622 commit chạm tài liệu trong corpus: 9 thêm file mới, 72 thêm mục mới (số tiêu đề thêm nhiều hơn số bỏ), 541 chỉ sửa chữ. Mức bắt buộc đề xuất ở O4 đụng tới 81 commit, khoảng 13%. Đếm theo tiêu đề nên là ước tính; cổng commit cho tài liệu đã có sẵn | gần đúng | `git log -p --since=2026-12-01`; `.githooks/pre-commit`, đoạn documentation gate |
 | O1 | Ý thiết kế của owner cho cửa ghi | hỏi hẹp lại thành O2, O4; Q1 (`q-kfc7wye4u6`) đã rút | |
 | O2 | Cửa phục vụ ai trước | đã chốt: WD-D1 | F4, F8 |
 | O3 | Phiên trong worktree lấy chỉ mục ở đâu | đề xuất của shaper: đọc chỉ mục sẵn của main mà không ghi gì, phần quét chữ vẫn đọc worktree. Chưa kiểm: thư viện tìm (pkm) có mở được chỉ mục khi không có quyền ghi không, và model có nạp được trong sandbox không. Loại: mỗi worktree một chỉ mục (F11); chỉ nhờ máy chủ (F13) | F2, F10-F13 |
-| O4 | Agent sửa tài liệu mà bỏ qua cửa thì sao: chỉ đếm, hay nhắc | chờ owner; đề xuất chỉ đếm trước | F1 |
+| O4 | Cửa bắt buộc tới đâu | owner vòng 6 hỏi lại: thả cho bỏ qua thì phục vụ mục tiêu gì. Shaper rút đề xuất "chỉ đếm": nó không phục vụ mục tiêu nào của cửa. Đề xuất mới, chờ owner: thêm file hoặc thêm mục mới thì bắt buộc đã tìm, thiếu thì commit bị từ chối; sửa chữ trong mục đã có thì không bắt, chỉ đếm. Bật sau khi lệnh tìm chạy được trong worktree. Việc này kéo một phần của bước 4 lên sớm (D4 của kế hoạch). Chưa kiểm: cổng commit nối lượt tìm với commit bằng cách nào | F1, F14 |
 | O5 | Thế nào là cửa có ích | đề xuất: đo hai tuần sau khi bản sửa lỗi tìm được phát hành; giữ cửa nếu ít nhất 1 trong 5 lượt dùng làm agent đổi chỗ ghi. Con số 1/5 là điểm khởi đầu, chưa có căn cứ đo | F3, F7 |
 | O6 | Tên component | owner muốn đổi `write-door` thành `doc-writer-door` (vòng 5). Shaper đề xuất phạm vi: một tên ở mọi chỗ đang dùng, gồm hàng component và các bảng sinh từ nó, thư mục spec, đoạn quy trình chung `write-door.md`, các skill và spec trỏ tới, quy tắc `documentation-door`, `area` của dòng backlog đang mở; tên cũ giữ làm alias trong hàng component; tài liệu lịch sử và kế hoạch cũ không sửa. Tên mới chưa ai dùng; không thấy mã Rust nào dùng tên cũ. `fgos coding authority declare --update` không đổi được `id`, planner phải chọn cách khác (xem tiền lệ `099a04d71c`) | `rg write-door`; `packages/component-authority/model/components.yaml`, hàng `write-door`; help của `declare` |
 
@@ -71,6 +72,8 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 - 2026-12-27, vòng 4. Owner: "đúng." Đề bài được xác nhận, WD-D1 được chốt; hỏi lại O4, kèm đề xuất O5.
 - 2026-12-27, vòng 5. Owner hỏi tên component: `write-door`, con của `documentation`. Owner: "anh muốn đổi tên thành
   doc-writer-door". Ghi O6.
+- 2026-12-27, vòng 6. Owner: "tại sao vẫn để thả cho agent bỏ qua cửa ghi, mục tiêu gì?" Shaper đo F14, rút đề xuất chỉ đếm, đề xuất
+  bắt buộc khi thêm file hoặc mục mới.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -97,6 +100,9 @@ flowchart LR
 
 Tên component là `doc-writer-door` (đổi từ `write-door`, O6), dùng một tên ở mọi chỗ đang có hiệu lực.
 
-Ngoài phạm vi: chặn bằng mã khi tạo tài liệu mới (bước 4, admission), gộp 479 tài liệu cũ (bước 6), đổi cách xếp hạng.
+Mức bắt buộc (O4, đề xuất): sau khi việc 1 xong, commit thêm file hoặc mục mới mà chưa tìm thì bị từ chối; sửa chữ trong mục đã có
+chỉ được đếm.
+
+Ngoài phạm vi: ai duyệt việc mở tài liệu mới (bước 4, admission), gộp 479 tài liệu cũ (bước 6), đổi cách xếp hạng.
 
 ## 7. Danh mục hạng mục / task {#tasks}
