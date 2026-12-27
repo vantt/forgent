@@ -27,7 +27,8 @@ discussion: open
 ## 1. Trạng thái hiện tại
 
 Miền: coding. Vòng 13 (27/12). Đã chốt: WD-D1, WD-D3, WD-D4, WD-D5. O4, O5 và cách xử lý commit của người là đề xuất, nằm trong lần
-duyệt cuối. §6 và §7 đã viết đủ. Bước tiếp: hỏi owner duyệt cả thảo luận.
+duyệt cuối. §6 và §7 đã viết đủ. Vòng 15: owner
+chọn "Sửa thêm", chưa nói sửa điểm nào; đang chờ owner.
 
 ## 2. Mục tiêu & đề bài
 
@@ -111,6 +112,8 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 - 2026-12-27, vòng 14. Owner trong chat: "đồng ý đề xuất. còn gì cần bàn không." Cửa trạng thái không nhận bản shaper ghi hộ
   (`q-w3rawl5odk`), nên shaper hỏi lại để owner tự bấm (`q-gemibfzfzh`). Owner chọn "Sửa thêm", ghi chú kèm theo nói về việc của một
   phiên khác, không nêu điểm nào của thiết kế. Thảo luận vẫn mở, chờ owner nói rõ.
+- 2026-12-27, vòng 15. Owner: ghi chú ở vòng 14 là dán nhầm, bỏ qua. Hỏi lại, owner vẫn chọn "Sửa thêm" (`q-gemibfzfzh`). Chưa duyệt;
+  shaper hỏi owner muốn sửa điểm nào.
 
 ## 6. Thiết kế đã chốt {#design}
 
