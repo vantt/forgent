@@ -36,7 +36,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 2026-12-27: owner chọn hướng A trong chat (giữ hàng, đưa bốn quyết định về đúng chủ) và yêu cầu đọc lại code vì main đã đổi nhiều. Đã đọc main 4fc936b37b, hơn 800 commit sau lần rẽ nhánh, và thử lại phần model và nhãn trên bản sao tạm của đúng bản đó: sạch. Hướng A vẫn đúng với main mới; phạm vi được viết lại ở Hand-off. Còn chờ owner duyệt chính thức ở Q2, câu hỏi thay cho Q1 (q-m7rej36ikg, đã quá hạn, phạm vi cũ).
+Vòng 2026-12-27: owner chọn hướng A trong chat (giữ hàng, đưa bốn quyết định về đúng chủ) và yêu cầu đọc lại code vì main đã đổi nhiều. Đã đọc main 4fc936b37b, hơn 800 commit sau lần rẽ nhánh, và thử lại phần model và nhãn trên bản sao tạm của đúng bản đó: sạch. Hướng A vẫn đúng với main mới; phạm vi được viết lại ở Hand-off. Còn chờ owner duyệt chính thức ở Q2 (q-mfqtm65tz2), câu hỏi thay cho Q1 (q-m7rej36ikg, đã quá hạn, phạm vi cũ).
 
 ## 2. Mục tiêu & đề bài
 
