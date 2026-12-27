@@ -2775,9 +2775,43 @@ fn lead_pane_activity(root: &Path, role: &str) -> wake::Activity {
     }
 }
 
+/// Mails an idle lead that has unfinished work, once per idle period after one `watcher.idleIntervalSec`: a lead whose
+/// turn ended on an API error, or that stopped to wait for something that finished without telling it, goes on without
+/// a person or the supervisor. An unread mail is then nudged and raised by [`nudge_idle_heads`].
+fn wake_idle_lead(root: &Path, role: &str, plan: &str, since: i64, now: i64) {
+    let after = if idle_limit_sec(root) <= 0 {
+        0
+    } else {
+        config_int(root, "watcher.idleIntervalSec", 900)
+    };
+    let dir = state_dir(root, "keeper");
+    let mut woken = read_json(&dir.join("lead-wakes.json"))
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    let last = woken.get(role).and_then(Value::as_i64);
+    if !watcher::lead_wake_due(since, now, after, last) {
+        return;
+    }
+    let text = format!(
+        "Your turn ended and plan {plan} still has unfinished phases with no running ticket. Read the state of your \
+         last step and go on; if you are waiting for someone, say for whom."
+    );
+    let sent = std::process::Command::new(host_binary())
+        .args(["mailbox", "send", "--to", role, "--wake", "--"])
+        .arg(text)
+        .current_dir(root)
+        .output()
+        .is_ok_and(|out| out.status.success());
+    // A refused send is tried again by the next run.
+    if sent {
+        woken.insert(role.to_owned(), json!(since));
+        let _ = write_json(&dir, "lead-wakes.json", &Value::Object(woken));
+    }
+}
+
 /// Raises `lead-turn-ended` once per idle period for each live lead (`head:lead-` or `lead:`) of a
 /// running plan on this machine whose pane is idle, with no running request ticket and unfinished
-/// phases left. Never reads a pane for a non-lead head.
+/// phases left, and mails that lead ([`wake_idle_lead`]). Never reads a pane for a non-lead head.
 fn raise_ended_leads(root: &Path, plans: &[Plan], slept: &BTreeSet<String>, queue: &Queue) {
     let Ok(machine) = machine_id() else {
         return;
@@ -2828,6 +2862,7 @@ fn raise_ended_leads(root: &Path, plans: &[Plan], slept: &BTreeSet<String>, queu
         };
         // A failed raise is tried again by the next run: the event id names the idle period.
         let _ = queue.raise(vec![decision.into_event(role, &iso_of(since))]);
+        wake_idle_lead(root, role, &plan.dir, since, now);
     }
 }
 

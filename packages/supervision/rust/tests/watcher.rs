@@ -1067,3 +1067,13 @@ fn a_cleanup_finding_becomes_one_event_per_tip_and_a_moved_tip_is_a_new_one() {
     assert_eq!(run(&w, &settings()).raised, 1);
     assert_eq!(w.raised.borrow().len(), 2);
 }
+
+#[test]
+fn an_idle_lead_is_mailed_once_per_idle_period_and_not_before_the_period_is_old_enough() {
+    use fgos_supervision::watcher::lead_wake_due;
+    assert!(!lead_wake_due(100, 999, 900, None));
+    assert!(lead_wake_due(100, 1000, 900, None));
+    assert!(!lead_wake_due(100, 2000, 900, Some(100)));
+    assert!(lead_wake_due(1500, 2500, 900, Some(100)));
+    assert!(!lead_wake_due(100, 9000, 0, None));
+}
