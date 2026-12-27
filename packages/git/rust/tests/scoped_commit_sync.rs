@@ -2999,3 +2999,65 @@ fn refused_hook_keeps_an_existing_nested_repository_and_removes_a_new_one() {
     }
     assert!(lost.is_empty(), "{}", lost.join("\n"));
 }
+
+/// Why no existing test proves it: a commit hook cannot tell an agent's commit from a person's unless the driver
+/// that commits says so, and a refused hook is run again for its diagnosis, which must see the same name.
+#[test]
+fn a_driver_that_commits_for_an_agent_names_it_to_the_hook_and_to_its_rerun_and_never_forwards_an_inherited_name() {
+    let f = Fixture::new();
+    let log = f.temp.join("hook-env.log");
+    // The fgOS-owned hooks directory: a refused hook there is run again for its diagnosis.
+    let hooks = f.main.join(".githooks");
+    fs::create_dir(&hooks).unwrap();
+    fgos_process::test_support::install_script(
+        &hooks.join("pre-commit"),
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"for=${{FGOS_COMMIT_FOR-unset}}\" >> '{}'\nexit 1\n",
+            log.display()
+        )
+        .as_bytes(),
+    );
+    f.driver.ensure_hooks(&f.repo, &hooks, "owned-hooks").unwrap();
+    let commit = |driver: &GitDriver, id: &str| {
+        let repo = match driver.resolve_repo(&f.tree, &f.main).unwrap() {
+            ResolveRepo::Repository(r) => r,
+            _ => panic!(),
+        };
+        let baseline = driver
+            .preflight_commit(&repo, f.held(), None, None)
+            .unwrap();
+        fs::write(f.tree.join(format!("{id}.txt")), format!("edit {id}")).unwrap();
+        let refused = driver
+            .scoped_commit(
+                &repo,
+                f.held(),
+                &baseline,
+                &CommitRequest {
+                    writes: vec![format!("{id}.txt")],
+                    message: "m".into(),
+                },
+                "fixture",
+                id,
+                &wal::OsFileSystem,
+            )
+            .unwrap_err();
+        assert_eq!(refused.cause, "hook-refused", "the owned hook refused, and ran again");
+    };
+    let agent = GitDriver::new(&f.temp).unwrap().with_commit_for("worker-7");
+    commit(&agent, "agent");
+    let logged = fs::read_to_string(&log).unwrap();
+    assert!(
+        logged.lines().count() == 2 && logged.lines().all(|line| line == "for=worker-7"),
+        "the hook's own run and its rerun for the diagnosis both name the agent: {logged:?}"
+    );
+    fs::remove_file(&log).unwrap();
+    std::env::set_var("FGOS_COMMIT_FOR", "inherited");
+    let person = GitDriver::new(&f.temp).unwrap();
+    commit(&person, "person");
+    std::env::remove_var("FGOS_COMMIT_FOR");
+    let logged = fs::read_to_string(&log).unwrap();
+    assert!(
+        logged.lines().all(|line| line == "for=unset"),
+        "a driver that commits for no one forwards nothing, not even an inherited name: {logged:?}"
+    );
+}

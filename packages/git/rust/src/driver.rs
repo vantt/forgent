@@ -395,6 +395,9 @@ impl BorrowedSpawn for fgos_holder_lock::Handle {
     }
 }
 
+/// The variable a commit hook reads to learn that the commit is an agent's, and which one.
+pub const COMMIT_FOR_ENV: &str = "FGOS_COMMIT_FOR";
+
 struct Scrubbed(BTreeMap<String, String>);
 impl Scrubbed {
     fn new() -> Self {
@@ -423,6 +426,8 @@ pub struct GitDriver {
     ref_families: &'static [crate::RefFamily],
     /// The longest one Remote transfer command runs.
     transfer_timeout: Duration,
+    /// The agent this driver commits for (the documentation door's `FGOS_COMMIT_FOR`); `None` for a person's commit.
+    commit_for: Option<String>,
 }
 impl GitDriver {
     pub(crate) fn ref_families(&self) -> &'static [crate::RefFamily] {
@@ -434,6 +439,15 @@ impl GitDriver {
     /// The Remote port of this driver carries the refs of `families`.
     pub fn with_ref_families(mut self, families: &'static [crate::RefFamily]) -> Self {
         self.ref_families = families;
+        self
+    }
+    /// The commits of this driver are an agent's, named `agent`: every commit hook it runs (a refused hook run again
+    /// for its diagnosis included) sees the name in `FGOS_COMMIT_FOR`, which is how a hook tells an agent's commit
+    /// from a person's. Identity has no answer "person", and a runner started from a shell carries no session id,
+    /// so the one that commits says it. A blank name names no one.
+    pub fn with_commit_for(mut self, agent: &str) -> Self {
+        let agent = agent.trim();
+        self.commit_for = (!agent.is_empty()).then(|| agent.to_owned());
         self
     }
     /// The budget of one Remote transfer command.
@@ -507,6 +521,7 @@ impl GitDriver {
             helper: None,
             ref_families: &[],
             transfer_timeout: Duration::from_secs(120),
+            commit_for: None,
         })
     }
     /// This driver's borrowed children keep their job through `helper`, an executable that serves the holder-lock
@@ -1594,7 +1609,12 @@ impl GitDriver {
             env.0.insert("GIT_NO_LAZY_FETCH".into(), "1".into());
         }
         env.0.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
+        // Only this driver says whose commit a hook judges: a value the process inherited never reaches the hook.
+        env.0.remove(COMMIT_FOR_ENV);
         if policy == Policy::HookContext {
+            if let Some(agent) = &self.commit_for {
+                env.0.insert(COMMIT_FOR_ENV.into(), agent.clone());
+            }
             for key in [
                 "GIT_AUTHOR_NAME",
                 "GIT_AUTHOR_EMAIL",
