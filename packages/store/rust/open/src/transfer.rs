@@ -8,6 +8,7 @@ use crate::{
     files::io_error,
     locate::prepare_directories,
     pace::Paced,
+    place_summary::{self, Summary},
     runtime::new_clone_id,
 };
 use fgos_config::store::StoreConfig;
@@ -570,7 +571,13 @@ impl OpenStore {
             state.tips.insert(name, tip);
         }
         if let Some(own) = self.clone_id()? {
-            if place.clones_on(&clone.machine).iter().any(|o| *o != own) {
+            // An id this clone closed or left is its own, also where its events are still on the ref.
+            let former = self.former_ids()?;
+            if place
+                .clones_on(&clone.machine)
+                .iter()
+                .any(|o| *o != own && !former.contains(o))
+            {
                 warn(
                     &mut state.warnings,
                     format!(
@@ -585,6 +592,10 @@ impl OpenStore {
             self.receive(&events)?;
         }
         let mut skipped: Vec<Skipped> = taken.refused.into_iter().map(Into::into).collect();
-        self.note_durable(&taken.held, &mut skipped)
+        self.note_durable(&taken.held, &mut skipped)?;
+        let refs = tips(&clone.driver, &clone.repo, "refs/fgos/")?;
+        Summary::of(place, &clone.machine, place_summary::mirrors(&refs, remote))
+            .keep(&self.local.layout);
+        Ok(())
     }
 }

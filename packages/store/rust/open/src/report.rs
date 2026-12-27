@@ -1,7 +1,11 @@
 //! The answers of `events status` and of the doctor rows: what git, the database and the sync record say. No
 //! recovery, no write and no lock, so they run on a read-only mount while others write.
 
-use crate::{door::OpenStore, files::Layout};
+use crate::{
+    door::OpenStore,
+    files::Layout,
+    place_summary::{self, Summary},
+};
 use fgos_git::{GitDriver, HeadFact, Inspect, RepoHandle};
 use fgos_store_core::{
     envelope::Envelope,
@@ -172,23 +176,35 @@ impl OpenStore {
             })
             .collect();
         // Reading the mirrors verifies them; an unusable one is named, never dropped silently.
-        let clone_id = match own_id.as_deref() {
-            Some(id) => id.to_owned(),
-            None => crate::runtime::new_clone_id()?,
+        let mirrors = place_summary::mirrors(&refs, remote);
+        let looked = match Summary::kept(&self.local.layout, &mirrors) {
+            Some(kept) => kept,
+            None => {
+                let clone_id = match own_id.as_deref() {
+                    Some(id) => id.to_owned(),
+                    None => crate::runtime::new_clone_id()?,
+                };
+                let place = self.durable_place_of(remote, &clone_id)?;
+                Summary::of(&place, machine, mirrors)
+            }
         };
-        let place = self.durable_place_of(remote, &clone_id)?;
-        let skipped: Vec<Value> = place
-            .unusable()
-            .map(|(machine, refusal)| {
+        let skipped: Vec<Value> = looked
+            .unusable
+            .iter()
+            .map(|(of, code, detail)| {
                 json!({
-                    "refName": format!("refs/fgos/remotes/{remote}/events/{machine}"),
-                    "machine": machine,
-                    "code": refusal.code.as_str(),
-                    "detail": refusal.detail,
+                    "refName": format!("refs/fgos/remotes/{remote}/events/{of}"),
+                    "machine": of,
+                    "code": code,
+                    "detail": detail,
                 })
             })
             .collect();
-        let shared = place.clones_on(machine).iter().any(|o| o != origin);
+        let former = self.former_ids()?;
+        let shared = looked
+            .own_clones
+            .iter()
+            .any(|o| o != origin && !former.contains(o));
         let mirror = format!("refs/fgos/remotes/{remote}/events/{machine}");
         let (ahead, behind) = ahead_behind(
             driver,

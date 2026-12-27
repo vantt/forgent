@@ -275,7 +275,7 @@ impl OpenStore {
         Ok(())
     }
 
-    fn former_ids(&self) -> Result<BTreeSet<String>, Error> {
+    pub(crate) fn former_ids(&self) -> Result<BTreeSet<String>, Error> {
         match self.local.database()? {
             Some(db) => Ok(db
                 .note(FORMER_IDS)?

@@ -19,6 +19,7 @@ mod locate;
 mod lock;
 mod old_files_retention;
 mod pace;
+mod place_summary;
 mod rebuild;
 mod report;
 mod retention;
