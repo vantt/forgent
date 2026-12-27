@@ -136,6 +136,30 @@ pub fn commitment_hold(plan: &Plan, work: &Work) -> Option<String> {
     })
 }
 
+/// Why each `ready` plan is held before the allocator is asked: its commitment, then the portfolio and its
+/// dependencies. The plans view and the board read this one answer.
+pub fn plan_holds(
+    plans: &[Plan],
+    unreadable: &[String],
+    work: &Work,
+) -> std::collections::BTreeMap<String, String> {
+    let verdict = crate::portfolio::admission_verdict(plans, unreadable);
+    let done: Vec<String> = plans
+        .iter()
+        .filter(|p| p.status == "done")
+        .map(|p| p.dir.clone())
+        .collect();
+    plans
+        .iter()
+        .filter(|p| p.status == "ready")
+        .filter_map(|p| {
+            let why = commitment_hold(p, work)
+                .or_else(|| crate::portfolio::admission_hold(p, &done, &verdict))?;
+            Some((p.dir.clone(), why))
+        })
+        .collect()
+}
+
 /// The item a plan stands for in the order: of the items it answers, the earliest pulled.
 pub fn plan_item(plan: &Plan, work: &Work, pull: &Pull) -> Option<String> {
     plan_items(plan, work)

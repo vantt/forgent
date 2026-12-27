@@ -11,6 +11,7 @@ use fgos_supervision::portfolio::{
     PlannerClaim, DISCUSSION_INPUT, ROW_INPUT, SHAPER_INPUT,
 };
 use fgos_supervision::portfolio_verdict::{evaluate_units, plan_policy, units_of_phases};
+use fgos_supervision::pull_order::plan_holds;
 
 /// A fake work-item record: artifact facts and row statuses in memory, claims taken and refused by script.
 #[derive(Default)]
@@ -74,19 +75,18 @@ fn committed(plans: &[Plan]) -> fgos_supervision::pull_order::Work {
 }
 
 /// The plans a supervisor may start when every plan is on this machine's list.
-fn open<'a>(plans: &'a [Plan], done: &[String]) -> Vec<&'a Plan> {
+fn open(plans: &[Plan]) -> Vec<&Plan> {
     let listed: Vec<String> = plans.iter().map(|p| p.dir.clone()).collect();
     let view = fgos_supervision::supervisor::plans(
         plans,
         &[],
-        done,
+        &plan_holds(plans, &[], &committed(plans)),
         &[],
         "project",
         "p1",
         &|_| fgos_supervision::wake::Holder::NotLive,
         2,
         "m1",
-        &committed(plans),
         &listed,
     );
     view.rows
@@ -416,12 +416,14 @@ fn only_refused_ready_plans_need_admission_judgement() {
 
 #[test]
 fn a_plan_blocked_by_a_plan_that_is_not_done_is_not_admissible() {
-    let plans = vec![
-        plan("dep", "draft", "P1", "2026-11-01", &[], &["src/d/"]),
-        plan("x", "ready", "P1", "2026-11-01", &["dep"], &["src/x/"]),
-    ];
-    assert!(open(&plans, &[]).is_empty());
-    assert_eq!(open(&plans, &["dep".to_string()]).len(), 1);
+    let with_dep = |status: &str| {
+        vec![
+            plan("dep", status, "P1", "2026-11-01", &[], &["src/d/"]),
+            plan("x", "ready", "P1", "2026-11-01", &["dep"], &["src/x/"]),
+        ]
+    };
+    assert!(open(&with_dep("draft")).is_empty());
+    assert_eq!(open(&with_dep("done")).len(), 1);
 }
 
 #[test]
@@ -438,21 +440,20 @@ fn a_plan_whose_footprint_overlaps_a_running_plan_is_admissible_and_its_row_list
         ),
         plan("free", "ready", "P1", "2026-11-03", &[], &["src/b/"]),
     ];
-    let dirs: Vec<&str> = open(&plans, &[]).iter().map(|p| p.dir.as_str()).collect();
+    let dirs: Vec<&str> = open(&plans).iter().map(|p| p.dir.as_str()).collect();
     assert_eq!(dirs, ["hit", "free"]);
 
     use fgos_supervision::{supervisor, wake::Holder};
     let view = supervisor::plans(
         &plans,
         &[],
-        &[],
+        &plan_holds(&plans, &[], &committed(&plans)),
         &[],
         "project",
         "p1",
         &|_| Holder::NotLive,
         2,
         "m1",
-        &committed(&plans),
         &["hit".to_owned()],
     );
     let json = view.to_json();
@@ -659,7 +660,7 @@ fn a_plan_with_a_malformed_footprint_entry_is_not_admissible_and_names_its_reaso
     );
     assert_eq!(hold_of(&plans, 1), None);
     assert!(overlaps_of(&plans, 0).is_empty());
-    let dirs: Vec<&str> = open(&plans, &[]).iter().map(|p| p.dir.as_str()).collect();
+    let dirs: Vec<&str> = open(&plans).iter().map(|p| p.dir.as_str()).collect();
     assert_eq!(dirs, ["free"]);
 }
 
@@ -671,7 +672,7 @@ fn a_plan_with_an_empty_footprint_is_not_admissible_and_names_its_reason() {
     ];
     assert_eq!(hold_of(&plans, 0).as_deref(), Some("held-footprint-empty"));
     assert!(overlaps_of(&plans, 0).is_empty());
-    let dirs: Vec<&str> = open(&plans, &[]).iter().map(|p| p.dir.as_str()).collect();
+    let dirs: Vec<&str> = open(&plans).iter().map(|p| p.dir.as_str()).collect();
     assert_eq!(dirs, ["free"]);
 }
 
@@ -730,12 +731,12 @@ fn only_comparable_running_plans_contribute_overlap_advice() {
     plans[0].status = "running".into();
     // A peer with no footprint claims nothing, so there is nothing to overlap.
     plans[0].footprint = vec![];
-    assert_eq!(open(&plans, &[]).len(), 1);
+    assert_eq!(open(&plans).len(), 1);
     assert!(overlaps_of(&plans, 1).is_empty());
     // A peer with one invalid entry is blocked itself and never holds this plan; its valid entry still
     // overlaps, and the overlap is reported.
     plans[0].footprint = vec!["src/**".into(), "/abs".into()];
-    assert_eq!(open(&plans, &[]).len(), 1);
+    assert_eq!(open(&plans).len(), 1);
     assert_eq!(
         overlaps_of(&plans, 1),
         vec![("peer".to_owned(), vec!["src/b/".to_owned()])]
@@ -1166,18 +1167,16 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
 ) {
     use fgos_supervision::{supervisor, wake::Holder};
     let view = |plan: Plan| {
-        let work = committed(std::slice::from_ref(&plan));
         supervisor::plans(
             &[plan],
             &[],
-            &[],
+            &Default::default(),
             &[],
             "project",
             "p1",
             &|_| Holder::NotLive,
             2,
             "m1",
-            &work,
             &[],
         )
     };
@@ -1192,7 +1191,7 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
     let live = supervisor::plans(
         &[parked_plan("parked")],
         &[],
-        &[],
+        &Default::default(),
         &[],
         "project",
         "p1",
@@ -1201,7 +1200,6 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
         },
         2,
         "m1",
-        &committed(&[parked_plan("parked")]),
         &[],
     );
     assert_eq!(live.rows[0].lead_live, Some(true));

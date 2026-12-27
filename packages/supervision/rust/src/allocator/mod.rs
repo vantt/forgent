@@ -8,6 +8,7 @@
 //! rules of [`waits`].
 
 mod assign;
+pub mod board;
 pub mod entries;
 pub mod holds;
 mod limits;

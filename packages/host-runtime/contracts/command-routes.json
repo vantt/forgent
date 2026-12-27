@@ -1577,6 +1577,25 @@
     ],
     "subcommands": true,
     "subcommand_flags": {
+      "board": [
+        "dir",
+        "json",
+        "help",
+        "machine",
+        "phase",
+        "limit",
+        "after",
+        "own-project"
+      ],
+      "wait": [
+        "dir",
+        "json",
+        "help",
+        "item",
+        "for",
+        "until",
+        "end"
+      ],
       "done": [
         "dir",
         "json",

@@ -2,10 +2,9 @@
 //! `successor`, `queue`, `handled` and `done`.
 use crate::{
     portfolio::{
-        admission_hold, admission_verdict, all_parked, head_name, lead_head_name, placement,
-        plan_overlaps, Halt, Placement, Plan,
+        admission_verdict, all_parked, head_name, lead_head_name, placement, plan_overlaps, Halt,
+        Placement, Plan,
     },
-    pull_order::commitment_hold,
     queue::{for_supervisor, QueueError, RaisedEvent},
     wake::{Drain, Holder},
 };
@@ -17,6 +16,8 @@ pub struct PlanRow {
     pub status: String,
     pub priority: String,
     pub admissible: bool,
+    /// Why a ready plan is not admissible, when something names it.
+    pub held: Option<String>,
     /// Advice for ready plans: running plan directories and the ready plan's shared entries.
     pub overlaps: Vec<(String, Vec<String>)>,
     pub head_name: String,
@@ -143,24 +144,17 @@ pub fn lead_slot_free(
 pub fn plans(
     plans: &[Plan],
     unreadable: &[String],
-    done_dirs: &[String],
+    holds: &std::collections::BTreeMap<String, String>,
     roles: &[String],
     project_handle: &str,
     project_id: &str,
     holder: &dyn Fn(&str) -> Holder,
     max_leads: usize,
     machine: &str,
-    work: &crate::pull_order::Work,
     listed: &[String],
 ) -> PlansView {
     // One verdict for the whole view, over the same nodes the wake reads, so the two agree.
     let verdict = admission_verdict(plans, unreadable);
-    let open = |p: &Plan| {
-        p.status == "ready"
-            && listed.contains(&p.dir)
-            && commitment_hold(p, work).is_none()
-            && admission_hold(p, done_dirs, &verdict).is_none()
-    };
     let leads_live = lead_load(plans, roles, project_handle, project_id, holder, machine);
     let fast_leads_live = fast_lead_load(plans, machine);
     let rows = plans
@@ -210,7 +204,10 @@ pub fn plans(
                 dir: p.dir.clone(),
                 status: p.status.clone(),
                 priority: p.priority.clone(),
-                admissible: open(p),
+                admissible: p.status == "ready"
+                    && listed.contains(&p.dir)
+                    && !holds.contains_key(&p.dir),
+                held: holds.get(&p.dir).filter(|_| p.status == "ready").cloned(),
                 overlaps: if p.status == "ready" {
                     plan_overlaps(&verdict, p, plans, &|o| o.status == "running")
                 } else {
@@ -348,6 +345,9 @@ impl PlansView {
                     "dir": r.dir, "status": r.status, "priority": r.priority,
                     "admissible": r.admissible, "headName": r.head_name,
                 });
+                if let Some(held) = &r.held {
+                    v["held"] = held.clone().into();
+                }
                 if !r.overlaps.is_empty() {
                     v["overlaps"] = r
                         .overlaps

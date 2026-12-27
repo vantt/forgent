@@ -2,6 +2,7 @@
 //! entries of running work. Here the facts the adapters share are read once, through the doors that exist; the
 //! seat's adapter is `allocator_seat`.
 
+pub mod board;
 pub mod conditions;
 pub mod entries;
 pub mod items;
@@ -57,7 +58,7 @@ impl Record {
     }
 
     /// The items, with the claims origin holds: asked only here, so a reader of the queues asks origin nothing.
-    fn items(&self, main: &Path) -> Result<Vec<Item>, PortError> {
+    fn items(&self, main: &Path, looking: bool) -> Result<Vec<Item>, PortError> {
         let recorded = self
             .work
             .view
@@ -66,8 +67,13 @@ impl Record {
             .filter(|(_, artifact)| artifact.claim.is_some())
             .map(|(address, _)| address.clone())
             .collect();
-        let unrecorded: Vec<HeldClaim> = super::head_claim::unrecorded_claims(main, &recorded)
-            .map_err(|e| port_error("items", e))?;
+        let unrecorded: Vec<HeldClaim> = match super::head_claim::unrecorded_claims(main, &recorded)
+        {
+            Ok(claims) => claims,
+            // A view shows what this clone knows when origin does not answer.
+            Err(_) if looking => Vec::new(),
+            Err(e) => return Err(port_error("items", e)),
+        };
         let pins = super::backlog_host::Pins::read(main);
         let pin_of = |address: &str| pins.of(&self.work.view, address);
         items::Listing {
@@ -120,15 +126,31 @@ impl Record {
             .collect()
     }
 
-    /// Raises what a decision says of the items that go ahead of the goal order, and the reminders that follow.
+    /// Raises what a decision has to tell the owner, then what it says of the items that go ahead of the goal order
+    /// and the reminders that follow.
     fn report(&self, main: &Path, decided: &Decisions) {
         let (reports, held) = pull_notice::decision_jumps(&self.order, decided, &self.work.now);
-        if reports.is_empty() {
+        if reports.is_empty() && decided.notices.is_empty() {
             return;
         }
         let Ok(queue) = supervision::open_queue(main) else {
             return;
         };
+        // One event per key: the queue keeps a notice still true from being raised twice. A raise that fails is
+        // raised again by the next run.
+        let notices = decided.notices.iter().map(|notice| {
+            let subject = notice.item.as_deref().unwrap_or("allocator");
+            pull_notice::Notice {
+                subject: format!("work:{subject}#allocator"),
+                reason: notice.text.clone(),
+                key: notice.key.clone(),
+            }
+            .event(&self.work.now)
+        });
+        let _ = queue.raise(notices.collect());
+        if reports.is_empty() {
+            return;
+        }
         let Ok(limits) = supervision::goal_limits(main) else {
             return;
         };
@@ -247,12 +269,19 @@ pub fn offer(main: &Path, free_leads: Option<u32>) -> Offer {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Looking {
+    neighbours: bool,
+}
+
 /// One run's adapters of the project at `main`.
 pub struct Adapters {
     main: PathBuf,
     machine: String,
     /// The phases of the ledger's running and paused entries.
     entries: Vec<PhaseKey>,
+    /// Set for a view, which decides nothing: what cannot be reached is shown as unknown.
+    looking: Option<Looking>,
     record: OnceCell<Record>,
     /// Asked once: listing the claims asks origin.
     items: OnceCell<Vec<Item>>,
@@ -278,8 +307,21 @@ impl Adapters {
             main: main.to_path_buf(),
             machine: supervision::machine_id().map_err(|e| port_error("rooms", e))?,
             entries,
+            looking: None,
             record: OnceCell::new(),
             items: OnceCell::new(),
+        })
+    }
+
+    /// Adapters that only look; `neighbours` asks the other projects of this machine too.
+    pub fn viewing(
+        main: &Path,
+        entries: Vec<PhaseKey>,
+        neighbours: bool,
+    ) -> Result<Adapters, PortError> {
+        Ok(Adapters {
+            looking: Some(Looking { neighbours }),
+            ..Adapters::new(main, entries)?
         })
     }
 
@@ -297,7 +339,9 @@ impl Items for Adapters {
         if let Some(items) = self.items.get() {
             return Ok(items.clone());
         }
-        let items = self.record("items")?.items(&self.main)?;
+        let items = self
+            .record("items")?
+            .items(&self.main, self.looking.is_some())?;
         Ok(self.items.get_or_init(|| items).clone())
     }
 }
@@ -333,8 +377,11 @@ impl Phases for Adapters {
 impl Rooms for Adapters {
     fn machines(&self) -> Result<Vec<Machine>, PortError> {
         let (state, _) = fgos_holder_lock::state_root();
-        let lines = super::presence::standings(&self.main, &state)
-            .map_err(|e| port_error("rooms", format!("{}: {}", e.reason, e.detail)))?;
+        let lines = match super::presence::standings(&self.main, &state) {
+            Ok(lines) => lines,
+            Err(_) if self.looking.is_some() => Vec::new(),
+            Err(e) => return Err(port_error("rooms", format!("{}: {}", e.reason, e.detail))),
+        };
         rooms::Surveyed {
             machine: self.machine.clone(),
             name: fgos_identity::current::machine_info(&state)
@@ -366,7 +413,8 @@ impl Person for Adapters {
                 place_request: None,
             },
             main: self.main.clone(),
-            home: fgos_process::facts::account_home(),
+            home: fgos_process::facts::account_home()
+                .filter(|_| self.looking.is_none_or(|l| l.neighbours)),
             releases: fgos_holder_lock::state_root::release_root(),
             state: fgos_holder_lock::state_root().0,
             timeout: person::ASK_TIMEOUT,

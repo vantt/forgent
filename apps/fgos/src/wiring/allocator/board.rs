@@ -1,0 +1,208 @@
+//! The host's side of the board: one look at the facts an allocator run decides on, and its printed form. Nothing is
+//! written; the view itself is `allocator::board` of supervision.
+
+use std::fmt::Write;
+use std::path::Path;
+
+use fgos_supervision::allocator;
+use fgos_supervision::allocator::board::{Board, Facts, Page, PlanHold};
+use fgos_supervision::allocator::ports::{Items, Ledger, PortError};
+use fgos_supervision::allocator::snapshot::{SeatState, Snapshot};
+use fgos_supervision::allocator::Decisions;
+use fgos_supervision::ledger::State;
+use fgos_supervision::pull_order;
+
+use super::super::allocator_seat::OriginSeat;
+use super::super::supervision;
+use super::ledger::AllocationLedger;
+use super::{run, Adapters};
+
+fn failed(port: &'static str, detail: impl ToString) -> PortError {
+    PortError {
+        port,
+        detail: detail.to_string(),
+    }
+}
+
+/// One look at the project.
+pub struct Survey {
+    snapshot: Snapshot,
+    decisions: Decisions,
+    facts: Facts,
+    /// This project's id.
+    project: String,
+}
+
+impl Survey {
+    pub fn board(&self, page: &Page) -> Board {
+        allocator::board::board(
+            &self.snapshot,
+            &self.decisions,
+            &self.facts,
+            &self.project,
+            page,
+        )
+    }
+
+    /// Why the phase of `artifact` is not given to a machine, when the decisions say.
+    pub fn reason_of(&self, artifact: &str) -> Option<String> {
+        self.decisions
+            .held
+            .iter()
+            .find(|h| h.phase.as_ref().is_some_and(|p| p.artifact == artifact))
+            .map(|h| h.reason.code().to_owned())
+    }
+}
+
+/// Reads the project at `main`; `neighbours` asks the other projects of this machine what they ask of the person.
+pub fn survey(main: &Path, neighbours: bool) -> Result<Survey, PortError> {
+    let (state, _) = fgos_holder_lock::state_root();
+    let machine = supervision::machine_id().map_err(|e| failed("seat", e))?;
+    let writer = supervision::writer();
+    let recorded = match AllocationLedger::open(main, &state, &writer)? {
+        Some(ledger) => ledger.read()?,
+        None => State::default(),
+    };
+    let now = u64::try_from(supervision::now_secs()).unwrap_or(0);
+    let seat = OriginSeat::new(main, &state, &machine, &writer, now)
+        .peek()
+        .unwrap_or(SeatState {
+            holder: None,
+            epoch: recorded.highest_seat_epoch(),
+            succeeded_at: None,
+        });
+    let phases_of = recorded.started().into_iter().map(|e| e.phase).collect();
+    let adapters = Adapters::viewing(main, phases_of, neighbours)?;
+    let snapshot = run::take(main, &adapters, &recorded, seat, now)?.snapshot;
+    let project = snapshot
+        .projects
+        .first()
+        .map(|p| p.id.clone())
+        .ok_or_else(|| failed("person", "project-id-missing"))?;
+    let decisions = allocator::decide(&snapshot, &project, &run::policies(main));
+    // Asked once already, so this is the same list.
+    let open = adapters.open_items()?;
+    let record = adapters.record("items")?;
+    let titles = open
+        .iter()
+        .filter_map(|item| {
+            let title = record.work.view.items.get(&item.id)?.title.clone();
+            Some((item.id.clone(), title))
+        })
+        .collect();
+    let holds = pull_order::plan_holds(&record.plans, &[], &record.work);
+    let plan_holds = record
+        .plans
+        .iter()
+        .filter_map(|plan| {
+            let code = holds.get(&plan.dir)?.clone();
+            Some((plan, code))
+        })
+        .flat_map(|(plan, code)| {
+            pull_order::plan_items(plan, &record.work)
+                .into_iter()
+                .map(move |item| {
+                    let hold = PlanHold {
+                        artifact: format!("plan:{}", plan.dir),
+                        code: code.clone(),
+                    };
+                    (item.id.clone(), hold)
+                })
+        })
+        .collect();
+    Ok(Survey {
+        snapshot,
+        decisions,
+        facts: Facts { titles, plan_holds },
+        project,
+    })
+}
+
+fn word(value: &impl serde::Serialize) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// The board as a person reads it.
+pub fn text(board: &Board) -> String {
+    let mut out = String::new();
+    let holder = board.seat.holder.as_deref().unwrap_or("-");
+    let _ = writeln!(out, "seat {holder} epoch {}", board.seat.epoch);
+    for row in &board.rows {
+        let _ = write!(
+            out,
+            "{:>4} {} {} {}",
+            row.order,
+            row.item,
+            word(&row.status),
+            row.workflow.as_deref().unwrap_or("-")
+        );
+        if let Some(machine) = &row.machine {
+            let _ = write!(out, " on {machine}");
+            if let Some(rule) = &row.rule {
+                let _ = write!(out, " ({rule})");
+            }
+        }
+        if let Some(waiting) = &row.waiting {
+            let _ = write!(out, " waits on {}", word(waiting));
+        }
+        for wait in &row.waits_for {
+            let _ = write!(out, " [{} {}]", wait.item, word(&wait.condition));
+        }
+        if let Some(held) = &row.held_by {
+            let _ = write!(out, " held by {held}");
+        }
+        out.push('\n');
+    }
+    if let Some(more) = &board.more {
+        let _ = writeln!(out, "{} rows left out: {more}", board.left_out);
+    }
+    for phase in &board.phases {
+        let limit = phase.limit.as_deref().unwrap_or("-");
+        let _ = writeln!(
+            out,
+            "phase {}: {} running, {} queued, limit {limit}",
+            phase.workflow, phase.running, phase.queued
+        );
+    }
+    for machine in &board.machines {
+        let rooms: Vec<String> = machine
+            .rooms
+            .iter()
+            .flatten()
+            .map(|(kind, free)| format!("{} {free}", word(kind)))
+            .collect();
+        let _ = write!(
+            out,
+            "machine {}: room {} as of {}s ago",
+            machine.id,
+            if rooms.is_empty() {
+                "unknown".to_owned()
+            } else {
+                rooms.join(", ")
+            },
+            machine.age_secs
+        );
+        if let Some(age) = machine.ledger_age_secs {
+            let _ = write!(out, ", ledger {age}s old");
+        }
+        out.push('\n');
+    }
+    for project in &board.projects {
+        match (project.working, project.waiting) {
+            (Some(working), Some(waiting)) => {
+                let _ = writeln!(
+                    out,
+                    "project {}: {working} with the person, {waiting} waiting for them",
+                    project.id
+                );
+            }
+            _ => {
+                let _ = writeln!(out, "project {}: not readable", project.id);
+            }
+        }
+    }
+    out.trim_end().to_owned()
+}

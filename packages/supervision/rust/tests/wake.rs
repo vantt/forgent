@@ -1,5 +1,6 @@
 //! The wake door and the supervisor verbs over fake ports, one behaviour per test.
 use fgos_supervision::pull_notice::GoalLimits;
+use fgos_supervision::pull_order::plan_holds;
 use fgos_supervision::pull_order::Work;
 use fgos_supervision::queue::Raised;
 use fgos_supervision::{
@@ -573,14 +574,13 @@ fn a_running_plan_reads_its_named_leads_liveness_in_this_project() {
     let view = supervisor::plans(
         &plans,
         &[],
-        &[],
+        &plan_holds(&plans, &[], &committed(&plans)),
         &[],
         HANDLE,
         "p1",
         &holders,
         4,
         M,
-        &committed(&plans),
         &listed(&plans),
     );
     assert_eq!((view.leads_live, view.max_leads), (3, 4));
@@ -611,14 +611,13 @@ fn two_running_plans_with_live_leads_count_two_and_the_view_has_no_waiting_count
     let view = supervisor::plans(
         &plans,
         &[],
-        &[],
+        &plan_holds(&plans, &[], &committed(&plans)),
         &[],
         HANDLE,
         "p1",
         &live_here,
         1,
         M,
-        &committed(&plans),
         &listed(&plans),
     );
     assert_eq!(view.leads_live, 2);
@@ -656,14 +655,13 @@ fn the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does() {
     let view = supervisor::plans(
         &plans,
         &[],
-        &[],
+        &plan_holds(&plans, &[], &committed(&plans)),
         &roles,
         HANDLE,
         "p1",
         &live_here,
         4,
         M,
-        &committed(&plans),
         &listed(&plans),
     );
     let load = supervisor::lead_load(&plans, &roles, HANDLE, "p1", &live_here, M);
@@ -677,14 +675,13 @@ fn a_running_plan_naming_no_lead_is_held_and_never_a_restart_candidate() {
     let view = supervisor::plans(
         &plans,
         &[],
-        &[],
+        &plan_holds(&plans, &[], &committed(&plans)),
         &[],
         HANDLE,
         "p1",
         &holders,
         4,
         M,
-        &committed(&plans),
         &listed(&plans),
     );
     assert_eq!(view.rows[0].lead_live, None);
@@ -710,14 +707,13 @@ fn running_plans_split_by_host_into_watched_elsewhere_and_unnamed() {
     let view = supervisor::plans(
         &plans,
         &[],
-        &[],
+        &plan_holds(&plans, &[], &committed(&plans)),
         &[],
         HANDLE,
         "p1",
         &holders,
         4,
         M,
-        &committed(&plans),
         &listed(&plans),
     );
     // The plan on another machine holds no slot even though its role reads live here.
@@ -1418,14 +1414,13 @@ fn a_ready_plan_whose_item_has_no_ceiling_or_stops_before_execute_is_never_admit
     let view = supervisor::plans(
         &f.plans,
         &[],
-        &[],
+        &plan_holds(&f.plans, &[], &f.work(&f.plans).unwrap()),
         &[],
         HANDLE,
         "p1",
         &|_| Holder::NotLive,
         4,
         M,
-        &f.work(&f.plans).unwrap(),
         &listed(&f.plans),
     );
     let open: Vec<&str> = view
@@ -1689,14 +1684,13 @@ fn a_ready_plan_overlapping_a_running_plan_is_admitted_and_the_overlap_is_report
     let view = supervisor::plans(
         &f.plans,
         &[],
-        &[],
+        &plan_holds(&f.plans, &[], &committed(&f.plans)),
         &[],
         HANDLE,
         "p1",
         &|_| Holder::NotLive,
         3,
         M,
-        &committed(&f.plans),
         &listed(&f.plans),
     );
     let row = view.rows.iter().find(|r| r.dir == "alpha").unwrap();

@@ -10,9 +10,9 @@ use fgos_supervision::allocator::policy::Policies;
 use fgos_supervision::allocator::ports::{
     Conditions, Items, Ledger, Person, Phases, PortError, Rooms, Seat,
 };
-use fgos_supervision::allocator::snapshot::{Limits, Snapshot, VERSION};
+use fgos_supervision::allocator::snapshot::{Limits, SeatState, Snapshot, VERSION};
 use fgos_supervision::allocator::{self, Decisions};
-use fgos_supervision::ledger::Filters;
+use fgos_supervision::ledger::{ClaimRef, Filters, State};
 use fgos_supervision::wake::{
     LIST_STALE, NOT_LISTED, NO_SEAT_HOLDER, ORIGIN_UNREACHABLE, STORE_BEHIND,
 };
@@ -176,6 +176,72 @@ pub fn list(main: &Path) -> List {
     list
 }
 
+/// The snapshot of one instant, with what the ledger's view was filtered by.
+pub(super) struct Taken {
+    pub snapshot: Snapshot,
+    pub claims: BTreeMap<String, ClaimRef>,
+    pub keep_secs: u64,
+}
+
+/// Everything a decision is made on, as `adapters` read it now under the seat `seat`. A run decides on it; the board
+/// shows it.
+pub(super) fn take(
+    main: &Path,
+    adapters: &Adapters,
+    recorded: &State,
+    seat: SeatState,
+    now: u64,
+) -> Result<Taken, PortError> {
+    let items = adapters.open_items()?;
+    let claims: BTreeMap<String, ClaimRef> = items
+        .iter()
+        .flat_map(|item| &item.claims)
+        .map(|c| (c.artifact.clone(), c.claim.clone()))
+        .collect();
+    let keep_hours = supervision::config_count(main, "supervisor.ledgerKeepHours")
+        .map_err(|e| failed("items", e))?;
+    let keep_secs = keep_hours as u64 * 3600;
+    let view = recorded.view(&Filters {
+        seat_epoch: seat.epoch,
+        claims: &claims,
+        now,
+        keep_secs,
+    });
+    let snapshot = Snapshot {
+        v: VERSION,
+        taken_at: now,
+        machine: supervision::machine_id().map_err(|e| failed("seat", e))?,
+        seat,
+        limits: limits(main)?,
+        phases: adapters.phases(&items)?,
+        machines: adapters.machines()?,
+        projects: adapters.projects()?,
+        conditions: adapters.judge(&view.waits)?,
+        items,
+        ledger: view,
+        next_step: recorded.next_step(),
+    };
+    Ok(Taken {
+        snapshot,
+        claims,
+        keep_secs,
+    })
+}
+
+/// The two named policies of the project's configuration.
+pub(super) fn policies(main: &Path) -> Policies {
+    let named = |key: &str| {
+        supervision::config_value(main, key)
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default()
+    };
+    Policies::named(
+        &named("supervisor.allocator.itemPolicy"),
+        &named("supervisor.allocator.machinePolicy"),
+    )
+    .0
+}
+
 /// One run for the project at `main`, leaving the word [`list`] answers with.
 pub fn run(main: &Path) -> Result<(), PortError> {
     if !has_origin(main) {
@@ -230,35 +296,16 @@ fn decide_once(main: &Path) -> Result<&'static str, PortError> {
 
     let phases_of = recorded.started().into_iter().map(|e| e.phase).collect();
     let adapters = Adapters::new(main, phases_of)?;
-
-    let items = adapters.open_items()?;
-    let claims: BTreeMap<String, _> = items
-        .iter()
-        .flat_map(|item| &item.claims)
-        .map(|c| (c.artifact.clone(), c.claim.clone()))
-        .collect();
-    let keep_hours = supervision::config_count(main, "supervisor.ledgerKeepHours")
-        .map_err(|e| failed("items", e))?;
+    let Taken {
+        mut snapshot,
+        claims,
+        keep_secs,
+    } = take(main, &adapters, &recorded, held.clone(), now)?;
     let filters = Filters {
         seat_epoch: held.epoch,
         claims: &claims,
         now,
-        keep_secs: keep_hours as u64 * 3600,
-    };
-    let view = recorded.view(&filters);
-    let mut snapshot = Snapshot {
-        v: VERSION,
-        taken_at: now,
-        machine: machine.clone(),
-        seat: held.clone(),
-        limits: limits(main)?,
-        phases: adapters.phases(&items)?,
-        machines: adapters.machines()?,
-        projects: adapters.projects()?,
-        conditions: adapters.judge(&view.waits)?,
-        items,
-        ledger: view,
-        next_step: recorded.next_step(),
+        keep_secs,
     };
     // The adapter names this project first.
     let project = snapshot
@@ -266,15 +313,7 @@ fn decide_once(main: &Path) -> Result<&'static str, PortError> {
         .first()
         .map(|p| p.id.clone())
         .ok_or_else(|| failed("person", "project-id-missing"))?;
-    let policy = |key: &str| {
-        supervision::config_value(main, key)
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_default()
-    };
-    let (policies, _) = Policies::named(
-        &policy("supervisor.allocator.itemPolicy"),
-        &policy("supervisor.allocator.machinePolicy"),
-    );
+    let policies = policies(main);
 
     let mut decided = Decisions::default();
     let appended = ledger.append(&mut |state| {

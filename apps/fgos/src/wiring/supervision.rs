@@ -36,7 +36,7 @@ use fgos_supervision::queue::{
 };
 use fgos_supervision::steps::Steps;
 use fgos_supervision::{
-    keep, keeper, moot, park, sources, standing_order_source, supervisor, wake, watcher,
+    keep, keeper, moot, park, pull_order, sources, standing_order_source, supervisor, wake, watcher,
 };
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -73,6 +73,7 @@ pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "fast-lane",
     "records",
     "wait",
+    "board",
 ];
 /// The sub-commands of `fgos session`, every one served by the host itself.
 pub const SESSION_SUBCOMMANDS: &[&str] = &[
@@ -171,6 +172,11 @@ pub enum Verb {
     },
     /// `supervisor wait <item> --for <item> --until main|released`, or `--end`.
     Wait(super::allocator::pause::WaitCommand),
+    /// `supervisor board [--machine M] [--phase W] [--limit N] [--after <item>] [--own-project]`.
+    Board {
+        page: fgos_supervision::allocator::board::Page,
+        own_only: bool,
+    },
     Slots,
     Tune(TuneCommand),
     /// `session list`: live, sleeping and retired heads (`head_session::list`).
@@ -240,6 +246,7 @@ impl SupervisionRequest {
             | Verb::Widen(_)
             | Verb::FastLane(_)
             | Verb::Wait(_)
+            | Verb::Board { .. }
             | Verb::SessionType { .. }
             | Verb::SessionStart(_)
             | Verb::SessionRotate(_)
@@ -386,6 +393,30 @@ pub fn project_request(
                 }
             },
             Some("wait") => Verb::Wait(wait_command(&call)?),
+            Some("board") => {
+                let value = |name: &str| {
+                    call.value(name)
+                        .map_err(validation)
+                        .map(|v| v.filter(|v| !v.is_empty()))
+                };
+                let limit = match value("limit")? {
+                    Some(n) => {
+                        Some(n.parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(|| {
+                            refused("bad-args", "--limit takes a number of items above 0")
+                        })?)
+                    }
+                    None => None,
+                };
+                Verb::Board {
+                    page: fgos_supervision::allocator::board::Page {
+                        machine: value("machine")?,
+                        phase: value("phase")?,
+                        limit,
+                        after: value("after")?,
+                    },
+                    own_only: call.switch("own-project").map_err(validation)?,
+                }
+            }
             Some("wake") => Verb::Wake,
             Some("plans") => Verb::Plans,
             Some("queue") => Verb::Queue,
@@ -1105,14 +1136,6 @@ impl HostPortfolio {
         }
         self.mark_halts(&mut plans);
         Ok((plans, refused))
-    }
-
-    fn done(plans: &[Plan]) -> Vec<String> {
-        plans
-            .iter()
-            .filter(|p| p.status == "done")
-            .map(|p| p.dir.clone())
-            .collect()
     }
 }
 
@@ -9192,6 +9215,17 @@ pub fn answer(
             let text = format!("supervisor wait: {data}");
             Ok(done(data, text))
         }
+        Verb::Board { page, own_only } => {
+            let survey =
+                super::allocator::board::survey(&main_of(root), !own_only).map_err(|why| {
+                    refused("board-unreadable", format!("{}: {}", why.port, why.detail))
+                })?;
+            let board = survey.board(page);
+            let text = super::allocator::board::text(&board);
+            let data = serde_json::to_value(&board)
+                .map_err(|e| refused("board-unreadable", e.to_string()))?;
+            Ok(done(data, text))
+        }
         Verb::Plans => {
             let portfolio = HostPortfolio {
                 root: root.to_path_buf(),
@@ -9226,11 +9260,11 @@ pub fn answer(
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| root.to_path_buf());
-            let listed = super::allocator::run::list(&main).plans;
-            let view = supervisor::plans(
+            let list = super::allocator::run::list(&main);
+            let mut view = supervisor::plans(
                 &plans,
                 &unreadable_dirs,
-                &HostPortfolio::done(&plans),
+                &pull_order::plan_holds(&plans, &unreadable_dirs, &work),
                 &roles,
                 &project.handle,
                 &project.id,
@@ -9244,9 +9278,22 @@ pub fn answer(
                 },
                 max_leads,
                 &machine,
-                &work,
-                &listed,
+                &list.plans,
             );
+            // A ready plan no list names and nothing of the portfolio holds: the board says why.
+            let unnamed =
+                |r: &supervisor::PlanRow| r.status == "ready" && !r.admissible && r.held.is_none();
+            if view.rows.iter().any(unnamed) {
+                let survey = super::allocator::board::survey(&main, false);
+                for row in view.rows.iter_mut().filter(|r| unnamed(r)) {
+                    let artifact = format!("plan:{}", row.dir);
+                    row.held = survey
+                        .as_ref()
+                        .ok()
+                        .and_then(|survey| survey.reason_of(&artifact))
+                        .or_else(|| Some(list.unlisted.to_owned()));
+                }
+            }
             let unreadable_count = unreadable.len();
             let unreadable = shown_unreadable(unreadable);
             let mut lines: Vec<String> = view

@@ -2608,7 +2608,7 @@
     },
     {
       "name": "supervisor",
-      "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane|records|wait>",
+      "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane|records|wait|board>",
       "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the next `fgos backlog checkpoint` writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free; `records` lists the keeper's scheduling records with its latest decision on each. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
       "parameters": {
         "type": "object",
@@ -2893,6 +2893,39 @@
             "fgos supervisor wait p-abcdef2345 --end"
           ],
           "effect": "write"
+        },
+        "board": {
+          "description": "Every open item in one value order, with its phase, the machine and rule that chose it and why it waits; then each phase's running count, queue and limiting reason, each machine's room and how old that number and its ledger records are, and the projects counted for the person. A view: nothing is written. Rows beyond the limit or the answer's size are counted in `leftOut`, and `more` is the command that answers them.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "machine": {
+                "type": "string",
+                "description": "Only the rows of this machine id."
+              },
+              "phase": {
+                "type": "string",
+                "description": "Only the rows of this workflow."
+              },
+              "limit": {
+                "type": "integer",
+                "description": "The most items to answer."
+              },
+              "after": {
+                "type": "string",
+                "description": "Only the items after this one."
+              },
+              "own-project": {
+                "type": "boolean",
+                "description": "Count only this project for the person and ask no other: what another project's allocator asks for."
+              }
+            }
+          },
+          "examples": [
+            "fgos supervisor board",
+            "fgos supervisor board --after p-abcdef2345 --limit 50 --json"
+          ],
+          "effect": "read"
         }
       },
       "touchesState": true,

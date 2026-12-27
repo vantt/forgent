@@ -320,6 +320,7 @@ fn only_the_read_rows_may_be_used_before_a_rotation_successor_holds_the_role() {
             "session list",
             "session read",
             "slots",
+            "supervisor board",
             "supervisor plans",
             "supervisor queue",
             "workflow propose",
