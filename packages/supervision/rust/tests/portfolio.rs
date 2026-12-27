@@ -1287,3 +1287,23 @@ fn a_widen_is_judged_by_the_recorded_status_when_the_file_still_says_draft() {
     let err = widened_text_on_record(&text, "1", &["lib/new.rs"], 1, Some("done")).unwrap_err();
     assert_eq!(err.code(), "plan-not-widenable");
 }
+
+#[test]
+fn a_lead_counts_as_parked_only_when_none_of_its_running_plans_has_work_left() {
+    use fgos_supervision::portfolio::parked_leads;
+    let led = |status: &str, lead: &str| {
+        let mut plan = parked_plan(status);
+        plan.lead = Some(lead.to_owned());
+        plan
+    };
+    let parked = parked_leads(&[
+        led("parked", "head:lead-stopped"),
+        led("todo", "head:lead-working"),
+        led("parked", "head:lead-both"),
+        led("todo", "head:lead-both"),
+    ]);
+    assert_eq!(
+        parked.into_iter().collect::<Vec<_>>(),
+        ["head:lead-stopped"]
+    );
+}

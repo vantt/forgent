@@ -2,6 +2,7 @@
 //! Work items). The vocabulary comes from `contracts/plan-vocabulary.v1.json`, the one source the
 //! plan-contract script and the Node resolver read too.
 
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use crate::portfolio_verdict::{portfolio_verdict, EvalRefusal};
@@ -249,6 +250,24 @@ pub fn all_parked(plan: &Plan) -> bool {
         .filter(|p| !is_ended(&p.status))
         .peekable();
     left.peek().is_some() && left.all(|p| p.status == "parked")
+}
+
+/// The leads whose every running plan is all parked: they were stopped or wait on someone, so nothing restarts them.
+pub fn parked_leads(plans: &[Plan]) -> BTreeSet<String> {
+    let running = |p: &&Plan| p.status == "running";
+    let working: BTreeSet<&str> = plans
+        .iter()
+        .filter(running)
+        .filter(|p| !all_parked(p))
+        .filter_map(|p| p.lead.as_deref())
+        .collect();
+    plans
+        .iter()
+        .filter(running)
+        .filter_map(|p| p.lead.as_deref())
+        .filter(|lead| !working.contains(lead))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// A plan as the supervisor sees it.

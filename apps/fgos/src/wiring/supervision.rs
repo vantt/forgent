@@ -6684,7 +6684,10 @@ fn tend_on_keep(root: &Path, queue: &Queue, kept: &RefCell<Vec<keep::Kept>>, lap
         let slept = sleep_idle_heads(root, &records, &due, &sleepers);
         laps.done("sleep-idle");
         let heads = running_heads(root, &records);
-        rule_release_rotations(root, &heads, &slept, &sleepers, queue);
+        // A release does not restart a lead whose plan is parked: it was told to stop, or it waits on someone.
+        let mut stopped = portfolio::parked_leads(&snapshot.plans.borrow());
+        stopped.extend(slept.iter().cloned());
+        rule_release_rotations(root, &heads, &stopped, &sleepers, queue);
         laps.done("rotations");
         rule_login_refresh(root, &heads, queue);
         laps.done("login-refresh");
