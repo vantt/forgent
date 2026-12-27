@@ -117,9 +117,11 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("request", wiring::head_relay::REQUEST_SUBCOMMANDS),
 ];
 
-/// The `doc` sub-commands the host serves: `locate` reads the corpus (`doc_locate`), the rest write the knowledge
-/// registry (`knowledge`). The index lifecycle is `fgos search-space`'s.
+/// The `doc` sub-commands the host serves: `locate` reads the corpus (`doc_locate`), `check` runs the documentation
+/// check (`doc_check`), the rest write the knowledge registry (`knowledge`). The index lifecycle is
+/// `fgos search-space`'s.
 const DOC_SUBCOMMANDS: &[&str] = &[
+    "check",
     "locate",
     "promote",
     "register",

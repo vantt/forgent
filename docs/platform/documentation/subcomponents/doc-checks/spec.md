@@ -5,7 +5,7 @@ Document type: BA-grade subcomponent specification
 Audience: Human reviewer, maintainer, implementation agent, documentation agent
 Purpose: Define the one command that checks maintained documentation, the body rules it runs, where it runs, and the commit gate that makes its refusal real
 Design status: Signed by the owner on 2026-11-12. A change is recorded as a new entry in section 15, decision history.
-Implementation: Partial. doc-health takes paths, runs Convention check and five body rules, and the pre-commit gate judges staged content and refuses on findings or a host error (2026-11-22); the identity rules wait for the document identity phase, and the registry repairs that write state or delete a file wait for the owner
+Implementation: Partial. The host serves `fgos doc check` (2026-12-27); doc-health takes paths, runs Convention check and five body rules, and the pre-commit gate judges staged content and refuses on findings or a host error (2026-11-22); the identity rules wait for the document identity phase, and the registry repairs that write state or delete a file wait for the owner
 Canonical: Yes
 Provenance: Sections 6.2 to 6.5, 10, 11.1, 12 and 13 of the documentation area spec as of 2026-11-07, moved here when the owner split the area into subcomponents on 2026-11-12
 Writer type: Agent draft writer
@@ -99,6 +99,8 @@ The command is doc-health. Given a list of paths, it runs Convention check and e
 | Verb reference (6.2) | exists | canonical documents |
 | Rule-claim owner (6.3) | exists | all platform documents |
 | Identity rules (6.4) | new, defined by document identity | as document identity says |
+
+The host serves the same rules as `fgos doc check [--all | --staged | --diff <base>] [<path>...] [--json]` (`packages/documentation/rust/src/doc_checks/`, wiring `apps/fgos/src/wiring/doc_check.rs`), so a project that has no Node, and a confined worktree, can run them. It writes nothing and exits 1 on a new finding. The scope picks the documents: none means the documents the working tree changed against `HEAD`, untracked ones included; `--diff <base>` the ones changed against that commit; `--staged` the ones the index changed; paths, those; `--all` the corpus. With a scope, a finding the base version of the same file also has is reported as `old` and does not refuse (a link the change broke by removing its target is new, though the file's text did not change). Convention runs in process, and the call carries its time budget of 12 seconds in its answer. A project without `docs/platform/governance.md` gets the links rule alone over its `docs/` Markdown: the other rules describe fgOS's own platform documents. `--staged` judges the working tree's text of the staged paths and refuses a path that also has unstaged edits, because the Git door has no index reader yet. Until the plan `plans/261127-1003-h2-step2-core-write-door/plan.md` removes the script (its phase 14), the script is what the hook calls; the vectors of `packages/documentation/contracts/doc-checks-vectors.v1.json` hold the answers it gave, and the host reproduces them.
 
 ### 6.2. Verb reference rule
 
@@ -199,6 +201,7 @@ Swept on 2026-11-22, with one deviation from the text above: the runner subcompo
 | Verb reference rule | done | `e87c4981e`; sweep `9a132efa9` | — |
 | Rule-claim owner rule | done | `e87c4981e`; sweep `9a132efa9` | — |
 | Staged reads and pre-commit wiring | done | `9a2545183` (`.githooks/pre-commit`): ACMRD paths read from the index, findings and host errors refuse, placement is one host call; classify is one host call for every document that needs it (`feat(convention)` many-path classify) | — |
+| The check in the host (`fgos doc check`) | done | `packages/documentation/rust/src/doc_checks/`, `apps/fgos/src/wiring/doc_check.rs`; the vectors give the script's answers on fixtures and on the corpus (644 documents, 3133 links, no finding) | the hook and the callers move to the verb and the script is deleted in phase 14 of the core write door plan |
 | Registry lints in `fgos knowledge status` | done | `a16fce064` | — |
 | Lint repairs | partial | `df4a104dc`: `doc-provisional-aged` parses `updatedAt`, 30-day cutoff, reported as a warning; `docRegistry.topicMaxDocs` in the config standard and schema | registering the 20 unregistered end-user docs and retiring the deleted one are registry writes; removing `.fgos/docs/enduser-docs-index.json` (no reader found) is a deletion; both wait for the owner |
 | Identity rules | planned | document identity 8.4 | document identity phase |
@@ -211,6 +214,8 @@ One owning proof per behavior, in the file that owns the module:
 |---|---|
 | Path input, the verb rule and the rule-claim rule | synthetic cases in `test/scripts/doc-health.test.mjs` |
 | Whole-corpus wiring | the existing live case in the same file |
+| The host's rules reproduce the script's answers (readers, rules, scenes), a project without governance gets the links rule alone, an old finding does not refuse | `packages/documentation/rust/tests/doc_checks.rs`, over `packages/documentation/contracts/doc-checks-vectors.v1.json` |
+| `fgos doc check` over the binary: the corpus answer and the scopes of a call | `apps/fgos/tests/doc_check.rs` |
 | Staged reads and pre-commit wiring | one case in the existing hook test |
 | Aging-check fix | a case in `packages/documentation/rust/tests/knowledge_lints.rs` |
 
@@ -231,3 +236,4 @@ Done means: `npm test` and `cargo test --workspace` are green apart from tests t
 - 2026-11-12, owner: section 11 accepted: `doc-provisional-aged` reports after 30 days without refusing; the shell wrapper's `--dir` placement is fixed as its own item.
 - 2026-11-12, owner: spec signed.
 - 2026-11-22, implementation: path input, the verb reference and rule-claim owner rules, the staged pre-commit gate and the aging repair are built. The verb and dead-path rules share one exemption test (a pinned commit on the line; classify not canonical or past-state; a `Canonical: No` header), so the dead-path rule now also skips `Canonical: No` documents. The command listing is the `fgos --help --json` answer of the workspace's host (section 9), asked only when a checked document names a verb; a commit that adds a verb and documents it in the same change is therefore judged against the activated host, and passes once that host carries the verb. Sweep: retired verbs in canonical documents pin their removing commit or name the current door. Runner rules 1–3 and 5–8 carried the work-state titles over runner bodies that say something else, so they were retitled after their own bodies rather than replaced by citations; work-state keeps its definitions. The 6 documents with invalid YAML frontmatter were already quoted on 2026-11-14 (`51f39d252`); none remains. Section 6.5's "changes no contract" no longer held: Convention `classify` was widened to many paths with one answer shape, its only caller moved in the same change.
+- 2026-12-27, implementation (core write door plan, phase 11): the check runs in the host as `fgos doc check`, over a document source behind a port and Convention in process; a finding the base version of the same file also has is reported as old and does not refuse; a project without the governance document gets the links rule alone. The script stays the hook's checker until its callers move; the vectors keep the two answering alike.

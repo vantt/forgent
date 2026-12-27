@@ -836,9 +836,11 @@
   orchestration-ring: none
   paths:
     - docs/platform/documentation/
+    - packages/documentation/rust/src/doc_checks/
   exceptions: []
   owns:
     - documentation architecture and maintained corpus
+    - doc checks (packages/documentation/rust/src/doc_checks/); fgos doc check sub-verb (wiring apps/fgos/src/wiring/doc_check.rs)
   mustNotOwn:
     - runtime state mutation
     - code execution

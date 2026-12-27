@@ -2,8 +2,10 @@
 //! `doc-locate` search space (`space`) and the profile that space reads, rendered from the corpus (`profile`), and the
 //! knowledge registry of topics and docs folded from the project stream (`knowledge`). The crate knows no fgOS layout
 //! beyond the docs tree and holds no index path: the composition root hands it the project, the corpus, the model
-//! folder and every stream, and `fgos-semantic-search` keeps the index.
+//! folder and every stream, and `fgos-semantic-search` keeps the index. `doc_checks` is the documentation check:
+//! the body rules over documents it reads through a port.
 
+pub mod doc_checks;
 pub mod knowledge;
 pub mod locate;
 pub mod port;

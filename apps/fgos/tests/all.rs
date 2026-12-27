@@ -26,6 +26,8 @@ mod context_engine;
 mod decision_question_hook;
 #[path = "delete_guard_hook.rs"]
 mod delete_guard_hook;
+#[path = "doc_check.rs"]
+mod doc_check;
 #[path = "doc_locate.rs"]
 mod doc_locate;
 #[path = "driving_definitions.rs"]

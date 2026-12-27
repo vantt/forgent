@@ -272,6 +272,10 @@ pub fn project_cli_invocation(
             ContractRef::from_static("doc.locate.request", "1.0.0"),
             Box::new(crate::wiring::doc_locate::project_request(args, root?)?),
         ),
+        crate::wiring::doc_check::OPERATION_ID => (
+            ContractRef::from_static("doc.check.request", "1.0.0"),
+            Box::new(crate::wiring::doc_check::project_request(args, root?)?),
+        ),
         crate::wiring::knowledge::OPERATION_ID
         | crate::wiring::knowledge::READ_OPERATION_ID
         | crate::wiring::knowledge::INDEX_OPERATION_ID => (
@@ -408,6 +412,11 @@ pub fn native_operation_id(
             std::path::PathBuf::new(),
         )?;
         return Ok(request.operation_id().to_string());
+    }
+    if route_operation == crate::wiring::doc_locate::LOCATE_OPERATION_ID
+        && crate::routing::Call::new(args).sub_word() == Some("check")
+    {
+        return Ok(crate::wiring::doc_check::OPERATION_ID.to_string());
     }
     if route_operation == crate::wiring::doc_locate::LOCATE_OPERATION_ID
         && crate::routing::Call::new(args)

@@ -4554,8 +4554,8 @@
     },
     {
       "name": "doc",
-      "invoke": "fgos doc <locate|reserve|register|promote|supersede|retire>",
-      "description": "Documents: \"locate\" lists the documents most likely to already hold a draft (served by the Rust host from the search space doc-locate; its index is seen and repaired with fgos search-space); reserve, register, promote, supersede and retire manage knowledge doc slots and lifecycles.",
+      "invoke": "fgos doc <locate|check|reserve|register|promote|supersede|retire>",
+      "description": "Documents: \"check\" runs the documentation rules (links, metadata header, dead paths, verb references, rule-claim owner) over the working tree's changed documents, the staged ones, a base, paths or the whole corpus, and writes nothing; \"locate\" lists the documents most likely to already hold a draft (served by the Rust host from the search space doc-locate; its index is seen and repaired with fgos search-space); reserve, register, promote, supersede and retire manage knowledge doc slots and lifecycles.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4564,6 +4564,7 @@
             "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
               "locate",
+              "check",
               "reserve",
               "register",
               "promote",
@@ -4581,6 +4582,7 @@
       },
       "examples": [
         "fgos doc locate --draft \"A worktree with live uncommitted work must not be reclaimed.\"",
+        "fgos doc check --json",
         "fgos doc reserve worktree-reclaim guide docs/worktree-reclaim/guide.md",
         "fgos doc promote worktree-reclaim guide"
       ],
@@ -4624,6 +4626,35 @@
             "fgos doc locate --eval docs/platform/documentation/subcomponents/document-identity/verification/recall/locate-gold-short.yaml --json"
           ],
           "effect": "write"
+        },
+        "check": {
+          "description": "Runs the documentation rules over the documents a scope names and writes nothing: links and anchors resolve, the metadata header, backticked repository paths exist, `fgos <verb>` names a verb of the listing, a rule claim has one owner. Without a scope: the documents the working tree changed against HEAD. A finding the base version of the same file also has is reported as old and does not refuse. A project without docs/platform/governance.md gets the links rule alone. Exit 1 on any new finding. Give paths before the flags or after --.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "all": {
+                "type": "boolean",
+                "description": "Check the whole documentation corpus instead of the changes."
+              },
+              "staged": {
+                "type": "boolean",
+                "description": "Check the documents the index changed against HEAD (their working-tree text; refused when a staged path also has unstaged edits)."
+              },
+              "diff": {
+                "type": "string",
+                "description": "Check the documents the working tree changed against this commit instead of HEAD."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos doc check",
+            "fgos doc check --staged --json",
+            "fgos doc check --diff main",
+            "fgos doc check --all",
+            "fgos doc check docs/platform/git/spec.md"
+          ],
+          "effect": "read"
         },
         "reserve": {
           "description": "Doc lifecycle: reserve.",
