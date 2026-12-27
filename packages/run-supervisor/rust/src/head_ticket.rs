@@ -573,6 +573,40 @@ fn slot_wait_ahead(own_progress_file: &Path, own: &Value) -> usize {
     count
 }
 
+/// One line saying what `role` waits for: its oldest running ticket, the time it has run, its phase and, when the
+/// run is queued, what it is queued behind. `None` with no running ticket.
+pub fn waiting_line(project_root: &Path, role: &str, now_ms: i64) -> Option<String> {
+    let dir = ticket_dir(project_root, role).ok()?;
+    let mut running: Vec<(i64, Value)> = std::fs::read_dir(&dir)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|x| x == "json"))
+        .filter_map(|entry| read_file(&entry.path()))
+        .filter(|ticket| ticket["state"] == "running")
+        .map(|ticket| (ms_of(&ticket["startedAt"]).unwrap_or(now_ms), ticket))
+        .collect();
+    running.sort_by_key(|(started, _)| *started);
+    let (started, ticket) = running.first()?;
+    let id = ticket["id"].as_str()?;
+    let mut line = format!(
+        "waiting on {} {} {}",
+        ticket["verb"].as_str().unwrap_or("ticket"),
+        id,
+        duration_text(now_ms - started)
+    );
+    if let Some(progress) = read_progress(&dir.join(format!("{id}.progress"))) {
+        for key in ["phase", "waitingOn"] {
+            if let Some(text) = progress[key].as_str().filter(|t| !t.is_empty()) {
+                line.push_str(&format!(", {}", text.replace(['\r', '\n'], " ")));
+            }
+        }
+    }
+    if running.len() > 1 {
+        line.push_str(&format!(" (+{} more)", running.len() - 1));
+    }
+    Some(line)
+}
+
 fn status_line(ticket: &Value, progress: Option<&Value>, elapsed: &str) -> String {
     let state = ticket["state"].as_str().unwrap_or_default();
     let base = format!(
