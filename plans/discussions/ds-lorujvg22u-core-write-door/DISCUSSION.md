@@ -91,6 +91,8 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
   đúng đắn thì nên dùng. ý anh chỉ đồng ý là kiểm 2 đầu. cac phép kiểm thì open cho em advise." WD-D3 thay WD-D2; viết bộ phép kiểm.
 - 2026-12-27, vòng 10. Owner: "các phép kiểm này có thể thêm và mở rộng dạng như verify/test được không. này anh chỉ đề xuất thôi, anh
   sợ hardcode thì cứng. open for discuss." Shaper đọc verify (F16), đồng ý theo cùng dạng, nêu ba điểm khác và hỏi O9.
+- 2026-12-27, vòng 11. Owner: "verify chia phép kiểm và thời điểm ra 2 cấu hình riêng". Ví dụ vòng 10 của shaper gộp thời điểm vào từng
+  phép là sai dạng; sửa §6 thành hai cấu hình. Câu O9 về tắt phép mặc định còn chờ.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -144,8 +146,11 @@ soát định kỳ (bước 6). R5 chạy cho mọi lần sửa; các phép còn
 
 Mở rộng phép kiểm (O9, đề xuất). Danh sách phép kiểm là dữ liệu, cùng dạng với verify, không nằm cứng trong mã:
 
-- Mỗi phép kiểm khai: tên, thời điểm (`write` hoặc `commit`), áp dụng khi nào (file mới, mục mới, mọi lần sửa), khi không qua thì sao
-  (từ chối, trả lại, chỉ ghi nhận).
+- Hai cấu hình riêng, như verify (owner, vòng 11): `checks` nói kiểm gì, `moments` nói khi nào và theo thứ tự nào.
+- `checks`: mỗi phép khai tên, cách chạy, áp dụng cho loại thay đổi nào (file mới, mục mới, mọi lần sửa), khi không qua thì sao (từ
+  chối, trả lại, chỉ ghi nhận). Không khai thời điểm ở đây.
+- `moments`: hai thời điểm `write` và `commit`, mỗi thời điểm là các nhóm tên phép kiểm. Các phép trong một nhóm chạy hết và báo chung;
+  nhóm trước còn lỗi thì nhóm sau chưa chạy, nên phép rẻ xếp trước phép tìm lại tốn thời gian. Một phép dùng được ở cả hai thời điểm.
 - Hai loại: có sẵn (cần hiểu phiếu và kết quả tìm, như V2, R1, R2) và lệnh của dự án (một danh sách từ, chạy không qua shell).
 - Lệnh của dự án nhận phiếu và danh sách chỗ thay đổi, trả về từng phát hiện kèm file, dòng, lý do. Chỉ qua hoặc không qua là không
   đủ, vì "trả lại để giải thích" cần biết giải thích điều gì.
