@@ -2997,6 +2997,35 @@
           ],
           "effect": "write"
         },
+        "release-hold": {
+          "description": "Release one hold, or all of them: a person or the secretary only. The next run decides from the present state; nothing is replayed.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "hold": {
+                "type": "string",
+                "description": "Positional: the hold id."
+              },
+              "all": {
+                "type": "boolean",
+                "description": "Release every standing hold."
+              },
+              "every-project": {
+                "type": "boolean",
+                "description": "Also release it in every other project `fgosd` lists on this machine."
+              }
+            },
+            "positional": [
+              "hold"
+            ],
+            "required": []
+          },
+          "examples": [
+            "fgos supervisor release-hold h-m1.1893456000000",
+            "fgos supervisor release-hold --all --every-project"
+          ],
+          "effect": "write"
+        },
         "replay": {
           "description": "Run the allocator's core again on snapshots this machine kept of its decisions and answer where it says something else than what was recorded, and what a shadow policy said of each. Nothing is written. Without `--snapshot` or `--last` the newest one. A snapshot no longer kept is refused by name.",
           "parameters": {
@@ -3026,35 +3055,6 @@
             "fgos supervisor replay --last 20 --item-policy value-order --json"
           ],
           "effect": "read"
-        },
-        "release-hold": {
-          "description": "Release one hold, or all of them: a person or the secretary only. The next run decides from the present state; nothing is replayed.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "hold": {
-                "type": "string",
-                "description": "Positional: the hold id."
-              },
-              "all": {
-                "type": "boolean",
-                "description": "Release every standing hold."
-              },
-              "every-project": {
-                "type": "boolean",
-                "description": "Also release it in every other project `fgosd` lists on this machine."
-              }
-            },
-            "positional": [
-              "hold"
-            ],
-            "required": []
-          },
-          "examples": [
-            "fgos supervisor release-hold h-m1.1893456000000",
-            "fgos supervisor release-hold --all --every-project"
-          ],
-          "effect": "write"
         }
       },
       "touchesState": true,
