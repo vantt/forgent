@@ -190,6 +190,12 @@
       "scope": "machine"
     },
     {
+      "id": "test-runner-tool",
+      "description": "when a project declares a cargo plugin as its Rust test runner (verify.tests.rust.run), that plugin is installed; report only, it warns and never fails, since fgos coding test run uses cargo test without it",
+      "owner": "rust:packaging",
+      "scope": "machine"
+    },
+    {
       "id": "provider-capacity-state",
       "description": "provider-capacity account leases/quarantine state is reportable; doctor never auto-clears quarantine",
       "owner": "rust:execution",
