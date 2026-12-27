@@ -7,11 +7,11 @@
 //! `HOME`. Every process of a machine therefore loads a small shim (built here with `cc`) that answers that one
 //! lookup with the machine's temporary home, so nothing of the real account is read or written. No product code has
 //! a switch for this. [`bus_child_body`] checks the shim holds before a bus starts.
-// Two test binaries load this module and each uses a part of it.
+// Three test binaries load this module and each uses a part of it.
 #![allow(dead_code)]
 
 #[path = "../support/store_fixture.rs"]
-mod store_fixture;
+pub mod store_fixture;
 
 use fgos_fgosd::files::{Machine as Account, ProjectEntry};
 use fgos_git::{GitDriver, ResolveRepo};
@@ -248,6 +248,11 @@ impl World {
         self.b.accepting();
     }
 
+    /// Where the machines and their origin live; a further machine goes beside them.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn exchange_records(&self) {
         for host in [&self.a, &self.b] {
             eventually("an endpoint", Duration::from_secs(20), || {
@@ -431,6 +436,24 @@ impl Host {
 
     pub fn main(&self) -> PathBuf {
         self.root.join("main")
+    }
+
+    /// The lock this machine's bus holds while it accepts items.
+    pub fn bus_lock(&self) -> PathBuf {
+        Account::of_home(&self.root.join("home"))
+            .lock_root()
+            .join("message-bus-open.lock")
+    }
+
+    /// [`Self::ok`] in another checkout of this machine.
+    pub fn ok_in(&self, dir: &Path, args: &[&str]) -> Output {
+        let out = self
+            .command(args, "test-operator")
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{} {args:?}: {out:?}", self.machine);
+        out
     }
 
     pub fn state(&self) -> PathBuf {

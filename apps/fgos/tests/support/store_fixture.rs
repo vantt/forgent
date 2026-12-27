@@ -5,9 +5,9 @@
 use fgos_store_core::{
     envelope::Envelope,
     order::Positions,
-    ports::ledger::{EventInput, Ledger},
+    ports::ledger::{EventInput, Ledger, Reading},
 };
-use fgos_store_open::{open_for_reading, open_for_writing, Setup, SyncRequest, Writer};
+use fgos_store_open::{open_for_reading, open_for_writing, PeerSeen, Setup, SyncRequest, Writer};
 use serde_json::Value;
 use std::path::Path;
 
@@ -24,6 +24,26 @@ fn setup(state: &Path) -> Setup {
 
 /// Appends `events` (type and payload) to `ledger` as one batch, stamped now.
 pub fn append(state: &Path, dir: &Path, ledger: &str, writer: &str, events: Vec<(&str, Value)>) {
+    write(setup(state), dir, ledger, writer, events);
+}
+
+/// [`append`] by a program that hands what it writes to the bus holding `link`.
+pub fn append_linked(
+    state: &Path,
+    dir: &Path,
+    link: &Path,
+    ledger: &str,
+    writer: &str,
+    events: Vec<(&str, Value)>,
+) {
+    let linked = Setup {
+        link: Some(link.to_owned()),
+        ..setup(state)
+    };
+    write(linked, dir, ledger, writer, events);
+}
+
+fn write(setup: Setup, dir: &Path, ledger: &str, writer: &str, events: Vec<(&str, Value)>) {
     let events: Vec<EventInput> = events
         .into_iter()
         .map(|(event_type, payload)| EventInput {
@@ -33,7 +53,7 @@ pub fn append(state: &Path, dir: &Path, ledger: &str, writer: &str, events: Vec<
             ts: fgos_identity::text::iso_utc_now(),
         })
         .collect();
-    open_for_writing(dir, setup(state), Writer::named(writer))
+    open_for_writing(dir, setup, Writer::named(writer))
         .unwrap()
         .expect("a repository")
         .ledger(ledger)
@@ -52,6 +72,26 @@ pub fn events(state: &Path, dir: &Path, ledger: &str) -> Vec<Envelope> {
         .read(&Positions::new())
         .unwrap()
         .events
+}
+
+/// What reading `ledger` gives, events held back included.
+pub fn reading(state: &Path, dir: &Path, ledger: &str) -> Reading {
+    open_for_reading(dir, setup(state))
+        .unwrap()
+        .expect("a repository")
+        .ledger(ledger)
+        .unwrap()
+        .read(&Positions::new())
+        .unwrap()
+}
+
+/// The other clones heard over the link, as of `now_ms`.
+pub fn peers(state: &Path, dir: &Path, now_ms: u64) -> Vec<PeerSeen> {
+    open_for_reading(dir, setup(state))
+        .unwrap()
+        .expect("a repository")
+        .peers(now_ms)
+        .unwrap()
 }
 
 /// The events of `ledger` the consumer `name` has not taken yet, and how many it has.
