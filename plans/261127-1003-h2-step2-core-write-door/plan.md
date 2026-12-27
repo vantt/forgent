@@ -149,8 +149,10 @@ per retrospective item are measured before and after.
   2026-12-27). The one who wrote the evidence line is the one who knows why this unit and not the others, so the worker
   hands in a complete record slip with its line. The lead runs attest or handoff from the slip once the line is on main,
   because attest checks only that the file is on main, not that the new line is: a worker that recorded at once could leave
-  a record for a line that never landed. The lead may correct a slip, and every correction, or missing slip, is one
-  friction record, so the cause is fixed in the skill instead of by the lead each time. Rejected: the worker records by
+  a record for a line that never landed. The worker does its whole job; the lead checks it and corrects small things on the spot,
+  because handing work back costs more coordination than the correction. Work goes back only when it has to be done again.
+  For each correction the lead records the lesson and the practice it saw as friction. Improving the skill or the system
+  from those lessons is later work, not this plan's. Rejected: the worker records by
   itself (the reason above). Deferred: the runner records from the slip after the land, as it does for a worker's
   `frictions`; phase 6 shows whether the door is used enough to pay for it.
 
@@ -218,6 +220,7 @@ is criterion 6 and the `missedBySearch` part of criterion 10.
 - Any change to locate's ranking, the identifier boost, identifier kinds and registers, the pkm pin, or the context
   engine's code. Locate gains `mentions` and `--exact` only (D7, D8).
 - Widening the locate corpus (G3).
+- Changing the skill or the system from the lessons phase 6 collects (D11): the report lists them, later work uses them.
 - Moving knowledge verbs to Rust (since delivered by other plans).
 
 ## Authority map
@@ -244,7 +247,7 @@ is criterion 6 and the `missedBySearch` part of criterion 10.
 | 4 | [Shared write-door procedure; the knowledge skill calls it](phase-04-shared-procedure-and-knowledge-skill.md) | 1, 7 | core/skills/_shared/write-door.md, domains/coding/skills/fgos-coding-knowledge/SKILL.md, .agents/skills/_shared/write-door.md, .agents/skills/fgos-coding-knowledge/SKILL.md, .claude/skills/fgos-coding-knowledge/SKILL.md, plugins/fgOS/skills/_shared/write-door.md, plugins/fgOS/skills/fgos-coding-knowledge/SKILL.md, docs/platform/documentation/operations/how-a-document-is-written.md | 2 | done |
 | 5 | [Integrate, land, retire the draft plan](phase-05-integrate-and-land.md) | 1, 2, 3, 4, 7 | changelog.d/261127-1003-h2-step2-core-write-door.md, docs/platform/documentation/spec.md, docs/platform/documentation/subcomponents/write-door/spec.md, docs/platform/documentation/subcomponents/document-identity/spec.md, plans/261113-0124-docos-retrospective-claim-units/plan.md, plans/backlog/p-ixrbglli5o-the-retrospective-writer-opens-a-new-topic-for.md, plans/backlog.md | 3 | done |
 | 8 | [The writer hands in a record slip; the lead records it](phase-08-record-slip-and-lead-grant.md) | 5 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, domains/coding/skills/fgos-coding-knowledge/SKILL.md, domains/coding/task-specs/compound-learn.md, .agents/skills/fgos-coding-knowledge/SKILL.md, .claude/skills/fgos-coding-knowledge/SKILL.md, plugins/fgOS/skills/fgos-coding-knowledge/SKILL.md, changelog.d/261127-1003-h2-step2-record-slip.md | 4 | draft |
-| 6 | [Measure topics per retrospective](phase-06-measure-topics-per-item.md) | 5, 8 | plans/261127-1003-h2-step2-core-write-door/reports/**, docs/platform/documentation/spec.md, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/knowledge/**, docs/how-to/**, docs/explanation/**, domains/coding/skills/fgos-coding-knowledge/SKILL.md, domains/coding/task-specs/compound-learn.md, .agents/skills/fgos-coding-knowledge/SKILL.md, .claude/skills/fgos-coding-knowledge/SKILL.md, plugins/fgOS/skills/fgos-coding-knowledge/SKILL.md | 5 | draft |
+| 6 | [Measure topics per retrospective](phase-06-measure-topics-per-item.md) | 5, 8 | plans/261127-1003-h2-step2-core-write-door/reports/**, docs/platform/documentation/spec.md, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/knowledge/**, docs/how-to/**, docs/explanation/** | 5 | draft |
 
 Phase 6 no longer waits for a pool of work items: it starts its own 5 retrospectives on plans that are already `done`
 (phase file, step 1). It needs phase 8 landed and in the activated release, because a confined lead is judged by the
@@ -304,6 +307,7 @@ Standing rule.
 ### Split
 
 Two steps, because the second needs the first in an activated release: the grant and the skill text, then the measurement.
+Improving the skill from the lessons comes after the plan.
 
 ## Owner questions
 

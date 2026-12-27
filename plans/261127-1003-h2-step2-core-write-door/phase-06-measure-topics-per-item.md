@@ -25,7 +25,7 @@ This phase starts its own 5 retrospectives on plans that are already `done`.
 `plans/261127-1003-h2-step2-core-write-door/reports/**`; one evidence line in each unit grown under `docs/knowledge/**`,
 `docs/how-to/**` or `docs/explanation/**`; dated measurement lines in section 12.1 of
 `docs/platform/documentation/subcomponents/document-identity/spec.md`; the step 2 row of section 4 in
-`docs/platform/documentation/spec.md`; the knowledge skill, its generated copies and the task-spec (step 7). A composite document that must change (write door step 6) goes through
+`docs/platform/documentation/spec.md`. A composite document that must change (write door step 6) goes through
 `fgos supervisor widen`.
 
 ## Before starting
@@ -55,10 +55,11 @@ lead's session, answers `allow`. Otherwise the lead asks for a release (`plan.md
    section the writer then grew or marked `updated`.
 6. **G1 residue (report section 5).** Count drafts with no backticked name and no `--exact` term whose decision was later
    found wrong. Five plans are too few for a rate, so report the count only.
-7. **Stop the cause, not the symptom.** Read `fgos friction rank` for `knowledge-record-incomplete`. After the trial, and again
-   after the fifth plan, change the sentence of the skill or task-spec that let a field be left out, and rebuild the copies.
-   Report per field how many slips lacked it, and say which runs came after a change. Then say, from the number of slips
-   and corrections, whether recording by the runner (deferred in D11) is worth a backlog row.
+7. **Collect the lessons.** Read `fgos friction rank` for `knowledge-record-incomplete`. In the report, list per field how many
+   slips lacked it, the cause the lead saw, and the practice it proposes. Do not change the skill during the five runs: the
+   runs stay comparable, and improving the skill is later work that starts from this list. Then say, from the number of
+   slips and corrections, whether recording by the runner (deferred in D11) is worth a backlog row, and open one backlog
+   row for the improvements when the list is not empty.
 8. **Close.** Add a dated line for G1 to section 12.1 and link the report from the step 2 row of the build order. Land. Then
    set the plan `done` through `fgos backlog set plan:261127-1003-h2-step2-core-write-door --status done`; the row
    `p-ixrbglli5o` closes through this plan.

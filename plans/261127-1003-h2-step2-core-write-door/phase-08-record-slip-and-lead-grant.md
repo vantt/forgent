@@ -39,14 +39,18 @@ The two permission files, the knowledge skill with its three generated copies, t
    attest. A claim without a complete slip is not finished. A claim whose carrier is outside the registry needs no slip; the
    report names the section (D3).
 4. **Lead text.** In the skill: before the land, check each slip against the diff and the candidates it names.
-   - Something is missing or wrong: correct the slip after reading the document it speaks of, or send it back when only the
-     writer can know. Never fill a field by guessing.
+   - Something small is missing or wrong: the lead corrects it on the spot, after reading the document the slip speaks of.
+     It does not hand small work back, because the extra round costs more than the correction.
+   - The work itself has to be done again (no slip at all, the wrong unit grown, a claim the plan does not support): it goes
+     back to the worker once, with everything wrong named in one message.
+   - Never fill a field by guessing.
    - List each correction in `corrections` as `{field, was, why}`.
    - After the land, open the request row where one is needed, then run attest or handoff from the slip.
 5. **Friction text.** In the skill: for each corrected or missing slip, the lead records one friction, following
    `friction-capture.md`:
    `fgos friction record --subject run:<worker run id> --kind missing --layer skill --error-class knowledge-record-incomplete --disposition advisory --producer lead --ref plan:<dir> --detail-stdin`.
-   The detail names the fields, what the worker wrote instead, and what in the skill or brief would have prevented it. One
+   The detail holds the lesson (which fields, what the worker wrote instead, the likely cause) and the practice the lead saw
+   that would have prevented it. The lead does not change the skill itself; that is later work, done from these records. One
    signature for all of them, so `fgos friction rank` counts them together.
 6. Run `npm run build:skills` and add the changelog fragment.
 
