@@ -12,7 +12,16 @@ case: wf-run-1798149751794-f0cd5ed4
 
 discussion: open
 
+## Hand-off
+
+Không có gì để lập kế hoạch. Owner chọn đóng việc p-09351985 mà không xây gì (2026-12-27, Q1 `q-wwiaiyp6c2`). Thảo luận
+dừng tại đây. Thảo luận trùng `ds-67qlij47q7` dừng cùng kết quả.
+
+- Mở việc mới khi: có một chương trình cụ thể cần gọi logic lệnh trong cùng tiến trình; "Done when" viết theo nhu cầu của nó.
+
 ## 1. Trạng thái hiện tại
+
+**Vòng 2 (2026-12-27).** Không còn điểm mở. Owner chọn phương án A của Q1: đóng việc, không xây gì.
 
 **Vòng 1 (2026-12-25).** Việc này viết ngày 2026-07-27, khi logic của các lệnh còn nằm trong CLI viết bằng Node. CLI đó đã
 bị xoá ngày 2026-12-16, nên "Done when" không còn đối tượng. Shaper khuyến nghị đóng việc và hỏi owner ở Q1. Còn mở: Q1 (`q-wwiaiyp6c2`).
@@ -72,25 +81,26 @@ Quyết định số phận của việc p-09351985 sau khi CLI Node bị xoá: 
 |---|---|
 | "Done when" làm được như đã viết không? | Rõ: không, vì logic Node đã bị xoá |
 | Có ai đang cần thư viện gọi cùng tiến trình không? | Không tìm thấy (xem §1) |
-| Đóng, chuyển sang Rust, hay giữ yêu cầu Node? | Chờ owner: Q1 (`q-wwiaiyp6c2`) |
+| Đóng, chuyển sang Rust, hay giữ yêu cầu Node? | Rõ: đóng, không xây gì (owner, Q1 `q-wwiaiyp6c2`, 2026-12-27) |
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+- 2026-12-27, owner (Q1 `q-wwiaiyp6c2`): đóng p-09351985, không xây gì. Không có quyết định thiết kế nào nên không cấp D-ID.
 
 ## 5. Q&A log
 
 - 2026-12-25, shaper: hỏi Q1 (`q-wwiaiyp6c2`), khuyến nghị đóng việc.
+- 2026-12-27, owner (trong chat): chọn A, đóng việc, không xây gì.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có; phụ thuộc Q1.
+Không có: việc đóng, không xây gì.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có; phụ thuộc Q1.
+Không có: việc đóng, không xây gì.
 
-## Hand-off
+## Hand-off của discovery (nguyên văn)
 
 **Outcome (the item as written)**
 
