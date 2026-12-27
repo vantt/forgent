@@ -12,6 +12,7 @@ use fgos_documentation::port::{Answer, IndexKind, LocateError, Query, TERMS_MAX}
 use fgos_documentation::profile;
 use fgos_documentation::scan::FsMentionScanner;
 use fgos_documentation::space::{EmbedderChoice, EvalError, LocateHome, SpaceLocator};
+use fgos_documentation::writer_door::ticket::Intended;
 use fgos_execution_engine::confinement::driver::bwrap::CONFINED_MARKER_ENV;
 use fgos_host_runtime::cli_args::{parse_args_repeating, FlagScalar, FlagValue, ParsedArgs};
 use fgos_host_runtime::{
@@ -79,13 +80,12 @@ pub struct DocRequest {
 pub enum DocVerb {
     Locate {
         query: Query,
+        /// `--intend`: the place the writer meant to write before it searched; the ticket copies it from the answer.
+        intend: Option<Intended>,
         json: bool,
     },
     /// `doc locate --eval <gold>`: the gold set's text (YAML `cases:`) with repository paths.
-    LocateEval {
-        gold: String,
-        json: bool,
-    },
+    LocateEval { gold: String, json: bool },
 }
 
 fn validation(message: impl Into<String>) -> CategorisedRefusal {
@@ -143,6 +143,12 @@ pub fn project_request(args: &[OsString], root: PathBuf) -> Result<DocRequest, C
                     question: values(&repeated, "question", "locate")?,
                     exact: values(&repeated, "exact", "locate")?,
                 },
+                intend: call
+                    .value("intend")
+                    .map_err(validation)?
+                    .map(|text| Intended::parse(&text))
+                    .transpose()
+                    .map_err(validation)?,
                 json,
             }
         }
@@ -157,7 +163,7 @@ pub fn project_request(args: &[OsString], root: PathBuf) -> Result<DocRequest, C
 }
 
 /// A file the caller named, relative to the working directory; an unreadable one is the caller's error.
-fn read_caller_file(file: &str, flag: &str) -> Result<String, CategorisedRefusal> {
+pub(super) fn read_caller_file(file: &str, flag: &str) -> Result<String, CategorisedRefusal> {
     let path = if Path::new(file).is_absolute() {
         PathBuf::from(file)
     } else {
@@ -185,7 +191,7 @@ fn docs_root(root: &Path, purpose: &str) -> Result<PathBuf, CategorisedRefusal> 
 /// The linked worktree the call stands in and the main checkout it belongs to; `None` in the main checkout itself
 /// or outside git. The project root the doors resolved is main's whenever the caller passed `--dir <main>`, which a
 /// worktree without its own `.fgos/` must, so the worktree is read from the working directory.
-fn linked_checkout() -> Option<(PathBuf, PathBuf)> {
+pub(super) fn linked_checkout() -> Option<(PathBuf, PathBuf)> {
     let cwd = std::fs::canonicalize(std::env::current_dir().ok()?).ok()?;
     let main = fgos_git::main_checkout_root(&cwd).ok().flatten()?;
     let top = cwd.ancestors().find(|dir| dir.join(".git").exists())?;
@@ -465,7 +471,13 @@ const FAILED_STATE: &str = "failed";
 /// One `fgos.doc.locate` record: what was asked (only digests of the drafts, never their text) and what came back,
 /// or `None` for a call that failed. Its id is minted here, so a record that travels through an attempt's outbox and
 /// is collected twice is written once.
-fn locate_record(query: &Query, answer: Option<&Answer>, took: Duration, refresh: bool) -> Record {
+fn locate_record(
+    query: &Query,
+    answer: Option<&Answer>,
+    took: Duration,
+    refresh: bool,
+    intend: Option<&Intended>,
+) -> Record {
     let none = Answer {
         partial: true,
         state: IndexKind::Broken,
@@ -513,6 +525,12 @@ fn locate_record(query: &Query, answer: Option<&Answer>, took: Duration, refresh
         AttrValue::Bool(answer.partial),
     );
     attrs.insert("fgos.doc.locate.state".to_owned(), AttrValue::Str(state));
+    if let Some(intend) = intend {
+        attrs.insert(
+            "fgos.doc.locate.intended".to_owned(),
+            AttrValue::Str(intend.label()),
+        );
+    }
     if !query.area.is_empty() {
         attrs.insert(
             "fgos.doc.locate.area".to_owned(),
@@ -605,7 +623,11 @@ fn answer(
     payload_root: PayloadRoot,
 ) -> Result<VerbAnswer, CategorisedRefusal> {
     match &request.verb {
-        DocVerb::Locate { query, json } => {
+        DocVerb::Locate {
+            query,
+            intend,
+            json,
+        } => {
             let started = Instant::now();
             let result = answer_locate(&request.root, query);
             // Every call counts: a refused or failed one leaves a record too.
@@ -621,6 +643,7 @@ fn answer(
                     result.as_ref().ok(),
                     started.elapsed(),
                     std::env::var_os(REFRESH_ENV).is_some(),
+                    intend.as_ref(),
                 ),
             );
             let answer = result?;
@@ -631,6 +654,9 @@ fn answer(
                 .and_then(|ms| fgos_host_runtime::civil_time::format_unix_millis_rfc3339(ms, 0))
             {
                 data["indexUpdatedAt"] = serde_json::Value::String(updated);
+            }
+            if let Some(intend) = intend {
+                data["intended"] = intend.to_value();
             }
             Ok(VerbAnswer {
                 text: (!json).then(|| human(&answer)),
@@ -735,7 +761,7 @@ mod tests {
         .unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         match &request.verb {
-            DocVerb::Locate { query, json } => {
+            DocVerb::Locate { query, json, .. } => {
                 assert_eq!(query.parts, vec!["one", "two", "from a file"]);
                 assert_eq!(query.area, vec!["git"]);
                 assert_eq!(query.question, vec!["choice"]);
@@ -804,7 +830,7 @@ mod tests {
         let mut answer = answer;
         let second_part = answer.parts[0].clone();
         answer.parts.push(second_part);
-        let record = locate_record(&query, Some(&answer), Duration::from_millis(1), false);
+        let record = locate_record(&query, Some(&answer), Duration::from_millis(1), false, None);
         let detail = record.detail.clone().unwrap();
         assert!(!detail.contains("topsecretterm"), "{detail}");
         assert!(detail.contains("top 1: docs/found.md"), "{detail}");
@@ -846,7 +872,7 @@ mod tests {
             index_updated_ms: None,
             stale_documents: None,
         };
-        let record = locate_record(&query, Some(&answer), Duration::from_millis(7), false);
+        let record = locate_record(&query, Some(&answer), Duration::from_millis(7), false, None);
         let detail = record.detail.clone().unwrap();
         assert!(!detail.contains("secret"), "{detail}");
         assert!(detail.starts_with("draft sha256:"), "{detail}");
@@ -873,7 +899,7 @@ mod tests {
             parts: vec!["a draft that never got an answer".into()],
             ..Query::default()
         };
-        let failed = locate_record(&query, None, Duration::from_millis(3), false);
+        let failed = locate_record(&query, None, Duration::from_millis(3), false, None);
         assert_eq!(
             failed.attrs["fgos.doc.locate.state"],
             AttrValue::Str("failed".into())
@@ -883,7 +909,7 @@ mod tests {
             Some(0)
         );
         assert!(!failed.attrs.contains_key("fgos.doc.locate.refresh"));
-        let refresh = locate_record(&query, None, Duration::ZERO, true);
+        let refresh = locate_record(&query, None, Duration::ZERO, true, None);
         assert_eq!(
             refresh.attrs["fgos.doc.locate.refresh"],
             AttrValue::Bool(true)
@@ -903,6 +929,50 @@ mod tests {
     }
 
     #[test]
+    fn the_place_meant_before_the_search_is_read_from_intend_and_named_in_the_record_not_in_a_call_without_it(
+    ) {
+        let call = |extra: &[&str]| {
+            let mut args = vec!["doc", "locate", "--draft", "a draft"];
+            args.extend(extra);
+            project_request(&os(&args), PathBuf::new())
+        };
+        let intended = |request: Result<DocRequest, CategorisedRefusal>| match request.unwrap().verb
+        {
+            DocVerb::Locate { intend, .. } => intend,
+            other => panic!("expected locate, got {other:?}"),
+        };
+        assert_eq!(intended(call(&[])), None);
+        assert_eq!(intended(call(&["--intend", "none"])), Some(Intended::None));
+        let meant = intended(call(&["--intend", "docs/a.md#Rules"])).unwrap();
+        assert_eq!(meant.label(), "docs/a.md#Rules");
+        assert_eq!(
+            call(&["--intend", "../a.md"]).unwrap_err().category,
+            "validation"
+        );
+        let query = Query {
+            parts: vec!["a draft".into()],
+            ..Query::default()
+        };
+        let with = locate_record(&query, None, Duration::ZERO, false, Some(&meant));
+        assert_eq!(
+            with.attrs["fgos.doc.locate.intended"],
+            AttrValue::Str("docs/a.md#Rules".into())
+        );
+        let without = locate_record(&query, None, Duration::ZERO, false, None);
+        assert!(!without.attrs.contains_key("fgos.doc.locate.intended"));
+        let door = RecordDoor::new(
+            std::env::temp_dir(),
+            super::super::observe_declarations::embedded_declarations(),
+            None,
+        );
+        assert_eq!(
+            door.admits(&with),
+            Ok(()),
+            "the kind declares the attribute"
+        );
+    }
+
+    #[test]
     fn a_record_the_store_cannot_take_goes_to_the_outbox_and_a_stored_one_does_not() {
         let dir = fgos_process::test_support::temp_dir()
             .join(format!("fgos-doc-locate-outbox-{}", std::process::id()));
@@ -916,7 +986,7 @@ mod tests {
             parts: vec!["draft".into()],
             ..Query::default()
         };
-        let record = locate_record(&query, None, Duration::ZERO, false);
+        let record = locate_record(&query, None, Duration::ZERO, false, None);
         write_record(
             &blocked,
             || Err("no payload".into()),

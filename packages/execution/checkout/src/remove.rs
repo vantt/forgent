@@ -185,8 +185,38 @@ fn set_provisioned_aside(
     Ok(Some((aside, record)))
 }
 
-/// Run `removal` with what provisioning placed in `target` set aside, so the Git port judges only the checkout's own
-/// bytes: a refusal puts it back, a success deletes it with the record.
+/// The directory at a checkout's root where fgOS keeps its own scratch (the documentation write door's tickets). It
+/// holds its own `.gitignore`, so Git sees it as ignored bytes and refuses the removal for them; the work it served
+/// is delivered by the time a checkout is removed, so the removal takes it, and only it, with the checkout.
+pub const SCRATCH_DIR: &str = ".fgos-doc";
+
+/// Set `target`'s [`SCRATCH_DIR`] aside, into a sibling directory, so the Git port never judges it. `None` when the
+/// checkout has none. A symbolic link of that name is moved as the link, never followed.
+fn set_scratch_aside(target: &Path) -> Result<Option<Aside>> {
+    if fs::symlink_metadata(target.join(SCRATCH_DIR)).is_err() {
+        return Ok(None);
+    }
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut aside = Aside {
+        worktree: target.to_path_buf(),
+        aside: target
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join(format!(".{name}.scratch{}", git::operation_id(""))),
+        moved: vec![],
+        emptied: vec![],
+    };
+    aside
+        .mv(SCRATCH_DIR)
+        .map_err(|e| Error::io(format!("setting aside {SCRATCH_DIR}"), &e))?;
+    Ok(Some(aside))
+}
+
+/// Run `removal` with what provisioning placed in `target`, and its [`SCRATCH_DIR`], set aside, so the Git port
+/// judges only the checkout's own bytes: a refusal puts it back, a success deletes it with the record.
 pub(crate) fn around_removal<T>(
     driver: &GitDriver,
     repo_root: &Path,
@@ -194,20 +224,36 @@ pub(crate) fn around_removal<T>(
     target: &Path,
     removal: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
-    let aside = set_provisioned_aside(driver, repo_root, state_root, target)?;
+    let mut scratch = set_scratch_aside(target)?;
+    let put_scratch_back = |scratch: &mut Option<Aside>, error: Error| match scratch
+        .as_mut()
+        .map(Aside::restore)
+        .transpose()
+    {
+        Ok(_) => error,
+        Err(kept) => Error::new(ErrorKind::Io, format!("{error}; {kept}")),
+    };
+    let aside = match set_provisioned_aside(driver, repo_root, state_root, target) {
+        Ok(aside) => aside,
+        Err(error) => return Err(put_scratch_back(&mut scratch, error)),
+    };
     let removed = match removal() {
         Ok(removed) => removed,
         Err(error) => {
+            let mut error = error;
             if let Some((mut aside, _)) = aside {
                 if let Err(kept) = aside.restore() {
-                    return Err(Error::new(ErrorKind::Io, format!("{error}; {kept}")));
+                    error = Error::new(ErrorKind::Io, format!("{error}; {kept}"));
                 }
             }
-            return Err(error);
+            return Err(put_scratch_back(&mut scratch, error));
         }
     };
     if let Some((aside, _)) = aside {
         let _ = fs::remove_dir_all(&aside.aside);
+    }
+    if let Some(scratch) = scratch {
+        let _ = fs::remove_dir_all(&scratch.aside);
     }
     record::delete(state_root, target);
     Ok(removed)

@@ -118,7 +118,8 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
 ];
 
 /// The `doc` sub-commands the host serves: `locate` reads the corpus (`doc_locate`), `check` runs the documentation
-/// check (`doc_check`), the rest write the knowledge registry (`knowledge`). The index lifecycle is
+/// check (`doc_check`), `ticket` judges and saves a writer's ticket (`doc_ticket`), the rest write the knowledge
+/// registry (`knowledge`). The index lifecycle is
 /// `fgos search-space`'s.
 const DOC_SUBCOMMANDS: &[&str] = &[
     "check",
@@ -128,6 +129,7 @@ const DOC_SUBCOMMANDS: &[&str] = &[
     "reserve",
     "retire",
     "supersede",
+    "ticket",
 ];
 
 /// The sub-command a verb runs when the call names none, by selector.

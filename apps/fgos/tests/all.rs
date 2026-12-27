@@ -30,6 +30,8 @@ mod delete_guard_hook;
 mod doc_check;
 #[path = "doc_locate.rs"]
 mod doc_locate;
+#[path = "doc_ticket.rs"]
+mod doc_ticket;
 #[path = "driving_definitions.rs"]
 mod driving_definitions;
 #[path = "git_recover_confirm_dead.rs"]

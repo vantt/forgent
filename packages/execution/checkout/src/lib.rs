@@ -29,7 +29,7 @@ pub use leftovers::{list_leftovers, Leftover};
 pub use orphan::{prune_missing_checkout, reclaim_orphaned_checkout, Reclaimed};
 pub use provision::{provision, provision_dependencies, provision_skill_roots, run_setup_commands};
 pub use remove::{
-    delete_merged_branch, remove, BranchDeleted, BranchRequest, RemoveRequest, Removed,
+    delete_merged_branch, remove, BranchDeleted, BranchRequest, RemoveRequest, Removed, SCRATCH_DIR,
 };
 pub use resync::{resync, ResyncRequest, Resynced};
 pub use work_create::{

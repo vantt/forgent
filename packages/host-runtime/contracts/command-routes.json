@@ -462,7 +462,8 @@
         "exact",
         "area",
         "question",
-        "eval"
+        "eval",
+        "intend"
       ],
       "promote": [
         "dir",
@@ -513,6 +514,13 @@
         "topic-id",
         "doc-id",
         "superseded-by"
+      ],
+      "ticket": [
+        "dir",
+        "json",
+        "help",
+        "input",
+        "answer"
       ]
     },
     "store": "require",

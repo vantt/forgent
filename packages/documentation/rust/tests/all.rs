@@ -15,3 +15,5 @@ mod knowledge_indexes;
 mod knowledge_lints;
 #[path = "locate.rs"]
 mod locate;
+#[path = "writer_door.rs"]
+mod writer_door;

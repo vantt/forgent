@@ -279,6 +279,48 @@ fn removing_a_checkout_keeps_its_branch_and_returns_nothing_unless_a_head_was_re
     assert!(git(&f.repo, &["branch", "--list", "fgw/a1"]).contains("fgw/a1"));
 }
 
+/// What the documentation write door leaves in a checkout: its tickets, in a directory that ignores itself.
+fn leave_tickets(path: &Path) {
+    fs::create_dir_all(path.join(fgos_checkout::SCRATCH_DIR).join("tickets")).unwrap();
+    fs::write(
+        path.join(fgos_checkout::SCRATCH_DIR).join(".gitignore"),
+        "*\n",
+    )
+    .unwrap();
+    fs::write(
+        path.join(fgos_checkout::SCRATCH_DIR)
+            .join("tickets/t-1.json"),
+        "{}",
+    )
+    .unwrap();
+}
+
+#[test]
+fn removing_a_work_checkout_takes_its_ticket_directory_with_it_and_still_refuses_any_other_ignored_file(
+) {
+    let f = Fixture::new();
+    let made = create_worktree(&work(&f, "tk")).unwrap();
+    leave_tickets(&made.path);
+    fs::create_dir_all(made.path.join(".omp")).unwrap();
+    fs::write(made.path.join(".omp/cache"), "12345").unwrap();
+    let refused = remove_worktree(&removal(&f, &made.path)).unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Worktree, "{refused}");
+    assert!(
+        made.path.join(".fgos-doc/tickets/t-1.json").exists(),
+        "a refused removal puts the tickets back"
+    );
+    assert!(made.path.join(".omp/cache").exists());
+    fs::remove_dir_all(made.path.join(".omp")).unwrap();
+    remove_worktree(&removal(&f, &made.path)).unwrap();
+    assert!(!made.path.exists());
+    assert!(!f.registered(&made.path));
+    let leftovers = fs::read_dir(made.path.parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains(".scratch"));
+    assert_eq!(leftovers.count(), 0, "the set-aside directory is gone");
+}
+
 #[test]
 fn a_forced_session_head_is_pinned_before_cleanup_and_named_in_the_result() {
     let f = Fixture::new();

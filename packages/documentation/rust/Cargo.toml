@@ -13,6 +13,8 @@ description = "Document identity: the locate port, its use case and the adapter 
 fgos-semantic-search = { path = "../../semantic-search/rust", features = ["index"] }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
+# The ticket's local name.
+sha2 = { workspace = true }
 indexmap = { version = "2", features = ["serde"] }
 # The body rules of the documentation check read Markdown with patterns; the same pin as the other crates that match text.
 regex = { version = "=1.13.1", default-features = false, features = ["std", "unicode-perl", "unicode-case", "unicode-gencat"] }

@@ -451,14 +451,14 @@ pub struct Anchor {
     pub github_slug: String,
 }
 
-fn github_slug(title: &str) -> String {
+pub(crate) fn github_slug(title: &str) -> String {
     static OUT: OnceLock<Regex> = OnceLock::new();
     re(&OUT, r"[^\p{L}\p{N}\- _]")
         .replace_all(&title.trim().to_lowercase(), "")
         .replace(' ', "-")
 }
 
-fn heading_anchor(title: &str) -> String {
+pub(crate) fn heading_anchor(title: &str) -> String {
     static TAG: OnceLock<Regex> = OnceLock::new();
     static OUT: OnceLock<Regex> = OnceLock::new();
     let lowered = title.trim().to_lowercase();

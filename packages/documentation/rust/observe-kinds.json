@@ -5,6 +5,7 @@
     "fgos.doc.locate.partial": { "type": "bool" },
     "fgos.doc.locate.state": { "type": "string", "values": ["starting", "indexing", "model-missing", "broken", "ready", "failed"] },
     "fgos.doc.locate.refresh": { "type": "bool" },
+    "fgos.doc.locate.intended": { "type": "string" },
     "fgos.doc.locate.area": { "type": "string" },
     "fgos.doc.locate.question": { "type": "string" }
   },
@@ -19,7 +20,7 @@
   "kinds": {
     "fgos.doc.locate": {
       "subjects": ["session"],
-      "attrs": ["fgos.doc.locate.partial", "fgos.doc.locate.state", "fgos.doc.locate.refresh", "fgos.doc.locate.area", "fgos.doc.locate.question"],
+      "attrs": ["fgos.doc.locate.partial", "fgos.doc.locate.state", "fgos.doc.locate.refresh", "fgos.doc.locate.intended", "fgos.doc.locate.area", "fgos.doc.locate.question"],
       "measures": ["fgos.doc.locate.duration", "fgos.doc.locate.parts", "fgos.doc.locate.candidates", "fgos.doc.locate.mentions", "fgos.doc.locate.missed_by_search", "fgos.doc.locate.dropped"]
     }
   }

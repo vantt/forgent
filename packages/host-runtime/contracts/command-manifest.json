@@ -4554,8 +4554,8 @@
     },
     {
       "name": "doc",
-      "invoke": "fgos doc <locate|check|reserve|register|promote|supersede|retire>",
-      "description": "Documents: \"check\" runs the documentation rules (links, metadata header, dead paths, verb references, rule-claim owner) over the working tree's changed documents, the staged ones, a base, paths or the whole corpus, and writes nothing; \"locate\" lists the documents most likely to already hold a draft (served by the Rust host from the search space doc-locate; its index is seen and repaired with fgos search-space); reserve, register, promote, supersede and retire manage knowledge doc slots and lifecycles.",
+      "invoke": "fgos doc <locate|check|ticket|reserve|register|promote|supersede|retire>",
+      "description": "Documents: \"check\" runs the documentation rules (links, metadata header, dead paths, verb references, rule-claim owner) over the working tree's changed documents, the staged ones, a base, paths or the whole corpus, and writes nothing; \"ticket\" judges a writer's ticket (the place it chose, with its locate file) with the checks of the write moment and saves it in the checkout's ignored .fgos-doc/tickets/; \"locate\" lists the documents most likely to already hold a draft (served by the Rust host from the search space doc-locate; its index is seen and repaired with fgos search-space); reserve, register, promote, supersede and retire manage knowledge doc slots and lifecycles.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4565,6 +4565,7 @@
             "enum": [
               "locate",
               "check",
+              "ticket",
               "reserve",
               "register",
               "promote",
@@ -4612,6 +4613,10 @@
                 "type": "string",
                 "description": "Guessed question value (repeatable): current-truth, obligation, rationale, choice, direction, procedure, pitfall, lookup, proof, navigation or past-state."
               },
+              "intend": {
+                "type": "string",
+                "description": "Where you meant to write before you searched: <path>[#<section>], or none. It is put in the answer, for the ticket to copy, and in the locate record; say it before you read the candidates."
+              },
               "eval": {
                 "type": "string",
                 "description": "Measure locate over a gold set (YAML \"cases:\", repository paths) instead of answering a draft: recall@3, recall@10, right section first and the misses. Refused unless the index is ready."
@@ -4622,6 +4627,7 @@
           "examples": [
             "fgos doc locate --draft \"A worktree with live uncommitted work must not be reclaimed.\" --json",
             "fgos doc locate --draft-file draft.md --area git --question current-truth",
+            "fgos doc locate --draft \"A worktree with live uncommitted work must not be reclaimed.\" --intend docs/platform/git/spec.md#reclaim --json",
             "fgos doc locate --draft \"A worktree with live uncommitted work must not be reclaimed.\" --exact worktree-reclaim",
             "fgos doc locate --eval docs/platform/documentation/subcomponents/document-identity/verification/recall/locate-gold-short.yaml --json"
           ],
@@ -4655,6 +4661,31 @@
             "fgos doc check docs/platform/git/spec.md"
           ],
           "effect": "read"
+        },
+        "ticket": {
+          "description": "The write door's write moment: judges your ticket and saves it in .fgos-doc/tickets/ of the checkout you stand in (ignored by its own .gitignore; tickets older than 14 days are pruned). The ticket is a JSON file {claim, decision, target {path, section}, from?, request?, alsoEdits, locate}; decision is grow, move, ask, create or no-place; locate is exactly the locate file knowledge attest takes. The answer is the output of fgos doc locate --json, from which the ticket copies the place you meant (--intend) and how complete the search was. Checks: search-complete (only recorded on the ticket), candidates-reviewed (the first 3 candidates of each part and every missed mention are in the ticket with a reason or a handling), target-writable (the place is in force, not generated, not history), new-file-admitted (a new file needs a path Convention admits and a request: an open backlog row, or plan:<dir> of a running plan whose footprint names the exact file). With no request to name, save the ticket with decision ask and report to your lead or head. Exit 1 and nothing saved when a check that blocks fails. It writes no prose.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string",
+                "description": "The ticket, a JSON file."
+              },
+              "answer": {
+                "type": "string",
+                "description": "The output of fgos doc locate --json that the ticket answers, a JSON file."
+              }
+            },
+            "required": [
+              "input",
+              "answer"
+            ]
+          },
+          "examples": [
+            "fgos doc ticket --input ticket.json --answer locate.json",
+            "fgos doc ticket --input ticket.json --answer locate.json --json"
+          ],
+          "effect": "write"
         },
         "reserve": {
           "description": "Doc lifecycle: reserve.",

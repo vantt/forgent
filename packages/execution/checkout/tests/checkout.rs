@@ -387,6 +387,36 @@ fn discard_ignored_deletes_ignored_bytes_after_the_other_checks_and_counts_them(
 }
 
 #[test]
+fn worktree_remove_takes_the_ticket_directory_with_the_checkout_and_still_refuses_any_other_ignored_file(
+) {
+    let f = Fixture::new();
+    let created = create(&f.request("tickets", Provision::None)).unwrap();
+    let path = created.handle.path.clone();
+    let scratch = path.join(fgos_checkout::SCRATCH_DIR);
+    fs::create_dir_all(scratch.join("tickets")).unwrap();
+    fs::write(scratch.join(".gitignore"), "*\n").unwrap();
+    fs::write(scratch.join("tickets/t-1.json"), "{}").unwrap();
+    fs::create_dir_all(path.join(".omp")).unwrap();
+    fs::write(path.join(".omp/cache"), "12345").unwrap();
+    assert_eq!(
+        remove(&f.remove_request(&path, false)).unwrap_err().kind,
+        ErrorKind::Git
+    );
+    assert!(
+        scratch.join("tickets/t-1.json").exists(),
+        "a refusal puts the tickets back"
+    );
+    fs::remove_dir_all(path.join(".omp")).unwrap();
+    let removed = remove(&f.remove_request(&path, false)).unwrap();
+    assert_eq!(
+        (removed.discarded_files, removed.discarded_bytes),
+        (0, 0),
+        "the tickets were set aside, not discarded as ignored bytes"
+    );
+    assert!(!path.exists());
+}
+
+#[test]
 fn remove_refuses_an_unregistered_path_and_an_undeliverable_ref() {
     let f = Fixture::new();
     let stray = f.root.join("stray");

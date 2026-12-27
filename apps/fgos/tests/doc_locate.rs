@@ -181,6 +181,27 @@ fn locate_answers_partial_starts_the_worker_finds_text_candidates_and_logs_every
         "{answer}"
     );
 
+    // The place the writer meant before it searched is in the answer for the ticket to copy; a call without it has none.
+    let meant = scene.data(&[
+        "doc",
+        "locate",
+        "--draft",
+        DRAFT,
+        "--intend",
+        "docs/platform/git/spec.md#Rules",
+        "--json",
+    ]);
+    assert_eq!(
+        meant["intended"],
+        serde_json::json!({ "path": "docs/platform/git/spec.md", "section": "Rules" })
+    );
+    let none = scene.data(&[
+        "doc", "locate", "--draft", DRAFT, "--intend", "none", "--json",
+    ]);
+    assert_eq!(none["intended"], "none");
+    assert!(answer.get("intended").is_none(), "{answer}");
+    calls += 2;
+
     let records = scene.data(&["metrics", "query", "--kind", "fgos.doc.locate", "--json"]);
     assert_eq!(
         records["rows"][0]["count"], calls,

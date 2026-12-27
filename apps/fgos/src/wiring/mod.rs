@@ -24,6 +24,7 @@ pub mod dispatch_decide;
 pub mod dispatch_subs;
 pub mod doc_check;
 pub mod doc_locate;
+pub mod doc_ticket;
 pub mod doctor;
 pub mod events;
 pub mod execution_routes;
