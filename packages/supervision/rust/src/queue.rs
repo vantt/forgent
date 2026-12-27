@@ -35,6 +35,10 @@ pub(crate) fn open_row(key: String, value: Value, open: bool) -> Row {
     }
 }
 
+pub(crate) fn is_open(row: &Row) -> bool {
+    row.fields.get("open") == Some(&FieldValue::Boolean(true))
+}
+
 pub(crate) fn raised_key(id: &str) -> String {
     format!("r:{id}")
 }
@@ -125,7 +129,7 @@ pub(crate) fn find(
     })
 }
 #[derive(Default)]
-struct Memory(BTreeMap<String, Row>);
+pub(crate) struct Memory(pub(crate) BTreeMap<String, Row>);
 
 impl Rows for Memory {
     fn get(&mut self, key: &str) -> Result<Option<Row>, Error> {

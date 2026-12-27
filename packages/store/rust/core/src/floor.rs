@@ -77,6 +77,12 @@ fn join(a: &str, b: &str) -> String {
 /// combined with itself is unchanged.
 pub trait MergeRule: FoldRule {
     fn merge(&self, ours: &mut Row, theirs: Row);
+    /// What rows merged one by one do not yet say of each other.
+    fn finish(&self, _rows: &mut BTreeMap<String, Row>) {}
+    /// The rows of another rule version as this version keeps them; `None` when this rule cannot tell.
+    fn convert(&self, _from_version: u32, _rows: &[Row]) -> Option<Vec<Row>> {
+        None
+    }
 }
 
 /// Where one write stands among all writes: the step counter, then the clone id, the number and the hash of the
@@ -130,17 +136,20 @@ pub(crate) fn rows_of(floor: Option<&Floor>, rules: &[&dyn MergeRule]) -> Result
         if state.fold == CLOSINGS_FOLD {
             continue;
         }
-        if rules
-            .iter()
-            .any(|r| r.name() == state.fold && r.rule_version() != state.rule_version)
-        {
-            return Err(crate::error::invalid(format!(
-                "floor state {} was written by another rule version",
-                state.fold
-            )));
-        }
+        let converted = match rules.iter().find(|r| r.name() == state.fold) {
+            Some(rule) if rule.rule_version() != state.rule_version => Some(
+                rule.convert(state.rule_version, &state.rows)
+                    .ok_or_else(|| {
+                        crate::error::invalid(format!(
+                            "floor state {} was written by another rule version",
+                            state.fold
+                        ))
+                    })?,
+            ),
+            _ => None,
+        };
         let rows = folded.0.entry(state.fold.clone()).or_default();
-        for row in &state.rows {
+        for row in converted.as_ref().unwrap_or(&state.rows) {
             rows.insert(row.key.clone(), row.clone());
         }
     }
@@ -297,6 +306,11 @@ pub fn merge(
                     into.insert(key, row);
                 }
             }
+        }
+    }
+    for rule in rules {
+        if let Some(rows) = folded.0.get_mut(rule.name()) {
+            rule.finish(rows);
         }
     }
     for (writer, high) in &theirs.covers {

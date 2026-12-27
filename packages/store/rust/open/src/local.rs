@@ -256,6 +256,9 @@ impl LocalStorage for Port {
     fn note(&self, name: &str) -> Result<Option<Value>, Error> {
         self.0.read(|db| db.note(name))
     }
+    fn notes(&self, prefix: &str) -> Result<Vec<(String, Value)>, Error> {
+        self.0.read(|db| db.notes(prefix))
+    }
     fn commit(&mut self, group: Group) -> Result<(), Error> {
         self.0.commit(group)
     }

@@ -52,6 +52,23 @@ pub(crate) fn ledger_dirs(layout: &Layout) -> Result<Vec<(LedgerId, PathBuf)>, E
     Ok(dirs)
 }
 
+/// Whether the files of the older form are still where the older releases read them.
+pub(crate) fn live(layout: &Layout) -> Result<bool, Error> {
+    Ok(ledger_dirs(layout)?.iter().any(|(_, dir)| {
+        ["active.jsonl", "sealed.json", "hwm.json", "closed"]
+            .iter()
+            .any(|name| dir.join(name).exists())
+    }))
+}
+
+/// Whether anything of the older form is left, moved aside included.
+pub(crate) fn present(layout: &Layout) -> Result<bool, Error> {
+    Ok(layout.root.join(REPLACED).exists() || live(layout)?)
+}
+
+/// Where a conversion and the way back move what they replace.
+pub(crate) const REPLACED: &str = "replaced";
+
 /// What the files of one ledger hold.
 #[derive(Debug, Default)]
 pub(crate) struct StreamFiles {

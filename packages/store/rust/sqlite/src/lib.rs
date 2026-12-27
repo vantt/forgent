@@ -300,6 +300,27 @@ impl LocalStorage for SqliteStorage {
         self.record("SELECT value FROM notes WHERE name = ?1", name)
     }
 
+    fn notes(&self, prefix: &str) -> Result<Vec<(String, Value)>, Error> {
+        let mut found = Vec::new();
+        let mut statement = self
+            .db
+            .prepare_cached("SELECT name, value FROM notes WHERE name >= ?1 ORDER BY name")
+            .map_err(|e| self.failure().sql(e))?;
+        let mut rows = statement
+            .query([prefix])
+            .map_err(|e| self.failure().sql(e))?;
+        while let Some(row) = rows.next().map_err(|e| self.failure().sql(e))? {
+            let name: String = row.get(0).map_err(|e| self.failure().sql(e))?;
+            if !name.starts_with(prefix) {
+                break;
+            }
+            if let Some(value) = self.note(&name)? {
+                found.push((name, value));
+            }
+        }
+        Ok(found)
+    }
+
     fn commit(&mut self, group: Group) -> Result<(), Error> {
         let mut done = self.transaction(&group);
         // Kept state that is damaged in the file itself cannot be deleted row by row. It is all derived, so its

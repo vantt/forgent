@@ -1,10 +1,10 @@
 //! One opened store: the rules of appending, receiving, ordering and folding, over the ports it is given. It takes
 //! no path, no configuration and no project: whoever opens it hands those in as adapters and values.
 use crate::{
-    declaration::{Declarations, Durable, LedgerPolicy, Reach, Shape},
+    declaration::{Declarations, Durable, Keep, LedgerPolicy, Reach, Shape},
     envelope::{line, valid_seen_key, valid_timestamp, Envelope, Scope},
     error::{invalid, Error, ErrorCode},
-    floor::Floor,
+    floor::{self, Floor, MergeRule},
     ids::MAX_SAFE_COUNTER,
     ledger::{ledger_of, stream_key, writer_key, LedgerId},
     order::{dedupe, singles, sort_blocks, Ordered, Positions},
@@ -358,6 +358,69 @@ impl Store {
         Ok(pruned)
     }
 
+    /// The merge rules of `ledger`, and whether every fold of it has one.
+    fn merge_rules(&self, ledger: &LedgerId) -> (Vec<&dyn MergeRule>, bool) {
+        let folds: Vec<&dyn FoldRule> = self
+            .rules
+            .iter()
+            .map(AsRef::as_ref)
+            .filter(|rule| rule.ledger() == ledger)
+            .collect();
+        let merging: Vec<&dyn MergeRule> = folds.iter().filter_map(|r| r.mergeable()).collect();
+        let all = merging.len() == folds.len();
+        (merging, all)
+    }
+
+    /// Replaces the events of `ledger` written before `older_than` (a timestamp) with a floor: the state they leave,
+    /// and the number and hash of each. A ledger with a durable place, one kept for ever and one with a fold that
+    /// does not merge are left alone, and a consumer keeps what it has not taken. The number of events removed.
+    pub fn prune(&mut self, ledger: &LedgerId, older_than: &str) -> Result<usize, Error> {
+        let policy = self.policy(ledger)?;
+        if !matches!(policy.keep, Keep::Days(_)) || policy.durable != Durable::None {
+            return Ok(0);
+        }
+        let _guard = self.ports.lock.acquire()?;
+        let copy = self.copy_of(ledger)?;
+        let (rules, all) = self.merge_rules(ledger);
+        if !all {
+            return Ok(0);
+        }
+        // Each writer's numbers ascend: the run stops at its first event that is young enough to keep.
+        let mut upto = Positions::new();
+        let mut young: BTreeSet<&str> = BTreeSet::new();
+        for ((writer, seq), event) in &copy.events {
+            if event.ts.as_str() >= older_than {
+                young.insert(writer);
+            }
+            if !young.contains(writer.as_str()) {
+                upto.insert(writer.clone(), *seq);
+            }
+        }
+        for (name, note) in self.ports.local.notes("consumer:")? {
+            if !name.ends_with(&format!(":{ledger}")) {
+                continue;
+            }
+            let taken: BTreeMap<String, Consumed> =
+                serde_json::from_value(note).map_err(|e| invalid(e.to_string()))?;
+            for (writer, limit) in &mut upto {
+                *limit = (*limit).min(taken.get(writer).map_or(0, |c| c.upto));
+            }
+        }
+        let floor = floor::place(&copy, ledger, &upto, &rules)?;
+        let removed = copy
+            .events
+            .keys()
+            .filter(|(writer, seq)| floor.covers.get(writer).is_some_and(|high| seq <= high))
+            .count();
+        if removed > 0 {
+            self.ports.local.commit(Group {
+                floor: Some(floor),
+                ..Group::default()
+            })?;
+        }
+        Ok(removed)
+    }
+
     /// The highest number held without a gap once `extra` is written too.
     fn held_with(&self, ledger: &LedgerId, extra: &[Envelope]) -> Result<Positions, Error> {
         let mut held = self.ports.local.held(ledger)?;
@@ -664,12 +727,21 @@ impl Store {
         };
         if let Some(floor) = floor.clone() {
             match floor.states.into_iter().find(|s| s.fold == rule.name()) {
-                Some(state) if state.rule_version == rule.rule_version() => {
-                    for row in state.rows {
+                Some(state) => {
+                    let rows = if state.rule_version == rule.rule_version() {
+                        Some(state.rows)
+                    } else {
+                        rule.mergeable()
+                            .and_then(|m| m.convert(state.rule_version, &state.rows))
+                    };
+                    let Some(rows) = rows else {
+                        return Ok(None);
+                    };
+                    for row in rows {
                         overlay.put(row);
                     }
                 }
-                _ => return Ok(None),
+                None => return Ok(None),
             }
         }
         let ordered = self.order_of(ledger, pending)?.events;
@@ -954,11 +1026,12 @@ impl Store {
         let former = ids.former.clone();
         let ts = self.ports.clock.timestamp();
         let src = self.writing()?.name.clone();
+        let (rules, _) = self.merge_rules(ledger);
         let (change, _) = {
             let mut mint = || self.mint_clone_id();
             let mut context = Context {
                 ledger,
-                rules: &[],
+                rules: &rules,
                 ts: &ts,
                 src: &src,
                 mint: &mut mint,

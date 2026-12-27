@@ -547,7 +547,25 @@ fn the_old_files_go_thirty_days_after_the_conversion_only_while_they_match() {
     assert_eq!(fs::read(&active).unwrap(), with_more);
 
     fs::write(&active, &original).unwrap();
+    // What was moved aside goes too, each entry only when the database holds every event of it.
+    let replaced = layout(&dir).root.join("replaced");
+    let aside = |id: &str, bytes: &[u8]| {
+        let ledger = replaced.join(id).join(LEDGER);
+        fs::create_dir_all(&ledger).unwrap();
+        fs::write(ledger.join("active.jsonl"), bytes).unwrap();
+        ledger.join("active.jsonl")
+    };
+    let (held, more) = (aside("held", &original), aside("more", &with_more));
+    let old_database = replaced.join("store-old.db");
+    for suffix in ["", "-wal"] {
+        let from = PathBuf::from(format!("{}{suffix}", layout(&dir).database().display()));
+        if from.exists() {
+            fs::copy(from, format!("{}{suffix}", old_database.display())).unwrap();
+        }
+    }
     let gone = delete(SystemTime::now() + OLD_FILES_KEPT);
+    assert!(!held.exists() && !old_database.exists());
+    assert_eq!(fs::read(&more).unwrap(), with_more);
     assert!(matches!(gone, OldFiles::Deleted { .. }), "{gone:?}");
     assert!(!active.exists());
     assert!(!layout(&dir).root.join(LEDGER).exists());
@@ -564,6 +582,35 @@ fn the_old_files_go_thirty_days_after_the_conversion_only_while_they_match() {
         store_status(&dir, Some(&state)).unwrap().unwrap().form,
         StoreForm::Files
     );
+}
+
+#[test]
+fn an_ordinary_run_of_retention_deletes_the_old_files_after_thirty_days_and_only_then_prunes() {
+    let (_world, dir, _) = converted_world();
+    deactivate(&dir);
+    let active = layout(&dir).root.join(LEDGER).join("active.jsonl");
+    let mut store = open_for_writing(&dir, kept_setup(&dir), writer())
+        .unwrap()
+        .unwrap();
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let day = 24 * 60 * 60;
+    keep(&mut store, "old", now - 10 * day);
+
+    store.retain_at(now + 29 * day).unwrap();
+    assert!(active.exists());
+    assert_eq!(
+        kept_events(&mut store),
+        1,
+        "not inside the first thirty days"
+    );
+
+    store.retain_at(now + 31 * day).unwrap();
+    assert!(!active.exists());
+    assert_eq!(kept_events(&mut store), 0);
+    assert_eq!(tags(&mut store), ["old"]);
 }
 
 #[cfg(unix)]

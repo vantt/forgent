@@ -11,3 +11,5 @@
 - Changed: the trigger at a command's, worker's or session's end no longer makes commits; commits are made when the store publishes, and `fgos events seal` still makes them by hand.
 - Added: `store.sync.paceByCopies` (default false). On, git is paced by where copies of your events are: while another machine holds them, at most one push every `store.sync.intervalSec` (30 minutes); while none does, within `store.sync.aloneIntervalSec` (2 minutes); a writer closing with the only copy pushes at once; `fgos events sync` by hand still publishes at once.
 - Added: `store.ledgers` now takes effect: a ledger set to `durable: none` stays out of git.
+- Added: a ledger kept a number of days (`store.ledgers`, `durable: none`) is pruned on the normal path once a day: its old events are replaced by their state, never in the first 30 days after conversion and never what a consumer has not taken. A clone that was away, or lost its database, gets that state from another.
+- Changed: 30 days after a clone's conversion, the next command that uses the store deletes the old files, and what a conversion or the way back moved aside, while the database holds every event of them.

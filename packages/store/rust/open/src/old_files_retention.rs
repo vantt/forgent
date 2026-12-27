@@ -1,18 +1,19 @@
-//! Deleting the files of the older form once the database has held their events long enough.
+//! Deleting the files of the older form, and what was moved aside, once the database has held their events long
+//! enough.
 
 use crate::{
     convert::old_files,
     door::{clone_of, OpenError},
-    files::{io_error, Record, DATABASE_FORM},
+    files::{io_error, Layout, Record, DATABASE_FORM},
     hold,
     host::{self, Host},
     local::refill,
     lock::QueueLock,
 };
 use fgos_store_core::{
-    envelope::line,
+    envelope::{line, Envelope},
     error::{invalid, Error},
-    ledger::stream_key,
+    ledger::{stream_key, LedgerId},
     ports::{local::LocalStorage, lock::Lock},
 };
 use fgos_store_sqlite::SqliteStorage;
@@ -87,23 +88,8 @@ pub fn delete_old_files(
             Ok(files) => files,
             Err(error) => return Ok(OldFiles::Kept(error.to_string())),
         };
-        let kept: BTreeMap<(String, u64), _> = db
-            .events(&ledger)?
-            .into_iter()
-            .map(|e| ((stream_key(&e), e.seq), e))
-            .collect();
-        for event in &files.events {
-            let same = match kept.get(&(stream_key(event), event.seq)) {
-                Some(found) => found.h == event.h && line(found)? == line(event)?,
-                None => false,
-            };
-            if !same {
-                return Ok(OldFiles::Kept(format!(
-                    "the database does not hold {} {} as the files do",
-                    stream_key(event),
-                    event.seq
-                )));
-            }
+        if let Some(why) = differs(&db, &ledger, &files.events)? {
+            return Ok(OldFiles::Kept(why));
         }
         events += files.events.len();
         due.push(ledger_dir);
@@ -112,11 +98,110 @@ pub fn delete_old_files(
     for ledger_dir in due {
         deleted |= delete(&ledger_dir)?;
     }
+    deleted |= delete_replaced(&layout, &db)?;
     if !deleted {
         return Ok(OldFiles::Nothing);
     }
     hold::sync_dir(&layout.root)?;
     Ok(OldFiles::Deleted { events })
+}
+
+/// Why `db` does not hold `events` in the same bytes, `None` when it does.
+fn differs(
+    db: &SqliteStorage,
+    ledger: &LedgerId,
+    events: &[Envelope],
+) -> Result<Option<String>, Error> {
+    let kept: BTreeMap<(String, u64), _> = db
+        .events(ledger)?
+        .into_iter()
+        .map(|e| ((stream_key(&e), e.seq), e))
+        .collect();
+    for event in events {
+        let same = match kept.get(&(stream_key(event), event.seq)) {
+            Some(found) => found.h == event.h && line(found)? == line(event)?,
+            None => false,
+        };
+        if !same {
+            return Ok(Some(format!(
+                "the database does not hold {} {} as the files do",
+                stream_key(event),
+                event.seq
+            )));
+        }
+    }
+    Ok(None)
+}
+
+/// Deletes what a conversion or the way back moved aside, each entry only when `db` holds every event of it. One
+/// that cannot be read, or holds something else, is kept.
+fn delete_replaced(layout: &Layout, db: &SqliteStorage) -> Result<bool, Error> {
+    let replaced = layout.root.join(old_files::REPLACED);
+    let entries = match fs::read_dir(&replaced) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(io_error(&replaced, e)),
+    };
+    let mut deleted = false;
+    for entry in entries {
+        let path = entry.map_err(|e| io_error(&replaced, e))?.path();
+        if path.extension().is_some_and(|e| e == "db") {
+            if database_held(db, &path).unwrap_or(false) {
+                for suffix in ["-wal", "-shm", ""] {
+                    let mut file = path.clone().into_os_string();
+                    file.push(suffix);
+                    deleted |= remove_file(Path::new(&file))?;
+                }
+            }
+        } else if path.is_dir() {
+            deleted |= delete_moved(db, &path)?;
+        }
+    }
+    let _ = fs::remove_dir(&replaced);
+    Ok(deleted)
+}
+
+fn database_held(db: &SqliteStorage, path: &Path) -> Result<bool, Error> {
+    let Some(old) = SqliteStorage::open_read_only(path, refill())? else {
+        return Ok(false);
+    };
+    for ledger in old.ledgers()? {
+        let mut events = old.events(&ledger)?;
+        events.extend(old.set_aside(&ledger)?);
+        if differs(db, &ledger, &events)?.is_some() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The ledger files one way back moved aside, compared whole before any is deleted.
+fn delete_moved(db: &SqliteStorage, dir: &Path) -> Result<bool, Error> {
+    let mut dirs = Vec::new();
+    for entry in fs::read_dir(dir).map_err(|e| io_error(dir, e))? {
+        let path = entry.map_err(|e| io_error(dir, e))?.path();
+        let ledger = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(|name| name.replacen('+', ":", 1))
+            .and_then(|name| LedgerId::parse(&name).ok());
+        let Some(ledger) = ledger else {
+            return Ok(false);
+        };
+        let Ok(files) = old_files::read(&ledger, &path) else {
+            return Ok(false);
+        };
+        if differs(db, &ledger, &files.events)?.is_some() {
+            return Ok(false);
+        }
+        dirs.push(path);
+    }
+    let mut deleted = false;
+    for path in dirs {
+        deleted |= delete(&path)?;
+    }
+    let _ = fs::remove_dir(dir);
+    Ok(deleted)
 }
 
 fn remove_file(path: &Path) -> Result<bool, Error> {

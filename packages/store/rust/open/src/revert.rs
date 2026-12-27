@@ -334,7 +334,7 @@ fn write_files(
     on_step: &mut dyn FnMut(RevertStep),
 ) -> Result<(), Error> {
     let root = &clone.layout.root;
-    let replaced = root.join("replaced");
+    let replaced = root.join(old_files::REPLACED);
     let aside = replaced.join(new_clone_id()?);
     let aside_of_new = root.join("revert-staging");
     let put = |dir: &Path, name: &str, bytes: &[u8]| -> Result<(), Error> {

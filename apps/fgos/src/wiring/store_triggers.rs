@@ -112,7 +112,7 @@ pub fn maintain(
         error: Some(describe(&error)),
         ..Outcome::default()
     };
-    let store = match opened(cwd, state_root) {
+    let mut store = match opened(cwd, state_root) {
         Ok(Some(store)) => store,
         Ok(None) => {
             outcome.error = Some("store-no-repository".into());
@@ -121,7 +121,7 @@ pub fn maintain(
         Err(e) => return failed(e),
     };
     if policy.end {
-        if let Err(e) = store.retain() {
+        if let Err(e) = store.retain_at(now_sec as u64) {
             outcome.error = Some(describe(&e));
         }
     }
