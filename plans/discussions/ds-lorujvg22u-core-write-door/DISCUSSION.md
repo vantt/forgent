@@ -15,7 +15,7 @@ discussion: open
 
 - **Kết quả cần đạt:** agent nào thêm một ý mới vào tài liệu cũng tìm trước, chọn đúng chỗ đã có, và bị kiểm lại lúc commit; việc
   viết để agent tự do. Chi tiết ở §6.
-- **Ràng buộc:** WD-D1, WD-D3, WD-D4, WD-D5. Không cấp thêm quyền ghi cho sandbox. Bật mức từ chối chỉ sau khi lệnh tìm chạy được
+- **Ràng buộc:** WD-D1, WD-D3 đến WD-D7. Không cấp thêm quyền ghi cho sandbox. Bật mức từ chối chỉ sau khi lệnh tìm chạy được
   trong worktree. D1-D11 của kế hoạch giữ nguyên, trừ các chỗ §6 "Đổi so với kế hoạch" nêu.
 - **Ngoài phạm vi:** người duyệt mở tài liệu mới (bước 4), kỹ năng và mẫu tài liệu (bước 5), gộp 479 tài liệu cũ (bước 6), đổi cách
   xếp hạng tìm kiếm.
@@ -26,8 +26,8 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Miền: coding. Vòng 13 (27/12). Đã chốt: WD-D1, WD-D3, WD-D4, WD-D5. O4, O5 và cách xử lý commit của người là đề xuất, nằm trong lần
-duyệt cuối. §6 và §7 đã viết đủ. Bước tiếp: hỏi owner duyệt cả thảo luận.
+Miền: coding. Vòng 17 (27/12). Đã chốt: WD-D1, WD-D3 đến WD-D7. O5 (thước đo) và cách xử lý commit của người là đề xuất, nằm trong
+lần duyệt cuối. §6 và §7 đã cập nhật theo WD-D6, WD-D7. Bước tiếp: owner duyệt cả thảo luận.
 
 ## 2. Mục tiêu & đề bài
 
@@ -60,13 +60,17 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 | F14 | Từ 01/12 có 622 commit chạm tài liệu trong corpus: 9 thêm file mới, 72 thêm mục mới (số tiêu đề thêm nhiều hơn số bỏ), 541 chỉ sửa chữ. Mức bắt buộc đề xuất ở O4 đụng tới 81 commit, khoảng 13%. Đếm theo tiêu đề nên là ước tính; cổng commit cho tài liệu đã có sẵn | gần đúng | `git log -p --since=2026-12-01`; `.githooks/pre-commit`, đoạn documentation gate |
 | F15 | Cổng tài liệu lúc commit đã có và từ chối thật: liên kết sống, phần đầu file, đường dẫn chết, lệnh `fgos` có thật, một mã quy tắc chỉ một nơi định nghĩa. Nó chỉ chạy trong repo fgOS (thoát sớm khi không có `apps/fgos/Cargo.toml`) và là script Node; chạy tay trong worktree bị giới hạn thì hỏng vì không ghi được git-addon | rõ | `.githooks/pre-commit`, `documentationRefusal`; doc-checks spec mục 6, 12; chạy thật 27/12 |
 | F16 | `verify` tách kiểm gì (`verify.checks`: tên và lệnh) khỏi khi nào (`verify.moments`: nhóm tên theo thời điểm); mặc định là dữ liệu của gói coding, dự án ghi đè theo tên hoặc thêm; đọc từ main checkout nên nhánh không tự hạ mức kiểm. Nó thuộc domain coding, chỉ trả qua hoặc không qua theo lệnh | rõ | `core/config-schema/verify.schema.yaml`; `domains/coding/checks.yaml`; D-ADR0103, component-authority spec luật 18 |
+| F17 | Giả định "sửa trong mục đã có thì đã đúng chỗ" không đứng vững: trong 541 commit chỉ sửa chữ, 311 có ít nhất một chỗ dài thêm từ 40 từ, 171 không có chỗ nào thêm tới 25 từ. Nhiều lần sửa thật ra là thêm ý mới | gần đúng, đếm số từ thêm trừ số từ bỏ ở từng chỗ | `git log -p -U0 --since=2026-12-01` |
+| F18 | Dời chỗ gần như không xảy ra: 2 commit đổi chỗ hoặc đổi tên file, 0 commit chuyển nguyên một dòng từ 12 từ trở lên sang file khác. Spec đã ký còn cấm người viết tự dời (write-door 6.2), vì trước đây agent đổi cấu trúc để lách lời từ chối (document identity mục 2, điểm 4) | rõ về số; không đếm được đoạn dời có viết lại | như trên; write-door spec 6.2 |
 | O1 | Ý thiết kế của owner cho cửa ghi | hỏi hẹp lại thành O2, O4; Q1 (`q-kfc7wye4u6`) đã rút | |
 | O2 | Cửa phục vụ ai trước | đã chốt: WD-D1 | F4, F8 |
 | O3 | Phiên trong worktree lấy chỉ mục ở đâu | đề xuất của shaper: đọc chỉ mục sẵn của main mà không ghi gì, phần quét chữ vẫn đọc worktree. Chưa kiểm: thư viện tìm (pkm) có mở được chỉ mục khi không có quyền ghi không, và model có nạp được trong sandbox không. Loại: mỗi worktree một chỉ mục (F11); chỉ nhờ máy chủ (F13) | F2, F10-F13 |
-| O4 | Cửa bắt buộc tới đâu | owner vòng 6 hỏi lại: thả cho bỏ qua thì phục vụ mục tiêu gì. Shaper rút đề xuất "chỉ đếm": nó không phục vụ mục tiêu nào của cửa. Đề xuất mới, chờ owner: thêm file hoặc thêm mục mới thì bắt buộc đã tìm, thiếu thì commit bị từ chối; sửa chữ trong mục đã có thì không bắt, chỉ đếm. Bật sau khi lệnh tìm chạy được trong worktree. Việc này kéo một phần của bước 4 lên sớm (D4 của kế hoạch). Chưa kiểm: cổng commit nối lượt tìm với commit bằng cách nào | F1, F14 |
+| O4 | Cửa bắt buộc tới đâu | đã chốt: WD-D6 | F1, F14, F17 |
 | O7 | Hình thái của cửa | đã chốt: WD-D3. Chưa kiểm: phiếu lưu ở đâu để worker bị giới hạn ghi được và cổng commit đọc được | vòng 7, 8 |
 | O8 | Kiểm những gì ở hai đầu | owner giao shaper tư vấn; bộ mặc định ở §6 | WD-D3, WD-D4; F15 |
 | O9 | Phép kiểm có thêm và mở rộng được như verify không | đã chốt: WD-D4 | F16 |
+| O10 | Lần sửa có phải qua cửa không | đã chốt: WD-D6 | F9, F17 |
+| O11 | Dời chỗ khi sửa | đã chốt: WD-D7 | F18 |
 | O5 | Thế nào là cửa có ích | đề xuất: đo hai tuần sau khi bản sửa lỗi tìm được phát hành; giữ cửa nếu ít nhất 1 trong 5 lượt dùng làm agent đổi chỗ ghi. Con số 1/5 là điểm khởi đầu, chưa có căn cứ đo | F3, F7 |
 | O6 | Tên component | đã chốt: WD-D5. `fgos coding authority declare --update` không đổi được `id`, planner chọn cách khác (tiền lệ `099a04d71c`) | hàng `write-door` trong `packages/component-authority/model/components.yaml` |
 
@@ -79,6 +83,8 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 | WD-D3 | Thay WD-D2. Cửa kiểm ở hai đầu: trước khi viết và lúc commit; việc viết ở giữa để agent tự do bằng công cụ thường, không có lệnh ghi hộ nội dung. Phép kiểm không giới hạn ở vị trí: dùng mọi phép kiểm đúng đắn | 7-9 | owner vòng 8, nói rõ lại vòng 9 |
 | WD-D4 | Phép kiểm là dữ liệu mở rộng được, hai cấu hình riêng như verify: `checks` (kiểm gì) và `moments` (khi nào, thứ tự nào). fgOS có bộ mặc định; dự án thêm, ghi đè hoặc bỏ, trừ hai phép làm nên cửa là "đã xét các chỗ tìm được" và "ghi đúng chỗ đã chọn"; thiếu một trong hai thì cấu hình bị từ chối | 10-13 | owner gợi ý vòng 10, nói rõ hai cấu hình vòng 11, chọn A vòng 13 |
 | WD-D5 | Component `write-door` đổi tên thành `doc-writer-door`, một tên ở mọi chỗ đang có hiệu lực; tên cũ giữ làm alias, tài liệu lịch sử không sửa | 5-13 | owner vòng 5; phạm vi do shaper đề xuất, nhắc lại vòng 9 |
+| WD-D6 | Cửa xét theo lượng ý mới, không theo tạo hay sửa. File hoặc mục mới: phải có phiếu từ trước. Sửa làm một chỗ dài thêm từ 40 từ (ngưỡng cấu hình được): không cần phiếu trước, lúc commit cửa tìm bằng đoạn vừa viết; chỗ đang sửa vắng khỏi kết quả thì trả lại để agent giữ kèm lý do hoặc dời. Sửa nhỏ hơn: miễn. Với lần sửa, bắt đầu ở mức chỉ ghi nhận, đo rồi mới bật trả lại | 16-17 | owner nêu vấn đề vòng 16, đồng ý vòng 17 |
+| WD-D7 | Agent được dời một mục sang chỗ khác trong cùng commit: viết ở chỗ mới, để lại liên kết ở chỗ cũ, sửa các liên kết trỏ tới. Dời cả file hoặc sang khu vực khác chỉ mở yêu cầu, chờ bước 4. Sửa luật "người viết không dời" của write-door spec 6.2 (ký 12/11) | 16-17 | owner nêu nhu cầu vòng 16, đồng ý rõ vòng 17 |
 
 ## 5. Q&A log
 
@@ -108,6 +114,14 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 - 2026-12-27, vòng 12. Owner: "chỗ chúng ta có nên học không" (shaper hiểu: có nên học cách tách hai cấu hình của verify không). Trả lời:
   nên; ghi thêm phần nào học, phần nào không.
 - 2026-12-27, vòng 13. Owner: "A" (được tắt phép mặc định, trừ hai phép). Chốt WD-D4, WD-D5; viết lại §6 và §7; chuyển sang xin duyệt.
+- 2026-12-27, vòng 14. Owner trong chat: "đồng ý đề xuất. còn gì cần bàn không." Cửa trạng thái không nhận bản shaper ghi hộ
+  (`q-w3rawl5odk`), nên shaper hỏi lại để owner tự bấm (`q-gemibfzfzh`). Owner chọn "Sửa thêm", ghi chú kèm theo nói về việc của một
+  phiên khác, không nêu điểm nào của thiết kế. Thảo luận vẫn mở, chờ owner nói rõ.
+- 2026-12-27, vòng 15. Owner: ghi chú ở vòng 14 là dán nhầm, bỏ qua. Hỏi lại, owner vẫn chọn "Sửa thêm" (`q-gemibfzfzh`). Chưa duyệt;
+  shaper hỏi owner muốn sửa điểm nào.
+- 2026-12-27, vòng 16. Owner: "lúc đầu em nói chỉ áp dụng khi tạo mới, còn lúc edit thì không. lý do nào cho quyết đinh này? anh thấy
+  khi edit đôi khi cũng có nhu cầu relocate vị trí tài liệu thì sao?" Shaper đo F17, F18; đề xuất O10, O11.
+- 2026-12-27, vòng 17. Owner: "Đồng ý". Chốt WD-D6, WD-D7; cập nhật §6, §7; gửi duyệt lại.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -129,7 +143,7 @@ flowchart LR
 ```
 
 **Đầu vào.** Agent đưa ý cần ghi, cửa trả các chỗ có thể đã nói về ý đó: ứng viên theo nghĩa và mọi chỗ có cùng tên gọi. Agent đọc,
-chọn một trong bốn: ghi thêm, hỏi, xin mở mới, không có chỗ. **Phiếu chọn chỗ** ghi: ý, chỗ ghi, lý do không chọn các chỗ khác, và
+chọn một trong năm: ghi thêm, dời, hỏi, xin mở mới, không có chỗ. **Phiếu chọn chỗ** ghi: ý, chỗ ghi, lý do không chọn các chỗ khác, và
 các chỗ sẽ sửa theo. Phiếu có cùng nội dung với file locate mà `attest` và `handoff` đang nhận (D2, D9 của kế hoạch), không có dạng
 thứ hai.
 
@@ -137,9 +151,21 @@ thứ hai.
 runner mới là bên commit và lúc đó worker không còn để sửa. Hook commit gọi lại đúng lệnh đó làm chốt chặn. Hiện chỉ repo fgOS có hook
 (F15); dự án khác tự gọi lệnh từ hook, CI hoặc `verify.checks` của mình.
 
-**Khi nào bắt buộc (O4, đề xuất).** File mới và mục mới: phải qua đủ các phép. Sửa chữ trong mục đã có: chỉ chạy phép `links`, và được
-đếm. Theo F14 mức này đụng khoảng 13% commit tài liệu. Commit của người, không có phiên agent: chỉ ghi nhận, không từ chối (giả định
-của shaper).
+**Khi nào cửa xét (WD-D6).** Theo lượng ý mới, không theo tạo hay sửa:
+
+| Thay đổi | Số commit từ 01/12, trên 622 | Cửa làm gì |
+|---|---|---|
+| File mới hoặc mục mới | 81 | phải có phiếu trước khi viết, rồi qua đủ các phép lúc commit |
+| Sửa, có một chỗ dài thêm từ 40 từ | 311 | không cần phiếu trước; lúc commit cửa tìm bằng đoạn vừa viết |
+| Sửa nhỏ hơn | 230 | chỉ chạy phép `links` |
+
+Với hàng giữa, chỗ đang sửa có trong kết quả tìm thì cho qua. Vắng thì trả lại, và agent giữ kèm lý do hoặc dời. Mức này bắt đầu là chỉ
+ghi nhận: mẫu đo cũ cho thấy tài liệu đúng vắng khỏi 10 kết quả đầu ở 6/17 ca (F9). Số trong bảng là ước tính (F14, F17). Commit của
+người, không có phiên agent: chỉ ghi nhận, không từ chối (giả định của shaper).
+
+**Dời (WD-D7).** Agent dời một mục trong cùng commit: viết ở chỗ mới, để lại liên kết ở chỗ cũ, sửa các liên kết trỏ tới. Phép `links`
+bắt liên kết chết; `target-matches` kiểm cả chỗ mới lẫn chỗ cũ. Dời cả file hoặc sang khu vực khác chỉ mở yêu cầu, chờ người duyệt ở
+bước 4. Lời từ chối của cửa không gợi ý tạo khu vực, tách hay đổi loại tài liệu, vì đó là cách agent từng dùng để lách.
 
 **Phép kiểm (WD-D4).** Hai cấu hình riêng:
 
@@ -156,9 +182,9 @@ Bộ mặc định (tên là nháp):
 | `target-writable` | write | chỗ chọn còn hiệu lực, không phải file sinh tự động hay lịch sử | từ chối |
 | `new-file-admitted` | write | file mới: đường dẫn đúng quy ước, có yêu cầu xin mở | từ chối |
 | `links` | commit, nhóm 1 | các luật của doc-health đang có | từ chối |
-| `target-matches` (không tắt được) | commit, nhóm 1 | file hoặc mục mới nằm đúng chỗ trên phiếu | từ chối |
+| `target-matches` (không tắt được) | commit, nhóm 1 | file hoặc mục mới nằm đúng chỗ trên phiếu; mục được dời có liên kết ở chỗ cũ | từ chối |
 | `promised-edits` | commit, nhóm 1 | chỗ phiếu nói sẽ sửa theo thì có thay đổi | từ chối |
-| `search-again` | commit, nhóm 2 | tìm lại bằng đoạn vừa viết, không lộ chỗ nào chưa xét | trả lại |
+| `search-again` | commit, nhóm 2 | có phiếu: tìm lại bằng đoạn vừa viết, không lộ chỗ nào chưa xét. Sửa từ 40 từ: chỗ đang sửa có trong kết quả | trả lại |
 | `near-copy` | commit, nhóm 2 | không gần như chép một đoạn ở nơi khác | trả lại |
 
 Có hai loại: phép có sẵn (hiểu phiếu và kết quả tìm) và lệnh của dự án (danh sách từ, không qua shell). Lệnh của dự án nhận phiếu cùng
@@ -175,7 +201,7 @@ tìm; semantic-search giữ chỉ mục. Không có component mới. Cửa khôn
 verify có tách xuống chỗ dùng chung được không.
 
 **Đổi so với kế hoạch.** Thêm: tìm không cần quyền ghi, phiếu và lệnh kiểm, cấu hình phép kiểm, đổi tên. Sửa D4: việc từ chối bằng mã
-được kéo lên cho file và mục mới; người duyệt vẫn ở bước 4. Giữ: pha 8 (đường rút kinh nghiệm chạy được, D11) và pha 6 (đo), thêm nhóm
+được kéo lên cho file và mục mới; người duyệt vẫn ở bước 4. Sửa write-door spec 6.2: người viết được dời một mục (WD-D7). Giữ: pha 8 (đường rút kinh nghiệm chạy được, D11) và pha 6 (đo), thêm nhóm
 agent sửa tài liệu kèm mã. Kéo theo một quyền mới của lead, như bản cũ đã nêu: `knowledge attest` và `knowledge handoff`.
 
 **Phải thử trước.** Nếu một điểm không được thì cách làm phải đổi, và planner quay lại hỏi khi kết quả cần đạt bị ảnh hưởng:
@@ -195,7 +221,7 @@ WD-D5. Gồm component, thư mục spec, đoạn quy trình chung, skill, quy t�
 Verify nháp: `rg` tên cũ ở phần đang có hiệu lực chỉ còn alias; `fgos coding authority render --check`; `npm run build:skills` không lệch.
 
 ### Task: phiếu và lệnh kiểm hai đầu {#task-ticket-and-checks}
-WD-D3, WD-D4. Phiếu, hai thời điểm, bộ mặc định, cấu hình, lệnh kiểm, hook gọi lệnh. Sau hai task trên. Verify nháp: test từng phép một ca
+WD-D3, WD-D4, WD-D6, WD-D7. Phiếu, hai thời điểm, dời một mục, bộ mặc định, cấu hình, lệnh kiểm, hook gọi lệnh. Sau hai task trên. Verify nháp: test từng phép một ca
 qua và một ca không qua; một ca commit thật bị từ chối vì thiếu phiếu.
 
 ### Task: đường rút kinh nghiệm chạy được {#task-retro}
@@ -212,7 +238,8 @@ Dấu là đề xuất của shaper; owner xác nhận khi duyệt.
    không ghi gì vào main và không cần thêm quyền ghi.
 2. [core] Mọi lượt locate, kể cả lượt hỏng, có bản ghi nối được với phiên đã gọi.
 3. [core] Commit của agent thêm file hoặc mục mới mà không có phiếu, hoặc ghi khác chỗ trên phiếu, bị từ chối; thông báo nói rõ cần làm
-   gì. Sửa chữ trong mục đã có vẫn commit được khi không có phiếu.
+   gì. Sửa trong mục đã có vẫn commit được khi không có phiếu; khi một chỗ dài thêm từ ngưỡng, cửa tìm bằng đoạn vừa viết và ghi nhận
+   chỗ đang sửa có trong kết quả hay không.
 4. [core] Agent chạy được cùng phép kiểm đó bằng một lệnh `fgos` trước khi báo xong, ở một dự án không phải fgOS.
 5. [core] Dự án thêm được phép kiểm của mình, ghi đè và bỏ phép mặc định chỉ bằng cấu hình; cấu hình thiếu `candidates-reviewed` hoặc
    `target-matches` bị từ chối; cấu hình trên nhánh không có tác dụng với chính nhánh đó.
@@ -224,4 +251,6 @@ Dấu là đề xuất của shaper; owner xác nhận khi duyệt.
 11. [core][live-proof: secretary] Sau hai tuần từ khi phát hành: bao nhiêu lần thêm file hoặc mục mới có phiếu, bao nhiêu lần cửa làm agent
     đổi chỗ ghi, bao nhiêu lần trả lại là nhầm. Giữ cửa nếu ít nhất 1 trong 5 lượt làm đổi chỗ ghi (con số khởi đầu, chưa có căn cứ đo);
     thấp hơn thì hỏi owner sửa hay bỏ.
-12. [debt-ok] `search-again` và `near-copy` lên mức trả lại, với ngưỡng đã đo.
+12. [core] Agent dời được một mục trong một commit khi chỗ cũ có liên kết và không còn liên kết chết; dời cả file hoặc sang khu vực khác
+    bị từ chối kèm cách mở yêu cầu.
+13. [debt-ok] `search-again` và `near-copy` lên mức trả lại, với ngưỡng đã đo.
