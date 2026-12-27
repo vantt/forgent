@@ -36,14 +36,22 @@ The row of phase 8 in `plan.md`.
 2. **Grant, without opening the host's files.** Add `knowledge attest` and `knowledge handoff` as `allow` rows of the lead.
    Both verbs open the files named by `--locate-file` and `--material-file`, and handoff stores the material. So the window
    treats those flags as it treats the file of `config patch`: a plain project-relative path outside `.fgos`, no symlink, a
-   size limit, and the host gets a private copy of the bytes that were checked. Make the existing functions general; do not
-   write a second check. State the rule in the `matching` text of the contract. Tests: the lead is allowed and a planner still
-   gets `ask` (`permissions.rs`); an absolute path, `..`, `.fgos` and a symlink are refused (`forwarder.rs`).
+   size limit, and the host gets a private copy of the bytes that were checked. Each file flag may appear once, as `--flag x` or
+   `--flag=x`, because the verbs take the last of repeated ones. Make the existing functions general; do not write a second
+   check. Handoff has two files and the window stages one today, so the plan it returns lists every staged file and
+   `packages/run-supervisor/rust/src/head_request.rs` removes them all after the host answers, also when it fails. State the
+   rule in the `matching` text of the contract and in `head-request.v1.json`, and add the two verbs to the verb table of
+   `docs/platform/session-host/spec.md`. Tests: the lead is allowed and a planner still
+   gets `ask` (`permissions.rs`); an absolute path, `..`,
+   `.fgos`, a symlink and a repeated flag in both spellings are refused (`forwarder.rs`); no copy is left behind
+   (`head_request.rs`).
 3. **Slip.** In the skill, define one directory per claim, at the path the brief names inside the worker's write scope:
    - `slip.json`: `captureId`, `claim`, `decision` (`grow`, `create` or `no-place`), `docPath` for `grow`, the names of the two
      files below, and for `create` and `no-place` the `title`, `why`, `doneWhen` and `area` of the request row.
      `corrections` is empty when the worker hands it in.
    - `locate.json`: exactly the locate file of the write door (`query`, `candidates` with `why_not`, `mentions` with `handling`).
+   - `locate-answer.json`: the raw answer of every `fgos doc locate --json` call for this claim, `partial`, `truncated` and
+     `missedBySearch` included. The measurement reads these files.
    - `material.md`: the drafted paragraph, for `create` and `no-place`.
 4. **Worker text.** In the skill and the task-spec: the input is a `done` plan (its directory, closing report and frictions).
    Write the evidence line and its slip together, and do not commit or attest. A claim without a complete slip is not
@@ -62,7 +70,8 @@ The row of phase 8 in `plan.md`.
      One signature for all of them, so `fgos friction rank` counts them together.
 6. **The worker's shell.** Find out whether the tool list of a persona limits a unit run (`text_list(data.get("tool-scope"))` in
    `apps/fgos/src/wiring/unit_run_host/persona.rs` and where its `tools` go). If it does, add Bash to
-   `core/agents/docs-manager.yaml` (its copy under `.claude/agents/` is not tracked). If it does not, change nothing and say so in the phase report.
+   `core/agents/docs-manager.yaml` (its copy under `.claude/agents/` is not tracked)
+   and update `packages/agent-start-context/goldens/agent-file/docs-manager.md`, which its golden test compares. If it does not, change nothing and say so in the phase report.
 7. **True status.** In the build order of `docs/platform/documentation/spec.md` section 4, the row of step 2 says what is so: built,
    measurement open. Then run `npm run build:skills` and add the changelog fragment.
 
@@ -70,6 +79,8 @@ The row of phase 8 in `plan.md`.
 
 ```bash
 cargo test -p fgos-session-host
+cargo test -p fgos-run-supervisor
+cargo test -p fgos-agent-start-context
 cargo test -p fgos --test all workflow_verbs
 fgos workflow show coding/retro
 npm run build:skills && git diff --exit-code -- .agents/skills .claude/skills plugins/fgOS/skills
@@ -78,5 +89,6 @@ fgos coding verify --base main --worktree <path>
 
 ## Rollback
 
-Revert the commit. The lead loses the two rows, the skill returns to its old text and `coding/retro` stops at its entry again;
-nothing else depends on them.
+Revert the commit, then activate a release that carries the revert: the permission table is compiled into the host, so the
+grant holds until then and until running heads have rotated. Attest and handoff events already written stay in the ledger. The
+skill returns to its old text and `coding/retro` stops at its entry again; nothing else depends on them.
