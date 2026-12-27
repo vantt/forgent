@@ -85,6 +85,14 @@ measurement (Observe); session identity or roles (Identity).
   before it existed still folds. A decision question may also carry `deadline` (an RFC 3339 UTC instant later than now)
   or `boundary` (`grant`, `sandbox`, `protected-config`, `locked-law`), never both and neither under the discovery
   exception (`question-unclear` naming the field). A question with `boundary` never defaults at its deadline.
+- **A plan's run frame is read at the ask.** A question at stage `approve-end-state` about a `plan:` ref whose
+  `scope.allows` holds a `Run frame:` line that `fgos backlog set --status ready` could not read (a rigor floor
+  outside `low`, `standard`, `high`, `critical`, a missing or repeated key, a second line) is refused
+  `question-unclear` on `parts.scope.allows`, and the rule states the line with the words the door accepts. One reader
+  serves both doors (`stated_frame`, `apps/fgos/src/wiring/backlog_host.rs`). A question that states no such line is
+  not refused here; `ready` still refuses its plan (`docs/platform/supervision/spec.md`). Proof:
+  `the_ask_door_takes_each_rigor_word_the_planning_skill_names_and_refuses_a_frame_line_ready_would_refuse`
+  (`apps/fgos/tests/questions_verb.rs`).
 - Discovery exception: options and the recommendation may be empty when `stage` is `discovery` or `shape`, or when the
   question is `--migrated`. The old words are read as before: `exploring`, and `shaping` when the ref is a
   `discussion:` ref. Never on a caller flag.
