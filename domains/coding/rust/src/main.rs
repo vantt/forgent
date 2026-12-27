@@ -14,7 +14,7 @@ use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::envelope::wrap_envelope;
 use fgos_host_runtime::exit_codes;
 use fgos_store_core::{declaration::Declarations, error::Error, ports::ledger::Ledger};
-use fgos_store_open::{open_failure, CloneLedger, Setup};
+use fgos_store_open::{open_failure, split_ledger, Setup};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ fn main() {
     std::process::exit(run(&args));
 }
 
-/// The declarations of the one ledger this program writes: the score's.
+/// The declarations and rule of the ledgers this program reads and writes: the score's.
 fn setup() -> Result<Setup, Error> {
     let mut declarations = Declarations::new();
     declarations.add_document(include_str!(
@@ -32,16 +32,35 @@ fn setup() -> Result<Setup, Error> {
     ))?;
     Ok(Setup {
         declarations,
+        rules: fgos_coding::authority::score_rules()?,
         ..Setup::default()
     })
 }
 
-fn project_ledger(root: &Path) -> Result<Box<dyn Ledger>, String> {
+/// Whether components write ledgers of their own (`store.splitLedgers`). Off until every machine that shares the
+/// store reads them, so a config that cannot be read keeps the ledger older releases read.
+fn moved(dir: &Path) -> bool {
+    fgos_config::provider::effective_value(dir, "store.splitLedgers")
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+}
+
+fn score_ledger(root: &Path) -> Result<Box<dyn Ledger>, String> {
     let writer = fgos_identity::resolve::resolve_current().id.to_string();
-    CloneLedger::open(root, None, setup, "project", &writer)
-        .map_err(|e| open_failure(e).to_string())?
-        .map(|ledger| Box::new(ledger) as Box<dyn Ledger>)
-        .ok_or_else(|| format!("{} is not in a repository: no store", root.display()))
+    split_ledger(
+        root,
+        None,
+        setup,
+        "project",
+        "project:authority",
+        &writer,
+        moved(root),
+    )
+    .map_err(|e| open_failure(e).to_string())?
+    .map(|ledger| Box::new(ledger) as Box<dyn Ledger>)
+    .ok_or_else(|| format!("{} is not in a repository: no store", root.display()))
 }
 
 fn run(args: &[OsString]) -> i32 {
@@ -67,7 +86,7 @@ fn run(args: &[OsString]) -> i32 {
             return exit_codes::unexpected();
         }
     };
-    match verb::run(&request, &project_ledger) {
+    match verb::run(&request, &score_ledger) {
         Ok(answer) => {
             let printed = match &answer.text {
                 Some(text) => Ok(text.clone()),

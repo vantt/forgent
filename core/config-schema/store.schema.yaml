@@ -59,6 +59,9 @@ properties:
         description: Days a ledger that is pruned keeps its events when nothing else says how long.
         type: integer
         minimum: 1
+  splitLedgers:
+    description: Whether components write the ledgers of their own (supervision, release checks, choices, authority scores, documents) instead of the shared project ledger. Turn it on only once every machine active in the last 30 days runs a release that reads them.
+    type: boolean
   ledgers:
     description: This project's own durable place and retention for a ledger, keyed by ledger id; both are given together.
     type: object

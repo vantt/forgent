@@ -161,6 +161,9 @@ name = "supervision_verbs"
 name = "message_bus"
 
 [[test]]
+name = "store_link"
+
+[[test]]
 name = "message_bus_notice"
 
 # Windows-only

@@ -207,6 +207,7 @@ impl OpenStore {
             "skippedMirrors": skipped,
             "machineRefShared": shared,
             "guarantee": fgos_holder_lock::guarantee(&clone.layout.common_dir).to_json(),
+            "clones": self.clones()?,
         }))
     }
 }

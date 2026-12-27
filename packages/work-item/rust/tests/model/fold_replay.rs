@@ -321,3 +321,19 @@ fn a_proposed_edge_is_held_by_nothing_until_a_held_add_keeps_its_evidence() {
     let links = &removed.items["p-bbbbbbbb"].links;
     assert!(links.waits_for.is_empty() && links.edge_evidence.is_empty());
 }
+
+#[test]
+fn the_kept_rows_of_a_stream_are_the_view_of_a_fold_from_zero() {
+    use fgos_work_item::model::kept::{apply_kept, view_from_rows};
+    use std::collections::BTreeMap;
+
+    let mut rows = BTreeMap::new();
+    for (_, event) in stream() {
+        let changed = apply_kept(&mut |key| Ok(rows.get(key).cloned()), &event).unwrap();
+        rows.extend(changed.into_iter().map(|row| (row.key, row.value)));
+    }
+    let kept = view_from_rows(rows).unwrap();
+
+    let folded = View::fold_converging(stream());
+    assert_eq!(kept, folded);
+}

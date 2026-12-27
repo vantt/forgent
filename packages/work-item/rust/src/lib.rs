@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 pub use model::event::Event;
 pub use model::refusal::Refusal;
 pub use model::stage::StageDecl;
+pub use model::view::View;
 
 /// The Store stream of work-item events, as the crate needs it.
 pub trait ItemLog {
@@ -21,6 +22,17 @@ pub trait ItemLog {
     fn append(&self, event: &Event) -> Result<(), Refusal>;
     /// Every event after `sequence` (exclusive), in order, with its sequence.
     fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal>;
+    /// The view of the whole stream. A log that keeps the folded view answers without reading the events.
+    fn view(&self) -> Result<View, Refusal> {
+        Ok(View::fold_converging(self.read_since(0)?))
+    }
+    /// Appends `event`, built on `view`, and brings `view` up to the stream as it is then. Whether the fold
+    /// accepted the event: one that lost a race with another writer's did not.
+    fn append_onto(&self, view: &mut View, event: &Event) -> Result<bool, Refusal> {
+        self.append(event)?;
+        *view = self.view()?;
+        Ok(view.key_seen(event.target(), &event.envelope().idempotency_key))
+    }
 }
 
 /// Who is calling, as Identity resolves it.

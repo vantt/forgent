@@ -3257,7 +3257,6 @@ impl Bodies {
             .fetch_family(&self.repo, &self.grant, family, "test-writer", id)
             .unwrap());
         let mirror = RefName::parse("refs/fgos/remotes/origin/mail-bodies/machine").unwrap();
-        use fgos_git::Inspect;
         self.driver
             .resolve_commit_ref(&self.repo, mirror.as_str())
             .unwrap()

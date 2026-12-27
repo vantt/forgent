@@ -17,7 +17,7 @@ pub mod writer;
 use serde_json::Value;
 
 /// The stream the registry's events travel in, shared with the work items that capture handoffs name.
-pub const STREAM: &str = "project";
+pub const STREAM: &str = "project:documentation";
 
 /// The events the registry owns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

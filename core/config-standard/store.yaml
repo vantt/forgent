@@ -30,5 +30,7 @@ store:
   retention:
     # @fgos:doc Days a ledger that is pruned keeps its events when nothing else says how long. Minimum: 1. Default: 30.
     days: 30
+  # @fgos:doc Whether components write the ledgers of their own (supervision, release checks, choices, authority scores, documents) instead of the shared project ledger. Turn it on only once every machine active in the last 30 days runs a release that reads them. Default: false.
+  splitLedgers: false
   # @fgos:doc This project's own durable place and retention for a ledger, keyed by ledger id; both are given together.
   ledgers: {}

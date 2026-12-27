@@ -3208,16 +3208,26 @@ fn install_body_mapping(cross: &Cross) {
     .unwrap();
 }
 
-/// How far beta's ingest cursor has read alpha's store origin (0: nothing).
-fn cursor_on_alpha(cross: &Cross) -> u64 {
+/// How many of alpha's events beta's mail ingest has not taken yet.
+fn untaken_from_alpha(cross: &Cross) -> usize {
     let origin = crate::store_fixture::clone_id(&cross.alpha_root, &cross.alpha.main());
-    let snapshot: serde_json::Value = serde_json::from_slice(
-        &fs::read(cross.beta.mailbox_dir().join("record/snapshot.json")).unwrap(),
+    crate::store_fixture::taken(
+        &cross.beta_root,
+        &cross.beta.main(),
+        "project:mailbox",
+        "mailbox",
     )
-    .unwrap();
-    snapshot["remote"]["cursor"][origin.as_str()]
-        .as_u64()
-        .unwrap_or(0)
+    .0
+    .iter()
+    .filter(|event| event.origin == origin)
+    .count()
+}
+
+/// The mail beta's record lists as held back.
+fn held_on_beta(cross: &Cross) -> serde_json::Value {
+    fs::read(cross.beta.mailbox_dir().join("remote-held.json"))
+        .map(|bytes| serde_json::from_slice(&bytes).unwrap())
+        .unwrap_or_else(|_| serde_json::json!([]))
 }
 
 /// What alpha's status counts as refused by a receiver, by code.
@@ -3434,7 +3444,7 @@ fn a_send_with_the_body_ref_on_waits_out_a_held_body_ref_lock() {
 }
 
 /// A clone without the mail-body fetch mapping cannot tell a gone body from one it never fetched, so
-/// the header is held: the origin's cursor stays before it, nothing is refused to the sender, and the
+/// the header is held: it is not taken, nothing is refused to the sender, and the
 /// mail after it is still taken, once, however often it is read again. When the mapping is installed
 /// the next sync delivers the held mail.
 #[test]
@@ -3451,16 +3461,12 @@ fn a_clone_without_the_body_mapping_holds_the_header_and_delivers_it_once_the_ma
         &Mail::Inline("plain mail after the held one"),
     );
     sync_child(&cross.alpha);
-    let before = cursor_on_alpha(&cross);
 
     let said = sync_child_said(&cross.beta);
     assert!(said.contains("mailbox-sync: held "), "{said}");
     assert_eq!(cross.beta.mail_states().len(), 1, "only the plain mail");
-    assert_eq!(
-        cursor_on_alpha(&cross),
-        before,
-        "the cursor stays before the held header"
-    );
+    assert_eq!(untaken_from_alpha(&cross), 1, "only the held one is left");
+    assert_eq!(held_on_beta(&cross)[0]["id"], "v3-held");
 
     sync_child_said(&cross.beta);
     assert_eq!(
@@ -3478,7 +3484,8 @@ fn a_clone_without_the_body_mapping_holds_the_header_and_delivers_it_once_the_ma
     install_body_mapping(&cross);
     sync_child(&cross.beta);
     assert_eq!(cross.beta.mail_states().len(), 2, "the held mail arrived");
-    assert_ne!(cursor_on_alpha(&cross), before, "the cursor moved past it");
+    assert_eq!(untaken_from_alpha(&cross), 0);
+    assert_eq!(held_on_beta(&cross), serde_json::json!([]));
     sync_child(&cross.beta);
     assert_eq!(cross.beta.mail_states().len(), 2);
 }
@@ -3497,13 +3504,12 @@ fn a_header_whose_blob_is_absent_after_a_successful_body_fetch_is_expired_and_th
         &Mail::BodyRef("a body the ref no longer holds"),
     );
     sync_child(&cross.alpha);
-    let before = cursor_on_alpha(&cross);
     let said = sync_child_said(&cross.beta);
     assert!(!said.contains("held"), "{said}");
     assert_eq!(cross.beta.mail_states().len(), 0);
-    assert_ne!(
-        cursor_on_alpha(&cross),
-        before,
+    assert_eq!(
+        untaken_from_alpha(&cross),
+        0,
         "an expired header is settled, not held"
     );
     sync_child(&cross.alpha);
@@ -3528,12 +3534,11 @@ fn a_failed_body_fetch_holds_the_header_instead_of_expiring_it() {
         .root
         .join("remote.git/refs/fgos/mail-bodies/zz-broken-aaaaaa");
     fs::write(&broken, "1234567890123456789012345678901234567890\n").unwrap();
-    let before = cursor_on_alpha(&cross);
 
     let said = sync_child_said(&cross.beta);
     assert!(said.contains("mailbox-sync: held "), "{said}");
     assert_eq!(cross.beta.mail_states().len(), 0);
-    assert_eq!(cursor_on_alpha(&cross), before);
+    assert_eq!(untaken_from_alpha(&cross), 1);
     sync_child(&cross.alpha);
     assert_eq!(alpha_refusals(&cross), serde_json::json!({}));
 
@@ -3544,6 +3549,38 @@ fn a_failed_body_fetch_holds_the_header_instead_of_expiring_it() {
         1,
         "delivered once the fetch worked"
     );
+}
+
+/// A record an older release wrote holds how far it had read each writer: the first ingest that asks the Store
+/// what is new passes over what is below, once.
+#[test]
+fn mail_below_an_older_releases_position_is_not_taken_again() {
+    let cross = two_machines();
+    confirm_alpha_on_beta(&cross);
+    append_mail(&cross, "read-before", &Mail::Inline("old"));
+    append_mail(&cross, "unread", &Mail::Inline("new"));
+    sync_child(&cross.alpha);
+    let origin = crate::store_fixture::clone_id(&cross.alpha_root, &cross.alpha.main());
+    let read_to =
+        crate::store_fixture::events(&cross.alpha_root, &cross.alpha.main(), "project:mailbox")
+            .iter()
+            .find(|event| event.payload["id"] == "read-before")
+            .unwrap()
+            .seq;
+    let mut snapshot = snapshot_of(&cross.beta);
+    snapshot["remote"]["cursor"] = serde_json::json!({ origin: read_to });
+    fs::write(
+        cross.beta.mailbox_dir().join("record/snapshot.json"),
+        serde_json::to_vec(&snapshot).unwrap(),
+    )
+    .unwrap();
+    sync_child(&cross.beta);
+    assert_eq!(
+        mail_count(&cross.beta),
+        1,
+        "only the mail above the position"
+    );
+    assert_eq!(untaken_from_alpha(&cross), 0);
 }
 
 /// A second full clone of alpha's machine: same state root (so the same machine id and key), its own
@@ -4765,10 +4802,19 @@ fn snapshot_of(scene: &Scene) -> serde_json::Value {
         .unwrap()
 }
 
-/// Where the read of the shared log stands, which only that read may move.
-fn read_position(scene: &Scene) -> (serde_json::Value, serde_json::Value) {
-    let remote = snapshot_of(scene)["remote"].clone();
-    (remote["baselined"].clone(), remote["cursor"].clone())
+/// Where the read of the shared log stands, which only that read may move: whether it has a baseline, and how
+/// many events of the log it has taken.
+fn read_position(cross: &Cross) -> (serde_json::Value, usize) {
+    let (_, taken) = crate::store_fixture::taken(
+        &cross.beta_root,
+        &cross.beta.main(),
+        "project:mailbox",
+        "mailbox",
+    );
+    (
+        snapshot_of(&cross.beta)["remote"]["baselined"].clone(),
+        taken,
+    )
 }
 
 fn mail_count(scene: &Scene) -> usize {
@@ -4780,9 +4826,10 @@ fn configure(scene: &Scene, config: &str) {
 }
 
 /// A hundred mails from ten senders taken over the link stay one each when Git brings the same
-/// events: the ids outlive `counters.maxKeys`, and the link moves neither cursor nor baseline.
+/// events: the ids outlive `counters.maxKeys`, and the link moves neither the position in the log nor the baseline.
 #[test]
-fn a_hundred_mails_taken_over_the_link_are_not_taken_again_from_git_and_move_no_cursor() {
+fn a_hundred_mails_taken_over_the_link_are_not_taken_again_from_git_and_take_nothing_from_the_log()
+{
     let cross = two_machines();
     confirm_alpha_on_beta(&cross);
     configure(
@@ -4807,16 +4854,16 @@ fn a_hundred_mails_taken_over_the_link_are_not_taken_again_from_git_and_move_no_
         })
         .collect();
 
-    let before = read_position(&cross.beta);
+    let before = read_position(&cross);
     let answers = deliver_mail(&cross.beta, &items);
     assert_eq!(answers, vec![word("received"); 100]);
     assert_eq!(mail_count(&cross.beta), 100);
-    assert_eq!(read_position(&cross.beta), before);
+    assert_eq!(read_position(&cross), before);
 
     sync_child(&cross.alpha);
     sync_child(&cross.beta);
     assert_eq!(mail_count(&cross.beta), 100);
-    assert_ne!(read_position(&cross.beta), before, "Git read them");
+    assert_ne!(read_position(&cross), before, "Git read them");
     assert!(snapshot_of(&cross.beta)["remote"]
         .get("refusals")
         .is_none_or(|r| r == &serde_json::json!([])));
@@ -4989,7 +5036,7 @@ fn a_link_mail_naming_a_machine_that_did_not_send_it_pins_no_machine() {
 }
 
 /// A machine that holds 1,024 ids is left to Git by the link; at 4,096 its Git mail waits in the
-/// log with the cursor before it. Another machine's ids never count against it.
+/// log, not taken. Another machine's ids never count against it.
 #[test]
 fn a_machine_at_its_id_limit_waits_and_no_other_machine_does() {
     let cross = two_machines();
@@ -5041,11 +5088,11 @@ fn a_machine_at_its_id_limit_waits_and_no_other_machine_does() {
     hold_ids(&alpha, 4096);
     append_payload(&cross, payload("third"));
     sync_child(&cross.alpha);
-    let before = read_position(&cross.beta);
+    let before = read_position(&cross);
     let said = sync_child_said(&cross.beta);
     assert!(said.contains("holds 4096 ids"), "{said}");
     assert_eq!(mail_count(&cross.beta), 2);
-    assert_eq!(read_position(&cross.beta), before);
+    assert_eq!(read_position(&cross), before);
     hold_ids(&alpha, 0);
     sync_child(&cross.beta);
     assert_eq!(mail_count(&cross.beta), 3);
