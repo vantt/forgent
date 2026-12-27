@@ -108,6 +108,9 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 - 2026-12-27, vòng 12. Owner: "chỗ chúng ta có nên học không" (shaper hiểu: có nên học cách tách hai cấu hình của verify không). Trả lời:
   nên; ghi thêm phần nào học, phần nào không.
 - 2026-12-27, vòng 13. Owner: "A" (được tắt phép mặc định, trừ hai phép). Chốt WD-D4, WD-D5; viết lại §6 và §7; chuyển sang xin duyệt.
+- 2026-12-27, vòng 14. Owner trong chat: "đồng ý đề xuất. còn gì cần bàn không." Cửa trạng thái không nhận bản shaper ghi hộ
+  (`q-w3rawl5odk`), nên shaper hỏi lại để owner tự bấm (`q-gemibfzfzh`). Owner chọn "Sửa thêm", ghi chú kèm theo nói về việc của một
+  phiên khác, không nêu điểm nào của thiết kế. Thảo luận vẫn mở, chờ owner nói rõ.
 
 ## 6. Thiết kế đã chốt {#design}
 
