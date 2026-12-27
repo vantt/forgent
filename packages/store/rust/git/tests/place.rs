@@ -292,3 +292,46 @@ fn a_mirror_refused_midway_leaves_nothing_behind_that_is_never_reported() {
     assert_eq!(advance.skipped.len(), 1, "{:?}", advance.skipped);
     assert_eq!(reported, held);
 }
+
+/// An older release published under the writer name `event-store-sync`, and git's recovery journal keeps the chain it
+/// finished. A later sync binds the same ref under this clone's id and must not be refused for it.
+#[test]
+fn a_finished_publication_of_an_older_release_stops_no_later_one() {
+    use fgos_git::{HolderAuthority, Publication, PublicationPort, RefName, RemoteGrant};
+    use fgos_holder_lock::{acquire, Acquire, Mode, Wait};
+    use fgos_store_git::{publication_lock, refspec, FAMILIES};
+
+    let world = World::new();
+    let clone = world.clone("a", "machine-aa", 'a');
+    let a = writer('a', "project:alpha");
+    let own = |n| event('a', "project:alpha", n, &[], "a");
+    let mut place = clone.place();
+    place.take(&[batch(a.clone(), vec![own(1)])]).unwrap();
+
+    let (driver, repo) = clone.open_repo();
+    let name = RefName::parse("refs/fgos/events/machine-aa").unwrap();
+    let lock = publication_lock(repo.common_dir());
+    let Acquire::Acquired(mut handle) = acquire(&lock, Mode::Ex, Wait::Try, 0) else {
+        panic!("the lock is free")
+    };
+    let authority = HolderAuthority::legacy_import(
+        &repo,
+        &mut handle,
+        &lock.path,
+        FAMILIES,
+        "event-store-sync",
+    )
+    .unwrap();
+    let port = PublicationPort::new(&driver, authority).with_remote(RemoteGrant {
+        name: "origin".into(),
+        pinned_url: refspec::pinned_url(&driver, &repo, "origin").unwrap(),
+    });
+    port.push_refs(&repo, "origin", &[(name.clone(), name)])
+        .unwrap();
+    drop(port);
+    drop(handle);
+
+    let taken = place.take(&[batch(a.clone(), vec![own(2)])]).unwrap();
+    assert!(taken.refused.is_empty(), "{:?}", taken.refused);
+    assert_eq!(world.pushes("refs/fgos/events/machine-aa"), 2);
+}
