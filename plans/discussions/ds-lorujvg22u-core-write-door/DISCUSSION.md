@@ -13,9 +13,9 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Miền: coding. Vòng 2 (27/12): owner nhắc đọc kỹ kế hoạch dang dở; shaper đã đọc hết các pha và báo cáo của
-`plans/261127-1003-h2-step2-core-write-door`. Chưa chốt gì. Còn mở: Q1 (ý thiết kế của owner, `q-kfc7wye4u6`) và O2 (cửa phục vụ
-ai trước), câu vừa hỏi owner trong chat. Nhận định đề xuất của shaper: làm cho cửa chạy được trong worktree trước, rồi mới đo.
+Miền: coding. Vòng 3 (27/12): owner chọn A cho O2, cửa phục vụ trước hết mọi agent sửa tài liệu khi đang làm việc. Chưa mint
+D-ID (mới giữ một vòng). §6 có bản nháp đầu tiên, chưa chốt. Còn mở: O4 (bỏ qua cửa thì sao), vừa hỏi owner trong chat. Kế hoạch
+vẫn `draft`; `q-c5xmzcyh3a` chưa nên trả lời vì phạm vi sẽ đổi.
 
 ## 2. Mục tiêu & đề bài
 
@@ -37,9 +37,14 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 | F7 | Nguồn sinh bản sao cũ (mỗi việc một tài liệu) đã bị quy tắc của skill chặn: trước đó 0,53 chủ đề mới mỗi việc (tháng 9), nay vẫn 479 chủ đề. Con số này không chứng minh cửa có ích, vì đường rút kinh nghiệm chưa chạy lần nào | rõ | báo cáo đo mục 1; `plan.md`, "State on 2026-12-27" |
 | F8 | Trong 660 commit chạm `docs/platform/`, 452 là feat, fix hoặc refactor: spec chủ yếu được sửa kèm mã, trong worktree | rõ về số | `git log --since=2026-12-01 --no-merges -- docs/platform` |
 | F9 | Khi chỉ mục sẵn sàng, ghi chú tiếng Anh tìm trên spec tiếng Việt đúng trong 10 kết quả đầu ở 11/17 ca, trong 3 kết quả đầu ở 8/17 ca | rõ, mẫu nhỏ | báo cáo đo mục 4 |
-| O1 | Ý thiết kế của owner cho cửa ghi | chờ owner, Q1 (`q-kfc7wye4u6`) | |
-| O2 | Cửa nhắm người ghi nào trước: người rút kinh nghiệm, hay mọi agent sửa spec trong lúc làm việc | chưa rõ, sau O1 | F4 |
-| O3 | Phiên trong worktree lấy chỉ mục ở đâu để tìm được | chưa rõ | F2 |
+| F10 | Trỏ locate từ phiên bị giới hạn sang main bằng `--dir` cũng hỏng: mỗi lần mở, nó ghi lại `profile.yaml` trong thư mục chỉ mục. Dùng chỉ mục của main mà không sửa mã là không được | rõ | chạy thật 27/12; `packages/semantic-search/rust/src/prepare.rs` |
+| F11 | Chỉ mục của main nặng 395 MB; repo có 58 worktree (kể cả main). Mỗi worktree một chỉ mục là khoảng 22 GB, và lần dựng đầu mất 5 đến 20 phút | rõ về cỡ; tổng là ước tính | `du`; `git worktree list`; semantic-search spec mục 11, 12 |
+| F12 | Dữ liệu chỉ mục của main ghi lần cuối 19/12; từ đó 113 file tài liệu đã đổi. Phần quét chữ đọc đĩa của worktree nên không cũ | rõ | ngày của `search.db`; `git log` |
+| F13 | Head có kênh nhờ máy chủ chạy lệnh; worker của một lượt chạy thì không. Cách sửa chỉ qua kênh đó sẽ bỏ sót worker | rõ theo chú thích mã, chưa chạy thử với worker | `apps/fgos/src/routing.rs`, `head-request.v1.json` |
+| O1 | Ý thiết kế của owner cho cửa ghi | hỏi hẹp lại thành O2, O4; Q1 (`q-kfc7wye4u6`) đã rút | |
+| O2 | Cửa phục vụ ai trước | tạm chốt: mọi agent sửa tài liệu khi đang làm việc (owner chọn A, vòng 3); cùng hướng "cửa chung" ngày 24/11 | F4, F8 |
+| O3 | Phiên trong worktree lấy chỉ mục ở đâu | đề xuất của shaper: đọc chỉ mục sẵn của main mà không ghi gì, phần quét chữ vẫn đọc worktree. Chưa kiểm: thư viện tìm (pkm) có mở được chỉ mục khi không có quyền ghi không, và model có nạp được trong sandbox không. Loại: mỗi worktree một chỉ mục (F11); chỉ nhờ máy chủ (F13) | F2, F10-F13 |
+| O4 | Agent sửa tài liệu mà bỏ qua cửa thì sao: chỉ đếm, hay nhắc | chờ owner; đề xuất chỉ đếm trước | F1 |
 
 ## 4. Quyết định đã chốt
 
@@ -50,7 +55,32 @@ hoạch trừ khi thảo luận lật lại), không viết lại. Kế hoạch 
 
 - 2026-12-27, vòng 2. Owner: "chúng ta đang có 1 plan dang dở của thảo luận này, em đọc lại để nắm thêm chi tiết". Shaper đọc
   hết kế hoạch, thêm F6-F9, và hỏi O2: cửa phục vụ trước hết người rút kinh nghiệm hay mọi agent sửa tài liệu khi làm việc.
+- 2026-12-27, vòng 3. Owner: "A" (mọi agent sửa tài liệu khi đang làm việc). Shaper thử `--dir` sang main (F10), đo cỡ chỉ mục
+  (F11), viết §6 nháp và hỏi O4.
 
 ## 6. Thiết kế đã chốt {#design}
+
+**Bản nháp, chưa điểm nào được chốt.**
+
+Cửa ghi tài liệu là cửa chung: agent nào sửa tài liệu trong lúc làm việc cũng tìm nơi đã giữ ý đó trước khi viết. Người viết rút
+kinh nghiệm là một trong các bên dùng. Thứ tự việc:
+
+1. **Chạy được ở nơi agent làm việc.** `fgos doc locate` trả ứng viên theo nghĩa từ head và worker bị giới hạn ghi, trong
+   worktree, bằng chỉ mục sẵn của main (O3). Không cấp thêm quyền ghi. Khi chỉ mục chưa sẵn hoặc cũ, câu trả lời nói rõ.
+2. **Đếm đúng.** Mọi lượt gọi, kể cả lượt hỏng, để lại bản ghi nối được với phiên hoặc kế hoạch đã gọi (F3).
+3. **Đường rút kinh nghiệm chạy được:** pha 8 của kế hoạch, giữ nguyên (D11).
+4. **Đo hai nhóm:** 5 plan đã xong (pha 6), và các thay đổi tài liệu đi kèm mã: bao nhiêu có qua cửa, cửa có đổi quyết định không.
+
+```mermaid
+flowchart LR
+  A[agent sửa tài liệu trong worktree] --> L[fgos doc locate]
+  R[người viết rút kinh nghiệm] --> L
+  L -->|đọc, không ghi| I[(chỉ mục của main)]
+  L -->|quét chữ| W[tài liệu trong worktree]
+  L --> C[bản ghi lượt gọi, kể cả lượt hỏng]
+  L --> G[ghi thêm vào nơi đã có, hoặc xin mở tài liệu mới]
+```
+
+Ngoài phạm vi: chặn bằng mã khi tạo tài liệu mới (bước 4, admission), gộp 479 tài liệu cũ (bước 6), đổi cách xếp hạng.
 
 ## 7. Danh mục hạng mục / task {#tasks}
