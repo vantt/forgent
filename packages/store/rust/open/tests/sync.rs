@@ -395,3 +395,167 @@ fn a_consumer_is_given_each_event_once_in_whatever_order_they_arrive() {
     store.take("reader", &ledger, &rest).unwrap();
     assert!(new(&store).is_empty());
 }
+
+/// Appends to the ledger `ledger`, and the keys it then holds.
+fn append_in(store: &mut OpenStore, ledger: &str, key: &str) {
+    store.ledger(ledger).unwrap().append(&[input(key)]).unwrap();
+}
+
+fn keys_in(store: &mut OpenStore, ledger: &str) -> BTreeSet<String> {
+    store
+        .ledger(ledger)
+        .unwrap()
+        .read(&Default::default())
+        .unwrap()
+        .events
+        .iter()
+        .map(|e| e.payload["key"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn set(keys: &[&str]) -> BTreeSet<String> {
+    keys.iter().map(|k| (*k).to_owned()).collect()
+}
+
+#[test]
+fn a_disk_restored_twice_loses_no_event_a_clone_holds_in_any_ledger() {
+    let net = Net::new(&["machine-a", "machine-b"], &[(0, 1)]);
+    let store = layout(&net.clones[0].dir).root;
+    let kept = net.world.root.join("older");
+    let both = |key: &str| {
+        let mut store = net.open(0);
+        append_in(&mut store, LEDGER, key);
+        append_in(&mut store, "project", key);
+    };
+    both("one");
+    net.carry(sound);
+    copy_dir(&store, &kept);
+    both("two");
+    net.carry(sound);
+    // The same numbers are given out twice more; what the second time wrote stays on this disk until the pulses.
+    copy_dir(&kept, &store);
+    both("three");
+    net.carry(sound);
+    copy_dir(&kept, &store);
+    both("four");
+    net.carry(sound);
+    for _ in 0..6 {
+        net.pulse(sound);
+    }
+    let all = set(&["one", "two", "three", "four"]);
+    for at in 0..2 {
+        let mut store = net.open(at);
+        assert_eq!(keys_in(&mut store, LEDGER), all, "clone {at}");
+        assert_eq!(keys_in(&mut store, "project"), all, "clone {at}");
+    }
+}
+
+#[test]
+fn an_event_that_fails_validation_stops_nothing_else_of_its_delivery() {
+    let net = Net::new(&["machine-a", "machine-b"], &[(0, 1)]);
+    let mut writer = net.open(0);
+    append_in(&mut writer, LEDGER, "good");
+    append_in(&mut writer, LEDGER, "bad");
+    append_in(&mut writer, "project", "other");
+    drop(writer);
+    let mut arrived: Vec<Arrived> = net
+        .taken(0)
+        .into_iter()
+        .map(|item| Arrived {
+            from: "machine-a".to_owned(),
+            clone: item.clone,
+            body: item.body,
+        })
+        .collect();
+    let bad = &mut arrived[1].body["message"]["events"][0]["payload"]["key"];
+    assert_eq!(*bad, "bad");
+    *bad = "changed after it was hashed".into();
+    let mut unknown = arrived[0].clone();
+    unknown.body["ledger"] = "no such ledger".into();
+    arrived.insert(0, unknown);
+    let mut receiver = net.open(1);
+    let refused = receiver.deliver(&arrived, now()).unwrap();
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    assert_eq!(keys_in(&mut receiver, LEDGER), set(&["good"]));
+    assert_eq!(keys_in(&mut receiver, "project"), set(&["other"]));
+}
+
+#[test]
+fn a_clone_held_back_in_one_ledger_says_what_it_waits_for_and_writes_the_others() {
+    let net = Net::new(&["machine-a", "machine-b"], &[(0, 1)]);
+    net.write(0, "one");
+    net.carry(sound);
+    let store = layout(&net.clones[0].dir).root;
+    let kept = net.world.root.join("older");
+    copy_dir(&store, &kept);
+    net.write(0, "two");
+    net.write(0, "three");
+    net.carry(|_| Way::Lost);
+    // Only the last number comes back to a disk that went back, so its own line has a gap.
+    let third = net
+        .open(0)
+        .ledger(LEDGER)
+        .unwrap()
+        .read(&Default::default())
+        .unwrap()
+        .events
+        .pop()
+        .unwrap();
+    copy_dir(&kept, &store);
+    let mut restored = net.open(0);
+    restored.receive(&[third]).unwrap();
+    if let Err(refused) = restored.ledger(LEDGER).unwrap().append(&[input("four")]) {
+        assert!(refused.detail.contains("number 2"), "{refused}");
+    }
+    append_in(&mut restored, "project", "four");
+}
+
+#[test]
+fn a_new_event_is_handed_on_to_a_clone_the_writer_is_not_linked_to() {
+    let net = Net::new(&["machine-a", "machine-b", "machine-c"], &[(0, 1), (1, 2)]);
+    net.pulse(sound);
+    net.pulse(sound);
+    net.write(0, "from-a");
+    net.carry(sound);
+    assert_eq!(net.keys(2), set(&["from-a"]));
+}
+
+#[test]
+fn a_clone_is_apart_while_one_it_knows_of_is_not_reachable_over_the_link() {
+    let net = Net::new(&["machine-a", "machine-b", "machine-c"], &[(0, 1)]);
+    assert!(!net.open(0).apart().unwrap(), "no other clone is known");
+    net.write(0, "of-a");
+    net.write(1, "of-b");
+    net.carry(sound);
+    net.pulse(sound);
+    assert!(!net.open(0).apart().unwrap(), "the one known is linked");
+
+    net.write(2, "of-c");
+    push(&net.open(2));
+    let mut store = net.open(0);
+    store.pull().unwrap();
+    assert!(store.apart().unwrap(), "c is on the origin and never heard");
+    let of_c = store.clone_id().unwrap().unwrap();
+    let clones = net.open(0).clones().unwrap();
+    let c = clones
+        .iter()
+        .find(|c| !c.reachable)
+        .expect("one clone is not reachable");
+    assert_ne!(c.clone.as_deref(), Some(of_c.as_str()));
+    assert_eq!(c.last_linked_ms, None);
+    assert!(c.last_wrote.is_some());
+}
+
+#[test]
+fn a_linked_clone_silent_for_two_minutes_leaves_this_one_apart() {
+    let net = Net::new(&["machine-a", "machine-b"], &[(0, 1)]);
+    net.write(1, "of-b");
+    let item = net.taken(1).remove(0);
+    let arrived = Arrived {
+        from: "machine-b".to_owned(),
+        clone: item.clone,
+        body: serde_json::json!({"kind": "numbers", "ledgers": {}}),
+    };
+    net.open(0).deliver(&[arrived], now() - 200_000).unwrap();
+    assert!(net.open(0).apart().unwrap());
+}

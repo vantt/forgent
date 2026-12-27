@@ -3,12 +3,16 @@
 //! when a link comes up and at each of its pulses. What is done with an event is decided by the rules of
 //! [`fgos_store_core::sync`]; this module carries their messages and keeps what it measured on the way.
 
+mod clones;
 mod parts;
 mod send;
 mod state;
 mod wire;
 
+pub use clones::CloneSeen;
 pub use state::PeerSeen;
+
+use send::now_ms;
 
 pub(crate) use send::Outward;
 pub(crate) use state::{read as read_state, write as write_state, State};
@@ -20,7 +24,8 @@ use fgos_store_core::{
     floor::Floor,
     ledger::{stream_key, LedgerId},
     order::Positions,
-    ports::peers::Message,
+    ports::{local::LocalStorage, peers::Message},
+    store::{of_one_ledger, FORMER_IDS},
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,6 +41,9 @@ pub struct Arrived {
     pub body: Value,
 }
 
+/// More new events than this at once are a clone catching up, which the others compare numbers for themselves.
+const HANDED_ON_MAX: usize = 32;
+
 /// What one batch of arrived items adds up to.
 #[derive(Default)]
 struct Batch {
@@ -43,6 +51,22 @@ struct Batch {
     floors: Vec<Floor>,
     /// Who handed over something to store, to be told the numbers now held.
     givers: BTreeSet<(String, Option<String>)>,
+    /// What was not taken and why. Nothing of it stops the rest.
+    refused: Vec<String>,
+}
+
+impl Batch {
+    /// `None` after an error about the content of one ledger, which is noted; any other error is returned.
+    fn tolerate<T>(&mut self, result: Result<T, Error>) -> Result<Option<T>, Error> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if of_one_ledger(&error) => {
+                self.refused.push(error.to_string());
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
 }
 
 impl OpenStore {
@@ -53,19 +77,21 @@ impl OpenStore {
 
     /// Takes what arrived over the link: stores what there is to store, answers what was asked, and tells each sender
     /// of events the numbers now on disk. While the way back holds the store nothing is taken and the sender is told.
-    pub fn deliver(&mut self, arrived: &[Arrived], now_ms: u64) -> Result<(), Error> {
+    /// What one ledger cannot take is answered back to the caller and stops nothing else.
+    pub fn deliver(&mut self, arrived: &[Arrived], now_ms: u64) -> Result<Vec<String>, Error> {
         let mut batch = Batch::default();
         for item in arrived {
-            match serde_json::from_value::<Body>(item.body.clone()) {
-                Ok(Body::Part(part)) => {
-                    if let Some(body) = parts::add(&self.local.layout.root, &part, now_ms)? {
-                        self.take_body(item, body, &mut batch, now_ms)?;
-                    }
-                }
-                Ok(body) => self.take_body(item, body, &mut batch, now_ms)?,
+            let taken = match serde_json::from_value::<Body>(item.body.clone()) {
+                Ok(Body::Part(part)) => parts::add(&self.local.layout.root, &part, now_ms)
+                    .and_then(|whole| match whole {
+                        Some(body) => self.take_body(item, body, &mut batch, now_ms),
+                        None => Ok(()),
+                    }),
+                Ok(body) => self.take_body(item, body, &mut batch, now_ms),
                 // A later release's message; what it was about travels again when numbers are compared.
-                Err(_) => (),
-            }
+                Err(_) => Ok(()),
+            };
+            batch.tolerate(taken)?;
         }
         self.store_batch(batch)
     }
@@ -83,27 +109,31 @@ impl OpenStore {
             // A part inside a part is nothing this sends.
             Body::Part(_) => (),
             Body::Link { up: false } => (),
-            Body::NotReceiving {} => self.note_peer(&to, now_ms, false, &Positions::new())?,
+            Body::NotReceiving {} => self.note_peer(&to, now_ms, false, &Positions::new(), None)?,
             _ if !receiving => {
                 if !matches!(body, Body::Held { .. } | Body::Numbers { .. }) {
                     self.send_to(&to, &Body::NotReceiving {}, false)?;
                 }
             }
             Body::Link { up: true } => {
-                let ledgers = self.all_numbers(None)?;
-                self.send_to(&to, &Body::Pulse { ledgers }, false)?;
+                let ledgers = self.all_numbers(None, batch)?;
+                let former = self.former_ids()?;
+                self.send_to(&to, &Body::Pulse { ledgers, former }, false)?;
             }
-            Body::Pulse { ledgers } => {
-                self.note_peer(&to, now_ms, true, &held_of(&ledgers))?;
-                self.want(&to, &ledgers, true)?;
-                let ledgers = self.all_numbers(None)?;
-                self.send_to(&to, &Body::Numbers { ledgers }, false)?;
+            Body::Pulse { ledgers, former } => {
+                self.note_peer(&to, now_ms, true, &held_of(&ledgers), Some(&former))?;
+                self.want(&to, &ledgers, true, batch)?;
+                let ledgers = self.all_numbers(None, batch)?;
+                let former = self.former_ids()?;
+                self.send_to(&to, &Body::Numbers { ledgers, former }, false)?;
             }
-            Body::Numbers { ledgers } => {
-                self.note_peer(&to, now_ms, true, &held_of(&ledgers))?;
-                self.want(&to, &ledgers, false)?;
+            Body::Numbers { ledgers, former } => {
+                self.note_peer(&to, now_ms, true, &held_of(&ledgers), Some(&former))?;
+                self.want(&to, &ledgers, false, batch)?;
             }
-            Body::Held { ledgers } => self.note_peer(&to, now_ms, true, &held_of(&ledgers))?,
+            Body::Held { ledgers } => {
+                self.note_peer(&to, now_ms, true, &held_of(&ledgers), None)?
+            }
             Body::Message { ledger, message } => {
                 let ledger = LedgerId::parse(&ledger)?;
                 match message {
@@ -135,10 +165,13 @@ impl OpenStore {
         to: &(String, Option<String>),
         ledgers: &BTreeMap<String, Message>,
         pulse: bool,
+        batch: &mut Batch,
     ) -> Result<(), Error> {
         let mut theirs: BTreeMap<LedgerId, Message> = BTreeMap::new();
         for (name, numbers) in ledgers {
-            theirs.insert(LedgerId::parse(name)?, numbers.clone());
+            if let Some(ledger) = batch.tolerate(LedgerId::parse(name))? {
+                theirs.insert(ledger, numbers.clone());
+            }
         }
         if pulse {
             for ledger in self.store.travelling()? {
@@ -149,7 +182,8 @@ impl OpenStore {
             }
         }
         for (ledger, numbers) in theirs {
-            for reply in self.store.answer(&ledger, &numbers)? {
+            let replies = self.store.answer(&ledger, &numbers);
+            for reply in batch.tolerate(replies)?.unwrap_or_default() {
                 if pulse || matches!(reply, Message::Want { .. }) {
                     self.send_message(to, &ledger, reply, true)?;
                 }
@@ -162,6 +196,7 @@ impl OpenStore {
     fn all_numbers(
         &self,
         only: Option<&BTreeSet<LedgerId>>,
+        batch: &mut Batch,
     ) -> Result<BTreeMap<String, Message>, Error> {
         let ledgers = match only {
             Some(only) => only.iter().cloned().collect(),
@@ -169,36 +204,81 @@ impl OpenStore {
         };
         let mut numbers = BTreeMap::new();
         for ledger in ledgers {
-            if let Some(of_ledger) = self.store.numbers(&ledger)? {
+            if let Some(Some(of_ledger)) = batch.tolerate(self.store.numbers(&ledger))? {
                 numbers.insert(ledger.to_string(), of_ledger);
             }
         }
         Ok(numbers)
     }
 
-    fn store_batch(&mut self, batch: Batch) -> Result<(), Error> {
+    fn store_batch(&mut self, mut batch: Batch) -> Result<Vec<String>, Error> {
         let mut touched = BTreeSet::new();
         for event in &batch.events {
-            touched.insert(LedgerId::parse(&event.stream)?);
+            // One that names no ledger is refused by the store below.
+            if let Ok(ledger) = LedgerId::parse(&event.stream) {
+                touched.insert(ledger);
+            }
         }
+        let mut added = Vec::new();
         if !batch.events.is_empty() {
-            self.receive(&batch.events)?;
+            let accepted = self.receive(&batch.events)?;
+            batch.refused.extend(accepted.refused);
+            added = accepted.added;
         }
-        for floor in &batch.floors {
+        for floor in std::mem::take(&mut batch.floors) {
             touched.insert(floor.ledger.clone());
-            self.receive_floor(floor)?;
+            let taken = self.receive_floor(&floor);
+            if let Some(accepted) = batch.tolerate(taken)? {
+                batch.refused.extend(accepted.refused);
+            }
         }
         if touched.is_empty() {
-            return Ok(());
+            return Ok(batch.refused);
         }
         // Read after the commit: these are the numbers on disk.
         let body = Body::Held {
-            ledgers: self.all_numbers(Some(&touched))?,
+            ledgers: self.all_numbers(Some(&touched), &mut batch)?,
         };
         for to in &batch.givers {
             self.send_to(to, &body, false)?;
         }
+        self.hand_on(&added, &batch.givers)?;
+        Ok(batch.refused)
+    }
+
+    /// Sends events taken now to the linked machines that did not give them, so a clone the writer is not linked to
+    /// has them at once. Only what is new is handed on, so it stops.
+    fn hand_on(
+        &self,
+        added: &[Envelope],
+        givers: &BTreeSet<(String, Option<String>)>,
+    ) -> Result<(), Error> {
+        if added.is_empty() || added.len() > HANDED_ON_MAX {
+            return Ok(());
+        }
+        let Some(outward) = self.outward()? else {
+            return Ok(());
+        };
+        let machines: BTreeSet<String> = self
+            .peers(now_ms())?
+            .into_iter()
+            .filter(|peer| peer.reachable && !givers.iter().any(|g| g.0 == peer.machine))
+            .map(|peer| peer.machine)
+            .collect();
+        for machine in machines {
+            outward.send_events(Some((&machine, None)), added, false);
+        }
         Ok(())
+    }
+
+    fn former_ids(&self) -> Result<BTreeSet<String>, Error> {
+        match self.local.database()? {
+            Some(db) => Ok(db
+                .note(FORMER_IDS)?
+                .and_then(|note| serde_json::from_value(note).ok())
+                .unwrap_or_default()),
+            None => Ok(BTreeSet::new()),
+        }
     }
 
     fn note_peer(
@@ -207,9 +287,10 @@ impl OpenStore {
         now_ms: u64,
         receiving: bool,
         held: &Positions,
+        former: Option<&BTreeSet<String>>,
     ) -> Result<(), Error> {
         self.outward_state(|state| {
-            state.heard(&of.0, of.1.as_deref(), now_ms, receiving);
+            state.heard(&of.0, of.1.as_deref(), now_ms, receiving, former);
             state.confirmed(&of.0, held, now_ms);
         })
     }

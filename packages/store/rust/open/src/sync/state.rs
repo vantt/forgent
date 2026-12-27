@@ -21,6 +21,9 @@ const DELAYS_KEPT: usize = 100;
 struct Heard {
     at_ms: u64,
     receiving: bool,
+    /// Ids that clone says it wrote under before.
+    #[serde(default)]
+    former: BTreeSet<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -61,14 +64,29 @@ impl State {
         clone: Option<&str>,
         now_ms: u64,
         receiving: bool,
+        former: Option<&BTreeSet<String>>,
     ) {
-        self.peers.insert(
-            format!("{machine}/{}", clone.unwrap_or_default()),
-            Heard {
-                at_ms: now_ms,
-                receiving,
-            },
-        );
+        if clone.is_some() {
+            // The clone that had not written yet has written now.
+            self.peers.remove(&format!("{machine}/"));
+        }
+        let heard = self
+            .peers
+            .entry(format!("{machine}/{}", clone.unwrap_or_default()))
+            .or_default();
+        heard.at_ms = now_ms;
+        heard.receiving = receiving;
+        if let Some(former) = former {
+            heard.former.clone_from(former);
+        }
+    }
+
+    /// Every id some clone says it wrote under before.
+    pub(crate) fn former(&self) -> BTreeSet<String> {
+        self.peers
+            .values()
+            .flat_map(|heard| heard.former.iter().cloned())
+            .collect()
     }
 
     pub(crate) fn sent(&mut self, writer: &str, seq: u64, now_ms: u64) {

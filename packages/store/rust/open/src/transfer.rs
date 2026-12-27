@@ -4,7 +4,7 @@
 
 use crate::{
     door::{clone_of, Clone, OpenStore},
-    durable::{missing_from, note, value, Skipped},
+    durable::{note, value, Skipped},
     files::io_error,
     locate::prepare_directories,
     runtime::new_clone_id,
@@ -448,7 +448,7 @@ impl OpenStore {
                 );
             }
         }
-        let events = missing_from(place, &taken.held, &self.store.held()?)?;
+        let events = self.lacking(place, &taken.held)?;
         if !events.is_empty() {
             self.receive(&events)?;
         }

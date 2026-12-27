@@ -286,3 +286,48 @@ fn no_lock_of_the_store_is_held_while_a_sync_waits_for_the_origin() {
         syncing.join().unwrap();
     });
 }
+
+/// Copies over what is there, so the directories stay the same ones, as after a disk restore.
+fn copy_tree(from: &Path, to: &Path) {
+    let from = from.join(".");
+    fs::create_dir_all(to).unwrap();
+    let copied = std::process::Command::new("cp")
+        .arg("-af")
+        .args([from.as_path(), to])
+        .status()
+        .unwrap();
+    assert!(copied.success());
+}
+
+/// Without the link: the whole clone goes back, writes more than the origin holds, and syncs.
+#[cfg(unix)]
+#[test]
+fn a_restored_clone_that_wrote_past_the_origin_publishes_under_a_new_id_and_loses_nothing() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let older = world.root.join("older");
+    let mut store = write_to(&dir);
+    append(&mut store, "one");
+    sync(&mut store);
+    let first = store.clone_id().unwrap();
+    drop(store);
+    copy_tree(&dir, &older);
+    let mut store = write_to(&dir);
+    append(&mut store, "two");
+    sync(&mut store);
+    drop(store);
+    copy_tree(&older, &dir);
+    let mut store = write_to(&dir);
+    append(&mut store, "three");
+    append(&mut store, "four");
+    sync(&mut store);
+    sync(&mut store);
+    assert_ne!(store.clone_id().unwrap(), first);
+
+    let other = world.clone("b", "machine-b");
+    let mut there = write_to(&other);
+    there.pull().unwrap();
+    let mut found = keys(&mut there);
+    found.sort();
+    assert_eq!(found, ["four", "one", "three", "two"]);
+}

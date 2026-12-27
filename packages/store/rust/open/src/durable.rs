@@ -89,18 +89,25 @@ pub(crate) fn git_place(
 }
 
 /// The events the place holds that `held` lacks. The highest number held is taken again, so that another event at
-/// that number is seen.
+/// that number is seen. Where the place holds less of a writer than this store does, its last event is compared
+/// with `ours`: a disk that went back and wrote more than the other copy would else never see that they part.
 pub(crate) fn missing_from(
     place: &GitPlace,
     there: &Positions,
     held: &Positions,
+    ours: &dyn Fn(&str, u64) -> Result<Option<String>, Error>,
 ) -> Result<Vec<Envelope>, Error> {
     let mut events = Vec::new();
     for (writer, high) in there {
-        let from = held.get(writer).copied().unwrap_or(0).max(1);
-        if *high >= from {
-            events.extend(place.give(writer, from, usize::MAX)?);
+        let mut from = held.get(writer).copied().unwrap_or(0).max(1);
+        if *high < from {
+            let last = place.give(writer, *high, 1)?;
+            match (last.first(), ours(writer, *high)?) {
+                (Some(theirs), Some(ours)) if theirs.h != ours => from = 1,
+                _ => continue,
+            }
         }
+        events.extend(place.give(writer, from, usize::MAX)?);
     }
     Ok(events)
 }
@@ -125,11 +132,26 @@ impl OpenStore {
         )
     }
 
+    /// [`missing_from`] against what this store holds.
+    pub(crate) fn lacking(
+        &self,
+        place: &GitPlace,
+        there: &Positions,
+    ) -> Result<Vec<Envelope>, Error> {
+        let ours = |writer: &str, number: u64| {
+            Ok(match self.local.database()? {
+                Some(db) => db.events_from(writer, number, 1)?.pop().map(|e| e.h),
+                None => None,
+            })
+        };
+        missing_from(place, there, &self.store.held()?, &ours)
+    }
+
     /// Fetches the durable place and writes what it holds and this store does not.
     pub fn pull(&mut self) -> Result<Pulled, Error> {
         let mut place = self.durable_place()?;
         let taken = place.refresh()?;
-        let events = missing_from(&place, &taken.held, &self.store.held()?)?;
+        let events = self.lacking(&place, &taken.held)?;
         let accepted = if events.is_empty() {
             Default::default()
         } else {
@@ -209,7 +231,7 @@ pub(crate) fn value<T: Serialize>(of: &T) -> Result<Option<serde_json::Value>, E
 /// What a rebuild takes into a database that is not yet the store's: everything the place holds.
 pub(crate) fn take_all(store: &mut Store, place: &mut GitPlace) -> Result<Pulled, Error> {
     let taken = place.refresh()?;
-    let events = missing_from(place, &taken.held, &Positions::new())?;
+    let events = missing_from(place, &taken.held, &Positions::new(), &|_, _| Ok(None))?;
     let accepted = store.receive(&events)?;
     Ok(Pulled {
         stored: accepted.stored,

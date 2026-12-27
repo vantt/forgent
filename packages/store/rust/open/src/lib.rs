@@ -51,7 +51,7 @@ pub use rebuild::{rebuild, Rebuilt};
 pub use report::facts;
 pub use revert::{release_hold, revert_conversion, RevertStep, Reverted};
 pub use status::{store_status, StoreForm, StoreStatus};
-pub use sync::{Arrived, PeerSeen};
+pub use sync::{Arrived, CloneSeen, PeerSeen};
 pub use transfer::{
     is_shared_machine_ref, Sealed, SyncRecord, SyncRequest, Synced, TransferRecord,
 };

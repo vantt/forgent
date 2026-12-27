@@ -49,6 +49,8 @@ fn take(project: &Path, items: &[&Item]) -> Result<bool, String> {
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-    store.deliver(&arrived, now_ms).map_err(|e| e.to_string())?;
+    for why in store.deliver(&arrived, now_ms).map_err(|e| e.to_string())? {
+        eprintln!("fgos internal message-bus deliver: events: {why}");
+    }
     Ok(true)
 }

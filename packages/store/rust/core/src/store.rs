@@ -19,7 +19,7 @@ use crate::{
     },
     state::{FoldRule, Query, Row, Rows},
     sync::{
-        closing::{Closings, WRITER_CLOSED},
+        closing::{Closing, Closings, WRITER_CLOSED},
         exchange,
         intake::Context,
         reading, CloneIds, LedgerCopy,
@@ -63,6 +63,29 @@ pub struct Accepted {
     /// What this clone wrote while taking them in (the statement that closes a clone id and the events written
     /// again): other clones have not got it yet.
     pub written: Vec<Envelope>,
+    /// Events of other writers taken in now, for handing on.
+    pub added: Vec<Envelope>,
+    /// What was not taken and why. Nothing of it stops the rest.
+    pub refused: Vec<String>,
+}
+
+impl Accepted {
+    fn add(&mut self, taken: Accepted) {
+        self.stored += taken.stored;
+        self.set_aside.extend(taken.set_aside);
+        self.written.extend(taken.written);
+        self.added.extend(taken.added);
+    }
+}
+
+/// Whether an error is about the content of one ledger, so that the others are still served.
+pub fn of_one_ledger(error: &Error) -> bool {
+    matches!(
+        error.code,
+        ErrorCode::StoreIntegrity
+            | ErrorCode::StoreSeqConflict
+            | ErrorCode::StoreSeqRecoveryConflict
+    )
 }
 
 /// Writes of one commit that the order has to see before they are on disk.
@@ -80,8 +103,10 @@ impl Pending<'_> {
     }
 }
 
-/// The note that keeps the ids this clone closed.
-const FORMER_IDS: &str = "former-clone-ids";
+/// The note that keeps the ids this clone wrote under before: closed, or left behind by a rebuild.
+pub const FORMER_IDS: &str = "former-clone-ids";
+/// The note that keeps the ids some closing held here names: they are no clone any more.
+pub const CLOSED_IDS: &str = "closed-clone-ids";
 
 /// How far one consumer of a ledger has read: by writer, every number up to `upto` and the ones in `above`.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -725,9 +750,24 @@ impl Store {
         let own = writer_key(&clone, ledger.as_str());
         let high = at(&self.ports.local.held(ledger)?, &own);
         if at(&applied, &own) != high {
+            let waits: Vec<String> = self
+                .order_of(ledger, &Pending::default())?
+                .missing
+                .iter()
+                .map(|(writer, number)| format!("{writer} number {number}"))
+                .collect();
             return Err(Error::new(
                 ErrorCode::StoreSeqRecoveryConflict,
-                "this clone's own events of the ledger are held back; nothing is written",
+                format!(
+                    "this clone's own events of {ledger} are held back above number {}, waiting for {}; \
+                     nothing is written",
+                    at(&applied, &own),
+                    if waits.is_empty() {
+                        "events of another writer".to_owned()
+                    } else {
+                        waits.join(", ")
+                    }
+                ),
             ));
         }
         high.checked_add(inputs.len() as u64)
@@ -801,49 +841,83 @@ impl Store {
     /// each event is decided by the rules of [`crate::sync`].
     pub fn receive(&mut self, events: &[Envelope]) -> Result<Accepted, Error> {
         self.writing()?;
-        let _guard = self.ports.lock.acquire()?;
+        let mut accepted = Accepted::default();
         let mut by_ledger: BTreeMap<LedgerId, Vec<Envelope>> = BTreeMap::new();
         for event in events {
-            event.validate()?;
-            let ledger = LedgerId::parse(&event.stream)?;
-            if ledger.is_project() && self.policy(&ledger)?.sync == Reach::Peers {
-                by_ledger.entry(ledger).or_default().push(event.clone());
-            }
+            let ledger = match event
+                .validate()
+                .and_then(|()| LedgerId::parse(&event.stream))
+            {
+                Ok(ledger) => ledger,
+                Err(error) => {
+                    accepted.refused.push(format!(
+                        "event {} of {} in {}: {error}",
+                        event.seq, event.origin, event.stream
+                    ));
+                    continue;
+                }
+            };
+            by_ledger.entry(ledger).or_default().push(event.clone());
         }
-        let mut accepted = Accepted::default();
-        for (ledger, events) in by_ledger {
-            let message = Message::Events { events };
-            if let Some(group) = self.taking_in(&ledger, &message, &mut accepted)? {
-                self.ports.local.commit(group)?;
-            }
-        }
-        if let Some(group) = self.unblocked()? {
-            self.ports.local.commit(group)?;
-        }
-        Ok(accepted)
+        let messages = by_ledger
+            .into_iter()
+            .map(|(ledger, events)| (ledger, Message::Events { events }))
+            .collect();
+        self.take_messages(messages, accepted)
     }
 
     /// Takes another clone's floor of a ledger.
     pub fn receive_floor(&mut self, floor: &Floor) -> Result<Accepted, Error> {
         self.writing()?;
+        let message = Message::Floor {
+            floor: Box::new(floor.clone()),
+        };
+        self.take_messages(vec![(floor.ledger.clone(), message)], Accepted::default())
+    }
+
+    /// Takes each ledger's message in and commits it on its own: a ledger that cannot take its own is noted in
+    /// `refused` and the others go on. An error that is not about one ledger's content is returned.
+    fn take_messages(
+        &mut self,
+        messages: Vec<(LedgerId, Message)>,
+        mut accepted: Accepted,
+    ) -> Result<Accepted, Error> {
         let _guard = self.ports.lock.acquire()?;
-        let mut accepted = Accepted::default();
-        if floor.ledger.is_project() && self.policy(&floor.ledger)?.sync == Reach::Peers {
-            let message = Message::Floor {
-                floor: Box::new(floor.clone()),
-            };
-            if let Some(group) = self.taking_in(&floor.ledger, &message, &mut accepted)? {
-                self.ports.local.commit(group)?;
+        for (ledger, message) in messages {
+            if !ledger.is_project() || self.policy(&ledger)?.sync != Reach::Peers {
+                continue;
             }
-            if let Some(group) = self.unblocked()? {
-                self.ports.local.commit(group)?;
+            let mut again = true;
+            loop {
+                let mut taken = Accepted::default();
+                let done = match self.taking_in(&ledger, &message, &mut taken) {
+                    Ok(Some(group)) => self.ports.local.commit(group),
+                    Ok(None) => Ok(()),
+                    Err(error) => Err(error),
+                };
+                match done {
+                    Ok(()) => accepted.add(taken),
+                    // Damaged kept state is folded from the events by the next try.
+                    Err(error) if again && error.code == ErrorCode::StoreIntegrity => {
+                        again = false;
+                        continue;
+                    }
+                    Err(error) if of_one_ledger(&error) => {
+                        accepted.refused.push(format!("{ledger}: {error}"));
+                    }
+                    Err(error) => return Err(error),
+                }
+                break;
             }
+        }
+        if let Some(group) = self.unblocked(&mut accepted.refused)? {
+            self.ports.local.commit(group)?;
         }
         Ok(accepted)
     }
 
-    fn former_ids(&self) -> Result<BTreeSet<String>, Error> {
-        self.ports.local.note(FORMER_IDS)?.map_or_else(
+    fn ids_noted(&self, note: &str) -> Result<BTreeSet<String>, Error> {
+        self.ports.local.note(note)?.map_or_else(
             || Ok(BTreeSet::new()),
             |note| serde_json::from_value(note).map_err(|e| invalid(e.to_string())),
         )
@@ -859,7 +933,7 @@ impl Store {
         let mut copy = self.copy_of(ledger)?;
         let mut ids = CloneIds {
             current: self.ports.local.clone_id()?,
-            former: self.former_ids()?,
+            former: self.ids_noted(FORMER_IDS)?,
         };
         let former = ids.former.clone();
         let ts = self.ports.clock.timestamp();
@@ -884,6 +958,7 @@ impl Store {
             .iter()
             .partition(|e| own.as_ref() == Some(&stream_key(e)));
         accepted.stored += added.len();
+        accepted.added.extend(added.into_iter().cloned());
         accepted.written.extend(written.into_iter().cloned());
         accepted.set_aside.extend(change.set_aside.iter().cloned());
 
@@ -930,6 +1005,13 @@ impl Store {
             let note = serde_json::to_value(&ids.former).map_err(|e| invalid(e.to_string()))?;
             notes.push((FORMER_IDS.to_owned(), Some(note)));
         }
+        let closed = self.ids_noted(CLOSED_IDS)?;
+        let mut now_closed = closed.clone();
+        now_closed.extend(change.events.iter().filter_map(closed_clone));
+        if now_closed != closed {
+            let note = serde_json::to_value(&now_closed).map_err(|e| invalid(e.to_string()))?;
+            notes.push((CLOSED_IDS.to_owned(), Some(note)));
+        }
         Ok(Some(Group {
             clone_id: change.new_clone_id.then(|| ids.current.clone()).flatten(),
             remove: change.remove,
@@ -943,40 +1025,60 @@ impl Store {
     }
 
     /// The ledgers that were waiting for something another one has now.
-    fn unblocked(&self) -> Result<Option<Group>, Error> {
-        let mut states = Vec::new();
-        let mut notes = Vec::new();
+    fn unblocked(&self, refused: &mut Vec<String>) -> Result<Option<Group>, Error> {
+        let mut group = Group::default();
         for ledger in self.ports.local.ledgers()? {
-            let before = self.applied(&ledger)?;
-            let noted = self.ports.local.note(&waiting_note(&ledger))?.is_some();
-            if !noted && before == self.ports.local.held(&ledger)? {
-                continue;
+            match self.unblocked_one(&ledger, &mut group) {
+                Ok(()) => (),
+                Err(error) if of_one_ledger(&error) => refused.push(format!("{ledger}: {error}")),
+                Err(error) => return Err(error),
             }
-            let ordered = self.order_of(&ledger, &Pending::default())?;
-            let waiting = is_waiting(&ordered);
-            if waiting != noted {
-                notes.push((waiting_note(&ledger), waiting.then(|| true.into())));
-            }
-            let ordered = ordered.events;
-            let covers = raise(self.floor_covers(&ledger)?, &ordered);
-            if covers == before {
-                continue;
-            }
+        }
+        Ok((!group.states.is_empty() || !group.notes.is_empty()).then_some(group))
+    }
+
+    /// What `ledger` can apply now, added to `group` only when all of it was folded.
+    fn unblocked_one(&self, ledger: &LedgerId, group: &mut Group) -> Result<(), Error> {
+        let before = self.applied(ledger)?;
+        let noted = self.ports.local.note(&waiting_note(ledger))?.is_some();
+        if !noted && before == self.ports.local.held(ledger)? {
+            return Ok(());
+        }
+        let ordered = self.order_of(ledger, &Pending::default())?;
+        let waiting = is_waiting(&ordered);
+        let ordered = ordered.events;
+        let covers = raise(self.floor_covers(ledger)?, &ordered);
+        let mut states = Vec::new();
+        let mut note = None;
+        if covers != before {
             let fresh = |e: &&Envelope| e.seq > at(&before, &stream_key(e));
             let added: Vec<Envelope> = ordered.iter().filter(fresh).cloned().collect();
             let at_the_end = ordered.iter().skip_while(|e| !fresh(e)).all(|e| fresh(&e));
-            let increment = (at_the_end || self.policy(&ledger)?.state == Shape::Mergeable)
+            let increment = (at_the_end || self.policy(ledger)?.state == Shape::Mergeable)
                 .then_some((&before, added.as_slice()));
-            states.extend(self.state_changes(&ledger, increment, &Pending::default(), &covers)?);
-            let note = serde_json::to_value(&covers).map_err(|e| invalid(e.to_string()))?;
-            notes.push((applied_note(&ledger), Some(note)));
+            states = self.state_changes(ledger, increment, &Pending::default(), &covers)?;
+            note = Some(serde_json::to_value(&covers).map_err(|e| invalid(e.to_string()))?);
         }
-        Ok((!states.is_empty() || !notes.is_empty()).then(|| Group {
-            states,
-            notes,
-            ..Group::default()
-        }))
+        group.states.extend(states);
+        if waiting != noted {
+            group
+                .notes
+                .push((waiting_note(ledger), waiting.then(|| true.into())));
+        }
+        if let Some(note) = note {
+            group.notes.push((applied_note(ledger), Some(note)));
+        }
+        Ok(())
     }
+}
+
+/// The clone id a closing event closes.
+fn closed_clone(event: &Envelope) -> Option<String> {
+    if event.event_type != WRITER_CLOSED {
+        return None;
+    }
+    let closing: Closing = serde_json::from_value(event.payload.clone()).ok()?;
+    Some(closing.closes.split_once(':')?.0.to_owned())
 }
 
 impl OpenLedger<'_> {

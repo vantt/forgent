@@ -3,7 +3,7 @@
 use super::parts::Part;
 use fgos_store_core::ports::peers::Message;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -15,10 +15,15 @@ pub(super) enum Body {
     /// The numbers of every ledger, asking for the receiver's own in return.
     Pulse {
         ledgers: BTreeMap<String, Message>,
+        /// The ids the sender wrote under before: they are no clone any more.
+        #[serde(default)]
+        former: BTreeSet<String>,
     },
     /// The answer of a pulse.
     Numbers {
         ledgers: BTreeMap<String, Message>,
+        #[serde(default)]
+        former: BTreeSet<String>,
     },
     /// The numbers on disk after events arrived.
     Held {

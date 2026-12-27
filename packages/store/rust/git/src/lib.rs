@@ -25,6 +25,7 @@ use fgos_store_core::{
     ledger::stream_key,
     order::{singles, sort_blocks, Position, Positions},
     ports::durable::{Batch, DurablePlace, Refusal, Taken},
+    sync::closing::Closings,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -632,6 +633,34 @@ impl GitPlace {
         }
     }
 
+    /// By writer, the first number at which `events` hold another event than the far side.
+    fn parted(&self, events: &Events) -> BTreeMap<String, u64> {
+        let mut parted = BTreeMap::new();
+        for ((writer, seq), event) in events {
+            if self
+                .event(writer, *seq)
+                .is_some_and(|held| held.h != event.h)
+            {
+                parted.entry(writer.clone()).or_insert(*seq);
+            }
+        }
+        parted
+    }
+
+    /// Whether a closing, on the far side or about to go there, names every writer of `parted`.
+    fn closed(&self, parted: &BTreeMap<String, u64>, run: &[Envelope]) -> bool {
+        let mut closings = Closings::default();
+        for event in self
+            .mirrors
+            .values()
+            .flat_map(|mirror| mirror.events.values())
+            .chain(run)
+        {
+            closings.add_event(event);
+        }
+        parted.keys().all(|writer| closings.is_closed(writer))
+    }
+
     /// Commits a run on its machine's ref and pushes that ref once.
     fn publish(&mut self, machine: &str, run: &[Envelope]) -> Result<(), Stopped> {
         if let Some(refusals) = self.unusable.get(machine) {
@@ -665,6 +694,7 @@ impl GitPlace {
             // Commits of the own ref that never reached the far side are kept. Another machine's ref is only ever
             // built on what the far side holds of it.
             let mut base = far.clone();
+            let mut carried: Vec<Envelope> = Vec::new();
             if let Some(local) = local.as_ref().filter(|l| own && Some(*l) != far.as_ref()) {
                 let behind = match &far {
                     Some(far) => walk::descends(port, repo, far, local)?,
@@ -676,27 +706,50 @@ impl GitPlace {
                         None => true,
                     };
                     let kept = walk::walk(port, repo, local, far.as_ref(), machine)?;
-                    for event in kept.events.into_values() {
-                        if self
-                            .event(&stream_key(&event), event.seq)
-                            .is_some_and(|held| held.h != event.h)
-                        {
+                    let parted = self.parted(&kept.events);
+                    if parted.is_empty() {
+                        for event in kept.events.into_values() {
+                            walk::insert(&mut events, event)?;
+                        }
+                        base = match &far {
+                            Some(far) if !ahead => {
+                                Some(commit::merge(port, repo, machine, local, far)?)
+                            }
+                            _ => Some(local.clone()),
+                        };
+                    } else {
+                        // The commits that were never pushed hold another event at a number of a writer that has
+                        // been closed since: they are left behind, and what else they held is committed again.
+                        if !self.closed(&parted, run) {
                             return Err(Stopped::Failed(Error::new(
                                 ErrorCode::StoreSeqConflict,
                                 "the own ref and the far side hold different events at one number",
                             )));
                         }
-                        walk::insert(&mut events, event)?;
-                    }
-                    base = match &far {
-                        Some(far) if !ahead => {
-                            Some(commit::merge(port, repo, machine, local, far)?)
+                        for event in kept.events.into_values() {
+                            let writer = stream_key(&event);
+                            if parted.get(&writer).is_none_or(|first| event.seq < *first)
+                                && self.event(&writer, event.seq).is_none()
+                            {
+                                carried.push(event);
+                            }
                         }
-                        _ => Some(local.clone()),
-                    };
+                    }
                 }
             }
             let mut tip = base;
+            let run: Vec<Envelope> = if carried.is_empty() {
+                run.to_vec()
+            } else {
+                carried
+                    .into_iter()
+                    .chain(run.iter().cloned())
+                    .map(|e| ((stream_key(&e), e.seq), e))
+                    .collect::<BTreeMap<_, _>>()
+                    .into_values()
+                    .collect()
+            };
+            let run = run.as_slice();
             let mut writers: Vec<String> = Vec::new();
             for event in run {
                 let writer = stream_key(event);
