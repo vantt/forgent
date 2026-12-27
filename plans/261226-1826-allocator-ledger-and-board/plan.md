@@ -144,7 +144,7 @@ starts each other part right after the point that settles it:
 
 **Chosen.** A pure core in `packages/supervision/rust/src/allocator/`: one snapshot in, decisions out. Seven ports in its own
 words, one adapter each in `apps/fgos/src/wiring/allocator/`. The ledger is a fold of `supervision.ledger-*` events in a
-ledger of its own, `project:allocation`, with 7 days of history (owner, 2026-12-26). The keeper's run gains one step: refresh the seat, and if this machine holds it, run the core and
+ledger of its own, `project:allocation`, kept on git, with 7 days of history (owner, 2026-12-28). The keeper's run gains one step: refresh the seat, and if this machine holds it, run the core and
 append what changed. Then admission and the keeper start only what this machine's list names. Honours D3, D9, D13 to D23.
 
 Who writes what:
@@ -291,7 +291,7 @@ Standing rule.
 | Criterion 17, narrower: the pre-land verify gets no queue, because two at once finish sooner than two in a row; an item queued at the release gate or a land gives up its lead slot but keeps its session | q-dkut2zvzed |
 | Criterion 30, narrower: a `pause` lets a running discovery finish, since it is one short run with no session to stop | q-dkut2zvzed |
 | While one machine still runs the older release, the new one starts no discovery and no shaping | q-dkut2zvzed |
-| The ledger keeps 7 days of history, and an ended entry another item waits for is never pruned. Once the Store plan's switch comes it is not kept on git: while the direct link is down, the other machine does not see a new assignment or hold | q-dkut2zvzed |
+| The ledger keeps 7 days of history, and an ended entry another item waits for is never pruned. It stays on git (owner, 2026-12-28, replacing the earlier choice to leave git): when the two machines cannot reach each other directly but still reach origin, the other machine keeps getting its list and does not sit idle. Pruning waits for `p-afz72h3hic` (a pruned ledger rebuilds on git); until then the history is kept in full | q-dkut2zvzed, owner 2026-12-28 |
 | If the Store plan stops, this plan goes on over the present store with no new question | q-dkut2zvzed |
 
 ### Split
