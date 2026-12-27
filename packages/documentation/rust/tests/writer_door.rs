@@ -523,3 +523,451 @@ fn tickets_are_never_written_through_a_symbolic_link() {
         .next()
         .is_none());
 }
+
+// ---- the `commit` moment: what a change is, and which ticket judges which change ------------------------------
+
+mod commit_moment {
+    use super::*;
+    use fgos_documentation::doc_checks::DocTree;
+    use fgos_documentation::writer_door::changes::{changes_of, in_locate_corpus, ChangeKind};
+    use fgos_documentation::writer_door::commit::{
+        judge_commit, refusal_message, CommitReport, CommitScene, CommitWorld, Committer,
+        MESSAGE_CHARS, MESSAGE_LINES,
+    };
+    use fgos_documentation::writer_door::ticket::Saved;
+
+    #[derive(Default, Clone)]
+    struct Memory(BTreeMap<String, String>);
+
+    impl Memory {
+        fn of(files: &[(&str, &str)]) -> Memory {
+            Memory(
+                files
+                    .iter()
+                    .map(|(p, t)| ((*p).to_owned(), (*t).to_owned()))
+                    .collect(),
+            )
+        }
+    }
+
+    impl DocTree for Memory {
+        fn files(&self) -> Vec<String> {
+            self.0.keys().cloned().collect()
+        }
+        fn exists(&self, path: &str) -> bool {
+            self.0.contains_key(path)
+        }
+        fn read(&self, path: &str) -> Result<String, String> {
+            self.0.get(path).cloned().ok_or_else(|| "missing".into())
+        }
+    }
+
+    #[derive(Default)]
+    struct Outside {
+        generated: Vec<String>,
+        plans: BTreeMap<String, PlanFacts>,
+    }
+
+    impl CommitWorld for Outside {
+        fn kind(&mut self, path: &str) -> Result<Option<Kind>, String> {
+            Ok(Some(Kind {
+                name: "spec".into(),
+                generated: self.generated.iter().any(|g| g == path),
+            }))
+        }
+        fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String> {
+            Ok(self.plans.get(dir).cloned())
+        }
+    }
+
+    const SPEC: &str = "docs/platform/git/spec.md";
+    const OLD: &str = "# Git\n\n## Rules\n\nOne rule.\n";
+
+    fn commit_moment() -> Vec<Vec<Step>> {
+        vec![vec![
+            step("links", Fail::Refuse),
+            step("target-matches", Fail::Refuse),
+            step("promised-edits", Fail::Refuse),
+        ]]
+    }
+
+    fn saved(value: Value) -> Saved {
+        let mut value = value;
+        value["id"] = json!("t-0123456789ab");
+        Saved::from_value(&value).unwrap()
+    }
+
+    struct Run {
+        head: Memory,
+        branch: Option<Memory>,
+        after: Memory,
+        paths: Vec<String>,
+        tickets: Vec<Saved>,
+        merge: bool,
+        committer: Committer,
+        links: Vec<String>,
+        outside: Outside,
+    }
+
+    impl Run {
+        fn new(head: &[(&str, &str)], after: &[(&str, &str)]) -> Run {
+            let after = Memory::of(after);
+            let head = Memory::of(head);
+            let paths = after
+                .0
+                .iter()
+                .filter(|(p, t)| head.0.get(*p) != Some(*t))
+                .map(|(p, _)| p.clone())
+                .collect();
+            Run {
+                branch: Some(head.clone()),
+                head,
+                after,
+                paths,
+                tickets: Vec::new(),
+                merge: false,
+                committer: Committer::Agent("worker-1".into()),
+                links: Vec::new(),
+                outside: Outside::default(),
+            }
+        }
+        fn judge(&mut self) -> CommitReport {
+            let scene = CommitScene {
+                after: &self.after,
+                head: &self.head,
+                branch_point: self.branch.as_ref().map(|t| t as &dyn DocTree),
+                paths: &self.paths,
+                tickets: &self.tickets,
+                new_text_words: 40,
+                merge: self.merge,
+                committer: &self.committer,
+            };
+            judge_commit(&scene, &commit_moment(), &self.links, &mut self.outside)
+        }
+    }
+
+    fn findings(report: &CommitReport, name: &str) -> Vec<String> {
+        report
+            .groups
+            .iter()
+            .flatten()
+            .filter(|c| c.name == name)
+            .flat_map(|c| c.findings.clone())
+            .collect()
+    }
+
+    fn many_words(n: usize) -> String {
+        vec!["word"; n].join(" ")
+    }
+
+    #[test]
+    fn a_new_file_a_new_heading_and_a_grown_place_are_the_three_changes_and_a_rewording_or_a_small_edit_is_none() {
+        let new_file = changes_of(SPEC, None, "# A\n\ntext here\n", 40);
+        assert_eq!(new_file.len(), 1);
+        assert_eq!(new_file[0].kind, ChangeKind::NewFile);
+
+        let with_section = format!("{OLD}\n## Reclaim\n\nA claim.\n");
+        let sections = changes_of(SPEC, Some(OLD), &with_section, 40);
+        assert_eq!(sections.len(), 1, "{sections:?}");
+        assert_eq!(sections[0].kind, ChangeKind::NewSection);
+        assert_eq!(sections[0].section, ["Git", "Reclaim"], "the heading path, outermost first");
+
+        // A heading reworded in place is not a new section; one added beside it is.
+        let reworded = OLD.replace("## Rules", "## The rules");
+        assert!(changes_of(SPEC, Some(OLD), &reworded, 40).is_empty());
+        let reworded_and_added = format!("{reworded}\n## Reclaim\n\nA claim.\n");
+        let both = changes_of(SPEC, Some(OLD), &reworded_and_added, 40);
+        assert_eq!(both.len(), 1, "{both:?}");
+        assert_eq!(both[0].section, ["Git", "Reclaim"]);
+
+        // The words added over the words removed, in one hunk, reach the threshold or they do not.
+        let grown = format!("# Git\n\n## Rules\n\nOne rule. {}\n", many_words(40));
+        let hunk = changes_of(SPEC, Some(OLD), &grown, 40);
+        assert_eq!(hunk.len(), 1, "{hunk:?}");
+        assert_eq!(hunk[0].kind, ChangeKind::Grown);
+        assert_eq!(hunk[0].section, ["Git", "Rules"]);
+        let small = format!("# Git\n\n## Rules\n\nOne rule. {}\n", many_words(39));
+        assert!(changes_of(SPEC, Some(OLD), &small, 40).is_empty());
+        // Two small hunks are two edits, never one grown place.
+        let two = format!(
+            "# Git\n\nintro {}\n\n## Rules\n\nOne rule.\n\nlast {}\n",
+            many_words(30),
+            many_words(30)
+        );
+        assert!(changes_of(SPEC, Some(OLD), &two, 40).is_empty());
+    }
+
+    #[test]
+    fn only_documents_of_the_locate_corpus_count() {
+        assert!(in_locate_corpus("docs/platform/git/spec.md"));
+        assert!(!in_locate_corpus("plans/reports/x.md"));
+        assert!(!in_locate_corpus("docs/platform/git/data.json"));
+        assert!(!in_locate_corpus("src/docs/a.md"));
+    }
+
+    #[test]
+    fn a_generated_file_is_not_a_change() {
+        let mut run = Run::new(&[], &[("docs/decisions/index.md", "# Index\n\nrows\n")]);
+        run.outside.generated.push("docs/decisions/index.md".into());
+        let report = run.judge();
+        assert!(report.changes.is_empty());
+        assert!(report.passed);
+    }
+
+    #[test]
+    fn a_new_file_needs_the_ticket_whose_target_is_that_file() {
+        let after = [(SPEC, "# Git\n\ntext\n")];
+        let mut run = Run::new(&[], &after);
+        let refused = run.judge();
+        assert!(!refused.passed);
+        assert!(
+            findings(&refused, "target-matches")[0].contains("is a new file and no ticket names it"),
+            "{:?}",
+            refused.blocking()
+        );
+        // A ticket for another file is not the ticket of this one.
+        run.tickets = vec![saved(
+            json!({"decision": "create", "target": {"path": "docs/platform/other.md"}}),
+        )];
+        assert!(!run.judge().passed);
+        run.tickets = vec![saved(json!({"decision": "create", "target": {"path": SPEC}}))];
+        assert!(run.judge().passed);
+    }
+
+    #[test]
+    fn a_new_section_of_a_file_on_the_default_branch_needs_a_ticket_for_that_file_and_heading_and_it_covers_the_headings_below() {
+        let after = format!("{OLD}\n## Reclaim\n\nA claim.\n\n### Detail\n\nMore.\n");
+        let mut run = Run::new(&[(SPEC, OLD)], &[(SPEC, &after)]);
+        let report = run.judge();
+        // `Reclaim` and `Detail` are two new headings; the first change is the section, its child is another.
+        assert!(!report.passed, "{:?}", report.changes);
+        run.tickets = vec![saved(json!({
+            "decision": "grow", "target": {"path": SPEC, "section": ["Reclaim"]}
+        }))];
+        assert!(run.judge().passed, "one ticket covers the heading and those below it");
+        // A ticket for the file alone names no heading; one for a sibling heading covers nothing here.
+        run.tickets = vec![saved(json!({"decision": "grow", "target": {"path": SPEC}}))];
+        assert!(!run.judge().passed);
+        run.tickets = vec![saved(json!({
+            "decision": "grow", "target": {"path": SPEC, "section": ["Rules"]}
+        }))];
+        assert!(!run.judge().passed);
+    }
+
+    #[test]
+    fn a_file_that_is_not_on_the_default_branch_needs_no_ticket_for_its_further_sections_and_one_that_is_does() {
+        let after = format!("{OLD}\n## Reclaim\n\nA claim.\n");
+        let mut run = Run::new(&[(SPEC, OLD)], &[(SPEC, &after)]);
+        // Added on this branch: the default branch at the branch point does not hold it.
+        run.branch = Some(Memory::default());
+        assert!(run.judge().passed);
+        // Held by the default branch: the section is new there and needs its ticket.
+        run.branch = Some(Memory::of(&[(SPEC, OLD)]));
+        assert!(!run.judge().passed);
+        // A default branch nobody can name counts every file as on it, so the check is the strict one.
+        run.branch = None;
+        assert!(!run.judge().passed);
+    }
+
+    #[test]
+    fn an_edit_inside_an_existing_section_needs_no_ticket_and_a_ticket_whose_target_is_not_in_the_commit_is_not_looked_at() {
+        let edited = OLD.replace("One rule.", "One rule, said better.");
+        let mut run = Run::new(&[(SPEC, OLD)], &[(SPEC, &edited)]);
+        assert!(run.judge().passed);
+        // A stale ticket for a file this commit does not touch promises an edit nobody made, and is left alone.
+        run.tickets = vec![saved(json!({
+            "decision": "grow",
+            "target": {"path": "docs/platform/runner/spec.md"},
+            "alsoEdits": [{"path": "docs/platform/runner/other.md"}]
+        }))];
+        assert!(run.judge().passed);
+    }
+
+    #[test]
+    fn a_promised_edit_counts_when_it_is_in_this_commit_or_already_on_the_branch_and_otherwise_is_refused_with_the_way_out() {
+        let other = "docs/platform/runner/spec.md";
+        let after_spec = format!("{OLD}\n## Reclaim\n\nA claim.\n");
+        let ticket = saved(json!({
+            "decision": "grow",
+            "target": {"path": SPEC, "section": ["Reclaim"]},
+            "alsoEdits": [{"path": other, "section": "Notes"}]
+        }));
+        let head = [(SPEC, OLD), (other, "# Runner\n\n## Notes\n\nold\n")];
+        // Neither staged nor on the branch.
+        let mut run = Run::new(&head, &[(SPEC, &after_spec), (other, "# Runner\n\n## Notes\n\nold\n")]);
+        run.tickets = vec![ticket.clone()];
+        let refused = run.judge();
+        assert!(!refused.passed);
+        let said = &findings(&refused, "promised-edits")[0];
+        assert!(said.contains("commit that edit first, or together"), "{said}");
+        // Staged with this commit.
+        let mut run = Run::new(&head, &[(SPEC, &after_spec), (other, "# Runner\n\n## Notes\n\nnew\n")]);
+        run.tickets = vec![ticket.clone()];
+        assert!(run.judge().passed);
+        // Already on the branch: HEAD holds it, the default branch at the branch point does not.
+        let mut run = Run::new(
+            &[(SPEC, OLD), (other, "# Runner\n\n## Notes\n\nnew\n")],
+            &[(SPEC, &after_spec), (other, "# Runner\n\n## Notes\n\nnew\n")],
+        );
+        run.branch = Some(Memory::of(&head));
+        run.tickets = vec![ticket];
+        assert!(run.judge().passed);
+    }
+
+    #[test]
+    fn a_move_leaves_a_link_in_the_old_place_and_a_whole_file_or_another_area_needs_a_running_plan_naming_both_paths() {
+        let old_file = "docs/platform/git/spec.md";
+        let new_file = "docs/platform/git/rules.md";
+        let head_old = "# Git\n\n## Reclaim\n\nA claim.\n\n## Rest\n\nx\n";
+        let head_new = "# Rules\n\n## Rules\n\nhere\n";
+        let moved = |link: &str| {
+            format!("# Git\n\n## Reclaim\n\n{link}\n\n## Rest\n\nx\n")
+        };
+        let new_after = "# Rules\n\n## Rules\n\nhere\n\n## Reclaim\n\nA claim.\n";
+        let ticket = saved(json!({
+            "decision": "move",
+            "from": {"path": old_file, "section": ["Reclaim"]},
+            "target": {"path": new_file, "section": ["Reclaim"]}
+        }));
+        let head = [(old_file, head_old), (new_file, head_new)];
+        let mut run = Run::new(
+            &head,
+            &[(old_file, &moved("Moved to [rules](rules.md#reclaim).")), (new_file, new_after)],
+        );
+        run.tickets = vec![ticket.clone()];
+        assert!(run.judge().passed, "{:?}", run.judge().blocking());
+        let mut run = Run::new(&head, &[(old_file, &moved("Gone.")), (new_file, new_after)]);
+        run.tickets = vec![ticket];
+        let refused = run.judge();
+        assert!(
+            findings(&refused, "target-matches")[0].contains("holds no link to it"),
+            "{:?}",
+            refused.blocking()
+        );
+
+        // A whole file, and a section into another area, are refused with the way to open the request.
+        let whole = saved(json!({
+            "decision": "move",
+            "from": {"path": old_file},
+            "target": {"path": "docs/platform/git/moved.md"},
+        }));
+        let cross = saved(json!({
+            "decision": "move",
+            "from": {"path": old_file, "section": ["Reclaim"]},
+            "target": {"path": "docs/platform/runner/spec.md", "section": ["Reclaim"]},
+        }));
+        for ticket in [whole.clone(), cross.clone()] {
+            let target = ticket.target.clone().unwrap().path;
+            let mut run = Run::new(&[(old_file, head_old)], &[(old_file, head_old), (&target, new_after)]);
+            run.tickets = vec![ticket];
+            let refused = run.judge();
+            assert!(!refused.passed);
+            assert!(
+                findings(&refused, "target-matches").iter().any(|f| f.contains("fgos backlog add")),
+                "{:?}",
+                refused.blocking()
+            );
+        }
+        // A running plan whose footprint names both paths is the request.
+        let with_plan = |ticket: Saved, status: &str, footprint: &[&str]| {
+            let mut ticket = ticket;
+            ticket.request = Some("plan:260101-0000-x".into());
+            let target = ticket.target.clone().unwrap().path;
+            let mut run = Run::new(&[(old_file, head_old)], &[(old_file, head_old), (&target, new_after)]);
+            run.tickets = vec![ticket];
+            run.outside.plans.insert(
+                "260101-0000-x".into(),
+                PlanFacts {
+                    status: status.into(),
+                    footprint: footprint.iter().map(|f| (*f).to_owned()).collect(),
+                },
+            );
+            run.judge()
+        };
+        let both = [old_file, "docs/platform/git/moved.md"];
+        assert!(findings(&with_plan(whole.clone(), "running", &both), "target-matches")
+            .iter()
+            .all(|f| !f.contains("fgos backlog add")));
+        assert!(!with_plan(whole.clone(), "running", &[old_file]).passed, "one path is not both");
+        assert!(!with_plan(whole, "draft", &both).passed, "a plan that is not running is no request");
+    }
+
+    #[test]
+    fn a_merge_runs_the_link_findings_and_none_of_the_checks_that_need_a_ticket() {
+        let mut run = Run::new(&[], &[(SPEC, "# Git\n\ntext\n")]);
+        run.merge = true;
+        run.links = vec!["docs/platform/git/spec.md:3: dead link".into()];
+        let report = run.judge();
+        assert!(!report.passed, "the link rule still refuses");
+        assert_eq!(report.blocking().len(), 1);
+        assert!(report.skipped.iter().any(|s| s.name == "target-matches" && s.reason.contains("merge")));
+        run.links.clear();
+        assert!(run.judge().passed, "a new file in a merge needs no ticket");
+    }
+
+    #[test]
+    fn a_persons_commit_records_what_needs_a_ticket_and_still_refuses_for_a_dead_link() {
+        let mut run = Run::new(&[], &[(SPEC, "# Git\n\ntext\n")]);
+        run.committer = Committer::Person;
+        let report = run.judge();
+        assert!(report.passed, "{:?}", report.blocking());
+        assert_eq!(report.recorded().len(), 1);
+        assert!(report.recorded()[0].contains("is a new file"));
+        run.links = vec!["docs/platform/git/spec.md:3: dead link".into()];
+        let report = run.judge();
+        assert!(!report.passed);
+        assert!(report.blocking()[0].starts_with("links:"));
+        // The same commit by an agent refuses.
+        run.committer = Committer::Agent("worker-1".into());
+        run.links.clear();
+        assert!(!run.judge().passed);
+    }
+
+    #[test]
+    fn the_refusal_stands_alone_in_twenty_lines_and_two_thousand_characters_however_many_findings() {
+        let files: Vec<(String, String)> = (0..60)
+            .map(|n| (format!("docs/platform/area-{n}/{}.md", "very-long-name-".repeat(6)), "# T\n\ntext\n".into()))
+            .collect();
+        let after: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let mut run = Run::new(&[], &after);
+        let report = run.judge();
+        assert_eq!(report.blocking().len(), 60);
+        let text = refusal_message(&report).unwrap();
+        assert!(text.lines().count() <= MESSAGE_LINES, "{text}");
+        assert!(text.chars().count() <= MESSAGE_CHARS, "{} chars", text.chars().count());
+        for command in ["fgos doc locate ", "fgos doc ticket ", "fgos doc check "] {
+            assert!(text.contains(command), "{command} is in {text}");
+        }
+        assert!(text.contains("(and "), "the findings left out are counted: {text}");
+        // Nothing refuses: nothing to say.
+        run.tickets = Vec::new();
+        run.committer = Committer::Person;
+        assert!(refusal_message(&run.judge()).is_none());
+    }
+
+    #[test]
+    fn saved_tickets_are_read_back_and_a_file_that_is_no_ticket_is_named_and_never_followed() {
+        let checkout = tempfile::tempdir().unwrap();
+        assert_eq!(store::load(checkout.path()), (Vec::new(), Vec::new()));
+        let tickets = checkout.path().join(".fgos-doc/tickets");
+        std::fs::create_dir_all(&tickets).unwrap();
+        std::fs::write(
+            tickets.join("t-a.json"),
+            r#"{"v":1,"id":"t-a","decision":"create","target":{"path":"docs/platform/x.md"},"alsoEdits":[]}"#,
+        )
+        .unwrap();
+        std::fs::write(tickets.join("t-b.json"), "not json").unwrap();
+        #[cfg(unix)]
+        {
+            let elsewhere = checkout.path().join("elsewhere.json");
+            std::fs::write(&elsewhere, "{}").unwrap();
+            std::os::unix::fs::symlink(&elsewhere, tickets.join("t-c.json")).unwrap();
+        }
+        let (read, notes) = store::load(checkout.path());
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].id, "t-a");
+        assert!(notes.iter().any(|n| n.contains("t-b.json")), "{notes:?}");
+        #[cfg(unix)]
+        assert!(notes.iter().any(|n| n.contains("t-c.json") && n.contains("not a plain file")), "{notes:?}");
+    }
+}

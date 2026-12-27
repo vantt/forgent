@@ -43,6 +43,10 @@ impl Decision {
         Decision::NoPlace,
     ];
 
+    pub fn parse(text: &str) -> Option<Decision> {
+        Decision::ALL.into_iter().find(|d| d.as_str() == text)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Decision::Grow => "grow",
@@ -234,7 +238,7 @@ impl Ticket {
         let decision = map
             .get("decision")
             .and_then(Value::as_str)
-            .and_then(|d| Decision::ALL.into_iter().find(|x| x.as_str() == d))
+            .and_then(Decision::parse)
             .ok_or_else(|| {
                 refuse(format!(
                     "a ticket requires decision, one of {}",
@@ -328,6 +332,56 @@ impl Ticket {
         );
         map.insert("search".into(), self.search.to_value());
         Value::Object(map)
+    }
+}
+
+/// A ticket as the committing host reads it back from `.fgos-doc/tickets/`: only what judges a commit, nothing of
+/// the locate file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub id: String,
+    pub decision: Decision,
+    pub target: Option<Place>,
+    pub from: Option<Place>,
+    pub request: Option<String>,
+    pub also_edits: Vec<Place>,
+}
+
+impl Saved {
+    /// Reads the file's JSON. A file this reader cannot make sense of is an error, never a guess.
+    pub fn from_value(value: &Value) -> Result<Saved, String> {
+        let map = value.as_object().ok_or("a ticket is a JSON object")?;
+        let decision = map
+            .get("decision")
+            .and_then(Value::as_str)
+            .and_then(Decision::parse)
+            .ok_or("a ticket has a decision")?;
+        let place = |key: &str| place_of(map, key).map_err(|r| r.message);
+        let also_edits = match map.get("alsoEdits") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(list)) => list
+                .iter()
+                .enumerate()
+                .map(|(i, place)| Place::parse(place, &format!("alsoEdits[{i}]")))
+                .collect::<Result<_, _>>()
+                .map_err(|r| r.message)?,
+            Some(_) => return Err("alsoEdits must be an array of places".into()),
+        };
+        Ok(Saved {
+            id: map
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or("a ticket has an id")?
+                .to_owned(),
+            decision,
+            target: place("target")?,
+            from: place("from")?,
+            request: map
+                .get("request")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            also_edits,
+        })
     }
 }
 

@@ -5,7 +5,7 @@ Document type: BA-grade subcomponent specification
 Audience: Human reviewer, maintainer, implementation agent, documentation agent
 Purpose: Define the one door through which any agent writes, changes, moves or retires maintained documentation, and the steps it follows
 Design status: Signed by the owner on 2026-11-12. A change is recorded as a new entry in section 15, decision history.
-Implementation: Partial. The retrospective writer (6.4) is implemented in the `fgos-coding-knowledge` skill. The ticket and the checks of the write moment (6.5) are built as `fgos doc ticket`, and nothing refuses a commit for lack of one yet. The doors it calls exist (Convention, the knowledge registry, doc-health, the decision index); the pointer line exists as the rule unit `core/instructions/documentation-door.md`; the dedicated documentation skill and the live templates do not
+Implementation: Partial. The retrospective writer (6.4) is implemented in the `fgos-coding-knowledge` skill. The ticket and the checks of the write moment (6.5) are built as `fgos doc ticket`; the checks of the commit moment that need a ticket (6.6) are built into `fgos doc check`, and nothing calls them from the commit hook yet. The doors it calls exist (Convention, the knowledge registry, doc-health, the decision index); the pointer line exists as the rule unit `core/instructions/documentation-door.md`; the dedicated documentation skill and the live templates do not
 Canonical: Yes
 Provenance: Sections 3, 4, 6.1, 7 and the template concept of the documentation area spec as of 2026-11-07, moved here when the owner split the area into subcomponents on 2026-11-12
 Writer type: Agent draft writer
@@ -143,6 +143,29 @@ The checks of the `write` moment, in the groups `docWriterDoor.moments.write` li
 
 A plan is read from the trusted main checkout, so a worker's edit of its own footprint is no request. In a project with no `docs/platform/governance.md` Convention's rules are not asked: the path and the kind are left unjudged. A writer that needs a new file and has neither a row nor a plan saves the ticket with `decision: ask`, writes no file and reports it to its lead or head, who opens the row or answers no; a refusal never suggests a new area, a split or another document kind. A check that a project declares with its own command is named in the answer and not run by this verb.
 
+### 6.6. The checks of the commit moment
+
+```txt
+Runs when: `fgos doc check` reads a commit's changes (no scope, `--diff <base>` or `--staged`); the pre-commit hook will call it with `--staged`.
+Blocked when: an agent's commit has a change no ticket covers, or a promised edit is missing (a person's commit only records them).
+What changes: nothing on disk.
+Afterwards / side effects: the answer carries the changes found, each check's findings and, when one refuses, a message of at most 20 lines and 2,000 characters that holds the exact `fgos doc locate`, `fgos doc ticket` and `fgos doc check` lines.
+```
+
+**What a change is.** The staged tree, the working tree or a range is compared with its base. A *new file* is one the base does not hold. A *new section* is a heading added and not merely reworded (a heading that changed text in the gap between two headings both versions share, at the same level, is a rewording). A *grown place* is one hunk whose added words exceed its removed words by `docWriterDoor.newTextWords`. Only documents of the locate corpus count (Markdown under `docs/`, outside the folders the search profile leaves out), and generated files are left out.
+
+**Which ticket judges which change.** A ticket names one new file or one new heading.
+
+- A new file needs the ticket whose `target.path` is that file. From its first commit until it is on the default branch, its further sections need no ticket: another phase adds them in another worktree, where the ticket is not.
+- A new section of a file the default branch holds needs a ticket for that file and heading, which also covers the new headings below it. Once the heading is in `HEAD` it is no longer new, so a ticket is used up by itself and nothing marks it. Where no default branch can be named, every file counts as on it.
+- A ticket whose target is not in the commit is not looked at (its target place is unchanged by the commit).
+
+**The checks.** `target-matches` and `promised-edits` join `links` as the first group of the moment `commit`. `target-matches` is the rule above and the move rule below. `promised-edits` counts a ticket's `alsoEdits` place as made when its text in the commit differs from its text at the branch point, that is when it is staged or already on the branch since it left the default branch; otherwise the refusal says to commit that edit first, or together. `links` is the documentation check's own rules, and they refuse a person too. A project's own command is named in the answer and not run; `search-again` and `near-copy` are judged by a later step of the door.
+
+**A move.** The new section stands at `target`, and the old place holds a link to it. A whole file moved, or a section moved to another area (the folder under `docs/platform/`), is refused with the command that opens the request (`fgos backlog add --input <file>`), unless the ticket's `request` is a running plan whose footprint names both the old and the new path (decision D18 of the plan). A file moved by `git mv` alone is a new file here, and needs its ticket.
+
+**Whose commit it is.** The Git driver is told the name of the agent it commits for and passes it to the hook as `FGOS_COMMIT_FOR`, also when a refused hook is run again for its diagnosis; the runner gives its writer id and `session save` the writer id it already has. The check treats a commit as an agent's when that name is set, or when Identity answers a session from the environment. Everything else is a person's: the checks that need a ticket are recorded, not refused, and the link and header rules refuse a person too. **A merge** (`MERGE_HEAD`) runs the link rules and none of the checks that need a ticket. Known limit: a ticket is read from the checkout's `.fgos-doc/tickets/` for 14 days, so a stale ticket whose target place changes again is judged again.
+
 ## 7. Rules And Invariants
 
 1. **One door.** Maintained documentation is written through the documentation skill; the always-loaded line points to it and holds no rules itself (proposal 4.4, L8).
@@ -185,7 +208,8 @@ A plan is read from the trusted main checkout, so a worker's edit of its own foo
 | Behavior | Status | Next action |
 |---|---|---|
 | Pointer line | built: the rule unit `core/instructions/documentation-door.md`, compiled into the effective instructions | none |
-| Ticket and write-moment checks (6.5) | built: `fgos doc ticket`, `fgos doc locate --intend`; the refusal at commit is not on | the commit checks and the switch (later phases of the plan) |
+| Ticket and write-moment checks (6.5) | built: `fgos doc ticket`, `fgos doc locate --intend` | none |
+| Commit-moment checks that need a ticket (6.6) | built: `fgos doc check` (`target-matches`, `promised-edits`, the move rule, agent or person, merges); the hook does not call it yet | the checks that search, then the hook (later phases of the plan) |
 | Dedicated documentation skill | planned | write-door phase |
 | Live templates | planned | move and fix headers |
 | Locate step | planned | after document identity's view and verb |
@@ -201,6 +225,9 @@ A plan is read from the trusted main checkout, so a worker's edit of its own foo
 | The ticket reads the locate file attest takes; each write-moment check passes and fails; tickets are kept and pruned | `packages/documentation/rust/tests/writer_door.rs` |
 | The verb saves in the checkout's ignored directory, refuses with the way to ask, and works in a project that is not fgOS | `apps/fgos/tests/doc_ticket.rs` |
 | Removing a checkout takes the ticket directory and refuses other ignored files | `packages/execution/checkout/tests/work.rs` and `checkout.rs` |
+| What a change is, which ticket judges which change, the promised edits, a move, a merge, a person's commit, and the length of the refusal | `packages/documentation/rust/tests/writer_door.rs` (module `commit_moment`) |
+| The binary refuses an agent's commit and records a person's, reads the index, and skips a merge's ticket checks | `apps/fgos/tests/doc_check.rs` |
+| The commit hook names the agent it commits for, on both routes | `packages/git/rust/tests/scoped_commit_sync.rs` (the driver and the replay), `apps/fgos/src/wiring/session_write_publish.rs` (`session save`) and `apps/fgos/src/wiring/unit_run_host/tests/run_unit.rs` (the runner) |
 | End to end | one wiring proof: a write with an existing owner grows it and creates nothing |
 
 ## 14. Related Files
@@ -221,3 +248,4 @@ A plan is read from the trusted main checkout, so a worker's edit of its own foo
 - 2026-11-13: the locate step's three verdicts (`owner-found`, `ambiguous`, `none-above-threshold`) are replaced by the writer's decision after reading (`grow`, `ask`, `create`, `no-place`), matching document identity 8.1 and pkm's locate, which give no verdict from a score.
 - 2026-11-27, planning step 2: the pointer line of section 11 item 1 is a context-engine rule unit compiled into the effective set, not an instruction-registry block and not a setup-delivery step (setup was removed in 12f8a187a); the signed decision's wording stays above with this entry as its amendment.
 - 2026-12-27, planning step 2 (decisions D16, D18, D19 of the plan): tickets live in `.fgos-doc/` at the checkout root, ignored through its own `.gitignore`, because it is the one place a worker and a head can both write and the committing host can read; a running plan whose footprint names the exact file counts as the request for that file (the planner's reading, for the owner to confirm); the writer says where it meant to write before it searches, so that "the door changed the place" is measured against that first idea and not against the first search result.
+- 2026-12-27, implementation (core write door plan, phase 16): the checks of the commit moment that need a ticket run in `fgos doc check`; the commit door names the agent it commits for (`FGOS_COMMIT_FOR`) so a runner started from a shell is still an agent; a person's commit records what an agent's refuses; a merge skips them; the refusal message stands alone in 20 lines (decisions D20 and D21 of the plan; D21 belongs to the checks of the next step).

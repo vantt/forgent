@@ -82,7 +82,7 @@ pub fn project_request(
     })
 }
 
-fn fail_of(on_fail: OnFail) -> Fail {
+pub(super) fn fail_of(on_fail: OnFail) -> Fail {
     match on_fail {
         OnFail::Refuse => Fail::Refuse,
         OnFail::Return => Fail::Return,
@@ -90,7 +90,7 @@ fn fail_of(on_fail: OnFail) -> Fail {
     }
 }
 
-fn step_of(check: &DoorCheck) -> Step {
+pub(super) fn step_of(check: &DoorCheck) -> Step {
     Step {
         name: check.name.clone(),
         on_fail: fail_of(check.on_fail),
@@ -120,15 +120,7 @@ impl World for HostWorld {
         if !self.platform {
             return Ok(None);
         }
-        let answered =
-            fgos_convention::classify_paths(&[path.to_owned()]).map_err(|e| e.to_string())?;
-        Ok(match answered.classifications.into_iter().next() {
-            Some(fgos_convention::ClassifyEntry::Classified { outcome, .. }) => Some(Kind {
-                name: outcome.kind,
-                generated: outcome.generated,
-            }),
-            _ => None,
-        })
+        convention_kind(path)
     }
 
     fn placement_blocks(&mut self, path: &str) -> Result<Vec<String>, String> {
@@ -159,21 +151,40 @@ impl World for HostWorld {
     }
 
     fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String> {
-        if dir.is_empty() || dir.contains('/') || dir.contains('\\') || dir == ".." || dir == "." {
-            return Err(format!("{dir:?} is not a plan directory name"));
-        }
-        let file = format!("plans/{dir}/plan.md");
-        let bytes = match std::fs::read(self.main.join(&file)) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(format!("{file}: {e}")),
-        };
-        let footprint = string_list(&frontmatter_entries(&file, &bytes)?, "footprint")?;
-        Ok(Some(PlanFacts {
-            status: string_key_in(&file, &bytes, "status").unwrap_or_default(),
-            footprint,
-        }))
+        plan_facts(&self.main, dir)
     }
+}
+
+/// Convention's kind of the path, in process; `None` where it classifies nothing.
+pub(super) fn convention_kind(path: &str) -> Result<Option<Kind>, String> {
+    let answered =
+        fgos_convention::classify_paths(&[path.to_owned()]).map_err(|e| e.to_string())?;
+    Ok(match answered.classifications.into_iter().next() {
+        Some(fgos_convention::ClassifyEntry::Classified { outcome, .. }) => Some(Kind {
+            name: outcome.kind,
+            generated: outcome.generated,
+        }),
+        _ => None,
+    })
+}
+
+/// The plan of `plans/<dir>/` in the trusted main checkout: its status and footprint. `None` when there is none. A
+/// worker's own edit of a footprint in its worktree is never read.
+pub(super) fn plan_facts(main: &Path, dir: &str) -> Result<Option<PlanFacts>, String> {
+    if dir.is_empty() || dir.contains('/') || dir.contains('\\') || dir == ".." || dir == "." {
+        return Err(format!("{dir:?} is not a plan directory name"));
+    }
+    let file = format!("plans/{dir}/plan.md");
+    let bytes = match std::fs::read(main.join(&file)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{file}: {e}")),
+    };
+    let footprint = string_list(&frontmatter_entries(&file, &bytes)?, "footprint")?;
+    Ok(Some(PlanFacts {
+        status: string_key_in(&file, &bytes, "status").unwrap_or_default(),
+        footprint,
+    }))
 }
 
 fn read_json(text: &str, what: &str) -> Result<serde_json::Value, CategorisedRefusal> {

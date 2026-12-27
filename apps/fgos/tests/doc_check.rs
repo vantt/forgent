@@ -30,18 +30,35 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}: {out:?}");
 }
 
+/// Whose call it is: an agent's own run, the hook of an agent's commit, or a person at a shell.
+#[derive(Clone, Copy)]
+enum Caller {
+    /// A session id in the environment, as inside an agent's session.
+    Session,
+    /// The commit door named the agent it commits for (`FGOS_COMMIT_FOR`), with no session id: the runner.
+    CommitDoor,
+    /// Neither.
+    Person,
+}
+
 /// A call of the binary with its own home and state root, in `dir`.
-fn run_in(dir: &Path, root: &Path, args: &[&str]) -> Output {
-    Command::new(fgos_bin())
-        .current_dir(dir)
+fn run_as(caller: Caller, dir: &Path, root: &Path, args: &[&str]) -> Output {
+    let mut call = Command::new(fgos_bin());
+    call.current_dir(dir)
         .env_clear()
         .env("HOME", root.join("home"))
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .env("FGOS_STATE_ROOT", root.join("state"))
-        .env("FGOS_SESSION_ID", SESSION)
-        .args(args)
-        .output()
-        .unwrap()
+        .env("FGOS_STATE_ROOT", root.join("state"));
+    match caller {
+        Caller::Session => call.env("FGOS_SESSION_ID", SESSION),
+        Caller::CommitDoor => call.env("FGOS_COMMIT_FOR", "worker-1"),
+        Caller::Person => &mut call,
+    };
+    call.args(args).output().unwrap()
+}
+
+fn run_in(dir: &Path, root: &Path, args: &[&str]) -> Output {
+    run_as(Caller::Session, dir, root, args)
 }
 
 fn data_of(out: &Output) -> Value {
@@ -205,22 +222,180 @@ fn in_a_project_that_is_not_fgos_the_scopes_pick_documents_and_only_a_new_findin
         "{added}"
     );
 
-    // Staged: the index's documents, judged on the working tree's text; an unstaged edit on top is refused.
+    // Staged: the index's text of the staged paths, whatever the working tree holds on top of it.
     git(&project.project(), &["add", "docs/guide.md", "docs/new.md"]);
     let staged = project.run(&["doc", "check", "--staged", "--json"]);
     assert_eq!(
         targets(&data_of(&staged)["findings"]),
         ["also-gone.md", "nowhere.md"]
     );
-    project.write("docs/new.md", "# New\n\n[break](nowhere.md)\n\nMore.\n");
+    // An unstaged edit that mends the break is not what the commit would hold: the staged break still refuses.
+    project.write("docs/new.md", "# New\n\nMended.\n");
     let mixed = project.run(&["doc", "check", "--staged", "--json"]);
-    assert_eq!(mixed.status.code(), Some(4), "{mixed:?}");
-    assert!(
-        String::from_utf8_lossy(&mixed.stderr).contains("docs/new.md"),
-        "{mixed:?}"
+    assert_eq!(mixed.status.code(), Some(1), "{mixed:?}");
+    assert_eq!(
+        targets(&data_of(&mixed)["findings"]),
+        ["also-gone.md", "nowhere.md"],
+        "the index's text is judged"
+    );
+    // And an unstaged edit that breaks a link is not judged: the staged text is clean.
+    git(&project.project(), &["add", "docs/new.md"]);
+    project.write("docs/new.md", "# New\n\n[break](nowhere-again.md)\n");
+    let clean_index = data_of(&project.run(&["doc", "check", "--staged", "--json"]));
+    assert_eq!(
+        targets(&clean_index["findings"]),
+        ["also-gone.md"],
+        "{clean_index}"
     );
 
     // One scope at a time.
     let two = project.run(&["doc", "check", "--all", "--staged"]);
     assert_eq!(two.status.code(), Some(4), "{two:?}");
+}
+
+// ---- the `commit` moment through the binary ---------------------------------------------------------------------
+
+impl Project {
+    fn run_as(&self, caller: Caller, args: &[&str]) -> Output {
+        run_as(caller, &self.project(), &self.root, args)
+    }
+
+    fn save_ticket(&self, target: &str) {
+        self.write(
+            ".fgos-doc/tickets/t-0123456789ab.json",
+            &format!(
+                r#"{{"v":1,"id":"t-0123456789ab","decision":"create","target":{{"path":"{target}"}},"alsoEdits":[]}}"#
+            ),
+        );
+    }
+}
+
+/// A project whose guide is committed, and a new document staged.
+fn project_with_a_staged_new_file() -> Project {
+    let project = Project::new();
+    project.write("docs/guide.md", "# Guide\n\ntext\n");
+    project.commit_all();
+    project.write("docs/new.md", "# New\n\nA claim nobody located.\n");
+    git(&project.project(), &["add", "docs/new.md"]);
+    project
+}
+
+#[test]
+fn an_agents_commit_that_adds_a_file_with_no_ticket_is_refused_with_the_way_out_and_a_ticket_lets_it_through() {
+    // The runner (the commit door names the agent, no session id) and `git commit` inside an agent session.
+    for caller in [Caller::CommitDoor, Caller::Session] {
+        let project = project_with_a_staged_new_file();
+        let refused = project.run_as(caller, &["doc", "check", "--staged"]);
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        let text = String::from_utf8_lossy(&refused.stdout);
+        let block: Vec<&str> = text
+            .lines()
+            .take_while(|line| !line.starts_with("doc check:"))
+            .collect();
+        assert!(
+            block.len() <= 20 && block.join("\n").len() <= 2000,
+            "{text}"
+        );
+        assert!(
+            block
+                .iter()
+                .any(|l| l.contains("docs/new.md is a new file and no ticket names it")),
+            "{text}"
+        );
+        for command in ["fgos doc locate ", "fgos doc ticket ", "fgos doc check "] {
+            assert!(text.contains(command), "{command}: {text}");
+        }
+        // A ticket for another file is not this file's ticket; the one for this file is.
+        project.save_ticket("docs/elsewhere.md");
+        assert_eq!(
+            project
+                .run_as(caller, &["doc", "check", "--staged"])
+                .status
+                .code(),
+            Some(1)
+        );
+        project.save_ticket("docs/new.md");
+        let allowed = project.run_as(caller, &["doc", "check", "--staged", "--json"]);
+        assert_eq!(allowed.status.code(), Some(0), "{allowed:?}");
+        let data = data_of(&allowed);
+        assert_eq!(data["commit"]["passed"], true, "{data}");
+        assert_eq!(data["commit"]["changes"][0]["kind"], "new-file");
+    }
+}
+
+#[test]
+fn a_persons_commit_with_no_ticket_is_recorded_not_refused_but_a_dead_link_still_refuses_it() {
+    let project = project_with_a_staged_new_file();
+    let person = project.run_as(Caller::Person, &["doc", "check", "--staged"]);
+    assert_eq!(person.status.code(), Some(0), "{person:?}");
+    let text = String::from_utf8_lossy(&person.stdout);
+    assert!(
+        text.contains("recorded, not refused: target-matches"),
+        "{text}"
+    );
+    let data = data_of(&project.run_as(Caller::Person, &["doc", "check", "--staged", "--json"]));
+    assert_eq!(data["commit"]["committer"], "person");
+    // The link rule refuses everyone.
+    project.write("docs/new.md", "# New\n\n[break](nowhere.md)\n");
+    git(&project.project(), &["add", "docs/new.md"]);
+    let broken = project.run_as(Caller::Person, &["doc", "check", "--staged"]);
+    assert_eq!(broken.status.code(), Some(1), "{broken:?}");
+}
+
+#[test]
+fn a_merge_runs_the_link_rules_and_none_of_the_checks_that_need_a_ticket() {
+    let project = project_with_a_staged_new_file();
+    let head = Command::new("git")
+        .arg("-C")
+        .arg(project.project())
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    fs::write(
+        project.project().join(".git/MERGE_HEAD"),
+        String::from_utf8(head.stdout).unwrap(),
+    )
+    .unwrap();
+    let merged = project.run_as(Caller::CommitDoor, &["doc", "check", "--staged", "--json"]);
+    assert_eq!(merged.status.code(), Some(0), "{merged:?}");
+    assert_eq!(data_of(&merged)["commit"]["merge"], true);
+    // A dead link in a merge still refuses.
+    project.write("docs/new.md", "# New\n\n[break](nowhere.md)\n");
+    git(&project.project(), &["add", "docs/new.md"]);
+    let broken = project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]);
+    assert_eq!(broken.status.code(), Some(1), "{broken:?}");
+}
+
+#[test]
+fn a_new_section_of_a_file_the_default_branch_holds_needs_a_ticket_for_that_heading_and_an_edit_inside_a_section_needs_none(
+) {
+    let project = Project::new();
+    project.write("docs/guide.md", "# Guide\n\n## Rules\n\ntext\n");
+    project.commit_all();
+    project.write("docs/guide.md", "# Guide\n\n## Rules\n\ntext, said better\n");
+    git(&project.project(), &["add", "docs/guide.md"]);
+    let inside = project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]);
+    assert_eq!(inside.status.code(), Some(0), "{inside:?}");
+    project.write(
+        "docs/guide.md",
+        "# Guide\n\n## Rules\n\ntext\n\n## Reclaim\n\nA claim.\n",
+    );
+    git(&project.project(), &["add", "docs/guide.md"]);
+    let refused = project.run_as(Caller::CommitDoor, &["doc", "check", "--staged"]);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(
+        String::from_utf8_lossy(&refused.stdout).contains("is a new section of docs/guide.md"),
+        "{refused:?}"
+    );
+    project.write(
+        ".fgos-doc/tickets/t-0123456789ab.json",
+        r#"{"v":1,"id":"t-0123456789ab","decision":"grow","target":{"path":"docs/guide.md","section":["Reclaim"]},"alsoEdits":[]}"#,
+    );
+    assert_eq!(
+        project
+            .run_as(Caller::CommitDoor, &["doc", "check", "--staged"])
+            .status
+            .code(),
+        Some(0)
+    );
 }

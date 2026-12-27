@@ -478,18 +478,29 @@ pub(crate) fn heading_anchor(title: &str) -> String {
     }
 }
 
+/// One heading outside a fenced block: its level, its text, its line (1-based) and the anchors it answers to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heading {
+    pub level: usize,
+    pub title: String,
+    pub line: usize,
+    pub anchor: String,
+    pub github_slug: String,
+}
+
 /// Every heading outside a fenced block, in order, duplicates numbered.
-pub fn list_anchors(content: &str) -> Vec<Anchor> {
+pub fn list_headings(content: &str) -> Vec<Heading> {
     static FENCE: OnceLock<Regex> = OnceLock::new();
     static HEADING: OnceLock<Regex> = OnceLock::new();
     let fence_re = re(&FENCE, r"^\s{0,3}(`{3,}|~{3,})");
     let heading_re = re(&HEADING, r"^(#{1,6})\s+(.+?)\s*#*\s*$");
-    let mut anchors = Vec::new();
+    let mut headings = Vec::new();
     let mut seen: Vec<(String, usize)> = Vec::new();
     let mut fence: Option<String> = None;
-    for line in content
+    for (index, line) in content
         .split('\n')
         .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .enumerate()
     {
         if let Some(caps) = fence_re.captures(line) {
             let run = &caps[1];
@@ -522,7 +533,10 @@ pub fn list_anchors(content: &str) -> Vec<Anchor> {
                 0
             }
         };
-        anchors.push(Anchor {
+        headings.push(Heading {
+            level: caps[1].len(),
+            title: title.to_owned(),
+            line: index + 1,
             anchor: if count > 0 {
                 format!("{base}-{count}")
             } else {
@@ -531,5 +545,16 @@ pub fn list_anchors(content: &str) -> Vec<Anchor> {
             github_slug: github_slug(title),
         });
     }
-    anchors
+    headings
+}
+
+/// Every heading's anchors, in order.
+pub fn list_anchors(content: &str) -> Vec<Anchor> {
+    list_headings(content)
+        .into_iter()
+        .map(|h| Anchor {
+            anchor: h.anchor,
+            github_slug: h.github_slug,
+        })
+        .collect()
 }

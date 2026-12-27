@@ -6,14 +6,29 @@
 //! The scope picks the documents: with none, the documents the working tree changed against `HEAD`; `--diff <base>`
 //! the ones it changed against that commit; `--staged` the ones the index changed; paths, those; `--all`, the
 //! corpus. With a scope, a finding the base version of the same file also has is `old` and does not refuse.
+//!
+//! A call that reads a commit's changes (no scope, `--diff` and `--staged`) also runs the checks of the `commit`
+//! moment of `docWriterDoor` that need a ticket (`target-matches`, `promised-edits`): the tickets saved in the
+//! checkout, the documents of `HEAD` and of the default branch at the branch point, and whose commit it is (an agent
+//! named by `FGOS_COMMIT_FOR` or by a session in the environment, else a person, whose commit only records them).
+//! `--staged` reads the index's text of the paths the commit changes and the working tree's for the rest.
 
+use super::doc_locate::linked_checkout;
+use super::doc_ticket::{convention_kind, plan_facts, step_of};
 use crate::routing::Call;
+use fgos_config::ladder::door_settings;
 use fgos_documentation::doc_checks::{
     check_documents, check_scoped, Budget, Classification, DocTree, Outside, Placement, Report,
     BUDGET, GOVERNANCE,
 };
+use fgos_documentation::writer_door::checks::{Kind, PlanFacts, Step};
+use fgos_documentation::writer_door::commit::{
+    judge_commit, refusal_message, CommitReport, CommitScene, CommitWorld, Committer,
+};
+use fgos_documentation::writer_door::store;
 use fgos_git::{
-    DiffScope, DiffSides, GitDriver, Ignored, Oid, ReadObject, RepoHandle, Submodules, Untracked,
+    DiffScope, DiffSides, GitDriver, Ignored, Oid, ReadObject, RepoHandle, Submodules,
+    TrunkFact, Untracked, COMMIT_FOR_ENV,
 };
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
@@ -26,7 +41,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 pub const OPERATION_ID: &str = "doc.check";
@@ -170,6 +185,82 @@ impl DocTree for WorkingTree {
     }
 }
 
+/// The documents a commit would leave, read from the index: the text the index holds for each path the commit
+/// changes (a path it deleted is gone) and the working tree's text for every other document.
+struct StagedTree<'a> {
+    work: &'a WorkingTree,
+    staged: BTreeMap<String, Result<String, String>>,
+    removed: BTreeSet<String>,
+}
+
+impl<'a> StagedTree<'a> {
+    fn read(
+        driver: &GitDriver,
+        repo: &RepoHandle,
+        work: &'a WorkingTree,
+        changed: &[String],
+    ) -> Result<Self, CategorisedRefusal> {
+        let ids = driver
+            .index_blob_ids(repo, changed)
+            .map_err(|e| git_fault("the index could not be read", e.cause))?;
+        let held: Vec<(&String, &Oid)> = changed
+            .iter()
+            .filter_map(|path| ids.get(path).map(|id| (path, id)))
+            .collect();
+        let mut staged = BTreeMap::new();
+        for group in held.chunks(256) {
+            let wanted: Vec<Oid> = group.iter().map(|(_, id)| (*id).clone()).collect();
+            let objects = driver
+                .read_objects(repo, &wanted, MAX_DOCUMENT_BYTES)
+                .map_err(|e| git_fault("the staged documents could not be read", e.cause))?;
+            for ((path, _), object) in group.iter().zip(objects) {
+                let text = match object {
+                    ReadObject::Present { bytes, .. } => String::from_utf8(bytes)
+                        .map_err(|_| format!("{path} is not UTF-8 in the index")),
+                    _ => Err(format!("{path} is not readable in the index")),
+                };
+                staged.insert((*path).clone(), text);
+            }
+        }
+        let removed = changed
+            .iter()
+            .filter(|path| !staged.contains_key(*path))
+            .cloned()
+            .collect();
+        Ok(Self {
+            work,
+            staged,
+            removed,
+        })
+    }
+}
+
+impl DocTree for StagedTree<'_> {
+    fn files(&self) -> Vec<String> {
+        let mut files: BTreeSet<String> = self.work.files().into_iter().collect();
+        files.extend(self.staged.keys().filter(|f| f.ends_with(".md")).cloned());
+        files.retain(|f| !self.removed.contains(f));
+        files.into_iter().collect()
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        if self.removed.contains(path) {
+            return false;
+        }
+        self.staged.contains_key(path) || self.work.exists(path)
+    }
+
+    fn read(&self, path: &str) -> Result<String, String> {
+        if self.removed.contains(path) {
+            return Err(format!("{path} is deleted in the index"));
+        }
+        match self.staged.get(path) {
+            Some(text) => text.clone(),
+            None => self.work.read(path),
+        }
+    }
+}
+
 /// A commit as a source: the working tree's population restricted to what the commit holds, read through the Git
 /// door one path at a time (the door lists no whole tree).
 struct CommitTree<'a> {
@@ -205,6 +296,18 @@ impl<'a> CommitTree<'a> {
         Self {
             population: held,
             ..tree
+        }
+    }
+
+    /// A commit read path by path, with no population: for the judgement of a change, which asks of a file by name.
+    fn at(driver: &'a GitDriver, repo: &'a RepoHandle, commit: Oid) -> Self {
+        Self {
+            driver,
+            repo,
+            commit,
+            population: Vec::new(),
+            blobs: RefCell::new(BTreeMap::new()),
+            dirs: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -434,8 +537,113 @@ fn untracked(driver: &GitDriver, repo: &RepoHandle) -> Result<Vec<String>, Categ
     ))
 }
 
-fn run(request: &DocCheckRequest) -> Result<Report, CategorisedRefusal> {
-    let tree = WorkingTree {
+/// What a call found: the documentation rules' report, and the judgement of the `commit` moment when the scope reads a
+/// commit's changes.
+struct Checked {
+    report: Report,
+    commit: Option<CommitReport>,
+}
+
+/// The default branch at the branch point: the merge base of the trunk and `head`; `None` when no trunk is known.
+fn branch_point(driver: &GitDriver, repo: &RepoHandle, head: &Oid) -> Option<Oid> {
+    let TrunkFact::Known { trunk, .. } = driver.resolve_trunk(repo, None).ok()? else {
+        return None;
+    };
+    let tip = driver.resolve_commit_ref(repo, trunk.as_str()).ok()??;
+    let facts = driver.compare_commits(repo, &tip, head).ok()?;
+    let base = facts["mergeBase"].as_str().filter(|base| !base.is_empty())?;
+    driver.resolve_commit_ref(repo, base).ok()?
+}
+
+/// An agent when the commit door named one (`FGOS_COMMIT_FOR`, which only the Git driver sets) or Identity answers a
+/// session from the environment; a person otherwise.
+fn committer() -> Committer {
+    let named = std::env::var(COMMIT_FOR_ENV)
+        .ok()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty());
+    if let Some(name) = named {
+        return Committer::Agent(name);
+    }
+    let who = fgos_identity::resolve::resolve_current();
+    if who.source == fgos_identity::resolve::Source::Env {
+        Committer::Agent(who.id.to_string())
+    } else {
+        Committer::Person
+    }
+}
+
+/// Convention's kind of a path, and the plans of the main checkout.
+struct HostCommitWorld {
+    main: PathBuf,
+    platform: bool,
+}
+
+impl CommitWorld for HostCommitWorld {
+    fn kind(&mut self, path: &str) -> Result<Option<Kind>, String> {
+        if self.platform {
+            convention_kind(path)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String> {
+        plan_facts(&self.main, dir)
+    }
+}
+
+/// The checks of the `commit` moment over a commit whose documents `after` holds, against `head`.
+#[allow(clippy::too_many_arguments)]
+fn judge_moment(
+    root: &Path,
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    head: Oid,
+    after: &dyn DocTree,
+    paths: &[String],
+    links: &[String],
+    merge: bool,
+) -> Result<CommitReport, CategorisedRefusal> {
+    let linked = linked_checkout();
+    let here = linked
+        .as_ref()
+        .map_or_else(|| root.to_path_buf(), |(worktree, _)| worktree.clone());
+    let main = linked.map_or_else(|| root.to_path_buf(), |(_, main)| main);
+    let settings = door_settings(&main).map_err(|e| CategorisedRefusal::new("precondition", e))?;
+    let groups: Vec<Vec<Step>> = settings
+        .commit
+        .iter()
+        .map(|group| group.iter().map(step_of).collect())
+        .collect();
+    let (tickets, _unread) = store::load(&here);
+    let head_tree = CommitTree::at(driver, repo, head.clone());
+    let branch_tree = branch_point(driver, repo, &head)
+        .map(|commit| CommitTree::at(driver, repo, commit));
+    let committer = committer();
+    let scene = CommitScene {
+        after,
+        head: &head_tree,
+        branch_point: branch_tree.as_ref().map(|tree| tree as &dyn DocTree),
+        paths,
+        tickets: &tickets,
+        new_text_words: usize::try_from(settings.new_text_words).unwrap_or(usize::MAX),
+        merge,
+        committer: &committer,
+    };
+    let mut world = HostCommitWorld {
+        platform: here.join(GOVERNANCE).exists(),
+        main,
+    };
+    Ok(judge_commit(&scene, &groups, links, &mut world))
+}
+
+fn finding_sentence(f: &fgos_documentation::doc_checks::Finding) -> String {
+    format!("{}:{}: {}: {}", f.path, f.line, f.kind, f.message)
+}
+
+fn run(request: &DocCheckRequest) -> Result<Checked, CategorisedRefusal> {
+    let work = WorkingTree {
         root: request.root.clone(),
     };
     let git = GitDriver::open_at(&request.root)
@@ -464,10 +672,17 @@ fn run(request: &DocCheckRequest) -> Result<Report, CategorisedRefusal> {
             Err(e) => Err(git_fault("the base commit could not be read", e.cause)),
         }
     };
+    let internal = |e: String| CategorisedRefusal::unexpected(format!("doc check: {e}"));
+    // Which tree is judged, and whether the scope is a commit's changes.
+    let mut staged: Option<StagedTree<'_>> = None;
+    let mut reads_a_commit = false;
     let (paths, base): (Vec<String>, Option<Oid>) = match &request.scope {
         Scope::All => {
-            return check_documents(&tree, None, &mut outside)
-                .map_err(|e| CategorisedRefusal::unexpected(format!("doc check: {e}")));
+            let report = check_documents(&work, None, &mut outside).map_err(internal)?;
+            return Ok(Checked {
+                report,
+                commit: None,
+            });
         }
         Scope::Paths { paths, base } => (paths.clone(), base_of(base.as_deref())?),
         Scope::Changed { base } => {
@@ -481,6 +696,7 @@ fn run(request: &DocCheckRequest) -> Result<Report, CategorisedRefusal> {
             };
             paths.extend(untracked(driver, handle)?);
             paths.retain(|p| in_documentation_scope(p));
+            reads_a_commit = true;
             (paths, base)
         }
         Scope::Staged => {
@@ -495,35 +711,55 @@ fn run(request: &DocCheckRequest) -> Result<Report, CategorisedRefusal> {
                 None => Vec::new(),
             };
             paths.retain(|p| in_documentation_scope(p));
-            // The Git door reads no index blob yet (phase 16 gives the commit its own reader): the content judged is
-            // the working tree's, so a staged path with a later edit is refused rather than judged on the wrong text.
-            let edited: BTreeSet<String> =
-                changed(driver, handle, DiffSides::WorktreeAgainstIndex)?
-                    .into_iter()
-                    .collect();
-            let differing: Vec<&String> = paths.iter().filter(|p| edited.contains(*p)).collect();
-            if !differing.is_empty() {
-                return Err(validation(format!(
-                    "doc check --staged judges the working tree's text, and these staged paths also have unstaged edits: {}. Stage them whole or name them as paths.",
-                    differing.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ")
-                )));
-            }
+            staged = Some(StagedTree::read(driver, handle, &work, &paths)?);
+            reads_a_commit = true;
             (paths, base)
         }
     };
-    match (repo, base) {
+    let tree: &dyn DocTree = match &staged {
+        Some(index) => index,
+        None => &work,
+    };
+    let report = match (repo, &base) {
         (Some((driver, handle)), Some(commit)) => {
-            let before = CommitTree::new(driver, handle, commit, &tree);
-            check_scoped(&tree, &before, &paths, &mut outside)
+            let before = CommitTree::new(driver, handle, commit.clone(), &work);
+            check_scoped(tree, &before, &paths, &mut outside)
         }
-        _ => check_documents(&tree, Some(&paths), &mut outside),
+        _ => check_documents(tree, Some(&paths), &mut outside),
     }
-    .map_err(|e| CategorisedRefusal::unexpected(format!("doc check: {e}")))
+    .map_err(internal)?;
+    let commit = match (repo, base) {
+        (Some((driver, handle)), Some(head)) if reads_a_commit => {
+            let links: Vec<String> = report.findings.iter().map(finding_sentence).collect();
+            let merge = staged.is_some() && handle.git_dir().join("MERGE_HEAD").exists();
+            Some(judge_moment(
+                &request.root,
+                driver,
+                handle,
+                head,
+                tree,
+                &paths,
+                &links,
+                merge,
+            )?)
+        }
+        _ => None,
+    };
+    Ok(Checked { report, commit })
 }
 
-fn text_of(report: &Report) -> String {
+fn text_of(checked: &Checked) -> String {
+    let report = &checked.report;
     let counts = &report.counts;
-    let mut text = format!(
+    // The refusal of the commit moment stands alone at the head: an agent reads the first lines.
+    let mut text = checked
+        .commit
+        .as_ref()
+        .and_then(refusal_message)
+        .map(|message| format!("{message}\n"))
+        .unwrap_or_default();
+    let _ = write!(
+        text,
         "doc check: {} documents, {} local links, {} metadata-exempt, {} finding(s), {} old",
         counts.files, counts.links, counts.metadata_exempt, counts.findings, counts.old
     );
@@ -535,7 +771,7 @@ fn text_of(report: &Report) -> String {
         );
     }
     for f in &report.findings {
-        let _ = write!(text, "\n{}:{}: {}: {}", f.path, f.line, f.kind, f.message);
+        let _ = write!(text, "\n{}", finding_sentence(f));
     }
     for f in &report.old {
         let _ = write!(
@@ -544,22 +780,37 @@ fn text_of(report: &Report) -> String {
             f.path, f.line, f.kind, f.message
         );
     }
+    if let Some(commit) = &checked.commit {
+        let _ = write!(text, "\ncommit moment ({}):", commit.committer);
+        for finding in commit.recorded() {
+            let _ = write!(text, "\nrecorded, not refused: {finding}");
+        }
+        for skipped in &commit.skipped {
+            let _ = write!(text, "\nnot run, {}: {}", skipped.name, skipped.reason);
+        }
+    }
     text
 }
 
 fn answer(request: &DocCheckRequest) -> Result<VerbAnswer, CategorisedRefusal> {
     let budget = Budget::new(BUDGET);
-    let report = run(request)?;
-    let mut data =
-        serde_json::to_value(&report).map_err(|e| CategorisedRefusal::unexpected(e.to_string()))?;
+    let checked = run(request)?;
+    let mut data = serde_json::to_value(&checked.report)
+        .map_err(|e| CategorisedRefusal::unexpected(e.to_string()))?;
+    if let Some(commit) = &checked.commit {
+        data["commit"] = serde_json::to_value(commit)
+            .map_err(|e| CategorisedRefusal::unexpected(e.to_string()))?;
+    }
     data["budget"] = serde_json::json!({
         "limitMs": budget.limit().as_millis() as u64,
         "usedMs": budget.elapsed().as_millis() as u64,
     });
+    let refused = !checked.report.findings.is_empty()
+        || checked.commit.as_ref().is_some_and(|commit| !commit.passed);
     Ok(VerbAnswer {
-        text: (!request.json).then(|| text_of(&report)),
+        text: (!request.json).then(|| text_of(&checked)),
         data,
-        exit: i32::from(!report.findings.is_empty()),
+        exit: i32::from(refused),
     })
 }
 
