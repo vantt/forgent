@@ -314,11 +314,12 @@ fn a_finished_publication_of_an_older_release_stops_no_later_one() {
     let Acquire::Acquired(mut handle) = acquire(&lock, Mode::Ex, Wait::Try, 0) else {
         panic!("the lock is free")
     };
-    let authority = HolderAuthority::legacy_import(
+    let authority = HolderAuthority::new(
         &repo,
         &mut handle,
         &lock.path,
         FAMILIES,
+        name.clone(),
         "event-store-sync",
     )
     .unwrap();
