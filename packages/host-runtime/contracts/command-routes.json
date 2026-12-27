@@ -570,6 +570,7 @@
         "dir",
         "json",
         "help",
+        "clone",
         "from",
         "reason"
       ],

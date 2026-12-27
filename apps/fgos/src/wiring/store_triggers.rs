@@ -126,7 +126,7 @@ pub fn maintain(
         error: Some(describe(&error)),
         ..Outcome::default()
     };
-    let mut store = match opened(cwd, state_root) {
+    let store = match opened(cwd, state_root) {
         Ok(Some(store)) => store,
         Ok(None) => {
             outcome.error = Some("store-no-repository".into());

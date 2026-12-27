@@ -4455,7 +4455,7 @@
           },
           "effect": "write"
         },
-"revert-conversion": {
+        "revert-conversion": {
           "description": "Take the store of this clone from the database back to the form an older release reads. Needs origin; only the activated release runs it.",
           "examples": [
             "fgos events revert-conversion",
