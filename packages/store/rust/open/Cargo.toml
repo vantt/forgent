@@ -17,6 +17,8 @@ fgos-config = { path = "../../../config/rust" }
 fgos-identity = { path = "../../../identity/rust", default-features = false }
 fgos-durable-file = { path = "../../../durable-file/rust" }
 fgos-secrets = { path = "../../../secrets/rust" }
+# The merging component of the model, so its counterexamples are replayed on real stores.
+fgos-store-model = { path = "../model" }
 fgos-canonical-json = { path = "../../../canonical-json/rust" }
 # Which release is active and which processes still run, for the conversion.
 fgos-host-runtime = { path = "../../../host-runtime/rust" }
@@ -36,3 +38,5 @@ windows-sys.workspace = true
 rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
 fgos-process = { path = "../../../process/rust", features = ["test-support"] }
 fgos-secrets = { path = "../../../secrets/rust" }
+# The merging component of the model, so its counterexamples are replayed on real stores.
+fgos-store-model = { path = "../model" }

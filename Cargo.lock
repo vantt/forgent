@@ -1287,6 +1287,7 @@ dependencies = [
  "fgos-secrets",
  "fgos-store-core",
  "fgos-store-git",
+ "fgos-store-model",
  "fgos-store-sqlite",
  "libc",
  "rusqlite",
