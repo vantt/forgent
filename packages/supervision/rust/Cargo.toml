@@ -19,7 +19,7 @@ fgos-resource-referee = { path = "../../resource-referee/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
 # Library only: the host provider belongs to the composition root.
 fgos-identity = { path = "../../identity/rust", default-features = false }
-fgos-event-store = { path = "../../event-store/rust" }
+fgos-store-core = { path = "../../store/rust/core" }
 fgos-observe = { path = "../../observe/rust" }
 sha2 = { workspace = true }
 serde = { workspace = true }

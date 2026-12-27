@@ -331,10 +331,9 @@ fn a_defaulted_unacked_question_gives_one_prompt_line_and_blocks_one_stop_until_
     assert!(out(&scene.run(SESSION_A, "stop", &payload)).is_empty());
 }
 
-/// The hook over a real repository and its real Event Store stream: heads ask and answer through the host.
+/// The hook over a real repository and its real Store stream: heads ask and answer through the host.
 mod real_stream {
     use super::*;
-    use std::time::Instant;
 
     fn fgos_bin() -> PathBuf {
         PathBuf::from(env!("CARGO_BIN_EXE_fgos"))
@@ -633,76 +632,6 @@ mod real_stream {
         );
         assert_eq!(exit, 0, "{answered}");
         let answered_view = fs::read(&view).unwrap();
-        // A sizeable sealed history exercises the checkpoint across fresh hook processes. The store's
-        // checkpoint proofs own cursor validation; this boundary proof owns the hook's use of that door.
-        {
-            use fgos_event_store::{
-                append::{append, AppendRequest, EventInput},
-                layout::{Layout, StreamId},
-                registry::Registry,
-                seal::{seal_checkpointed, SealRequest},
-            };
-            use fgos_git::{GitDriver, ResolveRepo};
-            let driver = GitDriver::new(&scene.root.join("state")).unwrap();
-            let repo = match driver
-                .resolve_repo(&scene.project(), &scene.project())
-                .unwrap()
-            {
-                ResolveRepo::Repository(repo) => repo,
-                _ => panic!("fixture repository"),
-            };
-            let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-            let stream = StreamId::parse("project:questions").unwrap();
-            let question: Value = serde_json::from_slice(&answered_view).unwrap();
-            let mut events = Vec::new();
-            for n in 0..1000 {
-                let id = format!("q-history{n:04}");
-                let mut asked = question["questions"][0]["asked"].clone();
-                asked["id"] = json!(id);
-                for (event_type, payload) in [
-                    ("questions.asked", asked),
-                    (
-                        "questions.cancelled",
-                        json!({ "id": id, "by": "fixture", "reason": "closed", "at": "2026-11-29T00:00:00.000Z" }),
-                    ),
-                ] {
-                    events.push(EventInput {
-                        event_type: event_type.into(),
-                        schema_version: 1,
-                        payload,
-                        ts: "2026-11-29T00:00:00.000Z".into(),
-                    });
-                }
-            }
-            append(
-                &layout,
-                &Registry::shipped().unwrap(),
-                AppendRequest {
-                    stream: &stream,
-                    events: &events,
-                    cursor: &Default::default(),
-                    writer: "fixture",
-                    machine: "m-test",
-                    held_ranks: &[],
-                },
-            )
-            .unwrap();
-            seal_checkpointed(
-                &driver,
-                &repo,
-                SealRequest {
-                    layout: &layout,
-                    machine: "m-test",
-                    stream: &stream,
-                    held_ranks: &[],
-                    hot_lock_depth: 0,
-                    opportunistic: false,
-                },
-                &fgos_event_store::fsio::OsFileSystem,
-                None,
-            )
-            .unwrap();
-        }
         fs::write(&view, &stale).unwrap();
         let hook = || {
             scene.fgos_with(
@@ -719,55 +648,18 @@ mod real_stream {
             "{out:?}"
         );
         assert_eq!(fs::read(&view).unwrap(), stale);
-        let checkpoint = fs::read_dir(scene.root.join("state/cache/questions"))
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
-        use std::os::unix::fs::MetadataExt;
-        let checkpoint_inode = fs::metadata(&checkpoint).unwrap().ino();
-        let checkpoint_bytes = fs::read(&checkpoint).unwrap();
-        let cached: Value = serde_json::from_slice(&checkpoint_bytes).unwrap();
-        assert_eq!(cached["events"].as_array().unwrap().len(), 2002);
         fs::remove_file(&view).unwrap();
-        let started = Instant::now();
         let out = hook();
-        eprintln!(
-            "checkpointed receipt hook: 2,002 events, {} checkpoint bytes, {:?}",
-            checkpoint_bytes.len(),
-            started.elapsed()
-        );
-        assert_eq!(fs::read(&checkpoint).unwrap(), checkpoint_bytes);
-        assert_eq!(fs::metadata(&checkpoint).unwrap().ino(), checkpoint_inode,
-        "an unchanged sealed history must continue its checkpoint, not replace it after a walk from zero");
         assert!(String::from_utf8_lossy(&out.stdout).contains(id), "{out:?}");
         assert!(!view.exists(), "hook must not rebuild a missing view");
-
-        // An answer that exists only as hot, unsealed local events, read on top of the reused checkpoint.
-        let (exit, asked) = scene.ask(&shaper, json!({}));
-        assert_eq!(exit, 0, "{asked}");
-        let hot_id = asked["data"]["id"].as_str().unwrap().to_owned();
-        let (exit, answered) = scene.request(
-            &secretary,
-            "questions answer",
-            json!({ "id": hot_id, "option": "B" }),
-        );
-        assert_eq!(exit, 0, "{answered}");
-        fs::write(&view, &stale).unwrap();
-        let out = hook();
-        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
-        assert!(
-            String::from_utf8_lossy(&out.stdout).contains(&format!("owner answered {hot_id}")),
-            "a hot, unsealed answer must reach the hook on a reused checkpoint: {out:?}"
-        );
-        assert_eq!(fs::read(&view).unwrap(), stale);
 
         // A confined head may not be able to open Git or the stream. Preserve the old bounded
         // view path in that case, rather than losing a notice that is already cached.
         fs::write(&view, &answered_view).unwrap();
         fs::write(
-            scene.project().join(".git/fgos/events/store.json"),
+            fgos_store_open::Layout::new(&scene.project().join(".git"))
+                .unwrap()
+                .record(),
             b"unreadable store identity",
         )
         .unwrap();

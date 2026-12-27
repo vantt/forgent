@@ -1,31 +1,23 @@
-//! The supervisor's event queue: Event Store truth on the `project` stream. The watcher raises an
-//! event once, the supervisor drains it. Raised minus handled, folded across every machine's
-//! mirror, is the queue; the fold continues from a checkpoint file that the store overrides when
-//! it does not match, and nothing else touches the stream.
-use fgos_event_store::{
-    append::{append, AppendRequest, EventInput},
-    checkpoint::Checkpoint,
-    clone::EventStoreClone,
-    cursor::Cursor,
-    errors::ErrorCode,
-    identity::StoreIdentity,
-    layout::{Layout, StreamId},
-    read::{read, read_checkpointed, ReadRequest},
-    registry::Registry,
-};
-use fgos_git::{GitDriver, RepoHandle, ResolveRepo};
+//! The supervisor's event queue: Store truth on the `project` ledger the host hands it. The watcher raises an
+//! event once, the supervisor drains it. Raised minus handled, folded over every event this clone holds, is the
+//! queue.
 use fgos_identity::text::iso_utc_now;
+use fgos_store_core::{
+    envelope::Envelope,
+    error::Error,
+    order::Positions,
+    ports::ledger::{Decision, EventInput, Ledger, Written},
+};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+};
 
 const RAISED: &str = "supervision.event-raised";
 const HANDLED: &str = "supervision.event-handled";
 const CHECK_GREEN: &str = "supervision.release-check-green";
-const STREAM: &str = "project";
-const STALE: &str = "stale-view";
-const MAX_ATTEMPTS: usize = 8;
-
 /// The closed list of coordination event kinds a caller may raise.
 pub const COORDINATION_KINDS: [&str; 3] = [
     "coordination-handoff",
@@ -237,7 +229,8 @@ impl CheckGreen {
     }
 }
 
-/// The folded stream: raised events (the first one wins its body) and the handled ids.
+/// The folded ledger: raised events (the first one wins its body) and the handled ids.
+#[derive(Default)]
 struct Folded {
     raised: BTreeMap<String, RaisedEvent>,
     /// The `ownerMachine` each raised event carried; an event raised before the field existed has none.
@@ -245,41 +238,70 @@ struct Folded {
     handled: BTreeSet<String>,
     /// Green check records, oldest first.
     check_greens: Vec<CheckGreen>,
-    /// Positions already covered, this store's own included, for the append's stale check.
-    cover: BTreeMap<String, u64>,
+    /// How far this fold read, which the conditional write starts from.
+    read_to: Positions,
+    /// Events are held back because something they were written after is not here.
+    incomplete: bool,
+}
+
+impl Folded {
+    fn apply(&mut self, events: &[Envelope]) {
+        for envelope in events {
+            match envelope.event_type.as_str() {
+                RAISED => {
+                    if let Some(event) = RaisedEvent::from_payload(&envelope.payload) {
+                        if !self.raised.contains_key(&event.id) {
+                            if let Some(machine) = envelope
+                                .payload
+                                .get("ownerMachine")
+                                .and_then(Value::as_str)
+                                .filter(|m| !m.is_empty())
+                            {
+                                self.owner.insert(event.id.clone(), machine.to_owned());
+                            }
+                            self.raised.insert(event.id.clone(), event);
+                        }
+                    }
+                }
+                HANDLED => {
+                    if let Some(id) = envelope.payload.get("id").and_then(Value::as_str) {
+                        self.handled.insert(id.to_owned());
+                    }
+                }
+                CHECK_GREEN => {
+                    if let Some(green) = CheckGreen::from_payload(&envelope.payload, &envelope.ts) {
+                        self.check_greens.push(green);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn input(event_type: &str, payload: Value) -> EventInput {
+    EventInput {
+        event_type: event_type.to_owned(),
+        schema_version: 1,
+        payload,
+        ts: iso_utc_now(),
+    }
 }
 
 pub struct Queue {
-    driver: GitDriver,
-    repo: RepoHandle,
-    layout: Layout,
-    registry: Registry,
+    ledger: RefCell<Box<dyn Ledger>>,
     machine: String,
-    writer: String,
     owners: Option<Box<dyn Owners>>,
 }
 
 impl Queue {
-    /// The queue of the clone whose Event Store `layout` names, written as `writer` from `machine`.
-    pub fn open(layout: &Layout, machine: &str, writer: &str) -> Result<Queue, QueueError> {
-        let (state, _) = fgos_holder_lock::state_root();
-        let driver = GitDriver::new(&state).map_err(unavailable)?;
-        let repo = match driver
-            .resolve_repo(&layout.common_dir, &layout.common_dir)
-            .map_err(unavailable)?
-        {
-            ResolveRepo::Repository(repo) => repo,
-            ResolveRepo::NotARepository => return Err(unavailable("not a repository")),
-        };
-        Ok(Queue {
-            driver,
-            repo,
-            layout: layout.clone(),
-            registry: Registry::shipped().map_err(unavailable)?,
+    /// The queue kept in `ledger` (the `project` ledger of one clone), seen from `machine`.
+    pub fn new(ledger: Box<dyn Ledger>, machine: &str) -> Queue {
+        Queue {
+            ledger: RefCell::new(ledger),
             machine: machine.to_owned(),
-            writer: writer.to_owned(),
             owners: None,
-        })
+        }
     }
 
     /// The same queue deciding whose an event is by the claims `owners` shows.
@@ -310,11 +332,10 @@ impl Queue {
             .is_none_or(|machine| *machine == self.machine)
     }
 
-    /// Append every event of `events` whose id is not already raised on any machine, folding the
-    /// stream once for the whole batch, and answer one verdict per event in input order. Every
-    /// event is validated first: one bad event refuses `bad-event` and nothing is written. An id
-    /// already raised answers `Duplicate`; an id twice in one batch is appended once and answers
-    /// `New` then `Duplicate`. An empty batch, or one with nothing new, writes nothing.
+    /// Append every event of `events` whose id is not already raised on any machine, in one group, and answer one
+    /// verdict per event in input order. Every event is validated first: one bad event refuses `bad-event` and
+    /// nothing is written. An id already raised answers `Duplicate`; an id twice in one batch is appended once and
+    /// answers `New` then `Duplicate`. An empty batch, or one with nothing new, writes nothing.
     pub fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError> {
         for event in &events {
             event.validate()?;
@@ -322,12 +343,13 @@ impl Queue {
         if events.is_empty() {
             return Ok(Vec::new());
         }
-        self.retrying(|| {
-            let (folded, origin) = self.fold()?;
+        let hosts = self.claim_hosts();
+        let mut folded = self.fold()?;
+        let mut answers = Vec::new();
+        let decide = |folded: &Folded, answers: &mut Vec<Raised>| {
             let mut seen = BTreeSet::new();
-            let mut answers = Vec::with_capacity(events.len());
             let mut fresh = Vec::new();
-            let hosts = self.claim_hosts();
+            answers.clear();
             for event in &events {
                 if folded.raised.contains_key(&event.id) || !seen.insert(event.id.clone()) {
                     answers.push(Raised::Duplicate);
@@ -339,59 +361,75 @@ impl Queue {
                         .unwrap_or(&self.machine);
                     let mut payload = event.payload();
                     payload["ownerMachine"] = owner.as_str().into();
-                    fresh.push((RAISED, payload));
+                    fresh.push(input(RAISED, payload));
                 }
             }
-            if !fresh.is_empty() {
-                self.append(&fresh, folded.cover, &origin)?;
-            }
-            Ok(answers)
-        })
+            fresh
+        };
+        if decide(&folded, &mut answers).is_empty() {
+            return Ok(answers);
+        }
+        let read_to = folded.read_to.clone();
+        self.write(&read_to, |newer| {
+            folded.apply(newer);
+            decide(&folded, &mut answers)
+        })?;
+        Ok(answers)
     }
 
     /// Records that `green.checks` passed on `green.tip` under `green.env`, for every machine that syncs this store.
     pub fn record_check_green(&self, green: &CheckGreen) -> Result<(), QueueError> {
-        self.retrying(|| {
-            let (folded, origin) = self.fold()?;
-            self.append(&[(CHECK_GREEN, green.payload())], folded.cover, &origin)?;
-            Ok(())
-        })
+        self.ledger
+            .borrow_mut()
+            .append(&[input(CHECK_GREEN, green.payload())])
+            .map(drop)
+            .map_err(unavailable)
     }
 
     /// The newest recorded green run of exactly this tip, check list and environment, from any machine whose
-    /// store reached this one; a store that cannot be read completely answers an error, never a guess.
+    /// store reached this one.
     pub fn check_green(
         &self,
         tip: &str,
         checks: &str,
         env: &str,
     ) -> Result<Option<CheckGreen>, QueueError> {
-        let (folded, _) = self.fold()?;
-        Ok(folded
+        Ok(self
+            .fold()?
             .check_greens
             .into_iter()
             .rev()
             .find(|green| green.answers(tip, checks, env)))
     }
 
-    /// Run `attempt` again, refolding, while the append refuses a stale own-stream position.
-    fn retrying<T>(
+    /// The conditional write: `decide` sees what arrived after the read and answers what to write; nothing to write
+    /// leaves the ledger as it is.
+    fn write(
         &self,
-        mut attempt: impl FnMut() -> Result<T, QueueError>,
-    ) -> Result<T, QueueError> {
-        for _ in 0..MAX_ATTEMPTS {
-            match attempt() {
-                Err(e) if e.code == STALE => continue,
-                other => return other,
-            }
+        read_to: &Positions,
+        mut decide: impl FnMut(&[Envelope]) -> Vec<EventInput>,
+    ) -> Result<(), QueueError> {
+        let written = self
+            .ledger
+            .borrow_mut()
+            .append_after(read_to, &mut |newer| {
+                let inputs = decide(newer);
+                Ok::<_, Error>(if inputs.is_empty() {
+                    Decision::Changed("another writer did it".into())
+                } else {
+                    Decision::Write(inputs)
+                })
+            })
+            .map_err(unavailable)?;
+        match written {
+            Written::Appended(_) | Written::Changed(_) => Ok(()),
         }
-        Err(unavailable("own stream kept changing: retry"))
     }
 
     /// Raised and not handled, and this machine's to handle (see `owned_here`), ordered by `ts` then `id`: each
     /// machine's supervisor sees and waits for only its own.
     pub fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
-        let (folded, _) = self.fold()?;
+        let folded = self.fold()?;
         let hosts = self.claim_hosts();
         Ok(open_events(&folded)
             .into_iter()
@@ -403,190 +441,69 @@ impl Queue {
         Ok(self.unhandled()?.len())
     }
 
+    /// What a reader of the queue should be told when another machine's events are not all here: the queue answers
+    /// from what it holds, and this says so.
+    pub fn warning(&self) -> Result<Option<String>, QueueError> {
+        Ok(self.fold()?.incomplete.then(|| {
+            "incomplete history: events of another copy are missing; run `fgos events sync`".into()
+        }))
+    }
+
     /// Close `ids`. Already handled ids are skipped; an id never raised refuses `event-unknown`
     /// and nothing is written. Returns how many ids this call closed.
     pub fn mark_handled(&self, ids: &[String], by: &str) -> Result<usize, QueueError> {
-        self.retrying(|| {
-            let (folded, origin) = self.fold()?;
-            let mut closing = BTreeSet::new();
-            let hosts = self.claim_hosts();
-            for id in ids {
-                let Some(event) = folded.raised.get(id) else {
-                    return Err(QueueError {
-                        code: "event-unknown",
-                        detail: format!("no event raised with id {id}"),
-                    });
-                };
-                // Another machine's event is closed by that machine's supervisor, never from here.
-                if !self.owned_here(&folded, &hosts, event) {
-                    return Err(QueueError {
-                        code: "event-other-machine",
-                        detail: format!("event {id} belongs to another machine"),
-                    });
-                }
-                if !folded.handled.contains(id) {
-                    closing.insert(id.clone());
-                }
+        let mut folded = self.fold()?;
+        let hosts = self.claim_hosts();
+        for id in ids {
+            let Some(event) = folded.raised.get(id) else {
+                return Err(QueueError {
+                    code: "event-unknown",
+                    detail: format!("no event raised with id {id}"),
+                });
+            };
+            // Another machine's event is closed by that machine's supervisor, never from here.
+            if !self.owned_here(&folded, &hosts, event) {
+                return Err(QueueError {
+                    code: "event-other-machine",
+                    detail: format!("event {id} belongs to another machine"),
+                });
             }
-            let mut cover = folded.cover;
-            let mut origin = origin;
-            for id in &closing {
-                let (next, own) =
-                    self.append(&[(HANDLED, json!({"id": id, "by": by}))], cover, &origin)?;
-                cover = next;
-                origin = own;
-            }
-            Ok(closing.len())
-        })
-    }
-
-    fn stream() -> Result<StreamId, QueueError> {
-        StreamId::parse(STREAM).map_err(unavailable)
-    }
-
-    /// Append `events` (`(event_type, payload)` in order) as one append; returns the cover and the
-    /// store id for the next append of the same call. A stale own-stream position is refused with
-    /// `stale-view` so the caller refolds.
-    fn append(
-        &self,
-        events: &[(&str, Value)],
-        cover: BTreeMap<String, u64>,
-        origin: &str,
-    ) -> Result<(BTreeMap<String, u64>, String), QueueError> {
-        if events.is_empty() {
-            return Ok((cover, origin.to_owned()));
         }
-        let ts = iso_utc_now();
-        let inputs: Vec<EventInput> = events
-            .iter()
-            .map(|(event_type, payload)| EventInput {
-                event_type: (*event_type).to_owned(),
-                schema_version: 1,
-                payload: payload.clone(),
-                ts: ts.clone(),
-            })
-            .collect();
-        let result = append(
-            &self.layout,
-            &self.registry,
-            AppendRequest {
-                stream: &Self::stream()?,
-                events: &inputs,
-                cursor: &cover,
-                writer: &self.writer,
-                machine: &self.machine,
-                held_ranks: &[],
-            },
-        )
-        .map_err(|e| {
-            if e.code == ErrorCode::StaleCursor {
-                QueueError {
-                    code: STALE,
-                    detail: e.detail,
-                }
-            } else {
-                unavailable(e)
-            }
+        let open = |folded: &Folded| -> BTreeSet<String> {
+            ids.iter()
+                .filter(|id| !folded.handled.contains(*id))
+                .cloned()
+                .collect()
+        };
+        let mut closing = open(&folded);
+        if closing.is_empty() {
+            return Ok(0);
+        }
+        let read_to = folded.read_to.clone();
+        self.write(&read_to, |newer| {
+            folded.apply(newer);
+            closing = open(&folded);
+            closing
+                .iter()
+                .map(|id| input(HANDLED, json!({"id": id, "by": by})))
+                .collect()
         })?;
-        // The store minted its identity on the first append when it had none.
-        let own = if origin.is_empty() {
-            result.ack.origin.clone()
-        } else {
-            origin.to_owned()
-        };
-        let mut next = cover;
-        next.insert(format!("{own}:{STREAM}"), result.ack.last_seq);
-        Ok((next, own))
+        Ok(closing.len())
     }
 
-    fn fold(&self) -> Result<(Folded, String), QueueError> {
-        let origin = match std::fs::symlink_metadata(self.layout.store()) {
-            Ok(_) => {
-                StoreIdentity::open(&self.layout, &self.machine)
-                    .map_err(unavailable)?
-                    .store_id
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(unavailable(e)),
+    fn fold(&self) -> Result<Folded, QueueError> {
+        let reading = self
+            .ledger
+            .borrow()
+            .read(&Positions::new())
+            .map_err(unavailable)?;
+        let mut folded = Folded {
+            incomplete: !reading.deferred.is_empty() || !reading.missing.is_empty(),
+            read_to: reading.positions,
+            ..Folded::default()
         };
-        let stream = Self::stream()?;
-        let request = ReadRequest {
-            machine: &self.machine,
-            layout: &self.layout,
-            origin: &origin,
-            streams: std::slice::from_ref(&stream),
-            cursor: &Cursor::default(),
-            folded: &[],
-            project: true,
-        };
-        let result = match EventStoreClone::checkpoint_file(&self.layout) {
-            Some(path) => read_checkpointed(
-                &self.driver,
-                &self.repo,
-                request,
-                None,
-                &Checkpoint { path, reuse: true },
-                None,
-            ),
-            None => read(&self.driver, &self.repo, request),
-        }
-        .map_err(unavailable)?;
-        if let Some(skipped) = result.skipped_mirrors.first() {
-            return Err(unavailable(format!(
-                "mirror {} skipped ({}): run `fgos events sync` and retry",
-                skipped.ref_name, skipped.code
-            )));
-        }
-        if !result.deferred.is_empty() || !result.missing.is_empty() {
-            return Err(unavailable(
-                "incomplete history: run `fgos events sync` and retry",
-            ));
-        }
-        let mut raised = BTreeMap::new();
-        let mut owner = BTreeMap::new();
-        let mut handled = BTreeSet::new();
-        let mut check_greens = Vec::new();
-        for envelope in result.sequence.iter().filter(|e| e.stream == STREAM) {
-            match envelope.event_type.as_str() {
-                RAISED => {
-                    if let Some(event) = RaisedEvent::from_payload(&envelope.payload) {
-                        if !raised.contains_key(&event.id) {
-                            if let Some(machine) = envelope
-                                .payload
-                                .get("ownerMachine")
-                                .and_then(Value::as_str)
-                                .filter(|m| !m.is_empty())
-                            {
-                                owner.insert(event.id.clone(), machine.to_owned());
-                            }
-                            raised.insert(event.id.clone(), event);
-                        }
-                    }
-                }
-                HANDLED => {
-                    if let Some(id) = envelope.payload.get("id").and_then(Value::as_str) {
-                        handled.insert(id.to_owned());
-                    }
-                }
-                CHECK_GREEN => {
-                    if let Some(green) = CheckGreen::from_payload(&envelope.payload, &envelope.ts) {
-                        check_greens.push(green);
-                    }
-                }
-                _ => {}
-            }
-        }
-        let cover: BTreeMap<String, u64> = result.cursor.cover.into_iter().collect();
-        Ok((
-            Folded {
-                raised,
-                owner,
-                handled,
-                check_greens,
-                cover,
-            },
-            origin,
-        ))
+        folded.apply(&reading.events);
+        Ok(folded)
     }
 }
 

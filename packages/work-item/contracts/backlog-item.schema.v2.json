@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fgos.invalid/work-item/backlog-item.schema.v2.json",
   "title": "BacklogItemFrontmatterV2",
-  "description": "Frontmatter schema for a work item file and rendered artifact frontmatter (D24, D27, A8, D2). Authored fields (title and body sections Why, Done when, Notes) have their truth in markdown; store-owned fields (status, stage, step, statusC, statusCategory, workType, links, goal, ceiling, priority, and rendered plan/discussion frontmatter fields) are rendered from the Event Store and never hand-written except through the reverse load at land.",
+  "description": "Frontmatter schema for a work item file and rendered artifact frontmatter (D24, D27, A8, D2). Authored fields (title and body sections Why, Done when, Notes) have their truth in markdown; store-owned fields (status, stage, step, statusC, statusCategory, workType, links, goal, ceiling, priority, and rendered plan/discussion frontmatter fields) are rendered from the Store and never hand-written except through the reverse load at land.",
   "x-fgos-field-ownership": {
     "authored": ["title", "Why", "Done when", "Notes"],
     "storeOwned": [

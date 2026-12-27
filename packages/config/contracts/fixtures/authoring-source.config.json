@@ -1113,7 +1113,7 @@
       "maxPanesPerTab": 8
     }
   },
-  "eventStore": {
+  "store": {
     "remote": "origin"
   }
 }

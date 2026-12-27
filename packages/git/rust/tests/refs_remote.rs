@@ -1,6 +1,8 @@
 // Linux only: its Git children run through a borrowed lock, which on Windows needs a helper executable that a library test harness is not; the Windows proof of this port runs from apps/fgos/tests/windows_git_custody.rs.
 #![cfg(target_os = "linux")]
 include!("support/child.rs");
+#[path = "support/families.rs"]
+mod families;
 use fgos_git::{
     wal::{self, FileSystem, Phase},
     *,
@@ -2326,5 +2328,53 @@ fn moves_that_keep_submodule_and_nested_repository_content_are_not_collisions() 
                 "{case}: content is alive"
             );
         }
+    }
+}
+
+#[test]
+fn only_a_deletable_family_is_released_on_the_remote() {
+    let f = Fixture::new("files");
+    let remote = f.remote();
+    let driver = GitDriver::new(&f.root)
+        .unwrap()
+        .with_ref_families(families::FAMILIES);
+    for (n, name) in [
+        "refs/fgos/claims/plan/example",
+        "refs/fgos/events/machine",
+        "refs/fgos/presence/machine",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        git(
+            &f.path,
+            &[
+                "push",
+                "-q",
+                &remote.pinned_url,
+                &format!("{}:{name}", f.first.as_str()),
+            ],
+        );
+        let release = |driver: &GitDriver, id: &str| {
+            driver.delete_claim_ref(
+                &f.repo,
+                vec![],
+                &remote,
+                &RefName::parse(name).unwrap(),
+                &f.first,
+                "fixture",
+                id,
+            )
+        };
+        // A driver that was handed no table carries none of our refs.
+        assert!(release(&f.driver, &format!("bare-{n}")).is_err());
+        let released = release(&driver, &format!("release-{n}"));
+        assert_eq!(released.is_ok(), n == 0, "{name}: {released:?}");
+        let held = !git(
+            Path::new(&remote.pinned_url),
+            &["for-each-ref", "--format=%(refname)", name],
+        )
+        .is_empty();
+        assert_eq!(held, n != 0, "{name}");
     }
 }

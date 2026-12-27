@@ -3,7 +3,7 @@
 //! The route table (`command-routes.json`) is hand-edited data host-runtime owns, beside the verb manifest
 //! (`command-manifest.json`): the operation each verb runs (`hook` runs its kinds before the composition root),
 //! the flags a verb accepts, and the store declarations (`store`,
-//! `mutates_store`, `event_store_child`) as shape lists. The tests below prove the two files agree. A call is read once, with the argument parser of the Node CLI
+//! `mutates_store`, `store_child`) as shape lists. The tests below prove the two files agree. A call is read once, with the argument parser of the Node CLI
 //! (`fgos_host_runtime::cli_args`), over the tokens after the verb; the rows of
 //! `test/rust-host/fixtures/store-declaration-vectors.json` are the contract both readers of a declaration
 //! answer.
@@ -55,9 +55,9 @@ pub struct CommandRouteDescriptor {
     /// Which invocations write the shared store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mutates_store: Option<Declaration>,
-    /// Which invocations are themselves a seal or publish child of the Event Store.
+    /// Which invocations are themselves a seal or publish child of the Store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub event_store_child: Option<Declaration>,
+    pub store_child: Option<Declaration>,
     /// The verb judges or forwards the words after its first positional as an argv of its own (`can-i`): flags
     /// count only before that word, so the judged argv keeps its own flags.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1261,9 +1261,9 @@ mod tests {
                 "mutates: {label}"
             );
             assert_eq!(
-                declared(&route.event_store_child, &call),
-                row["eventStoreChild"],
-                "eventStoreChild: {label}"
+                declared(&route.store_child, &call),
+                row["storeChild"],
+                "storeChild: {label}"
             );
         }
     }
@@ -1393,7 +1393,7 @@ mod tests {
                 !route.compatibility_tests.is_empty(),
                 "{name} compatibility_tests"
             );
-            for declaration in [&route.mutates_store, &route.event_store_child] {
+            for declaration in [&route.mutates_store, &route.store_child] {
                 match declaration {
                     None | Some(Declaration::All(true)) => {}
                     Some(Declaration::Shapes(shapes)) => assert!(
@@ -1417,7 +1417,7 @@ mod tests {
                         && route.accepted_flags.is_none()
                         && route.subcommand_flags.is_none()
                         && route.mutates_store.is_none()
-                        && route.event_store_child.is_none(),
+                        && route.store_child.is_none(),
                     "{name}: a pack's route declares none of the pack's own surface"
                 );
                 let entry = commands.iter().find(|c| c["name"] == name).unwrap();

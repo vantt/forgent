@@ -3,7 +3,7 @@
 //!
 //! It tells a session that the owner answered its question. On its receipt events it writes no project state
 //! except one best-effort, deduplicated friction row (through the friction door, at most one per cause per 10
-//! minutes) when its Event Store read is slower than 1 s or misses the deadline: it reads the questions crate's stream fold and,
+//! minutes) when its Store read is slower than 1 s or misses the deadline: it reads the questions crate's stream fold and,
 //! on a stop, the session's transcript. Outside a repository or when the stream cannot be read it can read the bounded per-machine view
 //! `.fgos/cache/questions.json`. A question belongs to
 //! this session when the asker is this session or holds one of the `head:` roles of this session, which covers a
@@ -249,33 +249,30 @@ const FRICTION_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// What the stream read did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {
-    /// The read finished; the flag says it certified and saved a new checkpoint.
-    Read { checkpoint_written: bool },
+    /// The read finished.
+    Read,
     /// The read gave no stream (not a repository, a store fault, or a worker that died).
     NoStream,
     /// The read did not finish within the deadline.
     TimedOut,
 }
 
-/// A stream reader: the project directory in, the view and whether a checkpoint was written out.
-type Reader = fn(&Path) -> Option<(Value, bool)>;
+/// A stream reader: the project directory in, the view out.
+type Reader = fn(&Path) -> Option<Value>;
 
 /// The production reader: the authoritative fold of the stream.
-fn read_stream(project: &Path) -> Option<(Value, bool)> {
+fn read_stream(project: &Path) -> Option<Value> {
     // Disk-only discovery avoids initializing machine Git state outside a repository.
     fgos_git::GitDriver::topology_at(project).ok()??;
-    let (folded, written) = super::questions::receipt_fold(project)?;
-    Some((
-        serde_json::json!({ "v": 1, "questions": folded.questions().collect::<Vec<_>>() }),
-        written,
-    ))
+    let folded = super::questions::receipt_fold(project)?;
+    Some(serde_json::json!({ "v": 1, "questions": folded.questions().collect::<Vec<_>>() }))
 }
 
 /// Read the authoritative fold whenever a repository is available, on a worker thread under `deadline`. No cache
 /// watermark describes the stream's causal contents, so even a newer local view cannot certify it contains a
 /// remote answer. Outside a repository, on a stream-read failure, a dead worker or past the deadline, retain the
 /// bounded, possibly stale view fallback. A worker past the deadline is not joined: the process ends first, and
-/// its checkpoint write is atomic.
+/// it writes nothing.
 fn receipt_view(path: &Path, deadline: Duration, reader: Reader) -> (Option<Value>, Outcome) {
     let project = path
         .parent()
@@ -290,9 +287,7 @@ fn receipt_view(path: &Path, deadline: Duration, reader: Reader) -> (Option<Valu
                 let _ = tx.send(reader(&project));
             });
             match rx.recv_timeout(deadline) {
-                Ok(Some((view, checkpoint_written))) => {
-                    (Some(view), Outcome::Read { checkpoint_written })
-                }
+                Ok(Some(view)) => (Some(view), Outcome::Read),
                 Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => (None, Outcome::NoStream),
                 Err(mpsc::RecvTimeoutError::Timeout) => (None, Outcome::TimedOut),
             }
@@ -314,12 +309,6 @@ fn friction_for(
     let (class, cause) = match outcome {
         Outcome::TimedOut => ("questions-hook-timed-out", "the stream read timed out"),
         _ if elapsed <= SLOW_READ => return None,
-        Outcome::Read {
-            checkpoint_written: true,
-        } => (
-            "questions-hook-checkpoint-written",
-            "the stream read was slow and wrote a new checkpoint",
-        ),
         _ => ("questions-hook-slow-read", "the stream read was slow"),
     };
     let subject = match session {
@@ -518,7 +507,7 @@ fn record_answers(
         Ok(Some(log)) => log,
         Ok(None) => {
             return none(
-                "event-store-missing",
+                "question-stream-missing",
                 "this directory has no question stream",
             )
         }
@@ -637,7 +626,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn sleeping(_: &Path) -> Option<(Value, bool)> {
+    fn sleeping(_: &Path) -> Option<Value> {
         std::thread::sleep(Duration::from_secs(3));
         None
     }
@@ -672,31 +661,20 @@ mod tests {
         let path = scratch_view("dead", None);
         let (view, outcome) = receipt_view(&path, STREAM_DEADLINE, |_| panic!("worker dies"));
         assert_eq!((view, outcome), (None, Outcome::NoStream));
-        let (view, outcome) =
-            receipt_view(&path, STREAM_DEADLINE, |_| Some((json!({ "v": 1 }), true)));
-        assert_eq!(
-            (view, outcome),
-            (
-                Some(json!({ "v": 1 })),
-                Outcome::Read {
-                    checkpoint_written: true
-                }
-            )
-        );
+        let (view, outcome) = receipt_view(&path, STREAM_DEADLINE, |_| Some(json!({ "v": 1 })));
+        assert_eq!((view, outcome), (Some(json!({ "v": 1 })), Outcome::Read));
     }
 
     #[test]
     fn a_slow_or_timed_out_read_names_its_cause_in_a_valid_friction_and_a_fast_read_records_none() {
         let slow = SLOW_READ + Duration::from_millis(1);
-        let read = |checkpoint_written| Outcome::Read { checkpoint_written };
         let cases = [
             (
                 Outcome::TimedOut,
                 STREAM_DEADLINE,
                 "questions-hook-timed-out",
             ),
-            (read(true), slow, "questions-hook-checkpoint-written"),
-            (read(false), slow, "questions-hook-slow-read"),
+            (Outcome::Read, slow, "questions-hook-slow-read"),
             (Outcome::NoStream, slow, "questions-hook-slow-read"),
         ];
         for (outcome, elapsed, class) in cases {
@@ -706,7 +684,7 @@ mod tests {
                 fgos_observe::friction::validate_record_input(&input).unwrap();
             }
         }
-        assert!(friction_for(read(true), SLOW_READ, Some("s-1")).is_none());
+        assert!(friction_for(Outcome::Read, SLOW_READ, Some("s-1")).is_none());
         assert!(friction_for(Outcome::NoStream, Duration::ZERO, None).is_none());
     }
 

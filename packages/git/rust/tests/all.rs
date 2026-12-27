@@ -30,6 +30,8 @@ mod pending_op_liveness;
 mod publication_children;
 #[path = "recovery_matrix.rs"]
 mod recovery_matrix;
+#[path = "ref_families.rs"]
+mod ref_families;
 #[path = "refs_remote.rs"]
 mod refs_remote;
 #[path = "repository_config.rs"]

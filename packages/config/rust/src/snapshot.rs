@@ -16,7 +16,7 @@ use crate::files::{
 use crate::schema::{descend, json_at, json_put, key_span, load, Schemas};
 use crate::scope::{judge, trusted_project, SourceKind};
 use crate::standard::Standard;
-use crate::ConfigRefusal;
+use crate::{old_section, ConfigRefusal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionClass {
@@ -304,6 +304,9 @@ fn load_sources(ctx: &Context, srcs: &[Src], token: bool) -> Loaded {
         if src.name.ends_with(".json") && matches!(src.role, "project" | "global") {
             strip_comments(&mut json);
         }
+        if matches!(src.role, "project" | "project@trusted" | "global") {
+            old_section::fold(&mut json);
+        }
         if src.role == "global" {
             let held = accounts.as_ref().map(|(_, json)| json);
             json = without_held(ctx, json, held, token, &mut notices);
@@ -457,9 +460,11 @@ pub(crate) fn build(
         let found = match layer.layer {
             "standard" => ctx.standard.span_of(path),
             "detected" => None,
-            _ => docs
-                .get(role)
-                .and_then(|(doc, _)| Some((doc.file(), key_span(doc, path)?))),
+            _ => docs.get(role).and_then(|(doc, _)| {
+                let span =
+                    key_span(doc, path).or_else(|| key_span(doc, &old_section::old_path(path)?))?;
+                Some((doc.file(), span))
+            }),
         };
         Provenance {
             layer: layer.layer,

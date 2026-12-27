@@ -1,5 +1,5 @@
 //! The bridge key of each machine: how a machine tells the others, through the
-//! Event Store, which key and addresses its message-bus answers on, and which
+//! Store, which key and addresses its message-bus answers on, and which
 //! of those records this machine may connect to.
 //!
 //! A record is signed with the machine key under its own domain text. It is

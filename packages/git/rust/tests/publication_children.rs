@@ -1,5 +1,7 @@
 #![cfg(target_os = "linux")]
 //! The publication ceremony spends only the Git children whose answers are not already known.
+#[path = "support/families.rs"]
+mod families;
 use fgos_git::*;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use std::fs;
@@ -133,7 +135,14 @@ fn reference() -> RefName {
 fn authority<'a>(repo: &RepoHandle, h: &'a mut Handle) -> HolderAuthority<'a> {
     {
         let path = h.path().to_path_buf();
-        HolderAuthority::new(repo, h, &path, reference(), "test-writer")
+        HolderAuthority::new(
+            repo,
+            h,
+            &path,
+            families::FAMILIES,
+            reference(),
+            "test-writer",
+        )
     }
     .unwrap()
 }
@@ -155,11 +164,11 @@ fn commit<P: Publication>(p: &P, r: &RepoHandle, parents: Vec<Oid>, msg: &str) -
             tree,
             parents,
             author: Identity {
-                name: "Event Store".into(),
+                name: "Store".into(),
                 email: "store@fgos.invalid".into(),
             },
             committer: Identity {
-                name: "Event Store".into(),
+                name: "Store".into(),
                 email: "store@fgos.invalid".into(),
             },
             author_date: "1792300000 +0700".into(),

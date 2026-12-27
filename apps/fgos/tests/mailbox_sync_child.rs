@@ -2,14 +2,9 @@
 //! scheduler's `mailbox-sync` job: it seals the clone's open streams and pushes
 //! them and ends with status 0 whatever it was pointed at, silent unless the
 //! call is malformed or something failed. The hook's schedule is proved with
-//! the hook; the Event Store's own sync is proved by the store.
+//! the hook; the Store's own sync is proved by the store.
 #![cfg(unix)]
 
-use fgos_event_store::{
-    append::{append, AppendRequest, EventInput},
-    layout::{Layout, StreamId},
-    registry::Registry,
-};
 use fgos_git::{GitDriver, ResolveRepo};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -147,11 +142,6 @@ fn scene(name: &str) -> Scene {
         ResolveRepo::Repository(repo) => repo,
         _ => panic!("a clone is a repository"),
     };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    fs::create_dir_all(layout.root.join("locks")).unwrap();
-    for dir in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
-    }
     fgos_git::RepositoryConfig::ensure_fetch_mapping(
         &driver,
         &repo,
@@ -162,26 +152,16 @@ fn scene(name: &str) -> Scene {
     .unwrap();
 
     // One mailbox event, appended and not sealed: nothing can reach the remote until a sync seals it.
-    let stream = StreamId::parse("project:mailbox").unwrap();
-    let event = EventInput {
-        event_type: "mailbox.message-sent".to_owned(),
-        schema_version: 1,
-        payload: serde_json::json!({ "v": 1, "id": "m1" }),
-        ts: "2026-10-29T00:00:00.000Z".to_owned(),
-    };
-    append(
-        &layout,
-        &Registry::shipped().unwrap(),
-        AppendRequest {
-            stream: &stream,
-            events: &[event],
-            cursor: &Default::default(),
-            writer: "test",
-            machine: "alpha-aaaaaa",
-            held_ranks: &[],
-        },
-    )
-    .unwrap();
+    crate::store_fixture::append(
+        &state,
+        &root,
+        "project:mailbox",
+        "test",
+        vec![(
+            "mailbox.message-sent",
+            serde_json::json!({ "v": 1, "id": "m1" }),
+        )],
+    );
     let scene = Scene {
         world,
         remote,

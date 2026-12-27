@@ -68,17 +68,17 @@ pub fn publisher_waiting(catch_up_slot_wait_ms: u64) -> WritePublisher {
     }
 }
 
-/// The green `release check` records of this project, kept in its Event Store so a peer machine that synced it
+/// The green `release check` records of this project, kept in its Store so a peer machine that synced it
 /// finds them. A store that cannot be opened or read answers no record, so the check simply runs.
 struct StoreCheckRecords;
 
 impl StoreCheckRecords {
     fn queue(root: &Path) -> Option<(fgos_supervision::queue::Queue, String)> {
-        let clone = fgos_event_store::clone::open(root).ok()??;
         let writer = fgos_identity::resolve::resolve_current().id.to_string();
-        let queue =
-            fgos_supervision::queue::Queue::open(&clone.layout, &clone.machine, &writer).ok()?;
-        Some((queue, clone.machine))
+        let ledger = super::store_host::ledger(root, "project", &writer).ok()??;
+        let machine = super::store_host::clone_at(root).ok()??.machine;
+        let queue = fgos_supervision::queue::Queue::new(Box::new(ledger), &machine);
+        Some((queue, machine))
     }
 }
 

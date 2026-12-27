@@ -2183,11 +2183,11 @@ fn a_send_racing_a_hook_that_holds_the_lock_longer_than_the_hooks_skip_budget_wa
 
 /// The hook starts its detached sync child only when the project turned
 /// cross-machine mail on and the last child that took mail started longer ago
-/// than the interval; a recent plain Event Store sync does not count. The child's own start
+/// than the interval; a recent plain Store sync does not count. The child's own start
 /// leaves its log file beside the record.
 #[test]
 fn the_hook_starts_the_detached_sync_child_only_when_cross_machine_is_on_and_a_sync_is_due() {
-    use fgos_event_store::layout::Layout;
+    use fgos_store_open::Layout;
     let scene = Scene::new("sync-child");
     fs::create_dir_all(scene.mailbox_dir()).unwrap();
     let log = scene.mailbox_dir().join("sync.log");
@@ -2218,7 +2218,7 @@ fn the_hook_starts_the_detached_sync_child_only_when_cross_machine_is_on_and_a_s
         r#"{"mailbox":{"crossMachine":{"enabled":true}}}"#,
     )
     .unwrap();
-    let layout = Layout::from_common_dir(Some(&scene.main().join(".git"))).unwrap();
+    let layout = Layout::new(&scene.main().join(".git")).unwrap();
     let recent = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -2252,8 +2252,8 @@ fn the_hook_starts_the_detached_sync_child_only_when_cross_machine_is_on_and_a_s
 }
 
 /// The main checkout of `scene` as a clone of a migrated project with a
-/// remote: what the Event Store needs before anything is appended there.
-fn migrate_main(scene: &Scene, state: &Path, project_id: &str) -> fgos_event_store::layout::Layout {
+/// remote: what the Store needs before anything is appended there.
+fn migrate_main(scene: &Scene, state: &Path, project_id: &str) -> fgos_store_open::Layout {
     let remote = scene.root.join("remote.git");
     git(
         &scene.root,
@@ -2268,9 +2268,9 @@ fn migrate_main_to(
     state: &Path,
     project_id: &str,
     remote: &Path,
-) -> fgos_event_store::layout::Layout {
-    use fgos_event_store::layout::Layout;
+) -> fgos_store_open::Layout {
     use fgos_git::{GitDriver, ResolveRepo};
+    use fgos_store_open::Layout;
     use std::os::unix::fs::PermissionsExt;
     let main = scene.main();
     git(
@@ -2297,7 +2297,7 @@ fn migrate_main_to(
         ResolveRepo::Repository(repo) => repo,
         _ => panic!("the main checkout is a repository"),
     };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+    let layout = Layout::new(repo.common_dir()).unwrap();
     fs::create_dir_all(layout.root.join("locks")).unwrap();
     for dir in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -2319,11 +2319,10 @@ fn migrate_main_to(
 /// `identity.session-published`, and a second child appends nothing.
 #[test]
 fn the_sync_child_publishes_a_registered_head_into_the_shared_directory_once() {
-    use fgos_event_store::layout::StreamId;
     let scene = Scene::new("publish-head");
     let root = identity_root(&scene);
     fgos_identity::signing::mint_key(&root).unwrap();
-    let layout = migrate_main(&scene, &root, "0123456789abcdef0123456789abcdef");
+    migrate_main(&scene, &root, "0123456789abcdef0123456789abcdef");
     let out = scene.claude_hook("post-tool-use", &post_tool_use());
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     let own = identity_of(&root, "CLAUDE_CODE_SESSION_ID", WRITER);
@@ -2346,14 +2345,11 @@ fn the_sync_child_publishes_a_registered_head_into_the_shared_directory_once() {
     )
     .unwrap();
 
-    // The child's sync seals the stream, so the events are the sealed ones plus those still open.
-    let stream = layout.stream(&StreamId::parse("project:identity").unwrap());
     let published = || {
-        let sealed = fgos_event_store::receipt::Receipt::read(&stream.sealed())
-            .map_or(0, |receipt| receipt.last_seq as usize);
-        let open = fs::read_to_string(stream.active())
-            .map_or(0, |text| text.matches("identity.session-published").count());
-        sealed + open
+        crate::store_fixture::events(&root, &scene.main(), "project:identity")
+            .iter()
+            .filter(|e| e.event_type == "identity.session-published")
+            .count()
     };
     let child = || {
         let main = scene.main();
@@ -2956,37 +2952,7 @@ fn a_record_with_no_baseline_delivers_young_mail_addressed_to_it_once() {
 
 /// The payloads of every `mailbox.message-sent` event the clone at `main` holds, sealed or still open.
 fn sent_events(state: &Path, main: &Path) -> Vec<serde_json::Value> {
-    use fgos_event_store::{
-        identity::StoreIdentity,
-        layout::{Layout, StreamId},
-        read::{read, ReadRequest},
-    };
-    use fgos_git::{GitDriver, ResolveRepo};
-    let driver = GitDriver::new(state).unwrap();
-    let repo = match driver.resolve_repo(main, main).unwrap() {
-        ResolveRepo::Repository(repo) => repo,
-        _ => panic!("the main checkout is a repository"),
-    };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    let machine = fgos_identity::machine::read(state).unwrap();
-    let origin = StoreIdentity::open(&layout, &machine).unwrap().store_id;
-    let stream = StreamId::parse("project:mailbox").unwrap();
-    let result = read(
-        &driver,
-        &repo,
-        ReadRequest {
-            machine: &machine,
-            layout: &layout,
-            origin: &origin,
-            streams: std::slice::from_ref(&stream),
-            cursor: &Default::default(),
-            folded: &[],
-            project: true,
-        },
-    )
-    .unwrap();
-    result
-        .sequence
+    crate::store_fixture::events(state, main, "project:mailbox")
         .into_iter()
         .filter(|event| event.event_type == "mailbox.message-sent")
         .map(|event| event.payload)
@@ -3151,38 +3117,13 @@ fn signed_mail(
 
 /// Appends `payload` to alpha's mailbox stream as one `mailbox.message-sent`.
 fn append_payload(cross: &Cross, payload: serde_json::Value) {
-    use fgos_event_store::{
-        append::{append, AppendRequest, EventInput},
-        layout::{Layout, StreamId},
-        registry::Registry,
-    };
-    use fgos_git::{GitDriver, ResolveRepo};
-    let alpha_machine = fgos_identity::machine::read(&cross.alpha_root).unwrap();
-    let main = cross.alpha.main();
-    let driver = GitDriver::new(&cross.alpha_root).unwrap();
-    let repo = match driver.resolve_repo(&main, &main).unwrap() {
-        ResolveRepo::Repository(repo) => repo,
-        _ => panic!("the main checkout is a repository"),
-    };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    append(
-        &layout,
-        &Registry::shipped().unwrap(),
-        AppendRequest {
-            stream: &StreamId::parse("project:mailbox").unwrap(),
-            events: &[EventInput {
-                event_type: "mailbox.message-sent".to_owned(),
-                schema_version: 1,
-                payload,
-                ts: fgos_identity::text::iso_utc_now(),
-            }],
-            cursor: &Default::default(),
-            writer: "test",
-            machine: &alpha_machine,
-            held_ranks: &[],
-        },
-    )
-    .unwrap();
+    crate::store_fixture::append(
+        &cross.alpha_root,
+        &cross.alpha.main(),
+        "project:mailbox",
+        "test",
+        vec![("mailbox.message-sent", payload)],
+    );
 }
 
 /// `git` with `args` in `dir`, `stdin` given to it; what it printed.
@@ -3269,17 +3210,7 @@ fn install_body_mapping(cross: &Cross) {
 
 /// How far beta's ingest cursor has read alpha's store origin (0: nothing).
 fn cursor_on_alpha(cross: &Cross) -> u64 {
-    use fgos_event_store::{identity::StoreIdentity, layout::Layout};
-    use fgos_git::{GitDriver, ResolveRepo};
-    let main = cross.alpha.main();
-    let driver = GitDriver::new(&cross.alpha_root).unwrap();
-    let repo = match driver.resolve_repo(&main, &main).unwrap() {
-        ResolveRepo::Repository(repo) => repo,
-        _ => panic!("the main checkout is a repository"),
-    };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    let machine = fgos_identity::machine::read(&cross.alpha_root).unwrap();
-    let origin = StoreIdentity::open(&layout, &machine).unwrap().store_id;
+    let origin = crate::store_fixture::clone_id(&cross.alpha_root, &cross.alpha.main());
     let snapshot: serde_json::Value = serde_json::from_slice(
         &fs::read(cross.beta.mailbox_dir().join("record/snapshot.json")).unwrap(),
     )
@@ -3456,28 +3387,24 @@ fn a_body_push_the_remote_refuses_leaves_the_send_unrecorded_and_no_header_publi
     assert_eq!(cross.beta.mail_states().len(), 1);
 }
 
-/// A sync of the same clone holds the event seal for as long as its fetch and push take, which on a
-/// loaded machine is longer than an append waits. A send that lands on it waits for the seal instead
-/// of refusing: the body is on the remote and the event is recorded once the seal is free.
+/// Local work on the body ref waits its turn: a send that finds the ref's lock held waits for it
+/// instead of refusing, so the body is on the remote and the event is recorded once the lock is free.
 #[test]
-fn a_send_with_the_body_ref_on_waits_out_a_seal_held_longer_than_an_append_waits() {
-    use fgos_event_store::layout::Layout;
+fn a_send_with_the_body_ref_on_waits_out_a_held_body_ref_lock() {
     use fgos_holder_lock::{acquire, release, Acquire, Mode, Resource, Wait};
+    use std::os::unix::fs::DirBuilderExt;
     let cross = two_machines();
     confirm_alpha_on_beta(&cross);
     install_body_mapping(&cross);
     turn_on_body_ref(&cross);
-    let layout = Layout::from_common_dir(Some(&cross.alpha.main().join(".git"))).unwrap();
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(layout.seal_lock().parent().unwrap())
-            .unwrap();
-    }
+    let locks = cross.alpha.main().join(".git").join("fgos/git/locks");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&locks)
+        .unwrap();
     let holder = match acquire(
-        &Resource::new("event-seal", layout.seal_lock()),
+        &Resource::new("mail-body-ref", locks.join("mail-body-ref.lock")),
         Mode::Ex,
         Wait::Try,
         2_000,
@@ -3490,14 +3417,14 @@ fn a_send_with_the_body_ref_on_waits_out_a_seal_held_longer_than_an_append_waits
         std::thread::sleep(std::time::Duration::from_secs(8));
         let _ = release(holder);
     });
-    let body = "body sent while a sync holds the seal";
+    let body = "body sent while another writer holds the body ref";
     let out = alpha_send(&cross, &[body]);
     freed.join().unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert_eq!(out.status.code(), Some(0), "{text} {out:?}");
     assert!(
         held.elapsed() >= std::time::Duration::from_secs(8),
-        "the send ended before the seal was free"
+        "the send ended before the lock was free"
     );
     assert_eq!(
         remote_body(&cross, &sha256_hex(body)).as_deref(),
@@ -4466,7 +4393,7 @@ impl Lead {
         use std::os::unix::fs::PermissionsExt;
         let scene = Scene::new(tag);
         let root = identity_root(&scene);
-        // The event store the parked step goes to: an initialised project (activation fence, private directories,
+        // The store the parked step goes to: an initialised project (activation fence, private directories,
         // a machine id), and a state directory others cannot write.
         let main = scene.main();
         let fence = main.join(".fgos/locks/activation.lock");
@@ -5219,4 +5146,171 @@ fn an_answer_over_the_link_shows_a_send_as_received_until_its_settlement() {
     sync_child(&cross.beta);
     sync_child(&cross.alpha);
     assert_eq!(status(), ("offered".into(), 1.into()));
+}
+
+/// Alpha's clone gets an activated release whose host is this build, which may then convert the store and take it
+/// back.
+fn activate_this_build(cross: &Cross) -> PathBuf {
+    let digest = "a".repeat(64);
+    let bin = cross
+        .alpha_root
+        .join(format!("releases/sha256-{digest}/bin"));
+    fs::create_dir_all(&bin).unwrap();
+    let host = bin.join("fgos");
+    fs::copy(fgos_bin(), &host).unwrap();
+    let installation = cross.alpha.main().join(".fgos/installation");
+    fs::create_dir_all(&installation).unwrap();
+    fs::write(
+        installation.join("activation.json"),
+        format!(r#"{{"status":"ready","artifactDigest":"sha256:{digest}"}}"#),
+    )
+    .unwrap();
+    host
+}
+
+/// `program` in alpha's checkout with the environment of alpha's own commands; whether it succeeded and all it
+/// printed.
+fn alpha_runs(cross: &Cross, program: &Path, args: &[&str], stdin: &[u8]) -> (bool, String) {
+    await_detached_syncs(&cross.alpha);
+    let like = cross.alpha.command(&cross.alpha.main(), Some("sender-a"));
+    let mut run = Command::new(program);
+    run.env_clear()
+        .current_dir(cross.alpha.main())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (name, value) in like.get_envs() {
+        if let Some(value) = value {
+            run.env(name, value);
+        }
+    }
+    let mut child = run.spawn().unwrap();
+    let _ = child.stdin.take().unwrap().write_all(stdin);
+    let out = child.wait_with_output().unwrap();
+    (
+        out.status.success(),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
+}
+
+fn alpha_ok(cross: &Cross, program: &Path, args: &[&str], stdin: &[u8]) -> String {
+    let (ok, said) = alpha_runs(cross, program, args, stdin);
+    assert!(ok, "{args:?}: {said}");
+    said
+}
+
+fn claim_as(cross: &Cross, program: &Path, id: &str) {
+    let topic = cross.alpha.main().join("plans/discussions").join(id);
+    fs::create_dir_all(&topic).unwrap();
+    fs::write(topic.join("DISCUSSION.md"), "x\n").unwrap();
+    let target = format!("discussion:{id}");
+    alpha_ok(
+        cross,
+        program,
+        &["backlog", "claim", &target, "--holder", "shaper"],
+        b"",
+    );
+}
+
+/// The way back run by this build's own verb, with this program's ref families, leaves claims, mail bodies and the
+/// store usable by the previous release's program. Needs an installed release:
+/// `FGOS_PREVIOUS_RELEASE=<release dir> cargo test -p fgos --test all previous_release -- --ignored`.
+/// Everything runs in scratch repositories with a home and state of their own.
+#[test]
+#[ignore = "needs FGOS_PREVIOUS_RELEASE, the directory of the previous release"]
+fn the_previous_release_claims_and_sends_mail_bodies_again_after_the_way_back() {
+    let previous = PathBuf::from(
+        std::env::var_os("FGOS_PREVIOUS_RELEASE").expect("FGOS_PREVIOUS_RELEASE names the release"),
+    )
+    .join("bin/fgos");
+    let cross = two_machines();
+    turn_on_body_ref(&cross);
+    let this = fgos_bin();
+    let send = |program: &Path, body: &str| {
+        alpha_runs(
+            &cross,
+            program,
+            &["mailbox", "send", "--to", &cross.target, body],
+            b"",
+        )
+    };
+    let on_remote = |body: &str| remote_body(&cross, &sha256_hex(body)).as_deref() == Some(body);
+
+    // This build's claim and mail body leave records under its own locks.
+    claim_as(&cross, &this, "ds-before");
+    let (ok, said) = send(&this, "sent before the conversion");
+    assert!(ok, "{said}");
+    assert!(on_remote("sent before the conversion"));
+
+    let host = activate_this_build(&cross);
+    let converted = alpha_ok(&cross, &host, &["internal", "store", "convert"], b"");
+    assert!(converted.contains(r#""result":"converted""#), "{converted}");
+    let (ok, said) = send(&previous, "refused while converted");
+    assert!(!ok, "{said}");
+    assert!(!on_remote("refused while converted"), "{said}");
+    println!("converted, previous send: {}", said.trim());
+
+    let back = alpha_ok(
+        &cross,
+        &host,
+        &["events", "revert-conversion", "--json"],
+        b"",
+    );
+    println!("way back: {}", back.trim());
+    let answered: serde_json::Value = serde_json::from_str(&back).unwrap();
+    assert_eq!(
+        answered["data"]["leftChains"],
+        serde_json::json!([]),
+        "{back}"
+    );
+    fs::remove_file(
+        cross
+            .alpha
+            .main()
+            .join(".fgos/installation/activation.json"),
+    )
+    .unwrap();
+
+    let (ok, said) = send(&previous, "sent after the way back");
+    assert!(ok, "{said}");
+    assert!(on_remote("sent after the way back"), "{said}");
+    assert!(on_remote("sent before the conversion"));
+    claim_as(&cross, &previous, "ds-after");
+    // The claim made before the conversion still holds for the previous release.
+    let (ok, said) = alpha_runs(
+        &cross,
+        &previous,
+        &[
+            "backlog",
+            "claim",
+            "discussion:ds-before",
+            "--holder",
+            "shaper",
+        ],
+        b"",
+    );
+    assert!(!ok && said.contains("held-claimed"), "{said}");
+    let row = r#"{"title":"added by the previous release","why":"w","doneWhen":"d","notes":"n","area":"a"}"#;
+    alpha_ok(
+        &cross,
+        &previous,
+        &["backlog", "add", "--input", "-"],
+        row.as_bytes(),
+    );
+    alpha_ok(&cross, &previous, &["events", "sync"], b"");
+    alpha_ok(&cross, &previous, &["doctor", "--fix"], b"");
+    let out = cross.alpha.root.join("export");
+    alpha_ok(
+        &cross,
+        &previous,
+        &["events", "export", "--out", out.to_str().unwrap()],
+        b"",
+    );
+    let events = fs::read_to_string(out.join("events.jsonl")).unwrap();
+    assert!(events.contains("added by the previous release"));
 }

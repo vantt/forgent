@@ -1,0 +1,10 @@
+job: write an event ref
+kind: door
+severity: high
+patterns:
+  - \bEVENT_REF_PREFIX\b
+  - format!\("refs/fgos/events/\{
+allowed:
+  - path: packages/store/rust/git/**
+debt: []
+reason: the commit form of event refs belongs to the git adapter

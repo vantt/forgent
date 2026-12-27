@@ -121,7 +121,7 @@ Coordinator; a third `deriveProviderFamily`-family instance in
 **CLOSED.** R1-R8 across P01.1-P01.2.
 
 **P01.1 CLOSED** (Phase 01 R1-R4): created `src/runner/coordination/{schema,store,replay}.mjs`
-(manifest/event store matching `coordination-session.md` exactly, reusing
+(manifest/store matching `coordination-session.md` exactly, reusing
 `state/events.mjs`'s cross-process lock and `assignment.mjs`'s
 `buildAssignment`/`claimAssignmentId`); direct `mission-lite.mjs` cutover
 (deleted, minimal-surface edits to `assignment.mjs`/`assignment-runner.mjs`/

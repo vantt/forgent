@@ -419,8 +419,28 @@ pub struct GitDriver {
     /// process's own executable, resolved when a borrowed child is spawned; a caller whose own executable serves no
     /// helper role (a test harness) names the binary that does.
     helper: Option<fgos_holder_lock::HelperExe>,
+    /// The ref families whose refs this driver's Remote port may carry; empty, it carries none of ours.
+    ref_families: &'static [crate::RefFamily],
+    /// The longest one Remote transfer command runs.
+    transfer_timeout: Duration,
 }
 impl GitDriver {
+    pub(crate) fn ref_families(&self) -> &'static [crate::RefFamily] {
+        self.ref_families
+    }
+    pub(crate) fn transfer_timeout(&self) -> Duration {
+        self.transfer_timeout
+    }
+    /// The Remote port of this driver carries the refs of `families`.
+    pub fn with_ref_families(mut self, families: &'static [crate::RefFamily]) -> Self {
+        self.ref_families = families;
+        self
+    }
+    /// The budget of one Remote transfer command.
+    pub fn with_transfer_timeout(mut self, timeout: Duration) -> Self {
+        self.transfer_timeout = timeout;
+        self
+    }
     pub(crate) fn state_root(&self) -> &Path {
         &self.state_root
     }
@@ -485,6 +505,8 @@ impl GitDriver {
             containment: containment::select(&Default::default())
                 .map_err(|e| failure("git-containment-unavailable").with_diagnostic(e))?,
             helper: None,
+            ref_families: &[],
+            transfer_timeout: Duration::from_secs(120),
         })
     }
     /// This driver's borrowed children keep their job through `helper`, an executable that serves the holder-lock
@@ -4737,9 +4759,19 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let reference = RefName::parse("refs/fgos/events/machine").unwrap();
-        let authority =
-            crate::HolderAuthority::new(&repo, &mut handle, &lock, reference, "test-writer")
-                .unwrap();
+        let authority = crate::HolderAuthority::new(
+            &repo,
+            &mut handle,
+            &lock,
+            {
+                const EVENTS: &[crate::RefFamily] =
+                    &[crate::RefFamily::local("refs/fgos/events/", "event-seal")];
+                EVENTS
+            },
+            reference,
+            "test-writer",
+        )
+        .unwrap();
         let port = crate::PublicationPort::new(&driver, authority);
         let children = || fs::read_to_string(&log).unwrap_or_default().lines().count();
         let blob = port.write_blob(&repo, b"e").unwrap();
@@ -4755,7 +4787,7 @@ mod tests {
             .unwrap();
         let commit = |parents: Vec<Oid>, message: &str| {
             let identity = || Identity {
-                name: "Event Store".into(),
+                name: "Store".into(),
                 email: "store@fgos.invalid".into(),
             };
             port.write_commit(

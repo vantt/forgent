@@ -249,11 +249,11 @@ test('borrow vectors keep their names and state one assertion per platform', () 
 });
 
 
-test('event-store mutex contracts pin names, ranks, paths and owner schema', () => {
+test('store mutex contracts pin names, ranks, paths and owner schema', () => {
   for (const [name, rank] of [['event-seal', 58], ['event-append', 70]]) {
     const row = registry.locks.find((lock) => lock.name === name);
     assert.deepEqual(row, { name, kind: 'mutex', scope: 'repo', rank,
-      v3Path: `<eventOpenRoot>/locks/${name}.lock`, owner: 'event-store' });
+      v3Path: `<eventOpenRoot>/locks/${name}.lock`, owner: 'store' });
     assert.deepEqual(validate(row, schema.$defs.lock, schema), []);
     assert.notDeepEqual(validate({ ...row, owner: 'unknown' }, schema.$defs.lock, schema), []);
     const missing = { ...row }; delete missing.owner;

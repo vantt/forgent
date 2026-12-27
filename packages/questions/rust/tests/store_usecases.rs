@@ -1153,7 +1153,7 @@ fn the_events_carry_the_ids_and_authors_the_contract_names() {
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 #[test]
-fn every_verb_refuses_on_a_platform_the_event_store_does_not_run_on() {
+fn every_verb_refuses_on_a_platform_the_store_does_not_run_on() {
     let (log, checkout) = (MemLog::default(), checkout());
     let who = Fixed(Ok(head("m-1/a", "head:coder-x")));
     let q = wired(&log, &who, &checkout);
@@ -1163,7 +1163,7 @@ fn every_verb_refuses_on_a_platform_the_event_store_does_not_run_on() {
         refused(q.show("q-x")).code,
         refused(q.ack("q-x")).code,
     ] {
-        assert_eq!(code, "event-store-unsupported-platform");
+        assert_eq!(code, "store-unsupported-platform");
     }
     assert!(log.events.borrow().is_empty());
 }
@@ -1178,20 +1178,14 @@ struct Faulty {
 impl fgos_questions::store::QuestionLog for Faulty {
     fn append(&self, event_type: &str, payload: Value) -> Result<(), fgos_questions::Refusal> {
         if event_type == self.refuse_type {
-            return Err(fgos_questions::Refusal::new(
-                "event-store-io",
-                "append refused",
-            ));
+            return Err(fgos_questions::Refusal::new("store-io", "append refused"));
         }
         self.inner.append(event_type, payload)
     }
 
     fn read(&self) -> Result<Vec<fgos_questions::store::LoggedEvent>, fgos_questions::Refusal> {
         match self.reads_ok.get() {
-            0 => Err(fgos_questions::Refusal::new(
-                "event-store-io",
-                "read refused",
-            )),
+            0 => Err(fgos_questions::Refusal::new("store-io", "read refused")),
             n => {
                 self.reads_ok.set(n - 1);
                 self.inner.read()

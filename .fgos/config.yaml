@@ -606,6 +606,7 @@ riskPaths:
         - packages/git/**
         - packages/holder-lock/**
         - packages/event-store/**
+        - packages/store/**
     # @fgos:doc One path class.
     human-gate:
       # @fgos:doc Risk of a path in this class; a step that writes a path of any class asks a human, and a grant covers it only up to the risk it was given for. Values: high | medium.

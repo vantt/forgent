@@ -270,7 +270,11 @@ fn read(ctx: &Context, roots: &SnapshotRequest, verb: &Verb) -> Result<ConfigOut
     let data = match verb {
         Verb::Show { path } => {
             let snap = snapshot(ctx, roots).map_err(refused)?;
-            inspect::show(ctx, &snap, &optional_path(path)?)
+            inspect::show(
+                ctx,
+                &snap,
+                &optional_path(&path.as_deref().map(crate::old_section::dotted))?,
+            )
         }
         Verb::Explain { path } => {
             let snap = snapshot(ctx, roots);
@@ -312,7 +316,7 @@ pub fn answer(req: &ConfigRequest) -> Result<ConfigOutcome, Refusal> {
     }
 }
 
-/// The effective value at `path` (text form, e.g. `eventStore.remote`) for the
+/// The effective value at `path` (text form, e.g. `store.remote`) for the
 /// project at `root`: project over global over the standard, as `config show`
 /// prints it. `None` when no layer sets it. For host code that needs one
 /// setting in process, so none reads the config files itself.

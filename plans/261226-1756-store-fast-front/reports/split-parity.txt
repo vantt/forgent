@@ -1,0 +1,17 @@
+cargo run --release -p fgos-store-open --example split-parity -- <copy>
+<copy>: a scratch bare repository holding the event refs fetched from this repository's clone (read-only fetch).
+Run on 2026-12-27.
+
+new: 66231 events read and written in 23.1 s
+old: 66231 events read in 17.6 s
+project: 47797 events
+project:human-gate: 267 events
+project:identity: 7112 events
+project:mailbox: 675 events
+project:questions: 2640 events
+project:work-item: 7740 events
+equal: 66231 events, 48166494 bytes, byte for byte
+
+Lock windows, measured once on the same data in a scratch clone (release build, origin a local bare repository):
+conversion: 20.2 s in all; writers stopped from 19.85 s to 19.91 s (0.06 s); an older writer's slowest append meanwhile 5 ms.
+way back: 25.1 s in all; writers stopped from 24.55 s to 24.91 s (0.36 s); a writer's slowest append meanwhile 0.32 s.

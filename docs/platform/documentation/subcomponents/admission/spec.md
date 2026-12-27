@@ -151,7 +151,7 @@ fgOS has no proof of a person: the Identity spec leaves out human accounts, and 
 - **The owner approves every new topic** (the 2026-11-07 draft): it makes the owner wait on every write, against product priority 2 ("release people"). Replaced by the frame.
 - **A `proposed` topic status**: its activation, replay, merge and reader meaning are not written, and the reader leak in the end-user index (`packages/documentation/rust/src/knowledge/enduser_index.rs`) already shows how an unaccepted state reaches readers.
 - **A writer-prefix gate (`att-*`)**: an id prefix is not authorization.
-- **A reviewed batch file of admitted topics**: a second registry beside the event store.
+- **A reviewed batch file of admitted topics**: a second registry beside the store.
 
 ## 7. Rules And Invariants
 

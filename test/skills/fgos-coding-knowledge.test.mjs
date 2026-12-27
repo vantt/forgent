@@ -11,7 +11,7 @@ import { macosGap } from '../helpers/macos-gaps.mjs';
 
 function setupGitRepoWithStore() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-knowledge-skill-test-'));
-  // The registry opens only in a repository the Event Store can use: a machine id and the activation fence.
+  // The registry opens only in a repository the Store can use: a machine id and the activation fence.
   initializeWorkRepository(tmpDir);
 
   const readme = path.join(tmpDir, 'README.md');
@@ -27,7 +27,7 @@ function setupGitRepoWithStore() {
 // the fold of an attestation into the unit's capture ids is the documentation
 // crate's (packages/documentation/rust/src/knowledge/fold.rs); here the counts
 // `fgos knowledge status` reads show the writer opened nothing new.
-test('fgos-coding-knowledge grows an existing unit with an evidence line and attests it, without opening a topic or slot', { skip: macosGap('event-store') }, async () => {
+test('fgos-coding-knowledge grows an existing unit with an evidence line and attests it, without opening a topic or slot', { skip: macosGap('store') }, async () => {
   const { tmpDir } = setupGitRepoWithStore();
 
   // The existing unit that already carries the claim.

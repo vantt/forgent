@@ -186,7 +186,7 @@ fn every_former_module_rules_path_stays_high_in_its_class_under_this_repositorys
     for (path, class) in [
         ("packages/git/rust/src/lib.rs", "cores"),
         ("packages/holder-lock/rust/src/lib.rs", "cores"),
-        ("packages/event-store/rust/src/lib.rs", "cores"),
+        ("packages/store/rust/open/src/lib.rs", "cores"),
         ("packages/human-gate/rust/src/decide.rs", "human-gate"),
         ("packages/questions/contracts/refusals.v1.json", "contracts"),
         ("core/config-schema/riskPaths.schema.yaml", "config-schema"),

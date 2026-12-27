@@ -1397,18 +1397,12 @@ fn identity_directory_registers_only_on_request_and_resolves_by_handle_and_role(
 }
 
 /// The wiring of the shared directory over real clones: `--register` appends
-/// one `identity.session-published` to the clone's Event Store, and `resolve`
+/// one `identity.session-published` to the clone's Store, and `resolve`
 /// answers a session another machine published after one sync. The signature,
 /// fold and role rules are owned by the identity crate's shared tests.
 #[cfg(unix)]
 #[test]
 fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine() {
-    use fgos_event_store::{
-        append::{append, AppendRequest, EventInput},
-        layout::{Layout, StreamId},
-        registry::Registry,
-        sync::{sync, SyncRequest},
-    };
     use fgos_git::{GitDriver, ResolveRepo};
     use fgos_identity::shared::{published_payload, MachineRef};
     use std::os::unix::fs::PermissionsExt;
@@ -1474,11 +1468,6 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
             ResolveRepo::Repository(repo) => repo,
             _ => panic!("a clone is a repository"),
         };
-        let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-        fs::create_dir_all(layout.root.join("locks")).unwrap();
-        for dir in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
-            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
-        }
         fgos_git::RepositoryConfig::ensure_fetch_mapping(
             &driver,
             &repo,
@@ -1488,31 +1477,14 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
         )
         .unwrap();
         fs::write(root.join(".fgos/events"), "fence\n").unwrap();
-        (root, repo, layout)
-    };
-    let sync_clone = |repo: &fgos_git::RepoHandle, layout: &Layout, machine: &str| {
-        sync(
-            &driver,
-            repo,
-            SyncRequest {
-                layout,
-                machine,
-                remote: "origin",
-                no_push: false,
-                opportunistic: false,
-                held_ranks: &[],
-                hot_lock_depth: 0,
-            },
-        )
-        .unwrap();
+        root
     };
     let (alpha_state, bravo_state) = (
         machine_state("alpha", "alpha-aaaaaa"),
         machine_state("bravo", "bravo-bbbbbb"),
     );
-    let (alpha_root, alpha_repo, alpha_layout) = clone("alpha");
-    let (bravo_root, bravo_repo, bravo_layout) = clone("bravo");
-    let _ = bravo_root;
+    let alpha_root = clone("alpha");
+    let bravo_root = clone("bravo");
 
     let run = |args: &[&str]| {
         identity_command(args)
@@ -1523,14 +1495,18 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
             .unwrap()
     };
     let published_in_alpha = || {
-        let active = alpha_layout
-            .stream(&StreamId::parse("project:identity").unwrap())
-            .active();
-        fs::read_to_string(active)
-            .map_or(0, |text| text.matches("identity.session-published").count())
+        crate::store_fixture::events(&alpha_state, &alpha_root, "project:identity")
+            .iter()
+            .filter(|e| e.event_type == "identity.session-published")
+            .count()
+    };
+    let record_of = |root: &std::path::Path| {
+        fgos_store_open::Layout::new(&root.join(".git"))
+            .unwrap()
+            .record()
     };
     assert!(
-        !alpha_layout.store().exists(),
+        !record_of(&alpha_root).exists(),
         "the clone has never appended"
     );
     identity_data(&run(&[
@@ -1582,36 +1558,15 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
         },
     )
     .unwrap();
-    let registry = Registry::shipped().unwrap();
-    let sealed: Vec<bool> = ["identity.session-published", "identity.session-ended"]
-        .iter()
-        .map(|t| registry.get(t).unwrap().seal_on_write)
-        .collect();
-    assert_eq!(
-        sealed,
-        [false, false],
-        "the host appends and never seals, so the contract says so"
+    crate::store_fixture::append(
+        &bravo_state,
+        &bravo_root,
+        "project:identity",
+        "bravo-writer",
+        vec![("identity.session-published", payload)],
     );
-    append(
-        &bravo_layout,
-        &registry,
-        AppendRequest {
-            stream: &StreamId::parse("project:identity").unwrap(),
-            events: &[EventInput {
-                event_type: "identity.session-published".into(),
-                schema_version: 1,
-                payload,
-                ts: "2026-10-24T01:00:00.000Z".into(),
-            }],
-            cursor: &Default::default(),
-            writer: "bravo-writer",
-            machine: "bravo-bbbbbb",
-            held_ranks: &[],
-        },
-    )
-    .unwrap();
-    sync_clone(&bravo_repo, &bravo_layout, "bravo-bbbbbb");
-    sync_clone(&alpha_repo, &alpha_layout, "alpha-aaaaaa");
+    crate::store_fixture::sync(&bravo_state, &bravo_root, "origin").unwrap();
+    crate::store_fixture::sync(&alpha_state, &alpha_root, "origin").unwrap();
 
     let cache_file = alpha_root.join(".fgos/cache/identity-directory.json");
     let cache_before = fs::read(&cache_file).ok();
@@ -1666,12 +1621,11 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
     let _ = fs::remove_dir_all(&world);
 }
 
-/// A repository created after the Event Store cutover carries no `.fgos/events` fence and has no
+/// A repository created after the Store cutover carries no `.fgos/events` fence and has no
 /// store: the first identity registration still opens the log and mints the store.
 #[cfg(unix)]
 #[test]
 fn identity_register_in_a_repository_without_a_fence_or_a_store_mints_the_store() {
-    use fgos_event_store::layout::{Layout, StreamId};
     use fgos_git::{GitDriver, ResolveRepo};
     use std::os::unix::fs::PermissionsExt;
 
@@ -1738,13 +1692,11 @@ fn identity_register_in_a_repository_without_a_fence_or_a_store_mints_the_store(
         ResolveRepo::Repository(repo) => repo,
         _ => panic!("the project is a repository"),
     };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    fs::create_dir_all(layout.root.join("locks")).unwrap();
-    for dir in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
-    }
+    let record = fgos_store_open::Layout::new(repo.common_dir())
+        .unwrap()
+        .record();
     assert!(
-        !root.join(".fgos/events").exists() && !layout.store().exists(),
+        !root.join(".fgos/events").exists() && !record.exists(),
         "no fence and no store"
     );
 
@@ -1755,14 +1707,11 @@ fn identity_register_in_a_repository_without_a_fence_or_a_store_mints_the_store(
         .output()
         .unwrap();
     identity_data(&output);
-    assert!(layout.store().exists(), "the first append minted the store");
-    let active = layout
-        .stream(&StreamId::parse("project:identity").unwrap())
-        .active();
+    assert!(record.exists(), "the first append minted the store");
     assert_eq!(
-        fs::read_to_string(active)
-            .unwrap()
-            .matches("identity.session-published")
+        crate::store_fixture::events(&state, &root, "project:identity")
+            .iter()
+            .filter(|e| e.event_type == "identity.session-published")
             .count(),
         1
     );
@@ -2532,7 +2481,7 @@ fn a_native_verb_under_home_with_no_project_is_refused_instead_of_using_the_glob
     let _ = fs::remove_dir_all(&sandbox);
 }
 
-// `events` runs in the host: a status of a fresh repository answers from the Event Store crate with no Node child
+// `events` runs in the host: a status of a fresh repository answers from the Store crate with no Node child
 // (the `node` wrapper on PATH is never started), and a seal of a malformed stream is refused with the validation exit.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
@@ -2589,8 +2538,8 @@ fn events_status_runs_in_the_host_and_starts_no_node() {
 
 /// `fgos lock-status` is the first native verb that opens the store, so this is the one proof that the invocation
 /// doors work through the binary for a `store: read` verb: the admission warning for a worktree with no store, the
-/// refused `--dir ""` with one record in the caller's store, and the Event Store lifecycle triggers (a refused
-/// `eventStore` section answers a deterministic error: one end record, and with a dispatch depth also one start
+/// refused `--dir ""` with one record in the caller's store, and the Store lifecycle triggers (a refused
+/// `store` section answers a deterministic error: one end record, and with a dispatch depth also one start
 /// record, on Linux only). A `node` wrapper that fails when started proves no Node process runs.
 #[cfg(unix)]
 #[test]
@@ -2698,16 +2647,16 @@ fn lock_status_runs_the_doors_through_the_binary_and_starts_no_node() {
     );
     assert_eq!(records(&caller, "dir-invalid"), 1);
     assert_eq!(
-        records(&caller, "event-store-end-trigger"),
+        records(&caller, "store-end-trigger"),
         0,
         "a refused call never reaches the lifecycle"
     );
 
-    // A project whose `eventStore` section the reader refuses: the lifecycle's error is recorded, never fatal.
+    // A project whose `store` section the reader refuses: the lifecycle's error is recorded, never fatal.
     let store = project("store");
     fs::write(
         store.join(".fgos/config.yaml"),
-        "eventStore:\n  remote: origin\n",
+        "store:\n  remote: origin\n",
     )
     .unwrap();
     let on_linux = usize::from(cfg!(any(target_os = "linux", target_os = "macos")));
@@ -2718,14 +2667,14 @@ fn lock_status_runs_the_doors_through_the_binary_and_starts_no_node() {
         "{}",
         String::from_utf8_lossy(&plain.stderr)
     );
-    assert_eq!(records(&store, "event-store-end-trigger"), on_linux);
-    assert_eq!(records(&store, "event-store-start-trigger"), 0);
+    assert_eq!(records(&store, "store-end-trigger"), on_linux);
+    assert_eq!(records(&store, "store-start-trigger"), 0);
     let dispatched = run(&store, &[("FGOS_DISPATCH_DEPTH", "1")], &["lock-status"]);
     assert_eq!(dispatched.status.code(), Some(0));
     // The dispatched run reaches the end trigger too, but the fault throttle drops the identical second
     // record and counts it in the sidecar beside the log (the sidecar has no public reader).
-    assert_eq!(records(&store, "event-store-end-trigger"), on_linux);
-    assert_eq!(records(&store, "event-store-start-trigger"), on_linux);
+    assert_eq!(records(&store, "store-end-trigger"), on_linux);
+    assert_eq!(records(&store, "store-start-trigger"), on_linux);
     let sidecar: serde_json::Value = serde_json::from_slice(
         &fs::read(store.join(".fgos/logs/invocation-faults.jsonl.throttle")).unwrap_or_default(),
     )
@@ -3537,7 +3486,7 @@ fn init_makes_the_machine_and_project_files_in_process_and_never_starts_node() {
     assert_eq!(first["detectedHarnesses"], serde_json::json!([]));
     assert_eq!(first["config"]["project"]["created"], true);
     assert_eq!(first["config"]["global"]["created"], true);
-    assert!(first.get("eventStore").is_none(), "{first}");
+    assert!(first.get("store").is_none(), "{first}");
     for file in ["config.yaml", "coexistence.json"] {
         assert!(world.fgos_file(file).is_file(), "{file}");
     }
@@ -3555,7 +3504,7 @@ fn init_makes_the_machine_and_project_files_in_process_and_never_starts_node() {
 
 /// After a fresh `init` the Git journal exists and is trusted, so the first doctor of the project finds the
 /// `git-operation-journal` row passing and has no Git fix to name.
-// The Event Store, whose lock directories init prepares, exists on Linux and macOS.
+// The Store, whose lock directories init prepares, exists on Linux and macOS.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn after_a_fresh_init_the_git_journal_row_passes_and_no_git_fix_is_named() {
@@ -3736,11 +3685,10 @@ fn init_never_replaces_a_private_token_that_differs_and_stops_before_the_later_s
     let _ = fs::remove_dir_all(&node_dir);
 }
 
-// The Event Store, whose lock directories init prepares, exists on Linux and macOS.
+// The Store, whose lock directories init prepares, exists on Linux and macOS.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_refuses_it_by_name()
-{
+fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_store_config_refuses_it_by_name() {
     use std::os::unix::fs::PermissionsExt;
     let world = InitWorld::new("fgos_init_readonly");
     let (node_dir, path) = scripted_node("fgos_init_readonly_node", "cat >/dev/null");
@@ -3758,8 +3706,7 @@ fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_r
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr
-            .starts_with("fgos: event-store-config: config-key-in-wrong-file global:config.json:"),
+        stderr.starts_with("fgos: store-config: config-key-in-wrong-file global:config.json:"),
         "{stderr}"
     );
     assert!(!stderr.contains(TOKEN));

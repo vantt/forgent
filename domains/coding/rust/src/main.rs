@@ -13,13 +13,35 @@ use fgos_git::invocation_root::{resolve_invocation_root, Refusal, RootPolicy, Ro
 use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::envelope::wrap_envelope;
 use fgos_host_runtime::exit_codes;
+use fgos_store_core::{declaration::Declarations, error::Error, ports::ledger::Ledger};
+use fgos_store_open::{open_failure, CloneLedger, Setup};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn main() {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     std::process::exit(run(&args));
+}
+
+/// The declarations of the one ledger this program writes: the score's.
+fn setup() -> Result<Setup, Error> {
+    let mut declarations = Declarations::new();
+    declarations.add_document(include_str!(
+        "../../../../packages/component-authority/contracts/event-streams.v1.json"
+    ))?;
+    Ok(Setup {
+        declarations,
+        ..Setup::default()
+    })
+}
+
+fn project_ledger(root: &Path) -> Result<Box<dyn Ledger>, String> {
+    let writer = fgos_identity::resolve::resolve_current().id.to_string();
+    CloneLedger::open(root, None, setup, "project", &writer)
+        .map_err(|e| open_failure(e).to_string())?
+        .map(|ledger| Box::new(ledger) as Box<dyn Ledger>)
+        .ok_or_else(|| format!("{} is not in a repository: no store", root.display()))
 }
 
 fn run(args: &[OsString]) -> i32 {
@@ -45,7 +67,7 @@ fn run(args: &[OsString]) -> i32 {
             return exit_codes::unexpected();
         }
     };
-    match verb::run(&request) {
+    match verb::run(&request, &project_ledger) {
         Ok(answer) => {
             let printed = match &answer.text {
                 Some(text) => Ok(text.clone()),

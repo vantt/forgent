@@ -242,10 +242,10 @@ pub(super) fn resolve_start(ask: &StartAsk) -> Result<Resolved, CategorisedRefus
             "fgos run must run inside a git repository (cwd: {cwd}): not a working repository"
         )));
     }
-    // A human gate's consent lives in the repository's event store: no store, no consent.
+    // A human gate's consent lives in the repository's store: no store, no consent.
     if roots.not_a_repository && has_human_gate(&workflow) {
         return Err(validation(format!(
-            "workflow {workflow_id} has a human gate, and its approval is recorded in the repository's event store: run \"git init\" in {cwd} first (a Workflow with no human gate runs outside a repository) [event-store-no-repository]"
+            "workflow {workflow_id} has a human gate, and its approval is recorded in the repository's store: run \"git init\" in {cwd} first (a Workflow with no human gate runs outside a repository) [store-no-repository]"
         )));
     }
     let effort = match &ask.effort {

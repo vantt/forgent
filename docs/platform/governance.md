@@ -568,7 +568,6 @@ strings do not get renamed in historical decisions. The generated
 | domain-components<br>Domain Components And Extension Layer | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | domain-registry-loader<br>Domain Registry And Definition Loader | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | durable-file<br>atomic file write<br>durable-atomic-file<br>atomic-write-door | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
-| event-store<br>event-store-core<br>git-event-streams | `docs/platform/event-store/spec.md` | `docs/platform/event-store/spec.md` |
 | execution-core<br>execution-engine-unit<br>unit-run-posture<br>fgos-run-door<br>Dispatch And Execution Engine<br>agent execution engine<br>dispatch-transport<br>Dispatch Transport & Confinement | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
 | executor-model<br>executor-registry-model<br>executor-derived-facts<br>agent tool registry | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/executor-model.md` |
 | fgos-gateway<br>fgos Gateway<br>herdr-web-dashboard<br>ui-spec | `docs/platform/herdr-web-dashboard/spec.md` | `docs/platform/herdr-web-dashboard/spec.md` |
@@ -601,6 +600,11 @@ strings do not get renamed in historical decisions. The generated
 | semantic-search<br>search space<br>search-space<br>search spaces<br>pkm<br>pkm link<br>semantic index | `docs/platform/semantic-search/spec.md` | `docs/platform/semantic-search/spec.md` |
 | session-host<br>session-placement-host<br>session-front-start | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
 | session-rotation<br>session-rotation-mechanics<br>session-rotate-handoff | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
+| store<br>git-event-streams | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
+| store-core<br>store kernel | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
+| store-git<br>store git adapter | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
+| store-open<br>store opening | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
+| store-sqlite<br>store SQLite adapter | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
 | supervision<br>project-supervision<br>plan-lane-pool<br>agent orchestration layer | `docs/platform/supervision/spec.md` | `docs/platform/supervision/spec.md` |
 | terminal-control<br>pane-allocation-control<br>multiplexer-driver | `docs/platform/terminal-control/spec.md` | `docs/platform/terminal-control/spec.md` |
 | work-item<br>work-state<br>work item record<br>decision-kind:work-state | `docs/platform/work-state/spec.md` | `docs/platform/work-state/decisions/` |

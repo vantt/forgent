@@ -14,12 +14,12 @@
 //! again: that question costs a sandboxed Git process per step, paid on every
 //! tool call.
 use fgos_config::detect::NoDetectors;
-use fgos_config::event_store::EventStoreConfig;
 use fgos_config::machine;
 use fgos_config::schema::Schemas;
 use fgos_config::session::session_class;
 use fgos_config::snapshot::{snapshot, Context, SnapshotError, SnapshotRequest};
 use fgos_config::standard::Standard;
+use fgos_config::store::StoreConfig;
 use fgos_mailbox::limits::{load, LimitsError, Loaded};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -67,7 +67,7 @@ pub fn is_config_reason(reason: &str) -> bool {
 
 /// What the host wiring reads past the mailbox crates' limits (the contract's
 /// `host` readers): whether mail crosses machines at all, the trust it takes
-/// from another machine, and the Event Store's sync schedule the detached
+/// from another machine, and the Store's sync schedule the detached
 /// child follows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CrossMachine {
@@ -78,18 +78,18 @@ pub struct CrossMachine {
     pub body_ref: bool,
     /// `mailbox.remote.bodyLifetimeSec`: how long a body stays in this machine's mail-body ref.
     pub body_lifetime_sec: u64,
-    /// `eventStore.remote`; the Event Store's own default when unset.
+    /// `store.remote`; the Store's own default when unset.
     pub remote: String,
-    /// `eventStore.sync.intervalSec`; 0 turns the scheduled sync off.
+    /// `store.sync.intervalSec`; 0 turns the scheduled sync off.
     pub sync_interval_sec: u64,
 }
 
 impl CrossMachine {
     /// Every value comes from the snapshot, whose bundled standard layer holds
     /// each key: a missing or mistyped one is a refusal, never a default here.
-    /// The Event Store's schedule is the config crate's reading of its section
-    /// (`event_store`), never a second read of those keys.
-    fn read(snapshot: &Value, event_store: &EventStoreConfig) -> Result<Self, ConfigFailure> {
+    /// The Store's schedule is the config crate's reading of its section
+    /// (`store`), never a second read of those keys.
+    fn read(snapshot: &Value, store: &StoreConfig) -> Result<Self, ConfigFailure> {
         let refused = |path: &[&str], what: &str| ConfigFailure::Refused {
             code: "config-schema",
             detail: format!("{} is not {what}", path.join(".")),
@@ -112,8 +112,8 @@ impl CrossMachine {
                 .and_then(Value::as_u64)
                 .filter(|sec| *sec >= MIN_BODY_LIFETIME_SEC)
                 .ok_or_else(|| refused(&lifetime, "a whole number of at least 86700"))?,
-            remote: event_store.remote.clone(),
-            sync_interval_sec: event_store.sync_interval_sec,
+            remote: store.remote.clone(),
+            sync_interval_sec: store.sync_interval_sec,
         })
     }
 }
@@ -125,8 +125,8 @@ pub fn project_limits(fgos_dir: &Path) -> Result<Loaded, ConfigFailure> {
 
 /// The limits and the cross-machine settings of one snapshot of the project.
 pub fn project_mailbox(fgos_dir: &Path) -> Result<(Loaded, CrossMachine), ConfigFailure> {
-    let (snapshot, event_store) = effective_snapshot(fgos_dir)?;
-    let cross = CrossMachine::read(&snapshot, &event_store)?;
+    let (snapshot, store) = effective_snapshot(fgos_dir)?;
+    let cross = CrossMachine::read(&snapshot, &store)?;
     let config = snapshot
         .get(SECTION)
         .cloned()
@@ -141,19 +141,19 @@ pub fn effective_config(fgos_dir: &Path) -> Result<Value, ConfigFailure> {
     effective_snapshot(fgos_dir).map(|(value, _)| value)
 }
 
-/// The `eventStore` section of `snapshot` as the config crate reads it; a value of the section that breaks
+/// The `store` section of `snapshot` as the config crate reads it; a value of the section that breaks
 /// its rule is a refusal under the section's own code.
-fn event_store_of(snapshot: &Value, ctx: &Context) -> Result<EventStoreConfig, ConfigFailure> {
-    EventStoreConfig::from_config(snapshot, ctx).map_err(|invalid| ConfigFailure::Refused {
-        code: "event-store-config",
+fn store_of(snapshot: &Value, ctx: &Context) -> Result<StoreConfig, ConfigFailure> {
+    StoreConfig::from_config(snapshot, ctx).map_err(|invalid| ConfigFailure::Refused {
+        code: "store-config",
         detail: invalid.to_string(),
     })
 }
 
 /// The effective config of one snapshot of the project whose main checkout's
 /// `.fgos` is `fgos_dir` (project over global over the bundled standard), and its
-/// Event Store section.
-fn effective_snapshot(fgos_dir: &Path) -> Result<(Value, EventStoreConfig), ConfigFailure> {
+/// Store section.
+fn effective_snapshot(fgos_dir: &Path) -> Result<(Value, StoreConfig), ConfigFailure> {
     let refused = |code: &'static str, detail: String| ConfigFailure::Refused { code, detail };
     let global_dir = machine::global_dir(|key| std::env::var(key).ok())
         .ok_or_else(|| refused(machine::HOME_UNSET_ID, machine::home_unset_message()))?;
@@ -179,8 +179,8 @@ fn effective_snapshot(fgos_dir: &Path) -> Result<(Value, EventStoreConfig), Conf
         class: session_class(|key| std::env::var(key).ok()),
     };
     let snap = snapshot(&ctx, &request).map_err(from_snapshot)?;
-    let event_store = event_store_of(&snap.value, &ctx)?;
-    Ok((snap.value, event_store))
+    let store = store_of(&snap.value, &ctx)?;
+    Ok((snap.value, store))
 }
 
 /// A refused snapshot as the mailbox names it: the first refusal's code, every
@@ -204,7 +204,7 @@ fn from_snapshot(error: SnapshotError) -> ConfigFailure {
 
 #[cfg(test)]
 mod tests {
-    use super::{event_store_of, ConfigFailure, CrossMachine};
+    use super::{store_of, ConfigFailure, CrossMachine};
     use fgos_config::detect::NoDetectors;
     use fgos_config::machine;
     use fgos_config::schema::Schemas;
@@ -245,12 +245,12 @@ mod tests {
     ) {
         let read = |snapshot: &Value| -> Result<CrossMachine, ConfigFailure> {
             let ctx = machine::context(&NoDetectors).unwrap();
-            CrossMachine::read(snapshot, &event_store_of(snapshot, &ctx)?)
+            CrossMachine::read(snapshot, &store_of(snapshot, &ctx)?)
         };
         let snapshot = |enabled: Value, interval: Value| {
             serde_json::json!({
                 "mailbox": { "crossMachine": { "enabled": enabled }, "remote": { "requireConfirmed": true, "bodyRef": true, "bodyLifetimeSec": 604800 } },
-                "eventStore": { "remote": "upstream", "sync": { "intervalSec": interval } },
+                "store": { "remote": "upstream", "sync": { "intervalSec": interval } },
             })
         };
         assert_eq!(

@@ -50,7 +50,7 @@ recognises the second copy by the mail's id. A machine that was off gets what it
 - Mail, its records, its limits and its wake (agent-mailbox).
 - The machine key, the pins and who is who (identity). `message-bus` never reads the machine key.
 - What a receiver does with an item. It reads the channel name and never the body.
-- Truth: who holds work and whether it is done stays in git and the Event Store.
+- Truth: who holds work and whether it is done stays in git and the Store.
 - Never carried: keys, passwords, model accounts, an answer or approval given for the owner, a change of permissions
   or configuration, code onto main, the activation of a release.
 
@@ -76,7 +76,7 @@ The link names neither the services nor any fgOS receiver, and `fgos` links only
 A call and its answer are each sent again every 2 s until the other machine's bus confirms it has them: the call until
 its deadline, the answer for 60 s. Neither outlives a restart of the bus that holds it.
 
-Guaranteed delivery is not a service here: it is the Event Store and the mailbox over git.
+Guaranteed delivery is not a service here: it is the Store and the mailbox over git.
 
 ## 6. Channels
 
