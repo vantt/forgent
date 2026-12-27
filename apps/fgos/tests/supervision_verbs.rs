@@ -1774,19 +1774,19 @@ fn two_concurrent_fast_lane_calls_for_one_row_leave_one_plan_and_refuse_the_seco
     assert_eq!(scene.head_starts().len(), 1, "one lead");
 }
 
-/// What `fgos internal claim-planner --row <id>` answered: its exit success and its one JSON line.
+/// What `fgos internal claim-head --row <id>` answered: its exit success and its one JSON line.
 fn claim_row(scene: &Scene, id: &str) -> (bool, Value) {
     let out = scene.run(&[
         "internal",
-        "claim-planner",
+        "claim-head",
         "--row",
         id,
-        "--planner",
+        "--head",
         "head:planner-demo",
         "--json",
     ]);
     let line: Value = serde_json::from_slice(&out.stdout)
-        .unwrap_or_else(|e| panic!("claim-planner {id}: {e}: {}", text(&out)));
+        .unwrap_or_else(|e| panic!("claim-head {id}: {e}: {}", text(&out)));
     (out.status.success(), line)
 }
 
@@ -6349,6 +6349,26 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         }
         drop(seat);
         write_level(&scene, 4);
+        // Another machine discovers the first row in pull order: it takes no place, and the places go to those behind.
+        let elsewhere = limit.is_none().then(|| {
+            let tag = format!("discoveries-{started}-other");
+            let other = Scene::clone_of(&scene, &tag, WATCHER_CONFIG);
+            other.data(&[
+                "backlog",
+                "claim",
+                &format!("discussion:{}", rows[0]),
+                "--holder",
+                &format!("discover:{}", rows[0]),
+                "--why",
+                "discovery on the other machine",
+                "--json",
+            ]);
+            let host = fgos_identity::machine::mint_here(&other.root.join("state"))
+                .unwrap()
+                .1;
+            format!("held-other-machine:{host}")
+        });
+        let taken = usize::from(elsewhere.is_some());
         let (found, records) = wake();
         let bug = records["records"]
             .as_array()
@@ -6362,10 +6382,10 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         let listed: Vec<&String> = found.iter().map(|f| &f.0).collect();
         assert_eq!(listed, rows.iter().collect::<Vec<_>>(), "{records}");
         for (i, (item, action, reason)) in found.iter().enumerate() {
-            let expected = if i < started {
-                ("start", "actionable")
-            } else {
-                ("hold", "discover-cap")
+            let expected = match &elsewhere {
+                Some(held) if i == 0 => ("hold", held.as_str()),
+                _ if i < started + taken => ("start", "actionable"),
+                _ => ("hold", "discover-cap"),
             };
             assert_eq!(
                 (action.as_str(), reason.as_str()),
@@ -6376,7 +6396,7 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         assert_eq!(git_events(&scene, "supervision.keeper-raise"), 0);
         // A started discovery is the Workflow's own start on its item, not a case activity: it opens the item's case.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        for item in rows.iter().take(started) {
+        for item in rows.iter().skip(taken).take(started) {
             let named = format!("\"work:{item}\"");
             loop {
                 let cases: String = fs::read_dir(scene.project().join(".fgos/workflow-runs"))

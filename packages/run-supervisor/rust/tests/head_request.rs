@@ -7020,6 +7020,34 @@ fn a_dead_release_runner_of_another_boot_is_settled_without_signalling_its_sessi
 }
 
 /// Write a waiting marker for a lead check into the served project's gate pool.
+#[test]
+fn the_gate_queue_names_the_seat_holder_before_the_waiting_and_skips_a_record_no_one_holds() {
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-gate-queue-{}", std::process::id()));
+    let gate = root.join("locks/gate");
+    write_waiting_marker(&root, "chk-late", &iso_at(-10));
+    let holder = |k: u64, role: &str| {
+        fs::write(
+            gate.join(format!("{k}.holder.json")),
+            json!({"role": role, "ticket": "run", "since": iso_at(-20)}).to_string(),
+        )
+        .unwrap();
+    };
+    holder(0, "head:lead-crashed");
+    holder(1, "head:lead-inside");
+    let _seat = fgos_holder_lock::acquire(
+        &fgos_holder_lock::Resource::new("gate", gate.join("1.lock")),
+        fgos_holder_lock::Mode::Ex,
+        fgos_holder_lock::Wait::Try,
+        0,
+    );
+    assert_eq!(
+        fgos_run_supervisor::head_request::gate_queue(&root.join("locks")),
+        ["head:lead-inside", "head:lead-x"]
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
 fn write_waiting_marker(root: &Path, ticket: &str, since: &str) -> PathBuf {
     let dir = root.join("locks/gate");
     fs::create_dir_all(&dir).unwrap();

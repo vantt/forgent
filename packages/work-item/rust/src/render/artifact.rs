@@ -194,7 +194,7 @@ pub fn artifact_fields(view: &View, address: &str) -> Fields {
             }
         };
         put("status", a.status.as_deref());
-        if let Some(claim) = &a.claim {
+        if let Some(claim) = view.claim_of(address) {
             put(holder_key(scope), Some(&claim.holder));
             put("host", Some(&claim.host));
             if scope == Scope::Plan {

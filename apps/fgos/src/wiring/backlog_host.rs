@@ -16,6 +16,7 @@ use fgos_store_core::{order::Positions, state::Query};
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::kept::view_from_rows;
+use fgos_work_item::model::view::short_address;
 use fgos_work_item::model::view::View;
 use fgos_work_item::{
     Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry,
@@ -405,15 +406,36 @@ pub fn needs_approval(address: &str, status: &str) -> bool {
             || (address.starts_with("discussion:") && status == "settled"))
 }
 
-/// Whether two addresses name one artifact: the same text, or two forms (`ds-<id>`, `ds-<id>-<topic>`) of one
-/// discussion.
-pub fn same_artifact(a: &str, b: &str) -> bool {
-    let id = |address: &str| {
-        address
-            .strip_prefix("discussion:")
-            .and_then(fgos_supervision::portfolio::discussion_id)
+pub use fgos_work_item::model::view::same_artifact;
+
+/// The address a `claim` of a discussion acts on: the form the record holds the claim under, else the
+/// directory form, `discussion:ds-<id>-<topic>`, when the record or a discussion directory names exactly one.
+/// Any other address is itself.
+fn resolved_address(root: &Path, caller: &AddCaller, address: &str) -> String {
+    let Some(short) = short_address(address) else {
+        return address.to_owned();
     };
-    a == b || id(a).is_some_and(|found| id(b) == Some(found))
+    let view = view(root, &caller.writer).unwrap_or_default();
+    if let Some(claimed) = view.claim_address(address) {
+        return claimed.to_owned();
+    }
+    let listed = [main_root(root), root.to_path_buf()]
+        .into_iter()
+        .filter_map(|at| std::fs::read_dir(at.join("plans/discussions")).ok())
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
+        .map(|dir| format!("discussion:{dir}"));
+    let forms: BTreeSet<String> = view
+        .artifacts
+        .keys()
+        .cloned()
+        .chain(listed)
+        .filter(|form| *form != short && same_artifact(form, &short))
+        .collect();
+    match forms.first() {
+        Some(form) if forms.len() == 1 => form.clone(),
+        _ => address.to_owned(),
+    }
 }
 
 /// Whether this caller must hold the owner's approval: a planner or a shaper, and a call a head made whose persona
@@ -1288,14 +1310,56 @@ pub fn run_call_with_state_root(
     serve_call(root, payload_root, call, caller, state, file)
 }
 
-/// A plan set `ready`, `done` or `withdrawn` (or a discussion closed so) may end its claim, so only an artifact the
-/// record shows claimed opens the claim refs; one with no claim (or a record that cannot be read) needs none.
+/// A plan set `ready`, `done` or `withdrawn`, or a discussion set `settled` or `paused`, may end its claim, so only
+/// an artifact the record shows claimed, under any form of its address, opens the claim refs; one with no claim (or
+/// a record that cannot be read) needs none.
 fn may_end_claim(root: &Path, caller: &AddCaller, call: &DoorCall, first: &str) -> bool {
     call.sub == "set"
         && (first.starts_with("plan:") || first.starts_with("discussion:"))
-        && matches!(call.status.as_deref(), Some("ready" | "done" | "withdrawn"))
-        && view(root, &caller.writer)
-            .is_ok_and(|v| v.artifacts.get(first).is_some_and(|a| a.claim.is_some()))
+        && matches!(
+            call.status.as_deref(),
+            Some("ready" | "done" | "withdrawn" | "settled" | "paused")
+        )
+        && view(root, &caller.writer).is_ok_and(|v| v.claim_of(first).is_some())
+}
+
+/// The pin in force of an address: its own, else that of the row it names, else that of a row its source names.
+/// Every door that refuses, takes over or reports a pinned artifact asks here.
+pub struct Pins {
+    discussions: Vec<fgos_work_item::render::CitingDiscussion>,
+    plans: Vec<fgos_work_item::render::CitingPlan>,
+}
+
+impl Pins {
+    pub fn read(root: &Path) -> Self {
+        let (discussions, plans) = citing_of(&main_root(root));
+        Self { discussions, plans }
+    }
+
+    pub fn of(&self, view: &fgos_work_item::model::view::View, address: &str) -> Option<String> {
+        if let Some(pin) = view.artifact(address).and_then(|a| a.host.clone()) {
+            return Some(pin);
+        }
+        let named = address.split_once(':').map_or(address, |(_, rest)| rest);
+        let cited = super::value_signals::resolve(view, &self.plans, &self.discussions, address);
+        std::iter::once(named.to_owned())
+            .chain(cited)
+            .find_map(|row| view.items.get(&row).and_then(|item| item.host.clone()))
+    }
+}
+
+/// Refuses a claim of `address` by another machine than the one its pin in force names.
+fn check_pin(
+    root: &Path,
+    door: &Door<'_>,
+    address: &str,
+    machine: &str,
+    refusal: fn(String) -> Refusal,
+) -> Result<(), Refusal> {
+    match Pins::read(root).of(&door.view()?, address) {
+        Some(pin) if pin != machine => Err(refusal(pin)),
+        _ => Ok(()),
+    }
 }
 
 /// How `machine`'s presence stands on this machine's clock: what a takeover is judged by.
@@ -1327,15 +1391,30 @@ fn serve_call(
     state: &Path,
     file: Option<String>,
 ) -> Result<Value, AddRefusal> {
-    let opts = WriteOpts {
+    let mut opts = WriteOpts {
         base: call.base.clone(),
         key: call.key.clone(),
     };
-    let first = call
+    let given = call
         .positional
         .first()
         .map(String::as_str)
         .unwrap_or_default();
+    // A status is written where the caller names it (the fold reads it under every form); a claim goes to one form.
+    let resolved = if call.sub == "claim" {
+        resolved_address(root, caller, given)
+    } else {
+        given.to_owned()
+    };
+    let first = resolved.as_str();
+    // The base a caller read under the given form stands for the same version of the resolved one.
+    if first != given && opts.base.is_some() {
+        if let Ok(view) = view(root, &caller.writer) {
+            if opts.base.as_deref() == Some(view.version(given)) {
+                opts.base = Some(view.version(first).to_owned());
+            }
+        }
+    }
     let write = !matches!(call.sub.as_str(), "show" | "query");
     let checked = check_ready(root, call, caller)?;
     let mut answer = with_door(
@@ -1427,6 +1506,9 @@ fn serve_call(
                         door.release(first, holder, call.reason.as_deref(), &opts)
                     } else if call.handoff {
                         let to = call.to.as_deref().unwrap_or_default();
+                        check_pin(root, door, first, to, |pin| {
+                            Refusal::new("item-pinned").with("host", pin)
+                        })?;
                         door.handoff(first, holder, to, call.reason.as_deref(), &opts)
                     } else if call.take_over {
                         let standing_of = |machine: &str| {
@@ -1434,6 +1516,9 @@ fn serve_call(
                                 .expect("a claim call holds the record")
                                 .released(|| standing_of(root, state, machine))
                         };
+                        if let Some(pin) = Pins::read(root).of(&door.view()?, first) {
+                            return Err(Refusal::new("item-pinned").with("host", pin));
+                        }
                         door.take_over(first, holder, call.reason.as_deref(), &standing_of, &opts)
                     } else if call.advance {
                         door.advance(
@@ -1443,6 +1528,9 @@ fn serve_call(
                             &opts,
                         )
                     } else {
+                        check_pin(root, door, first, &caller.machine, |pin| {
+                            Refusal::new("held-other-machine").with("host", pin)
+                        })?;
                         let deviation = claim_deviation(root, door, first, call.why.as_deref())?;
                         door.claim(first, holder, call.claim_base.as_deref(), deviation, &opts)
                     }

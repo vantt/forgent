@@ -1,0 +1,8 @@
+id: sample/brief
+input: { artifact: request, status: new, stage: discover }
+output:
+  - { artifact: brief, status: agreed }
+runner: { kind: role, ref: shaper }
+person: during
+steps:
+  - id: work

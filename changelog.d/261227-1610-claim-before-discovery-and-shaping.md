@@ -1,0 +1,1 @@
+- Changed: discovery and shaping claim their item on origin before they start, so two machines no longer do the same work. While origin cannot be reached, no new discovery or shaper session starts; running work goes on. A pin on an item is now honoured by every claim.

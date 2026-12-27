@@ -29,6 +29,26 @@
             "none"
           ],
           "reason": "a delivered plan is looked back on"
+        },
+        "request:new": {
+          "should": "sample/brief",
+          "reason": "a request is agreed with its asker first"
+        },
+        "brief:agreed": {
+          "should": "sample/draft",
+          "reason": "an agreed brief is written"
+        },
+        "copy:drafted": {
+          "should": "sample/check",
+          "reason": "a draft is checked before an editor reads it"
+        },
+        "copy:checked": {
+          "should": "sample/edit",
+          "reason": "checked copy is edited with its author"
+        },
+        "copy:final": {
+          "should": "sample/publish",
+          "reason": "final copy is published"
         }
       },
       "bug": {
@@ -36,10 +56,64 @@
           "should": "sample/shape",
           "reason": "a bug is talked through first"
         }
+      },
+      "notice": {
+        "copy:drafted": {
+          "should": "sample/edit",
+          "reason": "a notice goes to the editor unchecked"
+        }
       }
     }
   },
   "workflows": {
+    "brief": {
+      "id": "sample/brief",
+      "input": {
+        "artifact": "request",
+        "status": "new",
+        "stage": "discover"
+      },
+      "output": [
+        {
+          "artifact": "brief",
+          "status": "agreed"
+        }
+      ],
+      "runner": {
+        "kind": "role",
+        "ref": "shaper"
+      },
+      "person": "during",
+      "steps": [
+        {
+          "id": "work"
+        }
+      ]
+    },
+    "check": {
+      "id": "sample/check",
+      "input": {
+        "artifact": "copy",
+        "status": "drafted",
+        "stage": "execute"
+      },
+      "output": [
+        {
+          "artifact": "copy",
+          "status": "checked"
+        }
+      ],
+      "runner": {
+        "kind": "case",
+        "ref": "sample:check",
+        "maxRounds": 2
+      },
+      "steps": [
+        {
+          "id": "work"
+        }
+      ]
+    },
     "cleanup": {
       "id": "sample/cleanup",
       "input": {
@@ -227,6 +301,54 @@
         }
       ]
     },
+    "draft": {
+      "id": "sample/draft",
+      "input": {
+        "artifact": "brief",
+        "status": "agreed",
+        "stage": "execute"
+      },
+      "output": [
+        {
+          "artifact": "copy",
+          "status": "drafted"
+        }
+      ],
+      "runner": {
+        "kind": "case",
+        "ref": "sample:draft",
+        "maxRounds": 2
+      },
+      "steps": [
+        {
+          "id": "work"
+        }
+      ]
+    },
+    "edit": {
+      "id": "sample/edit",
+      "input": {
+        "artifact": "copy",
+        "status": "checked",
+        "stage": "execute"
+      },
+      "output": [
+        {
+          "artifact": "copy",
+          "status": "final"
+        }
+      ],
+      "runner": {
+        "kind": "role",
+        "ref": "shaper"
+      },
+      "person": "during",
+      "steps": [
+        {
+          "id": "work"
+        }
+      ]
+    },
     "plan": {
       "id": "sample/plan",
       "input": {
@@ -245,6 +367,30 @@
         "ref": "planner",
         "maxRounds": 1
       },
+      "steps": [
+        {
+          "id": "work"
+        }
+      ]
+    },
+    "publish": {
+      "id": "sample/publish",
+      "input": {
+        "artifact": "copy",
+        "status": "final",
+        "stage": "execute"
+      },
+      "output": [
+        {
+          "artifact": "copy",
+          "status": "published"
+        }
+      ],
+      "runner": {
+        "kind": "role",
+        "ref": "lead"
+      },
+      "person": "after",
       "steps": [
         {
           "id": "work"
@@ -300,6 +446,14 @@
     }
   },
   "sources": {
+    "brief": {
+      "path": "domains/sample/workflows/brief.yaml",
+      "sha256": "0f3feef6f64cd48bfc28d4326a86c5834ca3a4deb14c9fbdbef37eb20f01e65f"
+    },
+    "check": {
+      "path": "domains/sample/workflows/check.yaml",
+      "sha256": "6b4d4085682906fc74df9b038755ec7559d68b9a3a7e95a6a5a495d88182d714"
+    },
     "cleanup": {
       "path": "domains/sample/workflows/cleanup.yaml",
       "sha256": "8b09de6b9826e344bc04381d7422887cc670bec462d3d81f5b089cdfbf5096e7"
@@ -312,9 +466,21 @@
       "path": "domains/sample/workflows/discover.yaml",
       "sha256": "e37deee10e8fc2acc24df25cfb480d19ca6d896389d18b6433b633f04d834225"
     },
+    "draft": {
+      "path": "domains/sample/workflows/draft.yaml",
+      "sha256": "6f117e9bd9a8cfe7fdc95253212bc1877d539fe925c5e0b856f72226099c018e"
+    },
+    "edit": {
+      "path": "domains/sample/workflows/edit.yaml",
+      "sha256": "62505731f09aadf9b57bc1db35e94ee3122a8499bc5187ee59c5b6d5ee39f618"
+    },
     "plan": {
       "path": "domains/sample/workflows/plan.yaml",
       "sha256": "939679872a08f24c1a5677dd43926ce16a0904732df56a1e6c894199a069ca0d"
+    },
+    "publish": {
+      "path": "domains/sample/workflows/publish.yaml",
+      "sha256": "3028bb9ed2faa456dda0266e1ec8db976eeb1bbc5b8abbd8a54d75cef2986497"
     },
     "retro": {
       "path": "domains/sample/workflows/retro.yaml",

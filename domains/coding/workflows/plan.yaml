@@ -8,6 +8,7 @@ input: { artifact: discussion, status: settled, stage: plan }
 output:
   - { artifact: plan, status: ready }
 runner: { kind: role, ref: planner, maxRounds: 1 }
+person: after
 
 steps:
   - id: planning

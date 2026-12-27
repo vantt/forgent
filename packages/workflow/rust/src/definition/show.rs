@@ -41,6 +41,7 @@ pub fn show_workflow(id: &str, project_root: Option<&Path>, payload_root: &Path)
             "input": entry.raw.get("input"),
             "output": entry.raw.get("output"),
             "runner": entry.raw.get("runner"),
+            "person": entry.raw.get("person"),
         },
         "routes": routes,
         "warnings": warnings,
@@ -348,6 +349,9 @@ pub fn render(shown: &Value) -> String {
     }
     if !declared["runner"].is_null() {
         out.push(format!("runner: {}", pairs(&declared["runner"])));
+    }
+    if let Some(person) = declared["person"].as_str() {
+        out.push(format!("person: {person}"));
     }
     section(&mut out, "steps", step_lines(workflow));
     let roles = list(&guide["roles"]).iter().map(pairs).collect();
