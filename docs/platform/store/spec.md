@@ -407,7 +407,8 @@ component was renamed from Event Store to Store the same day (owner).
 Choices made in the build, not in the approved design, recorded here for the owner:
 
 - A floor does not lower its covered number on a closing; it only removes the withdrawn hashes, because lowering could
-  strand later events that only that floor holds. Reasoned from the model, not shown.
+  strand later events that only that floor holds. Reasoned from the model, not shown. The owner settled this on
+  2026-12-27: the floor only moves forward, replacing the lowering in section 6.3 of the design.
 - Rules the model needed: events held above a gap are sent with the set aside ones; two floors with different events at
   one number keep both hashes; comparison hashes the whole run; a withdrawn event is kept until its rewritten copy is
   held; a closed id takes further closings.
