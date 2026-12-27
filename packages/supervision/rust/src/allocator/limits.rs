@@ -6,7 +6,9 @@ use fgos_identity::text::iso_utc_secs;
 
 use super::snapshot::{Limits, Machine, Phase, Project, RoomKind, WithPerson};
 use super::Reason;
-use crate::standing_order_source::PLAN_CAP;
+
+/// The owner's cap on planners and leads together on one machine.
+pub const PLAN_CAP: usize = 2;
 
 /// What the machines are listed for: starts decided and not yet taken.
 #[derive(Debug, Clone, Default)]

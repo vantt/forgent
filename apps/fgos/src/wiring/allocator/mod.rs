@@ -21,9 +21,11 @@ use fgos_supervision::allocator::ports::{Conditions, Items, Person, Phases, Port
 use fgos_supervision::allocator::snapshot::{
     HeavyQueue, Item, Judged, Machine, PersonLoad, Phase, Project,
 };
+use fgos_supervision::allocator::Decisions;
 use fgos_supervision::ledger::{PhaseKey, Wait};
 use fgos_supervision::portfolio::{self, HeldClaim, Plan};
 use fgos_supervision::pull_order::{self, Work};
+use fgos_supervision::{pull_notice, wake};
 use fgos_work_item::model::vocabulary::vocabulary;
 use fgos_work_item::query::{owner_lens, Filter, LensFacts, OwnerOrder, ValueProjection};
 
@@ -80,19 +82,33 @@ impl Record {
     /// What the workflow seam is fed, each with the item it stands for.
     fn fed(&self) -> Vec<phases::Fed> {
         let pull = &self.order;
+        let done: Vec<String> = self
+            .plans
+            .iter()
+            .filter(|p| p.status == "done")
+            .map(|p| p.dir.clone())
+            .collect();
+        let verdict = portfolio::admission_verdict(&self.plans, &[]);
+        // A ready plan admission would hold for the portfolio or a dependency takes no place in a list.
         let mut of_record: BTreeMap<String, String> = self
             .plans
             .iter()
-            .filter(|p| p.status == "ready")
+            .filter(|p| {
+                p.status == "ready" && portfolio::admission_hold(p, &done, &verdict).is_none()
+            })
             .filter_map(|p| {
-                let item = pull_order::plan_items(p, &self.work).into_iter().next()?;
+                let items = pull_order::plan_items(p, &self.work);
+                let item = items
+                    .iter()
+                    .find(|i| pull_order::reaches(i, pull_order::EXECUTE))
+                    .or_else(|| items.first())?;
                 Some((p.dir.clone(), item.id.clone()))
             })
             .collect();
         of_record.extend(
-            pull_order::preparation(&self.plans, &self.work, pull)
+            pull_order::open_records(&self.plans, &self.work, pull)
                 .into_iter()
-                .map(|prepared| (prepared.key, prepared.item)),
+                .map(|record| (record.key, record.item)),
         );
         supervision::seam_items(&self.plans, &self.work, pull)
             .into_iter()
@@ -101,6 +117,26 @@ impl Record {
                 Some(phases::Fed { item, facts })
             })
             .collect()
+    }
+
+    /// Raises what a decision says of the items that go ahead of the goal order, and the reminders that follow.
+    fn report(&self, main: &Path, decided: &Decisions) {
+        let (reports, held) = pull_notice::decision_jumps(&self.order, decided, &self.work.now);
+        if reports.is_empty() {
+            return;
+        }
+        let Ok(queue) = supervision::open_queue(main) else {
+            return;
+        };
+        let Ok(limits) = supervision::goal_limits(main) else {
+            return;
+        };
+        let targets = pull_order::flow_targets(&self.plans, &self.work);
+        let incidents = wake::incident_items(&queue, &self.work);
+        // A raise that fails is raised again by the next run: the queue keeps one per subject.
+        wake::report_pull(
+            &queue, &limits, &self.work, &targets, &incidents, reports, &held,
+        );
     }
 
     /// The plans, of any status, that name `item`.
@@ -228,6 +264,13 @@ fn port_error(port: &'static str, detail: impl ToString) -> PortError {
 }
 
 impl Adapters {
+    /// See [`Record::report`].
+    pub fn report(&self, decided: &Decisions) {
+        if let Ok(record) = self.record("items") {
+            record.report(&self.main, decided);
+        }
+    }
+
     pub fn new(
         main: &Path,
         entries: Vec<PhaseKey>,

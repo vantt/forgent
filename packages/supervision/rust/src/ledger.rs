@@ -652,6 +652,30 @@ impl State {
         self.entries.contains_key(entry)
     }
 
+    /// The assignments of the latest seat no machine has reported on, placed on `machine`, in the order they were
+    /// placed: the machine's list, top first.
+    pub fn list_of(&self, machine: &str) -> Vec<PhaseKey> {
+        let mut listed: Vec<(&Stamp, &PhaseKey)> = self
+            .entries
+            .values()
+            .filter_map(|slot| {
+                let Slot::Open(open) = slot else { return None };
+                let phase = &open.phase.as_ref()?.value;
+                let placement = open.placement.as_ref()?;
+                let unspent = open
+                    .reports
+                    .values()
+                    .all(|r| r.stamp.step < placement.stamp.step);
+                (unspent
+                    && placement.stamp.epoch >= self.seat_epoch
+                    && placement.value.machine == machine)
+                    .then_some((&placement.stamp, phase))
+            })
+            .collect();
+        listed.sort_by_key(|(at, _)| (at.step, at.seq));
+        listed.into_iter().map(|(_, phase)| phase.clone()).collect()
+    }
+
     /// The assignment no machine has reported on, of `artifact` on `machine`: the entry a start under way there is.
     pub fn listed(&self, artifact: &str, machine: &str) -> Option<(String, PhaseKey)> {
         self.entries.iter().find_map(|(id, slot)| {

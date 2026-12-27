@@ -7,11 +7,8 @@ use crate::{
     portfolio::{
         admission_hold, admission_verdict, collisions, head_name, supervisor_name, Plan, Verdict,
     },
-    pull_notice::{jump_event, notices, GoalLimits, PULL_JUMP},
-    pull_order::{
-        admission_order, commitment_hold, flow_targets, plan_item, pull_order, Pull, PullFacts,
-        Work, EXECUTE, PLAN,
-    },
+    pull_notice::{notices, GoalLimits, PULL_JUMP},
+    pull_order::{commitment_hold, flow_targets, pull_order, Pull, PullFacts, Work, PLAN},
     queue::{for_supervisor, Queue, QueueError, Raised, RaisedEvent},
     supervisor::{fast_lead_load, lead_load, lead_slot_free},
 };
@@ -202,6 +199,21 @@ impl From<&str> for AdmitRefusal {
     }
 }
 
+/// The plan directories the allocator listed for this machine, top first, and why a plan it does not name is held.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MachineList {
+    pub plans: Vec<String>,
+    pub unlisted: String,
+}
+
+/// Why a start is not on this machine's list: the allocator has not listed it, or the list cannot be trusted to be
+/// current. A machine whose seat holder is silent goes on with the list it has.
+pub const NOT_LISTED: &str = "held-not-listed";
+pub const NO_SEAT_HOLDER: &str = "held-no-seat-holder";
+pub const LIST_STALE: &str = "held-list-older-than-takeover";
+pub const STORE_BEHIND: &str = "held-store-behind";
+pub const ORIGIN_UNREACHABLE: &str = "held-origin-unreachable";
+
 pub trait Admission {
     fn capacity(&self) -> Result<Capacity, String>;
     /// This machine's Identity id (never a hostname); a plan's `host` is compared with it.
@@ -213,6 +225,8 @@ pub trait Admission {
     /// The work-item record as admission and the pull read it, with the discussion sources of the discussions
     /// `plans` name. Unreadable refuses: an unread record never means "no commitment".
     fn work(&self, plans: &[Plan]) -> Result<Work, String>;
+    /// This machine's list as the ledger holds it: admission takes plans from it only.
+    fn list(&self) -> Result<MachineList, String>;
     /// The goal-list limits the pull's reminder reads (`supervisor.goalListMinActive`, `supervisor.goalListReviewDays`).
     fn goal_limits(&self) -> Result<GoalLimits, String>;
     /// Why this machine has no room for another lead now: the measured free memory or disk against its floor,
@@ -801,20 +815,27 @@ fn admit_ready(
     };
     let incidents = incident_items(ports.queue, &work);
     let targets = flow_targets(&plans, &work);
-    let pull = pull_order(
-        &work.view,
-        &PullFacts {
-            now: &work.now,
-            flow_targets: &targets,
-            incidents: &incidents,
-            signals: &work.signals,
-        },
-        EXECUTE,
-    );
-    admission_order(&mut plans, &work, &pull);
-    // Jumps admitted, and jump plans held for room (first sight of a wait), reported once each through the queue.
-    let mut reports: Vec<RaisedEvent> = Vec::new();
-    let mut held_jumps: Vec<String> = Vec::new();
+    let list = match ports.admission.list() {
+        Ok(list) => list,
+        Err(code) => {
+            ports.telemetry.emit(&WakeSpan {
+                name: "fgos.supervisor.wake",
+                subject: trigger.subject.to_owned(),
+                trigger: trigger.trigger.to_owned(),
+                outcome: "nothing-admissible",
+                error: code,
+            });
+            return (true, false);
+        }
+    };
+    // This machine's list, top first; a plan it does not name is judged after, and starts nothing.
+    let place = |p: &Plan| {
+        list.plans
+            .iter()
+            .position(|dir| *dir == p.dir)
+            .unwrap_or(usize::MAX)
+    };
+    plans.sort_by_cached_key(|p| (place(p), p.created.clone(), p.dir.clone()));
     let mut admitted = BTreeSet::new();
     let mut complete = true;
     for i in 0..plans.len() {
@@ -859,6 +880,9 @@ fn admit_ready(
         let hold = commitment_hold(&plans[i], &work)
             .map(|reason| (reason, false))
             .or_else(|| {
+                (!list.plans.contains(&plans[i].dir)).then(|| (list.unlisted.clone(), false))
+            })
+            .or_else(|| {
                 ready_plan_hold(
                     ports.identity,
                     ports.admission,
@@ -875,23 +899,8 @@ fn admit_ready(
                     },
                 )
             });
-        let jump = plan_item(&plans[i], &work, &pull).and_then(|item| {
-            pull.get(&item)
-                .map(|o| &o.bucket)
-                .filter(|w| w.is_jump())
-                .map(|w| (item, w.clone()))
-        });
         let reason = if let Some((reason, needs_judgement)) = hold {
             judgement |= needs_judgement;
-            if let Some((item, why)) = jump.as_ref().filter(|_| waits_for_room(&reason)) {
-                let text = format!(
-                    "plan:{} {} waits for room: {reason}",
-                    plans[i].dir,
-                    why.detail()
-                );
-                reports.push(jump_event(item, "waiting", &text, &work.now));
-                held_jumps.push(item.clone());
-            }
             if let Some(wait) = seat_wait(&reason) {
                 seats.held.push(HeldHead {
                     role: role.clone(),
@@ -901,6 +910,12 @@ fn admit_ready(
             reason
         } else {
             match ports.admission.admit(&plans[i], &role) {
+                // The list is older than a claim or a pin made since: the door's own refusal, nothing to judge.
+                Err(refused)
+                    if refused.code.starts_with("held-") || refused.code == "item-pinned" =>
+                {
+                    refused.code
+                }
                 Err(refused) => {
                     judgement = true;
                     publication_failed = true;
@@ -928,14 +943,6 @@ fn admit_ready(
                     plans[i].lead = Some(role.clone());
                     admitted.insert(role.clone());
                     outcome = "admitted";
-                    if let Some((item, why)) = &jump {
-                        let text = format!(
-                            "plan:{} admitted ahead of the goal order: {}",
-                            plans[i].dir,
-                            why.detail()
-                        );
-                        reports.push(jump_event(item, why.code(), &text, &work.now));
-                    }
                     "admitted".to_owned()
                 }
             }
@@ -952,7 +959,18 @@ fn admit_ready(
             break;
         }
     }
-    judgement |= !report_pull(ports, &work, &targets, &incidents, reports, &held_jumps);
+    judgement |= match ports.admission.goal_limits() {
+        Ok(limits) => !report_pull(
+            ports.queue,
+            &limits,
+            &work,
+            &targets,
+            &incidents,
+            Vec::new(),
+            &[],
+        ),
+        Err(_) => true,
+    };
     seats.complete = complete;
     (judgement, false)
 }
@@ -986,27 +1004,21 @@ fn no_lead_slot_free(
     })
 }
 
-/// A hold that only means "no room now": the next freed slot takes the plan (D21).
-fn waits_for_room(reason: &str) -> bool {
-    reason == "held-max-leads" || reason == "held-no-lane" || reason.starts_with("held-low-")
-}
-
-/// Raises this wake's jump reports, then the owner reminders (D18, D19) over the pull at stage `plan`: a jump plan
-/// held for room is "waiting across wakes" once its first-sight mark was already raised by an earlier wake. Answers
-/// whether every raise went through; a failed raise leaves the wake for judgement, never a lost reminder.
-fn report_pull(
-    ports: &Ports,
+/// Raises `reports`, the jump reports of an allocator decision, then the owner reminders (D18, D19) over the pull at
+/// stage `plan`: a jump held for room is "waiting across runs" once its first-sight mark was already raised by an
+/// earlier one (`held_jumps` names the items held now). Answers whether every raise went through; a failed raise is
+/// left for judgement, never a lost reminder.
+pub fn report_pull(
+    queue: &dyn Drain,
+    limits: &GoalLimits,
     work: &Work,
     targets: &[String],
     incidents: &[String],
     reports: Vec<RaisedEvent>,
     held_jumps: &[String],
 ) -> bool {
-    let Ok(limits) = ports.admission.goal_limits() else {
-        return false;
-    };
     let marks: Vec<String> = reports.iter().map(|e| e.subject.clone()).collect();
-    let Ok(answers) = ports.queue.raise(reports) else {
+    let Ok(answers) = queue.raise(reports) else {
         return false;
     };
     let waiting: Vec<String> = held_jumps
@@ -1028,11 +1040,11 @@ fn report_pull(
         },
         PLAN,
     );
-    let events: Vec<RaisedEvent> = notices(&work.view, &pull, &work.now, &limits, &waiting)
+    let events: Vec<RaisedEvent> = notices(&work.view, &pull, &work.now, limits, &waiting)
         .iter()
         .map(|n| n.event(&work.now))
         .collect();
-    ports.queue.raise(events).is_ok()
+    queue.raise(events).is_ok()
 }
 
 /// The event kinds the pull raises itself; they name items but are no incident.
@@ -1082,10 +1094,8 @@ pub fn ready_plan_hold(
 ) -> Option<(String, bool)> {
     let plan = &plans[i];
     let role = format!("head:lead-{}", head_name(&project.handle, &plan.dir));
-    if let Some(reason) = admission_hold(plan, done, facts.machine, verdict) {
-        let judgement = reason != "held-blocked"
-            && !reason.starts_with("held-other-machine:")
-            && !reason.starts_with("held-preferred:");
+    if let Some(reason) = admission_hold(plan, done, verdict) {
+        let judgement = reason != "held-blocked";
         return Some((reason, judgement));
     }
     let load = lead_load(

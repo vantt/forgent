@@ -233,7 +233,6 @@ mod tests {
             holder: "discover:p-2".into(),
             host: "m2".into(),
             pin: None,
-            prefer: None,
         }];
         let pin_of = |address: &str| (address == "discussion:p-1").then(|| "m3".to_owned());
         let items = Listing {

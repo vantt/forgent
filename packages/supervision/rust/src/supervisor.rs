@@ -2,10 +2,10 @@
 //! `successor`, `queue`, `handled` and `done`.
 use crate::{
     portfolio::{
-        admission_verdict, all_parked, head_name, lead_head_name, placement, plan_overlaps,
-        Placement, Plan,
+        admission_hold, admission_verdict, all_parked, head_name, lead_head_name, placement,
+        plan_overlaps, Placement, Plan,
     },
-    pull_order::admissible,
+    pull_order::commitment_hold,
     queue::{for_supervisor, QueueError, RaisedEvent},
     wake::{Drain, Holder},
 };
@@ -127,7 +127,8 @@ pub fn lead_slot_free(
 /// that could not be read, kept as read-only verdict nodes. With `holder` answering who
 /// holds a role now and `project_id` this project's id. `roles` are the project's lead roles, so
 /// `leads_live` is the count admission holds on: running plans plus live leads no running plan
-/// accounts for. Lane freedom is not read here; `fgos slots` owns it.
+/// accounts for. A ready plan is admissible when `listed`, this machine's list by plan directory, names it and no
+/// hold stands. Lane freedom is not read here; `fgos slots` owns it.
 #[allow(clippy::too_many_arguments)]
 pub fn plans(
     plans: &[Plan],
@@ -140,10 +141,16 @@ pub fn plans(
     max_leads: usize,
     machine: &str,
     work: &crate::pull_order::Work,
+    listed: &[String],
 ) -> PlansView {
     // One verdict for the whole view, over the same nodes the wake reads, so the two agree.
     let verdict = admission_verdict(plans, unreadable);
-    let open = admissible(plans, done_dirs, machine, &verdict, work);
+    let open = |p: &Plan| {
+        p.status == "ready"
+            && listed.contains(&p.dir)
+            && commitment_hold(p, work).is_none()
+            && admission_hold(p, done_dirs, &verdict).is_none()
+    };
     let leads_live = lead_load(plans, roles, project_handle, project_id, holder, machine);
     let fast_leads_live = fast_lead_load(plans, machine);
     let rows = plans
@@ -193,7 +200,7 @@ pub fn plans(
                 dir: p.dir.clone(),
                 status: p.status.clone(),
                 priority: p.priority.clone(),
-                admissible: open.iter().any(|a| a.dir == p.dir),
+                admissible: open(p),
                 overlaps: if p.status == "ready" {
                     plan_overlaps(&verdict, p, plans, &|o| o.status == "running")
                 } else {

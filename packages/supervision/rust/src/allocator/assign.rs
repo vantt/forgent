@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use super::holds;
 use super::limits::{Listed, Person, Queues};
 use super::policy::{value_key, Candidate, Guarded, Offer, Policies};
-use super::snapshot::{Item, Machine, RoomKind, Snapshot, WithPerson};
+use super::snapshot::{Item, Machine, Phase, RoomKind, Snapshot, WithPerson};
 use super::waits::{self, Graph, GIVEN_ROOM, WAIT_ENDED};
 use super::{Decisions, Held, Notice, Reason};
 use crate::ledger::{
@@ -76,6 +76,14 @@ impl<'a> Run<'a> {
         holds::on_machine(&s.ledger.holds, s.taken_at, machine).map(|h| h.hold.clone())
     }
 
+    /// Whether this phase starts under a claim an older release does not take, while a machine heard from runs one:
+    /// it publishes no rooms. Discovery and shaping are the starts under a discussion's address that are no planner's.
+    fn older_machine_beside(&self, phase: &Phase) -> bool {
+        matches!(phase.room, RoomKind::Worker | RoomKind::Session)
+            && phase.key.artifact.starts_with("discussion:")
+            && self.machines.values().any(|m| m.fresh && m.rooms.is_none())
+    }
+
     /// Why this phase of this item is not allowed to start anywhere, whatever the load is.
     fn refused(&self, c: &Candidate<'_>) -> Option<Reason> {
         let s = self.snapshot;
@@ -87,6 +95,9 @@ impl<'a> Run<'a> {
         }
         if claimed(c.item, &c.phase.key).is_some() {
             return Some(Reason::ClaimedElsewhere);
+        }
+        if self.older_machine_beside(c.phase) {
+            return Some(Reason::OlderMachine);
         }
         if !c.item.triaged {
             return Some(Reason::NotTriaged);

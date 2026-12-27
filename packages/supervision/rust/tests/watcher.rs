@@ -709,7 +709,6 @@ fn plan_with_phases(status: &str, phase_statuses: &[&str]) -> fgos_supervision::
         source: vec![],
         lead: Some("head:lead-demo".into()),
         host: None,
-        prefer_host: None,
         lane: None,
         phases: phase_statuses
             .iter()
@@ -840,8 +839,8 @@ fn every_failing_port_counts_an_error_that_names_its_source() {
     problem(&w, &s, "raise: store-unavailable: refused");
 }
 
-/// A claim sweep scene: this machine is m1, plan:a is held by m2 (with the given pin and preference).
-fn claim_scene(pin: Option<&str>, prefer: Option<&str>, m2: Standing) -> World {
+/// A claim sweep scene: this machine is m1, plan:a is held by m2 (with the given pin).
+fn claim_scene(pin: Option<&str>, m2: Standing) -> World {
     let w = World::default();
     at(&w, 1000);
     *w.me.borrow_mut() = "m1".into();
@@ -850,7 +849,6 @@ fn claim_scene(pin: Option<&str>, prefer: Option<&str>, m2: Standing) -> World {
         holder: "lead".into(),
         host: "m2".into(),
         pin: pin.map(Into::into),
-        prefer: prefer.map(Into::into),
     });
     w.standings.borrow_mut().insert("m2".into(), m2);
     w
@@ -870,7 +868,7 @@ fn a_stale_or_retired_holders_unpinned_claim_raises_one_claim_holder_stale_event
             since: "2026-12-21T01:00:00Z".into(),
         },
     ] {
-        let w = claim_scene(None, None, gone);
+        let w = claim_scene(None, gone);
         let s = settings();
         run(&w, &s);
         assert_eq!(kinds(&w), ["claim-holder-stale"]);
@@ -893,7 +891,6 @@ fn a_stale_or_retired_holders_unpinned_claim_raises_one_claim_holder_stale_event
 #[test]
 fn presence_behind_a_held_lock_leaves_claims_to_the_next_tick_without_an_error() {
     let w = claim_scene(
-        None,
         None,
         Standing::Stale {
             since: "2026-12-21T01:00:00Z".into(),
@@ -943,11 +940,11 @@ fn an_arrived_record_runs_the_definitions_without_a_fetch_and_leaves_the_tick_ca
 #[test]
 fn a_fresh_holder_and_a_claim_of_this_machine_raise_nothing() {
     // A full machine keeps its own claims.
-    let fresh = claim_scene(None, None, Standing::Fresh { takes_lead: false });
+    let fresh = claim_scene(None, Standing::Fresh);
     run(&fresh, &settings());
     assert!(kinds(&fresh).is_empty());
 
-    let own = claim_scene(None, None, Standing::Stale { since: "x".into() });
+    let own = claim_scene(None, Standing::Stale { since: "x".into() });
     own.held.borrow_mut()[0].host = "m1".into();
     run(&own, &settings());
     assert!(kinds(&own).is_empty());
@@ -957,7 +954,6 @@ fn a_fresh_holder_and_a_claim_of_this_machine_raise_nothing() {
 fn a_pinned_claim_of_a_silent_machine_is_never_taken_and_raises_one_owner_event_per_episode() {
     let w = claim_scene(
         Some("m2"),
-        None,
         Standing::Stale {
             since: "2026-12-21T01:00:00Z".into(),
         },
@@ -972,50 +968,13 @@ fn a_pinned_claim_of_a_silent_machine_is_never_taken_and_raises_one_owner_event_
 
 #[test]
 fn a_holder_that_never_published_a_presence_is_never_taken_over_and_the_owner_hears_of_it_once() {
-    let w = claim_scene(None, None, Standing::Unknown);
+    let w = claim_scene(None, Standing::Unknown);
     w.standings.borrow_mut().clear();
     let s = settings();
     run(&w, &s);
     at(&w, 5000);
     run(&w, &s);
     assert_eq!(kinds(&w), ["holder-presence-unknown"]);
-}
-
-#[test]
-fn a_claim_hinted_to_another_machine_is_left_to_it_only_while_that_machine_takes_a_lead() {
-    let gone = || Standing::Stale {
-        since: "2026-12-21T01:00:00Z".into(),
-    };
-    let left = claim_scene(None, Some("m3"), gone());
-    left.standings
-        .borrow_mut()
-        .insert("m3".into(), Standing::Fresh { takes_lead: true });
-    run(&left, &settings());
-    assert!(
-        kinds(&left).is_empty(),
-        "m3 takes a lead and takes it on its own tick"
-    );
-
-    // Fresh but with no number above 0: the hint is passed over.
-    let full_pref = claim_scene(None, Some("m3"), gone());
-    full_pref
-        .standings
-        .borrow_mut()
-        .insert("m3".into(), Standing::Fresh { takes_lead: false });
-    run(&full_pref, &settings());
-    assert_eq!(kinds(&full_pref), ["claim-holder-stale"]);
-
-    let stale_pref = claim_scene(None, Some("m3"), gone());
-    stale_pref
-        .standings
-        .borrow_mut()
-        .insert("m3".into(), gone());
-    run(&stale_pref, &settings());
-    assert_eq!(kinds(&stale_pref), ["claim-holder-stale"]);
-
-    let me_pref = claim_scene(None, Some("m1"), gone());
-    run(&me_pref, &settings());
-    assert_eq!(kinds(&me_pref), ["claim-holder-stale"]);
 }
 
 #[test]

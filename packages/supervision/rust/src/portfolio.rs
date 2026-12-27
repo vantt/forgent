@@ -269,9 +269,6 @@ pub struct Plan {
     /// The Identity machine id that runs the plan (`host` frontmatter key); `None` when the plan
     /// names no machine.
     pub host: Option<String>,
-    /// The machine the plan prefers (the record's `preferHost`, from the plan or a row it cites), as far as it still
-    /// holds admission: the host wiring drops it when that machine is not fresh or is busy. Never a refusal.
-    pub prefer_host: Option<String>,
     /// The plan's `lane` (`fast` for a fast-lane plan); `None` for a normal plan.
     pub lane: Option<String>,
     pub phases: Vec<Phase>,
@@ -372,7 +369,6 @@ pub fn read_plan(dir: &str, text: &str) -> Result<Plan, PlanRefusal> {
         source,
         lead: Some(scalar("lead")).filter(|l| !l.is_empty()),
         host,
-        prefer_host: None,
         lane,
         phases,
     })
@@ -476,24 +472,12 @@ pub fn plan_overlaps(
         .collect()
 }
 
-/// The admission classifier shared by the read view and the wake door. A plan whose `host` names another
-/// machine than `machine` (the admitting machine's Identity id) is held `held-other-machine:<host>`; that
-/// machine admits it. A blocking finding of the portfolio verdict naming the plan holds it `held-<code>`
+/// The admission classifier shared by the read view and the wake door. Which machine a plan runs on is the
+/// allocator's answer, never judged here. A blocking finding of the portfolio verdict naming the plan holds it `held-<code>`
 /// (`held-cycle`, `held-dangling-edge`, `held-footprint-empty`, `held-footprint-entry-invalid`); a verdict
 /// that could not be computed holds every plan `held-verdict-refused:<code>`, never reading as accept. An
 /// unmet dependency is a wait, `held-blocked`; footprint overlap never holds.
-pub fn admission_hold(
-    plan: &Plan,
-    done_dirs: &[String],
-    machine: &str,
-    verdict: &Verdict,
-) -> Option<String> {
-    if let Some(host) = plan.host.as_deref().filter(|h| *h != machine) {
-        return Some(fgos_work_item::held_other_machine_text(host));
-    }
-    if let Some(host) = plan.prefer_host.as_deref().filter(|h| *h != machine) {
-        return Some(format!("held-preferred:{host}"));
-    }
+pub fn admission_hold(plan: &Plan, done_dirs: &[String], verdict: &Verdict) -> Option<String> {
     match verdict {
         Err(refusal) => return Some(format!("held-verdict-refused:{}", refusal.code)),
         Ok(answer) => {
@@ -558,9 +542,8 @@ pub struct ArtifactFacts {
     pub status: Option<String>,
     pub holder: Option<String>,
     pub host: Option<String>,
-    /// The record's pin (`host`, hard) and preference (`preferHost`, soft) of the plan, or of the row under that id.
+    /// The record's pin (`host`) of the plan, or of the row under that id.
     pub pin: Option<String>,
-    pub prefer: Option<String>,
     /// The park the record holds of a parked phase (`set --status parked --reason --lifts`).
     pub parked: Option<Parked>,
 }
@@ -602,18 +585,15 @@ pub fn plan_on_record(
         None => {}
     }
     // The record's pin beats the file's `host`; the claim's host, once claimed, is where the plan runs. A plan made
-    // from a pinned or preferred row inherits it (the rows it cites under `source`).
-    let cited = |pick: fn(&ArtifactFacts) -> &Option<String>| {
-        facts.and_then(|f| pick(f).clone()).or_else(|| {
-            plan.source
-                .iter()
-                .find_map(|row| artifacts.get(row).and_then(|f| pick(f).clone()))
-        })
-    };
-    if let Some(pin) = cited(|f| &f.pin) {
+    // from a pinned row inherits it (the rows it cites under `source`).
+    let pin = facts.and_then(|f| f.pin.clone()).or_else(|| {
+        plan.source
+            .iter()
+            .find_map(|row| artifacts.get(row).and_then(|f| f.pin.clone()))
+    });
+    if let Some(pin) = pin {
         plan.host = Some(pin);
     }
-    plan.prefer_host = cited(|f| &f.prefer);
     if let Some(facts) = facts.filter(|f| f.holder.is_some()) {
         plan.lead = facts.holder.clone();
         plan.host = facts.host.clone();
@@ -627,12 +607,6 @@ pub fn plan_on_record(
         phase.parked = facts.and_then(|f| f.parked.clone());
     }
     plan
-}
-
-/// Whether a hint may wait for a machine: its presence is fresh and it says it would take at least one more lead.
-/// No number (an older release, or a fact it could not read) reads as none. A hint never refuses at any door.
-pub fn takes_a_lead(fresh: bool, free_leads: Option<u32>) -> bool {
-    fresh && free_leads.is_some_and(|free| free > 0)
 }
 
 /// What a planner start finds in the record's claim of the discussion or row.
@@ -1538,6 +1512,4 @@ pub struct HeldClaim {
     pub host: String,
     /// The hard constraint: only this machine may hold the item.
     pub pin: Option<String>,
-    /// The soft preference: this machine is left the item while it is fresh.
-    pub prefer: Option<String>,
 }

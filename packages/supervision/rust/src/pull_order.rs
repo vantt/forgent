@@ -13,7 +13,7 @@ use fgos_work_item::query::{owner_lens, Filter, LensFacts, OwnerOrder, Signal, V
 pub use fgos_work_item::query::{reaches, Bucket as Why};
 
 use crate::discussion_source::discussion_dir;
-use crate::portfolio::{admission_hold, Plan, Verdict};
+use crate::portfolio::Plan;
 
 /// The root stage admission pulls for: a plan runs only under an item whose ceiling reaches it.
 pub const EXECUTE: &str = "execute";
@@ -119,25 +119,6 @@ pub fn plan_items<'a>(plan: &Plan, work: &'a Work) -> Vec<&'a Item> {
     found
 }
 
-/// Plans a supervisor may start now, in input order: status `ready`, a commitment that reaches `execute` (`work`)
-/// and no admission hold under `verdict`. Overlaps are advice only.
-pub fn admissible<'a>(
-    plans: &'a [Plan],
-    done_dirs: &[String],
-    machine: &str,
-    verdict: &Verdict,
-    work: &Work,
-) -> Vec<&'a Plan> {
-    plans
-        .iter()
-        .filter(|p| {
-            p.status == "ready"
-                && commitment_hold(p, work).is_none()
-                && admission_hold(p, done_dirs, machine, verdict).is_none()
-        })
-        .collect()
-}
-
 /// Why admission holds a normal ready plan on its commitment (D14, D17): `held-no-ceiling` when no open item answers
 /// it or none carries a ceiling, `held-ceiling:<stage>` when the ceiling stops before `execute`. A `lane: fast` plan
 /// is the owner's own call through the fast-lane door and is never held here.
@@ -176,34 +157,21 @@ pub fn flow_targets(plans: &[Plan], work: &Work) -> Vec<String> {
     targets
 }
 
-/// Admission order (D20): `lane: fast` plans first (their own reserve), then each plan at its item's place in the
-/// pull, then `created`, then directory. A plan no pulled item answers comes last.
-pub fn admission_order(plans: &mut [Plan], work: &Work, pull: &Pull) {
-    let key = |p: &Plan| {
-        let at = plan_item(p, work, pull)
-            .and_then(|i| pull.position(&i))
-            .unwrap_or(usize::MAX);
-        (!p.is_fast(), at, p.created.clone(), p.dir.clone())
-    };
-    plans.sort_by_cached_key(key);
-}
-
-/// One record the preparation pull feeds the workflow seam with (D16): `key` names the record (a discussion directory,
-/// or the bare item's id), `artifact` and `status` are what the seam routes on, `item` is the pulled item.
+/// One record the workflow seam is fed with for an open item (D16): `key` names the record (a discussion directory,
+/// or the bare item's id), `artifact` and `status` are what the seam routes on, `item` is the item.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Prepared {
+pub struct OpenRecord {
     pub key: String,
     pub artifact: &'static str,
     pub status: String,
     pub item: String,
-    pub why: Why,
 }
 
-/// The preparation pull (D16), in the order of `pull` (computed at stage `plan`): every pulled item no `draft`,
-/// `ready` or running plan answers, at its latest artifact. A settled discussion naming it that no plan names yet goes
-/// to its planner, an open one to its shaper; an item no discussion names is a bare item at `item:init`. A discussion
-/// in any other state (paused) holds its items. Each discussion is fed once, at its first pulled item.
-pub fn preparation(plans: &[Plan], work: &Work, pull: &Pull) -> Vec<Prepared> {
+/// The latest artifact of every item of `order` no `draft`, `ready` or running plan answers: a settled discussion
+/// naming it that no plan names yet (its planner's), an open one (its shaper's), or, when no discussion names it, the
+/// bare item at `item:init`. A discussion in any other state (paused) holds its items. Each discussion is fed once, at
+/// its first item. Which of them may start, and where, is the allocator's answer.
+pub fn open_records(plans: &[Plan], work: &Work, order: &Pull) -> Vec<OpenRecord> {
     let answered: BTreeSet<String> = plans
         .iter()
         .filter(|p| matches!(p.status.as_str(), "draft" | "ready" | "running"))
@@ -211,7 +179,7 @@ pub fn preparation(plans: &[Plan], work: &Work, pull: &Pull) -> Vec<Prepared> {
         .collect();
     let mut fed: BTreeSet<String> = BTreeSet::new();
     let mut out = Vec::new();
-    for pulled in &pull.ordered {
+    for pulled in &order.ordered {
         if answered.contains(&pulled.id) {
             continue;
         }
@@ -236,12 +204,11 @@ pub fn preparation(plans: &[Plan], work: &Work, pull: &Pull) -> Vec<Prepared> {
         };
         if let Some((key, artifact, status)) = next {
             if fed.insert(key.clone()) {
-                out.push(Prepared {
+                out.push(OpenRecord {
                     key,
                     artifact,
                     status: status.to_owned(),
                     item: pulled.id.clone(),
-                    why: pulled.bucket.clone(),
                 });
             }
         }

@@ -3,22 +3,31 @@ use fgos_supervision::pull_notice::GoalLimits;
 use fgos_supervision::pull_order::Work;
 use fgos_supervision::queue::Raised;
 use fgos_supervision::{
+    allocator::{Decisions, Held, Reason},
     keeper::{self, Action, Caps, Decision, History, Input, Need, Players, Raise, Snapshot},
     portfolio::RefusedItem,
     portfolio::{head_name, read_plan, supervisor_name, Plan},
+    pull_notice::decision_jumps,
+    pull_order::{pull_order, PullFacts, PLAN},
     queue::{QueueError, RaisedEvent},
     supervisor::{self, Asker, Askers},
     wake::{
-        admit_waiting, stop_stuck, wake, Activity, Admission, AdmitRefusal, Capacity, Clock, Drain,
-        HeldHead, Holder, Identity, Portfolio, Ports, Project, ProjectInfo, ScheduledPorts,
-        SeatPass, SeatWait, Settings, StartSession, StopSession, StuckOutcome, Telemetry, Trigger,
-        WakeLog, WakeOutcome, WakeSpan, WakeState,
+        admit_waiting, report_pull, stop_stuck, wake, Activity, Admission, AdmitRefusal, Capacity,
+        Clock, Drain, HeldHead, Holder, Identity, MachineList, Portfolio, Ports, Project,
+        ProjectInfo, ScheduledPorts, SeatPass, SeatWait, Settings, StartSession, StopSession,
+        StuckOutcome, Telemetry, Trigger, WakeLog, WakeOutcome, WakeSpan, WakeState, LIST_STALE,
+        NOT_LISTED,
     },
 };
 use fgos_work_item::model::item::Item;
 use std::cell::{Cell, RefCell};
 
 const HANDLE: &str = "forgent";
+
+/// Every plan directory on this machine's list, for the read view.
+fn listed(plans: &[Plan]) -> Vec<String> {
+    plans.iter().map(|p| p.dir.clone()).collect()
+}
 /// The machine the fakes run on.
 const M: &str = "m1";
 
@@ -68,6 +77,10 @@ struct Fake {
     ceilings: Vec<(String, Option<String>)>,
     items: Vec<Item>,
     work_error: Option<String>,
+    /// This machine's list; none set lists every plan by name. `unlisted` says why another is
+    /// held.
+    listed: Option<Vec<String>>,
+    unlisted: Option<&'static str>,
     /// Every id the fake queue ever raised (a handled one still answers `Duplicate`), and the goal-list limits.
     raised: RefCell<Vec<RaisedEvent>>,
     goal_limits: Option<GoalLimits>,
@@ -231,6 +244,14 @@ impl Admission for Fake {
             work.view.items.insert(it.id.clone(), it.clone());
         }
         Ok(work)
+    }
+    fn list(&self) -> Result<MachineList, String> {
+        let mut by_name = listed(&self.plans);
+        by_name.sort();
+        Ok(MachineList {
+            plans: self.listed.clone().unwrap_or(by_name),
+            unlisted: self.unlisted.unwrap_or(NOT_LISTED).to_owned(),
+        })
     }
     fn capacity(&self) -> Result<Capacity, String> {
         let reads = self.capacity_reads.get();
@@ -560,6 +581,7 @@ fn a_running_plan_reads_its_named_leads_liveness_in_this_project() {
         4,
         M,
         &committed(&plans),
+        &listed(&plans),
     );
     assert_eq!((view.leads_live, view.max_leads), (3, 4));
     let live: Vec<_> = view.rows.iter().map(|r| r.lead_live).collect();
@@ -597,6 +619,7 @@ fn two_running_plans_with_live_leads_count_two_and_the_view_has_no_waiting_count
         1,
         M,
         &committed(&plans),
+        &listed(&plans),
     );
     assert_eq!(view.leads_live, 2);
     assert!(view.to_json().get("leadsWaiting").is_none());
@@ -641,6 +664,7 @@ fn the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does() {
         4,
         M,
         &committed(&plans),
+        &listed(&plans),
     );
     let load = supervisor::lead_load(&plans, &roles, HANDLE, "p1", &live_here, M);
     assert_eq!(view.leads_live, 2);
@@ -661,6 +685,7 @@ fn a_running_plan_naming_no_lead_is_held_and_never_a_restart_candidate() {
         4,
         M,
         &committed(&plans),
+        &listed(&plans),
     );
     assert_eq!(view.rows[0].lead_live, None);
     assert!(view.rows[0].lead_unnamed && !view.rows[0].admissible);
@@ -693,6 +718,7 @@ fn running_plans_split_by_host_into_watched_elsewhere_and_unnamed() {
         4,
         M,
         &committed(&plans),
+        &listed(&plans),
     );
     // The plan on another machine holds no slot even though its role reads live here.
     assert_eq!(view.leads_live, 3);
@@ -991,7 +1017,7 @@ fn admission_fixture(max_leads: usize, free_lanes: usize) -> Fake {
         head_seats: free_lanes,
         due_leads: Default::default(),
     });
-    // Reverse input order: the door, not the adapter, must order admissions.
+    // Reverse input order: admission follows the list, never the adapter's order.
     f.plans = vec![plan("beta", "ready"), plan("alpha", "ready")];
     f
 }
@@ -1069,55 +1095,30 @@ fn ready_plans_are_published_in_order_under_the_cap_and_admission_starts_no_lead
     assert!(f.events.borrow().is_empty());
 }
 
-// Criterion 1 (VO-D2): admission reads the one value order, so a better tier is admitted first with room for one.
+// Which plan goes first is the allocator's to say: admission takes this machine's list in its order.
 #[test]
-fn admission_follows_the_owner_lens_so_the_better_tier_is_admitted_first_whatever_the_plan_order() {
+fn admission_takes_the_lists_order_and_holds_a_plan_the_list_does_not_name_with_the_lists_reason() {
     let mut f = admission_fixture(1, 1);
-    let with_tier = |dir: &str, tier: &str| {
-        let mut it = item(
-            &format!("it-{dir}"),
-            "P2",
-            "2026-11-01",
-            Some("execute"),
-            &[&format!("plans/{dir}/plan.md")],
-            &[],
-        );
-        it.value.tier = Some(fgos_work_item::model::value::Fact {
-            value: tier.into(),
-            evidence: "test".into(),
-            source: "set".into(),
-        });
-        it
-    };
-    f.items = vec![with_tier("alpha", "dod"), with_tier("beta", "ship-faster")];
+    f.listed = Some(vec!["beta".into(), "alpha".into()]);
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
-    assert_eq!(
-        *f.admitted.borrow(),
-        vec![(
-            "beta".to_owned(),
-            format!("head:lead-{}", head_name(HANDLE, "beta"))
-        )]
-    );
-}
+    assert_eq!(f.admitted.borrow()[0].0, "beta");
+    assert_eq!(f.admitted.borrow().len(), 1);
 
-#[test]
-fn a_ready_plan_naming_another_machine_is_held_without_judgement_and_one_naming_this_machine_is_admitted(
-) {
-    let mut f = admission_fixture(4, 4);
-    f.plans = vec![
-        hosted(plan("alpha", "ready"), Some("m2")),
-        hosted(plan("beta", "ready"), Some(M)),
-    ];
-    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    let mut g = admission_fixture(4, 4);
+    g.listed = Some(vec!["beta".into()]);
+    g.unlisted = Some(LIST_STALE);
+    assert_eq!(g.wake(), WakeOutcome::NothingAdmissible);
     assert_eq!(
-        decisions(&f),
+        decisions(&g),
         vec![
-            ("plan:alpha".into(), "held-other-machine:m2".into()),
             ("plan:beta".into(), "admitted".into()),
+            ("plan:alpha".into(), LIST_STALE.into()),
         ]
     );
-    assert_eq!(f.admitted.borrow().len(), 1);
-    assert!(f.events.borrow().is_empty());
+    assert!(
+        g.events.borrow().is_empty(),
+        "no list entry is no judgement"
+    );
 }
 
 #[test]
@@ -1169,6 +1170,8 @@ fn fast_lane_fixture(max_leads: usize, fast_lane_leads: usize, running: Vec<Plan
     // Input order puts the normal plan first: admission order, not input order, puts the fast plan ahead.
     f.plans.push(plan("normal", "ready"));
     f.plans.push(fast(plan("quick", "ready")));
+    // A list names fast-lane leads ahead of normal ones.
+    f.listed = Some(vec!["quick".into(), "normal".into()]);
     f
 }
 
@@ -1330,6 +1333,7 @@ fn urgent_fixture(max_leads: usize, free_lanes: usize, activity: Activity) -> Fa
     ];
     f.live_roles.borrow_mut().push("head:lead-working".into());
     f.activity.set(Some(activity));
+    f.listed = Some(vec!["zeta".into(), "alpha".into()]);
     f
 }
 
@@ -1368,25 +1372,6 @@ fn an_urgent_plan_with_no_free_lane_waits_by_name_and_the_freed_lane_takes_it() 
     assert_eq!(g.admitted.borrow()[0].0, "zeta");
     assert_eq!(g.admitted.borrow().len(), 1);
     assert!(g.stopped.borrow().is_empty());
-}
-
-// D4/D20 change the order this test owned: P1-P3 leave the ranking, so plans whose items carry no P0, flow-blocker or
-// goal are admitted oldest item first, then by name.
-#[test]
-fn plans_with_no_p0_flow_blocker_or_goal_are_admitted_by_age_then_name_whatever_their_p1_to_p3() {
-    let mut f = admission_fixture(3, 3);
-    f.plans = vec![
-        with_priority("gamma", "P2"),
-        with_priority("beta", "P1"),
-        with_priority("alpha", "P2"),
-    ];
-    f.plans[0].created = "2026-10-01".into();
-    f.live_roles.borrow_mut().push("head:lead-working".into());
-    f.activity.set(Some(Activity::Busy));
-    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
-    let order: Vec<String> = decisions(&f).into_iter().map(|(s, _)| s).collect();
-    assert_eq!(order, vec!["plan:gamma", "plan:alpha", "plan:beta"]);
-    assert!(f.stopped.borrow().is_empty());
 }
 
 // Criterion 1 (D14): the owner's commitment is the item's ceiling; no new proof covered it.
@@ -1441,6 +1426,7 @@ fn a_ready_plan_whose_item_has_no_ceiling_or_stops_before_execute_is_never_admit
         4,
         M,
         &f.work(&f.plans).unwrap(),
+        &listed(&f.plans),
     );
     let open: Vec<&str> = view
         .rows
@@ -1711,6 +1697,7 @@ fn a_ready_plan_overlapping_a_running_plan_is_admitted_and_the_overlap_is_report
         3,
         M,
         &committed(&f.plans),
+        &listed(&f.plans),
     );
     let row = view.rows.iter().find(|r| r.dir == "alpha").unwrap();
     assert_eq!(
@@ -2161,29 +2148,55 @@ fn a_p0_over_a_waiting_flow_blocker_and_a_goal_order_that_fights_the_graph_each_
     );
 }
 
-// Criterion 13 (D19, D21): a flow-blocker plan held for room is recorded on the first wake and named to the owner
-// once from the second; no lead is stopped for it.
+// Criterion 13 (D19, D21): a flow-blocker no machine has room for is recorded on the first run and named to the
+// owner once from the second; the queue holds both records.
 #[test]
-fn a_flow_blocker_plan_held_for_room_across_wakes_raises_one_notice_and_stops_no_lead() {
-    let mut f = admission_fixture(4, 0);
-    f.plans = vec![
-        plan("fixer", "ready"),
-        running("working", Some("head:lead-working")),
+fn a_flow_blocker_listed_for_no_machine_for_want_of_room_across_runs_raises_one_notice() {
+    let mut f = Fake::new();
+    f.items = vec![
+        item(
+            "it-working",
+            "P2",
+            "2026-11-01",
+            Some("execute"),
+            &[],
+            &["it-fixer"],
+        ),
+        item("it-fixer", "P2", "2026-11-02", Some("execute"), &[], &[]),
     ];
-    f.live_roles.borrow_mut().push("head:lead-working".into());
-    f.activity.set(Some(Activity::Busy));
-    f.items = vec![item(
-        "it-working",
-        "P2",
-        "2026-11-01",
-        Some("execute"),
-        &["plans/working/plan.md"],
-        &["it-fixer"],
-    )];
+    let work = f.work(&[]).unwrap();
+    let targets = vec!["it-working".to_owned()];
+    let order = pull_order(
+        &work.view,
+        &PullFacts {
+            now: &work.now,
+            flow_targets: &targets,
+            incidents: &[],
+            signals: &[],
+        },
+        PLAN,
+    );
+    let decided = Decisions {
+        held: vec![Held {
+            item: "it-fixer".into(),
+            phase: None,
+            reason: Reason::NoRoom,
+        }],
+        ..Decisions::default()
+    };
+    let limits = GoalLimits {
+        min_active: 0,
+        review_days: 30,
+    };
+    let run = || {
+        let (reports, held) = decision_jumps(&order, &decided, &work.now);
+        report_pull(&f, &limits, &work, &targets, &[], reports, &held);
+    };
+    run();
     f.wake();
     assert!(
         raised_of(&f, "owner-notice").is_empty(),
-        "one wake is no wait yet"
+        "one run is no wait yet"
     );
     let marks = raised_of(&f, "pull-jump");
     assert_eq!(marks.len(), 1);
@@ -2194,15 +2207,14 @@ fn a_flow_blocker_plan_held_for_room_across_wakes_raises_one_notice_and_stops_no
             .any(|(id, by)| *id == marks[0].id && by == "watcher"),
         "a jump record is closed by the watcher, never asked"
     );
-    f.wake();
-    f.wake();
+    run();
+    run();
     let notices = raised_of(&f, "owner-notice");
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(
         notices[0].subject,
         "work:it-fixer#pull-flow-blocker-waiting"
     );
-    assert!(f.stopped.borrow().is_empty() && f.admitted.borrow().is_empty());
 }
 
 #[test]

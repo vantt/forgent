@@ -73,10 +73,27 @@ fn committed(plans: &[Plan]) -> fgos_supervision::pull_order::Work {
     work
 }
 
-/// The plans a supervisor may start under one portfolio verdict, no unreadable directories.
+/// The plans a supervisor may start when every plan is on this machine's list.
 fn open<'a>(plans: &'a [Plan], done: &[String]) -> Vec<&'a Plan> {
-    let verdict = admission_verdict(plans, &[]);
-    fgos_supervision::pull_order::admissible(plans, done, "m1", &verdict, &committed(plans))
+    let listed: Vec<String> = plans.iter().map(|p| p.dir.clone()).collect();
+    let view = fgos_supervision::supervisor::plans(
+        plans,
+        &[],
+        done,
+        &[],
+        "project",
+        "p1",
+        &|_| fgos_supervision::wake::Holder::NotLive,
+        2,
+        "m1",
+        &committed(plans),
+        &listed,
+    );
+    view.rows
+        .iter()
+        .filter(|row| row.admissible)
+        .filter_map(|row| plans.iter().find(|p| p.dir == row.dir))
+        .collect()
 }
 
 /// A ready plan's overlaps with running plans under one portfolio verdict.
@@ -436,6 +453,7 @@ fn a_plan_whose_footprint_overlaps_a_running_plan_is_admissible_and_its_row_list
         2,
         "m1",
         &committed(&plans),
+        &["hit".to_owned()],
     );
     let json = view.to_json();
     assert_eq!(json["plans"][1]["admissible"], true);
@@ -563,7 +581,7 @@ enum Verdict {
 /// The admission hold of `plans[at]` under the portfolio verdict (a held footprint, never a wait).
 fn hold_of(plans: &[Plan], at: usize) -> Option<String> {
     let verdict = admission_verdict(plans, &[]);
-    admission_hold(&plans[at], &[], "m1", &verdict)
+    admission_hold(&plans[at], &[], &verdict)
 }
 
 fn verdict(a: &[&str], b: &[&str]) -> Verdict {
@@ -665,7 +683,7 @@ fn a_blocking_finding_naming_no_plan_holds_every_plan_and_a_refused_verdict_does
             "findings": [{"class": "blocking", "code": "facts-truncated", "nodes": []}]
         }));
     assert_eq!(
-        admission_hold(&plans[0], &[], "m1", &truncated).as_deref(),
+        admission_hold(&plans[0], &[], &truncated).as_deref(),
         Some("held-facts-truncated")
     );
     let refused = Err(fgos_supervision::portfolio_verdict::EvalRefusal {
@@ -673,7 +691,7 @@ fn a_blocking_finding_naming_no_plan_holds_every_plan_and_a_refused_verdict_does
         detail: "too many".into(),
     });
     assert_eq!(
-        admission_hold(&plans[0], &[], "m1", &refused).as_deref(),
+        admission_hold(&plans[0], &[], &refused).as_deref(),
         Some("held-verdict-refused:limits-exceeded")
     );
 }
@@ -1160,6 +1178,7 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
             2,
             "m1",
             &work,
+            &[],
         )
     };
     let all = view(parked_plan("parked"));
@@ -1183,6 +1202,7 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
         2,
         "m1",
         &committed(&[parked_plan("parked")]),
+        &[],
     );
     assert_eq!(live.rows[0].lead_live, Some(true));
     assert!(live.rows[0].parked.is_some());
@@ -1256,18 +1276,14 @@ fn a_plan_takes_the_pin_of_the_record_or_of_the_row_it_cites_and_a_claim_host_be
     };
     let row = ArtifactFacts {
         pin: Some("m2".to_owned()),
-        prefer: Some("m3".to_owned()),
         ..ArtifactFacts::default()
     };
     let mut facts = BTreeMap::from([("plan:p".to_owned(), ready.clone())]);
     assert_eq!(plan_on_record(plan.clone(), &facts).host, None);
-    // The row it cites pins and prefers: the plan inherits both.
+    // The row it cites pins: the plan inherits it.
     facts.insert("p-aaaaaaaaaa".to_owned(), row);
     let inherited = plan_on_record(plan.clone(), &facts);
-    assert_eq!(
-        (inherited.host.as_deref(), inherited.prefer_host.as_deref()),
-        (Some("m2"), Some("m3"))
-    );
+    assert_eq!(inherited.host.as_deref(), Some("m2"));
     // Its own pin wins over the row's.
     facts.insert(
         "plan:p".to_owned(),
@@ -1291,26 +1307,6 @@ fn a_plan_takes_the_pin_of_the_record_or_of_the_row_it_cites_and_a_claim_host_be
         },
     );
     assert_eq!(plan_on_record(plan, &facts).host.as_deref(), Some("m5"));
-}
-
-#[test]
-fn admission_waits_for_a_preferred_machine_and_a_hint_needs_a_fresh_one_with_room() {
-    use fgos_supervision::portfolio::takes_a_lead;
-    let mut plans = vec![plan("a", "ready", "P1", "2026-11-01", &[], &["x/"])];
-    plans[0].prefer_host = Some("m2".to_owned());
-    assert_eq!(hold_of(&plans, 0).as_deref(), Some("held-preferred:m2"));
-    // The preferred machine is this one: nothing holds.
-    plans[0].prefer_host = Some("m1".to_owned());
-    assert_eq!(hold_of(&plans, 0), None);
-    // A pin still wins over a preference and refuses as before.
-    plans[0].host = Some("m3".to_owned());
-    plans[0].prefer_host = Some("m2".to_owned());
-    assert_eq!(hold_of(&plans, 0).as_deref(), Some("held-other-machine:m3"));
-
-    assert!(takes_a_lead(true, Some(1)), "fresh, with room");
-    assert!(!takes_a_lead(true, Some(0)), "full, held or switched off");
-    assert!(!takes_a_lead(true, None), "no number: an older release");
-    assert!(!takes_a_lead(false, Some(3)), "not fresh: unknown or stale");
 }
 
 // Why no existing test proves it: only a shaper starts on an unsettled discussion, and resumes a paused one.

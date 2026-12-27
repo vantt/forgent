@@ -629,3 +629,29 @@ fn no_generated_snapshot_breaks_a_rule_and_each_settles_in_one_run() {
     }
     assert!(decided > 2000, "the generator places work: {decided}");
 }
+
+#[test]
+fn no_discovery_or_shaping_is_listed_beside_a_machine_that_states_no_rooms() {
+    let open = |workflow: &str| Phase {
+        key: PhaseKey {
+            item: "a".into(),
+            workflow: workflow.into(),
+            artifact: "discussion:ds-a".into(),
+        },
+        room: RoomKind::Session,
+        ..phase("a", workflow)
+    };
+    let listing = |other: Option<Machine>| {
+        let mut this = machine("m-a", 2);
+        this.rooms = rooms(&[(RoomKind::Session, 2)]);
+        let mut machines = vec![this];
+        machines.extend(other);
+        run(&snapshot(vec![item("a")], vec![open(PLAN)], machines))
+    };
+    assert_eq!(assigned(&listing(None)), pairs(&[("a", "m-a")]));
+    let mut older = machine("m-b", 0);
+    older.rooms = None;
+    let beside = listing(Some(older));
+    assert!(assigned(&beside).is_empty());
+    assert_eq!(reason(&beside, "a"), Some(Reason::OlderMachine));
+}

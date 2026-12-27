@@ -1,6 +1,7 @@
 //! One run of the allocator, as a keeper run makes it before admission: settle the entries of this machine's claims,
 //! refresh the seat, and if this machine holds it take one snapshot, decide, append under the seat's epoch and only
-//! then renew the seat's time. What is decided is only recorded; nothing is started here.
+//! then renew the seat's time. Nothing is started here: admission and the keeper start from this machine's list,
+//! which [`list`] reads.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -12,6 +13,9 @@ use fgos_supervision::allocator::ports::{
 use fgos_supervision::allocator::snapshot::{Limits, Snapshot, VERSION};
 use fgos_supervision::allocator::{self, Decisions};
 use fgos_supervision::ledger::{Filters, Status};
+use fgos_supervision::wake::{
+    LIST_STALE, NOT_LISTED, NO_SEAT_HOLDER, ORIGIN_UNREACHABLE, STORE_BEHIND,
+};
 
 use super::super::allocator_seat::OriginSeat;
 use super::super::supervision;
@@ -85,16 +89,117 @@ fn store(main: &Path, digest: &str, snapshot: &Snapshot, keep_bytes: u64) -> std
     Ok(())
 }
 
-/// One run for the project at `main`.
+/// What the last run saw that keeps this machine's list from being current, one of the wake door's words.
+const LIST_STATUS: &str = ".fgos/runtime/allocator/list-status";
+
+/// This machine's list as the ledger holds it: the plan directories listed for it, and the record keys of every
+/// phase it may start (what is listed for it, then what it already runs), both top first. `unlisted` says why a start
+/// neither names is held.
+#[derive(Debug, Clone)]
+pub struct List {
+    pub plans: Vec<String>,
+    pub records: Vec<String>,
+    pub unlisted: &'static str,
+}
+
+impl Default for List {
+    fn default() -> Self {
+        List {
+            plans: Vec::new(),
+            records: Vec::new(),
+            unlisted: NOT_LISTED,
+        }
+    }
+}
+
+/// The word of the reasons a list is not current.
+fn word(text: &str) -> &'static str {
+    [NO_SEAT_HOLDER, LIST_STALE, STORE_BEHIND, ORIGIN_UNREACHABLE]
+        .into_iter()
+        .find(|word| *word == text)
+        .unwrap_or(NOT_LISTED)
+}
+
+/// The word a failed run leaves.
+fn of_failure(why: &PortError) -> &'static str {
+    let has = |codes: &[&str]| codes.iter().any(|code| why.detail.contains(code));
+    if has(&["claim-git-unavailable", "claim-fetch-rejected"]) {
+        ORIGIN_UNREACHABLE
+    } else if has(&[
+        "allocation-history-incomplete",
+        "allocation-state-behind",
+        "store-incomplete-history",
+    ]) {
+        STORE_BEHIND
+    } else {
+        NOT_LISTED
+    }
+}
+
+/// This machine's list, read from the ledger of this clone and nothing else. A ledger that cannot be read whole lists
+/// nothing.
+pub fn list(main: &Path) -> List {
+    let said = std::fs::read_to_string(main.join(LIST_STATUS)).unwrap_or_default();
+    let mut list = List {
+        unlisted: word(said.trim()),
+        ..List::default()
+    };
+    let (state, _) = fgos_holder_lock::state_root();
+    let Ok(machine) = supervision::machine_id() else {
+        return list;
+    };
+    let read = AllocationLedger::open(main, &state, &supervision::writer())
+        .and_then(|ledger| ledger.map(|ledger| ledger.read()).transpose());
+    let recorded = match read {
+        Ok(Some(recorded)) => recorded,
+        Ok(None) => return list,
+        Err(why) => {
+            list.unlisted = of_failure(&why);
+            return list;
+        }
+    };
+    let listed = recorded.list_of(&machine);
+    let started = recorded.started();
+    list.plans = listed
+        .iter()
+        .filter_map(|phase| phase.artifact.strip_prefix("plan:").map(str::to_owned))
+        .collect();
+    let running = started
+        .iter()
+        .filter(|e| e.machine == machine)
+        .map(|e| &e.phase);
+    list.records = listed
+        .iter()
+        .chain(running)
+        .map(|phase| super::phases::record_of(phase).0.to_owned())
+        .collect();
+    list
+}
+
+/// One run for the project at `main`, leaving the word [`list`] answers with.
 pub fn run(main: &Path) -> Result<(), PortError> {
     if !has_origin(main) {
         return Ok(());
     }
+    let run = decide_once(main);
+    let said = match &run {
+        Ok(said) => said,
+        Err(why) => of_failure(why),
+    };
+    let status = main.join(LIST_STATUS);
+    // Only words change what is reported, never what is started: a failed write leaves the earlier one.
+    if let Some(dir) = status.parent() {
+        let _ = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&status, said));
+    }
+    run.map(drop)
+}
+
+fn decide_once(main: &Path) -> Result<&'static str, PortError> {
     let (state, _) = fgos_holder_lock::state_root();
     let machine = supervision::machine_id().map_err(|e| failed("seat", e))?;
     let writer = supervision::writer();
     let Some(ledger) = AllocationLedger::open(main, &state, &writer)? else {
-        return Ok(());
+        return Ok(NOT_LISTED);
     };
     // Work running at the first start of the release, and a start cut off before its entry, get one here.
     entries::settle(&ledger, main, &machine, true, None)?;
@@ -103,12 +208,22 @@ pub fn run(main: &Path) -> Result<(), PortError> {
     let seat = OriginSeat::new(main, &state, &machine, &writer, now);
     // A machine whose watcher starts nothing knows it cannot run the allocator.
     if !supervision::watcher_enabled(main) {
-        return seat.give_up();
+        seat.give_up()?;
+        return Ok(NOT_LISTED);
     }
     let recorded = ledger.read()?;
     let held = seat.hold(recorded.highest_seat_epoch())?;
     if held.holder.as_deref() != Some(machine.as_str()) {
-        return Ok(());
+        let takeover = supervision::config_count(main, "supervisor.claimTakeoverAfterSec")
+            .map_err(|e| failed("seat", e))? as u64;
+        let stale = held
+            .succeeded_at
+            .is_none_or(|at| now.saturating_sub(at) > takeover);
+        return Ok(match held.holder {
+            None => NO_SEAT_HOLDER,
+            Some(_) if stale => LIST_STALE,
+            Some(_) => NOT_LISTED,
+        });
     }
 
     let started = recorded.started();
@@ -187,5 +302,7 @@ pub fn run(main: &Path) -> Result<(), PortError> {
         )
         .map_err(|e| failed("ledger", e))?;
     }
-    seat.succeeded(&held)
+    adapters.report(&decided);
+    seat.succeeded(&held)?;
+    Ok(NOT_LISTED)
 }

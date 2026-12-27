@@ -148,7 +148,6 @@ pub(super) fn unrecorded_claims(
             holder: held.holder,
             host: held.host,
             pin: None,
-            prefer: None,
         })
         .collect())
 }

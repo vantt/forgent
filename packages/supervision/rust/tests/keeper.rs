@@ -925,7 +925,6 @@ impl Portfolio for Fake {
                 source: vec!["p-a".into()],
                 lead: None,
                 host: None,
-                prefer_host: None,
                 lane: None,
                 phases: vec![],
             }],
@@ -934,6 +933,12 @@ impl Portfolio for Fake {
     }
 }
 impl Admission for Fake {
+    fn list(&self) -> Result<fgos_supervision::wake::MachineList, String> {
+        Ok(fgos_supervision::wake::MachineList {
+            plans: vec!["plan-a".to_owned()],
+            unlisted: "held-not-listed".to_owned(),
+        })
+    }
     fn machine(&self) -> Result<String, String> {
         Ok("m1".to_owned())
     }
@@ -2091,7 +2096,6 @@ mod event_rules {
             holder: "lead".into(),
             host: "m2".into(),
             pin: None,
-            prefer: None,
         });
         open(&w, "claim-holder-stale", "plan:a", "2026-12-21T01:00:00Z");
         (w, settings(Action::WakeSupervisor))

@@ -4,6 +4,8 @@
 //! from each notice (`fgos questions ask`, with the notice's subject as the question's `ref`, five-part form), skipping
 //! a ref with an open question.
 
+use crate::allocator::{Decisions, Reason};
+use crate::ledger::Body;
 use fgos_work_item::model::view::View;
 use fgos_work_item::query::{goal_scope, goals};
 
@@ -45,6 +47,51 @@ impl Notice {
             next_command: "fgos questions ask".to_owned(),
         }
     }
+}
+
+/// The reports of one allocator decision on the items that go ahead of the goal order (D19): a `pull-jump` event for
+/// each one listed now, and one for each held only for want of room, whose items are answered too, so that one that
+/// waits past a run is told to the owner.
+pub fn decision_jumps(
+    order: &Pull,
+    decisions: &Decisions,
+    now: &str,
+) -> (Vec<RaisedEvent>, Vec<String>) {
+    let why = |item: &str| order.get(item).map(|o| &o.bucket).filter(|w| w.is_jump());
+    let mut reports = Vec::new();
+    for body in &decisions.bodies {
+        let Body::Assigned(assigned) = body else {
+            continue;
+        };
+        let item = &assigned.phase.item;
+        if let Some(why) = why(item) {
+            let text = format!(
+                "{} listed for {} ahead of the goal order: {}",
+                assigned.phase.artifact,
+                assigned.machine,
+                why.detail()
+            );
+            reports.push(jump_event(item, why.code(), &text, now));
+        }
+    }
+    let mut waiting = Vec::new();
+    for held in &decisions.held {
+        let room = matches!(
+            held.reason,
+            Reason::NoRoom | Reason::PinnedFull | Reason::PlannerCap
+        );
+        if let Some(why) = why(&held.item).filter(|_| room && !waiting.contains(&held.item)) {
+            let text = format!(
+                "{} {} waits for room: {}",
+                held.item,
+                why.detail(),
+                held.reason.code()
+            );
+            reports.push(jump_event(&held.item, "waiting", &text, now));
+            waiting.push(held.item.clone());
+        }
+    }
+    (reports, waiting)
 }
 
 /// A jump report or a waiting mark (`key` names which), as a closed-by-the-watcher event on `work:<item>`.

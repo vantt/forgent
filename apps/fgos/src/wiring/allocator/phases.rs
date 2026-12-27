@@ -56,7 +56,7 @@ fn address(facts: &ItemFacts, item: &str) -> String {
 }
 
 /// The record key and artifact kind an address stands for.
-fn record_of(key: &PhaseKey) -> (&str, &'static str) {
+pub(super) fn record_of(key: &PhaseKey) -> (&str, &'static str) {
     match key.artifact.split_once(':') {
         Some(("plan", dir)) => (dir, "plan"),
         Some((_, name)) if name != key.item => (name, "discussion"),
