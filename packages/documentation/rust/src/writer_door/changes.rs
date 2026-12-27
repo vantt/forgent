@@ -28,6 +28,10 @@ pub struct Change {
     pub anchors: Vec<String>,
     /// The words the change adds.
     pub added_words: usize,
+    /// The text the change adds: the whole file, the whole section, or the lines of the hunk. It is what the checks
+    /// that search read; it is never recorded and never leaves the host except as data in a project check's file.
+    #[serde(skip)]
+    pub added_text: String,
 }
 
 /// Whether the path is a document of the locate corpus: Markdown under `docs/`, outside the folders the search
@@ -218,6 +222,7 @@ pub fn changes_of(
             section: Vec::new(),
             anchors: Vec::new(),
             added_words: after.split_whitespace().count(),
+            added_text: after.to_owned(),
         }];
     };
     let (old_headings, new_headings_all) = (list_headings(before), list_headings(after));
@@ -238,6 +243,7 @@ pub fn changes_of(
             section: paths[*index].0.clone(),
             anchors: paths[*index].1.clone(),
             added_words: words(body),
+            added_text: body.join("\n"),
         });
     }
     let fresh_lines: Vec<usize> = fresh.iter().map(|i| new_headings_all[*i].line).collect();
@@ -264,6 +270,7 @@ pub fn changes_of(
             section: place.map(|p| p.0.clone()).unwrap_or_default(),
             anchors: place.map(|p| p.1.clone()).unwrap_or_default(),
             added_words: added - removed,
+            added_text: after_lines[hunk.added.clone()].join("\n"),
         });
     }
     out

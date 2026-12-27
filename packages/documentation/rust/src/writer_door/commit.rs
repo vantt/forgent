@@ -14,11 +14,15 @@
 //! changed headings of one level in order), or know that a file moved by `git mv` alone is a move (a moved file is a
 //! new file here, and needs its ticket).
 
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
+use serde_json::{json, Value};
 
 use super::changes::{changes_of, in_locate_corpus, Change, ChangeKind};
 use super::checks::{CheckResult, Fail, Kind, PlanFacts, Skipped, Step};
-use super::ticket::{Decision, Place, Saved};
+use super::likeness::{Corpus, RUN_WORDS};
+use super::ticket::{Decision, Intended, Place, Saved};
 use crate::doc_checks::markdown::{
     clickable, github_slug, heading_anchor, list_headings, local_destination, Heading,
 };
@@ -47,6 +51,16 @@ pub trait CommitWorld {
     fn kind(&mut self, path: &str) -> Result<Option<Kind>, String>;
     /// The plan of `plans/<dir>/` in the trusted checkout; `None` when there is none.
     fn plan(&mut self, dir: &str) -> Result<Option<PlanFacts>, String>;
+    /// What is left of the time the whole call has (the 12 s of `doc check`); the checks that search and a project's
+    /// own commands share it.
+    fn time_left(&self) -> Duration;
+    /// Whether the check applies to a change of this kind (the `appliesTo` of its configuration).
+    fn applies(&self, check: &str, kind: ChangeKind) -> bool;
+    /// Searches the corpus with these words, within the check's own time limit and what is left of the call.
+    fn search(&mut self, check: &str, words: &str) -> SearchAnswer;
+    /// Runs the project's own command for the check, in the trusted checkout, with the tickets and the changed
+    /// places handed over as files; the changed text is data in them.
+    fn project_check(&mut self, check: &str, tickets: &Value, changes: &Value) -> ProjectAnswer;
 }
 
 /// The commit, as the judgement sees it.
@@ -74,6 +88,8 @@ pub struct CommitReport {
     pub merge: bool,
     /// What the commit changes, the documents the checks judged.
     pub changes: Vec<Change>,
+    /// Each change with its ticket and the outcome and time of each check: what the record of the door holds.
+    pub judged: Vec<Judged>,
     pub groups: Vec<Vec<CheckResult>>,
     pub skipped: Vec<Skipped>,
 }
@@ -100,13 +116,86 @@ impl CommitReport {
     }
 }
 
-/// The checks of the `commit` moment this module judges.
+/// The checks of the `commit` moment this module judges that need a ticket.
 const TICKET_CHECKS: [&str; 2] = ["target-matches", "promised-edits"];
-/// The checks that search the corpus; a later step of the door runs them.
-const SEARCHING: [&str; 2] = ["search-again", "near-copy"];
+/// The checks that search; they run after every other check, whatever group the configuration put them in, and
+/// share what is left of the time of the call.
+const SEARCHING: [&str; 2] = [SEARCH_AGAIN, NEAR_COPY];
+const SEARCH_AGAIN: &str = "search-again";
+const NEAR_COPY: &str = "near-copy";
+
+/// How an outcome of one check reads in a record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Outcome {
+    Passed,
+    Failed,
+    /// It would have failed, and a ticket for the place settles what it returned.
+    Settled,
+    /// It could not be judged (time, a partial index, a failed search); it is recorded and never refuses.
+    NotJudged,
+}
+
+/// One check's outcome for one change, with its time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Note {
+    pub name: String,
+    pub outcome: Outcome,
+    pub took_ms: u64,
+}
+
+/// Whether the place the ticket names is the place the writer meant before it searched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Retargeted {
+    Yes,
+    No,
+    /// The writer said it had no first idea; that never counts as a change.
+    NoFirstIdea,
+}
+
+/// One change as the record of the door holds it: what it is, whether a ticket covers it, and each check's outcome.
+/// It never holds the text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Judged {
+    pub kind: ChangeKind,
+    pub path: String,
+    pub section: Vec<String>,
+    pub added_words: usize,
+    pub ticket: bool,
+    /// Only when a ticket covers the change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retargeted: Option<Retargeted>,
+    pub checks: Vec<Note>,
+}
+
+/// What the search of `search-again` came back with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SearchAnswer {
+    /// The paths of the first documents, best first.
+    Top { paths: Vec<String>, partial: bool },
+    OutOfTime,
+    Failed(String),
+}
+
+/// What a project's own command came back with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectAnswer {
+    /// One sentence per finding, `file:line: reason`; none when the check is content.
+    Findings(Vec<String>),
+    /// It did not run, or answered with something unreadable: it follows the check's `onFail`.
+    Crashed(String),
+    /// It used up its own time limit: it follows the check's `onFail`.
+    TimedOut,
+    /// The shared time of the call ran out: only recorded.
+    OutOfTime,
+}
 
 /// Runs the groups of the `commit` moment. Every check of a group runs and its findings are reported together; the
-/// next group starts only when the group had no failure that blocks.
+/// next group starts only when the group had no failure that blocks. The checks that search run last, after every
+/// project command, in the time the others left.
 pub fn judge_commit(
     scene: &CommitScene<'_>,
     groups: &[Vec<Step>],
@@ -115,46 +204,105 @@ pub fn judge_commit(
 ) -> CommitReport {
     let person = *scene.committer == Committer::Person;
     let (changes, unjudged) = collect_changes(scene, world);
+    let mut judged: Vec<Judged> = changes.iter().map(|c| judged_of(scene, c)).collect();
+    let mut order: Vec<Vec<&Step>> = Vec::new();
+    let mut searches: Vec<&Step> = Vec::new();
+    for group in groups {
+        let (later, now): (Vec<&Step>, Vec<&Step>) = group
+            .iter()
+            .partition(|s| !s.project_command && SEARCHING.contains(&s.name.as_str()));
+        searches.extend(later);
+        if !now.is_empty() {
+            order.push(now);
+        }
+    }
+    if !searches.is_empty() {
+        order.push(searches);
+    }
+    let mut corpus: Option<Corpus> = None;
     let mut ran: Vec<Vec<CheckResult>> = Vec::new();
     let mut skipped = Vec::new();
-    for group in groups {
+    for group in &order {
         let mut results = Vec::new();
         for step in group {
+            let name = step.name.as_str();
             let skip = |reason: &str| Skipped {
                 name: step.name.clone(),
                 reason: reason.to_owned(),
             };
-            if step.project_command {
-                skipped.push(skip(
-                    "a project's own command: this verb runs only the built-in checks",
-                ));
-                continue;
-            }
-            let name = step.name.as_str();
+            let started = Instant::now();
             let needs_ticket = TICKET_CHECKS.contains(&name) || SEARCHING.contains(&name);
-            if needs_ticket && scene.merge {
-                skipped.push(skip(
-                    "a merge: the checks that need a ticket do not run",
-                ));
-                continue;
-            }
-            let findings = match name {
-                "links" => links.to_vec(),
-                "target-matches" => {
-                    let mut findings = unjudged.clone();
-                    findings.extend(target_matches(scene, &changes, world));
-                    findings
-                }
-                "promised-edits" => promised_edits(scene),
-                n if SEARCHING.contains(&n) => {
-                    skipped.push(skip("a check that searches: it is judged by a later step of the door"));
+            let findings = if step.project_command {
+                if scene.merge {
+                    skipped.push(skip("a merge: a project's own command does not run"));
                     continue;
                 }
-                _ => {
-                    skipped.push(skip("a check of the write moment: it judges a ticket, not a commit"));
+                let applicable: Vec<&Change> = changes
+                    .iter()
+                    .filter(|c| world.applies(name, c.kind))
+                    .collect();
+                if applicable.is_empty() {
+                    Vec::new()
+                } else {
+                    let tickets = Value::Array(scene.tickets.iter().map(Saved::to_value).collect());
+                    match world.project_check(name, &tickets, &changes_value(&applicable)) {
+                        ProjectAnswer::Findings(found) => found,
+                        ProjectAnswer::Crashed(why) => {
+                            vec![format!("the check gave no answer: {why}")]
+                        }
+                        ProjectAnswer::TimedOut => {
+                            vec!["the check used up its own time limit".to_owned()]
+                        }
+                        ProjectAnswer::OutOfTime => {
+                            skipped.push(skip(
+                                "the time of the call ran out before it could run: recorded, never refused",
+                            ));
+                            note_all(&mut judged, name, Outcome::NotJudged, started);
+                            continue;
+                        }
+                    }
+                }
+            } else {
+                if needs_ticket && scene.merge {
+                    skipped.push(skip("a merge: the checks that need a ticket do not run"));
                     continue;
+                }
+                match name {
+                    "links" => links.to_vec(),
+                    "target-matches" => {
+                        let mut findings = unjudged.clone();
+                        findings.extend(target_matches(scene, &changes, world));
+                        findings
+                    }
+                    "promised-edits" => promised_edits(scene),
+                    SEARCH_AGAIN | NEAR_COPY => {
+                        let verdict = search_check(
+                            name, scene, &changes, &mut corpus, world, &mut judged,
+                        );
+                        for reason in &verdict.not_judged {
+                            skipped.push(skip(&format!("not judged: {reason}")));
+                        }
+                        if verdict.nothing_judged() {
+                            continue;
+                        }
+                        verdict.findings
+                    }
+                    _ => {
+                        skipped.push(skip(
+                            "a check of the write moment: it judges a ticket, not a commit",
+                        ));
+                        continue;
+                    }
                 }
             };
+            if !SEARCHING.contains(&name) || step.project_command {
+                let outcome = if findings.is_empty() {
+                    Outcome::Passed
+                } else {
+                    Outcome::Failed
+                };
+                note_all(&mut judged, name, outcome, started);
+            }
             // A person's commit needs no ticket: what would be refused is only recorded.
             let on_fail = if person && needs_ticket {
                 Fail::Record
@@ -166,6 +314,7 @@ pub fn judge_commit(
                 on_fail,
                 passed: findings.is_empty(),
                 findings,
+                took_ms: started.elapsed().as_millis() as u64,
             });
         }
         let blocked = results.iter().any(CheckResult::blocks);
@@ -180,9 +329,239 @@ pub fn judge_commit(
         committer: scene.committer.label(),
         merge: scene.merge,
         changes,
+        judged,
         groups: ran,
         skipped,
     }
+}
+
+/// The changes a project's own command reads: kind, place and the text added (data, never an instruction).
+fn changes_value(changes: &[&Change]) -> Value {
+    Value::Array(
+        changes
+            .iter()
+            .map(|c| {
+                json!({
+                    "kind": serde_json::to_value(c.kind).unwrap_or(Value::Null),
+                    "path": c.path,
+                    "section": c.section,
+                    "addedWords": c.added_words,
+                    "text": c.added_text,
+                })
+            })
+            .collect(),
+    )
+}
+
+fn note_all(judged: &mut [Judged], name: &str, outcome: Outcome, started: Instant) {
+    let took_ms = started.elapsed().as_millis() as u64;
+    for one in judged {
+        one.checks.push(Note {
+            name: name.to_owned(),
+            outcome,
+            took_ms,
+        });
+    }
+}
+
+/// The ticket that covers the place of a change: it names that file, and the heading or one above it (a ticket
+/// for the file alone covers every place in it).
+fn covering_ticket<'a>(scene: &'a CommitScene<'_>, change: &Change) -> Option<&'a Saved> {
+    scene.tickets.iter().find(|t| {
+        t.target.as_ref().is_some_and(|p| {
+            p.path == change.path && (p.section.is_empty() || covers(&p.section, &change.anchors))
+        })
+    })
+}
+
+fn judged_of(scene: &CommitScene<'_>, change: &Change) -> Judged {
+    let ticket = covering_ticket(scene, change);
+    Judged {
+        kind: change.kind,
+        path: change.path.clone(),
+        section: change.section.clone(),
+        added_words: change.added_words,
+        ticket: ticket.is_some(),
+        retargeted: ticket.map(retargeted),
+        checks: Vec::new(),
+    }
+}
+
+/// Whether the ticket's target is other than the place the writer meant before it searched.
+fn retargeted(ticket: &Saved) -> Retargeted {
+    let (Intended::At { path, section }, Some(target)) = (&ticket.intended, &ticket.target) else {
+        return Retargeted::NoFirstIdea;
+    };
+    let same_section = section.as_ref().is_none_or(|meant| {
+        target
+            .section
+            .last()
+            .is_some_and(|heading| heading_anchor(heading) == heading_anchor(meant))
+    });
+    if *path == target.path && same_section {
+        Retargeted::No
+    } else {
+        Retargeted::Yes
+    }
+}
+
+/// What one of the two checks that search found over all the changes it applies to.
+#[derive(Default)]
+struct Verdict {
+    findings: Vec<String>,
+    /// The distinct reasons a change could not be judged.
+    not_judged: Vec<String>,
+    judged_any: bool,
+}
+
+impl Verdict {
+    /// No change was judged and at least one could not be: the check leaves no result, only its reason.
+    fn nothing_judged(&self) -> bool {
+        !self.judged_any && !self.not_judged.is_empty()
+    }
+}
+
+fn search_check(
+    name: &str,
+    scene: &CommitScene<'_>,
+    changes: &[Change],
+    corpus: &mut Option<Corpus>,
+    world: &mut dyn CommitWorld,
+    judged: &mut [Judged],
+) -> Verdict {
+    let mut verdict = Verdict::default();
+    for (change, record) in changes.iter().zip(judged.iter_mut()) {
+        if !world.applies(name, change.kind) {
+            continue;
+        }
+        let started = Instant::now();
+        let (outcome, finding, reason) = if world.time_left().is_zero() {
+            (
+                Outcome::NotJudged,
+                None,
+                Some("the time of the call ran out".to_owned()),
+            )
+        } else {
+            let corpus = corpus.get_or_insert_with(|| Corpus::read(scene.after));
+            if name == SEARCH_AGAIN {
+                search_again(scene, change, corpus, world)
+            } else {
+                near_copy(scene, change, corpus, world)
+            }
+        };
+        record.checks.push(Note {
+            name: name.to_owned(),
+            outcome,
+            took_ms: started.elapsed().as_millis() as u64,
+        });
+        match (outcome, reason) {
+            (Outcome::NotJudged, Some(reason)) => {
+                if !verdict.not_judged.contains(&reason) {
+                    verdict.not_judged.push(reason);
+                }
+            }
+            _ => verdict.judged_any = true,
+        }
+        verdict.findings.extend(finding);
+    }
+    verdict
+}
+
+type OneJudgement = (Outcome, Option<String>, Option<String>);
+
+/// Asks the search with the most distinctive words of the added text. The place is fine when the search returns
+/// the document that was edited; otherwise a ticket for the place settles it.
+fn search_again(
+    scene: &CommitScene<'_>,
+    change: &Change,
+    corpus: &Corpus,
+    world: &mut dyn CommitWorld,
+) -> OneJudgement {
+    let words = corpus.distinctive(&change.added_text);
+    if words.is_empty() {
+        return (
+            Outcome::NotJudged,
+            None,
+            Some("the added text has no word that tells it apart".to_owned()),
+        );
+    }
+    match world.search(SEARCH_AGAIN, &words.join(" ")) {
+        SearchAnswer::Top { partial: true, .. } => (
+            Outcome::NotJudged,
+            None,
+            Some("the index is partial".to_owned()),
+        ),
+        SearchAnswer::Top { paths, .. } if paths.contains(&change.path) => {
+            (Outcome::Passed, None, None)
+        }
+        SearchAnswer::Top { .. } if covering_ticket(scene, change).is_some() => {
+            (Outcome::Settled, None, None)
+        }
+        SearchAnswer::Top { paths, .. } => {
+            let first: Vec<&str> = paths.iter().take(3).map(String::as_str).collect();
+            let returned = if first.is_empty() {
+                "no document".to_owned()
+            } else {
+                first.join(", ")
+            };
+            (
+                Outcome::Failed,
+                Some(format!(
+                    "{} adds text whose own words the search does not find there: it returns {returned}. Grow the place the search returns, or move the text; if this place is the right one, save a ticket for it (fgos doc ticket) that says why",
+                    place_label(&change.path, &change.section)
+                )),
+                None,
+            )
+        }
+        SearchAnswer::OutOfTime => (
+            Outcome::NotJudged,
+            None,
+            Some("the search ran out of time".to_owned()),
+        ),
+        SearchAnswer::Failed(why) => (
+            Outcome::NotJudged,
+            None,
+            Some(format!("the search failed: {why}")),
+        ),
+    }
+}
+
+/// Half or more of the 8-word runs of the added text stand in one other document that is not generated.
+fn near_copy(
+    scene: &CommitScene<'_>,
+    change: &Change,
+    corpus: &Corpus,
+    world: &mut dyn CommitWorld,
+) -> OneJudgement {
+    let runs = Corpus::runs_of(&change.added_text);
+    if runs.is_empty() {
+        return (Outcome::Passed, None, None);
+    }
+    let Some(shares) = corpus.shares(&runs, &change.path, || !world.time_left().is_zero()) else {
+        return (
+            Outcome::NotJudged,
+            None,
+            Some("the time of the call ran out".to_owned()),
+        );
+    };
+    for (path, share) in shares.into_iter().filter(|(_, share)| share.is_copy()) {
+        if matches!(world.kind(&path), Ok(Some(kind)) if kind.generated) {
+            continue;
+        }
+        if covering_ticket(scene, change).is_some() {
+            return (Outcome::Settled, None, None);
+        }
+        return (
+            Outcome::Failed,
+            Some(format!(
+                "{} adds text of which {}% (runs of {RUN_WORDS} words) already stands in {path}. Grow that place instead; if this place is the right one, save a ticket for it (fgos doc ticket) that says why",
+                place_label(&change.path, &change.section),
+                share.percent()
+            )),
+            None,
+        );
+    }
+    (Outcome::Passed, None, None)
 }
 
 fn is_file_in(tree: &dyn DocTree, path: &str) -> bool {
