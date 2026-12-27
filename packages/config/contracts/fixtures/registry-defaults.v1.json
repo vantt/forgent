@@ -140,6 +140,16 @@
    "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
   },
   {
+   "path": "store.splitLedgers",
+   "registry": {
+    "absent": true
+   },
+   "standard": {
+    "value": false
+   },
+   "reason": "off until every machine reads the components' own ledgers; the registration seeds only remote"
+  },
+  {
    "path": "store.sync.aloneIntervalSec",
    "registry": {
     "absent": true

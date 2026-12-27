@@ -2,8 +2,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 // Reuse Land/SafeRestore's real repository fixture. The syscall crash harness
 // follows land_crash_matrix/worktree: no production fault flag or synthetic WAL.
-#[path = "support/families.rs"]
-mod families;
+use crate::families;
 include!("support/child.rs");
 include!("support/land.rs");
 use fgos_holder_lock::{acquire, Acquire, BorrowedHandle, Handle, Mode, Resource, Wait};

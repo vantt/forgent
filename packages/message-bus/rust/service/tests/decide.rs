@@ -412,6 +412,32 @@ fn link_states_are_told_at_start_each_minute_and_on_change_the_latest_winning() 
 }
 
 #[test]
+fn the_store_of_each_shared_project_is_told_to_compare_when_the_link_is_up_and_each_minute() {
+    let mut bus = event_bus(&[("/one", "p")]);
+    let events = |actions: &[Action]| -> Vec<Run> {
+        runs(actions)
+            .into_iter()
+            .filter(|run| run.channel == "events")
+            .collect()
+    };
+    assert!(
+        events(&bus.tick(0)).is_empty(),
+        "nothing while the link is down"
+    );
+    let up = events(&bus.link("b", true, 1));
+    assert_eq!(dirs(&up), [Path::new("/one")]);
+    assert_eq!(up[0].items[0].body, json!({ "kind": "link", "up": true }));
+    assert_eq!(up[0].items[0].from.as_deref(), Some("b"));
+    bus.ended(up[0].id, End::Done, 2);
+    assert!(events(&bus.tick(59_000)).is_empty());
+    assert_eq!(events(&bus.tick(60_001)).len(), 1);
+
+    // A peer that takes no events has no store to compare with.
+    let mut silent = self::bus(&[("/one", "p")]);
+    assert!(events(&silent.link("b", true, 1)).is_empty());
+}
+
+#[test]
 fn a_waiting_status_of_a_machine_is_replaced_by_its_newer_one() {
     let mut bus = bus(&[("/one", "p")]);
     let first = one_run(&arrive(&mut bus, "status", "s1", "p", 0));

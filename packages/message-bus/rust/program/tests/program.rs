@@ -209,7 +209,9 @@ impl Host {
             .unwrap_or_default()
             .lines()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            // The bus's own word to the store that a link is up is no item anyone sent.
             .filter(|item| item["channel"] == channel)
+            .filter(|item| channel != "events" || item["body"]["kind"] != "link")
             .collect()
     }
 

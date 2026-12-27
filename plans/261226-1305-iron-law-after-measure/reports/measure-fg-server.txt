@@ -1,0 +1,55 @@
+machine: fg-server, run at 2026-12-26T07:44:44Z
+window: 80 commits, 974ceacf93 to 9cffdbd51e, last committed 2026-12-19T15:27:02Z
+class met: 1 of 80 (1.2 percent)
+  326eaa4931 merge, test of the same crate: yes
+class met, today's first-parent chain: 3 of 80 (3.8 percent)
+  ad6fed14d1 merge, test of the same crate: yes
+  51da30c487 linear, test of the same crate: no
+  2479c1eb12 linear, test of the same crate: no
+activations on this machine, two days before the removal to the window's end:
+  2026-12-16T18:39:19.262Z, sha256:fb4cdf992fe8, holds the code
+  2026-12-16T21:40:34.631Z, sha256:c205f3e22fa6, holds the code
+  2026-12-16T23:38:38.389Z, sha256:bcd3368a2f42, holds the code
+  2026-12-17T01:36:48.216Z, sha256:9b4edd62b4f4, holds the code
+  2026-12-17T03:06:22.795Z, sha256:e2931189ea95, holds the code
+  2026-12-17T03:37:11.009Z, sha256:daa4925a3112, holds the code
+  2026-12-17T17:51:54.668Z, sha256:357b908e33f8, holds the code
+  2026-12-17T23:25:54.912Z, sha256:f91ff3ecbe13, holds the code
+land attempts recorded here in the window: 12, {'landed': 11, 'merge-consent-missing': 1}
+  of branches: discussion/ds-qwiw5qjsjf-coding-language-toolchain-port-rust-first landed, fix/p-7t2jdbzscj-trust-main-checkout landed, fix/p-7t2jdbzscj-trust-main-checkout merge-consent-missing
+attempts refused iron-law-unacknowledged in the window: 0
+attempts refused iron-law-unacknowledged at any time: []
+land tickets in the window: 3, not exit 0: 0 []
+  1 by release sha256:a664b01babab: the refusal code is IN its binary
+  2 by release unknown: binary not readable (No such file or directory)
+transcript files searched: 49110, unreadable: 0
+files holding the refusal code: written inside the window 0, after it 28, unplaced 2
+  unplaced: .fgos/assignments/head-shaper-ds-k5lg2ryalf-1/runs/01/protected/session/-home-vantt-projects-forgent-worktrees-ds-k5lg2ryalf-discover-p-grjglnhv4p/ab797734-9b3d-476c-8e46-fbaa2b10618b.jsonl
+  unplaced: .fgos/assignments/head-supervisor-forgent-301/runs/01/protected/session/-home-vantt-projects-forgent/c9904010-b92d-489e-8b0e-765258581c1f.jsonl
+class iron-law at f3be42cb96: risk high, patterns as measured
+class iron-law at 9cffdbd51e: risk high, patterns as measured
+consent sources the removal changed: ['apps/fgos/src/wiring/human_gate.rs', 'packages/human-gate/rust/src/risk.rs']
+plans that turned done in the window: 4
+  plans/261218-1525-land-gate-failure-causes: 8 reports
+    plans/261218-1525-land-gate-failure-causes/reports/implementer-261218-1927-phase-03-progress.md
+    plans/261218-1525-land-gate-failure-causes/reports/implementer-261218-2310-phase-02-closing.md
+    plans/261218-1525-land-gate-failure-causes/reports/implementer-261219-0059-phase-01-closing.md
+    plans/261218-1525-land-gate-failure-causes/reports/lead-261219-0201-closing-report.md
+    plans/261218-1525-land-gate-failure-causes/reports/phase-01-stress.md
+    plans/261218-1525-land-gate-failure-causes/reports/phase-02-stress.md
+    plans/261218-1525-land-gate-failure-causes/reports/phase-03-cause.md
+    plans/261218-1525-land-gate-failure-causes/reports/planner-261218-1525-land-gate-failed-causes.md
+  plans/261218-2353-rust-test-run-faster: 10 reports
+    plans/261218-2353-rust-test-run-faster/reports/compile-loop.md
+    plans/261218-2353-rust-test-run-faster/reports/critical-path.md
+    plans/261218-2353-rust-test-run-faster/reports/implement-261219-0642-phase-01-closing.md
+    plans/261218-2353-rust-test-run-faster/reports/implement-261219-0656-phase-02-closing.md
+    plans/261218-2353-rust-test-run-faster/reports/implement-261219-0852-phase-03-closing.md
+    plans/261218-2353-rust-test-run-faster/reports/implement-261219-1345-phase-04-closing.md
+    plans/261218-2353-rust-test-run-faster/reports/implement-261219-1605-phase-08-closing.md
+    plans/261218-2353-rust-test-run-faster/reports/implement-261219-1643-phase-07-closing.md
+    plans/261218-2353-rust-test-run-faster/reports/measure-protocol.md
+    plans/261218-2353-rust-test-run-faster/reports/spike-fgos-lib-split.md
+  plans/261219-1050-fast-p-zzljnwthbk: 1 reports
+    plans/261219-1050-fast-p-zzljnwthbk/reports/lead-261219-1644-rule-unit-gate-already-fixed.md
+  plans/261219-1634-fast-p-7t2jdbzscj: 0 reports

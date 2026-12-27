@@ -2,81 +2,11 @@
   "v": 1,
   "types": [
     {
-      "type": "capture.handoff",
-      "domain": "capture",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
       "type": "decision",
       "domain": "decisions",
       "schemaVersion": 1,
       "scope": "project",
       "sealOnWrite": true
-    },
-    {
-      "type": "doc.attest",
-      "domain": "doc",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "doc.demote",
-      "domain": "doc",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "doc.mark-rendered",
-      "domain": "doc",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "doc.path-move",
-      "domain": "doc",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "doc.promote",
-      "domain": "doc",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "doc.register",
-      "domain": "doc",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "doc.reserve",
-      "domain": "doc",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "doc.retire",
-      "domain": "doc",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "doc.supersede",
-      "domain": "doc",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
     },
     {
       "type": "executor.dispatch",
@@ -88,41 +18,6 @@
     {
       "type": "goal.focus",
       "domain": "goal",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "topic.merge",
-      "domain": "topic",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "topic.register",
-      "domain": "topic",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "topic.rename",
-      "domain": "topic",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "topic.retire",
-      "domain": "topic",
-      "schemaVersion": 1,
-      "scope": "project",
-      "sealOnWrite": false
-    },
-    {
-      "type": "topic.split",
-      "domain": "topic",
       "schemaVersion": 1,
       "scope": "project",
       "sealOnWrite": false

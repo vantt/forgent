@@ -162,6 +162,8 @@ fn a_lost_database_is_never_empty_and_its_rebuild_gives_no_number_twice() {
 
         let rebuilt = rebuild(&dir, setup(&dir), writer()).unwrap().unwrap();
         assert_ne!(rebuilt.clone_id, old);
+        // The id left behind is one this clone wrote under, not another clone.
+        assert_eq!(write_to(&dir).clones().unwrap(), []);
         assert_eq!(rebuilt.pulled.stored, 2);
         assert_eq!(record(&dir).store_id, rebuilt.clone_id);
         assert_eq!(

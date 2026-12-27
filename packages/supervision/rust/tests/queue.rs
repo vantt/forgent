@@ -9,7 +9,8 @@ use fgos_store_core::{
     state::{Query, Row},
 };
 use fgos_supervision::queue::event_id;
-use fgos_supervision::queue::{CheckGreen, Queue, Raised, RaisedEvent, COORDINATION_KINDS};
+use fgos_supervision::queue::{Queue, Raised, RaisedEvent, COORDINATION_KINDS};
+use fgos_supervision::release_check::CheckGreen;
 
 struct World;
 impl World {
@@ -576,13 +577,11 @@ fn a_green_check_recorded_on_one_machine_is_found_on_a_synced_peer_for_the_same_
     let w = World::new();
     let a = w.clone("a", "machine-aa");
     let b = w.clone("b", "machine-bb");
-    a.queue()
-        .record_check_green(&green("tip1", "linux"))
-        .unwrap();
+    a.checks().record(&green("tip1", "linux")).unwrap();
     a.exchange(&b);
     let found = b
-        .queue()
-        .check_green("tip1", "[[\"cargo\",\"test\"]]", "linux")
+        .checks()
+        .find("tip1", "[[\"cargo\",\"test\"]]", "linux")
         .unwrap()
         .expect("the peer reads the recorded green run");
     assert_eq!(found.machine, "machine-aa");
@@ -596,9 +595,27 @@ fn a_green_check_recorded_on_one_machine_is_found_on_a_synced_peer_for_the_same_
         ("tip1", "[[\"cargo\",\"test\"]]", "macos"),
     ] {
         assert_eq!(
-            b.queue().check_green(tip, checks, env).unwrap(),
+            b.checks().find(tip, checks, env).unwrap(),
             None,
             "a changed tip, check list or environment is not a match"
         );
     }
+}
+
+#[test]
+fn an_event_raised_by_a_release_from_before_the_move_is_closed_by_one_that_moved_and_stays_closed()
+{
+    let c = World::new().clone("a", "machine-aa");
+    let old = Queue::new(Box::new(c.shared()), "machine-aa");
+    raise_one(&old, event(A, "2026-11-18T01:00:00.000Z")).unwrap();
+
+    let new = c.queue();
+    assert_eq!(new.unhandled_count().unwrap(), 1);
+    assert_eq!(
+        raise_one(&new, event(A, "2026-11-18T02:00:00.000Z")).unwrap(),
+        Raised::Duplicate
+    );
+    assert_eq!(new.mark_handled(&[A.into()], "supervisor").unwrap(), 1);
+    assert_eq!(new.unhandled_count().unwrap(), 0);
+    assert_eq!(new.mark_handled(&[A.into()], "supervisor").unwrap(), 0);
 }

@@ -11,7 +11,7 @@ use fgos_host_runtime::{
     ProviderLifecycle, ProviderOutcome, VerbAnswer,
 };
 use fgos_human_gate::decide::Verdict;
-use fgos_human_gate::log::{GateLog, LoggedEvent, STREAM};
+use fgos_human_gate::log::{Event, GateLog, LoggedEvent, STREAM};
 use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Door, LevelPolicy, Policy};
 use fgos_human_gate::project::AskState;
 use fgos_human_gate::risk::{classes_from_config, risk_of, PathClass};
@@ -23,6 +23,7 @@ use fgos_identity::shared::EntryLog;
 use fgos_questions::caller::CallerSource;
 use fgos_questions::store::{fold, LogOpener, State};
 use fgos_questions::usecase::Questions;
+use fgos_store_core::state::Query;
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::ffi::OsString;
@@ -33,6 +34,7 @@ use std::sync::OnceLock;
 
 use super::portfolio::question_ports::IdentityCaller;
 use super::questions::{HostFacts, HostLogOpener};
+use super::store_host::kept_rules::{kept_subject, subject_key, GATE_FOLD};
 
 pub const READ_OPERATION_ID: &str = "gate.read";
 pub const WRITE_OPERATION_ID: &str = "gate.write";
@@ -205,6 +207,32 @@ impl GateLog for HostGateLog {
         self.0
             .append(event_type, payload)
             .map_err(|r| Refusal::new(r.reason, r.detail))
+    }
+
+    fn read_subject(&self, subject: &Subject) -> Result<Vec<LoggedEvent>, Refusal> {
+        let passed = |r: fgos_identity::Refusal| Refusal::new(r.reason, r.detail);
+        let none = Query {
+            limit: Some(0),
+            ..Query::default()
+        };
+        if self.0.kept(GATE_FOLD, &none).map_err(passed)?.is_none() {
+            let mut events = self.read()?;
+            events.retain(|event| {
+                Event::parse(event).is_some_and(|e| {
+                    let held = e.subject();
+                    held.kind == subject.kind && held.reference == subject.reference
+                })
+            });
+            return Ok(events);
+        }
+        let row = self
+            .0
+            .kept_row(GATE_FOLD, &subject_key(subject))
+            .map_err(passed)?;
+        Ok(row
+            .and_then(|row| kept_subject(&row.value))
+            .map(|(_, events)| events)
+            .unwrap_or_default())
     }
 
     fn read(&self) -> Result<Vec<LoggedEvent>, Refusal> {

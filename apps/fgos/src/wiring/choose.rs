@@ -19,7 +19,7 @@ use fgos_host_runtime::{
     OperationId, OperationProvider, OperationRequest, ProviderDescriptor, ProviderError,
     ProviderLifecycle, ProviderOutcome,
 };
-use fgos_store_open::CloneLedger;
+use fgos_store_core::split::Split;
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -192,9 +192,9 @@ fn writer() -> String {
     fgos_identity::resolve::resolve_current().id.to_string()
 }
 
-/// The decision log over the `project` ledger of the clone `root` is in.
-fn decision_log(root: &Path) -> Result<EventLog<CloneLedger>, String> {
-    let ledger = super::store_host::ledger(root, "project", &writer())
+/// The decision log of the clone `root` is in: `project:choice`, read as one with `project`.
+fn decision_log(root: &Path) -> Result<EventLog<Split>, String> {
+    let ledger = super::store_host::split_ledger(root, "project:choice", &writer())
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "store-no-repository".to_owned())?;
     Ok(EventLog::new(ledger))

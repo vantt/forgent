@@ -24,7 +24,6 @@ use fgos_observe::record::store::RecordDoor;
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
 use fgos_run_supervisor::lanes;
 use fgos_run_supervisor::machine_capacity::{self, LevelRecord, Sample, SamplePressure};
-use fgos_store_core::ports::ledger::{EventInput, Ledger};
 use fgos_supervision::machine_level::{
     self, Level, LevelInput, LevelReason, StandardRun, Thresholds,
 };
@@ -36,7 +35,8 @@ use fgos_supervision::queue::{
 };
 use fgos_supervision::steps::Steps;
 use fgos_supervision::{
-    keep, keeper, moot, park, sources, standing_order_source, supervisor, wake, watcher,
+    keep, keeper, keeper_history, moot, park, sources, standing_order_source, supervisor, wake,
+    watcher,
 };
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -3699,7 +3699,9 @@ fn keep_silent_sessions(rows: Vec<watcher::Row>, now: i64, silent_sec: i64) -> V
 /// The queue of the project at `root`, or `None` when it has no repository to hold one.
 pub(super) fn queue_of(root: &Path) -> Result<Option<Queue>, fgos_store_core::error::Error> {
     let writer = writer();
-    let Some(ledger) = super::store_host::ledger(root, "project", &writer)? else {
+    let Some(ledger) =
+        super::store_host::split_ledger(root, fgos_supervision::kept::LEDGER, &writer)?
+    else {
         return Ok(None);
     };
     let Some(clone) = super::store_host::clone_at(root).map_err(|e| {
@@ -4466,67 +4468,20 @@ fn with_wake_ports<T>(
 struct KeeperHistory {
     root: PathBuf,
 }
-struct KeeperHistorySnapshot {
-    decisions: Vec<keeper::Decision>,
-    /// The newest decision on each item and step, with the instant its event was recorded.
-    latest: BTreeMap<keeper::Key, (keeper::Decision, String)>,
-    starts: BTreeMap<keeper::Key, u64>,
-    latest_event: Option<String>,
-}
 impl KeeperHistory {
-    fn ledger(&self) -> Result<fgos_store_open::CloneLedger, String> {
-        super::store_host::ledger(&self.root, "project", &writer())
+    fn ledger(&self) -> Result<fgos_store_core::split::Split, String> {
+        super::store_host::split_ledger(&self.root, fgos_supervision::kept::LEDGER, &writer())
             .map_err(|e| e.to_string())?
             .ok_or_else(|| "store-no-repository".to_owned())
     }
 
-    fn snapshot(&self) -> Result<KeeperHistorySnapshot, String> {
-        let result = self
-            .ledger()?
-            .read(&Default::default())
-            .map_err(|e| e.to_string())?;
+    fn snapshot(&self) -> Result<keeper_history::Snapshot, String> {
+        let snapshot = keeper_history::snapshot(&mut self.ledger()?)?;
         // The keeper starts things on what it reads, so it waits for the events that are missing.
-        if !result.deferred.is_empty() || !result.missing.is_empty() {
+        if snapshot.incomplete {
             return Err("keeper-history-incomplete".into());
         }
-        let mut decisions = vec![];
-        let mut latest = BTreeMap::new();
-        let mut starts = BTreeMap::new();
-        for event in result
-            .events
-            .iter()
-            .filter(|e| e.event_type.starts_with("supervision.keeper-"))
-        {
-            let decision: keeper::Decision =
-                serde_json::from_value(event.payload.clone()).map_err(|e| e.to_string())?;
-            if decision.action == keeper::Action::Start {
-                let at = fgos_identity::text::iso_utc_secs(&event.ts)
-                    .ok_or("keeper-start-time-invalid")?;
-                starts
-                    .entry((decision.item.clone(), decision.step.clone()))
-                    .and_modify(|last: &mut u64| *last = (*last).max(at))
-                    .or_insert(at);
-            }
-            let decision = keeper::Decision {
-                reason: keeper::base_reason(&decision.reason).to_owned(),
-                ..decision
-            };
-            latest.insert(
-                (decision.item.clone(), decision.step.clone()),
-                (decision.clone(), event.ts.clone()),
-            );
-            decisions.push(decision);
-        }
-        Ok(KeeperHistorySnapshot {
-            decisions,
-            latest,
-            starts,
-            latest_event: result
-                .events
-                .iter()
-                .max_by_key(|e| fgos_host_runtime::civil_time::parse_rfc3339_millis(&e.ts))
-                .map(|e| e.ts.clone()),
-        })
+        Ok(snapshot)
     }
 }
 impl keeper::History for KeeperHistory {
@@ -4534,16 +4489,7 @@ impl keeper::History for KeeperHistory {
         self.snapshot().map(|s| s.decisions)
     }
     fn record(&self, decision: &keeper::Decision) -> Result<(), String> {
-        let event = EventInput {
-            event_type: decision.event_type().into(),
-            schema_version: 1,
-            payload: serde_json::to_value(decision).map_err(|e| e.to_string())?,
-            ts: iso_of(now_secs()),
-        };
-        self.ledger()?
-            .append(&[event])
-            .map(drop)
-            .map_err(|e| e.to_string())
+        keeper_history::record(&mut self.ledger()?, decision, &iso_of(now_secs()))
     }
 }
 
@@ -5709,7 +5655,7 @@ impl KeeperSnapshot<'_> {
     fn collect(
         &self,
         report: bool,
-    ) -> Result<(sources::Collected, Vec<String>, KeeperHistorySnapshot), String> {
+    ) -> Result<(sources::Collected, Vec<String>, keeper_history::Snapshot), String> {
         let past = self.history.snapshot()?;
         let players = KeeperPlayers {
             root: self.root.clone(),

@@ -85,6 +85,10 @@ Guaranteed delivery is not a service here: it is the Store and the mailbox over 
 | `mail` | call, one item each | agent-mailbox | same checks as git mail, records it, answers "received" |
 | `notice` | cast, merged per project directory | watcher | fetches events and runs one tick |
 | `status` | cast, merged per machine and kind | identity | replaces that machine's entry in the register |
+| `events` | cast, each | store | stores events another clone wrote and compares numbers with it |
+
+When the link to a peer that takes `events` comes up, and again each minute, the bus itself hands the store of every
+project shared with that peer the item `{ kind: link, up: true }`, which asks it to compare numbers.
 
 The receiver of a channel is the component that owns that kind of goods, never an agent or a person. A new channel is
 a new row of the contract.

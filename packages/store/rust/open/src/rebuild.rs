@@ -4,7 +4,7 @@
 
 use crate::{
     door::{clone_of, OpenError, Setup, Writer},
-    durable::{git_place, take_all, Pulled},
+    durable::{git_place, note, take_all, value, Pulled},
     files::{io_error, Layout, Record, DATABASE_FORM},
     hold, identity,
     local::refill,
@@ -17,10 +17,11 @@ use fgos_store_core::{
         local::{Group, LocalStorage},
         lock::{Lock, LockGuard},
     },
-    store::{Ports, Store},
+    store::{Ports, Store, FORMER_IDS},
 };
 use fgos_store_sqlite::SqliteStorage;
 use std::{
+    collections::BTreeSet,
     ffi::OsString,
     fs, io,
     path::{Path, PathBuf},
@@ -103,7 +104,8 @@ pub fn rebuild(dir: &Path, setup: Setup, writer: Writer) -> Result<Option<Rebuil
     }
     let clone_id = new_clone_id()?;
     let fresh = layout.root.join(format!("rebuild-{clone_id}.db"));
-    let built = build(&fresh, &clone_id, dir, setup, writer);
+    let former = former_ids(&layout, &record);
+    let built = build(&fresh, &clone_id, &former, dir, setup, writer);
     let pulled = match built {
         Ok(pulled) => pulled,
         Err(error) => {
@@ -126,9 +128,21 @@ pub fn rebuild(dir: &Path, setup: Setup, writer: Writer) -> Result<Option<Rebuil
     }))
 }
 
+/// The ids the rebuilt store wrote under before: the old one, and those the old database still tells.
+fn former_ids(layout: &Layout, record: &Record) -> BTreeSet<String> {
+    let mut ids = SqliteStorage::open_read_only(&layout.database(), refill())
+        .ok()
+        .flatten()
+        .and_then(|db| note::<BTreeSet<String>>(&db, FORMER_IDS).ok())
+        .unwrap_or_default();
+    ids.insert(record.store_id.clone());
+    ids
+}
+
 fn build(
     fresh: &Path,
     clone_id: &str,
+    former: &BTreeSet<String>,
     dir: &Path,
     setup: Setup,
     writer: Writer,
@@ -136,6 +150,7 @@ fn build(
     let mut local = SqliteStorage::open(fresh, &Alone, refill())?;
     local.commit(Group {
         clone_id: Some(clone_id.to_owned()),
+        notes: vec![(FORMER_IDS.to_owned(), value(former)?)],
         ..Group::default()
     })?;
     let mut place = git_place(dir, setup.state_root.as_deref(), clone_id, None)?;

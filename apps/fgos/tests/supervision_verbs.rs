@@ -8,12 +8,10 @@
 #[allow(dead_code)]
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
-#[allow(dead_code)]
-#[path = "../src/wiring/store_host.rs"]
-mod store_host;
 
 #[path = "support/store_fixture.rs"]
 mod store_fixture;
+use store_fixture::host as store_host;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -666,10 +664,13 @@ fn a_delivered_notice_runs_the_watcher_tick_only_where_the_watcher_is_on_and_sen
     std::thread::sleep(std::time::Duration::from_millis(1200));
     let next = scene.data(&["watcher", "tick", "--json"]);
     assert_eq!(next["duplicate"], 1, "{next}");
-    assert!(!scene
-        .project()
-        .join(".fgos/runtime/message-bus/outbox")
-        .exists());
+    // Only the store's own writes may be on their way, where this host has a bus that accepts them.
+    let outbox = scene.project().join(".fgos/runtime/message-bus/outbox");
+    for entry in std::fs::read_dir(outbox).into_iter().flatten() {
+        let item = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        let item: Value = serde_json::from_str(&item).unwrap();
+        assert_eq!(item["channel"], "events", "{item}");
+    }
 }
 
 /// Asks one decision question in `scene` with its own `deadline`; returns its id.

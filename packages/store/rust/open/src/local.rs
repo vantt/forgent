@@ -191,13 +191,25 @@ impl Local {
         if kept.is_none() {
             group.clone_id = Some(clone);
         }
+        let renamed = group.clone_id.clone();
         group
             .declarations
             .append(&mut self.declarations.borrow_mut());
         match self.database_mut()? {
             Some(mut db) => db.commit(group),
             None => Err(needs_rebuild()),
+        }?;
+        // A closed clone id: the record follows the database, which is what every write reads it from.
+        if let Some(clone) = renamed {
+            if let Some(mut record) = Record::read(&self.layout)? {
+                if record.store_id != clone {
+                    record.store_id = clone.clone();
+                    record.replace(&self.layout)?;
+                    self.lock.made_record(&clone);
+                }
+            }
         }
+        Ok(())
     }
 }
 

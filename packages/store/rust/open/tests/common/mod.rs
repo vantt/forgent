@@ -193,6 +193,7 @@ pub fn setup(dir: &Path) -> Setup {
         declarations: declarations(),
         rules: rules(),
         state_root: Some(state_of(dir)),
+        link: None,
     }
 }
 
@@ -232,7 +233,7 @@ pub fn append(store: &mut OpenStore, key: &str) {
     store.ledger(LEDGER).unwrap().append(&[input(key)]).unwrap();
 }
 
-fn events(store: &mut OpenStore) -> Vec<Envelope> {
+pub fn events(store: &mut OpenStore) -> Vec<Envelope> {
     store
         .ledger(LEDGER)
         .unwrap()

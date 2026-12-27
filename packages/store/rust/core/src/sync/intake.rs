@@ -354,7 +354,10 @@ fn close_own(
     Ok(true)
 }
 
-/// The closer's rule: under an id this clone closed, keep what is held and write the other version again.
+/// The closer's rule: under an id this clone closed, keep what is held and write the other version again. In a
+/// ledger that holds no closing of that id yet (the id was closed for what another ledger showed, or a rebuild left
+/// it behind), what is held here from the number the copies part is this clone's own line, so it is that which is
+/// written again, as the rule of the own id does: a copy that only this disk holds still reaches the durable place.
 fn write_again(
     context: &mut Context<'_>,
     ids: &mut CloneIds,
@@ -370,6 +373,27 @@ fn write_again(
         let Some(other) = pending(copy, closings, &writer).next().cloned() else {
             continue;
         };
+        let (fork, highest, again) = if closings.span(&writer).is_none() {
+            let fork = pending(copy, closings, &writer)
+                .map(|e| e.seq)
+                .min()
+                .unwrap_or(other.seq);
+            let again: Vec<Envelope> = copy
+                .events
+                .range((writer.clone(), fork)..=(writer.clone(), u64::MAX))
+                .map(|(_, event)| event.clone())
+                .collect();
+            let highest = pending(copy, closings, &writer)
+                .map(|e| e.seq)
+                .fold(copy.highest(&writer), u64::max);
+            if again.is_empty() {
+                (other.seq, other.seq, vec![other])
+            } else {
+                (fork, highest, again)
+            }
+        } else {
+            (other.seq, other.seq, vec![other])
+        };
         let written = closing::write(
             &Author {
                 clone: &current,
@@ -379,9 +403,9 @@ fn write_again(
             context.ledger,
             copy.highest(&writer_key(&current, context.ledger.as_str())),
             &writer,
-            other.seq,
-            other.seq,
-            std::slice::from_ref(&other),
+            fork,
+            highest,
+            &again,
             closings,
         )?;
         for event in written {

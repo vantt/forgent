@@ -565,3 +565,38 @@ fn the_old_files_go_thirty_days_after_the_conversion_only_while_they_match() {
         StoreForm::Files
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn the_way_back_ends_while_a_peer_keeps_sending_and_git_holds_what_came_only_over_the_link() {
+    let world = World::new();
+    let dir = world.clone("a", "machine-a");
+    let peer = world.clone("b", "machine-b");
+    append(&mut write_to(&dir), "own");
+    convert_clone(&dir);
+    deactivate(&dir);
+    // Only over the link: the peer never syncs, so git has nothing of it.
+    let mut there = write_to(&peer);
+    append(&mut there, "only-on-the-link");
+    let event = events(&mut there).pop().unwrap();
+    drop(there);
+    write_to(&dir).receive(&[event]).unwrap();
+
+    let before_the_marker = revert_while_sent_to(&dir, &peer);
+    deactivate(&dir);
+    assert_eq!(form(&dir), 1);
+
+    let mut reader = write_to(&world.clone("c", "machine-c"));
+    reader.pull().unwrap();
+    let found = keys(&mut reader);
+    for key in ["own", "only-on-the-link"]
+        .map(str::to_owned)
+        .into_iter()
+        .chain((0..before_the_marker).map(|n| format!("sent-{n}")))
+    {
+        assert!(
+            found.contains(&key),
+            "{key} is not on the origin: {found:?}"
+        );
+    }
+}

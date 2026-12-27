@@ -10,7 +10,8 @@ use fgos_store_core::{
     envelope::Envelope,
     error::{Error as StoreError, ErrorCode},
     order::Positions,
-    ports::ledger::{EventInput, Ledger},
+    ports::ledger::{Decision, EventInput, Ledger, State, Written},
+    state::{Query, Row},
 };
 use fgos_store_open::{CloneLedger, SyncRequest};
 use serde_json::Value;
@@ -133,6 +134,102 @@ impl StoreLog {
         }
         let origin = ledger.clone_id().map_err(fault)?.unwrap_or_default();
         Ok((reading.events, origin))
+    }
+
+    /// The kept rows of `fold` that answer `query`; `None` when a newer rule wrote them, so the caller folds the
+    /// events itself. An incomplete history is refused, as [`Self::envelopes`] refuses it.
+    pub fn kept(&self, fold: &str, query: &Query) -> Result<Option<State>, Refusal> {
+        let state = self
+            .ledger
+            .borrow_mut()
+            .select(fold, query)
+            .map_err(|e| store_fault(reason_of(&e, "store-read-failed"), e))?;
+        if state.incomplete {
+            return Err(store_fault(
+                "store-incomplete-history",
+                "run `fgos events sync` and retry",
+            ));
+        }
+        Ok((!state.behind).then_some(state))
+    }
+
+    /// The events of this ledger the consumer `name` has not taken yet, whatever order they arrived in and whether
+    /// or not the history is whole, with whether it ever took one.
+    pub fn untaken(&self, name: &str) -> Result<(Vec<Envelope>, bool), Refusal> {
+        self.ledger
+            .borrow()
+            .untaken(name)
+            .map_err(|e| store_fault(reason_of(&e, "store-read-failed"), e))
+    }
+
+    /// Records that the consumer `name` took `events`, after their effect is on disk.
+    pub fn take(&self, name: &str, events: &[Envelope]) -> Result<(), Refusal> {
+        self.ledger
+            .borrow_mut()
+            .take(name, events)
+            .map_err(|e| store_fault(reason_of(&e, "store-append-failed"), e))
+    }
+
+    /// This store's own origin id; empty while the clone has no store yet.
+    pub fn own_origin(&self) -> Result<String, Refusal> {
+        Ok(self
+            .ledger
+            .borrow()
+            .clone_id()
+            .map_err(|e| store_fault(reason_of(&e, "store-read-failed"), e))?
+            .unwrap_or_default())
+    }
+
+    /// The kept row of `fold` under `key`, of a fold that [`Self::kept`] found current.
+    pub fn kept_row(&self, fold: &str, key: &str) -> Result<Option<Row>, Refusal> {
+        self.ledger
+            .borrow_mut()
+            .get(fold, key)
+            .map_err(|e| store_fault(reason_of(&e, "store-read-failed"), e))
+    }
+
+    /// How far [`Self::envelopes`] read, per writer: what a conditional write starts from.
+    pub fn read_to(&self) -> Result<Positions, Refusal> {
+        self.ledger
+            .borrow()
+            .read(&Positions::new())
+            .map(|reading| reading.positions)
+            .map_err(|e| store_fault(reason_of(&e, "store-read-failed"), e))
+    }
+
+    /// One event written only if `check`, handed what arrived after `read_to`, says so. Under the store's lock
+    /// nothing else is read. `None` when the condition no longer held.
+    pub fn append_after(
+        &self,
+        read_to: &Positions,
+        event_type: &str,
+        payload: Value,
+        check: &mut dyn FnMut(&[Envelope]) -> bool,
+    ) -> Result<Option<(String, u64)>, Refusal> {
+        self.admit_write()?;
+        let input = EventInput {
+            event_type: event_type.to_owned(),
+            schema_version: 1,
+            payload,
+            ts: iso_utc_now(),
+        };
+        let written = self
+            .ledger
+            .borrow_mut()
+            .append_after(read_to, &mut |newer| {
+                Ok(if check(newer) {
+                    Decision::Write(vec![input.clone()])
+                } else {
+                    Decision::Changed("the record changed".to_owned())
+                })
+            })
+            .map_err(|e| store_fault(reason_of(&e, "store-append-failed"), e))?;
+        Ok(match written {
+            Written::Appended(ack) => {
+                Some((format!("{}:{}", ack.origin, ack.stream), ack.last_seq))
+            }
+            Written::Changed(_) => None,
+        })
     }
 
     /// The write admission every writer of the Store passes before it appends: a clone whose
