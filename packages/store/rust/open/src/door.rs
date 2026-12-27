@@ -25,6 +25,7 @@ use fgos_store_core::{
         mask::Masker,
     },
     state::{FoldRule, Query, Row},
+    store::Declared,
     store::{Accepted, OpenLedger, Ports, Store},
 };
 use std::{
@@ -335,6 +336,16 @@ impl OpenStore {
         };
         self.announce(&accepted.written)?;
         Ok(accepted)
+    }
+
+    /// Declares the clone `lost` gone for good from number `from` on; see [`Store::declare_lost`].
+    pub fn declare_lost(
+        &mut self,
+        lost: &str,
+        from: u64,
+        reason: &str,
+    ) -> Result<Vec<Declared>, Error> {
+        self.store.declare_lost(lost, from, reason)
     }
 
     /// The events of `ledger` the consumer `name` has not taken yet.

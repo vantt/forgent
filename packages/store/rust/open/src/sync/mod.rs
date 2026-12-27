@@ -5,6 +5,7 @@
 
 mod clones;
 mod parts;
+mod report;
 mod send;
 mod state;
 mod upgrade;

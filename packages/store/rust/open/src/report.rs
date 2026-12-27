@@ -7,8 +7,9 @@ use fgos_store_core::{
     envelope::Envelope,
     error::{invalid, Error, ErrorCode},
     ledger::LedgerId,
-    order::{dedupe, singles, sort_blocks, Ordered, Positions},
+    order::{dedupe, Ordered, Positions},
     ports::local::LocalStorage,
+    sync::{closing::Closings, reading::order_above},
 };
 use fgos_store_git::{ahead_behind, local_high, local_ref, local_tip, refspec, tips};
 use serde_json::{json, Value};
@@ -89,16 +90,22 @@ impl OpenStore {
     pub(crate) fn ordered(&self, ledgers: &[LedgerId]) -> Result<Ordered, Error> {
         let mut events: Vec<Envelope> = Vec::new();
         let mut base = Positions::new();
+        // What a closing or a declaration of a lost writer waives is not waited for.
+        let mut closings = Closings::default();
         if let Some(db) = self.local.database()? {
             for ledger in ledgers {
                 events.extend(db.events(ledger)?);
                 if let Some(floor) = db.floor(ledger)? {
+                    closings.add_floor(&floor);
                     base.extend(floor.covers);
                 }
             }
         }
+        for event in &events {
+            closings.add_event(event);
+        }
         let events = dedupe(events, &base, |_| false)?;
-        Ok(sort_blocks(&events, &singles(events.len()), &base)?.take(events))
+        order_above(events, &closings, base)
     }
 
     /// The store's part of `events status` for `remote`.
@@ -190,6 +197,18 @@ impl OpenStore {
             refs.get(&mirror).map(String::as_str),
         )?;
         let sync = self.sync_record()?;
+        let declared: Vec<Value> = self
+            .store
+            .declared_lost()?
+            .into_iter()
+            .map(|(ledger, lost)| {
+                json!({
+                    "stream": ledger.as_str(), "writer": lost.writer, "from": lost.from,
+                    "highest": lost.highest, "reason": lost.reason,
+                })
+            })
+            .collect();
+        let (link_delay, switch_conditions) = self.link_report()?;
         Ok(json!({
             "v": 1,
             "storeId": own_id,
@@ -208,6 +227,9 @@ impl OpenStore {
             "machineRefShared": shared,
             "guarantee": fgos_holder_lock::guarantee(&clone.layout.common_dir).to_json(),
             "clones": self.clones()?,
+            "declaredLost": declared,
+            "linkDelay": link_delay,
+            "switchConditions": switch_conditions,
         }))
     }
 }

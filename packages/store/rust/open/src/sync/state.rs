@@ -21,6 +21,9 @@ const DELAYS_KEPT: usize = 100;
 struct Heard {
     at_ms: u64,
     receiving: bool,
+    /// Since when numbers were exchanged without a gap longer than it takes to count as unreachable.
+    #[serde(default)]
+    since_ms: u64,
     /// Ids that clone says it wrote under before.
     #[serde(default)]
     former: BTreeSet<String>,
@@ -55,6 +58,8 @@ pub struct PeerSeen {
     pub clone: Option<String>,
     /// When numbers were last exchanged, by this machine's clock.
     pub last_ms: u64,
+    /// Since when the link to it has been up without a break.
+    pub since_ms: u64,
     pub reachable: bool,
     /// From a write here to this machine's confirmation, the latest last.
     pub delays_ms: Vec<u64>,
@@ -77,6 +82,10 @@ impl State {
             .peers
             .entry(format!("{machine}/{}", clone.unwrap_or_default()))
             .or_default();
+        let broke = !heard.receiving || now_ms >= heard.at_ms.saturating_add(REACHABLE_MS);
+        if broke || heard.since_ms == 0 {
+            heard.since_ms = now_ms;
+        }
         heard.at_ms = now_ms;
         heard.receiving = receiving;
         if let Some(former) = former {
@@ -154,6 +163,7 @@ impl State {
                     machine: machine.to_owned(),
                     clone: (!clone.is_empty()).then(|| clone.to_owned()),
                     last_ms: heard.at_ms,
+                    since_ms: heard.since_ms,
                     reachable: heard.receiving && now_ms < heard.at_ms.saturating_add(REACHABLE_MS),
                     delays_ms: self.delays_ms.get(machine).cloned().unwrap_or_default(),
                 }

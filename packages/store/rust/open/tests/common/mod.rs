@@ -263,8 +263,8 @@ pub fn tags(store: &mut OpenStore) -> Vec<String> {
 
 /// How many events of [`KEPT`] are still events here.
 pub fn kept_events(store: &mut OpenStore) -> usize {
-    let mut ledger = store.ledger(KEPT).unwrap();
-    ledger.read(&Default::default()).unwrap().events.len()
+    let ledger = store.ledger(KEPT).unwrap().read(&Default::default());
+    ledger.unwrap().events.len()
 }
 
 pub fn writer() -> Writer {

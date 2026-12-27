@@ -272,6 +272,38 @@ const BOTH: [&str; 6] = [
 ];
 
 #[test]
+fn the_way_back_carries_what_depends_on_a_lost_writer_and_names_what_the_older_release_cannot_read()
+{
+    let (world, dir, _) = converted_world();
+    let peer = world.clone("p", "machine-p");
+    let mut there = write_to(&peer);
+    append(&mut there, "never-arrives");
+    append(&mut there, "half");
+    let theirs = events(&mut there);
+    drop(there);
+    let mut store = write_to(&dir);
+    store.receive(&theirs[1..]).unwrap();
+    store
+        .declare_lost(&theirs[0].origin, 1, "disk lost")
+        .unwrap();
+    append(&mut store, "after-loss");
+    drop(store);
+
+    let answered = revert_clone(&dir);
+    assert!(
+        answered.contains("unreadable: [") && answered.contains(LEDGER),
+        "{answered}"
+    );
+    let mut reader = write_to(&world.clone("c", "machine-c"));
+    reader.pull().unwrap();
+    let mut got = keys(&mut reader);
+    got.sort();
+    for key in ["half", "after-loss"] {
+        assert!(got.iter().any(|k| k == key), "{key} in {got:?}");
+    }
+}
+
+#[test]
 fn the_way_back_hands_the_older_release_everything_and_it_goes_on() {
     let (_world, dir, other) = converted_world();
     revert_clone(&dir);

@@ -4,12 +4,10 @@ use crate::{
     error::Error,
     floor::{self, MergeRule},
     ledger::{stream_key, writer_key},
+    lost::is_statement,
     order::{singles, sort_blocks, Ordered, Positions},
     state::Row,
-    sync::{
-        closing::{Closings, WRITER_CLOSED},
-        LedgerCopy,
-    },
+    sync::{closing::Closings, LedgerCopy},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -56,28 +54,24 @@ pub fn order_above(
     let real = events.len();
     // A waived number stands in the order as an empty place that follows the one before it.
     let present: BTreeSet<(String, u64)> = events.iter().map(|e| (stream_key(e), e.seq)).collect();
-    let empty: Vec<(String, u64)> = closings
-        .writers()
-        .filter_map(|w| Some((w, closings.span(w)?)))
-        .flat_map(|(w, (fork, highest))| (fork..=highest).map(move |n| (w.clone(), n)))
+    let empty: BTreeSet<(String, u64)> = closings
+        .waived_ranges()
+        .flat_map(|(w, from, to)| (from..=to).map(move |n| (w.to_owned(), n)))
         .filter(|(w, n)| {
-            closings.waives(w, *n)
-                && *n > base.get(w).copied().unwrap_or(0)
-                && !present.contains(&(w.clone(), *n))
+            *n > base.get(w).copied().unwrap_or(0) && !present.contains(&(w.clone(), *n))
         })
         .collect();
     if let Some(first) = events.first().cloned() {
         for (writer, number) in empty {
             if let Some((origin, stream)) = writer.split_once(':') {
-                if stream == first.stream {
-                    let mut place = first.clone();
-                    place.origin = origin.to_owned();
-                    place.seq = number;
-                    place.seen.clear();
-                    place.ts.clear();
-                    place.h.clear();
-                    events.push(place);
-                }
+                let mut place = first.clone();
+                place.origin = origin.to_owned();
+                place.stream = stream.to_owned();
+                place.seq = number;
+                place.seen.clear();
+                place.ts.clear();
+                place.h.clear();
+                events.push(place);
             }
         }
     }
@@ -101,7 +95,7 @@ pub fn counted<'a>(
     let mut seen = BTreeSet::new();
     let mut counted = Vec::new();
     for event in ordered {
-        if event.event_type == WRITER_CLOSED {
+        if is_statement(&event.event_type) {
             continue;
         }
         let original = closings.original_of(event);

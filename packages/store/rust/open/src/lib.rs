@@ -34,6 +34,7 @@ pub use door::{
     open_for_reading, open_for_writing, OpenError, OpenStore, OpenedLedger, Setup, Writer,
 };
 pub use durable::{Pulled, Skipped};
+pub use fgos_store_core::store::Declared;
 pub use fgos_store_git::{
     legacy::LegacyEvent,
     publication_lock,

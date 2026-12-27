@@ -420,8 +420,16 @@ impl OpenStore {
             None => Vec::new(),
         };
         let mut due = self.store.due_for_durable(&place.held()?)?;
+        // What a lost writer left is carried by whoever declared it, or heard of it.
+        let lost: BTreeSet<String> = self
+            .store
+            .declared_lost()?
+            .into_iter()
+            .map(|(_, lost)| lost.writer)
+            .collect();
         due.retain(|batch| {
             own.contains(&batch.writer)
+                || lost.contains(&batch.writer)
                 // A rewritten line of another clone is for that clone to publish.
                 || overdue.contains(&batch.writer)
                     && batch.events.iter().all(|e| e.event_type != WRITER_CLOSED)

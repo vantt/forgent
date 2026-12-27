@@ -321,10 +321,15 @@ fn incidents_of(input: &IncidentInput) -> RowResult {
     if unpublished {
         open.push("unpublished events".to_owned());
     }
+    let missing = array_len(&status["missing"]);
+    if missing > 0 {
+        open.push(format!(
+            "{missing} missing predecessor(s), {} event(s) deferred",
+            array_len(&status["deferred"])
+        ));
+    }
     let point = format!("{}; run `fgos events status`", open.join("; "));
-    if integrity > 0 {
-        fail(point)
-    } else if !open.is_empty() {
+    if !open.is_empty() {
         warn(point)
     } else {
         pass("no unsealed backlog, integrity problem or unpublished event")
@@ -461,8 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn incidents_counts_orphan_branch_streams_and_integrity_problems_and_fails_closed_only_on_integrity(
-    ) {
+    fn incidents_counts_what_is_open_and_only_ever_warns() {
         let clean = pointer(&status(json!([]), json!({})), true, 0);
         assert_eq!(
             text(&clean),
@@ -486,12 +490,24 @@ mod tests {
             0,
         );
         assert!(
-            !broken.passed,
-            "an integrity error fails: the store does not heal and events status exits 0"
+            broken.passed,
+            "the row is a pointer: the verb it names settles it"
         );
         assert_eq!(
             text(&broken),
-            "1 orphan branch stream(s); 1 integrity problem(s); run `fgos events status`"
+            "warning: 1 orphan branch stream(s); 1 integrity problem(s); run `fgos events status`"
+        );
+        let waiting = pointer(
+            &status(
+                json!([]),
+                json!({"missing": [{"origin": "c1", "stream": "project", "seq": 2}], "deferred": [{}]}),
+            ),
+            false,
+            0,
+        );
+        assert_eq!(
+            text(&waiting),
+            "warning: 1 missing predecessor(s), 1 event(s) deferred; run `fgos events status`"
         );
     }
 
@@ -503,10 +519,9 @@ mod tests {
             json!({"skippedMirrors": ["peer-bb"], "sync": {"warnings": ["peer-bb skipped", "store-machine-ref-shared: x"]}}),
         );
         let row = pointer(&status, false, 0);
-        assert!(!row.passed);
         assert_eq!(
             text(&row),
-            "2 integrity problem(s); run `fgos events status`"
+            "warning: 2 integrity problem(s); run `fgos events status`"
         );
     }
 
@@ -611,7 +626,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn two_events_under_one_number_fail_the_incidents_row() {
+    fn two_events_under_one_number_warn_in_the_incidents_row() {
         use fgos_store_core::{
             memory::MemoryClone,
             order::Positions,
@@ -647,10 +662,10 @@ mod tests {
         store.receive(&events("first")).unwrap();
         store.receive(&events("second")).unwrap();
         let row = row_of(&f, "store-incidents");
-        assert!(!row.passed);
+        assert!(row.passed);
         assert_eq!(
             text(&row),
-            "1 integrity problem(s); run `fgos events status`"
+            "warning: 1 integrity problem(s); run `fgos events status`"
         );
     }
 

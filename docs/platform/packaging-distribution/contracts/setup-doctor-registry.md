@@ -80,7 +80,7 @@ A pointer row reads one component's incident count and names the verb that shows
 | Pointer row | Names | Fails when |
 | --- | --- | --- |
 | `git-incidents` | `fgos git status`, `fgos git recover` | never |
-| `store-incidents` | `fgos events status` | integrity problems, skipped peer mirrors and their sync warnings |
+| `store-incidents` | `fgos events status` | never |
 | `lock-holders` | `fgos lock-status` | never |
 | `machine-pressure-readable` | `fgos presence measure` | never |
 | `run-attempts-stuck` | the next `fgos run` (adopts), `fgos dispatch recover` | never |

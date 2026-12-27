@@ -25,7 +25,11 @@ use fgos_store_core::{
     },
 };
 use fgos_store_git::{local_ref, local_tip, open_log, EventRefs, GitPlace};
-use std::{collections::BTreeMap, fs, io, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+    path::Path,
+};
 
 /// Rounds of the push that another writer of the same ref beat.
 const PUSH_ROUNDS: usize = 5;
@@ -60,6 +64,8 @@ pub struct Reverted {
     pub set_aside: usize,
     /// Ref records the older release may still be refused by, each with why.
     pub left_chains: Vec<String>,
+    /// Ledgers whose git history has a number declared lost: the older release refuses to read them.
+    pub unreadable: Vec<LedgerId>,
 }
 
 fn refused(detail: impl Into<String>) -> Error {
@@ -183,6 +189,7 @@ fn back_to_files(
     let tails = own_tails(&store, &refs, &there, &record.store_id)?;
     done.open = tails.values().map(|tail| tail.open.len()).sum();
     done.set_aside = set_aside(&store)?;
+    done.unreadable = holed(&store)?;
     write_files(clone, &tails, tip.as_ref().map(|oid| oid.as_str()), on_step)?;
     Record {
         v: 1,
@@ -198,6 +205,26 @@ fn ledgers(store: &OpenStore) -> Result<Vec<LedgerId>, Error> {
         Some(db) => db.ledgers(),
         None => Ok(Vec::new()),
     }
+}
+
+/// The ledgers that lack a number a declaration waives.
+fn holed(store: &OpenStore) -> Result<Vec<LedgerId>, Error> {
+    let declared = store.store().declared_lost()?;
+    let Some(db) = store.local.database()? else {
+        return Ok(Vec::new());
+    };
+    let mut ledgers = BTreeSet::new();
+    for (ledger, lost) in declared {
+        let held: BTreeSet<(String, u64)> = db
+            .events(&ledger)?
+            .iter()
+            .map(|e| (stream_key(e), e.seq))
+            .collect();
+        if (lost.from..=lost.highest).any(|n| !held.contains(&(lost.writer.clone(), n))) {
+            ledgers.insert(ledger);
+        }
+    }
+    Ok(ledgers.into_iter().collect())
 }
 
 fn set_aside(store: &OpenStore) -> Result<usize, Error> {

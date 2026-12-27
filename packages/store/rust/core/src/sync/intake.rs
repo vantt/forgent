@@ -10,6 +10,7 @@ use crate::{
     error::{invalid, Error},
     floor::{self, Floor, MergeRule},
     ledger::{stream_key, writer_key, LedgerId},
+    lost::is_statement,
     sync::{
         closing::{self, Author, Closings},
         exchange, reading, Change, CloneIds, LedgerCopy,
@@ -197,7 +198,7 @@ fn absorb(
         .entry(stream_key(event))
         .or_default()
         .insert(event.seq, event.h.clone());
-    if event.event_type == closing::WRITER_CLOSED {
+    if is_statement(&event.event_type) {
         let mut closings = Closings::of(copy);
         closings.add_event(event);
         match floor

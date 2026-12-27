@@ -13,3 +13,6 @@
 - Added: `store.ledgers` now takes effect: a ledger set to `durable: none` stays out of git.
 - Added: a ledger kept a number of days (`store.ledgers`, `durable: none`) is pruned on the normal path once a day: its old events are replaced by their state, never in the first 30 days after conversion and never what a consumer has not taken. A clone that was away, or lost its database, gets that state from another.
 - Changed: 30 days after a clone's conversion, the next command that uses the store deletes the old files, and what a conversion or the way back moved aside, while the database holds every event of them.
+- Added: `fgos events declare-lost <clone-id> --from <n> --reason <text>` releases events that wait for a machine that is gone for good. `fgos events status` lists what was declared, the measured link delay and whether the conditions for switching hold.
+- Changed: `fgos events export` needs a bound, `--stream <name>` or `--since <cursor>`.
+- Changed: the `store-incidents` doctor row only warns, and also counts missing events.
