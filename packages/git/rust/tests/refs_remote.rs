@@ -1,8 +1,7 @@
 // Linux only: its Git children run through a borrowed lock, which on Windows needs a helper executable that a library test harness is not; the Windows proof of this port runs from apps/fgos/tests/windows_git_custody.rs.
 #![cfg(target_os = "linux")]
 include!("support/child.rs");
-#[path = "support/families.rs"]
-mod families;
+use crate::families;
 use fgos_git::{
     wal::{self, FileSystem, Phase},
     *,
