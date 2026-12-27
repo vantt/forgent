@@ -654,7 +654,10 @@ impl Store {
             let copy = self.copy_with(ledger, events, floor, pending.set_aside)?;
             return reading::order_above(reading::live(&copy, &closings), &closings, base);
         }
-        let events = dedupe(events, &base, |_| false)?;
+        // A stored event was validated before it was stored; hashing each one again on every read costs more than
+        // the read itself. What is about to be stored is validated here.
+        let added: BTreeSet<&str> = pending.add.iter().map(|e| e.h.as_str()).collect();
+        let events = dedupe(events, &base, |e| !added.contains(e.h.as_str()))?;
         let blocks = singles(events.len());
         Ok(sort_blocks(&events, &blocks, &base)?.take(events))
     }

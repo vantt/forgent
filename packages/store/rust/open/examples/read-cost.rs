@@ -278,6 +278,8 @@ fn real(source: &str) {
         let (median, high, rows) = p95(|| take(open()));
         println!("real {name}: {events} events, first fold {fold:.0} ms; open + open entries ({rows} rows): median {median:.1} ms, p95 {high:.1} ms");
     }
+    std::fs::rename(dir.parent().unwrap(), "/var/tmp/fgos-p6/identity/kept").unwrap();
+    std::mem::forget(world);
 }
 
 fn main() {
