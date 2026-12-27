@@ -17,9 +17,7 @@ use fgos_workflow::records::phase_of;
 use super::super::{backlog_host, supervision};
 use super::items::{claim_ref, DEFAULT_DOMAIN};
 use super::ledger::AllocationLedger;
-
-/// The workflow of an entry no route table names one for.
-const UNROUTED: &str = "unrouted";
+use super::phases::UNROUTED;
 
 /// The claims of the record on phase addresses, each with its holder.
 pub(super) fn claims(view: &View) -> (Vec<Held>, Vec<String>) {

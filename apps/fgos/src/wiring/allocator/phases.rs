@@ -12,6 +12,26 @@ use fgos_workflow::definition::CatalogEntry;
 use fgos_workflow::records::{phase_of, ItemFacts, Person, PhaseRead};
 use serde_json::Value;
 
+/// The workflow named for work whose domain declares no route for it.
+pub(super) const UNROUTED: &str = "unrouted";
+
+/// The phase of a ready plan in a domain with no route table: a lead delivers it, whatever the domain.
+fn unrouted_plan(key: PhaseKey, fast: bool) -> Phase {
+    Phase {
+        room: if fast {
+            RoomKind::FastLead
+        } else {
+            RoomKind::Lead
+        },
+        person: None,
+        may_reach_person: false,
+        hops_left: 1,
+        next: Vec::new(),
+        rounds_left: true,
+        key,
+    }
+}
+
 /// One domain's route table and the catalog it routes into.
 pub struct Routes {
     pub routes: Value,
@@ -166,6 +186,15 @@ impl Phases for Seam<'_> {
                 continue;
             };
             let Some(routes) = routes_of(&item.domain)? else {
+                if fed.facts.artifact == "plan" && fed.facts.status == "ready" {
+                    let key = PhaseKey {
+                        item: fed.item.clone(),
+                        workflow: UNROUTED.to_owned(),
+                        artifact: address(&fed.facts, &fed.item),
+                    };
+                    let fast = fed.facts.work_type == "fast";
+                    rows.insert(key.clone(), unrouted_plan(key, fast));
+                }
                 continue;
             };
             let read = phase_of(&fed.facts, &routes.routes, &routes.catalog);
@@ -187,6 +216,9 @@ impl Phases for Seam<'_> {
                 continue;
             };
             let Some(routes) = routes_of(&item.domain)? else {
+                if key.workflow == UNROUTED && key.artifact.starts_with("plan:") {
+                    rows.insert(key.clone(), unrouted_plan(key.clone(), false));
+                }
                 continue;
             };
             if let Some(row) = self.entry_row(key, &routes)? {
@@ -263,15 +295,27 @@ mod tests {
 
     #[test]
     fn every_domain_is_read_from_its_own_table_and_a_paused_entry_keeps_a_row() {
-        let fed = vec![Fed {
-            item: "i-1".into(),
-            facts: ItemFacts {
+        let fed = vec![
+            Fed {
                 item: "i-1".into(),
-                artifact: "item".into(),
-                status: "init".into(),
-                ..ItemFacts::default()
+                facts: ItemFacts {
+                    item: "i-1".into(),
+                    artifact: "item".into(),
+                    status: "init".into(),
+                    ..ItemFacts::default()
+                },
             },
-        }];
+            // A ready plan of a domain with no route table still waits for its lead.
+            Fed {
+                item: "i-3".into(),
+                facts: ItemFacts {
+                    item: "261201-0000-flyer".into(),
+                    artifact: "plan".into(),
+                    status: "ready".into(),
+                    ..ItemFacts::default()
+                },
+            },
+        ];
         // The second item's plan is past what the seam feeds: only its entry says where it is.
         let paused = PhaseKey {
             item: "i-2".into(),
@@ -297,7 +341,12 @@ mod tests {
                 item("i-3", "other"),
             ])
             .unwrap();
-        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[2].key.artifact, "plan:261201-0000-flyer");
+        assert_eq!(
+            (rows[2].key.workflow.as_str(), rows[2].room),
+            (UNROUTED, RoomKind::Lead)
+        );
         assert_eq!(rows[0].key.workflow, "prose/draft");
         assert_eq!(rows[0].key.artifact, "discussion:i-1");
         assert_eq!(rows[0].room, RoomKind::Planner);
