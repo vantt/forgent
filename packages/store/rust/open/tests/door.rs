@@ -346,7 +346,7 @@ fn a_rebuild_takes_in_what_was_sealed_and_never_pushed() {
 fn a_database_of_a_newer_schema_is_not_taken_for_a_damaged_one() {
     let world = World::new();
     let dir = pushed_then_one_more(&world);
-    rusqlite::Connection::open(layout(&dir).database())
+    fgos_store_sqlite::rusqlite::Connection::open(layout(&dir).database())
         .unwrap()
         .execute_batch("UPDATE meta SET value = '999' WHERE name = 'schema'")
         .unwrap();

@@ -15,6 +15,9 @@ mod open;
 mod schema;
 mod state;
 
+#[cfg(feature = "test-support")]
+pub use rusqlite;
+
 use commit::Refused;
 use error::{is_damage, Failure};
 use fgos_store_core::{

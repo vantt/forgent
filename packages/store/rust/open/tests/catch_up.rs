@@ -186,7 +186,7 @@ const KILL_POINTS: [(&str, Option<&str>); 5] = [
 ];
 
 /// Whether another process holds the database for writing.
-fn being_written(db: &rusqlite::Connection) -> bool {
+fn being_written(db: &fgos_store_sqlite::rusqlite::Connection) -> bool {
     match db.execute_batch("BEGIN IMMEDIATE") {
         Ok(()) => {
             db.execute_batch("ROLLBACK").unwrap();
@@ -197,7 +197,7 @@ fn being_written(db: &rusqlite::Connection) -> bool {
 }
 
 /// Waits until the child stands at the kill point: inside its transaction for a second on end, or past the commit.
-fn wait_for(db: &rusqlite::Connection, inside: bool) {
+fn wait_for(db: &fgos_store_sqlite::rusqlite::Connection, inside: bool) {
     let mut held = 0;
     for _ in 0..6_000 {
         thread::sleep(Duration::from_millis(10));
@@ -228,7 +228,7 @@ fn a_run_killed_while_it_prunes_loses_nothing() {
         keep(&mut store, "young", START + 9 * DAY);
         let expected = tags(&mut store);
         drop(store);
-        let db = rusqlite::Connection::open(database(&dir)).unwrap();
+        let db = fgos_store_sqlite::rusqlite::Connection::open(database(&dir)).unwrap();
         db.busy_timeout(Duration::ZERO).unwrap();
         if let Some(fires) = fires {
             db.execute_batch(&format!(

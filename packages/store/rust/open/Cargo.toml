@@ -35,7 +35,8 @@ libc.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
-rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
+# The tests hold a database the way another writer would.
+fgos-store-sqlite = { path = "../sqlite", features = ["test-support"] }
 fgos-process = { path = "../../../process/rust", features = ["test-support"] }
 fgos-secrets = { path = "../../../secrets/rust" }
 # The merging component of the model, so its counterexamples are replayed on real stores.

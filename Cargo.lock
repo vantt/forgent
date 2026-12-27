@@ -1290,7 +1290,6 @@ dependencies = [
  "fgos-store-model",
  "fgos-store-sqlite",
  "libc",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2",
