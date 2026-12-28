@@ -49,7 +49,9 @@ export function fixture(t, { remote = false } = {}) {
   if (remote) { execFileSync('git', ['init', '--bare', '-q', path.join(temp, 'remote')]); git('remote', 'add', 'origin', path.join(temp, 'remote')); }
 
   const run = (args, { cwd = repo, input, dispatched = false } = {}) => {
-    const env = { ...process.env, FGOS_STATE_ROOT: stateRoot, HOME: home };
+    // The caller names its session: with no session id a writer is told by its terminal or process session, which
+    // Windows gives no way to read, so there a caller without one is refused.
+    const env = { ...process.env, FGOS_STATE_ROOT: stateRoot, HOME: home, FGOS_SESSION_ID: 'store-fixture' };
     delete env.FGOS_DISPATCH_DEPTH;
     if (dispatched) env.FGOS_DISPATCH_DEPTH = '1';
     // boundary: these cases are about what the built host does for a clone: its verbs, its end triggers and the

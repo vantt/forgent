@@ -146,5 +146,7 @@ fn eight_processes_write_without_losing_an_event_or_waiting_a_second() {
         "a write took {:.0} ms",
         ms(*whole.last().unwrap())
     );
+    // Windows removes no file that is still open.
+    drop(local);
     std::fs::remove_dir_all(&dir).unwrap();
 }

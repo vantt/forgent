@@ -59,7 +59,9 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # A guard against a hung job, not a speed bound. Green Windows runs of 2026-12-26..28 took 32 to 42 minutes (a
+    # release build of 14 to 17, then two consumer proofs of 11 to 14 each), so a slower runner passed 45.
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash

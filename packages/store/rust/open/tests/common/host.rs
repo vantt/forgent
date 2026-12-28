@@ -1,7 +1,7 @@
 //! A clone with an activated release whose host is this test program, so that the operations only that host may run
 //! are run, and can be killed, in a process of their own.
 
-use super::{append, events, push, setup, state_of, write_to};
+use super::{append, borrow_helper, events, push, setup, state_of, write_to, BORROW_HELPER};
 use fgos_store_core::{declaration::Declarations, error::ErrorCode};
 use fgos_store_open::{convert, revert_conversion, ConvertStep, RevertStep, Setup};
 use std::{
@@ -76,7 +76,8 @@ fn run_with(dir: &Path, action: &str, stop: Option<&str>, peer: Option<&Path>) -
         .env(DIR, dir)
         .env(STOP, stop.unwrap_or(""))
         .env(PEER, peer.unwrap_or(Path::new("")))
-        .env("FGOS_STATE_HOME", state_of(dir));
+        .env("FGOS_STATE_HOME", state_of(dir))
+        .env(BORROW_HELPER, borrow_helper());
     for _ in 0..50 {
         match command.output() {
             // A copy of the program may still be open for writing in a child of another test.
