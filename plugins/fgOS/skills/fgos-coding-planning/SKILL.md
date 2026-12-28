@@ -72,7 +72,8 @@ If your start carries a `Where the talk stood` section, your first reply says wh
 9. **When the answer comes** (in this session, or as the successor started for that question):
    - `Approve`: run `fgos questions ack <q-id>`. Where the plan has Beyond-the-rule items, write `<q-id>` beside each
      and under Owner questions, and land the plan again. Set the plan ready through the work-item door,
-     `fgos backlog set plan:<dir> --status ready`, then run `fgos session finish`. `ready` is a fact of the artifact,
+     `fgos backlog set plan:<dir> --status ready`, run `fgos backlog checkpoint` once (refused or cut off never blocks
+     finishing), then run `fgos session finish`. `ready` is a fact of the artifact,
      not a second land of `plan.md`; it wakes the supervisor, so it comes after the files are on `main`. The plan's
      frontmatter and phase table are renders that the next `fgos backlog checkpoint` writes and lands.
    - Anything else (another option or free text): ack it, revise the plan, land it, and ask again.

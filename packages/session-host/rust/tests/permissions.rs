@@ -525,11 +525,11 @@ fn the_head_permissions_grant_every_persona_the_backlog_door() {
             assert_eq!(decision(persona, line), Decision::Ask, "{persona} {line}");
         }
     }
-    // `checkpoint` lands portfolio-wide renders, so only the two coordinators run it (a forward row); every other
-    // persona, the lead included, sets facts and is asked before it could land the renders.
+    // Whoever does a piece of work closes it: the coordinators and the shaper, planner and lead run `checkpoint`
+    // (a forward row), which renders and lands the facts they set; every other head is asked first.
     for persona in personas {
         let verdict = decide(persona, &argv("backlog checkpoint --json")).unwrap();
-        if persona == "supervisor" || persona == "secretary" {
+        if ["supervisor", "secretary", "shaper", "planner", "lead"].contains(&persona) {
             assert_eq!(verdict.decision, Decision::Allow, "{persona} checkpoint");
             let rule = verdict.rule.unwrap();
             assert_eq!(rule.policy, Policy::Forward, "{persona} checkpoint");

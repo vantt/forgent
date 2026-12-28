@@ -94,8 +94,9 @@ changes the plan's footprint, its host while it runs, or drops its contract mark
 
 The plan is `done` only after its last delivery is on main: set it with `fgos backlog set plan:<dir> --status
 done` once every merge-provable core criterion has evidence and is on main, and the plan's `keepOpen` is on main too.
-You hold no checkpoint grant: the supervisor's next `fgos backlog checkpoint` renders the plan `done`, closes the items
-it cites, writes pending widens into `plan.md` and lands them, and a closed row cannot be reopened.
+Then run `fgos backlog checkpoint` yourself, once: it renders the plan `done`, closes the items it cites, writes
+pending widens into `plan.md` and lands them, and a closed row cannot be reopened. If it is refused or cut off, say so
+in your closing report and go on; never loop on it, the next checkpoint by anyone renders the same facts.
 
 ## Parking
 
