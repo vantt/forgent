@@ -243,3 +243,36 @@ fn verify_runs_the_moment_the_caller_names_and_refuses_one_nobody_writes() {
         said(&output)
     );
 }
+
+/// `worktree create` leaves a linked worktree with no `.fgos`: it is still the project, so `verify` runs its checks
+/// there on the main checkout's policy, while a directory of no project is refused.
+#[test]
+fn verify_runs_in_a_linked_worktree_that_has_no_fgos_directory() {
+    let (scratch, root) = project("[{name: here, run: [sh, -c, 'test -f b.txt']}]");
+    // The store is the main checkout's alone: no commit carries it into a worktree.
+    git(&root, &["rm", "-q", "-r", "--cached", ".fgos"]);
+    fs::write(root.join(".gitignore"), ".fgos/\n").unwrap();
+    git(&root, &["commit", "-q", "-am", "untrack the store"]);
+    let linked = scratch.join("linked");
+    let path = linked.to_str().unwrap();
+    git(&root, &["worktree", "add", "-q", "-b", "work", path]);
+    fs::write(linked.join("b.txt"), "b\n").unwrap();
+    git(&linked, &["add", "-A"]);
+    git(&linked, &["commit", "-q", "-m", "work"]);
+    assert!(!linked.join(".fgos").exists());
+
+    let output = coding(&linked, &["verify", "--json"]);
+    assert!(output.status.success(), "{}", said(&output));
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(envelope["data"]["passed"], true, "{envelope}");
+
+    let outside = scratch.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let refused = coding(&outside, &["verify"]);
+    assert!(!refused.status.success());
+    assert!(
+        said(&refused).contains("no project here"),
+        "{}",
+        said(&refused)
+    );
+}

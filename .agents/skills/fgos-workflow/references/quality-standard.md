@@ -42,8 +42,15 @@ on-demand text; the start-context composer builds the brief from that block, the
 To place a new sentence, ask from the top and stop at the first yes. A sentence in the wrong place is deleted and
 replaced by a pointer.
 
-1. A boundary that must never be wrong (permission, an irreversible act, deterministic correctness, data safety), or
-   anything a machine can check? Code or a test; a workflow file carries only a `must` row naming the check.
+1. A boundary that must never be wrong (permission, an irreversible act, deterministic correctness, data safety)?
+   Code or a test; a workflow file carries only a `must` row naming the check. That a machine could check or drive a
+   step is no reason to put the step in code. Before a process step goes into code, ask who will want to change it, and
+   how:
+   - changing it changes the product (a payment flow): code;
+   - the organisation tunes its values, order or moment (which checks a verify runs, and when): a deterministic tool in
+     code that reads the choice from configuration;
+   - what comes next depends on the situation (marketing work, coordination, closing a piece of work): prose, in the
+     places below, and the agent decides; code gives the tool and the facts in time.
 2. True only of this project? Project knowledge.
 3. True only this once? The objective.
 4. An input or an output? The task-spec.

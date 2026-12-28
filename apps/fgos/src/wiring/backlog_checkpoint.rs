@@ -30,6 +30,7 @@
 #![allow(clippy::result_large_err)]
 
 use std::any::Any;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use fgos_git::{Inspect, ObjectType, Oid, ReadObject};
@@ -222,6 +223,27 @@ pub type SettleFn<'a> = dyn Fn(&Settlement<'_>) -> Result<(), String> + 'a;
 /// does not hold every row (until the initial load, the generator stays the index's author).
 pub type BacklogIndexFn<'a> = dyn Fn(&Path, &[String]) -> Result<String, IndexError> + 'a;
 
+/// One artifact of the record as the facts `plan_on_record` lays over a plan file: the one mapping the widen door and
+/// the checkpoint share.
+pub fn artifact_facts(artifact: fgos_work_item::model::item::Artifact) -> plans::ArtifactFacts {
+    let claim = artifact.claim;
+    let parked = artifact.lifts.map(|lifts| plans::Parked {
+        reason: artifact.reason.unwrap_or_default(),
+        lifts,
+    });
+    plans::ArtifactFacts {
+        status: artifact.status,
+        holder: claim.as_ref().map(|c| c.holder.clone()),
+        host: claim.as_ref().map(|c| c.host.clone()),
+        pin: artifact.host,
+        prefer: artifact.prefer_host,
+        parked,
+    }
+}
+
+/// The record's facts by artifact address, as `plan_on_record` reads them.
+pub type ArtifactsOnRecord = BTreeMap<String, plans::ArtifactFacts>;
+
 /// Everything the driver reaches the record through, supplied by the composition root ([`with_record_port`]).
 pub struct CheckpointPort<'a> {
     /// The resolved caller of this checkpoint (`load`, `close_items`, `settle`).
@@ -235,6 +257,8 @@ pub struct CheckpointPort<'a> {
     pub pending: &'a dyn Fn() -> Result<Vec<PendingFile>, CheckpointRefusal>,
     /// Every pending footprint widen, per plan.
     pub widens: &'a dyn Fn() -> Result<Vec<PendingPlan>, CheckpointRefusal>,
+    /// The record's artifacts: the plan and phase facts a widen is judged by.
+    pub artifacts: &'a dyn Fn() -> Result<ArtifactsOnRecord, CheckpointRefusal>,
     pub done_plans: &'a DonePlansFn<'a>,
     pub load: &'a CheckpointFn<'a>,
     pub close_items: &'a CloseItemsFn<'a>,
@@ -680,6 +704,8 @@ fn render(
     let mut widens: Vec<PendingPlan> = Vec::new();
     let mut widened: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
+    // Judged as the widen door judges: the recorded plan and phase statuses, not the ones `plan.md` still shows.
+    let record = (port.artifacts)()?;
     for plan in (port.widens)()? {
         let file = format!("plans/{}/plan.md", plan.dir);
         let Ok(text) = std::fs::read_to_string(root.join(&file)) else {
@@ -703,7 +729,13 @@ fn render(
                 read_plan(&plan.dir, &current),
                 read_plan(&plan.dir, &one.text),
             ) {
-                (Ok(before), Ok(after)) => widen_refusal(root, &before, &after, &one.text).err(),
+                (Ok(before), Ok(after)) => widen_refusal(
+                    root,
+                    &plans::plan_on_record(before, &record),
+                    &plans::plan_on_record(after, &record),
+                    &one.text,
+                )
+                .err(),
                 _ => None,
             };
             if let Some(why) = broken {
@@ -1499,6 +1531,18 @@ pub fn with_record_port<T>(
     };
     let pending = || taken().map(|f| f.pending);
     let widens = || taken().map(|f| f.widens);
+    let artifacts = || {
+        let read = taken()?.read;
+        Ok(read
+            .view
+            .artifacts
+            .iter()
+            .map(|(address, artifact)| {
+                let facts = artifact_facts(artifact.clone());
+                (address.clone(), facts)
+            })
+            .collect())
+    };
     let load = |request: &CheckpointRequest<'_>| {
         let read = taken()?.read;
         let log = SnapshotLog {
@@ -1547,6 +1591,7 @@ pub fn with_record_port<T>(
         freeze: &freeze,
         pending: &pending,
         widens: &widens,
+        artifacts: &artifacts,
         done_plans: &done_plans,
         load: &load,
         close_items: &close,

@@ -1,7 +1,8 @@
 ---
 id: p-kbt7sccrmj
 title: The ignore rule for .fgos/installation matches only a directory, so the link in a head's worktree makes coding verify refuse it as dirty
-status: proposed
+status: done
+statusC: done
 area: coding
 workType: task
 created: 2026-12-26
