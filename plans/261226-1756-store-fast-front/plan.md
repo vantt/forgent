@@ -413,6 +413,8 @@ What shipped differs from the text above in these places; the closing report has
   `p-afz72h3hic` is done**: pruning cannot be undone today, and on 2026-12-28 the owner decided not to prune git-kept
   ledgers and to keep `project:allocation` on git with `keep: forever`
   (`plans/reports/review-261228-1451-pruned-ledger-to-git-deferred.md`). The switch of the git pace is not affected.
+  Later the same day the owner approved a new ledger class that git keeps only for a recent window; it is planned and
+  built separately, and `project:allocation` is to use it, so `keep: forever` on git holds only until then.
 
 ## Owner questions
 
