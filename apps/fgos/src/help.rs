@@ -402,6 +402,28 @@ fn render_flag_lines(parameters: Option<&Value>, indent: &str) -> Vec<String> {
         .collect()
 }
 
+/// The flags a call may leave out, under one `optional:` line: the required and positional ones already have theirs.
+fn render_optional_lines(parameters: Option<&Value>, indent: &str) -> Vec<String> {
+    let Some(mut optional) = parameters.cloned() else {
+        return Vec::new();
+    };
+    let named: Vec<String> = ["required", "positional"]
+        .into_iter()
+        .flat_map(|key| string_list(optional.get(key)))
+        .collect();
+    if let Some(properties) = optional
+        .get_mut("properties")
+        .and_then(Value::as_object_mut)
+    {
+        properties.retain(|name, _| !named.contains(name));
+    }
+    let mut lines = render_flag_lines(Some(&optional), &format!("{indent}    "));
+    if !lines.is_empty() {
+        lines.insert(0, format!("{indent}optional:"));
+    }
+    lines
+}
+
 /// The `guide` of a verb, as the sections a person needs before running it:
 /// what it changes on disk, what it needs, every flag with its default,
 /// examples, exit codes and the next command.
@@ -487,14 +509,24 @@ fn render_help_text(entries: &[Value]) -> String {
         lines.push(format!("{} [{label}]", js_text(entry.get("invoke"))));
         lines.push(format!("    {}", js_text(entry.get("description"))));
         lines.extend(render_parameter_lines(entry.get("parameters"), "    "));
-        if let Some(subcommands) = entry.get("subcommands").and_then(Value::as_object) {
+        let guide = entry.get("guide").filter(|g| single && truthy(Some(g)));
+        // The whole list stays short, and a guide lists every flag under its Options.
+        let list_optional = single && guide.is_none();
+        let subcommands = entry.get("subcommands").and_then(Value::as_object);
+        if list_optional && subcommands.is_none() {
+            lines.extend(render_optional_lines(entry.get("parameters"), "    "));
+        }
+        if let Some(subcommands) = subcommands {
             for (sub, spec) in subcommands {
                 lines.push(format!("    fgos {name} {sub}"));
                 lines.push(format!("        {}", js_text(spec.get("description"))));
                 lines.extend(render_parameter_lines(spec.get("parameters"), "        "));
+                if list_optional {
+                    lines.extend(render_optional_lines(spec.get("parameters"), "        "));
+                }
             }
         }
-        if let Some(guide) = entry.get("guide").filter(|g| single && truthy(Some(g))) {
+        if let Some(guide) = guide {
             lines.extend(render_guide(entry, guide));
         }
         if let Some(text) = format_deprecation(entry.get("deprecated")) {
@@ -842,6 +874,64 @@ mod tests {
                 "    --bare <value>   (default: unset)",
             ]
         );
+    }
+
+    #[test]
+    fn a_verb_shown_alone_lists_every_optional_flag_once_and_the_whole_list_none() {
+        let export = verb("events", Some("export"), false).unwrap();
+        let (_, optional) = export
+            .split_once("        required: --out\n        optional:\n")
+            .unwrap_or_else(|| panic!("{export}"));
+        assert!(
+            optional.contains("            --stream <value>"),
+            "{export}"
+        );
+        assert!(
+            optional.contains("            --since <value>  A cursor, as JSON."),
+            "{export}"
+        );
+        assert!(!optional.contains("--out"), "{export}");
+
+        let check = |parameters: Option<&Value>, text: &str, call: &str| {
+            let required = string_list(parameters.and_then(|p| p.get("required")));
+            let positional = string_list(parameters.and_then(|p| p.get("positional")));
+            for (flag, spec) in parameters
+                .and_then(|p| p.get("properties"))
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .filter(|(flag, _)| !required.contains(flag) && !positional.contains(flag))
+            {
+                let value = if spec["type"] == "boolean" {
+                    ""
+                } else {
+                    " <value>"
+                };
+                let start = format!("--{flag}{value}  ");
+                let listed = text
+                    .lines()
+                    .filter(|l| l.trim_start().starts_with(&start))
+                    .count();
+                assert_eq!(listed, 1, "{call} --{flag}: {text}");
+            }
+        };
+        for entry in commands() {
+            let name = entry["name"].as_str().unwrap();
+            match entry.get("subcommands").and_then(Value::as_object) {
+                Some(subcommands) => {
+                    for (sub, spec) in subcommands {
+                        let text = verb(name, Some(sub), false).unwrap();
+                        check(spec.get("parameters"), &text, &format!("{name} {sub}"));
+                    }
+                }
+                None => check(
+                    entry.get("parameters"),
+                    &verb(name, None, false).unwrap(),
+                    name,
+                ),
+            }
+        }
+        assert!(!top_level(&[]).unwrap().contains("optional:\n"));
     }
 
     #[test]

@@ -1,7 +1,8 @@
 ---
 id: p-54h4x7m6pv
 title: A sub-verb --help lists only the required parameters, so optional flags such as --stream and --since are not listed
-status: proposed
+status: done
+statusC: done
 area: host-runtime
 workType: task
 created: 2026-12-28
