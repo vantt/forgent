@@ -1,0 +1,1 @@
+- Fixed: `fgos backlog checkpoint` judges a pending footprint widen with the recorded plan and phase statuses, like `fgos supervisor widen`, so a valid widen is no longer held until the next checkpoint.

@@ -3395,6 +3395,48 @@ mod verb {
         plan_path
     }
 
+    // No existing proof judges a widen over a phase the record and `plan.md` disagree on.
+    #[test]
+    fn a_widen_sharing_a_path_with_a_phase_recorded_done_lands_in_the_first_checkpoint() {
+        run_in_child(
+            "verb::a_widen_sharing_a_path_with_a_phase_recorded_done_lands_in_the_first_checkpoint",
+            || {
+                let scene = RepoScene::new("widen-on-record");
+                let plan_path = "plans/demo/plan.md";
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(
+                    scene.project.join(plan_path),
+                    "---\nstatus: running\nfootprint:\n  - src/**\n---\n\n## Acceptance criteria\n\n1. One.\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | `src/a.rs` | 1 | running |\n| 2 | b | - | `src/b.rs` | 1 | running |\n",
+                )
+                .unwrap();
+                git(&scene.project, &["add", "-A", "plans"]);
+                git(&scene.project, &["commit", "-qm", "plan with two phases"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+                set_status_call(&scene, "plan:demo#phase-2", "done");
+                fgos_supervision::pending::PendingStore::under(&scene.project)
+                    .record(
+                        "demo",
+                        &fgos_supervision::portfolio::PendingWiden {
+                            phase: "1".into(),
+                            paths: vec!["src/b.rs".into()],
+                            criterion: 1,
+                        },
+                    )
+                    .unwrap();
+
+                let out = scene.checkpoint().unwrap();
+                assert_eq!(out.answer.widens, ["demo"], "{out:?}");
+                assert!(out.answer.warnings.is_empty(), "{out:?}");
+                let landed = git(
+                    &scene.project,
+                    &["show", &format!("{}:{plan_path}", out.main_sha)],
+                );
+                let phase_one = landed.lines().find(|l| l.starts_with("| 1 |")).unwrap();
+                assert!(phase_one.contains("src/b.rs"), "{landed}");
+            },
+        );
+    }
+
     #[test]
     fn a_draft_plan_on_the_trunk_set_ready_in_the_store_is_checkpointed_with_no_question_over_real_history(
     ) {
@@ -3986,6 +4028,7 @@ mod verb {
                         freeze: &freeze_a,
                         pending: &pending_fn,
                         widens: &widens_fn,
+                        artifacts: &|| Ok(Default::default()),
                         done_plans: &done_a,
                         load: &load_a,
                         close_items: &close_a,
@@ -4786,6 +4829,8 @@ mod driver {
         answer: &'a dyn Fn(&PlanRows) -> PlanClose,
         pending: Vec<PendingFile>,
         widens: Vec<PendingPlan>,
+        /// The artifacts the record holds.
+        artifacts: super::backlog_checkpoint::ArtifactsOnRecord,
         /// What every load answers to settle after the publish, and keeps as notes.
         after_publish: Vec<String>,
         notes: Vec<String>,
@@ -4811,6 +4856,7 @@ mod driver {
                 answer,
                 pending: Vec::new(),
                 widens: Vec::new(),
+                artifacts: Default::default(),
                 after_publish: Vec::new(),
                 notes: Vec::new(),
                 judged_render: Vec::new(),
@@ -4850,6 +4896,7 @@ mod driver {
             let hold = || Ok(Box::new(()) as Box<dyn std::any::Any>);
             let pending = || Ok(record.pending.clone());
             let widens = || Ok(record.widens.clone());
+            let artifacts = || Ok(record.artifacts.clone());
             let done_plans = |_: &Path| {
                 record.asked_done.set(record.asked_done.get() + 1);
                 Ok(record.done.clone())
@@ -4911,6 +4958,7 @@ mod driver {
                 freeze: &freeze,
                 pending: &pending,
                 widens: &widens,
+                artifacts: &artifacts,
                 done_plans: &done_plans,
                 load: &load,
                 close_items: &close,
@@ -5528,6 +5576,7 @@ mod driver {
                             freeze: &freeze,
                             pending: &none,
                             widens: &no_widens,
+                            artifacts: &|| Ok(Default::default()),
                             done_plans: &done,
                             load: &load,
                             close_items: &close,
