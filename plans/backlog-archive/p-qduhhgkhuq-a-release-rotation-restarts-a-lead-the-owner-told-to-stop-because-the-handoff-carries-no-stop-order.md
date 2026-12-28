@@ -1,7 +1,8 @@
 ---
 id: p-qduhhgkhuq
 title: A release rotation restarts a lead the owner told to stop, because the handoff carries no stop order
-status: proposed
+status: done
+statusC: done
 area: session-host
 workType: task
 created: 2026-12-26

@@ -1,7 +1,8 @@
 ---
 id: p-qq62uoftku
 title: A live supervisor that sits idle with queued work is nudged or replaced
-status: proposed
+status: done
+statusC: done
 area: session-host
 workType: task
 created: 2026-12-27

@@ -1,7 +1,8 @@
 ---
 id: p-nlwfhlo3cw
 title: A finished coding verify or coding test ticket wakes the head that asked for it
-status: proposed
+status: done
+statusC: done
 area: runner
 workType: task
 created: 2026-12-26

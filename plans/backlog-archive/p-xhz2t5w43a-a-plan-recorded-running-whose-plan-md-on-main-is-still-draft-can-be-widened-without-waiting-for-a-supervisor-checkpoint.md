@@ -1,7 +1,8 @@
 ---
 id: p-xhz2t5w43a
 title: A plan recorded running whose plan.md on main is still draft can be widened without waiting for a supervisor checkpoint
-status: proposed
+status: done
+statusC: done
 area: work-item
 workType: task
 created: 2026-12-27

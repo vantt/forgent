@@ -1,7 +1,8 @@
 ---
 id: p-lnlk35xagy
 title: A unit verify waits silently behind another plan's test run on the machine-wide full-suite lock
-status: proposed
+status: done
+statusC: done
 area: runner
 workType: task
 created: 2026-12-26

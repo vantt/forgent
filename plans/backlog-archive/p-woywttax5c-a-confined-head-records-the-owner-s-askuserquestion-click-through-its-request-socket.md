@@ -1,7 +1,8 @@
 ---
 id: p-woywttax5c
 title: A confined head records the owner's AskUserQuestion click through its request socket
-status: proposed
+status: done
+statusC: done
 area: questions
 workType: task
 created: 2026-12-26
