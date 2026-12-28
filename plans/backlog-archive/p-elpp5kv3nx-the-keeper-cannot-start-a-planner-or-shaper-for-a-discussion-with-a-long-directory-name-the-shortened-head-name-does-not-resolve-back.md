@@ -1,7 +1,8 @@
 ---
 id: p-elpp5kv3nx
 title: "The keeper cannot start a planner or shaper for a discussion with a long directory name: the shortened head name does not resolve back"
-status: proposed
+status: done
+statusC: done
 area: session-host
 workType: bug
 created: 2026-12-23

@@ -1,7 +1,7 @@
 ---
 id: ds-67qlij47q7
 title: "Discovery: Tách core verb-logic thành lib gọi được độc lập CLI"
-status: open
+status: paused
 source:
   - p-09351985
 created: 2026-12-24

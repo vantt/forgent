@@ -1,7 +1,8 @@
 ---
 id: p-phzosj6tal
 title: Test old_mail_survives_a_missing_holder fails in fgos coding verify because its herdr socket path passes the unix socket length limit
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-25

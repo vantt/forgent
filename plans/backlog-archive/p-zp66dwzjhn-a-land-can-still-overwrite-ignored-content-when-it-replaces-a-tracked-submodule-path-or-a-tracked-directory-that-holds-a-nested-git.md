@@ -1,7 +1,8 @@
 ---
 id: p-zp66dwzjhn
 title: A land can still overwrite ignored content when it replaces a tracked submodule path, or a tracked directory that holds a nested .git
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 workType: task

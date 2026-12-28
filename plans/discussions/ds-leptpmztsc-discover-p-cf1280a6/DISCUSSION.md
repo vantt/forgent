@@ -1,7 +1,7 @@
 ---
 id: ds-leptpmztsc
 title: "Discovery: A codex council seat in a worktree without project hooks stopped at `Continue anyway? [y/N]` once (c"
-status: open
+status: paused
 source:
   - p-cf1280a6
 created: 2026-12-24

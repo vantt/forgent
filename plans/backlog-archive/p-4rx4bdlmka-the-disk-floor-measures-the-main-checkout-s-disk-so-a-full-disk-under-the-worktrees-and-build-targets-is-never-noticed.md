@@ -1,7 +1,8 @@
 ---
 id: p-4rx4bdlmka
 title: The disk floor measures the main checkout's disk, so a full disk under the worktrees and build targets is never noticed
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-24

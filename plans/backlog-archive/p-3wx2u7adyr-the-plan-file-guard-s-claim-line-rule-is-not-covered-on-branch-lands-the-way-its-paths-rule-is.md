@@ -1,7 +1,8 @@
 ---
 id: p-3wx2u7adyr
 title: The plan-file guard's claim-line rule is not covered on branch lands the way its paths rule is
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: git
 workType: task

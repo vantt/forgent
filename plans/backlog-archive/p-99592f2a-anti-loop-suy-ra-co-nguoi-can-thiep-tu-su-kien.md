@@ -1,7 +1,8 @@
 ---
 id: p-99592f2a
 title: anti-loop suy ra co-nguoi-can-thiep tu su-kien-mang-vai-nguoi, va dai dien do suy thoai dan
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: unplaced
 goal: p-emxdvcabfq

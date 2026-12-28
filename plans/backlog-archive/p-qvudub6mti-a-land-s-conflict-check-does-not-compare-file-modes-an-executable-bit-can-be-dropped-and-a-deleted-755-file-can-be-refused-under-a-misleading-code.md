@@ -1,7 +1,8 @@
 ---
 id: p-qvudub6mti
 title: "A land's conflict check does not compare file modes: an executable bit can be dropped, and a deleted 755 file can be refused under a misleading code"
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: supervision
 workType: bug

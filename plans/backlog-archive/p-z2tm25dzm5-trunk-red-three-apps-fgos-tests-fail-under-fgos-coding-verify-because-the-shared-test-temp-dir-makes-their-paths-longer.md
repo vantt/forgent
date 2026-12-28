@@ -1,7 +1,8 @@
 ---
 id: p-z2tm25dzm5
 title: "Trunk red: three apps/fgos tests fail under fgos coding verify because the shared test temp dir makes their paths longer"
-status: proposed
+status: done
+statusC: done
 area: process
 workType: bug
 discoveredFrom: p-dymwc4gqiv

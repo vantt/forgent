@@ -1,7 +1,8 @@
 ---
 id: p-fxdafj2z5u
 title: The planning skill names a rigor floor the ready door refuses, and the question door lets it through
-status: proposed
+status: done
+statusC: done
 area: questions
 workType: task
 created: 2026-12-26

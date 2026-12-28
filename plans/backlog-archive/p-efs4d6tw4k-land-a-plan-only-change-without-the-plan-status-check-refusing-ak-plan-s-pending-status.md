@@ -1,7 +1,8 @@
 ---
 id: p-efs4d6tw4k
 title: Land a plan-only change without the plan-status check refusing ak-plan's pending status
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 workType: task

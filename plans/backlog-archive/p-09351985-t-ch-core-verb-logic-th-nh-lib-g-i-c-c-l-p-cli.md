@@ -1,7 +1,8 @@
 ---
 id: p-09351985
 title: Tách core verb-logic thành lib gọi được độc lập CLI
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P3
 area: host-surface
 goal: p-fu4fk62u5v

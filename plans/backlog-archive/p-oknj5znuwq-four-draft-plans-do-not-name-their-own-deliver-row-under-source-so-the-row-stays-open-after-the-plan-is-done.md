@@ -1,7 +1,8 @@
 ---
 id: p-oknj5znuwq
 title: Four draft plans do not name their own Deliver row under source, so the row stays open after the plan is done
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P3
 area: supervision
 workType: task

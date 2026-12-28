@@ -1,7 +1,8 @@
 ---
 id: p-nswc3yoizq
 title: Xây B6 metrics harness cho knowledge registry -- theo Track B của…
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P3
 area: unplaced
 workType: task

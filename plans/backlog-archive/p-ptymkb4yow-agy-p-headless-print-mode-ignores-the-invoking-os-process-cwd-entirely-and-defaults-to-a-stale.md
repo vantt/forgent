@@ -1,7 +1,8 @@
 ---
 id: p-ptymkb4yow
 title: agy -p (headless/print mode) ignores the invoking OS process cwd entirely and defaults to a stale…
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P3
 area: unplaced
 workType: task

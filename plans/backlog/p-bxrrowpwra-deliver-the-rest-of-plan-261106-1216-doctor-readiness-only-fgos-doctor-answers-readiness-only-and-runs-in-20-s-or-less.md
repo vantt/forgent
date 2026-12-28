@@ -4,6 +4,7 @@ title: "Deliver the rest of plan 261106-1216-doctor-readiness-only: fgos doctor 
 status: proposed
 area: packaging-distribution
 workType: task
+discoveredFrom: p-oknj5znuwq
 created: 2026-12-27
 createdBy: shaper:fgos-cikz@fg-server
 ---

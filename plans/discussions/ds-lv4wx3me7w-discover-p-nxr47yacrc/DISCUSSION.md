@@ -1,7 +1,7 @@
 ---
 id: ds-lv4wx3me7w
 title: "Discovery: Show the sender's role in the mailbox frame (mailbox, priority medium)"
-status: open
+status: settled
 source:
   - p-nxr47yacrc
 created: 2026-12-24

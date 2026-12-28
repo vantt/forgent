@@ -5,6 +5,8 @@ status: open
 source:
   - p-aq3eeqr7wp
 created: 2026-12-28
+planner: head:shaper-ds-v34ufhmqlk
+host: fg-server2-jdp2bv
 ---
 
 discussion: open

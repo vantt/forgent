@@ -1,7 +1,8 @@
 ---
 id: p-xd3yfovkgm
 title: "Agents often fail with `Error: No such tool available: bash. Tool names are case-sensitive: call Bash instead.` (agent tooling, priority medium; source: owner 2026-11-18, seen often)"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: unplaced
 goal: p-emxdvcabfq

@@ -1,7 +1,7 @@
 ---
 id: ds-gjnfaxsz6m
 title: "Discovery: Agents often fail with `Error: No such tool available: bash. Tool names are case-sensitive: call Bash instead.` (agent tooling, priority medium; source: owner 2026-11-18, seen often)"
-status: open
+status: paused
 source:
   - p-xd3yfovkgm
 created: 2026-12-24

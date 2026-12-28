@@ -1,7 +1,8 @@
 ---
 id: p-cxqcfeuzog
 title: "Live proof: lands without the Iron Law, re-measure 80 first-parent commits"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: human-gate
 workType: task

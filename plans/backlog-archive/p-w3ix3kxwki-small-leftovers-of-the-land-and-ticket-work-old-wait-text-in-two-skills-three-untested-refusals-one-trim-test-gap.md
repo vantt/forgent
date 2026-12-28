@@ -1,7 +1,8 @@
 ---
 id: p-w3ix3kxwki
 title: "Small leftovers of the land and ticket work: old wait text in two skills, three untested refusals, one trim test gap"
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: supervision
 workType: task
