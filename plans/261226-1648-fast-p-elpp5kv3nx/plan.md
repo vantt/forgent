@@ -10,6 +10,8 @@ source:
   - p-elpp5kv3nx
 footprint:
   - plans/261226-1648-fast-p-elpp5kv3nx/**
+  - apps/fgos/src/wiring/head_relay.rs
+  - changelog.d/261228-0737-long-discussion-head-names-resolve.md
 created: 2026-12-26
 ---
 
@@ -39,7 +41,7 @@ The keeper names the head with `portfolio::head_name`, which cuts a long discuss
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-elpp5kv3nx](phase-01-fast-lane.md) | - | `plans/261226-1648-fast-p-elpp5kv3nx/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-elpp5kv3nx](phase-01-fast-lane.md) | - | `plans/261226-1648-fast-p-elpp5kv3nx/**`, `apps/fgos/src/wiring/head_relay.rs`, `changelog.d/261228-0737-long-discussion-head-names-resolve.md` | 1 | ready |
 
 ## Unattended run
 
