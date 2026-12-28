@@ -1,4 +1,4 @@
-# Phase 7: Discover knows when it is sure enough
+# Phase 8: Discover knows when it is sure enough
 
 Capability: `code:implement`. Decisions: D16, D17. Criterion: 9, discover's part.
 

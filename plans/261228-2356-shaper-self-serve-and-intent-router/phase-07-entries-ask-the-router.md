@@ -1,4 +1,4 @@
-# Phase 6: Every entry asks the router
+# Phase 7: Every entry asks the router
 
 Capability: `code:implement`. Decisions: D12, D14, D16. Criteria: 4 (keeper), 5.
 
@@ -19,14 +19,18 @@ As the phase table.
    lane, standing order) against each artifact state.
 2. `seam_item` hands the item's intent to the router. The allocator's reader does the same, so the board and the keeper name one phase.
 3. `workflow_of` stops reading the route table itself. It asks the router for the route, among those the row lists, whose runner is the
-   persona being started. None: the start goes on and names no workflow, as today. A planner on a row now gets `coding/plan` named.
+   persona being started. It names a workflow only when the item's own state or the
+   owner's recorded intent leads there. Otherwise the start goes on and names none, as today; a planner on a row without intent stays so.
 4. The fast lane keeps its row (`fast`) and the standing order what main then gives it; where one of them still picks a workflow or a role
-   by itself, it asks the router. If main's standing order starts nothing, a test says so and no code is added.
-5. Records carry the router's reason, and `fgos workflow records` prints it. The keeper's reader accepts the added fields.
-6. Spec: the preparation pull and the entries.
+   by itself, it asks the router. If main's standing order starts nothing by itself, its
+   items reach the router through the pull, and a test shows it.
+5. Records carry the router's reason, and `fgos workflow records` prints it. `Record` in `packages/supervision/rust/src/keeper.rs` gets the field in the
+   same commit: it refuses unknown ones.
+6. `missing_input` and the intent are filled wherever `ItemFacts` is built, the allocator's reader included.
+7. Spec: the preparation pull and the entries.
 
 ## Verify
-`cargo test -p fgos-supervision`, `cargo test -p fgos --test all supervision_verbs` and `head_session`, then
+`cargo test -p fgos-supervision`, `cargo test -p fgos --test supervision_verbs`, `cargo test -p fgos --test all head_session`, then
 `fgos coding test run --base shaper-self-serve-and-intent-router/plan`. Pass: the tests of step 1 are green and unchanged; an item with the owner's
 `discuss` and a ceiling at `plan` makes the keeper start a shaper and no discovery; `git grep -n route_for -- apps` finds no caller.
 
