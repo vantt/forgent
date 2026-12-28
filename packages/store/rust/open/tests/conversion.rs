@@ -562,7 +562,10 @@ fn while_the_way_back_holds_a_clone_nothing_of_another_clone_comes_in() {
 fn the_old_files_go_thirty_days_after_the_conversion_only_while_they_match() {
     let (_world, dir, _) = converted_world();
     let state = state_of(&dir);
-    let active = layout(&dir).root.join(LEDGER).join("active.jsonl");
+    let active = layout(&dir)
+        .root
+        .join(older::ledger_dir_name(LEDGER))
+        .join("active.jsonl");
     let original = fs::read(&active).unwrap();
     // Under an activation, only its host deletes.
     assert!(delete_old_files(&dir, Some(&state), SystemTime::now()).is_err());
@@ -592,7 +595,7 @@ fn the_old_files_go_thirty_days_after_the_conversion_only_while_they_match() {
     // What was moved aside goes too, each entry only when the database holds every event of it.
     let replaced = layout(&dir).root.join("replaced");
     let aside = |id: &str, bytes: &[u8]| {
-        let ledger = replaced.join(id).join(LEDGER);
+        let ledger = replaced.join(id).join(older::ledger_dir_name(LEDGER));
         fs::create_dir_all(&ledger).unwrap();
         fs::write(ledger.join("active.jsonl"), bytes).unwrap();
         ledger.join("active.jsonl")
@@ -610,7 +613,10 @@ fn the_old_files_go_thirty_days_after_the_conversion_only_while_they_match() {
     assert_eq!(fs::read(&more).unwrap(), with_more);
     assert!(matches!(gone, OldFiles::Deleted { .. }), "{gone:?}");
     assert!(!active.exists());
-    assert!(!layout(&dir).root.join(LEDGER).exists());
+    assert!(!layout(&dir)
+        .root
+        .join(older::ledger_dir_name(LEDGER))
+        .exists());
     assert_eq!(delete(SystemTime::now() + 31 * day), OldFiles::Nothing);
     let mut expected = BOTH.to_vec();
     assert_eq!(new_keys(&dir), names(&expected));
@@ -630,7 +636,10 @@ fn the_old_files_go_thirty_days_after_the_conversion_only_while_they_match() {
 fn an_ordinary_run_of_retention_deletes_the_old_files_after_thirty_days_and_only_then_prunes() {
     let (_world, dir, _) = converted_world();
     deactivate(&dir);
-    let active = layout(&dir).root.join(LEDGER).join("active.jsonl");
+    let active = layout(&dir)
+        .root
+        .join(older::ledger_dir_name(LEDGER))
+        .join("active.jsonl");
     let mut store = open_for_writing(&dir, kept_setup(&dir), writer())
         .unwrap()
         .unwrap();
