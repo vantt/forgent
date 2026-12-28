@@ -1,0 +1,21 @@
+---
+id: p-npjpgarwkb
+title: "A new component `fleet-coordination`: know, see and act across the owner's machines (event, query, command over message-bus)"
+status: proposed
+area: fleet-coordination
+workType: task
+created: 2026-12-28
+createdBy: secretary:fgos-k35i@fg-server
+---
+
+# Why
+
+message-bus only carries. Nothing owns what an event, a query or a command between machines is, or the door that admits a remote query or command. Owner, 2026-12-28: the new component is named `fleet-coordination`.
+
+# Done when
+
+A settled and approved design says what fleet-coordination owns and does not own, the meaning of event, query and command, who produces and receives each, and how it uses the existing permission and ticket doors.
+
+# Notes
+
+Owner direction, 2026-12-28: host-surface only routes and does not carry this. Open points: who owns today's events (`notice`, `status`); whether watcher and keeper are users only (advised yes); reuse of the session-host permission table and tickets; whether apps/fgos-gateway/src/remote_invocation.rs through host-runtime can be extended. Truth stays on git and the Store, never on the bus. Never over the bus: keys, approving for the owner, permissions or config, landing to main, activating a release. Prior design: discussion ds-tavwapf4xk section 3 and D4, D5.
