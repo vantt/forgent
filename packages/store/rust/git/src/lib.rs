@@ -718,6 +718,24 @@ impl GitPlace {
         parted
     }
 
+    /// The positions of `kept` that would leave before something they were written after: neither the far side nor
+    /// `kept` nor `run` holds it.
+    fn written_ahead(&self, kept: &Events, run: &[Envelope]) -> Result<BTreeSet<Position>, Error> {
+        let mut events = kept.clone();
+        for event in run {
+            events
+                .entry((stream_key(event), event.seq))
+                .or_insert_with(|| event.clone());
+        }
+        let declared = self.declared(events.values());
+        let sorted = order_above(events.into_values().collect(), &declared, self.positions())?;
+        Ok(sorted
+            .deferred
+            .iter()
+            .map(|e| (stream_key(e), e.seq))
+            .collect())
+    }
+
     /// Whether a closing, on the far side or about to go there, names every writer of `parted`.
     fn closed(&self, parted: &BTreeMap<String, u64>, run: &[Envelope]) -> bool {
         let mut closings = Closings::default();
@@ -781,7 +799,10 @@ impl GitPlace {
                     let kept = walk::walk(port, repo, local, far.as_ref(), machine)?;
                     let parted = self.parted(&kept.events);
                     let waits = kept.events.keys().any(|k| self.held_back.contains(&k.0));
-                    if parted.is_empty() && !waits {
+                    // Own commits can hold events written after another machine's that are not on the far side yet:
+                    // those go in a later run, so the commits that hold them do not leave as they are.
+                    let early = self.written_ahead(&kept.events, run)?;
+                    if parted.is_empty() && !waits && early.is_empty() {
                         for event in kept.events.into_values() {
                             walk::insert(&mut events, event)?;
                         }
@@ -806,6 +827,7 @@ impl GitPlace {
                             if parted.get(&writer).is_none_or(|first| event.seq < *first)
                                 && !self.held_back.contains(&writer)
                                 && self.event(&writer, event.seq).is_none()
+                                && !early.contains(&(writer, event.seq))
                             {
                                 carried.push(event);
                             }

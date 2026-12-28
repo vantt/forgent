@@ -14,12 +14,12 @@ use crate::{
 use fgos_config::store::StoreConfig;
 use fgos_store_core::{
     declaration::Durable,
-    envelope::line,
+    envelope::{line, Envelope},
     error::{invalid, Error, ErrorCode},
     ledger::{writer_key, LedgerId},
     order::Positions,
     ports::{
-        durable::DurablePlace,
+        durable::{Batch, DurablePlace},
         local::{Group, LocalStorage},
         lock::Lock,
     },
@@ -42,6 +42,79 @@ use std::{
 pub(crate) const LOCAL_REF_NOTE: &str = "local-ref-held";
 const RECORD_FILE: &str = "sync.json";
 const LEGACY_REF: &str = "refs/fgos/legacy";
+
+fn rewritten(events: &[Envelope]) -> bool {
+    events.iter().any(|e| e.event_type == WRITER_CLOSED)
+}
+
+/// The batches `wanted` names and, when two sides wait for each other, the other clones' batches as far as those
+/// were written after them. A durable place takes no event before its causes, so a clone whose unpublished events
+/// were written after ours, ours being written after its, would otherwise wait for us as long as we wait for it. A
+/// cause whose own clone waits on nothing here is left to that clone.
+fn with_causes(due: Vec<Batch>, there: &Positions, wanted: impl Fn(&Batch) -> bool) -> Vec<Batch> {
+    let (mut taken, mut left): (Vec<Batch>, Vec<Batch>) = due.into_iter().partition(wanted);
+    let mut need = Positions::new();
+    let mut look: Vec<(String, u64)> = taken.iter().flat_map(|b| seen_by(&b.events)).collect();
+    while let Some((writer, number)) = look.pop() {
+        let have = need.get(&writer).or_else(|| there.get(&writer));
+        let have = have.copied().unwrap_or(0);
+        let Some(batch) = left.iter().find(|batch| batch.writer == writer) else {
+            continue;
+        };
+        if number <= have {
+            continue;
+        }
+        let causes = batch
+            .events
+            .iter()
+            .filter(|e| e.seq > have && e.seq <= number);
+        look.extend(seen_by(causes));
+        need.insert(writer, number);
+    }
+    // The writers that cannot be published before ours are.
+    let mut behind: BTreeSet<&str> = taken.iter().map(|b| b.writer.as_str()).collect();
+    loop {
+        let more: Vec<&str> = left
+            .iter()
+            .filter(|batch| !behind.contains(batch.writer.as_str()))
+            .filter(|batch| {
+                seen_by(&batch.events).any(|(writer, number)| {
+                    behind.contains(writer.as_str())
+                        && number > there.get(&writer).copied().unwrap_or(0)
+                })
+            })
+            .map(|batch| batch.writer.as_str())
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        behind.extend(more);
+    }
+    if !need.keys().any(|writer| behind.contains(writer.as_str())) {
+        return taken;
+    }
+    for batch in &mut left {
+        let through = need.get(&batch.writer).copied().unwrap_or(0);
+        batch.events.retain(|e| e.seq <= through);
+    }
+    taken.extend(
+        left.into_iter()
+            // A rewritten line of another clone is for that clone to publish.
+            .filter(|batch| !batch.events.is_empty() && !rewritten(&batch.events)),
+    );
+    taken
+}
+
+/// The positions of other writers the events were written after.
+fn seen_by<'a>(
+    events: impl IntoIterator<Item = &'a Envelope, IntoIter: 'a>,
+) -> impl Iterator<Item = (String, u64)> + 'a {
+    events.into_iter().flat_map(|e| {
+        e.seen
+            .iter()
+            .map(|(writer, number)| (writer.clone(), *number))
+    })
+}
 
 /// What the last sync did. The file is the one the older releases read and write.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -453,7 +526,7 @@ impl OpenStore {
             Some(paced) => self.overdue(paced, now_sec)?,
             None => Vec::new(),
         };
-        let mut due = self.store.due_for_durable(&place.held()?)?;
+        let due = self.store.due_for_durable(&place.held()?)?;
         // What a lost writer left is carried by whoever declared it, or heard of it.
         let lost: BTreeSet<String> = self
             .store
@@ -461,12 +534,11 @@ impl OpenStore {
             .into_iter()
             .map(|(_, lost)| lost.writer)
             .collect();
-        due.retain(|batch| {
+        let mut due = with_causes(due, &place.held()?, |batch| {
             own.contains(&batch.writer)
                 || lost.contains(&batch.writer)
                 // A rewritten line of another clone is for that clone to publish.
-                || overdue.contains(&batch.writer)
-                    && batch.events.iter().all(|e| e.event_type != WRITER_CLOSED)
+                || overdue.contains(&batch.writer) && !rewritten(&batch.events)
         });
         for ledger in self.store.pruned_off_durable()? {
             warn(
