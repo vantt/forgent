@@ -1,7 +1,8 @@
 ---
 id: p-v7kgptar2o
 title: fgos events export runs unbounded and its help omits --stream and --since
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: event-store
 created: 2026-12-09
