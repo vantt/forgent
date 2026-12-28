@@ -45,6 +45,12 @@ Drop the merge commit on the branch; main is untouched.
 
 # Round 2, 2026-12-29: the ledger is a window ledger
 
+**Do not build from this round yet.** Its section "The rule" and steps 3 to 5 were refuted (unit-run-1798482976881-3f2dc857): an end absorbs
+an open record, a later forgetting removes the end, and the open record then stands or not by the order of the merges; `State::started`
+would show it as running. The owner decides in `q-mxbzs3unua` whether ended ids are kept. If they are: content goes after the window, the
+id stays as `Slot::Gone`, which already orders open < gone < ended, and neither `counted` rows nor new entry ids are needed. Steps 1, 2, 6
+and 7 and the lost-row defect in `kept.rs` stand either way.
+
 Why: the owner's answers in `../261228-2010-store-window-ledger/design.md` (decisions 1, 3, 4, 5) and that plan's section
 "Dependency: the allocator". The store has the class on main (16c8697cf9); its rules are `docs/platform/store/spec.md` sections 5
 and 11. The class is set when a ledger is born, so this must be right before the first land.
