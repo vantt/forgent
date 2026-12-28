@@ -158,6 +158,7 @@ The store of a clone lives in the git common directory, shared by every linked w
 | `locks/` | the store's locks, closed to other users |
 | `sync.json` | what the last sync did |
 | `place-summary.json` | what the last sync saw on git, so `events status` need not walk history while the mirrors are unchanged |
+| `mirrors-<remote>.checkpoint`, `own-<machine>.checkpoint` | what was verified on git before, so a process reads only what is new (section 11); a cache |
 | `hold.json` | present while the way back holds the clone |
 
 The database is SQLite in WAL mode with `synchronous=FULL` (and `fullfsync` on macOS). One commit holds a group of
@@ -165,6 +166,10 @@ events together with the kept state they change and the store's notes: all of it
 aside events, per-writer counts, floors, recorded policies and notes; the three kept-state tables are derived and may be
 dropped and made again. A damaged database is reported at the open, never read as empty; a record that names a database
 that is not there refuses (section 15).
+
+Two indexes over the events (the store's own statements, and the order key) hold nothing of their own. A database made
+without them gets them at the next open for writing, and a release that does not know them reads and writes it as
+before, so they change no schema version.
 
 ## 8. Writing
 
@@ -205,6 +210,18 @@ and is not hashed again by a read.
 A consumer of a mergeable ledger can also ask for the events it has not taken yet, in whatever order they arrived, and
 records what it took once the effect is on disk. The mailbox reads remote mail this way.
 
+**Cost of taking events in.** Events from git or the link are judged from what is new, not from the whole history. Each
+one handed over is looked up by its number: held or set aside exactly as given, or withdrawn and replaced, it changes
+nothing. New plain events at free numbers are ordered from the positions already applied. The whole copy of the ledger
+is judged, as section 12 describes, whenever something else arrives (another event at a held number, something under
+this clone's own or a former id, a statement of the store, a rewritten line still arriving), when the ids, statements or
+set aside events differ from those the rules last ran to the end over, after events of another ledger were withdrawn,
+and on a ledger with a floor. Kept state takes new events on top only when a fold of the whole ledger would give the
+same: none of them is under an applied position, at a waived number, a statement, withdrawn or written again, and an
+ordered state takes none that sorts before one it folded; otherwise it is folded again. The first taking-in of each
+ledger after an upgrade is such a whole judging. Finding declared lost writers reads the statements only.
+`packages/store/rust/core/tests/incremental/against_the_whole_judging.rs` compares both ways over random histories.
+
 ## 10. Exchange between machines over the link
 
 While the message bus of the machine accepts items, the events of ledgers with `sync: peers` travel on its `events`
@@ -239,6 +256,21 @@ over 8 MiB is split over several commits; a push rejected because another clone 
 `event-seal`, never under the store's lock. No write and no trigger makes a commit: a publish makes them when it
 pushes, and `events seal` on request.
 
+- **Reading a ref** verifies every commit of it: its `seal.json` in canonical form, the sealing machine and scope
+  against the way the commit was reached, the segment digest and batch marker, every event's hash, identity and range,
+  merge and promotion ancestry, no two events at one number, and no hole that a declaration does not waive.
+- **Only what is new is read.** After a look that contacted the remote, the store writes down per mirror the verified
+  tip and, per commit, what it was verified as, its writer and numbers, and the closings and declarations of lost
+  writers. The next process verifies only the commits above that tip, against what is written down, and reads other
+  events from git when they are asked for (checked against their header again). The own ref keeps its tip and each
+  writer's highest number the same way. The files are a cache (L3): each carries its digest and form version, a missing,
+  damaged or other-version file is not believed, nor is a tip the ref no longer descends from, nor any file in a shallow
+  clone, and the history is then read and verified whole. A mirror that is refused is forgotten and read whole again
+  next time. When a ref is found to disagree
+  with what another one holds, every ref is read again without the files, so the one refused is decided by the order
+  they are listed in, as without a checkpoint. A call that only looks (`events status`) writes none. A later change of the verification rules raises the
+  form version. Damage to a git object below a written-down tip is met when the object is next read, not by every
+  process. Proof: `packages/store/rust/git/tests/checkpoint.rs`.
 - **Seal** closes what this clone's own ref lacks of the git-durable ledgers into commits, with no contact.
 - **Sync** seals, fetches and takes in what the mirrors hold, refuses a legacy ref that does not match the tracked fence,
   pushes what the remote lacks of this clone's writers, those of the ids it left among them, and takes in the remote
