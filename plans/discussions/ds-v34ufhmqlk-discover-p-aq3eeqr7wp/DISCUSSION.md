@@ -11,9 +11,13 @@ created: 2026-12-28
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-28 11:30). Domain: coding. Component sở hữu: `convention` (theo `fgos coding authority locate`).
-Bốn lỗi của dòng p-aq3eeqr7wp đã được kiểm lại trên code ở HEAD 51347a7af4 và đều đúng. Shaper đã đề xuất hướng cho từng
-lỗi (§3); chưa điểm nào được chốt, vì chủ dự án chưa phản hồi. Không có câu hỏi nào trong kho câu hỏi.
+Vòng 2 (2026-12-28 11:33). Chủ dự án nêu: Convention là thành phần **core**, không phải coding. Đúng, và mô hình thành phần đã ghi như
+vậy (`convention`: domain-scope `core`, stack `T1-identity`). Chữ "coding" ở dòng backlog chỉ nói cách làm việc này (sửa code
+nên dùng quy trình và bước kiểm của domain coding); không có domain `core` để ghi vào đó. Hệ quả cho thiết kế: core không
+được mang hiểu biết riêng của một repo hay một domain, nên phần quy tắc riêng của repo fgOS (hàng 8) trở thành câu hỏi chính.
+Bản audit ngày 2026-12-27 đã được đưa đủ vào §3. Chưa điểm nào được chốt.
+
+Đang mở: có đưa hàng 8 vào thảo luận này không (hỏi trong chat ở vòng 2).
 
 ## 2. Mục tiêu & đề bài
 
@@ -34,11 +38,14 @@ dọn, không thêm tính năng.
 | 4 | Nơi dùng đi vòng | Quy tắc id bị chép ở 8 chỗ trong 5 file: `portfolio.rs` (2), `head_relay.rs` (3), `head_claim.rs`, `standing_order_source.rs`, `domains/coding/rust/src/plan/rules.rs`. Đường dẫn `plans/backlog`, `plans/discussions` viết cứng ở nhiều file nữa | Chuyển mọi chỗ sang hỏi Convention và xoá bản chép trong cùng đợt |
 | 5 | Phải hỏi mẹo vì thiếu hàm | `packages/execution/rust/src/hosts.rs:60` dựng một báo cáo giả để kiểm tên thư mục kế hoạch; `domains/coding/rust/src/host.rs` hỏi đường dẫn với slug `x` chỉ để biết thư mục gốc | Convention có hàm kiểm tên thư mục kế hoạch và hàm trả thư mục gốc theo loại; bỏ hai chỗ mẹo |
 | 6 | `classify` trả `cardinality`, `scope`, `generated` mà không nơi nào trong repo đọc | Đã tìm trong `scripts`, `.githooks` và crate Convention. Không biết project ngoài có đọc không | Giữ nguyên đầu ra, vì đây là lệnh công khai |
+| 8 | Quy tắc riêng của repo fgOS nằm trong thành phần core và được phát hành cho mọi project | Cả 102 quy tắc vị trí là của repo này: 83 cho `docs/`, 16 cho file ở gốc repo, 1 cho `packages/component-authority/model/`, 2 chỉ phục vụ test. Chỉ 7 quy tắc tên là chung. Lệnh `check` chỉ xét chuỗi đường dẫn nên ở project khác cũng báo `docs/x.md` bị cấm. Mức hại hiện thấp vì hook commit chỉ chạy các cổng này trong repo fgOS | Tách 102 quy tắc ra khỏi core. Cần chọn nơi đặt quy tắc theo project (Q13 của spec, đang để ngỏ). Chờ chủ dự án |
+| 9 | Hiểu biết khác còn nằm cứng trong code | `check_path` viết cứng loại `report` cho lỗi `wrong-location`; tên dạng cũ (`legacy-backlog-name`...) là nhánh trong code, gõ sai trong dữ liệu thì im lặng không khớp | Trình nạp từ chối tên dạng cũ không biết; gộp cùng hàng 1 |
+| 10 | Quy tắc hứa nhiều hơn làm | Đã chạy lại: `plans/not-a-date/plan.md` không bị báo (quy tắc `plan` có `scope` rỗng); `docs/platform/convention/anything-new/README.md` được nhận | Kiểm thật tên thư mục kế hoạch, mức cảnh báo; siết quy tắc README theo danh sách thư mục đã có tên |
+| 11 | Bản chép quy tắc tên khác | `persona.rs` tự kiểm tên persona; `head_session/mod.rs` tự kiểm persona và tên phiên; `scripts/convention-conformance.mjs` viết lại thuật toán khớp đường dẫn; `.githooks/pre-commit` tự đọc file quy tắc | Gộp vào hàng 4 |
+| 12 | Danh sách từ giữ chỗ của `seat-id` là bố cục thư mục chạy của Execution | `convention.rules.v1.json`, mục `seat-id.reserved` | Giữ: đây là dữ liệu, không phải logic; ghi rõ Execution là bên quyết định |
 | 7 | Spec lệch code | Spec §3.1 liệt kê 5 loại tên, file dữ liệu có 7; §3.1 nói `docs/journals/` bị báo sai chỗ, trong khi một quy tắc nhận thư mục này | Sửa spec trong cùng đợt |
 
 Ngoài phạm vi (đề xuất):
-- Quy tắc riêng của repo fgOS được phát hành cho mọi project: phụ thuộc Q13 của spec Convention (nơi đặt quy tắc riêng
-  theo project), câu đó vẫn để ngỏ.
 - Mẫu regex trong các file JSON Schema của `packages/work-item/contracts/`: schema phải tự đủ. Cần một test so chúng với
   Convention, không phải xoá.
 - Đổi tên hay di chuyển file đã có trên đĩa. Các id cũ (`p-<8 hex>`, `STR<n>`, `wf-...`) vẫn phải đọc được.
@@ -53,6 +60,8 @@ Chưa có.
 ## 5. Q&A log
 
 - 2026-12-28 11:30, chủ dự án hỏi: "thảo luận này về việc gì?" Shaper trả lời: sửa Convention, bốn lỗi, chưa chốt gì.
+- 2026-12-28 11:33, chủ dự án: "component này đúng phải là core, không phải coding, em thấy sao?" và yêu cầu đọc bản audit. Shaper: đồng ý;
+  mô hình thành phần đã ghi core; rút lại đề xuất vòng 1 là để hàng 8 ra ngoài phạm vi; hỏi lại phạm vi.
 
 ## 6. Thiết kế đã chốt {#design}
 
