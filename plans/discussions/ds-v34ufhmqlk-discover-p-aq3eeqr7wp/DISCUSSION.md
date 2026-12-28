@@ -1,12 +1,10 @@
 ---
 id: ds-v34ufhmqlk
 title: "Convention holds other components' logic in code, has a broken backlog kind, unread fields and rules that consumers bypass"
-status: open
+status: settled
 source:
   - p-aq3eeqr7wp
 created: 2026-12-28
-planner: head:shaper-ds-v34ufhmqlk
-host: fg-server2-jdp2bv
 ---
 
 discussion: open
