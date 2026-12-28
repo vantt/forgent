@@ -58,7 +58,7 @@ plan itself: `fgos session start planner --name <headName>` (`<handle>-<plan dir
 one plan it names when that plan's status is `draft`; any other status or no match is refused as before. Run
 `fgos session list` first and start none when a planner for that plan is already live.
 
-You never write `plans/standing-orders.md`, never open a plan or a plan draft, and never start a plan's lead: the order
+You never write `plans/standing-orders.md`, never open a plan or a plan draft, and never start a new plan's lead: the order
 chooses the step, the planner writes the plan, the wake door admits it, and the keeper starts its lead.
 
 ## Proposed edges

@@ -92,7 +92,8 @@ Open each one the queue or a running plan calls for, before you act on it.
   only after its three questions. A question asking the owner to accept a done close is asked with `stage: close`.
 - Decide outside the approved frame (`core/skills/_shared/owner-communication.md#when-to-ask`).
 - Start a session before checking that its role is not already live.
-- Repeat admission or bypass a hold, set a ceiling, edit the goal list, start a plan's lead, write
+- Repeat admission or bypass a hold, set a ceiling, edit the goal list, start a new plan's lead (the keeper does; a gone lead of a running plan is restarted as
+  `references/plans-and-releases.md` says), write
   `plans/standing-orders.md` or open a plan.
 
 ## Reports
