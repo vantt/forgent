@@ -106,8 +106,9 @@ the item's facts and the owner's recorded intent. Who must approve and what a sh
   with `--row`. A shaper on a row takes the same claim, which is the reservation §6.2 asks for.
 - **Prior art of the split.** "Step 4: Decide the split" of the planning skill went away in `b5d13c5ce1`; one pointer to it is
   left in `fgos-coding-shaping` and one in a knowledge document. Nothing of it is brought back.
-- **Neighbour.** `261226-1826-allocator-ledger-and-board` is verified on its branch and waits for a rehearsal the owner opens
-  (`q-4o66uldbsi`). It rewrites the keeper's start path and the standing order. Only phase 7 stands on that code.
+- **Neighbour.** `261226-1826-allocator-ledger-and-board` rewrites the keeper's start path and the standing order on its branch. It went
+  back to `draft` on 2026-12-29 and its rehearsal question `q-4o66uldbsi` is cancelled, so it has no landing date. Phase 7 touches the
+  same code, but every function it changes is on main and it uses nothing of the ledger.
 
 ## Approach
 
@@ -144,7 +145,8 @@ code paths (D12). Shaping under the row's own id instead of a minted one (two ad
 | An older release meets the intent field | medium | phase 2: the event read by the event shape without the field |
 | Discover sends too much to the owner | medium | phase 8 states it; the rate of `unclear` is read after release (Integration) |
 
-**Order.** Phases 1, 2, 4 and 8 start at once. Phase 7 waits for the allocator to be on main; nothing else does.
+**Order.** Phases 1, 2, 4 and 8 start at once. Phase 7 follows phase 6 on the code main then has; no phase waits for the
+allocator (changed 2026-12-29: the wait only spared a merge, and that plan went back to `draft`).
 
 ## Acceptance criteria
 
@@ -273,8 +275,9 @@ commits in one save; whether the working-tree host builds inside a unit's sandbo
   Guards: weakening it needs the owner's answer at compile and again when the law is read, against the shipped form; the compiled file is
   compared with its source; any doubt gives the strict answer; phase review reads each change. A release that ships a weaker form is
   not stopped by these: its own review and land are the guard.
-- **The allocator does not land soon.** Phase 7 parks on `261226-1826-allocator-ledger-and-board`; the rest is built and verified, and
-  the plan lands once phase 7 is done. If that plan is withdrawn, phase 7 runs on the code main then has.
+- **The allocator lands before or after phase 7.** Before: merge main into the plan branch and read the start path again first. After: its
+  lead merges phase 7's change, and the tests of phase 7's step 1 say what must stay. The standing order differs most: main's starts a
+  planner, the allocator branch's starts nothing.
 - **Conflicts with the allocator branch** in `supervision.rs`, `start.rs`, `head_claim.rs` and `backlog_host.rs`. The later lander merges.
 - **Rollback.** Revert the merge commit and activate the previous release. Intent fields already written stay and are
   ignored, but a ceiling they raised stays too: before going back, list the rows with an intent and set their ceilings as the owner
