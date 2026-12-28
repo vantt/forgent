@@ -767,15 +767,17 @@ impl GitPlace {
             let mut base = far.clone();
             let mut carried: Vec<Envelope> = Vec::new();
             if let Some(local) = local.as_ref().filter(|l| own && Some(*l) != far.as_ref()) {
+                // Asked first: an own ref that is ahead answers within its own new commits, while asking whether it
+                // is behind would read the far side's whole history.
+                let ahead = match &far {
+                    Some(far) => walk::descends(port, repo, local, far)?,
+                    None => true,
+                };
                 let behind = match &far {
-                    Some(far) => walk::descends(port, repo, far, local)?,
-                    None => false,
+                    Some(far) if !ahead => walk::descends(port, repo, far, local)?,
+                    _ => false,
                 };
                 if !behind {
-                    let ahead = match &far {
-                        Some(far) => walk::descends(port, repo, local, far)?,
-                        None => true,
-                    };
                     let kept = walk::walk(port, repo, local, far.as_ref(), machine)?;
                     let parted = self.parted(&kept.events);
                     let waits = kept.events.keys().any(|k| self.held_back.contains(&k.0));
