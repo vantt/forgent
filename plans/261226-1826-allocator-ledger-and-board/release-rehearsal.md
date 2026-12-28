@@ -233,5 +233,5 @@ minutes while a keeper run was going; check it answers before stage 2. Nothing o
 
 - **Release order** (2026-12-27): the Store first, the allocator later.
 - **Land** (2026-12-27): once, after stages 0 to 3 pass, from the branch build.
-- **Limits during stages 3 and 4:** open, `q-yfevwdafb2`. No answer or a no: no limit is changed, and stage 3 waits for a free slot.
+- **Limits during stages 3 and 4:** the owner answered `q-yfevwdafb2` yes on 2026-12-28: one more lead slot in stage 3, one discovery in stage 4.
 - **Model tier of the rehearsal's heads:** as configured.

@@ -1,8 +1,7 @@
 # Closing report (draft): one allocator per project
 
-Status: **not ready to land.** Stages 1 to 3 of `release-rehearsal.md` have not run. The tree changed by the merge of
-`origin/main` (`15cf7276c79e`) after the last host verify, so the merged tree still needs one. What the host verifies
-showed: `phase-16-261227-2300-criteria.md`.
+Status: **not ready to land.** Stage 0 of `release-rehearsal.md` passed on `37a0dbb1b6` (ticket `c-10095-1798466337081`);
+stages 1 to 3 have not run. What the host verifies showed: `phase-16-261227-2300-criteria.md`.
 
 ## What is on the branch
 
@@ -37,8 +36,11 @@ Node tests pass, 1 skipped. The only failing test, `portfolio::every_contract_pl
 branch point `9da4c2ef2f` as well. The receipt still says `passed: false`, origin `introduced`, because the verify also
 reads the fixture lines `not ok 1 - alpha` and `not ok 2 - beta` as failing tests (row `p-ytwruswjbk`).
 
-Criteria: `phase-16-261227-2300-criteria.md`. Criterion 8 is open by design. Criteria 6, 16, 30 and 31 are green on
-`8db2358070`; on the merged tree they wait for its verify. The others have a green proof or, for 7, a review.
+The merged tree (`37a0dbb1b6`, tree `023743b3b7`) then passed its host verify, `passed: true`: 7,459 Rust test lines ok, 0
+failed, 25 ignored; Node 982 pass, 0 fail, 1 skipped.
+
+Criteria: `phase-16-261227-2300-criteria.md`. Criterion 8 is open by design. The others have a green proof on the merged tree or,
+for 7, a review.
 
 ## Not done
 
@@ -63,4 +65,4 @@ origin. Owner: `supervisor`. Facts to set: `not-before` = activation + 24 hours,
 
 ## Before releasing
 
-`release-rehearsal.md` stands. Its stage 1 is item 1 above; stage 0 needs `fgos coding verify`.
+`release-rehearsal.md` stands. Its stage 1 is item 1 above; stage 0 has passed.

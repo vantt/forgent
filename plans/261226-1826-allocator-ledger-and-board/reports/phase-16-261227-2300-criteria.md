@@ -1,8 +1,7 @@
 # Integration: criterion, proof, result
 
-Branch `allocator-ledger-and-board/p16`. `origin/main` was `ba0b3552c1`, already contained: nothing to merge. Results are
-those of one `cargo test --workspace --no-fail-fast` and one `node scripts/run-tests.mjs` on the branch (figures in the
-closing report). Rows 6, 16, 30 and 31 carry the later host verify of `8db2358070` (below). "Core" is `packages/supervision/rust/tests/`, "host" is `apps/fgos/tests/`.
+Plan branch at `37a0dbb1b6` (tree `023743b3b7`), which contains main up to `5751d38400`. Results are those of the host verify
+of that tree, ticket `c-10095-1798466337081` (last section): every test named in this table is `ok` in its log. "Core" is `packages/supervision/rust/tests/`, "host" is `apps/fgos/tests/`.
 
 | # | Owning proof | Result |
 |---|---|---|
@@ -11,7 +10,7 @@ closing report). Rows 6, 16, 30 and 31 carry the later host verify of `8db235807
 | 3 | host `allocator_two_machines.rs`: `a_shaper_claim_excludes_the_other_machine_until_its_discussion_is_paused` | green |
 | 4 | core `allocator.rs`: `a_pin_binds_and_a_hint_binds_only_while_its_machine_has_room`, `an_item_a_machine_cannot_take_uses_no_place_and_the_next_is_tried` | green |
 | 5 | core `watcher.rs`: `a_stale_or_retired_holders_unpinned_claim_raises_one_claim_holder_stale_event_per_episode`, `a_pinned_claim_of_a_silent_machine_is_never_taken_and_raises_one_owner_event_per_episode`; host `a_claim_pushed_and_never_recorded_is_given_back_by_its_machines_keeper` | green |
-| 6 | host `allocator_two_machines.rs` (1 to 3) and the new whole story `an_item_goes_through_every_phase_across_two_machines` | green on `8db2358070` (host verify below) |
+| 6 | host `allocator_two_machines.rs` (1 to 3) and the new whole story `an_item_goes_through_every_phase_across_two_machines` | green |
 | 7 | review of supervision spec §1.2 Placement and §1.5 (done in this phase, by a reader who did not write them) | read |
 | 8 | live proof, not merge-provable; follow-up in the closing report | open by design |
 | 9 | host `backlog_door.rs`: `a_machine_is_named_by_its_short_name_or_id_and_an_unknown_or_shared_name_writes_nothing` | green |
@@ -21,7 +20,7 @@ closing report). Rows 6, 16, 30 and 31 carry the later host verify of `8db235807
 | 13 | core `wake.rs`: `admission_takes_the_lists_order_and_holds_a_plan_the_list_does_not_name_with_the_lists_reason`; core `allocator.rs`: `either_machine_in_the_seat_given_the_same_facts_lists_the_same` | green |
 | 14 | host `allocator_board.rs`: `with_700_items_one_answer_stays_small_and_its_pages_reach_every_item` | green |
 | 15 | host `allocator_board.rs`: `an_item_added_by_any_caller_is_on_the_board_and_gets_a_machine_with_no_caller_step` | green |
-| 16 | core `allocator_waits.rs`: `a_waited_for_item_is_listed_ahead_of_every_other_unstarted_one`, `a_waited_for_item_that_cannot_start_says_what_it_lacks_once_for_each_lack`; host whole story (wait shown on the board) | green on `8db2358070` (host verify below) |
+| 16 | core `allocator_waits.rs`: `a_waited_for_item_is_listed_ahead_of_every_other_unstarted_one`, `a_waited_for_item_that_cannot_start_says_what_it_lacks_once_for_each_lack`; host whole story (wait shown on the board) | green |
 | 17 | core `allocator_waits.rs`: `out_of_room_...`, `nothing_is_paused_with_room_left_...`, `a_started_heavy_step_is_not_cut_...`; host `supervision_verbs.rs`: `with_one_slot_a_waiting_lead_sleeps_the_awaited_plan_runs_to_its_end_and_the_waiter_wakes` | green |
 | 18 | core `allocator_waits.rs`: `when_the_wait_ends_the_entry_heads_the_list_of_its_machine`, `a_circle_is_raised_once_with_its_items_and_takes_no_room` | green |
 | 19 | host `supervision_verbs.rs`: `plans_hold_a_ready_plan_of_another_machine_and_show_its_running_one_as_elsewhere` | green |
@@ -35,8 +34,8 @@ closing report). Rows 6, 16, 30 and 31 carry the later host verify of `8db235807
 | 27 | core `ledger.rs`: `an_ended_entry_leaves_the_view_after_the_keep_time_and_stays_in_the_ledger_ids`; core `allocator_waits.rs`: `a_wait_on_a_failed_item_stays_and_is_raised` | green |
 | 28 | core `allocator_limits.rs` | green |
 | 29 | core `allocator.rs`: `the_core_names_no_coding_workflow`, `a_domain_with_its_own_chain_is_placed_with_no_code_of_its_own` | green |
-| 30 | core `allocator_holds.rs`; host `allocator_holds.rs` | green on `8db2358070` (host verify below) |
-| 31 | host `allocator_holds.rs`: `under_a_hold_a_claimed_piece_goes_on_and_a_new_one_starts_only_on_the_owners_word`; whole story; phase 15 review | green on `8db2358070` (host verify below) |
+| 30 | core `allocator_holds.rs`; host `allocator_holds.rs` | green |
+| 31 | host `allocator_holds.rs`: `under_a_hold_a_claimed_piece_goes_on_and_a_new_one_starts_only_on_the_owners_word`; whole story; phase 15 review | green |
 | 32 | core `allocator.rs`: `the_core_reaches_no_file_process_clock_git_or_store` | green |
 | 33 | core `allocator_policy.rs`: `no_policy_passes_a_claim_pin_hold_approval_or_limit` | green |
 | 34 | core `allocator_policy.rs`; host `allocator_shadow.rs` | green |
@@ -71,6 +70,17 @@ Two proofs that failed on the earlier ticket passed on the host for the first ti
 - `supervision_verbs.rs`: `a_pause_hold_mails_the_running_head_the_holds_words` (the mail a `pause` hold sends).
 - `allocator_two_machines.rs`: `an_item_goes_through_every_phase_across_two_machines` (the whole story).
 
-So rows 6, 16, 30 and 31 are green on that commit.
+So rows 6, 16, 30 and 31 were green on that commit. The tree changed after it, by the merge of `origin/main`.
 
-The tree changed after it, by the merge of `origin/main` (`15cf7276c79e`). A verify of the merged tree is still needed.
+### Merged tree `023743b3b7`, commit `37a0dbb1b6`, 2026-12-28
+
+| Ticket | Worktree | Result |
+|---|---|---|
+| `c-4592-1798461506088` | plan branch | red: 2 instruction-projection tests |
+| `c-10095-1798466337081` | a second worktree, same commit | `passed: true`, all five checks exit 0, 57 min 43 s |
+
+The two tests refuse a `.fgos/installation` that is a link, and a head start puts one in its worktree (row `p-dhkx4z27le`). The
+second worktree has none; both tests pass there. No Rust test failed in either run.
+
+Passing run, whole log: 7,459 Rust test lines ok, 0 failed, 25 ignored; Node 983 tests, 982 pass, 0 fail, 1 skipped. The verify's
+base is `5751d38400`; main has moved since, so phase 17 merges and verifies again before the land.
