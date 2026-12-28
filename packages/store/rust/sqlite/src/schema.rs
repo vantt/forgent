@@ -40,6 +40,22 @@ pub const DATA: &str = concat!(
     "CREATE TABLE notes (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;",
 );
 
+/// The term that picks the store's own statements; the partial index below is used only for this exact text.
+macro_rules! statement_types {
+    () => {
+        "type IN ('store.writer-closed', 'store.writer-lost')"
+    };
+}
+
+/// Indexes that hold nothing of their own. They are added to a database made without them, and a program that does
+/// not know them reads and writes the database as before; so they change no [`VERSION`].
+pub const INDEXES: &str = concat!(
+    "CREATE INDEX IF NOT EXISTS events_statements ON events (stream, type) WHERE ",
+    statement_types!(),
+    ";",
+    "CREATE INDEX IF NOT EXISTS events_by_time ON events (stream, ts, origin, seq);",
+);
+
 pub const STATE_TABLES: [&str; 3] = ["folds", "state_rows", "state_fields"];
 
 /// One row per declared field of a kept row, so that a query on fields searches an index. `kind` keeps the three

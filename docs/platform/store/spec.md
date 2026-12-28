@@ -167,6 +167,10 @@ aside events, per-writer counts, floors, recorded policies and notes; the three 
 dropped and made again. A damaged database is reported at the open, never read as empty; a record that names a database
 that is not there refuses (section 15).
 
+Two indexes over the events (the store's own statements, and the order key) hold nothing of their own. A database made
+without them gets them at the next open for writing, and a release that does not know them reads and writes it as
+before, so they change no schema version.
+
 ## 8. Writing
 
 1. The writer takes the store's short lock, a first-come queue (`locks/queue`), and waits at most 5 s
@@ -205,6 +209,15 @@ and is not hashed again by a read.
 
 A consumer of a mergeable ledger can also ask for the events it has not taken yet, in whatever order they arrived, and
 records what it took once the effect is on disk. The mailbox reads remote mail this way.
+
+**Cost of taking events in.** Events from git or the link are judged from what is new, not from the whole history. Each
+one handed over is looked up by its number: held or set aside exactly as given, or withdrawn and replaced, it changes
+nothing. New plain events at free numbers are ordered from the positions already applied. The whole copy of the ledger
+is judged, as section 12 describes, whenever something else arrives (another event at a held number, something under
+this clone's own or a former id, a statement of the store, a rewritten line still arriving), when the ids, statements or
+set aside events differ from those the rules last ran to the end over, on a ledger with a floor, and when an ordered
+kept state has to take an event that sorts before one it already folded. The first taking-in of each ledger after an
+upgrade is such a whole judging. Finding declared lost writers reads the statements only.
 
 ## 10. Exchange between machines over the link
 
