@@ -106,17 +106,22 @@ More: `fgos --help` lists every command, `fgos <command> --help` describes one,
 /// Refuses an unlisted selector: the exit-4 usage error, with the nearest verb
 /// when the input looks like a typo of one, and the fault record of a malformed call.
 fn refuse_unknown_verb(selector: &str, cli_args: &[std::ffi::OsString]) -> ! {
-    let message = format!(
-        "unknown verb \"{selector}\". Usage: fgos <{}> ...",
-        help::verb_names().join("|")
-    );
+    // The old name of `ticket`: a head started before the rename still has it in its context, so it is answered
+    // with the new name, not as an unknown word.
+    let renamed = selector == "request";
+    let message = if renamed {
+        "`request result` is now: fgos ticket wait <id> [--timeout <seconds>] | fgos ticket list"
+            .to_owned()
+    } else {
+        format!(
+            "unknown verb \"{selector}\". Usage: fgos <{}> ...",
+            help::verb_names().join("|")
+        )
+    };
     eprintln!("fgos: {message}");
-    if selector == "request" {
-        eprintln!("`request result` is now: fgos ticket wait <id> | fgos ticket list");
-    }
     let mut verbs: Vec<&str> = command_routes().keys().map(String::as_str).collect();
     verbs.sort_unstable();
-    if let Some(near) = suggest(selector, verbs.into_iter()) {
+    if let Some(near) = suggest(selector, verbs.into_iter()).filter(|_| !renamed) {
         eprintln!("did you mean `fgos {near}`?");
     }
     if let Some(path) = invocation_doors::record_unknown_verb(selector, cli_args, &message) {

@@ -827,12 +827,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
 ) -> Option<Result<ConfinedCall, String>> {
     use serde_json::{json, Map, Value};
     let selector = cli_args.first()?.to_string_lossy().into_owned();
-    // The old name of `ticket`: a head started before the rename still has it in its context.
-    if selector == "request" {
-        return Some(Err(
-            "bad-args: `request result` is now: fgos ticket wait <id> [--timeout <seconds>] | fgos ticket list".to_owned(),
-        ));
-    }
     let call = Call::new(cli_args);
     let verb: &'static str = if head_socket {
         if selector == CAN_I_SELECTOR {
