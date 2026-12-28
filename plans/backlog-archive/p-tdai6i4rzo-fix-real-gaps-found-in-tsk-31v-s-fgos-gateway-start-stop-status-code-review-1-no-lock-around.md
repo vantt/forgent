@@ -1,7 +1,8 @@
 ---
 id: p-tdai6i4rzo
 title: "fix real gaps found in tsk-31v's fgos gateway start|stop|status code review: (1) no lock around…"
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: unplaced
 workType: task
