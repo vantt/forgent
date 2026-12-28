@@ -200,10 +200,11 @@ type CatchesUp = Box<dyn Fn(&Path) -> Result<(), CatchUpRefusal> + Send + Sync>;
 type PathOid = Box<dyn Fn(&Path, &str) -> Result<String, PublishRefusal> + Send + Sync>;
 type PathClean = Box<dyn Fn(&Path, &str) -> Result<bool, PublishRefusal> + Send + Sync>;
 type PublishesWrite = Box<dyn Fn(&Path, &str) -> Result<String, PublishRefusal> + Send + Sync>;
+/// `(checkout, paths, message)`, answering the reply data.
 type SavesCommit =
-    Box<dyn Fn(&Path, &[String], &str) -> Result<String, PublishRefusal> + Send + Sync>;
+    Box<dyn Fn(&Path, &[String], &str) -> Result<Value, PublishRefusal> + Send + Sync>;
 
-pub use crate::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
+pub use crate::route::{CatchUpRefusal, PublishRefusal, SaveBy, WritePublisher};
 
 /// How a busy head verb waits on its ticket: the one ceiling, the backoff between attempts and the clock both read.
 /// A parameter of [`Config`] so a test drives expiry and the schedule without waiting; production uses
@@ -438,7 +439,7 @@ impl HeadRequests {
             persona,
             role: role.clone(),
             machine_name,
-            writes,
+            writes: writes.clone(),
             verb_timeout: VERB_TIMEOUT,
             busy_wait: BusyWait::real(),
             holds_role: Box::new({
@@ -497,8 +498,19 @@ impl HeadRequests {
                 move |root, path| publish(root, path, &role, &writer_id)
             }),
             save_commit: Box::new({
-                let (save, writer_id) = (publisher.save.clone(), writer_id.clone());
-                move |checkout, paths, message| save(checkout, paths, message, &writer_id)
+                let (save, role, writer_id) =
+                    (publisher.save.clone(), role.clone(), writer_id.clone());
+                // Only a head that runs in its session's own worktree has its branch kept current; a written worktree
+                // (a lead's plan branch) is left to its owner.
+                let session_writes = session["worktree"].is_null().then(|| writes.clone());
+                move |checkout, paths, message| {
+                    let by = SaveBy {
+                        writer: &writer_id,
+                        role: &role,
+                        session_writes: session_writes.as_deref(),
+                    };
+                    save(checkout, paths, message, &by)
+                }
             }),
             take_role: Box::new({
                 let gate = gate.clone();
@@ -1248,9 +1260,12 @@ fn save_paths(cfg: &Config, args: &Value) -> Outcome {
         return refuse("path-outside-grant", Some(path.clone()));
     }
     match (cfg.save_commit)(checkout, &paths, message) {
-        Ok(commit) => Outcome::Done(json!({"commit": commit, "paths": paths})),
+        Ok(data) => Outcome::Done(data),
         Err(why) if why.code == "save-nothing-to-commit" => {
             refuse("save-nothing-to-commit", Some(why.detail))
+        }
+        Err(why) if why.code == "save-conflict-open" => {
+            refuse("save-conflict-open", Some(why.detail))
         }
         Err(why) => refuse("save-failed", Some(format!("{}: {}", why.code, why.detail))),
     }
@@ -1666,6 +1681,7 @@ fn needs_no_judgement(request: &Request) -> bool {
 /// `<door>: <refusal>`, and a refused `questions ask` is also mailed to the secretary to record in the five-part
 /// form. Both run as the host, after the reply was written. A refusal the shaper is expected to retry (`busy`,
 /// `lock-busy`, `role-pending-rotation`), a question already filed (`asked`) and a ticket read are not incidents.
+/// `save-conflict-open` is the head's own merge to finish, so it is not one either.
 /// A repeat of the same door and refusal is claimed before the raise runs, so it is raised and mailed once; a failed
 /// raise gives the claim back so a later attempt may raise it. A failure of either step is logged;
 /// the reply was already sent.
@@ -1687,7 +1703,7 @@ fn report_refusal(
         Outcome::Refused { code, .. }
             if matches!(
                 *code,
-                "busy" | "lock-busy" | "asked" | "role-pending-rotation"
+                "busy" | "lock-busy" | "asked" | "role-pending-rotation" | "save-conflict-open"
             ) =>
         {
             return

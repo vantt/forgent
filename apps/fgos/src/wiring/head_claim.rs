@@ -204,7 +204,8 @@ pub(super) fn origin_discussion_naming(
     except: Option<&str>,
 ) -> Result<Option<String>, String> {
     let main = main_of(root);
-    let tracking = super::supervision::fetch_trunk(&main)?;
+    let writer = fgos_identity::resolve::resolve_current().id.to_string();
+    let tracking = super::branch_refresh::fetch_trunk(&main, &writer, None)?;
     let (driver, repo) = fgos_git::GitDriver::open_at(&main)
         .map_err(|e| e.cause)?
         .ok_or("not a repository")?;

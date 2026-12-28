@@ -21,6 +21,9 @@ mod backlog_door;
 #[path = "../src/wiring/backlog_host.rs"]
 mod backlog_host;
 #[allow(dead_code)]
+#[path = "../src/wiring/branch_refresh.rs"]
+mod branch_refresh;
+#[allow(dead_code)]
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 #[allow(dead_code)]
@@ -906,4 +909,547 @@ fn a_new_backlog_item_is_created_validated_and_published_alone(scene: &Scene) {
         .join("plans/backlog/p-cdefghij23-again.md")
         .exists());
     assert_eq!(scene.remote_tip(), tip);
+}
+
+// ---- a discussion branch stays current: the shaper's own save and `branch_refresh` ------------------------------
+
+const SHAPER: &str = "head:shaper-topic";
+const DOC: &str = "plans/discussions/ds-aaaaaaaaaa-topic/DISCUSSION.md";
+const NOTES: &str = "plans/discussions/ds-aaaaaaaaaa-topic/notes.md";
+/// Lines far enough apart that an edit of the first and of the last merge without a conflict.
+const DOC_TEXT: &str = "# Topic\n\none\ntwo\nthree\nfour\nfive\nsix\nseven\n";
+
+fn shaper_writes() -> Vec<String> {
+    vec!["plans/discussions".into(), "plans/backlog/*".into()]
+}
+
+/// The scene with the discussion on origin's trunk and the shaper's worktree on its branch.
+fn discussion_scene() -> (Scene, PathBuf) {
+    let scene = Scene::new();
+    write_in(&scene.project, DOC, DOC_TEXT);
+    git(&scene.project, &["add", "plans"]);
+    git(&scene.project, &["commit", "-qm", "discussion"]);
+    git(&scene.project, &["push", "-q", "origin", "trunk"]);
+    let tree = scene.root.join("shaper-tree");
+    add_worktree(&scene, &tree, "discussion/topic");
+    (scene, tree)
+}
+
+fn add_worktree(scene: &Scene, tree: &Path, branch: &str) {
+    let tree = tree.to_str().unwrap();
+    git(
+        &scene.project,
+        &["worktree", "add", "-q", tree, "-b", branch],
+    );
+}
+
+fn write_in(dir: &Path, path: &str, text: &str) {
+    let file = dir.join(path);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text).unwrap();
+}
+
+fn read_in(dir: &Path, path: &str) -> String {
+    fs::read_to_string(dir.join(path)).unwrap()
+}
+
+/// Origin's trunk moved from the other clone: `path` is written, or removed for `None`.
+fn trunk_changes(scene: &Scene, path: &str, text: Option<&str>) {
+    git(
+        &scene.other,
+        &["pull", "-q", "--ff-only", "origin", "trunk"],
+    );
+    match text {
+        Some(text) => write_in(&scene.other, path, text),
+        None => fs::remove_file(scene.other.join(path)).unwrap(),
+    }
+    git(&scene.other, &["add", "-A"]);
+    git(&scene.other, &["commit", "-qm", "trunk moved"]);
+    git(&scene.other, &["push", "-q", "origin", "trunk"]);
+}
+
+fn save_by(
+    tree: &Path,
+    by: (&str, &str),
+    writes: Option<&[String]>,
+    paths: &[&str],
+) -> Result<Value, fgos_run_supervisor::route::PublishRefusal> {
+    let paths: Vec<String> = paths.iter().map(|p| (*p).to_owned()).collect();
+    let by = fgos_run_supervisor::route::SaveBy {
+        writer: by.0,
+        role: by.1,
+        session_writes: writes,
+    };
+    (session_write_publish::publisher().save)(tree, &paths, "docs: round", &by)
+}
+
+fn save_as(
+    tree: &Path,
+    writer: &str,
+    paths: &[&str],
+) -> Result<Value, fgos_run_supervisor::route::PublishRefusal> {
+    save_by(tree, (writer, SHAPER), Some(&shaper_writes()), paths)
+}
+
+fn refresh_now(tree: &Path) -> branch_refresh::Refresh {
+    let writes = shaper_writes();
+    let head = branch_refresh::Head {
+        role: SHAPER,
+        commit_for: "att-start",
+        writes: &writes,
+    };
+    branch_refresh::refresh(tree, &head, branch_refresh::When::Behind)
+}
+
+fn behind_paths(tree: &Path) -> Vec<String> {
+    match refresh_now(tree) {
+        branch_refresh::Refresh::Behind { paths, .. } => paths,
+        other => panic!("not left behind: {other:?}"),
+    }
+}
+
+fn holds(tree: &Path, commit: &str) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(tree)
+        .args(["merge-base", "--is-ancestor", commit, "HEAD"])
+        .status()
+        .unwrap()
+        .success()
+}
+
+fn merging(tree: &Path) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(tree)
+        .args(["rev-parse", "-q", "--verify", "MERGE_HEAD"])
+        .output()
+        .unwrap()
+        .status
+        .success()
+}
+
+#[test]
+fn a_save_merges_the_trunk_only_when_both_changed_a_path_and_touches_no_other_checkout() {
+    run_in_child(
+        "a_save_merges_the_trunk_only_when_both_changed_a_path_and_touches_no_other_checkout",
+        || {
+            let (scene, tree) = discussion_scene();
+            let second = scene.root.join("second-tree");
+            add_worktree(&scene, &second, "other/x");
+            fs::write(scene.project.join("docs/other.md"), "dirty in main\n").unwrap();
+            let main_head = git(&scene.project, &["rev-parse", "HEAD"]);
+            let second_head = git(&second, &["rev-parse", "HEAD"]);
+
+            // The trunk changed something else: the save stands and no merge is made.
+            trunk_changes(&scene, "docs/note.md", Some("trunk note\n"));
+            write_in(&tree, DOC, &DOC_TEXT.replace("one", "one, round 1"));
+            let saved = save_as(&tree, "att-1", &[DOC]).unwrap();
+            assert_eq!(saved["refresh"]["state"], "behind", "{saved}");
+            assert_eq!(saved["paths"], json!([DOC]), "{saved}");
+            assert!(!holds(&tree, &scene.remote_tip()));
+
+            // The trunk changed the discussion too, elsewhere in it: the same save brings the branch up to date.
+            trunk_changes(
+                &scene,
+                DOC,
+                Some(&DOC_TEXT.replace("seven", "seven, trunk")),
+            );
+            write_in(&tree, DOC, &DOC_TEXT.replace("one", "one, round 2"));
+            let saved = save_as(&tree, "att-1", &[DOC]).unwrap();
+            assert_eq!(saved["refresh"]["state"], "merged", "{saved}");
+            assert!(holds(&tree, &scene.remote_tip()));
+            let text = read_in(&tree, DOC);
+            assert!(
+                text.contains("round 2") && text.contains("seven, trunk"),
+                "{text}"
+            );
+            assert_eq!(read_in(&tree, "docs/note.md"), "trunk note\n");
+            assert_eq!(git(&tree, &["status", "--porcelain"]), "");
+
+            assert_eq!(git(&scene.project, &["rev-parse", "HEAD"]), main_head);
+            assert_eq!(read_in(&scene.project, "docs/other.md"), "dirty in main\n");
+            assert_eq!(git(&second, &["rev-parse", "HEAD"]), second_head);
+            assert_eq!(git(&second, &["status", "--porcelain"]), "");
+        },
+    );
+}
+
+#[test]
+fn a_conflict_in_the_discussion_stays_open_across_a_rotation_until_an_edit_and_a_save_end_it() {
+    run_in_child(
+        "a_conflict_in_the_discussion_stays_open_across_a_rotation_until_an_edit_and_a_save_end_it",
+        || {
+            let (scene, tree) = discussion_scene();
+            trunk_changes(&scene, DOC, Some(&DOC_TEXT.replace("two", "two, trunk")));
+            write_in(&tree, DOC, &DOC_TEXT.replace("two", "two, mine"));
+            let saved = save_as(&tree, "att-1", &[DOC]).unwrap();
+            assert_eq!(saved["refresh"]["state"], "conflicted", "{saved}");
+            assert_eq!(saved["refresh"]["paths"], json!([DOC]), "{saved}");
+            assert!(read_in(&tree, DOC).contains("<<<<<<< "));
+
+            // The successor session is another writer of the same role: a start leaves the merge and its markers.
+            let open = branch_refresh::Refresh::Conflicted(vec![DOC.to_owned()]);
+            assert_eq!(refresh_now(&tree), open);
+            let refused = save_as(&tree, "att-2", &[DOC]).unwrap_err();
+            assert_eq!(refused.code, "save-conflict-open");
+            assert_eq!(refused.detail, DOC);
+            assert!(merging(&tree));
+
+            write_in(&tree, DOC, &DOC_TEXT.replace("two", "two, both"));
+            write_in(&tree, NOTES, "new\n");
+            let saved = save_as(&tree, "att-2", &[DOC, NOTES]).unwrap();
+            assert_eq!(saved["merged"]["paths"], json!([DOC]), "{saved}");
+            assert_eq!(saved["paths"], json!([NOTES]), "{saved}");
+            assert_ne!(saved["commit"], saved["merged"]["commit"], "{saved}");
+            assert_eq!(saved["refresh"]["state"], "current", "{saved}");
+            assert!(!merging(&tree));
+            assert!(holds(&tree, &scene.remote_tip()));
+            assert_eq!(git(&tree, &["status", "--porcelain"]), "");
+        },
+    );
+}
+
+#[test]
+fn a_conflict_git_wrote_no_marker_for_is_committed_only_when_the_save_names_it() {
+    run_in_child(
+        "a_conflict_git_wrote_no_marker_for_is_committed_only_when_the_save_names_it",
+        || {
+            let (scene, tree) = discussion_scene();
+            trunk_changes(&scene, DOC, None);
+            write_in(&tree, DOC, &DOC_TEXT.replace("two", "two, mine"));
+            let saved = save_as(&tree, "att-1", &[DOC]).unwrap();
+            assert_eq!(saved["refresh"]["state"], "conflicted", "{saved}");
+            write_in(&tree, NOTES, "new\n");
+            let refused = save_as(&tree, "att-1", &[NOTES]).unwrap_err();
+            assert_eq!(refused.code, "save-conflict-open", "{refused:?}");
+            assert_eq!(refused.detail, DOC);
+            assert!(merging(&tree));
+            let saved = save_as(&tree, "att-1", &[DOC]).unwrap();
+            assert!(saved["merged"]["commit"].is_string(), "{saved}");
+            assert!(read_in(&tree, DOC).contains("two, mine"));
+        },
+    );
+}
+
+/// The merge a save makes, left uncommitted: the sync under the shaper's role, as a process killed before the commit
+/// leaves it.
+fn prepare_merge(scene: &Scene, tree: &Path) {
+    git(tree, &["fetch", "-q", "origin"]);
+    let driver = fgos_git::GitDriver::new(&scene.root.join("state")).unwrap();
+    let fgos_git::ResolveRepo::Repository(repo) = driver.resolve_repo(tree, tree).unwrap() else {
+        panic!("not a repository");
+    };
+    let custody = fgos_git::acquire_checkout_custody(&repo, tree).unwrap();
+    let tip = git(tree, &["rev-parse", "origin/trunk"]);
+    let target = fgos_git::Oid::parse(&tip, repo.object_format()).unwrap();
+    let held = vec![fgos_holder_lock::BorrowedHandle::new(&custody).unwrap()];
+    driver
+        .prepare_sync(&repo, held, &target, "chore: merge", SHAPER, "killed-merge")
+        .unwrap();
+    assert!(merging(tree));
+}
+
+#[test]
+fn an_edit_made_after_a_process_died_between_the_merge_and_its_commit_is_kept() {
+    run_in_child(
+        "an_edit_made_after_a_process_died_between_the_merge_and_its_commit_is_kept",
+        || {
+            let (scene, tree) = discussion_scene();
+            trunk_changes(
+                &scene,
+                DOC,
+                Some(&DOC_TEXT.replace("seven", "seven, trunk")),
+            );
+            write_in(&tree, DOC, &DOC_TEXT.replace("one", "one, mine"));
+            git(&tree, &["commit", "-qam", "round"]);
+            prepare_merge(&scene, &tree);
+            let edited = read_in(&tree, DOC).replace("three", "three, edited since");
+            write_in(&tree, DOC, &edited);
+
+            let saved = save_as(&tree, "att-2", &[DOC]).unwrap();
+            assert!(saved["merged"]["commit"].is_string(), "{saved}");
+            assert_eq!(saved["paths"], json!([DOC]), "{saved}");
+            assert_eq!(read_in(&tree, DOC), edited);
+            assert!(!merging(&tree));
+            assert_eq!(git(&tree, &["status", "--porcelain"]), "");
+        },
+    );
+}
+
+#[test]
+fn a_heads_branch_starts_where_its_discussion_is_even_with_a_stale_trunk_ref_and_else_is_missing_it(
+) {
+    run_in_child(
+        "a_heads_branch_starts_where_its_discussion_is_even_with_a_stale_trunk_ref_and_else_is_missing_it",
+        || {
+            let scene = Scene::new();
+            let base = scene.remote_tip();
+            trunk_changes(&scene, DOC, Some(DOC_TEXT));
+            // The checkout last saw origin before the discussion reached it.
+            assert_eq!(git(&scene.project, &["rev-parse", "origin/trunk"]), base);
+            let at = |branch: &str, file: &str| {
+                branch_refresh::start_point(&scene.project, branch, Some(file), SHAPER).unwrap()
+            };
+            match at("discussion/topic", DOC) {
+                branch_refresh::Start::At(oid) => assert_eq!(oid.as_str(), scene.remote_tip()),
+                branch_refresh::Start::Missing(oid) => panic!("missing at {}", oid.as_str()),
+            }
+            match at("discussion/none", "plans/discussions/none/DISCUSSION.md") {
+                branch_refresh::Start::Missing(oid) => assert_eq!(oid.as_str(), scene.remote_tip()),
+                branch_refresh::Start::At(oid) => panic!("started at {}", oid.as_str()),
+            }
+
+            // A branch cut before the discussion keeps its own tip, and the start's refresh brings the file.
+            git(&scene.project, &["branch", "discussion/old", &base]);
+            match at("discussion/old", DOC) {
+                branch_refresh::Start::At(oid) => assert_eq!(oid.as_str(), base),
+                branch_refresh::Start::Missing(oid) => panic!("missing at {}", oid.as_str()),
+            }
+            let tree = scene.root.join("old-tree");
+            let shown = tree.to_str().unwrap();
+            git(&scene.project, &["worktree", "add", "-q", shown, "discussion/old"]);
+            refresh_now(&tree);
+            assert_eq!(read_in(&tree, DOC), DOC_TEXT);
+        },
+    );
+}
+
+/// Drops the newest journal record of the operation `id`: for a prepared merge that is the record of what the merge
+/// did, so what is left is a process that died right after `git merge`.
+fn forget_the_merge_record(dir: &Path, id: &str) {
+    fn find(dir: &Path, id: &str, out: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                find(&path, id, out);
+            } else if path.to_string_lossy().contains(id)
+                && path.extension().is_some_and(|e| e == "json")
+            {
+                out.push(path);
+            }
+        }
+    }
+    let mut records = Vec::new();
+    find(&dir.join("fgos"), id, &mut records);
+    records.sort();
+    let newest = records.pop().expect("the operation has records");
+    fs::remove_file(newest).unwrap();
+}
+
+#[test]
+fn a_merge_no_record_was_written_for_is_aborted_keeping_the_edits_made_since() {
+    run_in_child(
+        "a_merge_no_record_was_written_for_is_aborted_keeping_the_edits_made_since",
+        || {
+            let (scene, tree) = discussion_scene();
+            let trunk = DOC_TEXT.replace("seven", "seven, trunk");
+            trunk_changes(&scene, DOC, Some(&trunk));
+            trunk_changes(&scene, "docs/note.md", Some("trunk note\n"));
+            write_in(&tree, DOC, &DOC_TEXT.replace("one", "one, mine"));
+            git(&tree, &["commit", "-qam", "round"]);
+            prepare_merge(&scene, &tree);
+            forget_the_merge_record(&scene.project.join(".git"), "killed-merge");
+            let edited = read_in(&tree, DOC).replace("three", "three, edited since");
+            write_in(&tree, DOC, &edited);
+
+            let saved = save_as(&tree, "att-2", &[DOC]).unwrap();
+            assert_eq!(saved["paths"], json!([DOC]), "{saved}");
+            assert_eq!(read_in(&tree, DOC), edited);
+            assert!(!merging(&tree));
+            // The aborted merge is made again, the head's commit included.
+            assert_eq!(saved["refresh"]["state"], "merged", "{saved}");
+            assert!(holds(&tree, &scene.remote_tip()));
+            assert_eq!(git(&tree, &["status", "--porcelain"]), "");
+        },
+    );
+}
+
+#[test]
+fn a_conflict_nobody_edited_leaves_nothing_behind_when_its_unrecorded_merge_is_aborted() {
+    run_in_child(
+        "a_conflict_nobody_edited_leaves_nothing_behind_when_its_unrecorded_merge_is_aborted",
+        || {
+            let (scene, tree) = discussion_scene();
+            trunk_changes(&scene, DOC, Some(&DOC_TEXT.replace("two", "two, trunk")));
+            write_in(&tree, DOC, &DOC_TEXT.replace("two", "two, mine"));
+            git(&tree, &["commit", "-qam", "round"]);
+            prepare_merge(&scene, &tree);
+            forget_the_merge_record(&scene.project.join(".git"), "killed-merge");
+
+            // The markers were Git's, not the head's: the merge is made again and is open and recorded.
+            let open = branch_refresh::Refresh::Conflicted(vec![DOC.to_owned()]);
+            assert_eq!(refresh_now(&tree), open);
+            write_in(&tree, DOC, &DOC_TEXT.replace("two", "two, both"));
+            let saved = save_as(&tree, "att-2", &[DOC]).unwrap();
+            assert!(saved["merged"]["commit"].is_string(), "{saved}");
+        },
+    );
+}
+
+#[test]
+fn the_edits_an_interrupted_abort_copied_out_are_put_back_and_a_newer_edit_wins() {
+    run_in_child(
+        "the_edits_an_interrupted_abort_copied_out_are_put_back_and_a_newer_edit_wins",
+        || {
+            let (_scene, tree) = discussion_scene();
+            write_in(&tree, NOTES, "committed\n");
+            git(&tree, &["add", "."]);
+            git(&tree, &["commit", "-qm", "notes"]);
+            // What a death after the abort and before the restore leaves: the copies, and files back at HEAD.
+            let git_dir = git(&tree, &["rev-parse", "--absolute-git-dir"]);
+            let store = PathBuf::from(git_dir).join("fgos-refresh-kept");
+            write_in(&store, "0", "kept discussion\n");
+            write_in(&store, "1", "kept notes\n");
+            let head = git(&tree, &["rev-parse", "HEAD"]);
+            let manifest = json!({"head": head, "paths": [DOC, NOTES]});
+            write_in(&store, "manifest.json", &manifest.to_string());
+            write_in(&tree, NOTES, "edited since\n");
+
+            let outcome = refresh_now(&tree);
+            assert_eq!(read_in(&tree, DOC), "kept discussion\n", "{outcome:?}");
+            assert_eq!(read_in(&tree, NOTES), "edited since\n");
+            assert!(!store.exists());
+        },
+    );
+}
+
+#[test]
+fn a_refresh_that_cannot_merge_leaves_the_branch_as_it_is_and_says_why_and_the_save_stands() {
+    run_in_child(
+        "a_refresh_that_cannot_merge_leaves_the_branch_as_it_is_and_says_why_and_the_save_stands",
+        || {
+            let (scene, tree) = discussion_scene();
+            // A conflict outside what the shaper may write: nothing is merged.
+            write_in(&tree, "docs/note.md", "branch note\n");
+            git(&tree, &["commit", "-qam", "note"]);
+            trunk_changes(&scene, "docs/note.md", Some("trunk note\n"));
+            let head = git(&tree, &["rev-parse", "HEAD"]);
+            assert_eq!(behind_paths(&tree), ["docs/note.md"]);
+            assert!(!merging(&tree));
+            assert_eq!(git(&tree, &["rev-parse", "HEAD"]), head);
+            git(&tree, &["reset", "-q", "--hard", "HEAD~1"]);
+
+            // An uncommitted file the trunk also changed: nothing is merged and the edit stays.
+            write_in(&tree, "docs/note.md", "uncommitted\n");
+            assert_eq!(behind_paths(&tree), ["docs/note.md"]);
+            assert_eq!(read_in(&tree, "docs/note.md"), "uncommitted\n");
+            git(&tree, &["checkout", "-q", "--", "docs/note.md"]);
+
+            // Origin away: the save is made and says the branch is behind.
+            fs::rename(&scene.remote, scene.root.join("away.git")).unwrap();
+            write_in(&tree, DOC, &DOC_TEXT.replace("one", "one, offline"));
+            let saved = save_as(&tree, "att-1", &[DOC]).unwrap();
+            assert_eq!(saved["refresh"]["state"], "behind", "{saved}");
+            let why = saved["refresh"]["why"].as_str().unwrap();
+            assert!(why.contains("origin"), "{saved}");
+            assert_eq!(saved["commit"], git(&tree, &["rev-parse", "HEAD"]));
+            fs::rename(scene.root.join("away.git"), &scene.remote).unwrap();
+        },
+    );
+}
+
+#[test]
+fn a_behind_branch_takes_the_trunks_project_files_and_a_written_worktree_is_left_alone() {
+    run_in_child(
+        "a_behind_branch_takes_the_trunks_project_files_and_a_written_worktree_is_left_alone",
+        || {
+            let (scene, tree) = discussion_scene();
+            trunk_changes(&scene, ".fgos/config.yaml", Some("a: 1\n"));
+            trunk_changes(
+                &scene,
+                DOC,
+                Some(&DOC_TEXT.replace("seven", "seven, trunk")),
+            );
+            write_in(&tree, DOC, &DOC_TEXT.replace("one", "one, lead"));
+            let head = git(&tree, &["rev-parse", "HEAD"]);
+            let saved = save_by(&tree, ("att-lead", "head:lead-x"), None, &[DOC]).unwrap();
+            assert!(saved.get("refresh").is_none(), "{saved}");
+            assert_eq!(git(&tree, &["rev-parse", "HEAD^"]), head);
+
+            let merged = refresh_now(&tree);
+            assert!(
+                matches!(merged, branch_refresh::Refresh::Merged(_)),
+                "{merged:?}"
+            );
+            assert_eq!(read_in(&tree, ".fgos/config.yaml"), "a: 1\n");
+            assert!(holds(&tree, &scene.remote_tip()));
+        },
+    );
+}
+
+#[test]
+fn a_merge_one_role_left_open_is_never_continued_or_aborted_from_another_role_or_worktree() {
+    run_in_child(
+        "a_merge_one_role_left_open_is_never_continued_or_aborted_from_another_role_or_worktree",
+        || {
+            let (scene, tree) = discussion_scene();
+            trunk_changes(&scene, DOC, Some(&DOC_TEXT.replace("two", "two, trunk")));
+            write_in(&tree, DOC, &DOC_TEXT.replace("two", "two, mine"));
+            let saved = save_as(&tree, "att-1", &[DOC]).unwrap();
+            assert_eq!(saved["refresh"]["state"], "conflicted", "{saved}");
+            let marked = read_in(&tree, DOC);
+            let head = git(&tree, &["rev-parse", "HEAD"]);
+            let merge_head = git(&tree, &["rev-parse", "MERGE_HEAD"]);
+            let untouched = || {
+                assert!(merging(&tree));
+                assert_eq!(git(&tree, &["rev-parse", "HEAD"]), head);
+                assert_eq!(git(&tree, &["rev-parse", "MERGE_HEAD"]), merge_head);
+                assert_eq!(read_in(&tree, DOC), marked);
+            };
+
+            // Another role in this worktree: its start names the operation and its save commits nothing.
+            let writes = shaper_writes();
+            let other = branch_refresh::Head {
+                role: "head:shaper-other",
+                commit_for: "att-other",
+                writes: &writes,
+            };
+            match branch_refresh::refresh(&tree, &other, branch_refresh::When::Behind) {
+                branch_refresh::Refresh::Behind { why, .. } => {
+                    assert!(why.contains(SHAPER), "{why}")
+                }
+                outcome => panic!("not left alone: {outcome:?}"),
+            }
+            untouched();
+            write_in(&tree, NOTES, "new\n");
+            let by = ("att-other", "head:shaper-other");
+            save_by(&tree, by, Some(&writes), &[NOTES]).unwrap_err();
+            untouched();
+
+            // The same role in another worktree does not see it.
+            let second = scene.root.join("second-tree");
+            add_worktree(&scene, &second, "discussion/second");
+            write_in(&second, NOTES, "elsewhere\n");
+            let saved = save_as(&second, "att-1", &[NOTES]).unwrap();
+            assert!(saved.get("merged").is_none(), "{saved}");
+            untouched();
+        },
+    );
+}
+
+#[test]
+fn a_death_after_the_merge_commit_leaves_a_branch_whose_next_merge_still_runs() {
+    run_in_child(
+        "a_death_after_the_merge_commit_leaves_a_branch_whose_next_merge_still_runs",
+        || {
+            let (scene, tree) = discussion_scene();
+            let first = DOC_TEXT.replace("seven", "seven, trunk");
+            trunk_changes(&scene, DOC, Some(&first));
+            write_in(&tree, DOC, &DOC_TEXT.replace("one", "one, mine"));
+            git(&tree, &["commit", "-qam", "round"]);
+            prepare_merge(&scene, &tree);
+            git(&tree, &["commit", "-qm", "the merge"]);
+            assert!(!merging(&tree));
+
+            assert_eq!(refresh_now(&tree), branch_refresh::Refresh::Current);
+            trunk_changes(&scene, "docs/note.md", Some("trunk note\n"));
+            let merged = refresh_now(&tree);
+            assert!(
+                matches!(merged, branch_refresh::Refresh::Merged(_)),
+                "{merged:?}"
+            );
+            assert!(holds(&tree, &scene.remote_tip()));
+        },
+    );
 }

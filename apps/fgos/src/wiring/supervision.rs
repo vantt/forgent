@@ -11,9 +11,7 @@
 use super::agents::PayloadRoot;
 use crate::routing::Call;
 use fgos_config::provider::effective_value;
-use fgos_git::{
-    GitDriver, Inspect, Oid, PathValue, RefName, RefValue, RemoteGrant, RepoHandle, TrunkFact,
-};
+use fgos_git::{GitDriver, Inspect, Oid, PathValue, RefValue, RepoHandle, TrunkFact};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
@@ -46,7 +44,6 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -4058,46 +4055,8 @@ struct FetchTrunk {
 
 impl watcher::Fetch for FetchTrunk {
     fn fetch(&self) -> Result<(), String> {
-        fetch_trunk(&self.root).map(drop)
+        super::branch_refresh::fetch_trunk(&self.root, &writer(), None).map(drop)
     }
-}
-
-/// Fetches the trunk's remote-tracking ref of `root` through the Git door and names it.
-pub(super) fn fetch_trunk(root: &Path) -> Result<RefName, String> {
-    let (driver, repo) = GitDriver::open_at(root)
-        .map_err(|e| e.cause)?
-        .ok_or_else(|| "not a repository".to_owned())?;
-    let TrunkFact::Known { trunk, .. } = driver.resolve_trunk(&repo, None).map_err(|e| e.cause)?
-    else {
-        return Err("the trunk is not known".to_owned());
-    };
-    let branch = trunk
-        .as_str()
-        .strip_prefix("refs/heads/")
-        .or_else(|| trunk.as_str().strip_prefix("refs/remotes/origin/"))
-        .ok_or_else(|| format!("trunk {} is not a branch", trunk.as_str()))?
-        .to_owned();
-    let name = |text: String| RefName::parse(&text).map_err(|e| e.to_string());
-    let tracking = name(format!("refs/remotes/origin/{branch}"))?;
-    let mapping = fgos_git::RefMapping {
-        source: name(format!("refs/heads/{branch}"))?,
-        destination: tracking.clone(),
-    };
-    let grant = RemoteGrant {
-        name: "origin".to_owned(),
-        pinned_url: Inspect::remote_url(&driver, &repo, "origin").map_err(|e| e.cause)?,
-    };
-    driver
-        .fetch_refs(
-            &repo,
-            vec![],
-            &grant,
-            &[mapping],
-            &writer(),
-            &operation_id("fetch"),
-        )
-        .map(|_| tracking)
-        .map_err(|e| e.cause)
 }
 
 /// Detection uses Observe's query door in process, with the review watermark projection added
@@ -6970,20 +6929,6 @@ fn keep_json(r: &keep::Report) -> Value {
 // ---------------------------------------------------------------------------------------------
 // Lanes and the land's helpers
 
-static OPERATIONS: AtomicU64 = AtomicU64::new(0);
-
-/// A fresh operation id on every call: process, clock and a counter, in the characters the Git journal accepts.
-fn operation_id(what: &str) -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    format!(
-        "{what}-{}-{nanos}-{}",
-        std::process::id(),
-        OPERATIONS.fetch_add(1, Ordering::Relaxed)
-    )
-}
-
 fn is_machine_code(text: &str) -> bool {
     !text.is_empty()
         && text
@@ -8451,6 +8396,23 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
                 println!("{line}");
             } else if commits && !json_out {
                 println!("committed {}", data["commit"].as_str().unwrap_or_default());
+                // A save also says what became of the branch: the merge it concluded and what the trunk came to.
+                if let Some(commit) = data["merged"]["commit"].as_str() {
+                    println!("merge committed {commit}");
+                }
+                if let Some(state) = data["refresh"]["state"]
+                    .as_str()
+                    .filter(|state| *state != "current")
+                {
+                    let paths: Vec<&str> = data["refresh"]["paths"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .collect();
+                    let why = data["refresh"]["why"].as_str().unwrap_or_default();
+                    println!("branch {state} {why} {}", paths.join(" "));
+                }
             } else {
                 println!("{data}");
             }
