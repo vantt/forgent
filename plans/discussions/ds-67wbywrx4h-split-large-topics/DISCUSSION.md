@@ -1,7 +1,7 @@
 ---
 id: ds-67wbywrx4h
 title: "Shaper tự làm trọn việc của mình: tách vấn đề lớn, tự tạo discussion, router nhận ý định, discover biết khi nào đủ tự tin"
-status: open
+status: settled
 domain: coding
 source:
   - p-oeoxkrbqg6
@@ -9,8 +9,6 @@ source:
   - p-d755jkcoyt
   - p-xhjljneehs
 created: 2026-12-28
-planner: head:shaper-ds-67wbywrx4h
-host: fg-server2-jdp2bv
 ---
 
 discussion: open

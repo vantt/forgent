@@ -4,6 +4,8 @@ title: A shaper branch is cut one commit before its opening stub lands on main, 
 status: proposed
 area: session-host
 workType: task
+source:
+  - discussion:ds-67wbywrx4h
 created: 2026-12-26
 createdBy: supervisor:fgos-k2dz@fg-server2
 ---
