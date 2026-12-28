@@ -1744,22 +1744,7 @@ impl portfolio::ArtifactRecord for DoorRecord {
         Ok(artifacts
             .into_iter()
             .map(|(address, artifact)| {
-                let claim = artifact.claim;
-                let parked = artifact.lifts.map(|lifts| portfolio::Parked {
-                    reason: artifact.reason.unwrap_or_default(),
-                    lifts,
-                });
-                (
-                    address,
-                    portfolio::ArtifactFacts {
-                        status: artifact.status,
-                        holder: claim.as_ref().map(|c| c.holder.clone()),
-                        host: claim.as_ref().map(|c| c.host.clone()),
-                        pin: artifact.host,
-                        prefer: artifact.prefer_host,
-                        parked,
-                    },
-                )
+                (address, super::backlog_checkpoint::artifact_facts(artifact))
             })
             .chain(pinned_rows(&self.root, &self.caller))
             .collect())
