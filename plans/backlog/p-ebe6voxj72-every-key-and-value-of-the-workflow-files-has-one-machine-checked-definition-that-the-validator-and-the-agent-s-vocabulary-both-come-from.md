@@ -18,4 +18,4 @@ The loader is hand-written code that refuses unknown keys in places, and the syn
 
 # Notes
 
-Owner request 2026-12-29. Look first at what exists before designing: the validator in packages/workflow/rust/src/definition/validate.rs, the reference above, and plan 261228-2356-shaper-self-serve-and-intent-router, which adds onIntent. RUL104: replace the hand-kept copy, do not add a third one.
+Owner request 2026-12-29. Look first at what exists before designing: the validator in packages/workflow/rust/src/definition/validate.rs, the reference above, and plan 261228-2356-shaper-self-serve-and-intent-router, which adds onIntent. RUL104 (better, not bigger): replace the hand-kept copy, do not add a third one.
