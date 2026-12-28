@@ -317,9 +317,9 @@ Standing rule.
 | Criterion 17, narrower: the pre-land verify gets no queue, because two at once finish sooner than two in a row; an item queued at the release gate or a land gives up its lead slot but keeps its session | q-dkut2zvzed |
 | Criterion 30, narrower: a `pause` lets a running discovery finish, since it is one short run with no session to stop | q-dkut2zvzed |
 | While one machine still runs the older release, the new one starts no discovery and no shaping | q-dkut2zvzed |
-| The ledger keeps 7 days of history, and an ended entry another item waits for is never pruned. It stays on git (owner, 2026-12-28, replacing the earlier choice to leave git): when the two machines cannot reach each other directly but still reach origin, the other machine keeps getting its list and does not sit idle. Pruning waits for `p-afz72h3hic` (a pruned ledger rebuilds on git); until then the history is kept in full | q-dkut2zvzed, owner 2026-12-28 |
+| The ledger keeps 7 days of history, and an ended entry another item waits for is never pruned. It stays on git (owner, 2026-12-28, replacing the earlier choice to leave git): when the two machines cannot reach each other directly but still reach origin, the other machine keeps getting its list and does not sit idle. Pruning waits for `p-afz72h3hic` (a pruned ledger rebuilds on git); until then the history is kept in full | q-qbz6gixpgl |
 | If the Store plan stops, this plan goes on over the present store with no new question | q-dkut2zvzed |
-| Stages 1 to 3 of the rehearsal run in a session the owner opens outside a head's cage; stage 3 activates a release built from the plan branch on one real machine before the land, restarts the idle heads of that machine, and switches releases off meanwhile | not asked yet |
+| Stages 1 to 3 of the rehearsal run in a session the owner opens outside a head's cage; stage 3 activates a release built from the plan branch on one real machine before the land, restarts the idle heads of that machine, and switches releases off meanwhile | q-qbz6gixpgl |
 
 ### Split
 
@@ -345,6 +345,8 @@ What is left is phase 16 (code and proof) and phase 17 (rehearsal, land, close).
 
 - `q-dkut2zvzed`: approval of this plan and of every item under Beyond the rule, answered `Approve` by the owner on 2026-12-26. Run
   frame: dispatches=40, mutatingDispatches=24, rigorFloor=high.
+- `q-qbz6gixpgl`: approval of what is left (phases 16 and 17), of the rehearsal outside a head's cage, and of the ledger staying on
+  git, answered `Approve` by the owner on 2026-12-28. Same run frame: dispatches=40, mutatingDispatches=24, rigorFloor=high.
 - `q-yfevwdafb2`, asked by the lead on 2026-12-28: one more lead slot during stage 3 and one discovery during stage 4.
 
 ## Reality check
