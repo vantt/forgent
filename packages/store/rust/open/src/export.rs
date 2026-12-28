@@ -6,6 +6,7 @@ use fgos_store_core::{
     error::{invalid, Error},
     ledger::{stream_key, LedgerId},
     order::Positions,
+    ports::local::LocalStorage,
 };
 use fgos_store_git::legacy::LegacyEvent;
 use serde::{Deserialize, Serialize};
@@ -83,7 +84,8 @@ fn destination(out: &Path) -> Result<(), Error> {
 
 impl OpenStore {
     /// Writes `out/events.jsonl` with what `ledgers` hold beyond `since`, the sealed history first when the cursor
-    /// does not have it. `ledgers` of `None` is every ledger. Answers `{out, cursor, deferred, missing}`.
+    /// does not have it. `ledgers` of `None` is every ledger. Answers `{out, cursor, deferred, missing}`, and
+    /// `eventsGoneBelowFloor` naming the ledgers whose older events are no longer here.
     pub fn export(
         &self,
         ledgers: Option<&[LedgerId]>,
@@ -138,6 +140,19 @@ impl OpenStore {
         {
             return Err(invalid("export file already exists"));
         }
-        Ok(json!({"out":out,"cursor":cursor,"deferred":ordered.deferred,"missing":ordered.missing}))
+        let mut answer = json!({"out":out,"cursor":cursor,"deferred":ordered.deferred,"missing":ordered.missing});
+        // What was pruned or taken in as a snapshot is state here, not events: the file cannot hold it.
+        let mut floored = Vec::new();
+        if let Some(db) = self.local.database()? {
+            for ledger in &ledgers {
+                if db.floor(ledger)?.is_some() {
+                    floored.push(ledger.as_str());
+                }
+            }
+        }
+        if !floored.is_empty() {
+            answer["eventsGoneBelowFloor"] = json!(floored);
+        }
+        Ok(answer)
     }
 }
