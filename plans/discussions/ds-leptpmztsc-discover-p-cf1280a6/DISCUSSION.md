@@ -12,14 +12,14 @@ case: wf-run-1798124120107-a97491cc
 
 ## 1. Trạng thái hiện tại
 
-Cập nhật 2026-12-28 10:45 (+07), trên máy fg-server2. Miền: coding.
+Cập nhật 2026-12-28 10:52 (+07), trên máy fg-server2. Miền: coding.
 
 - **Vừa có:** chủ dự án trả lời q-iatdxqpqcq (có đóng việc này vì lỗi đã được sửa không): "Chạy thử một lượt thật rồi mới đóng".
 - **Lượt thử KHÔNG qua.** unit-run-1798428096307-bb0d5da8 ghi `pass`, nhưng chủ dự án cho biết codex đã hỏi tin cậy thư mục và hook, và đã phải tự tay trả lời. Vòng 10:30 ghi "qua" là sai.
 - **p-cf1280a6 đã bị đóng nhầm** theo kết luận sai đó. Cửa backlog không cho mở lại việc đã `done`, nên lỗi được theo ở việc mới p-u2mquzw3bn. Đã nhờ phiên giám sát gỡ p-cf1280a6 khỏi `source` của kế hoạch 261014-1710 (sự kiện fc0c0a246e366025).
-- **Đang mở:** hai hộp thoại tin cậy hiện ở lượt nào, và vì sao fgOS ghi là đã cấp mà codex vẫn hỏi (mục 3). Đọc mã codex 0.180.0 chưa thấy lý do; chưa chạy thử lại.
+- **Đang mở:** chủ dự án thấy hộp thoại tin cậy trong lượt thử, còn phép dựng lại và bản ghi thì không cho thấy (mục 3). Cần ảnh chụp hộp thoại.
 - **Lý do ghi ở p-cf1280a6 ("trial passed, no prompt") là sai**; việc đó không mở lại được, theo p-u2mquzw3bn.
-- **Chờ chủ dự án (hỏi trong chat):** hai hộp thoại hiện ở lượt thử hay khi mở codex bằng tay.
+- **Chờ chủ dự án (hỏi trong chat):** chạy lại lệnh một lần, chụp hộp thoại trước khi trả lời.
 - **Thiếu hồ sơ:** vòng thảo luận trước nằm ở commit 45ec67b0 của nhánh này trên máy fg-server. Commit đó không có trên fg-server2, và origin không có nhánh này. Phần dựng lại bên dưới lấy từ nội dung câu hỏi trong kho câu hỏi, không phải từ bản gốc. Khi land phải so với bản ở fg-server nếu nó còn.
 
 ### Kết quả của bước discovery (2026-12-24)
@@ -59,11 +59,23 @@ Ngày 2026-10-09 một ghế codex của lượt council-lite, chạy trong work
 | Mã hiện tại không đưa TERM của phiên gọi vào agent trong pane | Rõ | packages/execution/engine/src/transport_round/round.rs:57; packages/run-supervisor/rust/src/gate/unix.rs:667; bài kiểm packages/execution/engine/tests/transport_round.rs:772 |
 | Một lượt codex thật trong pane chạy hết mà không cần người | Chưa đạt: codex hỏi tin cậy thư mục và hook, người phải trả lời | Chủ dự án, 2026-12-28; unit-run-1798428096307-bb0d5da8 |
 | Worktree không có hook của dự án | Rõ: `.codex/` không được git theo dõi, nên worktree liên kết không có nó | `git ls-files .codex` rỗng; worktree này không có `.codex/` |
-| Vì sao codex hỏi tin cậy **thư mục** dù `visibility.json` ghi `trustSeeded: codex-toml` | Chưa rõ. Nghi vấn "chỉ cấp cho worktree" yếu đi: mã codex 0.180.0 xét mục của cwd trước, có mục đó thì không hỏi | openai/codex `rust-v0.180.0`: `config/src/project_trust.rs`, `tui/src/config_update.rs` (`read_remote_project_trust`) |
-| Vì sao codex hỏi **hook** dù ghi `hookTrustSeeded: 32` | Chưa rõ. Nghi vấn "0.180.0 băm khác" yếu đi: hai trường mới (`onFailure`, `includeWorkspaceRoots`) bị bỏ khỏi mã băm khi để trống, và `.codex/hooks.json` không dùng chúng | openai/codex `rust-v0.166.0` so với `rust-v0.180.0`: `protocol/src/hooks.rs`, `hooks/src/engine/discovery.rs` |
+| Phần tin cậy **thư mục** fgOS cấp sẵn có hợp với codex 0.180.0 không | Có, đã đo: cùng cấu hình thì codex vào thẳng; cấu hình trống thì hỏi "Folder access" | Dựng lại ở dưới |
+| Phần tin cậy **hook** fgOS cấp sẵn có hợp với codex 0.180.0 không | Có, đã đo: 32/32 mã trùng mã codex tự ghi khi chọn "Trust all"; có phần cấp sẵn thì không hỏi | Dựng lại ở dưới |
 | Bản codex trên fg-server2 | Rõ: codex-cli 0.180.0 | Chủ dự án, 2026-12-28 |
-| Hai hộp thoại hiện ở đâu: lượt thử, hay một codex mở bằng tay | Chưa rõ, đang hỏi chủ dự án. Trong lượt thử, từ lúc agent chạy (10:21:38) đến lúc có kết quả (10:21:48) chỉ 10 giây. Codex mở bằng tay dùng cấu hình riêng của người dùng, không qua phần fgOS cấp sẵn | giờ ghi file của unit-run-1798428096307-bb0d5da8 |
+| Anh đã trả lời hộp thoại nào | Mâu thuẫn, chưa giải được. Chủ dự án: hiện trong terminal chạy lệnh, đã tự trả lời. Bản ghi unit-run-1798428096307-bb0d5da8: `config.toml` cuối dài 5579 byte = 5536 byte fgOS ghi + 43 byte codex luôn tự ghi (`[tui]`), tức không có lựa chọn tin cậy thư mục hay hook mới nào được lưu | cần ảnh chụp màn hình |
 | Lượt chạy có người trả lời vẫn được ghi `pass`, không dấu vết | Rõ | `unit-summary.json` của lượt chạy: `completed-pass` |
+
+**Dựng lại (2026-12-28, codex-cli 0.180.0 bản công khai, repo nháp có worktree liên kết, bản sao `.codex/hooks.json`, không đăng nhập):**
+
+| Cấu hình | Worktree có `.codex/` | Codex hỏi |
+|---|---|---|
+| fgOS cấp sẵn (thư mục + 32 hook) | không | không |
+| fgOS cấp sẵn (thư mục + 32 hook) | có | không |
+| chỉ thư mục | không | không (codex không nạp hook dự án) |
+| chỉ thư mục | có | "Hooks need review", 32 hook |
+| trống | không | "Folder access"; trả lời xong lưu tin cậy cho gốc repo |
+
+Công thức băm trong phép thử được viết lại bằng Python theo `trust_store.rs`, không gọi mã Rust. Chưa thử trong sandbox và pane thật của fgOS, hay với tài khoản đã đăng nhập (plugin của tài khoản có thể mang hook riêng).
 
 ## 4. Quyết định đã chốt
 
@@ -76,6 +88,8 @@ Ngày 2026-10-09 một ghế codex của lượt council-lite, chạy trong work
 - **Q1** (q-iatdxqpqcq, hỏi 2026-12-24 22:17 +07): Đóng việc "codex dừng ở câu hỏi Continue anyway" vì lỗi đã được sửa từ 15/10? Lựa chọn: đóng luôn (đề xuất); chạy thử một lượt thật rồi mới đóng; giữ nguyên chờ tái diễn.
 - **A1** (2026-12-28 09:20 +07, chủ dự án, qua thư ký): Chạy thử một lượt thật rồi mới đóng.
 - **2026-12-28 10:28 (+07), chủ dự án:** codex luôn bị hỏi trust cho folder và hooks; lượt vừa chạy phải tự trả lời, việc này gần như chưa giải quyết được.
+
+- **2026-12-28 10:47 (+07), chủ dự án:** đã chạy đúng lệnh được đưa trong terminal và trả lời hộp thoại trong đó.
 
 ## 6. Thiết kế đã chốt {#design}
 
