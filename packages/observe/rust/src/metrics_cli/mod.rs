@@ -19,6 +19,7 @@ use crate::contract::{
 };
 use crate::flags::Flags;
 use crate::record::registry::EmbeddedDeclaration;
+use crate::record::store::HeldStore;
 use crate::RecordSource;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -32,6 +33,10 @@ pub trait RecordEnvironment: Send + Sync {
     fn record_sources(&self) -> Vec<Box<dyn RecordSource>>;
     /// The numeric config value at `key` for the project at `root`; `Ok(None)` when no layer sets it.
     fn config_number(&self, root: &Path, key: &str) -> Result<Option<f64>, String>;
+    /// The one read of the record store a caller shares across several queries; `None` reads it per query.
+    fn held_store(&self) -> Option<&HeldStore> {
+        None
+    }
 }
 
 pub const AVAILABLE_SUBCOMMANDS: &[&str] = &[

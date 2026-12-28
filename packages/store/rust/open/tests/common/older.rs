@@ -69,7 +69,16 @@ fn seconds(ts: &str) -> Option<u64> {
 }
 
 fn ledger_dir(dir: &Path, ledger: &str) -> PathBuf {
-    layout(dir).root.join(ledger)
+    layout(dir).root.join(ledger_dir_name(ledger))
+}
+
+/// The directory name the older release gives a ledger's files: a Windows file name cannot hold the colon.
+pub fn ledger_dir_name(ledger: &str) -> String {
+    if cfg!(windows) {
+        ledger.replacen(':', "+", 1)
+    } else {
+        ledger.to_owned()
+    }
 }
 
 /// The events of one ledger that are not yet in git.

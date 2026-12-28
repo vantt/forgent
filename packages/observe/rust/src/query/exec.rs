@@ -319,7 +319,7 @@ pub(crate) struct SourceReads {
 }
 
 /// One read, filled by the first query that asks; a query asking while it runs waits for it.
-type SourceRead = OnceLock<Result<Vec<Record>, String>>;
+type SourceRead = OnceLock<Result<Arc<Vec<Record>>, String>>;
 
 impl SourceReads {
     fn read(
@@ -328,7 +328,7 @@ impl SourceReads {
         source: &dyn RecordSource,
         root: &Path,
         window: &Window,
-    ) -> Result<Vec<Record>, String> {
+    ) -> Result<Arc<Vec<Record>>, String> {
         let key = (at, window.since.clone(), window.until.clone());
         let read = Arc::clone(
             self.held
@@ -340,7 +340,7 @@ impl SourceReads {
         // Outside the map's lock: reads of different sources run at the same time.
         read.get_or_init(|| {
             source
-                .records(root, window)
+                .shared_records(root, window)
                 .map_err(|e| format!("{}: {e}", source.source_id()))
         })
         .clone()
@@ -480,18 +480,22 @@ pub(crate) fn run_with(
     } else {
         Window::default()
     };
-    let mut records: Vec<Record> = Vec::new();
+    let mut held = Vec::new();
     for (at, source) in ctx.sources.iter().enumerate() {
         if !source.kinds().iter().any(|k| needed.contains(k)) {
             continue;
         }
         match reads.read(at, *source, ctx.root, &window) {
-            Ok(found) => records.extend(found),
+            Ok(found) => held.push(found),
             Err(e) => return Ok(unmeasured(format!("source-failed: {e}"))),
         }
     }
     let mut seen = HashSet::new();
-    records.retain(|r| needed.contains(r.kind.as_str()) && seen.insert(r.id.clone()));
+    let records: Vec<&Record> = held
+        .iter()
+        .flat_map(|read| read.iter())
+        .filter(|r| needed.contains(r.kind.as_str()) && seen.insert(r.id.as_str()))
+        .collect();
 
     let mut skipped = 0;
     let mut parsed: Vec<Option<(i64, i64)>> = Vec::with_capacity(records.len());
@@ -510,6 +514,7 @@ pub(crate) fn run_with(
     let items_of = |kinds: &BTreeSet<&str>| -> Vec<Item> {
         records
             .iter()
+            .copied()
             .zip(&parsed)
             .filter_map(|(rec, p)| {
                 let (ts, end) = (*p)?;

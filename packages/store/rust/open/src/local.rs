@@ -16,7 +16,7 @@ use fgos_store_core::{
     ledger::LedgerId,
     order::Positions,
     ports::{
-        local::{Group, Kept, LocalStorage},
+        local::{Group, Kept, LocalStorage, Stamped},
         lock::Lock,
     },
     state::{Query, Row},
@@ -249,6 +249,19 @@ impl LocalStorage for Port {
     }
     fn set_aside(&self, ledger: &LedgerId) -> Result<Vec<Envelope>, Error> {
         self.0.read(|db| db.set_aside(ledger))
+    }
+    fn statements(&self, ledger: &LedgerId) -> Result<Vec<Envelope>, Error> {
+        self.0.read(|db| db.statements(ledger))
+    }
+    fn events_above(&self, ledger: &LedgerId, covers: &Positions) -> Result<Vec<Envelope>, Error> {
+        self.0.read(|db| db.events_above(ledger, covers))
+    }
+    fn latest_within(
+        &self,
+        ledger: &LedgerId,
+        covers: &Positions,
+    ) -> Result<Option<Stamped>, Error> {
+        self.0.read(|db| db.latest_within(ledger, covers))
     }
     fn kept(&self, ledger: &LedgerId, fold: &str) -> Result<Kept, Error> {
         match self.0.database()? {

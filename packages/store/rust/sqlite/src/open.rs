@@ -84,8 +84,9 @@ fn create(path: &Path) -> Result<(), Error> {
         let _: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
         db.execute_batch("PRAGMA synchronous=FULL")?;
         db.execute_batch(&format!(
-            "BEGIN; {}{} INSERT INTO meta VALUES ('schema', '{}'); COMMIT;",
+            "BEGIN; {}{}{} INSERT INTO meta VALUES ('schema', '{}'); COMMIT;",
             schema::DATA,
+            schema::INDEXES,
             schema::STATE,
             schema::VERSION
         ))?;
@@ -149,6 +150,8 @@ impl SqliteStorage {
         db.busy_timeout(BUSY_WAIT).map_err(|e| failure.sql(e))?;
         check(&db, &failure)?;
         configure_writer(&db).map_err(|e| failure.sql(e))?;
+        db.execute_batch(schema::INDEXES)
+            .map_err(|e| failure.sql(e))?;
         if missing(&db, &schema::STATE_TABLES)
             .map_err(|e| failure.sql(e))?
             .is_some()

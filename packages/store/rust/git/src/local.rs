@@ -2,8 +2,8 @@
 //! anybody, and the questions about refs a status answer asks. Moving the ref needs the publication lock, which is
 //! not the store's lock: no write of an event ever waits for it.
 use crate::{
-    commit, git_error, list_refs, operation_id, private_directory, publication_lock, record::Seal,
-    DateSeconds, FAMILIES, LOCK_WAIT_MS, ROUNDS,
+    checkpoint, commit, git_error, list_refs, operation_id, private_directory, publication_lock,
+    record::Seal, walk, DateSeconds, FAMILIES, LOCK_WAIT_MS, ROUNDS,
 };
 use fgos_git::{
     ExpectedTip, GitDriver, HolderAuthority, Inspect, Oid, PathValue, Publication, PublicationPort,
@@ -67,35 +67,43 @@ fn base(
     Ok((None, ref_value(port, repo, &mirror)?))
 }
 
-/// The highest number of each of `writers` behind `tip`, read from the headers of the commits, newest first, until
-/// every writer was met.
+/// The highest number of each writer behind `tip`, from the headers of the commits above what was read before: the
+/// own tip kept last time and the verified mirror of this machine's ref. When neither is there and `wanted` is given,
+/// the reading ends once each of them was met, and the answer is not complete for any other writer.
 fn high_behind(
     port: &dyn Inspect,
     repo: &RepoHandle,
-    tip: Option<&Oid>,
-    writers: &[String],
+    tip: &Oid,
+    machine: &str,
+    remote: &str,
+    wanted: Option<&[String]>,
 ) -> Result<Positions, Error> {
+    let kept = checkpoint::own(repo.common_dir(), machine);
+    if let Some((at, high)) = &kept {
+        if at == tip.as_str() {
+            return Ok(high.clone());
+        }
+    }
+    let (mirror_at, mirror) = checkpoint::mirrors(repo.common_dir(), remote)
+        .remove(machine)
+        .unwrap_or_default();
+    let kept_at = kept.as_ref().map(|(at, _)| at.as_str());
+    let known = |oid: &str| Some(oid) == kept_at || mirror.commits().contains_key(oid);
     let mut high = Positions::new();
-    let Some(tip) = tip else {
-        return Ok(high);
-    };
-    let mut wanted: BTreeSet<&String> = writers.iter().collect();
-    let mut cursor = None;
-    while !wanted.is_empty() {
-        let page = port
-            .walk_commits(
-                repo,
-                std::slice::from_ref(tip),
-                &[],
-                cursor,
-                WalkBounds {
-                    max_commits: 64,
-                    max_bytes: 4 * 1024 * 1024,
-                },
-            )
-            .map_err(git_error)?;
-        let reads: Vec<_> = page
-            .commits
+    let mut boundary = BTreeSet::new();
+    if known(tip.as_str()) {
+        boundary.insert(tip.as_str().to_owned());
+    }
+    // Met writers cut the reading short only when there is nothing kept to stop it.
+    let mut unmet: Option<BTreeSet<&String>> = wanted
+        .filter(|_| kept.is_none() && mirror.commits().is_empty())
+        .map(|writers| writers.iter().collect());
+    let stop: Vec<Oid> = kept_at
+        .and_then(|at| Oid::parse(at, repo.object_format()).ok())
+        .into_iter()
+        .collect();
+    walk::new_commits(port, repo, tip, &stop, &known, |commits| {
+        let reads: Vec<_> = commits
             .iter()
             .map(|c| (c.oid.clone(), vec![b"seal.json".to_vec()]))
             .collect();
@@ -116,22 +124,42 @@ fn high_behind(
             } = Seal::parse(&bytes)?
             {
                 let writer = writer_key(&origin, &stream);
-                if writers.contains(&writer) {
-                    wanted.remove(&writer);
-                    let entry = high.entry(writer).or_default();
-                    *entry = (*entry).max(last_seq);
+                if let Some(unmet) = &mut unmet {
+                    unmet.remove(&writer);
                 }
+                let entry = high.entry(writer).or_default();
+                *entry = (*entry).max(last_seq);
             }
         }
-        if page.complete {
-            break;
+        for commit in commits {
+            boundary.extend(
+                commit
+                    .parents
+                    .iter()
+                    .filter(|p| known(p.as_str()))
+                    .map(|p| p.as_str().to_owned()),
+            );
         }
-        cursor = Some(
-            page.next_cursor
-                .ok_or_else(|| invalid("incomplete walk without continuation"))?,
-        );
+        Ok(unmet.as_ref().is_none_or(|unmet| !unmet.is_empty()))
+    })?;
+    for oid in &boundary {
+        let mut behind = Positions::new();
+        match &kept {
+            Some((at, held)) if at == oid => behind.clone_from(held),
+            _ if *oid == mirror_at => behind = mirror.highs(),
+            _ => mirror.highs_behind(oid, &mut behind),
+        }
+        for (writer, last) in behind {
+            let entry = high.entry(writer).or_default();
+            *entry = (*entry).max(last);
+        }
     }
     Ok(high)
+}
+
+fn only(mut high: Positions, writers: &[String]) -> Positions {
+    high.retain(|writer, _| writers.contains(writer));
+    high
 }
 
 /// The highest number of each of `writers` behind the own ref of `machine`. Takes no lock.
@@ -142,8 +170,11 @@ pub fn local_high(
     remote: &str,
     writers: &[String],
 ) -> Result<Positions, Error> {
-    let (_, tip) = base(driver, repo, machine, remote)?;
-    high_behind(driver, repo, tip.as_ref(), writers)
+    let (_, Some(tip)) = base(driver, repo, machine, remote)? else {
+        return Ok(Positions::new());
+    };
+    let high = high_behind(driver, repo, &tip, machine, remote, Some(writers))?;
+    Ok(only(high, writers))
 }
 
 /// The events of a writer from a number on, as the database holds them.
@@ -204,8 +235,16 @@ impl Closing<'_> {
         loop {
             round += 1;
             let (local, mut tip) = base(&port, self.repo, self.machine, self.remote)?;
+            let all = match &tip {
+                Some(tip) => high_behind(&port, self.repo, tip, self.machine, self.remote, None)?,
+                None => Positions::new(),
+            };
+            // Kept for the tip read, not for what is committed below: the next look reads those few commits itself.
+            if let Some(tip) = &tip {
+                checkpoint::keep_own(self.repo.common_dir(), self.machine, tip.as_str(), &all);
+            }
             let mut done = Closed {
-                high: high_behind(&port, self.repo, tip.as_ref(), writers)?,
+                high: only(all, writers),
                 ..Closed::default()
             };
             let mut runs = BTreeMap::new();
