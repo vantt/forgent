@@ -341,3 +341,94 @@ fn retention_removes_published_events_past_the_days_and_keeps_the_unpublished() 
     b.retain_at(now_sec()).unwrap();
     assert_eq!(events_here(&mut b), 1);
 }
+
+#[test]
+fn three_clones_that_write_and_sync_as_periods_pass_end_with_every_effect_with_a_period_as_long_as_the_days_or_shorter(
+) {
+    for (days, seed) in [(PERIOD, 7u64), (DAYS, 11)] {
+        let two = Two::new();
+        let c = two.world.clone("c", "machine-c");
+        let dirs = [two.a.clone(), two.b.clone(), c];
+        let mut stores: Vec<OpenStore> = dirs.iter().map(|d| open_days(d, days)).collect();
+        let mut state = seed;
+        let mut roll = move |n: u64| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 33) % n
+        };
+        let mut written = Vec::new();
+        let mut deleted = false;
+        for step in 0..30 {
+            let who = roll(3) as usize;
+            match roll(5) {
+                0 | 1 => {
+                    let key = format!("{who}-{step}");
+                    write(&mut stores[who], &key);
+                    written.push(key);
+                }
+                2 | 3 => {
+                    let before = refs(&two.world.remote, FAR);
+                    sync(&mut stores[who]);
+                    let after = refs(&two.world.remote, FAR);
+                    deleted |= before.iter().any(|name| !after.contains(name));
+                }
+                _ => {
+                    let back = u64::from(PERIOD);
+                    age(&two.world.remote, FAR, back);
+                    for dir in &dirs {
+                        age(dir, FAR, back);
+                        age(dir, MIRRORS, back);
+                    }
+                }
+            }
+        }
+        for _ in 0..3 {
+            stores.iter_mut().for_each(|store| {
+                sync(store);
+            });
+        }
+        let new = two.world.clone("d", "machine-d");
+        let mut new = open_days(&new, days);
+        sync(&mut new);
+        stores.push(new);
+        written.sort();
+        for (i, store) in stores.iter_mut().enumerate() {
+            assert_eq!(known(store), written, "days {days}, clone {i}");
+        }
+        assert!(deleted, "days {days}: no ref was ever deleted");
+    }
+}
+
+#[test]
+fn what_git_reaches_stays_the_same_size_over_ten_periods_and_old_objects_can_be_collected() {
+    let two = Two::new();
+    let mut a = open(&two.a);
+    let reachable = || {
+        let size = git(
+            &two.world.remote,
+            &["rev-list", "--objects", "--disk-usage", "--all"],
+        );
+        size.parse::<u64>().unwrap()
+    };
+    let mut sizes = Vec::new();
+    let mut first = None;
+    for _ in 0..10 {
+        // One key, so the state stays as large as it is while events keep coming.
+        write(&mut a, "one");
+        sync(&mut a);
+        let name = format!("{FAR}recent.{}.machine-a", current_end());
+        first.get_or_insert_with(|| git(&two.world.remote, &["rev-parse", &name]));
+        sizes.push(reachable());
+        two.age(u64::from(PERIOD));
+    }
+    let (early, late) = (sizes[4], sizes[9]);
+    assert!(late <= early + early / 5, "{sizes:?}");
+    let first = first.unwrap();
+    git(&two.world.remote, &["gc", "-q", "--prune=now"]);
+    let kept = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&two.world.remote)
+        .args(["cat-file", "-e", &first])
+        .status()
+        .unwrap();
+    assert!(!kept.success(), "the first period's commit is still there");
+}

@@ -124,7 +124,9 @@ nor prunes the ledger. A recorded number of days would let such a release prune 
 that holds no state (`packages/store/rust/open/tests/previous_release.rs`).
 
 The class is set when the ledger is born: a ledger declared with a window that already has history on the shared event
-ref is refused by name at the first sync or status, because that history can never be removed from git.
+ref is refused by name, because that history can never be removed from git. Every sync checks before the ledger's pass
+and runs none for a refused one, so it is never published to a window ref, deleted or pruned; the warning and
+`events status` name it.
 
 Declared today, all `peers`, `git`, `forever`:
 
@@ -325,8 +327,12 @@ further snapshots or `seal` commits as above. Nothing on it is rewritten. A snap
 `events sync` runs one pass for each declared window ledger after the event refs, on the same remote and pinned URL,
 with no lock of the store held during a git call. A failure is a warning in the sync record for that ledger and does not
 stop the other ledgers. Without a remote, with `--no-push` or while the way back holds the clone, a pass takes in at most
-and never deletes. The pace and the count of what waits to be published include window events, and writing a
-`sealOnWrite` type of a window ledger starts the same early publish as for a git ledger.
+and never deletes. The pace and the count of what waits to be published include window events. A type's `sealOnWrite` starts nothing: no
+part of the store reads it, for a window ledger as for a git ledger.
+
+The pass runs only after the event refs were exchanged: when that fails (an unreachable or changed remote, a legacy
+mismatch, a refused push of this clone's own ref) the sync reports the error and runs no pass. Nothing is lost by
+waiting: an unpublished event is never pruned and no ref is deleted, and every later sync tries again.
 
 A pass (`Store::window_pass`, `packages/store/rust/core/src/window.rs`):
 
@@ -341,6 +347,9 @@ A pass (`Store::window_pass`, `packages/store/rust/core/src/window.rs`):
    snapshot. An unpushed local ref of an earlier period is never pushed: its events are appended to the current one. A
    clone offline for several periods therefore publishes what it holds late, and nothing expires unpublished.
 4. **Delete.** A ref, of any machine, is past the window when today is at least its end day plus N.
+
+**A new clone** gets the state, not every event: what is already inside a snapshot reaches it only as state, so a
+consumer of a window ledger's events must read its state instead. Only events still on a live ref reach it as events.
 
 **The safety rule of deletion.** A ref is deleted only when all of it is taken in here and a snapshot this machine
 pushed, on a ref of its own that is not past the window, counts all of it; otherwise a fresh snapshot is appended first.
@@ -427,8 +436,8 @@ release converts, and a store that is not converted refuses `store-not-converted
   naming the durable place to fill it from. `fgos events rebuild` builds a new database from the event refs under a
   new clone id, takes in what was sealed and never pushed, keeps the old files aside and records the old id as left. It
   changes nothing of a whole store. Events that were only in the lost file are gone with it. For a window ledger it
-  reads the window refs, snapshots merged first and then events, this clone's own local refs among them, so what was
-  committed there and never pushed survives.
+  takes in the window refs as a pass does, events first and then the snapshots, this clone's own local refs before the
+  remote's, so what was committed there and never pushed survives.
 - **Missing `store.json`** means no store: do not remove it to get rid of an error.
 - **Origin lost or rewound** loses nothing local: each clone keeps its events and pushes them again.
 
@@ -449,7 +458,7 @@ write under them.
 
 | Verb | What |
 |---|---|
-| `fgos events status [--remote <name>]` | refs, ledgers, last fetch and push, set aside, deferred and missing events, other clones and when each was last seen, skipped mirrors, declared lost writers, `linkDelay`, `switchConditions`, whether the way back holds the clone, and per window ledger its days, period, live refs, unpublished count and any ref that cannot be deleted, with the reason. Writes nothing and runs on a read-only mount |
+| `fgos events status [--remote <name>]` | refs, ledgers, last fetch and push, set aside, deferred and missing events, other clones and when each was last seen, skipped mirrors, declared lost writers, `linkDelay`, `switchConditions`, whether the way back holds the clone, and per window ledger its days, period, refs as last mirrored (each marked when past the window), unpublished count, any ref that cannot be read and so is never deleted, with the reason, and why the ledger is refused, if it is. Writes nothing and runs on a read-only mount |
 | `fgos events sync [--no-push] [--opportunistic] [--remote <name>]` | section 11 |
 | `fgos events seal --stream <ledger>` | closes one ledger into commits, for example `project:questions` |
 | `fgos events export --out <dir> (--stream <ledger> \| --since <cursor>)` | writes `events.jsonl`, the history before the store first; one of the two bounds is required. It writes what the database holds and names the ledgers whose events below a floor are gone |
@@ -523,8 +532,10 @@ read from the older form and from the database, byte for byte; `--example read-c
 
 Window ledgers: `packages/store/rust/core/tests/declaration.rs` (the class and its recorded form),
 `packages/store/rust/core/tests/window.rs` (the safety rule, convergence, `dropped`, `seen`),
-`packages/store/rust/git/tests/window.rs` (the refs, the leased delete, a killed push) and
-`packages/store/rust/open/tests/previous_release.rs` (older releases).
+`packages/store/rust/git/tests/window.rs` (the refs, the leased delete, a killed push),
+`packages/store/rust/open/tests/window.rs` (sync and retention, a random run of three clones, a bounded size),
+`packages/store/rust/open/tests/window_verbs.rs` (rebuild, status, the refusal, export, the way back) and
+`packages/store/rust/open/tests/previous_release.rs` (older releases, and a window ledger beside one).
 
 ## Lịch sử quyết định
 

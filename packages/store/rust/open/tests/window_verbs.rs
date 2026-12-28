@@ -17,7 +17,7 @@ use fgos_store_core::{
     store::{Ports, Store},
 };
 use fgos_store_git::GitWindows;
-use fgos_store_open::{rebuild, revert_conversion, Layout, OpenStore, Record, Setup};
+use fgos_store_open::{rebuild, revert_conversion, Layout, OpenStore, Record, Setup, SyncRequest};
 use fgos_store_sqlite::SqliteStorage;
 use std::{
     collections::BTreeMap,
@@ -230,7 +230,7 @@ fn status_names_each_ref_what_waits_and_what_cannot_be_deleted() {
 }
 
 #[test]
-fn status_refuses_by_name_a_ledger_that_has_history_on_the_shared_ref() {
+fn status_and_sync_refuse_by_name_a_ledger_that_has_history_on_the_shared_ref() {
     let world = World::new();
     let dir = clone_with_store(&world, "a", "machine-a");
     let other = world.clone("b", "machine-b");
@@ -247,6 +247,25 @@ fn status_refuses_by_name_a_ledger_that_has_history_on_the_shared_ref() {
 
     let refused = status["windows"][0]["refused"].as_str().unwrap();
     assert!(refused.starts_with(WINDOWED), "{refused}");
+
+    // A sync says the same and its pass never starts: nothing of the ledger reaches a window ref.
+    let mut store = open_windowed(&dir);
+    store
+        .ledger(WINDOWED)
+        .unwrap()
+        .append(&[input("new")])
+        .unwrap();
+    let request = SyncRequest {
+        remote: "origin",
+        no_push: false,
+        opportunistic: false,
+    };
+    let warnings = store.sync(request).unwrap().warnings;
+    assert!(warnings.iter().any(|w| w == refused), "{warnings:?}");
+    assert_eq!(
+        git(&world.remote, &["for-each-ref", "refs/fgos/window"]),
+        ""
+    );
 }
 
 #[test]

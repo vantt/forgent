@@ -614,7 +614,15 @@ impl OpenStore {
                 fgos_identity::text::iso_utc_secs,
             )?;
             let ledgers: Vec<LedgerId> = self.windows.iter().map(|(id, _)| id.clone()).collect();
+            let mut ids = self.former_ids()?;
+            ids.extend(self.clone_id()?);
             for ledger in ledgers {
+                // Refused before its first pass: with history on the shared ref it is published, deleted and
+                // pruned as no window ledger.
+                if let Some(why) = self.born_elsewhere(&ledger, remote, &ids)? {
+                    warn(&mut state.warnings, why);
+                    continue;
+                }
                 let passed = self
                     .store
                     .window_pass(&ledger, &mut place, publish)

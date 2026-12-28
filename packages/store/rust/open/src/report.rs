@@ -275,8 +275,7 @@ impl OpenStore {
         former: &BTreeSet<String>,
         own_id: &str,
     ) -> Result<Vec<Value>, Error> {
-        let windows = self.store.windows();
-        if windows.is_empty() {
+        if self.windows.is_empty() {
             return Ok(Vec::new());
         }
         let clone = self.here()?;
@@ -291,8 +290,8 @@ impl OpenStore {
         let mut ids = former.clone();
         ids.extend((!own_id.is_empty()).then(|| own_id.to_owned()));
         let mut rows = Vec::new();
-        for (ledger, window) in windows {
-            let listing = place.mirrored(&ledger)?;
+        for (ledger, window) in &self.windows {
+            let listing = place.mirrored(ledger)?;
             let mut blocked: Vec<Value> = listing
                 .refused
                 .iter()
@@ -316,9 +315,9 @@ impl OpenStore {
                 "days": window.days,
                 "period": window.period,
                 "refs": refs,
-                "unpublished": self.store.window_unpublished(&ledger)?.len(),
+                "unpublished": self.store.window_unpublished(ledger)?.len(),
                 "blocked": blocked,
-                "refused": self.born_elsewhere(&ledger, remote, &ids)?,
+                "refused": self.born_elsewhere(ledger, remote, &ids)?,
             }));
         }
         Ok(rows)

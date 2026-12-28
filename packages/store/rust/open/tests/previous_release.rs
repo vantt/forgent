@@ -484,6 +484,10 @@ fn window_write(dir: &Path, action: &str, stop: &str) {
         None => ExpectedTip::Absent,
     };
     let id = format!("window-{action}-{}", std::process::id());
+    if action == "sync" {
+        publish(&mut recent(dir, None));
+        return;
+    }
     if action == "delete" {
         let ExpectedTip::Oid(expected) = tip() else {
             panic!("a ref to delete")
@@ -631,9 +635,9 @@ fn below(pid: u32) -> Vec<u32> {
 /// Kills a window push while the origin has not taken it: the origin waits for a ref lock the test holds, and the
 /// writer and its Git children are killed while they wait for the origin.
 #[cfg(target_os = "linux")]
-fn kill_during_push(world: &World, dir: &Path, action: &str) {
+fn kill_during_push(world: &World, dir: &Path, action: &str, reference: &str) {
     git(&world.remote, &["config", "core.filesRefLockTimeout", "-1"]);
-    let held = world.remote.join(format!("{WINDOW_REF}.lock"));
+    let held = world.remote.join(format!("{reference}.lock"));
     fs::create_dir_all(held.parent().unwrap()).unwrap();
     fs::write(&held, "").unwrap();
     let mut child = writer_of(dir, action, "")
@@ -751,7 +755,7 @@ fn the_previous_release_works_beside_every_unfinished_window_record() {
             window(&dir, "push", "");
         }
         if stop == "origin" {
-            kill_during_push(&world, &dir, action);
+            kill_during_push(&world, &dir, action, WINDOW_REF);
         } else {
             window(&dir, action, stop);
         }
@@ -1101,4 +1105,117 @@ fn the_previous_release_still_exchanges_its_ledgers_over_the_link_with_a_clone_h
     }
     let shared_refs = git(&world.remote, &["log", "--all", "-p", "--format=%B"]);
     assert!(!shared_refs.contains(WINDOWED), "{shared_refs}");
+}
+
+/// The newer release with [`WINDOWED`] as the window ledger it is, and [`PRUNED`], recorded for a day, which shows
+/// that a release's retention ran.
+fn recent(dir: &Path, link: Option<PathBuf>) -> OpenStore {
+    let mut given = setup(dir);
+    given.link = link;
+    for ledger in [
+        serde_json::json!({"ledger": WINDOWED, "durable": "git-window", "keep": 1}),
+        serde_json::json!({"ledger": PRUNED, "durable": "none", "keep": 1}),
+    ] {
+        let mut ledger = ledger;
+        ledger["state"] = "mergeable".into();
+        ledger["folds"] = serde_json::json!([{"name": "seen", "ruleVersion": 1}]);
+        let id = LedgerId::parse(ledger["ledger"].as_str().unwrap()).unwrap();
+        let declared = serde_json::json!({"v": 1, "types": [], "ledgers": [ledger]});
+        given
+            .declarations
+            .add_document(&declared.to_string())
+            .unwrap();
+        given.rules.push(Box::new(Seen(id)));
+    }
+    open_for_writing(dir, given, writer()).unwrap().unwrap()
+}
+
+fn publish(store: &mut OpenStore) {
+    let request = SyncRequest {
+        remote: "origin",
+        no_push: false,
+        opportunistic: false,
+    };
+    store.sync(request).unwrap();
+}
+
+/// All that was ever written to the event refs of the origin.
+fn on_event_refs(world: &World) -> String {
+    git(
+        &world.remote,
+        &["log", "--glob=refs/fgos/events/", "-p", "--format=%B"],
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs FGOS_PREVIOUS_RELEASE, the directory of the previous release"]
+fn a_window_ledger_loses_nothing_over_a_rollback_after_a_killed_push_and_stays_off_the_event_refs()
+{
+    let world = World::new();
+    let dir = bare_clone(&world, "a", "machine-a");
+    let mut store = recent(&dir, None);
+    note(&mut store, WINDOWED, "one");
+    note(&mut store, PRUNED, "control");
+    publish(&mut store);
+    let reference = git(
+        &world.remote,
+        &["for-each-ref", "--format=%(refname)", "refs/fgos/window/"],
+    );
+    note(&mut store, WINDOWED, "two");
+    drop(store);
+    let pushed = git(&world.remote, &["rev-parse", &reference]);
+    kill_during_push(&world, &dir, "sync", &reference);
+    assert_eq!(git(&world.remote, &["rev-parse", &reference]), pushed);
+
+    // Rolled back: the previous release writes, syncs and runs its retention.
+    let old = older_in(dir);
+    for title in ["bravo bridges need paint", "charlie chairs are stacked"] {
+        let (ok, text) = old.add_row(title);
+        assert!(ok, "{text}");
+    }
+    old.ok(&["events", "sync"], "");
+
+    // Upgraded again.
+    let mut store = recent(&old.dir, None);
+    let keys = ["one", "two"].map(String::from).to_vec();
+    assert_eq!(held_of(&mut store, PRUNED).0, 0, "its retention ran");
+    assert_eq!(held_of(&mut store, WINDOWED), (2, keys.clone()));
+    publish(&mut store);
+    let ledger = LedgerId::parse(WINDOWED).unwrap();
+    assert!(store
+        .store()
+        .window_unpublished(&ledger)
+        .unwrap()
+        .is_empty());
+    let new = world.clone("n", "machine-n");
+    let mut new = recent(&new, None);
+    publish(&mut new);
+    assert_eq!(held_of(&mut new, WINDOWED).1, keys);
+    let shared = on_event_refs(&world);
+    assert!(shared.contains("alpha apples"));
+    assert!(!shared.contains(WINDOWED), "{shared}");
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs FGOS_PREVIOUS_RELEASE, the directory of the previous release"]
+fn what_the_previous_release_takes_of_a_window_ledger_over_the_link_stays_off_its_event_ref() {
+    let world = World::new();
+    let old = older_clone(&world, "a", "machine-a");
+    let (bus, _accepting) = accepting_bus(&world);
+    let newer = world.clone("b", "machine-b");
+    let mut store = recent(&newer, Some(bus));
+    note(&mut store, WINDOWED, "one");
+    note(&mut store, WINDOWED, "two");
+    let refused = exchange(&mut store, &newer, &old);
+    assert!(refused.is_empty(), "{refused:?}");
+    assert_eq!(old.export_of(WINDOWED, "link-window").len(), 2);
+
+    assert!(old.add_row("bravo bridges need paint").0);
+    old.ok(&["events", "sync"], "");
+    publish(&mut store);
+    let shared = on_event_refs(&world);
+    assert!(shared.contains("bravo bridges"));
+    assert!(!shared.contains(WINDOWED), "{shared}");
 }
