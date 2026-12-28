@@ -236,7 +236,6 @@ pub fn artifact_facts(artifact: fgos_work_item::model::item::Artifact) -> plans:
         holder: claim.as_ref().map(|c| c.holder.clone()),
         host: claim.as_ref().map(|c| c.host.clone()),
         pin: artifact.host,
-        prefer: artifact.prefer_host,
         parked,
     }
 }
