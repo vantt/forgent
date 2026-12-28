@@ -2,7 +2,7 @@
 mod support;
 
 use fgos_store_core::{
-    conformance::event,
+    conformance::{self, event},
     error::ErrorCode,
     floor::Floor,
     ledger::LedgerId,
@@ -112,6 +112,25 @@ fn publishes_and_reads_back(world: &World) {
     assert_eq!(refs(&one.root, "refs/fgos/events/"), Vec::<String>::new());
     assert_eq!(records(&one), Vec::<String>::new());
     assert_eq!(records(&two), Vec::<String>::new());
+}
+
+#[test]
+fn the_git_windows_pass_the_window_place_suite() {
+    let world = World::new();
+    let away = world.root.join("away.git");
+    let mut names = ["a", "b"].into_iter().zip(['a', 'b']);
+    let mut open = |machine: &str| {
+        let (name, id) = names.next().unwrap();
+        Box::new(windows(&world.clone(name, machine, id))) as Box<dyn WindowPlace>
+    };
+    conformance::window_place(&mut open, &|down| {
+        let (from, to) = if down {
+            (&world.remote, &away)
+        } else {
+            (&away, &world.remote)
+        };
+        fs::rename(from, to).unwrap();
+    });
 }
 
 #[test]

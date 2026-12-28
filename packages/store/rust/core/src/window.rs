@@ -5,6 +5,7 @@
 //! this machine pushed, in a ref that stays, counts all of it too: every published event is always inside some live
 //! ref, as itself or inside a snapshot. Clocks say when a ref is old, never whether deleting it is safe.
 use crate::{
+    declaration::Window,
     envelope::Envelope,
     error::{invalid, Error},
     floor::{self, Floor, MergeRule},
@@ -145,6 +146,14 @@ fn covering(snapshot: &Floor, closings: &Closings, content: &WindowContent) -> b
 }
 
 impl Store {
+    /// The window ledgers this program declares, each with its days and period.
+    pub fn windows(&self) -> Vec<(LedgerId, Window)> {
+        self.declarations
+            .windows()
+            .filter_map(|ledger| Some((ledger.clone(), self.declarations.window(ledger)?)))
+            .collect()
+    }
+
     /// The merge rules of a window ledger, when every declared fold has one here. Without them no snapshot is made:
     /// it would give up events whose effect it does not hold.
     pub(crate) fn window_rules(&self, ledger: &LedgerId) -> Option<Vec<&dyn MergeRule>> {
