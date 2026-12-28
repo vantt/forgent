@@ -9,7 +9,7 @@
 
 use fgos_coding::authority::verb;
 use fgos_coding::cli;
-use fgos_git::invocation_root::{resolve_invocation_root, Refusal, RootPolicy, RootRequest};
+use fgos_git::invocation_root::{resolve_invocation_root, RootPolicy, RootRequest};
 use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::envelope::wrap_envelope;
 use fgos_host_runtime::exit_codes;
@@ -140,22 +140,19 @@ fn read_stdin() -> Result<Option<Vec<u8>>, String> {
     Ok((!buf.is_empty()).then_some(buf))
 }
 
-/// The project the call acts on, as the host's doors resolve a reader's: the root `--dir` names, else the nearest
-/// project above the working directory, else the door's own refusal.
+/// The project the call acts on: the root `--dir` names, else the nearest project above the working directory,
+/// else the door's own refusal. A linked worktree of a project is that project even with no `.fgos` of its own, so
+/// this asks the door as a caller that writes state does.
 fn project_root(args: &[OsString]) -> Result<PathBuf, String> {
     let call = Call::new(args);
     let dir = call.named_dir();
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let root = resolve_invocation_root(&RootRequest {
+    resolve_invocation_root(&RootRequest {
         cwd: &cwd,
         dir: dir.as_deref(),
-        policy: RootPolicy::CallerTree,
+        policy: RootPolicy::CallerTreeLocking,
         home: None,
     })
-    .map_err(|refusal| refusal.message)?;
-    if dir.is_some() || root.found {
-        Ok(root.root)
-    } else {
-        Err(Refusal::no_project_here(&cwd).message)
-    }
+    .map(|root| root.root)
+    .map_err(|refusal| refusal.message)
 }

@@ -5302,8 +5302,8 @@
     },
     {
       "name": "session",
-      "invoke": "fgos session <start|rotate|stop|finish|list|write|save|read|type>",
-      "description": "Agent head sessions: \"read\" shows the last lines of a session's screen and \"type\" types into a stuck session's pane; \"list\" reads live, sleeping and retired heads without writing; \"start\" opens the long-lived interactive head of a persona, or fronts the one that already holds the role; \"rotate\" asks for its replacement by a successor that reads a redacted handoff; \"stop\" ends a head on purpose; \"finish\" lets a planner or shaper head end its own session once nothing is outstanding; \"write\" replaces a file of a confined head's grant (the secretary's backlog items) through its supervisor. Every sub-verb is served natively by the Rust host. From inside a confined head these verbs go through its request socket.",
+      "invoke": "fgos session <start|rotate|stop|finish|hold|list|write|save|read|type>",
+      "description": "Agent head sessions: \"read\" shows the last lines of a session's screen and \"type\" types into a stuck session's pane; \"list\" reads live, sleeping and retired heads without writing; \"start\" opens the long-lived interactive head of a persona, or fronts the one that already holds the role; \"rotate\" asks for its replacement by a successor that reads a redacted handoff; \"stop\" ends a head on purpose; \"finish\" lets a planner or shaper head end its own session once nothing is outstanding; \"hold\" keeps a head that is talking with a person from being rotated or put to sleep, until --release; \"write\" replaces a file of a confined head's grant (the secretary's backlog items) through its supervisor. Every sub-verb is served natively by the Rust host. From inside a confined head these verbs go through its request socket.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -5315,6 +5315,7 @@
               "rotate",
               "stop",
               "finish",
+              "hold",
               "list",
               "write",
               "save",
@@ -5455,6 +5456,25 @@
           },
           "examples": [
             "fgos session finish"
+          ],
+          "effect": "write"
+        },
+        "hold": {
+          "description": "From inside a confined head that talks with a person (watcher.conversationPersonas): hold this session, and no other, so that a soft rotation, a release rotation and an idle sleep wait, for at most watcher.conversationHoldMaxSec from the first hold; --release lets it go. A rotation that cannot wait (hard context, weekly quota) still happens. Refused hold-not-conversation for any other persona. Answers {held, until} or {held: false}.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "release": {
+                "type": "boolean",
+                "description": "Let the held session go."
+              }
+            },
+            "positional": [],
+            "required": []
+          },
+          "examples": [
+            "fgos session hold",
+            "fgos session hold --release"
           ],
           "effect": "write"
         },

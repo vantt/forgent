@@ -999,7 +999,9 @@ impl GitDriver {
             },
         )?;
         let result = (|| {
-            let mut args = vec!["worktree", "add", "--quiet"];
+            // The checkout writes the same files and modes with several workers, sooner. It is
+            // most of what a land candidate costs.
+            let mut args = vec!["-c", "checkout.workers=8", "worktree", "add", "--quiet"];
             let branch;
             let mut checkout = input.base.as_str();
             if let Some(reference) = &input.branch {

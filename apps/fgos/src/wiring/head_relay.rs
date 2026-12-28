@@ -581,6 +581,41 @@ impl RelayPorts for HostPorts<'_> {
         spawn_host_detached(&args, self.root(), log.as_deref()).is_ok()
     }
 
+    fn hold_session(&self, release: bool) -> Result<Value, Refusal> {
+        use fgos_session_host::rotation::conversation;
+        let (persona, name) = (&self.envelope.persona, &self.envelope.name);
+        let config = super::mailbox_config::effective_config(&self.root().join(".fgos"))
+            .map_err(|_| refusal("host-failed", "the watcher config cannot be read"))?;
+        if !super::conversation::talks(&config, persona) {
+            return Err(refusal(
+                "hold-not-conversation",
+                format!(
+                    "{persona} is not in watcher.conversationPersonas, so nothing would hold it"
+                ),
+            ));
+        }
+        let lineage = super::head_session::lineage_of(self.root(), persona, name)
+            .map_err(|_| refusal("host-failed", "the session's lineage cannot be named"))?;
+        let failed = |e: std::io::Error| refusal("host-failed", format!("the hold: {e}"));
+        if release {
+            conversation::release_hold(&lineage).map_err(failed)?;
+            return Ok(json!({ "held": false }));
+        }
+        let now = fgos_identity::text::iso_utc_secs(&iso_now())
+            .and_then(|secs| i64::try_from(secs).ok())
+            .ok_or_else(|| refusal("host-failed", "the clock cannot be read"))?
+            .saturating_mul(1000);
+        let since = conversation::take_hold(&lineage, now).map_err(failed)?;
+        let max = config["watcher"]["conversationHoldMaxSec"]
+            .as_i64()
+            .unwrap_or(0)
+            .saturating_mul(1000);
+        let until =
+            fgos_host_runtime::civil_time::format_unix_millis_rfc3339(since.saturating_add(max), 0)
+                .unwrap_or_default();
+        Ok(json!({ "held": now - since < max, "until": until }))
+    }
+
     fn finish_facts(&self) -> FinishFacts {
         let mut outstanding = Vec::new();
         let (artifact, state, allowed) = if self.envelope.persona == "shaper" {

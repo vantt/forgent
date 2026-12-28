@@ -61,6 +61,10 @@ relay what is new to the owner in one batch in the five-part form (`core/skills/
 no message. The relay follows the cap of the 'Owner questions' section (at most 5 at a time, by priority then age);
 'new' means not yet relayed in this session, so a rotation successor relays the open ones again once.
 
+**Hold the session while you talk.** Only you know whether the owner is still talking with you: run `fgos session hold`
+when an exchange starts, so no soft or release rotation and no idle sleep cuts it, and `fgos session hold --release`
+when it is over and recorded. A tick with no one talking holds nothing.
+
 Then two more checks, in order:
 
 1. Is NO supervisor head alive? `fgos supervisor queue --json` and `fgos slots` say so; there is no new verb. A live

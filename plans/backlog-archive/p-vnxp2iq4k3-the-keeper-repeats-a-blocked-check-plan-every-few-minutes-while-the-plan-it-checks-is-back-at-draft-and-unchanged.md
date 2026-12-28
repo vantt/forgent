@@ -1,7 +1,8 @@
 ---
 id: p-vnxp2iq4k3
 title: The keeper repeats a blocked check-plan every few minutes while the plan it checks is back at draft and unchanged
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-26

@@ -145,8 +145,8 @@ The domain doctrine's pre-land verification is the closing gate, one command on 
 proves no new red against the target at the branch point, not target-wide green; trunk red it reports goes to a
 trunk-red owner. Each `[live-proof]` criterion becomes one named
 follow-up row: the closing report names its owner persona and its due instant (default: 24 hours after the release that
-carries the plan is activated), which the secretary writes on the row as `notBefore` and
-`waitingOn: owner:<persona>`. Then follow the cleanup, debt-recording and done steps of the unit
+carries the plan is activated). Open that row yourself with `fgos backlog add` and set both on it:
+`fgos backlog set <id> --not-before <instant> --waiting-on owner:<persona>`. Then follow the cleanup, debt-recording and done steps of the unit
 `ready-plan-runs-unattended` (Rule: in AGENTS.md; set in .fgos/instructions/effective/rules.json). A `[core]` criterion
 you cannot meet goes to the owner as a question to accept the close, asked with `stage: close` so the supervisor's moot
 drain spares it once the plan is `done`.

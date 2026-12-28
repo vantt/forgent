@@ -16,7 +16,7 @@ Every verb under `fgos events` (sync, status, seal, export, declare-lost, revert
 
 # Done when
 
-`fgos store <verb>` serves all the verbs; every caller, permission row, scheduled job, skill and doc names the new form; `fgos events` is removed in the same change (L10). The message-bus channel `events` is `store-sync` in the channel contract, sender and receiver, with a machine still on the old name falling back to git with no data lost.
+`fgos store <verb>` serves all the verbs; every caller, permission row, scheduled job, skill and doc names the new form; `fgos events` is removed in the same change (L10). The message-bus channel `events` is `store-sync` in the channel contract, sender and receiver, with a machine still on the old name falling back to git with no data lost. Code names that follow the old words move in the same change: the channel's host adapter `apps/fgos/src/wiring/message_bus/events.rs`, the verb module `apps/fgos/src/wiring/events.rs`, and comments that speak of an `events` item.
 
 # Notes
 
