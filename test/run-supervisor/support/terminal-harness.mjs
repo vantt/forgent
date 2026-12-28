@@ -22,7 +22,8 @@ export { sleep };
 export const waitUntil = (predicate, { timeoutMs = 60_000, intervalMs = 20, ...rest } = {}) => pollUntil(predicate, { timeoutMs, intervalMs, ...rest });
 
 export const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-const readLines = (file) => { try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
+// Only whole lines: a writer may still be appending the last one, and every writer ends a line with its newline.
+const readLines = (file) => { try { return fs.readFileSync(file, 'utf8').split('\n').slice(0, -1).filter(Boolean); } catch { return []; } };
 
 const VERDICTS = {
   idle: { agent: 'claude', state: 'idle', visible_idle: true, visible_working: false, visible_blocker: false, matched_rule: { id: 'live_prompt_box', priority: 950, region: 'prompt_box_body', state: 'idle' }, evaluated_rules: [{ id: 'live_prompt_box', matched: true, evidence: { region_preview: '' } }] },
