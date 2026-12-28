@@ -1005,6 +1005,28 @@ pub fn frontmatter_status(text: &str) -> String {
     frontmatter_field(text, "status")
 }
 
+/// The tag rule of `portfolio::head_name`, for a directory too long to stand whole in a head name: when `rest` (the
+/// `name` without its project prefix) ends in a tag, the cut directory it carries and the `dirs` whose head name is
+/// exactly `name`; `None` when it ends in no tag.
+fn tagged_dirs<'n, 'd>(
+    handle: &str,
+    name: &str,
+    rest: &'n str,
+    dirs: impl Iterator<Item = &'d String>,
+) -> Option<(&'n str, Vec<&'d String>)> {
+    let chars = portfolio::vocabulary().head_name_hash_chars;
+    let (cut_dir, _) = rest.rsplit_once('-').filter(|(_, tag)| {
+        tag.len() == chars
+            && tag
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    })?;
+    let found = dirs
+        .filter(|d| d.starts_with(cut_dir) && portfolio::head_name(handle, d) == name)
+        .collect();
+    Some((cut_dir, found))
+}
+
 /// The plan a lead or planner name resolves to among `plans` (`(dir, status)` at the trunk tip): the one live plan
 /// the name prefixes, else the one `done` plan (its land just closed it), else the plan whose tagged head name it is
 /// exactly; none is `plan-not-found`, several `plan-ambiguous`.
@@ -1075,22 +1097,10 @@ pub fn resolve_plan(
     if by_prefix.iter().any(|(_, s)| !ended(s)) {
         return pick(by_prefix, rest);
     }
-    let chars = portfolio::vocabulary().head_name_hash_chars;
-    let tagged = rest.rsplit_once('-').filter(|(_, tag)| {
-        tag.len() == chars
-            && tag
-                .chars()
-                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-    });
-    match tagged {
-        Some((dir_prefix, _)) => pick(
-            plans
-                .iter()
-                .filter(|(d, _)| {
-                    d.starts_with(dir_prefix) && portfolio::head_name(handle, d) == name
-                })
-                .collect(),
-            dir_prefix,
+    match tagged_dirs(handle, name, rest, plans.iter().map(|(d, _)| d)) {
+        Some((cut_dir, dirs)) => pick(
+            plans.iter().filter(|(d, _)| dirs.contains(&d)).collect(),
+            cut_dir,
         ),
         None => pick(by_prefix, rest),
     }
@@ -1340,6 +1350,24 @@ fn resolve_name<'a>(key: &str, dirs: &'a [String]) -> Vec<&'a String> {
     }
 }
 
+/// The discussion directories a head name names among `dirs`: those its `key` (the name without the project prefix)
+/// resolves to, else the one whose tagged head name it is exactly. `prefix` stands in for the project handle, which
+/// `portfolio::head_name` cuts to that same prefix.
+fn resolve_head<'a>(
+    prefix: Option<&str>,
+    name: &str,
+    key: &str,
+    dirs: &'a [String],
+) -> Vec<&'a String> {
+    let found = resolve_name(key, dirs);
+    if !found.is_empty() {
+        return found;
+    }
+    prefix
+        .and_then(|p| tagged_dirs(p, name, key, dirs.iter()))
+        .map_or_else(Vec::new, |(_, tagged)| tagged)
+}
+
 /// The discussion of a shaper or planner head landing `branch`: read at the tip of a `discussion/<dir>` branch, where
 /// only that exact directory resolves and the head's own name must resolve to it too; any other branch reads the
 /// project checkout.
@@ -1392,7 +1420,7 @@ pub fn resolve_discussion(
     let key = branch_dir.unwrap_or(name_key);
     let hits: Vec<&String> = match branch_dir {
         Some(dir) => dirs.iter().filter(|d| d.as_str() == dir).collect(),
-        None => resolve_name(key, dirs),
+        None => resolve_head(prefix, name, name_key, dirs),
     };
     match hits.len() {
         0 => {
@@ -1408,7 +1436,7 @@ pub fn resolve_discussion(
         _ => return Err(ambiguous(key, &hits)),
     }
     if branch_dir.is_some() {
-        let own = resolve_name(name_key, dirs);
+        let own = resolve_head(prefix, name, name_key, dirs);
         if own.len() > 1 {
             return Err(ambiguous(name_key, &own));
         }
@@ -2239,6 +2267,38 @@ mod tests {
             .unwrap(),
             long
         );
+    }
+
+    #[test]
+    fn a_long_discussion_resolves_from_its_tagged_head_name_for_a_planner_and_a_shaper() {
+        let long = "ds-q6kga54hr6-discover-p-abcdefghij";
+        let twin = "ds-q6kga54hr6-discover-p-zzzzzzzzzz";
+        let dirs = vec![long.to_string(), twin.to_string()];
+        let tagged = portfolio::head_name("forgent", long);
+        assert!(!tagged.ends_with(long), "the name is cut: {tagged}");
+        let branch = format!("discussion/{long}");
+        for persona in ["planner", "shaper"] {
+            for branch in ["", branch.as_str()] {
+                assert_eq!(
+                    resolve_discussion(Some("forgent"), persona, &tagged, branch, &dirs).unwrap(),
+                    long,
+                    "{persona} on {branch:?}"
+                );
+            }
+            let other = format!("discussion/{twin}");
+            assert_eq!(
+                resolve_discussion(Some("forgent"), persona, &tagged, &other, &dirs)
+                    .unwrap_err()
+                    .code,
+                "land-branch-not-own"
+            );
+            assert_eq!(
+                resolve_discussion(Some("forgent"), persona, &tagged, "", &dirs[1..])
+                    .unwrap_err()
+                    .code,
+                "discussion-not-found"
+            );
+        }
     }
 
     #[test]
