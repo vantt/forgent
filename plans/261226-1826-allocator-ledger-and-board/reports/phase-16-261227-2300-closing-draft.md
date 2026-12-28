@@ -1,15 +1,15 @@
 # Closing report (draft): one allocator per project
 
-Status: **not ready to land.** Built and green on the branch; one plan step was not run (the reading on real data) and one
-change has no test.
+Status: **not ready to land.** Built and green on the branch; one plan step was not run (the reading on real data) and
+the pre-land verify is still to run. Which host proofs passed since: `phase-16-261227-2300-criteria.md`.
 
 ## What is on the branch
 
 Phases 1 to 15, plus from integration:
 
 - `fix(allocator)`: `supervisor fast-lane` refused a hold to everyone. It now passes a person or the secretary and puts the
-  hold's words in the answer's `hold`, as the spec says of a start by hand. **No test proves it**; the four existing
-  fast-lane tests pass.
+  hold's words in the answer's `hold`, as the spec says of a start by hand. Its test, added since, passed on the host
+  (see the criteria file).
 - The whole story in one host test: pin, discovery, shaping, planning, a hold, a lead, a wait, the lead's machine dying,
   takeover, end (`an_item_goes_through_every_phase_across_two_machines`, about 2 minutes).
 - `supervisor.ledgerKeepHours` no longer claims a 7-day history; the spec says a plan admitted before a `no-new` hold

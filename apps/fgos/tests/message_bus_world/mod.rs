@@ -13,6 +13,11 @@
 #[path = "../support/store_fixture.rs"]
 pub mod store_fixture;
 
+#[path = "../support/account_home.rs"]
+mod account_home;
+
+use account_home::shim;
+
 use fgos_fgosd::files::{Machine as Account, ProjectEntry};
 use fgos_git::{GitDriver, ResolveRepo};
 use fgos_identity::{pins, signing};
@@ -30,57 +35,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const CHILD: &str = "MBUS_E2E_CHILD";
 const PUBLISH: &str = "MBUS_E2E_PUBLISH";
-const ACCOUNT_HOME: &str = "MBUS_ACCOUNT_HOME";
+const ACCOUNT_HOME: &str = account_home::VARIABLE;
 pub const PROJECT_ID: &str = "0123456789abcdef0123456789abcdef";
-
-const SHIM: &str = r#"
-#define _GNU_SOURCE
-#include <errno.h>
-#include <pwd.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-
-/* The account database of a test process: its home is the one the test names. */
-int getpwuid_r(uid_t uid, struct passwd *pw, char *buf, size_t len, struct passwd **result) {
-    const char *home = getenv("MBUS_ACCOUNT_HOME");
-    *result = NULL;
-    if (home == NULL) return ENOENT;
-    size_t need = strlen(home) + 1;
-    if (len < need + 2) return ERANGE;
-    memcpy(buf, home, need);
-    buf[need] = 'u';
-    buf[need + 1] = 0;
-    memset(pw, 0, sizeof *pw);
-    pw->pw_uid = uid;
-    pw->pw_gid = getgid();
-    pw->pw_dir = buf;
-    pw->pw_name = buf + need;
-    pw->pw_passwd = buf + need + 1;
-    pw->pw_gecos = buf + need + 1;
-    pw->pw_shell = "/bin/sh";
-    *result = pw;
-    return 0;
-}
-"#;
-
-fn shim() -> &'static Path {
-    static SHIM_FILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    SHIM_FILE.get_or_init(|| {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-        let source = dir.join(format!("account-home-{}.c", std::process::id()));
-        let library = source.with_extension("so");
-        fs::write(&source, SHIM).unwrap();
-        let built = Command::new("cc")
-            .args(["-shared", "-fPIC", "-o"])
-            .arg(&library)
-            .arg(&source)
-            .status()
-            .expect("a C compiler");
-        assert!(built.success());
-        library
-    })
-}
 
 /// The body of the `bus_child` test: a bus process of one machine. Does nothing when not asked for.
 pub fn bus_child_body() {

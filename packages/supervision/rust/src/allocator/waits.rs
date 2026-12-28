@@ -132,6 +132,26 @@ pub fn never_ending(
         .collect()
 }
 
+/// The holders among `waiting`, each an `(item, holder)` with an open wait, that stopped on purpose: all but those of
+/// an item whose wait never ends by itself. `conditions` is `None` when the waits could not be judged, and then every
+/// one of them counts: none may be disturbed on a guess that its wait is endless.
+pub fn waiting_on_purpose<'a>(
+    waiting: &[(&str, &'a str)],
+    entries: &[Entry],
+    waits: &[Wait],
+    conditions: Option<&Judged>,
+    depends_on: &BTreeMap<String, Vec<String>>,
+) -> Vec<&'a str> {
+    let endless = conditions
+        .map(|judged| never_ending(entries, waits, judged, depends_on))
+        .unwrap_or_default();
+    waiting
+        .iter()
+        .filter(|(item, _)| !endless.contains(*item))
+        .map(|(_, holder)| *holder)
+        .collect()
+}
+
 /// The row of the entry's phase, when the snapshot has one.
 pub(super) fn row<'a>(snapshot: &'a Snapshot, entry: &Entry) -> Option<&'a Phase> {
     snapshot.phases.iter().find(|p| p.key == entry.phase)

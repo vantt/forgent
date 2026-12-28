@@ -35,19 +35,33 @@ closing report). "Core" is `packages/supervision/rust/tests/`, "host" is `apps/f
 | 27 | core `ledger.rs`: `an_ended_entry_leaves_the_view_after_the_keep_time_and_stays_in_the_ledger_ids`; core `allocator_waits.rs`: `a_wait_on_a_failed_item_stays_and_is_raised` | green |
 | 28 | core `allocator_limits.rs` | green |
 | 29 | core `allocator.rs`: `the_core_names_no_coding_workflow`, `a_domain_with_its_own_chain_is_placed_with_no_code_of_its_own` | green |
-| 30 | core `allocator_holds.rs`; host `allocator_holds.rs` | green, with the gaps below |
+| 30 | core `allocator_holds.rs`; host `allocator_holds.rs` | green, with the gap below |
 | 31 | host `allocator_holds.rs`: `under_a_hold_a_claimed_piece_goes_on_and_a_new_one_starts_only_on_the_owners_word`; whole story; phase 15 review | green |
 | 32 | core `allocator.rs`: `the_core_reaches_no_file_process_clock_git_or_store` | green |
 | 33 | core `allocator_policy.rs`: `no_policy_passes_a_claim_pin_hold_approval_or_limit` | green |
 | 34 | core `allocator_policy.rs`; host `allocator_shadow.rs` | green |
 | 35 | core `portfolio.rs`: `the_latest_status_and_the_claim_of_a_discussion_are_read_under_either_address_form`; host `backlog_door.rs`: `the_latest_status_of_a_discussion_reads_under_both_address_forms` | green |
 
-## Host-level proofs still missing (core proofs exist)
+## Host-level proofs run after the figures above
 
-Not written: a hook refused the command that held them (see the closing report).
+The lead ran these from its own session, on this host, on the tree of 2277ce52a4 plus the changes of steps 3 and 4 before
+they were committed. `supervision_verbs.rs`: 97 ran, 95 passed, all the proofs below among them. The two that failed
+(`mail_wakes_and_session_type_...`, `max_discoveries_starts_...`) answered `request-socket-unavailable`, from the cage of
+that session. `message_bus`: 5 passed, 1 ignored. `message_bus_notice`: 5 passed, 1 failed for the same socket reason.
 
-- A hold placed before a `ready` plan is admitted, through `supervisor wake`.
-- The keeper's planner and shaper starts under a hold.
-- The mail a `pause` hold sends a running head.
-- `supervisor hold --every-project` through the CLI (the relay under it is proven).
-- `supervisor fast-lane` under a hold. The behaviour was changed in this phase and **has no test of its own**.
+| Behaviour | Proof that passed |
+|---|---|
+| `supervisor fast-lane` under a hold | `supervision_verbs.rs`: `fast_lane_under_a_hold_refuses_another_head_and_passes_the_secretary_with_the_holds_words` (a person passing is owned by `a_hold_is_passed_by_a_person_or_the_secretary_and_by_no_other_agent`) |
+| A hold placed before a `ready` plan is admitted | `supervision_verbs.rs`: `a_hold_placed_before_a_ready_plan_is_admitted_keeps_the_wake_from_it_until_released` |
+| The keeper's planner and shaper starts under a hold | `supervision_verbs.rs`: `a_settled_discussion_of_a_committed_item_starts_one_planner_from_the_list_and_a_second_wake_none`, `an_open_discussion_under_a_hold_starts_its_shaper_only_after_the_release` |
+| The mail a `pause` hold sends a running head | `supervision_verbs.rs`: `a_pause_hold_mails_the_running_head_the_holds_words` |
+
+## Host-level proof written and not yet run
+
+The pre-land verify on the host is its proof; until then this gap of criterion 30 stays open. All five
+`allocator_holds.rs` tests failed in their fixture with `caller-unresolved` in the lead's session, which carries the
+persona `lead`, so that run says nothing about the behaviour.
+
+| Behaviour | Proof |
+|---|---|
+| `supervisor hold --every-project` through the CLI | `allocator_holds.rs`: `a_secretarys_relayed_call_writes_a_hold_or_its_release_in_another_project` |

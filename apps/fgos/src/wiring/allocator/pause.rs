@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use fgos_supervision::allocator::pause::{next, Head, Step};
 use fgos_supervision::allocator::ports::{Conditions, Ledger, PortError};
-use fgos_supervision::allocator::waits::never_ending;
+use fgos_supervision::allocator::waits::waiting_on_purpose;
 use fgos_supervision::ledger::{
     Action, Body, Condition, Entry, Filters, Hold, HoldLevel, Report, Reported, State, Status,
     Wait, WaitClosed, WaitOpened, Waiting,
@@ -136,7 +136,8 @@ pub fn halted(main: &Path) -> Result<Vec<Halted>, PortError> {
 
 /// The roles of this machine that stopped on purpose, which no rule that tends idle heads disturbs: every head that
 /// is paused or told to pause, and every lead whose item has an open wait. Not a lead one of whose waits never ends
-/// by itself (on a failed item, or in a circle). `Err` when the ledger cannot be read: then nobody can tell.
+/// by itself (on a failed item, or in a circle); when the waits cannot be judged, every lead on an open wait counts.
+/// `Err` when the ledger cannot be read: then nobody can tell.
 pub fn stopped_on_purpose(main: &Path) -> Result<BTreeSet<String>, PortError> {
     let Ok(machine) = supervision::machine_id() else {
         return Ok(BTreeSet::new());
@@ -162,14 +163,17 @@ pub fn stopped_on_purpose(main: &Path) -> Result<BTreeSet<String>, PortError> {
     }
     let phases = open.entries.iter().map(|e| e.phase.clone()).collect();
     // Only looks: an origin that does not answer must not read as an unreadable ledger.
-    let judged = Adapters::viewing(main, phases, false)?.judge(&open.waits)?;
-    let endless = never_ending(&open.entries, &open.waits, &judged, &open.blocked);
-    stopped.extend(
-        waiting
-            .into_iter()
-            .filter(|(item, _)| !endless.contains(*item))
-            .map(|(_, role)| role.to_owned()),
+    let judged = Adapters::viewing(main, phases, false)
+        .and_then(|adapters| adapters.judge(&open.waits))
+        .ok();
+    let on_waits = waiting_on_purpose(
+        &waiting,
+        &open.entries,
+        &open.waits,
+        judged.as_ref(),
+        &open.blocked,
     );
+    stopped.extend(on_waits.into_iter().map(str::to_owned));
     Ok(stopped)
 }
 
