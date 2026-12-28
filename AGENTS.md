@@ -13,6 +13,7 @@ Forgent (fgOS) is the platform layer for building and running agent applications
 - docs/platform/runner/contracts/routing-handoff.md — agent-to-agent handoff contract + trust boundary
 - docs/decisions/index.md — generated projection of platform/repo-wide decisions (`fgos decision-index`); narrative lives in each area's spec.md "Lịch sử quyết định" section and in decisions/ where present; resolve renamed/split scopes through docs/platform/governance.md#decision-scope-to-holder-table
 - domains/<domain>/AGENTS.md — domain-specific doctrine (e.g. domains/coding/AGENTS.md for fgos-coding-* workflows), read dynamically by fgos-routing
+- Process stays out of fgOS code: who does what, when and in what order is written in workflows, skills, task-specs, personas or configuration; code gives correct, fast, stable tools and timely facts, and guards what must never be wrong. Before writing a process step into code, ask the question in `core/skills/fgos-workflow/references/quality-standard.md`, "Where each sentence belongs", item 1.
 
 
 
