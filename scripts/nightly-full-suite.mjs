@@ -6,12 +6,14 @@
 // Each run checks the tip out anew in a worktree beside the project; the build output lives in that worktree's
 // cargo target directory beside it, so it is reused from run to run.
 // With no change against its own HEAD, `fgos coding test run` runs everything.
+// Only a run that happened is recorded: a tree that could not be set up, or a run that never got to its tests, leaves
+// the tip to be tried again.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMainModule } from './lib/is-main-module.mjs';
-import { commitAt, ensureScriptAddon } from './lib/git-ports.mjs';
+import { commitAt, createGitInspect, ensureScriptAddon, gitPortOptions } from './lib/git-ports.mjs';
 
 export const TRUNK = 'main';
 const NAME = 'nightly-full-suite-run';
@@ -19,6 +21,28 @@ const NAME = 'nightly-full-suite-run';
 function trunkTip(root) {
   ensureScriptAddon();
   return commitAt(root, TRUNK);
+}
+
+// `fgos worktree create` leaves the tracked `.fgos` files out of a linked checkout, and without them no verb finds a
+// project there. The tip's committed bytes go back in, as `release check` does for its own checkout.
+function carryCommittedState(root, tree, tip) {
+  ensureScriptAddon();
+  const inspect = createGitInspect(gitPortOptions(root));
+  const paths = [];
+  let cursor = null;
+  do {
+    const page = inspect.listTree({ revision: tip, prefix: '.fgos', cursor, maxEntries: 4096 });
+    paths.push(...page.entries.filter((entry) => entry.kind === 'blob').map((entry) => entry.path));
+    cursor = page.nextCursor;
+  } while (cursor);
+  if (paths.length === 0) throw new Error(`${tip.slice(0, 10)} carries no .fgos: the run tree would be no project`);
+  for (const { path: bytes, value } of inspect.pathsAtRevision({ revision: tip, paths, maxBlobBytes: 16 * 1024 * 1024 })) {
+    const relative = Buffer.from(bytes).toString();
+    if (value.kind !== 'present') throw new Error(`${relative} at ${tip.slice(0, 10)}: ${value.cause ?? value.kind}`);
+    const file = path.join(tree, relative);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.from(value.bytes));
+  }
 }
 
 export function nightlyFullSuite(root, { run = spawnSync, tipOf = trunkTip, log = console.log, inherited = process.env } = {}) {
@@ -46,7 +70,13 @@ export function nightlyFullSuite(root, { run = spawnSync, tipOf = trunkTip, log 
   };
   if (fs.existsSync(tree)) worktree('remove', tree, '--delivered-to', TRUNK, '--discard-ignored');
   worktree('create', tree, '--detach', '--base', tip);
+  carryCommittedState(root, tree, tip);
   const result = call('fgos', ['coding', 'test', 'run', '--base', 'HEAD'], { cwd: tree, env, stdio: 'inherit' });
+  // No status (not started, or killed), a signal's `128+n`, or a refusal (2 precondition, 4 usage): no test answered.
+  if (result.status === null || result.status >= 128 || result.status === 2 || result.status === 4) {
+    log(`nightly full suite: ${tip.slice(0, 10)} did not run (${result.error?.message ?? `status ${result.status}`}); nothing recorded`);
+    return 1;
+  }
   const green = result.status === 0;
   fs.mkdirSync(path.dirname(stateFile), { recursive: true });
   fs.writeFileSync(stateFile, `${JSON.stringify({ tip, green, at: new Date().toISOString() })}\n`);
