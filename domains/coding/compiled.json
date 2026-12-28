@@ -182,6 +182,15 @@
           "reason": "a bug is planned only once its cause is proven"
         }
       }
+    },
+    "onIntent": {
+      "*": {
+        "item:init": {
+          "discuss": "coding/shape",
+          "investigate": "coding/investigate",
+          "plan": "coding/plan"
+        }
+      }
     }
   },
   "workflows": {
@@ -1377,6 +1386,12 @@
         "maxRounds": 1
       },
       "person": "during",
+      "land": {
+        "scope": [
+          "own",
+          "new:plans/discussions"
+        ]
+      },
       "steps": [
         {
           "id": "shape",
@@ -1400,6 +1415,15 @@
               "reason": "consult",
               "skills": [
                 "fgos-coding-investigating"
+              ]
+            },
+            {
+              "id": "judge-ambiguity",
+              "taskSpec": "judge-ambiguity",
+              "role": "researcher",
+              "reason": "consult",
+              "skills": [
+                "fgos-coding-discovering"
               ]
             },
             {
@@ -1501,6 +1525,19 @@
           "unit": {
             "persona": "researcher"
           }
+        },
+        {
+          "id": "judge-ambiguity",
+          "operation": "shape/judge-ambiguity",
+          "entry": [
+            "request-received"
+          ],
+          "produces": [],
+          "effects": "none",
+          "proof": "none",
+          "unit": {
+            "persona": "researcher"
+          }
         }
       ],
       "decisions": [
@@ -1510,7 +1547,8 @@
           "reason": "the owner settles what the machine pass could not",
           "mayInstead": [
             "resolve-question",
-            "answer-question"
+            "answer-question",
+            "judge-ambiguity"
           ],
           "variants": {
             "bug": {
@@ -1518,7 +1556,8 @@
               "reason": "a bug is shaped on a proven cause; a discussion that already carries a rooted report has it",
               "mayInstead": [
                 "resolve-question",
-                "answer-question"
+                "answer-question",
+                "judge-ambiguity"
               ]
             }
           }
@@ -1569,7 +1608,7 @@
     },
     "shape": {
       "path": "domains/coding/workflows/shape.yaml",
-      "sha256": "9143dab652146fc2b2c3e5ab4a530e6b48c27541975503c173ca6197d3f4bedd"
+      "sha256": "75f5375598d2205a1c2ea96dd19693e59a91cf47eba11ce53392831a7b92347d"
     }
   },
   "loosened": {

@@ -39,6 +39,9 @@ domain: coding | stage: discover | role: implementer | requires-skill: fgos-codi
   (a dispatched worker: claim status `blocked`, `blocker` says what is
   left, no `discovery` field), never as `unclear`.
 
+- Run inside `coding/shape`, the verdict goes back to the shaper: nothing is
+  written to the discussion or the row, and nothing is settled.
+
 ## Gates
 - None owned at this stage — the verdict itself is the only checkpoint,
   and it is machine-alone (no gate fires here).

@@ -16,6 +16,9 @@ mod definition;
 #[path = "handoff.rs"]
 mod handoff;
 
+#[path = "laws.rs"]
+mod laws;
+
 #[path = "ledger_write.rs"]
 mod ledger_write;
 

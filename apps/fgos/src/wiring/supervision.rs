@@ -5594,6 +5594,7 @@ fn seam_item(
         artifact: artifact.to_owned(),
         status: status.to_owned(),
         ceiling: item.and_then(|i| i.ceiling.clone()),
+        ..Default::default()
     }
 }
 
@@ -9744,7 +9745,7 @@ mod tests {
             work_type: String::new(),
             artifact: artifact.into(),
             status: status.into(),
-            ceiling: None,
+            ..Default::default()
         };
         let items = [
             facts("ds-open-y", "discussion", "settled"),

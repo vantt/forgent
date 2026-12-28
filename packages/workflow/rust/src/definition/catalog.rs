@@ -390,12 +390,16 @@ pub fn persona_scope(
 pub const NO_ROUTE: &str = "none";
 /// The work-type key of the route table's rows for every work type.
 pub const ANY_WORK_TYPE: &str = "*";
+/// The top-level `registry` key of the owner's intent routes, and the key of the table that holds them; no work type
+/// may have this name.
+pub const ON_INTENT: &str = "onIntent";
 
 /// A domain's route table (DB3), from the `registry` of its compiled file: `workflowFor`,
 /// `{ <workType | "*">: { "<artifact>:<status>": row } }`, each row a decision in the guide vocabulary (`should`
 /// with its `reason`, `mayInstead`, `listedRoutesOnly`) whose routes name a workflow of that domain in `catalog`, or
 /// `none`. A bad row is refused by name here, when the table loads, never when a route is taken. A registry without
-/// `workflowFor` has an empty table.
+/// `workflowFor` has no work-type rows. A registry's `onIntent`, `{ <workType | "*">: { "<artifact>:<status>":
+/// { <word>: <workflow> } } }`, stands in the table under [`ON_INTENT`].
 pub fn route_table(domain_dir: &Path, catalog: &[CatalogEntry]) -> Result<Value> {
     let path = domain_dir.join("registry.yaml");
     let shown = path.display().to_string();
@@ -431,29 +435,15 @@ pub(crate) fn routes_of(
     domain: &str,
     declared: &dyn Fn(&str) -> bool,
 ) -> Result<Value> {
-    let refuse = |message: String| DefinitionError::config(format!("{shown} workflowFor{message}"));
-    let raw = match registry.get("workflowFor") {
-        None | Some(Value::Null) => return Ok(Value::Object(Map::new())),
-        Some(Value::Object(map)) => map,
-        Some(_) => return Err(refuse(" must be an object keyed by work type".into())),
-    };
     let mut table = Map::new();
-    for (work_type, rows) in raw {
-        let Some(rows) = rows.as_object() else {
-            return Err(refuse(format!(
-                ".{work_type} must be an object keyed by \"<artifact>:<status>\""
+    for (work_type, rows) in keyed_rows(registry, shown, "workflowFor")? {
+        if work_type == ON_INTENT {
+            return Err(DefinitionError::config(format!(
+                "{shown} workflowFor.{ON_INTENT} is not a work type name"
             )));
-        };
+        }
         let mut out = Map::new();
         for (key, row) in rows {
-            let shaped = key
-                .split_once(':')
-                .is_some_and(|(artifact, status)| !artifact.is_empty() && !status.is_empty());
-            if !shaped {
-                return Err(refuse(format!(
-                    ".{work_type} row \"{key}\" must be keyed \"<artifact>:<status>\""
-                )));
-            }
             let label = format!("{shown} workflowFor.{work_type}[\"{key}\"]");
             let row = normalize_route_row(row, &label, key, true)
                 .map_err(|e| DefinitionError::config(e.message))?;
@@ -475,7 +465,83 @@ pub(crate) fn routes_of(
         }
         table.insert(work_type.clone(), Value::Object(out));
     }
+    let mut intents = Map::new();
+    for (work_type, rows) in keyed_rows(registry, shown, ON_INTENT)? {
+        let mut out = Map::new();
+        for (key, words) in rows {
+            let label = format!("{shown} {ON_INTENT}.{work_type}[\"{key}\"]");
+            let Some(words) = words.as_object().filter(|words| !words.is_empty()) else {
+                return Err(DefinitionError::config(format!(
+                    "{label} must be an object of intent word -> workflow"
+                )));
+            };
+            for (word, route) in words {
+                let known = route
+                    .as_str()
+                    .is_some_and(|route| route != NO_ROUTE && declared(route));
+                if word.trim().is_empty() || !known {
+                    return Err(DefinitionError::config(format!(
+                        "{label}.{word} routes to {route}, which is not a workflow of domain \"{domain}\""
+                    )));
+                }
+            }
+            out.insert(key.clone(), Value::Object(words.clone()));
+        }
+        intents.insert(work_type.clone(), Value::Object(out));
+    }
+    if !intents.is_empty() {
+        table.insert(ON_INTENT.into(), Value::Object(intents));
+    }
     Ok(Value::Object(table))
+}
+
+/// One row of a route table: its `<artifact>:<status>` key and its value.
+type Row<'a> = (&'a String, &'a Value);
+
+/// The `<workType>` -> `<artifact>:<status>` rows of the registry table `name`; none when it is absent.
+fn keyed_rows<'a>(
+    registry: &'a Value,
+    shown: &str,
+    name: &str,
+) -> Result<Vec<(&'a String, Vec<Row<'a>>)>> {
+    let refuse = |message: String| DefinitionError::config(format!("{shown} {name}{message}"));
+    let raw = match registry.get(name) {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Object(map)) => map,
+        Some(_) => return Err(refuse(" must be an object keyed by work type".into())),
+    };
+    raw.iter()
+        .map(|(work_type, rows)| {
+            let Some(rows) = rows.as_object() else {
+                return Err(refuse(format!(
+                    ".{work_type} must be an object keyed by \"<artifact>:<status>\""
+                )));
+            };
+            let shaped = |key: &str| {
+                key.split_once(':')
+                    .is_some_and(|(artifact, status)| !artifact.is_empty() && !status.is_empty())
+            };
+            if let Some(key) = rows.keys().find(|key| !shaped(key)) {
+                return Err(refuse(format!(
+                    ".{work_type} row \"{key}\" must be keyed \"<artifact>:<status>\""
+                )));
+            }
+            Ok((work_type, rows.iter().collect()))
+        })
+        .collect()
+}
+
+/// The intent words of `table` for an item of `work_type` at this artifact and status, looked up as [`route_for`]
+/// looks up its row.
+pub fn intent_for<'a>(
+    table: &'a Value,
+    work_type: &str,
+    artifact: &str,
+    status: &str,
+) -> Option<&'a Value> {
+    table
+        .get(ON_INTENT)
+        .and_then(|intents| route_for(intents, work_type, artifact, status))
 }
 
 /// The row of `table` an item of `work_type` whose latest artifact is `artifact` in `status` takes: its own work

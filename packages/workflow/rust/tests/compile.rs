@@ -4,7 +4,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fgos_workflow::definition::compile::{compile, compile_fixture, Compile, Compiled};
+use fgos_workflow::definition::compile::{
+    compile, compile_fixture, source_units, verified_unit, Compile, Compiled,
+};
+use fgos_workflow::definition::laws::{approver_lost_records, needs_owner};
 use fgos_workflow::definition::{load_workflow, route_table, workflow_catalog};
 use fgos_workflow::records::{records_of_item, ItemFacts, Next};
 use serde_json::{json, Value};
@@ -285,6 +288,146 @@ fn a_change_that_loosens_is_refused_without_an_approved_question_and_is_recorded
         against_itself(&root, None, false).unwrap();
         assert_eq!(root.compiled().get("loosened"), None, "{named}");
     }
+}
+
+/// A guide of `demo` whose head `runner` puts out a settled discussion closed by `milestone`.
+fn bound(runner: &str, accepted_by: &str, closure: &str) -> String {
+    format!(
+        "runner: {{ kind: role, ref: {runner} }}\noutput:\n  - {{ artifact: discussion, status: settled }}\n\
+         milestones:\n  - {{ id: asked, acceptedBy: runner }}\n  - {{ id: done, acceptedBy: {accepted_by} }}\n\
+         steps:\n  - id: s\n    operations:\n      - id: op\n\
+         activities:\n  - {{ id: act, entry: [asked], produces: [done], operation: s/op, effects: none, proof: none }}\nclosure: [{closure}]\n"
+    )
+}
+
+#[test]
+fn a_persona_that_no_longer_needs_the_owner_is_refused_at_compile_and_in_check_mode_without_a_question(
+) {
+    let held = bound("writer", "owner", "done");
+    for (how, source) in [
+        ("changed approver", bound("writer", "reviewer", "done")),
+        ("removed milestone", bound("writer", "owner", "asked")),
+        ("changed runner", bound("another", "owner", "done")),
+    ] {
+        let root = Root::new();
+        root.write(ONE, &held);
+        against_itself(&root, None, false).unwrap();
+        let old = root.read(FILE);
+        root.write(ONE, &source);
+        let named = "persona \"writer\" no longer needs the owner";
+        for check in [false, true] {
+            let refused = against_itself(&root, None, check).unwrap_err();
+            assert!(refused.contains(named), "{how}, check {check}: {refused}");
+        }
+        assert_eq!(root.read(FILE), old, "{how}");
+
+        against_itself(&root, Some("q-yes"), false).unwrap();
+        assert_eq!(
+            root.compiled()["loosened"]["demo/one"][0],
+            json!({ "activity": "writer", "change": "approver-lost", "question": "q-yes" }),
+            "{how}"
+        );
+        assert!(against_itself(&root, None, true).unwrap().stale.is_empty());
+
+        // Restoring the approver drops the record, so the same loosening asks again. A restored runner takes the head
+        // the changed form named out, which is a loosening of its own.
+        root.write(ONE, &held);
+        against_itself(&root, Some("q-yes"), false).unwrap();
+        assert!(
+            !root.read(FILE).contains("\"activity\": \"writer\""),
+            "{how}"
+        );
+    }
+}
+
+#[test]
+fn every_form_that_takes_an_approval_from_the_shipped_one_is_asked_about_and_an_approve_lifts_it() {
+    let settled = bound("writer", "owner", "done");
+    let release = Root::new();
+    release.write(ONE, &settled).write(TWO, &settled);
+    compile_fixture(release.path()).unwrap();
+    let payload: PathBuf = release.path().into();
+    let shipped = workflow_catalog(None, release.path(), None).unwrap();
+
+    // `writer` stays bound by the second workflow, or is bound by none.
+    let opened = bound("writer", "reviewer", "done");
+    for (how, two) in [
+        ("still bound elsewhere", &settled),
+        ("bound nowhere", &opened),
+    ] {
+        let project = Root::new();
+        project.write(ONE, &opened).write(TWO, two);
+        let ask = |loosened_by: Option<&str>, check: bool| {
+            compile(&Compile {
+                root: project.path(),
+                main_root: project.path(),
+                payload: Some(&payload),
+                check,
+                loosened_by,
+                approve: &|_, _| Ok(()),
+                resolves: &|_| Ok(()),
+                only: None,
+            })
+        };
+        let needed = || {
+            let form = workflow_catalog(None, project.path(), None).unwrap();
+            let approved = approver_lost_records(&project.compiled())
+                .into_iter()
+                .map(|(persona, _)| persona)
+                .collect();
+            needs_owner(&form, &shipped, "a-new-head", &approved)
+        };
+        // A first compile and a later one over a file with no record both ask.
+        for unrecorded in ["first compile", "file without a record"] {
+            for check in [false, true] {
+                let refused = ask(None, check).unwrap_err().join("\n");
+                assert!(
+                    refused.contains("demo/one: persona \"writer\" no longer needs the owner"),
+                    "{how}, {unrecorded}, check {check}: {refused}"
+                );
+            }
+            // Writes the project's form with no shipped one to hold it against, so with no record.
+            compile_fixture(project.path()).unwrap();
+            assert!(needed(), "{how}, {unrecorded}");
+        }
+
+        ask(Some("q-yes"), false).unwrap();
+        assert_eq!(
+            project.compiled()["loosened"]["demo/one"][0],
+            json!({ "activity": "writer", "change": "approver-lost", "question": "q-yes" }),
+            "{how}"
+        );
+        assert!(!needed(), "{how}");
+        assert!(ask(None, true).unwrap().stale.is_empty(), "{how}");
+        ask(None, false).unwrap();
+        assert!(!needed(), "{how}: the record is carried");
+    }
+}
+
+#[test]
+fn a_compiled_file_is_verified_only_while_it_is_what_its_source_gives() {
+    let root = Root::new();
+    root.write(ONE, &bound("writer", "owner", "done"));
+    compile_fixture(root.path()).unwrap();
+    let unit = source_units(root.path()).remove(0);
+    let verified = || verified_unit(root.path(), None, &unit);
+    assert!(verified());
+    let good = root.read(FILE);
+
+    for hand_edited in [
+        good.replace("\"acceptedBy\": \"owner\"", "\"acceptedBy\": \"reviewer\""),
+        good.replace("\"ref\": \"writer\"", "\"ref\": \"another\""),
+    ] {
+        assert_ne!(hand_edited, good);
+        root.write(FILE, &hand_edited);
+        assert!(!verified());
+        assert_eq!(root.read(FILE), hand_edited, "verifying writes nothing");
+    }
+    root.write(FILE, &good);
+    root.write(ONE, &bound("writer", "reviewer", "done"));
+    assert!(!verified(), "behind its source");
+    fs::remove_file(root.path().join(FILE)).unwrap();
+    assert!(!verified(), "missing");
 }
 
 #[test]
