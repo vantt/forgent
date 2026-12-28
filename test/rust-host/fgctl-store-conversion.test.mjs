@@ -131,7 +131,8 @@ test('activating a release that reads the database converts the clone, and the w
 
   // A conversion that fails leaves the previous release active and the files in use. A writer that was given more
   // numbers than are held is such a failure.
-  const hwm = path.join(storeDir, 'project:work-item', 'hwm.json');
+  // A Windows file name cannot hold the colon of a ledger id; the store writes `+` there.
+  const hwm = path.join(storeDir, process.platform === 'win32' ? 'project+work-item' : 'project:work-item', 'hwm.json');
   const hint = fs.existsSync(hwm) ? fs.readFileSync(hwm) : null;
   fs.writeFileSync(hwm, `${JSON.stringify({ lastSeq: 1000 })}\n`);
   const failed = fgctl(['upgrade', '--from', fixture.releaseDir]);
