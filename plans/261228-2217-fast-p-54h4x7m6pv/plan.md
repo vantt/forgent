@@ -2,14 +2,16 @@
 contract: plan-v1
 title: "A sub-verb --help lists only the required parameters, so optional flags such as --stream and --since are not listed"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: 17b34beb914d7325a6cba601a69b8e6d0af31c8d
+lead: head:lead-forgent-261228-2217-fast-p-54h4
 host: fg-server2-jdp2bv
 source:
   - p-54h4x7m6pv
 footprint:
   - plans/261228-2217-fast-p-54h4x7m6pv/**
+  - apps/fgos/src/help.rs
+  - changelog.d/261228-2225-sub-verb-help-lists-optional-flags.md
 created: 2026-12-28
 ---
 
@@ -39,7 +41,7 @@ fgos events export --help shows required --out only; the two bounding flags are 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-54h4x7m6pv](phase-01-fast-lane.md) | - | `plans/261228-2217-fast-p-54h4x7m6pv/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-54h4x7m6pv](phase-01-fast-lane.md) | - | `plans/261228-2217-fast-p-54h4x7m6pv/**`, `apps/fgos/src/help.rs`, `changelog.d/261228-2225-sub-verb-help-lists-optional-flags.md` | 1 | running |
 
 ## Unattended run
 
