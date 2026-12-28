@@ -164,6 +164,9 @@
     { "name": "a session finish by a head that is neither planner nor shaper", "persona": "lead", "verb": "session finish", "args": {}, "code": "role-mismatch" },
     { "name": "a session finish with something outstanding", "persona": "shaper", "verb": "session finish", "args": {}, "fixture": { "role": "head:shaper-x", "finish": { "outstanding": ["question q-a is open", "ticket t9 (land) is still running"] } }, "code": "finish-outstanding" },
 
+    { "name": "a session hold that names another session", "persona": "shaper", "verb": "session hold", "args": { "name": "other" }, "fixture": { "role": "head:shaper-x" }, "code": "bad-args" },
+    { "name": "a session hold whose release is no switch", "persona": "shaper", "verb": "session hold", "args": { "release": "yes" }, "fixture": { "role": "head:shaper-x" }, "code": "bad-args" },
+
     { "name": "a ticket read with an unknown key", "persona": "lead", "verb": "ticket", "args": { "id": "t1", "all": true }, "code": "bad-args" },
     { "name": "a ticket read wait that is no number", "persona": "lead", "verb": "ticket", "args": { "id": "t1", "wait": "5" }, "code": "bad-args" },
     { "name": "a ticket read id that is no string", "persona": "lead", "verb": "ticket", "args": { "id": 1 }, "code": "bad-args" },

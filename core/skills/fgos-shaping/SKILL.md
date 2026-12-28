@@ -81,6 +81,9 @@ do that well in a conversation; **Operating rules** is what you file, save and l
   A round that ends waiting for the owner saves and stops. When the discussion is ready to settle or pause, run
   `fgos land --branch discussion/<dir>` (`references/exits.md`); a shaper lands only its own discussion branch. A `lock-busy` or
   `lock-unavailable` refusal: `../_shared/head-doors.md`.
+- Only you know whether the exchange is still going. When the owner is talking with you, run `fgos session hold`, so no
+  soft or release rotation and no idle sleep cuts it; when the exchange is over and saved, run
+  `fgos session hold --release`. A recorded talk that goes on still needs the hold.
 - A door that refuses you is never a reason to wait or to retry in a loop, and a gap the discussion exposes (real, and
   not this design) becomes a backlog row you open yourself: open [`references/doors-and-rows.md`](references/doors-and-rows.md)
   when either happens.

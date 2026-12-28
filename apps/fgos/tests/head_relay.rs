@@ -565,3 +565,30 @@ fn a_finish_is_refused_naming_what_is_outstanding_and_otherwise_stops_the_head_a
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+/// The host half of `session hold`: the caller's own lineage, and only for a persona that talks with a person.
+#[cfg(unix)]
+#[test]
+fn a_hold_is_written_on_the_callers_own_lineage_and_a_persona_that_talks_with_nobody_is_refused() {
+    let root = scratch("hold");
+    let (project, state) = finishing_project(&root);
+    let vars = [("FGOS_STATE_ROOT", state.clone())];
+    let ask = |persona: &str, args: Value| {
+        let run_dir = head_attempt(&root, &project, &project, persona, "topic");
+        let request = json!({"id": "h1", "verb": "session hold", "args": args});
+        relay_from(&run_dir, &project, &request, &vars).1
+    };
+    let file = project.join(".fgos/runtime/session-rotation/shaper-topic/hold.json");
+    let held = ask("shaper", json!({}));
+    assert_eq!(held["data"]["held"], true, "{held}");
+    assert!(file.exists());
+    let released = ask("shaper", json!({"release": true}));
+    assert_eq!(released["data"]["held"], false, "{released}");
+    assert!(!file.exists());
+    let refused = ask("lead", json!({}));
+    assert!(
+        refused.to_string().contains("hold-not-conversation"),
+        "{refused}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
