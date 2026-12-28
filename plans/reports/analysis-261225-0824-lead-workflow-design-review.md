@@ -872,3 +872,29 @@ quyền `head-permissions.v1.json`, code keeper.
 
 Thứ tự đề xuất: T1, rồi T5 và T6 (gỡ chỗ đau nhất, việc nhỏ), rồi T2, T3, T4 (hạ tầng checkpoint), rồi T7, T8, T9.
 T10 làm được ngay. T11 và T12 chen khi rảnh.
+
+### T9: đối chiếu discussion `ds-2codhmcri4` với code trên main (2026-12-28)
+
+Thảo luận mở ngày 26/12 về vai của watcher, keeper, supervisor. File đó chưa commit và chưa ghi các kết quả dưới đây.
+Đối chiếu theo commit và code, chưa thử trên hệ đang chạy.
+
+| # | Thứ tự làm trong thảo luận | Tình trạng | Bằng chứng, còn lại |
+|---|---|---|---|
+| 1 | Keeper không làm bước của case | xong | `3a9febe659`, `b3abbeb4e9` |
+| 2 | Lệnh ngưng của owner được nhớ | xong | `3b2f9f249a`: phase đặt `parked`, release không bật lại lead. Row `p-qduhhgkhuq` chưa đóng |
+| 3 | Release không xoay phiên | chưa | keeper vẫn xoay phiên khi có release (`rule_release_rotations`), trừ lead có mọi plan đã `parked`. Xoay không còn cắt cuộc nói chuyện đang dở (`6188b37351`) |
+| 4 | Keeper tự nhắc lead, đóng sự kiện thừa | một nửa | đóng sự kiện đã làm (M4). Nhắc lead chưa: `lead-turn-ended` vẫn thành việc của supervisor |
+| 5 | `widen` đọc bản ghi; cú bấm ở mọi phiên được tính | xong code | `bfad9410ce`; M3, chưa thử thật |
+
+Ngoài thứ tự đó, trong hai bảng của thảo luận:
+
+- Đã có: keeper chạy release theo yêu cầu, xoay phiên khi gần đầy token, đóng ticket có runner chết.
+- Chưa: keeper đánh thức người hỏi khi câu hỏi có trả lời; bật lại phiên chết ngoài lead; chuyển việc tất định của
+  supervisor xuống keeper. Hai việc đầu nằm trong M5.
+
+Lưu ý khi bàn tiếp:
+
+- Bảng quyền của thảo luận khuyên không cấp thêm `checkpoint` cho lead. Nguyên tắc chốt 28/12 (người làm chính đủ quyền)
+  và việc T5 ngược lại, nên dòng đó phải sửa.
+- "Nhắc mấy lần rồi đưa lên supervisor" là quy trình, nên viết trong prose; code chỉ cung cấp lệnh gõ vào phiên và kiểm
+  phiên có rảnh không.
