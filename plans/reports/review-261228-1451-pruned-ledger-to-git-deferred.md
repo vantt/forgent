@@ -3,7 +3,8 @@
 ## Owner decision, 2026-12-28
 
 Do not prune git-kept ledgers for now. `project:allocation` stays on git with `keep: forever`. Fix sync cost
-for long history first. Come back to pruning only when disk or memory becomes a real problem. This replaces
+for long history first. Come back to pruning right after the
+sync speed release, starting with a design the owner approves (owner, 15:24 the same day). This replaces
 the earlier "keep on git, prune to 7 days" decision of the same day, which the store cannot do: a pruned
 ledger can have no durable place (`packages/store/rust/core/src/declaration.rs`).
 

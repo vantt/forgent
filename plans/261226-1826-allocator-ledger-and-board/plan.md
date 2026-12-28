@@ -157,7 +157,7 @@ starts each other part right after the point that settles it:
 
 **Chosen.** A pure core in `packages/supervision/rust/src/allocator/`: one snapshot in, decisions out. Seven ports in its own
 words, one adapter each in `apps/fgos/src/wiring/allocator/`. The ledger is a fold of `supervision.ledger-*` events in a
-ledger of its own, `project:allocation`, kept on git, with 7 days of history (owner, 2026-12-28). The keeper's run gains one step: refresh the seat, and if this machine holds it, run the core and
+ledger of its own, `project:allocation`, kept on git with its whole history for now; pruning to 7 days comes later and is the Store's work (owner, 2026-12-28). The keeper's run gains one step: refresh the seat, and if this machine holds it, run the core and
 append what changed. Then admission and the keeper start only what this machine's list names. Honours D3, D9, D13 to D23.
 
 Who writes what:
@@ -319,7 +319,7 @@ Standing rule.
 | Criterion 17, narrower: the pre-land verify gets no queue, because two at once finish sooner than two in a row; an item queued at the release gate or a land gives up its lead slot but keeps its session | q-dkut2zvzed |
 | Criterion 30, narrower: a `pause` lets a running discovery finish, since it is one short run with no session to stop | q-dkut2zvzed |
 | While one machine still runs the older release, the new one starts no discovery and no shaping | q-dkut2zvzed |
-| The ledger keeps 7 days of history, and an ended entry another item waits for is never pruned. It stays on git (owner, 2026-12-28, replacing the earlier choice to leave git): when the two machines cannot reach each other directly but still reach origin, the other machine keeps getting its list and does not sit idle. Pruning waits for `p-afz72h3hic` (a pruned ledger rebuilds on git); until then the history is kept in full | q-qbz6gixpgl |
+| The ledger stays on git and keeps its whole history for now (owner, 2026-12-28, replacing the earlier choice to leave git). When the two machines cannot reach each other directly but still reach origin, the other machine keeps getting its list and does not sit idle. The owner still wants it pruned to 7 days, later: the Store works on its speed first, and a ledger that grows is the Store's problem, not the allocator's. Nothing in this plan builds the pruning or waits for it (`p-afz72h3hic`) | q-qbz6gixpgl, the owner's word to the lead 2026-12-28 |
 | If the Store plan stops, this plan goes on over the present store with no new question | q-dkut2zvzed |
 | Stages 1 to 3 of the rehearsal run in a session the owner opens outside a head's cage; stage 3 activates a release built from the plan branch on one real machine before the land, restarts the idle heads of that machine, and switches releases off meanwhile | q-qbz6gixpgl |
 
@@ -411,7 +411,8 @@ converted store (stage 1 tries it), and the scratch recipes.
 - **The list is up to a few minutes old.** Each machine lists slightly more than it has room for, and checks its own room again.
 - **The branch waits while main moves.** Each merge can bring a rule that acts on heads and does not know a pause, as the idle-lead
   mail did. After each merge the lead reads what main changed in the keeper's tending rules (`tend_on_keep`) before it verifies.
-- **The ledger's history is kept in full** until `p-afz72h3hic` lets a pruned ledger be rebuilt on git; it grows until then.
+- **The ledger grows for now.** The owner wants it pruned to 7 days later on, as the Store's work (2026-12-28); this plan builds no
+  pruning and does not wait for it.
 - **Rollback, in this order.** Release every hold and resume every paused plan (the older release knows neither), revert the merge
   commit, activate the previous release on each machine with `fgctl upgrade --from <its path>` (`fgctl repair` refuses a converted store). The seat ref and the `supervision.ledger-*` events stay and nothing
   reads them; claims keep their form.
