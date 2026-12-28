@@ -4,8 +4,8 @@ use crate::common;
 
 use crate::common::limits;
 use crate::common::record::{key, name_of, register, send_req, TempFgos, T0};
-use fgos_mailbox::adapters::version::VersionSources;
-use fgos_mailbox::adapters::NudgeChannel;
+use fgos_mailbox::cli::version::VersionSources;
+use fgos_mailbox::cli::NudgeChannel;
 use fgos_mailbox::nudge::Nudge;
 use fgos_mailbox::record::{Reported, Wait};
 use fgos_mailbox::verbs::{inbox, inbox_claim, send_with};
@@ -278,7 +278,7 @@ fn a_claude_head_without_a_session_file_takes_its_version_from_the_executable_it
     let fgos = TempFgos::new("verb-version-exe");
     let cli = fgos_mailbox_core::Cli::new("claude").unwrap();
     let read =
-        |head: &str| fgos_mailbox::adapters::version::recipient_version(&cli, head, &no_versions());
+        |head: &str| fgos_mailbox::cli::version::recipient_version(&cli, head, &no_versions());
 
     let versioned = spawn_named_copy(&fgos.scratch(), "versions", "9.8.7");
     assert_eq!(read(&versioned.head_text()).as_deref(), Some("9.8.7"));
@@ -299,7 +299,7 @@ fn a_claude_head_without_a_session_file_takes_its_version_from_the_executable_it
 
 #[test]
 fn a_pi_or_omp_heads_version_is_the_package_version_behind_the_script_or_binary_its_process_runs() {
-    use fgos_mailbox::adapters::version::launch_version;
+    use fgos_mailbox::cli::version::launch_version;
     let fgos = TempFgos::new("verb-version-package");
     let cap = common::hook_limits().hook.max_read_bytes;
     let args = |script: &std::path::Path| vec!["node".to_string(), script.display().to_string()];
@@ -378,12 +378,8 @@ fn a_pi_or_omp_heads_version_is_the_package_version_behind_the_script_or_binary_
     for cli in ["pi", "omp"] {
         let cli = fgos_mailbox_core::Cli::new(cli).unwrap();
         assert_eq!(
-            fgos_mailbox::adapters::version::recipient_version(
-                &cli,
-                &head.head_text(),
-                &no_versions()
-            )
-            .as_deref(),
+            fgos_mailbox::cli::version::recipient_version(&cli, &head.head_text(), &no_versions())
+                .as_deref(),
             Some("1.3.0")
         );
     }
@@ -407,7 +403,7 @@ fn a_claude_heads_version_is_the_version_field_of_its_session_file_read_through_
         ..no_versions()
     };
     assert_eq!(
-        fgos_mailbox::adapters::version::recipient_version(&cli, &head.head_text(), &versions)
+        fgos_mailbox::cli::version::recipient_version(&cli, &head.head_text(), &versions)
             .as_deref(),
         Some("2.1.308")
     );

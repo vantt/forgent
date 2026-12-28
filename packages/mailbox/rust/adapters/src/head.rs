@@ -4,7 +4,7 @@
 //! process facts. The binding keeps the head's
 //! process record as opaque text, and liveness comes from the process-facts
 //! judge.
-use crate::adapters::AdapterFacts;
+use crate::cli::AdapterFacts;
 use fgos_mailbox_core::{Binding, Liveness, StoredHead};
 use fgos_process::facts::{judge_here, Record, Relation, Verdict};
 use std::path::{Path, PathBuf};

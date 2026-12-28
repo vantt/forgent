@@ -17,7 +17,7 @@ use super::{
     begin_with_roles, finish, render_reply, Adapter, Begun, Claimed, HandleOf, HeadFacts, HookCall,
     HookEvent, HookLimits, QuietReason,
 };
-use crate::adapters::TestedClis;
+use crate::cli::TestedClis;
 use crate::head::{caller_is_head, Ancestry, NoHead};
 use crate::record::{Paths, Record, RecordError, Reported, Wait};
 use crate::verbs::InboxClaimed;

@@ -5,7 +5,7 @@ use crate::common::{
     record::{key, name_of, send_req, TempFgos, T0},
 };
 use fgos_mailbox::{
-    adapters::{version::VersionSources, NudgeChannel, TestedClis},
+    cli::{version::VersionSources, NudgeChannel, TestedClis},
     nudge::Nudge,
     record::{Reported, Wait},
     verbs::send,

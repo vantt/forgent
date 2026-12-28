@@ -46,11 +46,10 @@ pub fn contract_text_here() -> String {
 }
 
 /// The tested CLIs of [`contract_text_here`].
-pub fn tested_here() -> &'static fgos_mailbox::adapters::TestedClis {
-    static TESTED: std::sync::OnceLock<fgos_mailbox::adapters::TestedClis> =
-        std::sync::OnceLock::new();
+pub fn tested_here() -> &'static fgos_mailbox::cli::TestedClis {
+    static TESTED: std::sync::OnceLock<fgos_mailbox::cli::TestedClis> = std::sync::OnceLock::new();
     TESTED.get_or_init(|| {
-        fgos_mailbox::adapters::TestedClis::from_contract(&contract_text_here())
+        fgos_mailbox::cli::TestedClis::from_contract(&contract_text_here())
             .expect("the adapters contract parses")
     })
 }

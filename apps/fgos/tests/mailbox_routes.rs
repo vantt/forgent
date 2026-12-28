@@ -57,7 +57,7 @@ fn facts_here_env() -> (&'static str, &'static Path) {
         fs::write(&path, contract.to_string()).unwrap();
         path
     });
-    (fgos_mailbox::adapters::ADAPTERS_CONTRACT_PATH_ENV, path)
+    (fgos_mailbox::cli::ADAPTERS_CONTRACT_PATH_ENV, path)
 }
 
 /// The writer key the recorded Claude Code payloads name.

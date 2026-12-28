@@ -2,7 +2,7 @@
 //! Every record is a real process's; the judge's own rows belong to the
 //! process-facts contract and its tests.
 #[cfg(unix)]
-use fgos_mailbox::adapters::AdapterFacts;
+use fgos_mailbox::cli::AdapterFacts;
 #[cfg(unix)]
 use fgos_mailbox::head::{caller_is_head, head_position, Ancestry, NoHead};
 use fgos_mailbox::head::{head_text, is_complete, judge_stored};

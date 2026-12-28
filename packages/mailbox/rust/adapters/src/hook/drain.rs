@@ -30,7 +30,7 @@
 //! `bash -c '… fgos hook mailbox …'` execs its last command, so a tool
 //! process's entry can have the head CLI as its parent pid (V5).
 use super::{Adapter, HookEvent, HookLimits};
-use crate::adapters::{Shape, TestedClis};
+use crate::cli::{Shape, TestedClis};
 use crate::head::{head_text, is_complete, judge_stored, record_of_head_text};
 use fgos_mailbox_core::{
     render, too_large_pointer, AttemptToken, Binding, Checkpoint, ClaimedItem, ClaimedWhat, Cli,
@@ -267,7 +267,7 @@ pub fn begin_with_roles(
         return quiet(QuietReason::Untested);
     };
     // A channel that delivers has the shape its CLI was recorded injecting
-    // (`adapters.rs` holds every tested CLI to it); one that does not (a pi
+    // (`cli/mod.rs` holds every tested CLI to it); one that does not (a pi
     // or omp Stop) only registers, and has none.
     let delivers = match call.event {
         HookEvent::Stop => facts.stop_delivers,

@@ -5,9 +5,9 @@
 
 use crate::common::hook_limits;
 use crate::common::record::{mkfifo, TempFgos};
-use fgos_mailbox::adapters::claude_head::find_head;
-use fgos_mailbox::adapters::{payload_head, AdapterFacts};
 use fgos_mailbox::ancestry::ancestry_of;
+use fgos_mailbox::cli::claude_head::find_head;
+use fgos_mailbox::cli::{payload_head, AdapterFacts};
 use fgos_mailbox::head::{Ancestry, NoHead};
 use fgos_mailbox::hook::Adapter;
 use fgos_mailbox_core::WriterKey;

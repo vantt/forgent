@@ -14,7 +14,7 @@
 //! - agy: deferred, so no head.
 use super::shell::Resolved;
 use super::{Adapter, HookCallLimits};
-use crate::adapters::{claude_head, payload_head, AdapterFacts};
+use crate::cli::{claude_head, payload_head, AdapterFacts};
 use crate::head::{Ancestry, NoHead};
 use fgos_identity::cli_dirs::claude_config_dir;
 use fgos_identity::resolve::{
@@ -157,7 +157,7 @@ pub fn resolver_for<'a>(
 #[cfg(test)]
 mod tests {
     use super::{head_cli_session, HookEnv, HEAD_REQUEST_SOCKET_ENV};
-    use crate::adapters::payload_head::payload_writer;
+    use crate::cli::payload_head::payload_writer;
 
     fn env<'a>(pairs: &'a [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> + 'a {
         move |key| {

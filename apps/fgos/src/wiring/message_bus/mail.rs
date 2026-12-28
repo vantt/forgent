@@ -46,7 +46,7 @@ mod unix {
     use crate::wiring::mailbox_sync::remote_nudge;
     use fgos_identity::current::machine_info;
     use fgos_identity::text::iso_utc_secs;
-    use fgos_mailbox::adapters::TestedClis;
+    use fgos_mailbox::cli::TestedClis;
     use fgos_mailbox::record::{IngestBatch, Record, Reported, Wait};
     use fgos_mailbox_core::{CounterReason, Ingested, Timestamp, LINK_IDS_PER_MACHINE};
     use fgos_message_bus::item::Item;

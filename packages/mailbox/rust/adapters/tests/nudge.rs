@@ -2,7 +2,7 @@
 //! queue gets, the account home read from the head's own process, and the
 //! three ways it fails (refused, too slow, head unknown).
 #![cfg(unix)]
-use fgos_mailbox::adapters::NudgeChannel;
+use fgos_mailbox::cli::NudgeChannel;
 use fgos_mailbox::nudge::{Nudge, SystemNudge, NUDGE_LINE};
 use fgos_mailbox_core::{Cli, NudgeReport, RemoteWake, WriterKey};
 use fgos_process::facts::Record;
@@ -206,7 +206,7 @@ fn remote_wake(effective: bool, to_nudge: bool, outstanding: bool) -> RemoteWake
 #[test]
 fn a_wake_taken_from_another_machine_is_nudged_through_the_same_gates_as_a_send_here() {
     let dir = scratch("remote");
-    let versions = |program: PathBuf| fgos_mailbox::adapters::version::VersionSources {
+    let versions = |program: PathBuf| fgos_mailbox::cli::version::VersionSources {
         claude_sessions: None,
         codex_program: program,
         max_read_bytes: 65536,
@@ -561,7 +561,7 @@ fn mail_a_head_has_not_drained_is_nudged_again_on_request_and_nothing_pending_is
         }
     }
     let dir = scratch("renudge");
-    let versions = fgos_mailbox::adapters::version::VersionSources {
+    let versions = fgos_mailbox::cli::version::VersionSources {
         claude_sessions: None,
         codex_program: program(&dir, "echo 'codex-cli 0.162.1'"),
         max_read_bytes: 65536,
