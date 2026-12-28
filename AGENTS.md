@@ -13,7 +13,6 @@ Forgent (fgOS) is the platform layer for building and running agent applications
 - docs/platform/runner/contracts/routing-handoff.md — agent-to-agent handoff contract + trust boundary
 - docs/decisions/index.md — generated projection of platform/repo-wide decisions (`fgos decision-index`); narrative lives in each area's spec.md "Lịch sử quyết định" section and in decisions/ where present; resolve renamed/split scopes through docs/platform/governance.md#decision-scope-to-holder-table
 - domains/<domain>/AGENTS.md — domain-specific doctrine (e.g. domains/coding/AGENTS.md for fgos-coding-* workflows), read dynamically by fgos-routing
-- Process stays out of fgOS code: who does what, when and in what order is written in workflows, skills, task-specs, personas or configuration; code gives correct, fast, stable tools and timely facts, and guards what must never be wrong. Before writing a process step into code, ask the question in `core/skills/fgos-workflow/references/quality-standard.md`, "Where each sentence belongs", item 1.
 
 
 
@@ -463,6 +462,24 @@ cài đặt/setup/doctor story. Before any change is done, check:
 - Does this change something a user of fgOS would see? If yes, add one file
   under `changelog.d/` (`changelog.d/README.md` names the scheme); never edit
   `CHANGELOG.md` directly.
+
+#### Process stays out of code
+
+- id: `process-outside-code`
+- source: `core/instructions/process-outside-code.md`
+
+# Process stays out of code
+
+Before writing a process step (who does what, when, in what order) into code, ask who will want to change it, and how:
+
+- changing it changes the product (a payment flow): code;
+- the organisation tunes its values, order or moment (which checks a verify runs, and when): a deterministic tool in
+  code that reads the choice from configuration;
+- what comes next depends on the situation (marketing work, coordination, closing a piece of work): workflows, skills,
+  task-specs and personas, and the agent decides; code gives the tool and the facts in time.
+
+Code always guards what must never be wrong: permission, an irreversible act, data safety, the correctness of the
+operation itself. When planning or reviewing a change, answer this question for every step it puts into code.
 
 #### A ready plan runs to done without the owner
 
