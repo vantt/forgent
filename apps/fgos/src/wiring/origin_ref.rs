@@ -445,7 +445,7 @@ impl<'a> OriginRef<'a> {
     ) -> Result<fgos_git::Remote, Refusal> {
         let receipt = self
             .driver
-            .delete_claim_ref(
+            .delete_leased_ref(
                 &self.repo,
                 self.held()?,
                 &self.grant,

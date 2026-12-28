@@ -489,7 +489,7 @@ fn window_write(dir: &Path, action: &str, stop: &str) {
             panic!("a ref to delete")
         };
         driver
-            .delete_claim_ref(&repo, vec![], &grant, &reference, &expected, "window", &id)
+            .delete_leased_ref(&repo, vec![], &grant, &reference, &expected, "window", &id)
             .unwrap();
         return;
     }
