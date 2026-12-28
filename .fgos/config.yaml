@@ -650,3 +650,10 @@ riskPaths:
       # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
       patterns:
         - core/config-schema/**
+# @fgos:doc Remote and timers of the store.
+store:
+  # @fgos:doc The sync timer of the store.
+  sync:
+    # @fgos:doc Seconds between syncs with the remote; 0 turns the timer off. With paceByCopies on, this is the interval while another machine holds a copy. Minimum: 0. Default: 300.
+    # @fgos:why [88857] [doctor:fix] copied from the old section, kept for older releases
+    intervalSec: 60
