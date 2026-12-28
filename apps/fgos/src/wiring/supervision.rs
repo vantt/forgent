@@ -10390,6 +10390,8 @@ mod tests {
         write(line("phase", "phase-status", "done"));
         assert!(!definitions.status_changed_since(since).unwrap());
         write(line("plan", "status", "done"));
+        // The next tick builds its own definitions: one value holds the record store as it first read it.
+        let definitions = QueryDefinitions::new(root.clone(), no_payload);
         assert!(definitions.status_changed_since(since).unwrap());
         let _ = std::fs::remove_dir_all(&root);
     }
