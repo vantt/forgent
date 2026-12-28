@@ -15,7 +15,7 @@ case: wf-run-1798124120107-a97491cc
 Cập nhật 2026-12-28 09:30 (+07), trên máy fg-server2. Miền: coding.
 
 - **Vừa có:** chủ dự án trả lời q-iatdxqpqcq (có đóng việc này vì lỗi đã được sửa không): "Chạy thử một lượt thật rồi mới đóng".
-- **Đang chờ:** phiên giám sát chạy đúng một lượt thử (mục 7). Qua thì xin đóng p-cf1280a6; dừng ở câu hỏi thì thiết kế cách sửa.
+- **Đang chờ:** phiên giám sát chạy đúng một lượt thử (mục 7), đã nhờ qua hàng đợi giám sát, sự kiện 72f016beb58147e0. Qua thì xin đóng p-cf1280a6; dừng ở câu hỏi thì thiết kế cách sửa.
 - **Không còn câu hỏi nào chờ chủ dự án.**
 - **Thiếu hồ sơ:** vòng thảo luận trước nằm ở commit 45ec67b0 của nhánh này trên máy fg-server. Commit đó không có trên fg-server2, và origin không có nhánh này. Phần dựng lại bên dưới lấy từ nội dung câu hỏi trong kho câu hỏi, không phải từ bản gốc. Khi land phải so với bản ở fg-server nếu nó còn.
 
@@ -80,7 +80,7 @@ Chưa có thiết kế. Nếu lượt thử qua thì không cần thay đổi g�
 Người chạy: phiên giám sát, ngoài sandbox, một lần, không chạy lại. Chạy từ worktree của thảo luận này, vì nó không có `.codex/`:
 
 ```bash
-TERM=dumb fgos run "Reply with the single word ok. Do not edit any file." --provider openai --override '{"executor":"openai","invocation":"codex-herdr-bwrap"}' --json
+TERM=dumb fgos run "Reply with the single word ok. Do not edit any file." --provider openai --override '{"executor":"openai","invocation":"codex-herdr-bwrap"}' --dir /home/vantt/projects/forgent --json
 ```
 
 - **Qua:** kết quả `pass`, và bản ghi cho thấy invocation `codex-herdr-bwrap`, adapter `herdr-spawn`. Nếu lượt chạy đi đường khác thì không tính.
