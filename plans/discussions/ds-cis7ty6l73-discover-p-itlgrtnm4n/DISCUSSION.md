@@ -6,6 +6,8 @@ source:
   - p-itlgrtnm4n
 created: 2026-12-24
 case: wf-run-1798080677527-bffac246
+planner: head:planner-ds-cis7ty6l73
+host: fg-server2-jdp2bv
 ---
 
 # Discovery: A land's ~230 fsyncs and the branch land's reset --hard candidate build cost time on every land

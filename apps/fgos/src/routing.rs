@@ -656,6 +656,7 @@ const BUILT_FRAMES: &[&str] = &[
     "session rotate",
     "session stop",
     "session finish",
+    "session hold",
     "session write",
     "session save",
     "release run",
@@ -709,6 +710,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         "session stop" => &["name", "reason", "wake-at", "plan", "phase"],
         "session write" => &["base", "line", "at"],
         "session save" => &["message"],
+        "session hold" => &["release"],
         "release run" => &["rollback", "keep-checkout"],
         "release check" => &["worktree", "keep-checkout", "no-reuse"],
         "supervisor widen" => &["phase", "path", "criterion", "withdraw"],
@@ -827,12 +829,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
 ) -> Option<Result<ConfinedCall, String>> {
     use serde_json::{json, Map, Value};
     let selector = cli_args.first()?.to_string_lossy().into_owned();
-    // The old name of `ticket`: a head started before the rename still has it in its context.
-    if selector == "request" {
-        return Some(Err(
-            "bad-args: `request result` is now: fgos ticket wait <id> [--timeout <seconds>] | fgos ticket list".to_owned(),
-        ));
-    }
     let call = Call::new(cli_args);
     let verb: &'static str = if head_socket {
         if selector == CAN_I_SELECTOR {
@@ -1135,6 +1131,16 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
             "session finish" => {
                 if !words.is_empty() {
                     return Err("bad-args: session finish takes no argument".to_owned());
+                }
+            }
+            "session hold" => {
+                if !words.is_empty() {
+                    return Err(
+                        "bad-args: session hold takes no argument besides --release".to_owned()
+                    );
+                }
+                if call.switch("release")? {
+                    args.insert("release".to_owned(), json!(true));
                 }
             }
             "session stop" => {
@@ -2208,6 +2214,25 @@ mod confined_tests {
                 args: json!({"plan": "p", "phase": "2", "paths": ["a.md", "b/c.md", "d.md"], "criterion": 3})
             }
         );
+    }
+
+    #[test]
+    fn a_hold_call_names_no_session_and_carries_only_the_release_switch() {
+        for (argv, args) in [
+            (&["session", "hold"][..], json!({})),
+            (
+                &["session", "hold", "--release"][..],
+                json!({"release": true}),
+            ),
+        ] {
+            assert_eq!(
+                built(argv),
+                ConfinedCall {
+                    verb: "session hold",
+                    args
+                }
+            );
+        }
     }
 
     #[test]

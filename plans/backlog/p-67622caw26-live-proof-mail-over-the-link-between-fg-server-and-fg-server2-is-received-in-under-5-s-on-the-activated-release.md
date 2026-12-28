@@ -4,7 +4,7 @@ title: "Live proof: mail over the link between fg-server and fg-server2 is recei
 status: proposed
 area: agent-mailbox
 workType: task
-notBefore: 2026-12-27T06:00:00Z
+notBefore: 2026-12-29T02:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-25
 createdBy: agent:claude-z3j3@fg-server2

@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::holds;
 use super::limits::Listed;
-use super::snapshot::{Item, Phase, RoomKind, Snapshot};
+use super::snapshot::{Item, Judged, Phase, RoomKind, Snapshot};
 use super::{Notice, Reason};
-use crate::ledger::{Action, Condition, Entry, Status};
+use crate::ledger::{Action, Condition, Entry, Status, Wait};
 
 /// The rule of a resume, and of a pause taken back.
 pub(super) const WAIT_ENDED: &str = "wait-ended";
@@ -37,11 +37,13 @@ pub struct Edge {
 
 /// Every edge of the snapshot, in one order.
 pub fn edges(snapshot: &Snapshot) -> Vec<Edge> {
-    let waits = snapshot
-        .ledger
-        .waits
+    edges_of(&snapshot.ledger.waits, &snapshot.conditions)
+}
+
+fn edges_of(waits: &[Wait], conditions: &Judged) -> Vec<Edge> {
+    let waits = waits
         .iter()
-        .filter(|w| !snapshot.conditions.met_waits.contains(&w.wait))
+        .filter(|w| !conditions.met_waits.contains(&w.wait))
         .map(|w| Edge {
             item: w.item.clone(),
             on: w.on.clone(),
@@ -50,7 +52,7 @@ pub fn edges(snapshot: &Snapshot) -> Vec<Edge> {
                 condition: w.condition,
             },
         });
-    let queued = snapshot.conditions.heavy_queues.iter().flat_map(|queue| {
+    let queued = conditions.heavy_queues.iter().flat_map(|queue| {
         queue.items.windows(2).map(|pair| Edge {
             item: pair[1].clone(),
             on: pair[0].clone(),
@@ -63,6 +65,91 @@ pub fn edges(snapshot: &Snapshot) -> Vec<Edge> {
     let mut all: Vec<Edge> = waits.chain(queued).collect();
     all.sort();
     all
+}
+
+/// Each item's direct successors: the edges, and what `depends_on` adds.
+fn successors<'a>(
+    edges: &[Edge],
+    depends_on: impl Iterator<Item = (&'a String, &'a Vec<String>)>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let mut after: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for edge in edges {
+        after
+            .entry(edge.item.clone())
+            .or_default()
+            .insert(edge.on.clone());
+    }
+    for (item, on) in depends_on {
+        after
+            .entry(item.clone())
+            .or_default()
+            .extend(on.iter().cloned());
+    }
+    after
+}
+
+fn reachable<'a>(after: &'a BTreeMap<String, BTreeSet<String>>, from: &str) -> BTreeSet<&'a str> {
+    let mut seen = BTreeSet::new();
+    let mut open = vec![from];
+    while let Some(node) = open.pop() {
+        for next in after.get(node).into_iter().flatten() {
+            if seen.insert(next.as_str()) {
+                open.push(next);
+            }
+        }
+    }
+    seen
+}
+
+/// Whether `item` runs nowhere and its last entry failed.
+fn has_failed(entries: &[Entry], item: &str) -> bool {
+    let of_it = || entries.iter().filter(|e| e.phase.item == item);
+    !of_it().any(|e| !matches!(e.status, Status::Done | Status::Failed))
+        && of_it()
+            .max_by_key(|e| (e.at, &e.entry))
+            .is_some_and(|e| e.status == Status::Failed)
+}
+
+/// The items with an unmet wait that never ends by itself: the awaited item failed, or the wait is part of a circle.
+/// `depends_on` is each item's open dependencies, which can close a circle with a wait.
+pub fn never_ending(
+    entries: &[Entry],
+    waits: &[Wait],
+    conditions: &Judged,
+    depends_on: &BTreeMap<String, Vec<String>>,
+) -> BTreeSet<String> {
+    let edges = edges_of(waits, conditions);
+    let after = successors(&edges, depends_on.iter());
+    edges
+        .iter()
+        .filter(|e| matches!(e.why, Why::Wait { .. }))
+        .filter(|e| {
+            has_failed(entries, &e.on)
+                || e.on == e.item
+                || reachable(&after, &e.on).contains(e.item.as_str())
+        })
+        .map(|e| e.item.clone())
+        .collect()
+}
+
+/// The holders among `waiting`, each an `(item, holder)` with an open wait, that stopped on purpose: all but those of
+/// an item whose wait never ends by itself. `conditions` is `None` when the waits could not be judged, and then every
+/// one of them counts: none may be disturbed on a guess that its wait is endless.
+pub fn waiting_on_purpose<'a>(
+    waiting: &[(&str, &'a str)],
+    entries: &[Entry],
+    waits: &[Wait],
+    conditions: Option<&Judged>,
+    depends_on: &BTreeMap<String, Vec<String>>,
+) -> Vec<&'a str> {
+    let endless = conditions
+        .map(|judged| never_ending(entries, waits, judged, depends_on))
+        .unwrap_or_default();
+    waiting
+        .iter()
+        .filter(|(item, _)| !endless.contains(*item))
+        .map(|(_, holder)| *holder)
+        .collect()
 }
 
 /// The row of the entry's phase, when the snapshot has one.
@@ -81,19 +168,10 @@ pub(super) struct Graph<'a> {
 impl<'a> Graph<'a> {
     pub(super) fn new(snapshot: &'a Snapshot) -> Self {
         let edges = edges(snapshot);
-        let mut after: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for edge in &edges {
-            after
-                .entry(edge.item.clone())
-                .or_default()
-                .insert(edge.on.clone());
-        }
-        for item in &snapshot.items {
-            after
-                .entry(item.id.clone())
-                .or_default()
-                .extend(item.blocked_by.iter().cloned());
-        }
+        let after = successors(
+            &edges,
+            snapshot.items.iter().map(|i| (&i.id, &i.blocked_by)),
+        );
         Graph {
             snapshot,
             edges,
@@ -145,16 +223,7 @@ impl<'a> Graph<'a> {
     }
 
     fn reachable(&self, from: &str) -> BTreeSet<&str> {
-        let mut seen = BTreeSet::new();
-        let mut open = vec![from];
-        while let Some(node) = open.pop() {
-            for next in self.after.get(node).into_iter().flatten() {
-                if seen.insert(next.as_str()) {
-                    open.push(next);
-                }
-            }
-        }
-        seen
+        reachable(&self.after, from)
     }
 
     /// Each circle of the graph once, its items sorted. A circle of `dependsOn` alone is not ours to report.
@@ -274,8 +343,7 @@ impl<'a> Graph<'a> {
             waiting.entry(&edge.on).or_default().insert(&edge.item);
             let of_it = || s.ledger.entries.iter().filter(|e| e.phase.item == edge.on);
             let open = of_it().any(|e| !matches!(e.status, Status::Done | Status::Failed));
-            let last = of_it().max_by_key(|e| (e.at, &e.entry));
-            if !open && last.is_some_and(|e| e.status == Status::Failed) {
+            if has_failed(&s.ledger.entries, &edge.on) {
                 notices.push(Notice {
                     key: format!("wait-failed:{wait}"),
                     item: Some(edge.on.clone()),

@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: The keeper closes the supervision events that ask nobody
-status: draft
+status: done
 blockedBy: []
 footprint:
   - apps/fgos/src/wiring/supervision.rs
@@ -49,7 +49,7 @@ Release job, resuming the asker of an answered question, lead care, a structured
 
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
-| 1 | [close rules, docs and skill](phase-01-close-rules.md) | - | apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/**, packages/supervision/rust/tests/**, core/skills/fgos-supervisor/**, .agents/skills/fgos-supervisor/**, plugins/fgOS/skills/fgos-supervisor/**, core/watcher/README.md, docs/platform/supervision/spec.md, changelog.d/261226-1600-keeper-closes-events-that-ask-nobody.md | draft |
+| 1 | [close rules, docs and skill](phase-01-close-rules.md) | - | apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/**, packages/supervision/rust/tests/**, core/skills/fgos-supervisor/**, .agents/skills/fgos-supervisor/**, plugins/fgOS/skills/fgos-supervisor/**, core/watcher/README.md, docs/platform/supervision/spec.md, changelog.d/261226-1600-keeper-closes-events-that-ask-nobody.md | done |
 
 ## Unattended run
 

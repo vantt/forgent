@@ -4,6 +4,8 @@
 //! discovery worker is a script; no head session is started.
 #![cfg(target_os = "linux")]
 
+#[path = "support/account_home.rs"]
+mod account_home;
 #[allow(dead_code)]
 #[path = "support/allocation_ledger.rs"]
 mod allocation_ledger;
@@ -279,7 +281,8 @@ fn a_secretarys_relayed_call_writes_a_hold_or_its_release_in_another_project() {
     init(b);
     let base = a.home.parent().unwrap();
     // Project B runs its own activated `fgos`, listed for `fgosd` under a scratch home.
-    let releases = base.join("releases");
+    // Where A's own `fgos` looks too.
+    let releases = a.state.join("releases");
     let digest = format!("sha256:{}", "b".repeat(64));
     let release = releases.join(&digest);
     fs::create_dir_all(release.join("bin")).unwrap();
@@ -332,5 +335,57 @@ fn a_secretarys_relayed_call_writes_a_hold_or_its_release_in_another_project() {
 
     let written = send(relay::Sent::Release, &["h-both"]);
     assert_eq!(written[0].why, None, "{written:?}");
+    assert_eq!(holds(b), json!([]));
+
+    // The same through the CLI. It reads the account home to find the other projects, so its process is given the
+    // scratch one, and proves that with a release of no hold before anything is written.
+    let cli = |args: &[&str]| {
+        head(a, "secretary");
+        let mut command = a.command(args);
+        command
+            .envs(session("secretary"))
+            .env("LD_PRELOAD", account_home::shim())
+            .env(account_home::VARIABLE, &listed);
+        data(&command.output().unwrap())
+    };
+    let reached = |answer: &Value| -> Vec<Value> {
+        let projects = answer["projects"].as_array().unwrap();
+        projects.iter().map(|p| p["directory"].clone()).collect()
+    };
+    let only_b = vec![json!(b.root.canonicalize().unwrap())];
+    let probe = [
+        "supervisor",
+        "release-hold",
+        "h-none",
+        "--every-project",
+        "--json",
+    ];
+    assert_eq!(reached(&cli(&probe)), only_b);
+
+    let placed = cli(&[
+        "supervisor",
+        "hold",
+        "--all",
+        "--reason",
+        "everywhere",
+        "--id",
+        "h-cli",
+        "--every-project",
+        "--json",
+    ]);
+    assert_eq!(reached(&placed), only_b, "{placed}");
+    assert_eq!(placed["projects"][0]["written"], true, "{placed}");
+    assert_eq!(holds(a)[0]["hold"], "h-cli");
+    assert_eq!(holds(b)[0]["hold"], "h-cli");
+
+    let released = cli(&[
+        "supervisor",
+        "release-hold",
+        "h-cli",
+        "--every-project",
+        "--json",
+    ]);
+    assert_eq!(released["projects"][0]["written"], true, "{released}");
+    assert_eq!(holds(a), json!([]));
     assert_eq!(holds(b), json!([]));
 }

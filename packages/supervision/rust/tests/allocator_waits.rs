@@ -6,7 +6,7 @@ use fgos_supervision::allocator::pause::{next, Head, Step};
 use fgos_supervision::allocator::snapshot::{
     HeavyQueue, Machine, PersonLoad, Phase, RoomKind, Snapshot, WithPerson,
 };
-use fgos_supervision::allocator::waits::{edges, Why};
+use fgos_supervision::allocator::waits::{edges, never_ending, waiting_on_purpose, Why};
 use fgos_supervision::allocator::Decisions;
 use fgos_supervision::ledger::{
     Action, Body, Condition, Directive, FailReason, Hold, HoldLevel, HoldScope, Status, Wait,
@@ -306,11 +306,51 @@ fn a_circle_is_raised_once_with_its_items_and_takes_no_room() {
     let d = run(&by_wait);
     assert_eq!(cycles(&d), ["cycle:a,b"]);
     assert!(directions(&d).is_empty());
+    // Only a wait inside the circle never ends by itself: `c` waits behind it.
+    assert_eq!(endless(&by_wait, &[]), ["a", "b"]);
 
     // `dependsOn` closes a circle too, and is never a wait of the graph.
     s.items[1].blocked_by = vec!["a".into()];
     assert_eq!(cycles(&run(&s)), ["cycle:a,b"]);
     assert!(edges(&s).iter().all(|e| e.item != "b"));
+    assert_eq!(endless(&s, &[("b", "a")]), ["a"]);
+}
+
+// The circle test above judges every wait; this one owns who is left alone when the waits cannot be judged.
+#[test]
+fn a_holder_on_an_endless_wait_is_tended_and_every_waiting_one_is_left_alone_when_nothing_judges_the_waits(
+) {
+    let mut s = case(&["a", "b", "c"], vec![leads("m-a", 3)]);
+    wait(&mut s, "a", "b");
+    wait(&mut s, "b", "a");
+    wait(&mut s, "c", "a");
+    let waiting = [("a", "lead:a"), ("b", "lead:b"), ("c", "lead:c")];
+    let on_purpose = |judged| {
+        waiting_on_purpose(
+            &waiting,
+            &s.ledger.entries,
+            &s.ledger.waits,
+            judged,
+            &BTreeMap::new(),
+        )
+    };
+    assert_eq!(on_purpose(Some(&s.conditions)), ["lead:c"]);
+    assert_eq!(on_purpose(None), ["lead:a", "lead:b", "lead:c"]);
+}
+
+fn endless(s: &Snapshot, depends_on: &[(&str, &str)]) -> Vec<String> {
+    let depends_on: BTreeMap<String, Vec<String>> = depends_on
+        .iter()
+        .map(|(item, on)| (item.to_string(), vec![on.to_string()]))
+        .collect();
+    never_ending(
+        &s.ledger.entries,
+        &s.ledger.waits,
+        &s.conditions,
+        &depends_on,
+    )
+    .into_iter()
+    .collect()
 }
 
 #[test]
@@ -324,6 +364,9 @@ fn a_wait_on_a_failed_item_stays_and_is_raised() {
     let d = run(&s);
     assert!(notice_keys(&d).contains(&"wait-failed:waiter>needed"));
     assert!(!d.bodies.iter().any(|b| matches!(b, Body::WaitEnded(_))));
+    assert_eq!(endless(&s, &[]), ["waiter"]);
+    s.ledger.entries[1].status = Status::Running;
+    assert!(endless(&s, &[]).is_empty());
 }
 
 /// A project whose machines do what the decisions say, one tick at a time.

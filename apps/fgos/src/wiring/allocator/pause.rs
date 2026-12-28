@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use fgos_supervision::allocator::pause::{next, Head, Step};
 use fgos_supervision::allocator::ports::{Conditions, Ledger, PortError};
+use fgos_supervision::allocator::waits::waiting_on_purpose;
 use fgos_supervision::ledger::{
     Action, Body, Condition, Entry, Filters, Hold, HoldLevel, Report, Reported, State, Status,
     Wait, WaitClosed, WaitOpened, Waiting,
@@ -15,7 +16,7 @@ use fgos_work_item::model::view::same_artifact;
 
 use super::super::{backlog_host, supervision};
 use super::ledger::AllocationLedger;
-use super::{entries, holds, words, Adapters};
+use super::{entries, holds, items, words, Adapters};
 
 fn failed(port: &'static str, detail: impl ToString) -> PortError {
     PortError {
@@ -32,6 +33,8 @@ pub struct Open {
     pub waits: Vec<Wait>,
     pub holds: Vec<Hold>,
     holders: BTreeMap<String, String>,
+    /// Each item of the record with the open items it depends on or waits for.
+    blocked: BTreeMap<String, Vec<String>>,
 }
 
 impl Open {
@@ -73,6 +76,11 @@ impl Open {
             waits: read.waits,
             holds: read.holds,
             holders: roles,
+            blocked: view
+                .items
+                .values()
+                .map(|row| (row.id.clone(), items::blocked_by(&view, row)))
+                .collect(),
         }))
     }
 
@@ -124,6 +132,49 @@ pub fn halted(main: &Path) -> Result<Vec<Halted>, PortError> {
     Ok(Open::read(main, &supervision::writer())?
         .map(|open| halted_of(&open, &machine))
         .unwrap_or_default())
+}
+
+/// The roles of this machine that stopped on purpose, which no rule that tends idle heads disturbs: every head that
+/// is paused or told to pause, and every lead whose item has an open wait. Not a lead one of whose waits never ends
+/// by itself (on a failed item, or in a circle); when the waits cannot be judged, every lead on an open wait counts.
+/// `Err` when the ledger cannot be read: then nobody can tell.
+pub fn stopped_on_purpose(main: &Path) -> Result<BTreeSet<String>, PortError> {
+    let Ok(machine) = supervision::machine_id() else {
+        return Ok(BTreeSet::new());
+    };
+    let Some(open) = Open::read(main, &supervision::writer())? else {
+        return Ok(BTreeSet::new());
+    };
+    let mut stopped: BTreeSet<String> = halted_of(&open, &machine)
+        .into_iter()
+        .filter(Halted::waits)
+        .filter_map(|halted| halted.role)
+        .collect();
+    let waiting: Vec<(&str, &str)> = open
+        .entries
+        .iter()
+        .filter(|e| e.machine == machine && matches!(e.status, Status::Running | Status::Paused))
+        .filter(|e| open.waits.iter().any(|w| w.item == e.phase.item))
+        .filter_map(|e| Some((e.phase.item.as_str(), open.role(e)?)))
+        .filter(|(_, role)| supervision::is_lead_role(role))
+        .collect();
+    if waiting.is_empty() {
+        return Ok(stopped);
+    }
+    let phases = open.entries.iter().map(|e| e.phase.clone()).collect();
+    // Only looks: an origin that does not answer must not read as an unreadable ledger.
+    let judged = Adapters::viewing(main, phases, false)
+        .and_then(|adapters| adapters.judge(&open.waits))
+        .ok();
+    let on_waits = waiting_on_purpose(
+        &waiting,
+        &open.entries,
+        &open.waits,
+        judged.as_ref(),
+        &open.blocked,
+    );
+    stopped.extend(on_waits.into_iter().map(str::to_owned));
+    Ok(stopped)
 }
 
 // ---- the steps ----------------------------------------------------------------------------------

@@ -1,9 +1,8 @@
 ---
 contract: plan-v1
 title: "A move of a checkout never deletes what a submodule path or a nested repository holds"
-status: draft
+status: done
 blockedBy: []
-base: b5c1b7df951ab6803cf7339f2be8390b1d39b7e1
 footprint:
   - packages/git/rust/src/refs.rs
   - packages/git/rust/src/scoped_commit.rs
@@ -181,8 +180,8 @@ by the unit runner and the Node addon.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The shared check sees replaced submodules and nested repositories](phase-01-check-sees-replaced-content.md) | - | packages/git/rust/src/refs.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/tests/refs_remote.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_push_catch_up.rs | 1 | draft |
-| 2 | [Sync asks the check, the rollback keeps nested repositories, then integrate](phase-02-sync-and-rollback.md) | 1 | packages/git/rust/src/sync.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/tests/scoped_commit_sync.rs, docs/platform/git/spec.md, changelog.d/261226-1015-land-protects-submodule-and-nested-git-content.md | 2 | draft |
+| 1 | [The shared check sees replaced submodules and nested repositories](phase-01-check-sees-replaced-content.md) | - | packages/git/rust/src/refs.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/tests/refs_remote.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_push_catch_up.rs | 1 | done |
+| 2 | [Sync asks the check, the rollback keeps nested repositories, then integrate](phase-02-sync-and-rollback.md) | 1 | packages/git/rust/src/sync.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/tests/scoped_commit_sync.rs, docs/platform/git/spec.md, changelog.d/261226-1015-land-protects-submodule-and-nested-git-content.md | 2 | done |
 
 Estimate: about 150 lines of source, 350 of tests.
 

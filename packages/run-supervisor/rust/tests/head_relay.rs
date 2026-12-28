@@ -109,6 +109,13 @@ impl RelayPorts for Fake {
         true
     }
 
+    fn hold_session(&self, release: bool) -> Result<Value, Refusal> {
+        self.host
+            .borrow_mut()
+            .push((vec![format!("hold release={release}")], None));
+        Ok(json!({ "held": !release }))
+    }
+
     fn finish_facts(&self) -> FinishFacts {
         let finish = &self.fixture["finish"];
         FinishFacts {

@@ -1,7 +1,7 @@
 ---
 id: ds-impfwhgbr7
 title: "Discovery: agy -p (headless/print mode) ignores the invoking OS process cwd entirely and defaults to a stale…"
-status: open
+status: paused
 source:
   - p-ptymkb4yow
 created: 2026-12-24

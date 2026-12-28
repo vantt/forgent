@@ -343,7 +343,21 @@ fn talk_now(fgos_dir: &Path, head: &Head, transcript: Option<&Path>, now_ms: u64
         return TalkNow::default();
     }
     let talk = transcript.and_then(talk_of);
+    let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+    let millis = |key: &str| {
+        config["watcher"][key]
+            .as_i64()
+            .map_or(0, |secs| secs.saturating_mul(1000))
+    };
     let facts = HoldFacts {
+        held: super::conversation::held_since(
+            root,
+            &head.persona,
+            &head.name,
+            now,
+            millis("conversationHoldMaxSec"),
+        )
+        .is_some(),
         pending_question: super::conversation::pending_question(
             root,
             &format!("head:{}-{}", head.persona, head.name),
@@ -351,11 +365,8 @@ fn talk_now(fgos_dir: &Path, head: &Head, transcript: Option<&Path>, now_ms: u64
         unrecorded: talk.as_ref().is_some_and(|t| t.unrecorded),
         owner_at_ms: talk.as_ref().map(|t| t.at_ms),
     };
-    let quiet = config["watcher"]["conversationQuietSec"]
-        .as_i64()
-        .map_or(0, |secs| secs.saturating_mul(1000));
     TalkNow {
-        open: facts.open(i64::try_from(now_ms).unwrap_or(i64::MAX), quiet),
+        open: facts.open(now, millis("conversationQuietSec")),
         unrecorded: facts.unrecorded,
     }
 }
@@ -996,6 +1007,19 @@ mod tests {
         };
         let result = stop(head, fgos_dir, &payload, &ports);
         (calls.into_inner(), result)
+    }
+
+    #[test]
+    fn a_heads_own_hold_keeps_the_talk_open_for_the_stop_hook() {
+        let (fgos_dir, lineage) = fgos("hold");
+        let head = Head {
+            persona: "secretary".to_owned(),
+            ..head(None)
+        };
+        let now = 1_000_000;
+        assert!(!talk_now(&fgos_dir, &head, None, now).open);
+        fgos_session_host::rotation::conversation::take_hold(&lineage, 1_000_000).unwrap();
+        assert!(talk_now(&fgos_dir, &head, None, now).open);
     }
 
     #[test]

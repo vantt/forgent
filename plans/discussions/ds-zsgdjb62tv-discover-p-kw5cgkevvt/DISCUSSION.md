@@ -6,6 +6,8 @@ source:
   - p-kw5cgkevvt
 created: 2026-12-24
 case: wf-run-1798077421820-ce8d1694
+planner: head:planner-ds-zsgdjb62tv
+host: fg-server2-jdp2bv
 ---
 
 # Discovery: LTTO AC1-live: measure the land slot hold time of a Rust-touching branch land on the activated release

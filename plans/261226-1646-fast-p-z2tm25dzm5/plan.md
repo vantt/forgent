@@ -2,11 +2,8 @@
 contract: plan-v1
 title: "Trunk red: three apps/fgos tests fail under fgos coding verify because the shared test temp dir makes their paths longer"
 lane: fast
-status: running
+status: done
 blockedBy: []
-base: d04af05eaf1e8ada2098ce016153bba9e115b479
-lead: head:lead-forgent-261226-1646-fast-p-98405
-host: fg-server2-jdp2bv
 source:
   - p-z2tm25dzm5
   - p-phzosj6tal
@@ -45,7 +42,7 @@ Under `fgos coding verify` three tests fail on main, each time and on the retry:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-z2tm25dzm5](phase-01-fast-lane.md) | - | `plans/261226-1646-fast-p-z2tm25dzm5/**`, `apps/fgos/tests/backlog_add.rs`, `apps/fgos/tests/questions_head.rs`, `apps/fgos/tests/supervision_verbs.rs`, `packages/mailbox/rust/store/tests/nudge.rs` | 1 | parked |
+| 1 | [Execute fast-lane row p-z2tm25dzm5](phase-01-fast-lane.md) | - | `plans/261226-1646-fast-p-z2tm25dzm5/**`, `apps/fgos/tests/backlog_add.rs`, `apps/fgos/tests/questions_head.rs`, `apps/fgos/tests/supervision_verbs.rs`, `packages/mailbox/rust/store/tests/nudge.rs` | 1 | done |
 
 ## Unattended run
 

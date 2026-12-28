@@ -55,6 +55,12 @@ pub fn recall(root: &Path, persona: &str, name: &str) -> Option<Talk> {
     }
 }
 
+/// When the head's own hold started, while it is within `max_ms`.
+pub fn held_since(root: &Path, persona: &str, name: &str, now_ms: i64, max_ms: i64) -> Option<i64> {
+    let lineage = lineage_dir(&root.join(".fgos"), persona, name).ok()?;
+    conversation::held_since(&lineage, now_ms, max_ms)
+}
+
 /// Whether an open owner question was asked by `role`. An unreadable store says none.
 pub fn pending_question(root: &Path, role: &str) -> bool {
     use fgos_questions::store::{fold, LogOpener, State};

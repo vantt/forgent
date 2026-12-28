@@ -6,6 +6,8 @@ source:
   - p-3h3wwbka2r
 created: 2026-12-24
 case: wf-run-1798110482922-b52340a5
+planner: head:planner-ds-up23eldygk
+host: fg-server2-jdp2bv
 ---
 
 # Discovery: The developer CARGO_TARGET_DIR (~/.cache/forgent-cargo-target) has no budget trim and grew to 143 GB, while the trim door covers only land, release, seat and head targets

@@ -5,6 +5,8 @@ status: settled
 source:
   - p-visehu5hoy
 created: 2026-12-25
+planner: head:planner-ds-oeexio66vo
+host: fg-server2-jdp2bv
 ---
 
 discussion: open

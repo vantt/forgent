@@ -4407,11 +4407,11 @@ fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_
         let refused = ask_argv(&served.socket, &argv);
         assert_ne!(refused["result"], "done", "{argv:?}: {refused}");
     }
-    // `session write` is not a shaper row: refused by the table, twice, raised once.
+    // `release run` is not a shaper row: refused by the table, twice, raised once.
     for _ in 0..2 {
         let refused = request(
             &served.socket,
-            &json!({"type": "REQUEST", "id": "w1", "verb": "session write", "args": {}}),
+            &json!({"type": "REQUEST", "id": "w1", "verb": "release run", "args": {}}),
         );
         assert_eq!(refused["code"], "verb-not-granted", "{refused}");
     }
@@ -4419,7 +4419,7 @@ fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_
     assert_eq!(calls.matches("ARGV supervisor raise").count(), 1, "{calls}");
     assert!(
         calls.contains(
-            "--kind coordination-help --ref head:shaper-x --reason session write: verb-not-granted"
+            "--kind coordination-help --ref head:shaper-x --reason release run: verb-not-granted"
         ),
         "{calls}"
     );
@@ -4453,7 +4453,7 @@ fn a_failed_incident_raise_for_a_refused_shaper_is_retried_until_it_succeeds() {
     let refuse = |id: &str| {
         let refused = request(
             &served.socket,
-            &json!({"type": "REQUEST", "id": id, "verb": "session write", "args": {}}),
+            &json!({"type": "REQUEST", "id": id, "verb": "release run", "args": {}}),
         );
         assert_eq!(refused["code"], "verb-not-granted", "{refused}");
     };
@@ -4637,6 +4637,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "session answered",
             "session bind session",
             "session finish",
+            "session hold",
             "session restore role",
             "session rotate",
             "session save",
@@ -6189,10 +6190,10 @@ fn head_write_refuses_a_file_that_appears_under_a_directory_grant_while_the_writ
 
 #[test]
 fn head_write_needs_the_role_and_the_verb_in_the_grant_before_any_file_is_touched() {
-    // A secretary holds `session write`; a lead's rows do not name it.
+    // A secretary holds `session write`; a coach's rows do not name it.
     for (holds, persona, code) in [
         (Ok(false), "secretary", "role-not-held"),
-        (Ok(true), "lead", "verb-not-granted"),
+        (Ok(true), "coach", "verb-not-granted"),
     ] {
         let served = serve_config(
             "write-gate",

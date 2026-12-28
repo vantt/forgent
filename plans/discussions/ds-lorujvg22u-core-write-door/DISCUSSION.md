@@ -1,7 +1,7 @@
 ---
 id: ds-lorujvg22u
 title: "Cửa ghi tài liệu của lõi (documentation H2, bước 2): ý thiết kế của owner"
-status: open
+status: settled
 source:
   - p-ixrbglli5o
 created: 2026-12-27

@@ -1,7 +1,7 @@
 ---
 id: ds-hgasg5d34x
 title: "Discovery: Retire the v1 `Observation` and `ObservationSource` once `WorkSource` moves (observe, priority low; when the Work layer resumes)"
-status: open
+status: settled
 source:
   - p-l5qm6qo5zu
 created: 2026-12-25

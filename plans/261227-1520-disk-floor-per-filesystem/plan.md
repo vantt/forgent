@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The disk floors are judged on every filesystem that holds a build directory, and the build directories are declared once in Convention"
-status: draft
+status: done
 blockedBy: []
 footprint:
   - packages/convention/contracts/convention.rules.v1.json
@@ -96,7 +96,7 @@ and the cleanup ask it.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Declare, measure and trim per filesystem](phase-01-declare-measure-and-trim.md) | - | packages/, apps/, scripts/, core/, docs/, test/, changelog.d/261227-1520-disk-floor-per-filesystem.md, Cargo.lock | 1 | draft |
+| 1 | [Declare, measure and trim per filesystem](phase-01-declare-measure-and-trim.md) | - | packages/, apps/, scripts/, core/, docs/, test/, changelog.d/261227-1520-disk-floor-per-filesystem.md, Cargo.lock | 1 | done |
 
 ## Unattended run
 
