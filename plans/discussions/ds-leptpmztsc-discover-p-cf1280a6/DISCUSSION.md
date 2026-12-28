@@ -12,15 +12,16 @@ case: wf-run-1798124120107-a97491cc
 
 ## 1. Trạng thái hiện tại
 
-Cập nhật 2026-12-28 10:57 (+07), trên máy fg-server2. Miền: coding.
+Cập nhật 2026-12-28 10:58 (+07), trên máy fg-server2. Miền: coding.
 
 - **Vừa có:** chủ dự án trả lời q-iatdxqpqcq (có đóng việc này vì lỗi đã được sửa không): "Chạy thử một lượt thật rồi mới đóng".
 - **Lượt thử KHÔNG qua.** unit-run-1798428096307-bb0d5da8 ghi `pass`, nhưng chủ dự án cho biết codex đã hỏi tin cậy thư mục và hook, và đã phải tự tay trả lời. Vòng 10:30 ghi "qua" là sai.
 - **p-cf1280a6 đã bị đóng nhầm** theo kết luận sai đó. Cửa backlog không cho mở lại việc đã `done`, nên lỗi được theo ở việc mới p-u2mquzw3bn. Đã nhờ phiên giám sát gỡ p-cf1280a6 khỏi `source` của kế hoạch 261014-1710 (sự kiện fc0c0a246e366025).
 - **Lượt thử thứ hai đã qua, không ai chạm vào:** unit-run-1798430184464-42e5b6ee (10:56), chủ dự án xác nhận không có hộp thoại nào (mục 7).
-- **Đang mở:** hộp thoại tin cậy mà chủ dự án đã trả lời trước đó hiện ở đâu. Chưa giải thích được, không dựng lại được.
+- **Chưa giải thích được:** hộp thoại tin cậy mà chủ dự án đã trả lời trước đó; không dựng lại được.
 - **Lý do ghi ở p-cf1280a6 ("trial passed, no prompt") là sai**; việc đó không mở lại được, theo p-u2mquzw3bn.
-- **Chờ chủ dự án (hỏi trong chat):** p-u2mquzw3bn đóng, hay đổi thành việc về codex mở bằng tay. Chưa đổi gì trên việc đó.
+- **Đã khép:** chủ dự án chọn đóng p-u2mquzw3bn là không tái hiện được. Không có gì để xây, không chuyển cho người lập kế hoạch. Mở lại khi có ảnh chụp hộp thoại.
+- **Không còn câu hỏi nào chờ chủ dự án.**
 - **Thiếu hồ sơ:** vòng thảo luận trước nằm ở commit 45ec67b0 của nhánh này trên máy fg-server. Commit đó không có trên fg-server2, và origin không có nhánh này. Phần dựng lại bên dưới lấy từ nội dung câu hỏi trong kho câu hỏi, không phải từ bản gốc. Khi land phải so với bản ở fg-server nếu nó còn.
 
 ### Kết quả của bước discovery (2026-12-24)
@@ -83,6 +84,7 @@ Công thức băm trong phép thử được viết lại bằng Python theo `tr
 | Id | Quyết định | Nguồn |
 |---|---|---|
 | (chưa cấp D-ID) | Chạy thử đúng một lượt codex thật trong pane, gọi từ phiên có TERM=dumb, rồi mới đóng p-cf1280a6. Không đổi mã, không đổi cấu hình chạy codex. | Chủ dự án, q-iatdxqpqcq, 2026-12-28 09:20 (+07) |
+| (chưa cấp D-ID) | Đóng p-u2mquzw3bn là không tái hiện được; gặp lại thì chụp màn hình và mở việc mới. | Chủ dự án, trong chat, 2026-12-28 |
 
 ## 5. Q&A log
 
@@ -94,9 +96,11 @@ Công thức băm trong phép thử được viết lại bằng Python theo `tr
 
 - **2026-12-28 10:57 (+07), chủ dự án:** chạy lại đúng lệnh, không có hộp thoại.
 
+- **2026-12-28, chủ dự án:** chọn A, đóng p-u2mquzw3bn là không tái hiện được.
+
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có thiết kế. Cần biết nguyên nhân của từng hộp thoại trước (mục 3).
+Không có thiết kế: không cần đổi mã. fgOS đã giữ TERM của pane và cấp sẵn tin cậy thư mục, hook đúng với codex 0.180.0 (mục 3, mục 7).
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
