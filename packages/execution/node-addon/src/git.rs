@@ -178,8 +178,8 @@ impl GitPublication {
                 Ok(match port.read_object(repo, &oid(text(&args,"oid")?)?, kind).map_err(operation)? { ReadObject::Missing => json!({"kind":"missing"}), ReadObject::Present { bytes, .. } => json!({"kind":"present","bytes":bytes}) })
             }
             "walkCommits" => {
-                let page = port.walk_commits(repo, &strings(&args,"tips")?.iter().map(|s| oid(s)).collect::<Result<Vec<_>>>()?, &strings(&args,"stop")?.iter().map(|s| oid(s)).collect::<Result<Vec<_>>>()?, args.get("cursor").filter(|v| !v.is_null()).map(|v| serde_json::from_value(v.clone()).map(WalkCursor).map_err(error)).transpose()?, WalkBounds { max_commits: serde_json::from_value(args["maxCommits"].clone()).map_err(error)?, max_bytes: serde_json::from_value(args["maxBytes"].clone()).map_err(error)? }).map_err(operation)?;
-                Ok(json!({"commits":page.commits.into_iter().map(|c| json!({"oid":c.oid,"parents":c.parents,"tree":c.tree})).collect::<Vec<_>>(),"nextCursor":page.next_cursor.map(|c| c.0),"complete":page.complete}))
+                let page = port.walk_commits(repo, &strings(&args,"tips")?.iter().map(|s| oid(s)).collect::<Result<Vec<_>>>()?, &strings(&args,"stop")?.iter().map(|s| oid(s)).collect::<Result<Vec<_>>>()?, args.get("cursor").filter(|v| !v.is_null()).map(|v| serde_json::from_value::<Vec<u8>>(v.clone()).map_err(error).and_then(|b| WalkCursor::from_bytes(&b).map_err(operation))).transpose()?, WalkBounds { max_commits: serde_json::from_value(args["maxCommits"].clone()).map_err(error)?, max_bytes: serde_json::from_value(args["maxBytes"].clone()).map_err(error)? }).map_err(operation)?;
+                Ok(json!({"commits":page.commits.into_iter().map(|c| json!({"oid":c.oid,"parents":c.parents,"tree":c.tree})).collect::<Vec<_>>(),"nextCursor":page.next_cursor.map(|c| c.to_bytes()).transpose().map_err(operation)?,"complete":page.complete}))
             }
             "compareAndSwap" => Ok(json!(port.compare_and_swap(repo, &self.reference, &tip(&args["expected"])?, &tip(&args["next"])?, text(&args,"operationId")?).map_err(operation)?)),
             "pushRefs" => {
