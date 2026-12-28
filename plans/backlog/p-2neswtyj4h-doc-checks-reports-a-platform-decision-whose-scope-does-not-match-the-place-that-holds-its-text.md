@@ -10,7 +10,7 @@ createdBy: shaper:fgos-flk6@fg-server
 
 # Why
 
-A reader finds a decision in two steps: its scope in docs/decisions/index.md, then the holder of that scope in the table of docs/platform/governance.md. Nothing checks that the holder really carries the decision. On main 462697a872 the scope of D-ADR0055, D-ADR0057 and D-ADR0058 (Git publication recovery after a crashed seal) is platform-foundations, while their text is in docs/platform/store/spec.md and docs/platform/git/spec.md, and fgos decision-index --check, fgos coding authority check --all and render --check do not report it: the mismatch was found by reading. The documentation spec gives the checking of maintained documentation to its subcomponent doc-checks.
+A reader finds a decision in two steps: its scope in docs/decisions/index.md, then the holder of that scope in the table of docs/platform/governance.md. Nothing checks that the holder really carries the decision. On main 462697a872 the scope of D-ADR0055 (event truth is sealed changesets as git objects), D-ADR0057 (Git is one foundation component) and D-ADR0058 (Git publication recovery after a crashed seal) is platform-foundations, while their text is in docs/platform/store/spec.md and docs/platform/git/spec.md, and fgos decision-index --check, fgos coding authority check --all and render --check do not report it: the mismatch was found by reading. The documentation spec gives the checking of maintained documentation to its subcomponent doc-checks.
 
 # Done when
 
