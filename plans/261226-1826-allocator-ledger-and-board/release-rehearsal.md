@@ -43,7 +43,7 @@ config stub alone is therefore not the guard. Every scratch command of stages 1 
 ```bash
 S=/var/tmp/allocator-rehearsal            # outside /home, which is masked
 box() { bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home/vantt --tmpfs /run/user --bind "$S" "$S" \
-  --unshare-net --clearenv --setenv PATH "$S/shims:$S/$1-home/.local/bin:$S/bin:/usr/bin:/bin" --setenv HOME "$S/$1-home" \
+  --unshare-net --unshare-pid --die-with-parent --clearenv --setenv PATH "$S/shims:$S/$1-home/.local/bin:$S/bin:/usr/bin:/bin" --setenv HOME "$S/$1-home" \
   --setenv FGOS_STATE_ROOT "$S/$1-state" --setenv XDG_STATE_HOME "$S/$1-state" --chdir "$S/$1" "${@:2}"; }
 ```
 
@@ -78,6 +78,13 @@ box new fgctl upgrade --from "$S/rel"; box new fgctl upgrade --from "$S/rel"    
 box new fgos events status --json
 ```
 
+A copy may answer no item until its store holds the activation fence and `fgos events sync` has run (seen on 2026-12-27; the test
+fixture `hold_repository` shows what is needed). Check first whether `fgctl init` gives it. If a hook refuses a command that writes
+in the copy's Git directory, stop the stage and report it.
+
+Then try the way back in `new`: `box new fgctl upgrade --from "$S/prev"`, `box new fgos events status --json`, and forward again. It
+must leave the store as it was. If it is refused, stage 3 does not start.
+
 `events status` must show `missing: 0` and `deferred: 0` in `new`. A copy without every ref under `refs/fgos/` once had 2,312
 missing positions, and the allocator then refuses with `store-incomplete-history`. A scratch copy that answers `unknown-item`
 for a backlog row is incomplete in the same way; fix the copy, do not import rows into it.
@@ -108,7 +115,7 @@ rehearsal`, `supervisor.maxDiscoveries 2`, `supervisor.fastLaneLeads 1`) and run
 ## Stage 2: two hosts, stub executors, a scratch origin
 
 The same `new` copy on fg-server2 and on fg-server, both with `origin` set to one scratch bare repository on fg-server2 that
-fg-server reaches over ssh. The box drops `--unshare-net` and binds only the ssh key that reaches that repository; the masked
+fg-server reaches over ssh. The box drops `--unshare-net` and binds only a key made for this stage, limited on the server to that one repository; the masked
 home and the shims stay. The origin URL must be checked before every run: `git -C "$S/new" remote -v`.
 
 ```bash
@@ -134,9 +141,12 @@ main and activate by hand, so main is untouched.
 
 Conditions:
 
-- Nobody raises `release-requested` during the stage, on either machine. The keeper's release job would put main on A and so
-  remove the build under test. After the land, any such release turns the allocator on everywhere.
-- A tiny plan is the only ready, unclaimed plan, pinned to A: `fgos backlog set <row> --host <A-id>`. B's release honours the pin.
+- No release runs during the stage: `release.apply` is `null` (a project that declares no release), landed, and no
+  `release-requested` is open. Otherwise the keeper would put main on A and leave a paused lead with nothing to wake it.
+- The path of the release now active on A is written down before anything else: it is the way back.
+- The live heads of A are listed. Activation restarts each idle one, and the way back does it again; do not start while one of
+  them must not be restarted.
+- Two tiny approved plans pinned to A, the only ready, unclaimed ones. The second starts after the first has ended.
 - One lead slot is free: `supervisor.maxLeads` = leads running now + 1 (project config, lands on main, B sees it too).
 - While B runs an older release, A assigns no discovery and no shaping (`older-machine`). This stage tests plans and planners.
 
@@ -144,7 +154,7 @@ Conditions:
 fgos supervisor plans --json > before.json ; fgos events status ; fgos session list
 tar -C <main checkout> -czf <backup> .fgos        # and a copy of the clone's git directory
 fgctl upgrade --from <staged dir>
-fgos doctor --json
+fgos doctor --json                                 # active-release-matches-checkout reports drift: expected here
 fgos supervisor board --json                       # read the list BEFORE the next keeper run starts it
 git ls-remote origin refs/fgos/allocator/seat
 ```
@@ -153,7 +163,8 @@ git ls-remote origin refs/fgos/allocator/seat
   the step's time in `fgos keeper run --json`; `fgos supervisor queue` for `allocator` and `pause` failures.
 - Then one hold: `fgos supervisor hold --all --level no-new --until <time> --reason rehearsal`, a second tiny ready plan, no
   start for 15 minutes, `fgos supervisor release-hold <id>`, start follows.
-- Pass: exactly one lead for the tiny plan, on A, one entry, closed at its end; running work on both machines untouched.
+- Pass: exactly one lead for the tiny plan, on A, one entry, closed at its end; no work lost, no second
+  head for any role, at most one restart of each idle head of A per activation; nothing restarted on B.
 - Stop: two heads for one plan; a start not on the list; a start under a hold; startable work and an empty list for 30
   minutes; step above 60 s; any `allocator` failure that stays for two runs.
 - Cost: one lead session and its workers on the leads' configured tier (flagship Claude today); about half a day watched.
@@ -161,7 +172,8 @@ git ls-remote origin refs/fgos/allocator/seat
 
 ## Stage 4: both machines
 
-Land, release once, upgrade B, and watch 24 hours. Set `supervisor.maxDiscoveries: 1` and keep the lead limit low.
+Not before `p-7exrmgg4yg` is done: until then a release whose probe fails cannot go back by itself. Land, release once, upgrade B, and
+watch 24 hours. Set `supervisor.maxDiscoveries: 1` and keep the lead limit low.
 
 In order, each with a tiny item:
 
@@ -197,7 +209,9 @@ Back to the previous release, in order:
 
 1. `fgos supervisor release-hold --all`; end waits (`fgos supervisor wait <item> --end`); wake paused heads (`fgos session start`).
 2. Release any discovery claim left: `fgos backlog claim discussion:<id> --release --reason "<why>"`.
-3. On each upgraded machine `fgctl repair` (to the previous release, which holds the Store).
+3. On each upgraded machine `fgctl upgrade --from <the release path written down before>`. Not `fgctl repair`: it refuses a
+   converted store. Never follow its hint to run `fgos events revert-conversion` on a real machine.
+   Then put `supervisor.maxLeads` and `release.apply` back and land the config.
 4. If landed: revert the merge commit on main before anyone requests a release.
 
 The seat ref and the `supervision.ledger-*` events stay and nothing older reads them.

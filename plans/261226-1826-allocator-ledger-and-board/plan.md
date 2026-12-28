@@ -51,6 +51,11 @@ footprint:
   - test/skills/fgos-supervisor-idle-lead.test.mjs
   - docs/platform/**
   - docs/decisions/index.md
+  - docs/how-to/install-fgos-in-a-project-and-use-doctor.md
+  - Cargo.lock
+  - scripts/lib/git-addon-stage.mjs
+  - scripts/lib/git-one-door-declarations.v1.json
+  - test/distribution/native-addon.test.mjs
   - changelog.d/261226-1826-allocator-ledger-and-board.md
 source:
   - plans/discussions/ds-v3czqvjstq-discover-p-6l2wynngvu/DISCUSSION.md
@@ -267,7 +272,8 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 | 13 | [Hold and release](phase-13-hold-and-release.md) | 12 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | draft |
 | 14 | [Trying a policy: replay and shadow](phase-14-replay-and-shadow.md) | 13 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/distribution/contracts/doctor-registry.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | draft |
 | 15 | [Specs, skills and changelog](phase-15-specs-and-skills.md) | 14 | docs/platform/**, docs/decisions/index.md, core/skills/**, domains/coding/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, test/skills/fgos-supervisor-idle-lead.test.mjs, changelog.d/261226-1826-allocator-ledger-and-board.md | draft |
-| 16 | [Integration](phase-16-integration.md) | 15 | plans/261226-1826-allocator-ledger-and-board/**, apps/fgos/src/wiring/**, apps/fgos/tests/**, docs/platform/supervision/spec.md | draft |
+| 16 | [Integration](phase-16-integration.md) | 15 | plans/261226-1826-allocator-ledger-and-board/**, packages/supervision/**, apps/fgos/src/wiring/**, apps/fgos/tests/**, docs/platform/supervision/spec.md | draft |
+| 17 | [Rehearse, land, close](phase-17-rehearse-and-land.md) | 16 | plans/261226-1826-allocator-ledger-and-board/** | draft |
 
 Each phase names one capability in its file. Phases 8 to 14 are serial on purpose: they share the keeper's wiring and the
 verb contracts.
@@ -279,18 +285,21 @@ verb contracts.
 | step | argv | executor |
 |---|---|---|
 | stage 0, and again before the land: pre-land verify of the plan branch merged with main | fgos coding verify --base main --worktree <plan-branch worktree> | lead |
-| ask for the next stage, naming its section of `release-rehearsal.md` | fgos supervisor raise --kind coordination-help --ref plan:261226-1826-allocator-ledger-and-board --reason <stage> | lead |
-| stage 1, on two copies in scratch: the old path beside the allocator | fgos keeper run --json | owner |
+| ask the owner to open the session of the next stage, and park on that question | fgos questions ask --input <file> --ref plan:261226-1826-allocator-ledger-and-board | lead |
+| stage 1, on two copies in scratch: the old path beside the allocator, and the way back tried | fgos keeper run --json | owner |
 | stage 2, on two hosts with a scratch origin: the seat, the takeover, both boards | fgos supervisor board --json | owner |
-| stage 3, before: the tiny plan is pinned to the machine under test | fgos backlog set <row> --host <machine-id> | supervisor |
-| stage 3, before, only if `q-yfevwdafb2` allows it: one lead slot more; the same door puts it back after | fgos config patch <file> --reason <text> | supervisor |
-| stage 3, before and after: land that change at once, so the main checkout stays clean | fgos land --paths .fgos/config.yaml --message <text> | supervisor |
+| before stage 3: a planner for each of two tiny backlog rows, so two small plans can be approved for the stage | fgos session start planner --name <row> | supervisor |
+| before stage 3: both tiny plans pinned to the machine under test | fgos backlog set plan:<dir> --host <machine-id> | supervisor |
+| stage 3, only if `q-yfevwdafb2` allows it: one lead slot more, put back after | fgos config set supervisor.maxLeads <n> --reason <text> | owner |
+| stage 3: releases switched off for its length, put back after | fgos config set release.apply null --reason <text> | owner |
+| stage 3, before and after: land those changes at once, so the main checkout stays clean | fgos land --paths .fgos/config.yaml --message <text> | supervisor |
 | stage 3, on one real machine: the branch release is activated, watched and taken back if it fails | fgos supervisor board --json | owner |
 | the one land, after stages 0 to 3 pass | fgos land allocator-ledger-and-board/plan | lead |
 
 `owner` means one ordinary agent session that the owner opens in a terminal, outside a head's cage. Stages 1 to 3 build and
 activate a release (`cargo build`, `fgctl`, `bwrap`); no head may do that, and no `fgos` door does it for a branch. The argv in
-those rows is the reading that decides the stage; the full commands are in `release-rehearsal.md`.
+those rows is the reading that decides the stage; the full commands are in `release-rehearsal.md`. `release` is a protected key, so
+no head can change it either.
 
 ### Cleanup
 
@@ -310,7 +319,7 @@ Standing rule.
 | While one machine still runs the older release, the new one starts no discovery and no shaping | q-dkut2zvzed |
 | The ledger keeps 7 days of history, and an ended entry another item waits for is never pruned. It stays on git (owner, 2026-12-28, replacing the earlier choice to leave git): when the two machines cannot reach each other directly but still reach origin, the other machine keeps getting its list and does not sit idle. Pruning waits for `p-afz72h3hic` (a pruned ledger rebuilds on git); until then the history is kept in full | q-dkut2zvzed, owner 2026-12-28 |
 | If the Store plan stops, this plan goes on over the present store with no new question | q-dkut2zvzed |
-| Stages 1 to 3 of the rehearsal run in a session the owner opens outside a head's cage; stage 3 activates a release built from the plan branch on one real machine before the land | not asked yet |
+| Stages 1 to 3 of the rehearsal run in a session the owner opens outside a head's cage; stage 3 activates a release built from the plan branch on one real machine before the land, restarts the idle heads of that machine, and switches releases off meanwhile | not asked yet |
 
 ### Split
 
@@ -326,7 +335,7 @@ owner chose on 2026-12-27: the Store is released first, and the allocator stays 
 to 3 have passed. Stage 4 begins with the land. The limits of stages 3 and 4 are with the owner as `q-yfevwdafb2`; without a yes,
 stage 3 waits for a free lead slot. The model tier stays as configured.
 
-What is left is phase 16. Two things in it came from main after the branch was built:
+What is left is phase 16 (code and proof) and phase 17 (rehearsal, land, close). Two things in it came from main after the branch was built:
 
 - Main now mails an idle lead with unfinished phases to go on (82b0c70d7e). A lead the allocator told to pause, or one on an open
   wait, is idle on purpose, and that mail would undo the pause.
@@ -340,14 +349,17 @@ What is left is phase 16. Two things in it came from main after the branch was b
 
 ## Reality check
 
-Reader: two fresh agents that did not write the plan, on 2026-12-26: one checked it against the repository and the discussion,
-one tried to break it. Both read the first draft (14 phases). No reader has read the revision,
-nor the later reordering beside the Store plan and the 7 days of history.
+Reader: two fresh agents that did not write the plan, on 2026-12-26, for the first draft (14 phases); two others on 2026-12-28 for
+what is left: one checked the amendment against main and the branch, one tried to break it. Nobody has read the corrections made
+from their findings.
 Worst case: on the data of 2026-12-26 about 50 results stand before the owner (limit 3) and 158 settled discussions before planning
 (limit 5), so one item at a time gets new discovery, shaping or planning until the owner answers and over 150 plans are
 written. With origin gone, no new phase starts.
+For what is left: stage 3 goes wrong on a real machine and is taken back, which restarts that machine's idle heads twice.
 Not checked: anything on fg-server; two real machines; which item is first in the value order today (the answer is too large for
 a head); how long one allocator run takes on the host; whether old releases accept the changed claim event. No build or test was run.
+On 2026-12-28 also not checked: anything on fg-server, a real merge (a hook refused it), going back with `fgctl upgrade --from` on a
+converted store (stage 1 tries it), and the scratch recipes.
 
 | finding | disposition |
 |---|---|
@@ -374,6 +386,18 @@ a head); how long one allocator run takes on the host; whether old releases acce
 | Footprint gaps | accepted: added, except `core/config-standard/runner.yaml`: a worker has no need of the board |
 | Seat reads could wait 10 s in the keeper run | accepted: 500 ms, a busy lock skips the run (phase 2) |
 | Rows `p-kfum2f3mo3`, `p-ygiuqi3y2e`, `p-3zmm5jihmg` are related | deferred: they stay rows of their own; the lead reads them at the plan check before delivery |
+| 2026-12-28: `fgctl repair` refuses a converted store, so stage 3 had no way back | accepted: back with `fgctl upgrade --from <recorded release>`, tried in stage 1; the release recipe has the same fault, row `p-7exrmgg4yg` |
+| A lead mailed once stays silent after its wait ends; a wait on a failed item or in a circle silences it for good | accepted: phase 16, steps 2 and 3 |
+| Paused planners and shapers are rotated; an unreadable ledger wakes a paused lead | accepted: phase 16, step 2 |
+| A requested release replaces the build under test | accepted: `release.apply` is null during stage 3 |
+| Activation restarts idle heads, against "running work untouched" | accepted: heads listed first, pass condition reworded, in Beyond the rule |
+| Nobody creates the two tiny plans | accepted: Host steps; the second runs after the first ends |
+| The scratch box sees host processes; stage 2's key opens the account | accepted: own process space, a key for one repository |
+| Stage 1 leaves out what makes a copy's store answer | accepted: named in stage 1; a hook that refuses it stops the stage |
+| Phase 16 waits for the owner while holding a slot | accepted: phase 17, parked between stages |
+| Five files of the branch and `packages/supervision/**` were outside the footprint | accepted: added |
+| Criterion 7 is proven by review; tests return early in a cage; doctor reports drift in stage 3 | accepted: phase 16 and stage 3 say so |
+| "Owner 2026-12-28", the ledger stays on git, has no question id | accepted: confirmed in the approval question |
 
 ## Risks and rollback
 
@@ -385,5 +409,5 @@ a head); how long one allocator run takes on the host; whether old releases acce
   mail did. After each merge the lead reads what main changed in the keeper's tending rules (`tend_on_keep`) before it verifies.
 - **The ledger's history is kept in full** until `p-afz72h3hic` lets a pruned ledger be rebuilt on git; it grows until then.
 - **Rollback, in this order.** Release every hold and resume every paused plan (the older release knows neither), revert the merge
-  commit, activate the previous release on each machine. The seat ref and the `supervision.ledger-*` events stay and nothing
+  commit, activate the previous release on each machine with `fgctl upgrade --from <its path>` (`fgctl repair` refuses a converted store). The seat ref and the `supervision.ledger-*` events stay and nothing
   reads them; claims keep their form.
