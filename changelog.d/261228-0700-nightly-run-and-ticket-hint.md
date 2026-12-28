@@ -1,0 +1,2 @@
+- Fixed: the daily full run gives its run tree the committed `.fgos` files, so it tests the trunk tip instead of reporting a red for finding no project. A run that never got to its tests is not recorded, and the tip is tried again.
+- Fixed: `fgos request result` answers with the new name (`fgos ticket wait`) and no longer with `unknown verb`.

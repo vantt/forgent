@@ -2710,7 +2710,7 @@ impl Inspect for GitDriver {
                 let mut seeds = vec![o.clone()];
                 let count = bounds.max_commits - commits.len();
                 seeds.extend(c.pending.iter().take(count.min(256) - 1).cloned());
-                cached = self.commit_batch(repo, &seeds, &stop, count, bounds.max_bytes - total)?;
+                cached = self.commit_batch(repo, &seeds, count, bounds.max_bytes - total)?;
             }
             let Some(bytes) = cached.remove(&o) else {
                 if commits.is_empty() {
@@ -3707,6 +3707,72 @@ mod tests {
         let error = driver.probe_floor().unwrap_err();
         assert_eq!(error.cause, "git-floor-probe-io");
         assert!(!state.join(FLOOR_RECORD).exists(), "no verdict stored");
+    }
+    /// A walk whose stop is ahead of its tip never meets the stop, so it reads the whole history: still a page of
+    /// commits per listing, never one listing per commit.
+    #[cfg(unix)]
+    #[test]
+    fn a_walk_toward_a_stop_it_never_meets_lists_commits_in_batches() {
+        let t = temp();
+        let root = t.0.join("repo");
+        let real = String::from_utf8(
+            std::process::Command::new("sh")
+                .args(["-c", "command -v git"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        let script = format!(
+            "set -e\ngit init -q '{0}'\ncd '{0}'\ngit config user.name t\ngit config user.email t@t\n\
+             for n in $(seq 40); do git commit -q --allow-empty -m $n; done\n\
+             git rev-parse HEAD~20 HEAD\n",
+            root.display()
+        );
+        let out = Command::new("sh").args(["-c", &script]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let ids = String::from_utf8(out.stdout).unwrap();
+        let mut ids = ids.lines();
+        let log = t.0.join("calls");
+        let wrapper = t.0.join("git-wrapper");
+        fgos_process::test_support::install_script(
+            &wrapper,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> '{}'\nexec {} \"$@\"\n",
+                log.display(),
+                real.trim()
+            )
+            .as_bytes(),
+        );
+        let driver = GitDriver::new(&t.0.join("state"))
+            .unwrap()
+            .with_git_program(&wrapper)
+            .unwrap();
+        let ResolveRepo::Repository(repo) = Inspect::resolve_repo(&driver, &root).unwrap() else {
+            panic!("not a repository");
+        };
+        let mut oid = || Oid::parse(ids.next().unwrap(), repo.object_format()).unwrap();
+        let (tip, stop) = (oid(), oid());
+        let page = Inspect::walk_commits(
+            &driver,
+            &repo,
+            &[tip],
+            &[stop],
+            None,
+            WalkBounds {
+                max_commits: 100,
+                max_bytes: 1024 * 1024,
+            },
+        )
+        .unwrap();
+        assert!(page.complete);
+        assert_eq!(page.commits.len(), 20);
+        let listings = fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .filter(|line| line.contains(" rev-list "))
+            .count();
+        assert_eq!(listings, 1);
     }
     #[test]
     fn storage_errors_are_never_a_persistent_verdict() {
@@ -5494,17 +5560,13 @@ impl GitDriver {
         &self,
         repo: &RepoHandle,
         seeds: &[String],
-        stop: &BTreeSet<&str>,
         count: usize,
         byte_budget: usize,
     ) -> Result<BTreeMap<String, Vec<u8>>> {
+        // The listing only reads ahead; the walk itself prunes at its stops. Excluding them here would drop
+        // every seed behind a stop, and the walk would then list once per commit of the whole history.
         let mut revisions = seeds.join("\n");
         revisions.push('\n');
-        for oid in stop {
-            revisions.push('^');
-            revisions.push_str(oid);
-            revisions.push('\n');
-        }
         let limit = format!("--max-count={}", count.min(256));
         let revisions = self.inspect_input(
             repo,
@@ -5516,18 +5578,11 @@ impl GitDriver {
             .lines()
             .map(|l| l.split(' ').collect())
             .collect();
-        // A stop the listed commits name as parent is read in this batch too:
-        // the walk returns it, and `^stop` keeps it out of the listing.
-        let reached = listed
-            .iter()
-            .flat_map(|l| l.iter().skip(1))
-            .filter(|p| stop.contains(*p));
         let mut seen = BTreeSet::new();
         let ids: Vec<String> = seeds
             .iter()
             .map(String::as_str)
             .chain(listed.iter().filter_map(|l| l.first().copied()))
-            .chain(reached.copied())
             .map(str::to_owned)
             .filter(|id| seen.insert(id.clone()))
             .collect();
