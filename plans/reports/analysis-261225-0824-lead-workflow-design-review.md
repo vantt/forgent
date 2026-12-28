@@ -67,16 +67,15 @@ phải nhờ người khác, và một số bước bị viết ngầm trong cod
 Hướng của owner (28/12): việc đang chậm và kẹt; ưu tiên nhanh và đúng hơn an toàn; test và land là nút cổ chai.
 Danh sách chọn từ [bảng mục 1](#s-status); trạng thái chỉ ghi ở bảng.
 
-1. [T1](#t-t1) (bên store): checkpoint đang giữ slot merge; code đã lên main, cần kích hoạt và đo dưới 60 giây.
+1. [T5](#t-t5): T1 đã xong (checkpoint 15 giây); head tự chốt sổ thì chuỗi không dừng ở supervisor nữa.
 2. [T6](#t-t6): bắt đầu được ngay, không phụ thuộc gì, bỏ một vòng chờ nhờ vả.
-3. [LAND-VERIFY](#t-landverify) (bên store, ngay sau T1): test Rust chiếm khoảng hai phần ba giờ verify; thử bật nextest bằng cấu hình trước.
-4. [T5](#t-t5) (đợi T1): head tự chốt sổ thì chuỗi không dừng ở supervisor nữa.
-5. [R3](#t-r3): test chập chờn bắt chạy lại cả cổng trước land.
-6. [T3](#t-t3) (đợi T1): một mục hỏng hay một lần tính lâu không được chặn land của người khác.
-7. [C1](#t-c1): lead nằm chờ là khối giờ lớn nhất đã đo; cần đo lại sau khi cửa `lifts` đã siết.
-8. [T12](#t-t12): thư nhờ supervisor đọc ra rỗng làm việc chốt sổ đứng im.
-9. [T11](#t-t11): giới hạn 60 giây và trả lời quá lớn là trở ngại lặp nhiều nhất trong sổ friction.
-10. [T10](#t-t10) (chờ anh chọn người nhận): làm được ngay, để cảnh báo kẹt tới được ai đó.
+3. [LAND-VERIFY](#t-landverify) (bên store): test Rust chiếm khoảng hai phần ba giờ verify; thử bật nextest bằng cấu hình trước.
+4. [R3](#t-r3): test chập chờn bắt chạy lại cả cổng trước land.
+5. [T3](#t-t3) (T1 đã xong): một mục hỏng hay một lần tính lâu không được chặn land của người khác.
+6. [C1](#t-c1): lead nằm chờ là khối giờ lớn nhất đã đo; cần đo lại sau khi cửa `lifts` đã siết.
+7. [T12](#t-t12): thư nhờ supervisor đọc ra rỗng làm việc chốt sổ đứng im.
+8. [T11](#t-t11): giới hạn 60 giây và trả lời quá lớn là trở ngại lặp nhiều nhất trong sổ friction.
+9. [T10](#t-t10) (chờ anh chọn người nhận): làm được ngay, để cảnh báo kẹt tới được ai đó.
 
 <a id="s-status"></a>
 
@@ -93,12 +92,11 @@ G = cổng kiểm, release, tốc độ, B = lời giao worker và chỉ dẫn. 
 | Mã | Việc | Mảng | Xong khi | Phụ thuộc | Ai | Trạng thái |
 |---|---|---|---|---|---|---|
 | [LAND-VERIFY](#t-landverify) | Rút ngắn verify trước land (`p-ly3lpnt4xk`) | G | verify xong trong vài phút, main đổi không chạy lại cả bộ | T1 | bên store | chưa làm; giao sau T1. Thử trước: bật nextest bằng cấu hình |
-| [T1](#t-t1) | Checkpoint thôi duyệt cả lịch sử | C | dưới 60 giây, số tiến trình git có chặn | - | bên store (`p-tzxd6f6fde`) | anh đã giao bên store. Kiểm 28/12: phần sửa đã lên main (`087ff888e2`, merge `e824cc91cb`: một lần `git log` thay cho mỗi file một lần); thiếu: số đo dưới 60 giây, chưa kiểm release đang chạy có commit này; row còn `proposed` |
 | [T2](#t-t2) | Nội dung row nằm trong store | C | máy khác ghi ra được row chưa từng thấy | - | bên store (`p-e5hfbk7yuj`) | chưa làm |
 | [T3](#t-t3) | Mục hỏng không chặn mục khác; giữ slot merge chỉ lúc publish | C | mục sai được bỏ qua và nêu tên; land khác không đợi | T1 | `p-e5hfbk7yuj` | chưa làm |
 | [T4](#t-t4) | Đóng row dựa vào store | C | `backlog set done` chạy ngay sau khi plan `done` | - | `p-e5hfbk7yuj` | chưa làm |
-| [T5](#t-t5) | Head tự chốt sổ | C, S | planner đóng việc trọn vẹn không cần supervisor/Miu | T1 | `p-e5hfbk7yuj` | chưa làm. Kiểm 28/12: `head-permissions.v1.json` vẫn để `backlog checkpoint` là `ask` cho head, `allow` cho supervisor |
-| [T6](#t-t6) | Bỏ luật bắt nhờ khi đã có quyền | S | không còn bước "nhờ" cho việc đã có quyền | - | chưa rõ (chưa có row) | chưa làm. Kiểm 28/12: `core/instructions/ready-plan-runs-unattended.md` vẫn bảo lead nhờ secretary mở row nợ |
+| [T5](#t-t5) | Head tự chốt sổ | C, S | planner đóng việc trọn vẹn không cần supervisor/Miu | T1 | `p-e5hfbk7yuj` | chưa làm; T1 đã xong nên làm được. Kiểm 28/12: `head-permissions.v1.json` vẫn để `backlog checkpoint` là `ask` cho head |
+| [T6](#t-t6) | Bỏ luật bắt nhờ khi đã có quyền | S | không còn bước "nhờ" cho việc đã có quyền | - | chưa rõ (chưa có row) | đã sửa trên nhánh `fix/no-asking-for-own-rights` (`620484b74d`), chờ verify và land |
 | [T7](#t-t7) | Một tài liệu kết thúc cho mỗi vai | C | đọc một chỗ đủ mọi bước | T5, T6 | chưa rõ (chưa có row) | một phần: có bảng shaper, planner; chưa có lead, worker |
 | [T8](#t-t8) | Gỡ mâu thuẫn persona và skill supervisor | K | ba tài liệu nói cùng một điều | - | `p-zhrxtog5j2` | chưa làm. Kiểm 28/12: còn mâu thuẫn: `core/agents/supervisor.yaml` "starts the plan's lead head sessions", còn `fgos-supervisor/SKILL.md` và `references/admission-and-planners.md` cấm khởi động lead của plan |
 | [T9](#t-t9) | Xem lại toàn bộ giám sát | K | thiết kế được anh duyệt | - | `p-zhrxtog5j2`; đề nghị mở shaper | chưa làm. Kiểm 28/12: discussion `ds-2codhmcri4` vẫn chưa commit trong main checkout; đối chiếu code ở [phụ lục B.3](analysis-261225-0824-lead-workflow-design-review-history.md#h-t9) |
@@ -224,6 +222,7 @@ G = cổng kiểm, release, tốc độ, B = lời giao worker và chỉ dẫn. 
 | [K2](#t-k2) | Engine chỉ tìm, chép, kiểm, rẽ | B | chưa rõ | - | `asc/worker-brief` | xong: `d8f4d458f5`; `assignment/builder.rs` chỉ giữ dữ liệu, không giữ câu cư xử |
 | [K4](#t-k4) | Câu viết cứng ra file | B | chưa rõ | - | `asc/worker-brief` | xong: `d8f4d458f5`, `470f7cedc2`; câu cư xử đã thành đơn vị chỉ dẫn (builder còn vài dòng dữ liệu về runner commit) |
 | [X1](#t-x1) | Lời giao worker qua ASC | B | khởi động worker thật | - | `asc/worker-brief` | xong: `d8f4d458f5` (mọi brief qua ASC); worker thật đã khởi động bằng brief đó (`unit-run-1798438285046-4b49db0e`, 28/12). Ghi nhận cũ về 3 test ASC đỏ chưa kiểm lại |
+| [T1](#t-t1) | Checkpoint thôi duyệt cả lịch sử | C | dưới 60 giây, số tiến trình git có chặn | - | bên store (`p-tzxd6f6fde`) | xong (Kiểm 28/12 13:31): `087ff888e2` trong release `3b0b59ede1d4`; một lần `backlog checkpoint` 15 giây, máy tải 32. Row `p-tzxd6f6fde` chưa đóng |
 
 ### 1.3 Đang tạm, phải nhớ gỡ
 
