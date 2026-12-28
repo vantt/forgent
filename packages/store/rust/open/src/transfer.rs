@@ -47,10 +47,11 @@ fn rewritten(events: &[Envelope]) -> bool {
     events.iter().any(|e| e.event_type == WRITER_CLOSED)
 }
 
-/// The batches `wanted` names and, when two sides wait for each other, the other clones' batches as far as those
-/// were written after them. A durable place takes no event before its causes, so a clone whose unpublished events
-/// were written after ours, ours being written after its, would otherwise wait for us as long as we wait for it. A
-/// cause whose own clone waits on nothing here is left to that clone.
+/// The batches `wanted` names and, when some other clone's needed events cannot be published before ours, the other
+/// clones' batches as far as ours were written after them. A durable place takes no event before its causes, so two
+/// clones whose unpublished events were written after each other's would otherwise wait for each other for good.
+/// When no needed writer waits on a wanted one, every cause is left to its own clone. Once one does, all the causes
+/// go, also those of a clone that does not wait on us: ours cannot leave without them.
 fn with_causes(due: Vec<Batch>, there: &Positions, wanted: impl Fn(&Batch) -> bool) -> Vec<Batch> {
     let (mut taken, mut left): (Vec<Batch>, Vec<Batch>) = due.into_iter().partition(wanted);
     let mut need = Positions::new();

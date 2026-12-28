@@ -292,3 +292,36 @@ fn clones_that_each_wrote_after_the_others_unpublished_events_publish_from_one_s
     assert_eq!(keys(&mut reader), keys(&mut a));
     assert_eq!(keys(&mut reader).len(), 8);
 }
+
+#[test]
+fn events_carried_for_a_clone_that_never_pushed_go_to_its_own_machines_ref() {
+    let pair = Pair::new();
+    let mut a = pair.open(&pair.a);
+    let mut b = pair.open(&pair.b);
+    write_at(&mut a, LEDGER, "a0", START);
+    a.sync_at(ASKED, None, START).unwrap();
+    pair.pulse(&mut a, &mut b, START + 1);
+    for (round, key) in ["b0", "a1", "b1"].into_iter().enumerate() {
+        let now = START + 2 + round as u64;
+        let writer = if round % 2 == 0 { &mut b } else { &mut a };
+        write_at(writer, LEDGER, key, now);
+        pair.pulse(&mut a, &mut b, now);
+    }
+
+    assert_eq!(
+        a.sync_at(ASKED, None, START + 10).unwrap().warnings,
+        [""; 0]
+    );
+    let refs = git(
+        &pair.world.remote,
+        &["for-each-ref", "--format=%(refname)", "refs/fgos/events/"],
+    );
+    assert_eq!(
+        refs.lines().collect::<Vec<_>>(),
+        ["refs/fgos/events/machine-a", "refs/fgos/events/machine-b"]
+    );
+    assert_eq!(
+        b.sync_at(ASKED, None, START + 11).unwrap().warnings,
+        [""; 0]
+    );
+}

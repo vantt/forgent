@@ -14,9 +14,7 @@ mod wire;
 pub use clones::CloneSeen;
 pub use state::PeerSeen;
 
-use send::now_ms;
-
-pub(crate) use send::Outward;
+pub(crate) use send::{now_ms, Outward};
 pub(crate) use state::{read as read_state, write as write_state, State};
 
 use crate::door::OpenStore;

@@ -139,6 +139,22 @@ struct Mirror {
     events: Events,
 }
 
+/// Whether the remote refused the line because it could not take the ref from another writer at that moment: how a
+/// push that loses to a concurrent one reads when both are atomic.
+fn lost_the_ref(reason: &str) -> bool {
+    reason.contains("[remote rejected]")
+        && [
+            "atomic transaction failed",
+            "failed to lock",
+            "cannot lock ref",
+            "failed to update ref",
+            "incorrect old value provided",
+            "reference already exists",
+        ]
+        .iter()
+        .any(|why| reason.contains(why))
+}
+
 /// Why publishing a run stopped.
 enum Stopped {
     /// Another writer moved the ref first: look again and retry.
@@ -163,6 +179,8 @@ pub struct GitPlace {
     mirrors: BTreeMap<String, Mirror>,
     /// The own writers whose events stay off the far side for now.
     held_back: BTreeSet<String>,
+    /// The machine of another clone, by clone id, for one whose events no mirror holds yet.
+    owners: BTreeMap<String, String>,
     /// The machines whose ref the last look could not use.
     unusable: BTreeMap<String, Vec<Refusal>>,
 }
@@ -193,6 +211,7 @@ impl GitPlace {
             date,
             mirrors: BTreeMap::new(),
             held_back: BTreeSet::new(),
+            owners: BTreeMap::new(),
             unusable: BTreeMap::new(),
         };
         place.load()?;
@@ -469,6 +488,11 @@ impl GitPlace {
             if let Some((_, _, machine)) = furthest {
                 return machine.clone();
             }
+            // Its own machine's ref, not this one's: a ref that holds another clone's events reads as two clones
+            // under one machine id.
+            if let Some(machine) = self.owners.get(clone) {
+                return machine.clone();
+            }
         }
         self.machine.clone()
     }
@@ -686,6 +710,14 @@ impl GitPlace {
                 format!("push not acknowledged: {other:?}"),
             )),
         }
+    }
+
+    /// The machine each other clone writes on, by clone id. A machine id no ref can have is left out.
+    pub fn know_owners(&mut self, owners: impl IntoIterator<Item = (String, String)>) {
+        self.owners = owners
+            .into_iter()
+            .filter(|(_, machine)| record::valid_machine_id(machine))
+            .collect();
     }
 
     /// Keeps the events of `writers` off the far side, also those already committed here.
@@ -954,6 +986,12 @@ impl GitPlace {
                     .map_err(git_error)?;
                 match pushed.refs.first().map(|r| &r.1) {
                     Some(PushOutcome::Accepted) => (),
+                    Some(PushOutcome::RejectedOther { reason }) if lost_the_ref(reason) => {
+                        return Err(Stopped::Raced(Error::new(
+                            ErrorCode::StorePushRejectedNonFastForward,
+                            format!("another writer was moving this ref; never forced: {reason}"),
+                        )))
+                    }
                     Some(PushOutcome::RejectedNonFastForward { .. }) => {
                         return Err(Stopped::Raced(Error::new(
                             ErrorCode::StorePushRejectedNonFastForward,
