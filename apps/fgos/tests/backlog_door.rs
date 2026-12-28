@@ -1489,6 +1489,7 @@ fn a_proposed_edge_changes_nothing_until_accepted_and_goes_stale_when_a_title_mo
             not_before: None,
             waiting_on: None,
             value: None,
+            intent: None,
             envelope: fgos_work_item::model::event::Envelope {
                 writer: fgos_work_item::model::event::Writer {
                     kind: None,
@@ -4508,4 +4509,182 @@ fn claims_of_origin_are_read_in_as_many_remote_calls_for_six_as_for_one() {
     );
     let refused = reader.read_holder("discussion:forged").unwrap_err();
     assert_eq!(refused.code, "claim-signature-invalid", "{refused:?}");
+}
+
+#[test]
+fn an_owners_intent_is_recorded_first_and_raises_the_ceiling_to_its_stage_but_never_lowers_it() {
+    let scene = Scene::new("intent-ceiling");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("work-items.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    let id = "p-aaaaaaaaaa";
+    door.add(&row(id), &WriteOpts::default()).unwrap();
+    let intend = |word: &str, ceiling: Option<&str>| {
+        door.set(
+            id,
+            &SetItem {
+                intent: Some(word.into()),
+                intent_by_owner: true,
+                has_done_when: true,
+                ceiling: ceiling.map(str::to_owned),
+                ..Default::default()
+            },
+            &WriteOpts::default(),
+        )
+    };
+    let held = || {
+        let view = door.view().unwrap();
+        let item = &view.items[id];
+        (
+            item.intent.as_ref().map(|i| format!("{} {}", i.word, i.by)),
+            item.ceiling.clone(),
+        )
+    };
+    let expect = |word: &str, ceiling: &str| (Some(format!("{word} owner")), Some(ceiling.into()));
+
+    // Absent: raised to the word's stage, after the intent is written.
+    let answer = intend("discuss", None).unwrap();
+    assert_eq!(answer["versions"].as_array().unwrap().len(), 2, "{answer}");
+    assert_eq!(held(), expect("discuss", "shape"));
+    let events = scene.log.0.lock().unwrap().clone();
+    assert!(
+        matches!(&events[events.len() - 2].1, Event::FactsSet(f) if f.intent.is_some())
+            && matches!(&events[events.len() - 1].1, Event::CeilingSet(_))
+    );
+    // Lower: raised. Higher: kept.
+    intend("plan", None).unwrap();
+    assert_eq!(held(), expect("plan", "plan"));
+    let answer = intend("investigate", None).unwrap();
+    assert_eq!(answer["versions"].as_array().unwrap().len(), 1, "{answer}");
+    assert_eq!(held(), expect("investigate", "plan"));
+    // A lower ceiling named in the same call does not undercut the word's stage.
+    intend("plan", Some("discover")).unwrap();
+    assert_eq!(held(), expect("plan", "plan"));
+    // An empty word clears the intent and leaves the ceiling.
+    intend("", None).unwrap();
+    assert_eq!(held(), (None, Some("plan".into())));
+
+    let before = door.view().unwrap().version(id).to_owned();
+    assert_eq!(intend("ship", None).unwrap_err().code, "intent-unknown");
+    let refused = door
+        .set(
+            id,
+            &SetItem {
+                intent: Some("plan".into()),
+                intent_by_owner: true,
+                ..Default::default()
+            },
+            &WriteOpts::default(),
+        )
+        .unwrap_err();
+    assert_eq!(refused.code, "intent-needs-done-when");
+    assert_eq!(door.view().unwrap().version(id), before);
+}
+
+#[test]
+fn only_a_person_or_the_secretary_writes_an_intent_and_a_refused_call_writes_nothing() {
+    const NAME: &str =
+        "only_a_person_or_the_secretary_writes_an_intent_and_a_refused_call_writes_nothing";
+    if in_child_process(NAME, "FGOS_TEST_INTENT_CALLERS") {
+        return;
+    }
+    // A person's terminal has no head behind it, whatever started this test run.
+    std::env::remove_var("FGOS_HEAD_ROLE");
+    let talk = Talk::new("intent-callers");
+    let id = "p-aaaaaaaaaa";
+    let bare = "p-bbbbbbbbbb";
+    let file = |id: &str, body: &str| {
+        let path = format!("plans/backlog/{id}-a-row.md");
+        let text = format!(
+            "---\nid: {id}\ntitle: Row {id}\nstatus: proposed\narea: platform\ncreated: 2026-11-20\n---\n\n{body}"
+        );
+        fs::create_dir_all(talk.scene.project.join("plans/backlog")).unwrap();
+        fs::write(talk.scene.project.join(&path), text).unwrap();
+        path
+    };
+    let paths = [
+        file(id, "# Why\n\nbecause\n\n# Done when\n\ndone\n"),
+        file(bare, "# Why\n\nbecause\n"),
+    ];
+    let call = |persona: &str, is_agent: bool, call: portfolio::DoorCall| {
+        let caller = portfolio::AddCaller {
+            persona: persona.into(),
+            handle: "sam".into(),
+            writer: "host-writer".into(),
+            machine: "m1".into(),
+            is_agent,
+        };
+        let payload = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+        backlog_host::run_call_with_state_root(
+            &talk.scene.project,
+            payload,
+            &call,
+            &caller,
+            &talk.state,
+        )
+        .map_err(|refusal| refusal.code)
+    };
+    for path in paths {
+        let import = portfolio::DoorCall {
+            sub: "import".into(),
+            positional: vec![path],
+            ..Default::default()
+        };
+        call("secretary", true, import).unwrap();
+    }
+    let set = |target: &str, word: &str| portfolio::DoorCall {
+        sub: "set".into(),
+        positional: vec![target.into()],
+        intent: Some(word.into()),
+        ..Default::default()
+    };
+    let show = |target: &str| {
+        let show = portfolio::DoorCall {
+            sub: "show".into(),
+            positional: vec![target.into()],
+            ..Default::default()
+        };
+        call("reader", false, show).unwrap()
+    };
+
+    let untouched = show(id)["version"].clone();
+    for (persona, is_agent) in [
+        ("lead", true),
+        ("planner", true),
+        ("shaper", true),
+        ("supervisor", true),
+        ("agent", true),
+        ("planner", false),
+    ] {
+        assert_eq!(
+            call(persona, is_agent, set(id, "discuss")).unwrap_err(),
+            "intent-owner-only",
+            "{persona}"
+        );
+    }
+    let shown = show(id);
+    assert_eq!(shown["version"], untouched, "nothing is written: {shown}");
+    assert_eq!(shown.get("intent"), None, "{shown}");
+
+    call("agent", false, set(id, "discuss")).unwrap();
+    assert_eq!(show(id)["intent"]["word"], "discuss");
+    call("secretary", true, set(id, "plan")).unwrap();
+    let shown = show(id);
+    assert_eq!(shown["intent"]["word"], "plan", "{shown}");
+    assert_eq!(shown["intent"]["by"], "owner", "{shown}");
+    assert_eq!(shown["ceiling"], "plan", "{shown}");
+
+    assert_eq!(
+        call("secretary", true, set(bare, "plan")).unwrap_err(),
+        "intent-needs-done-when"
+    );
+    assert_eq!(show(bare).get("intent"), None);
+    assert_eq!(
+        call("secretary", true, set(SHORT_TALK, "discuss")).unwrap_err(),
+        "intent-item-only"
+    );
 }

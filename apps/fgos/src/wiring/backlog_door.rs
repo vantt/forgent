@@ -24,8 +24,8 @@ use fgos_work_item::model::checks::{
 use fgos_work_item::model::checks::{check_goal_target, check_is_goal, check_strategic_theme};
 use fgos_work_item::model::event::{
     ArtifactClaimReleased, ArtifactClaimSet, ArtifactHostSet, ArtifactStatusSet, CeilingSet,
-    Created, Deviation, Envelope, Event, FactsSet, GoalListSet, Imported, LayerCSet, LinkChange,
-    Links, StageSet, StatusSet, Writer,
+    Created, Deviation, Envelope, Event, FactsSet, GoalListSet, Imported, Intent, LayerCSet,
+    LinkChange, Links, StageSet, StatusSet, Writer,
 };
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::stage::{check_ceiling, derive_stage, is_last_stage, StageInput};
@@ -106,6 +106,12 @@ pub struct SetItem {
     pub value: Option<ValueFacts>,
     /// The machine pin and preference of the row.
     pub hosts: HostFacts,
+    /// The owner's intent word; an empty word clears it.
+    pub intent: Option<String>,
+    /// Whether this caller passes on the owner's own word (a person, or the secretary), resolved by the host.
+    pub intent_by_owner: bool,
+    /// Whether the row's file carries `Done when`, read by the host for the intent `plan`.
+    pub has_done_when: bool,
 }
 
 /// Refuses `host-invalid` for a machine id that is not a valid Identity machine id.
@@ -174,6 +180,7 @@ fn value_facts_event(id: String, facts: ValueFacts, envelope: Envelope) -> Event
         not_before: None,
         waiting_on: None,
         value: Some(Box::new(facts)),
+        intent: None,
         envelope,
     })
 }
@@ -480,7 +487,54 @@ impl Door<'_> {
         let id_s = id.to_owned();
         let mut build: Vec<Box<dyn FnOnce(Envelope) -> Event + '_>> = Vec::new();
         let mut status_now = item.status.clone();
+        // The ceiling this call writes: the one named, raised to the intent's stage and never lowered by it.
+        let mut ceiling = what.ceiling.clone();
 
+        // The intent is written first: a call that dies before the ceiling is completed by running it again.
+        if let Some(word) = &what.intent {
+            if !what.intent_by_owner {
+                return Err(Refusal::new("intent-owner-only").with("id", id));
+            }
+            let intent = if word.is_empty() {
+                None
+            } else {
+                let vocabulary = vocabulary();
+                let stage = vocabulary
+                    .intents
+                    .get(word)
+                    .ok_or_else(|| Refusal::new("intent-unknown").with("intent", word.clone()))?;
+                if word == "plan" && !what.has_done_when {
+                    return Err(Refusal::new("intent-needs-done-when").with("id", id));
+                }
+                let held = what.ceiling.as_deref().or(item.ceiling.as_deref());
+                if held.and_then(|c| vocabulary.stage_index(c)) < vocabulary.stage_index(stage) {
+                    ceiling = Some(stage.clone());
+                }
+                Some(Intent {
+                    word: word.clone(),
+                    by: "owner".to_owned(),
+                })
+            };
+            let id = id_s.clone();
+            build.push(Box::new(move |envelope| {
+                Event::FactsSet(FactsSet {
+                    host: None,
+                    prefer_host: None,
+                    id,
+                    title: None,
+                    domain: None,
+                    work_type: None,
+                    priority: None,
+                    area: None,
+                    park_reason: None,
+                    not_before: None,
+                    waiting_on: None,
+                    value: None,
+                    intent: Some(intent),
+                    envelope,
+                })
+            }));
+        }
         if let Some(work_type) = &what.work_type {
             check_classification(self.registry, &item.domain, work_type, None)?;
             let (id, work_type) = (id_s.clone(), work_type.clone());
@@ -498,6 +552,7 @@ impl Door<'_> {
                     not_before: None,
                     waiting_on: None,
                     value: None,
+                    intent: None,
                     envelope,
                 })
             }));
@@ -550,7 +605,7 @@ impl Door<'_> {
                     status: &to,
                     recorded_stage: item.stage.as_deref(),
                     step: item.step.as_deref(),
-                    ceiling: what.ceiling.as_deref().or(item.ceiling.as_deref()),
+                    ceiling: ceiling.as_deref().or(item.ceiling.as_deref()),
                     ..StageInput::default()
                 },
             )?;
@@ -620,13 +675,14 @@ impl Door<'_> {
                         not_before: not_before.map(Some),
                         waiting_on: waiting_on.map(Some),
                         value: None,
+                        intent: None,
                         envelope,
                     })
                 }));
             }
         }
         let _ = status_now;
-        if let Some(ceiling) = &what.ceiling {
+        if let Some(ceiling) = &ceiling {
             check_ceiling(ceiling)?;
             let (id, ceiling) = (id_s.clone(), vocabulary().stage_name(ceiling).to_owned());
             build.push(Box::new(move |envelope| {
@@ -715,6 +771,7 @@ impl Door<'_> {
                     not_before: None,
                     waiting_on: None,
                     value: None,
+                    intent: None,
                     envelope,
                 })
             }));

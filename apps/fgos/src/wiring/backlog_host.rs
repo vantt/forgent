@@ -14,6 +14,7 @@ use fgos_questions::store::{Fold, LoggedEvent, Question, State};
 use fgos_questions::usecase::{shown_label, shown_options};
 use fgos_store_core::{order::Positions, state::Query};
 use fgos_supervision::pending::PendingFileStore;
+use fgos_supervision::portfolio::{body_has_heading, split_frontmatter, ROW_INPUT};
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::kept::view_from_rows;
 use fgos_work_item::model::view::short_address;
@@ -31,8 +32,8 @@ use super::backlog_door::{
 };
 use super::identity_log::{StoreLog, StoreLogDoor};
 use super::portfolio::{
-    citing_of, model_search, AddCaller, AddRefusal, BacklogAddEnv, DoorCall, NewBacklogRow,
-    RowSearch,
+    citing_of, model_search, relays_owner, AddCaller, AddRefusal, BacklogAddEnv, DoorCall,
+    NewBacklogRow, RowSearch,
 };
 use super::store_host::kept_rules::{work_item_event, WORK_ITEM_FOLD};
 use super::strategic_themes;
@@ -444,6 +445,41 @@ pub(crate) fn needs_owner(caller: &AddCaller) -> bool {
     matches!(caller.persona.as_str(), "planner" | "shaper")
         || (caller.persona == "agent"
             && std::env::var_os("FGOS_HEAD_ROLE").is_some_and(|role| !role.is_empty()))
+}
+
+/// Whether this call carries the owner's own word: a person at a terminal (no agent process, no head behind the
+/// call), or the caller that relays the owner.
+fn owners_word(caller: &AddCaller) -> bool {
+    relays_owner(caller)
+        || (!caller.is_agent
+            && caller.persona == "agent"
+            && std::env::var_os("FGOS_HEAD_ROLE").is_none_or(|role| role.is_empty()))
+}
+
+/// Whether the file of row `id`, landed or still pending, carries the heading a planner's claim of a row needs.
+fn has_done_when(main: &Path, id: &str) -> Result<bool, Refusal> {
+    let Some(heading) = ROW_INPUT.needs_heading else {
+        return Ok(true);
+    };
+    let has = |text: &str| {
+        split_frontmatter(text).is_some_and(|(_, body)| body_has_heading(body, heading))
+    };
+    // The row's file by its name, as the claim finds it; a row not yet landed waits in the pending files.
+    let prefix = format!("plans/backlog/{id}-");
+    let pending = PendingFileStore::under(main)
+        .list()
+        .map_err(|detail| Refusal::new("input-invalid").with("detail", detail))?;
+    if let Some(file) = pending.iter().find(|f| f.path.starts_with(&prefix)) {
+        return Ok(std::str::from_utf8(&file.bytes).is_ok_and(has));
+    }
+    Ok(std::fs::read_dir(main.join("plans/backlog"))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok())
+        .any(|entry| {
+            format!("plans/backlog/{}", entry.file_name().to_string_lossy()).starts_with(&prefix)
+                && std::fs::read_to_string(entry.path()).is_ok_and(|text| has(&text))
+        }))
 }
 
 /// When `address` last left an end state (a reopening), in epoch milliseconds: an approval asked before it is spent.
@@ -1453,6 +1489,9 @@ fn serve_call(
         |door, record| {
             match call.sub.as_str() {
                 "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
+                    if call.intent.is_some() {
+                        return Err(Refusal::new("intent-item-only").with("ref", first));
+                    }
                     // The status write and the pin write are two events; each carries its own key.
                     let mut answer = None;
                     if let Some(status) = call.status.as_deref() {
@@ -1508,6 +1547,10 @@ fn serve_call(
                         waiting_on: call.waiting_on.clone(),
                         value: call.value.clone(),
                         hosts: call.hosts.clone(),
+                        intent: call.intent.clone(),
+                        intent_by_owner: owners_word(caller),
+                        has_done_when: call.intent.as_deref() == Some("plan")
+                            && has_done_when(&main_root(root), first)?,
                     },
                     &opts,
                 ),
