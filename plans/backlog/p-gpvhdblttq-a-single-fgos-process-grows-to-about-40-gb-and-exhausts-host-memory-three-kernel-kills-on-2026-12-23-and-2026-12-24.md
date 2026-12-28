@@ -4,6 +4,8 @@ title: A single fgos process grows to about 40 GB and exhausts host memory (thre
 status: proposed
 area: unplaced
 workType: task
+notBefore: 2027-01-04T09:00:00+07:00
+waitingOn: owner:secretary
 created: 2026-12-24
 createdBy: shaper:fgos-jdq5@fg-server2
 ---
