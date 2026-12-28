@@ -9,7 +9,7 @@
 use crate::common;
 
 use crate::common::{files, fixture, hook_limits, limits, vector_input, vectors, SeqIds, ADAPTERS};
-use fgos_mailbox::adapters::TestedClis;
+use fgos_mailbox::cli::TestedClis;
 use fgos_mailbox::hook::{
     begin, finish, render_reply, Adapter, Begun, Claimed, HeadFacts, HookCall, HookEvent,
     HookLimits, QuietReason,

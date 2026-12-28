@@ -433,7 +433,7 @@ fn every_tested_cli_has_its_fixtures() {
             assert!(dir.join(name).is_file(), "{cli} has no {name}");
         }
         // An accepted Stop output exists exactly for a CLI with a Stop shape
-        // (`adapters.rs` owns that rule; pi's and omp's Stop has none).
+        // (`cli/mod.rs` owns that rule; pi's and omp's Stop has none).
         let adapter = common::ADAPTERS
             .into_iter()
             .find(|a| a.word() == cli)
@@ -482,7 +482,7 @@ fn limits_keys() -> Vec<Value> {
 
 #[test]
 fn every_drained_cli_names_its_hook_topology_shell_head_executables_and_output_bound() {
-    use fgos_mailbox::adapters::TestedClis;
+    use fgos_mailbox::cli::TestedClis;
     use fgos_mailbox::head::Topology;
     use fgos_mailbox::hook::Adapter;
     let text = fs::read_to_string(contracts_dir().join(ADAPTERS_CONTRACT)).unwrap();
@@ -571,7 +571,7 @@ fn every_drained_cli_lists_both_channel_facts_and_only_a_channel_not_reaching_th
 
 #[test]
 fn the_adapters_contract_refuses_missing_or_inconsistent_hook_facts() {
-    use fgos_mailbox::adapters::TestedClis;
+    use fgos_mailbox::cli::TestedClis;
     let text = fs::read_to_string(contracts_dir().join(ADAPTERS_CONTRACT)).unwrap();
     let base: Value = serde_json::from_str(&text).unwrap();
     let refused = |label: &str, change: &dyn Fn(&mut Value)| {
@@ -648,7 +648,7 @@ fn the_adapters_contract_refuses_missing_or_inconsistent_hook_facts() {
 
 #[test]
 fn hook_facts_measured_on_another_platform_are_not_used_so_that_cli_is_quiet_as_untested() {
-    use fgos_mailbox::adapters::TestedClis;
+    use fgos_mailbox::cli::TestedClis;
     use fgos_mailbox::hook::Adapter;
     let mut contract: Value = serde_json::from_str(&crate::common::contract_text_here()).unwrap();
     contract["hookFacts"]["claude"]["measuredOn"]["platform"] = Value::from("plan9");

@@ -14,7 +14,7 @@
 //! processes sees a session variable. An entry whose own environment does
 //! carry one that names another session is a tool process piping someone
 //! else's payload, and is refused.
-use crate::adapters::AdapterFacts;
+use crate::cli::AdapterFacts;
 use crate::head::{head_position, is_complete, Ancestry, NoHead};
 use crate::hook::HeadFacts;
 use fgos_mailbox_core::WriterKey;

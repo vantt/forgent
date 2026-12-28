@@ -27,7 +27,7 @@
 //! the process there must be the attempt's gate's direct child, so an agent
 //! a tool of the head started (it inherits the head's environment) is never
 //! taken for the head.
-use crate::adapters::{payload_head, AdapterFacts};
+use crate::cli::{payload_head, AdapterFacts};
 use crate::head::{head_position, is_complete, own_suffix, Ancestry, NoHead};
 use crate::hook::{HeadFacts, HookCallLimits};
 use fgos_identity::cli_dirs::{read_claude_session_capped, NoSessionFile};

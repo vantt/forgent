@@ -2,9 +2,9 @@
 //! it reads its mail now. The line never carries a body. A session is nudged
 //! only through a channel the adapters contract lists for its CLI: a push channel
 //! at a measured version, the typed channel at any version
-//! (`adapters::TestedClis::nudge_channels_for`); the mailbox itself never types
+//! (`cli::TestedClis::nudge_channels_for`); the mailbox itself never types
 //! into a terminal.
-use crate::adapters::NudgeChannel;
+use crate::cli::NudgeChannel;
 use crate::record::read_regular_capped;
 use fgos_identity::cli_dirs::read_claude_session_capped;
 use fgos_mailbox_core::WriterKey;

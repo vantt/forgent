@@ -73,7 +73,7 @@ mod cost {
             need_ack: None,
             from_role: None,
             dead_keys: Default::default(),
-            stop_drains: fgos_mailbox::adapters::TestedClis::embedded().stop_drains(),
+            stop_drains: fgos_mailbox::cli::TestedClis::embedded().stop_drains(),
             nudge_clis: Default::default(),
         }
     }

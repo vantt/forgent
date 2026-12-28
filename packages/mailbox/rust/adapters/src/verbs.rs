@@ -4,8 +4,8 @@
 //! contract through the core's renderers. An entry wires the caller's
 //! identity, the clock and the output; nothing here prints, and only
 //! `inbox --claim` writes, to the stdout it is handed.
-use crate::adapters::version::{recipient_version, VersionSources};
-use crate::adapters::TestedClis;
+use crate::cli::version::{recipient_version, VersionSources};
+use crate::cli::TestedClis;
 use crate::head::stored_liveness;
 use crate::hook::shell::{claimed_sizes, emit_and_finish, Emit, WriteGate};
 use crate::hook::{claim_inbox_with_roles, HandleOf, InboxClaim};
@@ -361,7 +361,7 @@ fn nudge_target(
     for channel in channels {
         match nudge.nudge(channel, target.key, &head) {
             Ok(()) => {
-                return Some(if channel == crate::adapters::NudgeChannel::Typed {
+                return Some(if channel == crate::cli::NudgeChannel::Typed {
                     NudgeReport::Typed
                 } else {
                     NudgeReport::Sent

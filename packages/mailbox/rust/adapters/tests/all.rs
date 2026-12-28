@@ -6,8 +6,8 @@
 
 mod common;
 
-#[path = "adapters.rs"]
-mod adapters;
+#[path = "cli.rs"]
+mod cli;
 
 #[path = "ancestry.rs"]
 mod ancestry;
