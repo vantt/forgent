@@ -4,6 +4,8 @@ title: A shaper or planner can split a too-large topic into smaller items and di
 status: proposed
 area: workflow
 workType: task
+source:
+  - discussion:ds-67wbywrx4h
 created: 2026-12-28
 createdBy: agent:claude-o66y@fg-server2
 ---
