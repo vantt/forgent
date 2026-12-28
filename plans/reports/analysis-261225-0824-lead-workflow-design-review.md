@@ -104,7 +104,7 @@ G = cổng kiểm, release, tốc độ, B = lời giao worker và chỉ dẫn. 
 | [T12](#t-t12) | Thư `lead:SUPERVISOR` đọc ra rỗng | K | tìm ra nguyên nhân | - | chưa rõ | chưa làm |
 | [SCHED-CFG](#t-schedcfg) | Luật xếp lượt đang là hằng số trong code (`p-pqeesr7ufk`) | K | trần planner và lead mỗi máy đọc từ config; mỗi luật xếp lượt còn lại đọc từ config hoặc ghi lý do ở lại code | plan `261226-1826` land | chưa rõ | row mở 28/12, chưa làm |
 | [SPLIT](#t-obs-261228) | Shaper tách vấn đề lớn, tự tạo discussion, router nhận ý định owner, discover tự hỏi nghi ngờ (`p-oeoxkrbqg6`) | W | plan được duyệt và giao xong | - | lead `261228-2356-shaper-self` | discussion `ds-67wbywrx4h-split-large-topics` đã `settled` sau 10 vòng (D1 đến D19; D8 cho phép sửa code); plan `261228-2356-shaper-self-serve-and-intent-router` đã `ready`, lead bật tay lúc 00:09 ngày 29/12 |
-| [SEAT-WT](#t-obs-261228) | Test instruction projection luôn đỏ trong worktree do phiên head tạo (`p-dhkx4z27le`) | G | test chạy đúng trong worktree có link `.fgos/installation` | - | lead `261229-0005-fast-p-dhkx` | đang làm (plan fast `261229-0005-fast-p-dhkx4z27le`); đã tốn một lượt verify 79 phút (lead allocator) và 43 phút (lead fast) ngày 28/12 |
+| [SEAT-WT](#t-obs-261228) | `npm run build:skills` còn hỏng trong worktree do phiên head tạo vì từ chối ghi qua link `.fgos/installation` (`p-vgwtkzgdbn`) | G | build chạy được trong worktree đó | - | chưa rõ | chưa làm; phần test đỏ (`p-dhkx4z27le`) đã xong, land `619fa58e62` ngày 29/12 |
 | [HAND-START](#t-obs-261228) | Bật tay một phiên còn vướng | K | owner hay phiên đang nói chuyện bật được shaper, planner, lead bằng một đường đã ghi trong tài liệu | SPLIT (phần shaper) | chưa rõ | chưa có row |
 | [WF-SCHEMA](#t-obs-261228) | File workflow có định nghĩa khoá được máy kiểm, và agent biết đủ bộ từ vựng khi viết (`p-ebe6voxj72`) | W | khoá lạ bị từ chối ở mọi cấp; tài liệu agent đọc sinh từ hoặc bị kiểm theo cùng định nghĩa | SPLIT (thêm `onIntent`) | chưa rõ | chưa làm; hiện là validator viết tay và tài liệu `definition-syntax.md` viết tay |
 | [M1](#t-m1) | Hook ghi câu trả lời, giữ thảo luận khi xoay phiên | K | thử hoãn xoay thật; đóng row | - | chưa rõ | đã release phần hoãn xoay tự đoán. Thêm lệnh head tự giữ và nhả phiên, đã vào main (`b6c7bf77a0`, land `56da2de5b5`), chưa release; chưa thử thật; row `p-jdgpyuidop` mở |
@@ -808,4 +808,9 @@ tự mở sau khi discussion `settled`.
 
 **Khác:** hook cảnh báo "Agent behavior linter" của máy owner chạy cả trong phiên head, chèn sau mỗi lượt; chưa đo ảnh
 hưởng. `fgos-coding-shaping` trỏ tới mục "split-list" của `fgos-coding-planning` mà tìm nhanh không thấy.
+
+**Đường fast, plan `261229-0005-fast-p-dhkx4z27le`: xong, land `619fa58e62`, khoảng 22 phút** (verify trước land 8 phút 24 giây).
+Review bằng model khác bắt được một lỗ chặn thật (thư mục lồng cũng được miễn kiểm), lead sửa rồi mới land. Vướng gặp
+phải: plan được đặt `done` trước khi xác nhận land (đọc nhầm ref local cũ); `fgos plan-branch-push` từ chối vì tưởng
+nhánh là main; rào chặn xoá không cho dọn clone nháp; một hook hai lần chặn lệnh chỉ nhắc chữ `.git`.
 
