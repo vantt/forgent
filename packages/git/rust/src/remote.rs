@@ -1060,8 +1060,12 @@ impl GitDriver {
 
 // Git syncs object bytes with core.fsync=all; persist pack/fanout names before
 // installing fetched refs. Refuse links instead of following an object escape.
+// Every object directory is synced, whatever the fetch wrote: plain Git commands write here without
+// syncing, and this is what makes their names durable. The syncs of one batch run together, so the
+// filesystem can serve them with few commits.
 fn sync_downloaded_objects(repo: &RepoHandle) -> Result<()> {
     let objects = repo.common_dir().join("objects");
+    let mut dirs = Vec::new();
     for entry in std::fs::read_dir(&objects).map_err(failure)? {
         let entry = entry.map_err(failure)?;
         let meta = entry.file_type().map_err(failure)?;
@@ -1069,8 +1073,12 @@ fn sync_downloaded_objects(repo: &RepoHandle) -> Result<()> {
             return Err(failure("untrusted-object-directory"));
         }
         if meta.is_dir() {
-            fgos_durable_file::sync_directory(&entry.path()).map_err(failure)?;
+            dirs.push(entry.path());
         }
+    }
+    for batch in dirs.chunks(32) {
+        let batch: Vec<&std::path::Path> = batch.iter().map(std::path::PathBuf::as_path).collect();
+        fgos_durable_file::sync_directories(&batch).map_err(failure)?;
     }
     fgos_durable_file::sync_directory(&objects).map_err(failure)
 }

@@ -2081,3 +2081,33 @@ fn land_refuses_to_replace_submodule_or_nested_repository_content() {
     }
     assert!(lost.is_empty(), "{}", lost.join("\n"));
 }
+
+// Nothing untracked is in the way, so the replacement is a plain landed change in both directions of the walk.
+#[test]
+fn a_land_that_replaces_a_tracked_directory_with_a_file_publishes_and_updates_the_main_checkout() {
+    let f = Fixture::new();
+    let mut request = f.request.clone();
+    (request.target, request.source) = replacing_source(&f, "n");
+    let mut s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "replace",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    let e = evidence(&s);
+    let candidate = s.candidate().unwrap().candidate.clone();
+    let r = f
+        .driver
+        .publish_land(&f.repo, &mut s, &e, &wal::OsFileSystem, 0)
+        .unwrap();
+    assert!(matches!(r.checkout, Checkout::Reconciled));
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), candidate);
+    assert_eq!(fs::read_to_string(f.main.join("n")).unwrap(), "incoming\n");
+    assert_eq!(git(&f.main, &["status", "--porcelain", "--", "n"]), "");
+}
