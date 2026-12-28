@@ -47,11 +47,8 @@ fn rewritten(events: &[Envelope]) -> bool {
     events.iter().any(|e| e.event_type == WRITER_CLOSED)
 }
 
-/// The batches `wanted` names and, when some other clone's needed events cannot be published before ours, the other
-/// clones' batches as far as ours were written after them. A durable place takes no event before its causes, so two
-/// clones whose unpublished events were written after each other's would otherwise wait for each other for good.
-/// When no needed writer waits on a wanted one, every cause is left to its own clone. Once one does, all the causes
-/// go, also those of a clone that does not wait on us: ours cannot leave without them.
+/// The batches `wanted` names and the other clones' batches as far as these were written after them. A durable place
+/// takes no event before its causes, and the clone that owns a cause may publish it late or never, so ours carry it.
 fn with_causes(due: Vec<Batch>, there: &Positions, wanted: impl Fn(&Batch) -> bool) -> Vec<Batch> {
     let (mut taken, mut left): (Vec<Batch>, Vec<Batch>) = due.into_iter().partition(wanted);
     let mut need = Positions::new();
@@ -71,28 +68,6 @@ fn with_causes(due: Vec<Batch>, there: &Positions, wanted: impl Fn(&Batch) -> bo
             .filter(|e| e.seq > have && e.seq <= number);
         look.extend(seen_by(causes));
         need.insert(writer, number);
-    }
-    // The writers that cannot be published before ours are.
-    let mut behind: BTreeSet<&str> = taken.iter().map(|b| b.writer.as_str()).collect();
-    loop {
-        let more: Vec<&str> = left
-            .iter()
-            .filter(|batch| !behind.contains(batch.writer.as_str()))
-            .filter(|batch| {
-                seen_by(&batch.events).any(|(writer, number)| {
-                    behind.contains(writer.as_str())
-                        && number > there.get(&writer).copied().unwrap_or(0)
-                })
-            })
-            .map(|batch| batch.writer.as_str())
-            .collect();
-        if more.is_empty() {
-            break;
-        }
-        behind.extend(more);
-    }
-    if !need.keys().any(|writer| behind.contains(writer.as_str())) {
-        return taken;
     }
     for batch in &mut left {
         let through = need.get(&batch.writer).copied().unwrap_or(0);
