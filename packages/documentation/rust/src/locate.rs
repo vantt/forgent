@@ -2,8 +2,8 @@
 //! corpus files hold each literal term of the draft.
 
 use crate::port::{
-    Answer, IndexKind, LocateError, Locator, MentionScanner, Part, Query, CANDIDATES_MAX,
-    PARTS_MAX, TERMS_MAX, TERM_MIN_CHARS,
+    Answer, Freshness, IndexKind, LocateError, Locator, MentionScanner, Part, Query,
+    CANDIDATES_MAX, PARTS_MAX, TERMS_MAX, TERM_MIN_CHARS,
 };
 
 /// Answers `query`. The question is checked before anything opens. Opening the locator is what makes sure an index
@@ -39,9 +39,12 @@ pub fn locate<L: Locator>(
         ..query.clone()
     };
     let mut start_failure = None;
+    let mut freshness = Freshness::default();
     let located = open().and_then(|locator| {
         start_failure = locator.worker_failure();
-        locator.locate(&query)
+        let answer = locator.locate(&query);
+        freshness = locator.freshness();
+        answer
     });
     let mut answer = match located {
         Ok(answer) => answer,
@@ -52,12 +55,16 @@ pub fn locate<L: Locator>(
                 action: None,
                 parts: Vec::new(),
                 group: None,
+                index_updated_ms: None,
+                stale_documents: None,
             };
             add_note(&mut answer, format!("the locator failed: {e}"));
             answer
         }
         Err(invalid) => return Err(invalid),
     };
+    answer.index_updated_ms = freshness.updated_ms;
+    answer.stale_documents = freshness.stale_documents;
     for part in &mut answer.parts {
         part.candidates.truncate(CANDIDATES_MAX);
     }
@@ -228,6 +235,8 @@ mod tests {
                     })
                     .collect(),
                 group: None,
+                index_updated_ms: None,
+                stale_documents: None,
             })
         }
         fn state(&self) -> IndexState {

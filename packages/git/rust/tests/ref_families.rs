@@ -39,6 +39,10 @@ fn git(path: &Path, args: &[&str]) {
     );
 }
 
+const WINDOW: &str = "refs/fgos/window/";
+/// A family published under `event-seal` that no lock was retired for.
+const WINDOWS: &[RefFamily] = &[RefFamily::local(WINDOW, "event-seal")];
+
 struct World {
     root: PathBuf,
     driver: GitDriver,
@@ -109,7 +113,9 @@ impl World {
         work: impl FnOnce(&PublicationPort<'_, Stop>) -> Result<T>,
     ) -> Result<T> {
         let lock = ref_family_of(families, reference.as_str()).unwrap().lock;
-        let (mut handle, path) = if lock == "event-seal" {
+        // The window refs publish under `event-seal` at its registry path; EARLIER's refs use the world's own file.
+        let (mut handle, path) = if lock == "event-seal" && !reference.as_str().starts_with(WINDOW)
+        {
             self.lock(lock)
         } else {
             let resource = ref_lock(&self.repo, families, reference).unwrap();
@@ -385,4 +391,38 @@ fn of_an_earlier_and_a_new_writer_racing_on_one_tip_at_most_one_wins() {
         wins += won;
     }
     assert!(wins > 0, "no round was decided by the swap");
+}
+
+#[test]
+fn records_of_a_family_published_under_event_seal_are_finished() {
+    for stop in ["", "after-pin-cas", "before-target-cas"] {
+        let world = World::new();
+        let window = name("refs/fgos/window/alpha.100.machine");
+        world
+            .swap(
+                WINDOWS,
+                &window,
+                "writer",
+                "",
+                "first",
+                &ExpectedTip::Absent,
+            )
+            .unwrap();
+        let tip = world.tip(&window);
+        let left = world.swap(WINDOWS, &window, "writer", stop, "second", &tip);
+        assert_eq!(left.is_err(), !stop.is_empty(), "{stop}: {left:?}");
+
+        let drain = drain_ref_chains(
+            &world.driver,
+            &world.repo,
+            WINDOWS,
+            &world.seal,
+            None,
+            30_000,
+        )
+        .unwrap();
+
+        assert_eq!(drain.left, Vec::<String>::new(), "{stop}");
+        assert_eq!(world.chains(), 0, "{stop}");
+    }
 }

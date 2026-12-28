@@ -347,6 +347,26 @@ fn writing_run() {
     git(&main, &["add", ".gitignore"]);
     git(&main, &["commit", "-qm", "ignore"]);
     git(&tree, &["merge", "-q", "trunk"]);
+    // A commit hook that says whose commit it judges: the runner started from this shell has no session id, and
+    // its commit is still an agent's, named by the writer id the run carries (`FGOS_COMMIT_FOR`).
+    let hook_log = scratch.0.join("hook-for.log");
+    std::fs::create_dir_all(main.join("hooks")).unwrap();
+    fgos_process::test_support::install_script(
+        &main.join("hooks/pre-commit"),
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"${{FGOS_COMMIT_FOR-unset}}\" >> '{}'\n",
+            hook_log.display()
+        )
+        .as_bytes(),
+    );
+    git(
+        &main,
+        &[
+            "config",
+            "core.hooksPath",
+            main.join("hooks").to_str().unwrap(),
+        ],
+    );
     let (bin, host_bin) = stub_bin(&scratch);
     let port = FreePort::default();
     let host = host_of(Some(port), &bin, &host_bin);
@@ -378,6 +398,11 @@ fn writing_run() {
         .unwrap();
     let log = String::from_utf8_lossy(&out.stdout);
     assert!(log.lines().any(|l| l == "b"), "{log}");
+    let named = std::fs::read_to_string(&hook_log).unwrap_or_default();
+    assert!(
+        !named.is_empty() && named.lines().all(|l| l == super::machine::git_writer()),
+        "the hook of the runner's commit names the writer the run commits for: {named:?}"
+    );
     let lease = fgos_run_supervisor::controller::cwd_lock::acquire_dispatch_cwd_lock(
         &main.join(".fgos"),
         &tree,

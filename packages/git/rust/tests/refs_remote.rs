@@ -2355,7 +2355,7 @@ fn only_a_deletable_family_is_released_on_the_remote() {
             ],
         );
         let release = |driver: &GitDriver, id: &str| {
-            driver.delete_claim_ref(
+            driver.delete_leased_ref(
                 &f.repo,
                 vec![],
                 &remote,

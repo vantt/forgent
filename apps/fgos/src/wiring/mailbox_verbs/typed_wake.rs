@@ -2,7 +2,7 @@
 //! Session Host owns the conservative, focus-neutral gate and raw send.
 use fgos_identity::directory::{resolve, NoTerminal};
 use fgos_mailbox::{
-    adapters::{
+    cli::{
         version::{recipient_version, VersionSources},
         NudgeChannel,
     },

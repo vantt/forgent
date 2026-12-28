@@ -18,7 +18,7 @@ Related:
 - docs/platform/documentation/subcomponents/document-identity/spec.md
 - docs/platform/documentation/subcomponents/doc-checks/spec.md
 - docs/platform/documentation/subcomponents/admission/spec.md
-- docs/platform/documentation/subcomponents/write-door/spec.md
+- docs/platform/documentation/subcomponents/doc-writer-door/spec.md
 - docs/platform/governance.md
 - docs/platform/convention/spec.md
 - docs/platform/work-state/contracts/knowledge-registry.md
@@ -41,7 +41,7 @@ H2, the Knowledge and Documentation Engine, makes documentation grow by improvin
 | Document identity | the four stops, claim units, the axes in three tiers, locate before write through pkm with OHS, self-improvement | [document-identity](subcomponents/document-identity/spec.md) | signed 2026-11-12 |
 | doc-checks | the one check command, its body rules, the commit gate, where registry lints run | [doc-checks](subcomponents/doc-checks/spec.md) | signed 2026-11-12 |
 | Admission | which effects open or move authority, the independent reviewer, the frame, the owner's batch, the admission record | [admission](subcomponents/admission/spec.md) | signed 2026-11-12 |
-| Write door | the documentation skill, its steps and dispositions, the pointer line, live templates, the retrospective writer's default | [write-door](subcomponents/write-door/spec.md) | signed 2026-11-12 |
+| Write door | the documentation skill, its steps and dispositions, the pointer line, live templates, the retrospective writer's default | [doc-writer-door](subcomponents/doc-writer-door/spec.md) | signed 2026-11-12 |
 | Reading surfaces | generated surfaces from one source: decision index, docs index, the user-document index, the distilled agent surface (A6) | not written yet | planned |
 
 Owned outside this area and consumed here:
@@ -83,7 +83,7 @@ The `Plan / status` column is the one place H2's progress is read: a step is don
 | # | Step | Plan / status |
 |---|---|---|
 | 1 | **Locate through pkm**: link `pkm-core` (search, `WriteGuard` for read-only, unit-level `in_force` with `amended_by`; the pin is `v0.7.1` today, shared with the [context engine](../agent-context-engine/spec.md)) into the `fgos` host behind a locate port, with ONNX Runtime linked statically so a release ships no runtime library of its own, run pkm's index worker as a detached process and fetch its model through `fgos doctor --fix`, the `fgos doc locate` door (translation, top 10, log) and a repair verb for the index (since 2026-12-15 `fgos search-space status\|stop\|reset`, when locate moved onto the search space `doc-locate` of [semantic search](../semantic-search/spec.md), which now holds the pkm pin), doctor rows for the index and the model, and the recall regression set as a repeatable measurement (`fgos doc locate --eval`) | [plans/261122-2217-docos-pkm-locate-door/plan.md](../../../plans/261122-2217-docos-pkm-locate-door/plan.md) — done. Built at `v0.7.0` and landed on main in `efb1f5af3` on 2026-11-24; what was built and the measured recall are in [document identity](subcomponents/document-identity/spec.md) sections 8.2, 14 and 15 |
-| 2 | **A core write door, with the retrospective writer as its first caller** (stop 1 of document identity; item `p-ixrbglli5o`): a general write door in the core finds the unit through `fgos doc locate` and adds the evidence to the unit that already carries the claim; the retrospective writer is the first caller of that door, and an always-loaded pointer line points agents at it. Creating a new file files an admission request, which waits for admission's decision. The cleanup gate accepts the evidence or the admission handoff. Cuts the main source of new documents (owner, 2026-11-24) | [plans/261127-1003-h2-step2-core-write-door/plan.md](../../../plans/261127-1003-h2-step2-core-write-door/plan.md) — done |
+| 2 | **A core write door, with the retrospective writer as its first caller** (stop 1 of document identity; item `p-ixrbglli5o`): a general write door in the core finds the unit through `fgos doc locate` and adds the evidence to the unit that already carries the claim; the retrospective writer is the first caller of that door, and an always-loaded pointer line points agents at it. Creating a new file files an admission request, which waits for admission's decision. The cleanup gate accepts the evidence or the admission handoff. Cuts the main source of new documents (owner, 2026-11-24) | [plans/261127-1003-h2-step2-core-write-door/plan.md](../../../plans/261127-1003-h2-step2-core-write-door/plan.md) — built (the door, the writer's slip and the lead's grant); the measurement of its effect is open |
 | 3 | **doc-checks**: path input, the verb and rule-claim rules, staged reads and the pre-commit gate (item `p-cd2ejz7wa5`); the 6 documents with invalid YAML frontmatter (already quoted in `51f39d252`) | no plan yet |
 | 4 | **Admission**: effect checks at the doors, the reviewer run, the frame and its weekly ceiling, refusal texts | no plan yet |
 | 5 | **Write door, rest of it**: the skill and live templates on the core door that step 2 builds (the pointer line ships with step 2) | no plan yet |
@@ -150,7 +150,7 @@ D-tsk28x-8 (2026-08-25) set one engine with two tiers, a human tier that accepts
 |---|---|
 | design proposal | [documentation-system-unification.md](../proposals/documentation-system-unification.md) |
 | design rationale | [documentation-system-design.md](architecture/documentation-system-design.md) |
-| subcomponents | [document identity](subcomponents/document-identity/spec.md), [doc-checks](subcomponents/doc-checks/spec.md), [admission](subcomponents/admission/spec.md), [write door](subcomponents/write-door/spec.md) |
+| subcomponents | [document identity](subcomponents/document-identity/spec.md), [doc-checks](subcomponents/doc-checks/spec.md), [admission](subcomponents/admission/spec.md), [write door](subcomponents/doc-writer-door/spec.md) |
 | governance | [governance.md](../governance.md) |
 | placement rules | [Convention spec](../convention/spec.md) |
 | registry contract | [knowledge-registry.md](../work-state/contracts/knowledge-registry.md) |

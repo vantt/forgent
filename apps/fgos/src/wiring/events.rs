@@ -550,6 +550,7 @@ fn revert_verb(root: &Path, release_hold: bool, env: &Environment) -> Result<Val
         "setAside": back.set_aside,
         "leftChains": back.left_chains,
         "unreadableByPreviousRelease": back.unreadable,
+        "windowLedgersLeft": back.windows_left,
     }))
 }
 
@@ -566,6 +567,7 @@ fn rebuild_verb(root: &Path, env: &Environment) -> Result<Value, Refused> {
         "setAside": pulled.set_aside.len(),
         "skipped": pulled.skipped.iter().map(|s| format!("{}: {}: {}", s.writer, s.code, s.detail)).collect::<Vec<_>>(),
         "kept": rebuilt.aside,
+        "warnings": rebuilt.warnings,
     }))
 }
 

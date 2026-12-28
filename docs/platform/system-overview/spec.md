@@ -152,6 +152,8 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | path conventions and slugs | `convention` | `docs/platform/convention/spec.md` |
 | convention check | `convention` | `docs/platform/convention/spec.md` |
 | declaration of the build directories fgOS creates | `convention` | `docs/platform/convention/spec.md` |
+| documentation write procedure and template enforcement | `doc-writer-door` | `docs/platform/documentation/subcomponents/doc-writer-door/spec.md` |
+| the write door's ticket and the checks of its write moment (packages/documentation/rust/src/writer_door/); fgos doc ticket sub-verb (wiring apps/fgos/src/wiring/doc_ticket.rs) | `doc-writer-door` | `docs/platform/documentation/subcomponents/doc-writer-door/spec.md` |
 | document axis model, locate before write, and claim units | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | locate port (packages/documentation/rust); its search runs through semantic-search, space doc-locate | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | fgos doc locate sub-verb (wiring apps/fgos/src/wiring/doc_locate.rs) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
@@ -163,6 +165,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | end-user docs index | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | learning outputs | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | documentation architecture and maintained corpus | `documentation` | `docs/platform/documentation/spec.md` |
+| doc checks (packages/documentation/rust/src/doc_checks/); fgos doc check sub-verb (wiring apps/fgos/src/wiring/doc_check.rs) | `documentation` | `docs/platform/documentation/spec.md` |
 | domain-specific workflows, skills, task specs, and doctrine | `domain-components` | `docs/platform/component-boundary.md` |
 | runtime definition registry, domain and workflow loader, workflow definition validation | `domain-registry-loader` | `docs/platform/component-boundary.md` |
 | workflow/stage/operation declarations, task-spec/skill references, roles | `domain-registry-loader` | `docs/platform/component-boundary.md` |
@@ -314,7 +317,6 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | workflow guide and case ledger | `workflow` | `docs/platform/workflow/spec.md` |
 | admission port implementation | `workflow` | `docs/platform/workflow/spec.md` |
 | reservations and route events | `workflow` | `docs/platform/workflow/spec.md` |
-| documentation write procedure and template enforcement | `write-door` | `docs/platform/documentation/subcomponents/write-door/spec.md` |
 | write scope parsing, overlap detection, and set-level collisions | `write-scope` | `docs/platform/write-scope/spec.md` |
 | lossless YAML document parsing and modification | `yaml-document` | `docs/platform/yaml-document/spec.md` |
 <!-- /generated:component-authority:system-overview-shared-entities -->

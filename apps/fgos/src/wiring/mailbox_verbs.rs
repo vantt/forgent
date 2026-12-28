@@ -36,8 +36,8 @@ use fgos_host_runtime::{
     ProviderDescriptor, ProviderError, ProviderOutcome,
 };
 use fgos_identity::cli_dirs::claude_config_dir;
-use fgos_mailbox::adapters::version::VersionSources;
-use fgos_mailbox::adapters::TestedClis;
+use fgos_mailbox::cli::version::VersionSources;
+use fgos_mailbox::cli::TestedClis;
 use fgos_mailbox::limits::{load, Loaded};
 use fgos_mailbox::nudge::SystemNudge;
 use fgos_mailbox::record::{Record, Wait};

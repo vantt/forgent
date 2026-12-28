@@ -253,6 +253,7 @@ pub fn inputs<'a>(
         model_dir,
         embedder: EmbedderChoice::Fake,
         launcher: None,
+        read_lock: None,
     }
 }
 

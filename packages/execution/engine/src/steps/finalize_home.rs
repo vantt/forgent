@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use super::{StepError, StepOutcome, StepResult};
 use crate::confinement::cleanup::CredentialWriteBack;
 use crate::confinement::request::finalize_attempt_home;
+use crate::settlement::{collect_attempt_records, RecordSink};
 
 /// How [`AttemptHomeFinalizer::finalize`] left the attempt's homes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,13 +73,30 @@ impl AttemptHomeFinalizer for ConfinementHomes<'_> {
     }
 }
 
-pub fn finalize_home(envelope: &Value, finalizer: &dyn AttemptHomeFinalizer) -> StepResult {
+pub fn finalize_home(
+    envelope: &Value,
+    finalizer: &dyn AttemptHomeFinalizer,
+    records: &dyn RecordSink,
+) -> StepResult {
     let text = |key: &str| envelope.get(key).and_then(Value::as_str);
     let (Some(run_dir), Some(attempt_id)) = (text("runDir"), text("attemptId")) else {
         return Err(StepError::envelope_invalid(
             "envelope names no runDir or attemptId",
         ));
     };
+    // A head's attempt has no settle step, which collects the outbox records of a worker's run; the homes go next,
+    // and a sweep that has already run is harmless, since the ids of the records stay.
+    let settles = envelope
+        .get("steps")
+        .and_then(Value::as_array)
+        .is_some_and(|steps| {
+            steps
+                .iter()
+                .any(|s| s.get("stepId").and_then(Value::as_str) == Some("settle-attempt"))
+        });
+    if !settles {
+        collect_attempt_records(records, envelope, Path::new(run_dir));
+    }
     let finalized = finalizer.finalize(Path::new(run_dir), attempt_id)?;
     if finalized.state == HomeState::CredentialHomeKept {
         return Ok(StepOutcome::Retry("credential-home-kept".into()));
