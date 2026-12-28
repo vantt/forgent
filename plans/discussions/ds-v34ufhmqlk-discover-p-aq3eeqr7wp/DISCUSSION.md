@@ -16,7 +16,8 @@ Vòng 3 (2026-12-28 11:37). Chủ dự án đồng ý hai điểm (§4): Convent
 đề xuất ba lớp core, domain, project (§6, bản nháp). Mô hình thành phần đã xếp `convention` là `core`; chữ "coding" ở dòng
 backlog chỉ nói quy trình làm việc này.
 
-Đang mở: (a) mặc định của domain có được chặn không, hỏi trong chat ở vòng 3; (b) file quy tắc của project nằm ở đâu (Q13).
+Đang mở: (a) mặc định của domain có được chặn không, hỏi trong chat ở vòng 3; (b) file quy tắc của project nằm ở đâu (Q13), gồm
+cả việc agent sửa nó bằng tay hay qua một lệnh (hàng 15).
 
 ## 2. Mục tiêu & đề bài
 
@@ -44,6 +45,7 @@ dọn, không thêm tính năng.
 | 12 | Danh sách từ giữ chỗ của `seat-id` là bố cục thư mục chạy của Execution | `convention.rules.v1.json`, mục `seat-id.reserved` | Giữ: đây là dữ liệu, không phải logic; ghi rõ Execution là bên quyết định |
 | 13 | Mặc định theo ngôn ngữ, môi trường của domain coding | Đã có tiền lệ: `domains/coding/checks.yaml` khai các bước kiểm mặc định dưới `languages:`; `packages/config/contracts/detected.v1.json` nhận ra `rust` (`Cargo.toml`) và `node` (`package.json`); project ghi đè theo tên. Quy ước chưa có gì tương tự | Khai theo đúng mẫu đó. Chỉ khai ngôn ngữ có nơi dùng thật: `rust` và `node`, vì chính repo fgOS dùng cả hai. "Môi trường" (Docker...) dùng cùng cách, thêm khi có project cần. Tạm: mặc định chỉ mô tả, không chặn |
 | 14 | File quy tắc của project nằm ở đâu (Q13) | Worktree này không có `.fgos/config.yaml`, nên quy tắc đặt trong `.fgos/` có thể không theo nhánh; bước kiểm quy ước lại chạy trên từng nhánh | Một file thường được git theo dõi, đi cùng nhánh. Tên và chỗ: đề xuất ở vòng sau |
+| 15 | Agent của project mới biết dùng và khai quy ước bằng cách nào | Đã kiểm: chỉ dẫn `convention-paths` chỉ dạy lấy tên và đường dẫn; `fgos convention` không có lệnh liệt kê loại hay xem quy tắc; `invalid-kind` không nói loại nào hợp lệ; `doctor` và `init` không nhắc tới quy ước. Config đã có mẫu tốt: `show` nói giá trị đến từ lớp nào, `explain`, `check`, `set` kèm lý do | Cần, nhưng nhỏ: (1) một lệnh đọc liệt kê quy tắc đang có hiệu lực và lớp của từng quy tắc; (2) lỗi kèm danh sách hợp lệ và cách khai; (3) thêm một hai câu vào chỉ dẫn sẵn có; (4) `doctor` báo file quy tắc của project bị lỗi. `init` không tạo file: không khai gì thì mặc định vẫn chạy |
 | 7 | Spec lệch code | Spec §3.1 liệt kê 5 loại tên, file dữ liệu có 7; §3.1 nói `docs/journals/` bị báo sai chỗ, trong khi một quy tắc nhận thư mục này | Sửa spec trong cùng đợt |
 
 Ngoài phạm vi (đề xuất):
@@ -69,6 +71,9 @@ thích); ảnh hưởng tới project ngoài.
 - 2026-12-28 11:37, chủ dự án: "điều quan trọng là convention nên sử dụng khai báo này anh đồng ý. thực chất bối cảnh chúng ta là fgos đang
   develop fgos nên mấy khai báo này nếu đi qua projects khác đúng sẽ không còn, nhưng với coding domain, có thể có default
   convention cho các loại ngôn ngữ, env khác nhau?" Shaper: đồng ý; đề xuất ba lớp, theo mẫu `checks.yaml` sẵn có.
+- 2026-12-28 11:40, chủ dự án: "như vậy có cần thêm gì để khi agent của project mới nó cũng biết cách dùng/config cho convention?" Shaper:
+  có, bốn thứ nhỏ ở hàng 15; không thêm skill hay trình hướng dẫn riêng. Câu về mặc định chặn hay mô tả chưa được trả lời, giữ
+  "chỉ mô tả" là tạm.
 
 ## 6. Thiết kế đã chốt {#design}
 
