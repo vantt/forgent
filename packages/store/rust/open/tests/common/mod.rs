@@ -54,8 +54,31 @@ fn private_dir(path: &Path) {
     }
 }
 
-/// Where the machine state of the world that holds `clone` is.
+/// Names the program that keeps the job of a borrowed Git child on Windows.
+pub const BORROW_HELPER: &str = "FGOS_TEST_BORROW_HELPER";
+
+/// That program: the example of this crate, beside the test binaries. A copy of a test binary run as an activated
+/// host is elsewhere and is told by its parent.
+pub fn borrow_helper() -> PathBuf {
+    std::env::var_os(BORROW_HELPER).map_or_else(
+        || {
+            std::env::current_exe()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .with_file_name("examples")
+                .join(format!(
+                    "store-open-borrow-helper{}",
+                    std::env::consts::EXE_SUFFIX
+                ))
+        },
+        PathBuf::from,
+    )
+}
+
+/// Where the machine state of the world that holds `clone` is. Every store and Git driver of a test asks for it first.
 pub fn state_of(clone: &Path) -> PathBuf {
+    fgos_holder_lock::HelperExe::set_process_default(borrow_helper());
     clone.parent().unwrap().join("state")
 }
 

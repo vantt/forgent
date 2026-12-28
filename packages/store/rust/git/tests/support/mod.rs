@@ -52,6 +52,17 @@ pub struct World {
 }
 impl World {
     pub fn new() -> Self {
+        fgos_holder_lock::HelperExe::set_process_default(
+            std::env::current_exe()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .with_file_name("examples")
+                .join(format!(
+                    "store-git-borrow-helper{}",
+                    std::env::consts::EXE_SUFFIX
+                )),
+        );
         let root = fgos_process::test_support::temp_dir().join(format!(
             "sg-{}-{}",
             std::process::id(),

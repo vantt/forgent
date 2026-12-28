@@ -61,12 +61,14 @@ function initializedWorkspace() {
 
 test('activating a release that reads the database converts the clone, and the way back returns it', () => {
   const { proj, state, home } = initializedWorkspace();
-  const env = { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: state, HOME: home };
+  // A named session: Windows gives no way to tell a caller without one, and a write from it is refused.
+  const caller = { HOME: home, FGOS_SESSION_ID: 'store-conversion-fixture' };
+  const env = { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: state, ...caller };
   const fgos = (args, input) =>
     runShim(path.join(proj, '.fgos', 'installation', 'bin', 'fgos'), args, { cwd: proj, env, encoding: 'utf8', input });
   const fgctl = (args) => {
     waitForSealChildrenOf(path.dirname(proj));
-    return runFgctl(args, { cwd: proj, stateHome: state, env: { HOME: home } });
+    return runFgctl(args, { cwd: proj, stateHome: state, env: caller });
   };
   const storeDir = path.join(proj, '.git', 'fgos', 'events');
   const form = () => JSON.parse(fs.readFileSync(path.join(storeDir, 'store.json'), 'utf8')).v;
