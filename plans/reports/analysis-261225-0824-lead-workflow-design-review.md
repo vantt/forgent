@@ -814,3 +814,9 @@ Review bằng model khác bắt được một lỗ chặn thật (thư mục l�
 phải: plan được đặt `done` trước khi xác nhận land (đọc nhầm ref local cũ); `fgos plan-branch-push` từ chối vì tưởng
 nhánh là main; rào chặn xoá không cho dọn clone nháp; một hook hai lần chặn lệnh chỉ nhắc chữ `.git`.
 
+
+Phase 04 của plan `261228-2356` bị timeout (29/12, 00:15 tới 00:50): seat producer bị `SIGTERM` đúng giới hạn
+`runner.timeoutMs` 35 phút; lượt chạy lại xong trong 14 phút trên phần việc còn lại trong worktree. Trong 33,5 phút của lượt
+đầu, khoảng 22 phút là lệnh build và test: `cargo test -p fgos` không link được vì seat không có `ORT_LIB_LOCATION`
+(`scripts/ort-static.mjs` đặt biến này cho `run-tests.mjs` và CI), seat tự mò cách vá bằng rustflags và build vào target
+riêng `/tmp/p04-target` (build nguội), trên máy tải khoảng 30. Nên sửa môi trường của seat trước khi nới giờ. Chưa có row.
