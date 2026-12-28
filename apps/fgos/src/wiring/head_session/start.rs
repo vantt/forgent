@@ -603,6 +603,13 @@ pub fn place_head(
             Err(refused) => warnings.push(format!("{}: {}", refused.code, refused.message)),
         }
     }
+    // The sandbox binds only a directory that exists, and a project may hold none of the files yet: make each
+    // directory a one-level `<dir>/*` grant names, where the head runs.
+    let head_root = workdir.as_deref().unwrap_or(root);
+    for dir in cage.writes.iter().filter_map(|w| w.strip_suffix("/*")) {
+        std::fs::create_dir_all(head_root.join(dir))
+            .map_err(|e| HeadRefusal::new("grant-invalid", format!("{dir}: {e}")))?;
+    }
     ports.pin(persona)?;
     let handoff = ports.handoff(persona, name);
     let runner = ports.runner_config()?;
@@ -1447,7 +1454,7 @@ mod tests {
         );
         assert_eq!(
             grant("planner"),
-            json!({ "writes": ["plans"], "mailbox": false, "peers": false })
+            json!({ "writes": ["plans", "plans/backlog/*"], "mailbox": false, "peers": false })
         );
     }
 

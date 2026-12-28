@@ -75,7 +75,7 @@ pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
 ];
 /// The sub-commands of `fgos session`, every one served by the host itself.
 pub const SESSION_SUBCOMMANDS: &[&str] = &[
-    "start", "rotate", "stop", "finish", "list", "write", "save", "read", "type",
+    "start", "rotate", "stop", "finish", "hold", "list", "write", "save", "read", "type",
 ];
 
 /// The pace definition: any row means the project has live work (`core/watcher/pace`).
@@ -506,7 +506,7 @@ fn session_verb(call: &Call) -> Result<Verb, CategorisedRefusal> {
         }
         return Ok(Verb::SessionList);
     }
-    if let Some(verb @ ("start" | "rotate" | "stop" | "finish" | "write" | "save")) = sub {
+    if let Some(verb @ ("start" | "rotate" | "stop" | "finish" | "hold" | "write" | "save")) = sub {
         return head_session_verb(call, verb, &words);
     }
     let [target] = words.as_slice() else {
@@ -578,8 +578,13 @@ fn head_session_verb(
         "finish" if !words.is_empty() => {
             return Err(validation("session finish takes no argument"))
         }
-        // `finish` ends the calling head, so it too exists only behind a head's request socket.
-        "write" | "save" | "finish" => return Err(no_socket()),
+        "hold" if !words.is_empty() => {
+            return Err(validation(
+                "session hold takes no argument besides --release",
+            ))
+        }
+        // `finish` and `hold` act on the calling head, so they too exist only behind a head's request socket.
+        "write" | "save" | "finish" | "hold" => return Err(no_socket()),
         _ => {}
     }
     let optional = |name: &str| -> Result<Option<String>, CategorisedRefusal> {
@@ -1739,22 +1744,7 @@ impl portfolio::ArtifactRecord for DoorRecord {
         Ok(artifacts
             .into_iter()
             .map(|(address, artifact)| {
-                let claim = artifact.claim;
-                let parked = artifact.lifts.map(|lifts| portfolio::Parked {
-                    reason: artifact.reason.unwrap_or_default(),
-                    lifts,
-                });
-                (
-                    address,
-                    portfolio::ArtifactFacts {
-                        status: artifact.status,
-                        holder: claim.as_ref().map(|c| c.holder.clone()),
-                        host: claim.as_ref().map(|c| c.host.clone()),
-                        pin: artifact.host,
-                        prefer: artifact.prefer_host,
-                        parked,
-                    },
-                )
+                (address, super::backlog_checkpoint::artifact_facts(artifact))
             })
             .chain(pinned_rows(&self.root, &self.caller))
             .collect())
@@ -2383,7 +2373,8 @@ impl keeper::Sleepers for KeeperSleepers {
         seen
     }
 
-    /// A conversation head with an open or unrecorded talk is held for a bounded time and asked to record first.
+    /// A conversation head that holds its own session, or has an open or unrecorded talk, is held for a bounded time
+    /// and asked to record first.
     fn may_retire(&self, role: &str) -> bool {
         use fgos_session_host::rotation::conversation::{hold, Hold, HoldFacts};
         let Some((persona, name)) = head_target(role) else {
@@ -2393,7 +2384,8 @@ impl keeper::Sleepers for KeeperSleepers {
             return true;
         }
         let talk = super::conversation::talk_now(&self.root, persona, name);
-        let facts = HoldFacts {
+        let mut facts = HoldFacts {
+            held: false,
             pending_question: super::conversation::pending_question(&self.root, role),
             unrecorded: talk.as_ref().is_some_and(|t| t.unrecorded),
             owner_at_ms: talk.as_ref().map(|t| t.at_ms),
@@ -2416,9 +2408,11 @@ impl keeper::Sleepers for KeeperSleepers {
             .unwrap_or_default();
         let before = holds.clone();
         let now = now_secs().saturating_mul(1000);
-        let since = holds
-            .get(role)
-            .and_then(|h| h["sinceMs"].as_i64())
+        // The head's own hold counts from its own instant, not from an older deferral.
+        let held = super::conversation::held_since(&self.root, persona, name, now, max);
+        facts.held = held.is_some();
+        let since = held
+            .or_else(|| holds.get(role).and_then(|h| h["sinceMs"].as_i64()))
             .unwrap_or(now);
         let mut asked = holds.get(role).and_then(|h| h["askedMs"].as_i64());
         let answer = hold(facts, since, asked, now, quiet, max);
@@ -9021,6 +9015,29 @@ mod head_marker_tests {
         m.set(&[], &[], true);
         m.set(&[HELD], &[], true);
         assert_eq!(m.roles(), ["head:lead-demo-expired"]);
+    }
+}
+
+#[cfg(test)]
+mod head_hold_tests {
+    use super::*;
+
+    // The hold rule is `rotation::conversation`'s; this is the keeper's wiring of it to a release rotation and a sleep.
+    #[test]
+    fn a_head_that_holds_its_session_is_not_retired_until_it_lets_go() {
+        use fgos_session_host::rotation::conversation::{release_hold, take_hold};
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-head-hold-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let lineage = root.join(".fgos/runtime/session-rotation/shaper-topic");
+        std::fs::create_dir_all(&lineage).unwrap();
+        let sleepers = KeeperSleepers { root: root.clone() };
+        let may_retire = || keeper::Sleepers::may_retire(&sleepers, "head:shaper-topic");
+        take_hold(&lineage, now_secs().saturating_mul(1000)).unwrap();
+        assert!(!may_retire());
+        release_hold(&lineage).unwrap();
+        assert!(may_retire());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 

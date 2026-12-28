@@ -20,13 +20,13 @@ status, never the record. This skill invokes no planning or implementation skill
      labelled exactly `Approve`, `parts.default` "The discussion stays open.", no `deadline`. The text states the worst
      case and what was not checked, and carries everything that needs the owner's word. Changing the outcome or a
      criterion after approval means asking again.
-  3. On `Approve`: `fgos questions ack <q-id>`, set `settled` through the door, then `fgos session finish`. This answer
+  3. On `Approve`: `fgos questions ack <q-id>`, set `settled` through the door, run `fgos backlog checkpoint` once, then `fgos session finish`. A checkpoint that is refused or cut off never blocks finishing: the next one renders the same facts. This answer
      is not written back into the file: the question store holds it, and `session finish` refuses a worktree with
      work that is not in the trunk.
   4. On anything else: ack it, revise, save, land and ask again. On no answer (the default applied): the discussion
      stays open; do not ack, set or finish.
 - **Pause.** No approval question. Update the §1 recap so the thread can resume days later, save, land, set
-  `discussion: paused` through the door, then `fgos session finish`.
+  `discussion: paused` through the door, run `fgos backlog checkpoint` once, then `fgos session finish`.
 
 `fgos session finish` is a shaper head's last step (another session has none). It answers one `FINISHED` line, and the
 host closes the pane and frees the build output; the delivered worktree stays for `cleanup.ttlDays` days, then the keeper removes it. `finish-outstanding` lists what still keeps the session open:
