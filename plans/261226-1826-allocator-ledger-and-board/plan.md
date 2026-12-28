@@ -101,7 +101,9 @@ words, and can hold or release the system with one sentence.
 - **The pre-land verify does not belong to the heavy steps** (the discussion left this to the planner). 38 recorded runs on fg-server2, 2026-12-19 to
   12-26: 5 overlapping pairs; median 985 s alone, 1,588 s overlapped. Two at once end after about 1,590 s, two in a row after
   about 1,970 s, so a queue would make it slower. The sample is small and the runs differ in size. The alone figure includes four short
-  runs, which only hides more of the difference. Heavy steps stay the release gate and the land.
+  runs, which only hides more of the difference. Heavy steps stay the release gate and the land. Since then main made unit and
+  branch verifies share a limited number of build seats (4e50ad2a61, 2026-12-26). So a verify can wait after all, for a seat; its
+  ticket says so, its lead keeps the lead slot, and the allocator does not see that wait. The figures above predate it.
 - **The limits meet a full house on the first day.** 2026-12-26: 10 approvals wait and about 40 discussions are
   open (limit 3 results), 158 settled discussions wait for a planner (limit 5). Until those fall, one startable item at a time
   gets a new discovery, shaping or plan. All 40 shaper and 23 discover records of the keeper have used up their rounds, so the
@@ -115,6 +117,10 @@ words, and can hold or release the system with one sentence.
   `p-2luzfkxkgd` and `p-mqlopr4wm2` own the order inside the gate's queue.
 
 ## Beside the Store plan
+
+**Settled, 2026-12-28.** The Store is on main and in the release active on fg-server2. Phases 1 to 7 are on main (`bf61a67b8b`,
+point A); 8 to 16 are built on the plan branch. Points B and C became one land (Before releasing). The rest of this section is
+kept as the reason for the order of the phases.
 
 `261226-1756-store-fast-front` rebuilds the event store and lands in six points. It changes three things this plan stands on: the lock of
 claim refs (its phase 4, point 2), how a ledger is opened and written (its phases 9 to 12, point 3), and supervision's own ledgers
@@ -144,7 +150,7 @@ starts each other part right after the point that settles it:
 
 **Chosen.** A pure core in `packages/supervision/rust/src/allocator/`: one snapshot in, decisions out. Seven ports in its own
 words, one adapter each in `apps/fgos/src/wiring/allocator/`. The ledger is a fold of `supervision.ledger-*` events in a
-ledger of its own, `project:allocation`, with 7 days of history (owner, 2026-12-26). The keeper's run gains one step: refresh the seat, and if this machine holds it, run the core and
+ledger of its own, `project:allocation`, kept on git, with 7 days of history (owner, 2026-12-28). The keeper's run gains one step: refresh the seat, and if this machine holds it, run the core and
 append what changed. Then admission and the keeper start only what this machine's list names. Honours D3, D9, D13 to D23.
 
 Who writes what:
@@ -261,7 +267,7 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 | 13 | [Hold and release](phase-13-hold-and-release.md) | 12 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | draft |
 | 14 | [Trying a policy: replay and shadow](phase-14-replay-and-shadow.md) | 13 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/distribution/contracts/doctor-registry.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | draft |
 | 15 | [Specs, skills and changelog](phase-15-specs-and-skills.md) | 14 | docs/platform/**, docs/decisions/index.md, core/skills/**, domains/coding/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, test/skills/fgos-supervisor-idle-lead.test.mjs, changelog.d/261226-1826-allocator-ledger-and-board.md | draft |
-| 16 | [Integration](phase-16-integration.md) | 15 | plans/261226-1826-allocator-ledger-and-board/reports/**, apps/fgos/tests/allocator_two_machines.rs | draft |
+| 16 | [Integration](phase-16-integration.md) | 15 | plans/261226-1826-allocator-ledger-and-board/**, apps/fgos/src/wiring/**, apps/fgos/tests/**, docs/platform/supervision/spec.md | draft |
 
 Each phase names one capability in its file. Phases 8 to 14 are serial on purpose: they share the keeper's wiring and the
 verb contracts.
@@ -272,8 +278,19 @@ verb contracts.
 
 | step | argv | executor |
 |---|---|---|
-| pre-land verify of the plan branch, before each of the three land points | fgos coding verify --base main --worktree <plan-branch worktree> | lead |
-| land of the plan branch, at each of the three land points | fgos land allocator-ledger-and-board/plan | lead |
+| stage 0, and again before the land: pre-land verify of the plan branch merged with main | fgos coding verify --base main --worktree <plan-branch worktree> | lead |
+| ask for the next stage, naming its section of `release-rehearsal.md` | fgos supervisor raise --kind coordination-help --ref plan:261226-1826-allocator-ledger-and-board --reason <stage> | lead |
+| stage 1, on two copies in scratch: the old path beside the allocator | fgos keeper run --json | owner |
+| stage 2, on two hosts with a scratch origin: the seat, the takeover, both boards | fgos supervisor board --json | owner |
+| stage 3, before: the tiny plan is pinned to the machine under test | fgos backlog set <row> --host <machine-id> | supervisor |
+| stage 3, before, only if `q-yfevwdafb2` allows it: one lead slot more; the same door puts it back after | fgos config patch <file> --reason <text> | supervisor |
+| stage 3, before and after: land that change at once, so the main checkout stays clean | fgos land --paths .fgos/config.yaml --message <text> | supervisor |
+| stage 3, on one real machine: the branch release is activated, watched and taken back if it fails | fgos supervisor board --json | owner |
+| the one land, after stages 0 to 3 pass | fgos land allocator-ledger-and-board/plan | lead |
+
+`owner` means one ordinary agent session that the owner opens in a terminal, outside a head's cage. Stages 1 to 3 build and
+activate a release (`cargo build`, `fgctl`, `bwrap`); no head may do that, and no `fgos` door does it for a branch. The argv in
+those rows is the reading that decides the stage; the full commands are in `release-rehearsal.md`.
 
 ### Cleanup
 
@@ -291,18 +308,35 @@ Standing rule.
 | Criterion 17, narrower: the pre-land verify gets no queue, because two at once finish sooner than two in a row; an item queued at the release gate or a land gives up its lead slot but keeps its session | q-dkut2zvzed |
 | Criterion 30, narrower: a `pause` lets a running discovery finish, since it is one short run with no session to stop | q-dkut2zvzed |
 | While one machine still runs the older release, the new one starts no discovery and no shaping | q-dkut2zvzed |
-| The ledger keeps 7 days of history, and an ended entry another item waits for is never pruned. Once the Store plan's switch comes it is not kept on git: while the direct link is down, the other machine does not see a new assignment or hold | q-dkut2zvzed |
+| The ledger keeps 7 days of history, and an ended entry another item waits for is never pruned. It stays on git (owner, 2026-12-28, replacing the earlier choice to leave git): when the two machines cannot reach each other directly but still reach origin, the other machine keeps getting its list and does not sit idle. Pruning waits for `p-afz72h3hic` (a pruned ledger rebuilds on git); until then the history is kept in full | q-dkut2zvzed, owner 2026-12-28 |
 | If the Store plan stops, this plan goes on over the present store with no new question | q-dkut2zvzed |
+| Stages 1 to 3 of the rehearsal run in a session the owner opens outside a head's cage; stage 3 activates a release built from the plan branch on one real machine before the land | not asked yet |
 
 ### Split
 
-One plan branch and three land points, set by the Store plan's points and by what is useful alone. No shim: at each point one start path
-exists. The way back is a revert of that point and the previous release; older releases ignore the seat ref and the new events.
+One plan branch. Point A is on main; everything else lands once, after stages 0 to 3 (owner, 2026-12-27), because a start path
+switched on before it was seen working would stop every machine if wrong. No shim: at each land one start path exists. The way
+back is a revert of that land and the previous release; older releases ignore the seat ref and the new events.
+
+## Before releasing
+
+[release-rehearsal.md](release-rehearsal.md) stages the test of real coordination: branch proofs, the old path beside the
+allocator on a copy, two hosts with stubs, one machine with a tiny plan, both machines; with the way to stop and go back. The
+owner chose on 2026-12-27: the Store is released first, and the allocator stays on its branch, synced with main, until stages 0
+to 3 have passed. Stage 4 begins with the land. The limits of stages 3 and 4 are with the owner as `q-yfevwdafb2`; without a yes,
+stage 3 waits for a free lead slot. The model tier stays as configured.
+
+What is left is phase 16. Two things in it came from main after the branch was built:
+
+- Main now mails an idle lead with unfinished phases to go on (82b0c70d7e). A lead the allocator told to pause, or one on an open
+  wait, is idle on purpose, and that mail would undo the pause.
+- Both sides added one doctor row, so the merged count is 128 where git keeps 127.
 
 ## Owner questions
 
 - `q-dkut2zvzed`: approval of this plan and of every item under Beyond the rule, answered `Approve` by the owner on 2026-12-26. Run
   frame: dispatches=40, mutatingDispatches=24, rigorFloor=high.
+- `q-yfevwdafb2`, asked by the lead on 2026-12-28: one more lead slot during stage 3 and one discovery during stage 4.
 
 ## Reality check
 
@@ -347,10 +381,9 @@ a head); how long one allocator run takes on the host; whether old releases acce
   `supervisor.limits` acts on the next run.
 - **Origin unreachable.** No new phase starts and nothing uses a round; running work goes on. Today it would run and might double.
 - **The list is up to a few minutes old.** Each machine lists slightly more than it has room for, and checks its own room again.
-- **Waiting for the Store plan.** Points 2 and 3 decide when phases 2 and 8 start. Four phases can run before either; the way out if
-  it stops is written above.
-- **The ledger will leave git** once the Store plan's switch comes. While the direct link is down, a new assignment or hold then
-  does not reach the other machine; each goes on with its list, and the claim on origin still stops double work.
+- **The branch waits while main moves.** Each merge can bring a rule that acts on heads and does not know a pause, as the idle-lead
+  mail did. After each merge the lead reads what main changed in the keeper's tending rules (`tend_on_keep`) before it verifies.
+- **The ledger's history is kept in full** until `p-afz72h3hic` lets a pruned ledger be rebuilt on git; it grows until then.
 - **Rollback, in this order.** Release every hold and resume every paused plan (the older release knows neither), revert the merge
   commit, activate the previous release on each machine. The seat ref and the `supervision.ledger-*` events stay and nothing
   reads them; claims keep their form.
