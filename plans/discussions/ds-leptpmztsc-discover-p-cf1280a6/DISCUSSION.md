@@ -12,13 +12,14 @@ case: wf-run-1798124120107-a97491cc
 
 ## 1. Trạng thái hiện tại
 
-Cập nhật 2026-12-28 10:35 (+07), trên máy fg-server2. Miền: coding.
+Cập nhật 2026-12-28 10:45 (+07), trên máy fg-server2. Miền: coding.
 
 - **Vừa có:** chủ dự án trả lời q-iatdxqpqcq (có đóng việc này vì lỗi đã được sửa không): "Chạy thử một lượt thật rồi mới đóng".
 - **Lượt thử KHÔNG qua.** unit-run-1798428096307-bb0d5da8 ghi `pass`, nhưng chủ dự án cho biết codex đã hỏi tin cậy thư mục và hook, và đã phải tự tay trả lời. Vòng 10:30 ghi "qua" là sai.
 - **p-cf1280a6 đã bị đóng nhầm** theo kết luận sai đó. Cửa backlog không cho mở lại việc đã `done`, nên lỗi được theo ở việc mới p-u2mquzw3bn. Đã nhờ phiên giám sát gỡ p-cf1280a6 khỏi `source` của kế hoạch 261014-1710 (sự kiện fc0c0a246e366025).
-- **Đang mở:** vì sao codex vẫn hỏi dù fgOS ghi là đã cấp tin cậy (mục 3).
-- **Không còn câu hỏi nào chờ chủ dự án.**
+- **Đang mở:** hai hộp thoại tin cậy hiện ở lượt nào, và vì sao fgOS ghi là đã cấp mà codex vẫn hỏi (mục 3). Đọc mã codex 0.180.0 chưa thấy lý do; chưa chạy thử lại.
+- **Lý do ghi ở p-cf1280a6 ("trial passed, no prompt") là sai**; việc đó không mở lại được, theo p-u2mquzw3bn.
+- **Chờ chủ dự án (hỏi trong chat):** hai hộp thoại hiện ở lượt thử hay khi mở codex bằng tay.
 - **Thiếu hồ sơ:** vòng thảo luận trước nằm ở commit 45ec67b0 của nhánh này trên máy fg-server. Commit đó không có trên fg-server2, và origin không có nhánh này. Phần dựng lại bên dưới lấy từ nội dung câu hỏi trong kho câu hỏi, không phải từ bản gốc. Khi land phải so với bản ở fg-server nếu nó còn.
 
 ### Kết quả của bước discovery (2026-12-24)
@@ -58,9 +59,10 @@ Ngày 2026-10-09 một ghế codex của lượt council-lite, chạy trong work
 | Mã hiện tại không đưa TERM của phiên gọi vào agent trong pane | Rõ | packages/execution/engine/src/transport_round/round.rs:57; packages/run-supervisor/rust/src/gate/unix.rs:667; bài kiểm packages/execution/engine/tests/transport_round.rs:772 |
 | Một lượt codex thật trong pane chạy hết mà không cần người | Chưa đạt: codex hỏi tin cậy thư mục và hook, người phải trả lời | Chủ dự án, 2026-12-28; unit-run-1798428096307-bb0d5da8 |
 | Worktree không có hook của dự án | Rõ: `.codex/` không được git theo dõi, nên worktree liên kết không có nó | `git ls-files .codex` rỗng; worktree này không có `.codex/` |
-| Vì sao codex hỏi tin cậy **thư mục** dù `visibility.json` ghi `trustSeeded: codex-toml` | Chưa rõ. Nghi vấn: fgOS chỉ ghi tin cậy cho đường dẫn worktree, còn hộp thoại của codex mới nói tin cậy áp cho gốc repo | trust_store.rs `seed_codex_trust_locked`; mẫu màn hình `trust-dialog-folder-access.txt` ("Trusting will apply to the repository root") |
-| Vì sao codex hỏi **hook** dù ghi `hookTrustSeeded: 32` (đúng bằng số hook trong `.codex/hooks.json` của checkout chính) | Chưa rõ. Nghi vấn: bản codex mới băm hook khác bản 0.166.0 đã đo; hoặc hook đến từ nơi khác | docs/platform/agent-confinement/spec.md:1032 |
-| Bản codex đang chạy trên fg-server2 | Chưa rõ, sandbox không thấy file codex | |
+| Vì sao codex hỏi tin cậy **thư mục** dù `visibility.json` ghi `trustSeeded: codex-toml` | Chưa rõ. Nghi vấn "chỉ cấp cho worktree" yếu đi: mã codex 0.180.0 xét mục của cwd trước, có mục đó thì không hỏi | openai/codex `rust-v0.180.0`: `config/src/project_trust.rs`, `tui/src/config_update.rs` (`read_remote_project_trust`) |
+| Vì sao codex hỏi **hook** dù ghi `hookTrustSeeded: 32` | Chưa rõ. Nghi vấn "0.180.0 băm khác" yếu đi: hai trường mới (`onFailure`, `includeWorkspaceRoots`) bị bỏ khỏi mã băm khi để trống, và `.codex/hooks.json` không dùng chúng | openai/codex `rust-v0.166.0` so với `rust-v0.180.0`: `protocol/src/hooks.rs`, `hooks/src/engine/discovery.rs` |
+| Bản codex trên fg-server2 | Rõ: codex-cli 0.180.0 | Chủ dự án, 2026-12-28 |
+| Hai hộp thoại hiện ở đâu: lượt thử, hay một codex mở bằng tay | Chưa rõ, đang hỏi chủ dự án. Trong lượt thử, từ lúc agent chạy (10:21:38) đến lúc có kết quả (10:21:48) chỉ 10 giây. Codex mở bằng tay dùng cấu hình riêng của người dùng, không qua phần fgOS cấp sẵn | giờ ghi file của unit-run-1798428096307-bb0d5da8 |
 | Lượt chạy có người trả lời vẫn được ghi `pass`, không dấu vết | Rõ | `unit-summary.json` của lượt chạy: `completed-pass` |
 
 ## 4. Quyết định đã chốt
@@ -100,7 +102,7 @@ TERM=dumb fgos run "Reply with the single word ok. Do not edit any file." --prov
 - `TERM=dumb` của phiên gọi có trong bản ghi (`prepared-invocation`, `workerInvocation.env`), nên điều kiện thử là thật.
 - Bản ghi không có chữ "Continue anyway", cũng không có dấu vết hai hộp thoại kia, vì màn hình chỉ giữ phần cuối. Vắng chữ trong bản ghi không chứng minh là không bị hỏi.
 - Lượt 10:20 (unit-run-1798428051089-a9feb9bb) đi qua `pi-herdr-bwrap`, không tính.
-- Chưa có: phiên bản codex; và bằng chứng trực tiếp rằng lần dừng 2026-10-09 là do TERM.
+- Phiên bản codex: 0.180.0. Chưa có: bằng chứng trực tiếp rằng lần dừng 2026-10-09 là do TERM.
 
 ## Hand-off
 
