@@ -1447,7 +1447,7 @@ mod tests {
         );
         assert_eq!(
             grant("planner"),
-            json!({ "writes": ["plans"], "mailbox": false, "peers": false })
+            json!({ "writes": ["plans", "plans/backlog/*"], "mailbox": false, "peers": false })
         );
     }
 
