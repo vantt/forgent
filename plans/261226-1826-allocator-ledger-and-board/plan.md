@@ -406,6 +406,7 @@ converted store (stage 1 tries it), and the scratch recipes.
 | Criterion 7 is proven by review; tests return early in a cage; doctor reports drift in stage 3 | accepted: phase 16 and stage 3 say so |
 | "Owner 2026-12-28", the ledger stays on git, has no question id | accepted: confirmed in the approval question; replaced the same evening, see Beyond the rule |
 | 2026-12-29, lead: `kept.rs` says the allocation fold is mergeable, but its `merge` knows no allocation key, so another clone's rows would be dropped as soon as a snapshot is merged | accepted: phase 16, round 2 |
+| 2026-12-29, plan check unit-run-1798482612808-756012a0: forgetting by a time horizon is not associative and loses a hold written while away; the `entries.rs` id repeats; store spec and changelog were not in the phase's files | accepted: phase 16, round 2 rewritten; a forgotten record is known by its event number. The plan stayed `running`, since only the text the lead added that day was wrong and nothing was built from it |
 
 ## Risks and rollback
 
@@ -415,8 +416,8 @@ converted store (stage 1 tries it), and the scratch recipes.
 - **The list is up to a few minutes old.** Each machine lists slightly more than it has room for, and checks its own room again.
 - **The branch waits while main moves.** Each merge can bring a rule that acts on heads and does not know a pause, as the idle-lead
   mail did. After each merge the lead reads what main changed in the keeper's tending rules (`tend_on_keep`) before it verifies.
-- **The ledger forgets.** Ended ids go after the window, so an event that arrives later for an unknown id must be ignored, never
-  taken as new. Phase 16, round 2, proves it in any order of events and merges.
+- **The ledger forgets.** Ended records go after the window, and a machine that was away must neither bring them back nor lose what it
+  wrote meanwhile. The fold tells the two apart by event number, not by age. Phase 16, round 2, proves it.
 - **Rollback, in this order.** Release every hold and resume every paused plan (the older release knows neither), revert the merge
   commit, activate the previous release on each machine with `fgctl upgrade --from <its path>` (`fgctl repair` refuses a converted store). The seat ref and the `supervision.ledger-*` events stay and nothing
   reads them; claims keep their form.

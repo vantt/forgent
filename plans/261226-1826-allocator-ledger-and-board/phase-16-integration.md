@@ -59,27 +59,57 @@ and 11. The class is set when a ledger is born, so this must be right before the
 - `allocator/entries.rs` asks `State::knows` so that an ended id is never used again. A forgotten id answers "unknown".
 - The store calls `MergeRule::finish` after a merge. It gives a fold no clock.
 
+- The store counts each writer's numbers without a gap and in causal order (a number is deferred until its predecessor and its `seen` are
+  held; `docs/platform/store/spec.md` section 9), and a floor covers a writer only as far as that holds. So one number per writer says
+  exactly what a clone has counted, waived numbers aside, which carry nothing.
+- `MergeRule::merge` sees a key both sides hold; a row only one side holds is kept; `finish` then sees the merged rows. `Rows` in a fold
+  has no listing.
+
+## Files
+Those above, `packages/supervision/contracts/**`, `docs/platform/store/spec.md` and
+`changelog.d/261226-1826-allocator-ledger-and-board.md`: all inside the plan's footprint.
+
+## The rule: a forgotten record is told from a new one by its event number
+The first text of this round forgot ids under a time horizon and ignored older events. The plan check refuted it
+(unit-run-1798482612808-756012a0): a machine that was away brings a forgotten entry back, and a hold it wrote while away is lost.
+Instead the fold keeps, per writer, a row `counted/<writer>` = `{ upto, live }`: the highest number folded, and the numbers up to it that
+some row still carries (each record already has `origin` and `seq` in its stamp).
+- A record that is replaced, absorbed by an end, or forgotten leaves `live`. Nothing else is stored about it.
+- Merging two `counted` rows: `upto` is the greater; a number stays in `live` when each side either lists it or has not counted that far.
+- `finish` removes every record whose number is not in the merged `live`, and an entry, wait or hold with none left.
+So what one clone forgot goes everywhere, and what a clone never saw (a hold written while away) is kept: owner decisions 3 and 4 both hold.
+
 ## Steps
 1. After main is merged in: declare the ledger `durable: "git-window"`, `keep: 7`, no `period`.
-2. Give the allocation fold a merge rule of its own that joins rows through `State`, apart from the queue's and keeper's. Merging must be
-   commutative, associative and idempotent, and equal the fold of all events.
-3. Forget ended entries, waits and holds older than the window. The horizon comes from the events' own data, never from a clock read in
-   the fold, and is itself kept and joined by maximum. An event below it for an unknown id is ignored. Never forgotten: open entries and
-   waits, holds not released, an ended entry an open wait names, the highest seat epoch and step. If the existing `step` cannot carry an
-   age, say so in the result instead of adding a clock.
-4. `entries.rs` must never give a new entry an id that was ended and then forgotten.
-5. A clone that starts from a snapshot has the state but not the events: every reader of this ledger reads the state. Name any that reads
-   events and fix it (`event_of`, replay and shadow included).
-6. `allocation-ledger.v1.json`: the description says what is kept and the horizon rule. `docs/platform/supervision/spec.md` sections 1.5
-   and the store list, `docs/platform/store/spec.md` (the implementation line and the table of declared ledgers) and the changelog say
-   the same.
+2. Give the allocation fold a merge rule of its own: rows of one key join through `State`, `counted` rows and `finish` as above. The queue's
+   and keeper's rule stays as it is.
+3. Forget an ended entry, wait or hold once the newest event time seen (`ts` of the envelope, `Event.at`; never a clock read in the fold,
+   never `step`, which has no age) is more than the window past its end. The end of a wait or hold must therefore keep its stamp and time;
+   `Gone` goes away. The fold needs an index row of ended records to sweep, since it cannot list. Never forgotten: open records, an ended
+   entry an open wait names, the highest seat epoch and step. `append` in `apps/fgos/src/wiring/allocator/ledger.rs` applies events straight
+   to `State`, so the rule lives in `State` and the row fold calls it.
+4. No event is ignored for its age. What is left over: a record about an entry, written without having seen its end, that arrives after the
+   entry was forgotten. It may stand as an open entry with only that record. Prove that no view, list or `started` shows it as work: the
+   claim is not current, or the seat epoch is older. If one does, stop and report it.
+5. An entry id is never used twice, also after it was forgotten. The seat's ids carry epoch and step. The id in `allocator/entries.rs`
+   (`machine/claim/epoch`) is reused when a run starts again under a claim still held, and relies on `knows`: when the claim is older than
+   the window, or its age is unknown, the id carries the step as well.
+6. A clone that starts from a snapshot has the state but not the events: every reader of this ledger reads the state. The check found one
+   reader of events, `append` above; confirm replay and shadow read none.
+7. `allocation-ledger.v1.json` says what is kept and how a forgotten record is told from a new one. `docs/platform/supervision/spec.md`
+   section 1.5 and its store list, `docs/platform/store/spec.md` (the implementation line, the table of declared ledgers, section 13) and
+   the changelog say the same. Known limit to write down: a machine whose clock runs far ahead makes ended records go early; no open record is lost.
 
 ## Proof
-Extend the tests that own these behaviours: `packages/supervision/rust/tests/ledger.rs` (shuffled and repeated events; merged halves,
-also after pruning) and the split test in `kept.rs`, which today covers only the keeper and queue folds: every split of a history with all
-eight event types, through the store's hook. New cases: a late event under the horizon for a forgotten id changes nothing, in any order;
-an open wait keeps the ended entry it names. One host test in `allocator_two_machines.rs`: two clones, one origin, a snapshot merged, the
-same board on both, and no allocation event on `refs/fgos/events/*`.
+Extend `packages/supervision/rust/tests/ledger.rs` and the test module of `kept.rs`, through the rule the store is handed. Histories are cut the
+way the store cuts them, by a gap-free, causally closed prefix of each writer, never at arbitrary events.
+- Merging is commutative, associative and idempotent over states with forgetting, in random histories of three writers with all eight
+  event types; without forgetting, merged parts equal the fold of all events.
+- The refuting cases by name: A holds X open, B ended X, C is past the window: X is gone in both groupings; a hold written while away and
+  arriving after the window stands; a clone away with X running takes a snapshot that forgot X, and X does not come back.
+- An open wait keeps the ended entry it names; a restarted run under an old claim gets a new entry.
+- One host test in `allocator_two_machines.rs`: two clones, one origin, a snapshot taken in, the same board on both, no allocation event on
+  `refs/fgos/events/*`.
 
 ## Verify
 As above: `fgos coding verify --base main --worktree <plan-branch worktree>`, `passed`.
