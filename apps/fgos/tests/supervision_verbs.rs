@@ -5156,6 +5156,219 @@ fn an_idle_live_lead_with_a_ready_phase_and_no_ticket_raises_one_lead_turn_ended
         .collect();
     assert_eq!(second_events.len(), 1, "{second_queue}");
     assert_eq!(second_events[0]["id"], first_id);
+
+    // Past `idleIntervalSec` the lead is mailed: one keeper run starts an idle period, a later one finds it old.
+    let idle_past_the_interval = || {
+        run_with_herdr(&["keeper", "run", "--json"]);
+        std::thread::sleep(std::time::Duration::from_millis(2100));
+        run_with_herdr(&["keeper", "run", "--json"]);
+    };
+    let mailed = || keeper_state(&scene, "lead-wakes.json")["lead:S1"].as_i64();
+    let turns_ended = || {
+        let queue = scene.data(&["supervisor", "queue", "--json"]);
+        let events = queue["events"].as_array().unwrap();
+        events
+            .iter()
+            .filter(|e| e["kind"] == "lead-turn-ended")
+            .count()
+    };
+    idle_past_the_interval();
+    let first_mail = mailed().expect("an idle lead is mailed");
+
+    // A lead that opens a wait in one short turn stopped on purpose: no mail, no event, no idle clock.
+    let base = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
+    let address = format!("plan:{PLAN}");
+    scene.data(&[
+        "backlog",
+        "claim",
+        &address,
+        "--holder",
+        "lead:S1",
+        "--claim-base",
+        &base,
+        "--json",
+    ]);
+    let entry = scene
+        .entries()
+        .into_iter()
+        .find(|e| e.phase.artifact == address)
+        .expect("the claim has an entry");
+    let item = entry.phase.item.clone();
+    let awaited = add_backlog_row(&scene, "Work the lead waits for");
+    let wait = [
+        "supervisor",
+        "wait",
+        &item,
+        "--for",
+        &awaited,
+        "--until",
+        "main",
+        "--json",
+    ];
+    let end = ["supervisor", "wait", &item, "--end", "--json"];
+    scene.data(&wait);
+    idle_past_the_interval();
+    assert_eq!(mailed(), Some(first_mail));
+    assert_eq!(turns_ended(), 1);
+    assert!(keeper_state(&scene, "idle-since.json")["lead:S1"].is_null());
+
+    // The wait ends: a new idle period, and its mail.
+    scene.data(&end);
+    idle_past_the_interval();
+    let after_wait = mailed().unwrap();
+    assert!(after_wait > first_mail);
+    assert_eq!(turns_ended(), 2);
+
+    // Told to pause by the seat: as silent.
+    ledger_write(
+        &scene,
+        fgos_supervision::ledger::DIRECTED,
+        serde_json::json!({"step": 100, "entry": entry.entry, "seatEpoch": 0, "action": "pause",
+            "rule": "given-room"}),
+    );
+    idle_past_the_interval();
+    assert_eq!(mailed(), Some(after_wait));
+    assert_eq!(turns_ended(), 2);
+    ledger_write(
+        &scene,
+        fgos_supervision::ledger::DIRECTED,
+        serde_json::json!({"step": 101, "entry": entry.entry, "seatEpoch": 0, "action": "resume",
+            "rule": "wait-ended"}),
+    );
+
+    // The awaited item failed: that wait never ends by itself, so the lead is mailed.
+    scene.data(&wait);
+    ledger_write(
+        &scene,
+        fgos_supervision::ledger::ENTRY,
+        serde_json::json!({"step": 102, "entry": "gone/awaited", "item": awaited, "workflow": "gone",
+            "artifact": "plan:gone", "machine": entry.machine, "status": "failed", "reason": "error"}),
+    );
+    idle_past_the_interval();
+    let after_failure = mailed().unwrap();
+    assert!(after_failure > after_wait);
+
+    // A ledger nobody can read: a lead that would be mailed is not.
+    scene.data(&end);
+    fs::remove_file(scene.project().join(".fgos/runtime/keeper/lead-wakes.json")).unwrap();
+    spoil_the_ledger(&scene);
+    idle_past_the_interval();
+    assert_eq!(mailed(), None);
+    assert_eq!(turns_ended(), 3);
+}
+
+/// One of the keeper's state files; null when it was never written.
+fn keeper_state(scene: &Scene, name: &str) -> Value {
+    fs::read(scene.project().join(".fgos/runtime/keeper").join(name))
+        .ok()
+        .map(|bytes| serde_json::from_slice(&bytes).unwrap())
+        .unwrap_or_default()
+}
+
+/// Appends one event to this clone's allocation ledger, as the seat or another run writes it.
+fn ledger_write(scene: &Scene, event_type: &str, payload: Value) {
+    use fgos_store_core::ports::ledger::{EventInput, Ledger as _};
+    allocation_ledger::open(&scene.project(), &scene.root.join("state"))
+        .append(&[EventInput {
+            event_type: event_type.to_owned(),
+            schema_version: 1,
+            payload,
+            ts: fgos_identity::text::iso_utc_now(),
+        }])
+        .unwrap();
+}
+
+/// Stores an event the ledger's fold refuses, so the ledger cannot be read afterwards.
+fn spoil_the_ledger(scene: &Scene) {
+    use fgos_store_core::ports::ledger::{EventInput, Ledger as _};
+    allocation_ledger::open_unfolded(&scene.project(), &scene.root.join("state"))
+        .append(&[EventInput {
+            event_type: fgos_supervision::ledger::ENTRY.to_owned(),
+            schema_version: 1,
+            payload: serde_json::json!({}),
+            ts: fgos_identity::text::iso_utc_now(),
+        }])
+        .unwrap();
+}
+
+// The rotation half of the rule above: the paused heads are `head:` roles, the only ones a release rotates.
+#[test]
+fn a_release_rotates_no_head_that_is_told_to_pause_and_none_when_the_ledger_cannot_be_read() {
+    let config = "# @fgos:v1\nwatcher:\n  idleIntervalSec: 1\n  definitions: []\n  defaultAction: none\nland:\n  gates:\n    - run: \"true\"\n";
+    let scene = Scene::new("pause-rotation", config);
+    let project = scene.project();
+    let plan = project.join(format!("plans/{PLAN}/plan.md"));
+    let body = fs::read_to_string(&plan).unwrap();
+    fs::write(&plan, body.replace("status: ready\n", "status: running\n")).unwrap();
+    git(&project, &["commit", "-qam", "start plan"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+
+    let heads = [
+        ("head:lead-p", "slot-lead"),
+        ("head:planner-p", "slot-planner"),
+        ("head:lead-free", "slot-free"),
+    ];
+    let slots: Vec<&str> = heads.iter().map(|(_, slot)| *slot).collect();
+    let herdr = idle_herdr_slots(&scene, &slots, false);
+    scene.vars.borrow_mut().extend(herdr.env.iter().cloned());
+    for (role, slot) in heads {
+        register_lead_session(&scene, role, slot, slot);
+        let lineage = role.strip_prefix("head:").unwrap();
+        let dir = project.join(format!(".fgos/runtime/session-rotation/{lineage}"));
+        fs::create_dir_all(&dir).unwrap();
+        let placement = serde_json::json!({
+            "placement": {"host": "terminal", "key": slot},
+            "runDir": project,
+        });
+        fs::write(dir.join("placement.json"), placement.to_string()).unwrap();
+    }
+    fs::create_dir_all(project.join(".fgos/installation")).unwrap();
+    fs::write(
+        project.join(".fgos/installation/activation.json"),
+        r#"{"status":"ready","activationId":"act-new"}"#,
+    )
+    .unwrap();
+
+    let base = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
+    for (address, holder) in [
+        (format!("plan:{PLAN}"), "head:lead-p"),
+        ("discussion:ds-aaaaaaaaaa-demo".to_owned(), "head:planner-p"),
+    ] {
+        scene.data(&[
+            "backlog",
+            "claim",
+            &address,
+            "--holder",
+            holder,
+            "--claim-base",
+            &base,
+            "--json",
+        ]);
+    }
+    let entries = scene.entries();
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    for (step, entry) in (100..).zip(&entries) {
+        ledger_write(
+            &scene,
+            fgos_supervision::ledger::DIRECTED,
+            serde_json::json!({"step": step, "entry": entry.entry, "seatEpoch": 0, "action": "pause",
+                "rule": "given-room"}),
+        );
+    }
+
+    keep(&scene);
+    let ordered = keeper_state(&scene, "release-orders.json");
+    assert_eq!(ordered["head:lead-free"], "act-new", "{ordered}");
+    assert!(ordered["head:lead-p"].is_null(), "{ordered}");
+    assert!(ordered["head:planner-p"].is_null(), "{ordered}");
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    keep(&scene);
+    assert!(keeper_state(&scene, "lead-wakes.json")["head:lead-p"].is_null());
+
+    fs::remove_file(project.join(".fgos/runtime/keeper/release-orders.json")).unwrap();
+    spoil_the_ledger(&scene);
+    keep(&scene);
+    assert!(keeper_state(&scene, "release-orders.json").is_null());
 }
 
 // The records read port is new (plan 261125-1125-orchestration-skeleton-players, phase 8): no other test reads the

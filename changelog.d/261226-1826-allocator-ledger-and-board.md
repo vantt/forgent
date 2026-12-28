@@ -6,3 +6,4 @@
 - Changed: `fgos backlog set --host` and `--prefer-host` accept a machine's short name and answer in words what the pin or preference changes.
 - Changed: `fgos doctor` warns when a configured allocation policy failed and the default decided instead.
 - Changed: every machine of a project must run this release; while an older one is heard from, no discovery or shaping starts.
+- Changed: a head that is paused or waits for other work gets no "go on" mail and is not restarted onto a new release until it may work again.

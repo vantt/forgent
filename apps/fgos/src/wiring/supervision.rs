@@ -2940,7 +2940,7 @@ fn rule_login_refresh(root: &Path, heads: &BTreeSet<String>, queue: &Queue) {
     }
 }
 
-fn is_lead_role(role: &str) -> bool {
+pub(super) fn is_lead_role(role: &str) -> bool {
     role.starts_with("head:lead-") || role.starts_with("lead:")
 }
 
@@ -3009,8 +3009,15 @@ fn wake_idle_lead(root: &Path, role: &str, plan: &str, since: i64, now: i64) {
 
 /// Raises `lead-turn-ended` once per idle period for each live lead (`head:lead-` or `lead:`) of a
 /// running plan on this machine whose pane is idle, with no running request ticket and unfinished
-/// phases left, and mails that lead ([`wake_idle_lead`]). Never reads a pane for a non-lead head.
-fn raise_ended_leads(root: &Path, plans: &[Plan], slept: &BTreeSet<String>, queue: &Queue) {
+/// phases left, and mails that lead ([`wake_idle_lead`]). Never reads a pane for a non-lead head. A lead in
+/// `on_purpose` stopped on purpose: no event and no mail, and its idle period starts again when it leaves the set.
+fn raise_ended_leads(
+    root: &Path,
+    plans: &[Plan],
+    slept: &BTreeSet<String>,
+    on_purpose: &BTreeSet<String>,
+    queue: &Queue,
+) {
     let Ok(machine) = machine_id() else {
         return;
     };
@@ -3033,6 +3040,11 @@ fn raise_ended_leads(root: &Path, plans: &[Plan], slept: &BTreeSet<String>, queu
             continue;
         };
         if !is_lead_role(role) || slept.contains(role) || !seen_roles.insert(role.to_owned()) {
+            continue;
+        }
+        // The mail goes once per idle period, so an old clock would keep it silent after it may work again.
+        if on_purpose.contains(role) {
+            update_idle_since(root, role, wake::Activity::Busy, now_secs());
             continue;
         }
         let holder = wake::Identity::holder(
@@ -7242,16 +7254,24 @@ fn tend_on_keep(root: &Path, queue: &Queue, kept: &RefCell<Vec<keep::Kept>>, lap
         let slept = sleep_idle_heads(root, &records, &due, &sleepers);
         laps.done("sleep-idle");
         let heads = running_heads(root, &records);
-        // A release does not restart a lead whose plan is parked: it was told to stop, or it waits on someone.
-        let mut stopped = portfolio::parked_leads(&snapshot.plans.borrow());
-        stopped.extend(slept.iter().cloned());
-        rule_release_rotations(root, &heads, &stopped, &sleepers, queue);
+        // Without the ledger nobody can tell who stopped on purpose, so no head is rotated or told to go on; the
+        // allocator raises its own failure.
+        let on_purpose = super::allocator::pause::stopped_on_purpose(&main_of(root)).ok();
+        if let Some(on_purpose) = &on_purpose {
+            // A release does not restart a lead whose plan is parked: it was told to stop, or it waits on someone.
+            let mut stopped = portfolio::parked_leads(&snapshot.plans.borrow());
+            stopped.extend(slept.iter().cloned());
+            stopped.extend(on_purpose.iter().cloned());
+            rule_release_rotations(root, &heads, &stopped, &sleepers, queue);
+        }
         laps.done("rotations");
         rule_login_refresh(root, &heads, queue);
         laps.done("login-refresh");
         nudge_idle_heads(root, &heads, queue);
         laps.done("mail-nudge");
-        raise_ended_leads(root, &snapshot.plans.borrow(), &slept, queue);
+        if let Some(on_purpose) = &on_purpose {
+            raise_ended_leads(root, &snapshot.plans.borrow(), &slept, on_purpose, queue);
+        }
         laps.done("ended-leads");
         rule_park_lifted(root, &snapshot.plans.borrow(), queue);
         laps.done("park-lifted");
@@ -11253,6 +11273,7 @@ mod tests {
             planner_claims: Cell::new(0),
             discovery_claims: Cell::new(0),
             seamed: &RefCell::new(BTreeSet::new()),
+            offered: &RefCell::default(),
             starts: BTreeMap::new(),
             rounds: BTreeMap::new(),
             cases: OnceCell::new(),

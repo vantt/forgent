@@ -9,6 +9,7 @@ use fgos_supervision::ledger::ClaimRef;
 use fgos_supervision::portfolio::{HeldClaim, Plan};
 use fgos_supervision::pull_order::{self, Work};
 use fgos_work_item::model::item::Item as Row;
+use fgos_work_item::model::view::View;
 use fgos_work_item::query::{Bucket, Ordered, OwnerOrder, ValueProjection};
 
 /// The domain of an item the record names none for.
@@ -38,6 +39,17 @@ pub fn answered<'a>(plans: &'a [Plan], work: &Work) -> BTreeMap<String, Vec<&'a 
         }
     }
     answered
+}
+
+/// The open items `row` depends on or waits for.
+pub fn blocked_by(view: &View, row: &Row) -> Vec<String> {
+    row.links
+        .depends_on
+        .iter()
+        .chain(&row.links.waits_for)
+        .filter(|id| view.items.get(*id).is_some_and(pull_order::is_open))
+        .cloned()
+        .collect()
 }
 
 /// The record as this port reads it.
@@ -110,13 +122,6 @@ impl Listing<'_> {
         } else {
             pull_order::PLAN
         };
-        let open = |id: &&String| {
-            self.work
-                .view
-                .items
-                .get(*id)
-                .is_some_and(pull_order::is_open)
-        };
         // The pin in force of the address it is worked on at: that address's own, else the row's.
         let pin = (self.pin_of)(&current).or_else(|| row.host.clone());
         let own_pin = self
@@ -135,14 +140,7 @@ impl Listing<'_> {
             value_class,
             triaged: fast || row.ceiling.is_some(),
             approved: fast || pull_order::reaches(row, stage),
-            blocked_by: row
-                .links
-                .depends_on
-                .iter()
-                .chain(&row.links.waits_for)
-                .filter(open)
-                .cloned()
-                .collect(),
+            blocked_by: blocked_by(&self.work.view, row),
             pin_on: own_pin.then(|| current.clone()),
             pin,
             hint: row.prefer_host.clone().or_else(|| {
