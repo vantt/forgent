@@ -1,7 +1,8 @@
 ---
 id: p-fwlte3jfoo
 title: A land that turns a tracked directory into a file fails with snapshot-parent-unreadable
-status: proposed
+status: done
+statusC: done
 area: git
 workType: task
 discoveredFrom: p-zp66dwzjhn
