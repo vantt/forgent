@@ -563,6 +563,7 @@ strings do not get renamed in historical decisions. The generated
 | config<br>configuration-system<br>effective-config | `docs/platform/config/spec.md` | `docs/platform/config/spec.md` |
 | containment-port<br>process-domain-port<br>attempt-containment-port | `docs/platform/process/spec.md` | `docs/platform/process/spec.md` |
 | convention<br>path-convention<br>artifact-convention | `docs/platform/convention/spec.md` | `docs/platform/convention/spec.md` |
+| doc-writer-door<br>write-door<br>documentation-write-door-skill<br>doc-write-procedure | `docs/platform/documentation/subcomponents/doc-writer-door/spec.md` | `docs/platform/documentation/subcomponents/doc-writer-door/spec.md` |
 | document-identity<br>document-identity-axes<br>locate-before-write-search<br>doc locate<br>locate port<br>locate crate<br>learning-docs-registry<br>enduser-docs-authoring<br>decision-kind:enduser-docs-authoring<br>enduser-docs-author<br>enduser-docs-index<br>decision-kind:enduser-docs-index<br>enduser-docs-tag-index<br>Knowledge, Learning, And Documentation Registry<br>Learning, Knowledge, And Documentation Registry<br>agent memory system | `docs/platform/documentation/subcomponents/document-identity/spec.md` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | documentation<br>platform-documentation-tree<br>maintained-docs-corpus | `docs/platform/documentation/spec.md` | `docs/platform/documentation/spec.md` |
 | domain-components<br>Domain Components And Extension Layer | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
@@ -609,7 +610,6 @@ strings do not get renamed in historical decisions. The generated
 | terminal-control<br>pane-allocation-control<br>multiplexer-driver | `docs/platform/terminal-control/spec.md` | `docs/platform/terminal-control/spec.md` |
 | work-item<br>work-state<br>work item record<br>decision-kind:work-state | `docs/platform/work-state/spec.md` | `docs/platform/work-state/decisions/` |
 | workflow<br>workflow-guide-ledger<br>admission-ledger-case<br>agent-coordination | `docs/platform/workflow/spec.md` | `docs/platform/workflow/spec.md` |
-| write-door<br>documentation-write-door-skill<br>doc-write-procedure | `docs/platform/documentation/subcomponents/write-door/spec.md` | `docs/platform/documentation/subcomponents/write-door/spec.md` |
 | write-scope<br>path-write-scope<br>scope-overlap-checker | `docs/platform/write-scope/spec.md` | `docs/platform/write-scope/spec.md` |
 | yaml-document<br>lossless-yaml-doc<br>yaml-document-parser | `docs/platform/yaml-document/spec.md` | `docs/platform/yaml-document/spec.md` |
 <!-- /generated:component-authority:governance-holder-table -->

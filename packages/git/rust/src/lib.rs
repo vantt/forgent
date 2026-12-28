@@ -48,7 +48,7 @@ pub use repository_config::{
 };
 pub mod wal;
 use driver::WalReader;
-pub use driver::{main_checkout_root, plain_path, GitDriver};
+pub use driver::{main_checkout_root, plain_path, GitDriver, COMMIT_FOR_ENV};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 

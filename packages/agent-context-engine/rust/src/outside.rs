@@ -703,10 +703,38 @@ pub fn find_unit(root: &Path, unit_ref_text: &str) -> Result<HeldUnit, Refusal> 
 
 // --- the check and the compile
 
+/// Whether `target` leads to a rule in force through `successors`; false when the chain ends outside the set in force
+/// or loops. A target already in force leads to itself.
+fn follow_successors(
+    target: &str,
+    in_force: &BTreeSet<String>,
+    successors: &BTreeMap<String, String>,
+) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut current = target;
+    while seen.insert(current) {
+        if in_force.contains(current) {
+            return true;
+        }
+        match successors.get(current) {
+            Some(next) => current = next,
+            None => return false,
+        }
+    }
+    false
+}
+
 /// The structural check of the held store: the store verifies, and every label written for the current digest passes
 /// the label door's checks again (a unit key, a `when:` value, a clash target that is no longer in force). A label for
-/// an older digest is not checked: the unit is pending and the label unused.
-pub fn check(root: &Path, in_force: &BTreeSet<String>, live: &dyn ValueSource) -> Vec<Refusal> {
+/// an older digest is not checked: the unit is pending and the label unused. A stored label whose clash target was
+/// replaced still passes when following `successors` (replaced id to the id in its `superseded_by`) ends at a rule in
+/// force; a chain that ends elsewhere is refused. The door itself stays strict for a new label.
+pub fn check(
+    root: &Path,
+    in_force: &BTreeSet<String>,
+    successors: &BTreeMap<String, String>,
+    live: &dyn ValueSource,
+) -> Vec<Refusal> {
     let units = match read_held(root) {
         Ok(units) => units,
         Err(refusal) => return vec![refusal],
@@ -718,12 +746,18 @@ pub fn check(root: &Path, in_force: &BTreeSet<String>, live: &dyn ValueSource) -
             Ok(None) => {}
             Ok(Some(label)) if label.input.for_digest != unit.entry.digest => {}
             Ok(Some(label)) => {
+                let mut effective = in_force.clone();
+                if let Some(target) = &label.input.clashes_with {
+                    if follow_successors(target, in_force, successors) {
+                        effective.insert(target.clone());
+                    }
+                }
                 if let Err(refusal) = validate_label(
                     &serde_json::to_value(&label.input).expect("a label serializes"),
                     &unit.rule_id(),
                     Some(&unit.entry.digest),
                     label.writer,
-                    in_force,
+                    &effective,
                     live,
                 ) {
                     out.push(refusal.with_source(label_path(&unit.entry.tool, &unit.entry.unit)));

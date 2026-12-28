@@ -1722,6 +1722,44 @@ impl GitDriver {
         }
         Ok(ids)
     }
+    /// The blob id the index holds at each of exactly these repository-relative paths (what a commit made now would
+    /// record); a path the index lacks, holds as something other than a regular file, or holds in conflict (a stage
+    /// above 0), has no entry. The bytes of an id are read with `read_objects`, as for a commit's blob.
+    pub fn index_blob_ids(
+        &self,
+        repo: &RepoHandle,
+        paths: &[String],
+    ) -> Result<std::collections::BTreeMap<String, Oid>> {
+        literal_paths(paths)?;
+        let mut ids = std::collections::BTreeMap::new();
+        for group in paths.chunks(256) {
+            let mut args = vec![
+                "--literal-pathspecs",
+                "ls-files",
+                "-z",
+                "--stage",
+                "--full-name",
+                "--",
+            ];
+            args.extend(group.iter().map(String::as_str));
+            for record in records(&self.checked(repo, &args, Policy::Inspect)?)? {
+                let text =
+                    std::str::from_utf8(record).map_err(|_| failure("invalid-index-entry"))?;
+                let (info, path) = text
+                    .split_once('\t')
+                    .ok_or_else(|| failure("invalid-index-entry"))?;
+                let mut fields = info.split(' ');
+                if let (Some("100644" | "100755"), Some(id), Some("0")) =
+                    (fields.next(), fields.next(), fields.next())
+                {
+                    let id = Oid::parse(id, repo.object_format())
+                        .map_err(|_| failure("invalid-index-entry"))?;
+                    ids.insert(path.to_owned(), id);
+                }
+            }
+        }
+        Ok(ids)
+    }
     /// Every path the index tracks, repository-relative bytes in index order, from one read.
     pub fn all_tracked_paths(&self, repo: &RepoHandle) -> Result<Vec<Vec<u8>>> {
         Ok(self.ls_files_cached(repo)?.0)

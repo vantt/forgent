@@ -1,0 +1,1281 @@
+{
+ "version": 1,
+ "baseline": [
+  "Document type",
+  "Audience",
+  "Purpose",
+  "Design status",
+  "Implementation",
+  "Provenance",
+  "Writer type",
+  "Canonical for",
+  "Use this when",
+  "Do not use this for",
+  "Last reviewed",
+  "Related"
+ ],
+ "recordedFrom": "scripts/doc-health.mjs at 84b60943b0, 2026-12-27",
+ "note": "The answers scripts/doc-health.mjs gave, as the vectors the Rust doc_checks reproduce. Findings are compared as sets sorted by (path, line, type, message): the script sorts duplicate-rule-claim findings with localeCompare, the host by bytes.",
+ "corpus": {
+  "counts": {
+   "files": 644,
+   "links": 3133,
+   "metadataExempt": 302,
+   "findings": 0
+  },
+  "findings": [],
+  "warnings": []
+ },
+ "scenes": [
+  {
+   "name": "links: grammar, Related, code masking, reference and HTML links",
+   "files": {
+    "docs/platform/laws/README.md": "# Title\n\n```txt\nDocument type: x\nAudience: x\nPurpose: x\nDesign status: x\nImplementation: x\nProvenance: x\nWriter type: x\nCanonical for: x\nUse this when: x\nDo not use this for: x\nLast reviewed: x\nRelated:\n- docs/platform/portal/README.md#p\n- docs/platform/missing.md\n```\n\n## 1. Body\n\n[ok](../portal/README.md#p) [bad](nope.md#x) [web](https://example.com/a.md) [self](#1-body)\n[bad anchor](../portal/README.md#absent) [bad self](#absent)\nHistorical source: [missing](gone.md)\nHistorical source: `literal-gone.md`\n[ref][used] ![image](image-missing.png) <a href=\"html-missing.md\">html</a> <./auto-missing.md>\n[used]: ref-missing.md\n[unused]: unused-missing.md\n`[literal](inline-missing.md)` ``[literal with tick `](other-missing.md)``\n~~~md\n[fenced](fence-missing.md)\n~~~\n> ```md\n> [quoted](quote-missing.md)\n> ```\n<!-- [comment](comment-missing.md) -->\n[directory](../portal/)\n[encoded](../portal/README.md#%70) [query](../portal/README.md?q=1&amp;x=2#p)\n",
+    "docs/platform/portal/README.md": "# P\n"
+   },
+   "classify": {},
+   "defaultClass": {
+    "kind": "spec",
+    "canonical": true,
+    "metadataExempt": true
+   },
+   "commits": [],
+   "verbs": [
+    "run",
+    "doctor",
+    "internal"
+   ],
+   "paths": null,
+   "placement": [],
+   "expect": {
+    "counts": {
+     "files": 3,
+     "links": 15,
+     "metadataExempt": 2,
+     "findings": 9
+    },
+    "findings": [
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/laws/README.md",
+      "line": 22,
+      "message": "link target does not resolve: nope.md#x (missing-file)"
+     },
+     {
+      "type": "unresolved-anchor",
+      "path": "docs/platform/laws/README.md",
+      "line": 23,
+      "message": "link target does not resolve: ../portal/README.md#absent (missing-anchor)"
+     },
+     {
+      "type": "unresolved-anchor",
+      "path": "docs/platform/laws/README.md",
+      "line": 23,
+      "message": "link target does not resolve: #absent (missing-anchor)"
+     },
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/laws/README.md",
+      "line": 24,
+      "message": "link target does not resolve: gone.md (missing-file)"
+     },
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/laws/README.md",
+      "line": 26,
+      "message": "link target does not resolve: image-missing.png (missing-file)"
+     },
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/laws/README.md",
+      "line": 27,
+      "message": "link target does not resolve: ref-missing.md (missing-file)"
+     },
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/laws/README.md",
+      "line": 26,
+      "message": "link target does not resolve: html-missing.md (missing-file)"
+     },
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/laws/README.md",
+      "line": 26,
+      "message": "link target does not resolve: ./auto-missing.md (missing-file)"
+     },
+     {
+      "type": "unresolved-related",
+      "path": "docs/platform/laws/README.md",
+      "line": 17,
+      "message": "link target does not resolve: docs/platform/missing.md (missing-file)"
+     }
+    ],
+    "warnings": []
+   }
+  },
+  {
+   "name": "links: more grammar (titles, parentheses, angle destinations, escapes, malformed encodings)",
+   "files": {
+    "docs/platform/g/a.md": "# A\n\n[title](b.md \"a title\") [paren](b(1).md) [angle](<b c.md>) [esc]\\(b.md) \\[notlink](x.md)\n[bad percent](b%zz.md) [stray](50%.md) [double](b.md#One%20Two)\n[collapsed][] [full][Ref One] [shortcut]\n[collapsed]: b.md\n[Ref   One]: <c d.md> \"t\"\n[shortcut]: ./sub/../b.md#top\n<a class='x' HREF='single-missing.md'>x</a> </a> <https://x.test> <docs/platform/g/b.md>\n```md\n[in fence](fence-missing.md)\n```\n````\n```\n[in long fence](long-missing.md)\n````\n`` `[span](span-missing.md)` `` \\`[escaped tick](escaped-missing.md)`\n<!-- unclosed comment [x](comment-missing.md)",
+    "docs/platform/g/b.md": "# B\n\n## Same\n\n## Same\n\n## Same\n\n### Über Café: 100% `code` <b>tag</b> #1\n",
+    "docs/platform/g/c.md": "# C\n\n[same 1](b.md#same-1) [same 2](b.md#same-2) [same 3](b.md#same-3) [über](b.md#über-café-100-code-tag-1) [gh](b.md#über-café-100-code-tag-1) [dead](b.md#nope)\n"
+   },
+   "classify": {},
+   "defaultClass": {
+    "kind": "spec",
+    "canonical": true,
+    "metadataExempt": true
+   },
+   "commits": [],
+   "verbs": [
+    "run",
+    "doctor",
+    "internal"
+   ],
+   "paths": null,
+   "placement": [],
+   "expect": {
+    "counts": {
+     "files": 4,
+     "links": 18,
+     "metadataExempt": 4,
+     "findings": 11
+    },
+    "findings": [
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/g/a.md",
+      "line": 3,
+      "message": "link target does not resolve: b(1).md (missing-file)"
+     },
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/g/a.md",
+      "line": 3,
+      "message": "link target does not resolve: b c.md (missing-file)"
+     },
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/g/a.md",
+      "line": 4,
+      "message": "link target does not resolve: b%zz.md (missing-file)"
+     },
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/g/a.md",
+      "line": 4,
+      "message": "link target does not resolve: 50%.md (missing-file)"
+     },
+     {
+      "type": "unresolved-anchor",
+      "path": "docs/platform/g/a.md",
+      "line": 4,
+      "message": "link target does not resolve: b.md#One%20Two (missing-anchor)"
+     },
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/g/a.md",
+      "line": 17,
+      "message": "link target does not resolve: escaped-missing.md (missing-file)"
+     },
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/g/a.md",
+      "line": 7,
+      "message": "link target does not resolve: c d.md (missing-file)"
+     },
+     {
+      "type": "unresolved-anchor",
+      "path": "docs/platform/g/a.md",
+      "line": 8,
+      "message": "link target does not resolve: ./sub/../b.md#top (missing-anchor)"
+     },
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/g/a.md",
+      "line": 9,
+      "message": "link target does not resolve: single-missing.md (missing-file)"
+     },
+     {
+      "type": "unresolved-anchor",
+      "path": "docs/platform/g/c.md",
+      "line": 3,
+      "message": "link target does not resolve: b.md#same-3 (missing-anchor)"
+     },
+     {
+      "type": "unresolved-anchor",
+      "path": "docs/platform/g/c.md",
+      "line": 3,
+      "message": "link target does not resolve: b.md#nope (missing-anchor)"
+     }
+    ],
+    "warnings": []
+   }
+  },
+  {
+   "name": "metadata: exempt by classification, missing fields, misplaced header, no header",
+   "files": {
+    "docs/platform/ok/spec.md": "# Title\n\n```txt\nDocument type: x\nAudience: x\nPurpose: x\nDesign status: x\nImplementation: x\nProvenance: x\nWriter type: x\nCanonical for: x\nUse this when: x\nDo not use this for: x\nLast reviewed: x\nRelated: x\n```\n\n## 1. Body\n",
+    "docs/platform/ok/evidence.md": "# Evidence payload\n\nno header\n",
+    "docs/platform/gap/spec.md": "# Title\n\n```txt\nDocument type: x\nAudience: x\nPurpose: x\nDesign status: x\nImplementation: x\nCanonical for: x\nUse this when: x\nDo not use this for: x\nLast reviewed: x\nRelated: x\n```\n\n## 1. Body\n",
+    "docs/platform/late/spec.md": "# Late\n\nStatus: draft\n\n```txt\nDocument type: x\nAudience: x\nPurpose: x\nDesign status: x\nImplementation: x\nProvenance: x\nWriter type: x\nCanonical for: x\nUse this when: x\nDo not use this for: x\nLast reviewed: x\nRelated: x\n```\n\n## 1. Body\n",
+    "docs/platform/none/spec.md": "# None\n\n## 1. Body\n"
+   },
+   "classify": {
+    "docs/platform/ok/evidence.md": {
+     "kind": "spec",
+     "canonical": true,
+     "metadataExempt": true
+    }
+   },
+   "defaultClass": {
+    "kind": "spec",
+    "canonical": true,
+    "metadataExempt": false
+   },
+   "commits": [],
+   "verbs": [
+    "run",
+    "doctor",
+    "internal"
+   ],
+   "paths": null,
+   "placement": [],
+   "expect": {
+    "counts": {
+     "files": 6,
+     "links": 0,
+     "metadataExempt": 1,
+     "findings": 4
+    },
+    "findings": [
+     {
+      "type": "missing-metadata",
+      "path": "docs/platform/gap/spec.md",
+      "line": 1,
+      "message": "missing header fields: Provenance, Writer type"
+     },
+     {
+      "type": "missing-metadata",
+      "path": "docs/platform/governance.md",
+      "line": 1,
+      "message": "the header block is not directly under the H1; missing: Document type, Audience, Purpose, Design status, Implementation, Provenance, Writer type, Canonical for, Use this when, Do not use this for, Last reviewed, Related"
+     },
+     {
+      "type": "missing-metadata",
+      "path": "docs/platform/late/spec.md",
+      "line": 1,
+      "message": "the header block is not directly under the H1; missing: Document type, Audience, Purpose, Design status, Implementation, Provenance, Writer type, Canonical for, Use this when, Do not use this for, Last reviewed, Related"
+     },
+     {
+      "type": "missing-metadata",
+      "path": "docs/platform/none/spec.md",
+      "line": 1,
+      "message": "no header block; missing: Document type, Audience, Purpose, Design status, Implementation, Provenance, Writer type, Canonical for, Use this when, Do not use this for, Last reviewed, Related"
+     }
+    ],
+    "warnings": []
+   }
+  },
+  {
+   "name": "dead references: a pinned commit, fences, patterns, past-state and Canonical: No documents",
+   "files": {
+    "src/alive.mjs": "",
+    "docs/platform/a/spec.md": "Exists: `src/alive.mjs` and `src/alive.mjs:10-20`.\nDead: `src/gone.mjs` and `plans/gone/plan.md#top`.\nPinned: `src/old.mjs` was deleted in 53523a917.\nFake pin: `src/fake.mjs` per 2e92b7a5.\nPattern: `src/**/*.mjs`, `src/<name>.mjs`, `~/.fgos/x`.\nTrailing: `src/gone-two.mjs),` and `src/call.mjs(arg)` and `src/gone.mjs::fn` and `src/x.mjs?q=1`.\n```\n`src/fenced-gone.mjs`\n```",
+    "docs/platform/a/decisions/d.md": "Past: `src/gone.mjs`\n",
+    "docs/platform/a/notes.md": "Not canonical: `src/gone.mjs`\n",
+    "docs/platform/b/spec.md": "# Draft\n\n```txt\nCanonical: No; unsigned draft\n```\n\nPlanned: `src/gone.mjs`\n"
+   },
+   "classify": {
+    "docs/platform/a/spec.md": {
+     "canonical": true,
+     "kind": "spec",
+     "metadataExempt": true
+    },
+    "docs/platform/a/decisions/d.md": {
+     "canonical": true,
+     "kind": "decision",
+     "metadataExempt": true
+    },
+    "docs/platform/a/notes.md": {
+     "canonical": false,
+     "kind": "unplaced-platform",
+     "metadataExempt": true
+    },
+    "docs/platform/b/spec.md": {
+     "canonical": true,
+     "kind": "spec",
+     "metadataExempt": true
+    }
+   },
+   "defaultClass": {
+    "kind": "spec",
+    "canonical": true,
+    "metadataExempt": true
+   },
+   "commits": [
+    "53523a917"
+   ],
+   "verbs": [
+    "run",
+    "doctor",
+    "internal"
+   ],
+   "paths": null,
+   "placement": [],
+   "expect": {
+    "counts": {
+     "files": 5,
+     "links": 0,
+     "metadataExempt": 5,
+     "findings": 7
+    },
+    "findings": [
+     {
+      "type": "dead-reference",
+      "path": "docs/platform/a/spec.md",
+      "line": 2,
+      "message": "backticked path does not exist: src/gone.mjs"
+     },
+     {
+      "type": "dead-reference",
+      "path": "docs/platform/a/spec.md",
+      "line": 2,
+      "message": "backticked path does not exist: plans/gone/plan.md"
+     },
+     {
+      "type": "dead-reference",
+      "path": "docs/platform/a/spec.md",
+      "line": 4,
+      "message": "backticked path does not exist: src/fake.mjs"
+     },
+     {
+      "type": "dead-reference",
+      "path": "docs/platform/a/spec.md",
+      "line": 6,
+      "message": "backticked path does not exist: src/gone-two.mjs"
+     },
+     {
+      "type": "dead-reference",
+      "path": "docs/platform/a/spec.md",
+      "line": 6,
+      "message": "backticked path does not exist: src/call.mjs"
+     },
+     {
+      "type": "dead-reference",
+      "path": "docs/platform/a/spec.md",
+      "line": 6,
+      "message": "backticked path does not exist: src/gone.mjs"
+     },
+     {
+      "type": "dead-reference",
+      "path": "docs/platform/a/spec.md",
+      "line": 6,
+      "message": "backticked path does not exist: src/x.mjs"
+     }
+    ],
+    "warnings": []
+   }
+  },
+  {
+   "name": "verb references: listed, hidden, pinned, prose, fenced, past-state and Canonical: No",
+   "files": {
+    "docs/platform/a/spec.md": "Live: `fgos run \"x\"`, `fgos doctor --fix` and `fgos internal terminal-control`.\nDead: `fgos setup` and `fgos evolve --pick <id>`; prose fgos setup is not a span.\nPinned: `fgos setup` was retired in 53523a917.\nNot a verb: `fgos.v1`, `fgos-coding-knowledge`, `fgos <verb>`, `npm run fgos:dev -- run`.\n```\n`fgos fenced`\n```",
+    "docs/platform/a/history/h.md": "Past: `fgos setup`\n",
+    "docs/platform/b/spec.md": "# Draft\n\n```txt\nCanonical: No\n```\n\nPlanned: `fgos secrets`\n"
+   },
+   "classify": {
+    "docs/platform/a/spec.md": {
+     "kind": "spec",
+     "canonical": true,
+     "metadataExempt": true
+    },
+    "docs/platform/a/history/h.md": {
+     "canonical": true,
+     "kind": "history",
+     "metadataExempt": true
+    },
+    "docs/platform/b/spec.md": {
+     "kind": "spec",
+     "canonical": true,
+     "metadataExempt": true
+    }
+   },
+   "defaultClass": {
+    "kind": "spec",
+    "canonical": true,
+    "metadataExempt": true
+   },
+   "commits": [
+    "53523a917"
+   ],
+   "verbs": [
+    "run",
+    "doctor",
+    "internal"
+   ],
+   "paths": null,
+   "placement": [],
+   "expect": {
+    "counts": {
+     "files": 4,
+     "links": 0,
+     "metadataExempt": 4,
+     "findings": 2
+    },
+    "findings": [
+     {
+      "type": "unknown-verb",
+      "path": "docs/platform/a/spec.md",
+      "line": 2,
+      "message": "`fgos setup` is not a verb of the command listing (pin the removing commit on the line, or reword)"
+     },
+     {
+      "type": "unknown-verb",
+      "path": "docs/platform/a/spec.md",
+      "line": 2,
+      "message": "`fgos evolve` is not a verb of the command listing (pin the removing commit on the line, or reword)"
+     }
+    ],
+    "warnings": []
+   }
+  },
+  {
+   "name": "rule claims: the same id and title in two holders, a holder-local id, a citation, a fence",
+   "files": {
+    "docs/platform/work/spec.md": "- **RUL1 (one write door).** Every write.\n- **RUL2 (one log (append-only)).** Truth.\n- **D-ADR0055 (sealed events) — text.**\n",
+    "docs/platform/runner/spec.md": "- **RUL1 (one write door).** Again.\n- **RUL2 (runner owns the batch).** Other.\n- **RUL1 (one write door) note 2.** Same holder twice is not a second holder.\nRUL2 (one log (append-only)) of work is cited, not bold.\n",
+    "docs/platform/event/spec.md": "**D-ADR0055 (sealed events) — repeated.**\n```\n**RUL2 (one log (append-only)).** fenced\n```\n**L10 (the tenth law)** and **L1 (law one)** and **L11 (not a law)** and **RUL3 (unbalanced (paren)**\n"
+   },
+   "classify": {},
+   "defaultClass": {
+    "kind": "spec",
+    "canonical": true,
+    "metadataExempt": true
+   },
+   "commits": [],
+   "verbs": [
+    "run",
+    "doctor",
+    "internal"
+   ],
+   "paths": null,
+   "placement": [],
+   "expect": {
+    "counts": {
+     "files": 4,
+     "links": 0,
+     "metadataExempt": 4,
+     "findings": 4
+    },
+    "findings": [
+     {
+      "type": "duplicate-rule-claim",
+      "path": "docs/platform/event/spec.md",
+      "line": 1,
+      "message": "D-ADR0055 (sealed events) is also defined in docs/platform/work/spec.md; keep one owner and cite it from the other holder"
+     },
+     {
+      "type": "duplicate-rule-claim",
+      "path": "docs/platform/runner/spec.md",
+      "line": 1,
+      "message": "RUL1 (one write door) is also defined in docs/platform/work/spec.md; keep one owner and cite it from the other holder"
+     },
+     {
+      "type": "duplicate-rule-claim",
+      "path": "docs/platform/work/spec.md",
+      "line": 1,
+      "message": "RUL1 (one write door) is also defined in docs/platform/runner/spec.md; keep one owner and cite it from the other holder"
+     },
+     {
+      "type": "duplicate-rule-claim",
+      "path": "docs/platform/work/spec.md",
+      "line": 3,
+      "message": "D-ADR0055 (sealed events) is also defined in docs/platform/event/spec.md; keep one owner and cite it from the other holder"
+     }
+    ],
+    "warnings": []
+   }
+  },
+  {
+   "name": "rule claims under path input: a repeat counts against an unchecked holder, only checked paths report",
+   "files": {
+    "docs/platform/work/spec.md": "- **RUL1 (one write door).** Every write.\n",
+    "docs/platform/runner/spec.md": "- **RUL1 (one write door).** Again.\n"
+   },
+   "classify": {},
+   "defaultClass": {
+    "kind": "spec",
+    "canonical": true,
+    "metadataExempt": true
+   },
+   "commits": [],
+   "verbs": [
+    "run",
+    "doctor",
+    "internal"
+   ],
+   "paths": [
+    "docs/platform/runner/spec.md"
+   ],
+   "placement": [],
+   "expect": {
+    "counts": {
+     "files": 1,
+     "links": 0,
+     "metadataExempt": 1,
+     "findings": 1
+    },
+    "findings": [
+     {
+      "type": "duplicate-rule-claim",
+      "path": "docs/platform/runner/spec.md",
+      "line": 1,
+      "message": "RUL1 (one write door) is also defined in docs/platform/work/spec.md; keep one owner and cite it from the other holder"
+     }
+    ],
+    "warnings": []
+   }
+  },
+  {
+   "name": "path input: deleted and non-document paths, placement blocks and warns, one classify call",
+   "files": {
+    "docs/platform/a/spec.md": "# A\n\n[gone](b.md) `src/gone.mjs` `fgos setup`\n",
+    "docs/platform/c/spec.md": "# C\n\n[also broken](nope.md)\n",
+    "docs/platform/d/spec.md": "# D\n\n`src/also-gone.mjs`\n"
+   },
+   "classify": {},
+   "defaultClass": {
+    "kind": "spec",
+    "canonical": true,
+    "metadataExempt": true
+   },
+   "commits": [],
+   "verbs": [
+    "run"
+   ],
+   "paths": [
+    "./docs/platform/a/spec.md",
+    "docs/platform/b.md",
+    "plans/reports/x.md",
+    "docs/platform/d/spec.md"
+   ],
+   "placement": [
+    {
+     "path": "docs/platform/a/spec.md",
+     "code": "wrong-location",
+     "message": "blocked",
+     "posture": "block"
+    },
+    {
+     "path": "docs/platform/a/spec.md",
+     "code": "pattern-mismatch",
+     "message": "only a warning"
+    }
+   ],
+   "expect": {
+    "counts": {
+     "files": 2,
+     "links": 1,
+     "metadataExempt": 2,
+     "findings": 5
+    },
+    "findings": [
+     {
+      "type": "convention-wrong-location",
+      "path": "docs/platform/a/spec.md",
+      "line": 1,
+      "message": "blocked"
+     },
+     {
+      "type": "unresolved-link",
+      "path": "docs/platform/a/spec.md",
+      "line": 3,
+      "message": "link target does not resolve: b.md (missing-file)"
+     },
+     {
+      "type": "dead-reference",
+      "path": "docs/platform/a/spec.md",
+      "line": 3,
+      "message": "backticked path does not exist: src/gone.mjs"
+     },
+     {
+      "type": "dead-reference",
+      "path": "docs/platform/d/spec.md",
+      "line": 3,
+      "message": "backticked path does not exist: src/also-gone.mjs"
+     },
+     {
+      "type": "unknown-verb",
+      "path": "docs/platform/a/spec.md",
+      "line": 3,
+      "message": "`fgos setup` is not a verb of the command listing (pin the removing commit on the line, or reword)"
+     }
+    ],
+    "warnings": [
+     {
+      "type": "convention-pattern-mismatch",
+      "path": "docs/platform/a/spec.md",
+      "line": 1,
+      "message": "only a warning"
+     }
+    ]
+   }
+  }
+ ],
+ "readers": {
+  "links": [
+   {
+    "text": "[a](b.md) [c](<d e.md>) [f](g(1).md \"title\") [h](i.md 't')",
+    "links": [
+     {
+      "target": "b.md",
+      "line": 1,
+      "reference": null
+     },
+     {
+      "target": "d e.md",
+      "line": 1,
+      "reference": null
+     },
+     {
+      "target": "g(1).md",
+      "line": 1,
+      "reference": null
+     },
+     {
+      "target": "i.md",
+      "line": 1,
+      "reference": null
+     }
+    ]
+   },
+   {
+    "text": "\\[not](a.md) [yes](b.md) [a\\]b](c.md)",
+    "links": [
+     {
+      "target": "b.md",
+      "line": 1,
+      "reference": null
+     },
+     {
+      "target": "c.md",
+      "line": 1,
+      "reference": null
+     }
+    ]
+   },
+   {
+    "text": "[ref][one] [two][] [three] [one]: a.md\n\n[one]: a.md\n[two]: <b c.md>\n[three]: ./d.md#x\n[unused]: z.md",
+    "links": [
+     {
+      "target": "a.md",
+      "line": 3,
+      "reference": "one"
+     },
+     {
+      "target": "b c.md",
+      "line": 4,
+      "reference": "two"
+     },
+     {
+      "target": "./d.md#x",
+      "line": 5,
+      "reference": "three"
+     }
+    ]
+   },
+   {
+    "text": "<a href=\"a.md\">x</a> <a HREF='b.md'>y</a> </a> <./c.md> </d.md> <docs/e.md> <https://x>",
+    "links": [
+     {
+      "target": "a.md",
+      "line": 1,
+      "reference": null
+     },
+     {
+      "target": "b.md",
+      "line": 1,
+      "reference": null
+     },
+     {
+      "target": "./c.md",
+      "line": 1,
+      "reference": null
+     },
+     {
+      "target": "/d.md",
+      "line": 1,
+      "reference": null
+     },
+     {
+      "target": "docs/e.md",
+      "line": 1,
+      "reference": null
+     }
+    ]
+   },
+   {
+    "text": "`[a](b.md)` ``[c](d.md) ` ``[e](f.md)",
+    "links": [
+     {
+      "target": "f.md",
+      "line": 1,
+      "reference": null
+     }
+    ]
+   },
+   {
+    "text": "```\n[a](b.md)\n```\n[c](d.md)\n~~~\n[e](f.md)\n~~~\n````\n```\n[g](h.md)\n````\n[i](j.md)",
+    "links": [
+     {
+      "target": "d.md",
+      "line": 4,
+      "reference": null
+     },
+     {
+      "target": "j.md",
+      "line": 12,
+      "reference": null
+     }
+    ]
+   },
+   {
+    "text": "```md\nunclosed [a](b.md)",
+    "links": []
+   },
+   {
+    "text": "> ```\n> [a](b.md)\n> ```\n[c](d.md)",
+    "links": [
+     {
+      "target": "d.md",
+      "line": 4,
+      "reference": null
+     }
+    ]
+   },
+   {
+    "text": "<!-- [a](b.md) -->[c](d.md)<!-- unclosed [e](f.md)",
+    "links": [
+     {
+      "target": "d.md",
+      "line": 1,
+      "reference": null
+     }
+    ]
+   },
+   {
+    "text": "[multi\nline](a.md)\n[x](\n  b.md\n)",
+    "links": [
+     {
+      "target": "a.md",
+      "line": 2,
+      "reference": null
+     },
+     {
+      "target": "b.md",
+      "line": 4,
+      "reference": null
+     }
+    ]
+   },
+   {
+    "text": "\\`[a](b.md)`\n\\\\`[c](d.md)`",
+    "links": [
+     {
+      "target": "b.md",
+      "line": 1,
+      "reference": null
+     },
+     {
+      "target": "d.md",
+      "line": 2,
+      "reference": null
+     }
+    ]
+   },
+   {
+    "text": "α [β](γ.md) `δ` [ε](ζ.md#η)\r\n[θ](ι.md)\r\n",
+    "links": [
+     {
+      "target": "γ.md",
+      "line": 1,
+      "reference": null
+     },
+     {
+      "target": "ζ.md#η",
+      "line": 1,
+      "reference": null
+     },
+     {
+      "target": "ι.md",
+      "line": 2,
+      "reference": null
+     }
+    ]
+   },
+   {
+    "text": "[a](b.md)\n[a]: c.md\n[a][]",
+    "links": [
+     {
+      "target": "b.md",
+      "line": 1,
+      "reference": null
+     },
+     {
+      "target": "c.md",
+      "line": 2,
+      "reference": "a"
+     }
+    ]
+   }
+  ],
+  "related": [
+   {
+    "text": "# Title\n\n```txt\nDocument type: x\nLast reviewed: x\nRelated:\n- a.md\n- docs/b/c.md#x\n- https://x.test/y.md\n- x*.md\n- no-slash-no-ext\n```\n\n## 1. Body\n",
+    "links": [
+     {
+      "target": "a.md",
+      "line": 7
+     },
+     {
+      "target": "docs/b/c.md#x",
+      "line": 8
+     }
+    ],
+    "header": "Document type: x\nLast reviewed: x\nRelated:\n- a.md\n- docs/b/c.md#x\n- https://x.test/y.md\n- x*.md\n- no-slash-no-ext"
+   },
+   {
+    "text": "# T\n\n```txt\nDocument type: x\nRelated: `docs/a.md`, other.md;\n```\n",
+    "links": [
+     {
+      "target": "docs/a.md",
+      "line": 5
+     }
+    ],
+    "header": "Document type: x\nRelated: `docs/a.md`, other.md;"
+   },
+   {
+    "text": "# T\n\n```txt\nRelated:\n  - docs/a.md\n  - `docs/b.md`\n\nOther: x\n- docs/c.md\n```\n",
+    "links": [
+     {
+      "target": "docs/a.md",
+      "line": 5
+     },
+     {
+      "target": "docs/b.md",
+      "line": 6
+     }
+    ],
+    "header": "Related:\n  - docs/a.md\n  - `docs/b.md`\n\nOther: x\n- docs/c.md"
+   },
+   {
+    "text": "# T\n\n\n\n```txt\nRelated: docs/a.md\n```\n",
+    "links": [
+     {
+      "target": "docs/a.md",
+      "line": 6
+     }
+    ],
+    "header": "Related: docs/a.md"
+   },
+   {
+    "text": "# T\n\ntext\n```txt\nRelated: docs/a.md\n```\n",
+    "links": [],
+    "header": null
+   },
+   {
+    "text": "no heading\n```txt\nRelated: docs/a.md\n```\n",
+    "links": [],
+    "header": null
+   },
+   {
+    "text": "# T\r\n\r\n```txt\r\nRelated: docs/a.md\r\n```\r\n",
+    "links": [],
+    "header": null
+   },
+   {
+    "text": "# T\n\n```txt\nRelated: docs/a.md\n```\n\n# Second\n\n```txt\nRelated: docs/z.md\n```\n",
+    "links": [
+     {
+      "target": "docs/a.md",
+      "line": 4
+     }
+    ],
+    "header": "Related: docs/a.md"
+   }
+  ],
+  "destinations": [
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "c.md",
+    "result": {
+     "path": "docs/platform/a/c.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "../c.md#frag",
+    "result": {
+     "path": "docs/platform/c.md",
+     "fragment": "frag"
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "#frag",
+    "result": {
+     "path": "docs/platform/a/b.md",
+     "fragment": "frag"
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "#",
+    "result": null
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "docs/x.md",
+    "result": {
+     "path": "docs/x.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "/docs/x.md",
+    "result": {
+     "path": "docs/x.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "repo/docs/x.md",
+    "result": {
+     "path": "docs/x.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "https://x.test",
+    "result": null
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "//x.test/a",
+    "result": null
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "mailto:a@b.c",
+    "result": null
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "c%20d.md",
+    "result": {
+     "path": "docs/platform/a/c d.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "c%zz.md",
+    "result": "invalid"
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "c.md#%zz",
+    "result": "invalid"
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "c.md#a%20b",
+    "result": {
+     "path": "docs/platform/a/c.md",
+     "fragment": "a b"
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "c.md?x=1#y",
+    "result": {
+     "path": "docs/platform/a/c.md",
+     "fragment": "y"
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "c&amp;d.md",
+    "result": {
+     "path": "docs/platform/a/c&d.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "c&#x41;.md",
+    "result": {
+     "path": "docs/platform/a/cA.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "c&#0;.md",
+    "result": {
+     "path": "docs/platform/a/c�.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "c&unknown;.md",
+    "result": {
+     "path": "docs/platform/a/c&unknown;.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "../../../../out.md",
+    "result": {
+     "path": "../out.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "dir/",
+    "result": {
+     "path": "docs/platform/a/dir",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "./",
+    "result": {
+     "path": "docs/platform/a",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "..",
+    "result": {
+     "path": "docs/platform",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "b.md",
+    "target": "../x.md",
+    "result": {
+     "path": "../x.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "b.md",
+    "target": "c.md",
+    "result": {
+     "path": "c.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "c\\_d\\.md",
+    "result": {
+     "path": "docs/platform/a/c_d.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "%E2%82%AC.md",
+    "result": {
+     "path": "docs/platform/a/€.md",
+     "fragment": ""
+    }
+   },
+   {
+    "file": "docs/platform/a/b.md",
+    "target": "%E2%82.md",
+    "result": "invalid"
+   }
+  ],
+  "anchors": [
+   {
+    "text": "# Title\n## Same\n## Same\n## Same\n### Über Café: 100% `code` <b>tag</b> #1\n#### 1.2. Numbered, with punct!\n",
+    "anchors": [
+     {
+      "anchor": "title",
+      "githubSlug": "title"
+     },
+     {
+      "anchor": "same",
+      "githubSlug": "same"
+     },
+     {
+      "anchor": "same-1",
+      "githubSlug": "same"
+     },
+     {
+      "anchor": "same-2",
+      "githubSlug": "same"
+     },
+     {
+      "anchor": "über-café-100-code-tag-1",
+      "githubSlug": "über-café-100-code-btagb-1"
+     },
+     {
+      "anchor": "12-numbered-with-punct",
+      "githubSlug": "12-numbered-with-punct"
+     }
+    ]
+   },
+   {
+    "text": "```\n# in fence\n```\n# real\n~~~\n## tilde fence\n~~~\n## after\n",
+    "anchors": [
+     {
+      "anchor": "real",
+      "githubSlug": "real"
+     },
+     {
+      "anchor": "after",
+      "githubSlug": "after"
+     }
+    ]
+   },
+   {
+    "text": "#not heading\n####### seven\n# Trailing hashes ##\n#   spaced   #\n# \n#\n",
+    "anchors": [
+     {
+      "anchor": "trailing-hashes",
+      "githubSlug": "trailing-hashes"
+     },
+     {
+      "anchor": "spaced",
+      "githubSlug": "spaced"
+     }
+    ]
+   },
+   {
+    "text": "# 日本語 見出し\n# Ünïcödé — dash\n# emoji 😀 title\n# --- dashes ---\n",
+    "anchors": [
+     {
+      "anchor": "日本語-見出し",
+      "githubSlug": "日本語-見出し"
+     },
+     {
+      "anchor": "ünïcödé-dash",
+      "githubSlug": "ünïcödé--dash"
+     },
+     {
+      "anchor": "emoji-title",
+      "githubSlug": "emoji--title"
+     },
+     {
+      "anchor": "----dashes----",
+      "githubSlug": "----dashes----"
+     }
+    ]
+   },
+   {
+    "text": "# CRLF title\r\n## second\r\n",
+    "anchors": [
+     {
+      "anchor": "crlf-title",
+      "githubSlug": "crlf-title"
+     },
+     {
+      "anchor": "second",
+      "githubSlug": "second"
+     }
+    ]
+   },
+   {
+    "text": "````\n```\n# nested fence\n````\n# out\n",
+    "anchors": [
+     {
+      "anchor": "out",
+      "githubSlug": "out"
+     }
+    ]
+   }
+  ],
+  "claims": [
+   {
+    "text": "**RUL1 (one door)** and **D-ADR0001 (a (nested) title)** and **L10 (ten)** and **L11 (eleven)** and **L2 (two)**\n",
+    "claims": [
+     {
+      "id": "RUL1",
+      "title": "one door",
+      "line": 1
+     },
+     {
+      "id": "D-ADR0001",
+      "title": "a (nested) title",
+      "line": 1
+     },
+     {
+      "id": "L10",
+      "title": "ten",
+      "line": 1
+     },
+     {
+      "id": "L2",
+      "title": "two",
+      "line": 1
+     }
+    ]
+   },
+   {
+    "text": "**RUL7 (multi\nline)** and **RUL8 (unclosed\n**RUL9   (spaced   title  )**\n",
+    "claims": [
+     {
+      "id": "RUL9",
+      "title": "spaced title",
+      "line": 3
+     }
+    ]
+   },
+   {
+    "text": "```\n**RUL1 (fenced)**\n```\n**RUL2 (after fence)**\n",
+    "claims": [
+     {
+      "id": "RUL2",
+      "title": "after fence",
+      "line": 4
+     }
+    ]
+   },
+   {
+    "text": "**RUL10 (a)** **RUL1 (b)** **D-ADR12 (c)** *RUL3 (single star)*\n",
+    "claims": [
+     {
+      "id": "RUL10",
+      "title": "a",
+      "line": 1
+     },
+     {
+      "id": "RUL1",
+      "title": "b",
+      "line": 1
+     },
+     {
+      "id": "D-ADR12",
+      "title": "c",
+      "line": 1
+     }
+    ]
+   }
+  ]
+ }
+}

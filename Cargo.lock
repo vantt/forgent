@@ -818,8 +818,10 @@ version = "0.2.0"
 dependencies = [
  "fgos-semantic-search",
  "indexmap",
+ "regex",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "unicode-normalization",
 ]

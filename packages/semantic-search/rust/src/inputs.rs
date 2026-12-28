@@ -1,5 +1,6 @@
 //! What a caller hands in to open a space, and the one port the crate asks of the host.
 
+use std::fs::File;
 use std::io;
 use std::path::Path;
 
@@ -30,6 +31,10 @@ pub struct SpaceInputs<'a> {
     /// The host's way to start the worker process of an `external` space. `None` starts nothing: the session then
     /// reads the index as it is. Ignored for a `thread` space.
     pub launcher: Option<&'a dyn WorkerLauncher>,
+    /// The host's way to hold a shared kernel lock on the index's build lock while a reader copies the index
+    /// ([`open_reader`](crate::open_reader)). `None` takes no lock: only for a caller that knows no process writes
+    /// the index. Ignored by a session that writes.
+    pub read_lock: Option<&'a dyn ReadLock>,
 }
 
 /// The corpus a caller hands in.
@@ -71,6 +76,25 @@ pub struct Pack<'a> {
     pub file_name: &'a str,
     /// The text of the pack.
     pub text: &'a str,
+}
+
+/// The shared kernel lock a reader holds on the index's build lock: the host's port, like [`WorkerLauncher`].
+///
+/// The crate never names a lock primitive. The host implements this over its one lock door and hands it in.
+pub trait ReadLock {
+    /// Takes a shared lock on the open file `file` without waiting. The lock lasts until `file` is closed.
+    /// [`SharedLock::Busy`] is a writer holding it; an error of kind `Unsupported` is a file system without locks,
+    /// and the reader copies as it is.
+    fn try_shared(&self, file: &File) -> io::Result<SharedLock>;
+}
+
+/// The answer of [`ReadLock::try_shared`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SharedLock {
+    /// The shared lock is held.
+    Held,
+    /// Another process holds the lock for writing.
+    Busy,
 }
 
 /// The index worker of an `external` space as a process: the host's port.

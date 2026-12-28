@@ -1,0 +1,17 @@
+# @fgos:v1
+# see: fgos config standard
+# @fgos:doc The checks the documentation write door runs when a document is written (`write`) and when it is committed (`commit`), and when an edit is long enough to be looked at.
+docWriterDoor:
+  # @fgos:doc How many words longer one place must become before the door looks at an edit. Read whole from the trusted main checkout. Minimum: 1. Default: 40.
+  newTextWords: 40
+  # @fgos:doc The project's own checks and its changes to the built-in ones, by name: an entry with a built-in name replaces that check, any other name adds one. Each entry is a name, `run` (a list of words, no shell; without it the name must be a built-in), the kinds of change it applies to, what happens when it fails and its time limit. The built-in checks are search-complete, candidates-reviewed, target-writable, new-file-admitted, links, target-matches, promised-edits, search-again and near-copy. Read whole from the trusted main checkout. Default: [].
+  checks: []
+  # @fgos:doc When the checks run and in which order: `write` (before a document is written) and `commit`. A moment is a list of groups of check names: every check of a group runs and its findings are reported together, and the next group starts only when the group has no failure. A moment that leaves out candidates-reviewed or target-matches is refused. Read whole from the trusted main checkout.
+  moments:
+    # @fgos:doc The groups run when a document is written. Default: [["search-complete","candidates-reviewed","target-writable","new-file-admitted"]].
+    write:
+      - [search-complete, candidates-reviewed, target-writable, new-file-admitted]
+    # @fgos:doc The groups run when a document is committed. Default: [["links","target-matches","promised-edits"],["search-again","near-copy"]].
+    commit:
+      - [links, target-matches, promised-edits]
+      - [search-again, near-copy]
