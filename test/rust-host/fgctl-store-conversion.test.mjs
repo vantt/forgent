@@ -1,7 +1,7 @@
 // Activation and the store's form, with real staged releases. The release as built reads the database; the one that
 // does not is the same tree under a manifest that does not say so. A new clone's store is made in the database, the
-// way back gives the files back, activating the reading release converts them again, and activation refuses a release
-// that could not read the store it finds.
+// way back gives the files back, activating the reading release converts them again, and neither activation nor repair
+// brings in a release that could not read the store it finds. Repair does go back to a previous one that can.
 import { waitForSealChildrenOf } from '../helpers/process-tmp-root.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,13 +24,19 @@ import {
 useReleaseFixture();
 
 let filesOnly = null;
+let nextReader = null;
 before(() => {
   filesOnly = restampRelease(fixture.releaseDir, 'fgctl-store-files-only-', (manifest) => {
     manifest.capabilities = (manifest.capabilities ?? []).filter((c) => c !== 'store-database');
   });
+  // A later release that reads the database too: the one a failed release run goes back from.
+  nextReader = restampRelease(fixture.releaseDir, 'fgctl-store-next-', (manifest) => {
+    manifest.createdAt = '2099-01-01T00:00:00.000Z';
+  });
 });
 after(() => {
   if (filesOnly) removeTree(filesOnly.dir);
+  if (nextReader) removeTree(nextReader.dir);
 });
 
 // A workspace of its own, not a copy of a shared one: a copied clone is a renumbered clone to Git's journal.
@@ -88,9 +94,17 @@ test('activating a release that reads the database converts the clone, and the w
   const kept = rows();
   assert.equal(kept.length, 1);
 
+  // The rollback of a release run: the previous release reads the database, so it comes back over the same store.
+  const forward = fgctl(['upgrade', '--from', nextReader.dir]);
+  assert.equal(forward.status, 0, forward.stderr);
+  assert.equal(active(), nextReader.digest);
+  const record = fs.readFileSync(path.join(storeDir, 'store.json'));
   const repaired = fgctl(['repair']);
-  assert.notEqual(repaired.status, 0);
-  assert.match(repaired.stderr, /fgos events revert-conversion/);
+  assert.equal(repaired.status, 0, repaired.stderr);
+  assert.equal(active(), fixture.digest);
+  assert.deepEqual(fs.readFileSync(path.join(storeDir, 'store.json')), record);
+  assert.deepEqual(rows(), kept);
+
   const older = fgctl(['upgrade', '--from', filesOnly.dir]);
   assert.notEqual(older.status, 0);
   assert.match(older.stderr, /cannot read it.*fgos events revert-conversion/);
@@ -132,6 +146,13 @@ test('activating a release that reads the database converts the clone, and the w
   assert.equal(active(), fixture.digest);
   assert.equal(form(), 2);
   assert.deepEqual(rows(), kept);
+
+  // The previous release is now the one that cannot read the database.
+  const refused = fgctl(['repair']);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /cannot read it.*fgctl upgrade --from.*fgos events revert-conversion/);
+  assert.equal(active(), fixture.digest);
+  assert.equal(form(), 2);
 
   // The converted clone runs the verbs that keep their data in the store.
   const verb = (args, input) => {

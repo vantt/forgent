@@ -2166,8 +2166,6 @@ pub fn repair_workspace(start_dir: &Path) -> Result<(), InitError> {
         ));
     }
 
-    store_form::admit_repair(&workspace_root, &store_root)?;
-
     let current_activation: WorkspaceActivationBinding = {
         let content = std::fs::read_to_string(&activation_path)?;
         serde_json::from_str(&content)?
@@ -2274,6 +2272,7 @@ pub fn repair_workspace(start_dir: &Path) -> Result<(), InitError> {
         }
         Err(err_msg) => return Err(InitError::Custom(err_msg)),
     };
+    store_form::admit_repair(&workspace_root, &store_root, &manifest)?;
 
     // Check main checkout lock before publish
     check_main_checkout_lock(&workspace_root)?;

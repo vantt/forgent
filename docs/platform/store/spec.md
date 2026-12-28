@@ -293,7 +293,10 @@ A store of older releases is files (`store.json` `v` 1); the database is `v` 2. 
 release converts, and a store that is not converted refuses `store-not-converted`, naming the upgrade to run again.
 
 - A release declares `store-database` in its manifest. Activating it runs `fgos internal store convert`; `fgctl`
-  refuses to activate a release without it over a converted clone, and refuses `fgctl repair` of one.
+  refuses to activate a release without it over a converted clone, by `init`, `upgrade` or `repair`. `fgctl repair`
+  therefore goes back to a previous release that declares it, and leaves the store as it is. The declaration says
+  "reads the database"; a release that changes the database's schema has to declare a new capability, or an older one
+  would be taken for a reader.
 - **Two upgrades.** The `fgctl` of the previous release performs the first activation and cannot convert. The clone
   answers `store-not-converted` until `fgctl upgrade` is run a second time, with the new `fgctl` in place. Every clone
   must expect this once.
