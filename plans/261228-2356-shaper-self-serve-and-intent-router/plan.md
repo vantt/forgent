@@ -1,9 +1,8 @@
 ---
 contract: plan-v1
 title: "A shaper does its whole job alone, and one router reads what the owner wants"
-status: ready
+status: running
 blockedBy: []
-base: fc736c6aa478b8e430cdb58dfde1eca5e3265d7d
 footprint:
   - plans/261228-2356-shaper-self-serve-and-intent-router/**
   - packages/workflow/rust/**
@@ -58,6 +57,8 @@ source:
   - p-d755jkcoyt
   - p-xhjljneehs
 created: 2026-12-28
+lead: head:lead-forgent-261228-2356-shaper-self
+host: fg-server2-jdp2bv
 ---
 
 # Shaper self-serve and the intent router
