@@ -10,7 +10,22 @@ case: wf-run-1798134210370-a15e0c06
 
 # Discovery: agy -p (headless/print mode) ignores the invoking OS process cwd entirely and defaults to a stale…
 
+discussion: open
+
+## Hand-off
+
+- Exit: pause; nothing goes to a planner. The owner chose to close the row (`q-2tcffive5q`, 2026-12-28).
+- Outcome: `p-ptymkb4yow` is set `wontfix`. The reported failure is no longer seen in runs through fgOS; nothing was delivered.
+- Non-goals: no code or config change, no `--new-project` flag, `p-ufgicxjfij` stays open.
+- Known remainder, accepted by the owner's choice: nothing guards against this failure. If a later agy version brings it
+  back, open a new row.
+
 ## 1. Trạng thái hiện tại
+
+Finished (2026-12-28). A re-measure on real December runs no longer shows the failure, and the owner decided to close
+the row without building anything. No open point, no plan needed.
+
+### Discovery's report
 
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
@@ -34,11 +49,29 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > docs/platform/runner/decisions/h-36d872fbb0e5.md:2011 - a headless agy-cli-bwrap --writes run in a scratch project created the requested file; the record does not say whether the path was relative or which directory agy resolved
 > plans/261117-0833-standardize-invocation-and-account-config/reports/phase-13-closing.md:52 - a real agy-cli-bwrap writer run in a worktree is still owed; --new-project to be added only if it fails without it
 
+## 3. Vấn đề rõ / chưa rõ
+
+| # | Point | State | Evidence |
+|---|---|---|---|
+| 1 | Does headless agy, run through fgOS, still work in the wrong directory? | Not seen any more: 102 of 102 finished runs whose brief names no directory path reported the right directory, 23 of them after the agy update of 2026-12-24 | round 1, run records of 11 to 24 December on one machine, as stated in `q-2tcffive5q` |
+| 2 | Why did it stop? | Inferred, not proven: fgOS now gives each run its own home directory, so agy has no old workspace to fall back to | `q-2tcffive5q` |
+| 3 | agy typed by hand outside fgOS, and other machines | Not checked | `q-2tcffive5q` |
+| 4 | Close the row, or add `--new-project`? | Clear: close it, build nothing | owner answer to `q-2tcffive5q` |
+
+Round 1 ran on fg-server and its own notes are not on this branch. Points 1 to 3 are taken from the text of
+`q-2tcffive5q`, which holds that round's result; the count was not repeated in round 2.
+
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+- 2026-12-28, owner (`q-2tcffive5q`): close `p-ptymkb4yow` without building anything, and stop this discussion.
 
-## Hand-off
+## 5. Q&A log
+
+- 2026-12-24, round 1 (on fg-server): asked `q-2tcffive5q`: A close the row, build nothing (recommended), B add
+  `--new-project` with one test.
+- 2026-12-28, round 2 (on fg-server2): owner answered `q-2tcffive5q`: "Đóng việc, không xây gì" (option A).
+
+## Source item, as discovery received it
 
 **Outcome (the item as written)**
 
