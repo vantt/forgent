@@ -12,14 +12,15 @@ case: wf-run-1798124120107-a97491cc
 
 ## 1. Trạng thái hiện tại
 
-Cập nhật 2026-12-28 10:52 (+07), trên máy fg-server2. Miền: coding.
+Cập nhật 2026-12-28 10:57 (+07), trên máy fg-server2. Miền: coding.
 
 - **Vừa có:** chủ dự án trả lời q-iatdxqpqcq (có đóng việc này vì lỗi đã được sửa không): "Chạy thử một lượt thật rồi mới đóng".
 - **Lượt thử KHÔNG qua.** unit-run-1798428096307-bb0d5da8 ghi `pass`, nhưng chủ dự án cho biết codex đã hỏi tin cậy thư mục và hook, và đã phải tự tay trả lời. Vòng 10:30 ghi "qua" là sai.
 - **p-cf1280a6 đã bị đóng nhầm** theo kết luận sai đó. Cửa backlog không cho mở lại việc đã `done`, nên lỗi được theo ở việc mới p-u2mquzw3bn. Đã nhờ phiên giám sát gỡ p-cf1280a6 khỏi `source` của kế hoạch 261014-1710 (sự kiện fc0c0a246e366025).
-- **Đang mở:** chủ dự án thấy hộp thoại tin cậy trong lượt thử, còn phép dựng lại và bản ghi thì không cho thấy (mục 3). Cần ảnh chụp hộp thoại.
+- **Lượt thử thứ hai đã qua, không ai chạm vào:** unit-run-1798430184464-42e5b6ee (10:56), chủ dự án xác nhận không có hộp thoại nào (mục 7).
+- **Đang mở:** hộp thoại tin cậy mà chủ dự án đã trả lời trước đó hiện ở đâu. Chưa giải thích được, không dựng lại được.
 - **Lý do ghi ở p-cf1280a6 ("trial passed, no prompt") là sai**; việc đó không mở lại được, theo p-u2mquzw3bn.
-- **Chờ chủ dự án (hỏi trong chat):** chạy lại lệnh một lần, chụp hộp thoại trước khi trả lời.
+- **Chờ chủ dự án (hỏi trong chat):** p-u2mquzw3bn đóng, hay đổi thành việc về codex mở bằng tay. Chưa đổi gì trên việc đó.
 - **Thiếu hồ sơ:** vòng thảo luận trước nằm ở commit 45ec67b0 của nhánh này trên máy fg-server. Commit đó không có trên fg-server2, và origin không có nhánh này. Phần dựng lại bên dưới lấy từ nội dung câu hỏi trong kho câu hỏi, không phải từ bản gốc. Khi land phải so với bản ở fg-server nếu nó còn.
 
 ### Kết quả của bước discovery (2026-12-24)
@@ -57,7 +58,7 @@ Ngày 2026-10-09 một ghế codex của lượt council-lite, chạy trong work
 |---|---|---|
 | Câu hỏi đến từ cảnh báo `TERM is set to "dumb"` của codex | Gần chắc, chưa chứng minh cho đúng lần 2026-10-09 | plans/261014-1710-herdr-inline-prompt-delivery/plan.md:18; vòng trước báo đã dựng lại được câu này (theo q-iatdxqpqcq, chưa kiểm lại ở vòng này) |
 | Mã hiện tại không đưa TERM của phiên gọi vào agent trong pane | Rõ | packages/execution/engine/src/transport_round/round.rs:57; packages/run-supervisor/rust/src/gate/unix.rs:667; bài kiểm packages/execution/engine/tests/transport_round.rs:772 |
-| Một lượt codex thật trong pane chạy hết mà không cần người | Chưa đạt: codex hỏi tin cậy thư mục và hook, người phải trả lời | Chủ dự án, 2026-12-28; unit-run-1798428096307-bb0d5da8 |
+| Một lượt codex thật trong pane chạy hết mà không cần người | Đạt: gọi từ TERM=dumb, không có hộp thoại nào | Chủ dự án xác nhận, 2026-12-28; unit-run-1798430184464-42e5b6ee |
 | Worktree không có hook của dự án | Rõ: `.codex/` không được git theo dõi, nên worktree liên kết không có nó | `git ls-files .codex` rỗng; worktree này không có `.codex/` |
 | Phần tin cậy **thư mục** fgOS cấp sẵn có hợp với codex 0.180.0 không | Có, đã đo: cùng cấu hình thì codex vào thẳng; cấu hình trống thì hỏi "Folder access" | Dựng lại ở dưới |
 | Phần tin cậy **hook** fgOS cấp sẵn có hợp với codex 0.180.0 không | Có, đã đo: 32/32 mã trùng mã codex tự ghi khi chọn "Trust all"; có phần cấp sẵn thì không hỏi | Dựng lại ở dưới |
@@ -91,6 +92,8 @@ Công thức băm trong phép thử được viết lại bằng Python theo `tr
 
 - **2026-12-28 10:47 (+07), chủ dự án:** đã chạy đúng lệnh được đưa trong terminal và trả lời hộp thoại trong đó.
 
+- **2026-12-28 10:57 (+07), chủ dự án:** chạy lại đúng lệnh, không có hộp thoại.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Chưa có thiết kế. Cần biết nguyên nhân của từng hộp thoại trước (mục 3).
@@ -117,6 +120,8 @@ TERM=dumb fgos run "Reply with the single word ok. Do not edit any file." --prov
 - Bản ghi không có chữ "Continue anyway", cũng không có dấu vết hai hộp thoại kia, vì màn hình chỉ giữ phần cuối. Vắng chữ trong bản ghi không chứng minh là không bị hỏi.
 - Lượt 10:20 (unit-run-1798428051089-a9feb9bb) đi qua `pi-herdr-bwrap`, không tính.
 - Phiên bản codex: 0.180.0. Chưa có: bằng chứng trực tiếp rằng lần dừng 2026-10-09 là do TERM.
+
+**Lượt thử thứ hai (2026-12-28 10:56 +07, chủ dự án chạy cùng lệnh):** unit-run-1798430184464-42e5b6ee, `pass`, 16,0 giây, `codex-herdr-bwrap`, pane w6:p54H, có sandbox, account `tetnu`, TERM của phiên gọi là `dumb`. Không có hộp thoại (chủ dự án xác nhận). `config.toml` cuối dài 5579 byte, bằng đúng lượt 10:21.
 
 ## Hand-off
 
