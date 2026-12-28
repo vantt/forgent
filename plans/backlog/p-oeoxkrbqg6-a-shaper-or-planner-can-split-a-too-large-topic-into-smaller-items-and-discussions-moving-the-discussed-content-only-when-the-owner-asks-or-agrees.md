@@ -6,6 +6,7 @@ area: workflow
 workType: task
 source:
   - discussion:ds-67wbywrx4h
+ceiling: plan
 created: 2026-12-28
 createdBy: agent:claude-o66y@fg-server2
 ---
