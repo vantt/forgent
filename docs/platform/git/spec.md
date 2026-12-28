@@ -248,6 +248,8 @@ Use explicit trusted common-dir plumbing. Validate object types and refs. Store 
 
 Namespace grants are explicit: own events/local-events/branch-events and authorized one-time legacy import; mirrors only fetch-written; Git operation pins reserved to Git. CAS distinguishes absent from exact OID and returns actual tip on loss. No event segment deletion follows a Git receipt alone: Store still verifies coverage and durably records its own sealed receipt.
 
+**Window ref family.** The refs of Store's window ledgers, `refs/fgos/window/*` (store spec §11), are one family under the publication lock `event-seal`, published, pushed, and deletable both locally and on the remote; their mirrors under `refs/fgos/remotes/<remote>/window/*` are deletable locally. No fetch mapping is added and no doctor row: Store fetches the family explicitly (`fetch_family`) and removes mirrors of refs the remote no longer has. A push is never forced. A remote deletion is `delete_leased_ref`, a compare-and-delete that holds the ref to the tip the caller checked and is allowed only for a family declared remote-deletable (claim refs use it too). No event ref is deleted by it. Store compacts the finished journal records of window refs and mirrors after it uses them, best effort; what a killed process leaves does not block the previous release.
+
 Store protocol on this port (store spec §11, D-ADR0105 (events in the Store are the truth)):
 
 1. Closing events into commits and pushing them hold `event-seal` 58. No write of an event waits for it, and `event-append` 70 is not part of publication.
