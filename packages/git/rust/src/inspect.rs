@@ -1003,7 +1003,13 @@ pub(crate) fn fingerprint(
                 )
             };
             if fd < 0 {
-                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::NotFound {
+                let error = std::io::Error::last_os_error();
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    return Ok(PathFingerprint::Missing);
+                }
+                // Nothing exists below a plain file. A symlink parent answers the same errno
+                // (`O_DIRECTORY | O_NOFOLLOW`), so the entry itself decides.
+                if error.raw_os_error() == Some(libc::ENOTDIR) && plain_file(&dir, &name) {
                     return Ok(PathFingerprint::Missing);
                 }
                 return Err(failure("snapshot-parent-unreadable"));
@@ -1106,6 +1112,23 @@ pub(crate) fn fingerprint(
     }
     Err(failure("invalid-literal-path"))
 }
+/// Whether `name` in `dir` is a regular file, without following a link.
+#[cfg(unix)]
+#[allow(clippy::unnecessary_cast)] // libc mode widths differ across Unix targets.
+fn plain_file(dir: &std::fs::File, name: &std::ffi::CStr) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: `name` is a C string and `stat` is read only after the call filled it.
+    unsafe {
+        libc::fstatat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            stat.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        ) == 0
+            && stat.assume_init().st_mode as u32 & libc::S_IFMT as u32 == libc::S_IFREG as u32
+    }
+}
 /// The Windows answer: no descriptor-relative open exists, so every parent is checked to be a plain
 /// directory (a symlink or junction refuses, as `O_NOFOLLOW` does on Unix) and the file's identity,
 /// length and write time must agree before and after the read. The mode is the one a regular file
@@ -1138,6 +1161,10 @@ pub(crate) fn fingerprint(
             Err(_) => return Err(failure("snapshot-path-unreadable")),
         };
         if parts.peek().is_some() {
+            // Nothing exists below a plain file.
+            if metadata.is_file() && metadata.file_attributes() & REPARSE == 0 {
+                return Ok(PathFingerprint::Missing);
+            }
             if !metadata.is_dir() || metadata.file_attributes() & REPARSE != 0 {
                 return Err(failure("snapshot-parent-unreadable"));
             }

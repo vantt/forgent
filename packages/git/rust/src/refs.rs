@@ -462,28 +462,62 @@ pub(crate) fn ref_dirs(repo: &RepoHandle, reference: &str) -> Result<Vec<PathBuf
             .into();
     }
 }
-/// Fsync a chain from `ref_dirs`, together when `concurrent`. A directory
-/// that a concurrent ref deletion pruned in the meantime has no entry left to
-/// make durable, and its removal is made durable by its parent, which is in
-/// the chain: it is skipped, never an error.
+/// Fsync a chain from `ref_dirs`, together when `concurrent`: from the ref's own directory up to
+/// the first one whose name this process already made durable, and always the common directory
+/// (deleting a ref can rewrite `packed-refs` there). The directories above that first one hold
+/// nothing this step wrote. A directory that a concurrent ref deletion pruned in the meantime has
+/// no entry left to make durable, and its removal is made durable by its parent, which is synced
+/// too: it is skipped, never an error.
 pub(crate) fn sync_ref_dirs(dirs: &[PathBuf], concurrent: bool) -> std::io::Result<()> {
-    let one_by_one = || {
-        dirs.iter()
-            .try_for_each(|dir| match fgos_durable_file::sync_directory(dir) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+    sync_chain(dirs, |dirs| {
+        let one_by_one = || {
+            dirs.iter()
+                .try_for_each(|dir| match fgos_durable_file::sync_directory(dir) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    other => other,
+                })
+        };
+        if concurrent {
+            let paths: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
+            match fgos_durable_file::sync_directories(&paths) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => one_by_one(),
                 other => other,
-            })
-    };
-    let synced = if concurrent {
-        let paths: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
-        match fgos_durable_file::sync_directories(&paths) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => one_by_one(),
-            other => other,
+            }
+        } else {
+            one_by_one()
         }
-    } else {
-        one_by_one()
-    };
-    synced.map_err(|e| std::io::Error::new(e.kind(), format!("directory-fsync: {e}")))
+    })
+    .map_err(|e| std::io::Error::new(e.kind(), format!("directory-fsync: {e}")))
+}
+/// Choose what of `dirs` (ref directory first, common directory last) `sync` must cover. When the
+/// directory the chain was cut at was removed or replaced while it was synced, all of it is synced.
+fn sync_chain(
+    dirs: &[PathBuf],
+    mut sync: impl FnMut(&[PathBuf]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    // Identities are read before the fsyncs: a directory made afterwards is never recorded.
+    let keys: Vec<_> = dirs.iter().map(|d| wal::directory_identity(d)).collect();
+    let below = dirs.len().saturating_sub(1);
+    let cut = keys[..below]
+        .iter()
+        .position(|k| k.as_ref().is_some_and(wal::name_is_durable));
+    match cut {
+        Some(cut) => {
+            let mut part = dirs[..=cut].to_vec();
+            part.push(dirs[below].clone());
+            sync(&part)?;
+            if wal::directory_identity(&dirs[cut]) != keys[cut] {
+                return sync(dirs);
+            }
+        }
+        None => sync(dirs)?,
+    }
+    // Every directory up to the cut was synced together with its parent.
+    keys[..cut.unwrap_or(below)]
+        .iter()
+        .flatten()
+        .for_each(|key| wal::remember_durable_name(*key));
+    Ok(())
 }
 pub(crate) fn sync_refs(repo: &RepoHandle, reference: &RefName) -> Result<()> {
     sync_ref_dirs(&ref_dirs(repo, reference.as_str())?, false).map_err(failure)
@@ -1833,5 +1867,72 @@ mod custody_key_tests {
         let registry = fgos_holder_lock::lock_path("dispatch-cwd", &params).unwrap();
         assert_eq!(custody_lock_path(&repo, &root).unwrap(), registry);
         fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod durable_chain_tests {
+    use super::*;
+
+    /// The directories each sync call covered; `during` runs inside the first one.
+    fn synced(dirs: &[PathBuf], mut during: impl FnMut()) -> Vec<Vec<PathBuf>> {
+        let mut calls = Vec::new();
+        sync_chain(dirs, |part| {
+            if calls.is_empty() {
+                during();
+            }
+            calls.push(part.to_vec());
+            Ok(())
+        })
+        .unwrap();
+        calls
+    }
+
+    #[test]
+    fn a_ref_chain_is_synced_up_to_the_first_durable_directory_and_the_common_directory_always() {
+        let common = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-ref-chain-{}", std::process::id()));
+        let family = common.join("refs/pins");
+        let leaf = family.join("one");
+        fs::create_dir_all(&leaf).unwrap();
+        let chain = vec![
+            leaf.clone(),
+            family.clone(),
+            common.join("refs"),
+            common.clone(),
+        ];
+        // A failed sync makes nothing durable.
+        sync_chain(&chain, |_| Err(std::io::Error::other("fsync"))).unwrap_err();
+        assert_eq!(synced(&chain, || ()), vec![chain.clone()]);
+        assert_eq!(
+            synced(&chain, || ()),
+            vec![vec![leaf.clone(), common.clone()]]
+        );
+        // A sibling is new; its parent gained an entry and is where the chain stops.
+        let other = family.join("two");
+        fs::create_dir(&other).unwrap();
+        let mut next = chain.clone();
+        next[0] = other.clone();
+        assert_eq!(
+            synced(&next, || ()),
+            vec![vec![other.clone(), family.clone(), common.clone()]]
+        );
+        // The directory the chain stopped at is replaced during the sync: everything is synced.
+        fs::create_dir(family.join("three")).unwrap();
+        next[0] = family.join("three");
+        let replace = || {
+            fs::rename(&family, common.join("gone")).unwrap();
+            // Birth times have the filesystem clock's coarse grain.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            fs::create_dir_all(&next[0]).unwrap();
+        };
+        assert_eq!(
+            synced(&next, replace),
+            vec![
+                vec![next[0].clone(), family.clone(), common.clone()],
+                next.clone()
+            ]
+        );
+        fs::remove_dir_all(&common).unwrap();
     }
 }
