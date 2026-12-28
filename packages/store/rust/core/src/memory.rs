@@ -15,6 +15,7 @@ use crate::{
         local::{Group, Kept, LocalStorage, Stamped},
         lock::{Lock, LockGuard},
         peers::{Message, Peers, Received},
+        window::{Listing, WindowContent, WindowName, WindowPlace, WindowRef},
     },
     state::{FoldRule, Query, Row},
     store::{Ports, Store},
@@ -336,9 +337,26 @@ impl ManualClock {
 impl Clock for ManualClock {
     fn timestamp(&self) -> String {
         let ms = self.millis();
+        let (mut year, mut month, mut day) = (2026, 1, ms / 86_400_000);
+        loop {
+            let length = match month {
+                2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+                2 => 28,
+                4 | 6 | 9 | 11 => 30,
+                _ => 31,
+            };
+            if day < length {
+                break;
+            }
+            day -= length;
+            month += 1;
+            if month > 12 {
+                (year, month) = (year + 1, 1);
+            }
+        }
         format!(
-            "2026-01-{:02}T{:02}:{:02}:{:02}.{:03}Z",
-            1 + (ms / 86_400_000).min(30),
+            "{year}-{month:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+            day + 1,
             ms / 3_600_000 % 24,
             ms / 60_000 % 60,
             ms / 1000 % 60,
@@ -555,6 +573,136 @@ impl DurablePlace for MemoryPlace {
     }
     fn give(&self, writer: &str, from: u64, limit: usize) -> Result<Vec<Envelope>, Error> {
         Ok(run_from(&self.known, writer, from, limit))
+    }
+}
+
+/// The content of one window ref and how often it was appended to.
+type Held = (WindowContent, u64);
+
+#[derive(Default)]
+struct FarWindows {
+    refs: BTreeMap<WindowName, Held>,
+    appends: u64,
+    down: bool,
+}
+
+/// A window place held in memory. `client` gives another machine's view of the same far side.
+pub struct MemoryWindow {
+    far: Arc<Mutex<FarWindows>>,
+    mirror: BTreeMap<WindowName, Held>,
+    machine: String,
+}
+
+fn listing_of(refs: &BTreeMap<WindowName, Held>, ledger: &LedgerId) -> Listing {
+    let slug = ledger.as_str().strip_prefix("project:");
+    Listing {
+        refs: refs
+            .iter()
+            .filter(|(name, _)| slug == Some(name.slug.as_str()))
+            .map(|(name, (_, revision))| WindowRef {
+                name: name.clone(),
+                tip: revision.to_string(),
+            })
+            .collect(),
+        refused: Vec::new(),
+    }
+}
+
+impl MemoryWindow {
+    pub fn new(machine: &str) -> Self {
+        Self {
+            far: Arc::default(),
+            mirror: BTreeMap::new(),
+            machine: machine.to_owned(),
+        }
+    }
+    pub fn client(&self, machine: &str) -> Self {
+        Self {
+            far: self.far.clone(),
+            mirror: BTreeMap::new(),
+            machine: machine.to_owned(),
+        }
+    }
+    pub fn set_down(&self, down: bool) {
+        held_lock(&self.far).down = down;
+    }
+    /// The refs on the far side, as an onlooker sees them.
+    pub fn far(&self) -> Vec<(WindowName, WindowContent)> {
+        held_lock(&self.far)
+            .refs
+            .iter()
+            .map(|(name, (content, _))| (name.clone(), content.clone()))
+            .collect()
+    }
+    fn reach(far: &Mutex<FarWindows>) -> Result<MutexGuard<'_, FarWindows>, Error> {
+        let far = held_lock(far);
+        if far.down {
+            return Err(Error::new(
+                ErrorCode::StoreIo,
+                "the place cannot be reached",
+            ));
+        }
+        Ok(far)
+    }
+}
+
+impl WindowPlace for MemoryWindow {
+    fn machine(&self) -> &str {
+        &self.machine
+    }
+    fn refresh(&mut self, ledger: &LedgerId) -> Result<Listing, Error> {
+        self.mirror = Self::reach(&self.far)?.refs.clone();
+        Ok(listing_of(&self.mirror, ledger))
+    }
+    fn mirrored(&self, ledger: &LedgerId) -> Result<Listing, Error> {
+        Ok(listing_of(&self.mirror, ledger))
+    }
+    fn read(&self, reference: &WindowRef) -> Result<WindowContent, Error> {
+        match self.mirror.get(&reference.name) {
+            Some((content, revision)) if revision.to_string() == reference.tip => {
+                Ok(content.clone())
+            }
+            _ => Err(invalid("no such window ref is mirrored")),
+        }
+    }
+    fn append(
+        &mut self,
+        ledger: &LedgerId,
+        end_day: u64,
+        snapshot: Option<&Floor>,
+        events: &[Envelope],
+    ) -> Result<WindowRef, Error> {
+        let name = WindowName::new(ledger, end_day, &self.machine)?;
+        let mut far = Self::reach(&self.far)?;
+        if snapshot.is_none() && !far.refs.contains_key(&name) {
+            return Err(invalid("a window ref starts with a snapshot"));
+        }
+        far.appends += 1;
+        let revision = far.appends;
+        let held = far.refs.entry(name.clone()).or_insert_with(|| {
+            let empty = WindowContent {
+                snapshots: Vec::new(),
+                events: Vec::new(),
+            };
+            (empty, revision)
+        });
+        held.0.snapshots.extend(snapshot.cloned());
+        held.0.events.extend_from_slice(events);
+        held.1 = revision;
+        self.mirror.insert(name.clone(), held.clone());
+        Ok(WindowRef {
+            name,
+            tip: revision.to_string(),
+        })
+    }
+    fn delete(&mut self, reference: &WindowRef) -> Result<bool, Error> {
+        let mut far = Self::reach(&self.far)?;
+        match far.refs.get(&reference.name) {
+            Some((_, revision)) if revision.to_string() != reference.tip => return Ok(false),
+            _ => far.refs.remove(&reference.name),
+        };
+        self.mirror.remove(&reference.name);
+        Ok(true)
     }
 }
 

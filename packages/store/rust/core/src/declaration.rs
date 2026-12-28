@@ -436,6 +436,19 @@ impl Declarations {
         self.ledgers.get(ledger)?.window
     }
 
+    /// Every `git-window` ledger this program declares.
+    pub fn windows(&self) -> impl Iterator<Item = &LedgerId> {
+        self.ledgers
+            .iter()
+            .filter(|(_, declared)| declared.window.is_some())
+            .map(|(id, _)| id)
+    }
+
+    /// The folds declared for `ledger`.
+    pub fn folds(&self, ledger: &LedgerId) -> &[FoldDeclaration] {
+        self.ledgers.get(ledger).map_or(&[], |d| &d.folds)
+    }
+
     pub fn fold(&self, ledger: &LedgerId, name: &str) -> Option<&FoldDeclaration> {
         self.ledgers
             .get(ledger)?
