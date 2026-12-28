@@ -44,10 +44,12 @@ fn a_lost_writer_is_waited_for_until_declared_and_its_original_is_still_taken() 
     append(&mut second, "own");
     assert_eq!(sorted(keys(&mut second)), ["one", "own"]);
     assert_eq!(missing(&second), 1);
-    assert!(
-        second.sync(SYNC).is_err(),
-        "what depends on a writer origin never saw waits"
-    );
+    // B's own event carries the cause B holds to origin; what stands above the gap waits for the gap.
+    second.sync(SYNC).unwrap();
+    let early = world.clone("d", "machine-d");
+    let mut reader = write_to(&early);
+    reader.sync(SYNC).unwrap();
+    assert_eq!(sorted(keys(&mut reader)), ["one", "own"]);
 
     assert!(second.declare_lost(&lost, 4, "gone").is_err(), "nothing");
     let declared = second.declare_lost(&lost, 2, "disk lost").unwrap();

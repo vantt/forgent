@@ -325,3 +325,31 @@ fn events_carried_for_a_clone_that_never_pushed_go_to_its_own_machines_ref() {
         [""; 0]
     );
 }
+
+/// A clone that wrote after another's unpublished events publishes them with its own: it does not wait for the other
+/// to publish, which may be never.
+#[test]
+fn a_clone_publishes_the_unpublished_causes_of_its_events_without_waiting_for_their_clone() {
+    let pair = Pair::new();
+    let mut a = pair.open(&pair.a);
+    let mut b = pair.open(&pair.b);
+    write_at(&mut a, LEDGER, "a0", START);
+    a.sync_at(ASKED, None, START).unwrap();
+    write_at(&mut b, LEDGER, "b0", START + 1);
+    b.sync_at(ASKED, None, START + 1).unwrap();
+    pair.pulse(&mut a, &mut b, START + 2);
+    write_at(&mut a, LEDGER, "a1", START + 3);
+    pair.pulse(&mut a, &mut b, START + 3);
+    write_at(&mut b, LEDGER, "b1", START + 8);
+
+    assert_eq!(b.sync_at(ASKED, None, START + 9).unwrap().warnings, [""; 0]);
+    let c = pair.world.clone("c", "machine-c");
+    let mut reader = pair.open(&c);
+    write_at(&mut reader, PRIVATE, "c", START + 10);
+    reader.sync_at(ASKED, None, START + 10).unwrap();
+    assert_eq!(keys(&mut reader).len(), 4);
+    assert_eq!(
+        a.sync_at(ASKED, None, START + 11).unwrap().warnings,
+        [""; 0]
+    );
+}
