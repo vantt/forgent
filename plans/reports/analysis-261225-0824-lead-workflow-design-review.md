@@ -103,6 +103,9 @@ G = cổng kiểm, release, tốc độ, B = lời giao worker và chỉ dẫn. 
 | [T11](#t-t11) | Trả lời phân trang, lệnh lâu trả vé | S | hai loại friction thôi tăng | - | chưa rõ | chưa làm |
 | [T12](#t-t12) | Thư `lead:SUPERVISOR` đọc ra rỗng | K | tìm ra nguyên nhân | - | chưa rõ | chưa làm |
 | [SCHED-CFG](#t-schedcfg) | Luật xếp lượt đang là hằng số trong code (`p-pqeesr7ufk`) | K | trần planner và lead mỗi máy đọc từ config; mỗi luật xếp lượt còn lại đọc từ config hoặc ghi lý do ở lại code | plan `261226-1826` land | chưa rõ | row mở 28/12, chưa làm |
+| [SPLIT](#t-obs-261228) | Shaper tách vấn đề lớn, tự tạo discussion, router nhận ý định owner, discover tự hỏi nghi ngờ (`p-oeoxkrbqg6`) | W | plan được duyệt và giao xong | - | planner `ds-67wbywrx4h` | discussion `ds-67wbywrx4h-split-large-topics` đã `settled` sau 10 vòng (D1 đến D19; D8 cho phép sửa code); plan `261228-2356-shaper-self-serve-and-intent-router` còn `draft` (`04cb2ebeac`) |
+| [SEAT-WT](#t-obs-261228) | Test instruction projection luôn đỏ trong worktree do phiên head tạo (`p-dhkx4z27le`) | G | test chạy đúng trong worktree có link `.fgos/installation` | - | chưa rõ | chưa làm; đã tốn một lượt verify 79 phút (lead allocator) và 43 phút (lead fast) ngày 28/12 |
+| [HAND-START](#t-obs-261228) | Bật tay một phiên còn vướng | K | owner hay phiên đang nói chuyện bật được shaper, planner, lead bằng một đường đã ghi trong tài liệu | SPLIT (phần shaper) | chưa rõ | chưa có row |
 | [M1](#t-m1) | Hook ghi câu trả lời, giữ thảo luận khi xoay phiên | K | thử hoãn xoay thật; đóng row | - | chưa rõ | đã release phần hoãn xoay tự đoán. Thêm lệnh head tự giữ và nhả phiên, đã vào main (`b6c7bf77a0`, land `56da2de5b5`), chưa release; chưa thử thật; row `p-jdgpyuidop` mở |
 | [M2](#t-m2) | Keeper chạy release theo yêu cầu | K | một release qua đường mới; đóng plan, row | - | chưa rõ | đã release; chưa thấy release nào qua đường keeper; row mở; plan còn draft (26/12) |
 | [M3](#t-m3) | Bấm trả lời tại phiên đang hỏi | K, S | thử thật; đóng row | - | `p-gc4lxrcpm2` (hẹn 29/12) | land, release, plan `done`; chưa thử thật; chưa đóng row |
@@ -777,3 +780,31 @@ Còn chờ anh: cỡ mảnh chỉ dẫn, khoá `when:` mới cho engine.
 ---
 
 Phụ lục (lịch sử, ảnh chụp trạng thái cũ, quyết định, số đo, bảng nguyên văn) ở [file lịch sử](analysis-261225-0824-lead-workflow-design-review-history.md).
+
+<a id="t-obs-261228"></a>
+
+## Quan sát plan thử, tối 2026-12-28
+
+**Đường fast, plan `261228-2217-fast-p-54h4x7m6pv` (`p-54h4x7m6pv`): xong, land `20dcb281f8`.** Khoảng 1 giờ 40 phút từ
+lúc bật lead tới lúc đóng.
+
+- Lead tự làm trọn, một model khác (gpt-6.1-sol) review không có lỗi chặn. Sửa cả lớp lỗi: help của mọi lệnh con.
+- Một lượt verify hỏng 43 phút vì `p-dhkx4z27le`.
+- Còn sót: `--stream` chưa có mô tả và chưa có row; một test hook câu hỏi đỏ vì đường dẫn socket quá dài, chưa ghi vào
+  `p-hhhbys4pzz`; hai nhánh local đã land còn lại, chờ keeper dọn.
+- Lead chạy Opus 5.6 trong khi `fix-fast` khai bước viết code `rigor: low`. Chưa kiểm đó có đúng thiết kế không.
+
+**Shaper `ds-67wbywrx4h`:** 10 vòng trong khoảng 75 phút, phạm vi nở từ một việc thành bốn, đều do owner chốt. Planner
+tự mở sau khi discussion `settled`.
+
+**Bật tay (HAND-START):**
+
+- `supervisor fast-lane` tạo plan nhưng giữ vì hết chỗ lead; phải claim, đặt `running`, rồi `session start`.
+- Bị từ chối `deviation-why-required` (nhảy thứ tự mà không nêu lý do) và `grant-invalid` (tên lead phải là tiền tố
+  của thư mục plan).
+- Shaper không mở được khi chưa có thư mục discussion (`discussion-not-found`), trong khi skill secretary dặn bật
+  shaper rồi mới gửi mã row. Không thấy lệnh cấp mã discussion.
+
+**Khác:** hook cảnh báo "Agent behavior linter" của máy owner chạy cả trong phiên head, chèn sau mỗi lượt; chưa đo ảnh
+hưởng. `fgos-coding-shaping` trỏ tới mục "split-list" của `fgos-coding-planning` mà tìm nhanh không thấy.
+
