@@ -42,7 +42,7 @@ output.txt
 .fgos/*.lock
 .fgos/*.token
 .fgos/locks/
-.fgos/installation/
+.fgos/installation
 
 # untracked local secret environment variables (tsk-gb3)
 .fgos/secrets.local.env
