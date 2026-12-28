@@ -5250,29 +5250,11 @@ fn a_hold_placed_before_a_ready_plan_is_admitted_keeps_the_wake_from_it_until_re
 // The pause table and the hold's words are proven apart; no other test reads the mail a `pause` hold sends.
 #[test]
 fn a_pause_hold_mails_the_running_head_the_holds_words() {
-    if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_pause_hold_mails_the_running_head_the_holds_words: running under the fgOS gate");
-        return;
-    }
     let scene = Scene::new("pause-hold-mail", WATCHER_CONFIG);
     // A committed row, its plan and the coding routes: a hold covers an entry whose phase row is known.
     seed_ready_plan(&scene);
     let herdr = idle_herdr(&scene, "slot-held");
     scene.vars.borrow_mut().extend(herdr.env.iter().cloned());
-    register_session_at(
-        &scene,
-        "head:lead-held",
-        "held-lead",
-        Some("slot-held"),
-        true,
-        None,
-        None,
-    );
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap();
-    let at = fgos_mailbox_core::Timestamp::from_millis(now.as_millis() as u64);
-    let (record, _) = register_mail_head(&scene, "held-lead", at);
     let base = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
     let address = format!("plan:{PLAN}");
     scene.data(&[
@@ -5288,6 +5270,22 @@ fn a_pause_hold_mails_the_running_head_the_holds_words() {
     scene.data(&["backlog", "set", &address, "--status", "running"]);
 
     let hold = hold_all(&scene, "pause");
+    // Registered after the hold: `hold_all` registers this same process as the secretary, and Identity takes a
+    // second session of a process as the first one renamed, moving its roles.
+    register_session_at(
+        &scene,
+        "head:lead-held",
+        "held-lead",
+        Some("slot-held"),
+        true,
+        None,
+        None,
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let at = fgos_mailbox_core::Timestamp::from_millis(now.as_millis() as u64);
+    let (record, _) = register_mail_head(&scene, "held-lead", at);
     keep(&scene);
     keep(&scene);
 

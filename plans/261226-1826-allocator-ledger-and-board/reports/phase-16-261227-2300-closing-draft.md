@@ -39,8 +39,6 @@ review.
    inside the clone's Git directory; it was not routed around. So no board, no first decisions, and no comparison with the
    held counts of `plan.md`. Seen before the stop: a mirror clone answers no item until it holds the activation fence and
    `events sync` has run; the test fixture `hold_repository` shows what is needed.
-2. **Host tests for hold and release** (listed at the end of the criteria file). The privacy hook took the tests' calls that
-   set environment variables for a read of a secrets file and refused the command; they were not written another way.
 
 ## Named debt
 
@@ -50,7 +48,6 @@ review.
   has a number of days and no durable place; whether the allocation fold is right under that pruning is not checked.
   Nothing was built. Choice for the owner: declare a number of days and take the ledger off git (what the plan said), or
   keep it for good and amend the plan.
-- The fast-lane change and the hold paths above without host tests.
 
 ## Follow-up of criterion 8
 

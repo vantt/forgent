@@ -650,19 +650,40 @@ exit 0"##,
 
     // A hold stops the plan's start by another agent's hand; released, the second machine leads it. The ledger holds
     // the hold the owner placed: who may place one is proved where the verb is.
-    let claim = |machine: &Machine, holder: &str, more: &[&str]| {
+    let claim = |machine: &Machine, holder: &str, vars: &[(&str, &str)], more: &[&str]| {
         let mut args = vec!["backlog", "claim", &address, "--holder", holder];
         args.extend(more);
         args.push("--json");
-        machine.run(&args)
+        let mut command = machine.command(&args);
+        command.envs(vars.iter().copied()).output().unwrap()
     };
+    // A person passes a hold, so the start it bars is a lead head's, whoever runs this test. It is the one session
+    // of this process on `b`: Identity takes a second one as the first renamed and moves its roles.
+    let pid = std::process::id();
+    let start_time = fgos_process::facts::identity_of(fgos_process::ProcId(pid))
+        .unwrap()
+        .start_time;
+    fgos_identity::directory::register_writer(
+        &b.state,
+        None,
+        &fgos_identity::WriterKey {
+            source: "FGOS_SESSION_ID",
+            value: "lead",
+        },
+        &fgos_identity::HeadRef { pid, start_time },
+        &["head:lead-door".to_owned()],
+        false,
+        None,
+    )
+    .unwrap();
+    let lead = [("FGOS_SESSION_ID", "lead"), ("FGOS_HEAD_PERSONA", "lead")];
     record(
         b,
         "supervision.ledger-hold",
         json!({ "step": 1000, "hold": "h-night", "scope": { "kind": "all" }, "level": "no-new",
             "reason": "quiet night", "by": "owner", "since": fgos_identity::text::iso_utc_now() }),
     );
-    let barred = claim(b, "head:lead-door", &[]);
+    let barred = claim(b, "head:lead-door", &lead, &[]);
     assert!(
         said(&barred).contains("held-by-hold:h-night"),
         "{}",
@@ -675,7 +696,7 @@ exit 0"##,
         "supervision.ledger-hold-ended",
         json!({ "step": 1001, "hold": "h-night" }),
     );
-    data(&claim(b, "head:lead-door", &[]));
+    data(&claim(b, "head:lead-door", &lead, &[]));
     data(&b.run(&["backlog", "set", &address, "--status", "running", "--json"]));
     data(&b.run(&["presence", "heartbeat", "--json"]));
     exchange(&world);
@@ -717,7 +738,7 @@ exit 0"##,
     );
 
     // The leading machine dies: the other takes the plan over and finishes it.
-    let take = || claim(a, "head:lead-wall", &["--take-over"]);
+    let take = || claim(a, "head:lead-wall", &[], &["--take-over"]);
     let out = take();
     assert!(said(&out).contains("holder-fresh"), "{}", said(&out));
     for origin in fs::read_dir(a.state.join("identity/presence-seen")).unwrap() {
