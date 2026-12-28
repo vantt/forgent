@@ -3,9 +3,6 @@ contract: plan-v1
 title: "Store: the database of the running system, local-speed reads and writes, seconds between machines, git in batches behind the ledgers that ask for it"
 status: draft
 blockedBy: []
-lead: head:lead-forgent-261226-1756-store-b5065
-host: fg-server2-jdp2bv
-base: a084b8f48540fdf5432cc1e471f29afd497424ec
 footprint:
   - plans/261226-1756-store-fast-front/**
   - packages/event-store/**
@@ -291,7 +288,7 @@ Estimate: about 9,000 lines of source added and 7,000 removed, 6,000 lines of te
 
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
-| 1 | [Measure on real data](phase-01-measure.md) | - | plans/261226-1756-store-fast-front/reports/measure/** | draft |
+| 1 | [Measure on real data](phase-01-measure.md) | - | plans/261226-1756-store-fast-front/reports/measure/** | running |
 | 2 | [Rename to Store](phase-02-rename.md) | - | packages/event-store/**, packages/store/**, packages/agent-context-engine/**, packages/agent-protocol/**, packages/choice/**, packages/component-authority/**, packages/config/**, packages/distribution/**, packages/documentation/**, packages/execution/**, packages/git/**, packages/holder-lock/**, packages/host-runtime/**, packages/human-gate/**, packages/identity/**, packages/mailbox/**, packages/message-bus/**, packages/observe/**, packages/questions/**, packages/run-supervisor/**, packages/scheduler/**, packages/semantic-search/**, packages/session-host/**, packages/supervision/**, packages/workflow/**, packages/work-item/**, packages/work-state/**, apps/fgos/**, domains/coding/**, core/config-schema/**, core/config-standard/**, core/instructions/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, .fgos/instructions/effective/rules.json, AGENTS.md, Cargo.toml, Cargo.lock, package.json, .github/workflows/**, scripts/**, test/**, docs/**, changelog.d/261226-1756-store-fast-front.md | draft |
 | 3 | [Core, ports and ledger declarations](phase-03-core-and-ports.md) | 2 | packages/store/**, packages/component-authority/model/**, packages/config/**, core/config-standard/store.yaml, core/config-schema/store.schema.yaml, Cargo.toml, Cargo.lock, test/architecture.test.mjs | draft |
 | 4 | [Claims, presence and mail bodies leave the store's lock](phase-04-ref-locks.md) | 3 | packages/git/**, packages/holder-lock/**, packages/store/rust/store/**, apps/fgos/src/wiring/doctor/git.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/mailbox_body.rs, apps/fgos/src/wiring/presence.rs, apps/fgos/src/main.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/mailbox_routes.rs, packages/execution/node-addon/** | draft |

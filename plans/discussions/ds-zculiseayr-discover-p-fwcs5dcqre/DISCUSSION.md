@@ -6,6 +6,8 @@ source:
   - p-fwcs5dcqre
 created: 2026-12-24
 case: wf-run-1798080375178-6e03b61a
+planner: head:planner-ds-zculiseayr
+host: fg-server2-jdp2bv
 ---
 
 # Discovery: Live proof on the activated release: land refusal names its step and Git command (plan 1529 criterion 8)

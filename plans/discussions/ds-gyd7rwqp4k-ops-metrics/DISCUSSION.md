@@ -10,6 +10,8 @@ source:
   - p-s5mliyp335
   - p-tslryr3buq
 created: 2026-11-18
+planner: head:planner-ds-gyd7rwqp4k
+host: fg-server-sqs7es
 ---
 
 # Đo vận hành fgOS (ops-metrics) — Discussion

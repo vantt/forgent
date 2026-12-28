@@ -1,7 +1,7 @@
 ---
 id: ds-bgoapz4rom
 title: "Discovery: Four draft plans do not name their own Deliver row under source, so the row stays open after the plan is done"
-status: open
+status: paused
 source:
   - p-oknj5znuwq
 created: 2026-12-24
