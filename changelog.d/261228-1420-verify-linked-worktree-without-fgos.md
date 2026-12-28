@@ -1,0 +1,1 @@
+- Fixed: `fgos coding` verbs, `verify` among them, run in a linked worktree of a project that has no `.fgos` directory instead of refusing `no project here`; a lead's `fgos coding verify --worktree <path>` no longer waits for a release gate seat only to be refused.

@@ -280,8 +280,10 @@ fn require_on_git(store: &OpenStore, there: &Positions, own: &str) -> Result<(),
     };
     let own = format!("{own}:");
     for ledger in db.ledgers()? {
+        let events = db.events(&ledger)?;
+        // Read after the events: writers may still be appending here, and the unbroken run only grows.
         let held = db.held(&ledger)?;
-        for event in db.events(&ledger)? {
+        for event in events {
             let writer = stream_key(&event);
             if event.seq <= there.get(&writer).copied().unwrap_or(0) {
                 continue;

@@ -20,7 +20,7 @@ use fgos_host_runtime::{
     ProviderOutcome, VerbAnswer,
 };
 use fgos_land::land::LandCommand;
-use fgos_observe::record::store::RecordDoor;
+use fgos_observe::record::store::{HeldStore, RecordDoor};
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
 use fgos_run_supervisor::lanes;
 use fgos_run_supervisor::machine_capacity::{self, LevelRecord, Sample, SamplePressure};
@@ -47,6 +47,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const TICK_OPERATION_ID: &str = "watcher.tick";
@@ -75,7 +76,7 @@ pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
 ];
 /// The sub-commands of `fgos session`, every one served by the host itself.
 pub const SESSION_SUBCOMMANDS: &[&str] = &[
-    "start", "rotate", "stop", "finish", "list", "write", "save", "read", "type",
+    "start", "rotate", "stop", "finish", "hold", "list", "write", "save", "read", "type",
 ];
 
 /// The pace definition: any row means the project has live work (`core/watcher/pace`).
@@ -506,7 +507,7 @@ fn session_verb(call: &Call) -> Result<Verb, CategorisedRefusal> {
         }
         return Ok(Verb::SessionList);
     }
-    if let Some(verb @ ("start" | "rotate" | "stop" | "finish" | "write" | "save")) = sub {
+    if let Some(verb @ ("start" | "rotate" | "stop" | "finish" | "hold" | "write" | "save")) = sub {
         return head_session_verb(call, verb, &words);
     }
     let [target] = words.as_slice() else {
@@ -578,8 +579,13 @@ fn head_session_verb(
         "finish" if !words.is_empty() => {
             return Err(validation("session finish takes no argument"))
         }
-        // `finish` ends the calling head, so it too exists only behind a head's request socket.
-        "write" | "save" | "finish" => return Err(no_socket()),
+        "hold" if !words.is_empty() => {
+            return Err(validation(
+                "session hold takes no argument besides --release",
+            ))
+        }
+        // `finish` and `hold` act on the calling head, so they too exist only behind a head's request socket.
+        "write" | "save" | "finish" | "hold" => return Err(no_socket()),
         _ => {}
     }
     let optional = |name: &str| -> Result<Option<String>, CategorisedRefusal> {
@@ -1739,22 +1745,7 @@ impl portfolio::ArtifactRecord for DoorRecord {
         Ok(artifacts
             .into_iter()
             .map(|(address, artifact)| {
-                let claim = artifact.claim;
-                let parked = artifact.lifts.map(|lifts| portfolio::Parked {
-                    reason: artifact.reason.unwrap_or_default(),
-                    lifts,
-                });
-                (
-                    address,
-                    portfolio::ArtifactFacts {
-                        status: artifact.status,
-                        holder: claim.as_ref().map(|c| c.holder.clone()),
-                        host: claim.as_ref().map(|c| c.host.clone()),
-                        pin: artifact.host,
-                        prefer: artifact.prefer_host,
-                        parked,
-                    },
-                )
+                (address, super::backlog_checkpoint::artifact_facts(artifact))
             })
             .chain(pinned_rows(&self.root, &self.caller))
             .collect())
@@ -2383,7 +2374,8 @@ impl keeper::Sleepers for KeeperSleepers {
         seen
     }
 
-    /// A conversation head with an open or unrecorded talk is held for a bounded time and asked to record first.
+    /// A conversation head that holds its own session, or has an open or unrecorded talk, is held for a bounded time
+    /// and asked to record first.
     fn may_retire(&self, role: &str) -> bool {
         use fgos_session_host::rotation::conversation::{hold, Hold, HoldFacts};
         let Some((persona, name)) = head_target(role) else {
@@ -2393,7 +2385,8 @@ impl keeper::Sleepers for KeeperSleepers {
             return true;
         }
         let talk = super::conversation::talk_now(&self.root, persona, name);
-        let facts = HoldFacts {
+        let mut facts = HoldFacts {
+            held: false,
             pending_question: super::conversation::pending_question(&self.root, role),
             unrecorded: talk.as_ref().is_some_and(|t| t.unrecorded),
             owner_at_ms: talk.as_ref().map(|t| t.at_ms),
@@ -2416,9 +2409,11 @@ impl keeper::Sleepers for KeeperSleepers {
             .unwrap_or_default();
         let before = holds.clone();
         let now = now_secs().saturating_mul(1000);
-        let since = holds
-            .get(role)
-            .and_then(|h| h["sinceMs"].as_i64())
+        // The head's own hold counts from its own instant, not from an older deferral.
+        let held = super::conversation::held_since(&self.root, persona, name, now, max);
+        facts.held = held.is_some();
+        let since = held
+            .or_else(|| holds.get(role).and_then(|h| h["sinceMs"].as_i64()))
             .unwrap_or(now);
         let mut asked = holds.get(role).and_then(|h| h["askedMs"].as_i64());
         let answer = hold(facts, since, asked, now, quiet, max);
@@ -4110,9 +4105,27 @@ pub(super) fn fetch_trunk(root: &Path) -> Result<RefName, String> {
 struct QueryDefinitions {
     root: PathBuf,
     payload_root: PayloadRoot,
+    /// The record store as this value's first query read it. One value serves one tick or one pass, so every query
+    /// of the pass sees the same records and the store is held in memory once.
+    store: Arc<HeldStore>,
 }
 
 impl QueryDefinitions {
+    fn new(root: PathBuf, payload_root: PayloadRoot) -> Self {
+        Self {
+            root,
+            payload_root,
+            store: Arc::default(),
+        }
+    }
+
+    fn environment(&self) -> ReviewEnvironment {
+        ReviewEnvironment {
+            payload_root: self.payload_root,
+            store: self.store.clone(),
+        }
+    }
+
     /// Release- or repo-relative, as the attention view resolves its definitions: the release payload first, then
     /// the project, so a project may add its own.
     fn resolve(&self, path: &str) -> Option<PathBuf> {
@@ -4149,9 +4162,7 @@ impl QueryDefinitions {
                 root: self.root.clone(),
                 stdin: None,
             },
-            &ReviewEnvironment {
-                payload_root: self.payload_root,
-            },
+            &self.environment(),
         )
     }
 }
@@ -4216,9 +4227,7 @@ impl watcher::Definitions for QueryDefinitions {
                 root: self.root.clone(),
                 stdin: None,
             },
-            &ReviewEnvironment {
-                payload_root: self.payload_root,
-            },
+            &self.environment(),
         )?;
         Ok(answer["rows"]
             .as_array()
@@ -4313,11 +4322,7 @@ pub fn pace_findings(root: &Path, payload_root: PayloadRoot) -> Result<Vec<Strin
         .iter()
         .map(|d| (*d).to_owned())
         .collect();
-    let answer = QueryDefinitions {
-        root: root.to_path_buf(),
-        payload_root,
-    }
-    .answer(&defs, None)?;
+    let answer = QueryDefinitions::new(root.to_path_buf(), payload_root).answer(&defs, None)?;
     Ok(answer["definitions"]
         .as_array()
         .into_iter()
@@ -6054,6 +6059,7 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
 /// snapshot is measured afresh only when a definition requests its kind.
 struct ReviewEnvironment {
     payload_root: PayloadRoot,
+    store: Arc<HeldStore>,
 }
 impl fgos_observe::metrics_cli::RecordEnvironment for ReviewEnvironment {
     fn embedded_declarations(&self) -> Vec<fgos_observe::record::registry::EmbeddedDeclaration> {
@@ -6069,8 +6075,11 @@ impl fgos_observe::metrics_cli::RecordEnvironment for ReviewEnvironment {
             payload_root: self.payload_root,
         }
         .record_sources();
-        sources.push(Box::new(ReviewSource));
+        sources.push(Box::new(ReviewSource(self.store.clone())));
         sources
+    }
+    fn held_store(&self) -> Option<&HeldStore> {
+        Some(&self.store)
     }
     fn config_number(&self, root: &Path, key: &str) -> Result<Option<f64>, String> {
         super::observe_query::HostRecordEnvironment {
@@ -6129,7 +6138,7 @@ fn refused_plans_warning(refusals: &[Value]) -> Option<String> {
     (!named.is_empty()).then(|| format!("review-source: plans refused: {}", named.join(", ")))
 }
 
-struct ReviewSource;
+struct ReviewSource(Arc<HeldStore>);
 impl fgos_observe::RecordSource for ReviewSource {
     fn source_id(&self) -> &'static str {
         "supervision-review"
@@ -6144,10 +6153,9 @@ impl fgos_observe::RecordSource for ReviewSource {
     ) -> Result<Vec<Record>, fgos_observe::SourceError> {
         let read = || -> Result<Vec<Record>, String> {
             use fgos_questions::store::{fold, LogOpener, State};
-            let last = fgos_observe::record::store::RecordStoreSource
-                .records(root, &fgos_observe::Window::default())
-                .map_err(|e| e.to_string())?
-                .into_iter()
+            let held = self.0.read(root)?;
+            let last = held
+                .iter()
                 .filter(|r| r.kind == "fgos.review.done")
                 .max_by_key(|r| fgos_host_runtime::civil_time::parse_rfc3339_millis(&r.ts));
             let (plans, refusals) = HostPortfolio {
@@ -6170,7 +6178,7 @@ impl fgos_observe::RecordSource for ReviewSource {
                 root: root.to_path_buf(),
             }
             .snapshot()?;
-            let last_ts = last.as_ref().map(|r| r.ts.as_str());
+            let last_ts = last.map(|r| r.ts.as_str());
             Ok(vec![review_state_from_portfolio_and_events(
                 last_ts,
                 &plans,
@@ -6273,10 +6281,7 @@ impl keep::Review for HostReview {
     }
 
     fn start(&self, started_at: i64) -> Result<(), String> {
-        let definitions = QueryDefinitions {
-            root: self.root.clone(),
-            payload_root: self.payload_root,
-        };
+        let definitions = QueryDefinitions::new(self.root.clone(), self.payload_root);
         let path = definitions
             .resolve(keep::REVIEW_BRIEF)
             .ok_or("review-brief-missing")?;
@@ -6501,10 +6506,7 @@ pub(super) fn run_tick(
     let fetch = FetchTrunk {
         root: root.to_path_buf(),
     };
-    let definitions = QueryDefinitions {
-        root: root.to_path_buf(),
-        payload_root,
-    };
+    let definitions = QueryDefinitions::new(root.to_path_buf(), payload_root);
     let portfolio = HostPortfolio {
         root: root.to_path_buf(),
     };
@@ -9025,6 +9027,29 @@ mod head_marker_tests {
 }
 
 #[cfg(test)]
+mod head_hold_tests {
+    use super::*;
+
+    // The hold rule is `rotation::conversation`'s; this is the keeper's wiring of it to a release rotation and a sleep.
+    #[test]
+    fn a_head_that_holds_its_session_is_not_retired_until_it_lets_go() {
+        use fgos_session_host::rotation::conversation::{release_hold, take_hold};
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-head-hold-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let lineage = root.join(".fgos/runtime/session-rotation/shaper-topic");
+        std::fs::create_dir_all(&lineage).unwrap();
+        let sleepers = KeeperSleepers { root: root.clone() };
+        let may_retire = || keeper::Sleepers::may_retire(&sleepers, "head:shaper-topic");
+        take_hold(&lineage, now_secs().saturating_mul(1000)).unwrap();
+        assert!(!may_retire());
+        release_hold(&lineage).unwrap();
+        assert!(may_retire());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
 mod free_leads_tests {
     use super::*;
 
@@ -10358,16 +10383,15 @@ mod tests {
             let record = serde_json::from_value(value).unwrap();
             assert_eq!(door.write(record), WriteOutcome::Written);
         };
-        let definitions = QueryDefinitions {
-            root: root.clone(),
-            payload_root: no_payload,
-        };
+        let definitions = QueryDefinitions::new(root.clone(), no_payload);
         let since = fgos_host_runtime::civil_time::parse_rfc3339_millis("2026-12-18T08:00:00Z")
             .unwrap()
             / 1000;
         write(line("phase", "phase-status", "done"));
         assert!(!definitions.status_changed_since(since).unwrap());
         write(line("plan", "status", "done"));
+        // The next tick builds its own definitions: one value holds the record store as it first read it.
+        let definitions = QueryDefinitions::new(root.clone(), no_payload);
         assert!(definitions.status_changed_since(since).unwrap());
         let _ = std::fs::remove_dir_all(&root);
     }

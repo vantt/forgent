@@ -1,7 +1,8 @@
 ---
 id: p-o7hhd7t7ty
 title: fgos coding verify refuses a fresh linked worktree with no .fgos directory, and only after its ticket ran 36 minutes
-status: proposed
+status: done
+statusC: done
 area: verification
 workType: task
 created: 2026-12-26

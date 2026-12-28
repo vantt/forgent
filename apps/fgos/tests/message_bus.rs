@@ -164,6 +164,8 @@ fn a_hundred_mails_are_received_and_answered_in_under_two_seconds() {
 }
 
 #[test]
+// The same bound, judged on the same build: a debug build takes about twice as long over it.
+#[cfg_attr(debug_assertions, ignore = "speed bound: judged on a release build")]
 fn mails_with_bodies_kept_by_reference_are_answered_within_two_seconds_of_the_hand_off() {
     mails_are_answered_fast(true);
 }

@@ -769,7 +769,7 @@ fn built(dir: &Path, size: usize, age: std::time::Duration) -> PathBuf {
         dir.join("debug"),
         dir.to_path_buf(),
     ] {
-        std::fs::File::open(path).unwrap().set_modified(at).unwrap();
+        fgos_process::test_support::set_modified(&path, at);
     }
     dir.to_path_buf()
 }

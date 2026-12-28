@@ -67,8 +67,8 @@ phải nhờ người khác, và một số bước bị viết ngầm trong cod
 Hướng của owner (28/12): việc đang chậm và kẹt; ưu tiên nhanh và đúng hơn an toàn; test và land là nút cổ chai.
 Danh sách chọn từ [bảng mục 1](#s-status); trạng thái chỉ ghi ở bảng.
 
-1. [T5](#t-t5): T1 đã xong (checkpoint 15 giây); head tự chốt sổ thì chuỗi không dừng ở supervisor nữa.
-2. [T6](#t-t6): bắt đầu được ngay, không phụ thuộc gì, bỏ một vòng chờ nhờ vả.
+1. Release bản chứa land `56da2de5b5`: tới lúc đó quyền mới, lệnh giữ phiên và các bản sửa land, verify chưa chạy trên `fgos` đang dùng. Sau release thử thật [T5](#t-t5) và [M1](#t-m1).
+2. TICK-MEM (đã giao agent khác): tick ngốn bộ nhớ.
 3. [LAND-VERIFY](#t-landverify) (bên store): test Rust chiếm khoảng hai phần ba giờ verify; thử bật nextest bằng cấu hình trước.
 4. [R3](#t-r3): test chập chờn bắt chạy lại cả cổng trước land.
 5. [T3](#t-t3) (T1 đã xong): một mục hỏng hay một lần tính lâu không được chặn land của người khác.
@@ -95,15 +95,14 @@ G = cổng kiểm, release, tốc độ, B = lời giao worker và chỉ dẫn. 
 | [T2](#t-t2) | Nội dung row nằm trong store | C | máy khác ghi ra được row chưa từng thấy | - | bên store (`p-e5hfbk7yuj`) | chưa làm |
 | [T3](#t-t3) | Mục hỏng không chặn mục khác; giữ slot merge chỉ lúc publish | C | mục sai được bỏ qua và nêu tên; land khác không đợi | T1 | `p-e5hfbk7yuj` | chưa làm |
 | [T4](#t-t4) | Đóng row dựa vào store | C | `backlog set done` chạy ngay sau khi plan `done` | - | `p-e5hfbk7yuj` | chưa làm |
-| [T5](#t-t5) | Head tự chốt sổ | C, S | planner đóng việc trọn vẹn không cần supervisor/Miu | T1 | `p-e5hfbk7yuj` | chưa làm; T1 đã xong nên làm được. Kiểm 28/12: `head-permissions.v1.json` vẫn để `backlog checkpoint` là `ask` cho head |
-| [T6](#t-t6) | Bỏ luật bắt nhờ khi đã có quyền | S | không còn bước "nhờ" cho việc đã có quyền | - | chưa rõ (chưa có row) | đã sửa trên nhánh `fix/no-asking-for-own-rights` (`620484b74d`), chờ verify và land |
+| [T5](#t-t5) | Head tự chốt sổ | C, S | planner đóng việc trọn vẹn không cần supervisor/Miu | T1 | phiên `lead:SUPERVISOR` | đã vào main (`f57137c2a6`, `ca7be69b50`, land `56da2de5b5`, 28/12): shaper, planner, lead chạy `backlog checkpoint` và sửa nội dung row. Chưa release, chưa thử thật |
 | [T7](#t-t7) | Một tài liệu kết thúc cho mỗi vai | C | đọc một chỗ đủ mọi bước | T5, T6 | chưa rõ (chưa có row) | một phần: có bảng shaper, planner; chưa có lead, worker |
 | [T8](#t-t8) | Gỡ mâu thuẫn persona và skill supervisor | K | ba tài liệu nói cùng một điều | - | `p-zhrxtog5j2` | chưa làm. Kiểm 28/12: còn mâu thuẫn: `core/agents/supervisor.yaml` "starts the plan's lead head sessions", còn `fgos-supervisor/SKILL.md` và `references/admission-and-planners.md` cấm khởi động lead của plan |
 | [T9](#t-t9) | Xem lại toàn bộ giám sát | K | thiết kế được anh duyệt | - | `p-zhrxtog5j2`; đề nghị mở shaper | chưa làm. Kiểm 28/12: discussion `ds-2codhmcri4` vẫn chưa commit trong main checkout; đối chiếu code ở [phụ lục B.3](analysis-261225-0824-lead-workflow-design-review-history.md#h-t9) |
 | [T10](#t-t10) | Đặt `watcher.notifyTo` | K | tin chỉ để biết thôi vào hàng đợi supervisor; cảnh báo kẹt tới được ai đó | - | owner chọn người nhận | chờ anh. Kiểm 28/12: `.fgos/config.yaml` chưa có `notifyTo` |
 | [T11](#t-t11) | Trả lời phân trang, lệnh lâu trả vé | S | hai loại friction thôi tăng | - | chưa rõ | chưa làm |
 | [T12](#t-t12) | Thư `lead:SUPERVISOR` đọc ra rỗng | K | tìm ra nguyên nhân | - | chưa rõ | chưa làm |
-| [M1](#t-m1) | Hook ghi câu trả lời, giữ thảo luận khi xoay phiên | K | thử hoãn xoay thật; đóng row | - | chưa rõ | đã release; chưa thử hoãn xoay thật; row mở |
+| [M1](#t-m1) | Hook ghi câu trả lời, giữ thảo luận khi xoay phiên | K | thử hoãn xoay thật; đóng row | - | chưa rõ | đã release phần hoãn xoay tự đoán. Thêm lệnh head tự giữ và nhả phiên, đã vào main (`b6c7bf77a0`, land `56da2de5b5`), chưa release; chưa thử thật; row `p-jdgpyuidop` mở |
 | [M2](#t-m2) | Keeper chạy release theo yêu cầu | K | một release qua đường mới; đóng plan, row | - | chưa rõ | đã release; chưa thấy release nào qua đường keeper; row mở; plan còn draft (26/12) |
 | [M3](#t-m3) | Bấm trả lời tại phiên đang hỏi | K, S | thử thật; đóng row | - | `p-gc4lxrcpm2` (hẹn 29/12) | land, release, plan `done`; chưa thử thật; chưa đóng row |
 | [M4](#t-m4) | Keeper tự đóng sự kiện thừa | K | thử thật; đo 24 giờ | `watcher.notifyTo` (T10) | `p-47pu2chrur` | land, release, plan `done`; chưa thử thật; row giữ mở |
@@ -177,6 +176,14 @@ G = cổng kiểm, release, tốc độ, B = lời giao worker và chỉ dẫn. 
 | [X4](#t-x4) | Tắt connector, skill claude.ai | B, K | chưa rõ | owner, M6 | `asc/ambient` | gác |
 | [X5](#t-x5) | Đo omp, codex, agy nạp gì | B | có số đo | - | chưa rõ | chưa rõ |
 | [N1 đến N5](#t-n) | `friction` thành `lesson` | B | chưa rõ | - | chưa rõ | chưa làm. Kiểm 28/12: không có verb hay contract `lesson` |
+| TICK-MEM | `fgos watcher tick` ngốn bộ nhớ (đo 28/12: một lượt 82 giây, đỉnh 3,45 GB, nạp khoảng 109.000 bản ghi và đọc 5 lần) | K | tick chỉ nạp loại bản ghi được hỏi; đo lại RAM | - | agent khác (anh giao 28/12) | đã điều tra; kết quả sửa: chưa rõ |
+| LAND-COST | Giảm fsync và chi phí cây ứng viên khi land (`p-itlgrtnm4n`) | G | đạt mục tiêu số fsync của plan `261226-1516` | - | chưa rõ | một phần (`2e831bbf6c`, `c6620b6d3e`): cây ứng viên 2,0 xuống 0,8 giây; mục tiêu fsync không đạt; row mở |
+| REVIEW-EARLY | `review-item` được gọi khi chưa có diff (`p-lhy2h66e5n`) | W | không còn lượt soát luôn `blocked` | - | chưa rõ | chưa làm: cần sửa bộ chặn Rust, hoặc bỏ một luật bắt buộc (nới lỏng, cần anh duyệt) |
+| TRUNK-PORTFOLIO | Test `portfolio::every_contract_plan_of_this_repo_reads` đỏ trên trunk (`p-o6lw2ypfia`) | G | test xanh trên main | - | secretary | chưa làm |
+| FINDING-ROW | Tự tạo row từ phát hiện của worker có chuyển sang doctrine không (`p-7kgz5fn235`) | W, C | một quyết định đã chốt | - | chờ anh bàn | chưa làm |
+| PERM-FILES | Quyền head viết thành file project rồi biên dịch (`p-bhevsxwwn6`) | S, W | row | - | chưa rõ | chưa làm |
+| OUTSIDE-TEXT | Kiểm tra không báo khi chữ riêng trong `AGENTS.md`, `CLAUDE.md` đổi (`p-bfs6bbdkcj`) | B | row | - | chưa rõ | chưa làm |
+| HELP-FLAGS | `--help` của lệnh con không liệt kê tham số tuỳ chọn (`p-54h4x7m6pv`) | S | row | - | chưa rõ | chưa làm |
 
 ### 1.2 Việc đã xong hoặc đã đóng
 
@@ -223,6 +230,10 @@ G = cổng kiểm, release, tốc độ, B = lời giao worker và chỉ dẫn. 
 | [K4](#t-k4) | Câu viết cứng ra file | B | chưa rõ | - | `asc/worker-brief` | xong: `d8f4d458f5`, `470f7cedc2`; câu cư xử đã thành đơn vị chỉ dẫn (builder còn vài dòng dữ liệu về runner commit) |
 | [X1](#t-x1) | Lời giao worker qua ASC | B | khởi động worker thật | - | `asc/worker-brief` | xong: `d8f4d458f5` (mọi brief qua ASC); worker thật đã khởi động bằng brief đó (`unit-run-1798438285046-4b49db0e`, 28/12). Ghi nhận cũ về 3 test ASC đỏ chưa kiểm lại |
 | [T1](#t-t1) | Checkpoint thôi duyệt cả lịch sử | C | dưới 60 giây, số tiến trình git có chặn | - | bên store (`p-tzxd6f6fde`) | xong (Kiểm 28/12 13:31): `087ff888e2` trong release `3b0b59ede1d4`; một lần `backlog checkpoint` 15 giây, máy tải 32. Row `p-tzxd6f6fde` chưa đóng |
+| [T6](#t-t6) | Bỏ luật bắt nhờ khi đã có quyền | S | không còn bước "nhờ" cho việc đã có quyền | - | phiên `lead:SUPERVISOR` | xong: `620484b74d`, land `56da2de5b5` (28/12): lead tự mở row nợ, live-proof và trunk đỏ. Không có row |
+| RULE-CODE | Luật "quy trình nằm ngoài code" thành đơn vị luật | B | luật có trong bộ biên dịch | - | phiên `lead:SUPERVISOR` | xong: `ae815a354e`, land `56da2de5b5`; `core/instructions/process-outside-code.md`. Project khác nhận sau release |
+| LAND-FIX | Verify trong worktree không có `.fgos`; ignore link installation; land thư mục đổi thành file; checkpoint xét nới phạm vi | G, C | test sở hữu, code trên main | - | phiên `lead:SUPERVISOR` | xong: land `56da2de5b5`, đóng bằng `903dd5d949` (`p-o7hhd7t7ty`, `p-kbt7sccrmj`, `p-fwlte3jfoo`, `p-zw7wpf3wxo`). Chưa release |
+| SMALL-CLOSE | Keeper gọi lặp check-plan; `events export` không giới hạn | K, G | test sở hữu | - | phiên `lead:SUPERVISOR` | xong: `b3abbeb4e9`, `e801d8343c`; row `p-vnxp2iq4k3`, `p-v7kgptar2o` đã đóng |
 
 ### 1.3 Đang tạm, phải nhớ gỡ
 
@@ -486,7 +497,7 @@ hành; gọi tên thứ không có thì compile từ chối.
 ### 3.1 Hôm nay sai ở đâu
 
 - Người làm thiếu quyền cho chính bước của mình và phải nhờ người khác. Ví dụ: ghi trạng thái ra file và backlog
-  (`backlog checkpoint`) chỉ supervisor và Miu được chạy (xem [mục 5](#s-close)); `fgos release run` chỉ nhận từ request
+  (`backlog checkpoint`) chỉ supervisor và Miu được chạy (trước land `56da2de5b5` ngày 28/12; nay shaper, planner, lead cũng chạy được sau release) (xem [mục 5](#s-close)); `fgos release run` chỉ nhận từ request
   socket của head (supervisor, secretary), nên phiên mở tay đã được owner cho quyền vẫn không chạy được.
 - Có quyền mà vẫn bắt đi nhờ: luật `ready-plan-runs-unattended` bảo lead nhờ Miu mở row cho phần nợ, trong khi mọi head
   đã có quyền `backlog add`.

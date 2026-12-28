@@ -310,10 +310,22 @@ pub fn window(defs: &mut [Definition], since: Option<&str>, until: Option<&str>)
     }
 }
 
+/// The definitions run on one thread each, and glibc gives contending threads their own arenas, which keep the
+/// memory they freed: with the record store in memory that was a third more at the peak. Two arenas hold it down
+/// at no measurable cost, since the threads spend their time reading, not allocating.
+fn cap_allocator_arenas() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: `mallopt` only sets an allocator limit; it takes no pointer and is safe to call at any time.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+}
+
 /// Every definition's answer, in the order given. They run at the same time and share their source reads: a source
 /// is read once per window however many definitions ask it, and the slowest source sets the run's time, not the sum.
 pub fn run_definitions(defs: &[Definition], env: &Environment<'_>) -> Vec<DefinitionResult> {
     let reads = SourceReads::default();
+    cap_allocator_arenas();
     std::thread::scope(|scope| {
         let running: Vec<_> = defs
             .iter()

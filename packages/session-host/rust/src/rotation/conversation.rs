@@ -1,7 +1,8 @@
 //! A head that talks with a person: where the talk stood, read from the session transcript, and whether a rotation may
 //! retire the head now. A talk is **unrecorded** when the session ran no successful record command after the person's
 //! last message. It is **open** while the head has an unanswered owner question, or the talk is unrecorded and the
-//! person wrote within the quiet window.
+//! person wrote within the quiet window. A head also says so itself (`session hold`): its hold keeps the talk open until
+//! it releases it, its session ends, or the same bound an open talk has passes.
 //!
 //! A person's message is a Claude Code transcript prompt marked `typed`, `queued` or `suggestion_accepted`, except the
 //! session's first one (the opening the launch gave it) and the lines fgOS types (`[fgOS]`, the wake line). Text
@@ -20,6 +21,8 @@ use super::measure::{parse_iso_millis, scan_back, TAIL_CAP};
 /// The kept talk of a lineage, carried to successors that hear nothing new from the person.
 pub const TALK_FILE: &str = "talk.json";
 pub const SECTION_HEADING: &str = "## Where the talk stood";
+/// The hold a head put on its own session.
+pub const HOLD_FILE: &str = "hold.json";
 /// How long the head has to record after it was asked, before the rotation goes on anyway.
 pub const RECORD_GRACE_MS: i64 = 600_000;
 /// The line typed into a head whose talk must be recorded before it rotates.
@@ -182,9 +185,54 @@ pub fn render(talk: &Talk) -> String {
     )
 }
 
+/// The run directory of the lineage's current session: a hold belongs to the session that took it.
+fn current_run(lineage: &Path) -> Value {
+    crate::placement::read(lineage)
+        .ok()
+        .flatten()
+        .map_or(Value::Null, |record| record["runDir"].clone())
+}
+
+fn kept_hold(lineage: &Path) -> Option<i64> {
+    let value = super::request::read_json(&lineage.join(HOLD_FILE))?;
+    (value["runDir"] == current_run(lineage))
+        .then(|| value["sinceMs"].as_i64())
+        .flatten()
+}
+
+/// Holds the current session and answers when the hold started. Holding a held session keeps that instant, so asking
+/// again never moves the bound; only a release starts a new one.
+pub fn take_hold(lineage: &Path, now_ms: i64) -> std::io::Result<i64> {
+    if let Some(since) = kept_hold(lineage) {
+        return Ok(since);
+    }
+    std::fs::create_dir_all(lineage)?;
+    super::request::write_json(
+        lineage,
+        HOLD_FILE,
+        &json!({ "sinceMs": now_ms, "runDir": current_run(lineage) }),
+    )?;
+    Ok(now_ms)
+}
+
+/// Lets the session go; a session that holds nothing is already let go.
+pub fn release_hold(lineage: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(lineage.join(HOLD_FILE)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// When the current session's hold started, while it is still within `max_ms`.
+pub fn held_since(lineage: &Path, now_ms: i64, max_ms: i64) -> Option<i64> {
+    kept_hold(lineage).filter(|since| now_ms - since < max_ms)
+}
+
 /// What a rotation or sleep knows of a conversation head.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HoldFacts {
+    /// The head holds its own session, within the bound ([`held_since`]).
+    pub held: bool,
     pub pending_question: bool,
     pub unrecorded: bool,
     /// When the person last wrote.
@@ -193,7 +241,8 @@ pub struct HoldFacts {
 
 impl HoldFacts {
     pub fn open(&self, now_ms: i64, quiet_ms: i64) -> bool {
-        self.pending_question
+        self.held
+            || self.pending_question
             || (self.unrecorded && self.owner_at_ms.is_some_and(|at| now_ms - at < quiet_ms))
     }
 }
@@ -301,6 +350,7 @@ mod tests {
         const Q: i64 = 3_600_000;
         const M: i64 = 4 * Q;
         let chatting = HoldFacts {
+            held: false,
             pending_question: false,
             unrecorded: true,
             owner_at_ms: Some(M),
@@ -323,6 +373,31 @@ mod tests {
         assert_eq!(at(asked, 0, None, M - 1), Hold::Defer);
         assert_eq!(at(asked, 0, None, M), Hold::Go);
         assert_eq!(at(HoldFacts::default(), 0, None, 0), Hold::Go);
+    }
+
+    #[test]
+    fn a_heads_own_hold_lasts_until_release_the_end_of_its_session_or_the_bound() {
+        let d = super::super::TestDir::new("rot-talk", "hold");
+        let session = |run: &str| {
+            let record = json!({ "runDir": run, "placement": { "key": run } });
+            std::fs::write(d.join("placement.json"), record.to_string()).unwrap()
+        };
+        session("/run/1");
+        assert_eq!(held_since(&d, 0, 100), None);
+        assert_eq!(take_hold(&d, 10).unwrap(), 10);
+        assert_eq!(take_hold(&d, 90).unwrap(), 10, "asking again moves nothing");
+        assert_eq!(held_since(&d, 109, 100), Some(10));
+        assert_eq!(held_since(&d, 110, 100), None, "the bound passed");
+        release_hold(&d).unwrap();
+        release_hold(&d).unwrap();
+        assert_eq!(take_hold(&d, 200).unwrap(), 200);
+        session("/run/2");
+        assert_eq!(held_since(&d, 201, 100), None, "a successor holds nothing");
+        let held = HoldFacts {
+            held: true,
+            ..HoldFacts::default()
+        };
+        assert_eq!(hold(held, 0, None, 1, 1, 100), Hold::Defer);
     }
 
     #[test]

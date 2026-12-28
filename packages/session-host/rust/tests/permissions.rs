@@ -462,7 +462,14 @@ fn the_cage_sizes_are_the_grants_the_personas_held_before() {
             cage("shaper").mailbox,
             cage("shaper").peers
         ),
-        (vec!["plans/discussions".to_string()], true, false)
+        (
+            vec![
+                "plans/discussions".to_string(),
+                "plans/backlog/*".to_string()
+            ],
+            true,
+            false
+        )
     );
     assert_eq!(
         (
@@ -470,13 +477,21 @@ fn the_cage_sizes_are_the_grants_the_personas_held_before() {
             cage("planner").mailbox,
             cage("planner").peers
         ),
-        (vec!["plans".to_string()], false, false)
+        (
+            vec!["plans".to_string(), "plans/backlog/*".to_string()],
+            false,
+            false
+        )
     );
-    // A lead's writes are its plan directory, which the launch fills in.
+    // A lead writes its plan directory, which the launch fills in, and the row files.
     let lead = head_cage("lead", Some("d")).unwrap();
     assert_eq!(
         (lead.writes, lead.mailbox, lead.peers),
-        (vec!["plans/d".to_owned()], false, false)
+        (
+            vec!["plans/d".to_owned(), "plans/backlog/*".to_owned()],
+            false,
+            false
+        )
     );
 }
 
@@ -525,11 +540,11 @@ fn the_head_permissions_grant_every_persona_the_backlog_door() {
             assert_eq!(decision(persona, line), Decision::Ask, "{persona} {line}");
         }
     }
-    // `checkpoint` lands portfolio-wide renders, so only the two coordinators run it (a forward row); every other
-    // persona, the lead included, sets facts and is asked before it could land the renders.
+    // Whoever does a piece of work closes it: the coordinators and the shaper, planner and lead run `checkpoint`
+    // (a forward row), which renders and lands the facts they set; every other head is asked first.
     for persona in personas {
         let verdict = decide(persona, &argv("backlog checkpoint --json")).unwrap();
-        if persona == "supervisor" || persona == "secretary" {
+        if ["supervisor", "secretary", "shaper", "planner", "lead"].contains(&persona) {
             assert_eq!(verdict.decision, Decision::Allow, "{persona} checkpoint");
             let rule = verdict.rule.unwrap();
             assert_eq!(rule.policy, Policy::Forward, "{persona} checkpoint");
@@ -858,11 +873,18 @@ fn only_the_coachs_cage_reads_the_project_transcripts_and_it_may_explain_its_con
 }
 
 #[test]
-fn a_lead_writes_exactly_its_plan_directory_and_without_one_it_is_refused_plan_not_found() {
-    // The launch's cage: the table gives a lead no writes because the table reads no files; the plan directory the
-    // start resolved is its whole write cage. Every other persona keeps its table cage, and a stranger holds nothing.
+fn a_lead_writes_its_plan_directory_and_row_files_and_without_a_plan_it_is_refused_plan_not_found()
+{
+    // The launch's cage: the plan directory the start resolved, plus the row files the table grants every lead. Every
+    // other persona keeps its table cage, and a stranger holds nothing.
     let lead = head_cage("lead", Some("261122-0118-test")).unwrap();
-    assert_eq!(lead.writes, vec!["plans/261122-0118-test".to_owned()]);
+    assert_eq!(
+        lead.writes,
+        vec![
+            "plans/261122-0118-test".to_owned(),
+            "plans/backlog/*".to_owned()
+        ]
+    );
     assert!(
         !lead.mailbox && !lead.peers,
         "a lead keeps the table's mailbox and peers"
@@ -953,14 +975,35 @@ fn a_planner_and_a_shaper_may_finish_their_own_session_and_still_may_not_stop_on
     }
 }
 
-// No existing test holds the lead's knowledge grant: the record slip of the write door is recorded by the lead.
+/// Whoever does a piece of work keeps its row right: the shaper, planner and lead may `session write` a row file.
 #[test]
-fn a_lead_may_attest_and_hand_off_knowledge_and_a_planner_is_still_asked() {
-    for line in [
-        "knowledge attest --doc-path a.md",
-        "knowledge handoff --request r",
+fn the_heads_that_do_the_work_may_session_write_a_row_file() {
+    for (persona, plan) in [("shaper", None), ("planner", None), ("lead", Some("d"))] {
+        let writes = head_cage(persona, plan).unwrap().writes;
+        assert!(
+            writes.iter().any(|w| w == "plans/backlog/*"),
+            "{persona} is not granted the row files: {writes:?}"
+        );
+        let verdict = decide(persona, &argv("session write plans/backlog/p-x.md")).unwrap();
+        assert_eq!(verdict.decision, Decision::Allow, "{persona} session write");
+    }
+}
+
+/// Which personas talk with a person is configuration, so every head's row allows the hold; the host refuses a persona
+/// outside `watcher.conversationPersonas`.
+#[test]
+fn every_head_may_hold_and_release_its_own_session() {
+    for persona in [
+        "secretary",
+        "shaper",
+        "planner",
+        "lead",
+        "supervisor",
+        "coach",
     ] {
-        assert_eq!(decision("lead", line), Decision::Allow, "{line}");
-        assert_eq!(decision("planner", line), Decision::Ask, "{line}");
+        for call in ["session hold", "session hold --release"] {
+            let verdict = decide(persona, &argv(call)).expect("known persona");
+            assert_eq!(verdict.decision, Decision::Allow, "{persona} {call}");
+        }
     }
 }

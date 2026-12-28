@@ -2694,10 +2694,7 @@ impl Inspect for GitDriver {
             &repo.common_dir(),
         ))?;
         let mut c: CommitCursor = match cursor {
-            Some(c) if c.0.len() <= 64 * 1024 * 1024 => {
-                serde_json::from_slice(&c.0).map_err(|_| failure("invalid-walk-cursor"))?
-            }
-            Some(_) => return Err(failure("walk-cursor-overflow")),
+            Some(c) => c.0,
             None => CommitCursor {
                 binding: binding.clone(),
                 pending: tips.iter().map(|o| o.as_str().into()).collect(),
@@ -2799,15 +2796,7 @@ impl Inspect for GitDriver {
         // Remove duplicate queued entries before declaring completion.
         c.pending.retain(|o| !c.visited.contains(o));
         let complete = c.pending.is_empty();
-        let next_cursor = if complete {
-            None
-        } else {
-            let bytes = serde_json::to_vec(&c).map_err(|_| failure("invalid-walk-cursor"))?;
-            if bytes.len() > 64 * 1024 * 1024 {
-                return Err(failure("walk-cursor-overflow"));
-            }
-            Some(WalkCursor(bytes))
-        };
+        let next_cursor = (!complete).then_some(WalkCursor(c));
         Ok(WalkPage {
             commits,
             next_cursor,
@@ -5525,12 +5514,34 @@ mod tests {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CommitCursor {
+pub(crate) struct CommitCursor {
     binding: String,
     pending: VecDeque<String>,
     visited: BTreeSet<String>,
+}
+
+/// The most bytes a cursor may have where it is sent as bytes.
+const CURSOR_BYTES: usize = 64 * 1024 * 1024;
+
+impl WalkCursor {
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        let bytes = serde_json::to_vec(&self.0).map_err(|_| failure("invalid-walk-cursor"))?;
+        if bytes.len() > CURSOR_BYTES {
+            return Err(failure("walk-cursor-overflow"));
+        }
+        Ok(bytes)
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() > CURSOR_BYTES {
+            return Err(failure("walk-cursor-overflow"));
+        }
+        serde_json::from_slice(bytes)
+            .map(Self)
+            .map_err(|_| failure("invalid-walk-cursor"))
+    }
 }
 
 impl GitDriver {

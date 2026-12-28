@@ -18,4 +18,4 @@ Each of the four is either fixed with its own proof or closed with a written rea
 
 # Notes
 
-Code: packages/semantic-search/rust/src/reader.rs, packages/documentation/rust/src/writer_door/. RUL104 (better, not bigger): no new feature.
+Code: packages/semantic-search/rust/src/reader.rs, packages/documentation/rust/src/writer_door/. Better, not bigger (RUL104 (make what exists better, without adding features, layers or mechanisms)): no new feature.

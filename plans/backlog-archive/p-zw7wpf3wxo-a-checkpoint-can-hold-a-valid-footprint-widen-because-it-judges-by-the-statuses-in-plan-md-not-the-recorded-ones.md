@@ -1,7 +1,8 @@
 ---
 id: p-zw7wpf3wxo
 title: A checkpoint can hold a valid footprint widen because it judges by the statuses in plan.md, not the recorded ones
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: supervision
 workType: task

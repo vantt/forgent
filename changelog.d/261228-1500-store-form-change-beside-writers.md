@@ -1,0 +1,1 @@
+- Fixed: converting a clone's store no longer gives up with `StoreLockTimeout` while a writer of an older release keeps writing, and the way back is no longer refused with "is here and not in git" for an event written while it was checking.

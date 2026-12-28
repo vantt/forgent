@@ -4,13 +4,13 @@
 use crate::files::{io_error, Layout};
 use fgos_holder_lock::{
     fair::{FairPlace, FairQueue},
-    Acquire, Handle, Mode, Resource, Wait,
+    Acquire, Handle, HeldReason, Mode, Resource, Wait,
 };
 use fgos_store_core::error::{Error, ErrorCode};
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// How long a change of form waits for another one, which may be on the network.
@@ -19,6 +19,9 @@ const OPERATION_WAIT: Duration = Duration::from_secs(600);
 const SEAL_WAIT_MS: u64 = 180_000;
 /// How long for `event-append`, held for one write at a time.
 const APPEND_WAIT_MS: u64 = 30_000;
+/// How often `event-append` is tried. The lock keeps no order among its waiters: a writer that takes it again at
+/// once leaves it free for microseconds only, which a wait with longer pauses can miss until it gives up.
+const APPEND_POLL: Duration = Duration::from_micros(50);
 const KILL_WAIT_MS: u64 = 2_000;
 
 fn marker(layout: &Layout) -> PathBuf {
@@ -88,10 +91,34 @@ pub(crate) fn operation(layout: &Layout) -> Result<FairPlace, Error> {
 fn take(resource: &Resource, wait_ms: u64) -> Result<Handle, Error> {
     match fgos_holder_lock::acquire(resource, Mode::Ex, Wait::Ms(wait_ms), KILL_WAIT_MS) {
         Acquire::Acquired(handle) => Ok(handle),
-        other => Err(Error::new(
-            ErrorCode::StoreLockTimeout,
-            format!("{}: {other:?}", resource.name),
-        )),
+        other => Err(refused(resource, other)),
+    }
+}
+
+fn refused(resource: &Resource, answer: Acquire) -> Error {
+    Error::new(
+        ErrorCode::StoreLockTimeout,
+        format!("{}: {answer:?}", resource.name),
+    )
+}
+
+/// [`take`] of a lock that writers hold for one write each, tried often enough to get it between two of them.
+fn take_between_writes(resource: &Resource, wait_ms: u64) -> Result<Handle, Error> {
+    let started = Instant::now();
+    loop {
+        match fgos_holder_lock::acquire(resource, Mode::Ex, Wait::Try, KILL_WAIT_MS) {
+            Acquire::Acquired(handle) => return Ok(handle),
+            Acquire::Held {
+                reason: HeldReason::KernelLockHeld,
+                ..
+            } => {}
+            other => return Err(refused(resource, other)),
+        }
+        if started.elapsed() >= Duration::from_millis(wait_ms) {
+            let waited_ms = started.elapsed().as_millis() as u64;
+            return Err(refused(resource, Acquire::Timeout { waited_ms }));
+        }
+        std::thread::sleep(APPEND_POLL);
     }
 }
 
@@ -103,7 +130,7 @@ pub(crate) struct OldLocks {
 
 pub(crate) fn append_lock(layout: &Layout) -> Result<Handle, Error> {
     let path = layout.root.join("locks/event-append.lock");
-    take(&Resource::new("event-append", path), APPEND_WAIT_MS)
+    take_between_writes(&Resource::new("event-append", path), APPEND_WAIT_MS)
 }
 
 pub(crate) fn old_locks(layout: &Layout) -> Result<OldLocks, Error> {

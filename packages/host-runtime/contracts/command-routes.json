@@ -1522,6 +1522,12 @@
         "json",
         "help"
       ],
+      "hold": [
+        "dir",
+        "json",
+        "help",
+        "release"
+      ],
       "list": [
         "dir",
         "json",

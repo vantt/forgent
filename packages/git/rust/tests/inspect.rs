@@ -478,6 +478,14 @@ fn every_non_separator_filename_byte_round_trips_and_snapshots_never_follow_pare
             .cause,
         "snapshot-parent-unreadable"
     );
+    // A plain file as a parent holds nothing below it, unlike the symlink above.
+    fs::write(path.join("plain"), "file").unwrap();
+    assert!(driver
+        .snapshot_writes(&repo, &[b"plain/below".to_vec()], 4096)
+        .unwrap()
+        .files
+        .iter()
+        .any(|e| e.path == b"plain/below" && matches!(e.fingerprint, PathFingerprint::Missing)));
     fs::remove_dir_all(root).unwrap();
 }
 

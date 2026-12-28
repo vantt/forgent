@@ -6,12 +6,13 @@ use crate::{
     error::{invalid, Error, ErrorCode},
     floor::Floor,
     ledger::{ledger_of, stream_key, LedgerId},
+    lost::is_statement,
     order::{Position, Positions},
     ports::{
         clock::{Clock, Randomness},
         durable::{Batch, DurablePlace, Refusal, Taken},
         ledger::{Ack, Decision, EventInput, Ledger, Reading, State, Written},
-        local::{Group, Kept, LocalStorage},
+        local::{Group, Kept, LocalStorage, Stamped},
         lock::{Lock, LockGuard},
         peers::{Message, Peers, Received},
     },
@@ -146,6 +147,28 @@ impl LocalStorage for MemoryStorage {
             .filter(|e| e.stream == ledger.as_str())
             .cloned()
             .collect())
+    }
+    fn statements(&self, ledger: &LedgerId) -> Result<Vec<Envelope>, Error> {
+        let mut events = self.events(ledger)?;
+        events.retain(|e| is_statement(&e.event_type));
+        Ok(events)
+    }
+    fn events_above(&self, ledger: &LedgerId, covers: &Positions) -> Result<Vec<Envelope>, Error> {
+        let mut events = self.events(ledger)?;
+        events.retain(|e| e.seq > covers.get(&stream_key(e)).copied().unwrap_or(0));
+        Ok(events)
+    }
+    fn latest_within(
+        &self,
+        ledger: &LedgerId,
+        covers: &Positions,
+    ) -> Result<Option<Stamped>, Error> {
+        Ok(self
+            .events(ledger)?
+            .into_iter()
+            .filter(|e| e.seq <= covers.get(&stream_key(e)).copied().unwrap_or(0))
+            .map(|e| (e.ts, e.origin, e.seq))
+            .max())
     }
     fn kept(&self, ledger: &LedgerId, fold: &str) -> Result<Kept, Error> {
         Ok(

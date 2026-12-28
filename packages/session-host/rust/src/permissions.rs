@@ -509,10 +509,10 @@ pub fn head_cage(persona: &str, plan_dir: Option<&str>) -> Result<Cage, CageRefu
     }
     match plan_dir {
         Some(dir) if !dir.is_empty() && dir != "." && dir != ".." && !dir.contains(['/', '\\']) => {
-            Ok(Cage {
-                writes: vec![format!("plans/{dir}")],
-                ..cage
-            })
+            // The plan directory, then whatever the table grants every lead.
+            let mut writes = vec![format!("plans/{dir}")];
+            writes.extend(cage.writes.iter().cloned());
+            Ok(Cage { writes, ..cage })
         }
         _ => Err(CageRefusal::PlanNotFound(format!(
             "head:lead has no plan directory ({plan_dir:?}), so it has nothing to write"
