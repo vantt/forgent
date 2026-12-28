@@ -158,7 +158,7 @@ impl StopPorts for HostStop<'_> {
                     || plan.as_deref().is_some_and(|dir| plan_worktree(dir, name))
             })
             .collect();
-        let dir = fgos_execution_engine::confinement::policy::head_cargo_target_name(role);
+        let dir = fgos_execution_engine::confinement::policy::head_cargo_target_path(role);
         crate::wiring::worktree::free_role_builds(&main, dir.as_deref(), &own);
     }
     fn retire(&self, key: &str, run_dir: Option<&Path>) -> Result<(), String> {

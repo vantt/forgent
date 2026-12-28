@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use fgos_execution_engine::unit_run::verify::{classify, run_verify, with_report, Ran, Verified};
 use fgos_git::{DiffScope, DiffSides, GitDriver, Ignored, Oid, Submodules, TrunkFact, Untracked};
 use fgos_holder_lock::Handle;
-use fgos_host_runtime::verify_contract::{read_report, BASE_ENV, CHANGED_FILES_ENV, REPORT_ENV};
+use fgos_host_runtime::verify_contract::{
+    read_report, BASE_ENV, CHANGED_FILES_ENV, REPORT_ENV, SCOPE_ENV, UNIT_SCOPE, WAIT_FILE_ENV,
+};
 
 /// The most output a verify command keeps (`maxBuffer`, 10 MiB).
 const MAX_OUTPUT_BYTES: usize = 10 * 1024 * 1024;
@@ -29,6 +31,7 @@ pub fn verify(
 ) -> Verified {
     let timeout = timeout_ms.map_or(NO_TIMEOUT, Duration::from_millis);
     let offer = Offer::new(cwd);
+    verify_progress(Some(command));
     let verified = match custody {
         None => run_verify(command, &offer.env, cwd, timeout),
         Some(custody) => {
@@ -41,7 +44,18 @@ pub fn verify(
             )
         }
     };
+    verify_progress(None);
     with_report(verified, read_report(&offer.report()))
+}
+
+/// Says in the running ticket's progress that the unit is in its verify, and clears that when it is over.
+fn verify_progress(command: Option<&str>) {
+    let mut fields = serde_json::Map::new();
+    let value = |v: Option<&str>| v.map_or(serde_json::Value::Null, serde_json::Value::from);
+    fields.insert("phase".to_owned(), value(command.map(|_| "verify")));
+    fields.insert("gate".to_owned(), value(command));
+    fields.insert("waitingOn".to_owned(), serde_json::Value::Null);
+    fgos_run_supervisor::ticket_progress::record(&fields);
 }
 
 /// What the harness hands one verify command: the variables, and the directory of their files, outside the tree
@@ -65,7 +79,8 @@ impl Offer {
         let list = dir.join("changed-files");
         let listed = !base.is_empty() && std::fs::write(&list, changed.join("\n") + "\n").is_ok();
         let path = |p: &Path| p.to_string_lossy().into_owned();
-        let env = vec![
+        let mut env = vec![
+            (SCOPE_ENV.to_owned(), UNIT_SCOPE.to_owned()),
             (BASE_ENV.to_owned(), base),
             (
                 CHANGED_FILES_ENV.to_owned(),
@@ -73,6 +88,13 @@ impl Offer {
             ),
             (REPORT_ENV.to_owned(), path(&dir.join("report"))),
         ];
+        // The command's own environment drops the ticket's progress path; this names it for a wait only.
+        let progress = fgos_run_supervisor::head_request_names::HEAD_TICKET_PROGRESS_ENV;
+        let wait_file = std::env::var_os(progress).filter(|v| !v.is_empty());
+        env.push((
+            WAIT_FILE_ENV.to_owned(),
+            wait_file.map_or_else(String::new, |v| v.to_string_lossy().into_owned()),
+        ));
         Offer { dir, env }
     }
 

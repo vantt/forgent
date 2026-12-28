@@ -189,10 +189,32 @@ never carries a place it no longer holds. The record keeps the option's own labe
 
 **The tool-result answer route.** The Claude Code hook (`post-tool-use`, section 8) records the owner's pick in a real
 `AskUserQuestion` prompt as the answer of the asking session's own question, `via` `hook:claude`; it is not a caller of
-`answer` and the ancestry check does not run, because the asking session runs inside the agent CLI. It answers only the
-asker's own open question and only with one of its options. The human gate door treats `hook:claude`, `gateway:` routes
-and an answer with no route as human channels, and `secretary`, `shaper` and attested answers as not
+`answer` and the ancestry check does not run, because the asking session runs inside the agent CLI. It answers only an
+open question asked by that session or by a `head:` role it holds, and only with one of its options. The human gate door
+treats `hook:claude`, `hook:claude-forwarded`, `hook:claude-forwarded-unchecked`, `gateway:` routes and an answer with
+no route as human channels (a forwarded route never for a merge, below), and `secretary`, `shaper` and attested answers as not
 (`docs/platform/human-gate/spec.md` section 7).
+
+**A confined head's click is forwarded.** Its hook cannot write the store, so it sends `questions click { id, selected }`
+over the head's request socket (every persona holds that one row; `questions answer` stays as it was). The host takes the
+asker from the head's envelope, never from the request, and applies the rules above. When the head's launch declared a
+session folder, the host reads that head's own transcripts (never a subagent's) and requires an `AskUserQuestion` prompt
+whose question text carries `[<id>]`, with no result that failed or names another option; else it refuses
+`click-not-in-transcript`. It records `via` `hook:claude-forwarded` (`hook:claude-forwarded-unchecked` when no session
+folder was declared) and `writer`, the asker's session id, so forwarded clicks can be audited.
+
+**A merge's consent is never taken from a forwarded click** (owner decision 2026-12-27). When the human gate's stream
+holds the question as the consent of a merge, the host refuses `click-cannot-grant-merge`, whatever the option, and
+names the dashboard and the terminal command; a stream it cannot read refuses too. The gate also grants no merge from a
+`hook:claude-forwarded[-unchecked]` answer ([human-gate/spec.md](../human-gate/spec.md) section 7), which covers a
+click that lands between the question and the gate's record of it.
+
+**What this does not prevent** (owner decision 2026-12-26, cost accepted). A confined agent can forge a click on a
+question it or its head role asked, a plan or workflow-step consent included: it can send the frame itself and it can write its
+own transcript. The CLI writes a prompt's result only after the `PostToolUse` hooks end, so at click time the host can
+check that the prompt was shown, not what the owner picked, or that the owner picked anything. The check stops a wrong
+or careless record (no prompt, a subagent's prompt, a result already saying otherwise), not a deliberate forgery. A
+forged click cannot touch another session's question, an already answered one, or a free-text answer.
 
 **The owner rule guards against mistakes, not attack.** It stops an agent answering in the owner's place by accident. It
 is not a security boundary: a determined local process can still reach the store.
@@ -246,12 +268,12 @@ bounded per-machine view reader. That fallback may deliver a stale notice; an un
 - `PostToolUse` (Claude Code, matcher `AskUserQuestion`; event `post-tool-use`): **the tool-result answer route.** Each
   answer in the real tool result (`toolUseResult.answers`, question text to the selected label) whose question text
   carries a `[q-<id>]` marker becomes the answer of that question through the use case `answer_from_tool_result`, with
-  `via` `hook:claude`. It takes only an open question the payload's own session asked (`not-asker` otherwise) and only
-  one of its options, labels compared exactly (`question-unclear` otherwise). The payload's `session_id` must be the
-  hook process's Identity caller, in its bare or its `<machine>/<id>` form; a head is the CLI session Identity bound
+  `via` `hook:claude`. It takes only an open question the session or a `head:` role of it asked (`not-asker` otherwise)
+  and only one of its options (`question-unclear` otherwise). A confined head's hook forwards the answer to the host
+  instead (section 5), which also answers within the 8 s: a held store lock is reported as not confirmed yet while the
+  supervisor keeps retrying. Unconfined, the payload's `session_id` must be the hook process's Identity caller, in its bare or its `<machine>/<id>` form; a head is the CLI session Identity bound
   it to, not its attempt id. One context line per marked answer: recorded, or `NOT recorded (<code>)` with what to do
-  (a subagent's event, another session's payload, a refusal, a stream this process cannot write such as a confined
-  head's, or `record-unconfirmed` after 8 s, under the hook's 10 s timeout). A result with no marker or another tool
+  (a subagent's event, another session's payload, a refusal, a stream this process cannot write, or `record-unconfirmed` after 8 s, under the hook's 10 s timeout). A result with no marker or another tool
   writes and prints nothing. `fgos gate ask` prints the marker and the labels to copy.
 - "This session" means the session id or the same `head:` role. The session writes the answer (or applied default) back to the origin, then
   runs `ack`. Doctor rows `*-hook-wired` judge the wiring.
@@ -285,6 +307,8 @@ sync between machines.
 
 ## 11. Lịch sử quyết định
 
+- 2026-12-27 — A forwarded click never grants a merge (owner decision when landing the click door). Why: a confined head can forge the click, and a land's consent must stay the owner's own (section 5).
+- 2026-12-26 — A confined head's click is recorded through its request socket (plan `261226-click-in-asking-session`). Why: its hook could not write the store, so the owner clicked and then had to type a terminal command. Owner decision: the confined session asks the host itself (rather than another session recording it), and accepts that a confined agent can forge a click on its own question; the host checks the head's transcript and records a distinct `via` (section 5).
 - 2026-12-22 — `ask` refuses an option that asks for a command and names no known machine, instead of filling the machine in (plan `261222-1713-owner-questions-name-the-machine`). Why: the machine a command must run on is not always the asker's, and only the asker knows which one it means.
 - 2026-12-21 — The asker-machine filter is implemented in the supervisor's successor (discussion `ds-czb3fvckeo`: coordination events have an owner machine; plan `261221-1051-host-aware-claims` phase 06; no new D-ADR, no locked law changes).
 

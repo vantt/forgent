@@ -1,6 +1,7 @@
 // Linux only: it kills children at exact syscalls with ptrace and forks fixture processes, and its children run through a borrowed lock that a library test harness cannot serve on Windows.
 #![cfg(target_os = "linux")]
 include!("support/child.rs");
+include!("support/in_parallel.rs");
 include!("support/land.rs");
 include!("support/ignored_tree.rs");
 use std::io::{Read, Write};
@@ -167,8 +168,9 @@ fn kill_at_every_land_boundary(equal: bool) {
         "Land crash matrix: {} deterministic SIGKILL points",
         boundaries.len()
     );
-    let mut closed_by_successor = 0;
-    for stop in 1..=boundaries.len() {
+    let closed_by_successor = std::sync::atomic::AtomicUsize::new(0);
+    in_parallel(boundaries.len(), |at| {
+        let stop = at + 1;
         let (temp, mut req, reached, status) = child(stop, false, equal);
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(
@@ -220,7 +222,7 @@ fn kill_at_every_land_boundary(equal: bool) {
                     boundaries[stop - 1],
                     closed.outcome()
                 );
-                closed_by_successor += 1;
+                closed_by_successor.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             } else {
                 let refused = successor.err().unwrap();
                 assert_eq!(refused.cause, "land-abandoned-writer-mismatch");
@@ -307,9 +309,9 @@ fn kill_at_every_land_boundary(equal: bool) {
             .unwrap();
         drop(s);
         fs::remove_dir_all(temp).unwrap();
-    }
+    });
     assert!(
-        closed_by_successor > 0,
+        closed_by_successor.into_inner() > 0,
         "no boundary proved the dead writer's chain closed by a successor"
     );
 }
@@ -816,7 +818,8 @@ fn sigkill_at_every_cleanup_pin_and_compaction_boundary_preserves_replay() {
         .iter()
         .any(|s| s.ends_with("land-cleanup-candidate")));
     assert!(boundaries.iter().any(|s| s.ends_with("remove-operation")));
-    for stop in 1..=boundaries.len() {
+    in_parallel(boundaries.len(), |at| {
+        let stop = at + 1;
         let (temp, mut request, _, status) = child(stop, true, false);
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(status.signal(), Some(libc::SIGKILL));
@@ -880,7 +883,7 @@ fn sigkill_at_every_cleanup_pin_and_compaction_boundary_preserves_replay() {
             .unwrap();
         drop(session);
         fs::remove_dir_all(temp).unwrap();
-    }
+    });
 }
 
 // Trace only this test's descendants. These are real native Git syscall

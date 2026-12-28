@@ -2,7 +2,7 @@
 //! way back. An older release's program against the same clones is `previous_release.rs`.
 
 use super::{git, state_of, LEDGER};
-use fgos_git::{common_dir_identity, GitDriver, RepoHandle, ResolveRepo};
+use fgos_git::{GitDriver, RepoHandle, ResolveRepo};
 use fgos_store_core::{
     envelope::{Envelope, Scope},
     ledger::writer_key,
@@ -49,7 +49,7 @@ fn record(dir: &Path) -> Record {
         machine_id: machine,
         created_at: "2026-01-02T00:00:00.000Z".into(),
         common_dir: layout.common_dir.to_str().unwrap().into(),
-        common_dir_dev_ino: common_dir_identity::of_path(&layout.common_dir).unwrap(),
+        common_dir_dev_ino: fgos_store_open::common_dir_identity_of(&layout.common_dir).unwrap(),
     };
     record.replace(&layout).unwrap();
     record

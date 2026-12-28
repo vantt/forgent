@@ -1,0 +1,1 @@
+- A lead that has stayed idle for one `watcher.idleIntervalSec` with unfinished phases and no running ticket is mailed by the watcher, once per idle period.

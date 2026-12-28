@@ -18,6 +18,16 @@ pub struct TestSettings {
     pub node_files: Vec<String>,
     pub node_weights: Option<String>,
     pub rust_artifacts: BTreeMap<String, String>,
+    /// The Rust test runner and the JUnit file it writes; `None` is `cargo test`, read from its own lines.
+    pub rust_junit: Option<JunitRunner>,
+}
+
+/// A Rust runner that reports in a JUnit XML file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JunitRunner {
+    pub run: Vec<String>,
+    /// Relative to the cargo target directory.
+    pub report: String,
 }
 
 impl Default for TestSettings {
@@ -27,6 +37,7 @@ impl Default for TestSettings {
             node_files: vec![DEFAULT_NODE_FILES.to_owned()],
             node_weights: None,
             rust_artifacts: BTreeMap::new(),
+            rust_junit: None,
         }
     }
 }
@@ -34,10 +45,15 @@ impl Default for TestSettings {
 impl TestSettings {
     /// The settings as JSON, the form the digest hashes.
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut out = json!({
             "node": {"run": self.node_run, "files": self.node_files, "weights": self.node_weights},
             "rust": {"artifacts": self.rust_artifacts},
-        })
+        });
+        if let Some(runner) = &self.rust_junit {
+            out["rust"]["run"] = json!(runner.run);
+            out["rust"]["report"] = json!(runner.report);
+        }
+        out
     }
 }
 
@@ -104,6 +120,24 @@ pub fn test_settings(root: &Path) -> Result<TestSettings, String> {
             settings
                 .rust_artifacts
                 .insert(name.clone(), package.to_owned());
+        }
+    }
+    let rust = &tests["rust"];
+    match rust["results"].as_str() {
+        None | Some("libtest") => {}
+        Some("junit") => {
+            let report = rust["report"]
+                .as_str()
+                .ok_or("verify.tests.rust.report: missing, and results is junit")?;
+            settings.rust_junit = Some(JunitRunner {
+                run: words(&rust["run"], "verify.tests.rust.run")?,
+                report: relative(report, "verify.tests.rust.report")?,
+            });
+        }
+        Some(other) => {
+            return Err(format!(
+                "verify.tests.rust.results: {other} is not libtest or junit"
+            ))
         }
     }
     Ok(settings)

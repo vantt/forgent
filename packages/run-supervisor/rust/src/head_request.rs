@@ -37,7 +37,6 @@ use fgos_durable_file::{open_dir_beneath, BeneathError, BeneathRefusal, Dir};
 use crate::go_channel::{peer_pid, peer_uid, write_frame, MAX_FRAME_BYTES};
 pub use crate::head_request_names::{
     restart_required, HEAD_CWD_ENV, HEAD_ROLE_ENV, HEAD_TICKET_ENV, MAX_ID_LEN,
-    RELEASE_CARGO_TARGET,
 };
 
 mod unattended;
@@ -106,7 +105,7 @@ pub const FGOS_VERB: &str = "fgos";
 /// answer `{decision, reason}`. Answered by the supervisor itself, from the same function that decides a real call.
 pub const CAN_I_VERB: &str = "can-i";
 /// The policy verb that runs the project's release recipe (`fgos_session_host::release`), answered by the supervisor
-/// itself: it answers at once with a ticket and runs the steps detached; `request result` reads the outcome.
+/// itself: it answers at once with a ticket and runs the steps detached; `ticket` reads the outcome.
 pub const RELEASE_VERB: &str = "release run";
 /// The policy verb that runs only the project's `release.checks` in one linked worktree of the project
 /// (`fgos_session_host::release::run_checks_in`), unconfined and with no release step: `args` is `{worktree: path}`.
@@ -1677,7 +1676,7 @@ fn report_refusal(
     outcome: &Outcome,
 ) {
     if cfg.persona != "shaper"
-        || request.verb == "request result"
+        || request.verb == "ticket"
         || busy_detail(outcome).is_some()
         || needs_no_judgement(request)
     {
@@ -2042,7 +2041,7 @@ fn decide(
         }
     }
     // Ticket reads must stay available while a detached retry is running.
-    if request.verb == "request result" {
+    if request.verb == "ticket" {
         settle_dead_tickets(cfg, request);
         return route_request(cfg, request);
     }
@@ -2090,7 +2089,9 @@ fn decide(
         return release_check(cfg, request);
     }
     let outcome = route_request(cfg, request);
-    if request.verb == ANSWER_VERB && busy_detail(&outcome).is_some() {
+    if (request.verb == ANSWER_VERB || request.verb == crate::head_request_names::CLICK_VERB)
+        && busy_detail(&outcome).is_some()
+    {
         drop(_busy);
         return wait_busy(cfg, busy, request, outcome, route_request);
     }
@@ -2746,7 +2747,7 @@ impl HostRelease {
     /// With `dir` (a check's checkout) the argv runs there, with no inherited `FGOS_*` variable (a check that needs
     /// one sets it itself, so it never reads this machine's live state or reaches the supervisor), with `TMPDIR`
     /// at `<dir>/.fgos/runtime/tmp` (an ignored disk directory made here, so no check fills the shared `/tmp`), and
-    /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/release/cargo-target`, one fixed target that only
+    /// with `CARGO_TARGET_DIR` at the `release` build directory of the main checkout, one fixed target that only
     /// release checks use (never the land door's shared target, whose builds would rewrite the rlibs a check's
     /// doc-tests read). Without `dir` the argv runs from the project root with the inherited environment.
     /// That target directory is made here and returned open as the third element: the caller keeps it until the
@@ -2815,7 +2816,7 @@ impl HostRelease {
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| self.cfg.cwd.clone());
-            let cargo_target = main.join(RELEASE_CARGO_TARGET);
+            let cargo_target = main.join(&fgos_convention::build_directory("release").path);
             std::fs::create_dir_all(&cargo_target)?;
             target_handle = Some(std::fs::File::open(&cargo_target)?);
             cmd.envs(
@@ -2967,7 +2968,7 @@ const WAITING_FRESH_MS: i64 = 60_000;
 const WAITING_REFRESH: Duration = Duration::from_secs(10);
 
 /// How often a waiting gate rewrites its running ticket with the holder(s) and the seconds it has waited, so
-/// `fgos request result` shows a live queue position instead of a silent wait.
+/// `fgos ticket list` shows a live queue position instead of a silent wait.
 const WAITING_TICKET_REFRESH: Duration = Duration::from_secs(60);
 
 /// The line for a seat: the fresh waiting markers as `(ticket, "role, ticket X, since T")`, the longest waiting
@@ -3137,7 +3138,7 @@ fn read_gate_holders(lock_root: &Path, ceiling: u64) -> Vec<String> {
 }
 
 /// Puts a gate wait on the running ticket (code `gate-lane-busy`, the message, the ticket's other fields as they
-/// were), so `fgos request result` shows the queue position a waiting head is in.
+/// were), so `fgos ticket list` shows the queue position a waiting head is in.
 fn write_queue_ticket(ticket_file: &Path, running_ticket: &Value, message: &str) {
     let mut waiting = running_ticket.clone();
     waiting["code"] = json!("gate-lane-busy");
@@ -3484,9 +3485,7 @@ struct ReleaseTicketEntry {
 }
 
 fn check_worktrees_dir(project_root: &Path) -> Option<PathBuf> {
-    let name = project_root.file_name()?.to_string_lossy();
-    let parent = project_root.parent()?;
-    Some(parent.join(format!("{name}-worktrees")))
+    fgos_git::root_dir("worktrees", project_root)
 }
 
 fn checkout_head_tip(worktree: &Path) -> Result<String, String> {
@@ -3670,7 +3669,7 @@ fn read_release_ticket(file: &Path) -> Option<ReleaseTicketEntry> {
 /// `head_cwd` that is still running: its state is `running`, its runner is not proven dead, and the release lock
 /// the run holds for its whole life is held. A free lock means no run, whatever the ticket says (a failed final
 /// write leaves a `running` ticket behind), and a dead runner's ticket is the reaper's to settle; neither is a
-/// reason to wait. `None` when there is none. Reads only that head's own ticket folder, the one `request result`
+/// reason to wait. `None` when there is none. Reads only that head's own ticket folder, the one `ticket`
 /// reads.
 pub fn running_release_ticket(head_cwd: &Path, head: &str) -> Option<String> {
     let folder = head_cwd.join(".fgos/runtime/head-tickets").join(head);
@@ -3828,7 +3827,7 @@ fn still_running_with(file: &Path, runner: Option<&Value>) -> Option<Value> {
         .then_some(fresh)
 }
 
-/// What a dead runner's ticket becomes, written once for the reap and for `request result`. `seen` is the ticket the
+/// What a dead runner's ticket becomes, written once for the reap and for `ticket`. `seen` is the ticket the
 /// caller judged `Dead`. The stored ticket is read again after that verdict and settled only while it is still
 /// `running` with the same runner record, so a runner that stored its own result between the caller's read and its
 /// verdict is never overwritten. A release or gate ticket's step processes are stopped first (so the ticket never
@@ -4117,7 +4116,7 @@ fn stop_runner_session(runner: &Value) -> Result<(), String> {
     }
 }
 
-/// `request result`: settles what the read would otherwise only compute. A `running` ticket of the caller's role,
+/// `ticket`: settles what the read would otherwise only compute. A `running` ticket of the caller's role,
 /// of any verb, whose runner is judged dead is stored `failed`/`runner-gone`; a live runner or an unjudgeable one
 /// is never touched. `args.id` limits the read to that ticket. A dead release ticket goes through the release reap
 /// (the one settle, plus its checkout's removal); every other verb is settled in place.
@@ -4801,7 +4800,7 @@ const FINAL_WRITE_PAUSE: Duration = Duration::from_millis(100);
 
 /// Stores the settled `ticket` of a run that has ended. A failed write is tried again a few times (a full disk
 /// often frees within moments); a ticket that still cannot be stored is parked in memory and written by the next
-/// `request result` read ([`flush_unstored_final_tickets`]), so the run's answer reaches the head instead of the
+/// `ticket` read ([`flush_unstored_final_tickets`]), so the run's answer reaches the head instead of the
 /// ticket staying `running`. Answers whether the ticket reached the store.
 pub fn store_final_ticket(file: &Path, ticket: &Value, log: &dyn Fn(&str)) -> bool {
     for attempt in 1..=FINAL_WRITE_TRIES {
@@ -4923,7 +4922,7 @@ fn settle_panicked_release_ticket(
     ticket["endedAt"] = json!(utc_now_iso());
 }
 
-/// [`RELEASE_VERB`]: writes the ticket where `request result` reads it (`.fgos/runtime/head-tickets/<role>/<id>.json`,
+/// [`RELEASE_VERB`]: writes the ticket where `ticket` reads it (`.fgos/runtime/head-tickets/<role>/<id>.json`,
 /// the id the request's) and answers at once; a detached thread runs the release rule (`{rollback: true}` runs only
 /// the recipe's rollback) and rewrites the ticket `done` or `failed` with the outcome as its result.
 fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
@@ -5552,7 +5551,9 @@ fn worktree_ticket(
                     settle_panicked_release_ticket(&mut ticket, &*log.log, &id, &kind, panicked);
                 }
             }
-            store_final_ticket(&file, &ticket, &*log.log);
+            if store_final_ticket(&file, &ticket, &*log.log) {
+                wake_ticket_owner(&log, &file, &mut ticket);
+            }
         });
     if let Err(e) = spawned {
         return Outcome::Refused {
@@ -5561,6 +5562,31 @@ fn worktree_ticket(
         };
     }
     Outcome::Done(json!({"ticket": request.id, "state": "running"}))
+}
+
+/// Mails the head whose ticket just settled, so a head that ended its turn to wait is woken, as the runner of a run or
+/// land ticket does. The send is not the head's own session, which the mailbox refuses. A send that fails is recorded
+/// in the ticket as `wake` and changes nothing else.
+fn wake_ticket_owner(cfg: &Config, file: &Path, ticket: &mut Value) {
+    let line = crate::head_ticket::wake_line(ticket);
+    let mut wake = Command::new(&cfg.host_bin);
+    wake.args(["mailbox", "send", "--wake", "--to", &cfg.role, "--", &line])
+        .env_clear()
+        .envs(cfg.env.iter())
+        .current_dir(shared_project_root(cfg.project_root.clone()));
+    scrub_agent_env(&mut wake);
+    scrub_session_ids(&mut wake, false);
+    let refused = match run_bounded_command(wake, None, cfg.verb_timeout, |_| ()) {
+        Ok(BoundedOutcome::Exited(out)) if out.status.success() => return,
+        Ok(BoundedOutcome::Exited(out)) => format!(
+            "refused:{}",
+            out.status.code().map_or("signal".into(), |c| c.to_string())
+        ),
+        Ok(BoundedOutcome::TimedOut { .. }) => "refused:timeout".into(),
+        Err(e) => format!("refused:{}", e.kind()),
+    };
+    ticket["wake"] = json!(refused);
+    store_final_ticket(file, ticket, &*cfg.log);
 }
 
 /// The most of a step's log that is read back for its refusal: the refusal is the last thing the step prints.

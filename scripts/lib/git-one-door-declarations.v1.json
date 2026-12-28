@@ -2,6 +2,13 @@
   "schema": "git-one-door-declarations.v1",
   "declarations": [
     {
+      "path": "domains/coding/rust/src/test/cargo.rs",
+      "siteId": "child_spec:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
+      "class": "configured-binary",
+      "reason": "the Rust test runner: cargo test, or the command the project's verify.tests.rust.run names; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
       "path": "packages/fgosd/rust/src/keeper.rs",
       "siteId": "start:6b2c37ee4d4cb13f290338af5cf20dd3cc22f22e53c65a538ddbca34118b6d35",
       "class": "configured-binary",

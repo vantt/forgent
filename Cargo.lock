@@ -684,6 +684,7 @@ name = "fgos-checkout"
 version = "0.2.0"
 dependencies = [
  "fgos-config",
+ "fgos-convention",
  "fgos-durable-file",
  "fgos-git",
  "fgos-holder-lock",
@@ -792,6 +793,7 @@ version = "0.2.0"
 dependencies = [
  "fgos-canonical-json",
  "fgos-config",
+ "fgos-convention",
  "fgos-durable-file",
  "fgos-fgosd",
  "fgos-git",
@@ -1159,6 +1161,7 @@ dependencies = [
  "fgos-agent-protocol",
  "fgos-canonical-json",
  "fgos-config",
+ "fgos-convention",
  "fgos-durable-file",
  "fgos-git",
  "fgos-holder-lock",

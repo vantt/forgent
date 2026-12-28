@@ -289,6 +289,25 @@ fn sync_clean_and_conflict_resolution_have_exact_parents() {
         );
     }
 }
+// Git refuses to merge over a skip-worktree file rewritten with the same bytes, because it never compared them.
+#[test]
+fn a_sync_merges_over_a_hidden_file_rewritten_with_the_same_bytes() {
+    let f = Fixture::new();
+    git(&f.tree, &["update-index", "--skip-worktree", "a"]);
+    fs::write(f.main.join("a"), "incoming\n").unwrap();
+    git(&f.main, &["commit", "-qam", "incoming"]);
+    let bytes = fs::read(f.tree.join("a")).unwrap();
+    fs::remove_file(f.tree.join("a")).unwrap();
+    fs::write(f.tree.join("a"), bytes).unwrap();
+    let oid = Oid::parse(&git(&f.main, &["rev-parse", "HEAD"]), ObjectFormat::Sha1).unwrap();
+    let synced = f
+        .driver
+        .start_sync(&f.repo, f.held(), &oid, "consumer sync", "fixture", "sync")
+        .unwrap();
+    assert_eq!(synced.state, "done");
+    assert_eq!(fs::read_to_string(f.tree.join("a")).unwrap(), "incoming\n");
+}
+
 /// Rewrites the journal of the open sync `id` so its intent carries `declared`, the shape an earlier
 /// release recorded; every later record is written again on top of it.
 fn record_declared_files(f: &Fixture, id: &str, declared: wal::IntentFile) {

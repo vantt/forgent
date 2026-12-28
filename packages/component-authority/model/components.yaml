@@ -152,6 +152,7 @@
     - artifact placement rules
     - path conventions and slugs
     - convention check
+    - declaration of the build directories fgOS creates
   mustNotOwn:
     - filesystem operations
     - state store writes

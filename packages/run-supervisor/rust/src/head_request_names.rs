@@ -5,10 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-/// The one Cargo target every release check builds into, under the main checkout next to the land door's target.
-/// Release checks run one at a time (`release.gate.ceiling` 1) and nothing else writes here, so a check's doc-tests
-/// never see a crate's rlib rewritten by another build.
-pub const RELEASE_CARGO_TARGET: &str = ".fgos/runtime/release/cargo-target";
+/// The verb the questions hook of a confined head forwards the owner's click with.
+pub const CLICK_VERB: &str = "questions click";
 /// The longest request id the socket accepts.
 pub const MAX_ID_LEN: usize = 64;
 /// The variable the host verb is run with to learn the head's own cwd, where the head's release tickets live (the
@@ -20,9 +18,7 @@ pub const HEAD_ROLE_ENV: &str = "FGOS_HEAD_ROLE";
 /// The variable a ticket runner (`fgos internal head-ticket`, `head_ticket.rs`) gives the host verb it runs:
 /// `<head folder>/<ticket id>`, so a refused land is recorded against its own ticket and the head that asked.
 pub const HEAD_TICKET_ENV: &str = "FGOS_HEAD_TICKET";
-/// The variable a ticket runner gives the host verb for its sidecar progress file (`<ticket dir>/<id>.progress`),
-/// replaced atomically by the running verb through `ticket_progress::record`.
-pub const HEAD_TICKET_PROGRESS_ENV: &str = "FGOS_HEAD_TICKET_PROGRESS";
+pub use crate::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 
 /// What the retired route name `internal head-request` answers: a head whose supervisor still speaks the old
 /// route name is running an older release than this host, so it is refused `head-restart-required` (never served:

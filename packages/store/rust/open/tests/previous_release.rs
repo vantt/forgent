@@ -194,6 +194,14 @@ fn the_previous_release_is_refused_after_conversion_and_works_again_after_the_wa
     append(&mut peer, "came-only-over-the-link");
     let only = events(&mut peer).pop().unwrap();
     write_to(&dir).receive(&[only]).unwrap();
+    // The converted clone syncs before it goes back, so the older release's sync record was written by both releases.
+    write_to(&dir)
+        .sync(SyncRequest {
+            remote: "origin",
+            no_push: false,
+            opportunistic: false,
+        })
+        .unwrap();
     revert_clone(&dir);
     deactivate(&dir);
     assert_eq!(record(&dir).v, 1);
