@@ -12,7 +12,7 @@ use crate::{
 use fgos_config::store::StoreConfig;
 use fgos_git::{GitDriver, Inspect, RepoHandle, ResolveRepo};
 use fgos_store_core::{
-    declaration::{Declarations, Durable, Keep, LedgerPolicy, Override, Reach},
+    declaration::{Declarations, Durable, Keep, LedgerPolicy, Override, Reach, Window},
     envelope::Envelope,
     error::{Error, ErrorCode},
     floor::Floor,
@@ -162,6 +162,8 @@ pub struct OpenStore {
     pub(crate) lock: Rc<QueueLock>,
     pub(crate) dir: PathBuf,
     pub(crate) state_root: Option<PathBuf>,
+    /// The `git-window` ledgers this program declares.
+    pub(crate) windows: Vec<(LedgerId, Window)>,
     link: Option<PathBuf>,
 }
 
@@ -211,6 +213,10 @@ fn open(dir: &Path, setup: Setup, writer: Option<Writer>) -> Result<Option<OpenS
         identity::remember(&clone.layout)?;
         local.follow_database()?;
     }
+    let windows = declarations
+        .windows()
+        .filter_map(|id| Some((id.clone(), declarations.window(id)?)))
+        .collect();
     let ports = Ports {
         local: Box::new(Port(local.clone())),
         lock: Box::new(Shared(lock.clone())),
@@ -233,6 +239,7 @@ fn open(dir: &Path, setup: Setup, writer: Option<Writer>) -> Result<Option<OpenS
         lock,
         dir: dir.to_owned(),
         state_root: setup.state_root,
+        windows,
         link: setup.link,
     }))
 }

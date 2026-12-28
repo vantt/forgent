@@ -14,7 +14,7 @@ allowed:
     count: 7
   - path: packages/git/rust/src/wal.rs
     count: 6
-  - path: packages/mailbox/rust/store/examples/mailbox-record-cost.rs
+  - path: packages/mailbox/rust/adapters/examples/mailbox-record-cost.rs
     count: 2
   - path: packages/execution/engine/src/confinement/driver/bwrap.rs
     count: 2

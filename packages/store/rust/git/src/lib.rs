@@ -13,6 +13,7 @@ mod record;
 mod refs;
 pub mod refspec;
 mod walk;
+mod window;
 
 use chain::Chain;
 use fgos_git::{
@@ -44,6 +45,7 @@ use walk::{Events, Walked};
 pub use local::{ahead_behind, descends, local_high, publication_busy, tips, Closed, Closing};
 pub use record::Seal;
 pub use refs::{local_events, local_ref, local_tip, Advance, EventRefs, SkippedRef};
+pub use window::{GitWindows, SNAPSHOT_BYTES, WINDOW_REF_PREFIX};
 
 /// The refs this adapter writes: one per machine below this prefix.
 pub const EVENT_REF_PREFIX: &str = "refs/fgos/events/";
@@ -58,6 +60,13 @@ pub const FAMILIES: &[RefFamily] = &[
     RefFamily {
         published: true,
         ..RefFamily::local("refs/fgos/legacy", PUBLICATION_LOCK)
+    },
+    RefFamily {
+        published: true,
+        remote: true,
+        local_delete: true,
+        remote_delete: true,
+        ..RefFamily::local(window::WINDOW_REF_PREFIX, PUBLICATION_LOCK)
     },
 ];
 const PUBLICATION_LOCK: &str = "event-seal";
@@ -177,6 +186,44 @@ impl From<Error> for Stopped {
     }
 }
 
+/// Runs `work` holding the publication lock, with a port bound to `reference` of `families` and to `remote`, after
+/// what `writer` left unfinished on it was closed.
+fn with_port<T, E: From<Error>>(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    remote: &str,
+    families: &'static [RefFamily],
+    reference: RefName,
+    writer: &str,
+    work: impl FnOnce(&PublicationPort<'_>) -> Result<T, E>,
+) -> Result<T, E> {
+    let grant = RemoteGrant {
+        name: remote.to_owned(),
+        pinned_url: refspec::pinned_url(driver, repo, remote)?,
+    };
+    let lock = publication_lock(repo.common_dir());
+    let path: PathBuf = lock.path.clone();
+    if let Some(dir) = path.parent() {
+        private_directory(dir)?;
+    }
+    let mut handle = match acquire(&lock, Mode::Ex, Wait::Ms(LOCK_WAIT_MS), 2000) {
+        Acquire::Acquired(handle) => handle,
+        other => {
+            return Err(Error::new(
+                ErrorCode::StoreLockTimeout,
+                format!("publication lock not acquired: {other:?}"),
+            )
+            .into())
+        }
+    };
+    let authority = HolderAuthority::new(repo, &mut handle, &path, families, reference, writer)
+        .map_err(git_error)?;
+    let port = PublicationPort::new(driver, authority).with_remote(grant);
+    port.recover_own_transfers(repo).map_err(git_error)?;
+    port.recover_publications(repo).map_err(git_error)?;
+    work(&port)
+}
+
 /// The durable place of one clone on one remote.
 pub struct GitPlace {
     driver: GitDriver,
@@ -252,38 +299,15 @@ impl GitPlace {
         reference: RefName,
         work: impl FnOnce(&PublicationPort<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
-        let grant = RemoteGrant {
-            name: self.remote.clone(),
-            pinned_url: refspec::pinned_url(&self.driver, &self.repo, &self.remote)?,
-        };
-        let lock = publication_lock(self.repo.common_dir());
-        let path: PathBuf = lock.path.clone();
-        if let Some(dir) = path.parent() {
-            private_directory(dir)?;
-        }
-        let mut handle = match acquire(&lock, Mode::Ex, Wait::Ms(LOCK_WAIT_MS), 2000) {
-            Acquire::Acquired(handle) => handle,
-            other => {
-                return Err(Error::new(
-                    ErrorCode::StoreLockTimeout,
-                    format!("publication lock not acquired: {other:?}"),
-                )
-                .into())
-            }
-        };
-        let authority = HolderAuthority::new(
+        with_port(
+            &self.driver,
             &self.repo,
-            &mut handle,
-            &path,
+            &self.remote,
             FAMILIES,
             reference,
             &self.clone_id,
+            work,
         )
-        .map_err(git_error)?;
-        let port = PublicationPort::new(&self.driver, authority).with_remote(grant);
-        port.recover_own_transfers(&self.repo).map_err(git_error)?;
-        port.recover_publications(&self.repo).map_err(git_error)?;
-        work(&port)
     }
 
     fn fetch(&mut self) -> Result<(), Error> {

@@ -7,3 +7,4 @@ pub mod local;
 pub mod lock;
 pub mod mask;
 pub mod peers;
+pub mod window;

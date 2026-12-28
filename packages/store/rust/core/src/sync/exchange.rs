@@ -60,10 +60,12 @@ pub fn numbers(copy: &LedgerCopy) -> Message {
 /// set aside events no closing has settled, and events held above a gap. A writer whose disk went back cannot learn
 /// from numbers that another clone holds its event number 3 when both hold only number 1 without a gap.
 fn unsettled(copy: &LedgerCopy, closings: &Closings) -> Vec<Envelope> {
-    let aside = copy
-        .set_aside
-        .values()
-        .filter(|e| !closings.retired(copy, &e.h) && !copy.holds(&stream_key(e), e.seq, &e.h));
+    let aside = copy.set_aside.values().filter(|e| {
+        let writer = stream_key(e);
+        e.seq > copy.dropped(&writer)
+            && !closings.retired(copy, &e.h)
+            && !copy.holds(&writer, e.seq, &e.h)
+    });
     let above = copy.writers().into_iter().flat_map(|writer| {
         let from = reach(copy, closings, &writer) + 1;
         copy.events

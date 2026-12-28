@@ -489,10 +489,7 @@ impl Host {
             .env("LD_PRELOAD", shim())
             .env(ACCOUNT_HOME, self.root.join("home"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env(
-                fgos_mailbox::adapters::ADAPTERS_CONTRACT_PATH_ENV,
-                adapters(),
-            );
+            .env(fgos_mailbox::cli::ADAPTERS_CONTRACT_PATH_ENV, adapters());
         for kept in ["TMPDIR", "CARGO_TARGET_TMPDIR"] {
             if let Some(value) = std::env::var_os(kept) {
                 command.env(kept, value);
