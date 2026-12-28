@@ -2,9 +2,9 @@
 contract: plan-v1
 title: "The instruction projection tests fail in every worktree a head session started in, because they refuse its .fgos/installation link"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: ac95dc8b32c54cf58172a3abcda1fb1f0e212af2
+lead: head:lead-forgent-261229-0005-fast-p-dhkx
 host: fg-server2-jdp2bv
 source:
   - p-dhkx4z27le
