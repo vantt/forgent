@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A shaper does its whole job alone, and one router reads what the owner wants"
-status: draft
+status: ready
 blockedBy: []
 base: fc736c6aa478b8e430cdb58dfde1eca5e3265d7d
 footprint:

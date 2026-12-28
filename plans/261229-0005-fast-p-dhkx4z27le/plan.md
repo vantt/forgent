@@ -10,6 +10,8 @@ source:
   - p-dhkx4z27le
 footprint:
   - plans/261229-0005-fast-p-dhkx4z27le/**
+  - scripts/lib/instruction-projections.mjs
+  - test/setup/instruction-projections.test.mjs
 created: 2026-12-29
 ---
 
@@ -39,7 +41,7 @@ A head start makes <worktree>/.fgos/installation a link to the project's own (li
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-dhkx4z27le](phase-01-fast-lane.md) | - | `plans/261229-0005-fast-p-dhkx4z27le/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-dhkx4z27le](phase-01-fast-lane.md) | - | `plans/261229-0005-fast-p-dhkx4z27le/**`, `scripts/lib/instruction-projections.mjs`, `test/setup/instruction-projections.test.mjs` | 1 | running |
 
 ## Unattended run
 
