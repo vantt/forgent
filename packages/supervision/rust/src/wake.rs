@@ -23,8 +23,15 @@ pub trait Drain {
     fn mark_handled(&self, ids: &[String], by: &str) -> Result<usize, QueueError>;
     /// Raise `events`; an id the queue already holds (handled or not) answers `Duplicate` and is not raised again.
     fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError>;
+    /// Whether the daily digest has a recipient, so cleanup findings are not the supervisor's.
+    fn cleanup_digested(&self) -> bool {
+        false
+    }
 }
 impl Drain for Queue {
+    fn cleanup_digested(&self) -> bool {
+        Queue::cleanup_digested(self)
+    }
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
         Queue::unhandled(self)
     }
@@ -317,6 +324,9 @@ pub trait WakeContext {
     fn keeper_ports(&self) -> Option<&crate::keeper::Ports<'_>> {
         None
     }
+    /// Closes the events nobody has to act on ([`crate::moot`]), after admission and the keeper ran and before the
+    /// supervisor is considered.
+    fn close_moot(&self) {}
 }
 impl WakeContext for Ports<'_> {
     fn admission_ports(&self) -> &Ports<'_> {
@@ -327,6 +337,7 @@ impl WakeContext for Ports<'_> {
 pub struct ScheduledPorts<'a> {
     pub admission: &'a Ports<'a>,
     pub keeper: crate::keeper::Ports<'a>,
+    pub moot: &'a dyn Fn(),
 }
 impl WakeContext for ScheduledPorts<'_> {
     fn admission_ports(&self) -> &Ports<'_> {
@@ -334,6 +345,9 @@ impl WakeContext for ScheduledPorts<'_> {
     }
     fn keeper_ports(&self) -> Option<&crate::keeper::Ports<'_>> {
         Some(&self.keeper)
+    }
+    fn close_moot(&self) {
+        (self.moot)()
     }
 }
 
@@ -742,6 +756,7 @@ pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -
         held_full,
         keeper_error,
     } = admit_and_keep(context, trigger);
+    context.close_moot();
     let outcome = decide(ports, settings, needs_judgement || keeper_error.is_some());
     // One hold for the wake, never one per held plan: admission was skipped and nothing else was left to do.
     let span_outcome = if held_full && outcome == WakeOutcome::NothingAdmissible {
@@ -765,7 +780,7 @@ pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -
 /// Whether every unhandled event is a capacity kind the watcher closes without judgement (and there is one).
 fn only_capacity_events(ports: &Ports) -> bool {
     ports.queue.unhandled().is_ok_and(|events| {
-        let events = for_supervisor(events);
+        let events = for_supervisor(events, ports.queue.cleanup_digested());
         !events.is_empty()
             && events.iter().all(|e| {
                 CAPACITY_KINDS.contains(&e.kind.as_str())
@@ -1144,30 +1159,38 @@ fn decide(ports: &Ports, s: &Settings, needs_judgement: bool) -> WakeOutcome {
         return WakeOutcome::ProjectIdMissing;
     };
     let unhandled = match ports.queue.unhandled() {
-        Ok(events) => for_supervisor(events),
+        Ok(events) => for_supervisor(events, ports.queue.cleanup_digested()),
         Err(e) => return WakeOutcome::StartFailed(e.code.to_owned()),
     };
     if unhandled.is_empty() {
         return WakeOutcome::NothingUnhandled;
     }
-    if !needs_judgement {
-        let ids: Vec<String> = unhandled
-            .iter()
-            .filter(|e| {
-                CAPACITY_KINDS.contains(&e.kind.as_str())
-                    || e.kind == "plan-became-ready"
-                    || e.kind == PULL_JUMP
-            })
-            .map(|e| e.id.clone())
-            .collect();
-        if !ids.is_empty() {
-            // A failed close only means the next tick looks again.
-            if let Err(e) = ports.queue.mark_handled(&ids, "watcher") {
-                return WakeOutcome::StartFailed(e.code.to_owned());
+    // With judgement left, a capacity event is closed only when another event carries the wake: alone, it is
+    // what brings the supervisor to the judgement.
+    let capacity_only = |e: &RaisedEvent| {
+        CAPACITY_KINDS.contains(&e.kind.as_str())
+            || e.kind == "plan-became-ready"
+            || e.kind == PULL_JUMP
+    };
+    let carried = unhandled.iter().any(|e| !capacity_only(e));
+    let ids: Vec<String> = unhandled
+        .iter()
+        .filter(|e| {
+            if needs_judgement {
+                carried && CAPACITY_KINDS.contains(&e.kind.as_str())
+            } else {
+                capacity_only(e)
             }
-            if ids.len() == unhandled.len() {
-                return WakeOutcome::NothingAdmissible;
-            }
+        })
+        .map(|e| e.id.clone())
+        .collect();
+    if !ids.is_empty() {
+        // A failed close only means the next tick looks again.
+        if let Err(e) = ports.queue.mark_handled(&ids, "watcher") {
+            return WakeOutcome::StartFailed(e.code.to_owned());
+        }
+        if ids.len() == unhandled.len() {
+            return WakeOutcome::NothingAdmissible;
         }
     }
     let now = ports.clock.now();

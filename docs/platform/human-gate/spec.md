@@ -183,7 +183,7 @@ the door's own question given through one of three human channels:
 
 | Channel | How the answer is recorded | Grants |
 |---|---|---|
-| Claude Code `AskUserQuestion` | the questions receipt hook's `post-tool-use` event (matcher `AskUserQuestion`) reads the real tool result; an answer whose question text carries the `[q-<id>]` marker answers that question, only if the payload's own session asked it, with one of its options; `via` `hook:claude` | yes |
+| Claude Code `AskUserQuestion` | the questions receipt hook's `post-tool-use` event (matcher `AskUserQuestion`) reads the real tool result; an answer whose question text carries the `[q-<id>]` marker answers that question, only if that session or a `head:` role of it asked it, with one of its options; `via` `hook:claude`. A confined head's hook forwards it to the host, `via` `hook:claude-forwarded[-unchecked]`; a confined agent can forge that one on its own question ([questions/spec.md §5](../questions/spec.md#5-who-may-answer-ack-and-cancel), owner decision 2026-12-26), so it never grants a merge: the click door refuses it (`click-cannot-grant-merge`) and the projection declines it `not-human-channel` (owner decision 2026-12-27) | yes, except a merge for a forwarded click |
 | Dashboard (gateway) | the gateway answers with `--source gateway:<caller>`; `via` `gateway:<caller>`, and the answer event records the writer (`src`) and the machine (`origin`) | yes |
 | CLI from a non-agent session | `fgos questions answer`, `fgos gate grant --subject`, `fgos answer <id> --approve` (retired before 468c61e7a6) or `fgos workflow answer --approve` from a terminal with no agent CLI among its process ancestors (the questions owner check); no route | yes |
 | Secretary or shaper relay (`via` `secretary`, `shaper`) | recorded by the questions door | no: decline `not-human-channel` |
@@ -195,7 +195,7 @@ the door's own question given through one of three human channels:
 `grant` takes no `--source`: the dashboard answers through `fgos questions answer --source gateway:<caller>`. The channel marker can only
 lower privilege: no value of `FGOS_CALLER_CHANNEL` lets a caller do more. MCP binds no answer and no
 merge function; merge consent is asked by `fgos land` at the trunk. A plain chat answer
-is not a grant: the agent asks again through a channel. On Codex and agy, which have no `AskUserQuestion` result hook,
+is not a grant: the agent asks again through a channel. A confined head's merge consent is answered on the dashboard or a terminal. On Codex and agy, which have no `AskUserQuestion` result hook,
 the owner answers on the dashboard or a terminal.
 
 **The same-user limit (owner answer Q3 (a), decision 56).** The channel checks raise the bar from typing a flag to a

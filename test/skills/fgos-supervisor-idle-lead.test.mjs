@@ -54,7 +54,7 @@ test('each wake checks running plans even without an event and raises a head-sco
   assert.match(rule, /phase statuses of all running plans \(`fgos backlog show plan:<dir>`\), not only plans named by an event/);
   assert.match(rule, /An empty queue and `leadLive: true` prove neither progress nor a real wait/);
   assert.match(rule, /fgos session read head:lead-<headName>/);
-  assert.match(rule, /fgos request result <ticket id>/);
+  assert.match(rule, /fgos ticket list/);
   assert.match(rule, /Leave a busy lead or a genuinely running ticket alone; park an external wait with its reason with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>"/);
   assert.match(rule, /idle without a verified ongoing wait and no open event names it/);
   assert.match(rule, /fgos supervisor raise --kind coordination-help --ref head:lead-<headName> --reason "idle lead with unfinished phases; no fresh watcher event"` before typing/);

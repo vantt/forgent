@@ -8,10 +8,12 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use crate::head_request_names::HEAD_TICKET_PROGRESS_ENV;
+/// The variable a ticket runner gives the host verb for its sidecar progress file (`<ticket dir>/<id>.progress`),
+/// replaced atomically by the running verb through `ticket_progress::record`.
+pub const HEAD_TICKET_PROGRESS_ENV: &str = "FGOS_HEAD_TICKET_PROGRESS";
 
 /// The progress keys accepted into the sidecar file; any other key is dropped.
-const ALLOWED_KEYS: &[&str] = &["phase", "gate", "attempt", "unitRunId"];
+const ALLOWED_KEYS: &[&str] = &["phase", "gate", "attempt", "unitRunId", "waitingOn"];
 
 /// Merges `fields` into the ticket progress file named by [`HEAD_TICKET_PROGRESS_ENV`].
 ///
@@ -28,6 +30,11 @@ pub fn record(fields: &Map<String, Value>) {
         fields,
         &fgos_identity::text::iso_utc_now(),
     );
+}
+
+/// [`record`] into the file at `path`, for a child whose environment does not name the ticket's progress file.
+pub fn record_at(path: &Path, fields: &Map<String, Value>) {
+    record_to(path, fields, &fgos_identity::text::iso_utc_now());
 }
 
 fn record_to(path: &Path, fields: &Map<String, Value>, now: &str) {

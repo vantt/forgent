@@ -1089,6 +1089,17 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
         !kinds.contains("needs-judgement"),
         "no step failed: {queue}"
     );
+    // With a digest recipient the findings are the digest's, not the supervisor's.
+    let config_file = project.join(".fgos/config.yaml");
+    let config = fs::read_to_string(&config_file).unwrap();
+    let digested = config.replace("watcher:\n", "watcher:\n  notifyTo: someone\n");
+    fs::write(&config_file, digested).unwrap();
+    let hidden = queue_text(&scene);
+    assert!(
+        !hidden.contains("worktree-") && !hidden.contains("branch-"),
+        "{hidden}"
+    );
+    fs::write(&config_file, config).unwrap();
     let branch_there = |name: &str| {
         git(&project, &["branch", "--format=%(refname:short)"])
             .lines()

@@ -610,3 +610,27 @@ fn a_merge_granted_on_its_approved_scope_records_and_shows_the_basis() {
         .get("reasons")
         .is_none());
 }
+
+#[test]
+fn a_click_a_confined_head_forwarded_never_grants_a_merge_and_every_other_channel_still_does() {
+    let granted = |subject: Subject, via: &str| {
+        let (log, questions) = (MemLog::default(), FakeQuestions::default());
+        let door = door(&log, &questions, &ASKS);
+        let id = door.ask(&subject, &question()).unwrap();
+        questions.answered(&id, "go", Some(via), false);
+        let state = door.show(None).unwrap().remove(0);
+        let declined = state.declines.first().map(|d| d.reason);
+        (!state.grants.is_empty(), declined)
+    };
+    for via in ["hook:claude-forwarded", "hook:claude-forwarded-unchecked"] {
+        assert_eq!(
+            granted(merge(Some("d1")), via),
+            (false, Some(DeclineReason::NotHumanChannel)),
+            "{via}"
+        );
+        assert!(granted(plan(&["docs/a.md"]), via).0, "{via}");
+    }
+    for via in ["hook:claude", "gateway:dashboard"] {
+        assert!(granted(merge(Some("d1")), via).0, "{via}");
+    }
+}

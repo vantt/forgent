@@ -169,7 +169,7 @@ fn dev_ino(_: &Path) -> Result<String, Error> {
     ))
 }
 /// The identity a store records for the common directory.
-pub(crate) fn of(path: &Path) -> Result<String, Error> {
+pub fn of(path: &Path) -> Result<String, Error> {
     #[cfg(target_os = "linux")]
     {
         common_dir_identity::of_path(path).map_err(|e| io_error(path, e))

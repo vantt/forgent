@@ -20,7 +20,8 @@ The wake door admits a ready plan only when an item it answers carries a `ceilin
 `status: running` and the claim (`lead`, `host`, `base`) through the work-item door; it starts no lead. The keeper
 starts the lead of a `running` plan on its next pass. Known live leads waiting on open
 owner questions keep the existing slot exemption; unknown Identity never means a free slot. Capacity-only events
-(`lane-freed`), `plan-became-ready` and `pull-jump` are handled in code when no judgement is needed. Never repeat admission or bypass a hold here. A held-no-ceiling plan is the owner's commitment to make, never yours: do not set a ceiling.
+(`lane-freed`), `plan-became-ready` and `pull-jump` are handled in code. A `lane-freed` you still read is the only
+event carrying an admission the code left to judgement: judge it (below), then mark it handled. Never repeat admission or bypass a hold here. A held-no-ceiling plan is the owner's commitment to make, never yours: do not set a ceiling.
 
 The keeper also prepares committed items in the same value order and starts each only from this machine's list; which step each one gets is the route table's. A
 `pull-jump` event (work taken
@@ -58,6 +59,9 @@ keeper. A planner claim refused (`row-not-ready`, `discussion-not-settled`) is a
 the refusals and their one-raise rule in the "Waiting planners and shapers" section. You invent no work; an order is only
 replaced by a newer section in that file.
 
+The keeper closes `plan-drafted` once the plan left `draft` or its planner is live, so one you read names a draft
+nobody works on: apply the next paragraph, then mark it handled.
+
 A plan that exists only as a `draft` (no settled discussion to plan from) is taken to ready by a planner started on the
 plan itself: `fgos session start planner --name <headName>` (`<handle>-<plan dir>`, cut by the headName rule). A planner name that matches no discussion binds to the
 one plan it names when that plan's status is `draft`; any other status or no match is refused as before. Run
@@ -75,8 +79,9 @@ Sweep (only on a release that carries plan `261220-1731-backlog-meaning-graph`):
 ## Settled discussion
 
 You start no planner for a settled discussion on your own account: the keeper computes it each tick from the trunk and
-starts it when this machine's list names it (one round; a second is raised as `round-cap`). A `discussion-settled` event is only a report, closed with
-`fgos supervisor handled`. No wake close step stops a planner: it ends itself with `fgos session finish`.
+starts it when this machine's list names it (one round; a second is raised as `round-cap`). The keeper closes `discussion-settled` once a plan names
+the discussion or its planner is live. One still on the queue has neither: start no planner (this machine's list may not
+name it yet; a refusal or a spent round raises its own event), and close it with `fgos supervisor handled`. No wake close step stops a planner: it ends itself with `fgos session finish`.
 
 ## Waiting planners and shapers
 

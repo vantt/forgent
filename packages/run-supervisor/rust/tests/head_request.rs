@@ -24,7 +24,7 @@ use fgos_run_supervisor::head_request::{
     identity_bind, identity_holds, identity_pending_rotation, identity_registered, identity_take,
     release_on_request, store_final_ticket, BusyWait, CatchUpRefusal, Config, HeadRequests,
     HoldError, PublishRefusal, Served as ReleaseServed, Unattended, WritePublisher, BIND_VERB,
-    MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, RELEASE_CARGO_TARGET, WRITE_VERB,
+    MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, WRITE_VERB,
 };
 use serde_json::{json, Value};
 
@@ -2410,10 +2410,10 @@ fn release_checks_carry_the_dedicated_release_cargo_target_never_the_land_target
     assert_eq!(settled["state"], "done", "{settled}");
     let expected_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(RELEASE_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("release").path);
     let land_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(fgos_git::LAND_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("land").path);
     assert_ne!(expected_target, land_target);
     for out in ["check-cargo-target", "check-cargo-target-2"] {
         assert_eq!(
@@ -2462,7 +2462,7 @@ fn a_release_check_step_holds_the_release_build_target_open_while_it_runs_so_a_t
     assert!(started.exists(), "the check step never started");
     let target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(RELEASE_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("release").path);
     let meta =
         fs::metadata(&target).expect("the release target directory exists while the step runs");
     let users = facts::file_users(meta.dev(), meta.ino());
@@ -2519,7 +2519,7 @@ fn release_run_checks_carry_the_dedicated_release_cargo_target_and_keep_checkout
     assert_eq!(settled["state"], "done", "{settled}");
     let expected_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(RELEASE_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("release").path);
     assert_eq!(
         fs::read_to_string(served.dir.join("run-cargo-target")).unwrap(),
         expected_target.to_string_lossy()
@@ -4630,9 +4630,9 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "questions answer",
             "questions ask",
             "questions cancel",
+            "questions click",
             "release check",
             "release run",
-            "request result",
             "run",
             "session answered",
             "session bind session",
@@ -4645,6 +4645,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "session write",
             "supervisor done",
             "supervisor widen",
+            "ticket",
             "workflow gate",
             "workflow start",
             "worktree create"
@@ -5512,7 +5513,7 @@ fn head_write_without_a_base_is_refused_when_the_catch_up_changed_the_file_since
 #[test]
 fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a_changed_base() {
     for stale in [false, true] {
-        // The host's `request result` route (`internal head-relay`), stubbed: it answers the ticket as it stands. How
+        // The host's `ticket` route (`internal head-relay`), stubbed: it answers the ticket as it stands. How
         // a ticket is read is owned by head_ticket's own tests; this proof is about the write ticket's settling.
         let script = r#"printf '{"result":"done","data":%s}\n' "$(cat "$OUT/.fgos/runtime/head-tickets/secretary-miu/w1.json")""#.to_string();
         let served = serve_config(
@@ -5604,7 +5605,7 @@ fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a
         );
         let read = request(
             &served.socket,
-            &json!({"type":"REQUEST", "id":"read2", "verb":"request result", "args":{"id":"w1"}}),
+            &json!({"type":"REQUEST", "id":"read2", "verb":"ticket", "args":{"id":"w1"}}),
         );
         if stale {
             assert_eq!(ticket["code"], "write-base-stale", "{ticket}");
@@ -6713,7 +6714,7 @@ fn ask_result(socket: &Path, id: Option<&str>) -> Value {
     let args = id.map_or(json!({}), |id| json!({"id": id}));
     request(
         socket,
-        &json!({"type": "REQUEST", "id": "rd", "verb": "request result", "args": args}),
+        &json!({"type": "REQUEST", "id": "rd", "verb": "ticket", "args": args}),
     )
 }
 
@@ -6798,7 +6799,7 @@ fn request_result_stores_runner_gone_for_a_dead_runner_of_any_verb_and_leaves_a_
 }
 
 /// A live runner whose run ended but whose final write failed (a full disk) does not leave its ticket `running`:
-/// the settled answer is kept by the supervisor and stored by the next `request result` read, so the head gets the
+/// the settled answer is kept by the supervisor and stored by the next `ticket` read, so the head gets the
 /// run's own result, not a ticket that never settles.
 #[test]
 fn a_final_ticket_write_lost_to_a_full_disk_is_stored_by_the_next_result_read() {
@@ -7421,7 +7422,7 @@ fn a_queued_check_names_the_seat_holder_on_its_ticket_and_keeps_its_waiting_mark
     );
 
     // The running ticket names the holder of the seat the check is queued behind, so a lead reading
-    // `fgos request result` sees who it waits for instead of a silent wait.
+    // `fgos ticket list` sees who it waits for instead of a silent wait.
     let until = Instant::now() + Duration::from_secs(30);
     loop {
         let running: Value = fs::read_to_string(&ticket)

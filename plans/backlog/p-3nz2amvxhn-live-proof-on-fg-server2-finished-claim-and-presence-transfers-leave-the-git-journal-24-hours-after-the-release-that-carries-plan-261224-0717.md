@@ -21,3 +21,6 @@ On fg-server2, 24 hours after the release that carries b86e8e2957 is activated, 
 # Notes
 
 Owner: supervisor. The release is not activated yet, so the not-before instant is set when it is. Source: plans/261224-0717-git-journal-drains-finished-transfers/reports/lead-261224-2335-closing-report.md.
+
+Measured 2026-12-27 on fg-server2 by head:supervisor-forgent, release 9ec79683 (source 3a9febe659, activated 2026-12-26T15:03Z, more than 24 hours before): 16:41Z retainedChains 211, pendingCount 3; 16:42Z the doctor read gave no readable answer; 16:43Z retainedChains 216, pendingCount 4. retainedChains is under 800. pendingCount 0 was not seen, so the row is not met yet. The oldest unresolved operation is f937759f-07bb-48b2-96f6-d7195cbe38f8, from 2026-12-24T12:29Z.
+Measured 2026-12-28 on fg-server2 by head:supervisor-forgent, three doctor reads, release 40759624 (source 6001416818): 02:14:41Z retainedChains 277, pendingCount 3; 02:15:55Z 287 and 4; 02:17:14Z 191 and 3. retainedChains is under 800 again; pendingCount 0 was not seen while a lead was at work. The oldest unresolved operation is still f937759f-07bb-48b2-96f6-d7195cbe38f8, so the row is not met.

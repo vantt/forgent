@@ -42,6 +42,7 @@ struct Fake {
     later_identity_error: Option<String>,
     portfolio_reads: Cell<usize>,
     plans_unreadable: bool,
+    cleanup_digested: bool,
     plan_unclassified: bool,
     /// Unreadable plan directories that are not ready plans: verdict nodes, never judgement.
     unreadable_dirs: Vec<String>,
@@ -348,6 +349,9 @@ impl Portfolio for Fake {
     }
 }
 impl Drain for Fake {
+    fn cleanup_digested(&self) -> bool {
+        self.cleanup_digested
+    }
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
         Ok(self.events.borrow().clone())
     }
@@ -440,6 +444,20 @@ fn capacity_events_mixed_with_other_events_leave_judgement_to_the_supervisor() {
         *f.handled.borrow(),
         vec![("0000000000000000".into(), "watcher".into())]
     );
+}
+
+#[test]
+fn a_capacity_event_under_judgement_is_closed_only_when_another_event_carries_the_wake() {
+    for (other, closed) in [(None, 0), (Some("plan-done"), 1)] {
+        let mut f = Fake::new().with_event("lane-freed");
+        if let Some(kind) = other {
+            f = f.with_event(kind);
+        }
+        // An unreadable portfolio is one judgement the wake always carries.
+        f.plans_unreadable = true;
+        assert_eq!(f.wake(), WakeOutcome::Started);
+        assert_eq!(f.handled.borrow().len(), closed, "{other:?}");
+    }
 }
 
 #[test]
@@ -1778,6 +1796,7 @@ fn admission_fact_errors_preserve_judgement_events_even_after_a_lead_started() {
                 players: &broken,
                 raise: &broken,
             },
+            moot: &|| {},
         };
         assert_eq!(
             wake(
@@ -2351,6 +2370,7 @@ impl HeadKeeper {
                     players: self,
                     raise: self,
                 },
+                moot: &|| {},
             },
             Trigger {
                 trigger: "seat-waiting",
@@ -2517,6 +2537,24 @@ fn every_keeper_run_reports_the_heads_still_held_and_the_starts_that_failed() {
 
 /// A release request is the keeper's alone: no supervisor queue lists it, `done` passes over it and no wake
 /// starts a supervisor for it.
+#[test]
+fn a_cleanup_finding_is_hidden_only_when_the_digest_has_a_recipient() {
+    for kind in ["worktree-delivered", "branch-merged", "branch-unmerged"] {
+        for recipient in [false, true] {
+            let mut f = Fake::new().with_event(kind);
+            f.cleanup_digested = recipient;
+            let shown = supervisor::queue(&f, &Roles).unwrap().len();
+            assert_eq!(shown, usize::from(!recipient), "{kind} {recipient}");
+            assert_eq!(
+                supervisor::done(&f).is_ok(),
+                recipient,
+                "{kind} {recipient}"
+            );
+            assert_eq!(f.events.borrow().len(), 1, "{kind} stays open");
+        }
+    }
+}
+
 #[test]
 fn a_release_request_is_never_the_supervisors() {
     let f = Fake::new().with_event("release-requested");

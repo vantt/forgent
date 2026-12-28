@@ -1,8 +1,9 @@
 # Rehearsal of real coordination, before and at the first release with the allocator
 
-Written 2026-12-27 (Asia/Saigon). **Proposed; the owner has not approved it.** Read from `allocator-ledger-and-board/plan` at
-`caddfcbb0d` (phases 1 to 11; 12 to 16 are not built). No command below has been run as a rehearsal. The scratch recipes
-of stages 1 and 2 are new and may need fixing on first use.
+Written 2026-12-27, refreshed 2026-12-28 (Asia/Saigon). The owner chose the order on 2026-12-27: Store first, then stages 0 to 3 on
+the branch, then one land. Phases 1 to 15 are built. No command below has been run as a rehearsal; the scratch recipes of
+stages 1 and 2 are new and may need fixing on first use. Stage 0 is the lead's; stages 1 to 3 run in a session the owner
+opens outside a head's cage (`plan.md`, Host steps).
 
 ## What the tests prove, and what they cannot
 
@@ -19,14 +20,13 @@ of stages 1 and 2 are new and may need fixing on first use.
 ## Before any live stage
 
 1. The Store release is active on both machines and its checklist (`../261226-1756-store-fast-front/release-rehearsal.md`)
-   has passed. The activated release on fg-server2 today is `3a9febe659`, which has no Store, while main has it. Released
-   together, the way back from the allocator would also be a Store revert.
-2. Phases 12 to 14 and 16 are built. Without phase 13 there is no `supervisor hold`; without the dry list below there is no
-   shadow reading on a real clone.
+   has passed. On fg-server2 the active release is 6001416818 (2026-12-28), which holds the Store and phases 1 to 7. fg-server was
+   not read. Stage 1 can run before this holds; stages 2 and 3 cannot.
+2. Stage 0 has passed on the plan branch merged with main, with phase 16's own fix and tests in it.
 3. The allocator step of a keeper run is at most 15 s (phase 8's target). The last measure was 14 to 37 s
    (`reports/phase-08-261227-0830-verify-and-snapshot-time.md`, on the plan branch); `87d89bf18a` then changed the slow read and no
-   new measure is recorded.
-4. The owner has answered the decisions at the end.
+   new measure is recorded. Stage 1 takes it.
+4. For stage 3: `q-yfevwdafb2` is answered yes, or a lead slot is free without it.
 
 ## Guard for every scratch run
 
@@ -43,7 +43,7 @@ config stub alone is therefore not the guard. Every scratch command of stages 1 
 ```bash
 S=/var/tmp/allocator-rehearsal            # outside /home, which is masked
 box() { bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home/vantt --tmpfs /run/user --bind "$S" "$S" \
-  --unshare-net --clearenv --setenv PATH "$S/shims:$S/$1-home/.local/bin:$S/bin:/usr/bin:/bin" --setenv HOME "$S/$1-home" \
+  --unshare-net --unshare-pid --die-with-parent --clearenv --setenv PATH "$S/shims:$S/$1-home/.local/bin:$S/bin:/usr/bin:/bin" --setenv HOME "$S/$1-home" \
   --setenv FGOS_STATE_ROOT "$S/$1-state" --setenv XDG_STATE_HOME "$S/$1-state" --chdir "$S/$1" "${@:2}"; }
 ```
 
@@ -51,7 +51,7 @@ box() { bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home/v
 
 ```bash
 fgos coding verify --base main --worktree <plan-branch worktree>
-cargo test -p fgos --test allocator_two_machines --test allocator_projects --test allocator_board --test backlog_door --test supervision_verbs
+cargo test -p fgos --test allocator_two_machines --test allocator_projects --test allocator_board --test allocator_holds --test allocator_shadow --test backlog_door --test supervision_verbs
 cargo test -p fgos-supervision
 ```
 
@@ -77,6 +77,13 @@ for c in old new; do box $c git config user.name rehearsal; box $c git config us
 box new fgctl upgrade --from "$S/rel"; box new fgctl upgrade --from "$S/rel"     # twice when the copy converts the Store
 box new fgos events status --json
 ```
+
+A copy may answer no item until its store holds the activation fence and `fgos events sync` has run (seen on 2026-12-27; the test
+fixture `hold_repository` shows what is needed). Check first whether `fgctl init` gives it. If a hook refuses a command that writes
+in the copy's Git directory, stop the stage and report it.
+
+Then try the way back in `new`: `box new fgctl upgrade --from "$S/prev"`, `box new fgos events status --json`, and forward again. It
+must leave the store as it was. If it is refused, stage 3 does not start.
 
 `events status` must show `missing: 0` and `deferred: 0` in `new`. A copy without every ref under `refs/fgos/` once had 2,312
 missing positions, and the allocator then refuses with `store-incomplete-history`. A scratch copy that answers `unknown-item`
@@ -108,7 +115,7 @@ rehearsal`, `supervisor.maxDiscoveries 2`, `supervisor.fastLaneLeads 1`) and run
 ## Stage 2: two hosts, stub executors, a scratch origin
 
 The same `new` copy on fg-server2 and on fg-server, both with `origin` set to one scratch bare repository on fg-server2 that
-fg-server reaches over ssh. The box drops `--unshare-net` and binds only the ssh key that reaches that repository; the masked
+fg-server reaches over ssh. The box drops `--unshare-net` and binds only a key made for this stage, limited on the server to that one repository; the masked
 home and the shims stay. The origin URL must be checked before every run: `git -C "$S/new" remote -v`.
 
 ```bash
@@ -134,9 +141,12 @@ main and activate by hand, so main is untouched.
 
 Conditions:
 
-- Nobody raises `release-requested` during the stage, on either machine. The keeper's release job would put main on A and so
-  remove the build under test. Once points B and C are on main, any such release also turns the allocator on everywhere.
-- A tiny plan is the only ready, unclaimed plan, pinned to A: `fgos backlog set <row> --host <A-id>`. B's release honours the pin.
+- No release runs during the stage: `release.apply` is `null` (a project that declares no release), landed, and no
+  `release-requested` is open. Otherwise the keeper would put main on A and leave a paused lead with nothing to wake it.
+- The path of the release now active on A is written down before anything else: it is the way back.
+- The live heads of A are listed. Activation restarts each idle one, and the way back does it again; do not start while one of
+  them must not be restarted.
+- Two tiny approved plans pinned to A, the only ready, unclaimed ones. The second starts after the first has ended.
 - One lead slot is free: `supervisor.maxLeads` = leads running now + 1 (project config, lands on main, B sees it too).
 - While B runs an older release, A assigns no discovery and no shaping (`older-machine`). This stage tests plans and planners.
 
@@ -144,7 +154,7 @@ Conditions:
 fgos supervisor plans --json > before.json ; fgos events status ; fgos session list
 tar -C <main checkout> -czf <backup> .fgos        # and a copy of the clone's git directory
 fgctl upgrade --from <staged dir>
-fgos doctor --json
+fgos doctor --json                                 # active-release-matches-checkout reports drift: expected here
 fgos supervisor board --json                       # read the list BEFORE the next keeper run starts it
 git ls-remote origin refs/fgos/allocator/seat
 ```
@@ -152,8 +162,9 @@ git ls-remote origin refs/fgos/allocator/seat
 - Measured: seat holder; the list against `before.json`; time from `ready` to a live lead; the entry's `running` and `done`;
   the step's time in `fgos keeper run --json`; `fgos supervisor queue` for `allocator` and `pause` failures.
 - Then one hold: `fgos supervisor hold --all --level no-new --until <time> --reason rehearsal`, a second tiny ready plan, no
-  start for 15 minutes, `fgos supervisor release-hold <id>`, start follows (phase 13; not built).
-- Pass: exactly one lead for the tiny plan, on A, one entry, closed at its end; running work on both machines untouched.
+  start for 15 minutes, `fgos supervisor release-hold <id>`, start follows.
+- Pass: exactly one lead for the tiny plan, on A, one entry, closed at its end; no work lost, no second
+  head for any role, at most one restart of each idle head of A per activation; nothing restarted on B.
 - Stop: two heads for one plan; a start not on the list; a start under a hold; startable work and an empty list for 30
   minutes; step above 60 s; any `allocator` failure that stays for two runs.
 - Cost: one lead session and its workers on the leads' configured tier (flagship Claude today); about half a day watched.
@@ -161,7 +172,8 @@ git ls-remote origin refs/fgos/allocator/seat
 
 ## Stage 4: both machines
 
-Land, release once, upgrade B, and watch 24 hours. Set `supervisor.maxDiscoveries: 1` and keep the lead limit low.
+Not before `p-7exrmgg4yg` is done: until then a release whose probe fails cannot go back by itself. Land, release once, upgrade B, and
+watch 24 hours. Set `supervisor.maxDiscoveries: 1` and keep the lead limit low.
 
 In order, each with a tiny item:
 
@@ -185,31 +197,29 @@ There is no switch that turns the allocator off and lets the old path start: the
 
 | Need | Command | Stops | Does not stop |
 |---|---|---|---|
-| No new starts, all else runs | `fgos supervisor hold --all --level no-new --reason "<why>"` (phase 13, not built) | new entries on new-release machines | restarts of dead leads, rotations, wakes, a person's starts, an older machine |
+| No new starts, all else runs | `fgos supervisor hold --all --level no-new --reason "<why>"` | new entries on new-release machines | restarts of dead leads, rotations, wakes, a person's starts, an older machine |
 | Pause running work too | the same with `--level pause` | running entries, at a safe point | a discovery in flight |
 | One machine does nothing by itself | `fgos config set watcher.enabled false --reason "<why>"` | its keeper, watcher and release jobs; its rooms become 0; its seat goes stale after 1800 s | running heads; also loses ticket tending, idle nudges and rotations |
 | Allocator gone | previous release, below | everything new | |
 
-Before phase 13 is released, `watcher.enabled false` on every machine is the only stop. Starting by hand (`fgos session
+Starting by hand (`fgos session
 start`, `fgos supervisor fast-lane <row>`) does not read the list, so urgent work can always be started.
 
 Back to the previous release, in order:
 
 1. `fgos supervisor release-hold --all`; end waits (`fgos supervisor wait <item> --end`); wake paused heads (`fgos session start`).
 2. Release any discovery claim left: `fgos backlog claim discussion:<id> --release --reason "<why>"`.
-3. On each upgraded machine `fgctl repair` (to the previous release, which holds the Store). If the allocator was released
-   together with the Store, first `fgos events revert-conversion`.
+3. On each upgraded machine `fgctl upgrade --from <the release path written down before>`. Not `fgctl repair`: it refuses a
+   converted store. Never follow its hint to run `fgos events revert-conversion` on a real machine.
+   Then put `supervisor.maxLeads` and `release.apply` back and land the config.
 4. If landed: revert the merge commit on main before anyone requests a release.
 
 The seat ref and the `supervision.ledger-*` events stay and nothing older reads them.
 
-## Missing in the code, and where it would go
+## What the code gives and does not
 
-| Gap | Effect | Proposed change | Where |
-|---|---|---|---|
-| The board gives no machine for an unlisted item unless this machine holds the seat and has run; decisions carry no placements | no read-only "what would you do" on a real clone | `decide` returns its placements whether or not it holds the seat; the board shows them as `would`, with the rule | phase 14, one step; `board.v1.json`; test in `allocator_shadow.rs` |
-| `hold` is built two land points after the switch | from point B until point C the only stop is `watcher.enabled` | release nothing that holds point B before phase 13 is in it | `plan.md`, Split (owner) |
-| Phase 14's replay and shadow compare policies, not the old start path | stage 1 needs two copies | none; the two copies are enough | |
+The board shows `would go to <machine>` for an item that is not listed yet, so a machine without the seat can be read without a
+write. Replay and shadow compare policies, not the old start path with the new one: that is why stage 1 needs two copies.
 
 ## Read on the real store, 2026-12-27, read-only
 
@@ -219,14 +229,9 @@ backlog show` answers for 20 of them (closed, or in the `backlog` status, which 
 <path>` would record them; that is the secretary's write. `fgos identity presence` answered `lock-busy` three times in a few
 minutes while a keeper run was going; check it answers before stage 2. Nothing on fg-server was checked.
 
-## Decisions for the owner
+## Decisions of the owner
 
-- **D1. Release order.** A, recommended: release the Store first; the allocator later. B: one release, and the way back also
-  reverts the Store. Default A.
-- **D2. When points B and C reach main.** A, recommended: land them together after stages 0 to 3 pass, from the branch build.
-  This changes the approved three land points. B: keep them, and nobody requests a release between B and C. Default A.
-- **D3. Limits during stages 3 and 4** (`maxLeads`, `maxDiscoveries` are your settings of 2026-12-26). A, recommended: one
-  extra lead slot in stage 3, and one discovery in stage 4, restored after. B: no change; then neither stage can start
-  anything through the list. Default A.
-- **D4. Model tier of the rehearsal's heads.** A, recommended: leave as configured; the heads are few and a cheaper tier would
-  test something else. B: lower `runner.personas.lead.tier` for the stages. Default A.
+- **Release order** (2026-12-27): the Store first, the allocator later.
+- **Land** (2026-12-27): once, after stages 0 to 3 pass, from the branch build.
+- **Limits during stages 3 and 4:** open, `q-yfevwdafb2`. No answer or a no: no limit is changed, and stage 3 waits for a free slot.
+- **Model tier of the rehearsal's heads:** as configured.

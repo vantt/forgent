@@ -542,6 +542,12 @@ pub fn lead_turn_ended(
     })
 }
 
+/// Whether an idle lead with unfinished work is mailed now: it has been idle for `after_sec`, and was not already
+/// mailed in the idle period that began at `since`. `after_sec` of 0 or less turns the wake off.
+pub fn lead_wake_due(since: i64, now: i64, after_sec: i64, woken: Option<i64>) -> bool {
+    after_sec > 0 && now - since >= after_sec && woken != Some(since)
+}
+
 /// Counts one error and names it, `<source>: <detail>`: every error row carries its problem.
 fn fail(r: &mut TickReport, source: &str, detail: impl std::fmt::Display) {
     r.errors += 1;

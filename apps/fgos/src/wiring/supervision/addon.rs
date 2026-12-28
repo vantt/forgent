@@ -17,7 +17,7 @@ pub(super) use unix::addon;
 
 #[cfg(unix)]
 mod unix {
-    use super::super::{below_disk_floor, read_json, state_dir, write_json};
+    use super::super::{below_disk_floor_by, read_json, state_dir, write_json};
     use super::*;
     use fgos_process::facts::{identity_of_child, judge_here, Record, Verdict};
     use fgos_process::spawn::{resolve_program, run_bounded_command, Outcome};
@@ -63,7 +63,12 @@ mod unix {
         {
             return Ok(());
         }
-        if below_disk_floor(main) {
+        // The build writes where a start does; a full worktree elsewhere never holds it.
+        if below_disk_floor_by(
+            main,
+            &fgos_run_supervisor::controller::launch::start_write_dirs(main),
+            &fgos_process::facts::volume_of,
+        ) {
             kept.borrow_mut().push(Kept {
                 subject: "git-addon".to_owned(),
                 code: "disk-floor".to_owned(),

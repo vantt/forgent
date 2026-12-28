@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use fgos_supervision::portfolio::{
     admission_hold, admission_verdict, body_has_heading, claim_planner_on_record, collisions,
     head_name, name_tag, plan_on_record, plan_overlaps, planner_claim_ended, read_plan,
-    shaper_claim_ended, supervisor_name, widened_text, ArtifactFacts, ArtifactRecord, Plan,
-    PlannerClaim, DISCUSSION_INPUT, ROW_INPUT, SHAPER_INPUT,
+    shaper_claim_ended, supervisor_name, widened_text, widened_text_on_record, ArtifactFacts,
+    ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT, SHAPER_INPUT,
 };
 use fgos_supervision::portfolio_verdict::{evaluate_units, plan_policy, units_of_phases};
 use fgos_supervision::pull_order::plan_holds;
@@ -1305,6 +1305,38 @@ fn a_plan_takes_the_pin_of_the_record_or_of_the_row_it_cites_and_a_claim_host_be
         },
     );
     assert_eq!(plan_on_record(plan, &facts).host.as_deref(), Some("m5"));
+}
+
+#[test]
+fn a_widen_is_judged_by_the_recorded_status_when_the_file_still_says_draft() {
+    let body = format!(
+        "## Acceptance criteria\n\n1. Item one.\n\n{HEAD}| 1 | a | - | `src/**` | 1 | ready |\n"
+    );
+    let text = format!("---\ntitle: t\nstatus: draft\npriority: P1\ncreated: 2026-11-01\nfootprint:\n  - src/**\n---\n\n{body}");
+    let widened = widened_text_on_record(&text, "1", &["lib/new.rs"], 1, Some("running")).unwrap();
+    assert_eq!(widened.added, ["lib/new.rs"]);
+    let err = widened_text_on_record(&text, "1", &["lib/new.rs"], 1, Some("done")).unwrap_err();
+    assert_eq!(err.code(), "plan-not-widenable");
+}
+
+#[test]
+fn a_lead_counts_as_parked_only_when_none_of_its_running_plans_has_work_left() {
+    use fgos_supervision::portfolio::parked_leads;
+    let led = |status: &str, lead: &str| {
+        let mut plan = parked_plan(status);
+        plan.lead = Some(lead.to_owned());
+        plan
+    };
+    let parked = parked_leads(&[
+        led("parked", "head:lead-stopped"),
+        led("todo", "head:lead-working"),
+        led("parked", "head:lead-both"),
+        led("todo", "head:lead-both"),
+    ]);
+    assert_eq!(
+        parked.into_iter().collect::<Vec<_>>(),
+        ["head:lead-stopped"]
+    );
 }
 
 // Why no existing test proves it: only a shaper starts on an unsettled discussion, and resumes a paused one.

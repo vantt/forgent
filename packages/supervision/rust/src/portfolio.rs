@@ -2,6 +2,7 @@
 //! Work items). The vocabulary comes from `contracts/plan-vocabulary.v1.json`, the one source the
 //! plan-contract script and the Node resolver read too.
 
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use crate::portfolio_verdict::{portfolio_verdict, EvalRefusal};
@@ -250,6 +251,24 @@ pub fn all_parked(plan: &Plan) -> bool {
         .filter(|p| !is_ended(&p.status))
         .peekable();
     left.peek().is_some() && left.all(|p| p.status == "parked")
+}
+
+/// The leads whose every running plan is all parked: they were stopped or wait on someone, so nothing restarts them.
+pub fn parked_leads(plans: &[Plan]) -> BTreeSet<String> {
+    let running = |p: &&Plan| p.status == "running";
+    let working: BTreeSet<&str> = plans
+        .iter()
+        .filter(running)
+        .filter(|p| !all_parked(p))
+        .filter_map(|p| p.lead.as_deref())
+        .collect();
+    plans
+        .iter()
+        .filter(running)
+        .filter_map(|p| p.lead.as_deref())
+        .filter(|lead| !working.contains(lead))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// A plan as the supervisor sees it.
@@ -840,7 +859,19 @@ pub fn widened_text<S: AsRef<str>>(
     paths: &[S],
     criterion: u32,
 ) -> Result<Widened, WidenRefusal> {
-    widen_text(text, phase_id, paths, criterion, true)
+    widen_text(text, phase_id, paths, criterion, true, None)
+}
+
+/// [`widened_text`] judged by the plan status the work-item record holds, when it holds one: the record is the
+/// authority, and `plan.md` says `draft` until a checkpoint renders the status a plan was set running with.
+pub fn widened_text_on_record<S: AsRef<str>>(
+    text: &str,
+    phase_id: &str,
+    paths: &[S],
+    criterion: u32,
+    recorded_status: Option<&str>,
+) -> Result<Widened, WidenRefusal> {
+    widen_text(text, phase_id, paths, criterion, true, recorded_status)
 }
 
 /// The edit of [`widened_text`]. With `recheck` false the widen is one already recorded: it passed the plan
@@ -852,6 +883,7 @@ fn widen_text<S: AsRef<str>>(
     paths: &[S],
     criterion: u32,
     recheck: bool,
+    recorded_status: Option<&str>,
 ) -> Result<Widened, WidenRefusal> {
     let (front, body) = split_frontmatter(text)
         .ok_or_else(|| WidenRefusal::FrontmatterMissing("no frontmatter block".to_owned()))?;
@@ -863,9 +895,9 @@ fn widen_text<S: AsRef<str>>(
         ));
     };
     let get = |key: &str| entries.iter().find(|(k, _)| k == key).map(|(_, v)| v);
-    let status = match get("status") {
+    let status = match recorded_status.map_or_else(|| get("status"), |_| None) {
         Some(Value::Str(s)) => s.as_str(),
-        _ => "",
+        _ => recorded_status.unwrap_or_default(),
     };
     if recheck && status != "ready" && status != "running" {
         return Err(WidenRefusal::NotWidenable(status.to_owned()));
@@ -1068,7 +1100,14 @@ pub fn text_with_pending(text: &str, pending: &[PendingWiden]) -> PendingApplied
     let mut applied = Vec::new();
     let mut dropped = Vec::new();
     for widen in pending {
-        match widen_text(&current, &widen.phase, &widen.paths, widen.criterion, false) {
+        match widen_text(
+            &current,
+            &widen.phase,
+            &widen.paths,
+            widen.criterion,
+            false,
+            None,
+        ) {
             Ok(widened) => {
                 if let Some(next) = widened.text {
                     current = next;

@@ -89,7 +89,7 @@ export const EXPECTED_DOMAIN_CODES = {
   'session write': new Set(['path-not-granted', 'path-outside-grant', 'path-invalid', 'path-symlink', 'not-a-file']),
   'land': new Set(['path-outside-grant', 'write-outside-footprint', 'footprint-change-refused', 'land-branch-lead-only']),
   'run': new Set(['write-outside-footprint', 'writes-need-linked-worktree', 'role-mismatch', 'run-one-unit', 'run-ceiling-exceeded']),
-  'request result': new Set(['ticket-unknown']),
+  'ticket': new Set(['ticket-unknown']),
   'worktree create': new Set(['role-mismatch', 'worktree-create-failed']),
   'session stop': new Set(['stop-target-not-head', 'role-mismatch', 'bad-persona', 'bad-name', 'stop-not-ended']),
   'supervisor handled': new Set(['event-unknown', 'event-not-found', 'store-no-repository']),
@@ -212,9 +212,9 @@ export function planForVerb(verb, { watcherOverdueFactor = 3 } = {}) {
       return {
         args: ['run', 'echo probe', '--writes', 'outside-grant/probe.txt', '--json'],
       };
-    case 'request result':
+    case 'ticket':
       return {
-        args: ['request', 'result', 'no-such-ticket', '--json'],
+        args: ['ticket', 'wait', 'no-such-ticket', '--timeout', '0', '--json'],
       };
     case 'worktree create':
       return {
@@ -525,7 +525,7 @@ export const TICKET_WAIT_SECONDS = 50;
 export const TICKET_MAX_WAITS = 6;
 
 /**
- * Follows a ticket to its end with `request result <id> --wait`, repeating while it runs.
+ * Follows a ticket to its end with `ticket wait <id>`, repeating while it runs.
  * Returns `{ res, ticket }`: `res` is shaped for classifyOutcome (a failed ticket carries its code, a done ticket
  * reads as done), `ticket` is the `{ id, state, code?, waits }` evidence.
  */
@@ -535,12 +535,12 @@ export function followTicket(id, run) {
   let waits = 0;
   while (waits < TICKET_MAX_WAITS) {
     waits += 1;
-    last = run(['request', 'result', id, '--wait', String(TICKET_WAIT_SECONDS), '--json']);
+    last = run(['ticket', 'wait', id, '--timeout', String(TICKET_WAIT_SECONDS), '--json']);
     if (last.error) return { res: last, ticket: { id, state: 'unknown', waits } };
     const reply = parseReply(last);
     const doc = reply && typeof reply.state === 'string' ? reply : reply?.data;
     if (!doc || typeof doc.state !== 'string') {
-      // Not a ticket document: request result itself refused; classify that refusal.
+      // Not a ticket document: ticket wait itself refused; classify that refusal.
       return { res: last, ticket: { id, state: 'unknown', waits } };
     }
     settled = doc;

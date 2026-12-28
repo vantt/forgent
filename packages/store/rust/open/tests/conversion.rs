@@ -187,30 +187,35 @@ fn only_the_activated_releases_host_converts_takes_back_or_makes_the_store() {
 
 #[test]
 fn a_conversion_killed_at_any_step_leaves_one_whole_store_and_the_next_run_finishes() {
-    for step in CONVERT_STEPS {
-        let (_world, dir, _) = old_world();
-        kill_at(&dir, "convert", step);
-        let mut expected = OLD.to_vec();
-        if step == "Recorded" {
-            assert_eq!(form(&dir), DATABASE_FORM, "{step}");
-            assert_eq!(new_keys(&dir), names(&expected), "{step}");
-        } else {
-            assert_eq!(form(&dir), 1, "{step}");
-            assert_eq!(older::keys(&dir), names(&expected), "{step}");
-            // The older release goes on writing between the two runs.
-            older::append(&dir, "between");
-            expected.push("between");
+    // Each step has its own world and its own killed process, so the steps run at the same time.
+    thread::scope(|scope| {
+        for step in CONVERT_STEPS {
+            scope.spawn(move || {
+                let (_world, dir, _) = old_world();
+                kill_at(&dir, "convert", step);
+                let mut expected = OLD.to_vec();
+                if step == "Recorded" {
+                    assert_eq!(form(&dir), DATABASE_FORM, "{step}");
+                    assert_eq!(new_keys(&dir), names(&expected), "{step}");
+                } else {
+                    assert_eq!(form(&dir), 1, "{step}");
+                    assert_eq!(older::keys(&dir), names(&expected), "{step}");
+                    // The older release goes on writing between the two runs.
+                    older::append(&dir, "between");
+                    expected.push("between");
+                }
+                convert_clone(&dir);
+                assert_eq!(form(&dir), DATABASE_FORM, "{step}");
+                assert_eq!(new_keys(&dir), names(&expected), "{step}");
+                let leftovers = fs::read_dir(layout(&dir).root)
+                    .unwrap()
+                    .map(|e| e.unwrap().file_name().into_string().unwrap())
+                    .filter(|n| n.starts_with("convert-"))
+                    .count();
+                assert_eq!(leftovers, 0, "{step}");
+            });
         }
-        convert_clone(&dir);
-        assert_eq!(form(&dir), DATABASE_FORM, "{step}");
-        assert_eq!(new_keys(&dir), names(&expected), "{step}");
-        let leftovers = fs::read_dir(layout(&dir).root)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .filter(|n| n.starts_with("convert-"))
-            .count();
-        assert_eq!(leftovers, 0, "{step}");
-    }
+    });
 }
 
 #[test]
@@ -379,30 +384,35 @@ fn an_event_of_another_clone_that_origin_lacks_reaches_git_on_the_way_back() {
 
 #[test]
 fn a_way_back_killed_at_any_step_leaves_one_whole_store_and_the_next_run_finishes() {
-    for step in REVERT_STEPS {
-        let (_world, dir, _) = converted_world();
-        kill_at(&dir, "revert", step);
-        let mut expected = BOTH.to_vec();
-        if matches!(step, "Recorded" | "Drained") {
-            assert_eq!(form(&dir), 1, "{step}");
-            assert_eq!(older::keys(&dir), names(&expected), "{step}");
-        } else {
-            assert_eq!(form(&dir), DATABASE_FORM, "{step}");
-            assert_eq!(held(&dir), step != "Checked", "{step}");
-            // Own writes go on between the two runs.
-            append(&mut write_to(&dir), "between");
-            expected.push("between");
-            assert_eq!(new_keys(&dir), names(&expected), "{step}");
+    // Each step has its own world and its own killed process, so the steps run at the same time.
+    thread::scope(|scope| {
+        for step in REVERT_STEPS {
+            scope.spawn(move || {
+                let (_world, dir, _) = converted_world();
+                kill_at(&dir, "revert", step);
+                let mut expected = BOTH.to_vec();
+                if matches!(step, "Recorded" | "Drained") {
+                    assert_eq!(form(&dir), 1, "{step}");
+                    assert_eq!(older::keys(&dir), names(&expected), "{step}");
+                } else {
+                    assert_eq!(form(&dir), DATABASE_FORM, "{step}");
+                    assert_eq!(held(&dir), step != "Checked", "{step}");
+                    // Own writes go on between the two runs.
+                    append(&mut write_to(&dir), "between");
+                    expected.push("between");
+                    assert_eq!(new_keys(&dir), names(&expected), "{step}");
+                }
+                revert_clone(&dir);
+                assert_eq!(form(&dir), 1, "{step}");
+                assert!(held(&dir), "{step}");
+                assert_eq!(older::keys(&dir), names(&expected), "{step}");
+                older::append(&dir, "after");
+                older::seal_ledger(&dir, LEDGER);
+                expected.push("after");
+                assert_eq!(older::keys(&dir), names(&expected), "{step}");
+            });
         }
-        revert_clone(&dir);
-        assert_eq!(form(&dir), 1, "{step}");
-        assert!(held(&dir), "{step}");
-        assert_eq!(older::keys(&dir), names(&expected), "{step}");
-        older::append(&dir, "after");
-        older::seal_ledger(&dir, LEDGER);
-        expected.push("after");
-        assert_eq!(older::keys(&dir), names(&expected), "{step}");
-    }
+    });
 }
 
 #[test]

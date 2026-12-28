@@ -371,7 +371,7 @@ fn recover_with_release_reap(
 const LOG_TAIL_BYTES: u64 = 16 * 1024;
 
 /// The roots a ticket is looked for under, in order: the head's own cwd the supervisor handed this verb (a release
-/// writes its tickets there), then the caller's directory and the project root; the same door `request result` uses.
+/// writes its tickets there), then the caller's directory and the project root; the same door `ticket` uses.
 fn ticket_roots(request: &GitRequest, root: &std::path::Path) -> Vec<PathBuf> {
     let head_cwd = std::env::var_os(fgos_run_supervisor::head_request::HEAD_CWD_ENV)
         .map(PathBuf::from)

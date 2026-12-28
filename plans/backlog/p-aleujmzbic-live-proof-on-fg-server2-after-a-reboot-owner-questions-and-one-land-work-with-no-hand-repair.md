@@ -21,3 +21,4 @@ On fg-server2, with the release that carries 6aeedca93e active, `fgos questions`
 # Notes
 
 Owner of the proof: lead:SUPERVISOR. Due 24 hours after that release is activated, or at the first reboot of fg-server2 after it. Source: plans/261223-0017-reboot-keeps-repository-identity/reports/lead-261223-2013-reboot-identity-closing.md
+Checked 2026-12-28 on fg-server2 by head:supervisor-forgent: the machine has been up since 2026-12-22 (boot id e635c519-2d08-4d36-a496-ac7492f86e9c), before 6aeedca93e landed on 2026-12-23, so no reboot has happened with the new code and the proof cannot be taken yet. stat -c %d . is 66308 now, the value to compare after the next reboot. fgos questions works.

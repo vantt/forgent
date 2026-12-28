@@ -111,6 +111,9 @@ fn refuse_unknown_verb(selector: &str, cli_args: &[std::ffi::OsString]) -> ! {
         help::verb_names().join("|")
     );
     eprintln!("fgos: {message}");
+    if selector == "request" {
+        eprintln!("`request result` is now: fgos ticket wait <id> | fgos ticket list");
+    }
     let mut verbs: Vec<&str> = command_routes().keys().map(String::as_str).collect();
     verbs.sort_unstable();
     if let Some(near) = suggest(selector, verbs.into_iter()) {
@@ -722,7 +725,7 @@ fn main() {
             descriptor,
         )));
     }
-    service.register_provider(Arc::new(wiring::head_relay::RequestResultProvider::new()));
+    service.register_provider(Arc::new(wiring::head_relay::TicketProvider::new()));
     service.register_provider(Arc::new(
         wiring::resource_check::ResourceCheckProvider::new(),
     ));
