@@ -1988,46 +1988,15 @@ fn require_beneath_macos(parent: &File, name: &str, child: &File) -> io::Result<
 /// Identity of a directory that a removal and re-creation cannot reuse:
 /// `(device, inode, birth time)` on Unix.
 #[cfg(unix)]
-pub(crate) type DurableKey = (u64, u64, u128);
+type DurableKey = (u64, u64, u128);
 /// `(volume serial, 128-bit file id, creation time)` on Windows.
 #[cfg(not(unix))]
-pub(crate) type DurableKey = (u64, u128, u128);
+type DurableKey = (u64, u128, u128);
 
 /// Directories this process has made durable, with their names, by
 /// directory identity.
 static DURABLE_DIRECTORIES: std::sync::Mutex<std::collections::BTreeSet<Option<DurableKey>>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
-
-/// What [`DURABLE_DIRECTORIES`] knows a directory by; `None` when it cannot be read, is not a
-/// directory, or has no identity, and on platforms where only the journal itself uses the memory.
-pub(crate) fn directory_identity(path: &std::path::Path) -> Option<DurableKey> {
-    #[cfg(unix)]
-    {
-        fs::symlink_metadata(path)
-            .ok()
-            .filter(fs::Metadata::is_dir)
-            .and_then(|m| durable_identity(&m))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        None
-    }
-}
-
-/// Whether this process already made this directory and its name durable.
-pub(crate) fn name_is_durable(key: &DurableKey) -> bool {
-    DURABLE_DIRECTORIES
-        .lock()
-        .is_ok_and(|seen| seen.contains(&Some(*key)))
-}
-
-/// Call only after both the directory and its parent were synced.
-pub(crate) fn remember_durable_name(key: DurableKey) {
-    if let Ok(mut seen) = DURABLE_DIRECTORIES.lock() {
-        seen.insert(Some(key));
-    }
-}
 
 /// Identity of a directory that a removal and re-creation cannot reuse;
 /// `None` when the filesystem reports no birth time.

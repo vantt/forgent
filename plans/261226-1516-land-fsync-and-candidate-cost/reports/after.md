@@ -48,3 +48,9 @@ Three untraced runs per build, taken minutes apart, showed no difference above t
   directory; the whole chain when that directory is replaced during the sync. Proof:
   `a_ref_chain_is_synced_up_to_the_first_durable_directory_and_the_common_directory_always`. The directories above the
   cut get no sync from this step, including for entries that other programs put there.
+
+## Quyết định khi gộp (2026-12-28)
+
+Phần nhớ thư mục đã ghi bền trong `refs.rs` và `wal.rs` đã bỏ trước khi land: nó chỉ bớt 2 trên 367 lần fsync (paths
+land) và 35 trên 544 (branch land), đổi lại thêm code khó ở đường an toàn dữ liệu. Số fsync ở trên là số đo khi còn
+phần đó. Giữ lại: fsync song song sau fetch và `checkout.workers=8` khi tạo worktree.
