@@ -1,7 +1,8 @@
 ---
 id: p-wm4hdcucmu
 title: Doctor must report deferred and missing events of the event store
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: event-store
 workType: task

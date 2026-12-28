@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Store: the database of the running system, local-speed reads and writes, seconds between machines, git in batches behind the ledgers that ask for it"
-status: draft
+status: done
 blockedBy: []
 footprint:
   - plans/261226-1756-store-fast-front/**
@@ -88,6 +88,12 @@ keepOpen:
   - p-7a5iu2ferg
   - p-mg74o2g2lf
   - p-lkankv25yz
+  - p-hmx2bqbepf
+  - p-kwhf2xc2mi
+  - p-r2x5lpgkpv
+  - p-hjuv72ytaa
+  - p-r3th6yhciw
+  - p-rzfmd4ggov
 created: 2026-12-26
 ---
 
@@ -140,6 +146,7 @@ Numbered as in the discussion; the wording is a translation, not a narrowing. Te
 11. [core] R1-R10, N1-N5, F1-F3 and G1-G6 of the discussion's §3 each have a test that no longer fails. R10 needs none,
     because the identity ledger is not split. Proof: the table finding -> test name in `reports/red-team-coverage.md`,
     checked against the test list by phase 23.
+    Closes without N5, which is not built: the owner accepted this on 2026-12-27; row `p-afz72h3hic` carries it.
 12. [core] Two machines with projects A and B, a third with A only: events of B neither reach the third nor mix into A's
     store; while A catches up a large amount, B's new events still meet criterion 3. Two clones of A on one machine never
     mix numbers. Proof: `apps/fgos/tests/store_link.rs`.
@@ -288,30 +295,30 @@ Estimate: about 9,000 lines of source added and 7,000 removed, 6,000 lines of te
 
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
-| 1 | [Measure on real data](phase-01-measure.md) | - | plans/261226-1756-store-fast-front/reports/measure/** | running |
-| 2 | [Rename to Store](phase-02-rename.md) | - | packages/event-store/**, packages/store/**, packages/agent-context-engine/**, packages/agent-protocol/**, packages/choice/**, packages/component-authority/**, packages/config/**, packages/distribution/**, packages/documentation/**, packages/execution/**, packages/git/**, packages/holder-lock/**, packages/host-runtime/**, packages/human-gate/**, packages/identity/**, packages/mailbox/**, packages/message-bus/**, packages/observe/**, packages/questions/**, packages/run-supervisor/**, packages/scheduler/**, packages/semantic-search/**, packages/session-host/**, packages/supervision/**, packages/workflow/**, packages/work-item/**, packages/work-state/**, apps/fgos/**, domains/coding/**, core/config-schema/**, core/config-standard/**, core/instructions/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, .fgos/instructions/effective/rules.json, AGENTS.md, Cargo.toml, Cargo.lock, package.json, .github/workflows/**, scripts/**, test/**, docs/**, changelog.d/261226-1756-store-fast-front.md | draft |
-| 3 | [Core, ports and ledger declarations](phase-03-core-and-ports.md) | 2 | packages/store/**, packages/component-authority/model/**, packages/config/**, core/config-standard/store.yaml, core/config-schema/store.schema.yaml, Cargo.toml, Cargo.lock, test/architecture.test.mjs | draft |
-| 4 | [Claims, presence and mail bodies leave the store's lock](phase-04-ref-locks.md) | 3 | packages/git/**, packages/holder-lock/**, packages/store/rust/store/**, apps/fgos/src/wiring/doctor/git.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/mailbox_body.rs, apps/fgos/src/wiring/presence.rs, apps/fgos/src/main.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/mailbox_routes.rs, packages/execution/node-addon/** | draft |
-| 5 | [Model of sync, clone-id closing and floors](phase-05-model.md) | 3 | packages/store/rust/model/**, packages/store/rust/core/src/sync/**, packages/store/rust/core/src/floor.rs | draft |
-| 6 | [SQLite adapter](phase-06-sqlite.md) | 1, 3 | packages/store/rust/sqlite/** | draft |
-| 7 | [Git adapter and the legacy door](phase-07-git-adapter.md) | 3 | packages/store/rust/git/** | draft |
-| 8 | [The link carries events](phase-08-link-channel.md) | 2 | packages/message-bus/**, apps/fgos/tests/message_bus.rs, apps/fgos/tests/message_bus_world/** | draft |
-| 9 | [One door: opening, folds, conditional write](phase-09-one-door.md) | 6, 7 | packages/store/rust/open/** | draft |
-| 24 | [Conversion and the way back](phase-24-conversion.md) | 4, 9 | packages/store/rust/open/** | draft |
-| 10 | [Host callers move to the one door](phase-10-host-callers.md) | 24 | packages/store/rust/open/**, apps/fgos/**, apps/fgctl/**, packages/distribution/**, packages/host-runtime/** | draft |
-| 11 | [Package callers move, questions and gates get a port](phase-11-package-callers.md) | 10 | packages/supervision/**, packages/choice/**, packages/work-state/**, packages/questions/**, packages/human-gate/**, domains/coding/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/questions_hook.rs, apps/fgos/src/wiring/human_gate.rs, apps/fgos/tests/**, packages/component-authority/model/**, Cargo.lock | draft |
-| 12 | [The old paths go, ledgers are declared, trial on real data](phase-12-old-paths-go.md) | 5, 11 | packages/store/**, apps/fgos/**, domains/coding/**, packages/execution/**, packages/component-authority/model/**, scripts/**, test/**, Cargo.toml, Cargo.lock | draft |
-| 13 | [Supervision and release checks: own ledgers, kept state](phase-13-supervision-ledger.md) | 12 | packages/supervision/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/session_write_publish.rs | draft |
-| 14 | [Work, questions and gates on kept state](phase-14-work-questions-gates.md) | 12 | packages/work-item/**, packages/questions/**, packages/human-gate/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/human_gate.rs, apps/fgos/tests/backlog_door.rs | draft |
-| 15 | [Mail, choices, authority scores and documents on kept state](phase-15-remaining-consumers.md) | 12 | packages/mailbox/**, packages/choice/**, packages/documentation/**, packages/component-authority/contracts/**, domains/coding/**, apps/fgos/src/wiring/knowledge.rs, apps/fgos/src/wiring/mailbox_ingest.rs, apps/fgos/src/wiring/mailbox_remote.rs | draft |
-| 16 | [Sync over the link: send, receive, compare](phase-16-sync.md) | 5, 8, 12 | packages/store/**, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/message_bus/**, apps/fgos/src/wiring/mailbox_sync.rs, core/config-standard/scheduler.yaml | draft |
-| 17 | [Clone-id rules and falling back to git](phase-17-clone-ids-and-git-fallback.md) | 16 | packages/store/**, apps/fgos/src/wiring/mailbox_sync.rs, apps/fgos/src/invocation_doors.rs | draft |
-| 18 | [Three machines, two projects](phase-18-three-machines.md) | 17 | packages/store/**, apps/fgos/tests/store_link.rs, apps/fgos/tests/message_bus_world/**, apps/fgos/Cargo.toml | draft |
-| 19 | [Git pace](phase-19-git-pace.md) | 18 | packages/store/rust/git/**, packages/store/rust/core/src/pace.rs, packages/store/rust/open/src/pace.rs, packages/store/rust/open/src/lifecycle.rs, packages/store/rust/open/tests/git_pace.rs, apps/fgos/src/invocation_doors.rs | draft |
-| 20 | [Floors and retention](phase-20-retention.md) | 13, 15, 18 | packages/store/rust/sqlite/**, packages/store/rust/core/src/floor.rs, packages/store/rust/core/src/sync/**, packages/store/rust/open/src/sync/**, packages/store/rust/open/src/retention.rs, packages/store/rust/open/tests/catch_up.rs, packages/supervision/**, packages/mailbox/** | draft |
-| 21 | [Status, lost writers, bounded export](phase-21-status-and-lost-writers.md) | 19, 20 | packages/store/**, apps/fgos/src/wiring/events.rs, apps/fgos/src/wiring/doctor/**, packages/host-runtime/**, packages/distribution/**, packages/session-host/** | draft |
-| 22 | [Law, specs and decisions](phase-22-docs.md) | 21 | docs/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, changelog.d/261226-1756-store-fast-front.md | draft |
-| 23 | [Integration and evidence](phase-23-integration.md) | 14, 22 | plans/261226-1756-store-fast-front/reports/**, packages/store/rust/open/tests/**, packages/store/rust/open/examples/**, apps/fgos/tests/store_link.rs, test/store/** | draft |
+| 1 | [Measure on real data](phase-01-measure.md) | - | plans/261226-1756-store-fast-front/reports/measure/** | done |
+| 2 | [Rename to Store](phase-02-rename.md) | - | packages/event-store/**, packages/store/**, packages/agent-context-engine/**, packages/agent-protocol/**, packages/choice/**, packages/component-authority/**, packages/config/**, packages/distribution/**, packages/documentation/**, packages/execution/**, packages/git/**, packages/holder-lock/**, packages/host-runtime/**, packages/human-gate/**, packages/identity/**, packages/mailbox/**, packages/message-bus/**, packages/observe/**, packages/questions/**, packages/run-supervisor/**, packages/scheduler/**, packages/semantic-search/**, packages/session-host/**, packages/supervision/**, packages/workflow/**, packages/work-item/**, packages/work-state/**, apps/fgos/**, domains/coding/**, core/config-schema/**, core/config-standard/**, core/instructions/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, .fgos/instructions/effective/rules.json, AGENTS.md, Cargo.toml, Cargo.lock, package.json, .github/workflows/**, scripts/**, test/**, docs/**, changelog.d/261226-1756-store-fast-front.md | done |
+| 3 | [Core, ports and ledger declarations](phase-03-core-and-ports.md) | 2 | packages/store/**, packages/component-authority/model/**, packages/config/**, core/config-standard/store.yaml, core/config-schema/store.schema.yaml, Cargo.toml, Cargo.lock, test/architecture.test.mjs | done |
+| 4 | [Claims, presence and mail bodies leave the store's lock](phase-04-ref-locks.md) | 3 | packages/git/**, packages/holder-lock/**, packages/store/rust/store/**, apps/fgos/src/wiring/doctor/git.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/mailbox_body.rs, apps/fgos/src/wiring/presence.rs, apps/fgos/src/main.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/mailbox_routes.rs, packages/execution/node-addon/** | done |
+| 5 | [Model of sync, clone-id closing and floors](phase-05-model.md) | 3 | packages/store/rust/model/**, packages/store/rust/core/src/sync/**, packages/store/rust/core/src/floor.rs | done |
+| 6 | [SQLite adapter](phase-06-sqlite.md) | 1, 3 | packages/store/rust/sqlite/** | done |
+| 7 | [Git adapter and the legacy door](phase-07-git-adapter.md) | 3 | packages/store/rust/git/** | done |
+| 8 | [The link carries events](phase-08-link-channel.md) | 2 | packages/message-bus/**, apps/fgos/tests/message_bus.rs, apps/fgos/tests/message_bus_world/** | done |
+| 9 | [One door: opening, folds, conditional write](phase-09-one-door.md) | 6, 7 | packages/store/rust/open/** | done |
+| 24 | [Conversion and the way back](phase-24-conversion.md) | 4, 9 | packages/store/rust/open/** | done |
+| 10 | [Host callers move to the one door](phase-10-host-callers.md) | 24 | packages/store/rust/open/**, apps/fgos/**, apps/fgctl/**, packages/distribution/**, packages/host-runtime/** | done |
+| 11 | [Package callers move, questions and gates get a port](phase-11-package-callers.md) | 10 | packages/supervision/**, packages/choice/**, packages/work-state/**, packages/questions/**, packages/human-gate/**, domains/coding/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/questions_hook.rs, apps/fgos/src/wiring/human_gate.rs, apps/fgos/tests/**, packages/component-authority/model/**, Cargo.lock | done |
+| 12 | [The old paths go, ledgers are declared, trial on real data](phase-12-old-paths-go.md) | 5, 11 | packages/store/**, apps/fgos/**, domains/coding/**, packages/execution/**, packages/component-authority/model/**, scripts/**, test/**, Cargo.toml, Cargo.lock | done |
+| 13 | [Supervision and release checks: own ledgers, kept state](phase-13-supervision-ledger.md) | 12 | packages/supervision/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/session_write_publish.rs | done |
+| 14 | [Work, questions and gates on kept state](phase-14-work-questions-gates.md) | 12 | packages/work-item/**, packages/questions/**, packages/human-gate/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/human_gate.rs, apps/fgos/tests/backlog_door.rs | done |
+| 15 | [Mail, choices, authority scores and documents on kept state](phase-15-remaining-consumers.md) | 12 | packages/mailbox/**, packages/choice/**, packages/documentation/**, packages/component-authority/contracts/**, domains/coding/**, apps/fgos/src/wiring/knowledge.rs, apps/fgos/src/wiring/mailbox_ingest.rs, apps/fgos/src/wiring/mailbox_remote.rs | done |
+| 16 | [Sync over the link: send, receive, compare](phase-16-sync.md) | 5, 8, 12 | packages/store/**, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/message_bus/**, apps/fgos/src/wiring/mailbox_sync.rs, core/config-standard/scheduler.yaml | done |
+| 17 | [Clone-id rules and falling back to git](phase-17-clone-ids-and-git-fallback.md) | 16 | packages/store/**, apps/fgos/src/wiring/mailbox_sync.rs, apps/fgos/src/invocation_doors.rs | done |
+| 18 | [Three machines, two projects](phase-18-three-machines.md) | 17 | packages/store/**, apps/fgos/tests/store_link.rs, apps/fgos/tests/message_bus_world/**, apps/fgos/Cargo.toml | done |
+| 19 | [Git pace](phase-19-git-pace.md) | 18 | packages/store/rust/git/**, packages/store/rust/core/src/pace.rs, packages/store/rust/open/src/pace.rs, packages/store/rust/open/src/lifecycle.rs, packages/store/rust/open/tests/git_pace.rs, apps/fgos/src/invocation_doors.rs | done |
+| 20 | [Floors and retention](phase-20-retention.md) | 13, 15, 18 | packages/store/rust/sqlite/**, packages/store/rust/core/src/floor.rs, packages/store/rust/core/src/sync/**, packages/store/rust/open/src/sync/**, packages/store/rust/open/src/retention.rs, packages/store/rust/open/tests/catch_up.rs, packages/supervision/**, packages/mailbox/** | done |
+| 21 | [Status, lost writers, bounded export](phase-21-status-and-lost-writers.md) | 19, 20 | packages/store/**, apps/fgos/src/wiring/events.rs, apps/fgos/src/wiring/doctor/**, packages/host-runtime/**, packages/distribution/**, packages/session-host/** | done |
+| 22 | [Law, specs and decisions](phase-22-docs.md) | 21 | docs/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, changelog.d/261226-1756-store-fast-front.md | done |
+| 23 | [Integration and evidence](phase-23-integration.md) | 14, 22 | plans/261226-1756-store-fast-front/reports/**, packages/store/rust/open/tests/**, packages/store/rust/open/examples/**, apps/fgos/tests/store_link.rs, test/store/** | done |
 
 `fgos resource-check --plan plans/261226-1756-store-fast-front` prints the waves. `Cargo.toml`, `Cargo.lock`, the lock
 registry and the channel contract each have one writer per wave; generated files are regenerated, never edited.
@@ -395,6 +402,19 @@ The lead asks the secretary for one row for each, with these facts:
 | Git pace to 30 minutes | supervisor | `p-67622caw26` closed |
 | `project:allocation` first, then supervision, mail, keeper log and release checks leave git, one at a time | supervisor | the pace switch, plus 48 h of a steady link |
 | `p-7a5iu2ferg` items 2 to 4: 24 h of lock holds measured, item 4 done | its own row, kept open | 24 h after activation |
+
+## State at close (2026-12-28)
+
+What shipped differs from the text above in these places; the closing report has the detail
+([reports/closing.md](reports/closing.md)).
+
+- Criterion 11 closes without N5 (row `p-afz72h3hic`).
+- The pre-approved switch "one ledger at a time off git, with its retention in the same change" is **suspended until
+  `p-afz72h3hic` is done**: pruning cannot be undone today, and on 2026-12-28 the owner decided not to prune git-kept
+  ledgers and to keep `project:allocation` on git with `keep: forever`
+  (`plans/reports/review-261228-1451-pruned-ledger-to-git-deferred.md`). The switch of the git pace is not affected.
+  Later the same day the owner approved a new ledger class that git keeps only for a recent window; it is planned and
+  built separately, and `project:allocation` is to use it, so `keep: forever` on git holds only until then.
 
 ## Owner questions
 
@@ -489,6 +509,6 @@ and 5 check the first five before any data moves.
 | The conversion finds a count or hash that differs | it stops before `store.json` changes; the clone stays on the old files |
 | The new store is wrong after conversion | `fgos events revert-conversion` pushes every event to git, whose format never changed, rebuilds the old receipts, sets `v: 1` and drains the claim, presence and mail-body chains; then the previous release is activated. Needs origin. A hold marker stops a second conversion. Possible for 30 days |
 | Sync over the link misbehaves | `messageBus.enabled: false`; git-durable ledgers go through git every 5 minutes, ledgers without git wait |
-| A ledger must return to git | set its durable place back: not yet pruned, it continues from where it stopped; pruned, it opens a new ledger whose first event is the state at that moment |
+| A ledger must return to git | set its durable place back: not yet pruned, it continues from where it stopped. Pruned: **no way back today**, the ledger is skipped with `store-ledger-pruned` (row `p-afz72h3hic`), so no project prunes |
 
 Before the third land point: revert. After it: `fgos events revert-conversion` in each clone, then the previous release.

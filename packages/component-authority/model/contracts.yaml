@@ -623,6 +623,15 @@
   path: docs/platform/work-state/contracts/non-transitioning-records.md
   evidence: []
   status: live
+- id: documentation/doc-checks-vectors.v1
+  canonical: documentation/doc-checks-vectors.v1
+  aliases: []
+  meaning: Recorded cases of the documentation check (packages/documentation/rust/src/doc_checks/), taken from scripts/doc-health.mjs before the check moved to the host; the crate's doc-checks tests and the host's doc check test replay them.
+  provider: document-identity
+  consumers: []
+  path: packages/documentation/contracts/doc-checks-vectors.v1.json
+  evidence: []
+  status: live
 - id: documentation/event-streams.v1
   canonical: documentation/event-streams.v1
   aliases: []

@@ -1,7 +1,8 @@
 ---
 id: p-visehu5hoy
 title: "A fast front for shared state: read and write at local speed, persist to git behind it, with nothing lost and no conflict"
-status: proposed
+status: done
+statusC: done
 area: event-store
 workType: task
 source:

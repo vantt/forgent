@@ -1,7 +1,8 @@
 ---
 id: p-dii7rycmes
 title: An origin whose store is permanently lost needs an explicit, event-recorded way to be declared abandoned
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: event-store
 workType: task

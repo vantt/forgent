@@ -5,6 +5,8 @@
 //! Module names are the file names, so `cargo test -p fgos-documentation <file name>` still selects one file's
 //! tests.
 
+#[path = "doc_checks.rs"]
+mod doc_checks;
 #[path = "knowledge.rs"]
 mod knowledge;
 #[path = "knowledge_indexes.rs"]
@@ -13,3 +15,5 @@ mod knowledge_indexes;
 mod knowledge_lints;
 #[path = "locate.rs"]
 mod locate;
+#[path = "writer_door.rs"]
+mod writer_door;

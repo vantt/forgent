@@ -370,6 +370,7 @@ fn components_by_meaning(
             model_dir: &search.model_dir,
             embedder: search.embedder,
             launcher: None,
+            read_lock: None,
         },
     )
     .map_err(|error| error.to_string())?;

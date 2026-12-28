@@ -1525,3 +1525,54 @@ fn a_patch_id_survives_a_clean_rebase_and_changes_with_the_content() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+/// Why no existing test proves it: `blob_ids` reads a commit, and nothing read the index, so a staged path with a
+/// later edit could only be judged on the working tree's text.
+#[test]
+fn index_blob_ids_give_the_staged_blob_not_the_work_tree_text_and_leave_out_non_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-inspect-index-blobs-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir(&root).unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    git(&root, &["init", "-q", "repo"]);
+    let repo_path = root.join("repo");
+    fs::write(repo_path.join("staged.md"), "staged text\n").unwrap();
+    fs::write(repo_path.join("plain.md"), "plain\n").unwrap();
+    std::os::unix::fs::symlink("plain.md", repo_path.join("link.md")).unwrap();
+    git(&repo_path, &["add", "."]);
+    fs::write(repo_path.join("staged.md"), "a later edit, not staged\n").unwrap();
+    let driver = GitDriver::new(&root).unwrap();
+    let repo = match driver.resolve_repo(&repo_path, &repo_path).unwrap() {
+        ResolveRepo::Repository(r) => r,
+        _ => panic!(),
+    };
+    let ids = driver
+        .index_blob_ids(
+            &repo,
+            &[
+                "staged.md".into(),
+                "link.md".into(),
+                "missing.md".into(),
+                "plain.md".into(),
+            ],
+        )
+        .unwrap();
+    assert_eq!(
+        ids.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["plain.md", "staged.md"],
+        "a symbolic link and an absent path have no entry"
+    );
+    let staged = driver
+        .read_objects(&repo, std::slice::from_ref(&ids["staged.md"]), 1024)
+        .unwrap();
+    match staged.into_iter().next() {
+        Some(ReadObject::Present { bytes, .. }) => assert_eq!(bytes, b"staged text\n"),
+        other => panic!("{other:?}"),
+    }
+    assert!(driver
+        .index_blob_ids(&repo, &["../outside.md".into()])
+        .is_err());
+    let _ = fs::remove_dir_all(&root);
+}

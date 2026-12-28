@@ -29,6 +29,7 @@ pub mod error;
 pub mod files;
 pub mod grammar;
 pub mod inspect;
+pub mod ladder;
 pub mod lint;
 pub mod locks;
 pub mod machine;

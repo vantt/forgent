@@ -192,6 +192,16 @@ no standing watcher, and no warming of an index after a land.
 - A full rebuild happens only when the index is missing, when the model changes, when the profile or packs of the
   space change (section 4), or when a raised engine tag changes the index format.
 - Moving an index to a new place is never migrated: the space rebuilds once at its path.
+- **A reader writes nothing.** An `external` space can be opened as a reader (`open_reader`). It takes the profile,
+  packs and databases as the process that owns the index left them: it writes no file in the space directory, starts
+  no worker and never starts the index over. No index yet is `not-built`; an index of another declaration digest or of
+  another corpus directory is `other-declaration`; a graph index being written at that moment is `index-busy`. The
+  engine (pkm `v0.9.0`) has no read-only session, and opening one opens the graph database for writing, so the reader
+  works on a private copy of `graph.db` and its `-wal` file in the caller's temporary directory. The copy is taken
+  while holding a shared lock on `graph.db.lock` (a busy lock refuses at once) and removed when the session closes.
+  The search index is read in the role that starts no worker. A call that opens an `external` space whose directory
+  cannot be written (read-only file system, no permission) is a reader whatever it asked for. The age of the index is
+  read from the later of its database file and its write-ahead log (`Session::index_updated_at`).
 
 ## 7. Queries and readiness
 
@@ -288,7 +298,11 @@ All spaces share one embedding model. It is the only thing they share.
 - No score of space `authority` separates a right component from a wrong one: on the measured set the best row of a
   wrong answer scored as high as the best row of a right one. Its threshold is therefore a cut on the length of the
   list (section 3), and it stays `provisional`.
-- Each checkout builds its own index of a space; only the model folder is shared across a machine.
+- A project has one index of a space: the main checkout's. A linked worktree reads it as a reader (section 6) over
+  main's corpus and never hands the index its own directory, because an index records the corpus directory it was
+  built for and is started over when it is opened for another. Only the active release, started in the main
+  checkout, writes that index. Opening an `external` space for the first time, or after its declaration changed, still
+  builds it where it can write.
 - A question by note never returns a note that the asked note links to: the engine leaves linked notes out. A row
   or a rule unit that links to its original is therefore not compared with it.
 - Dropping a session of a `thread` space waits at most 60 seconds for its worker thread to stop, repeating the stop
@@ -312,7 +326,7 @@ never zero.
 | First-query time, `rules` | about 7 to 10 s for one unit, 28 to 35 s for all 37; on a built index about 4.7 s for one unit, 26 to 31 s for all 37 | 2026-12-16, the 37 rule units of commit `9746bceb2c`, debug build of that commit, one 24-thread machine (i7-13700) under load, CPU embedding | `plans/261216-1433-fast-p-nsvu76fsx7/reports/lead-261216-1443-rules-first-query-and-binary-size.md` |
 | First-query time, `rows` | about 4 to 5 s; 3.8 s for a later process on a built index | 2026-12-15, 60 real backlog rows plus the candidate, debug build | `plans/261210-1810-semantic-search-space/reports/integration.md` |
 | Index size on disk, per space | `doc-locate` 99 MB; `authority` 2.6 MB plus 0.5 MB graph index | 2026-12-15, the corpora named in the rows above and the 52-component model | `plans/261210-1810-semantic-search-space/reports/integration.md`, `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
-| Per-worktree index: does each linked worktree build its own index of a space? | Yes. The index lives under the checkout the call stands in; only the model folder is shared | 2026-12-15 | `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
+| Per-worktree index: does each linked worktree build its own index of a space? | Measured as yes on 2026-12-15, no longer true: a linked worktree reads the main checkout's index as a reader (section 6, section 11) | 2026-12-15, replaced 2026-12-27 | `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md`, `plans/261127-1003-h2-step2-core-write-door/reports/planner-261227-1650-door-trials.md` |
 | `rows` threshold measured on the real backlog (replaces `provisional`) | 0.956 (refuses 8/20 tier 1 duplicates, 0/42 distinct pairs); advice floor 0.91, top 3 (names 9–10 of the 12 let through) | 2026-12-16, 72 labelled pairs covering 110 rows, searched in a corpus of 459 rows | `plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md` |
 | `rows-closed` advice floor measured on the real backlog | 0.93, top 3: 28% of the 486 open rows get advice, 0.46 rows named per row; 10 of 19 sampled rows with a closed row or plan of the same cause are reached (4 of 6 "already done") | 2026-12-20, 60 labelled open rows searched in 1,584 files (486 open rows, 776 closed rows, 322 plans) | `plans/261220-1731-backlog-meaning-graph/reports/measure-wide-space.md` |
 | Size of the `fgos` unit test binary before and after the semantic-search plan | 516.3 MB before, 530.2 MB after (+13.9 MB, +2.7%) | 2026-12-16, commits `45d3f907a6` (before) and `9746bceb2c` (the plan's land), default test profile, x86_64 Linux, the same machine | `plans/261216-1433-fast-p-nsvu76fsx7/reports/lead-261216-1443-rules-first-query-and-binary-size.md` |

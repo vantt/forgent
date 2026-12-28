@@ -1,7 +1,8 @@
 ---
 id: p-rh3lqhotp2
 title: "A release whose tests all pass is thrown away when the authority score cannot be appended: the event store kept moving"
-status: proposed
+status: done
+statusC: done
 area: coding-pack
 workType: bug
 created: 2026-12-23

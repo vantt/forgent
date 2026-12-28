@@ -8,6 +8,7 @@
 
 use crate::settings::{Moment, VerifyCheck, LAND};
 use crate::test::toolchain::{project_languages, toolchains};
+use fgos_config::ladder::{catalogue_with, resolve, Keys, Resolved};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -106,70 +107,35 @@ pub fn ladder(
         ));
     }
     let tcs = toolchains(&project_languages(root)?);
-    let (mut catalogue, default_land) = defaults(&tcs.iter().map(|t| t.id()).collect::<Vec<_>>());
-    let default_names: Vec<String> = catalogue.iter().map(|c| c.name.clone()).collect();
-    let mut seen = BTreeSet::new();
-    for check in &declared {
-        if !seen.insert(check.name.as_str()) {
-            return Err(format!(
-                "verify.checks: \"{}\" is declared twice",
-                check.name
-            ));
-        }
-        match catalogue.iter_mut().find(|c| c.name == check.name) {
-            Some(default) => default.run = check.run.clone(),
-            None => catalogue.push(check.clone()),
-        }
-    }
+    let (defaults, default_land) = defaults(&tcs.iter().map(|t| t.id()).collect::<Vec<_>>());
+    let keys = Keys {
+        checks: "verify.checks",
+        moment: &format!("verify.moments.{name}"),
+    };
+    let catalogue = catalogue_with(defaults.clone(), &declared, &keys)?;
     let own_order = matches!(order, Some(Moment::Groups(_)));
     let order = match order {
         Some(Moment::Groups(groups)) => groups,
         _ => default_land.clone(),
     };
-    let groups = order
-        .iter()
-        .map(|group| {
-            group
-                .iter()
-                .map(|check| {
-                    catalogue
-                        .iter()
-                        .find(|c| &c.name == check)
-                        .cloned()
-                        .ok_or_else(|| {
-                            format!("verify.moments.{name}: no check is named \"{check}\"")
-                        })
-                })
-                .collect::<Result<Vec<_>, _>>()
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let run: BTreeSet<&str> = order.iter().flatten().map(String::as_str).collect();
-    let run_elsewhere: BTreeSet<&str> = others
+    let run_elsewhere: BTreeSet<String> = others
         .iter()
         .flat_map(|other| match other {
             Moment::Groups(groups) => groups.as_slice(),
             Moment::Default => default_land.as_slice(),
         })
         .flatten()
-        .map(String::as_str)
+        .cloned()
         .collect();
-    let mut warnings = Vec::new();
-    for check in &declared {
-        if !run.contains(check.name.as_str()) && !run_elsewhere.contains(check.name.as_str()) {
-            warnings.push(format!("verify.checks: no moment runs \"{}\"", check.name));
-        }
-    }
-    // A default the project declared and left out is named once, by the line above.
-    let missing: Vec<String> = default_names
-        .into_iter()
-        .filter(|n| !run.contains(n.as_str()) && !declared.iter().any(|c| &c.name == n))
-        .collect();
-    if name == LAND && !missing.is_empty() {
-        warnings.push(format!(
-            "verify.moments.land: default checks that do not run: {}",
-            missing.join(", ")
-        ));
-    }
+    let Resolved { groups, warnings } = resolve(
+        &defaults,
+        &catalogue,
+        &declared,
+        &order,
+        &run_elsewhere,
+        &keys,
+        name == LAND,
+    )?;
     Ok(Ladder {
         groups,
         proposals: if own_order {

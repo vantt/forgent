@@ -81,7 +81,7 @@ pub(crate) fn prepare(space: &SpaceId, inputs: &SpaceInputs<'_>) -> Result<Prepa
 /// each start without ever reporting itself broken, so a wait on it would only run out (a project directory that
 /// moved, an index left by another layout). Such an index starts over instead. An unreadable record is the index's
 /// own to replace.
-fn recorded_for_another_root(dir: &SpaceDir, corpus_root: &Path) -> bool {
+pub(crate) fn recorded_for_another_root(dir: &SpaceDir, corpus_root: &Path) -> bool {
     let Ok(text) = fs::read_to_string(dir.search_dir().join("owner.json")) else {
         return false;
     };
@@ -130,7 +130,7 @@ pub(crate) fn recorded_corpus_root(space: &SpaceId, dir: &SpaceDir) -> Option<Pa
 
 /// The owner's profile with the space's threshold appended. The declaration file is the one source of the number,
 /// so a profile that declares the section itself is refused.
-fn compose_profile(space: &Space, text: &str) -> Result<String, SearchError> {
+pub(crate) fn compose_profile(space: &Space, text: &str) -> Result<String, SearchError> {
     let Some(threshold) = &space.threshold else {
         return Ok(text.to_owned());
     };
@@ -170,7 +170,7 @@ fn check_pack_name(name: &str) -> Result<(), SearchError> {
 
 /// The digest of what decides the shape of the index and that the index cannot reconcile by itself: every pack
 /// (how a file is cut into units), and the profile when the space declares it fixed.
-fn declaration_digest(space: &Space, profile: &str, packs: &[Pack<'_>]) -> String {
+pub(crate) fn declaration_digest(space: &Space, profile: &str, packs: &[Pack<'_>]) -> String {
     let mut sorted: Vec<&Pack<'_>> = packs.iter().collect();
     sorted.sort_by_key(|pack| pack.file_name);
     let mut hash = Sha256::new();
