@@ -95,6 +95,9 @@ function assertNoSymlinkPath(projectRoot, relativePath, label) {
 function installationIsMainCheckoutLink(projectRoot) {
   const link = installationDir(projectRoot);
   if (!fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+  // The resolver below searches upward and follows a linked `.git`. A head start puts the link only at the worktree's
+  // own root, which holds its own `.git` file.
+  if (!fs.lstatSync(path.join(projectRoot, '.git'), { throwIfNoEntry: false })?.isFile()) return false;
   const main = mainCheckoutOfLinkedWorktree(projectRoot);
   if (!main) return false;
   try {

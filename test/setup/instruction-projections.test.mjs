@@ -491,11 +491,19 @@ test('inspectInstructionProjection judges a worktree through the installation li
     relink(target);
     assert.throws(() => inspectInstructionProjection(worktree), /must not cross a symlink/, target);
   }
-  // The same link in a directory that is no worktree of that main checkout.
+  // The right link in a directory that is not the root of a worktree of that main checkout: an unrelated project, the
+  // same project borrowing the worktree's .git through a link, and a directory inside the worktree.
   projectionLaw(otherProject);
   fs.rmSync(elsewhere, { recursive: true });
   fs.symlinkSync(path.join(main, '.fgos', 'installation'), elsewhere, 'junction');
-  assert.throws(() => inspectInstructionProjection(otherProject), /must not cross a symlink/);
+  assert.throws(() => inspectInstructionProjection(otherProject), /must not cross a symlink/, 'no .git');
+  fs.symlinkSync(path.join(worktree, '.git'), path.join(otherProject, '.git'));
+  assert.throws(() => inspectInstructionProjection(otherProject), /must not cross a symlink/, 'a linked .git');
+  const nested = path.join(worktree, 'nested');
+  projectionLaw(nested);
+  fs.mkdirSync(path.join(nested, '.fgos'));
+  fs.symlinkSync(path.join(main, '.fgos', 'installation'), path.join(nested, '.fgos', 'installation'), 'junction');
+  assert.throws(() => inspectInstructionProjection(nested), /must not cross a symlink/, 'inside the worktree');
 });
 
 test('materializeInstructionProjection refuses malformed managed markers instead of overwriting user content', () => {
