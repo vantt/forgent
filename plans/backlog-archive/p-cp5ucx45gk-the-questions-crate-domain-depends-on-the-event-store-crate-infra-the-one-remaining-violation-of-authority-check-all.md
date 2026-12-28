@@ -1,7 +1,8 @@
 ---
 id: p-cp5ucx45gk
 title: "The questions crate (domain) depends on the event-store crate (infra): the one remaining violation of authority check --all"
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: component-authority
 workType: task

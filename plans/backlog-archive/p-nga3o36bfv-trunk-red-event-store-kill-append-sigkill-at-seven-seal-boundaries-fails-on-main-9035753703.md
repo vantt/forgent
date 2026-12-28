@@ -1,7 +1,8 @@
 ---
 id: p-nga3o36bfv
 title: "Trunk red: event-store kill_append sigkill_at_seven_seal_boundaries fails on main 9035753703"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: event-store
 workType: task

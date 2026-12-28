@@ -1,7 +1,8 @@
 ---
 id: p-htafr6t4nz
 title: event-store p02_review maintenance-beside-writer test hangs the binary when its 5 s timeout fires under load
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: event-store
 workType: task
