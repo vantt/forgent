@@ -4564,6 +4564,17 @@ fn an_owners_intent_is_recorded_first_and_raises_the_ceiling_to_its_stage_but_ne
     // A lower ceiling named in the same call does not undercut the word's stage.
     intend("plan", Some("discover")).unwrap();
     assert_eq!(held(), expect("plan", "plan"));
+    // Nor does it lower a higher ceiling already held, even when it names the word's own stage.
+    intend("discuss", Some("shape")).unwrap();
+    assert_eq!(held(), expect("discuss", "plan"));
+    // A ceiling that names no stage is refused, never replaced by the word's stage.
+    let before = door.view().unwrap().version(id).to_owned();
+    assert_eq!(
+        intend("plan", Some("nowhere")).unwrap_err().code,
+        "invalid-ceiling"
+    );
+    assert_eq!(door.view().unwrap().version(id), before);
+    intend("plan", None).unwrap();
     // An empty word clears the intent and leaves the ceiling.
     intend("", None).unwrap();
     assert_eq!(held(), (None, Some("plan".into())));

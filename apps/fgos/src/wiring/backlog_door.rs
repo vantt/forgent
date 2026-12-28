@@ -506,9 +506,21 @@ impl Door<'_> {
                 if word == "plan" && !what.has_done_when {
                     return Err(Refusal::new("intent-needs-done-when").with("id", id));
                 }
-                let held = what.ceiling.as_deref().or(item.ceiling.as_deref());
-                if held.and_then(|c| vocabulary.stage_index(c)) < vocabulary.stage_index(stage) {
-                    ceiling = Some(stage.clone());
+                // A named ceiling is judged before the word's stage can stand in for it.
+                if let Some(named) = &what.ceiling {
+                    check_ceiling(named)?;
+                }
+                // With an intent the highest of the held, the named and the word's stage wins.
+                let rank =
+                    |c: &Option<String>| c.as_deref().and_then(|c| vocabulary.stage_index(c));
+                let mut top = item.ceiling.clone();
+                for candidate in [what.ceiling.clone(), Some(stage.clone())] {
+                    if rank(&top) < rank(&candidate) {
+                        top = candidate;
+                    }
+                }
+                if what.ceiling.is_some() || top != item.ceiling {
+                    ceiling = top;
                 }
                 Some(Intent {
                     word: word.clone(),
