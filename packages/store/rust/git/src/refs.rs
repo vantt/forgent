@@ -1,12 +1,12 @@
 //! Everything the event refs of a clone hold, its own and the mirrors of any remote, read for a caller that needs all
 //! of it at once and then only what was added. No call here contacts anybody or takes a lock.
-use crate::{list_refs, record, walk, walk::Events, EVENT_REF_PREFIX};
+use crate::{list_refs, record, walk, walk::Events, walk::Identity, EVENT_REF_PREFIX};
 use fgos_git::{GitDriver, Oid, RefPrefix, RefValue, RepoHandle};
 use fgos_store_core::{
     envelope::Envelope,
     error::{invalid, Error, ErrorCode},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 const MIRRORS: &str = "refs/fgos/remotes/";
 
@@ -27,6 +27,8 @@ pub struct Advance {
 #[derive(Default)]
 pub struct EventRefs {
     tips: BTreeMap<String, Oid>,
+    /// By ref, what each commit read so far was verified as.
+    verified: BTreeMap<String, HashMap<String, Identity>>,
     events: Events,
     /// The events behind the local ref of this machine.
     own: Events,
@@ -108,7 +110,15 @@ impl EventRefs {
         if known == Some(tip) {
             return Ok(Vec::new());
         }
-        let walked = walk::walk(driver, repo, tip, known, machine)?;
+        let verified = self.verified.get(name);
+        let walked = walk::walk(
+            driver,
+            repo,
+            tip,
+            known.map(std::slice::from_ref).unwrap_or_default(),
+            &|oid| verified.and_then(|v| v.get(oid)).cloned(),
+            machine,
+        )?;
         // All of the ref is compared before any of it is kept: an event kept from a ref that is then refused would
         // never be answered as added.
         for (key, event) in &walked.events {
@@ -134,6 +144,12 @@ impl EventRefs {
             }
             walk::insert(&mut self.events, event)?;
         }
+        self.verified.entry(name.into()).or_default().extend(
+            walked
+                .commits
+                .into_iter()
+                .map(|c| (c.oid, (c.sealed_by, c.scope))),
+        );
         self.tips.insert(name.into(), tip.clone());
         Ok(added)
     }
@@ -146,7 +162,7 @@ pub fn local_events(
     machine: &str,
 ) -> Result<Vec<Envelope>, Error> {
     Ok(match local_tip(driver, repo, machine)? {
-        Some(tip) => walk::walk(driver, repo, &tip, None, machine)?
+        Some(tip) => walk::walk(driver, repo, &tip, &[], &|_| None, machine)?
             .events
             .into_values()
             .collect(),

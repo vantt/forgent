@@ -3,6 +3,8 @@
 //!
 //! No call here takes the store's lock. The only lock is the one git's publication port asks for as the right to
 //! move a ref (see [`publication_lock`]).
+mod chain;
+mod checkpoint;
 mod commit;
 pub mod legacy;
 mod local;
@@ -12,8 +14,9 @@ mod refs;
 pub mod refspec;
 mod walk;
 
+use chain::Chain;
 use fgos_git::{
-    ExpectedTip, GitDriver, HolderAuthority, Inspect, Oid, OperationError, Publication,
+    ExpectedTip, GitDriver, HolderAuthority, Inspect, Oid, OperationError, PathValue, Publication,
     PublicationPort, PushOutcome, RefFamily, RefName, RefPrefix, RefValue, RemoteGrant, RepoHandle,
     ResultCode,
 };
@@ -29,12 +32,14 @@ use fgos_store_core::{
     sync::{closing::Closings, reading::order_above},
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
+    rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
-use walk::Events;
+use walk::{Events, Walked};
 
 pub use local::{ahead_behind, descends, local_high, publication_busy, tips, Closed, Closing};
 pub use record::Seal;
@@ -136,8 +141,13 @@ fn operation_id() -> String {
 /// One verified copy of a machine's ref on the far side.
 struct Mirror {
     tip: Oid,
-    events: Events,
+    chain: Chain,
+    /// Taken from the checkpoint and not yet looked at against the ref.
+    restored: bool,
 }
+
+/// The events of one seal commit, shared by those who ask for one of them.
+type Bodies = RefCell<HashMap<String, Rc<Vec<Envelope>>>>;
 
 /// Whether the remote refused the line because it could not take the ref from another writer at that moment: how a
 /// push that loses to a concurrent one reads when both are atomic.
@@ -177,6 +187,10 @@ pub struct GitPlace {
     date: DateSeconds,
     /// By machine id.
     mirrors: BTreeMap<String, Mirror>,
+    /// The events of the commits read so far, by commit id. Only what was asked for is here.
+    bodies: Bodies,
+    /// The mirrors changed since the checkpoint was kept.
+    dirty: bool,
     /// The own writers whose events stay off the far side for now.
     held_back: BTreeSet<String>,
     /// The machine of another clone, by clone id, for one whose events no mirror holds yet.
@@ -210,10 +224,13 @@ impl GitPlace {
             remote: remote.into(),
             date,
             mirrors: BTreeMap::new(),
+            bodies: Bodies::default(),
+            dirty: false,
             held_back: BTreeSet::new(),
             owners: BTreeMap::new(),
             unusable: BTreeMap::new(),
         };
+        place.restore();
         place.load()?;
         Ok(place)
     }
@@ -269,7 +286,38 @@ impl GitPlace {
                 .map(|_| ())
                 .map_err(git_error)
         })?;
-        self.load()
+        self.load()?;
+        self.keep();
+        Ok(())
+    }
+
+    /// Takes the mirrors as they were verified before; [`Self::load`] looks at each against its ref.
+    fn restore(&mut self) {
+        for (machine, (tip, chain)) in checkpoint::mirrors(self.repo.common_dir(), &self.remote) {
+            let Ok(tip) = Oid::parse(&tip, self.repo.object_format()) else {
+                continue;
+            };
+            let mirror = Mirror {
+                tip,
+                chain,
+                restored: true,
+            };
+            self.mirrors.insert(machine, mirror);
+        }
+    }
+
+    /// Writes down what is verified now, so that the next process reads only what comes after. Only a call that
+    /// contacted the far side writes: a look alone runs on a read-only checkout.
+    fn keep(&mut self) {
+        if !self.dirty {
+            return;
+        }
+        self.dirty = false;
+        let mirrors = self
+            .mirrors
+            .iter()
+            .map(|(machine, m)| (machine.as_str(), m.tip.as_str(), &m.chain));
+        checkpoint::keep_mirrors(self.repo.common_dir(), &self.remote, mirrors);
     }
 
     /// Verifies what the mirrors hold beyond what was already verified.
@@ -281,14 +329,22 @@ impl GitPlace {
             &[RefPrefix::parse(&prefix).map_err(|e| invalid(e.to_string()))?],
         )?;
         let mut unusable = BTreeMap::new();
-        let mut present = BTreeSet::new();
+        let present: BTreeSet<String> = listed
+            .iter()
+            .filter_map(|e| e.name.as_str().strip_prefix(&prefix))
+            .map(str::to_owned)
+            .collect();
+        // A ref that went while no process of this place was looking leaves nothing to compare with.
+        let before = self.mirrors.len();
+        self.mirrors
+            .retain(|machine, m| !m.restored || present.contains(machine));
+        self.dirty |= before != self.mirrors.len();
         // A hole may be waived by a declaration on a ref read later: such a ref is read once more at the end.
         let mut holed = Vec::new();
         for entry in listed {
             let Some(machine) = entry.name.as_str().strip_prefix(&prefix) else {
                 continue;
             };
-            present.insert(machine.to_owned());
             let refusals = match self.load_one(machine, &entry.value) {
                 Ok(None) => continue,
                 Ok(Some(rewound)) => rewound,
@@ -318,6 +374,26 @@ impl GitPlace {
             let refusals = self.refusals(&machine, ErrorCode::StoreGap, "the ref is gone");
             unusable.insert(machine.clone(), refusals);
             self.mirrors.remove(&machine);
+            self.dirty = true;
+        }
+        // A declaration that waived a hole may have gone with its ref.
+        let restored: Vec<String> = self
+            .mirrors
+            .iter()
+            .filter(|(_, m)| m.restored)
+            .map(|(machine, _)| machine.clone())
+            .collect();
+        let declared = self.declared([]);
+        for machine in restored {
+            if let Some(mirror) = self.mirrors.get_mut(&machine) {
+                mirror.restored = false;
+                if let Err(error) = unbroken(&declared, &mirror.chain, &Events::new()) {
+                    self.mirrors.remove(&machine);
+                    self.dirty = true;
+                    let refusals = self.refusals(&machine, error.code, &error.detail);
+                    unusable.insert(machine, refusals);
+                }
+            }
         }
         self.unusable = unusable;
         Ok(())
@@ -326,6 +402,7 @@ impl GitPlace {
     /// `Ok(Some)` when the ref moved back: it is believed again only for what it holds now.
     fn load_one(&mut self, machine: &str, value: &RefValue) -> Result<Option<Vec<Refusal>>, Error> {
         let RefValue::Direct(tip) = value else {
+            self.distrust(machine);
             return Err(invalid("symbolic mirror"));
         };
         if !record::valid_machine_id(machine) {
@@ -336,45 +413,73 @@ impl GitPlace {
             if mirror.tip == *tip {
                 return Ok(None);
             }
-            let walked = walk::walk(&self.driver, &self.repo, tip, Some(&mirror.tip), machine)?;
-            if walked.reached_stop {
-                let mut events = mirror.events.clone();
-                for event in walked.events.into_values() {
-                    walk::insert(&mut events, event)?;
+            let restored = mirror.restored;
+            let walked = self.verify(machine, tip);
+            let descends = walked.as_ref().is_ok_and(|w| {
+                self.mirrors
+                    .get(machine)
+                    .is_some_and(|m| w.boundary.contains(m.tip.as_str()))
+            });
+            if descends {
+                let walked = walked?;
+                if let Err(error) = self.accept(machine, tip.clone(), walked) {
+                    self.distrust(machine);
+                    return Err(error);
                 }
-                self.accept(machine, tip.clone(), events)?;
                 return Ok(None);
             }
-            rewound = Some(self.refusals(
-                machine,
-                ErrorCode::StoreMirrorRewound,
-                "the ref no longer descends from what it held",
-            ));
+            if let Err(error) = walked {
+                self.distrust(machine);
+                return Err(error);
+            }
+            // What was only read back from the checkpoint was never answered by this place: it is read again.
+            if !restored {
+                rewound = Some(self.refusals(
+                    machine,
+                    ErrorCode::StoreMirrorRewound,
+                    "the ref no longer descends from what it held",
+                ));
+            }
             self.mirrors.remove(machine);
+            self.dirty = true;
         }
-        let walked = walk::walk(&self.driver, &self.repo, tip, None, machine)?;
-        self.accept(machine, tip.clone(), walked.events)?;
+        let walked = self.verify(machine, tip)?;
+        self.accept(machine, tip.clone(), walked)?;
         Ok(rewound)
     }
 
-    /// Takes a verified copy in, unless it has a hole or disagrees with another machine's.
-    fn accept(&mut self, machine: &str, tip: Oid, events: Events) -> Result<(), Error> {
-        let declared = self.declared(events.values());
-        let mut high: Option<(&str, u64)> = None;
-        for ((writer, seq), event) in &events {
-            let expected = match high {
-                Some((last, n)) if last == writer => n + 1,
-                _ => 1,
-            };
-            if (expected..*seq).any(|at| !declared.waives(writer, at)) {
-                return Err(Error::new(
-                    ErrorCode::StoreGap,
-                    format!("hole in {writer} before {seq}"),
-                ));
-            }
-            high = Some((writer, *seq));
+    /// Forgets a mirror only the checkpoint spoke for: a place that reads everything would hold nothing of it.
+    fn distrust(&mut self, machine: &str) {
+        if self.mirrors.get(machine).is_some_and(|m| m.restored) {
+            self.mirrors.remove(machine);
+            self.dirty = true;
+        }
+    }
+
+    /// Verifies the commits of `machine`'s ref up to `tip` that its mirror does not hold.
+    fn verify(&self, machine: &str, tip: &Oid) -> Result<Walked, Error> {
+        let mirror = self.mirrors.get(machine);
+        walk::walk(
+            &self.driver,
+            &self.repo,
+            tip,
+            mirror
+                .map(|m| std::slice::from_ref(&m.tip))
+                .unwrap_or_default(),
+            &|oid| mirror.and_then(|m| m.chain.identity(oid)),
+            machine,
+        )
+    }
+
+    /// Takes a verified copy in, unless it has a hole or disagrees with what is held.
+    fn accept(&mut self, machine: &str, tip: Oid, walked: Walked) -> Result<(), Error> {
+        let declared = self.declared(walked.events.values());
+        let none = Chain::default();
+        let held = self.mirrors.get(machine).map_or(&none, |m| &m.chain);
+        unbroken(&declared, held, &walked.events)?;
+        for ((writer, seq), event) in &walked.events {
             if self
-                .event(writer, *seq)
+                .event(writer, *seq)?
                 .is_some_and(|held| held.h != event.h)
             {
                 return Err(Error::new(
@@ -383,7 +488,98 @@ impl GitPlace {
                 ));
             }
         }
-        self.mirrors.insert(machine.into(), Mirror { tip, events });
+        self.remember(&walked);
+        let mirror = self
+            .mirrors
+            .entry(machine.into())
+            .or_insert_with(|| Mirror {
+                tip: tip.clone(),
+                chain: Chain::default(),
+                restored: false,
+            });
+        mirror.tip = tip;
+        mirror.restored = false;
+        mirror.chain.take(walked);
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Keeps the bodies a walk read, so that what was just verified is not read twice.
+    fn remember(&self, walked: &Walked) {
+        let mut bodies = self.bodies.borrow_mut();
+        for commit in &walked.commits {
+            let Some((writer, first, last)) = &commit.run else {
+                continue;
+            };
+            let events = walked
+                .events
+                .range((writer.clone(), *first)..=(writer.clone(), *last))
+                .map(|(_, event)| event.clone())
+                .collect();
+            bodies.insert(commit.oid.clone(), Rc::new(events));
+        }
+    }
+
+    /// Reads the bodies of the seal commits of `oids` that are not held yet, checked against their headers again.
+    fn read_bodies<'o>(&self, oids: impl IntoIterator<Item = &'o str>) -> Result<(), Error> {
+        let wanted: BTreeSet<&str> = {
+            let bodies = self.bodies.borrow();
+            oids.into_iter()
+                .filter(|oid| !bodies.contains_key(*oid))
+                .collect()
+        };
+        let wanted: Vec<&str> = wanted.into_iter().collect();
+        for group in wanted.chunks(64) {
+            let reads = group
+                .iter()
+                .map(|oid| {
+                    let oid = Oid::parse(oid, self.repo.object_format())
+                        .map_err(|e| invalid(e.to_string()))?;
+                    let paths = vec![b"seal.json".to_vec(), b"events.jsonl".to_vec()];
+                    Ok((oid, paths))
+                })
+                .collect::<Result<Vec<_>, Error>>()?;
+            let answers = self
+                .driver
+                .read_paths_at_many(&self.repo, &reads, 32 * 1024 * 1024)
+                .map_err(git_error)?;
+            if answers.len() != group.len() {
+                return Err(invalid("path observations do not match the commits read"));
+            }
+            for (oid, answer) in group.iter().zip(answers) {
+                let mut blobs = answer.into_iter().map(|p| match p.value {
+                    PathValue::Blob(bytes) => Ok(bytes),
+                    PathValue::Error(e) => Err(git_error(e)),
+                    _ => Err(Error::new(ErrorCode::StoreGap, "sealed file missing")),
+                });
+                let (Some(seal), Some(events)) = (blobs.next(), blobs.next()) else {
+                    return Err(Error::new(ErrorCode::StoreGap, "sealed file missing"));
+                };
+                let Seal::Seal {
+                    origin,
+                    stream,
+                    first_seq,
+                    last_seq,
+                    count,
+                    sha256,
+                    ..
+                } = Seal::parse(&seal?)?
+                else {
+                    return Err(invalid("not a seal commit"));
+                };
+                let events = walk::segment(
+                    &events?,
+                    &sha256,
+                    &origin,
+                    &stream,
+                    (first_seq, last_seq),
+                    count,
+                )?;
+                self.bodies
+                    .borrow_mut()
+                    .insert((*oid).to_owned(), Rc::new(events));
+            }
+        }
         Ok(())
     }
 
@@ -392,7 +588,7 @@ impl GitPlace {
         let mut writers: BTreeSet<String> = self
             .mirrors
             .get(machine)
-            .map(|m| m.events.keys().map(|k| k.0.clone()).collect())
+            .map(|m| m.chain.writers().cloned().collect())
             .unwrap_or_default();
         if writers.is_empty() {
             writers.insert(machine.to_owned());
@@ -414,7 +610,7 @@ impl GitPlace {
         for event in self
             .mirrors
             .values()
-            .flat_map(|mirror| mirror.events.values())
+            .flat_map(|mirror| mirror.chain.special())
             .chain(more)
         {
             if event.event_type == WRITER_LOST {
@@ -424,9 +620,31 @@ impl GitPlace {
         declared
     }
 
-    fn event(&self, writer: &str, seq: u64) -> Option<&Envelope> {
-        let key = (writer.to_owned(), seq);
-        self.mirrors.values().find_map(|m| m.events.get(&key))
+    /// Whether a mirror holds `writer`'s number `seq`, without reading it.
+    fn holds(&self, writer: &str, seq: u64) -> bool {
+        self.mirrors
+            .values()
+            .any(|m| m.chain.held_to(writer, seq).is_some())
+    }
+
+    fn event(&self, writer: &str, seq: u64) -> Result<Option<Envelope>, Error> {
+        for mirror in self.mirrors.values() {
+            let oids: Vec<&str> = mirror.chain.holding(writer, seq, seq).collect();
+            if oids.is_empty() {
+                continue;
+            }
+            self.read_bodies(oids.iter().copied())?;
+            let bodies = self.bodies.borrow();
+            let found = oids
+                .iter()
+                .filter_map(|oid| bodies.get(*oid))
+                .flat_map(|events| events.iter())
+                .find(|e| e.seq == seq && stream_key(e) == writer);
+            if let Some(event) = found {
+                return Ok(Some(event.clone()));
+            }
+        }
+        Ok(None)
     }
 
     /// The highest number of `writer` held without a gap, a number declared lost being none.
@@ -434,19 +652,23 @@ impl GitPlace {
         let last = self
             .mirrors
             .values()
-            .filter_map(|mirror| {
-                let line = (writer.to_owned(), 0)..=(writer.to_owned(), u64::MAX);
-                mirror.events.range(line).next_back().map(|(k, _)| k.1)
-            })
+            .map(|mirror| mirror.chain.last(writer))
             .max()
             .unwrap_or(0);
         let mut high = 0;
         let mut at = 0;
         while at < last {
-            at += 1;
-            if self.event(writer, at).is_some() {
-                high = at;
-            } else if !declared.waives(writer, at) {
+            let held = self
+                .mirrors
+                .values()
+                .filter_map(|m| m.chain.held_to(writer, at + 1))
+                .max();
+            if let Some(to) = held {
+                at = to;
+                high = to;
+            } else if declared.waives(writer, at + 1) {
+                at += 1;
+            } else {
                 break;
             }
         }
@@ -457,7 +679,7 @@ impl GitPlace {
         let writers: BTreeSet<&String> = self
             .mirrors
             .values()
-            .flat_map(|m| m.events.keys().map(|k| &k.0))
+            .flat_map(|m| m.chain.writers())
             .collect();
         let declared = self.declared([]);
         writers
@@ -477,10 +699,10 @@ impl GitPlace {
                 .iter()
                 .filter_map(|(machine, mirror)| {
                     let high = mirror
-                        .events
-                        .keys()
-                        .filter(|k| k.0.starts_with(&prefix))
-                        .map(|k| k.1)
+                        .chain
+                        .writers()
+                        .filter(|writer| writer.starts_with(&prefix))
+                        .map(|writer| mirror.chain.last(writer))
                         .max()?;
                     Some((high, machine != &self.machine, machine))
                 })
@@ -504,7 +726,7 @@ impl GitPlace {
         // A declaration in one batch waives numbers of another.
         let declared = self.declared(batches.iter().flat_map(|batch| &batch.events));
         for batch in batches {
-            match self.misfit(batch, &declared) {
+            match self.misfit(batch, &declared)? {
                 Some(refusal) => refused.push(refusal),
                 None => candidates.push(batch),
             }
@@ -551,16 +773,22 @@ impl GitPlace {
     }
 
     /// Why `batch` cannot continue what is held, before what it was written after is looked at.
-    fn misfit(&self, batch: &Batch, declared: &Closings) -> Option<Refusal> {
+    fn misfit(&self, batch: &Batch, declared: &Closings) -> Result<Option<Refusal>, Error> {
         let refusal = |code, detail: &str, missing| {
-            Some(Refusal {
+            Ok(Some(Refusal {
                 writer: batch.writer.clone(),
                 code,
                 detail: detail.into(),
                 missing,
-            })
+            }))
         };
-        let first = batch.events.first()?.seq;
+        let Some(first) = batch.events.first().map(|e| e.seq) else {
+            return Ok(None);
+        };
+        self.read_bodies(self.mirrors.values().flat_map(|m| {
+            let last = batch.events.last().map_or(first, |e| e.seq);
+            m.chain.holding(&batch.writer, first, last)
+        }))?;
         let waived =
             |from: u64, to: u64| (from..to).all(|number| declared.waives(&batch.writer, number));
         let mut next = first;
@@ -575,7 +803,7 @@ impl GitPlace {
                 );
             }
             if self
-                .event(&batch.writer, event.seq)
+                .event(&batch.writer, event.seq)?
                 .is_some_and(|held| held.h != event.h)
             {
                 return refusal(
@@ -593,7 +821,7 @@ impl GitPlace {
                 vec![(batch.writer.clone(), first - 1)],
             );
         }
-        None
+        Ok(None)
     }
 
     /// Splits causally ordered events into runs of one target ref, each needing only what is held or sent before it,
@@ -656,7 +884,9 @@ impl GitPlace {
         self.mirrors
             .get(machine)
             .into_iter()
-            .flat_map(|mirror| mirror.events.values().map(|e| e.origin.clone()))
+            .flat_map(|mirror| mirror.chain.writers())
+            .filter_map(|writer| writer.split_once(':'))
+            .map(|(origin, _)| origin.to_owned())
             .collect()
     }
 
@@ -729,25 +959,23 @@ impl GitPlace {
     pub fn machines(&self) -> Vec<(String, String)> {
         self.mirrors
             .iter()
-            .filter_map(|(machine, mirror)| {
-                let newest = mirror.events.values().map(|e| &e.ts).max()?;
-                Some((machine.clone(), newest.clone()))
-            })
+            .filter(|(_, mirror)| !mirror.chain.newest().is_empty())
+            .map(|(machine, mirror)| (machine.clone(), mirror.chain.newest().to_owned()))
             .collect()
     }
 
     /// By writer, the first number at which `events` hold another event than the far side.
-    fn parted(&self, events: &Events) -> BTreeMap<String, u64> {
+    fn parted(&self, events: &Events) -> Result<BTreeMap<String, u64>, Error> {
         let mut parted = BTreeMap::new();
         for ((writer, seq), event) in events {
             if self
-                .event(writer, *seq)
+                .event(writer, *seq)?
                 .is_some_and(|held| held.h != event.h)
             {
                 parted.entry(writer.clone()).or_insert(*seq);
             }
         }
-        parted
+        Ok(parted)
     }
 
     /// The positions of `kept` that would leave before something they were written after: neither the far side nor
@@ -774,7 +1002,7 @@ impl GitPlace {
         for event in self
             .mirrors
             .values()
-            .flat_map(|mirror| mirror.events.values())
+            .flat_map(|mirror| mirror.chain.special())
             .chain(run)
         {
             closings.add_event(event);
@@ -796,7 +1024,7 @@ impl GitPlace {
         let far = self.mirrors.get(machine).map(|m| m.tip.clone());
         let own = machine == self.machine;
         let repo = &self.repo;
-        let (tip, events) = self.with_port(reference.clone(), |port| {
+        let tip = self.with_port(reference.clone(), |port| {
             let local = match port.read_ref(repo, &reference).map_err(git_error)? {
                 RefValue::Absent => None,
                 RefValue::Direct(oid) => Some(oid),
@@ -807,29 +1035,29 @@ impl GitPlace {
                     )))
                 }
             };
-            let mut events = self
-                .mirrors
-                .get(machine)
-                .map(|m| m.events.clone())
-                .unwrap_or_default();
+            let mirror = self.mirrors.get(machine);
+            // What this call puts on the ref beyond what the far side holds of it.
+            let mut events = Events::new();
             // Commits of the own ref that never reached the far side are kept. Another machine's ref is only ever
             // built on what the far side holds of it.
             let mut base = far.clone();
             let mut carried: Vec<Envelope> = Vec::new();
             if let Some(local) = local.as_ref().filter(|l| own && Some(*l) != far.as_ref()) {
-                // Asked first: an own ref that is ahead answers within its own new commits, while asking whether it
-                // is behind would read the far side's whole history.
-                let ahead = match &far {
-                    Some(far) => walk::descends(port, repo, local, far)?,
-                    None => true,
-                };
-                let behind = match &far {
-                    Some(far) if !ahead => walk::descends(port, repo, far, local)?,
-                    _ => false,
-                };
+                // The mirror holds all the far side has of this ref, so what it holds is behind it.
+                let behind = mirror.is_some_and(|m| m.chain.identity(local.as_str()).is_some());
                 if !behind {
-                    let kept = walk::walk(port, repo, local, far.as_ref(), machine)?;
-                    let parted = self.parted(&kept.events);
+                    let kept = walk::walk(
+                        port,
+                        repo,
+                        local,
+                        far.as_slice(),
+                        &|oid| mirror.and_then(|m| m.chain.identity(oid)),
+                        machine,
+                    )?;
+                    let ahead = far
+                        .as_ref()
+                        .is_none_or(|far| kept.boundary.contains(far.as_str()));
+                    let parted = self.parted(&kept.events)?;
                     let waits = kept.events.keys().any(|k| self.held_back.contains(&k.0));
                     // Own commits can hold events written after another machine's that are not on the far side yet:
                     // those go in a later run, so the commits that hold them do not leave as they are.
@@ -858,7 +1086,7 @@ impl GitPlace {
                             let writer = stream_key(&event);
                             if parted.get(&writer).is_none_or(|first| event.seq < *first)
                                 && !self.held_back.contains(&writer)
-                                && self.event(&writer, event.seq).is_none()
+                                && !self.holds(&writer, event.seq)
                                 && !early.contains(&(writer, event.seq))
                             {
                                 carried.push(event);
@@ -891,7 +1119,8 @@ impl GitPlace {
                 let on_ref = events
                     .range((writer.clone(), 0)..=(writer.clone(), u64::MAX))
                     .next_back()
-                    .map_or(0, |(k, _)| k.1);
+                    .map_or(0, |(k, _)| k.1)
+                    .max(mirror.map_or(0, |m| m.chain.last(&writer)));
                 let new: BTreeMap<u64, &Envelope> = run
                     .iter()
                     .filter(|e| stream_key(e) == writer)
@@ -904,11 +1133,15 @@ impl GitPlace {
                 let mut chunk: Vec<Envelope> = Vec::new();
                 let mut bytes = 0;
                 for seq in on_ref + 1..=through {
-                    let event = new.get(&seq).copied().or_else(|| self.event(&writer, seq));
+                    let event = match new.get(&seq) {
+                        Some(event) => Some((*event).clone()),
+                        None => self.event(&writer, seq)?,
+                    };
+                    let found = event.is_some();
                     match event {
                         Some(event) => {
                             bytes += event.canonical_line()?.len();
-                            chunk.push(event.clone());
+                            chunk.push(event);
                         }
                         None if declared.waives(&writer, seq) => (),
                         None => {
@@ -919,7 +1152,7 @@ impl GitPlace {
                         }
                     }
                     // A commit is one unbroken run: it closes before a waived number.
-                    let closes = !chunk.is_empty() && (event.is_none() || seq == through);
+                    let closes = !chunk.is_empty() && (!found || seq == through);
                     if bytes >= COMMIT_BYTES || closes {
                         tip = Some(commit::seal(port, repo, machine, &chunk, tip, self.date)?);
                         for event in chunk.drain(..) {
@@ -938,11 +1171,12 @@ impl GitPlace {
             let has = |writer: &str, seq: u64| {
                 seq <= held.get(writer).copied().unwrap_or(0)
                     || events.contains_key(&(writer.to_owned(), seq))
+                    || mirror.is_some_and(|m| m.chain.held_to(writer, seq).is_some())
                     || declared.waives(writer, seq)
             };
             for event in events.values() {
                 let writer = stream_key(event);
-                if self.event(&writer, event.seq).is_some() {
+                if self.holds(&writer, event.seq) {
                     continue;
                 }
                 if let Some((w, n)) = event.seen.iter().find(|(w, n)| !has(w, **n)) {
@@ -1006,11 +1240,39 @@ impl GitPlace {
                     }
                 }
             }
-            Ok((tip, events))
+            Ok(tip)
         })?;
-        self.mirrors.insert(machine.into(), Mirror { tip, events });
+        // What was just written is taken in as any other news of this ref is.
+        let walked = self.verify(machine, &tip)?;
+        self.accept(machine, tip, walked)?;
+        self.keep();
         Ok(())
     }
+}
+
+/// No writer of the mirror has a number missing below one it holds, but those declared lost.
+fn unbroken(declared: &Closings, held: &Chain, new: &Events) -> Result<(), Error> {
+    let mut writers: BTreeMap<String, BTreeMap<u64, u64>> = BTreeMap::new();
+    for writer in held.writers() {
+        let ranges = writers.entry(writer.clone()).or_default();
+        ranges.extend(held.ranges(writer));
+    }
+    for (writer, seq) in new.keys() {
+        chain::join(writers.entry(writer.clone()).or_default(), *seq, *seq);
+    }
+    for (writer, ranges) in writers {
+        let mut expected = 1;
+        for (from, to) in ranges {
+            if (expected..from).any(|at| !declared.waives(&writer, at)) {
+                return Err(Error::new(
+                    ErrorCode::StoreGap,
+                    format!("hole in {writer} before {from}"),
+                ));
+            }
+            expected = to + 1;
+        }
+    }
+    Ok(())
 }
 
 /// The directory and the two above it are owner-only, as git's journal and the lock require.
@@ -1083,9 +1345,22 @@ impl DurablePlace for GitPlace {
     fn give(&self, writer: &str, from: u64, limit: usize) -> Result<Vec<Envelope>, Error> {
         let declared = self.declared([]);
         let high = self.high(writer, &declared);
-        Ok((from.max(1)..=high)
-            .filter_map(|seq| self.event(writer, seq).cloned())
-            .take(limit)
-            .collect())
+        let from = from.max(1);
+        // Read in groups beforehand: one commit at a time would start a process for each.
+        let span = u64::try_from(limit).unwrap_or(u64::MAX).saturating_sub(1);
+        let to = high.min(from.saturating_add(span));
+        self.read_bodies(
+            self.mirrors
+                .values()
+                .flat_map(|m| m.chain.holding(writer, from, to)),
+        )?;
+        let mut held = Vec::new();
+        for seq in from..=high {
+            if held.len() == limit {
+                break;
+            }
+            held.extend(self.event(writer, seq)?);
+        }
+        Ok(held)
     }
 }

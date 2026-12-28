@@ -158,6 +158,7 @@ The store of a clone lives in the git common directory, shared by every linked w
 | `locks/` | the store's locks, closed to other users |
 | `sync.json` | what the last sync did |
 | `place-summary.json` | what the last sync saw on git, so `events status` need not walk history while the mirrors are unchanged |
+| `mirrors-<remote>.checkpoint`, `own-<machine>.checkpoint` | what was verified on git before, so a process reads only what is new (section 11); a cache |
 | `hold.json` | present while the way back holds the clone |
 
 The database is SQLite in WAL mode with `synchronous=FULL` (and `fullfsync` on macOS). One commit holds a group of
@@ -239,6 +240,19 @@ over 8 MiB is split over several commits; a push rejected because another clone 
 `event-seal`, never under the store's lock. No write and no trigger makes a commit: a publish makes them when it
 pushes, and `events seal` on request.
 
+- **Reading a ref** verifies every commit of it: its `seal.json` in canonical form, the sealing machine and scope
+  against the way the commit was reached, the segment digest and batch marker, every event's hash, identity and range,
+  merge and promotion ancestry, no two events at one number, and no hole that a declaration does not waive.
+- **Only what is new is read.** After a look that contacted the remote, the store writes down per mirror the verified
+  tip and, per commit, what it was verified as, its writer and numbers, and the closings and declarations of lost
+  writers. The next process verifies only the commits above that tip, against what is written down, and reads other
+  events from git when they are asked for (checked against their header again). The own ref keeps its tip and each
+  writer's highest number the same way. The files are a cache (L3): each carries its digest and form version, a missing,
+  damaged or other-version file is not believed, nor is a tip the ref no longer descends from, nor any file in a shallow
+  clone, and the history is then read and verified whole. A mirror that is refused is forgotten and read whole again
+  next time. A call that only looks (`events status`) writes none. A later change of the verification rules raises the
+  form version. Damage to a git object below a written-down tip is met when the object is next read, not by every
+  process. Proof: `packages/store/rust/git/tests/checkpoint.rs`.
 - **Seal** closes what this clone's own ref lacks of the git-durable ledgers into commits, with no contact.
 - **Sync** seals, fetches and takes in what the mirrors hold, refuses a legacy ref that does not match the tracked fence,
   pushes what the remote lacks of this clone's writers, those of the ids it left among them, and takes in the remote
