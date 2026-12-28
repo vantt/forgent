@@ -11,7 +11,7 @@ createdBy: lead:fgos-qm3r@fg-server
 
 # Why
 
-On 2026-12-26 the lead of plan 261226-1303-lock-refusal-wait-text could not get verify evidence from either kind of worktree. The plan worktree made at head start carries .fgos/installation as a link; the ignore pattern ends in a slash, which does not match a link, so the verb refused verify-tree-dirty naming only that link (ticket c-42755-1798267977604). A worktree from fgos worktree create has no .fgos, so the verb answered no project here (ticket c-46288-1798268055688), as it did for plan 261226-0940 (c-16243-1798256216688). A lead cannot remove the link or pass --dir. Since D-ADR0104 fgos coding verify is the only pre-land command, so such a lead has no way to verify.
+On 2026-12-26 the lead of plan 261226-1303-lock-refusal-wait-text could not get verify evidence from either kind of worktree. The plan worktree made at head start carries .fgos/installation as a link; the ignore pattern ends in a slash, which does not match a link, so the verb refused verify-tree-dirty naming only that link (ticket c-42755-1798267977604). A worktree from fgos worktree create has no .fgos, so the verb answered no project here (ticket c-46288-1798268055688), as it did for plan 261226-0940 (c-16243-1798256216688). A lead cannot remove the link or pass --dir. Since D-ADR0104 (one pre-land verify closes a plan) fgos coding verify is the only pre-land command, so such a lead has no way to verify.
 
 # Done when
 
