@@ -1,7 +1,7 @@
 ---
 id: ds-czb3fvckeo
 title: "Host-aware claims and orchestration events: host id on every claim and coordination event, and pinning an item to a host"
-status: settled
+status: paused
 source:
   - p-4eaehl47am
 created: 2026-12-21

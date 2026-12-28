@@ -1,0 +1,1 @@
+- Fixed: `fgos backlog checkpoint` no longer walks the whole history of main once per plan it has to compare with its first version; it asks Git once which commit added each file, so it holds the merge slot for seconds instead of tens of minutes.

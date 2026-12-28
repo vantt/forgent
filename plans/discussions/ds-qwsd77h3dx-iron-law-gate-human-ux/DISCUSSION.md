@@ -1,7 +1,7 @@
 ---
 id: ds-qwsd77h3dx
 title: "Iron Law gate — UX cho con người"
-status: open
+status: settled
 source: []
 created: 2026-08-15
 ---

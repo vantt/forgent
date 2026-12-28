@@ -6,6 +6,8 @@ source:
   - p-tf4smfnrei
 created: 2026-12-24
 case: wf-run-1798078074122-68f2ddac
+planner: head:planner-ds-k67yflabxj
+host: fg-server2-jdp2bv
 ---
 
 # Discovery: LTTO AC9: the land checks that the verified tree equals the landed tree

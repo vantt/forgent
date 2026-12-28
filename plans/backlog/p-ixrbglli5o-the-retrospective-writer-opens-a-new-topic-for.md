@@ -4,6 +4,8 @@ title: "A core write door adds evidence to the unit that already carries a claim
 status: proposed
 priority: P2
 area: write-door
+source:
+  - discussion:ds-lorujvg22u
 goal: p-3mb6wnhusd
 ceiling: execute
 created: 2026-11-06
