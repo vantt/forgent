@@ -558,6 +558,8 @@ your detail to its signature instead of coining a new one.
 Items (backlog rows and the facts on them) live in the event record; the markdown files are rendered from it.
 
 - Read facts with `fgos backlog show <id>` and `fgos backlog query <ready|order|what-if|stale-blocked|top-unblock|goal|goals> [id]`.
+- A head that does the work corrects the row's text itself: `fgos session write plans/backlog/<file>` (a row already
+  rendered; a fact still goes through the verbs below).
 - Write facts with `fgos backlog set <id> --status ...` and `fgos backlog link <id> --depends-on ...`; create with `fgos backlog add --input <file|->`. Only `set`, `link`, `import` and `claim` take `--base` (the version last read) and `--key` (a replay key). `link` accepts several relation flags in one call.
 - Take a plan or discussion claim with `fgos backlog claim <plan:dir|discussion:id> --holder <role>`; `--advance --claim-base <ref>` hands it to a successor on this machine and `--release --reason ...` gives it up. The claim is a ref on origin, so a holder on another machine refuses with `held-other-machine:<host>`.
 - Never hand-edit rendered fields (stage, version, derived order); the door derives them and refuses a hand-written stage.

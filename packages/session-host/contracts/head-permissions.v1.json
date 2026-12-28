@@ -56,12 +56,13 @@
     },
     "lead": {
       "inherits": "head",
-      "writes": [],
+      "writes": ["plans/backlog/*"],
       "mailbox": false,
       "peers": false,
       "worktree": { "dir": "{dir}-plan", "branch": "{slug}/plan" },
       "buildTarget": true,
       "rules": [
+        { "prefix": "session write", "decision": "allow", "policy": "native" },
         { "prefix": "backlog checkpoint", "decision": "allow" },
         { "prefix": "session save", "decision": "allow", "policy": "native" },
         { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "coordination-handoff", "coordination-chore", "release-requested"] } },
@@ -82,10 +83,11 @@
     },
     "planner": {
       "inherits": "head",
-      "writes": ["plans"],
+      "writes": ["plans", "plans/backlog/*"],
       "mailbox": false,
       "peers": false,
       "rules": [
+        { "prefix": "session write", "decision": "allow", "policy": "native" },
         { "prefix": "backlog checkpoint", "decision": "allow" },
         { "prefix": "mailbox send", "decision": "allow", "args": { "--to": ["head:secretary-*", "head:supervisor-*"] } },
         { "prefix": "session finish", "decision": "allow", "policy": "node" },
@@ -95,11 +97,12 @@
     },
     "shaper": {
       "inherits": "head",
-      "writes": ["plans/discussions"],
+      "writes": ["plans/discussions", "plans/backlog/*"],
       "worktree": { "dir": "{dir}", "branch": "discussion/{dir}", "session": true },
       "mailbox": true,
       "peers": false,
       "rules": [
+        { "prefix": "session write", "decision": "allow", "policy": "native" },
         { "prefix": "backlog checkpoint", "decision": "allow" },
         { "prefix": "mailbox send", "decision": "allow" },
         { "prefix": "session save", "decision": "allow", "policy": "native" },

@@ -462,7 +462,14 @@ fn the_cage_sizes_are_the_grants_the_personas_held_before() {
             cage("shaper").mailbox,
             cage("shaper").peers
         ),
-        (vec!["plans/discussions".to_string()], true, false)
+        (
+            vec![
+                "plans/discussions".to_string(),
+                "plans/backlog/*".to_string()
+            ],
+            true,
+            false
+        )
     );
     assert_eq!(
         (
@@ -470,13 +477,21 @@ fn the_cage_sizes_are_the_grants_the_personas_held_before() {
             cage("planner").mailbox,
             cage("planner").peers
         ),
-        (vec!["plans".to_string()], false, false)
+        (
+            vec!["plans".to_string(), "plans/backlog/*".to_string()],
+            false,
+            false
+        )
     );
-    // A lead's writes are its plan directory, which the launch fills in.
+    // A lead writes its plan directory, which the launch fills in, and the row files.
     let lead = head_cage("lead", Some("d")).unwrap();
     assert_eq!(
         (lead.writes, lead.mailbox, lead.peers),
-        (vec!["plans/d".to_owned()], false, false)
+        (
+            vec!["plans/d".to_owned(), "plans/backlog/*".to_owned()],
+            false,
+            false
+        )
     );
 }
 
@@ -858,11 +873,18 @@ fn only_the_coachs_cage_reads_the_project_transcripts_and_it_may_explain_its_con
 }
 
 #[test]
-fn a_lead_writes_exactly_its_plan_directory_and_without_one_it_is_refused_plan_not_found() {
-    // The launch's cage: the table gives a lead no writes because the table reads no files; the plan directory the
-    // start resolved is its whole write cage. Every other persona keeps its table cage, and a stranger holds nothing.
+fn a_lead_writes_its_plan_directory_and_row_files_and_without_a_plan_it_is_refused_plan_not_found()
+{
+    // The launch's cage: the plan directory the start resolved, plus the row files the table grants every lead. Every
+    // other persona keeps its table cage, and a stranger holds nothing.
     let lead = head_cage("lead", Some("261122-0118-test")).unwrap();
-    assert_eq!(lead.writes, vec!["plans/261122-0118-test".to_owned()]);
+    assert_eq!(
+        lead.writes,
+        vec![
+            "plans/261122-0118-test".to_owned(),
+            "plans/backlog/*".to_owned()
+        ]
+    );
     assert!(
         !lead.mailbox && !lead.peers,
         "a lead keeps the table's mailbox and peers"
@@ -950,5 +972,19 @@ fn a_planner_and_a_shaper_may_finish_their_own_session_and_still_may_not_stop_on
             Decision::Allow,
             "{persona}"
         );
+    }
+}
+
+/// Whoever does a piece of work keeps its row right: the shaper, planner and lead may `session write` a row file.
+#[test]
+fn the_heads_that_do_the_work_may_session_write_a_row_file() {
+    for (persona, plan) in [("shaper", None), ("planner", None), ("lead", Some("d"))] {
+        let writes = head_cage(persona, plan).unwrap().writes;
+        assert!(
+            writes.iter().any(|w| w == "plans/backlog/*"),
+            "{persona} is not granted the row files: {writes:?}"
+        );
+        let verdict = decide(persona, &argv("session write plans/backlog/p-x.md")).unwrap();
+        assert_eq!(verdict.decision, Decision::Allow, "{persona} session write");
     }
 }
