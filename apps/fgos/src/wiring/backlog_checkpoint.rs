@@ -68,6 +68,8 @@ const INDEX_FEEDERS: [&str; 5] = [
     "plans/discussions/*/DISCUSSION.md",
     BACKLOG_INDEX,
 ];
+/// The directory every rendered file is under.
+const RENDERED_ROOT: &str = "plans";
 /// How long the checkpoint waits for the trunk's merge slot and the main checkout.
 const WAIT_MS: u64 = 30_000;
 /// Largest object read from the trunk tip.
@@ -426,6 +428,7 @@ struct TipFiles<'p> {
     ports: &'p LandPorts<'p>,
     tip: Oid,
     blobs: std::cell::RefCell<std::collections::BTreeMap<String, Option<Vec<u8>>>>,
+    creations: std::cell::OnceCell<std::collections::BTreeMap<Vec<u8>, Oid>>,
 }
 
 impl<'p> TipFiles<'p> {
@@ -434,6 +437,7 @@ impl<'p> TipFiles<'p> {
             ports,
             tip,
             blobs: Default::default(),
+            creations: Default::default(),
         }
     }
 
@@ -498,6 +502,7 @@ impl<'p> TipFiles<'p> {
 
     /// The text of `path` in the commit that created it: a commit that holds the file while none of its parents
     /// does (the oldest such one when history has several). `None` when no commit of the tip's history holds it.
+    /// The history is read once, for every rendered file.
     fn created_text(&self, path: &str) -> Result<Option<String>, CheckpointRefusal> {
         let unreadable = |cause: String| {
             refusal(
@@ -505,61 +510,37 @@ impl<'p> TipFiles<'p> {
                 format!("{path} history at {}: {cause}", self.tip.as_str()),
             )
         };
-        let mut walked: Vec<fgos_git::WalkCommit> = Vec::new();
-        let mut cursor = None;
-        loop {
-            let page = self
-                .ports
-                .git
-                .walk_commits(
-                    self.ports.repo,
-                    std::slice::from_ref(&self.tip),
-                    &[],
-                    cursor,
-                    fgos_git::WalkBounds {
-                        max_commits: 256,
-                        max_bytes: 4 * 1024 * 1024,
-                    },
-                )
-                .map_err(|e| unreadable(e.cause))?;
-            walked.extend(page.commits);
-            match page.next_cursor {
-                Some(next) if !page.complete => cursor = Some(next),
-                _ => break,
+        let creations = match self.creations.get() {
+            Some(read) => read,
+            None => {
+                let read = self
+                    .ports
+                    .git
+                    .creating_commits(self.ports.repo, &self.tip, RENDERED_ROOT)
+                    .map_err(|e| unreadable(e.cause))?;
+                self.creations.get_or_init(|| read)
             }
+        };
+        let Some(commit) = creations.get(path.as_bytes()) else {
+            return Ok(None);
+        };
+        let mut read = self
+            .ports
+            .git
+            .read_paths_at(
+                self.ports.repo,
+                commit,
+                &[path.as_bytes().to_vec()],
+                OBJECT_LIMIT,
+            )
+            .map_err(|e| unreadable(e.cause))?;
+        match read.pop().map(|r| r.value) {
+            Some(fgos_git::PathValue::Blob(bytes)) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|e| unreadable(format!("not UTF-8: {e}"))),
+            Some(fgos_git::PathValue::Error(e)) => Err(unreadable(e.cause)),
+            _ => Ok(None),
         }
-        let reads: Vec<(Oid, Vec<Vec<u8>>)> = walked
-            .iter()
-            .map(|c| (c.oid.clone(), vec![path.as_bytes().to_vec()]))
-            .collect();
-        let mut holds: std::collections::BTreeMap<String, Option<Vec<u8>>> = Default::default();
-        for (chunk, commits) in reads.chunks(256).zip(walked.chunks(256)) {
-            let read = self
-                .ports
-                .git
-                .read_paths_at_many(self.ports.repo, chunk, OBJECT_LIMIT)
-                .map_err(|e| unreadable(e.cause))?;
-            for (commit, mut one) in commits.iter().zip(read) {
-                let bytes = match one.pop().map(|r| r.value) {
-                    Some(fgos_git::PathValue::Blob(bytes)) => Some(bytes),
-                    Some(fgos_git::PathValue::Error(e)) => return Err(unreadable(e.cause)),
-                    _ => None,
-                };
-                holds.insert(commit.oid.as_str().to_owned(), bytes);
-            }
-        }
-        let created = walked.iter().rfind(|c| {
-            holds.get(c.oid.as_str()).is_some_and(Option::is_some)
-                && c.parents
-                    .iter()
-                    .all(|p| holds.get(p.as_str()).is_none_or(Option::is_none))
-        });
-        created
-            .and_then(|c| holds.remove(c.oid.as_str()).flatten())
-            .map(|bytes| {
-                String::from_utf8(bytes).map_err(|e| unreadable(format!("not UTF-8: {e}")))
-            })
-            .transpose()
     }
 
     fn says_done(&self, file: &str) -> Result<bool, CheckpointRefusal> {
