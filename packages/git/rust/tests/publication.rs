@@ -175,7 +175,9 @@ fn objects_walk_stop_set_cas_delete_and_gc_all_formats_and_backends() {
                     &repo,
                     std::slice::from_ref(&merge),
                     &[b.clone(), c.clone()],
-                    page.next_cursor,
+                    // Sent as bytes and read back, as a caller in another process does.
+                    page.next_cursor
+                        .map(|c| fgos_git::WalkCursor::from_bytes(&c.to_bytes().unwrap()).unwrap()),
                     WalkBounds {
                         max_commits: 10,
                         max_bytes: 65536,

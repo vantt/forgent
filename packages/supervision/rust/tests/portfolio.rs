@@ -515,7 +515,8 @@ fn every_contract_plan_of_this_repo_reads() {
             .and_then(|n| n.to_str())
             .expect("dir name");
         let plan = read_plan(dir, &text).unwrap_or_else(|e| panic!("{dir}: {e}"));
-        if plan.status != "draft" {
+        // A plan dropped before it was written has no phase table either.
+        if plan.status != "draft" && plan.status != "withdrawn" {
             assert!(!plan.phases.is_empty(), "{dir}: phase table read");
         }
         read += 1;

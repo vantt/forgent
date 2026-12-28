@@ -1,0 +1,2 @@
+- Changed: a sync, and every other look at the event refs, verifies only the commits added since the last one instead of the whole history of every machine; what was verified is kept in rebuildable checkpoint files under `<git-common-dir>/fgos/events`.
+- Fixed: a long commit walk no longer re-serializes everything it has seen on every page, which made it quadratic and made it fail near 1.5 million commits (`walk-cursor-overflow`).

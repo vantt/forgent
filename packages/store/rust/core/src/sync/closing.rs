@@ -183,6 +183,21 @@ impl Closings {
                 })
             })
     }
+    /// Where the first event behind a withdrawn `hash` was written again, by writer and number.
+    pub fn places_of_withdrawn(&self, hash: &str) -> impl Iterator<Item = &(String, u64)> {
+        self.withdrawn
+            .get(hash)
+            .and_then(|first| self.places.get(first))
+            .into_iter()
+            .flatten()
+    }
+    /// Whether some event was written again as a number of `writer` above `above`.
+    pub fn rewritten_above(&self, writer: &str, above: u64) -> bool {
+        self.originals
+            .range((writer.to_owned(), above.saturating_add(1))..=(writer.to_owned(), u64::MAX))
+            .next()
+            .is_some()
+    }
     pub fn is_closed(&self, writer: &str) -> bool {
         self.closed.contains_key(writer)
     }

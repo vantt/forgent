@@ -399,8 +399,10 @@ pub struct WalkBounds {
     pub max_commits: usize,
     pub max_bytes: usize,
 }
+/// Where an unfinished walk stands. It carries what the walk has seen, so handing it back costs nothing; a caller
+/// that must send it elsewhere takes its bytes, which grow with the walk and are bounded.
 #[derive(Debug)]
-pub struct WalkCursor(pub Vec<u8>);
+pub struct WalkCursor(pub(crate) driver::CommitCursor);
 #[derive(Debug)]
 pub struct WalkCommit {
     pub oid: Oid,

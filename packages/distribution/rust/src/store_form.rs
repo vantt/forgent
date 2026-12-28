@@ -50,13 +50,23 @@ fn reads_database(manifest: &ReleaseManifest) -> bool {
 const WAY_BACK: &str =
     "run `fgos events revert-conversion` first, which takes the store back to the form of files";
 
+/// Whether this clone has a store that `manifest`'s release could not read. The release says what it reads itself, in
+/// the manifest its digest covers; its version or its age says nothing.
+fn cannot_read(
+    workspace_root: &Path,
+    store_root: &Path,
+    manifest: &ReleaseManifest,
+) -> Result<bool, InitError> {
+    Ok(!reads_database(manifest) && form(workspace_root, store_root)? == Some(DATABASE_FORM))
+}
+
 /// Refuses a release that could not read the store this clone has.
 pub(crate) fn admit(
     workspace_root: &Path,
     store_root: &Path,
     manifest: &ReleaseManifest,
 ) -> Result<(), InitError> {
-    if reads_database(manifest) || form(workspace_root, store_root)? != Some(DATABASE_FORM) {
+    if !cannot_read(workspace_root, store_root, manifest)? {
         return Ok(());
     }
     Err(InitError::Custom(format!(
@@ -65,13 +75,21 @@ pub(crate) fn admit(
     )))
 }
 
-/// Refuses a repair of a converted clone.
-pub(crate) fn admit_repair(workspace_root: &Path, store_root: &Path) -> Result<(), InitError> {
-    if form(workspace_root, store_root)? != Some(DATABASE_FORM) {
+/// `admit` for the release a repair would bring back. A repair is run in the middle of an incident, so the refusal
+/// names the way that leaves the store alone first.
+pub(crate) fn admit_repair(
+    workspace_root: &Path,
+    store_root: &Path,
+    manifest: &ReleaseManifest,
+) -> Result<(), InitError> {
+    if !cannot_read(workspace_root, store_root, manifest)? {
         return Ok(());
     }
     Err(InitError::Custom(format!(
-        "this clone's store was converted to the database, so the activation is not repaired; {WAY_BACK}"
+        "this clone's store was converted to the database and release {}, which the repair would activate, cannot \
+         read it, so nothing is changed; activate a release that does with `fgctl upgrade --from <release>`, which \
+         leaves the store as it is. If only that release will do, {WAY_BACK}",
+        manifest.artifact_digest
     )))
 }
 

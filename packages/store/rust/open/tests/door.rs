@@ -142,7 +142,8 @@ fn a_lost_database_is_never_empty_and_its_rebuild_gives_no_number_twice() {
         let world = World::new();
         let dir = pushed_then_one_more(&world);
         let old = record(&dir).store_id;
-        let mut opened_before = write_to(&dir);
+        // Windows removes no database a program holds open, so there no program can have opened the lost one.
+        let mut opened_before = (!cfg!(windows)).then(|| write_to(&dir));
         remove_database(&dir, log);
 
         assert!(matches!(refused_open(&dir), OpenError::NeedsRebuild(_)));
@@ -151,6 +152,9 @@ fn a_lost_database_is_never_empty_and_its_rebuild_gives_no_number_twice() {
             Err(OpenError::NeedsRebuild(_))
         ));
         let mut refused_write = || {
+            let Some(opened_before) = opened_before.as_mut() else {
+                return;
+            };
             let refused = opened_before
                 .ledger(LEDGER)
                 .unwrap()
@@ -327,7 +331,12 @@ fn a_write_that_waited_too_long_names_who_holds_the_store() {
         .err()
         .unwrap();
     assert_eq!(error.code, ErrorCode::StoreLockTimeout, "{}", error.detail);
-    let named = format!("held by pid {}", std::process::id());
+    // Windows has no call that lists who holds a byte-range lock, and the refusal says so.
+    let named = if cfg!(windows) {
+        "the holder cannot be listed".to_owned()
+    } else {
+        format!("held by pid {}", std::process::id())
+    };
     assert!(error.detail.contains(&named), "{}", error.detail);
 }
 
