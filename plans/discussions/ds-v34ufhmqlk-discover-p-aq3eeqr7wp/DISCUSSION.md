@@ -7,17 +7,51 @@ source:
 created: 2026-12-28
 ---
 
+discussion: open
+
+## Hand-off
+
+- **Outcome:** Convention chạy hoàn toàn theo khai báo, chia ba lớp. Core chỉ giữ bộ máy và quy tắc fgOS cần ở mọi project; domain
+  coding khai mặc định theo ngôn ngữ; quy tắc riêng của một project nằm trong project đó. Mọi nơi hỏi Convention, không còn bản
+  chép. Agent ở project mới tự xem được quy tắc đang có hiệu lực và biết khai ở đâu.
+- **Constraints:**
+  - Convention là core: không nhắc tên domain, ngôn ngữ hay project nào. Host đọc và ghép các lớp.
+  - Project không đổi được quy tắc core; chỉ ghi đè mặc định của domain và thêm quy tắc mới.
+  - Mặc định của domain chỉ mô tả, không chặn. Chỉ project được khai quy tắc chặn.
+  - Không đổi tên hay di chuyển file sẵn có; id cũ (`p-<8 hex>`, `STR<n>`, `wf-...`) vẫn đọc được.
+  - Kết quả lệnh `classify` không bớt trường nào.
+  - Hàng rào file ở gốc repo fgOS không được yếu đi ở bất kỳ bước nào: một commit không thể tự cho phép file của chính nó.
+  - Đổi contract thì chuyển mọi nơi gọi và xoá đường cũ trong cùng đợt.
+- **Non-goals:** ngôn ngữ ngoài Rust và Node; quy ước theo môi trường (Docker...); mặc định cho domain marketing và council; lệnh ghi
+  quy tắc; skill riêng; `fgos init` tạo file mẫu; xoá regex trong JSON Schema của `packages/work-item/contracts/`.
+- **Acceptance criteria:**
+  1. [core] Đổi mẫu tên hoặc hình dạng id trong dữ liệu thì tên sinh ra và kết quả kiểm đổi theo, không sửa code; test chứng minh bằng
+     một bộ quy tắc khác bộ phát hành.
+  2. [core] Hình dạng id backlog và thảo luận có đúng một khai báo; không còn hàm nào ngoài Convention tự kiểm hay tự tách. Regex
+     trong JSON Schema được một test so với khai báo đó.
+  3. [core] Alias `backlog` và `index` không còn trong code; `invalid-kind` liệt kê các loại hợp lệ.
+  4. [core] Trình nạp từ chối trường lạ và tên dạng cũ không biết; các trường không ai đọc ở §3 hàng 3 đã xoá.
+  5. [core] Ở project không có file quy tắc, `fgos convention check -- docs/x.md tsconfig.json` không báo vi phạm; ở project Node,
+     `classify` nhận ra `package.json`.
+  6. [core] Ở repo fgOS, `check` và `classify` trên mọi file git đang theo dõi cho cùng kết quả trước và sau khi tách, trừ các khác
+     biệt được kế hoạch nêu tên.
+  7. [core] Quy tắc trong file của project có hiệu lực; trùng `id` với quy tắc core thì bị từ chối và nêu tên; file hỏng thì lệnh
+     báo lỗi và `fgos doctor` báo đỏ.
+  8. [core] Hook commit của repo fgOS vẫn từ chối file gốc lạ, kể cả khi commit đó thêm luôn quy tắc cho phép.
+  9. [core] Có lệnh đọc liệt kê quy tắc đang có hiệu lực, mỗi quy tắc ghi lớp nó đến; chỉ dẫn `convention-paths` nêu lệnh này và chỗ
+     khai.
+  10. [debt-ok] Đường dẫn `plans/backlog`, `plans/discussions` viết cứng trong code sản xuất được thay bằng hỏi Convention.
+  11. [core] `fgos coding verify --base main` đạt.
+- **Open points that block only part:** không có.
+- **Domain:** coding (quy trình làm việc). Component: `convention`, domain-scope `core`.
+- **Source ids:** p-aq3eeqr7wp.
+
 # Convention: dữ liệu quyết định, mọi nơi hỏi một cửa
 
 ## 1. Trạng thái hiện tại
 
-Vòng 3 (2026-12-28 11:37). Chủ dự án đồng ý hai điểm (§4): Convention chạy theo khai báo, và các khai báo riêng của repo fgOS không được
-đi theo sang project khác. Chủ dự án gợi thêm: domain coding có thể có quy ước mặc định theo ngôn ngữ và môi trường. Shaper
-đề xuất ba lớp core, domain, project (§6, bản nháp). Mô hình thành phần đã xếp `convention` là `core`; chữ "coding" ở dòng
-backlog chỉ nói quy trình làm việc này.
-
-Đang mở: (a) mặc định của domain có được chặn không, hỏi trong chat ở vòng 3; (b) file quy tắc của project nằm ở đâu (Q13), gồm
-cả việc agent sửa nó bằng tay hay qua một lệnh (hàng 15).
+Vòng 5 (2026-12-28 11:42). Chủ dự án chọn A: mặc định của domain chỉ mô tả, không chặn. Thiết kế đầy đủ ở §6, tiêu chí ở Hand-off. Còn một
+việc: chủ dự án duyệt cả thiết kế, gồm ba điểm shaper chọn (S1 đến S3 ở §6).
 
 ## 2. Mục tiêu & đề bài
 
@@ -43,9 +77,10 @@ dọn, không thêm tính năng.
 | 10 | Quy tắc hứa nhiều hơn làm | Đã chạy lại: `plans/not-a-date/plan.md` không bị báo (quy tắc `plan` có `scope` rỗng); `docs/platform/convention/anything-new/README.md` được nhận | Kiểm thật tên thư mục kế hoạch, mức cảnh báo; siết quy tắc README theo danh sách thư mục đã có tên |
 | 11 | Bản chép quy tắc tên khác | `persona.rs` tự kiểm tên persona; `head_session/mod.rs` tự kiểm persona và tên phiên; `scripts/convention-conformance.mjs` viết lại thuật toán khớp đường dẫn; `.githooks/pre-commit` tự đọc file quy tắc | Gộp vào hàng 4 |
 | 12 | Danh sách từ giữ chỗ của `seat-id` là bố cục thư mục chạy của Execution | `convention.rules.v1.json`, mục `seat-id.reserved` | Giữ: đây là dữ liệu, không phải logic; ghi rõ Execution là bên quyết định |
-| 13 | Mặc định theo ngôn ngữ, môi trường của domain coding | Đã có tiền lệ: `domains/coding/checks.yaml` khai các bước kiểm mặc định dưới `languages:`; `packages/config/contracts/detected.v1.json` nhận ra `rust` (`Cargo.toml`) và `node` (`package.json`); project ghi đè theo tên. Quy ước chưa có gì tương tự | Khai theo đúng mẫu đó. Chỉ khai ngôn ngữ có nơi dùng thật: `rust` và `node`, vì chính repo fgOS dùng cả hai. "Môi trường" (Docker...) dùng cùng cách, thêm khi có project cần. Tạm: mặc định chỉ mô tả, không chặn |
-| 14 | File quy tắc của project nằm ở đâu (Q13) | Worktree này không có `.fgos/config.yaml`, nên quy tắc đặt trong `.fgos/` có thể không theo nhánh; bước kiểm quy ước lại chạy trên từng nhánh | Một file thường được git theo dõi, đi cùng nhánh. Tên và chỗ: đề xuất ở vòng sau |
+| 13 | Mặc định theo ngôn ngữ, môi trường của domain coding | Đã có tiền lệ: `domains/coding/checks.yaml` khai các bước kiểm mặc định dưới `languages:`; `packages/config/contracts/detected.v1.json` nhận ra `rust` (`Cargo.toml`) và `node` (`package.json`); project ghi đè theo tên. Quy ước chưa có gì tương tự | Khai theo đúng mẫu đó. Chỉ khai ngôn ngữ có nơi dùng thật: `rust` và `node`, vì chính repo fgOS dùng cả hai. "Môi trường" (Docker...) dùng cùng cách, thêm khi có project cần. Chốt: mặc định chỉ mô tả, không chặn (D4) |
+| 14 | File quy tắc của project nằm ở đâu (Q13) | Worktree này không có `.fgos/config.yaml`, nên quy tắc đặt trong `.fgos/` có thể không theo nhánh; bước kiểm quy ước lại chạy trên từng nhánh | Theo mẫu `authority.modelDir`: khoá cấu hình trỏ tới file (S1 ở §6) |
 | 15 | Agent của project mới biết dùng và khai quy ước bằng cách nào | Đã kiểm: chỉ dẫn `convention-paths` chỉ dạy lấy tên và đường dẫn; `fgos convention` không có lệnh liệt kê loại hay xem quy tắc; `invalid-kind` không nói loại nào hợp lệ; `doctor` và `init` không nhắc tới quy ước. Config đã có mẫu tốt: `show` nói giá trị đến từ lớp nào, `explain`, `check`, `set` kèm lý do | Cần, nhưng nhỏ: (1) một lệnh đọc liệt kê quy tắc đang có hiệu lực và lớp của từng quy tắc; (2) lỗi kèm danh sách hợp lệ và cách khai; (3) thêm một hai câu vào chỉ dẫn sẵn có; (4) `doctor` báo file quy tắc của project bị lỗi. `init` không tạo file: không khai gì thì mặc định vẫn chạy |
+| 16 | Siết quy tắc ở hàng 10 ảnh hưởng gì | Đo ở vòng 5: 2 trên 452 thư mục trong `plans/` có tên lệch (`260925-documentation-authority-unification`, `handoffs`); một `README.md` ngoài danh sách tên, vẫn hợp lệ theo quy tắc lịch sử | Làm; tên thư mục kế hoạch chỉ cảnh báo |
 | 7 | Spec lệch code | Spec §3.1 liệt kê 5 loại tên, file dữ liệu có 7; §3.1 nói `docs/journals/` bị báo sai chỗ, trong khi một quy tắc nhận thư mục này | Sửa spec trong cùng đợt |
 
 Ngoài phạm vi (đề xuất):
@@ -62,6 +97,8 @@ thích); ảnh hưởng tới project ngoài.
 |---|---|---|
 | D1 | Convention chạy theo khai báo: quy tắc nằm trong dữ liệu, code chỉ đọc và khớp, không rẽ nhánh theo từng loại | Đề xuất vòng 1; chủ dự án đồng ý vòng 3 |
 | D2 | Convention là thành phần core. Khai báo chỉ đúng với repo fgOS rời khỏi core và không được phát hành cho project khác | Chủ dự án nêu vòng 2, khẳng định lại vòng 3 |
+| D3 | Ba lớp: core, mặc định của domain (khai theo ngôn ngữ), project | Chủ dự án gợi ý vòng 3, dùng tiếp ở vòng 4 và 5 |
+| D4 | Mặc định của domain chỉ mô tả, không chặn; muốn chặn thì project tự khai | Đề xuất vòng 3, nhắc lại vòng 4; chủ dự án chọn A vòng 5 |
 
 ## 5. Q&A log
 
@@ -74,36 +111,77 @@ thích); ảnh hưởng tới project ngoài.
 - 2026-12-28 11:40, chủ dự án: "như vậy có cần thêm gì để khi agent của project mới nó cũng biết cách dùng/config cho convention?" Shaper:
   có, bốn thứ nhỏ ở hàng 15; không thêm skill hay trình hướng dẫn riêng. Câu về mặc định chặn hay mô tả chưa được trả lời, giữ
   "chỉ mô tả" là tạm.
+- 2026-12-28 11:42, chủ dự án: "A" (mặc định chỉ mô tả). Shaper sửa lời đã nói ở vòng 3: project không được ghi đè quy tắc core.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Bản nháp vòng 3. Phần dựa trên D1 và D2 đã chốt; phần ba lớp còn chờ.
+**Ba lớp.**
 
-- **Core** (`packages/convention`): bộ máy sinh tên, kiểm và phân loại đường dẫn; quy tắc chung của mọi project dùng fgOS (báo cáo,
-  kế hoạch, thảo luận, backlog, các loại id, thư mục build fgOS tạo ra). Không biết tên domain hay ngôn ngữ nào.
-- **Domain** (`domains/<tên>/`): quy ước mặc định của loại việc. Domain coding khai theo ngôn ngữ, ví dụ `rust`: `Cargo.toml`,
-  `Cargo.lock`, `rustfmt.toml`; `node`: `package.json`, `package-lock.json`.
-- **Project**: file quy tắc của riêng project. Repo fgOS chuyển 83 quy tắc `docs/` và phần riêng của gốc repo vào đây.
+| Lớp | Nằm ở đâu | Chứa gì |
+|---|---|---|
+| Core | `packages/convention/contracts/` | Bộ máy; 7 quy tắc tên (báo cáo, kế hoạch, nhật ký, thảo luận, dòng backlog, chỉ mục backlog, chủ đề chiến lược); hình dạng id; thư mục build fgOS tạo ra |
+| Domain | một file dữ liệu trong `domains/coding/`, khai dưới `languages:` như `checks.yaml` | `rust`: `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rust-toolchain.toml`, `rustfmt.toml`; `node`: `package.json`, `package-lock.json` |
+| Project | một file của project | Repo fgOS: 83 quy tắc `docs/`, phần còn lại của gốc repo kể cả quy tắc cấm file lạ, quy tắc cho mô hình thành phần |
 
-Thứ tự: project thắng domain, domain thắng core, gộp theo `id` của quy tắc. Host ghép các lớp rồi đưa cho Convention, nên core
-không phải biết lớp trên.
+Host nhận ra ngôn ngữ bằng bảng có sẵn của Config (`languageMarkers`), ghép các lớp theo `id`, rồi đưa bộ quy tắc cho Convention.
+Hai quy tắc chỉ phục vụ test chuyển vào dữ liệu test.
+
+**Ai thắng.** Project ghi đè mặc định của domain và thêm quy tắc mới. Trùng `id` hoặc loại với quy tắc core thì bị từ chối: code
+fgOS đọc kế hoạch, thảo luận, backlog theo quy tắc core, nên đổi riêng ở project sẽ làm fgOS tìm sai chỗ. Điều này thay câu
+"project thắng mọi quy tắc đóng gói" ở spec §3.3.
+
+**Shaper chọn, duyệt cùng thiết kế:**
+- **S1. Chỗ đặt file của project (đóng Q13).** Khoá cấu hình `convention.rulesFile`, theo mẫu `authority.modelDir`: mặc định trong
+  `.fgos/` (đọc từ checkout chính), hoặc một đường dẫn khác thì đi cùng nhánh. Repo fgOS dùng cách thứ hai, để thay đổi quy tắc
+  được xét trên cùng nhánh với phần việc cần nó.
+- **S2. Cách sửa.** Sửa file như mọi file khác, có git ghi lại; `fgos convention` và `fgos doctor` báo khi khai sai. Không thêm
+  lệnh ghi.
+- **S3. Hàng rào file gốc của repo fgOS.** Hook xét bằng quy tắc đã có ở HEAD, không phải quy tắc đang chờ commit. Nhờ đó thêm
+  quy tắc không còn phải đợi một bản phát hành mới được kích hoạt.
+
+**Khớp theo dữ liệu.** Khai báo id có tiền tố và độ dài cố định; mẫu tên trỏ tới khai báo đó. Code khớp mọi mẫu bằng một đường
+chung. Tên dạng cũ không biết thì trình nạp từ chối.
+
+**Agent biết dùng.** Lệnh đọc liệt kê quy tắc và lớp; lỗi kèm danh sách hợp lệ; chỉ dẫn sẵn có thêm một hai câu; doctor kiểm file.
 
 ```mermaid
 flowchart LR
   C[Core: quy tắc chung] --> H[Host ghép theo id]
   L[Domain coding: mặc định theo ngôn ngữ] --> H
   P[Project: quy tắc riêng] --> H
-  H --> V[Convention: tên, kiểm, phân loại]
-  V --> U[Hook, kiểm tra, agent, lệnh fgos]
+  H --> V[Convention: tên, kiểm, phân loại, liệt kê]
+  V --> U[Hook, bước kiểm, agent, code fgOS]
 ```
+
+**Trường hợp xấu nhất.** Lúc chuyển 102 quy tắc ra ngoài, hook của repo fgOS chạy với bản phát hành cũ hoặc thiếu file quy tắc: hoặc
+chặn nhầm mọi commit thêm file gốc, hoặc bỏ lọt file lạ. Hướng hỏng phải là chặn nhầm. Đường lùi: hoàn tác một commit đã land, không
+đụng trạng thái ngoài repo.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có; viết khi §6 rõ hình.
+Một kế hoạch, năm phần; phần 1 và 2 đứng được một mình.
+
+### Dọn core {#task-clean-core}
+D1; tiêu chí 1, 3, 4. Kiểm: `cargo test -p fgos-convention`.
+
+### Gom nơi dùng {#task-one-door}
+D1; tiêu chí 2, 10; cần phần dọn core. Thêm hàm kiểm tên thư mục kế hoạch và hàm trả thư mục gốc theo loại, bỏ hai chỗ hỏi mẹo (§3
+hàng 5). Kế hoạch đếm lại số bản chép trước khi sửa.
+
+### Ghép ba lớp {#task-layers}
+D2, D3, D4, S1; tiêu chí 5, 7; cần phần dọn core.
+
+### Chuyển quy tắc của repo fgOS {#task-move-repo-rules}
+D2, S3; tiêu chí 6, 8; cần phần ghép ba lớp. Rủi ro cao nhất: hook và bộ quy tắc đổi cùng lúc.
+
+### Cho agent biết dùng, sửa spec {#task-agent-surface}
+S2; tiêu chí 9; cần phần ghép ba lớp. Sửa spec Convention §1, §2, §3, §9 và dòng `convention` trong mô hình thành phần nếu trách
+nhiệm đổi.
 
 ## Nguồn
 
 - Dòng backlog p-aq3eeqr7wp; lượt khảo sát unit-run-1798431840140-ea55684a.
-- `plans/reports/research-261227-1449-convention-data-audit.md`: bản audit ngày 2026-12-27, hiện chỉ có ở checkout chính,
-  chưa commit.
-- `docs/platform/convention/spec.md`.
+- `plans/reports/research-261227-1449-convention-data-audit.md`: bản audit ngày 2026-12-27, hiện chỉ có ở checkout chính, chưa
+  commit; các phát hiện cần dùng đã chép vào §3.
+- `docs/platform/convention/spec.md`; `domains/coding/checks.yaml`; `packages/config/contracts/detected.v1.json`;
+  `core/config-standard/authority.yaml`.
