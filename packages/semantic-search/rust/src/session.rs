@@ -176,7 +176,7 @@ pub fn open_graph(space: &SpaceId, inputs: &SpaceInputs<'_>) -> Result<Session, 
 /// [`Unreadable::Busy`]: crate::Unreadable::Busy
 pub fn open_reader(space: &SpaceId, inputs: &SpaceInputs<'_>) -> Result<Session, SearchError> {
     let (dir, corpus_root) = reader::check(space, inputs)?;
-    let copy = reader::private_graph(space, &dir)?;
+    let copy = reader::private_graph(space, &dir, inputs.read_lock)?;
     Ok(assemble(
         space,
         inputs,

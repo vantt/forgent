@@ -25,6 +25,20 @@ fn open_docs(project: &Project, launcher: Option<&ThreadLauncher>, profile: &str
     open(&space(DOC_LOCATE), &given).unwrap()
 }
 
+/// A test's `ReadLock`: the standard library's shared file lock.
+struct StdShared;
+
+impl fgos_semantic_search::ReadLock for StdShared {
+    fn try_shared(&self, file: &fs::File) -> std::io::Result<fgos_semantic_search::SharedLock> {
+        use fgos_semantic_search::SharedLock;
+        match file.try_lock_shared() {
+            Ok(()) => Ok(SharedLock::Held),
+            Err(fs::TryLockError::WouldBlock) => Ok(SharedLock::Busy),
+            Err(fs::TryLockError::Error(e)) => Err(e),
+        }
+    }
+}
+
 fn ask(parts: &[&str], area: &[&str]) -> LocateRequest {
     LocateRequest {
         parts: parts.iter().map(|p| (*p).to_owned()).collect(),
@@ -523,8 +537,12 @@ fn a_reader_with_no_index_or_another_declaration_or_a_busy_graph_says_so_and_wri
         .open(project.space_dir(DOC_LOCATE).join("graph.db.lock"))
         .unwrap();
     lock.lock().unwrap();
+    let guarded = SpaceInputs {
+        read_lock: Some(&StdShared),
+        ..given
+    };
     assert_eq!(
-        why(open_reader(&space(DOC_LOCATE), &given)),
+        why(open_reader(&space(DOC_LOCATE), &guarded)),
         Unreadable::Busy
     );
     assert_eq!(private_copies(), 0, "a refused open leaves no copy");

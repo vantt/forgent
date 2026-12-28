@@ -8,12 +8,12 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use fgos_semantic_search::{
     open, open_reader, Corpus, IndexState as SpaceState, IndexStatus, LocateCandidate, LocateGroup,
-    LocateRequest, LocatedPart, SearchError, Session, SpaceId, SpaceInputs, Unreadable,
+    LocateRequest, LocatedPart, ReadLock, SearchError, Session, SpaceId, SpaceInputs, Unreadable,
     WorkerStart, DOC_LOCATE,
 };
 use serde_json::Value;
 
-pub use fgos_semantic_search::{EmbedderChoice, WorkerLauncher};
+pub use fgos_semantic_search::{EmbedderChoice, SharedLock, WorkerLauncher};
 
 use crate::port::{
     Answer, Candidate, Freshness, Group, IndexKind, IndexState, LocateError, Locator, Part, Place,
@@ -43,6 +43,8 @@ pub struct LocateHome<'a> {
     pub embedder: EmbedderChoice,
     /// Starts the index worker process when none runs; `None` starts nothing.
     pub launcher: Option<&'a dyn WorkerLauncher>,
+    /// The shared lock a reader takes on the index's build lock while it copies the index; see [`ReadLock`].
+    pub read_lock: Option<&'a dyn ReadLock>,
     /// Read the index without writing it: `project_root` and `docs_root` are the main checkout's, the profile, packs
     /// and databases stay as the active release left them, no worker starts and the corpus of the index is never
     /// handed another directory. A space directory that cannot be written is read this way whatever this says.
@@ -93,6 +95,7 @@ impl SpaceLocator {
             model_dir: home.model_dir,
             embedder: home.embedder,
             launcher: home.launcher,
+            read_lock: home.read_lock,
         };
         let opened = if home.reader {
             open_reader(&space(), &inputs)

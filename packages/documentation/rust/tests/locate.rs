@@ -51,6 +51,7 @@ impl Project {
             model_dir: &self.model_dir(),
             embedder: EmbedderChoice::Fake,
             launcher,
+            read_lock: None,
             reader: false,
         })
     }
@@ -62,6 +63,7 @@ impl Project {
             model_dir: &self.model_dir(),
             embedder: EmbedderChoice::Fake,
             launcher: None,
+            read_lock: None,
             reader: true,
         })
     }

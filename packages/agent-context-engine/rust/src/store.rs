@@ -77,6 +77,7 @@ impl StoreHome {
             model_dir: &self.model_dir,
             embedder: self.embedder,
             launcher: None,
+            read_lock: None,
         }
     }
 }

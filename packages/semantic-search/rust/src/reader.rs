@@ -8,14 +8,13 @@
 //! `graph.db` in the caller's temporary directory, taken while holding a shared lock on `graph.db.lock`, and
 //! removed when the session closes. The search index is read in the role that starts no worker.
 
-use fgos_holder_lock::port::{lock_description, DescriptionLock, Mode, Wait};
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{SearchError, Unreadable};
-use crate::inputs::{Corpus, SpaceInputs};
+use crate::inputs::{Corpus, ReadLock, SharedLock, SpaceInputs};
 use crate::layout::SpaceDir;
 use crate::prepare::{compose_profile, declaration_digest, recorded_for_another_root};
 use crate::space::{SpaceId, WorkerKind};
@@ -127,7 +126,11 @@ pub(crate) fn check(
 
 /// A private copy of the graph database of `dir`, with its `-wal` file, taken while holding a shared lock on
 /// `graph.db.lock` so a process writing the index cannot tear it. A busy lock is [`Unreadable::Busy`].
-pub(crate) fn private_graph(space: &SpaceId, dir: &SpaceDir) -> Result<PrivateCopy, SearchError> {
+pub(crate) fn private_graph(
+    space: &SpaceId,
+    dir: &SpaceDir,
+    read_lock: Option<&dyn ReadLock>,
+) -> Result<PrivateCopy, SearchError> {
     let target = std::env::temp_dir().join(format!(
         "fgos-search-reader-{}-{}",
         std::process::id(),
@@ -140,10 +143,10 @@ pub(crate) fn private_graph(space: &SpaceId, dir: &SpaceDir) -> Result<PrivateCo
     lock_name.push(".lock");
     // No lock file: nobody has ever written the index through the engine's build lock, so nothing can be torn.
     let lock = File::open(graph.with_file_name(lock_name)).ok();
-    if let Some(lock) = &lock {
-        match lock_description(lock, Mode::Sh, Wait::Try) {
-            Ok(DescriptionLock::Locked) => {}
-            Ok(DescriptionLock::Held | DescriptionLock::Timeout { .. }) => {
+    if let (Some(lock), Some(port)) = (&lock, read_lock) {
+        match port.try_shared(lock) {
+            Ok(SharedLock::Held) => {}
+            Ok(SharedLock::Busy) => {
                 return Err(SearchError::Unreadable {
                     space: space.clone(),
                     why: Unreadable::Busy,

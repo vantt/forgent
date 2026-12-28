@@ -142,7 +142,8 @@ mod status;
 pub use error::{SearchError, Unreadable};
 #[cfg(feature = "index")]
 pub use inputs::{
-    Corpus, MirrorFile, Pack, SpaceInputs, WorkerLauncher, WorkerRequest, WorkerStart,
+    Corpus, MirrorFile, Pack, ReadLock, SharedLock, SpaceInputs, WorkerLauncher, WorkerRequest,
+    WorkerStart,
 };
 #[cfg(feature = "index")]
 pub use lifecycle::{

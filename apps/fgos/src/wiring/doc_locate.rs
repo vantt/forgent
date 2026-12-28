@@ -5,7 +5,7 @@
 //! `doc-locate` search space (`search_space.rs`).
 
 use super::agents::PayloadRoot;
-use super::search_space::{self, completed, HostLauncher};
+use super::search_space::{self, completed, HostLauncher, HostReadLock};
 use crate::routing::Call;
 use fgos_documentation::locate::locate;
 use fgos_documentation::port::{Answer, IndexKind, LocateError, Query, TERMS_MAX};
@@ -237,6 +237,7 @@ fn open_locator(
             model_dir: &model_dir,
             embedder: EmbedderChoice::Model,
             launcher: Some(&HostLauncher),
+            read_lock: None,
             reader: false,
         }),
         Some(main) => SpaceLocator::open(&LocateHome {
@@ -245,6 +246,7 @@ fn open_locator(
             model_dir: &model_dir,
             embedder: EmbedderChoice::Model,
             launcher: None,
+            read_lock: Some(&HostReadLock),
             reader: true,
         }),
     }
