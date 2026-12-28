@@ -820,3 +820,5 @@ Phase 04 của plan `261228-2356` bị timeout (29/12, 00:15 tới 00:50): seat 
 đầu, khoảng 22 phút là lệnh build và test: `cargo test -p fgos` không link được vì seat không có `ORT_LIB_LOCATION`
 (`scripts/ort-static.mjs` đặt biến này cho `run-tests.mjs` và CI), seat tự mò cách vá bằng rustflags và build vào target
 riêng `/tmp/p04-target` (build nguội), trên máy tải khoảng 30. Nên sửa môi trường của seat trước khi nới giờ. Chưa có row.
+
+`/tmp` đầy (29/12, 01:12 tới 06:50): 14 GB là 17 thư mục `/tmp/mb-*` của test hộp thư bị cắt giữa chừng; đã xoá, còn 5,2 GB. Plan `261228-2356` phải dừng chờ trong khoảng đó. Ghi trong `p-54ilseqmjr`.
