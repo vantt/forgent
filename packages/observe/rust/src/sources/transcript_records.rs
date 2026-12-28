@@ -303,10 +303,9 @@ fn first_turn_records(turns: &[FirstTurn], starts: &[StartFacts]) -> Vec<Record>
 /// is simply unmatched.
 fn start_facts(root: &Path) -> Vec<StartFacts> {
     RecordStoreSource
-        .records(root, &Window::default())
+        .matching(root, &Window::default(), |r| r.kind == START_KIND)
         .unwrap_or_default()
         .iter()
-        .filter(|r| r.kind == START_KIND)
         .filter_map(StartFacts::from_record)
         .collect()
 }

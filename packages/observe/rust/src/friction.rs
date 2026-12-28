@@ -474,6 +474,21 @@ pub fn check(root: &Path) -> Result<Value, String> {
     ))
 }
 
+/// The lines of a store that can be friction: every line of the old friction store, and only the friction kinds of
+/// the record store, which holds mostly other records.
+fn friction_lines(
+    root: &Path,
+    store: &str,
+    unsafe_shard: UnsafeShard,
+) -> std::io::Result<shard::StoreRead> {
+    if store == STORE {
+        return shard::read_store(root, store, unsafe_shard);
+    }
+    shard::read_store_kinds(root, store, unsafe_shard, |kind| {
+        kind.is_some_and(|k| k == RECORDED_KIND || k == RESOLVED_KIND)
+    })
+}
+
 /// Both stores read once: the usable events ordered by instant, and per store the lines skipped.
 #[allow(clippy::type_complexity)]
 fn scan_events(
@@ -482,19 +497,12 @@ fn scan_events(
     let mut events = Vec::new();
     let mut skipped = Vec::new();
     for store in [STORE, RECORDS_STORE] {
-        let read = shard::read_store(root, store, UnsafeShard::Fail).map_err(|e| e.to_string())?;
+        let read = friction_lines(root, store, UnsafeShard::Fail).map_err(|e| e.to_string())?;
         let mut invalid = read.invalid;
         for StoredRecord { value, shard, line } in read.records {
             let (value, record) = if store == STORE {
                 (value, None)
             } else {
-                let is_friction = value
-                    .get("kind")
-                    .and_then(Value::as_str)
-                    .is_some_and(|k| k == RECORDED_KIND || k == RESOLVED_KIND);
-                if !is_friction {
-                    continue;
-                }
                 match serde_json::from_value::<Record>(value)
                     .ok()
                     .and_then(|r| old_form(&r).map(|form| (form, r)))
@@ -728,7 +736,7 @@ fn close_signatures(a: &str, b: &str) -> bool {
 fn recorded_signatures(root: &Path) -> BTreeMap<String, usize> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for store in [STORE, RECORDS_STORE] {
-        let Ok(read) = shard::read_store(root, store, UnsafeShard::Report) else {
+        let Ok(read) = friction_lines(root, store, UnsafeShard::Report) else {
             continue;
         };
         for StoredRecord { value, .. } in read.records {
