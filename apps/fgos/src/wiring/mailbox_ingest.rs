@@ -38,7 +38,7 @@ use fgos_identity::pins::PinState;
 use fgos_identity::shared::{self, EntryLog};
 use fgos_identity::text::iso_utc_secs;
 use fgos_identity::{signing, Signature};
-use fgos_mailbox::adapters::TestedClis;
+use fgos_mailbox::cli::TestedClis;
 use fgos_mailbox::record::{IngestBatch, Record, Reported, Wait};
 use fgos_mailbox::verbs;
 use fgos_mailbox_core::{

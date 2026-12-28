@@ -5,17 +5,25 @@ use crate::{
     door::OpenStore,
     files::Layout,
     place_summary::{self, Summary},
+    runtime::SystemClock,
 };
 use fgos_git::{GitDriver, HeadFact, Inspect, RepoHandle};
 use fgos_store_core::{
     envelope::Envelope,
     error::{invalid, Error, ErrorCode},
-    ledger::LedgerId,
+    ledger::{writer_key, LedgerId},
     order::{dedupe, Ordered, Positions},
-    ports::local::LocalStorage,
+    ports::{
+        clock::Clock,
+        durable::DurablePlace,
+        local::LocalStorage,
+        window::{deletable, WindowPlace},
+    },
     sync::{closing::Closings, reading::order_above},
 };
-use fgos_store_git::{ahead_behind, local_high, local_ref, local_tip, refspec, tips};
+use fgos_store_git::{
+    ahead_behind, local_high, local_ref, local_tip, refspec, tips, GitWindows, WINDOW_REF_PREFIX,
+};
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, path::Path};
 
@@ -225,7 +233,7 @@ impl OpenStore {
             })
             .collect();
         let (link_delay, switch_conditions) = self.link_report()?;
-        Ok(json!({
+        let mut answer = json!({
             "v": 1,
             "storeId": own_id,
             "machineId": machine,
@@ -247,6 +255,99 @@ impl OpenStore {
             "declaredLost": declared,
             "linkDelay": link_delay,
             "switchConditions": switch_conditions,
+        });
+        // Only a program that declares a window ledger has the rows.
+        let windows = self.window_report(remote, machine, &former, origin)?;
+        if !windows.is_empty() {
+            answer["windows"] = windows.into();
+        }
+        Ok(answer)
+    }
+}
+
+impl OpenStore {
+    /// One row for each window ledger: its window, its refs as last mirrored, what waits to be published, the refs
+    /// that cannot be read (so never deleted), and a refusal when the ledger was born elsewhere. Contacts nobody.
+    fn window_report(
+        &self,
+        remote: &str,
+        machine: &str,
+        former: &BTreeSet<String>,
+        own_id: &str,
+    ) -> Result<Vec<Value>, Error> {
+        if self.windows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let clone = self.here()?;
+        let place = GitWindows::open(
+            clone.driver,
+            clone.repo,
+            machine,
+            remote,
+            fgos_identity::text::iso_utc_secs,
+        )?;
+        let today = SystemClock.day();
+        let mut ids = former.clone();
+        ids.extend((!own_id.is_empty()).then(|| own_id.to_owned()));
+        let mut rows = Vec::new();
+        for (ledger, window) in &self.windows {
+            let listing = place.mirrored(ledger)?;
+            let mut blocked: Vec<Value> = listing
+                .refused
+                .iter()
+                .map(|r| json!({"ref":r.reference,"code":r.code.as_str(),"detail":r.detail}))
+                .collect();
+            let mut refs = Vec::new();
+            for reference in &listing.refs {
+                let name = reference.name.to_string();
+                if let Err(e) = place.read(reference) {
+                    blocked.push(json!({"ref":format!("{WINDOW_REF_PREFIX}{name}"),"code":e.code.as_str(),"detail":e.to_string()}));
+                }
+                refs.push(json!({
+                    "ref": format!("{WINDOW_REF_PREFIX}{name}"),
+                    "endDay": reference.name.end_day,
+                    "machine": reference.name.machine,
+                    "pastWindow": deletable(today, reference.name.end_day, window.days),
+                }));
+            }
+            rows.push(json!({
+                "ledger": ledger.as_str(),
+                "days": window.days,
+                "period": window.period,
+                "refs": refs,
+                "unpublished": self.store.window_unpublished(ledger)?.len(),
+                "blocked": blocked,
+                "refused": self.born_elsewhere(ledger, remote, &ids)?,
+            }));
+        }
+        Ok(rows)
+    }
+
+    /// Why `ledger`, declared with a window, is refused: the shared event refs hold events of it, so it was not born
+    /// a window ledger. `ids` are the clone ids this clone writes or wrote under. Contacts nobody.
+    pub(crate) fn born_elsewhere(
+        &self,
+        ledger: &LedgerId,
+        remote: &str,
+        ids: &BTreeSet<String>,
+    ) -> Result<Option<String>, Error> {
+        let clone = self.here()?;
+        let writers: Vec<String> = ids
+            .iter()
+            .map(|id| writer_key(id, ledger.as_str()))
+            .collect();
+        let own = local_high(&clone.driver, &clone.repo, &clone.machine, remote, &writers)?;
+        let asking = match ids.iter().next() {
+            Some(id) => id.clone(),
+            None => crate::runtime::new_clone_id()?,
+        };
+        let mirrored = self.durable_place_of(remote, &asking)?.held()?;
+        let there = own
+            .iter()
+            .chain(&mirrored)
+            .any(|(writer, high)| *high > 0 && writer.ends_with(&format!(":{ledger}")));
+        Ok(there.then(|| {
+            format!("{ledger} has history on the shared event ref; a ledger is a window ledger from its birth or never")
         }))
     }
 }

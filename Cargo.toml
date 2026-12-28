@@ -37,7 +37,7 @@ members = [
     "packages/choice/clef",
     "packages/choice/event-log",
     "packages/mailbox/rust/core",
-    "packages/mailbox/rust/store",
+    "packages/mailbox/rust/adapters",
     "packages/message-bus/rust/link",
     "packages/message-bus/rust/service",
     "packages/message-bus/rust/program",

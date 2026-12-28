@@ -37,7 +37,7 @@ fgos-execution = { path = "../../packages/execution/rust" }
 fgos-workflow = { path = "../../packages/workflow/rust" }
 # The confinement doctor rows judge over the engine's confinement and credentials modules.
 fgos-execution-engine = { path = "../../packages/execution/engine" }
-fgos-mailbox = { path = "../../packages/mailbox/rust/store" }
+fgos-mailbox = { path = "../../packages/mailbox/rust/adapters" }
 fgos-mailbox-core = { path = "../../packages/mailbox/rust/core" }
 fgos-durable-file = { path = "../../packages/durable-file/rust" }
 # The items message-bus hands to `fgos internal message-bus deliver`; this crate carries no network code.

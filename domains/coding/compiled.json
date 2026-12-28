@@ -389,7 +389,7 @@
         {
           "id": "merged",
           "subject": "the merged commit",
-          "evidence": "approve door with mergedSha",
+          "evidence": "the land door's commit",
           "acceptedBy": "approve door"
         }
       ],
@@ -574,7 +574,8 @@
           "id": "merge-at-approve-door",
           "guard": "platform:approve-door",
           "subject": "merged",
-          "reason": "the merge happens at the approve door with merge consent and post-merge verify"
+          "reason": "the land door is the only way onto the target; it runs no check of its own",
+          "so the verify receipt before it proves the tree": null
         }
       ],
       "unenforced": [
@@ -1541,7 +1542,7 @@
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "413365e6ae4d346f55e56d0be1a3025fb4242f8aee33bc6baa322c2220c99feb"
+      "sha256": "52df25a1ff4b8707d32f7e6b81b5eefca2d4fdb120a3faf641a6ce674587e16a"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",

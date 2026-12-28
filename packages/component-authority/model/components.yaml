@@ -1010,9 +1010,9 @@
     - packages/mailbox/
     - docs/platform/agent-mailbox/
   exceptions:
-    - path: packages/mailbox/rust/store/
+    - path: packages/mailbox/rust/adapters/
       hexagon: infra
-      reason: persistence, adapters, hooks, and delivery recording for mailbox mail
+      reason: persistence, adapters, hooks, and delivery recording for mailbox mail; p-3mb6wnhusd removes the model's exceptions
   owns:
     - agent mailbox delivery and head registration
   mustNotOwn:

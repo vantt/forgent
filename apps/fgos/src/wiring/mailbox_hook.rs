@@ -19,8 +19,8 @@ use super::mailbox_config::{is_config_reason, project_mailbox, CrossMachine};
 use super::mailbox_identity::{
     claim_through, ensure_registered, refresh_registered, session_of, state_root,
 };
-use fgos_mailbox::adapters::TestedClis;
 use fgos_mailbox::ancestry::ancestry_of;
+use fgos_mailbox::cli::TestedClis;
 use fgos_mailbox::hook::outcome_log;
 use fgos_mailbox::hook::resolve::{resolver_for, HookEnv, HEAD_REQUEST_SOCKET_ENV};
 use fgos_mailbox::hook::shell::{self, BoundHead, ClaimAt, GateState, ShellInput, WriteGate};

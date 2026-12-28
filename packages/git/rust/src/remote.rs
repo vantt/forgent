@@ -433,9 +433,10 @@ impl GitDriver {
         );
         Ok(receipt)
     }
-    /// Compare-and-delete one claim ref: the lease must still match the tip the caller checked.
+    /// Deletes one ref of a family that may be deleted remotely, under a lease: it must still hold the tip the caller
+    /// checked.
     #[allow(clippy::too_many_arguments)]
-    pub fn delete_claim_ref(
+    pub fn delete_leased_ref(
         &self,
         repo: &RepoHandle,
         held: Vec<BorrowedHandle<'_>>,

@@ -3,9 +3,8 @@
 Capability: `code:implement`. Decisions: D12, D14, D16. Criteria: 4 (keeper), 5.
 
 ## Before starting
-`261226-1826-allocator-ledger-and-board` must be on main: `git merge-base --is-ancestor allocator-ledger-and-board/plan main`. If it is not, park this phase
-with `--lifts 261226-1826-allocator-ledger-and-board` and go on with the others. When it is, merge main into the plan branch and read the
-present start path first: line references in this plan predate it.
+Merge main into the plan branch and read the present start path first: line references in this plan may predate it. This phase does not wait
+for `261226-1826-allocator-ledger-and-board`. If that plan is on main by then, its keeper and standing order are the present behaviour.
 
 ## Inputs
 - `seam_items`, `seam_item`, `keeper_form`, `discovery_form` (`apps/fgos/src/wiring/supervision.rs`), `allocator/phases.rs`, `workflow_of`
