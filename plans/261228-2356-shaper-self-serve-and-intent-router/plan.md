@@ -59,6 +59,7 @@ source:
 created: 2026-12-28
 lead: head:lead-forgent-261228-2356-shaper-self
 host: fg-server2-jdp2bv
+base: fc736c6aa478b8e430cdb58dfde1eca5e3265d7d
 ---
 
 # Shaper self-serve and the intent router
