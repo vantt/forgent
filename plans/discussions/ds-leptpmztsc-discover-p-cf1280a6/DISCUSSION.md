@@ -12,10 +12,11 @@ case: wf-run-1798124120107-a97491cc
 
 ## 1. Trạng thái hiện tại
 
-Cập nhật 2026-12-28 09:30 (+07), trên máy fg-server2. Miền: coding.
+Cập nhật 2026-12-28 10:30 (+07), trên máy fg-server2. Miền: coding.
 
 - **Vừa có:** chủ dự án trả lời q-iatdxqpqcq (có đóng việc này vì lỗi đã được sửa không): "Chạy thử một lượt thật rồi mới đóng".
-- **Đang chờ:** phiên giám sát chạy đúng một lượt thử (mục 7), đã nhờ qua hàng đợi giám sát, sự kiện 72f016beb58147e0. Chưa chạy: phiên giám sát bị giam, không chuyển được TERM, nên đã gửi lệnh cho lead:SUPERVISOR trên fg-server2 (thư 44c548b1a7205afa, lúc 09:36 chưa được đọc). Đến 11:00 ngày 2026-12-28 (+07) mà chưa có kết quả thì raise coordination-help lại, nêu id thư đó. Chỉ tính là đã chạy khi có unitRunId. Qua thì xin đóng p-cf1280a6; dừng ở câu hỏi thì thiết kế cách sửa.
+- **Lượt thử đã qua:** chủ dự án tự chạy lúc 10:21, unit-run-1798428096307-bb0d5da8 (chi tiết ở mục 7).
+- **Đang chờ:** đóng p-cf1280a6. Cửa backlog từ chối (`transition-not-allowed`, điều kiện `plan-closed`) cho tới khi plans/261014-1710-herdr-inline-prompt-delivery/plan.md ghi p-cf1280a6 ở `source`. Người viết thảo luận không được sửa file đó, nên đã nhờ phiên giám sát.
 - **Không còn câu hỏi nào chờ chủ dự án.**
 - **Thiếu hồ sơ:** vòng thảo luận trước nằm ở commit 45ec67b0 của nhánh này trên máy fg-server. Commit đó không có trên fg-server2, và origin không có nhánh này. Phần dựng lại bên dưới lấy từ nội dung câu hỏi trong kho câu hỏi, không phải từ bản gốc. Khi land phải so với bản ở fg-server nếu nó còn.
 
@@ -54,9 +55,9 @@ Ngày 2026-10-09 một ghế codex của lượt council-lite, chạy trong work
 |---|---|---|
 | Câu hỏi đến từ cảnh báo `TERM is set to "dumb"` của codex | Gần chắc, chưa chứng minh cho đúng lần 2026-10-09 | plans/261014-1710-herdr-inline-prompt-delivery/plan.md:18; vòng trước báo đã dựng lại được câu này (theo q-iatdxqpqcq, chưa kiểm lại ở vòng này) |
 | Mã hiện tại không đưa TERM của phiên gọi vào agent trong pane | Rõ | packages/execution/engine/src/transport_round/round.rs:57; packages/run-supervisor/rust/src/gate/unix.rs:667; bài kiểm packages/execution/engine/tests/transport_round.rs:772 |
-| Một lượt codex thật trong pane, gọi từ phiên có TERM=dumb, chạy hết | Chưa rõ, chờ lượt thử | mục 7 |
+| Một lượt codex thật trong pane, gọi từ phiên có TERM=dumb, chạy hết | Rõ: qua, không có câu hỏi nào | unit-run-1798428096307-bb0d5da8 |
 | Worktree không có hook của dự án | Rõ: `.codex/` không được git theo dõi, nên worktree liên kết không có nó | `git ls-files .codex` rỗng; worktree này không có `.codex/` |
-| Codex trong pane có thể dừng vì hộp thoại khác (duyệt hook) | Rủi ro của lượt thử | `~/.fgos/config.yaml`, ghi chú 2026-11-17 của executor `openai`: "openai seats run through pi first while codex asks about hooks" |
+| Codex trong pane có thể dừng vì hộp thoại khác (duyệt hook) | Không xảy ra ở lượt thử; fgOS đã ghi sẵn 32 mục tin cậy hook | `visibility.json` của lượt chạy: `hookTrustSeeded: 32` |
 
 ## 4. Quyết định đã chốt
 
@@ -71,7 +72,7 @@ Ngày 2026-10-09 một ghế codex của lượt council-lite, chạy trong work
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có thiết kế. Nếu lượt thử qua thì không cần thay đổi gì. Nếu dừng, mục này được viết từ chữ thật trên màn hình.
+Không cần thay đổi mã. Lượt thử đã qua; bản sửa của kế hoạch 261014-1710-herdr-inline-prompt-delivery là đủ.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
@@ -87,6 +88,14 @@ TERM=dumb fgos run "Reply with the single word ok. Do not edit any file." --prov
 - **Dừng ở một câu hỏi:** giữ pane, chép nguyên chữ trên màn hình, không trả lời câu hỏi đó.
 - **Hỏng trước khi codex mở (chưa cài, hết hạn mức, lỗi đăng nhập):** không phải bằng chứng cho bên nào; báo lại, không tự chạy lần hai.
 - **Trả về:** unitRunId, kết quả, invocation, adapter, phiên bản codex, và chữ trên màn hình nếu dừng.
+
+**Kết quả (2026-12-28 10:21 +07, chủ dự án chạy, thêm `--account openai/tetnu`):**
+
+- unit-run-1798428096307-bb0d5da8: `pass`, `completed-pass`, 14,6 giây, invocation `codex-herdr-bwrap`, chạy trong pane w6:p54A, có sandbox, account `tetnu`.
+- `TERM=dumb` của phiên gọi có trong bản ghi (`prepared-invocation`, `workerInvocation.env`), nên điều kiện thử là thật.
+- Bản ghi của lượt chạy không có chữ "Continue anyway" hay cảnh báo TERM. Bản ghi màn hình chỉ giữ phần cuối; bằng chứng chính là codex tự chạy hết và trả lời.
+- Lượt 10:20 (unit-run-1798428051089-a9feb9bb) đi qua `pi-herdr-bwrap`, không tính.
+- Chưa có: phiên bản codex; và bằng chứng trực tiếp rằng lần dừng 2026-10-09 là do TERM.
 
 ## Hand-off
 
