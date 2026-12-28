@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A confined head records the owner's click through its request socket"
-status: draft
+status: done
 blockedBy: []
 source:
   - p-woywttax5c
@@ -79,7 +79,7 @@ forging a click on its own question is accepted).
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Forward, check, record](phase-01-forward-check-record.md) | - | the plan footprint | 1 | draft |
+| 1 | [Forward, check, record](phase-01-forward-check-record.md) | - | the plan footprint | 1 | done |
 
 ## Unattended run
 

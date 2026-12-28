@@ -1,7 +1,7 @@
 ---
 id: ds-kfkfpfxwt3
 title: "Discovery: Component platform-foundations has no covered file left: decide its model shape"
-status: open
+status: settled
 source:
   - p-iumxmviudu
 created: 2026-12-24

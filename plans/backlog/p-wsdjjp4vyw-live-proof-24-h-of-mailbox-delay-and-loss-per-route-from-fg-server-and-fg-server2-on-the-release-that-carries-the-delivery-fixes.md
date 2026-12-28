@@ -5,7 +5,7 @@ status: proposed
 area: agent-mailbox
 workType: task
 discoveredFrom: p-whvn2fgyep
-notBefore: 2026-12-27T13:00:00Z
+notBefore: 2026-12-29T13:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-25
 createdBy: lead:fgos-pmkl@fg-server2

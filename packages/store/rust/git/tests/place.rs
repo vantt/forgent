@@ -336,3 +336,28 @@ fn a_finished_publication_of_an_older_release_stops_no_later_one() {
     assert!(taken.refused.is_empty(), "{:?}", taken.refused);
     assert_eq!(world.pushes("refs/fgos/events/machine-aa"), 2);
 }
+
+/// Two atomic pushes of one ref at once: the loser is refused because the remote could not take the ref, not as a
+/// non-fast-forward. It reads as a lost race, which is tried again a bounded number of times.
+#[test]
+fn a_push_refused_while_another_writer_holds_the_far_ref_reads_as_a_lost_race() {
+    let world = World::new();
+    let clone = world.clone("a", "machine-aa", 'a');
+    let a = writer('a', "project:alpha");
+    let own = |n| event('a', "project:alpha", n, &[], "a");
+    let mut place = clone.place();
+    place.take(&[batch(a.clone(), vec![own(1)])]).unwrap();
+
+    let lock = world.remote.join("refs/fgos/events/machine-aa.lock");
+    std::fs::write(&lock, "").unwrap();
+    let taken = place.take(&[batch(a.clone(), vec![own(2)])]).unwrap();
+    assert_eq!(
+        taken.refused[0].code,
+        ErrorCode::StorePushRejectedNonFastForward,
+        "{:?}",
+        taken.refused
+    );
+    std::fs::remove_file(&lock).unwrap();
+    let taken = place.take(&[batch(a, vec![own(2)])]).unwrap();
+    assert!(taken.refused.is_empty(), "{:?}", taken.refused);
+}

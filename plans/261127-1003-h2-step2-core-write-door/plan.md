@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "H2 build step 2: the documentation writer door (search first, save a ticket, check at commit), the retrospective writer among its callers"
 description: "Make fgos doc locate work without write access and count every call, name the component doc-writer-door, check a documentation change before it is written and at commit with configurable checks, make the retrospective path run, then measure. The core procedure, exact mentions and the pointer rule are delivered."
-status: draft
+status: ready
 priority: P2
 blockedBy: []
 base: b64b2712624ca49a10d468ee4a27b37dec23fdc1
