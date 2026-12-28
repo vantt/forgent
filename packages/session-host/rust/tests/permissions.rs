@@ -988,3 +988,22 @@ fn the_heads_that_do_the_work_may_session_write_a_row_file() {
         assert_eq!(verdict.decision, Decision::Allow, "{persona} session write");
     }
 }
+
+/// Which personas talk with a person is configuration, so every head's row allows the hold; the host refuses a persona
+/// outside `watcher.conversationPersonas`.
+#[test]
+fn every_head_may_hold_and_release_its_own_session() {
+    for persona in [
+        "secretary",
+        "shaper",
+        "planner",
+        "lead",
+        "supervisor",
+        "coach",
+    ] {
+        for call in ["session hold", "session hold --release"] {
+            let verdict = decide(persona, &argv(call)).expect("known persona");
+            assert_eq!(verdict.decision, Decision::Allow, "{persona} {call}");
+        }
+    }
+}

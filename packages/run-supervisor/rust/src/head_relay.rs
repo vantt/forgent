@@ -1,6 +1,6 @@
 //! The relay verbs of a head's request socket (`head-request.v1.json`): `land`, `supervisor widen`, `run`,
-//! `ticket`, `worktree create`, `workflow start`, `workflow gate`, `metrics record`, `supervisor done` and
-//! `session finish`. The supervisor already decided the persona may ask for the verb; here each verb re-checks its arguments, because
+//! `ticket`, `worktree create`, `workflow start`, `workflow gate`, `metrics record`, `supervisor done`,
+//! `session finish` and `session hold`. The supervisor already decided the persona may ask for the verb; here each verb re-checks its arguments, because
 //! they come from the sandbox, and turns them into the host argv it runs (a long verb as a ticket). Every refusal code is one vector of
 //! `head-request-refusals.v1.json`. What the rules need of the world (the caller's plan, its discussion, the
 //! secretary's run ceilings, a host verb, a ticket) is a port the host fills (`apps/fgos`, `internal head-relay`).
@@ -27,7 +27,7 @@ impl Refusal {
 }
 
 /// The relay verbs this module answers; every other request verb is not its.
-pub const RELAY_VERBS: [&str; 10] = [
+pub const RELAY_VERBS: [&str; 11] = [
     "land",
     "supervisor widen",
     "run",
@@ -38,6 +38,7 @@ pub const RELAY_VERBS: [&str; 10] = [
     "metrics record",
     "supervisor done",
     "session finish",
+    "session hold",
 ];
 
 /// Who asks: the envelope's session, never the request.
@@ -133,6 +134,9 @@ pub trait RelayPorts {
     /// Starts the detached stop of the caller's own session after this request ends, recording `reason`. Whether the
     /// stop started.
     fn stop_self(&self, reason: &str) -> bool;
+    /// Holds the caller's own session against a rotation that can wait, or lets it go (`release`): `{held, until?}`.
+    /// Refused `hold-not-conversation` for a persona no hold would keep.
+    fn hold_session(&self, release: bool) -> Result<Value, Refusal>;
     /// The caller's artifact and everything that still keeps its session open.
     fn finish_facts(&self) -> FinishFacts;
     /// Whether the land may change the plan files it would change: refused by the guard's own code
@@ -323,6 +327,7 @@ pub fn relay(
         "metrics record" => metrics_record(args, ports),
         "supervisor done" => supervisor_done(args, ports),
         "session finish" => session_finish(args, caller, ports),
+        "session hold" => session_hold(args, ports),
         other => Err(Refusal::new(
             "unknown-verb",
             format!("unknown verb {}", quoted(other)),
@@ -1188,6 +1193,17 @@ fn supervisor_done(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<
         data["stopping"] = json!(true);
     }
     Ok(data)
+}
+
+/// `session hold [--release]`: a head keeps, or lets go of, its own session. The caller names no session.
+fn session_hold(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<Value, Refusal> {
+    exact_keys(args, &["release"])?;
+    let release = match args.get("release") {
+        None => false,
+        Some(Value::Bool(release)) => *release,
+        Some(_) => return Err(bad_args("release must be true or false")),
+    };
+    ports.hold_session(release)
 }
 
 /// `session finish`: a planner or shaper ends its own session, and only its own, when nothing is outstanding.

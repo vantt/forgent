@@ -255,6 +255,12 @@
       "identity": "held",
       "rule": "refusals (verb-failed detail): role-mismatch, stop-not-ended, retire-refused, bad-persona, bad-name, stop-target-not-head"
     },
+    "session hold": {
+      "args": { "release": "boolean, optional" },
+      "does": "on the caller's own session: holds it, so a soft rotation, a release rotation and an idle sleep wait, at most watcher.conversationHoldMaxSec from the first hold; release lets it go. Answers {held, until} or {held: false}",
+      "client": "`fgos session hold [--release]`",
+      "rule": "refusals (verb-failed detail): bad-args, hold-not-conversation (the persona is not in watcher.conversationPersonas)"
+    },
     "session finish": {
       "args": {},
       "does": "planner and shaper only, on the caller's own session: the route reads the caller's artifact from the work-item record and refuses finish-outstanding, naming each thing that keeps the session open (a shaper's discussion neither settled nor paused; a planner with no plan naming its discussion or row, or with that plan still draft; a question this role asked that is open or answered but not acked, open ones being allowed for a paused discussion and for a settled one whose hand-off block lists them; a running ticket; uncommitted changes or commits not in the trunk in its linked worktree; any of these that cannot be read). Otherwise it answers {finished: true, line: \"FINISHED <role>: <artifact> is <state>, nothing outstanding\", stopping}, and, after that line is written, a detached stop ends the caller's own head with reason finished, which frees its build directory and the build output in its linked worktree and removes no worktree",

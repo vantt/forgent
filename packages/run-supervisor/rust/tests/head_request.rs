@@ -4637,6 +4637,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "session answered",
             "session bind session",
             "session finish",
+            "session hold",
             "session restore role",
             "session rotate",
             "session save",

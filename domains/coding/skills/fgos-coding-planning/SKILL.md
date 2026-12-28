@@ -24,6 +24,8 @@ question asked, or on the `FINISHED` line of `fgos session finish`.
 ## Hard rules
 
 - A refused `fgos` command is reported with its refusal code (`fgos-workflow`, Refusals).
+- While the owner is talking with you, hold your session (`fgos session hold`) so no soft or release rotation and no
+  idle sleep cuts the talk; let it go when the exchange is over (`fgos session hold --release`).
 - Do your own planning in this session, never as an ad hoc Agent/Task sub-dispatch: inline is the default (Rule:
   capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json). The one exception is the
   reality check, whose reader must not be you.
