@@ -2,7 +2,7 @@
 //! (served before the composition root, a kind the host does not name refused) and
 //! the `mailbox send|inbox [--claim]` verbs. One wiring proof per path; the
 //! behaviours behind them are owned by the store's tests
-//! (`packages/mailbox/rust/store/tests/`).
+//! (`packages/mailbox/rust/adapters/tests/`).
 #![cfg(unix)]
 
 use std::fs;

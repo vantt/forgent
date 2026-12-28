@@ -10,9 +10,7 @@ use crate::{
     floor::{self, Floor, MergeRule},
     ledger::{stream_key, writer_key, LedgerId},
     order::Positions,
-    ports::window::{
-        day_of, deletable, end_day, WindowContent, WindowName, WindowPlace, WindowRef,
-    },
+    ports::window::{deletable, end_day, WindowContent, WindowName, WindowPlace, WindowRef},
     store::{Accepted, Store, FORMER_IDS},
     sync::{
         closing::{Closings, CLOSINGS_FOLD},
@@ -326,7 +324,7 @@ impl Store {
             return Ok(passed);
         }
 
-        let today = day_of(&self.ports.clock.timestamp())?;
+        let today = self.ports.clock.day();
         let end = end_day(today, window.period);
         let machine = place.machine().to_owned();
         let copy = self.copy_of(ledger)?;

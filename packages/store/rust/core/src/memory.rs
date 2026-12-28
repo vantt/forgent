@@ -335,6 +335,11 @@ impl ManualClock {
 }
 
 impl Clock for ManualClock {
+    fn day(&self) -> u64 {
+        // Its timestamps start at 2026-01-01, day 20454.
+        20_454 + self.millis() / 86_400_000
+    }
+
     fn timestamp(&self) -> String {
         let ms = self.millis();
         let (mut year, mut month, mut day) = (2026, 1, ms / 86_400_000);

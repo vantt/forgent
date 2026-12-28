@@ -17,7 +17,7 @@ use fgos_store_core::{
         clock::Clock,
         durable::DurablePlace,
         local::LocalStorage,
-        window::{day_of, deletable, WindowPlace},
+        window::{deletable, WindowPlace},
     },
     sync::{closing::Closings, reading::order_above},
 };
@@ -286,7 +286,7 @@ impl OpenStore {
             remote,
             fgos_identity::text::iso_utc_secs,
         )?;
-        let today = day_of(&SystemClock.timestamp())?;
+        let today = SystemClock.day();
         let mut ids = former.clone();
         ids.extend((!own_id.is_empty()).then(|| own_id.to_owned()));
         let mut rows = Vec::new();

@@ -6,7 +6,7 @@ use fgos_store_core::{
     order::Positions,
     ports::{
         ledger::Ledger,
-        window::{day_of, deletable, end_day, WindowName},
+        window::{deletable, end_day, WindowName},
     },
     store::Store,
 };
@@ -355,15 +355,6 @@ fn a_ref_is_named_by_the_end_day_of_its_period_and_deleted_a_window_after_it() {
         let held = end + u64::from(days) - today;
         assert!(held > u64::from(days) && held <= u64::from(days + period));
     }
-    for (timestamp, day) in [
-        ("1970-01-01T00:00:00.000Z", 0),
-        ("2000-02-29T23:59:59.999Z", 11_016),
-        ("2000-03-01T00:00:00.000Z", 11_017),
-        ("2026-12-28T00:00:00.000Z", 20_815),
-    ] {
-        assert_eq!(day_of(timestamp).unwrap(), day, "{timestamp}");
-    }
-    assert!(day_of("yesterday").is_err());
 
     let name = WindowName::new(&id("project:allocation"), 20_818, "host.one").unwrap();
     assert_eq!(name.to_string(), "allocation.20818.host.one");

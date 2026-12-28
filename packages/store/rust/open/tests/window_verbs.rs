@@ -101,6 +101,9 @@ fn layout(dir: &Path) -> Layout {
 
 struct At(&'static str);
 impl Clock for At {
+    fn day(&self) -> u64 {
+        fgos_identity::text::iso_utc_secs(self.0).unwrap() / 86_400
+    }
     fn timestamp(&self) -> String {
         self.0.into()
     }

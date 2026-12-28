@@ -9,10 +9,7 @@ use fgos_store_core::{
     floor::MergeRule,
     ledger::LedgerId,
     pace::Pace,
-    ports::{
-        ledger::Ledger,
-        window::{day_of, end_day},
-    },
+    ports::{ledger::Ledger, window::end_day},
     state::{FoldRule, Row, Rows},
 };
 use fgos_store_open::{open_for_writing, OpenStore, Paced, SyncRequest, Synced};
@@ -132,10 +129,7 @@ const FAR: &str = "refs/fgos/window/";
 const MIRRORS: &str = "refs/fgos/remotes/origin/window/";
 
 fn current_end() -> u64 {
-    end_day(
-        day_of(&fgos_identity::text::iso_utc(now_sec(), 0)).unwrap(),
-        PERIOD,
-    )
+    end_day(now_sec() / 86_400, PERIOD)
 }
 
 /// Renames every window ref of `repo` under `prefix` as if its period had ended `back` days earlier.

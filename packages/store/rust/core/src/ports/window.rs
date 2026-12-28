@@ -23,26 +23,6 @@ pub fn deletable(today: u64, end_day: u64, days: u32) -> bool {
     today >= end_day.saturating_add(u64::from(days))
 }
 
-/// The day of a timestamp as [`super::clock::Clock::timestamp`] writes it.
-pub fn day_of(timestamp: &str) -> Result<u64, Error> {
-    let number = |from: usize, to: usize| {
-        timestamp
-            .get(from..to)
-            .filter(|part| part.bytes().all(|c| c.is_ascii_digit()))
-            .and_then(|part| part.parse::<u64>().ok())
-    };
-    let date = (number(0, 4), number(5, 7), number(8, 10));
-    let (Some(year @ 1970..), Some(month @ 1..=12), Some(day @ 1..=31)) = date else {
-        return Err(invalid(format!("no date in the timestamp {timestamp}")));
-    };
-    // Counted in years that start in March, so that the leap day is the last one.
-    let year = if month <= 2 { year - 1 } else { year };
-    let of_era = year % 400;
-    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let era_days = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
-    Ok(year / 400 * 146_097 + era_days - 719_468)
-}
-
 /// The name of one window ref, the last segment of its full name: `<slug>.<end-day>.<machine-id>`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WindowName {
