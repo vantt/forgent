@@ -1,7 +1,8 @@
 ---
 id: p-dhkx4z27le
 title: The instruction projection tests fail in every worktree a head session started in, because they refuse its .fgos/installation link
-status: proposed
+status: done
+statusC: done
 area: coding-pack
 workType: bug
 discoveredFrom: p-6l2wynngvu
