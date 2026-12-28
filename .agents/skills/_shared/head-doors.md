@@ -19,3 +19,6 @@ A `lock-busy` refusal means the request is waiting on its ticket, not broken: re
 up to the 15-minute ceiling `BUSY_CEILING_MS`), or retry the same argv. A `lock-unavailable` refusal means the lock
 cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref <plan, discussion or head> --reason
 "lock-unavailable <lock>: <reason and cause>"`. Neither is ever an owner question.
+
+A `land` ticket mails you when it settles, so you may end your turn on it. A busy `session write` or `questions answer`
+ticket sends no mail: keep `fgos ticket wait <id>` running until it settles.

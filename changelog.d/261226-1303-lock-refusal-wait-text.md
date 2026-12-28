@@ -1,1 +1,1 @@
-- Fixed: the shared text on lock refusals gives heads the 110-second ticket wait and says which tickets mail them when they settle (`land`) and which must be read again (a busy `session write` or `questions answer`).
+- Fixed: the shared text on lock refusals says which tickets mail a head when they settle (`land`) and which do not and must be waited on with `fgos ticket wait` (a busy `session write` or `questions answer`).
