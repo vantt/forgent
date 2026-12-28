@@ -29,8 +29,8 @@ Phases 1 to 15, plus from integration:
 
 Not run, by instruction: `fgos coding verify`, `coding test run`, land, push.
 
-Criteria: `phase-16-261227-2300-criteria.md`. Criterion 8 is open by design; the others have a green proof or, for 7, a
-review.
+Criteria: `phase-16-261227-2300-criteria.md`. Criterion 8 is open by design. Criteria 6, 16, 30 and 31 wait for the next
+host verify. The others have a green proof or, for 7, a review.
 
 ## Not done
 
