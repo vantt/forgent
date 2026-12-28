@@ -243,8 +243,13 @@ pushes, and `events seal` on request.
 - **Sync** seals, fetches and takes in what the mirrors hold, refuses a legacy ref that does not match the tracked fence,
   pushes what the remote lacks of this clone's writers, those of the ids it left among them, and takes in the remote
   again. A rewound mirror keeps its
-  earlier tip (`store-mirror-rewound`). A paced clone also pushes for a clone it cannot reach once that clone's events are overdue; any other clone pushes
-  only its own.
+  earlier tip (`store-mirror-rewound`). A paced clone also pushes for a clone it cannot reach once that clone's events
+  are overdue.
+- **Causes first.** Git takes no event before those it was written after. When clones wrote after each other's
+  unpublished events, so that another clone's cannot leave before this one's, a sync also publishes, as far as its own
+  were written after them, the other clones' events, each on its own machine's ref (the machine heard over the link
+  when git holds none of that clone's yet), in causal order. Otherwise a clone pushes only its own, and waits for a
+  cause its writer has not published. A rewritten line of another clone is left to that clone.
 - **Pinned remote.** Fetch and push go only to the remote URL the fetch refspecs were approved for
   (`store-refspec-missing`, `store-remote-changed`; `docs/platform/git/spec.md`).
 - **Git carries only git-durable ledgers.** A program that knows few ledgers cannot push one that left git, because an

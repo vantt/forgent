@@ -312,8 +312,13 @@ fn ticket_reads_the_tickets_of_the_head_role_and_refuses_the_old_name() {
         .env_remove("FGOS_CONFINED")
         .output()
         .unwrap();
-    assert!(!old.status.success());
-    assert!(String::from_utf8_lossy(&old.stderr).contains("fgos ticket wait"));
+    let said = String::from_utf8_lossy(&old.stderr);
+    assert_eq!(old.status.code(), Some(4), "{said}");
+    assert!(
+        said.starts_with("fgos: `request result` is now: fgos ticket wait"),
+        "{said}"
+    );
+    assert!(!said.contains("unknown verb"), "{said}");
     let _ = fs::remove_dir_all(&root);
 }
 

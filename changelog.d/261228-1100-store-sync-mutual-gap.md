@@ -1,0 +1,1 @@
+- Fixed: two machines that each wrote after taking the other's unpublished events over the direct link no longer refuse each other's push for good (`store-gap: written after events the place lacks`). A sync now publishes, in causal order, the other clone's events its own were written after, and `events revert-conversion` works in that state.

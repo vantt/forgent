@@ -324,3 +324,82 @@ fn an_older_commit_behind_a_newer_one_with_a_skewed_date_is_still_found_by_insta
     let found = f.driver.walk_changes(&f.repo, &req).unwrap();
     assert_eq!(oids(&found), [new.as_str(), old.as_str()]);
 }
+
+/// The creating commit of every file under a prefix, from one history read however many files there are.
+#[test]
+fn creating_commits_answers_every_file_from_one_history_read() {
+    let f = fixture("creating");
+    let root = f.root.clone();
+    let first = commit(&root, &[("d/kept", "k"), ("d/old", "o"), ("out", "x")], T0);
+    commit(&root, &[("d/kept", "k2")], T0 + 1);
+    git(&root, &["mv", "d/old", "d/renamed"]);
+    let renamed = commit(&root, &[], T0 + 2);
+    git(&root, &["checkout", "-qb", "side"]);
+    commit(&root, &[("out", "side")], T0 + 3);
+    git(&root, &["checkout", "-q", "main"]);
+    commit(&root, &[("other", "m")], T0 + 4);
+    git(&root, &["merge", "-q", "--no-commit", "--no-ff", "side"]);
+    let in_merge = [("d/in-merge", "new in the merge"), ("d/in-merge2", "too")];
+    let merged = commit(&root, &in_merge, T0 + 5);
+
+    let log = root.join("../calls");
+    let wrapper = root.join("../git-wrapper");
+    fgos_process::test_support::install_script(
+        &wrapper,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\nPATH='{}' exec git \"$@\"\n",
+            log.display(),
+            std::env::var("PATH").unwrap()
+        )
+        .as_bytes(),
+    );
+    let driver = GitDriver::new(&root.join("../counted-state"))
+        .unwrap()
+        .with_git_program(&wrapper)
+        .unwrap();
+    let ResolveRepo::Repository(repo) = driver.resolve_repo(&root, &root).unwrap() else {
+        panic!("not a repository");
+    };
+    let history_reads = || {
+        let calls = fs::read_to_string(&log).unwrap();
+        fs::write(&log, "").unwrap();
+        let count = |verb: &str| calls.lines().filter(|l| l.contains(verb)).count();
+        (count(" log "), count(" rev-list "))
+    };
+    let created = |tip: &str| {
+        driver
+            .creating_commits(&repo, &f.oid(tip), "d")
+            .unwrap()
+            .into_iter()
+            .map(|(path, oid)| (String::from_utf8(path).unwrap(), oid.as_str().to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let want = |rows: &[(&str, &str)]| {
+        rows.iter()
+            .map(|(path, oid)| ((*path).to_owned(), (*oid).to_owned()))
+            .collect::<Vec<_>>()
+    };
+
+    // The warm-up runs the once-per-driver probes, which are not part of the count.
+    created(&first);
+    history_reads();
+    assert_eq!(
+        created(&merged),
+        want(&[
+            ("d/in-merge", &merged),
+            ("d/in-merge2", &merged),
+            ("d/kept", &first),
+            ("d/old", &first),
+            ("d/renamed", &renamed),
+        ])
+    );
+    assert_eq!(history_reads(), (1, 0));
+
+    // Deleted and added again: the creation farthest from the tip, at the price of one listing of the graph.
+    fs::remove_file(root.join("d/kept")).unwrap();
+    commit(&root, &[], T0 + 6);
+    let again = commit(&root, &[("d/kept", "again")], T0 + 7);
+    history_reads();
+    assert!(created(&again).contains(&("d/kept".to_owned(), first.clone())));
+    assert_eq!(history_reads(), (1, 1));
+}

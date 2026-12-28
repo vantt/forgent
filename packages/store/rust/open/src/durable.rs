@@ -5,6 +5,7 @@ use crate::{
     door::{clone_of, OpenStore},
     files::Layout,
     runtime::new_clone_id,
+    sync::now_ms,
 };
 use fgos_config::store::StoreConfig;
 use fgos_store_core::{
@@ -123,16 +124,30 @@ impl OpenStore {
             // Only reading happens before the first write, so no ref is written under this id.
             None => new_clone_id()?,
         };
-        git_place(&self.dir, self.state_root.as_deref(), &clone_id, None)
+        let mut place = git_place(&self.dir, self.state_root.as_deref(), &clone_id, None)?;
+        place.know_owners(self.owners()?);
+        Ok(place)
     }
 
     pub(crate) fn durable_place_of(&self, remote: &str, clone_id: &str) -> Result<GitPlace, Error> {
-        git_place(
+        let mut place = git_place(
             &self.dir,
             self.state_root.as_deref(),
             clone_id,
             Some(remote),
-        )
+        )?;
+        place.know_owners(self.owners()?);
+        Ok(place)
+    }
+
+    /// The machine each other clone was heard from over the link, the latest one for a clone that moved.
+    fn owners(&self) -> Result<Vec<(String, String)>, Error> {
+        let mut peers = self.peers(now_ms())?;
+        peers.sort_by_key(|peer| peer.last_ms);
+        Ok(peers
+            .into_iter()
+            .filter_map(|peer| peer.clone.map(|clone| (clone, peer.machine)))
+            .collect())
     }
 
     /// [`missing_from`] against what this store holds.
