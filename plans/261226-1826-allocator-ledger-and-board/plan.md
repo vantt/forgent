@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "One allocator per project gives every phase of every item to a machine, from one ledger and one board"
-status: running
+status: draft
 blockedBy: []
 lead: head:lead-forgent-261226-1826-alloca-7d03b
 host: fg-server2-jdp2bv
@@ -274,7 +274,7 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 | 13 | [Hold and release](phase-13-hold-and-release.md) | 12 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | draft |
 | 14 | [Trying a policy: replay and shadow](phase-14-replay-and-shadow.md) | 13 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/distribution/contracts/doctor-registry.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | draft |
 | 15 | [Specs, skills and changelog](phase-15-specs-and-skills.md) | 14 | docs/platform/**, docs/decisions/index.md, core/skills/**, domains/coding/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, test/skills/fgos-supervisor-idle-lead.test.mjs, changelog.d/261226-1826-allocator-ledger-and-board.md | draft |
-| 16 | [Integration](phase-16-integration.md) | 15 | plans/261226-1826-allocator-ledger-and-board/**, packages/supervision/**, apps/fgos/src/wiring/**, apps/fgos/tests/**, docs/platform/supervision/spec.md | running |
+| 16 | [Integration](phase-16-integration.md) | 15 | plans/261226-1826-allocator-ledger-and-board/**, packages/supervision/**, apps/fgos/src/wiring/**, apps/fgos/tests/**, docs/platform/supervision/spec.md | parked |
 | 17 | [Rehearse, land, close](phase-17-rehearse-and-land.md) | 16 | plans/261226-1826-allocator-ledger-and-board/** | ready |
 
 Each phase names one capability in its file. Phases 8 to 14 are serial on purpose: they share the keeper's wiring and the
