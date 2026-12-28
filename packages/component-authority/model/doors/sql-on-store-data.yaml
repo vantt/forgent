@@ -1,0 +1,11 @@
+job: SQL on store data
+kind: door
+severity: high
+patterns:
+  - \brusqlite\b
+allowed:
+  - path: packages/store/rust/sqlite/**
+  - path: packages/execution/engine/src/credentials/sqlite.rs
+    reason: reads another tool's login file, which is not store data
+debt: []
+reason: every SQL statement on the store's data lives in the SQLite adapter

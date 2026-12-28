@@ -124,6 +124,9 @@ pub struct Claim {
     /// The claim's generation; a claim recorded before epochs reads as 0.
     #[serde(default)]
     pub epoch: u64,
+    /// The claim's own id, the commit that made it: the epoch restarts at 1 when an address is claimed again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

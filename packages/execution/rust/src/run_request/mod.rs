@@ -528,6 +528,8 @@ fn case_ref_from_flags(flags: &Flags, resuming: bool) -> Result<Option<Value>, R
     let given: Vec<&str> = ["case", "activity", "route", "reason"]
         .into_iter()
         .filter(|f| flags.contains_key(*f))
+        // On a resume, `--reason` alone is the lead's answer to a wrong brief, not a case flag.
+        .filter(|f| !(resuming && *f == "reason"))
         .collect();
     if given.is_empty() {
         return Ok(None);
@@ -651,6 +653,8 @@ pub struct RunRequest {
     pub stance_options: Option<Vec<String>>,
     pub overrides: Vec<Value>,
     pub resume_unit_run_id: Option<Value>,
+    /// `--reason` on a resume: the lead's answer to a worker's claim that the brief is wrong.
+    pub brief_answer: Option<Value>,
     /// The resume only aborts the merge the unit run left open: no seat is bound or launched.
     pub abort_sync: bool,
     pub repo_root: Option<Value>,
@@ -686,6 +690,7 @@ impl RunRequest {
         );
         put("overrides", Some(Value::Array(self.overrides.clone())));
         put("resumeUnitRunId", self.resume_unit_run_id.clone());
+        put("briefAnswer", self.brief_answer.clone());
         put("abortSync", self.abort_sync.then_some(json!(true)));
         put("repoRoot", self.repo_root.clone());
         put("cwd", Some(json!(self.cwd)));
@@ -818,6 +823,7 @@ pub fn build_run_request(
         stance_options,
         overrides,
         resume_unit_run_id: resume.cloned(),
+        brief_answer: flags.get("reason").filter(|_| resuming).cloned(),
         abort_sync: flags.contains_key("abort-sync"),
         repo_root: repo_root.cloned(),
         cwd: host.cwd(),

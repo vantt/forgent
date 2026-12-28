@@ -96,7 +96,6 @@ impl Fixture {
             squash: false,
             footprint: Some(vec![]),
             subtree: None,
-            files: vec![],
         };
         Self {
             temp,

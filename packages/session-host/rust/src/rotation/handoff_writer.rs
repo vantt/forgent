@@ -32,6 +32,8 @@ pub struct HandoffContent {
     pub plan: Option<String>,
     pub phase: Option<String>,
     pub wake_at: Option<String>,
+    /// The talk with a person, carried for every reason.
+    pub talk: Option<super::conversation::Talk>,
 }
 
 /// One handoff to write.
@@ -252,6 +254,9 @@ pub fn build_handoff(
         );
         lines.push(String::new());
     }
+    if let Some(talk) = &c.talk {
+        lines.push(super::conversation::render(talk));
+    }
     lines.join("\n")
 }
 
@@ -378,6 +383,24 @@ mod tests {
                 ..Default::default()
             },
         );
+        // The talk with a person is carried for every reason, a release included.
+        let release = build_handoff(
+            "shaper",
+            "x",
+            "sid",
+            "release",
+            &HandoffContent {
+                talk: Some(super::super::conversation::Talk {
+                    owner: "and the cache?".into(),
+                    reply: Some("still open".into()),
+                    at_ms: 0,
+                    unrecorded: false,
+                }),
+                ..Default::default()
+            },
+        );
+        assert!(release.contains("## Where the talk stood"));
+        assert!(release.contains("and the cache?") && release.contains("still open"));
         assert!(manual.contains("- (none listed)"));
         assert!(manual.contains("- Recreate with the session's cron tool before the first task: schedule '*/5 * * * *', prompt \"go\" (one-shot)."));
         assert!(manual.contains("- task t1: `npm test`: rerun only if its result still matters."));

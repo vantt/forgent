@@ -44,6 +44,14 @@ fn project(checks: &str) -> (Scratch, PathBuf) {
     (base, root)
 }
 
+/// A commit beyond `main`, so a red check is the branch's to answer for.
+fn on_a_branch(root: &Path) {
+    git(root, &["checkout", "-q", "-b", "work"]);
+    fs::write(root.join("b.txt"), "b\n").unwrap();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "work"]);
+}
+
 fn coding(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
         .args(args)
@@ -177,6 +185,7 @@ fn verify_exits_one_on_a_failing_check_and_zero_on_a_passing_one() {
     ));
     assert_eq!(evidence.get("evidencePath"), None);
     let (_failing_scratch, failing) = project("[{name: no, run: ['false']}]");
+    on_a_branch(&failing);
     let output = coding(&failing, &["verify"]);
     assert_eq!(output.status.code(), Some(1), "{}", said(&output));
     let (_none_scratch, none) = project("[]");
@@ -193,6 +202,7 @@ fn verify_exits_one_on_a_failing_check_and_zero_on_a_passing_one() {
 fn verify_runs_the_written_land_moment_and_names_what_did_not_start() {
     let checks = "[{name: a, run: ['false']}, {name: b, run: ['true']}, {name: c, run: ['true']}]";
     let (_scratch, root) = project(&format!("{checks}\n  moments:\n    land: [[a, b], [c]]"));
+    on_a_branch(&root);
     let output = coding(&root, &["verify", "--json"]);
     assert_eq!(output.status.code(), Some(1), "{}", said(&output));
     let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -205,6 +215,30 @@ fn verify_runs_the_written_land_moment_and_names_what_did_not_start() {
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
     assert!(
         said(&output).contains("settings-invalid: verify.moments.land: no check is named \"zz\""),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn verify_runs_the_moment_the_caller_names_and_refuses_one_nobody_writes() {
+    let checks = "[{name: a, run: ['true']}, {name: b, run: ['true']}]";
+    let (_scratch, root) = project(&format!(
+        "{checks}\n  moments:\n    land: [[a]]\n    quick: [[b]]"
+    ));
+    let output = coding(&root, &["verify", "--moment", "quick", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(envelope["data"]["moment"], "quick");
+    assert_eq!(envelope["data"]["checks"].as_array().unwrap().len(), 1);
+    assert_eq!(envelope["data"]["checks"][0]["name"], "b");
+
+    let output = coding(&root, &["verify", "--moment", "release"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains(
+            "verify-moment-unknown: no moment is named \"release\"; verify.moments has: land, quick"
+        ),
         "{}",
         said(&output)
     );

@@ -155,19 +155,19 @@ fn a_stream_the_fold_refuses_judges_no_write() {
 }
 
 #[test]
-fn every_registry_event_is_a_registered_type_of_the_project_stream() {
-    let registry = contract("../../work-state/contracts/event-streams.v1.json");
+fn every_registry_event_is_a_type_the_documentation_component_declares() {
+    let registry = contract("event-streams.v1.json");
     let registered: Vec<&str> = registry["types"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|e| e["scope"] == STREAM)
+        .filter(|e| e["scope"] == "project")
         .filter_map(|e| e["type"].as_str())
         .collect();
     for kind in EventKind::ALL {
         assert!(
             registered.contains(&kind.as_str()),
-            "{} is not a registered type of the {STREAM} stream",
+            "{} is not a declared type of the {STREAM} ledger",
             kind.as_str()
         );
     }

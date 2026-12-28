@@ -33,7 +33,9 @@ use crate::bindings::{
     bind_worktree, bindings_dir, ensure_bindings_sentinel, read_binding, BindingRead, Bound,
     SENTINEL_NAME,
 };
-use crate::digests::{digest_subject, digest_unit_run_reports, Subject};
+use crate::digests::digest_unit_run_reports;
+use crate::digests::plan_content_digest;
+use crate::inherit::PLAN_SCOPE;
 use crate::ledger::write::append_event;
 use crate::ledger::{self, event_type, payload, LedgerError};
 use crate::lock::{try_acquire_advance, AdvanceHold};
@@ -466,6 +468,7 @@ fn proposed_achievements(
     projection: &Value,
     reservation: &Value,
     result: &Value,
+    case_plan: Option<&str>,
 ) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
     let unit_run_id = result
         .get("unitRunId")
@@ -525,27 +528,38 @@ fn proposed_achievements(
             _ => None,
         }
     };
-    // The milestone of a validation or a plan check has the plan it judged as its subject, so an edit to the plan
-    // makes it stale (RUL-WF-44); a plan that cannot be read leaves the reports as the subject.
-    let pinned_plan = matches!(
+    // The milestone of a validation or a plan check, and of an activity scoped to the plan, has the plan's authored
+    // content as its subject, so an edit by its author makes it stale and the work-item door's writes do not
+    // (RUL-WF-44, RUL-WF-46); a plan that cannot be read leaves the reports as the subject.
+    let plan_scoped = items(guide.get("activities")).iter().any(|a| {
+        a.get("id") == reservation.get("activity")
+            && a.get("scope").and_then(Value::as_str) == Some(PLAN_SCOPE)
+    });
+    let judges_plan = matches!(
         activity_result_kind(guide, reservation),
         Some(GATE_VERDICT | PLAN_CHECK)
-    )
-    .then(|| unit_plan_file(main_root, reservation, &unit_run_id))
-    .flatten()
-    .and_then(|(relative, _)| {
-        let root = settle_root(main_root, reservation, &unit_run_id);
-        let digest = digest_subject(&Subject::Files(vec![relative.clone()]), &root)?;
-        Some((relative, root, digest))
-    });
+    );
+    let pinned_plan = (plan_scoped || judges_plan)
+        .then(|| {
+            // Only a plan-scoped check is made for the case's plan; a verdict is about the plan its Unit serves.
+            let scoped = case_plan.filter(|_| plan_scoped).map(str::to_string);
+            let dir = scoped.or_else(|| {
+                let id = unit_run_id.as_str().filter(|id| !id.is_empty())?;
+                Some(unit_plan_at(&ledger::fgos_dir(main_root), id)?.dir)
+            })?;
+            let root = settle_root(main_root, reservation, &unit_run_id);
+            let digest = plan_content_digest(&root, &dir)?;
+            Some((dir, root, digest))
+        })
+        .flatten();
     let (mut achieved, mut refused, mut receipts) = (Vec::new(), Vec::new(), Vec::new());
     for milestone in produces {
         let id = js::text(Some(&milestone));
         let delivery = is_delivery_milestone(guide, &id);
-        if let (false, Some((relative, root, digest))) = (delivery, &pinned_plan) {
+        if let (false, Some((dir, root, digest))) = (delivery, &pinned_plan) {
             achieved.push(json!({
                 "milestone": milestone, "subjectDigest": digest,
-                "subjectFiles": [relative], "subjectRoot": root.to_string_lossy(),
+                "subjectPlan": dir, "subjectRoot": root.to_string_lossy(),
             }));
             continue;
         }
@@ -1069,8 +1083,16 @@ impl<H: AdmissionHost> CaseAdmission for CasePort<H> {
         let state = ledger::project_workflow_state(&events);
         let guide = guide_of_events(&events);
         let projection = project_case(&events, &CurrentDigests::new(), &state, &guide);
-        let (achieved, refused, receipts) =
-            proposed_achievements(root, &projection, &reservation, result);
+        let (achieved, refused, receipts) = proposed_achievements(
+            root,
+            &projection,
+            &reservation,
+            result,
+            events
+                .iter()
+                .find(|e| event_type(e) == "case.opened")
+                .and_then(|e| payload(e).get("plan")?.get("dir")?.as_str()),
+        );
         let mut settle = settle_record(&reservation, result, json!(achieved), json!(receipts));
         if !refused.is_empty() {
             settle["refused"] = json!(refused);

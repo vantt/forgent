@@ -49,6 +49,7 @@ The CLI presenter owns the public `fgos.v1` envelope. The component returns type
 - Pure checking of caller-supplied repository-relative paths.
 - Bounded filesystem enumeration for `check --all` under rule-declared scopes.
 - Pure path classification for rule shapes supported by schema v1.
+- The declaration of the build directories fgOS creates (section 3.4).
 
 ### Must not own
 
@@ -117,6 +118,17 @@ The repository root has its own placement rows. Kind `root-file` holds one `sing
 A future project overlay may add rules or replace packaged rules by matching `id`; an overlay rule will use the same versioned rule schema, and project entries will win over packaged entries with the same `id`. Global/project precedence must follow Packaging-Distribution, and introducing an overlay file or config key must register setup merge and doctor checks.
 
 The overlay's location and filename are intentionally undecided (Q13). Plan B must not discover, load, merge, or enforce an overlay. Repositories outside the fgOS source tree therefore receive no packaged fgOS-specific document rules in this plan. Implementation requiring an overlay location stops at the owner gate.
+
+### 3.4 Build directories
+
+`buildDirectories` is a section of its own in the rules file, beside `identifiers`; it is not a rule shape, so `check` and `classify` do not see it. It declares the build directories fgOS creates, so that the code that creates one and the cleanup that frees it read one declaration. Each entry has:
+
+- `kind`: unique in the section;
+- `root`: the name of the directory the path is below (`checkout`, `worktrees`, `worktree`). Convention never resolves it; the caller does;
+- `path`: relative and `/`-separated, never absolute and never with `..`; only the last segment may hold one `{name}` placeholder;
+- `properties`: a map of strings that Convention stores and returns and never reads or branches on. A consumer gives a property its meaning (`budgetKey` names the config key of the cache's size budget).
+
+The section holds no size, no free space and no list of directories that exist: those are asked of the operating system by the component that owns the data. A value that must differ per project is configuration, not convention. Directories an agent invents are not declared. Rust callers use `build_directory` and `packaged_rules().build_directories`; the loader refuses a malformed entry with `invalid-rule`. The one exception to the one-door rule of section 7 is the scripts that build the host (`buildDirectoryPath` in `scripts/lib/git-addon-stage.mjs`): they run before a host exists and read this section of the contract file.
 
 ## 4. Operations
 

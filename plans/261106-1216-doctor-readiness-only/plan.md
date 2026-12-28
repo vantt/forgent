@@ -9,6 +9,7 @@ branch: main (plan only; each phase runs on its own track branch `harden/doctor-
 tags: [harden, doctor, setup, git, event-store, holder-lock, run-supervisor, terminal-control, knowledge, tests]
 blockedBy: []
 blocks: []
+source: [p-bxrrowpwra]
 created: 2026-11-06
 ---
 

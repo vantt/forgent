@@ -103,6 +103,29 @@ fn commit_at(dir: &Path, name: &str) -> Option<String> {
         .map(|oid| oid.as_str().to_string())
 }
 
+/// The plan directory name `--plan plans/<name>` gives; `None` without the flag. `with_plan` has checked it.
+fn plan_name(flags: &Map<String, Value>) -> Option<String> {
+    let dir = flags.get("plan")?.as_str()?.trim();
+    let plan = fgos_execution::unit::normalize_plan_ref(Some(&json!({ "dir": dir }))).ok()??;
+    plan.dir.strip_prefix("plans/").map(str::to_string)
+}
+
+/// The paths the main checkout changed since `commit`; `None` when that cannot be read in full.
+pub(super) fn changed_since(main_root: &Path, commit: &str) -> Option<Vec<String>> {
+    let (driver, repo) = fgos_git::GitDriver::open_at(main_root).ok().flatten()?;
+    let before = driver.resolve_commit_ref(&repo, commit).ok().flatten()?;
+    let after = driver.resolve_commit_ref(&repo, "HEAD").ok().flatten()?;
+    let sides = fgos_git::DiffSides::Objects(&before, &after);
+    let scope = fgos_git::DiffScope::default();
+    let page = driver.diff(&repo, sides, &scope, None, 4096).ok()?;
+    page.complete.then(|| {
+        page.entries
+            .iter()
+            .map(|e| String::from_utf8_lossy(&e.path).into_owned())
+            .collect()
+    })
+}
+
 /// What a start has resolved before anything is written.
 pub(super) struct Resolved {
     pub(super) main_root: PathBuf,
@@ -219,10 +242,10 @@ pub(super) fn resolve_start(ask: &StartAsk) -> Result<Resolved, CategorisedRefus
             "fgos run must run inside a git repository (cwd: {cwd}): not a working repository"
         )));
     }
-    // A human gate's consent lives in the repository's event store: no store, no consent.
+    // A human gate's consent lives in the repository's store: no store, no consent.
     if roots.not_a_repository && has_human_gate(&workflow) {
         return Err(validation(format!(
-            "workflow {workflow_id} has a human gate, and its approval is recorded in the repository's event store: run \"git init\" in {cwd} first (a Workflow with no human gate runs outside a repository) [event-store-no-repository]"
+            "workflow {workflow_id} has a human gate, and its approval is recorded in the repository's store: run \"git init\" in {cwd} first (a Workflow with no human gate runs outside a repository) [store-no-repository]"
         )));
     }
     let effort = match &ask.effort {
@@ -513,7 +536,17 @@ pub(crate) fn start(ask: &StartAsk) -> Result<Value, CategorisedRefusal> {
             )
             .map_err(|e| validation(e.message))?,
         ),
-        None => None,
+        // A plan-scoped check holds for the plan, so a later case of it takes the milestone over unasked.
+        None => match plan_name(&ask.plan_flags) {
+            Some(plan) => fgos_workflow::inherit::find_plan_inherit(
+                &r.main_root,
+                &guide,
+                &plan,
+                &r.worktree,
+                &|commit| changed_since(&r.main_root, commit),
+            ),
+            None => None,
+        },
     };
     // A case opened under a parent case is charged to the parent's frame first; one that cannot open gives it back.
     let parent = match &ask.parent_case {
@@ -597,8 +630,11 @@ pub(crate) fn start(ask: &StartAsk) -> Result<Value, CategorisedRefusal> {
         &guide,
         &frame,
         request,
-        parent.as_ref(),
-        inherits.as_ref(),
+        Lineage {
+            parent: parent.as_ref(),
+            inherits: inherits.as_ref(),
+            plan: plan_name(&ask.plan_flags).as_deref(),
+        },
     );
     let hold = match opened {
         Ok(hold) => hold,
@@ -641,6 +677,14 @@ pub(crate) fn start(ask: &StartAsk) -> Result<Value, CategorisedRefusal> {
     Ok(attach_warning(started, warning))
 }
 
+/// What a case is opened from, when it is opened from something: a charging parent, inherited state, a plan.
+#[derive(Default)]
+pub(super) struct Lineage<'a> {
+    pub parent: Option<&'a ParentCharge>,
+    pub inherits: Option<&'a Value>,
+    pub plan: Option<&'a str>,
+}
+
 /// Open the recorded run's case under its `advance`: the hold, for the caller to advance under or let go.
 pub(super) fn open_case(
     r: &Resolved,
@@ -648,9 +692,13 @@ pub(super) fn open_case(
     guide: &Value,
     frame: &Value,
     request: Option<&str>,
-    parent: Option<&ParentCharge>,
-    inherits: Option<&Value>,
+    lineage: Lineage<'_>,
 ) -> Result<AdvanceHold, LedgerError> {
+    let Lineage {
+        parent,
+        inherits,
+        plan,
+    } = lineage;
     let consent = HostConsent(&r.main_root);
     let hold = acquire_advance(&r.main_root, run_id, Some(&consent))?;
     // A conductor case binds the worktree it is going to write in; a playbook case binds when it admits a writer.
@@ -664,6 +712,7 @@ pub(super) fn open_case(
     } else {
         None
     };
+    let plan = plan.map(|dir| json!({ "dir": dir, "mainCommit": commit_at(&r.main_root, "HEAD") }));
     open_case_on_ledger(
         &r.main_root,
         &hold,
@@ -675,6 +724,7 @@ pub(super) fn open_case(
             legacy: false,
             parent,
             inherits,
+            plan: plan.as_ref(),
             worktree,
         },
     )?;

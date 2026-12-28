@@ -9,6 +9,9 @@
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 
+#[path = "support/store_fixture.rs"]
+mod store_fixture;
+
 #[path = "attention_definitions.rs"]
 mod attention_definitions;
 #[path = "backlog_door_schema.rs"]

@@ -1,4 +1,4 @@
-//! The measure an `--all` run records and how two measures compare. The recording wiring over the event store
+//! The measure an `--all` run records and how two measures compare. The recording wiring over the store
 //! is proven in `authority_check_verb.rs`.
 
 use fgos_coding::authority::check::{check_all, Measure, MemTree, Side};

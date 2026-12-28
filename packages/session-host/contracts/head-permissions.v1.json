@@ -30,13 +30,15 @@
         { "prefix": "session restore role", "decision": "allow", "policy": "node" },
         { "prefix": "friction record", "decision": "allow" },
         { "prefix": "mailbox inbox", "decision": "allow" },
-        { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help"] } },
+        { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "release-requested"] } },
         { "prefix": "questions", "decision": "allow", "read": true },
         { "prefix": "questions ask", "decision": "allow", "policy": "node" },
         { "prefix": "questions ack", "decision": "allow", "policy": "node" },
         { "prefix": "questions cancel", "decision": "allow", "policy": "node" },
         { "prefix": "questions answer", "decision": "deny", "policy": "node" },
+        { "prefix": "questions click", "decision": "allow", "policy": "node" },
         { "prefix": "land --catch-up", "decision": "deny" },
+        { "prefix": "events declare-lost", "decision": "deny" },
         { "prefix": "supervisor fast-lane", "decision": "deny" },
         { "prefix": "backlog add", "decision": "allow" },
         { "prefix": "backlog set", "decision": "allow" },
@@ -61,7 +63,7 @@
       "buildTarget": true,
       "rules": [
         { "prefix": "session save", "decision": "allow", "policy": "native" },
-        { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "coordination-handoff", "coordination-chore"] } },
+        { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "coordination-handoff", "coordination-chore", "release-requested"] } },
         { "prefix": "mailbox send", "decision": "allow", "args": { "--to": ["head:secretary-*", "head:supervisor-*"] } },
         { "prefix": "run", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
@@ -70,7 +72,7 @@
         { "prefix": "plan-branch-push", "decision": "allow" },
         { "prefix": "supervisor widen", "decision": "allow", "policy": "node" },
         { "prefix": "release check", "decision": "allow", "policy": "native" },
-        { "prefix": "request result", "decision": "allow", "policy": "node" },
+        { "prefix": "ticket", "decision": "allow", "policy": "node" },
         { "prefix": "workflow propose", "decision": "allow", "read": true },
         { "prefix": "workflow status", "decision": "allow", "read": true },
         { "prefix": "workflow start", "decision": "allow", "policy": "node" },
@@ -86,7 +88,7 @@
         { "prefix": "mailbox send", "decision": "allow", "args": { "--to": ["head:secretary-*", "head:supervisor-*"] } },
         { "prefix": "session finish", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
-        { "prefix": "request result", "decision": "allow", "policy": "node" }
+        { "prefix": "ticket", "decision": "allow", "policy": "node" }
       ]
     },
     "shaper": {
@@ -101,7 +103,7 @@
         { "prefix": "session finish", "decision": "allow", "policy": "node" },
         { "prefix": "questions answer", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
-        { "prefix": "request result", "decision": "allow", "policy": "node" }
+        { "prefix": "ticket", "decision": "allow", "policy": "node" }
       ]
     },
     "coach": {
@@ -132,7 +134,8 @@
         { "prefix": "session write", "decision": "allow", "policy": "native" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
         { "prefix": "land --catch-up", "decision": "allow", "refuseFlags": ["--branch", "--paths", "--message", "--footprint", "--target", "--squash"] },
-        { "prefix": "request result", "decision": "allow", "policy": "node" },
+        { "prefix": "ticket", "decision": "allow", "policy": "node" },
+        { "prefix": "events declare-lost", "decision": "allow" },
         { "prefix": "backlog checkpoint", "decision": "allow" },
         { "prefix": "release run", "decision": "allow", "policy": "native" },
         { "prefix": "supervisor plans", "decision": "allow", "read": true },
@@ -141,7 +144,7 @@
         { "prefix": "supervisor handled", "decision": "allow" },
         { "prefix": "supervisor done", "decision": "allow", "policy": "node" },
         { "prefix": "supervisor widen", "decision": "allow", "policy": "node" },
-        { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "coordination-handoff", "coordination-chore"] } },
+        { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "coordination-handoff", "coordination-chore", "release-requested"] } },
         { "prefix": "supervisor wake", "decision": "allow" },
         { "prefix": "supervisor fast-lane", "decision": "allow" },
         { "prefix": "session read", "decision": "allow", "read": true, "targetAt": 2, "limits": { "--lines": 1000 } },
@@ -168,7 +171,8 @@
         { "prefix": "choose", "decision": "allow" },
         { "prefix": "choose settle", "decision": "allow" },
         { "prefix": "land --catch-up", "decision": "deny" },
-        { "prefix": "supervisor done", "decision": "deny", "policy": "node" }
+        { "prefix": "supervisor done", "decision": "deny", "policy": "node" },
+        { "prefix": "events declare-lost", "decision": "deny" }
       ]
     }
   }

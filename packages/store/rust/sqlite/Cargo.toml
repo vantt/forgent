@@ -1,0 +1,28 @@
+[package]
+name = "fgos-store-sqlite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+# The local-storage port over one SQLite file. Every SQL statement on the store's data is in this crate.
+[features]
+# Lets a test of a crate above hold the database as another writer would.
+test-support = []
+
+[dependencies]
+fgos-store-core = { path = "../core" }
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
+serde.workspace = true
+serde_json.workspace = true
+fgos-durable-file = { path = "../../../durable-file/rust" }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+fgos-process = { path = "../../../process/rust", features = ["test-support"] }
+# The lock several writer processes queue on; the adapter itself is handed the lock port.
+fgos-holder-lock = { path = "../../../holder-lock/rust" }

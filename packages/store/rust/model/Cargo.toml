@@ -1,0 +1,13 @@
+[package]
+name = "fgos-store-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# The model of the store's rules of exchange and floors. It drives the functions of the core; nothing ships it.
+[dependencies]
+fgos-store-core = { path = "../core" }
+stateright = "=0.31.0"
+serde.workspace = true
+serde_json.workspace = true

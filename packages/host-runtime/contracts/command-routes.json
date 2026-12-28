@@ -551,8 +551,8 @@
   },
   "events": {
     "selector": "events",
-    "operation_id": "event-store.status",
-    "owner_path": "packages/event-store/rust",
+    "operation_id": "store.status",
+    "owner_path": "packages/store/rust/open",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
@@ -565,6 +565,25 @@
         "out",
         "stream",
         "since"
+      ],
+      "declare-lost": [
+        "dir",
+        "json",
+        "help",
+        "clone",
+        "from",
+        "reason"
+      ],
+      "rebuild": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "revert-conversion": [
+        "dir",
+        "json",
+        "help",
+        "release-hold"
       ],
       "seal": [
         "dir",
@@ -591,9 +610,10 @@
     "store": "open",
     "mutates_store": [
       "sync",
-      "seal"
+      "seal",
+      "declare-lost"
     ],
-    "event_store_child": [
+    "store_child": [
       "seal",
       "sync --opportunistic=true"
     ]
@@ -1333,21 +1353,26 @@
     ],
     "store": "none"
   },
-  "request": {
-    "selector": "request",
-    "operation_id": "run-supervisor.request-result",
+  "ticket": {
+    "selector": "ticket",
+    "operation_id": "run-supervisor.ticket",
     "owner_path": "packages/run-supervisor/rust",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
     "subcommands": true,
     "subcommand_flags": {
-      "result": [
+      "wait": [
         "dir",
         "json",
         "help",
         "id",
-        "wait"
+        "timeout"
+      ],
+      "list": [
+        "dir",
+        "json",
+        "help"
       ]
     },
     "store": "none"
@@ -1463,7 +1488,7 @@
       ]
     },
     "store": "require",
-    "event_store_child": [
+    "store_child": [
       "run"
     ]
   },
@@ -1747,6 +1772,11 @@
     "subcommands": true,
     "subcommand_flags": {
       "digest": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "release": [
         "dir",
         "json",
         "help"

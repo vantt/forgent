@@ -5,10 +5,14 @@
 //! `docs/platform/scheduler/spec.md`): the scheduler starts them, they decide and act.
 #![forbid(unsafe_code)]
 
+pub mod allocator;
 pub mod discussion_source;
 pub mod fast_lane;
 pub mod keep;
 pub mod keeper;
+pub mod keeper_history;
+pub mod kept;
+pub mod ledger;
 pub mod machine_level;
 pub mod moot;
 pub mod park;
@@ -19,6 +23,7 @@ pub mod portfolio_verdict;
 pub mod pull_notice;
 pub mod pull_order;
 pub mod queue;
+pub mod release_check;
 pub mod sources;
 pub mod standing_order_source;
 pub mod steps;

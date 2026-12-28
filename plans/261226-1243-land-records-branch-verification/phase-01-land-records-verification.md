@@ -26,20 +26,22 @@ The footprint in `plan.md`.
    and `apps/fgos/src/pack_exec.rs`).
 2. **The coding pack.** Declare `verificationRecords: .fgos/runtime/coding/verify` in `domains/coding/pack.yaml` and name
    it in the header comment. In `domains/coding/rust/tests/verify.rs`, assert that the shipped manifest's value equals
-   `EVIDENCE_DIR`, and that a file `verify` really wrote has the declared layout: `<tree>/*.json`, `tree`, a boolean
-   `passed`, and an `at` that `parse_rfc3339_millis` reads.
-3. **The tip.** Give `LandRun` a field `source: Option<Oid>`: the branch tip the last attempt resolved, set in
-   `branch_attempt` right after the resolve, kept when the attempt then refuses, `None` for a paths land or a land that
-   never read the branch. In `packages/land/rust/tests/land.rs`, extend one delivered and one refused branch land,
-   and add a case where the branch gains a commit between two attempts: `source` is the second tip.
+   `EVIDENCE_DIR`, and that a file `verify` really wrote has the declared layout: `<tree>/*.json`, `tree`, `mergeBase`,
+   a boolean `passed`, the `moment` it was given, and an `at` that `parse_rfc3339_millis` reads.
+3. **The tip.** Give `LandRun` a field `source: Option<(Oid, Oid)>`: the branch tip the last attempt resolved and its
+   merge base with the target, set in `branch_attempt` right after `merge_base`, kept when the attempt then refuses, `None` for a paths land or a land refused
+   before that point. It lives beside `outside`, and a retry's reset does not clear it. In `packages/land/rust/tests/land.rs`, extend one delivered and one refused branch land,
+   and add a case where the branch gains a commit between two attempts: `source` names the second tip.
 4. **The tree.** In the host, read the commit with `GitDriver::read_objects` and take its `tree` line, as `tree_of` in
    `domains/coding/rust/src/authority/git.rs` does. A commit that cannot be read gives `unreadable`. No new Git function.
 5. **The state.** Write `apps/fgos/src/wiring/land/verification.rs`: an enum of the four words and a function from
-   (main checkout, declared directories, tree) to it, following the state table. Read files with
+   (main checkout, declared directories, tree, merge base) to it, following the state table and its rule for which records
+   count. Read files with
    `fgos_durable_file::read_capped` and `AGENT_FILE_READ_CAP`; compare `at` with `civil_time::parse_rfc3339_millis`. It
    returns no `Result`. Unit tests in the module, on plain directories: every row of the table (a file in place of the
    tree directory, an entry that is not a regular file and 65 entries included), the tie, a bad file beside a passing one,
-   two declared directories.
+   a newer pass of another moment or another merge base beside a failed record that counts (`failed`), either of them alone
+   (`none`), a `moment` that is not a string, two declared directories.
 6. **The wiring.** In `run_land`, take the declared directories from the existing `shipped` walk; after `land_with`,
    put the state in `Reached` when a directory is declared and `source` is set. A refused land reads it before the refusal
    is mapped and adds `verification: <state>` to its detail, beside `steps reached`. A delivered land reads it after the
@@ -53,8 +55,9 @@ The footprint in `plan.md`.
    `--paths` land with it, show no field in either place. A land refused on a base overlap records its state and
    names it in its refusal.
 8. **The words.** `docs/platform/land/spec.md`: section 1 (the land reads one more thing and still trusts its caller),
-   the `Land attempt` row, one paragraph in section 3 with the state table, what the number does not mean (red already on main,
-   another machine, a land onto another branch), and a decision history entry.
+   the `Land attempt` row, one paragraph in section 3 with the state table, what the number does not mean (`passed` allows red
+   the branch point has too, a verify on another machine or for another base or moment, a local
+   main that lagged at verify, a land onto another branch, a refused land of an already merged branch), and a decision history entry.
    `docs/platform/host-invocation-routing/spec.md`: one sentence where it says what a pack may declare. `command-manifest.json`: one sentence in the description of `land`. The changelog fragment (`Added`).
 
 ## Verify
@@ -70,7 +73,7 @@ fgos coding test run --base <branch point>
 
 Pass: all green, and `fgos coding authority check --diff <branch point>` reports no new problem. The real lands in
 `pack_release.rs` skip inside a sandbox and print `skip:`; they count as proven only outside a cage. The
-closing gate runs unconfined on the host, and `fgos coding verify` runs the affected tests there through its ticket.
+pre-land verify (`fgos coding verify`, the lead's ticket) runs the affected tests unconfined on the host.
 
 ## Rollback
 

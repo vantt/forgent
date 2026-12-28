@@ -11,10 +11,14 @@ mod land;
 /// The merge slot of one target, held across a client's own work and a paths land (`fgos_land::land::with_target_slot`).
 pub use land::MergeSlot;
 pub use land::{
-    write_cachedir_tag, LandCandidate, LandEvidence, LandFile, LandRequest, LandSession,
-    CACHEDIR_TAG_SIGNATURE, LAND_CARGO_TARGET, SEAT_CARGO_TARGET,
+    root_dir, write_cachedir_tag, LandCandidate, LandEvidence, LandRequest, LandSession,
+    CACHEDIR_TAG_SIGNATURE,
 };
 pub mod delete_guard;
+mod families;
+pub use families::{ref_family_of, RefFamily};
+mod ref_drain;
+pub use ref_drain::{drain_ref_chains, has_retired_chains, ref_lock, RefDrain};
 pub mod incidents;
 mod inspect;
 pub mod invocation_root;

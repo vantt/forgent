@@ -417,6 +417,14 @@ fn normalize_activities(
         row.insert("produces".into(), strings(&produces));
         row.insert("effects".into(), entry["effects"].clone());
         let at = format!("{label} (\"{}\")", str_of(entry, "id"));
+        if let Some(scope) = entry.get("scope") {
+            if scope.as_str() != Some(crate::inherit::PLAN_SCOPE) || effects != Some("none") {
+                return fail(format!(
+                    "{at} scope must be \"plan\", on an activity with effects \"none\""
+                ));
+            }
+            row.insert("scope".into(), scope.clone());
+        }
         if let Some(proof) = entry.get("proof") {
             if !proof.as_str().is_some_and(|p| PROOF_KINDS.contains(&p)) {
                 return fail(format!(

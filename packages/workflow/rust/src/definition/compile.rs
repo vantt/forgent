@@ -256,7 +256,7 @@ fn seat_personas(activity: &Value) -> impl Iterator<Item = (&String, &Value)> {
 const OPERATION_KEYS: [&str; 8] = [
     "id", "primary", "taskSpec", "role", "reason", "dispatch", "skills", "policy",
 ];
-const ACTIVITY_KEYS: [&str; 8] = [
+const ACTIVITY_KEYS: [&str; 9] = [
     "id",
     "entry",
     "produces",
@@ -265,6 +265,7 @@ const ACTIVITY_KEYS: [&str; 8] = [
     "operation",
     "unit",
     "verify",
+    "scope",
 ];
 const ACTIVITY_UNIT_KEYS: [&str; 10] = [
     "pattern",

@@ -371,7 +371,7 @@ fn working_directory() -> Result<PathBuf, Refusal> {
 /// Publishes what a write changed in the shared directory of the clone the
 /// verb runs in. The local write already happened and is this machine's
 /// truth, so a fault here is one stderr line, never a failed verb. A clone
-/// without a project id or a migrated Event Store publishes nothing.
+/// without a project id or a migrated Store publishes nothing.
 fn publish(
     request: &IdentityRequest,
     door: Option<&dyn LogDoor>,

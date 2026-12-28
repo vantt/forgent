@@ -11,6 +11,8 @@ autotests = false
 # The rotation handoff is a start-context contributor (the crate's Contributor port).
 fgos-agent-start-context = { path = "../../agent-start-context/rust" }
 fgos-agent-protocol = { path = "../../agent-protocol/rust" }
+# A check checkout is given its tip's committed state through the one git door.
+fgos-git = { path = "../../git/rust" }
 # The placement record is replaced atomically through the one durable-write door.
 fgos-durable-file = { path = "../../durable-file/rust" }
 fgos-terminal-control = { path = "../../terminal-control/rust" }

@@ -4,6 +4,11 @@
 //!
 //! Module names are the file names, so `cargo test -p <crate> <file name>` still selects one file's tests.
 
+// The ref-family table several of the files below hand their driver.
+#[cfg(target_os = "linux")]
+#[path = "support/families.rs"]
+mod families;
+
 #[path = "common_dir_identity.rs"]
 mod common_dir_identity;
 #[path = "contracts.rs"]
@@ -30,6 +35,8 @@ mod pending_op_liveness;
 mod publication_children;
 #[path = "recovery_matrix.rs"]
 mod recovery_matrix;
+#[path = "ref_families.rs"]
+mod ref_families;
 #[path = "refs_remote.rs"]
 mod refs_remote;
 #[path = "repository_config.rs"]

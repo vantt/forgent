@@ -526,7 +526,9 @@ fn linked_worktree_paths(
     }
     let mut mounts = vec![("tree", real.clone(), "read-write")];
     for name in [".git", ".fgos"] {
-        let kept = join(&real, name);
+        // Joined natively: the Windows canonical spelling (`\\?\`) does not read `/` as a separator, and a `join`
+        // that wrote one would find neither path and leave the writable tree without its read-only mounts.
+        let kept = Path::new(&real).join(name).display().to_string();
         if exists(&kept) {
             mounts.push((name, kept, "read"));
         }
@@ -534,11 +536,11 @@ fn linked_worktree_paths(
     Ok(mounts)
 }
 
-/// The seat's shared cargo target below the `.fgos` directory: `fgos_git::SEAT_CARGO_TARGET` without its `.fgos/` lead.
+/// The seat's shared cargo target below the `.fgos` directory: the declared `seat` build directory without its
+/// `.fgos/` lead.
 fn seat_target_under_fgos() -> &'static str {
-    fgos_git::SEAT_CARGO_TARGET
-        .strip_prefix(".fgos/")
-        .unwrap_or(fgos_git::SEAT_CARGO_TARGET)
+    let path = &fgos_convention::build_directory("seat").path;
+    path.strip_prefix(".fgos/").unwrap_or(path)
 }
 
 /// Whether a confined write seat gets the shared on-disk build target: `runner.confinement.seatTarget`, on unless the
@@ -749,9 +751,9 @@ fn toolchain_cache_resources(
     out
 }
 
-/// The directory name of a head role's cargo build directory under `<worktrees>/targets`: the role as one plain name
-/// (anything but a name character is flattened, never a path step). `None` for an empty role.
-pub fn head_cargo_target_name(role: &str) -> Option<String> {
+/// A head role's cargo build directory below the worktrees directory (the declared `head` build directory), the role
+/// as one plain name (anything but a name character is flattened, never a path step). `None` for an empty role.
+pub fn head_cargo_target_path(role: &str) -> Option<String> {
     let key: String = role
         .chars()
         .map(|c| {
@@ -762,10 +764,18 @@ pub fn head_cargo_target_name(role: &str) -> Option<String> {
             }
         })
         .collect();
-    (!key.is_empty()).then(|| format!("head-{key}"))
+    (!key.is_empty()).then(|| fgos_convention::build_directory("head").path_for(&key))
 }
 
-/// The cargo build directory of a head role: `<worktrees>/targets/head-<key>`, where `<worktrees>` is the
+/// The role key inside a head build directory's name: the name without the declared prefix.
+fn key_of_head_dir(name: &str) -> &str {
+    fgos_convention::build_directory("head")
+        .entry_pattern()
+        .and_then(|(_, prefix, _)| name.strip_prefix(prefix))
+        .unwrap_or(name)
+}
+
+/// The cargo build directory of a head role: [`head_cargo_target_path`] below `<worktrees>`, where `<worktrees>` is the
 /// `<project>-worktrees` directory beside the project (the place `fgos worktree targets` lists and reaps lane targets
 /// from). Real disk, outside `.fgos`, `.git`, every machine-private root and confinement root, and keyed by the
 /// head's role, not by the attempt, so a rotated head finds the build it left. Writable, with `CARGO_TARGET_DIR` set to it,
@@ -785,10 +795,11 @@ fn head_cargo_target_resource(
     ) else {
         return None;
     };
-    let name = head_cargo_target_name(key)?;
+    let below = head_cargo_target_path(key)?;
     let project = dirname(&resolve(fgos_dir));
     let parent = real_or_null(&dirname(&project))?;
-    let rel = format!("{}-worktrees/targets/{name}", basename(&project));
+    let worktrees = fgos_git::root_dir("worktrees", Path::new(&project))?;
+    let rel = format!("{}/{below}", basename(&worktrees.display().to_string()));
     // An unwritable project parent, or a `<project>-worktrees`/`targets` that is a symlink, leaves the head without a
     // build directory instead of refusing to start it.
     let dir = ensure_real_dir(&parent, &rel, 0o755, "head-cargo-target").ok()?;
@@ -811,7 +822,7 @@ fn head_cargo_target_resource(
     let _ = fgos_git::write_cachedir_tag(Path::new(&dir));
     let mut res = mount(
         "head-cargo-target",
-        format!("head-cargo-target:{}", &name["head-".len()..]),
+        format!("head-cargo-target:{}", key_of_head_dir(&basename(&below))),
         &dir,
         "none",
         "read-write",

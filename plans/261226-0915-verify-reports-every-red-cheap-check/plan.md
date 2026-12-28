@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "fgos coding verify runs every cheap check, reports all red ones together, and starts the tests only when they are green"
-status: draft
+status: withdrawn
 blockedBy: []
 base: 67192adfc62a50b8ee4209ca000169985d1a9e8b
 footprint:

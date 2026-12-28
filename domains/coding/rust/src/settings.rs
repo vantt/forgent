@@ -18,6 +18,16 @@ pub struct TestSettings {
     pub node_files: Vec<String>,
     pub node_weights: Option<String>,
     pub rust_artifacts: BTreeMap<String, String>,
+    /// The Rust test runner and the JUnit file it writes; `None` is `cargo test`, read from its own lines.
+    pub rust_junit: Option<JunitRunner>,
+}
+
+/// A Rust runner that reports in a JUnit XML file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JunitRunner {
+    pub run: Vec<String>,
+    /// Relative to the cargo target directory.
+    pub report: String,
 }
 
 impl Default for TestSettings {
@@ -27,6 +37,7 @@ impl Default for TestSettings {
             node_files: vec![DEFAULT_NODE_FILES.to_owned()],
             node_weights: None,
             rust_artifacts: BTreeMap::new(),
+            rust_junit: None,
         }
     }
 }
@@ -34,10 +45,15 @@ impl Default for TestSettings {
 impl TestSettings {
     /// The settings as JSON, the form the digest hashes.
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut out = json!({
             "node": {"run": self.node_run, "files": self.node_files, "weights": self.node_weights},
             "rust": {"artifacts": self.rust_artifacts},
-        })
+        });
+        if let Some(runner) = &self.rust_junit {
+            out["rust"]["run"] = json!(runner.run);
+            out["rust"]["report"] = json!(runner.report);
+        }
+        out
     }
 }
 
@@ -100,6 +116,24 @@ pub fn test_settings(root: &Path) -> Result<TestSettings, String> {
                 .insert(name.clone(), package.to_owned());
         }
     }
+    let rust = &tests["rust"];
+    match rust["results"].as_str() {
+        None | Some("libtest") => {}
+        Some("junit") => {
+            let report = rust["report"]
+                .as_str()
+                .ok_or("verify.tests.rust.report: missing, and results is junit")?;
+            settings.rust_junit = Some(JunitRunner {
+                run: words(&rust["run"], "verify.tests.rust.run")?,
+                report: relative(report, "verify.tests.rust.report")?,
+            });
+        }
+        Some(other) => {
+            return Err(format!(
+                "verify.tests.rust.results: {other} is not libtest or junit"
+            ))
+        }
+    }
     Ok(settings)
 }
 
@@ -136,11 +170,28 @@ pub enum Moment {
     Groups(Vec<Vec<String>>),
 }
 
-/// `verify.moments.land` of the project at `root`; `None` when it writes none. A group is a non-empty list of names
+/// The moment `verify` runs when the caller names none, and the only one the pack ships an order for.
+pub const LAND: &str = "land";
+
+/// The names of the moments the project at `root` writes under `verify.moments`.
+pub fn declared_moments(root: &Path) -> Result<Vec<String>, String> {
+    let Some(value) = effective(root, "verify.moments")? else {
+        return Ok(Vec::new());
+    };
+    Ok(value.as_object().map_or_else(Vec::new, |moments| {
+        moments
+            .iter()
+            .filter(|(_, order)| !order.is_null())
+            .map(|(name, _)| name.clone())
+            .collect()
+    }))
+}
+
+/// `verify.moments.<name>` of the project at `root`; `None` when it writes none. A group is a non-empty list of names
 /// and a name runs once.
-pub fn land_moment(root: &Path) -> Result<Option<Moment>, String> {
-    let path = "verify.moments.land";
-    let Some(value) = effective(root, path)? else {
+pub fn moment(root: &Path, name: &str) -> Result<Option<Moment>, String> {
+    let path = format!("verify.moments.{name}");
+    let Some(value) = effective(root, &path)? else {
         return Ok(None);
     };
     if value.is_null() {

@@ -6,7 +6,6 @@ pub mod choice;
 pub mod config;
 pub mod confinement;
 pub mod daemon;
-pub mod event_store;
 pub mod execution;
 pub mod git;
 pub mod holder_lock;
@@ -18,6 +17,7 @@ pub mod packaging;
 pub mod run_supervisor;
 pub mod semantic_search;
 pub mod session_host;
+pub mod store;
 pub mod supervision;
 pub mod terminal;
 pub mod workflow;
@@ -171,7 +171,7 @@ pub struct Run<'a> {
     pub root: &'a Path,
     pub state_root: PathBuf,
     pub(crate) git: git::Cache,
-    pub(crate) event_store: OnceCell<Result<event_store::Context, String>>,
+    pub(crate) store: OnceCell<Result<store::Context, String>>,
 }
 
 impl<'a> Run<'a> {
@@ -184,7 +184,7 @@ impl<'a> Run<'a> {
             root,
             state_root,
             git: OnceCell::new(),
-            event_store: OnceCell::new(),
+            store: OnceCell::new(),
         }
     }
 }
@@ -209,9 +209,9 @@ pub(crate) fn config_snapshot_text(error: fgos_config::snapshot::SnapshotError) 
 }
 
 /// The refusals of a config read as one sentence (`; ` between them), or the text of any other failure.
-pub(crate) fn config_read_text(error: fgos_config::event_store::ReadError) -> String {
-    use fgos_config::event_store::ReadError;
+pub(crate) fn config_read_text(error: fgos_config::store::ReadError) -> String {
     use fgos_config::snapshot::SnapshotError;
+    use fgos_config::store::ReadError;
     match error {
         ReadError::Snapshot(refused @ SnapshotError::Refused(_)) => config_snapshot_text(refused),
         other => crate::wiring::events::config_message(other),
@@ -250,7 +250,7 @@ const GROUPS: &[&Rows] = &[
     &confinement::GROUP,
     &daemon::GROUP,
     &git::GROUP,
-    &event_store::GROUP,
+    &store::GROUP,
     &execution::GROUP,
     &holder_lock::GROUP,
     &identity::GROUP,
@@ -623,8 +623,8 @@ mod tests {
     #[test]
     fn the_registry_the_host_embeds_parses_and_lists_exactly_the_adapters_the_host_has() {
         let registry = registry().unwrap();
-        assert_eq!(registry.rows.len(), 125);
-        assert_eq!(registry.fixes.len(), 34);
+        assert_eq!(registry.rows.len(), 127);
+        assert_eq!(registry.fixes.len(), 35);
     }
 
     #[test]
@@ -693,7 +693,7 @@ mod tests {
 }
 
 /// Real repositories for the row adapters' tests: a repository with its own machine id, a private state root, the
-/// controller's activation fence and the Event Store's locks directory, the way a project `fgctl init` prepared it.
+/// controller's activation fence and the Store's locks directory, the way a project `fgctl init` prepared it.
 #[cfg(test)]
 pub(crate) mod testkit {
     use super::Run;

@@ -119,7 +119,7 @@ verbs:
       - fgos coding authority render --preview-holder .fgos/runtime/tmp/holder-preview.md
     check:
       effect: write
-      description: 'Judge the layering rules of the model (order-downward, isolation, port-wiring) over dependency edges, and model coverage. --all reads every covered file of the working tree and reports without failing on violations (a file with no single owner fails); --all --record also appends the counts (by rule, by component, exceptions, unchecked, unowned) to the project''s event store as an authority.score-measured event, prints every count that rose since the previous one and the five components with most violations, and exits 0 whatever the counts, failing only when the scan or the write cannot run; --diff <base> reads the working tree and the tree at <base> and refuses a violation the change adds, reports an old one on a touched file, and refuses a new exceptions line that has no reason or names no existing backlog row (p-...), printing each valid one as a land-report line; --plan judges the placement rows {path, component?, layerings?, uses?} of a plan (from --input <file>, or stdin) for a layering value the model does not list, one that contradicts ring against stack, a path no component owns, and an expected edge that breaks a rule. Answers authority: inactive where the project has no model.'
+      description: 'Judge the layering rules of the model (order-downward, isolation, port-wiring) over dependency edges, and model coverage. --all reads every covered file of the working tree and reports without failing on violations (a file with no single owner fails); --all --record also appends the counts (by rule, by component, exceptions, unchecked, unowned) to the project''s store as an authority.score-measured event, prints every count that rose since the previous one and the five components with most violations, and exits 0 whatever the counts, failing only when the scan or the write cannot run; --diff <base> reads the working tree and the tree at <base> and refuses a violation the change adds, reports an old one on a touched file, and refuses a new exceptions line that has no reason or names no existing backlog row (p-...), printing each valid one as a land-report line; --plan judges the placement rows {path, component?, layerings?, uses?} of a plan (from --input <file>, or stdin) for a layering value the model does not list, one that contradicts ring against stack, a path no component owns, and an expected edge that breaks a rule. Answers authority: inactive where the project has no model.'
       parameters:
         type: object
         properties:
@@ -128,7 +128,7 @@ verbs:
             description: Judge every covered file of the working tree.
           record:
             type: boolean
-            description: 'With --all: append the score to the project event store and compare it with the previous one; exits 0 whatever the counts.'
+            description: 'With --all: append the score to the project store and compare it with the previous one; exits 0 whatever the counts.'
           diff:
             type: string
             description: Judge the working tree against the tree at this commit (any revision git resolves).
@@ -145,7 +145,7 @@ verbs:
       - fgos coding authority check --diff origin/main
       - fgos coding authority check --plan --input plan-rows.json --json
   guide:
-    changes: locate and model read the model files of the directory the project's authority.modelDir names (default .fgos/authority/model/) and write nothing; declare writes one row into them, creating the model on a project's first declare; render rewrites the generated blocks inside the platform docs (or, with --check, writes nothing); check reads the working tree, the git tree at the base commit and the backlog rows, and writes nothing, except that --all --record appends one authority.score-measured event to the project's event store.
+    changes: locate and model read the model files of the directory the project's authority.modelDir names (default .fgos/authority/model/) and write nothing; declare writes one row into them, creating the model on a project's first declare; render rewrites the generated blocks inside the platform docs (or, with --check, writes nothing); check reads the working tree, the git tree at the base commit and the backlog rows, and writes nothing, except that --all --record appends one authority.score-measured event to the project's store.
     prerequisites: 'None: where the project has no model, locate and model answer authority: inactive. render needs a checkout that holds the component authority model.'
     exitCodes:
     - 0 answered, with zero or more matches, or inactive where there is no model; declare wrote its row; render wrote the views or found no drift
@@ -311,14 +311,17 @@ verbs:
   paginated: false
 - name: verify
   effect: write
-  invoke: fgos coding verify [--base <ref>]
-  description: 'Run the checks of the land moment (verify.moments.land, else verify.checks, else the pack''s defaults) in this worktree, group by group, with no shell: every check of a group runs, a red group ends the run and the answer names what did not start. Record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the digests of the check and test policy, and each check''s exit and time. The word {base} in a check is replaced by the merge base. A tree that is not clean, or that a check changes, gets no evidence. A lead''s request from inside its sandbox also takes --worktree <path> (a linked worktree of the project) and answers with a ticket that fgos request result reads.'
+  invoke: fgos coding verify [--base <ref>] [--moment <name>]
+  description: 'The one command before a land. Run the checks of one moment (--moment, default land: verify.moments.land, else verify.checks, else the pack''s defaults) in this worktree, group by group, with no shell: every check of a group runs, a new red ends the run after its group and the answer names what did not start. A red check runs again in a clean checkout of the merge base (only red checks do): red there too with the same failing test names is trunk red and does not fail the branch; green there, a further failing name, or a red that names no failing test fails it. Record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the digests of the check and test policy, and each check''s exit and time. The word {base} in a check is replaced by the merge base. A tree that is not clean, or that a check changes, gets no evidence. A lead''s request from inside its sandbox also takes --worktree <path> (a linked worktree of the project) and answers with a ticket that fgos ticket reads; --base and --moment go with it.'
   parameters:
     type: object
     properties:
       base:
         type: string
-        description: 'The base the change is judged against (default: FGOS_RELEASE_BASE, then main).'
+        description: 'The base the change is judged against (default: FGOS_RELEASE_BASE, then main). Its merge base with HEAD is the branch point red checks are compared with.'
+      moment:
+        type: string
+        description: 'The moment whose groups run, from verify.moments (default: land). A name nobody writes is refused; the pack has a default order for land only.'
     required: []
   examples:
   - fgos coding verify --base origin/main --json
@@ -326,10 +329,10 @@ verbs:
     changes: Writes one evidence file under the main checkout's .fgos/runtime/coding/verify/<tree>/; the checks write what they write.
     prerequisites: The project declares verify.checks, or uses a language the pack has default checks for (Rust); the worktree is clean (committed).
     exitCodes:
-    - 0 every check passed; the evidence records passed
-    - 1 a check failed; the evidence records failed
+    - 0 every check passed, or each red one is trunk red; the evidence records passed
+    - 1 a check has a new red, or a red that could not be compared; the evidence records failed
     - '4 refused: unknown option'
-    - '2 refused by code: verify-checks-undeclared, verify-base-unresolvable, verify-tree-dirty, verify-tree-changed, verify-nested, verify-interrupted, verify-evidence-unwritable, settings-invalid'
+    - '2 refused by code: verify-checks-undeclared, verify-base-unresolvable, verify-tree-dirty, verify-tree-changed, verify-nested, verify-interrupted, verify-evidence-unwritable, verify-moment-unknown, settings-invalid'
     next: Land the branch when the evidence records passed for its tree.
   touchesState: false
   externalEffect: true
@@ -344,4 +347,4 @@ permissions:
   - prefix: coding verify
     decision: allow
     ticket:
-      flags: [base]
+      flags: [base, moment]

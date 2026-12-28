@@ -12,11 +12,12 @@ pub const CONTRACT_VERSION: u64 = 1;
 /// Every `runUnit` option a caller passes as data today (read from `run.mjs` and `unit-run-start.mjs`: Workflow, Work
 /// operation step, claim dispatch, fanout and `fgos run`). The three callbacks and the port are not options of this
 /// list: the port is the admission peer, `onCaseAdmitted` and `onUnitRunCreated` are its two acknowledged events.
-pub const REQUEST_OPTIONS: [&str; 25] = [
+pub const REQUEST_OPTIONS: [&str; 26] = [
     "acceptedReports",
     "accountPin",
     "activityUnit",
     "branchBase",
+    "briefAnswer",
     "caseRef",
     "collaboration",
     "cwd",

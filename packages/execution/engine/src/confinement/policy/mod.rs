@@ -31,7 +31,7 @@ pub use regenerate::{
     regenerate_chain_command,
 };
 pub use resolver::{
-    head_cargo_target_name, resolve_confinement_resources, resolve_workspace_git_metadata, Grant,
+    head_cargo_target_path, resolve_confinement_resources, resolve_workspace_git_metadata, Grant,
     ResolveContext, ResolveInput, ResolvedResource,
 };
 pub use roots::{

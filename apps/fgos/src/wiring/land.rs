@@ -623,7 +623,10 @@ fn admitted_scope(
 /// segment is a plan slug (`<slug>/plan`, a lead's plan branch): the one plan of `running` (the running plans'
 /// directories, read only for this case) whose directory is `<YYMMDD-HHMM>-<slug>`. None when it names none, or when
 /// no or several running plans carry the slug.
-fn land_plan(command: &LandCommand, running: &dyn Fn() -> Vec<String>) -> Option<String> {
+pub(super) fn land_plan(
+    command: &LandCommand,
+    running: &dyn Fn() -> Vec<String>,
+) -> Option<String> {
     let is_plan_dir = |name: &str| {
         let bytes = name.as_bytes();
         bytes.len() > 12

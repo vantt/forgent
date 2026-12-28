@@ -31,7 +31,7 @@ export function removeTree(dir) {
 
 /**
  * Removes a state home (or a root holding one) that an `fgctl init`, upgrade or repair ran against. Its runtime tail
- * hands the event-store publish to a detached `fgos events sync` child that outlives the command and keeps writing
+ * hands the store publish to a detached `fgos events sync` child that outlives the command and keeps writing
  * into the state home, so the removal first waits for that child, through the process door's bounded wait.
  */
 export function removeStateHome(dir) {

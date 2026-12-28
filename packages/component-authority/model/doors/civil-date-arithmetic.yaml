@@ -33,4 +33,4 @@ allowed:
     count: 1
     reason: calls the door
 debt: []
-reason: dates are computed by the two helpers the owner kept; the patterns catch the days-from-civil algorithm, not a year-by-year loop like the removed event-store copy
+reason: dates are computed by the two helpers the owner kept; the patterns catch the days-from-civil algorithm, not a year-by-year loop like the removed store copy

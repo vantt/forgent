@@ -5,8 +5,9 @@
 //! already shown) are owned by the module's unit tests; this file proves the wiring of the binary over the view
 //! `.fgos/cache/questions.json`, and over the question stream itself (checkpointed, with the view as the fallback).
 //! The `post-tool-use` event's wiring is proved here too: an `AskUserQuestion` result answers the asking session's
-//! own question once, and one for another session's question writes nothing (the route's rule is the questions
-//! crate's `answer_from_tool_result` proof).
+//! own question once (the payload's session in the bare or the machine-prefixed form, a head included), and every
+//! marked answer that is not recorded says so with its refusal code (the route's rule is the questions crate's
+//! `answer_from_tool_result` proof).
 #![cfg(target_os = "linux")]
 
 use serde_json::{json, Value};
@@ -330,10 +331,9 @@ fn a_defaulted_unacked_question_gives_one_prompt_line_and_blocks_one_stop_until_
     assert!(out(&scene.run(SESSION_A, "stop", &payload)).is_empty());
 }
 
-/// The hook over a real repository and its real Event Store stream: heads ask and answer through the host.
+/// The hook over a real repository and its real Store stream: heads ask and answer through the host.
 mod real_stream {
     use super::*;
-    use std::time::Instant;
 
     fn fgos_bin() -> PathBuf {
         PathBuf::from(env!("CARGO_BIN_EXE_fgos"))
@@ -353,6 +353,8 @@ mod real_stream {
     }
 
     const QUESTION: &str = r#"{"stage":"planning","headline":"Which store do we use?","blocks":"plan p phase 3","parts":{"what":"choose a store","cause":"two stores exist","options":[{"label":"A","does":"d","gain":"g","harm":"h","cost":"c","recommended":true},{"label":"B","does":"d","gain":"g","harm":"h","cost":"c"}],"recommendation":"A","default":"Without an answer the asker keeps store A for this plan","scope":{"allows":"A for this plan","forbids":"changing other plans"}}}"#;
+
+    const ROW: &str = "---\nid: tsk-gate\ntitle: Write docs\nstatus: proposed\npriority: P2\narea: platform\ncreated: 2026-12-16\n---\n\n# Why\n\nd\n\n# Done when\n\nd\n";
 
     /// A repository with one commit holding `plans/p/plan.md`, a private state root with a machine id, and heads that
     /// hold roles in Identity, each with the run directory its supervisor would have written.
@@ -524,23 +526,40 @@ mod real_stream {
             doc["data"]["question"].clone()
         };
 
+        let context = |out: Output| -> String {
+            assert!(out.status.success(), "{out:?}");
+            let doc: Value =
+                serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+            doc["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+
         // Another session's result, and a payload naming another session than the hook process's own, write
-        // nothing.
-        for (process, payload) in [
-            ("att-secretary", "att-secretary"),
-            ("att-shaper", "att-secretary"),
+        // nothing and say why.
+        for (process, payload, code) in [
+            ("att-secretary", "att-secretary", "not-asker"),
+            ("att-shaper", "att-secretary", "session-mismatch"),
         ] {
-            let out = hook(process, payload);
-            assert!(out.status.success() && out.stdout.is_empty(), "{out:?}");
+            let said = context(hook(process, payload));
+            assert!(
+                said.starts_with(&format!("{id} NOT recorded ({code}): "))
+                    && said.contains("AskUserQuestion")
+                    && !said.contains("fgos questions answer"),
+                "{said}"
+            );
             assert_eq!(state()["state"], "open");
         }
 
-        let out = hook("att-shaper", "att-shaper");
-        assert!(out.status.success(), "{out:?}");
-        let context: Value =
-            serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+        // The payload's session with the machine prefix (the bare form is the head's case below).
+        let full = state()["asked"]["asker"]["sessionId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(full.ends_with("/att-shaper"), "{full}");
         assert_eq!(
-            context["hookSpecificOutput"]["additionalContext"],
+            context(hook("att-shaper", &full)),
             format!("{id} answered: B")
         );
         let question = state();
@@ -548,12 +567,228 @@ mod real_stream {
         assert_eq!(question["answer"]["option"], "B");
         assert_eq!(question["answer"]["via"], "hook:claude");
 
-        // A second delivery of the same result writes nothing.
-        let again = hook("att-shaper", "att-shaper");
+        // A second delivery of the same result writes nothing and says the question has its outcome.
+        let again = context(hook("att-shaper", "att-shaper"));
         assert!(
-            again.status.success() && again.stdout.is_empty(),
-            "{again:?}"
+            again.starts_with(&format!("{id} NOT recorded (question-not-open): "))
+                && again.contains("do not ask the owner again"),
+            "{again}"
         );
+
+        // A head bound to its CLI session: its payload names the CLI's id while its process env also carries the
+        // attempt id, which is not what the hook may compare against.
+        let planner = scene.head("head:planner-x", "planner");
+        let pid = std::process::id();
+        let gate = fgos_identity::HeadRef {
+            pid,
+            start_time: fgos_process::facts::identity_of(fgos_process::ProcId(pid))
+                .unwrap()
+                .start_time,
+        };
+        fgos_identity::directory::bind_agent_session(
+            &scene.root.join("state"),
+            None,
+            &fgos_identity::WriterKey {
+                source: "FGOS_SESSION_ID",
+                value: "att-planner",
+            },
+            &fgos_identity::WriterKey {
+                source: "CLAUDE_CODE_SESSION_ID",
+                value: "uuid-planner",
+            },
+            &gate,
+            pid,
+            None,
+        )
+        .unwrap();
+        let (exit, asked) = scene.ask(&planner, json!({}));
+        assert_eq!(exit, 0, "{asked}");
+        let head_id = asked["data"]["id"].as_str().unwrap().to_owned();
+        let out = scene.fgos_with(
+            &["hook", "questions", "--event", "post-tool-use"],
+            &tool_result("uuid-planner", &head_id),
+            &[
+                ("FGOS_SESSION_ID", Path::new("att-planner")),
+                ("CLAUDE_CODE_SESSION_ID", Path::new("uuid-planner")),
+            ],
+        );
+        assert_eq!(context(out), format!("{head_id} answered: B"));
+    }
+
+    /// Serves `count` head requests on `socket` as a run supervisor does for a `questions click`: each goes to the
+    /// host route of `run_dir`, whose answer becomes the reply. The supervisor's own checks are the supervisor's.
+    fn serve_clicks(
+        scene: &Scene,
+        socket: &Path,
+        run_dir: &Path,
+        count: usize,
+        hook: impl FnOnce() -> Output + Send,
+    ) -> Output {
+        use std::io::Read;
+        let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+        std::thread::scope(|scope| {
+            let child = scope.spawn(hook);
+            for _ in 0..count {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut len = [0; 4];
+                stream.read_exact(&mut len).unwrap();
+                let mut body = vec![0; u32::from_be_bytes(len) as usize];
+                stream.read_exact(&mut body).unwrap();
+                let frame: Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(frame["verb"], "questions click");
+                let (_, line) = scene.request(run_dir, "questions click", frame["args"].clone());
+                let mut reply = json!({ "type": "REPLY", "id": frame["id"] });
+                if line["result"] == "done" {
+                    reply["result"] = json!("done");
+                    reply["data"] = line["data"].clone();
+                } else {
+                    reply["result"] = json!("refused");
+                    reply["code"] = json!("verb-failed");
+                    reply["detail"] = line["code"].clone();
+                }
+                let reply = reply.to_string();
+                stream
+                    .write_all(&(reply.len() as u32).to_be_bytes())
+                    .unwrap();
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+            child.join().unwrap()
+        })
+    }
+
+    #[test]
+    fn a_confined_heads_click_is_recorded_through_its_request_socket_and_checked_against_its_transcript(
+    ) {
+        let scene = Scene::new("forwarded");
+        let planner = scene.head("head:planner-x", "planner");
+        // The launch declared a session folder, as a Claude head's does.
+        let home = scene.root.join("head-home");
+        let finalization = planner.join("protected/confinement-finalization");
+        fs::create_dir_all(&finalization).unwrap();
+        fs::write(
+            finalization.join("att-1.json"),
+            json!({ "resources": [{ "resourceId": "private-home", "pathRef": home, "sessionDir": "projects" }] })
+                .to_string(),
+        )
+        .unwrap();
+        let envelope_path = planner.join("envelope.json");
+        let mut envelope: Value =
+            serde_json::from_slice(&fs::read(&envelope_path).unwrap()).unwrap();
+        envelope["attemptId"] = json!("att-1");
+        fs::write(&envelope_path, envelope.to_string()).unwrap();
+        let (exit, asked) = scene.ask(&planner, json!({}));
+        assert_eq!(exit, 0, "{asked}");
+        let id = asked["data"]["id"].as_str().unwrap().to_owned();
+        let socket = scene.root.join("r.sock");
+        let click = |count: usize| {
+            let _ = fs::remove_file(&socket);
+            let out = serve_clicks(&scene, &socket, &planner, count, || {
+                scene.fgos_with(
+                    &["hook", "questions", "--event", "post-tool-use"],
+                    &tool_result("uuid-planner", &id),
+                    &[
+                        ("FGOS_CONFINED", Path::new("1")),
+                        ("FGOS_HEAD_REQUEST_SOCKET", &socket),
+                    ],
+                )
+            });
+            let doc: Value =
+                serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+            doc["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let question = || {
+            let out = scene.fgos(&["questions", "show", &id, "--json"], b"");
+            serde_json::from_slice::<Value>(&out.stdout).unwrap()["data"]["question"].clone()
+        };
+
+        // No prompt in the head's transcript: nothing is written, and the reason is named.
+        let said = click(1);
+        assert!(
+            said.starts_with(&format!("{id} NOT recorded (click-not-in-transcript): ")),
+            "{said}"
+        );
+        assert_eq!(question()["state"], "open");
+
+        // The CLI has written the prompt, not yet its result: the click is recorded as forwarded.
+        let transcript = home.join("projects/p/00000000-0000-4000-8000-0000000000cc.jsonl");
+        fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        let prompt = json!({ "type": "assistant", "message": { "content": [{
+            "type": "tool_use", "id": "toolu_1", "name": "AskUserQuestion",
+            "input": { "questions": [{ "question": format!("Which store do we use? [{id}]") }] }
+        }] } });
+        fs::write(&transcript, format!("{prompt}\n")).unwrap();
+        assert_eq!(click(1), format!("{id} answered: B"));
+        assert_eq!(question()["answer"]["via"], "hook:claude-forwarded");
+        assert_eq!(question()["answer"]["by"], "owner");
+    }
+
+    #[test]
+    fn a_confined_heads_click_never_records_the_consent_of_a_merge() {
+        let scene = Scene::new("merge-consent");
+        let planner = scene.head("head:planner-x", "planner");
+        // A merge subject names a work item: one row in the record, with the domain registry it opens in.
+        let project = scene.project();
+        fs::create_dir_all(project.join("domains/coding")).unwrap();
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding/compiled.json"),
+            project.join("domains/coding/compiled.json"),
+        )
+        .unwrap();
+        let row = scene.root.join("row.md");
+        fs::write(&row, ROW).unwrap();
+        let as_planner: [(&str, &Path); 1] = [("FGOS_SESSION_ID", Path::new("att-planner"))];
+        let imported = scene.fgos_with(
+            &["backlog", "import", row.to_str().unwrap()],
+            b"",
+            &as_planner,
+        );
+        assert!(imported.status.success(), "{imported:?}");
+        // The head's own session asked: every other rule of the click door would accept its frame.
+        let subject = scene.root.join("subject.json");
+        fs::write(
+            &subject,
+            r#"{"kind":"merge","ref":"work:tsk-gate","digest":"d1"}"#,
+        )
+        .unwrap();
+        let asked = scene.fgos_with(
+            &[
+                "gate",
+                "ask",
+                "--subject",
+                subject.to_str().unwrap(),
+                "--input",
+                "-",
+                "--json",
+            ],
+            QUESTION.as_bytes(),
+            &as_planner,
+        );
+        let doc: Value =
+            serde_json::from_slice(&asked.stdout).unwrap_or_else(|e| panic!("{e}: {asked:?}"));
+        let id = doc["data"]["askId"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{doc}"))
+            .to_owned();
+
+        let (exit, said) = scene.request(
+            &planner,
+            "questions click",
+            json!({ "id": id, "selected": "A" }),
+        );
+        assert_eq!(exit, 70, "{said}");
+        assert_eq!(said["code"], "click-cannot-grant-merge", "{said}");
+        let message = said["message"].as_str().unwrap();
+        assert!(
+            message.contains("dashboard")
+                && message.contains(&format!("fgos questions answer {id} --option \"A\"")),
+            "{message}"
+        );
+        let shown = scene.fgos(&["questions", "show", &id, "--json"], b"");
+        let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
+        assert_eq!(shown["data"]["question"]["state"], "open", "{shown}");
     }
 
     /// The hook's fold freshness rule is owned by the crate's remote-event proof; this proves the real hook
@@ -575,76 +810,6 @@ mod real_stream {
         );
         assert_eq!(exit, 0, "{answered}");
         let answered_view = fs::read(&view).unwrap();
-        // A sizeable sealed history exercises the checkpoint across fresh hook processes. The store's
-        // checkpoint proofs own cursor validation; this boundary proof owns the hook's use of that door.
-        {
-            use fgos_event_store::{
-                append::{append, AppendRequest, EventInput},
-                layout::{Layout, StreamId},
-                registry::Registry,
-                seal::{seal_checkpointed, SealRequest},
-            };
-            use fgos_git::{GitDriver, ResolveRepo};
-            let driver = GitDriver::new(&scene.root.join("state")).unwrap();
-            let repo = match driver
-                .resolve_repo(&scene.project(), &scene.project())
-                .unwrap()
-            {
-                ResolveRepo::Repository(repo) => repo,
-                _ => panic!("fixture repository"),
-            };
-            let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-            let stream = StreamId::parse("project:questions").unwrap();
-            let question: Value = serde_json::from_slice(&answered_view).unwrap();
-            let mut events = Vec::new();
-            for n in 0..1000 {
-                let id = format!("q-history{n:04}");
-                let mut asked = question["questions"][0]["asked"].clone();
-                asked["id"] = json!(id);
-                for (event_type, payload) in [
-                    ("questions.asked", asked),
-                    (
-                        "questions.cancelled",
-                        json!({ "id": id, "by": "fixture", "reason": "closed", "at": "2026-11-29T00:00:00.000Z" }),
-                    ),
-                ] {
-                    events.push(EventInput {
-                        event_type: event_type.into(),
-                        schema_version: 1,
-                        payload,
-                        ts: "2026-11-29T00:00:00.000Z".into(),
-                    });
-                }
-            }
-            append(
-                &layout,
-                &Registry::shipped().unwrap(),
-                AppendRequest {
-                    stream: &stream,
-                    events: &events,
-                    cursor: &Default::default(),
-                    writer: "fixture",
-                    machine: "m-test",
-                    held_ranks: &[],
-                },
-            )
-            .unwrap();
-            seal_checkpointed(
-                &driver,
-                &repo,
-                SealRequest {
-                    layout: &layout,
-                    machine: "m-test",
-                    stream: &stream,
-                    held_ranks: &[],
-                    hot_lock_depth: 0,
-                    opportunistic: false,
-                },
-                &fgos_event_store::fsio::OsFileSystem,
-                None,
-            )
-            .unwrap();
-        }
         fs::write(&view, &stale).unwrap();
         let hook = || {
             scene.fgos_with(
@@ -661,55 +826,18 @@ mod real_stream {
             "{out:?}"
         );
         assert_eq!(fs::read(&view).unwrap(), stale);
-        let checkpoint = fs::read_dir(scene.root.join("state/cache/questions"))
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
-        use std::os::unix::fs::MetadataExt;
-        let checkpoint_inode = fs::metadata(&checkpoint).unwrap().ino();
-        let checkpoint_bytes = fs::read(&checkpoint).unwrap();
-        let cached: Value = serde_json::from_slice(&checkpoint_bytes).unwrap();
-        assert_eq!(cached["events"].as_array().unwrap().len(), 2002);
         fs::remove_file(&view).unwrap();
-        let started = Instant::now();
         let out = hook();
-        eprintln!(
-            "checkpointed receipt hook: 2,002 events, {} checkpoint bytes, {:?}",
-            checkpoint_bytes.len(),
-            started.elapsed()
-        );
-        assert_eq!(fs::read(&checkpoint).unwrap(), checkpoint_bytes);
-        assert_eq!(fs::metadata(&checkpoint).unwrap().ino(), checkpoint_inode,
-        "an unchanged sealed history must continue its checkpoint, not replace it after a walk from zero");
         assert!(String::from_utf8_lossy(&out.stdout).contains(id), "{out:?}");
         assert!(!view.exists(), "hook must not rebuild a missing view");
-
-        // An answer that exists only as hot, unsealed local events, read on top of the reused checkpoint.
-        let (exit, asked) = scene.ask(&shaper, json!({}));
-        assert_eq!(exit, 0, "{asked}");
-        let hot_id = asked["data"]["id"].as_str().unwrap().to_owned();
-        let (exit, answered) = scene.request(
-            &secretary,
-            "questions answer",
-            json!({ "id": hot_id, "option": "B" }),
-        );
-        assert_eq!(exit, 0, "{answered}");
-        fs::write(&view, &stale).unwrap();
-        let out = hook();
-        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
-        assert!(
-            String::from_utf8_lossy(&out.stdout).contains(&format!("owner answered {hot_id}")),
-            "a hot, unsealed answer must reach the hook on a reused checkpoint: {out:?}"
-        );
-        assert_eq!(fs::read(&view).unwrap(), stale);
 
         // A confined head may not be able to open Git or the stream. Preserve the old bounded
         // view path in that case, rather than losing a notice that is already cached.
         fs::write(&view, &answered_view).unwrap();
         fs::write(
-            scene.project().join(".git/fgos/events/store.json"),
+            fgos_store_open::Layout::new(&scene.project().join(".git"))
+                .unwrap()
+                .record(),
             b"unreadable store identity",
         )
         .unwrap();

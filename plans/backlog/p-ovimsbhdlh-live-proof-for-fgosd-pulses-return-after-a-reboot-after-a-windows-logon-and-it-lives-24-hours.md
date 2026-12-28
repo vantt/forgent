@@ -4,7 +4,7 @@ title: "Live proof for fgosd: pulses return after a reboot, after a Windows logo
 status: proposed
 area: runner
 workType: task
-notBefore: 2026-12-26T11:56:26Z
+notBefore: 2026-12-27T06:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-25
 createdBy: agent:claude-z3j3@fg-server2
@@ -21,3 +21,4 @@ Recorded: pulses come back by themselves after a reboot of fg-server2; on a real
 # Notes
 
 fgosd on fg-server2 was activated on 2026-12-25.
+2026-12-27 13:02 +07: not measured. The supervisor on fg-server cannot read fg-server2 or a Windows machine; the 24-hour, reboot and logon proofs must be taken there.

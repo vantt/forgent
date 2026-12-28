@@ -22,9 +22,9 @@ use fgos_process::{facts, ProcId};
 use fgos_run_supervisor::go_channel::{read_frame, write_frame, MAX_FRAME_BYTES};
 use fgos_run_supervisor::head_request::{
     identity_bind, identity_holds, identity_pending_rotation, identity_registered, identity_take,
-    store_final_ticket, BusyWait, CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal,
-    WritePublisher, BIND_VERB, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, RELEASE_CARGO_TARGET,
-    WRITE_VERB,
+    release_on_request, store_final_ticket, BusyWait, CatchUpRefusal, Config, HeadRequests,
+    HoldError, PublishRefusal, Served as ReleaseServed, Unattended, WritePublisher, BIND_VERB,
+    MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, WRITE_VERB,
 };
 use serde_json::{json, Value};
 
@@ -2410,10 +2410,10 @@ fn release_checks_carry_the_dedicated_release_cargo_target_never_the_land_target
     assert_eq!(settled["state"], "done", "{settled}");
     let expected_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(RELEASE_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("release").path);
     let land_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(fgos_git::LAND_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("land").path);
     assert_ne!(expected_target, land_target);
     for out in ["check-cargo-target", "check-cargo-target-2"] {
         assert_eq!(
@@ -2462,7 +2462,7 @@ fn a_release_check_step_holds_the_release_build_target_open_while_it_runs_so_a_t
     assert!(started.exists(), "the check step never started");
     let target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(RELEASE_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("release").path);
     let meta =
         fs::metadata(&target).expect("the release target directory exists while the step runs");
     let users = facts::file_users(meta.dev(), meta.ino());
@@ -2519,7 +2519,7 @@ fn release_run_checks_carry_the_dedicated_release_cargo_target_and_keep_checkout
     assert_eq!(settled["state"], "done", "{settled}");
     let expected_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(RELEASE_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("release").path);
     assert_eq!(
         fs::read_to_string(served.dir.join("run-cargo-target")).unwrap(),
         expected_target.to_string_lossy()
@@ -4214,22 +4214,35 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
                 );
             }
         }
-        let events =
-            fs::read_to_string(served.dir.join(".git/fgos/events/project/active.jsonl")).unwrap();
-        let stored: Value = events
-            .lines()
-            .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .find(|event| event["payload"]["ref"] == "plan:store-proof")
+        // A test reads no file of the store: the host, asked from the project's root, answers what it kept.
+        let asked = std::process::Command::new(&host)
+            .args(["supervisor", "queue", "--json"])
+            .current_dir(&project)
+            .envs([("HOME", &home), ("FGOS_STATE_ROOT", &state)])
+            .output()
             .unwrap();
-        let event_id = stored["payload"]["id"].as_str().unwrap();
+        let answered = String::from_utf8_lossy(&asked.stdout).into_owned();
+        assert!(
+            asked.status.success(),
+            "{answered}{}",
+            String::from_utf8_lossy(&asked.stderr)
+        );
+        let queue: Value = serde_json::from_str(&answered).unwrap();
+        let stored = queue["data"]["events"]
+            .as_array()
+            .expect("queue events")
+            .iter()
+            .find(|event| event["ref"] == "plan:store-proof")
+            .unwrap_or_else(|| panic!("the raised event is not in the store: {queue}"));
         assert_eq!(
-            reply["data"]["id"], event_id,
+            reply["data"]["id"], stored["id"],
             "the reply names the stored event"
         );
-        assert!(events.contains("plan:store-proof"), "{events}");
         assert!(
-            events.contains("linked checkout needs coordination"),
-            "{events}"
+            stored
+                .to_string()
+                .contains("linked checkout needs coordination"),
+            "{stored}"
         );
         assert_eq!(
             fs::read_to_string(snapshot.join("installation/snapshot.json")).unwrap(),
@@ -4299,7 +4312,7 @@ if [ -e "$OUT/fail-raise" ] && [ "${1-}" = "supervisor" ] && [ "${2-}" = "raise"
 fi
 if [ -e "$OUT/refuse-ask" ] && grep -q 'questions ask' "$OUT/in.$$"; then
   rm -f "$OUT/in.$$"
-  echo '{"result":"error","code":"event-store-no-repository","message":"there is no repository"}'
+  echo '{"result":"error","code":"store-no-repository","message":"there is no repository"}'
   exit 70
 fi
 rm -f "$OUT/in.$$"
@@ -4421,7 +4434,7 @@ fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_
     assert_eq!(refused["code"], "verb-failed", "{refused}");
     let calls = calls_after(&served, "mailbox send");
     assert!(
-        calls.contains("--reason questions ask: event-store-no-repository"),
+        calls.contains("--reason questions ask: store-no-repository"),
         "{calls}"
     );
     assert!(
@@ -4617,9 +4630,9 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "questions answer",
             "questions ask",
             "questions cancel",
+            "questions click",
             "release check",
             "release run",
-            "request result",
             "run",
             "session answered",
             "session bind session",
@@ -4632,6 +4645,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "session write",
             "supervisor done",
             "supervisor widen",
+            "ticket",
             "workflow gate",
             "workflow start",
             "worktree create"
@@ -5499,7 +5513,7 @@ fn head_write_without_a_base_is_refused_when_the_catch_up_changed_the_file_since
 #[test]
 fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a_changed_base() {
     for stale in [false, true] {
-        // The host's `request result` route (`internal head-relay`), stubbed: it answers the ticket as it stands. How
+        // The host's `ticket` route (`internal head-relay`), stubbed: it answers the ticket as it stands. How
         // a ticket is read is owned by head_ticket's own tests; this proof is about the write ticket's settling.
         let script = r#"printf '{"result":"done","data":%s}\n' "$(cat "$OUT/.fgos/runtime/head-tickets/secretary-miu/w1.json")""#.to_string();
         let served = serve_config(
@@ -5591,7 +5605,7 @@ fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a
         );
         let read = request(
             &served.socket,
-            &json!({"type":"REQUEST", "id":"read2", "verb":"request result", "args":{"id":"w1"}}),
+            &json!({"type":"REQUEST", "id":"read2", "verb":"ticket", "args":{"id":"w1"}}),
         );
         if stale {
             assert_eq!(ticket["code"], "write-base-stale", "{ticket}");
@@ -6700,7 +6714,7 @@ fn ask_result(socket: &Path, id: Option<&str>) -> Value {
     let args = id.map_or(json!({}), |id| json!({"id": id}));
     request(
         socket,
-        &json!({"type": "REQUEST", "id": "rd", "verb": "request result", "args": args}),
+        &json!({"type": "REQUEST", "id": "rd", "verb": "ticket", "args": args}),
     )
 }
 
@@ -6785,7 +6799,7 @@ fn request_result_stores_runner_gone_for_a_dead_runner_of_any_verb_and_leaves_a_
 }
 
 /// A live runner whose run ended but whose final write failed (a full disk) does not leave its ticket `running`:
-/// the settled answer is kept by the supervisor and stored by the next `request result` read, so the head gets the
+/// the settled answer is kept by the supervisor and stored by the next `ticket` read, so the head gets the
 /// run's own result, not a ticket that never settles.
 #[test]
 fn a_final_ticket_write_lost_to_a_full_disk_is_stored_by_the_next_result_read() {
@@ -7007,6 +7021,34 @@ fn a_dead_release_runner_of_another_boot_is_settled_without_signalling_its_sessi
 }
 
 /// Write a waiting marker for a lead check into the served project's gate pool.
+#[test]
+fn the_gate_queue_names_the_seat_holder_before_the_waiting_and_skips_a_record_no_one_holds() {
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-gate-queue-{}", std::process::id()));
+    let gate = root.join("locks/gate");
+    write_waiting_marker(&root, "chk-late", &iso_at(-10));
+    let holder = |k: u64, role: &str| {
+        fs::write(
+            gate.join(format!("{k}.holder.json")),
+            json!({"role": role, "ticket": "run", "since": iso_at(-20)}).to_string(),
+        )
+        .unwrap();
+    };
+    holder(0, "head:lead-crashed");
+    holder(1, "head:lead-inside");
+    let _seat = fgos_holder_lock::acquire(
+        &fgos_holder_lock::Resource::new("gate", gate.join("1.lock")),
+        fgos_holder_lock::Mode::Ex,
+        fgos_holder_lock::Wait::Try,
+        0,
+    );
+    assert_eq!(
+        fgos_run_supervisor::head_request::gate_queue(&root.join("locks")),
+        ["head:lead-inside", "head:lead-x"]
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
 fn write_waiting_marker(root: &Path, ticket: &str, since: &str) -> PathBuf {
     let dir = root.join("locks/gate");
     fs::create_dir_all(&dir).unwrap();
@@ -7380,7 +7422,7 @@ fn a_queued_check_names_the_seat_holder_on_its_ticket_and_keeps_its_waiting_mark
     );
 
     // The running ticket names the holder of the seat the check is queued behind, so a lead reading
-    // `fgos request result` sees who it waits for instead of a silent wait.
+    // `fgos ticket list` sees who it waits for instead of a silent wait.
     let until = Instant::now() + Duration::from_secs(30);
     loop {
         let running: Value = fs::read_to_string(&ticket)
@@ -7543,4 +7585,102 @@ fn head_write_line_adds_one_line_at_the_top_or_bottom_of_a_file_over_the_frame_c
     assert!(fs::read_to_string(&backlog)
         .unwrap()
         .starts_with("first\nrow\n"));
+}
+
+/// The release the keeper's job makes for an open request, over the fake host [`release_host`].
+#[test]
+fn a_requested_release_runs_with_no_head_stays_silent_and_a_failed_commit_is_not_run_again() {
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-unattended-release-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let serve = |recipe: &Value| {
+        let script = dir.join("host.sh");
+        let _ = fs::remove_file(&script);
+        fgos_process::test_support::install_script(
+            &script,
+            format!("#!/bin/sh\n{}\n", release_host(recipe, "free")).as_bytes(),
+        );
+        release_on_request(Unattended {
+            root: dir.clone(),
+            host_bin: script.to_string_lossy().into_owned(),
+            environment: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
+            lock_root: dir.join("gate-state/locks"),
+            log: Box::new(|_| {}),
+        })
+        .unwrap()
+    };
+    let passing = json!({"reversible": true, "apply": ["sh", "-c", "echo x >> \"$OUT/applied\""], "rollback": ["true"]});
+    let failing = json!({"reversible": true, "checks": [["sh", "-c", "echo x >> \"$OUT/checked\"; false"]], "apply": ["true"], "rollback": ["true"]});
+    let lines = |name: &str| fs::read_to_string(dir.join(name)).map_or(0, |t| t.lines().count());
+
+    let tip = commit_in(&dir);
+    assert_eq!(
+        serve(&passing),
+        ReleaseServed::Done {
+            outcome: "released"
+        }
+    );
+    assert_eq!(read_release_state(&dir), json!({"released": tip}));
+    assert_eq!(
+        serve(&passing),
+        ReleaseServed::Done {
+            outcome: "nothing-new"
+        }
+    );
+    assert_eq!(lines("applied"), 1);
+    // Success says nothing to the owner.
+    let asked = fs::read_to_string(dir.join("questions")).unwrap_or_default();
+    assert!(!asked.contains("release applied"), "{asked}");
+
+    let next = commit_in(&dir);
+    let ReleaseServed::Failed { subject, reason } = serve(&failing) else {
+        panic!("a red check fails the release");
+    };
+    assert!(
+        reason.contains("checks-failed") && reason.contains(&next),
+        "{reason}"
+    );
+    let ticket: Value = serde_json::from_str(
+        &fs::read_to_string(dir.join(format!(".fgos/runtime/head-tickets/keeper/{subject}.json")))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ticket["code"], "checks-failed", "{ticket}");
+    assert_eq!(read_release_state(&dir)["failed"]["commit"], next);
+    assert_eq!(
+        serve(&failing),
+        ReleaseServed::Later {
+            why: "commit-failed"
+        }
+    );
+    assert_eq!(lines("checked"), 1);
+
+    // A run that died with the lock free counts as that commit's failure, reported once.
+    let last = commit_in(&dir);
+    write_release_state(
+        &dir,
+        &json!({"running": {"commit": last, "ticket": "dead-run"}}),
+    );
+    let ReleaseServed::Failed { subject, reason } = serve(&passing) else {
+        panic!("a dead run is reported");
+    };
+    assert_eq!(subject, "dead-run");
+    assert!(reason.contains("runner-gone"), "{reason}");
+    assert_eq!(
+        serve(&passing),
+        ReleaseServed::Later {
+            why: "commit-failed"
+        }
+    );
+
+    let held = hold_release_flock(&dir);
+    assert_eq!(
+        serve(&passing),
+        ReleaseServed::Later {
+            why: "release-in-progress"
+        }
+    );
+    drop(held);
+    let _ = fs::remove_dir_all(&dir);
 }

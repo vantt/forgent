@@ -4,7 +4,7 @@
 
 export const KNOWN_MACOS_GAPS = Object.freeze([
   'git-wal',
-  'event-store',
+  'store',
   'lock-driver',
   'confinement',
 ]);
@@ -12,10 +12,10 @@ export const KNOWN_MACOS_GAPS = Object.freeze([
 const KNOWN_GAP_SET = new Set(KNOWN_MACOS_GAPS);
 
 export const MACOS_GAPS = Object.freeze({
-  'event-store': Object.freeze({
-    refusal: 'event-store-unsupported-platform',
+  'store': Object.freeze({
+    refusal: 'store-unsupported-platform',
     row: 'p-udfc3pk6f2',
-    message: 'macOS has no Event Store yet',
+    message: 'macOS has no Store yet',
   }),
   'lock-driver': Object.freeze({
     refusal: 'holders are not listable on macOS',

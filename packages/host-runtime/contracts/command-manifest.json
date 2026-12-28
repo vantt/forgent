@@ -1087,7 +1087,7 @@
     {
       "name": "init",
       "invoke": "fgos init",
-      "description": "Initialize the .fgos/ store in the current directory (machine id, Event Store directories, config files, coexistence manifest).",
+      "description": "Initialize the .fgos/ store in the current directory (machine id, Store directories, config files, coexistence manifest).",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -1097,7 +1097,7 @@
         "fgos init"
       ],
       "guide": {
-        "changes": "Creates .fgos/ in the current directory: the Event Store's lock directories, the header-only config files and the coexistence manifest, and mints the machine id when it is missing. Safe to repeat.",
+        "changes": "Creates .fgos/ in the current directory: the Store's lock directories, the header-only config files and the coexistence manifest, and mints the machine id when it is missing. Safe to repeat.",
         "prerequisites": "A git repository, run in its main checkout (a linked worktree is refused). Normally `fgctl init` runs this for you.",
         "exitCodes": [
           "0 the store is ready",
@@ -1115,7 +1115,7 @@
     {
       "name": "hook",
       "invoke": "fgos hook <kind>",
-      "description": "Execute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi). Bypasses CLI envelope and store admission to preserve hook exit codes and stdio protocols. `dispatch-decide` is the PreToolUse guard of Agent/Task calls, also served natively by the Rust host: it asks `fgos dispatch decide` for the call's subagent type and blocks (exit 2, or a deny answer with `--format=agy`) unless the answer is `in-process`; a payload that does not parse, a failed decision and any other error allow the call, an unusable config blocks it. `mailbox` is the agent mailbox's checkpoint (docs/platform/agent-mailbox/spec.md §6.1), served natively by the Rust host: it registers the calling head, prints pending mail in the shape the CLI injects, and always exits 0, printing nothing on any failure. `session-rotation --event stop|session-start` is a head session's rotation hook (docs/platform/session-host/spec.md section 8.8), also native: it does nothing outside a head session, asks its own supervisor for `session answered` or `session rotate`, prints only the session start's handoff context, and always exits 0. `questions --event user-prompt-submit|stop` is the receipt hook of a session whose owner question was answered, also native: it reads the question stream from a machine-state checkpoint and falls back to the per-machine view `.fgos/cache/questions.json`, writes no project state, prints one line per answered question that has no ack (a stop blocks once, and only for a notice not yet in the transcript), and always exits 0; `questions --event post-tool-use` (Claude Code, matcher AskUserQuestion) records the option picked for each `[q-<id>]` question of the session's own AskUserQuestion result as that question's answer (route hook:claude) and prints one context line per answer recorded. `main-checkout-delete-guard`, also native, refuses a shell command that would mass-delete inside the main checkout of a fgOS project (git clean -x/-X, xargs rm, rm -r of the checkout or a top-level runtime directory, find -delete): exit 2 and the reason on stderr, or a deny answer with `--format=agy`; `--cli=codex` adds the zsh word-splitting trap check; an unreadable payload or an internal error allows the call. `decision-question`, also native, is the PreToolUse guard of question tool calls (AskUserQuestion, ask, ask_question): it refuses a question whose text and options, with the analysis written in this turn (the last 256 KiB of the standard payload's transcript), lack a part of the decision-question template (core/skills/_shared/owner-communication.md#decision-question): exit 2 and the reason on stderr, or a deny answer with `--format=agy`; an unreadable payload or an internal error allows the call. `owner-reaction --event user-prompt-submit` (Claude Code), also native, is one friction producer: a reaction signal of packages/observe/contracts/owner-signals.v1.json in the owner's prompt records one friction per signature (kind awkward, layer owner-communication, subject the session) through `fgos friction record --private-detail`, so the owner's words and the agent message they answer go only to the private detail store; it prints nothing and always exits 0.",
+      "description": "Execute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi). Bypasses CLI envelope and store admission to preserve hook exit codes and stdio protocols. `dispatch-decide` is the PreToolUse guard of Agent/Task calls, also served natively by the Rust host: it asks `fgos dispatch decide` for the call's subagent type and blocks (exit 2, or a deny answer with `--format=agy`) unless the answer is `in-process`; a payload that does not parse, a failed decision and any other error allow the call, an unusable config blocks it. `mailbox` is the agent mailbox's checkpoint (docs/platform/agent-mailbox/spec.md §6.1), served natively by the Rust host: it registers the calling head, prints pending mail in the shape the CLI injects, and always exits 0, printing nothing on any failure. `session-rotation --event stop|session-start` is a head session's rotation hook (docs/platform/session-host/spec.md section 8.8), also native: it does nothing outside a head session, asks its own supervisor for `session answered` or `session rotate`, prints only the session start's handoff context, and always exits 0. `questions --event user-prompt-submit|stop` is the receipt hook of a session whose owner question was answered, also native: it reads the question stream from a machine-state checkpoint and falls back to the per-machine view `.fgos/cache/questions.json`, writes no project state, prints one line per answered question that has no ack (a stop blocks once, and only for a notice not yet in the transcript), and always exits 0; `questions --event post-tool-use` (Claude Code, matcher AskUserQuestion) records the option picked for each `[q-<id>]` question of the session's own AskUserQuestion result as that question's answer (route hook:claude; a confined head's hook forwards it to the host over its request socket, route hook:claude-forwarded) and prints one context line per marked answer, recorded or not. `main-checkout-delete-guard`, also native, refuses a shell command that would mass-delete inside the main checkout of a fgOS project (git clean -x/-X, xargs rm, rm -r of the checkout or a top-level runtime directory, find -delete): exit 2 and the reason on stderr, or a deny answer with `--format=agy`; `--cli=codex` adds the zsh word-splitting trap check; an unreadable payload or an internal error allows the call. `decision-question`, also native, is the PreToolUse guard of question tool calls (AskUserQuestion, ask, ask_question): it refuses a question whose text and options, with the analysis written in this turn (the last 256 KiB of the standard payload's transcript), lack a part of the decision-question template (core/skills/_shared/owner-communication.md#decision-question): exit 2 and the reason on stderr, or a deny answer with `--format=agy`; an unreadable payload or an internal error allows the call. `owner-reaction --event user-prompt-submit` (Claude Code), also native, is one friction producer: a reaction signal of packages/observe/contracts/owner-signals.v1.json in the owner's prompt records one friction per signature (kind awkward, layer owner-communication, subject the session) through `fgos friction record --private-detail`, so the owner's words and the agent message they answer go only to the private detail store; it prints nothing and always exits 0.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1921,7 +1921,7 @@
     {
       "name": "gate",
       "invoke": "fgos gate [check|ask|grant|require|show|risk]",
-      "description": "The human gate door (docs/platform/human-gate/spec.md): the one authority that decides whether a guarded step needs a human, asks the owner through the owner-question store, turns a human answer into a grant and refuses a guarded step without one. Its events (human-gate.asked, human-gate.auto) ride the Event Store. Native Rust host command.",
+      "description": "The human gate door (docs/platform/human-gate/spec.md): the one authority that decides whether a guarded step needs a human, asks the owner through the owner-question store, turns a human answer into a grant and refuses a guarded step without one. Its events (human-gate.asked, human-gate.auto) ride the Store. Native Rust host command.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2149,7 +2149,7 @@
     {
       "name": "choose",
       "invoke": "fgos choose --job <name> --text <text> --kind <kind>... | fgos choose settle <decisionId> --question <id> --pick <option id> --by <role>",
-      "description": "Ask a fast decision model to pick one option from a small closed set, once per kind, about one text: `--kind domain` picks a domain registered under `domains/`, `--kind intent` says whether the intent is clear, and `--kind row-mission`, `row-tier`, `row-effort` and `row-risk` judge a work item's mission (project, workflow, self), tier (ship-faster, release-humans, dod, polish), effort (S, M, L) and risk (low, medium, high). Answers {decisionId, answers: {<kind>: {outcome: chose|unsure|no-decision, ...}}}: `chose` carries the choice, `pTop`, `margin` and the probabilities; `unsure` carries the best option, the runner-up and the numbers; `no-decision` carries a reason (off, timeout, unreachable, http-<status>, malformed, options-missing for a kind asked with no options to offer, kind-disabled, kind-unknown). Every call appends one `choice.answered` record to the Event Store, with no text of the question in it, even when no model is configured (reason off). The model is the executor of capability `choice-model` (`runner.executors`), off until its two secrets resolve; a caller keeps its own judgment on `unsure` and `no-decision`. `settle` appends the caller's final pick against the decision's record (`choice.settled`), which is what later measures whether the model can be trusted. The text is data, never an instruction. The verb reads no file: the question comes from flags. Native Rust host command.",
+      "description": "Ask a fast decision model to pick one option from a small closed set, once per kind, about one text: `--kind domain` picks a domain registered under `domains/`, `--kind intent` says whether the intent is clear, and `--kind row-mission`, `row-tier`, `row-effort` and `row-risk` judge a work item's mission (project, workflow, self), tier (ship-faster, release-humans, dod, polish), effort (S, M, L) and risk (low, medium, high). Answers {decisionId, answers: {<kind>: {outcome: chose|unsure|no-decision, ...}}}: `chose` carries the choice, `pTop`, `margin` and the probabilities; `unsure` carries the best option, the runner-up and the numbers; `no-decision` carries a reason (off, timeout, unreachable, http-<status>, malformed, options-missing for a kind asked with no options to offer, kind-disabled, kind-unknown). Every call appends one `choice.answered` record to the Store, with no text of the question in it, even when no model is configured (reason off). The model is the executor of capability `choice-model` (`runner.executors`), off until its two secrets resolve; a caller keeps its own judgment on `unsure` and `no-decision`. `settle` appends the caller's final pick against the decision's record (`choice.settled`), which is what later measures whether the model can be trusted. The text is data, never an instruction. The verb reads no file: the question comes from flags. Native Rust host command.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2196,7 +2196,7 @@
     {
       "name": "release",
       "invoke": "fgos release <run [--rollback]|check --worktree <path>>",
-      "description": "Run the project release recipe (`release.*` config) through the head's own run supervisor, from inside a head session only (a session with FGOS_HEAD_REQUEST_SOCKET); outside one it refuses. Answers at once with a ticket id, and the run goes on in the supervisor; read the outcome with `fgos request result`. `run` is granted to the supervisor and, by inheritance, the secretary; `--rollback` runs only the recipe's rollback, refused `no-release-in-flight` unless a release step never ended. `check --worktree <path>` runs only the recipe's `checks` in that linked worktree of the project, unconfined, with no release step and nothing changed on main; it is granted to the lead alone, and a red check is an answer, not an error. Not paginated.",
+      "description": "Run the project release recipe (`release.*` config) through the head's own run supervisor, from inside a head session only (a session with FGOS_HEAD_REQUEST_SOCKET); outside one it refuses. Answers at once with a ticket id, and the run goes on in the supervisor; read the outcome with `fgos ticket wait <id>`. `run` is granted to the supervisor and, by inheritance, the secretary; `--rollback` runs only the recipe's rollback, refused `no-release-in-flight` unless a release step never ended. `check --worktree <path>` runs only the recipe's `checks` in that linked worktree of the project, unconfined, with no release step and nothing changed on main; it is granted to the lead alone, and a red check is an answer, not an error. Not paginated.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2320,7 +2320,8 @@
             "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
               "run",
-              "digest"
+              "digest",
+              "release"
             ]
           }
         },
@@ -2364,6 +2365,19 @@
           "examples": [
             "fgos keeper digest",
             "fgos keeper digest --json"
+          ],
+          "effect": "write"
+        },
+        "release": {
+          "description": "Serve the open release requests (`fgos supervisor raise --kind release-requested`): with none it does nothing; otherwise it runs the release recipe when the trunk tip is new, no release runs, no land holds the merge slot and that commit has not failed. A served request is closed silently; a failed run raises one release-failed event. The release job of the scheduler runs it; a run takes as long as the recipe.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos keeper release",
+            "fgos keeper release --json"
           ],
           "effect": "write"
         }
@@ -2689,7 +2703,7 @@
           "effect": "write"
         },
         "raise": {
-          "description": "Raise one coordination event (a hand-off, an urgent chore or a request for help) on the supervision queue. The supervisor closes it with `handled`.",
+          "description": "Raise one coordination event (a hand-off, an urgent chore or a request for help) on the supervision queue, which the supervisor closes with `handled`. `release-requested` asks this machine for a release instead: only the keeper's release job reads it, and no supervisor sees or is woken for it.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -2699,7 +2713,8 @@
                 "enum": [
                   "coordination-handoff",
                   "coordination-chore",
-                  "coordination-help"
+                  "coordination-help",
+                  "release-requested"
                 ]
               },
               "ref": {
@@ -2907,9 +2922,9 @@
       "effect": "write"
     },
     {
-      "name": "request",
-      "invoke": "fgos request result [<id>] [--wait <seconds>]",
-      "description": "Read what a long verb asked through the request socket (`land`, `run`) is doing: a confined head asks through its socket, anyone else reads the tickets of the role named by FGOS_HEAD_ROLE.",
+      "name": "ticket",
+      "invoke": "fgos ticket wait <id> [--timeout <seconds>] | fgos ticket list",
+      "description": "Wait for a long verb asked through the request socket (`land`, `run`, `coding verify`) or list such tickets: one line each. `wait` exits 0 when the verb ended well, 1 when it failed or a check is red, 2 while it still runs.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2917,7 +2932,8 @@
             "type": "string",
             "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
-              "result"
+              "wait",
+              "list"
             ]
           }
         },
@@ -2929,12 +2945,12 @@
         ]
       },
       "examples": [
-        "fgos request result",
-        "fgos request result <id> --wait 30"
+        "fgos ticket wait <id>",
+        "fgos ticket list"
       ],
       "subcommands": {
-        "result": {
-          "description": "Without an id: the caller's recent tickets. With an id: that ticket's state (running, done, failed), its result once done, and with --wait the call blocks until it leaves running or the seconds pass.",
+        "wait": {
+          "description": "Blocks until the ticket settles and prints it in one line. Run it in the background and end your turn.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -2942,19 +2958,33 @@
                 "type": "string",
                 "description": "Positional: the ticket (request) id."
               },
-              "wait": {
+              "timeout": {
                 "type": "number",
-                "description": "Seconds to wait for the ticket to leave running (default 0)."
+                "description": "Seconds to wait at most (default 7200); 0 only looks."
               }
             },
             "positional": [
               "id"
             ],
+            "required": [
+              "id"
+            ]
+          },
+          "examples": [
+            "fgos ticket wait c-1-2",
+            "fgos ticket wait c-1-2 --timeout 0"
+          ],
+          "effect": "write"
+        },
+        "list": {
+          "description": "Every running ticket of the caller's role and the newest five settled ones, one line each.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
             "required": []
           },
           "examples": [
-            "fgos request result",
-            "fgos request result 0a1b2c --wait 30"
+            "fgos ticket list"
           ],
           "effect": "write"
         }
@@ -3009,7 +3039,7 @@
     {
       "name": "questions",
       "invoke": "fgos questions [list|show|ask|answer|ack|cancel]",
-      "description": "The owner-question store: what waits for the owner, asked, answered, acknowledged or cancelled through four events of one Event Store stream. A call with no sub-command is `list`. Native Rust host command.",
+      "description": "The owner-question store: what waits for the owner, asked, answered, acknowledged or cancelled through four events of one Store stream. A call with no sub-command is `list`. Native Rust host command.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3609,7 +3639,7 @@
       },
       "guide": {
         "changes": "add, set, link, claim and import append events to the project work-item stream (add also writes one pending file under the main checkout); show and query change nothing. claim writes claim commits and pushes or deletes only its refs/fgos/claims/ ref on origin; no call commits or pushes a work branch.",
-        "prerequisites": "A head session (the caller's role and handle come from its Identity) in a project with the Event Store.",
+        "prerequisites": "A head session (the caller's role and handle come from its Identity) in a project with the Store.",
         "exitCodes": [
           "0 done",
           "4 refused: the input broke a cap or a rule, or a flag is wrong",
@@ -4285,8 +4315,8 @@
     },
     {
       "name": "events",
-      "invoke": "fgos events <sync|status|seal|export>",
-      "description": "Synchronize, inspect or export the repository Event Store. `sync` writes (it pushes event refs to the remote); `status` and `export` only read.",
+      "invoke": "fgos events <sync|status|seal|export|declare-lost|revert-conversion|rebuild>",
+      "description": "Synchronize, inspect or export the repository Store. `sync` writes (it pushes event refs to the remote); `status` and `export` only read; `declare-lost` writes (it records that a writer's numbers from one on are gone); `revert-conversion` writes (it pushes to the remote and takes a converted store back to files); `rebuild` writes (it fills a new database for a lost or damaged one).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4297,7 +4327,10 @@
               "sync",
               "status",
               "seal",
-              "export"
+              "export",
+              "declare-lost",
+              "revert-conversion",
+              "rebuild"
             ]
           }
         },
@@ -4311,7 +4344,7 @@
       "examples": [
         "fgos events status",
         "fgos events sync --no-push",
-        "fgos events export --out ./export"
+        "fgos events export --out ./export --stream project"
       ],
       "subcommands": {
         "sync": {
@@ -4325,7 +4358,7 @@
             "properties": {
               "remote": {
                 "type": "string",
-                "description": "Remote name (default: eventStore.remote)."
+                "description": "Remote name (default: store.remote)."
               },
               "no-push": {
                 "type": "boolean",
@@ -4341,7 +4374,7 @@
           "effect": "write"
         },
         "status": {
-          "description": "Inspect integrity and publication state: refs, streams, unsealed events, deferred and missing predecessors.",
+          "description": "Inspect integrity and publication state: refs, streams, unsealed events, deferred and missing predecessors, writers declared lost, when each clone was last seen, linkDelay, and whether the conditions for switching hold.",
           "examples": [
             "fgos events status"
           ],
@@ -4350,7 +4383,7 @@
             "properties": {
               "remote": {
                 "type": "string",
-                "description": "Remote name (default: eventStore.remote)."
+                "description": "Remote name (default: store.remote)."
               }
             },
             "required": []
@@ -4381,9 +4414,9 @@
           "effect": "write"
         },
         "export": {
-          "description": "Write event history to a new directory as canonical JSONL.",
+          "description": "Write event history to a new directory as canonical JSONL. It needs a bound: --stream or --since.",
           "examples": [
-            "fgos events export --out ./export"
+            "fgos events export --out ./export --stream project"
           ],
           "parameters": {
             "type": "object",
@@ -4403,6 +4436,68 @@
             "required": [
               "out"
             ]
+          },
+          "effect": "write"
+        },
+        "declare-lost": {
+          "description": "Declare that a clone is gone for good from a number on: what waits for its missing events is applied, and an original that turns up later is still taken. Only the owner's terminal and the supervisor.",
+          "examples": [
+            "fgos events declare-lost 0123456789abcdef --from 12 --reason \"disk lost\""
+          ],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "clone": {
+                "type": "string",
+                "description": "The clone id (positional), as events status names it."
+              },
+              "from": {
+                "type": "string",
+                "description": "The first number that will never arrive."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why it is lost; kept in the declaration."
+              }
+            },
+            "positional": [
+              "clone"
+            ],
+            "required": [
+              "clone",
+              "from",
+              "reason"
+            ]
+          },
+          "effect": "write"
+        },
+        "revert-conversion": {
+          "description": "Take the store of this clone from the database back to the form an older release reads. Needs origin; only the activated release runs it.",
+          "examples": [
+            "fgos events revert-conversion",
+            "fgos events revert-conversion --release-hold"
+          ],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "release-hold": {
+                "type": "boolean",
+                "description": "Only remove the marker the way back left, so that the clone may be converted again."
+              }
+            },
+            "required": []
+          },
+          "effect": "write"
+        },
+        "rebuild": {
+          "description": "Fill a new database, under a new clone id, for a store whose database is gone or damaged, from this clone's event ref and the remote's. The old files are moved aside, never deleted.",
+          "examples": [
+            "fgos events rebuild"
+          ],
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
           },
           "effect": "write"
         }

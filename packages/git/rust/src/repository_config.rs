@@ -50,7 +50,7 @@ fn receipt(id: &str, digest: &str) -> Receipt {
     }
 }
 /// RepositoryConfig owns the mirror mapping policy for every consumer. This is
-/// the set Event Store sync requires before it fetches.
+/// the set Store sync requires before it fetches.
 /// A wildcard also matches the empty suffix, preserving the legacy mirror name
 /// while allowing ordinary fetch to succeed before the cutover creates the ref.
 pub fn publication_fetch_mappings(remote: &str) -> Result<Vec<String>> {
@@ -64,7 +64,7 @@ pub fn publication_fetch_mappings(remote: &str) -> Result<Vec<String>> {
 }
 
 /// Everything a clone's fetch config may carry: the mappings above plus the
-/// mail-body mirror. `fgos doctor --fix` installs this set; Event Store sync keeps requiring
+/// mail-body mirror. `fgos doctor --fix` installs this set; Store sync keeps requiring
 /// only the set above, so a clone that has not been repaired yet still syncs.
 pub fn granted_fetch_mappings(remote: &str) -> Result<Vec<String>> {
     let mut all = publication_fetch_mappings(remote)?;

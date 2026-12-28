@@ -46,6 +46,7 @@ pub const ROWS: &[&str] = &[
     "curl-available",
     "bwrap-available",
     "compile-cache-tool",
+    "test-runner-tool",
     "mailbox-claude-accept",
     "claude-plugin-marketplace",
     "rust-host-binary-present",
@@ -138,6 +139,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 "curl-available" => curl_row(&env),
                 "bwrap-available" => bwrap_row(&env),
                 "compile-cache-tool" => compile_cache_row(root, &env),
+                "test-runner-tool" => test_runner_row(root, &env),
                 "mailbox-claude-accept" => mailbox_accept_row(root, &env),
                 "claude-plugin-marketplace" => {
                     let check = check_claude_plugin_marketplace(&env, &BoundedRunner);
@@ -531,6 +533,45 @@ fn bwrap_row(env: &[(String, String)]) -> RowOutcome {
     }
 }
 
+// test-runner-tool -----------------------------------------------------------------------------------------------
+
+/// Whether the Rust test runner a project declares is there. `fgos coding test run` falls back to `cargo test` without
+/// it and says so, so this row reports and warns, never fails.
+fn test_runner_row(root: &Path, env: &[(String, String)]) -> RowOutcome {
+    let run = fgos_config::provider::effective_value(root, "verify.tests.rust.run")
+        .ok()
+        .flatten();
+    let words: Vec<&str> = run
+        .as_ref()
+        .and_then(|v| v.as_array())
+        .map(|list| list.iter().filter_map(|w| w.as_str()).collect())
+        .unwrap_or_default();
+    test_runner_said(&words, env)
+}
+
+/// [`test_runner_row`] once the runner is read. Only a `cargo <name>` runner is looked for: cargo names its binary.
+fn test_runner_said(words: &[&str], env: &[(String, String)]) -> RowOutcome {
+    let ["cargo", name, ..] = words else {
+        return judged(true, "no cargo plugin is declared as the Rust test runner");
+    };
+    let tool = format!("cargo-{name}");
+    let path = var(env, "PATH").unwrap_or_default();
+    let home = var(env, "CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| var(env, "HOME").map(|home| PathBuf::from(home).join(".cargo")));
+    let look = |dirs: &str| {
+        fgos_process::spawn::resolve_program_in(&tool, dirs, &pathext_of(env), cfg!(windows), true)
+    };
+    // PATH first, then cargo's own bin directory, which a service environment often leaves out of PATH.
+    match look(&path).or_else(|| look(&home?.join("bin").to_string_lossy())) {
+        Some(found) => judged(true, format!("{tool} at {}", found.display())),
+        None => judged(
+            true,
+            format!("warning: verify.tests.rust.run needs {tool}, which is not installed, so `fgos coding test run` uses cargo test -- install it with `cargo install {tool} --locked`"),
+        ),
+    }
+}
+
 // compile-cache-tool ------------------------------------------------------------------------------------------
 
 /// The global-only switch of the opt-in local compile cache of `fgos coding test run`.
@@ -828,6 +869,24 @@ mod tests {
         let found = vec![("PATH".to_owned(), bin.to_string_lossy().into_owned())];
         let (passed, named) = said_by(compile_cache_said(true, &found));
         assert!(passed && named.starts_with("sccache 0.21.0 at "), "{named}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_test_runner_row_warns_only_for_a_declared_cargo_plugin_that_is_missing() {
+        let fixture = crate::wiring::doctor::testkit::Fixture::new("test-runner-row");
+        let empty: Vec<(String, String)> = vec![("PATH".to_owned(), String::new())];
+        let (passed, none) = said_by(test_runner_said(&[], &empty));
+        assert!(passed && none.starts_with("no cargo plugin"), "{none}");
+        let declared = ["cargo", "nextest", "run"];
+        let (passed, missing) = said_by(test_runner_said(&declared, &empty));
+        assert!(passed, "a missing runner warns, never fails");
+        assert!(missing.starts_with("warning:"), "{missing}");
+        let bin = fixture.temp.join("bin");
+        fgos_process::test_support::install_script(&bin.join("cargo-nextest"), b"#!/bin/sh\n");
+        let found = vec![("PATH".to_owned(), bin.to_string_lossy().into_owned())];
+        let (passed, named) = said_by(test_runner_said(&declared, &found));
+        assert!(passed && named.starts_with("cargo-nextest at "), "{named}");
     }
 
     #[test]

@@ -1,9 +1,4 @@
 //! One Node-API load for both foundations. No protocol decisions live here.
-mod event_store;
-pub use event_store::{
-    event_store_branch_key, event_store_facts, maintain_event_store, open_store,
-    resolve_event_store,
-};
 mod git;
 pub use git::{
     close_git_loan, ensure_git_fetch_mapping, git_fetch_mappings, mint_git_loan,
@@ -34,18 +29,16 @@ fn check() -> Result<()> {
 fn error(e: impl std::fmt::Display) -> Error {
     Error::from_reason(e.to_string())
 }
-/// The driver on `state_root`; the Event Store owns the rule for a detached child whose root is gone.
+/// The driver on `state_root`. `detached` marks a background child: it never creates a state root that is gone, and
+/// every other caller creates an absent one.
 fn driver_for(state_root: &str, detached: Option<bool>) -> Result<fgos_git::GitDriver> {
-    fgos_event_store::resolve::driver(std::path::Path::new(state_root), detached.unwrap_or(false))
-        .map_err(resolve_failure)
-}
-/// A refusal to build a store's authority as the addon's error: the one mapping every door shares.
-pub(crate) fn resolve_failure(e: fgos_event_store::resolve::ResolveError) -> Error {
-    use fgos_event_store::resolve::ResolveError;
-    match e {
-        ResolveError::StateRootGone | ResolveError::NoRepository => error(e.code()),
-        ResolveError::Git(e) => operation(e),
-        ResolveError::Machine(e) => error(e),
+    let state_root = std::path::Path::new(state_root);
+    if detached.unwrap_or(false) {
+        fgos_git::GitDriver::new_if_root_exists(state_root)
+            .map_err(operation)?
+            .ok_or_else(|| error("state-root-gone"))
+    } else {
+        fgos_git::GitDriver::new(state_root).map_err(operation)
     }
 }
 
@@ -60,16 +53,13 @@ pub(crate) fn operation(e: fgos_git::OperationError) -> Error {
 #[napi]
 pub fn versions() -> Result<Value> {
     check()?;
-    // Computed once: the envelope schema and the vectors file do not change while the addon is loaded.
+    // Computed once: nothing it reads changes while the addon is loaded.
     static VERSIONS: OnceLock<std::result::Result<Value, String>> = OnceLock::new();
     VERSIONS
         .get_or_init(|| {
-            let mut contracts = fgos_git::contract_versions();
-            // Read the Event Store's own envelope contract, not this addon's package version.
-            let envelope: Value = serde_json::from_str(include_str!("../../../event-store/contracts/envelope.v4.schema.json")).map_err(|e| e.to_string())?;
-            contracts["eventStore"] = envelope["properties"]["v"]["const"].clone();
+            let contracts = fgos_git::contract_versions();
             Ok(json!({
-                "addon": env!("CARGO_PKG_VERSION"), "git": fgos_git::VERSION, "eventStore": env!("CARGO_PKG_VERSION"), "napi": 8, "contracts": contracts,
+                "addon": env!("CARGO_PKG_VERSION"), "git": fgos_git::VERSION, "napi": 8, "contracts": contracts,
                 "process": process::contract_version().map_err(|e| e.to_string())?,
                 // The crates carry the workspace version; the canonical vectors are the `canonical.v1` file.
                 "durableFile": env!("CARGO_PKG_VERSION"), "canonicalJson": 1, "holderLock": 4, "sessionIdentity": 4, "yaml": 2, "config": 6, "runResult": 2, "agentProtocol": 1, "checkout": checkout::CONTRACT_VERSION, "graph": graph::CONTRACT_VERSION, "writeScope": git::WRITE_SCOPE_CONTRACT_VERSION, "execution": execution::CONTRACT_VERSION,

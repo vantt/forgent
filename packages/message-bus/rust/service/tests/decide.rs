@@ -1,7 +1,9 @@
 //! The service rules, with the clock passed in and the link stood in by the frames the bus asks to send.
 
-use fgos_message_bus::decide::{Action, Bus, Carried, End, Frame, Peer, Project, Run, PEER_QUEUE};
-use fgos_message_bus::item::{Answer, Item};
+use fgos_message_bus::decide::{
+    Action, Bus, Carried, End, Frame, Peer, Project, Run, EVENT_WINDOW, PEER_QUEUE,
+};
+use fgos_message_bus::item::{channel, Answer, Item};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +12,7 @@ fn project(dir: &str, id: &str) -> Project {
         dir: PathBuf::from(dir),
         id: id.to_owned(),
         env: Default::default(),
+        clone: None,
     }
 }
 
@@ -38,6 +41,9 @@ fn item(channel: &str, id: &str, at: u64) -> Item {
         channel: channel.to_owned(),
         to: (channel == "mail").then(|| "b".to_owned()),
         from: None,
+        clone: None,
+        to_clone: None,
+        catch_up: false,
         created_at_ms: at,
         deadline_ms: at + 30_000,
         body: json!({}),
@@ -134,6 +140,7 @@ fn a_call_is_sent_again_every_two_seconds_until_confirmed_and_its_answer_returns
 
     let answer = Frame::Answer {
         project: "q".to_owned(),
+        clone: None,
         answer: Answer {
             id: "m".to_owned(),
             answer: "received".to_owned(),
@@ -203,6 +210,14 @@ fn a_call_that_cannot_be_delivered_tells_its_sender() {
     let over = bus.offer(Path::new("/one"), item("mail", "over", 0), 0);
     assert!(sent_items(&over).is_empty());
     assert_eq!(given_back(&one_run(&over)), [pair("over", "queue-full")]);
+
+    // The queue is of one project: another still calls the same machine.
+    let mut bus = self::bus(&[("/one", "p"), ("/two", "q")]);
+    for n in 0..PEER_QUEUE {
+        bus.offer(Path::new("/one"), item("mail", &format!("q{n}"), 0), 0);
+    }
+    let other = bus.offer(Path::new("/two"), item("mail", "of-q", 0), 0);
+    assert_eq!(sent_items(&other), ["of-q"]);
 }
 
 #[test]
@@ -397,6 +412,32 @@ fn link_states_are_told_at_start_each_minute_and_on_change_the_latest_winning() 
 }
 
 #[test]
+fn the_store_of_each_shared_project_is_told_to_compare_when_the_link_is_up_and_each_minute() {
+    let mut bus = event_bus(&[("/one", "p")]);
+    let events = |actions: &[Action]| -> Vec<Run> {
+        runs(actions)
+            .into_iter()
+            .filter(|run| run.channel == "events")
+            .collect()
+    };
+    assert!(
+        events(&bus.tick(0)).is_empty(),
+        "nothing while the link is down"
+    );
+    let up = events(&bus.link("b", true, 1));
+    assert_eq!(dirs(&up), [Path::new("/one")]);
+    assert_eq!(up[0].items[0].body, json!({ "kind": "link", "up": true }));
+    assert_eq!(up[0].items[0].from.as_deref(), Some("b"));
+    bus.ended(up[0].id, End::Done, 2);
+    assert!(events(&bus.tick(59_000)).is_empty());
+    assert_eq!(events(&bus.tick(60_001)).len(), 1);
+
+    // A peer that takes no events has no store to compare with.
+    let mut silent = self::bus(&[("/one", "p")]);
+    assert!(events(&silent.link("b", true, 1)).is_empty());
+}
+
+#[test]
 fn a_waiting_status_of_a_machine_is_replaced_by_its_newer_one() {
     let mut bus = bus(&[("/one", "p")]);
     let first = one_run(&arrive(&mut bus, "status", "s1", "p", 0));
@@ -406,4 +447,343 @@ fn a_waiting_status_of_a_machine_is_replaced_by_its_newer_one() {
     let next = one_run(&bus.ended(first.id, End::Done, 2));
     let ids: Vec<&str> = next.items.iter().map(|item| item.id.as_str()).collect();
     assert_eq!(ids, ["s3"]);
+}
+
+/// A bus whose peer `b` lists `events` in its hello.
+fn event_bus(entries: &[(&str, &str)]) -> Bus {
+    let mut bus = bus(entries);
+    bus.hello("b", listed(&["mail", "notice", "status", "events"]), 0);
+    bus
+}
+
+fn listed(channels: &[&str]) -> std::collections::BTreeSet<String> {
+    channels.iter().map(|name| (*name).to_owned()).collect()
+}
+
+fn event(id: &str, catch_up: bool, at: u64) -> Item {
+    Item {
+        catch_up,
+        deadline_ms: at + 60_000,
+        ..item("events", id, at)
+    }
+}
+
+fn hand_in(bus: &mut Bus, item: Item, project: &str, now: u64) -> Vec<Action> {
+    let frame = Frame::Item {
+        project: project.to_owned(),
+        item,
+    };
+    bus.receive("b", frame, now)
+}
+
+fn dirs(runs: &[Run]) -> Vec<&Path> {
+    runs.iter().map(|run| run.project.dir.as_path()).collect()
+}
+
+#[test]
+fn a_project_catching_up_keeps_a_send_window_and_holds_up_no_other_project() {
+    let mut bus = event_bus(&[("/a", "a"), ("/b", "b")]);
+    let mut sent = Vec::new();
+    for n in 0..1_000 {
+        sent.extend(sent_items(&bus.offer(
+            Path::new("/a"),
+            event(&format!("a{n}"), true, 0),
+            0,
+        )));
+    }
+    assert_eq!(sent.len(), EVENT_WINDOW, "nothing is confirmed yet");
+    assert_eq!(
+        sent_items(&bus.offer(Path::new("/b"), event("b0", false, 0), 0)),
+        ["b0"],
+        "at once, with 968 items of the other project waiting"
+    );
+    assert!(sent_items(&bus.tick(1_000)).is_empty());
+
+    // A confirmed place takes the next one, no faster than the receiver allows.
+    bus.confirmed("b", &Carried::Item("a0".to_owned()));
+    assert_eq!(sent_items(&bus.tick(1_000)), [format!("a{EVENT_WINDOW}")]);
+    let mut now = 1_000;
+    let mut unconfirmed: Vec<String> = sent.split_off(1);
+    unconfirmed.push(format!("a{EVENT_WINDOW}"));
+    let mut total = EVENT_WINDOW + 1;
+    while now < 59_000 {
+        for id in unconfirmed.drain(..) {
+            bus.confirmed("b", &Carried::Item(id));
+        }
+        now += 1_000;
+        unconfirmed = sent_items(&bus.tick(now));
+        assert!(unconfirmed.len() <= EVENT_WINDOW, "{}", unconfirmed.len());
+        total += unconfirmed.len();
+        let allowed = EVENT_WINDOW + 20 * (now as usize / 1_000);
+        assert!(total <= allowed, "{total} sent by {now} ms");
+    }
+    assert_eq!(total, 1_000);
+}
+
+#[test]
+fn a_place_in_the_send_window_frees_at_the_deadline_when_no_confirmation_comes() {
+    let mut bus = event_bus(&[("/a", "a")]);
+    for n in 0..EVENT_WINDOW {
+        bus.offer(Path::new("/a"), event(&format!("lost{n}"), false, 0), 0);
+    }
+    assert!(
+        sent_items(&bus.offer(Path::new("/a"), event("next", false, 30_000), 30_000)).is_empty()
+    );
+    assert_eq!(sent_items(&bus.tick(60_000)), ["next"]);
+}
+
+#[test]
+fn projects_take_turns_on_one_link_and_events_never_overfill_its_queue() {
+    let names: Vec<String> = (0..8).map(|n| format!("/p{n}")).collect();
+    let entries: Vec<(&str, &str)> = names.iter().map(|d| (d.as_str(), d.as_str())).collect();
+    let mut bus = bus(&entries);
+    for name in &names {
+        for n in 0..EVENT_WINDOW {
+            bus.offer(Path::new(name), event(&format!("{name}-{n}"), true, 0), 0);
+        }
+    }
+    let first = sent_items(&bus.hello("b", listed(&["events"]), 0));
+    assert_eq!(first.len(), channel("events").unwrap().peer_queue);
+    let heads: Vec<&str> = first[..8].iter().map(|id| &id[..3]).collect();
+    assert_eq!(heads, names, "one of each in turn");
+    assert_eq!(first[8], "/p0-1");
+}
+
+#[test]
+fn in_one_project_new_events_go_before_those_catching_up() {
+    let mut bus = bus(&[("/a", "a")]);
+    for (id, catch_up) in [("old1", true), ("old2", true), ("new", false)] {
+        bus.offer(Path::new("/a"), event(id, catch_up, 0), 0);
+    }
+    assert_eq!(
+        sent_items(&bus.hello("b", listed(&["events"]), 0)),
+        ["new", "old1", "old2"]
+    );
+
+    let first = one_run(&hand_in(&mut bus, event("c0", true, 0), "a", 0));
+    assert!(runs(&hand_in(&mut bus, event("c1", true, 0), "a", 0)).is_empty());
+    assert!(runs(&hand_in(&mut bus, event("n1", false, 0), "a", 0)).is_empty());
+    let next = one_run(&bus.ended(first.id, End::Done, 1));
+    let ids: Vec<&str> = next.items.iter().map(|item| item.id.as_str()).collect();
+    assert_eq!(ids, ["n1", "c1"]);
+}
+
+#[test]
+fn items_catching_up_never_fill_the_room_of_new_ones_or_of_other_channels() {
+    let mut bus = event_bus(&[("/a", "a")]);
+    let cap = channel("events").unwrap().peer_queue;
+    let running = one_run(&hand_in(&mut bus, event("run", true, 0), "a", 0));
+    for n in 0..2_000 {
+        hand_in(&mut bus, event(&format!("c{n}"), true, 0), "a", n * 50);
+    }
+    let now = 100_000;
+    hand_in(&mut bus, event("new", false, now), "a", now);
+    let next = one_run(&bus.ended(running.id, End::Done, now));
+    assert_eq!(next.items[0].id, "new");
+    assert!(cap < 2_000);
+
+    // The allowance the events used up is theirs alone.
+    let mut bus = event_bus(&[("/a", "a"), ("/b", "b")]);
+    for n in 0..200 {
+        hand_in(&mut bus, event(&format!("c{n}"), true, 0), "a", 0);
+    }
+    let mail = arrive(&mut bus, "mail", "m", "a", 0);
+    assert!(told(&mail).is_empty());
+    assert_eq!(one_run(&mail).channel, "mail");
+    assert_eq!(
+        one_run(&arrive(&mut bus, "notice", "n", "a", 0)).channel,
+        "notice"
+    );
+    assert_eq!(
+        one_run(&hand_in(&mut bus, event("e", false, 0), "b", 0))
+            .project
+            .dir,
+        Path::new("/b")
+    );
+}
+
+#[test]
+fn events_have_a_delivery_of_their_own_for_each_directory() {
+    let entries: Vec<(String, String)> = (0..5)
+        .map(|n| (format!("/d{n}"), format!("p{n}")))
+        .collect();
+    let entries: Vec<(&str, &str)> = entries
+        .iter()
+        .map(|(d, p)| (d.as_str(), p.as_str()))
+        .collect();
+    let mut bus = event_bus(&entries);
+    for n in 0..4 {
+        one_run(&arrive(
+            &mut bus,
+            "mail",
+            &format!("m{n}"),
+            &format!("p{n}"),
+            0,
+        ));
+    }
+    let first = one_run(&hand_in(&mut bus, event("e0", false, 0), "p0", 0));
+    assert_eq!(first.channel, "events");
+    assert!(runs(&hand_in(&mut bus, event("e1", false, 0), "p0", 0)).is_empty());
+    assert_eq!(
+        one_run(&hand_in(&mut bus, event("e2", false, 0), "p1", 0))
+            .project
+            .dir,
+        Path::new("/d1")
+    );
+    // No mail slot is taken by them.
+    assert!(runs(&arrive(&mut bus, "mail", "m4", "p4", 0)).is_empty());
+    assert_eq!(
+        one_run(&bus.ended(first.id, End::Done, 1)).items[0].id,
+        "e1"
+    );
+}
+
+#[test]
+fn an_item_reaches_the_clone_it_names_and_else_every_clone() {
+    let mut bus = Bus::new();
+    let clone = |dir: &str, id: Option<&str>| Project {
+        clone: id.map(str::to_owned),
+        ..project(dir, "p")
+    };
+    bus.set_world(
+        vec![clone("/one", Some("c1")), clone("/two", Some("c2"))],
+        vec![peer("b", &["p"])],
+    );
+    let every = runs(&hand_in(&mut bus, event("e1", false, 0), "p", 0));
+    assert_eq!(dirs(&every), [Path::new("/one"), Path::new("/two")]);
+    for run in every {
+        bus.ended(run.id, End::Done, 1);
+    }
+
+    let named = Item {
+        to_clone: Some("c2".to_owned()),
+        clone: Some("theirs".to_owned()),
+        ..event("e2", false, 1)
+    };
+    let run = one_run(&hand_in(&mut bus, named, "p", 1));
+    assert_eq!(run.project.dir, Path::new("/two"));
+    assert_eq!(run.items[0].clone.as_deref(), Some("theirs"));
+    bus.ended(run.id, End::Done, 2);
+
+    let gone = Item {
+        to_clone: Some("c3".to_owned()),
+        ..event("e3", false, 2)
+    };
+    assert!(runs(&hand_in(&mut bus, gone, "p", 2)).is_empty());
+
+    // A directory that has not said which clone it is may be the one named.
+    bus.set_world(
+        vec![clone("/one", Some("c1")), clone("/two", None)],
+        vec![peer("b", &["p"])],
+    );
+    let unknown = Item {
+        to_clone: Some("c3".to_owned()),
+        ..event("e4", false, 3)
+    };
+    assert_eq!(
+        one_run(&hand_in(&mut bus, unknown, "p", 3)).project.dir,
+        Path::new("/two")
+    );
+
+    // A clone id is the sender's word and grants nothing.
+    let claimed = Item {
+        clone: Some("c1".to_owned()),
+        ..event("e5", false, 3)
+    };
+    assert!(runs(&hand_in(&mut bus, claimed, "unshared", 3)).is_empty());
+}
+
+#[test]
+fn an_answer_says_which_clone_gave_it() {
+    let mut bus = Bus::new();
+    let here = Project {
+        clone: Some("c1".to_owned()),
+        ..project("/one", "p")
+    };
+    bus.set_world(vec![here], vec![peer("b", &["p"])]);
+    let run = one_run(&arrive(&mut bus, "mail", "m", "p", 0));
+    let said = say(&mut bus, &run, "m", "received", 1);
+    let Some(Action::Send {
+        frame: frame @ Frame::Answer { clone, .. },
+        ..
+    }) = said.first()
+    else {
+        panic!("{said:?}");
+    };
+    assert_eq!(clone.as_deref(), Some("c1"));
+
+    bus.offer(Path::new("/one"), item("mail", "out", 2), 2);
+    let mut back = frame.clone();
+    if let Frame::Answer { answer, .. } = &mut back {
+        answer.id = "out".to_owned();
+    }
+    let delivered = one_run(&bus.receive("b", back, 3));
+    assert_eq!(delivered.items[0].clone.as_deref(), Some("c1"));
+}
+
+#[test]
+fn a_peer_that_does_not_list_events_is_sent_none() {
+    let mut bus = bus(&[("/a", "a")]);
+    bus.hello("b", listed(&["mail", "notice", "status"]), 0);
+    assert!(sent_items(&bus.offer(Path::new("/a"), event("e1", false, 0), 0)).is_empty());
+    assert_eq!(
+        sent_items(&bus.offer(Path::new("/a"), item("notice", "n", 0), 0)),
+        ["n"]
+    );
+    assert_eq!(
+        sent_items(&bus.offer(Path::new("/a"), item("mail", "m", 0), 0)),
+        ["m"]
+    );
+    assert_eq!(
+        sent_items(&bus.hello("b", listed(&["events"]), 1)),
+        ["e1"],
+        "a newer bus takes what still waits"
+    );
+    bus.link("b", true, 1);
+    bus.link("b", false, 2);
+    assert!(sent_items(&bus.offer(Path::new("/a"), event("e2", false, 2), 2)).is_empty());
+}
+
+#[test]
+fn a_frame_without_a_clone_is_still_read_and_the_largest_events_item_fits_one() {
+    let old = r#"{"frame":"item","project":"p","item":{"v":1,"id":"m","channel":"mail","createdAtMs":1,"deadlineMs":2,"body":{}}}"#;
+    let Ok(Frame::Item { item, .. }) = serde_json::from_str::<Frame>(old) else {
+        panic!("not read");
+    };
+    assert_eq!(
+        (item.clone, item.to_clone, item.catch_up),
+        (None, None, false)
+    );
+
+    let row = channel("events").unwrap();
+    let id = "f".repeat(64);
+    let frame = Frame::Item {
+        project: id.clone(),
+        item: Item {
+            to: Some(id.clone()),
+            clone: Some(id.clone()),
+            to_clone: Some(id.clone()),
+            body: json!("x".repeat(row.max_bytes - 2)),
+            ..event(&id, true, u64::MAX / 2)
+        },
+    };
+    assert!(serde_json::to_vec(&frame).unwrap().len() <= 65_536);
+}
+
+#[test]
+fn events_of_a_project_the_peer_does_not_have_are_never_sent_to_it() {
+    let mut bus = bus(&[("/a", "a"), ("/b", "b")]);
+    bus.set_world(
+        vec![project("/a", "a"), project("/b", "b")],
+        vec![peer("b", &["a"])],
+    );
+    bus.hello("b", listed(&["events"]), 0);
+    let unshared = bus.offer(Path::new("/b"), event("of-b", false, 0), 0);
+    assert!(sent_items(&unshared).is_empty());
+    assert!(
+        sent_items(&bus.tick(1_000)).is_empty(),
+        "nor held for later"
+    );
+    let shared = bus.offer(Path::new("/a"), event("of-a", false, 1_000), 1_000);
+    assert_eq!(sent_items(&shared), ["of-a"]);
 }

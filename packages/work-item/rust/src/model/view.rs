@@ -55,7 +55,78 @@ pub struct RecordedDeviation {
     pub why: String,
 }
 
+/// `ds-<id>` of a discussion directory name `ds-<id>-<slug>` or of a short id `ds-<id>`; `None` without one.
+pub fn discussion_id(dir: &str) -> Option<String> {
+    let mut parts = dir.splitn(3, '-');
+    let (ds, id) = (parts.next()?, parts.next()?);
+    (ds == "ds" && !id.is_empty()).then(|| format!("ds-{id}"))
+}
+
+/// The short address `discussion:ds-<id>` of a discussion named by either of its address forms.
+pub fn short_address(address: &str) -> Option<String> {
+    let id = discussion_id(address.strip_prefix("discussion:")?)?;
+    Some(format!("discussion:{id}"))
+}
+
+/// Whether two addresses name one artifact: the same text, or two forms (`discussion:ds-<id>`,
+/// `discussion:ds-<id>-<topic>`) of one discussion.
+pub fn same_artifact(a: &str, b: &str) -> bool {
+    a == b || short_address(a).is_some_and(|short| short_address(b) == Some(short))
+}
+
 impl View {
+    /// The facts of `address`: its own entry, else, for a discussion, the short address's, else any form's.
+    pub fn artifact(&self, address: &str) -> Option<&Artifact> {
+        self.artifacts
+            .get(address)
+            .or_else(|| self.artifacts.get(&short_address(address)?))
+            .or_else(|| {
+                self.artifacts
+                    .iter()
+                    .find_map(|(key, a)| same_artifact(key, address).then_some(a))
+            })
+    }
+
+    /// The address the claim of the artifact `address` names is recorded under: its own when it holds one, else
+    /// the other form of the same discussion that does.
+    pub fn claim_address(&self, address: &str) -> Option<&str> {
+        let claimed = |key: &str, a: &Artifact| a.claim.is_some() && same_artifact(key, address);
+        self.artifacts
+            .get_key_value(address)
+            .filter(|(key, a)| claimed(key, a))
+            .or_else(|| self.artifacts.iter().find(|(key, a)| claimed(key, a)))
+            .map(|(key, _)| key.as_str())
+    }
+
+    /// The claim of the artifact `address` names, under whichever form of it holds one.
+    pub fn claim_of(&self, address: &str) -> Option<&Claim> {
+        self.artifacts
+            .get(self.claim_address(address)?)?
+            .claim
+            .as_ref()
+    }
+
+    /// A discussion is one item under either form of its address: what was just recorded on `address` (status and
+    /// pin) stands on every form, and the short address holds it for a form that has no entry yet.
+    fn mirror(&mut self, address: &str) {
+        let Some(short) = short_address(address) else {
+            return;
+        };
+        let Some(from) = self.artifacts.get(address).cloned() else {
+            return;
+        };
+        self.artifact_mut(&short);
+        for (key, a) in &mut self.artifacts {
+            if key != address && same_artifact(key, address) {
+                a.status.clone_from(&from.status);
+                a.reason.clone_from(&from.reason);
+                a.lifts.clone_from(&from.lifts);
+                a.host.clone_from(&from.host);
+                a.prefer_host.clone_from(&from.prefer_host);
+            }
+        }
+    }
+
     /// A view rebuilt from zero.
     pub fn fold<I: IntoIterator<Item = (u64, Event)>>(events: I) -> Self {
         let mut view = Self::default();
@@ -120,6 +191,7 @@ impl View {
                         a.status = Some(e.status.clone());
                         a.reason = e.reason.clone();
                         a.lifts = e.lifts.clone();
+                        self.mirror(&e.artifact);
                     }
                 }
                 true
@@ -131,7 +203,9 @@ impl View {
                     base: e.base.clone(),
                     claim_ref: e.claim_ref.clone(),
                     epoch: e.epoch.unwrap_or(0),
+                    id: e.claim_id.clone(),
                 });
+                self.mirror(&e.artifact);
                 if let Some(d) = &e.deviation {
                     self.deviations.push(RecordedDeviation {
                         artifact: e.artifact.clone(),
@@ -156,6 +230,7 @@ impl View {
                 if let Some(v) = &e.prefer_host {
                     a.prefer_host = v.clone();
                 }
+                self.mirror(&e.artifact);
                 true
             }
             Event::Imported(e) => self.import(e),
@@ -176,7 +251,7 @@ impl View {
     fn stale_epoch(&self, e: &super::event::ArtifactStatusSet) -> Option<StaleEpochEvent> {
         let seen = e.envelope.claim_epoch?;
         let base = e.artifact.split('#').next().unwrap_or(&e.artifact);
-        let claim = self.artifacts.get(base)?.claim.as_ref()?;
+        let claim = self.claim_of(base)?;
         (seen < claim.epoch && e.envelope.writer.machine != claim.host).then(|| StaleEpochEvent {
             artifact: e.artifact.clone(),
             status: e.status.clone(),
@@ -190,17 +265,29 @@ impl View {
     }
 
     fn artifact_mut(&mut self, address: &str) -> &mut Artifact {
-        self.artifacts
-            .entry(address.to_string())
-            .or_insert_with(|| Artifact {
+        // A form that enters the view after the other one starts from what the discussion already holds.
+        let known = short_address(address)
+            .and_then(|short| self.artifacts.get(&short))
+            .filter(|_| !self.artifacts.contains_key(address))
+            .map(|a| Artifact {
                 address: address.to_string(),
-                status: None,
-                reason: None,
-                lifts: None,
                 claim: None,
                 imported_blob: None,
-                host: None,
-                prefer_host: None,
+                ..a.clone()
+            });
+        self.artifacts
+            .entry(address.to_string())
+            .or_insert_with(|| {
+                known.unwrap_or_else(|| Artifact {
+                    address: address.to_string(),
+                    status: None,
+                    reason: None,
+                    lifts: None,
+                    claim: None,
+                    imported_blob: None,
+                    host: None,
+                    prefer_host: None,
+                })
             })
     }
 

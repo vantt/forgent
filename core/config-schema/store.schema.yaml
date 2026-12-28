@@ -1,0 +1,62 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:fgos:config-schema:store:v2
+$comment: "owner: store"
+description: "Remote and timers of the store."
+type: object
+properties:
+  remote:
+    description: Name of the git remote the store publishes to and fetches from; letters, digits, underscore and hyphen only.
+    type: string
+    pattern: "^[A-Za-z0-9_-]+$"
+  seal:
+    description: The seal timer of the store. Commits are made when the store publishes; this only tells doctor when events stayed out of a commit too long.
+    type: object
+    properties:
+      intervalSec:
+        description: Seconds between seals of the open event segment.
+        type: integer
+        minimum: 1
+  sync:
+    description: The sync timer of the store.
+    type: object
+    properties:
+      intervalSec:
+        description: Seconds between syncs with the remote; 0 turns the timer off. With paceByCopies on, this is the interval while another machine holds a copy.
+        type: integer
+        minimum: 0
+      paceByCopies:
+        description: Whether the pace of pushes follows the copies other machines hold; when off, only intervalSec applies.
+        type: boolean
+      aloneIntervalSec:
+        description: Seconds between syncs while no other machine holds a copy, with paceByCopies on.
+        type: integer
+        minimum: 1
+      linkDownIntervalSec:
+        description: Seconds between syncs while the link to another machine is down, with paceByCopies on.
+        type: integer
+        minimum: 1
+      linkDownAfterSec:
+        description: Seconds a link has to be down before linkDownIntervalSec applies.
+        type: integer
+        minimum: 1
+  splitLedgers:
+    description: Whether components write the ledgers of their own (supervision, release checks, choices, authority scores, documents) instead of the shared project ledger. Turn it on only once every machine active in the last 30 days runs a release that reads them.
+    type: boolean
+  ledgers:
+    description: This project's own durable place and retention for a ledger, keyed by ledger id; both are given together.
+    type: object
+    additionalProperties:
+      description: The durable place and retention of one ledger.
+      type: object
+      properties:
+        durable:
+          description: The durable place outside this machine's disk.
+          enum: [git, none]
+        keep:
+          description: The text forever, or the number of days events are kept.
+          oneOf:
+            - const: forever
+            - type: integer
+              minimum: 1
+      required: [durable, keep]
+      additionalProperties: false

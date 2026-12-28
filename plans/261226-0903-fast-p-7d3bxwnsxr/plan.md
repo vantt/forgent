@@ -2,11 +2,8 @@
 contract: plan-v1
 title: "A paths land lists every ignored file of the main checkout in its commit step, so it times out under load"
 lane: fast
-status: running
+status: done
 blockedBy: []
-base: 01fcf1fb317ca19f4d279ddba0c25f2d26f8d574
-lead: head:lead-forgent-261226-0903-fast-p-fa446
-host: fg-server2-jdp2bv
 source:
   - p-7d3bxwnsxr
 footprint:
@@ -44,7 +41,7 @@ On 2026-12-22 on fg-server two `fgos land --paths` runs ended git-timeout at ste
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-7d3bxwnsxr](phase-01-fast-lane.md) | - | `plans/261226-0903-fast-p-7d3bxwnsxr/**`, `packages/git/rust/src/scoped_commit.rs`, `packages/git/rust/tests/scoped_commit_sync.rs`, `docs/platform/git/spec.md`, `changelog.d/261226-0910-paths-land-skips-ignored-store-walk.md` | 1 | running |
+| 1 | [Execute fast-lane row p-7d3bxwnsxr](phase-01-fast-lane.md) | - | `plans/261226-0903-fast-p-7d3bxwnsxr/**`, `packages/git/rust/src/scoped_commit.rs`, `packages/git/rust/tests/scoped_commit_sync.rs`, `docs/platform/git/spec.md`, `changelog.d/261226-0910-paths-land-skips-ignored-store-walk.md` | 1 | done |
 
 ## Unattended run
 

@@ -110,6 +110,6 @@ ak versions --local-only                       # receipts under .agentkit/adapte
 
 Run history (assignments and provenance under `.fgos/`), other ignored runtime
 state, worker state of removed worktrees, and any uncommitted work in deleted
-linked worktrees. Tracked files come back with `git checkout`; the Event Store
+linked worktrees. Tracked files come back with `git checkout`; the Store
 refs live in the git common directory, not in ignored paths, so check
 `fgos doctor` before assuming loss. Record the loss on the program board.

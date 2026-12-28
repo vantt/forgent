@@ -1,0 +1,1 @@
+- A head that had run `coding verify` or `release check` is judged idle again: an idle supervisor is replaced and an idle lead is raised.

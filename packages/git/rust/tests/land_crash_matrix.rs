@@ -1,6 +1,7 @@
 // Linux only: it kills children at exact syscalls with ptrace and forks fixture processes, and its children run through a borrowed lock that a library test harness cannot serve on Windows.
 #![cfg(target_os = "linux")]
 include!("support/child.rs");
+include!("support/in_parallel.rs");
 include!("support/land.rs");
 include!("support/ignored_tree.rs");
 use std::io::{Read, Write};
@@ -167,8 +168,9 @@ fn kill_at_every_land_boundary(equal: bool) {
         "Land crash matrix: {} deterministic SIGKILL points",
         boundaries.len()
     );
-    let mut closed_by_successor = 0;
-    for stop in 1..=boundaries.len() {
+    let closed_by_successor = std::sync::atomic::AtomicUsize::new(0);
+    in_parallel(boundaries.len(), |at| {
+        let stop = at + 1;
         let (temp, mut req, reached, status) = child(stop, false, equal);
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(
@@ -220,7 +222,7 @@ fn kill_at_every_land_boundary(equal: bool) {
                     boundaries[stop - 1],
                     closed.outcome()
                 );
-                closed_by_successor += 1;
+                closed_by_successor.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             } else {
                 let refused = successor.err().unwrap();
                 assert_eq!(refused.cause, "land-abandoned-writer-mismatch");
@@ -307,9 +309,9 @@ fn kill_at_every_land_boundary(equal: bool) {
             .unwrap();
         drop(s);
         fs::remove_dir_all(temp).unwrap();
-    }
+    });
     assert!(
-        closed_by_successor > 0,
+        closed_by_successor.into_inner() > 0,
         "no boundary proved the dead writer's chain closed by a successor"
     );
 }
@@ -445,6 +447,72 @@ fn attempted_listed(f: &Fixture, id: &str) -> LandCandidate {
         )
         .unwrap();
     c
+}
+/// Rewrites the journal of the open land `id` so its intent carries `declared`, the shape an earlier
+/// release recorded; every later record is written again on top of it.
+fn record_declared_files(f: &Fixture, id: &str, declared: wal::IntentFile) {
+    struct Seed;
+    impl wal::PublicationAuthority for Seed {
+        fn validate_publication_borrow(&self, _: &wal::Intent) -> wal::WalResult<()> {
+            Ok(())
+        }
+    }
+    let journal = wal::Wal::open(&f.repo).unwrap();
+    let written = journal.inspect(id).unwrap();
+    let mut intent = written.intent().clone();
+    let wal::OperationKind::Land(ref mut payload) = intent.kind else {
+        panic!("not a land intent")
+    };
+    payload.request.files = vec![declared];
+    fs::remove_dir_all(f.main.join(".git/fgos/git/operations").join(id)).unwrap();
+    let wal::Begin::Created(mut chain) = journal.begin(id, intent, &Seed).unwrap() else {
+        panic!()
+    };
+    for record in &written.records()[1..] {
+        chain = journal.append(&chain, record.phase.clone()).unwrap();
+    }
+}
+#[test]
+fn recovery_of_a_land_record_with_declared_files_reconciles_both_recorded_forms() {
+    for (id, declared) in [
+        (
+            "content",
+            wal::IntentFile::Bytes(wal::DeclaredBytes {
+                path: "a".into(),
+                bytes: Some(b"declared\n".to_vec()),
+            }),
+        ),
+        (
+            "blob",
+            wal::IntentFile::Blob(wal::DeclaredBlob {
+                path: "a".into(),
+                blob: Some("e".repeat(40)),
+            }),
+        ),
+    ] {
+        let f = Fixture::new();
+        let c = attempted(&f, id);
+        record_declared_files(&f, id, declared);
+        git(
+            &f.main,
+            &[
+                "update-ref",
+                &f.request.destination,
+                &c.candidate,
+                &c.target,
+            ],
+        );
+        let recovered = f.driver.recover_land(&f.repo, vec![], "fixture", id);
+        assert!(
+            matches!(recovered.unwrap().checkout, Checkout::Reconciled),
+            "{id}"
+        );
+        assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), c.candidate);
+        assert_eq!(git(&f.main, &["rev-parse", "source"]), c.source);
+        assert_eq!(git(&f.main, &["diff", "--cached", "--name-only"]), "");
+        assert_eq!(git(&f.main, &["diff", "--name-only"]), "");
+        assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+    }
 }
 #[test]
 fn recovery_of_a_land_reads_the_digest_record_and_the_listed_record_alike() {
@@ -750,7 +818,8 @@ fn sigkill_at_every_cleanup_pin_and_compaction_boundary_preserves_replay() {
         .iter()
         .any(|s| s.ends_with("land-cleanup-candidate")));
     assert!(boundaries.iter().any(|s| s.ends_with("remove-operation")));
-    for stop in 1..=boundaries.len() {
+    in_parallel(boundaries.len(), |at| {
+        let stop = at + 1;
         let (temp, mut request, _, status) = child(stop, true, false);
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(status.signal(), Some(libc::SIGKILL));
@@ -814,7 +883,7 @@ fn sigkill_at_every_cleanup_pin_and_compaction_boundary_preserves_replay() {
             .unwrap();
         drop(session);
         fs::remove_dir_all(temp).unwrap();
-    }
+    });
 }
 
 // Trace only this test's descendants. These are real native Git syscall

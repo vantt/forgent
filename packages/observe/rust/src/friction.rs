@@ -549,7 +549,7 @@ fn scan_events(
 }
 
 /// The declared secrets of the project that owns `root`, read from its main checkout (a linked worktree holds no
-/// untracked local secrets file of its own): the same root the event store's append uses.
+/// untracked local secrets file of its own): the same root the store's append uses.
 fn declared_secrets(root: &Path, env: &HashMap<String, String>) -> fgos_secrets::RedactionSet {
     let project =
         fgos_config::secrets_seam::main_checkout_root(root).unwrap_or_else(|| root.to_path_buf());

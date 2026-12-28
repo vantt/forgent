@@ -15,10 +15,10 @@
     { "code": "answer-not-owner", "category": "precondition", "verbs": ["answer"], "when": "An agent CLI is among the caller's process ancestors, outside the secretary head's socket route. Guards against mistakes, not attack." },
     { "code": "on-word-of-required", "category": "precondition", "verbs": ["answer"], "when": "An agent CLI is among the caller's process ancestors and the call names no --on-word-of (where the owner said it: a message, a chat or a question). Owner answer A to q-bxmxnspogs, 2026-12-20." },
     { "code": "not-asker", "category": "precondition", "verbs": ["ack", "cancel", "answer_from_tool_result"], "when": "answer_from_tool_result: the session whose AskUserQuestion result is read did not ask the question. ack: the caller is neither the asker session, nor a session holding the same head role, nor (for a migrated question or one whose asker held no head role) any head session. cancel: the same callers, plus any session holding a role starting head:supervisor or head:secretary, which cancels a question it did not ask and whose asker may have ended." },
-    { "code": "event-store-unsupported-platform", "category": "precondition", "verbs": ["*"], "when": "Passed through from the Event Store: the platform is not Linux.", "passThrough": true },
-    { "code": "event-store-no-repository", "category": "precondition", "verbs": ["*"], "when": "Passed through from the Event Store: no repository to hold the store.", "passThrough": true },
-    { "code": "event-store-lock-timeout", "category": "lock-timeout", "verbs": ["ask", "answer", "answer_from_tool_result", "ack", "cancel"], "when": "Passed through from the Event Store: an append or seal lock was not obtained in time.", "passThrough": true },
-    { "code": "event-store-integrity", "category": "corrupt-log", "verbs": ["*"], "when": "Passed through from the Event Store: a read found a broken chain or seal.", "passThrough": true },
-    { "code": "event-store-io", "category": "unexpected", "verbs": ["*"], "when": "Passed through from the Event Store: an I/O failure.", "passThrough": true }
+    { "code": "store-unsupported-platform", "category": "precondition", "verbs": ["*"], "when": "Passed through from the Store: the platform is not Linux.", "passThrough": true },
+    { "code": "store-no-repository", "category": "precondition", "verbs": ["*"], "when": "Passed through from the Store: no repository to hold the store.", "passThrough": true },
+    { "code": "store-lock-timeout", "category": "lock-timeout", "verbs": ["ask", "answer", "answer_from_tool_result", "ack", "cancel"], "when": "Passed through from the Store: an append or seal lock was not obtained in time.", "passThrough": true },
+    { "code": "store-integrity", "category": "corrupt-log", "verbs": ["*"], "when": "Passed through from the Store: a read found a broken chain or seal.", "passThrough": true },
+    { "code": "store-io", "category": "unexpected", "verbs": ["*"], "when": "Passed through from the Store: an I/O failure.", "passThrough": true }
   ]
 }

@@ -38,6 +38,10 @@ function stubCheckout(t) {
   fs.writeFileSync(path.join(repo, 'apps/fgos/src/main.rs'), 'fn main() {}\n');
   fs.cpSync(path.join(root, 'scripts'), path.join(repo, 'scripts'), { recursive: true });
   fs.symlinkSync(path.join(root, 'src'), path.join(repo, 'src'), 'dir');
+  // The stager reads where its stage lives from the Convention declaration.
+  const rules = 'packages/convention/contracts/convention.rules.v1.json';
+  fs.mkdirSync(path.dirname(path.join(repo, rules)), { recursive: true });
+  fs.copyFileSync(path.join(root, rules), path.join(repo, rules));
   const hostBytes = path.join(temp, 'host');
   fs.writeFileSync(hostBytes, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   fs.writeFileSync(path.join(temp, 'cargo'), `#!${process.execPath}\n${STUB_CARGO}\n`, { mode: 0o755 });

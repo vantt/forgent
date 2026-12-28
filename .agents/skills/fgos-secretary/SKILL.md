@@ -55,6 +55,9 @@ it still does not come up, she handles the waiting help events herself through t
 `fgos-supervisor/references/answers-and-help.md`, "Help queue"), then reports to the owner in one batch. She stops when the supervisor is live and the
 help queue has nothing past the threshold; then the supervisor owns the queue again.
 
+If your start carries a `Where the talk stood` section, your first reply says where it stood and what is open
+(record it first when the section says it was not recorded).
+
 ## Procedure for each owner request
 
 1. **Intake.** First judge that the request is actionable; only then call `fgos-clarifying` with the request text,
@@ -85,7 +88,7 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
    | a clear row with a `Done when` | a planner input: it needs no shaper; report the status |
    | `discussion: settled` | nothing to raise or wake; report the status |
    | plan `ready` | raise it on the queue and wake the supervisor; report the status |
-   | a head must end | `fgos session stop <persona> --name <name> --reason "<why>"` (heads only) |
+   | a head must end | `fgos session stop <persona> --name <name> --reason "<why>"` (heads only). For a lead told to stop its plan, first park every phase not `done` (`fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<the order>" --lifts "<q-id \| plan dir \| row id>"`), or a restart or release goes on with the work |
    | a short read-only chore the supervisor cannot take | `fgos run` inside the `secretary.run.*` ceilings (standard tier, 15 minutes, one unit) |
 
    Message a peer session only when a decision is needed from it, never for progress. A Claude session on this

@@ -31,6 +31,7 @@ pub mod shim;
 pub mod skill_stamp;
 pub mod source_payload;
 pub mod store;
+pub mod store_form;
 pub mod suggest;
 pub mod targets;
 #[cfg(test)]

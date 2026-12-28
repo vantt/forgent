@@ -6,7 +6,7 @@ verify:
   regenerate: null
   # @fgos:doc The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout. An empty list runs the default checks of the project's toolchains (Rust: check, clippy, build, affected tests); no toolchain and no checks is refused. Default: [].
   checks: []
-  # @fgos:doc When the checks run and in which order. A moment is a list of groups of check names: every check of a group runs, its reds are reported together, and the next group starts only when the whole group is green. A name is one of the coding pack's default checks of the project's toolchains (Rust: check, clippy, build, tests) or of verify.checks, which overrides a default of the same name. Read whole from the trusted main checkout.
+  # @fgos:doc When the checks run and in which order; the caller names the moment (`fgos coding verify --moment <name>`, default land). A moment is a list of groups of check names: every check of a group runs, its reds are reported together, and the next group starts only when the group has no new red (a red the branch point has too is trunk red). A name is one of the coding pack's default checks of the project's toolchains (Rust: check, clippy, build, tests) or of verify.checks, which overrides a default of the same name. Read whole from the trusted main checkout.
   moments: {}
   # @fgos:doc The local compile cache of the cargo child of `fgos coding test run` (and so of the release check and the land gate) on this machine, per user: sccache turns it on when sccache 0.21.0 or later is on the search path, with a cache directory and server socket of the user's own; a missing or older sccache, or a server that does not answer, leaves it off and the run says why. off never uses one. Never a cache shared between machines or users. Values: off | sccache. Default: off.
   compileCache: off
@@ -23,5 +23,11 @@ verify:
       weights: null
     # @fgos:doc The Rust side of the project's tests.
     rust:
+      # @fgos:doc The test runner when results is junit, a list of words run with no shell; it gets the cargo package choice (-p <crate> or --workspace) and, for chosen tests, -- --exact <names>. Null: cargo test.
+      run: null
+      # @fgos:doc How the runner reports: libtest (cargo test's own lines) or junit (a JUnit XML file). With junit, doctests still run by cargo test, and a `cargo <name>` runner the machine lacks falls back to cargo test. Values: libtest | junit. Default: libtest.
+      results: libtest
+      # @fgos:doc The JUnit file the runner writes, relative to the cargo target directory. Null unless results is junit.
+      report: null
       # @fgos:doc Built artifact file name to the cargo package that builds it, for the dependency map: a test that starts, copies or loads the artifact depends on that package.
       artifacts: {}

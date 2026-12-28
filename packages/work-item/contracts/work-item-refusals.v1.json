@@ -212,38 +212,38 @@
       "carries": ["lifts", "accepted"]
     },
     {
-      "code": "event-store-unsupported-platform",
+      "code": "store-unsupported-platform",
       "category": "precondition",
       "verbs": ["*"],
-      "when": "Passed through from the Event Store: the platform is not Linux.",
+      "when": "Passed through from the Store: the platform is not Linux.",
       "passThrough": true
     },
     {
-      "code": "event-store-no-repository",
+      "code": "store-no-repository",
       "category": "precondition",
       "verbs": ["*"],
-      "when": "Passed through from the Event Store: no repository to hold the store.",
+      "when": "Passed through from the Store: no repository to hold the store.",
       "passThrough": true
     },
     {
-      "code": "event-store-lock-timeout",
+      "code": "store-lock-timeout",
       "category": "lock-timeout",
       "verbs": ["add", "set", "link", "import", "claim"],
-      "when": "Passed through from the Event Store: an append or seal lock was not obtained in time.",
+      "when": "Passed through from the Store: an append or seal lock was not obtained in time.",
       "passThrough": true
     },
     {
-      "code": "event-store-integrity",
+      "code": "store-integrity",
       "category": "corrupt-log",
       "verbs": ["*"],
-      "when": "Passed through from the Event Store: a read found a broken chain or seal.",
+      "when": "Passed through from the Store: a read found a broken chain or seal.",
       "passThrough": true
     },
     {
-      "code": "event-store-io",
+      "code": "store-io",
       "category": "unexpected",
       "verbs": ["*"],
-      "when": "Passed through from the Event Store: an I/O failure.",
+      "when": "Passed through from the Store: an I/O failure.",
       "passThrough": true
     }
   ]

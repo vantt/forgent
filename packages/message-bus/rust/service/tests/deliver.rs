@@ -50,6 +50,7 @@ impl Scene {
                     ("FROM_ENTRY".to_owned(), "entry".to_owned()),
                 ]
                 .into(),
+                clone: None,
             },
             items: vec![Item {
                 v: 1,
@@ -57,6 +58,9 @@ impl Scene {
                 channel: channel.to_owned(),
                 to: None,
                 from: Some("b".to_owned()),
+                clone: None,
+                to_clone: None,
+                catch_up: false,
                 created_at_ms: 0,
                 deadline_ms: 1,
                 body: json!({}),

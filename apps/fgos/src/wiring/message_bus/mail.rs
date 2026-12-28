@@ -3,8 +3,8 @@
 //! link cannot judge is answered `not-ready` and records nothing: the Git copy is then judged as
 //! if the link did not exist. An item whose body is an answer completes a send of this machine.
 //!
-//! A link take moves neither the ingest cursor nor the baseline; only the read of the shared log
-//! does. Settlements stay events in Git.
+//! A link take marks nothing of the shared log as taken and sets no baseline; only the read of that
+//! log does. Settlements stay events in Git.
 
 use fgos_message_bus::item::{Answer, Item, Refusal};
 use std::path::Path;

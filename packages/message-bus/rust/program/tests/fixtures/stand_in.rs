@@ -19,7 +19,8 @@ fn main() {
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let item: serde_json::Value = serde_json::from_str(&line).expect("an item");
-        writeln!(log, "{line}").expect("log");
+        // One write, so deliveries of two channels running at once never split each other's lines.
+        log.write_all(format!("{line}\n").as_bytes()).expect("log");
         let word = match item["channel"].as_str() {
             Some("mail") => "received",
             _ => "done",

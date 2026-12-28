@@ -1,9 +1,8 @@
 ---
 contract: plan-v1
 title: "Live proof on the activated release: ready refuses a plan that breaks the plan contract"
-status: draft
+status: done
 blockedBy: []
-base: b5c1b7df951ab6803cf7339f2be8390b1d39b7e1
 footprint:
   - plans/261226-1019-ready-refuses-broken-plan-live-proof/**
 source:
@@ -82,7 +81,7 @@ No new thing: the script and the scratch text are evidence of this plan, used on
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Run the proof and note the evidence](phase-01-run-the-proof.md) | - | plans/261226-1019-ready-refuses-broken-plan-live-proof/** | 1 | draft |
+| 1 | [Run the proof and note the evidence](phase-01-run-the-proof.md) | - | plans/261226-1019-ready-refuses-broken-plan-live-proof/** | 1 | done |
 
 ## Unattended run
 
@@ -98,8 +97,9 @@ No new thing: the script and the scratch text are evidence of this plan, used on
 | close the phase | fgos backlog set plan:261226-1019-ready-refuses-broken-plan-live-proof#phase-1 --status done | lead |
 | close the plan | fgos backlog set plan:261226-1019-ready-refuses-broken-plan-live-proof --status done | lead |
 
-The closing gate `fgos release check` is not run: the plan changes no code, test, config or document outside its own
-directory, so there is no worktree and nothing it could turn red. `fgos coding plan check` on this plan replaces it.
+The pre-land verify, `fgos coding verify`, is not run: it judges a branch in its worktree, and this plan has neither. It
+changes no code, test, config or document outside its own directory, so there is nothing it could turn red.
+`fgos coding plan check` on this plan replaces it.
 
 ### Cleanup
 The script removes the two scratch directories and withdraws the accepted scratch plan. The rest is the standing rule.
@@ -149,6 +149,8 @@ not see the changes.
   (`git merge-base --is-ancestor`).
 - The broken text, judged with that release's `fgos coding plan check --as ready`, gives exactly one error: "blockedBy
   must be a list of plan directory names". The record was not touched.
+- The release activated later that day, `sha256:77447add...`, source revision `912cb2c710`, also contains `28d303d2ed` and
+  gives the same single error on the broken text.
 - The behaviour has its source proof in `apps/fgos/tests/pack_release.rs`; this plan adds none.
 - `fgos can-i` answers `allow` for `backlog set`; the row is in the head persona every persona inherits
   (`packages/session-host/contracts/head-permissions.v1.json`). The secretary may write under `plans`.

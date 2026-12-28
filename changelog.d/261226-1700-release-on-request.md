@@ -1,0 +1,2 @@
+- Changed: a release starts only when asked (`fgos supervisor raise --kind release-requested`); the keeper's new `release` job runs it, success is silent, a failure raises one `release-failed` event, and no supervisor has to stay alive for it.
+- Fixed: a release whose checks passed is no longer rolled back because main moved while it ran (`active-release-matches-checkout` compares with the staged commit inside a release run).

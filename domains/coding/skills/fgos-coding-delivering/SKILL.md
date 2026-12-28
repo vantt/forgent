@@ -3,7 +3,7 @@ name: fgos-coding-delivering
 user-invocable: false
 description: >-
   Deliver a ready coding plan as its lead: worktrees per phase, review of each
-  diff, syncs into the plan branch, land, closing gate. Use when a
+  diff, syncs into the plan branch, pre-land verify, land, close. Use when a
   lead runs the delivery of a coding plan. Examples: "the lead started for a
   plan", "run the next wave", "land the plan branch".
 ---
@@ -47,9 +47,10 @@ own phase branch `<plan slug>/p<NN>` in its own worktree, forked from the plan b
 (fork it after the phase before it is back), and the one phase of a single-phase plan. Pushing
 the plan branch after a phase comes back is what makes the phase durable.
 
-A case is bound to one worktree, so each phase worktree has its own case. A phase worktree branched after a merge
-moved the plan branch starts on another commit, so `workflow start` offers no `--inherit` from an earlier case and the
-plan reads run again.
+A case is bound to one worktree, so each phase worktree has its own case. The plan is checked once, not once per
+case: open every case with `--plan plans/<dir>`, and a case of a plan already checked starts with `plan-validated`
+achieved (run no `check-plan` there). It is checked again only when the plan's content changed, or main changed a file
+the plan names. Let the first case's check settle before you open the other cases of a wave.
 
 1. **Worktree.** Before creating one, look for it in `git worktree list` and reuse it (a lead that slept, or a restarted
    one, finds its unmerged work in it); create it only when absent. Nothing stores a copy of the path. The plan-branch
@@ -74,6 +75,9 @@ plan reads run again.
 6. **Record** the phase's progress through the door (`fgos-workflow`, "Recording progress"): `done` once the phase
    is back on the plan branch.
 
+A check that should change nothing (a regeneration or drift check) is not a writing unit: a writer that changes no
+file settles `inconclusive`. Run it through the verify of the worktree or a read-only unit.
+
 ## Bringing branches together
 
 A **sync** is a run with no prompt: the runner merges `<ref>` into the worktree's branch and commits. It starts no
@@ -82,11 +86,11 @@ run counts as any other. It is a writing run of that worktree's case, so the cas
 writing dispatch left:
 
     fgos run --sync <ref> --worktree <path> --writes <paths> --case <caseId> --activity scoped-subtask \
-      --route may-instead --reason "sync <ref>"
+      --capability code:implement --route may-instead --reason "sync <ref>"
 
-`--writes` takes paths of the plan's footprint (for a phase worktree, the phase's). It does not limit what the merge
+A conflict is code work, so it asks for `code:implement`. `--writes` takes paths of the plan's footprint (for a phase worktree, the phase's). It does not limit what the merge
 brings in, and conflicted files join the worker's scope by themselves. The run answers with a ticket
-(`fgos request result <id> --wait 110`) that names the `unitRunId`; `sync.status` in
+(`fgos ticket wait <id>`) that names the `unitRunId`; `sync.status` in
 `.fgos/assignments/<unitRunId>/unit.json` of the main checkout is `up-to-date`, `merged` or `conflicted`. Your
 plan-branch worktree has its own case, opened as any other (`fgos-workflow`, "Running work inside a case"), with the
 plan check as its first run.
@@ -112,7 +116,7 @@ what they were before the merge), then sync again, or give the conflict to a str
 
 The plan branch lands with `fgos land <plan slug>/plan` after the pre-land verification of the domain doctrine on the
 plan branch: the land door runs no check of its own, so that verification is what proves the branch. The default land
-point is the end of the last wave. You may land earlier at the end of a wave whose combined tree passes the closing gate
+point is the end of the last wave. You may land earlier at the end of a wave whose combined tree passes the pre-land verify
 and leaves the target coherent (no later wave must still change what this wave left half-done); say in your report which
 you chose and why. Before a land point, sync `origin/<target>` in the plan-branch worktree and verify that
 tree. A land removes no worktree: the landed one and its branch stay, and
@@ -136,9 +140,9 @@ it; a lesson the next lead needs is still recorded as a lesson (`fgos-leading`, 
 
 ## Close
 
-The domain doctrine's pre-land verification ends with the closing gate `fgos release check --worktree <path>` on the
-committed tip (the ticket's `result.tip`): commit first. It proves no new red against the target at the branch point, not
-target-wide green; red you did not cause goes to a trunk-red owner. Each `[live-proof]` criterion becomes one named
+The domain doctrine's pre-land verification is the closing gate, one command on the committed tip: commit first. It
+proves no new red against the target at the branch point, not target-wide green; trunk red it reports goes to a
+trunk-red owner. Each `[live-proof]` criterion becomes one named
 follow-up row: the closing report names its owner persona and its due instant (default: 24 hours after the release that
 carries the plan is activated), which the secretary writes on the row as `notBefore` and
 `waitingOn: owner:<persona>`. Then follow the cleanup, debt-recording and done steps of the unit

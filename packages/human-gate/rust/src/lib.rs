@@ -18,7 +18,7 @@ pub mod subject;
 use serde::Serialize;
 
 /// A refusal: a stable code of `packages/human-gate/contracts/refusals.v1.json` (or one passed through from the
-/// questions door or the Event Store), what happened, and the pending `q-` id a `consent-missing` or `ask-pending`
+/// questions door or the Store), what happened, and the pending `q-` id a `consent-missing` or `ask-pending`
 /// names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Refusal {

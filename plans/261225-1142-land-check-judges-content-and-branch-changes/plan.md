@@ -1,10 +1,7 @@
 ---
 contract: plan-v1
 title: "A land stops refusing over a main-checkout file it would not change or that already holds the incoming content"
-status: running
-lead: head:lead-forgent-261225-1142-land-c-1c647
-host: fg-server-sqs7es
-base: d2d9cf5ca3d62d0a03e66fe20bd266bf97d6fab8
+status: done
 blockedBy:
   - 261224-0813-large-land-and-sync-fit-the-journal
 footprint:

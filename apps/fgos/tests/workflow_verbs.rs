@@ -80,6 +80,12 @@ dir=$(dirname "$target")
 [ -d "$dir/worker-output/outbox" ] && dir="$dir/worker-output/outbox"
 mkdir -p "$dir"
 printf '# Report\nThe assigned work was carried out and checked in full detail here.\n' > "$dir/report-1.md"
+case "$prompt" in
+  *'The lead answered:'*) ;;
+  *MISSING-PREMISE*)
+    printf '{"status":"blocked","summary":"Stopped","blocker":"premise","wrongBrief":{"problem":"the named file is not there","evidence":["ls found nothing"]}}' > "$dir/result-1.json"
+    exit 0 ;;
+esac
 printf '{"status":"done","summary":"Done","assessment":{"verdict":"pass"}%s}' "$stance" > "$dir/result-1.json"
 "#;
 
@@ -122,7 +128,7 @@ impl Project {
         fs::write(root.join(".gitignore"), ".fgos/\n").unwrap();
         git(&["add", "README.md", ".gitignore"]);
         git(&["commit", "-q", "-m", "initial"]);
-        // The human gate door appends to the repository's event store, whose lock directory must exist, 0700.
+        // The human gate door appends to the repository's store, whose lock directory must exist, 0700.
         let locks = root.join(".git/fgos/events/locks");
         fs::create_dir_all(&locks).unwrap();
         for dir in [root.join(".git/fgos"), root.join(".git/fgos/events"), locks] {
@@ -841,7 +847,7 @@ fn start_refuses_plain_context_paths_across_repositories_but_not_from_a_linked_w
 }
 
 // From e2e-consumer-noncoding.test.mjs "outside a repository a gated Workflow is refused at start, naming git init":
-// a human gate's approval lives in the repository's event store, so the start refuses and writes nothing.
+// a human gate's approval lives in the repository's store, so the start refuses and writes nothing.
 #[test]
 fn outside_a_repository_a_gated_workflow_is_refused_naming_git_init_and_writes_nothing() {
     let p = Project::new("wf_no_repo");
@@ -853,7 +859,7 @@ fn outside_a_repository_a_gated_workflow_is_refused_naming_git_init_and_writes_n
     assert!(
         text.contains("has a human gate")
             && text.contains("git init")
-            && text.contains("[event-store-no-repository]"),
+            && text.contains("[store-no-repository]"),
         "{text}"
     );
     assert_eq!(
@@ -1153,6 +1159,81 @@ fn a_conductor_case_opens_with_no_process_binds_its_worktree_and_unbinds_it_on_c
     assert_eq!(
         again["case"]["kind"], "conductor",
         "the worktree is free again: {again}"
+    );
+}
+
+// The wiring of a plan-scoped check: `start --plan` records the plan and the main commit on `case.opened`, and a later
+// start of the same plan takes the passed check over with no `--inherit`, until main changes a file the plan names.
+#[test]
+fn start_with_a_plan_takes_over_the_plan_check_an_earlier_case_passed() {
+    let p = Project::new("wf_plan_check");
+    p.workflow(
+        "plan-fixture",
+        serde_json::json!({
+            "id": "plan-fixture", "kind": "guide", "purpose": "one check per plan",
+            "milestones": [{ "id": "request-received" }, { "id": "plan-validated" }],
+            "activities": [{ "id": "check-plan", "scope": "plan", "entry": ["request-received"], "produces": ["plan-validated"], "effects": "none" }],
+            "decisions": [], "must": [], "closure": ["plan-validated"],
+            "steps": [{ "id": "lifecycle" }],
+        }),
+    );
+    let plan = p.root.join("plans/261226-1900-p");
+    fs::create_dir_all(&plan).unwrap();
+    fs::write(
+        plan.join("plan.md"),
+        "---\nstatus: ready\n---\n# p\n\nChange `README.md`.\n",
+    )
+    .unwrap();
+    git_in(&p.root, &["add", "plans"]);
+    git_in(&p.root, &["commit", "-q", "-m", "plan"]);
+    let start = || {
+        p.fgos(&[
+            "workflow",
+            "start",
+            "plan-fixture",
+            "--plan",
+            "plans/261226-1900-p",
+        ])
+        .data()
+    };
+    let first = start();
+    let id = first["caseId"].as_str().unwrap().to_string();
+    assert_eq!(
+        first["case"]["milestones"]["plan-validated"]["state"],
+        "unreached"
+    );
+    // The check passes: its settle, as the case port writes it.
+    fgos_workflow::digests::install_authored_content(
+        fgos_work_item::render::artifact::authored_content,
+    );
+    let digest = fgos_workflow::digests::plan_content_digest(&p.root, "261226-1900-p").unwrap();
+    let ledger = p.runs_dir().join(&id).join("events.jsonl");
+    let mut text = fs::read_to_string(&ledger).unwrap();
+    let next = text.lines().count() as u64 + 1;
+    for (i, (kind, payload)) in [
+        ("reservation", serde_json::json!({ "reservationId": "r1", "activity": "check-plan", "writes": [], "counters": { "dispatches": 1, "mutatingDispatches": 0 } })),
+        ("settle", serde_json::json!({ "reservationId": "r1", "activity": "check-plan", "outcome": "pass", "receipts": [], "seatLaunchesUsed": 1, "blind": false,
+            "achieved": [{ "milestone": "plan-validated", "subjectDigest": digest, "subjectPlan": "261226-1900-p" }] })),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let line = serde_json::json!({ "seq": next + i as u64, "ts": "2026-12-26T00:00:00.000Z", "type": kind, "payload": payload });
+        text.push_str(&format!("{line}\n"));
+    }
+    fs::write(&ledger, text).unwrap();
+
+    let second = start();
+    let milestone = &second["case"]["milestones"]["plan-validated"];
+    assert_eq!(milestone["state"], "achieved", "{second}");
+    assert_eq!(milestone["inherited"]["fromCase"], id.as_str(), "{second}");
+
+    fs::write(p.root.join("README.md"), "# moved\n").unwrap();
+    git_in(&p.root, &["commit", "-q", "-am", "main moves a named file"]);
+    let third = start();
+    assert_eq!(
+        third["case"]["milestones"]["plan-validated"]["state"], "unreached",
+        "{third}"
     );
 }
 
@@ -2480,6 +2561,8 @@ fn clear_claim() -> Value {
 impl Discovery {
     fn new(prefix: &str) -> Self {
         let p = Project::new(prefix);
+        // A discovery claims its row on origin, and a claim ref is signed with the machine key.
+        fgos_identity::signing::mint_key(&p.state).unwrap();
         let machine: Value = serde_json::from_str(
             fs::read_to_string(p.home.join(".fgos/config.yaml"))
                 .unwrap()
@@ -2534,6 +2617,15 @@ impl Discovery {
         let d = Discovery { p, item, worker };
         d.judge("", &clear_claim());
         d
+    }
+
+    /// Refuses every push of the trunk until the returned file is removed, as another writer's ref lock does. The
+    /// claim refs stay writable, so a start still runs and only its land fails.
+    fn hold_trunk(&self) -> PathBuf {
+        let remote = git_in(&self.p.root, &["remote", "get-url", "origin"]);
+        let lock = Path::new(remote.trim()).join("refs/heads/main.lock");
+        fs::write(&lock, "").unwrap();
+        lock
     }
 
     fn judge(&self, before: &str, claim: &Value) {
@@ -2693,17 +2785,13 @@ fn a_judge_with_no_verdict_writes_nothing_and_the_next_start_carries_the_same_ca
 #[test]
 fn a_refused_land_keeps_the_verdict_and_the_next_start_writes_it_without_judging_again() {
     let d = Discovery::new("wf_item_land");
-    let remote = git_in(&d.p.root, &["remote", "get-url", "origin"]);
-    git_in(
-        &d.p.root,
-        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
-    );
+    let held = d.hold_trunk();
     let first = d.start(&[]);
     let refused = first.failed();
     assert!(refused.contains("discovery-unfinished"), "{refused}");
     assert!(d.discussions().is_empty());
     let cases = d.p.runs();
-    git_in(&d.p.root, &["remote", "set-url", "origin", remote.trim()]);
+    fs::remove_file(held).unwrap();
     d.judge("exit 1", &clear_claim());
     let framed = d.start(&["--frame", "dispatches=2"]);
     let second = framed.failed();
@@ -2718,13 +2806,9 @@ fn a_refused_land_keeps_the_verdict_and_the_next_start_writes_it_without_judging
 fn a_discussion_cut_off_before_its_status_was_recorded_is_finished_by_the_next_start() {
     let d = Discovery::new("wf_item_cut");
     // One real start judges clear and records the facts, then cannot land: the case stays open holding the verdict.
-    let remote = git_in(&d.p.root, &["remote", "get-url", "origin"]);
-    git_in(
-        &d.p.root,
-        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
-    );
+    let held = d.hold_trunk();
     d.start(&[]).failed();
-    git_in(&d.p.root, &["remote", "set-url", "origin", remote.trim()]);
+    fs::remove_file(held).unwrap();
     // What a process killed between the land and the status write leaves: the case's file on the trunk, no status.
     let case = d.p.runs()[0].clone();
     let path = "plans/discussions/ds-cccccccccc-cut/DISCUSSION.md";
@@ -3229,4 +3313,77 @@ fn a_sync_only_run_spends_no_frame_without_a_worker_and_an_abort_frees_its_confl
     git_in(&p.root, &["branch", "later", "main~3"]);
     let next = sync("later").data();
     assert_eq!(next["outcome"], "pass", "{next}");
+}
+
+/// The real binary over the stub worker: a wrong brief parks a playbook step for the lead's answer, and stops a
+/// direct run that only an answered resume takes up again.
+#[test]
+fn a_wrong_brief_waits_for_the_lead_s_answer_through_the_park_and_resume_doors() {
+    let p = Project::new("wf_wrong_brief");
+    let file = p.root.join(".fgos/units.json");
+    fs::write(
+        &file,
+        serde_json::json!({ "units": [
+            { "id": "u", "objective": "Read MISSING-PREMISE", "capability": "docs:write" },
+        ] })
+        .to_string(),
+    )
+    .unwrap();
+    let state = p
+        .fgos(&[
+            "workflow",
+            "start",
+            "--units",
+            file.to_str().unwrap(),
+            "--foreground",
+        ])
+        .data();
+    assert_eq!(state["status"], "parked", "{state}");
+    let question = state["questions"][0]["question"].as_str().unwrap();
+    assert!(
+        question.contains("the named file is not there"),
+        "{question}"
+    );
+    assert_eq!(p.unit_runs().len(), 1, "no retry and no other executor");
+    let id = run_id_of(&state);
+    let state = p
+        .fgos(&[
+            "workflow",
+            "answer",
+            &id,
+            "--step",
+            "u",
+            "--answer",
+            "read README.md",
+            "--foreground",
+        ])
+        .data();
+    assert_eq!(state["status"], "completed", "{state}");
+    assert_eq!(p.unit_runs().len(), 1, "the same unit run went on");
+
+    let first = p.fgos(&[
+        "run",
+        "Read MISSING-PREMISE",
+        "--capability",
+        "docs:write",
+        "--json",
+    ]);
+    assert_eq!(first.code, 13, "{}\n{}", first.stdout, first.stderr);
+    let run = p
+        .unit_runs()
+        .into_iter()
+        .find(|run| p.unit_record(run)["settlement"]["outcome"] == "blocked")
+        .unwrap_or_else(|| panic!("{}", first.stdout));
+    let refused = p.fgos(&["run", "--resume", &run]);
+    assert_ne!(refused.code, 0);
+    assert!(refused.stderr.contains("--reason"), "{}", refused.stderr);
+    let resumed = p.fgos(&[
+        "run",
+        "--resume",
+        &run,
+        "--reason",
+        "read README.md",
+        "--json",
+    ]);
+    assert_eq!(resumed.code, 0, "{}\n{}", resumed.stdout, resumed.stderr);
 }

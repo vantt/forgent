@@ -15,11 +15,13 @@ fgos-human-gate = { path = "../../packages/human-gate/rust" }
 fgos-observe = { path = "../../packages/observe/rust" }
 fgos-convention = { path = "../../packages/convention/rust" }
 fgos-identity = { path = "../../packages/identity/rust" }
-# `fgos choose`: the use case and its two adapters (the model and the Event Store log).
+# `fgos choose`: the use case and its two adapters (the model and the Store log).
 fgos-choice = { path = "../../packages/choice/rust" }
 fgos-choice-clef = { path = "../../packages/choice/clef" }
 fgos-choice-event-log = { path = "../../packages/choice/event-log" }
-fgos-event-store = { path = "../../packages/event-store/rust" }
+# The store: this program opens it and converts to it.
+fgos-store-core = { path = "../../packages/store/rust/core" }
+fgos-store-open = { path = "../../packages/store/rust/open" }
 fgos-canonical-json = { path = "../../packages/canonical-json/rust" }
 fgos-git = { path = "../../packages/git/rust" }
 fgos-checkout = { path = "../../packages/execution/checkout" }
@@ -103,6 +105,10 @@ path = "tests/all.rs"
 [[test]]
 name = "daemon_verbs"
 
+# It runs other projects' stand-ins and holds a lock from a child.
+[[test]]
+name = "allocator_projects"
+
 # sets process-global env (`std::env::set_var`)
 [[test]]
 name = "backlog_add"
@@ -154,9 +160,16 @@ name = "scheduler_verbs"
 [[test]]
 name = "supervision_verbs"
 
+# It kills a start whose worker outlives it, so the file keeps a process of its own.
+[[test]]
+name = "allocator_two_machines"
+
 # Each starts bus processes by re-executing itself with a bare `--exact` name.
 [[test]]
 name = "message_bus"
+
+[[test]]
+name = "store_link"
 
 [[test]]
 name = "message_bus_notice"

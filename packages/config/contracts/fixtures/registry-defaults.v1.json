@@ -54,7 +54,7 @@
     "maxPanesPerTab": 8
    }
   },
-  "eventStore": {
+  "store": {
    "remote": "origin"
   }
  },
@@ -80,34 +80,84 @@
    "reason": "the gateway binds loopback unless the config says otherwise; setup never seeded it"
   },
   {
-   "path": "eventStore.seal.intervalSec",
+   "path": "store.seal.intervalSec",
    "registry": {
     "absent": true
    },
    "standard": {
     "value": 300
    },
-   "reason": "the bundled eventStore standard, which the reader takes for an unset key; the registration seeds only remote"
+   "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
   },
   {
-   "path": "eventStore.seal.coalesceSec",
-   "registry": {
-    "absent": true
-   },
-   "standard": {
-    "value": 30
-   },
-   "reason": "the bundled eventStore standard, which the reader takes for an unset key; the registration seeds only remote"
-  },
-  {
-   "path": "eventStore.sync.intervalSec",
+   "path": "store.sync.intervalSec",
    "registry": {
     "absent": true
    },
    "standard": {
     "value": 300
    },
-   "reason": "the bundled eventStore standard, which the reader takes for an unset key; the registration seeds only remote"
+   "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
+  },
+  {
+   "path": "store.ledgers",
+   "registry": {
+    "absent": true
+   },
+   "standard": {
+    "value": {}
+   },
+   "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
+  },
+  {
+   "path": "store.splitLedgers",
+   "registry": {
+    "absent": true
+   },
+   "standard": {
+    "value": false
+   },
+   "reason": "off until every machine reads the components' own ledgers; the registration seeds only remote"
+  },
+  {
+   "path": "store.sync.aloneIntervalSec",
+   "registry": {
+    "absent": true
+   },
+   "standard": {
+    "value": 120
+   },
+   "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
+  },
+  {
+   "path": "store.sync.linkDownAfterSec",
+   "registry": {
+    "absent": true
+   },
+   "standard": {
+    "value": 120
+   },
+   "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
+  },
+  {
+   "path": "store.sync.linkDownIntervalSec",
+   "registry": {
+    "absent": true
+   },
+   "standard": {
+    "value": 300
+   },
+   "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
+  },
+  {
+   "path": "store.sync.paceByCopies",
+   "registry": {
+    "absent": true
+   },
+   "standard": {
+    "value": false
+   },
+   "reason": "the bundled store standard, which the reader takes for an unset key; the registration seeds only remote"
   },
   {
    "path": "workerSlots.laneWaitSec",

@@ -2,11 +2,8 @@
 contract: plan-v1
 title: "A shaper cannot record the owner's chat answer when its question's ref uses the discussion directory name"
 lane: fast
-status: running
+status: done
 blockedBy: []
-base: 198b88bfb4e42583abe9632a25c7fc70c57941ba
-lead: head:lead-forgent-261225-2308-fast-p-597c4
-host: fg-server-sqs7es
 source:
   - p-xlsrv65xxn
 footprint:
@@ -43,7 +40,7 @@ On 2026-12-24 the owner answered A in a shaper's chat. `fgos questions answer q-
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-xlsrv65xxn](phase-01-fast-lane.md) | - | `plans/261225-2308-fast-p-xlsrv65xxn/**`, `packages/questions/rust/src/refcheck.rs`, `packages/questions/rust/tests/store_usecases.rs`, `changelog.d/261226-0039-shaper-answers-by-directory-ref.md` | 1 | parked |
+| 1 | [Execute fast-lane row p-xlsrv65xxn](phase-01-fast-lane.md) | - | `plans/261225-2308-fast-p-xlsrv65xxn/**`, `packages/questions/rust/src/refcheck.rs`, `packages/questions/rust/tests/store_usecases.rs`, `changelog.d/261226-0039-shaper-answers-by-directory-ref.md` | 1 | done |
 
 ## Unattended run
 

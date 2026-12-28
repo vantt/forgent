@@ -86,7 +86,7 @@ impact-analysis: not needed, no symbol changes.
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| closing gate on the plan's own change | fgos release check --worktree <path> | lead |
+| pre-land verify of the plan's own change | fgos coding verify --base main --worktree <path> | lead |
 | land the report | fgos land <branch> | lead |
 
 ### Cleanup

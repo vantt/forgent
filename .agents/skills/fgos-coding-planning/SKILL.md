@@ -35,6 +35,9 @@ question asked, or on the `FINISHED` line of `fgos session finish`.
 
 ## Flow
 
+If your start carries a `Where the talk stood` section, your first reply says where it stood and what is open
+(record it first when the section says it was not recorded).
+
 1. **Read** the settled discussion (`plans/discussions/<dir>/`) or the bound backlog row (`plans/backlog/<id>-*.md`),
    or the shaping report its marker names. When bound to a row, list the row id in the plan's `source:`.
 2. **Approach**: the chosen path, alternatives rejected, a risk map, the files likely touched and their order, and the
@@ -91,9 +94,10 @@ One question per artifact, in the five-part form (`../_shared/owner-communicatio
   otherwise (`end-state-not-approved`).
 - `parts.default`: "The plan stays draft." No `deadline`.
 - For a plan (not a discussion), `parts.scope.allows` states the run frame in one line, exactly
-  `Run frame: dispatches=<n>, mutatingDispatches=<n>, rigorFloor=<light|standard|high|critical>`: the most any one phase
+  `Run frame: dispatches=<n>, mutatingDispatches=<n>, rigorFloor=<low|standard|high|critical>`: the most any one phase
   case may be opened with and the lowest rigor floor, enough for the largest phase. `Approve` also approves the frame,
-  so the lead asks nothing after `ready`; without the line the door refuses `ready` (`end-state-not-approved`).
+  so the lead asks nothing after `ready`; without the line the door refuses `ready` (`end-state-not-approved`),
+  and `questions ask` refuses a line it cannot read (`question-unclear`).
 - The text states the worst case and what was not checked, and carries every Beyond-the-rule item of the plan.
 - Changing the outcome, a criterion or the footprint after approval means asking again.
 

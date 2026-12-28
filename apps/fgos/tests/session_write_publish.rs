@@ -24,11 +24,17 @@ mod backlog_host;
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 #[allow(dead_code)]
+#[path = "../src/wiring/origin_ref.rs"]
+mod origin_ref;
+#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 #[allow(dead_code)]
 #[path = "../src/wiring/presence.rs"]
 mod presence;
+#[allow(dead_code)]
+#[path = "../src/wiring/store_host.rs"]
+mod store_host;
 
 #[allow(dead_code)]
 #[path = "../src/wiring/session_write_publish.rs"]
@@ -707,7 +713,6 @@ fn dead_writer_child_begins_a_land_and_waits() {
         squash: false,
         footprint: Some(vec![]),
         subtree: None,
-        files: vec![],
     };
     // The writer is a session Identity holds, whose agent head is this very process.
     let pid = std::process::id();

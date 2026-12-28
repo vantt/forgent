@@ -168,7 +168,7 @@ struct RawEntry {
     path: String,
 }
 const TREE_MODE: u32 = 0o040000;
-const GITLINK_MODE: u32 = 0o160000;
+pub(crate) const GITLINK_MODE: u32 = 0o160000;
 impl RawEntry {
     /// A path that is (or was) not a directory: what `--name-only` lists.
     fn is_file(&self) -> bool {
@@ -182,45 +182,72 @@ impl RawEntry {
         (self.new_mode != 0 && self.new_mode != GITLINK_MODE).then_some(self.new_oid.as_str())
     }
 }
-fn raw_entries(bytes: &[u8]) -> Result<Vec<RawEntry>> {
+/// One `--raw -z --no-abbrev --no-renames` record, its path as the bytes Git printed.
+pub(crate) struct RawRecord<'a> {
+    pub(crate) old_mode: u32,
+    pub(crate) new_mode: u32,
+    pub(crate) new_oid: &'a str,
+    pub(crate) path: &'a [u8],
+}
+/// The one reader of raw diff records. After a record of any other shape it yields nothing more.
+pub(crate) fn raw_records(bytes: &[u8]) -> impl Iterator<Item = Result<RawRecord<'_>>> {
     let invalid = || recovery("commit-header-invalid");
     let mut rest = bytes;
-    let mut entries = Vec::new();
-    while !rest.is_empty() {
-        let mut field = || -> Result<&[u8]> {
-            let end = rest.iter().position(|b| *b == 0).ok_or_else(invalid)?;
-            let (head, tail) = (&rest[..end], &rest[end + 1..]);
-            rest = tail;
-            Ok(head)
-        };
-        let meta = std::str::from_utf8(field()?)
-            .map_err(|_| invalid())?
-            .strip_prefix(':')
-            .ok_or_else(invalid)?
-            .to_owned();
-        let path = fgos_write_scope::path_text(field()?)
-            .map(str::to_owned)
-            .map_err(failure)?;
-        let [old_mode, new_mode, _old_oid, new_oid, status]: [&str; 5] = meta
-            .split(' ')
-            .collect::<Vec<_>>()
-            .try_into()
-            .map_err(|_| invalid())?;
-        if status.len() != 1
-            || new_oid.is_empty()
-            || !new_oid.bytes().all(|b| b.is_ascii_hexdigit())
-        {
-            return Err(invalid());
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
         }
-        let mode = |m: &str| u32::from_str_radix(m, 8).map_err(|_| invalid());
-        entries.push(RawEntry {
-            old_mode: mode(old_mode)?,
-            new_mode: mode(new_mode)?,
-            new_oid: new_oid.to_owned(),
-            path,
-        });
-    }
-    Ok(entries)
+        let record = (|| {
+            let mut field = || -> Result<&[u8]> {
+                let end = rest.iter().position(|b| *b == 0).ok_or_else(invalid)?;
+                let (head, tail) = (&rest[..end], &rest[end + 1..]);
+                rest = tail;
+                Ok(head)
+            };
+            let meta = std::str::from_utf8(field()?)
+                .map_err(|_| invalid())?
+                .strip_prefix(':')
+                .ok_or_else(invalid)?;
+            let path = field()?;
+            let [old_mode, new_mode, _old_oid, new_oid, status]: [&str; 5] = meta
+                .split(' ')
+                .collect::<Vec<_>>()
+                .try_into()
+                .map_err(|_| invalid())?;
+            if status.len() != 1
+                || new_oid.is_empty()
+                || !new_oid.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err(invalid());
+            }
+            let mode = |m: &str| u32::from_str_radix(m, 8).map_err(|_| invalid());
+            Ok(RawRecord {
+                old_mode: mode(old_mode)?,
+                new_mode: mode(new_mode)?,
+                new_oid,
+                path,
+            })
+        })();
+        if record.is_err() {
+            rest = &[];
+        }
+        Some(record)
+    })
+}
+fn raw_entries(bytes: &[u8]) -> Result<Vec<RawEntry>> {
+    raw_records(bytes)
+        .map(|record| {
+            let record = record?;
+            Ok(RawEntry {
+                old_mode: record.old_mode,
+                new_mode: record.new_mode,
+                new_oid: record.new_oid.to_owned(),
+                path: fgos_write_scope::path_text(record.path)
+                    .map(str::to_owned)
+                    .map_err(failure)?,
+            })
+        })
+        .collect()
 }
 /// Makes the commit's new loose objects and its ref's directory chain durable
 /// in one concurrent batch; packed objects need nothing. Called before the
@@ -1539,7 +1566,16 @@ impl GitDriver {
             args.extend(group.iter().map(String::as_str));
             listed.extend(paths(&self.checkout_bytes(repo, scope, &args)?)?);
         }
-        Ok(listed.into_iter().collect())
+        // Git reports a nested repository with a trailing slash; it is named as `dirty_paths` names it.
+        Ok(listed
+            .into_iter()
+            .map(|mut path| {
+                if path.ends_with('/') {
+                    path.pop();
+                }
+                path
+            })
+            .collect())
     }
     #[allow(clippy::too_many_arguments)]
     fn commit_scoped(
@@ -1960,7 +1996,6 @@ impl GitDriver {
                 .into_iter()
                 .chain(self.written_ignored_paths(repo, scope, &writes)?)
             {
-                let p = p.strip_suffix('/').unwrap_or(&p).to_owned();
                 if !gitlinks.contains(&p)
                     && fgos_write_scope::matches(p.as_bytes(), &writes).map_err(failure)?
                 {

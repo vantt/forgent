@@ -1,9 +1,9 @@
 //! `fgos hook mailbox-sync --dir <project> --remote <name>`: the detached child the mailbox
 //! hook and the mailbox verbs start (through `fgos_process::mapped::spawn_detached`)
 //! when mail may cross machines and the last sync is older than
-//! `eventStore.sync.intervalSec`. The scheduler's `mailbox-sync` job starts it with no
+//! `store.sync.intervalSec`. The scheduler's `mailbox-sync` job starts it with no
 //! arguments in the project root, and it then takes the remote from config and holds the
-//! job's lock. It runs one opportunistic Event Store sync of
+//! job's lock. It runs one opportunistic Store sync of
 //! the clone. First it publishes the mailbox heads of this machine into the
 //! shared directory (Identity's signed `session-published` events, which is
 //! what makes a head addressable from another machine; signing runs
@@ -18,8 +18,6 @@ use super::mailbox_config::{project_mailbox, CrossMachine};
 use super::mailbox_identity::{session_of, state_root};
 use super::mailbox_ingest::{self, Hold};
 use super::mailbox_remote;
-use fgos_event_store::clone as event_store_clone;
-use fgos_event_store::sync::sync_status;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Wait as LockWait};
 use fgos_identity::current::machine_info;
 use fgos_identity::directory;
@@ -180,8 +178,10 @@ fn run(args: &[OsString]) {
 /// sync record says so for the sync as a whole and for its fetch. `None` for a fetch that failed,
 /// went to another remote, or never ran.
 fn last_fetch_started(dir: &Path, remote: &str) -> Option<u64> {
-    let clone = event_store_clone::open(dir).ok()??;
-    let record = sync_status(&clone.layout).ok()?;
+    let record = super::store_host::open_for_reading(dir)
+        .ok()??
+        .sync_record()
+        .ok()?;
     record
         .last_fetch
         .filter(|fetch| fetch.error.is_none() && fetch.remote == remote)

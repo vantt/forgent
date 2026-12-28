@@ -426,6 +426,9 @@ impl Drop for StageDirGuard<'_> {
 
 /// The variable the apply step always carries: `fgctl upgrade` then takes no source but the one it names.
 pub const RELEASE_RUN_ENV: &str = "FGOS_RELEASE_RUN";
+/// Set on apply, probe and rollback: the readiness checks those run compare the active payload with the commit it was
+/// staged from, since the trunk may have moved on while the run went.
+pub const STAGED_CHECK_ENV: &str = "FGOS_RELEASE_STAGED_CHECK";
 /// Names the directory a stage command writes the checked tree to.
 pub const STAGE_DIR_ENV: &str = "FGOS_RELEASE_STAGE_DIR";
 /// Names the trunk commit the last release put in place, for the checks of a run that has one on record: a check
@@ -723,8 +726,9 @@ fn steps(
         return outcome;
     }
     let rollback = recipe.rollback.clone().unwrap_or_default();
+    let staged_check = (STAGED_CHECK_ENV.to_string(), "1".to_string());
     let undo = |reason: String| -> Outcome {
-        match ports.run(&rollback, None) {
+        match ports.run_with_env(&rollback, None, std::slice::from_ref(&staged_check)) {
             Ok(0) => Outcome::RolledBack { reason },
             // fgctl exits 2 when the release it activated still lists checks that need a person: the rollback did
             // activate, so the release is rolled back.
@@ -743,7 +747,10 @@ fn steps(
     if let Err(outcome) = mark(ports, marked, "applying") {
         return outcome;
     }
-    let mut apply_env = vec![(RELEASE_RUN_ENV.to_string(), "1".to_string())];
+    let mut apply_env = vec![
+        (RELEASE_RUN_ENV.to_string(), "1".to_string()),
+        staged_check.clone(),
+    ];
     if let Some(dir) = &stage_dir {
         apply_env.push((
             UPGRADE_SOURCE_ENV.to_string(),
@@ -759,7 +766,7 @@ fn steps(
         if let Err(outcome) = mark(ports, marked, "probing") {
             return outcome;
         }
-        match ports.run(probe, None) {
+        match ports.run_with_env(probe, None, std::slice::from_ref(&staged_check)) {
             Ok(0) => {}
             Ok(exit) => return undo(format!("probe exited {exit}")),
             Err(why) => return undo(format!("probe did not run: {why}")),
@@ -771,6 +778,69 @@ fn steps(
             "state-unwritable",
             format!("the release was applied but its commit was not recorded: {why}"),
         ),
+    }
+}
+
+/// Whether a requested release starts now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Order {
+    /// The trunk tip is what the last release put in place, or the project declares no release: the request is
+    /// served with no run.
+    NothingNew,
+    /// Not now, and nothing failed: look again later. The word names why.
+    Later(&'static str),
+    /// The recipe cannot be run as it is: the requester needs someone to look.
+    Unrunnable {
+        code: &'static str,
+        detail: String,
+    },
+    Start {
+        tip: String,
+    },
+}
+
+/// The request trigger of an unattended release, before anything is made: a release is declared and reversible, the
+/// trunk tip is new and did not fail already (`failed`: the commit the last failed run tried), and no land holds the
+/// merge slot. A state or host read that fails is `Later`; [`run`] reads all of them again.
+pub fn order(ports: &dyn ReleasePorts, failed: Option<&str>) -> Order {
+    let value = match ports.recipe() {
+        Ok(value) => value,
+        Err(_) => return Order::Later("config-unreadable"),
+    };
+    let recipe = match Recipe::from_value(&value) {
+        Ok(recipe) => recipe,
+        Err(detail) => {
+            return Order::Unrunnable {
+                code: "recipe-invalid",
+                detail,
+            }
+        }
+    };
+    if recipe.apply.is_none() {
+        return Order::NothingNew;
+    }
+    let Ok(tip) = ports.trunk_tip().map(|tip| tip.trim().to_string()) else {
+        return Order::Later("trunk-unreadable");
+    };
+    match ports.released_commit() {
+        Ok(Some(released)) if released.trim() == tip => return Order::NothingNew,
+        Ok(_) => {}
+        Err(_) => return Order::Later("state-unreadable"),
+    }
+    if failed == Some(tip.as_str()) {
+        return Order::Later("commit-failed");
+    }
+    // The owner applies an irreversible release, asked by a release run a head makes.
+    if !recipe.reversible {
+        return Order::Unrunnable {
+            code: "recipe-irreversible",
+            detail: "release.reversible is false: a head's release run asks the owner".into(),
+        };
+    }
+    match ports.land_in_progress() {
+        Ok(None) => Order::Start { tip },
+        Ok(Some(_)) => Order::Later("land-in-progress"),
+        Err(_) => Order::Later("lock-unreadable"),
     }
 }
 
@@ -803,7 +873,8 @@ fn rollback_steps(ports: &dyn ReleasePorts, ran: &mut bool) -> Outcome {
         return Outcome::NoRecipe;
     };
     *ran = true;
-    match ports.run(&rollback, None) {
+    let staged_check = [(STAGED_CHECK_ENV.to_string(), "1".to_string())];
+    match ports.run_with_env(&rollback, None, &staged_check) {
         Ok(0) => Outcome::RolledBack {
             reason: "rollback requested".into(),
         },
@@ -1234,13 +1305,15 @@ fn run_listed(
         .collect()
 }
 
-/// Sets the origin of every red check of `checks`, run on `tip`. A check that could not run is `environment`. The
+/// Sets the origin of every red check of `checks`, run on `tip`: the one comparison with the branch point, of
+/// `release check` and of a domain pack's pre-land verify.
+/// A check that could not run is `environment`. The
 /// others are judged at the branch point: a tip that is its own branch point inherits its red; a recorded green run
 /// of the branch point for the same checks and environment makes each red `introduced`; otherwise only the red
 /// checks run once more, narrowed to their failing tests (see `names_to_rerun`), in a check checkout of the branch point removed on every path. With no branch point, or
 /// with the tip's checkout kept where the branch point's would go, every red check is `incomplete`. Returns a note
 /// naming why the branch point was not measured, or a checkout that was not removed.
-fn mark_origins(
+pub fn mark_origins(
     ports: &dyn CheckPorts,
     tip: &str,
     checks: &mut [CheckResult],

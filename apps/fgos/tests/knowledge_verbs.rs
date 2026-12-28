@@ -1,6 +1,6 @@
 //! The knowledge registry's verbs as a process: every scenario of `knowledge-verbs-vectors.v1.json` (the write
 //! verbs) and `knowledge-reads-vectors.v1.json` (`knowledge status`, `docs-index`, `decision-index`), recorded
-//! from the Node CLI, replayed through the binary over a real repository and Event Store. The registry's rules (the
+//! from the Node CLI, replayed through the binary over a real repository and Store. The registry's rules (the
 //! fold, the resolver, the lints, the two indexes) are owned by the documentation crate's tests
 //! (`packages/documentation/rust/tests/`); this file proves the verbs read their arguments, the repository, the
 //! docs tree and the config, and write through the store and into the tree the way the Node arms did.
@@ -104,67 +104,13 @@ impl Scene {
 
     /// One event on the project stream, stamped now, written the way another writer of the stream would.
     fn event(&self, event_type: &str, payload: Value) {
-        use fgos_event_store::{
-            append::{append, AppendRequest, EventInput},
-            cursor::Cursor,
-            identity::StoreIdentity,
-            layout::{Layout, StreamId},
-            read::{read, ReadRequest},
-            registry::Registry,
-        };
-        let state = self.root.join("state");
-        let driver = fgos_git::GitDriver::new(&state).unwrap();
-        let fgos_git::ResolveRepo::Repository(repo) = driver
-            .resolve_repo(&self.project(), &self.project())
-            .unwrap()
-        else {
-            panic!("no repository")
-        };
-        let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-        let machine = "m-test";
-        let stream = StreamId::parse("project").unwrap();
-        // A store nobody wrote yet has no identity and nothing to cover: the append below creates it.
-        let cover = StoreIdentity::open(&layout, machine).map_or_else(
-            |_| Default::default(),
-            |identity| {
-                read(
-                    &driver,
-                    &repo,
-                    ReadRequest {
-                        machine,
-                        layout: &layout,
-                        origin: &identity.store_id,
-                        streams: std::slice::from_ref(&stream),
-                        cursor: &Cursor::default(),
-                        folded: &[],
-                        project: true,
-                    },
-                )
-                .unwrap()
-                .cursor
-                .cover
-                .into_iter()
-                .collect()
-            },
+        crate::store_fixture::append(
+            &self.root.join("state"),
+            &self.project(),
+            "project",
+            "fixture",
+            vec![(event_type, payload)],
         );
-        append(
-            &layout,
-            &Registry::shipped().unwrap(),
-            AppendRequest {
-                stream: &stream,
-                events: &[EventInput {
-                    event_type: event_type.into(),
-                    schema_version: 1,
-                    payload,
-                    ts: fgos_identity::text::iso_utc_now(),
-                }],
-                cursor: &cover,
-                writer: "test",
-                machine,
-                held_ranks: &[],
-            },
-        )
-        .unwrap();
     }
 }
 

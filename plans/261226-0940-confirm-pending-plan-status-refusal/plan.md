@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "A pending plan status is already refused with the fix: confirm it on main and close the row"
-status: draft
-base: d048557e5074f96bcd201d94d63919f426fcd8ec
+status: running
+lead: head:lead-forgent-261226-0940-confir-3f809
+host: fg-server-sqs7es
+base: 6c0dc6e6fb6a234b082d2b064bea5ded44590e5b
 blockedBy: []
 footprint:
   - plans/261226-0940-confirm-pending-plan-status-refusal/**
@@ -67,7 +69,7 @@ impact-analysis: full, not needed: no symbol changes.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Confirm and record](phase-01-confirm-and-record.md) | - | plans/261226-0940-confirm-pending-plan-status-refusal/** | 1 | draft |
+| 1 | [Confirm and record](phase-01-confirm-and-record.md) | - | plans/261226-0940-confirm-pending-plan-status-refusal/** | 1 | parked |
 
 ## Unattended run
 

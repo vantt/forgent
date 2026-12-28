@@ -5,21 +5,21 @@ Document type: BA-grade area specification
 Audience: Owner, maintainer, implementation agent
 Purpose: One authority for the questions a session sends to the owner: how one is asked, stored, answered, received and cancelled, and where the owner sees them all
 Design status: Settled in plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md (OQ-D1..D7, 2026-11-18); planned in plans/261118-1159-owner-question-store (QP-1..QP-23)
-Implementation: Built: `packages/questions/rust` (crate fgos-questions, a domain crate that reaches infrastructure only through its ports), wired in `apps/fgos/src/wiring/questions.rs` and `apps/fgos/src/wiring/questions_hook.rs`; verbs `fgos questions` (list), `show`, `ask`, `answer`, `ack`, `cancel`; a head's `answer` under a held Event Store lock waits on a `lock-busy` ticket (`packages/run-supervisor/rust/src/head_request.rs`)
+Implementation: Built: `packages/questions/rust` (crate fgos-questions, a domain crate that reaches infrastructure only through its ports), wired in `apps/fgos/src/wiring/questions.rs` and `apps/fgos/src/wiring/questions_hook.rs`; verbs `fgos questions` (list), `show`, `ask`, `answer`, `ack`, `cancel`; a head's `answer` under a held Store lock waits on a `lock-busy` ticket (`packages/run-supervisor/rust/src/head_request.rs`)
 Canonical: Yes for the scope below, from the day the plan lands
 Owner: Questions component
 Source: packages/questions/rust (crate fgos-questions)
 Contracts: packages/questions/contracts/ and packages/questions/rust/observe-kinds.json
 Provenance: plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md and plans/261118-1159-owner-question-store/plan.md at 4f8243230 (2026-11-18)
 Writer type: Agent draft writer
-Canonical for: The question entity, its states, its Event Store consumer, its verbs, who may answer, ack and cancel, its refusals, its events and its receipt hook
+Canonical for: The question entity, its states, its Store consumer, its verbs, who may answer, ack and cancel, its refusals, its events and its receipt hook
 Use this when: Asking, answering or listing owner questions, or changing how a session learns an answer
 Do not use this for: deciding or enforcing a gate (human gate door, docs/platform/human-gate/spec.md), waking an idle asker (supervisor plan), measuring owner wait (Observe)
 Last reviewed: 2026-12-15
 Related:
 - plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md
 - plans/261118-1159-owner-question-store/plan.md
-- docs/platform/event-store/spec.md
+- docs/platform/store/spec.md
 - docs/platform/identity/spec.md
 - docs/platform/observe/spec.md
 - docs/platform/session-host/spec.md
@@ -85,6 +85,14 @@ measurement (Observe); session identity or roles (Identity).
   before it existed still folds. A decision question may also carry `deadline` (an RFC 3339 UTC instant later than now)
   or `boundary` (`grant`, `sandbox`, `protected-config`, `locked-law`), never both and neither under the discovery
   exception (`question-unclear` naming the field). A question with `boundary` never defaults at its deadline.
+- **A plan's run frame is read at the ask.** A question at stage `approve-end-state` about a `plan:` ref whose
+  `scope.allows` holds a `Run frame:` line that `fgos backlog set --status ready` could not read (a rigor floor
+  outside `low`, `standard`, `high`, `critical`, a missing or repeated key, a second line) is refused
+  `question-unclear` on `parts.scope.allows`, and the rule states the line with the words the door accepts. One reader
+  serves both doors (`stated_frame`, `apps/fgos/src/wiring/backlog_host.rs`). A question that states no such line is
+  not refused here; `ready` still refuses its plan (`docs/platform/supervision/spec.md`). Proof:
+  `the_ask_door_takes_each_rigor_word_the_planning_skill_names_and_refuses_a_frame_line_ready_would_refuse`
+  (`apps/fgos/tests/questions_verb.rs`).
 - Discovery exception: options and the recommendation may be empty when `stage` is `discovery` or `shape`, or when the
   question is `--migrated`. The old words are read as before: `exploring`, and `shaping` when the ref is a
   `discussion:` ref. Never on a caller flag.
@@ -108,10 +116,11 @@ measurement (Observe); session identity or roles (Identity).
 
 ## 3. Store
 
-- The store is the Event Store consumer `questions` (`packages/event-store/contracts/consumers.v1.json`), with the
+- The store is the Store consumer `questions`, with the
   stream contract `packages/questions/contracts/question-event-streams.v1.json`: six types (`asked`, `defaulted`, `answered`, `acked`, `cancelled`, `delivery-pending`), `domain: questions`,
-  `scope: project`, `schemaVersion: 1`, `sealOnWrite: true`. Each write is sealed at once and leaves at the store's
-  next push.
+  `scope: project`, `schemaVersion: 1`, `sealOnWrite: true`. A write is in the Store's database when it
+  answers, reaches linked machines over the link, and reaches git at the Store's next push (D-ADR0105 (events in the Store are the truth),
+  `docs/platform/store/spec.md`).
 - The crate holds a port `QuestionLog`; the host wires it to the `StoreLogDoor` adapter Identity already uses. The
   crate writes no adapter of its own. Every list is a fold over a read.
 - **Fold.** Each id has one state: `open` (asked), `defaulted`, `answered`, `acked` or `cancelled`. `defaulted` needs
@@ -121,15 +130,15 @@ measurement (Observe); session identity or roles (Identity).
   `defaulted` question never counts as answered for an approval (`authority declare` and Beyond-the-rule gates require
   `answered` or an ack of an owner answer).
 - **Cross-machine conflict rule.** `answer` refuses a second answer with `question-already-answered` against the local
-  read. When two machines answer before they sync, the fold keeps the first answer in the Event Store's causal order
+  read. When two machines answer before they sync, the fold keeps the first answer in the Store's causal order
   (the reader's order, never a wall clock) and shows the other as a conflict on `show`.
 - **Per-machine view** `.fgos/cache/questions.json` holds the fold after a successful write verb (`ask`, `answer`,
   `ack`, `cancel`). Only the write completion refreshes it; a refresh failure is a warning because the event is already
   durable. Read verbs (`list`, `show`) fold the stream without writing any file or warning about an unwritable cache.
-  After `fgos events sync`, reads and the receipt hook see remote events directly through the crate's fold; no local
+  Once another machine's events have arrived (over the link or by `fgos events sync`), reads and the receipt hook see them directly through the crate's fold; no local
   write or cache refresh is needed. The view has no causal watermark, so its file timestamp cannot certify freshness.
-- **Linux only.** The Event Store runs on Linux only (`docs/platform/event-store/spec.md`, section 22). On every other
-  platform each `fgos questions` verb refuses with `event-store-unsupported-platform`. This is an owner question, not a
+- **Linux only.** The Store runs on Linux only (`docs/platform/store/spec.md`, section 22). On every other
+  platform each `fgos questions` verb refuses with `store-unsupported-platform`. This is an owner question, not a
   silent limit.
 
 ## 4. Verbs
@@ -180,10 +189,32 @@ never carries a place it no longer holds. The record keeps the option's own labe
 
 **The tool-result answer route.** The Claude Code hook (`post-tool-use`, section 8) records the owner's pick in a real
 `AskUserQuestion` prompt as the answer of the asking session's own question, `via` `hook:claude`; it is not a caller of
-`answer` and the ancestry check does not run, because the asking session runs inside the agent CLI. It answers only the
-asker's own open question and only with one of its options. The human gate door treats `hook:claude`, `gateway:` routes
-and an answer with no route as human channels, and `secretary`, `shaper` and attested answers as not
+`answer` and the ancestry check does not run, because the asking session runs inside the agent CLI. It answers only an
+open question asked by that session or by a `head:` role it holds, and only with one of its options. The human gate door
+treats `hook:claude`, `hook:claude-forwarded`, `hook:claude-forwarded-unchecked`, `gateway:` routes and an answer with
+no route as human channels (a forwarded route never for a merge, below), and `secretary`, `shaper` and attested answers as not
 (`docs/platform/human-gate/spec.md` section 7).
+
+**A confined head's click is forwarded.** Its hook cannot write the store, so it sends `questions click { id, selected }`
+over the head's request socket (every persona holds that one row; `questions answer` stays as it was). The host takes the
+asker from the head's envelope, never from the request, and applies the rules above. When the head's launch declared a
+session folder, the host reads that head's own transcripts (never a subagent's) and requires an `AskUserQuestion` prompt
+whose question text carries `[<id>]`, with no result that failed or names another option; else it refuses
+`click-not-in-transcript`. It records `via` `hook:claude-forwarded` (`hook:claude-forwarded-unchecked` when no session
+folder was declared) and `writer`, the asker's session id, so forwarded clicks can be audited.
+
+**A merge's consent is never taken from a forwarded click** (owner decision 2026-12-27). When the human gate's stream
+holds the question as the consent of a merge, the host refuses `click-cannot-grant-merge`, whatever the option, and
+names the dashboard and the terminal command; a stream it cannot read refuses too. The gate also grants no merge from a
+`hook:claude-forwarded[-unchecked]` answer ([human-gate/spec.md](../human-gate/spec.md) section 7), which covers a
+click that lands between the question and the gate's record of it.
+
+**What this does not prevent** (owner decision 2026-12-26, cost accepted). A confined agent can forge a click on a
+question it or its head role asked, a plan or workflow-step consent included: it can send the frame itself and it can write its
+own transcript. The CLI writes a prompt's result only after the `PostToolUse` hooks end, so at click time the host can
+check that the prompt was shown, not what the owner picked, or that the owner picked anything. The check stops a wrong
+or careless record (no prompt, a subagent's prompt, a result already saying otherwise), not a deliberate forgery. A
+forged click cannot touch another session's question, an already answered one, or a free-text answer.
 
 **The owner rule guards against mistakes, not attack.** It stops an agent answering in the owner's place by accident. It
 is not a security boundary: a determined local process can still reach the store.
@@ -203,14 +234,14 @@ Each refusal is a stable code with an exit category from `packages/host-runtime/
 (`packages/questions/contracts/refusals.v1.json`): `asker-unresolved`, `ref-invalid`, `parts-incomplete`,
 `question-unclear` (names the field and the rule), `recipient-invalid`, `answerer-mismatch`, `channel-unavailable`
 (delivery, recorded as `delivery-pending`, not raised to the asker), `question-unknown`, `question-already-answered`,
-`question-not-open`, `answer-not-owner`, `not-asker`, and the Event Store refusals the verbs pass through
-(`event-store-unsupported-platform`, `event-store-no-repository`, `event-store-lock-timeout`, `event-store-integrity`,
-`event-store-io`).
+`question-not-open`, `answer-not-owner`, `not-asker`, and the Store refusals the verbs pass through
+(`store-unsupported-platform`, `store-no-repository`, `store-lock-timeout`, `store-integrity`,
+`store-io`).
 
 ## 7. Events
 
 - The six store events of section 3 (`asked`, `defaulted`, `answered`, `acked`, `cancelled`, `delivery-pending`) are the only writes.
-- **Observe sees them as a record source, not as a second write.** The host metrics source projects the Event Store fold into records
+- **Observe sees them as a record source, not as a second write.** The host metrics source projects the Store fold into records
   of the kinds `fgos.question.asked`, `answered`, `acked` and `cancelled`, declared in
   `packages/questions/rust/observe-kinds.json`, with the question id as subject. Attrs carry the asker's session,
   handle, role, persona, pane and machine, the origin ref, `answeredAt`, `by` and `via`. `fgos.question.defaulted`
@@ -225,9 +256,8 @@ Each refusal is a stable code with an exit category from `packages/host-runtime/
 
 `fgos hook questions` exits 0 always. On its receipt events (`user-prompt-submit`, `stop`) it writes no project state
 (it may initialize machine Git state); the one event that writes is `post-tool-use` (below). In a
-repository it folds the questions stream through the Event Store's checkpointed reader, not a write door or the
-potentially stale per-machine view. Its rebuildable history checkpoint lives in machine state, keyed by the clone's
-common Git directory; unchanged sealed history is reused across hook processes. This includes answers received from
+repository it reads the questions ledger from the Store, not through a write door or the
+potentially stale per-machine view. This includes answers received from
 another machine, even when no local write has refreshed the view or the view is missing. Outside a repository or
 when the stream read fails (including Git/floor access failures in a confined head), it falls back to the existing
 bounded per-machine view reader. That fallback may deliver a stale notice; an unreadable or invalid view is silent.
@@ -238,11 +268,13 @@ bounded per-machine view reader. That fallback may deliver a stale notice; an un
 - `PostToolUse` (Claude Code, matcher `AskUserQuestion`; event `post-tool-use`): **the tool-result answer route.** Each
   answer in the real tool result (`toolUseResult.answers`, question text to the selected label) whose question text
   carries a `[q-<id>]` marker becomes the answer of that question through the use case `answer_from_tool_result`, with
-  `via` `hook:claude`. It takes only an open question the payload's own session asked (`not-asker` otherwise) and only
-  one of its options (`question-unclear` otherwise); the payload's `session_id` must equal the hook process's writer id.
-  A subagent's event, another session's payload, another tool, free text or an unknown shape write nothing. A head
-  confined from the stream gets a quiet no-op; the owner answers on the dashboard or a terminal. One context line per
-  recorded answer. `fgos gate ask` prints the marker and the labels to copy.
+  `via` `hook:claude`. It takes only an open question the session or a `head:` role of it asked (`not-asker` otherwise)
+  and only one of its options (`question-unclear` otherwise). A confined head's hook forwards the answer to the host
+  instead (section 5), which also answers within the 8 s: a held store lock is reported as not confirmed yet while the
+  supervisor keeps retrying. Unconfined, the payload's `session_id` must be the hook process's Identity caller, in its bare or its `<machine>/<id>` form; a head is the CLI session Identity bound
+  it to, not its attempt id. One context line per marked answer: recorded, or `NOT recorded (<code>)` with what to do
+  (a subagent's event, another session's payload, a refusal, a stream this process cannot write, or `record-unconfirmed` after 8 s, under the hook's 10 s timeout). A result with no marker or another tool
+  writes and prints nothing. `fgos gate ask` prints the marker and the labels to copy.
 - "This session" means the session id or the same `head:` role. The session writes the answer (or applied default) back to the origin, then
   runs `ack`. Doctor rows `*-hook-wired` judge the wiring.
 
@@ -261,7 +293,7 @@ Work layer's `fgos ask` validator (deleted in 3c685f853b) and was deleted in har
 |---|---|
 | Observe | Observe owns measurement and the kind registry. Questions declares its kinds and exposes a record source; it never writes a record. Owner wait is measured by ops-metrics |
 | Identity | Identity mints `q-` ids, resolves the asker, holds roles, and owns the agent-ancestry check. Questions never reads env to learn who called |
-| Event Store | Event Store owns durability, seal, sync, locks and the platform limit. Questions registers one consumer and imports nothing from other consumers |
+| Store | Store owns durability, seal, sync, locks and the platform limit. Questions registers one consumer and imports nothing from other consumers |
 | Session Host | Session Host owns placement; the pane is read when available and shown only, never used to wake. The head request socket carries the head-verbs |
 | Supervision | The supervisor plan owns the watcher, the action table and the successor session; it acts on `question-answered` minus `acked`, own machine only. Its keeper reads the store through the question door as the `questions` scheduling source: an unseen open owner question makes the secretary's record actionable, so a new question wakes her with no event |
 | Human gate | Gate questions are store questions: the door asks them (ref `work:<id>#<gate>` or `case:<run>#<step>`) and reads their answers to decide grants; this door records every answer, a gate's ask included, with its `via`, writer and machine, and still decides no gate; the gate door records no answer of its own (section 1). The `fgos.question.answered` record carries `fgos.question.human_channel`, judged by the door's channel rule, for the scorecard |
@@ -275,6 +307,8 @@ sync between machines.
 
 ## 11. Lịch sử quyết định
 
+- 2026-12-27 — A forwarded click never grants a merge (owner decision when landing the click door). Why: a confined head can forge the click, and a land's consent must stay the owner's own (section 5).
+- 2026-12-26 — A confined head's click is recorded through its request socket (plan `261226-click-in-asking-session`). Why: its hook could not write the store, so the owner clicked and then had to type a terminal command. Owner decision: the confined session asks the host itself (rather than another session recording it), and accepts that a confined agent can forge a click on its own question; the host checks the head's transcript and records a distinct `via` (section 5).
 - 2026-12-22 — `ask` refuses an option that asks for a command and names no known machine, instead of filling the machine in (plan `261222-1713-owner-questions-name-the-machine`). Why: the machine a command must run on is not always the asker's, and only the asker knows which one it means.
 - 2026-12-21 — The asker-machine filter is implemented in the supervisor's successor (discussion `ds-czb3fvckeo`: coordination events have an owner machine; plan `261221-1051-host-aware-claims` phase 06; no new D-ADR, no locked law changes).
 

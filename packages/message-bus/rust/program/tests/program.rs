@@ -6,12 +6,13 @@ use fgos_fgosd::files::{Machine, ProjectEntry};
 use fgos_identity::bridge::{self, Endpoint, BRIDGE_PUBLISHED};
 use fgos_identity::{pins, project, signing, EntryLog, RawEvent, Refusal};
 use fgos_message_bus::item::Refusal as Word;
-use fgos_message_bus::outbox::{submit, Outbox};
+use fgos_message_bus::outbox::{submit, submit_routed, Outbox, Route};
+use fgos_message_bus_link::{Link, LinkKey, Peer as LinkPeer, PublicKey};
 use fgos_message_bus_program::{run, Args, EXIT_LOCK_HELD};
 use fgos_process::test_support::Scratch;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader};
-use std::net::UdpSocket;
+use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -208,7 +209,9 @@ impl Host {
             .unwrap_or_default()
             .lines()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            // The bus's own word to the store that a link is up is no item anyone sent.
             .filter(|item| item["channel"] == channel)
+            .filter(|item| channel != "events" || item["body"]["kind"] != "link")
             .collect()
     }
 
@@ -400,6 +403,173 @@ fn three_machines_one_off_and_items_reach_usable_peers_only() {
     let _ = a.send("notice", None, "after forget");
     std::thread::sleep(Duration::from_secs(1));
     assert!(!b.got("notice", "after forget"));
+}
+
+#[test]
+fn an_events_item_at_its_cap_crosses_the_link_whole() {
+    let project = project_file();
+    let mut a = Host::new("machine-a", &project);
+    let mut b = Host::new("machine-b", &project);
+    a.confirm(&b);
+    b.confirm(&a);
+    a.start();
+    b.start();
+    a.learns(&b, None, 1);
+    b.learns(&a, None, 1);
+    a.up(&b);
+    a.accepting();
+    assert_eq!(
+        a.read("status.json")["peers"]["machine-b"]["channels"],
+        json!(["events", "mail", "notice", "status"])
+    );
+
+    let body = json!("x".repeat(49_152 - 2));
+    submit(
+        &a.open_lock(),
+        &Outbox::of_checkout(&a.project()),
+        "events",
+        None,
+        body.clone(),
+        now_ms(),
+    )
+    .unwrap();
+    eventually("the events item", || !b.delivered("events").is_empty());
+    assert_eq!(b.delivered("events")[0]["body"], body);
+
+    // The bus reads which clone a checkout is from what that checkout's sender named.
+    b.learns(&a, None, 2);
+    b.accepting();
+    let route = |to_clone, clone| Route {
+        to_clone,
+        clone,
+        ..Route::default()
+    };
+    let send = |from: &Host, route: Route<'_>, text: &str| {
+        submit_routed(
+            &from.open_lock(),
+            &Outbox::of_checkout(&from.project()),
+            "events",
+            route,
+            json!({ "text": text }),
+            now_ms(),
+        )
+        .unwrap();
+    };
+    send(&b, route(None, Some("clone-b")), "from b");
+    eventually("b's item", || a.got("events", "from b"));
+    assert_eq!(a.delivered("events")[0]["clone"], "clone-b");
+    // The bus reads its projects again within two seconds.
+    std::thread::sleep(Duration::from_secs(3));
+    send(&a, route(Some("clone-gone"), None), "for another clone");
+    send(&a, route(Some("clone-b"), None), "for this clone");
+    eventually("the named item", || b.got("events", "for this clone"));
+    assert!(!b.got("events", "for another clone"));
+}
+
+/// A machine whose bus speaks the contract before `events`: the link itself, with that hello, confirming every
+/// frame and answering each mail.
+struct OldPeer {
+    runtime: tokio::runtime::Runtime,
+    got: std::sync::Arc<Mutex<Vec<Value>>>,
+}
+
+impl OldPeer {
+    fn start(host: &Host, peer: &Host) -> Self {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let key = LinkKey::from_pkcs8(&LinkKey::generate().unwrap()).unwrap();
+        let hello = json!({ "v": 1, "version": "0", "channels": ["mail", "notice", "status"] });
+        let _inside = runtime.enter();
+        let (link, mut inbox) = Link::open(
+            &key,
+            &["127.0.0.1:0".parse().unwrap()],
+            hello.to_string().into_bytes(),
+        )
+        .unwrap();
+        let endpoint = Endpoint {
+            bridge_key: key.public().to_string(),
+            addresses: vec!["127.0.0.1".parse().unwrap()],
+            port: link.local_addresses()[0].port(),
+        };
+        std::fs::create_dir_all(host.state().join("message-bus")).unwrap();
+        std::fs::write(
+            host.state().join("message-bus/endpoint.json"),
+            serde_json::to_vec(&endpoint).unwrap(),
+        )
+        .unwrap();
+        eventually("the bus's endpoint", || {
+            !peer.read("endpoint.json").is_null()
+        });
+        let theirs: Endpoint = serde_json::from_value(peer.read("endpoint.json")).unwrap();
+        link.set_peers(
+            [(
+                peer.name.to_owned(),
+                LinkPeer {
+                    key: PublicKey::from_hex(&theirs.bridge_key).unwrap(),
+                    addresses: vec![SocketAddr::new(theirs.addresses[0], theirs.port)],
+                },
+            )]
+            .into(),
+        );
+        let got = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let kept = got.clone();
+        runtime.spawn(async move {
+            while let Some(received) = inbox.recv().await {
+                let Ok(frame) = serde_json::from_slice::<Value>(&received.bytes) else {
+                    continue;
+                };
+                if frame["item"]["channel"] == "mail" {
+                    let answer = json!({
+                        "frame": "answer",
+                        "project": frame["project"],
+                        "answer": { "id": frame["item"]["id"], "answer": "received" },
+                    });
+                    let _ = link
+                        .send(&received.machine, answer.to_string().as_bytes())
+                        .await;
+                }
+                kept.lock().unwrap().push(frame);
+            }
+        });
+        Self { runtime, got }
+    }
+
+    fn got(&self, channel: &str) -> usize {
+        let got = self.got.lock().unwrap();
+        got.iter()
+            .filter(|frame| frame["item"]["channel"] == channel)
+            .count()
+    }
+}
+
+#[test]
+fn a_peer_of_the_previous_contract_exchanges_mail_and_is_sent_no_events() {
+    let project = project_file();
+    let mut a = Host::new("machine-a", &project);
+    let b = Host::new("machine-b", &project);
+    a.confirm(&b);
+    b.confirm(&a);
+    a.start();
+    let old = OldPeer::start(&b, &a);
+    a.learns(&b, None, 1);
+    a.up(&b);
+    a.accepting();
+
+    a.send("events", None, "not for it").unwrap();
+    let id = a.send("mail", Some("machine-b"), "for b").unwrap();
+    eventually("the answer", || {
+        a.delivered("mail")
+            .iter()
+            .any(|item| item["body"] == json!({ "id": id, "answer": "received" }))
+    });
+    assert_eq!((old.got("mail"), old.got("events")), (1, 0));
+    assert_eq!(
+        a.read("status.json")["peers"]["machine-b"]["channels"],
+        json!(["mail", "notice", "status"])
+    );
+    old.runtime.shutdown_background();
 }
 
 #[test]

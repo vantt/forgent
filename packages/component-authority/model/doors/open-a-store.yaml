@@ -1,0 +1,18 @@
+job: open a store
+kind: door
+severity: high
+patterns:
+  - '\bfgos_store_open::'
+  - \bStore::open_for_(?:reading|writing)\(
+allowed:
+  - path: apps/fgos/**
+  - path: packages/store/rust/open/**
+    reason: this crate is the door itself; it opens stores for the programs' entries, and its own example measures that door
+  - path: domains/coding/rust/src/main.rs
+    count: 1
+    reason: the coding pack's entry, which hands the authority score an open ledger
+  - path: packages/store/rust/core/src/memory.rs
+    count: 1
+    reason: the in-memory clone tests are handed, built from the core's own ports; it opens no real store
+debt: []
+reason: only a program's entry opens a store (apps/fgos and the coding pack's main.rs); a component is handed an open ledger
