@@ -319,7 +319,7 @@ Standing rule.
 | Criterion 17, narrower: the pre-land verify gets no queue, because two at once finish sooner than two in a row; an item queued at the release gate or a land gives up its lead slot but keeps its session | q-dkut2zvzed |
 | Criterion 30, narrower: a `pause` lets a running discovery finish, since it is one short run with no session to stop | q-dkut2zvzed |
 | While one machine still runs the older release, the new one starts no discovery and no shaping | q-dkut2zvzed |
-| The ledger is a window ledger from its first event: git holds a recent window of 7 days, ended ids older than the window are forgotten, and the allocator lands only after the store has the class (on main since 16c8697cf9). This replaces the whole-history form approved in `q-qbz6gixpgl`: the owner chose it later the same day, recorded in `../261228-2010-store-window-ledger/design.md`, "Owner answers", decisions 1, 3, 4 and 5. The class is set at birth, so a land as `git, forever` could never be undone | q-qbz6gixpgl, then the owner's answers in that design, 2026-12-28 |
+| The ledger is a window ledger from its first event: git holds a recent window of 7 days, ids of ended work older than the window are forgotten, ids of ended holds and waits are kept (owner, 2026-12-29, narrowing decision 3), and the allocator lands only after the store has the class (on main since 16c8697cf9). This replaces the whole-history form approved in `q-qbz6gixpgl`: the owner chose it later the same day, recorded in `../261228-2010-store-window-ledger/design.md`, "Owner answers", decisions 1, 3, 4 and 5. The class is set at birth, so a land as `git, forever` could never be undone | q-qbz6gixpgl, then the owner's answers in that design, 2026-12-28 |
 | If the Store plan stops, this plan goes on over the present store with no new question | q-dkut2zvzed |
 | Stages 1 to 3 of the rehearsal run in a session the owner opens outside a head's cage; stage 3 activates a release built from the plan branch on one real machine before the land, restarts the idle heads of that machine, and switches releases off meanwhile | q-qbz6gixpgl |
 
@@ -407,6 +407,8 @@ converted store (stage 1 tries it), and the scratch recipes.
 | "Owner 2026-12-28", the ledger stays on git, has no question id | accepted: confirmed in the approval question; replaced the same evening, see Beyond the rule |
 | 2026-12-29, lead: `kept.rs` says the allocation fold is mergeable, but its `merge` knows no allocation key, so another clone's rows would be dropped as soon as a snapshot is merged | accepted: phase 16, round 2 |
 | 2026-12-29, plan check unit-run-1798482612808-756012a0: forgetting by a time horizon is not associative and loses a hold written while away; the `entries.rs` id repeats; store spec and changelog were not in the phase's files | accepted: phase 16, round 2 rewritten; a forgotten record is known by its event number. The plan stayed `running`, since only the text the lead added that day was wrong and nothing was built from it |
+| 2026-12-29, plan check unit-run-1798482976881-3f2dc857: with event numbers an open record can still outlive its forgotten end | accepted: phase 16, round 2 rewritten again; an entry goes by its age whether open or ended, holds and waits keep their ids |
+| 2026-12-29, the owner asked whether closing work always ends its claim: two ways leave one behind, and 34 old ones stand on origin | accepted: phase 16, round 2, step 8; the keeper gives back every claim of closed work |
 
 ## Risks and rollback
 
@@ -416,8 +418,9 @@ converted store (stage 1 tries it), and the scratch recipes.
 - **The list is up to a few minutes old.** Each machine lists slightly more than it has room for, and checks its own room again.
 - **The branch waits while main moves.** Each merge can bring a rule that acts on heads and does not know a pause, as the idle-lead
   mail did. After each merge the lead reads what main changed in the keeper's tending rules (`tend_on_keep`) before it verifies.
-- **The ledger forgets.** Ended records go after the window, and a machine that was away must neither bring them back nor lose what it
-  wrote meanwhile. The fold tells the two apart by event number, not by age. Phase 16, round 2, proves it.
+- **The ledger forgets.** Work goes after the window by the age of its newest record; a clone may for a while show less or more than
+  another. No decision may depend on it: running work counts only under its present claim. Holds and waits are never forgotten. Phase 16,
+  round 2, proves it.
 - **Rollback, in this order.** Release every hold and resume every paused plan (the older release knows neither), revert the merge
   commit, activate the previous release on each machine with `fgctl upgrade --from <its path>` (`fgctl repair` refuses a converted store). The seat ref and the `supervision.ledger-*` events stay and nothing
   reads them; claims keep their form.
