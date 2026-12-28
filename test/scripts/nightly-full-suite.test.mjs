@@ -8,6 +8,7 @@ import { nightlyFullSuite } from '../../scripts/nightly-full-suite.mjs';
 import { commitAt } from '../../scripts/lib/git-ports.mjs';
 import { sandboxGit } from '../../scripts/lib/sandbox-git.mjs';
 import { initFixtureRepo } from '../helpers/git-fixture.mjs';
+import { projectConfigExists, readRawProjectConfig, writeRawProjectConfig } from '../helpers/config-fixture.mjs';
 
 // No other test reaches this script: the trunk tip is certified once, in a tree that is a project, a red reaches the
 // supervisor, and a run that never happened certifies nothing.
@@ -19,7 +20,7 @@ test('the daily full run certifies each trunk tip once, in a tree carrying .fgos
   initFixtureRepo(root);
   const git = sandboxGit(base);
   const commit = (config) => {
-    fs.writeFileSync(path.join(root, '.fgos', 'config.yaml'), config);
+    writeRawProjectConfig(root, config);
     git(['-C', root, 'add', '.fgos/config.yaml']);
     git(['-C', root, 'commit', '-q', '-m', 'config']);
     return commitAt(root, 'HEAD');
@@ -41,8 +42,7 @@ test('the daily full run certifies each trunk tip once, in a tree carrying .fgos
     }
     if (args[1] === 'remove') git(['-C', root, 'worktree', 'remove', '--force', args[2]]);
     if (args[0] !== 'coding') return { status: 0, stdout: '', stderr: '' };
-    const file = path.join(options.cwd, '.fgos', 'config.yaml');
-    seen.push(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
+    seen.push(projectConfigExists(options.cwd) ? readRawProjectConfig(options.cwd) : null);
     return { status: suite, stdout: '', stderr: '' };
   };
   const once = () => {
