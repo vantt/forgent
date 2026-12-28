@@ -20,7 +20,7 @@ use fgos_host_runtime::{
     ProviderOutcome, VerbAnswer,
 };
 use fgos_land::land::LandCommand;
-use fgos_observe::record::store::RecordDoor;
+use fgos_observe::record::store::{HeldStore, RecordDoor};
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
 use fgos_run_supervisor::lanes;
 use fgos_run_supervisor::machine_capacity::{self, LevelRecord, Sample, SamplePressure};
@@ -47,6 +47,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const TICK_OPERATION_ID: &str = "watcher.tick";
@@ -4383,9 +4384,27 @@ pub(super) fn fetch_trunk(root: &Path) -> Result<RefName, String> {
 struct QueryDefinitions {
     root: PathBuf,
     payload_root: PayloadRoot,
+    /// The record store as this value's first query read it. One value serves one tick or one pass, so every query
+    /// of the pass sees the same records and the store is held in memory once.
+    store: Arc<HeldStore>,
 }
 
 impl QueryDefinitions {
+    fn new(root: PathBuf, payload_root: PayloadRoot) -> Self {
+        Self {
+            root,
+            payload_root,
+            store: Arc::default(),
+        }
+    }
+
+    fn environment(&self) -> ReviewEnvironment {
+        ReviewEnvironment {
+            payload_root: self.payload_root,
+            store: self.store.clone(),
+        }
+    }
+
     /// Release- or repo-relative, as the attention view resolves its definitions: the release payload first, then
     /// the project, so a project may add its own.
     fn resolve(&self, path: &str) -> Option<PathBuf> {
@@ -4422,9 +4441,7 @@ impl QueryDefinitions {
                 root: self.root.clone(),
                 stdin: None,
             },
-            &ReviewEnvironment {
-                payload_root: self.payload_root,
-            },
+            &self.environment(),
         )
     }
 }
@@ -4489,9 +4506,7 @@ impl watcher::Definitions for QueryDefinitions {
                 root: self.root.clone(),
                 stdin: None,
             },
-            &ReviewEnvironment {
-                payload_root: self.payload_root,
-            },
+            &self.environment(),
         )?;
         Ok(answer["rows"]
             .as_array()
@@ -4586,11 +4601,7 @@ pub fn pace_findings(root: &Path, payload_root: PayloadRoot) -> Result<Vec<Strin
         .iter()
         .map(|d| (*d).to_owned())
         .collect();
-    let answer = QueryDefinitions {
-        root: root.to_path_buf(),
-        payload_root,
-    }
-    .answer(&defs, None)?;
+    let answer = QueryDefinitions::new(root.to_path_buf(), payload_root).answer(&defs, None)?;
     Ok(answer["definitions"]
         .as_array()
         .into_iter()
@@ -6300,6 +6311,7 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
 /// snapshot is measured afresh only when a definition requests its kind.
 struct ReviewEnvironment {
     payload_root: PayloadRoot,
+    store: Arc<HeldStore>,
 }
 impl fgos_observe::metrics_cli::RecordEnvironment for ReviewEnvironment {
     fn embedded_declarations(&self) -> Vec<fgos_observe::record::registry::EmbeddedDeclaration> {
@@ -6315,8 +6327,11 @@ impl fgos_observe::metrics_cli::RecordEnvironment for ReviewEnvironment {
             payload_root: self.payload_root,
         }
         .record_sources();
-        sources.push(Box::new(ReviewSource));
+        sources.push(Box::new(ReviewSource(self.store.clone())));
         sources
+    }
+    fn held_store(&self) -> Option<&HeldStore> {
+        Some(&self.store)
     }
     fn config_number(&self, root: &Path, key: &str) -> Result<Option<f64>, String> {
         super::observe_query::HostRecordEnvironment {
@@ -6375,7 +6390,7 @@ fn refused_plans_warning(refusals: &[Value]) -> Option<String> {
     (!named.is_empty()).then(|| format!("review-source: plans refused: {}", named.join(", ")))
 }
 
-struct ReviewSource;
+struct ReviewSource(Arc<HeldStore>);
 impl fgos_observe::RecordSource for ReviewSource {
     fn source_id(&self) -> &'static str {
         "supervision-review"
@@ -6390,10 +6405,9 @@ impl fgos_observe::RecordSource for ReviewSource {
     ) -> Result<Vec<Record>, fgos_observe::SourceError> {
         let read = || -> Result<Vec<Record>, String> {
             use fgos_questions::store::{fold, LogOpener, State};
-            let last = fgos_observe::record::store::RecordStoreSource
-                .records(root, &fgos_observe::Window::default())
-                .map_err(|e| e.to_string())?
-                .into_iter()
+            let held = self.0.read(root)?;
+            let last = held
+                .iter()
                 .filter(|r| r.kind == "fgos.review.done")
                 .max_by_key(|r| fgos_host_runtime::civil_time::parse_rfc3339_millis(&r.ts));
             let (plans, refusals) = HostPortfolio {
@@ -6416,7 +6430,7 @@ impl fgos_observe::RecordSource for ReviewSource {
                 root: root.to_path_buf(),
             }
             .snapshot()?;
-            let last_ts = last.as_ref().map(|r| r.ts.as_str());
+            let last_ts = last.map(|r| r.ts.as_str());
             Ok(vec![review_state_from_portfolio_and_events(
                 last_ts,
                 &plans,
@@ -6519,10 +6533,7 @@ impl keep::Review for HostReview {
     }
 
     fn start(&self, started_at: i64) -> Result<(), String> {
-        let definitions = QueryDefinitions {
-            root: self.root.clone(),
-            payload_root: self.payload_root,
-        };
+        let definitions = QueryDefinitions::new(self.root.clone(), self.payload_root);
         let path = definitions
             .resolve(keep::REVIEW_BRIEF)
             .ok_or("review-brief-missing")?;
@@ -6744,10 +6755,7 @@ pub(super) fn run_tick(
     let fetch = FetchTrunk {
         root: root.to_path_buf(),
     };
-    let definitions = QueryDefinitions {
-        root: root.to_path_buf(),
-        payload_root,
-    };
+    let definitions = QueryDefinitions::new(root.to_path_buf(), payload_root);
     let portfolio = HostPortfolio {
         root: root.to_path_buf(),
     };
@@ -10869,16 +10877,15 @@ mod tests {
             let record = serde_json::from_value(value).unwrap();
             assert_eq!(door.write(record), WriteOutcome::Written);
         };
-        let definitions = QueryDefinitions {
-            root: root.clone(),
-            payload_root: no_payload,
-        };
+        let definitions = QueryDefinitions::new(root.clone(), no_payload);
         let since = fgos_host_runtime::civil_time::parse_rfc3339_millis("2026-12-18T08:00:00Z")
             .unwrap()
             / 1000;
         write(line("phase", "phase-status", "done"));
         assert!(!definitions.status_changed_since(since).unwrap());
         write(line("plan", "status", "done"));
+        // The next tick builds its own definitions: one value holds the record store as it first read it.
+        let definitions = QueryDefinitions::new(root.clone(), no_payload);
         assert!(definitions.status_changed_since(since).unwrap());
         let _ = std::fs::remove_dir_all(&root);
     }

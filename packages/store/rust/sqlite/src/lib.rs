@@ -12,6 +12,7 @@ mod commit;
 mod error;
 mod events;
 mod open;
+#[macro_use]
 mod schema;
 mod state;
 
@@ -28,7 +29,7 @@ use fgos_store_core::{
     ledger::{writer_key, LedgerId},
     order::Positions,
     ports::{
-        local::{Group, Kept, LocalStorage},
+        local::{Group, Kept, LocalStorage, Stamped},
         lock::Lock,
     },
     state::{Query, Row},
@@ -236,6 +237,66 @@ impl LocalStorage for SqliteStorage {
             "WHERE stream = ?1 ORDER BY rowid",
             [ledger.as_str()],
         )
+    }
+
+    fn statements(&self, ledger: &LedgerId) -> Result<Vec<Envelope>, Error> {
+        self.select_events(
+            "events",
+            concat!("WHERE stream = ?1 AND ", statement_types!()),
+            [ledger.as_str()],
+        )
+    }
+
+    fn events_above(&self, ledger: &LedgerId, covers: &Positions) -> Result<Vec<Envelope>, Error> {
+        // Steps from one writer to the next over the index instead of reading every event.
+        let origins = self.many(
+            "WITH RECURSIVE of_stream(name) AS (
+               SELECT min(origin) FROM events WHERE stream = ?1
+               UNION ALL
+               SELECT (SELECT min(origin) FROM events WHERE stream = ?1 AND origin > name)
+                 FROM of_stream WHERE name IS NOT NULL)
+             SELECT name FROM of_stream WHERE name IS NOT NULL",
+            [ledger.as_str()],
+            |r| r.get::<_, String>(0),
+        )?;
+        let mut events = Vec::new();
+        for origin in origins {
+            let writer = writer_key(&origin, ledger.as_str());
+            let covered = covers.get(&writer).copied().unwrap_or(0);
+            events.extend(self.select_events(
+                "events",
+                "WHERE stream = ?1 AND origin = ?2 AND seq > ?3",
+                params![ledger.as_str(), origin, covered],
+            )?);
+        }
+        Ok(events)
+    }
+
+    fn latest_within(
+        &self,
+        ledger: &LedgerId,
+        covers: &Positions,
+    ) -> Result<Option<Stamped>, Error> {
+        let mut statement = self
+            .db
+            .prepare_cached(
+                "SELECT ts, origin, seq FROM events WHERE stream = ?1 \
+                 ORDER BY ts DESC, origin DESC, seq DESC",
+            )
+            .map_err(|e| self.failure().sql(e))?;
+        let mut rows = statement
+            .query([ledger.as_str()])
+            .map_err(|e| self.failure().sql(e))?;
+        while let Some(row) = rows.next().map_err(|e| self.failure().sql(e))? {
+            let origin: String = row.get(1).map_err(|e| self.failure().sql(e))?;
+            let seq: u64 = row.get(2).map_err(|e| self.failure().sql(e))?;
+            let writer = writer_key(&origin, ledger.as_str());
+            if seq <= covers.get(&writer).copied().unwrap_or(0) {
+                let ts = row.get(0).map_err(|e| self.failure().sql(e))?;
+                return Ok(Some((ts, origin, seq)));
+            }
+        }
+        Ok(None)
     }
 
     fn kept(&self, ledger: &LedgerId, fold: &str) -> Result<Kept, Error> {

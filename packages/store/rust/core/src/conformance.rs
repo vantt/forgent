@@ -69,6 +69,60 @@ fn row(key: &str, open: bool, rank: i64) -> Row {
     }
 }
 
+/// What a taking-in asks for, so that it need not read a whole ledger.
+fn lookups(open: &mut dyn FnMut() -> Box<dyn LocalStorage>) {
+    let mut store = open();
+    let ledger = LedgerId::parse("project:lookups").unwrap();
+    let name = ledger.as_str();
+    let (a, b) = (writer('a', name), writer('b', name));
+    let at = |clone: char, seq: u64, ts: &str, event_type: &str| {
+        let mut event = event(clone, name, seq, &[], ts);
+        event.ts = ts.into();
+        event.event_type = event_type.into();
+        event.h = event.compute_hash().unwrap();
+        event
+    };
+    let early = "2026-01-01T00:00:01.000Z";
+    let late = "2026-01-01T00:00:09.000Z";
+    store
+        .commit(Group {
+            events: vec![
+                at('a', 1, late, "sample.noted"),
+                at('a', 2, early, crate::sync::closing::WRITER_CLOSED),
+                at('b', 1, early, crate::lost::WRITER_LOST),
+                // Above a gap.
+                at('b', 3, late, "sample.noted"),
+            ],
+            ..Group::default()
+        })
+        .unwrap();
+
+    let places = |events: Vec<Envelope>| {
+        let mut places: Vec<(String, u64)> =
+            events.into_iter().map(|e| (e.origin, e.seq)).collect();
+        places.sort();
+        places
+    };
+    let (first, second) = ("a".repeat(32), "b".repeat(32));
+    assert_eq!(
+        places(store.statements(&ledger).unwrap()),
+        [(first.clone(), 2), (second.clone(), 1)]
+    );
+    assert_eq!(
+        places(store.events_above(&ledger, &positions(&[(&a, 1)])).unwrap()),
+        [(first.clone(), 2), (second.clone(), 1), (second.clone(), 3)]
+    );
+    assert!(store
+        .events_above(&ledger, &positions(&[(&a, 2), (&b, 3)]))
+        .unwrap()
+        .is_empty());
+    let latest = |covers: &[(&str, u64)]| store.latest_within(&ledger, &positions(covers)).unwrap();
+    assert_eq!(latest(&[]), None);
+    assert_eq!(latest(&[(&b, 1)]), Some((early.into(), second.clone(), 1)));
+    assert_eq!(latest(&[(&a, 2), (&b, 1)]), Some((late.into(), first, 1)));
+    assert_eq!(latest(&[(&a, 2), (&b, 3)]), Some((late.into(), second, 3)));
+}
+
 /// `open` gives another handle on the same store each time.
 pub fn local_storage(open: &mut dyn FnMut() -> Box<dyn LocalStorage>) {
     let mut store = open();
@@ -236,6 +290,7 @@ pub fn local_storage(open: &mut dyn FnMut() -> Box<dyn LocalStorage>) {
     assert_eq!(numbers(&store.events(&ledger).unwrap()), [3]);
     assert_eq!(store.held(&ledger).unwrap(), positions(&[(&a, 3)]));
     assert_eq!(store.ledgers().unwrap(), [ledger]);
+    lookups(open);
 }
 
 /// `open` gives another handle on the same lock each time.

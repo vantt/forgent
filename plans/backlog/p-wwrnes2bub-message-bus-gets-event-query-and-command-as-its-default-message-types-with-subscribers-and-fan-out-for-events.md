@@ -4,6 +4,8 @@ title: message-bus gets event, query and command as its default message types, w
 status: proposed
 area: message-bus
 workType: task
+dependsOn:
+  - p-jkyxkkojjl
 created: 2026-12-28
 createdBy: secretary:fgos-k35i@fg-server
 ---
