@@ -1,3 +1,6 @@
+---
+status: draft
+---
 # Window ledgers: git keeps only a recent window of a ledger
 
 Input: `design.md` (owner answers 2026-12-28: decisions 1-5 all A). Base: `plan/store-window-ledger` at `5751d38400`.
