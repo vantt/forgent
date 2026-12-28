@@ -303,6 +303,31 @@ fn new_commits_are_still_refused_over_what_the_checkpoint_holds() {
     );
 }
 
+/// The ref listed first disagrees with one the checkpoint holds: the later one is refused, as when all is read.
+#[test]
+fn a_conflict_with_what_the_checkpoint_holds_refuses_the_ref_a_full_read_refuses() {
+    let world = World::new();
+    let one = world.clone("a", "machine-aa", 'a');
+    let two = world.clone("b", "machine-bb", 'b');
+    let reader = world.clone("r", "machine-cc", 'c');
+    put(&mut two.place(), 'a', 1, "x");
+    put(&mut two.place(), 'a', 2, "x");
+    reader.place().refresh().unwrap();
+    force_out(
+        &one,
+        &[
+            event('a', LEDGER, 1, &[], "x"),
+            event('a', LEDGER, 2, &[], "other"),
+        ],
+    );
+    let (held, refused) = same_as_a_full_read(&reader);
+    assert_eq!(held[&writer('a', LEDGER)], 2);
+    assert_eq!(
+        refused,
+        [("machine-bb".into(), ErrorCode::StoreSeqConflict)]
+    );
+}
+
 #[test]
 fn a_merge_above_the_checkpoint_is_read_down_to_what_was_verified() {
     let world = World::new();

@@ -4,6 +4,8 @@ mod common;
 mod declaration;
 #[path = "incremental.rs"]
 mod incremental;
+#[path = "late_arrivals.rs"]
+mod late_arrivals;
 #[path = "ports.rs"]
 mod ports;
 #[path = "store.rs"]

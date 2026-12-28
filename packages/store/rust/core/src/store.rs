@@ -1251,7 +1251,15 @@ impl Store {
         let stamp = serde_json::Value::from(self.settled_stamp(ledger, &ids, &change)?);
         let stamped = self.ports.local.note(&note)?.as_ref() == Some(&stamp);
         if change.is_empty() && ids.former == former {
-            return Ok((!stamped).then(|| Group {
+            // Nothing is written now, so the applied positions have to be those of a whole order already: what
+            // another ledger withdrew can have left events here waiting that are still noted as applied.
+            let stamp_now = !stamped
+                && self.applied(ledger)?
+                    == raise(
+                        self.floor_covers(ledger)?,
+                        &self.order_of(ledger, &Pending::default())?.events,
+                    );
+            return Ok(stamp_now.then(|| Group {
                 notes: vec![(note, Some(stamp))],
                 ..Group::default()
             }));
@@ -1268,7 +1276,16 @@ impl Store {
 
         let former_changed = (ids.former != former).then_some(&ids.former);
         let current = change.new_clone_id.then(|| ids.current.clone()).flatten();
+        let removes = !change.remove.is_empty();
         let mut group = self.taken_group(ledger, change, current, former_changed)?;
+        // What is taken away can be what events of another ledger were written after: those are judged whole again.
+        if removes {
+            for other in self.ports.local.ledgers()? {
+                if other != *ledger {
+                    group.notes.push((settled_note(&other), None));
+                }
+            }
+        }
         if !stamped {
             group.notes.push((note, Some(stamp)));
         }
@@ -1401,6 +1418,10 @@ impl Store {
         add: &[Envelope],
     ) -> Result<Option<Group>, Error> {
         let before = self.applied(ledger)?;
+        // A late event under an applied position would not be seen as new by what follows.
+        if !takes_on_top(closings, &before, add) {
+            return Ok(None);
+        }
         let mut events = self.ports.local.events_above(ledger, &before)?;
         events.extend_from_slice(add);
         let mut base = before.clone();
@@ -1410,8 +1431,12 @@ impl Store {
             base.extend(self.held_with(&other, add)?);
         }
         let ordered = reading::order_above(events, closings, base)?;
-        let waiting = is_waiting(&ordered);
+        // A whole order also names what is missing before a waived run that lies under the applied positions.
+        let waiting = is_waiting(&ordered) || self.gap_before_waived(closings)?;
         let fresh = ordered.events;
+        if !takes_on_top(closings, &before, &fresh) {
+            return Ok(None);
+        }
         let covers = raise(before.clone(), &fresh);
         let mut group = Group::default();
         if covers != before {
@@ -1444,6 +1469,25 @@ impl Store {
                 .push((waiting_note(ledger), waiting.then(|| true.into())));
         }
         Ok(Some(group))
+    }
+
+    /// Whether a run of waived numbers that nobody holds follows a number that is neither held nor waived.
+    fn gap_before_waived(&self, closings: &Closings) -> Result<bool, Error> {
+        for (writer, from, to) in closings.waived_ranges() {
+            if from > 1
+                && from <= to
+                && !closings.waives(writer, from - 1)
+                && self
+                    .ports
+                    .local
+                    .events_from(writer, from - 1, 1)?
+                    .is_empty()
+                && self.ports.local.events_from(writer, from, 1)?.is_empty()
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// What a change of `ledger`'s events writes: the change, the state it leads to, and the notes that go with it.
@@ -1487,6 +1531,7 @@ impl Store {
             // An ordered state can take the new events on top only when none of them sorts before a folded one.
             let at_the_end = ordered.iter().skip_while(|e| !fresh(e)).all(|e| fresh(&e));
             let increment = (!refold
+                && keeps(&before, &covers)
                 && (at_the_end || self.policy(ledger)?.state == Shape::Mergeable))
                 .then_some((&before, new.as_slice()));
             states = self.state_changes(ledger, increment, &pending, &covers)?;
@@ -1557,8 +1602,12 @@ impl Store {
             let fresh = |e: &&Envelope| e.seq > at(&before, &stream_key(e));
             let added: Vec<Envelope> = ordered.iter().filter(fresh).cloned().collect();
             let at_the_end = ordered.iter().skip_while(|e| !fresh(e)).all(|e| fresh(&e));
-            let increment = (at_the_end || self.policy(ledger)?.state == Shape::Mergeable)
-                .then_some((&before, added.as_slice()));
+            let floor = self.ports.local.floor(ledger)?;
+            let closings = self.closings_of(ledger, &ordered, floor.as_ref(), &[])?;
+            let increment = ((at_the_end || self.policy(ledger)?.state == Shape::Mergeable)
+                && keeps(&before, &covers)
+                && takes_on_top(&closings, &before, &added))
+            .then_some((&before, added.as_slice()));
             states = self.state_changes(ledger, increment, &Pending::default(), &covers)?;
             note = Some(serde_json::to_value(&covers).map_err(|e| invalid(e.to_string()))?);
         }
@@ -1573,6 +1622,28 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Whether nothing applied up to `before` waits again at `covers`, which it does when what it was written after was
+/// withdrawn from another ledger. Kept state that folded it cannot then be added to.
+fn keeps(before: &Positions, covers: &Positions) -> bool {
+    before
+        .iter()
+        .all(|(writer, high)| at(covers, writer) >= *high)
+}
+
+/// Whether kept state can take `events` as they are on top of what is applied up to `before`: a fold of the whole
+/// ledger would give them as they are, after everything it has folded. An event under an applied position or at a
+/// waived number, a statement of the store, a withdrawn event and one written again are not such events.
+fn takes_on_top(closings: &Closings, before: &Positions, events: &[Envelope]) -> bool {
+    events.iter().all(|event| {
+        let writer = stream_key(event);
+        !is_statement(&event.event_type)
+            && event.seq > at(before, &writer)
+            && !closings.waives(&writer, event.seq)
+            && !closings.withdrawn(&event.h)
+            && closings.original(&writer, event.seq).is_none()
+    })
 }
 
 /// The clone id a closing event closes.

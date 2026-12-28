@@ -17,10 +17,12 @@ use fgos_store_core::{
 use serde_json::{json, Value};
 use std::{cell::Cell, rc::Rc};
 
-/// Counts the reads of a whole ledger.
+/// Counts the reads of a whole ledger. A blind one hides that a ledger was judged to the end, so every taking-in
+/// judges the whole copy.
 struct Counting {
     inner: Box<dyn LocalStorage>,
     whole: Rc<Cell<usize>>,
+    blind: bool,
 }
 
 macro_rules! forward {
@@ -46,8 +48,13 @@ impl LocalStorage for Counting {
         rows(ledger: &LedgerId, fold: &str, query: &Query) -> Vec<Row>;
         floor(ledger: &LedgerId) -> Option<Floor>;
         policy(ledger: &LedgerId) -> Option<LedgerPolicy>;
-        note(name: &str) -> Option<Value>;
         notes(prefix: &str) -> Vec<(String, Value)>;
+    }
+    fn note(&self, name: &str) -> Result<Option<Value>, Error> {
+        if self.blind && name.starts_with("settled:") {
+            return Ok(None);
+        }
+        self.inner.note(name)
     }
     fn events(&self, ledger: &LedgerId) -> Result<Vec<Envelope>, Error> {
         self.whole.set(self.whole.get() + 1);
@@ -71,6 +78,7 @@ fn open(seed: u64) -> Clone_ {
         local: Box::new(Counting {
             inner: ports.local,
             whole: whole.clone(),
+            blind: false,
         }),
         ..ports
     };
@@ -236,3 +244,6 @@ fn a_divergence_in_a_long_history_is_still_seen_and_closed() {
     }
     assert_as_judged_whole(&mut two);
 }
+
+#[path = "incremental/against_the_whole_judging.rs"]
+mod against_the_whole_judging;

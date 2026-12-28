@@ -215,9 +215,12 @@ one handed over is looked up by its number: held or set aside exactly as given, 
 nothing. New plain events at free numbers are ordered from the positions already applied. The whole copy of the ledger
 is judged, as section 12 describes, whenever something else arrives (another event at a held number, something under
 this clone's own or a former id, a statement of the store, a rewritten line still arriving), when the ids, statements or
-set aside events differ from those the rules last ran to the end over, on a ledger with a floor, and when an ordered
-kept state has to take an event that sorts before one it already folded. The first taking-in of each ledger after an
-upgrade is such a whole judging. Finding declared lost writers reads the statements only.
+set aside events differ from those the rules last ran to the end over, after events of another ledger were withdrawn,
+and on a ledger with a floor. Kept state takes new events on top only when a fold of the whole ledger would give the
+same: none of them is under an applied position, at a waived number, a statement, withdrawn or written again, and an
+ordered state takes none that sorts before one it folded; otherwise it is folded again. The first taking-in of each
+ledger after an upgrade is such a whole judging. Finding declared lost writers reads the statements only.
+`packages/store/rust/core/tests/incremental/against_the_whole_judging.rs` compares both ways over random histories.
 
 ## 10. Exchange between machines over the link
 
@@ -263,7 +266,9 @@ pushes, and `events seal` on request.
   writer's highest number the same way. The files are a cache (L3): each carries its digest and form version, a missing,
   damaged or other-version file is not believed, nor is a tip the ref no longer descends from, nor any file in a shallow
   clone, and the history is then read and verified whole. A mirror that is refused is forgotten and read whole again
-  next time. A call that only looks (`events status`) writes none. A later change of the verification rules raises the
+  next time. When a ref is found to disagree
+  with what another one holds, every ref is read again without the files, so the one refused is decided by the order
+  they are listed in, as without a checkpoint. A call that only looks (`events status`) writes none. A later change of the verification rules raises the
   form version. Damage to a git object below a written-down tip is met when the object is next read, not by every
   process. Proof: `packages/store/rust/git/tests/checkpoint.rs`.
 - **Seal** closes what this clone's own ref lacks of the git-durable ledgers into commits, with no contact.

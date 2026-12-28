@@ -231,7 +231,14 @@ impl GitPlace {
             unusable: BTreeMap::new(),
         };
         place.restore();
-        place.load()?;
+        let restored = !place.mirrors.is_empty();
+        // Which of two refs that disagree is refused is decided by the order they are listed in, so that every clone
+        // with these refs answers alike. A checkpoint puts what it holds first, so then all is read again.
+        if place.load()? && restored {
+            place.mirrors.clear();
+            place.dirty = true;
+            place.load()?;
+        }
         Ok(place)
     }
 
@@ -320,8 +327,9 @@ impl GitPlace {
         checkpoint::keep_mirrors(self.repo.common_dir(), &self.remote, mirrors);
     }
 
-    /// Verifies what the mirrors hold beyond what was already verified.
-    fn load(&mut self) -> Result<(), Error> {
+    /// Verifies what the mirrors hold beyond what was already verified. Whether some ref was found to disagree with
+    /// what is held.
+    fn load(&mut self) -> Result<bool, Error> {
         let prefix = format!("refs/fgos/remotes/{}/events/", self.remote);
         let listed = list_refs(
             &self.driver,
@@ -329,6 +337,7 @@ impl GitPlace {
             &[RefPrefix::parse(&prefix).map_err(|e| invalid(e.to_string()))?],
         )?;
         let mut unusable = BTreeMap::new();
+        let mut conflict = false;
         let present: BTreeSet<String> = listed
             .iter()
             .filter_map(|e| e.name.as_str().strip_prefix(&prefix))
@@ -352,7 +361,10 @@ impl GitPlace {
                     holed.push((machine.to_owned(), entry.value));
                     continue;
                 }
-                Err(error) => self.refusals(machine, error.code, &error.detail),
+                Err(error) => {
+                    conflict |= error.code == ErrorCode::StoreSeqConflict;
+                    self.refusals(machine, error.code, &error.detail)
+                }
             };
             unusable.insert(machine.to_owned(), refusals);
         }
@@ -360,7 +372,10 @@ impl GitPlace {
             let refusals = match self.load_one(&machine, &value) {
                 Ok(None) => continue,
                 Ok(Some(rewound)) => rewound,
-                Err(error) => self.refusals(&machine, error.code, &error.detail),
+                Err(error) => {
+                    conflict |= error.code == ErrorCode::StoreSeqConflict;
+                    self.refusals(&machine, error.code, &error.detail)
+                }
             };
             unusable.insert(machine, refusals);
         }
@@ -396,7 +411,7 @@ impl GitPlace {
             }
         }
         self.unusable = unusable;
-        Ok(())
+        Ok(conflict)
     }
 
     /// `Ok(Some)` when the ref moved back: it is believed again only for what it holds now.
