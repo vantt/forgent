@@ -160,3 +160,32 @@ fn a_query_on_fields_answers_as_the_reference_does() {
         }
     }
 }
+
+/// A database made before the indexes existed gets them at the next open for writing, with no step of its own, and
+/// a taking-in then finds what it asks for through them.
+#[test]
+fn a_database_without_the_lookup_indexes_gets_them_when_next_opened() {
+    use rusqlite::Connection;
+    let dir = scratch("indexes");
+    drop(storage(&dir).unwrap());
+    let db = Connection::open(database(&dir)).unwrap();
+    db.execute_batch("DROP INDEX events_statements; DROP INDEX events_by_time;")
+        .unwrap();
+    drop(storage(&dir).unwrap());
+    // A connection opened before would still plan against the schema it read then.
+    let db = Connection::open(database(&dir)).unwrap();
+    let plan = |sql: &str| -> String {
+        db.query_row(&format!("EXPLAIN QUERY PLAN {sql}"), [], |r| r.get(3))
+            .unwrap()
+    };
+    let statements = plan(
+        "SELECT * FROM events WHERE stream = 'project' \
+         AND type IN ('store.writer-closed', 'store.writer-lost')",
+    );
+    assert!(statements.contains("events_statements"), "{statements}");
+    let latest = plan(
+        "SELECT ts, origin, seq FROM events WHERE stream = 'project' \
+         ORDER BY ts DESC, origin DESC, seq DESC",
+    );
+    assert!(latest.contains("events_by_time"), "{latest}");
+}

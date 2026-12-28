@@ -58,6 +58,9 @@ pub struct Group {
     pub notes: Vec<(String, Option<Value>)>,
 }
 
+/// The `(ts, clone, number)` an event of one ledger is ordered by.
+pub type Stamped = (String, String, u64);
+
 pub trait LocalStorage {
     /// The id of this clone; `None` before the first write.
     fn clone_id(&self) -> Result<Option<String>, Error>;
@@ -71,6 +74,17 @@ pub trait LocalStorage {
     /// `from` is not held.
     fn events_from(&self, writer: &str, from: u64, limit: usize) -> Result<Vec<Envelope>, Error>;
     fn set_aside(&self, ledger: &LedgerId) -> Result<Vec<Envelope>, Error>;
+    /// The held events of `ledger` that are statements of the store itself ([`crate::lost::is_statement`]), found
+    /// without reading the others.
+    fn statements(&self, ledger: &LedgerId) -> Result<Vec<Envelope>, Error>;
+    /// The held events of `ledger` above `covers`, numbers above a gap too, found without reading the others.
+    fn events_above(&self, ledger: &LedgerId, covers: &Positions) -> Result<Vec<Envelope>, Error>;
+    /// The last in `(ts, clone, number)` order of the held events of `ledger` at or below `covers`.
+    fn latest_within(
+        &self,
+        ledger: &LedgerId,
+        covers: &Positions,
+    ) -> Result<Option<Stamped>, Error>;
     fn kept(&self, ledger: &LedgerId, fold: &str) -> Result<Kept, Error>;
     fn row(&self, ledger: &LedgerId, fold: &str, key: &str) -> Result<Option<Row>, Error>;
     /// The rows [`Query::answer`] would give, read by the declared fields.

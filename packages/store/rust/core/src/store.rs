@@ -2,7 +2,7 @@
 //! no path, no configuration and no project: whoever opens it hands those in as adapters and values.
 use crate::{
     declaration::{Declarations, Durable, Keep, LedgerPolicy, Reach, Shape},
-    envelope::{line, valid_seen_key, valid_timestamp, Envelope, Scope},
+    envelope::{line, sha256, valid_seen_key, valid_timestamp, Envelope, Scope},
     error::{invalid, Error, ErrorCode},
     floor::{self, Floor, MergeRule},
     ids::MAX_SAFE_COUNTER,
@@ -195,6 +195,11 @@ fn waiting_note(ledger: &LedgerId) -> String {
     format!("waiting:{ledger}")
 }
 
+/// The stamp of what the rules of exchange last ran to the end over; see `Store::settled_stamp`.
+fn settled_note(ledger: &LedgerId) -> String {
+    format!("settled:{ledger}")
+}
+
 fn is_waiting(ordered: &Ordered) -> bool {
     !ordered.deferred.is_empty() || !ordered.missing.is_empty()
 }
@@ -368,12 +373,16 @@ impl Store {
         there: &Positions,
         batches: &mut Vec<Batch>,
     ) -> Result<(), Error> {
-        let events = self.ports.local.events(ledger)?;
-        let closings = self.closings_of(ledger, &events, None, &[])?;
+        let statements = self.ports.local.statements(ledger)?;
+        let closings = self.closings_of(ledger, &statements, None, &[])?;
         let lost: BTreeSet<&str> = closings
             .declared_lost()
             .map(|l| l.writer.as_str())
             .collect();
+        if lost.is_empty() {
+            return Ok(());
+        }
+        let events = self.ports.local.events_above(ledger, there)?;
         for writer in lost {
             let mut above: Vec<&Envelope> = events
                 .iter()
@@ -409,9 +418,9 @@ impl Store {
     pub fn declared_lost(&self) -> Result<Vec<(LedgerId, Lost)>, Error> {
         let mut declared = Vec::new();
         for ledger in self.ports.local.ledgers()? {
-            let events = self.ports.local.events(&ledger)?;
+            let statements = self.ports.local.statements(&ledger)?;
             let floor = self.ports.local.floor(&ledger)?;
-            let closings = self.closings_of(&ledger, &events, floor.as_ref(), &[])?;
+            let closings = self.closings_of(&ledger, &statements, floor.as_ref(), &[])?;
             declared.extend(
                 closings
                     .declared_lost()
@@ -1204,12 +1213,26 @@ impl Store {
         message: &Message,
         accepted: &mut Accepted,
     ) -> Result<Option<Group>, Error> {
-        let mut copy = self.copy_of(ledger)?;
         let mut ids = CloneIds {
             current: self.ports.local.clone_id()?,
             former: self.ids_noted(FORMER_IDS)?,
         };
         let former = ids.former.clone();
+        let settled = self.settled_closings(ledger, &ids)?;
+        if let (Some(closings), Message::Events { events }) = (&settled, message) {
+            if let Some(new) = self.only_new(ledger, &ids, closings, events)? {
+                if new.is_empty() {
+                    return Ok(None);
+                }
+                if let Some(mut group) = self.advance(ledger, closings, &new)? {
+                    accepted.stored += new.len();
+                    accepted.added.extend(new.iter().cloned());
+                    group.events = new;
+                    return Ok(Some(group));
+                }
+            }
+        }
+        let mut copy = self.copy_of(ledger)?;
         let ts = self.ports.clock.timestamp();
         let src = self.writing()?.name.clone();
         let (rules, _) = self.merge_rules(ledger);
@@ -1224,8 +1247,14 @@ impl Store {
             };
             exchange::receive(&mut context, &mut ids, &mut copy, message)?
         };
+        let note = settled_note(ledger);
+        let stamp = serde_json::Value::from(self.settled_stamp(ledger, &ids, &change)?);
+        let stamped = self.ports.local.note(&note)?.as_ref() == Some(&stamp);
         if change.is_empty() && ids.former == former {
-            return Ok(None);
+            return Ok((!stamped).then(|| Group {
+                notes: vec![(note, Some(stamp))],
+                ..Group::default()
+            }));
         }
         let own = ids.writer(ledger);
         let (written, added): (Vec<&Envelope>, Vec<&Envelope>) = change
@@ -1239,12 +1268,182 @@ impl Store {
 
         let former_changed = (ids.former != former).then_some(&ids.former);
         let current = change.new_clone_id.then(|| ids.current.clone()).flatten();
-        Ok(Some(self.taken_group(
-            ledger,
-            change,
-            current,
-            former_changed,
-        )?))
+        let mut group = self.taken_group(ledger, change, current, former_changed)?;
+        if !stamped {
+            group.notes.push((note, Some(stamp)));
+        }
+        Ok(Some(group))
+    }
+
+    /// What the rules of exchange judge a copy by, besides its plain events: the ids of this clone, the statements
+    /// of the store and the events set aside, as they are once `change` is written.
+    fn settled_stamp(
+        &self,
+        ledger: &LedgerId,
+        ids: &CloneIds,
+        change: &Change,
+    ) -> Result<String, Error> {
+        let mut statements = self.ports.local.statements(ledger)?;
+        statements.retain(|e| !change.remove.contains(&(stream_key(e), e.seq)));
+        statements.extend(
+            change
+                .events
+                .iter()
+                .filter(|e| e.stream == ledger.as_str() && is_statement(&e.event_type))
+                .cloned(),
+        );
+        let aside = self.ports.local.set_aside(ledger)?;
+        let text = serde_json::to_string(&(
+            &ids.current,
+            &ids.former,
+            statements.iter().map(|e| &e.h).collect::<BTreeSet<_>>(),
+            aside
+                .iter()
+                .chain(&change.set_aside)
+                .map(|e| &e.h)
+                .collect::<BTreeSet<_>>(),
+        ))
+        .map_err(|e| invalid(e.to_string()))?;
+        Ok(sha256(text.as_bytes()))
+    }
+
+    /// The closings of `ledger` when the rules of exchange have nothing left to do on the copy held here: they ran
+    /// to the end over these ids, statements and set aside events. `None` asks for the whole copy to be judged.
+    fn settled_closings(
+        &self,
+        ledger: &LedgerId,
+        ids: &CloneIds,
+    ) -> Result<Option<Closings>, Error> {
+        if self.ports.local.floor(ledger)?.is_some() {
+            return Ok(None);
+        }
+        let Some(noted) = self.ports.local.note(&settled_note(ledger))? else {
+            return Ok(None);
+        };
+        if noted != self.settled_stamp(ledger, ids, &Change::default())? {
+            return Ok(None);
+        }
+        let statements = self.ports.local.statements(ledger)?;
+        self.closings_of(ledger, &statements, None, &[]).map(Some)
+    }
+
+    /// The events of `events` to hold, when each of the others changes nothing (held or set aside already exactly
+    /// as given, or withdrawn and replaced) and each of these is a plain event at a free number that no rule of
+    /// exchange reacts to. Each is looked up by its number. `None` when any of them may set something aside, close
+    /// an id or withdraw, which only the whole copy can tell.
+    fn only_new(
+        &self,
+        ledger: &LedgerId,
+        ids: &CloneIds,
+        closings: &Closings,
+        events: &[Envelope],
+    ) -> Result<Option<Vec<Envelope>>, Error> {
+        let held = self.ports.local.held(ledger)?;
+        let aside = self.ports.local.set_aside(ledger)?;
+        let own = ids.writer(ledger);
+        let mut new: BTreeMap<(String, u64), &Envelope> = BTreeMap::new();
+        for event in events {
+            event.validate()?;
+            if event.stream != ledger.as_str() || aside.contains(event) {
+                continue;
+            }
+            let writer = stream_key(event);
+            let here = self.ports.local.events_from(&writer, event.seq, 1)?;
+            if here.first() == Some(event) || self.replaced(closings, &held, &event.h)? {
+                continue;
+            }
+            // A rewritten line that is not all here yet: more of it can retire what it replaces.
+            let arriving = closings.rewritten_above(&writer, at(&held, &writer));
+            if !here.is_empty()
+                || is_statement(&event.event_type)
+                || own.as_ref() == Some(&writer)
+                || ids.former.contains(&event.origin)
+                || closings.withdrawn(&event.h)
+                || arriving
+            {
+                return Ok(None);
+            }
+            if let Some(other) = new.insert((writer, event.seq), event) {
+                if other.h != event.h {
+                    return Ok(None);
+                }
+            }
+        }
+        // In the order given, as the whole-copy path keeps them.
+        Ok(Some(
+            events
+                .iter()
+                .filter(|e| new.remove(&(stream_key(e), e.seq)).is_some())
+                .cloned()
+                .collect(),
+        ))
+    }
+
+    /// Whether a withdrawn event is held in order at the place it was written again, so it is taken no more.
+    fn replaced(&self, closings: &Closings, held: &Positions, hash: &str) -> Result<bool, Error> {
+        for (writer, seq) in closings.places_of_withdrawn(hash) {
+            if *seq <= at(held, writer) {
+                let there = self.ports.local.events_from(writer, *seq, 1)?;
+                if there.first().is_some_and(|event| event.h != hash) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// What `add` and the events waiting here change, judged from the positions already applied: only what lies
+    /// above them is read. `None` when the kept state has to be folded again in another order than it was.
+    fn advance(
+        &self,
+        ledger: &LedgerId,
+        closings: &Closings,
+        add: &[Envelope],
+    ) -> Result<Option<Group>, Error> {
+        let before = self.applied(ledger)?;
+        let mut events = self.ports.local.events_above(ledger, &before)?;
+        events.extend_from_slice(add);
+        let mut base = before.clone();
+        let mut others: BTreeSet<LedgerId> = self.ports.local.ledgers()?.into_iter().collect();
+        others.remove(ledger);
+        for other in others {
+            base.extend(self.held_with(&other, add)?);
+        }
+        let ordered = reading::order_above(events, closings, base)?;
+        let waiting = is_waiting(&ordered);
+        let fresh = ordered.events;
+        let covers = raise(before.clone(), &fresh);
+        let mut group = Group::default();
+        if covers != before {
+            // An ordered state takes events on top only when every one of them sorts after all it has folded.
+            if self.rules.iter().any(|rule| rule.ledger() == ledger)
+                && self.policy(ledger)?.state != Shape::Mergeable
+            {
+                let latest = self.ports.local.latest_within(ledger, &before)?;
+                let earlier = |e: &Envelope| {
+                    latest.as_ref().is_some_and(|(ts, origin, seq)| {
+                        (&e.ts, &e.origin, e.seq) <= (ts, origin, *seq)
+                    })
+                };
+                if fresh.iter().any(earlier) {
+                    return Ok(None);
+                }
+            }
+            let pending = Pending {
+                add,
+                ..Pending::default()
+            };
+            group.states =
+                self.state_changes(ledger, Some((&before, &fresh)), &pending, &covers)?;
+            let note = serde_json::to_value(&covers).map_err(|e| invalid(e.to_string()))?;
+            group.notes.push((applied_note(ledger), Some(note)));
+        }
+        if waiting != self.ports.local.note(&waiting_note(ledger))?.is_some() {
+            group
+                .notes
+                .push((waiting_note(ledger), waiting.then(|| true.into())));
+        }
+        Ok(Some(group))
     }
 
     /// What a change of `ledger`'s events writes: the change, the state it leads to, and the notes that go with it.
@@ -1336,6 +1535,17 @@ impl Store {
         let noted = self.ports.local.note(&waiting_note(ledger))?.is_some();
         if !noted && before == self.ports.local.held(ledger)? {
             return Ok(());
+        }
+        let ids = CloneIds {
+            current: self.ports.local.clone_id()?,
+            former: self.ids_noted(FORMER_IDS)?,
+        };
+        if let Some(closings) = self.settled_closings(ledger, &ids)? {
+            if let Some(advanced) = self.advance(ledger, &closings, &[])? {
+                group.states.extend(advanced.states);
+                group.notes.extend(advanced.notes);
+                return Ok(());
+            }
         }
         let ordered = self.order_of(ledger, &Pending::default())?;
         let waiting = is_waiting(&ordered);
