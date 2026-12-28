@@ -5,8 +5,6 @@ status: done
 priority: P1
 effort: "4h"
 tags: [herdr-spawn, dispatch, bwrap, inline, file-pointer]
-source:
-  - p-cf1280a6
 created: 2026-10-14
 ---
 
