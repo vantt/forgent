@@ -712,8 +712,9 @@ fn loosenings(old: &BTreeMap<String, Value>, new: &BTreeMap<String, Value>) -> V
     found
 }
 
-/// Whether the loosening `entry` records is still what the new definition does: a tightening drops the record, so
-/// the same loosening asks again the next time.
+/// Whether the loosening `entry` records is still what the form in force does: a tightening drops the record, so
+/// the same loosening asks again the next time. `form` holds the shipped definitions the project does not override,
+/// and `taken` is what [`weakenings`] finds the project takes from the shipped form.
 fn still_holds(
     entry: &Value,
     workflow: &str,
@@ -861,14 +862,22 @@ pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
             .payload
             .and_then(|p| fs::read(p.join(unit.rel()).join(COMPILED_FILE)).ok())
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-        let taken = shipped
+        let shipped_form = shipped
             .as_ref()
-            .map(|d| taken_from(&form_of(d, unit.domain.as_deref()), &form))
+            .map(|d| form_of(d, unit.domain.as_deref()))
             .unwrap_or_default();
-        let mut records = carried(&current, &form, &taken);
+        let taken = taken_from(&shipped_form, &form);
+        // The form in force: the shipped definitions, each replaced by the project's where it has one. A root that
+        // is its own payload ships nothing beside its sources.
+        let mut effective = match ask.payload {
+            Some(payload) if resolve(payload) != resolve(ask.root) => shipped_form,
+            _ => BTreeMap::new(),
+        };
+        effective.extend(form.clone());
+        let mut records = carried(&current, &effective, &taken);
         let existing = fs::read_to_string(&path).ok();
-        // The form in force: the main checkout's file, also from a linked worktree; before the first compile there,
-        // the release's, which is only reported against.
+        // What a change is measured from: the main checkout's file, also from a linked worktree; before the first
+        // compile there, the release's, which is only reported against.
         let in_force = match read_compiled(&ask.main_root.join(unit.rel())) {
             CompiledFile::Compiled(doc) => Some((doc, true)),
             _ => shipped.map(|doc| (doc, false)),
@@ -879,7 +888,7 @@ pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
         };
         // Each loosening with whether it needs the owner's answer: those against the form in force once it is
         // enforced, and every approval taken from the shipped form, from the first compile on.
-        let mut asked: Vec<(Loosening, bool)> = loosenings(&before, &form)
+        let mut asked: Vec<(Loosening, bool)> = loosenings(&before, &effective)
             .into_iter()
             .map(|l| (l, enforced))
             .collect();

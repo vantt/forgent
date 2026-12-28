@@ -405,6 +405,69 @@ fn every_form_that_takes_an_approval_from_the_shipped_one_is_asked_about_and_an_
 }
 
 #[test]
+fn removing_an_override_puts_the_shipped_form_back_in_force_and_drops_its_approvals() {
+    // No other owner of this: the tightenings above restore the project's own file; here the shipped one returns.
+    let strict = bound("writer", "owner", "done") + "must:\n" + ROW;
+    let relaxed = bound("writer", "reviewer", "done");
+    let release = Root::new();
+    release.write(ONE, &strict);
+    compile_fixture(release.path()).unwrap();
+    let payload: PathBuf = release.path().into();
+    let shipped = workflow_catalog(None, release.path(), None).unwrap();
+
+    let project = Root::new();
+    project
+        .write(ONE, &strict)
+        .write(TWO, "steps:\n  - id: s\n");
+    compile_fixture(project.path()).unwrap();
+    let main = Root::new();
+    main.write(FILE, &project.read(FILE));
+    let ask = |main_root: &Path, loosened_by: Option<&str>, check: bool| {
+        compile(&Compile {
+            root: project.path(),
+            main_root,
+            payload: Some(&payload),
+            check,
+            loosened_by,
+            approve: &|_, _| Ok(()),
+            resolves: &|_| Ok(()),
+            only: None,
+        })
+        .map_err(|problems| problems.join("\n"))
+    };
+    project.write(ONE, &relaxed);
+    ask(project.path(), Some("q-yes"), false).unwrap();
+    let records = project.compiled()["loosened"]["demo/one"].to_string();
+    assert!(
+        records.contains("approver-lost") && records.contains("must-removed"),
+        "{records}"
+    );
+
+    fs::remove_file(project.path().join(ONE)).unwrap();
+    ask(project.path(), None, false).unwrap();
+    assert_eq!(project.compiled().get("loosened"), None);
+    // A branch whose main checkout still holds the override loses nothing by removing it.
+    ask(main.path(), None, false).unwrap();
+
+    project.write(ONE, &relaxed);
+    for check in [false, true] {
+        let refused = ask(project.path(), None, check).unwrap_err();
+        assert!(
+            refused.contains("demo/one: persona \"writer\" no longer needs the owner"),
+            "check {check}: {refused}"
+        );
+    }
+    // Put in force without the shipped form to hold it against, it carries no approval.
+    compile_fixture(project.path()).unwrap();
+    let form = workflow_catalog(None, project.path(), None).unwrap();
+    let approved = approver_lost_records(&project.compiled())
+        .into_iter()
+        .map(|(persona, _)| persona)
+        .collect();
+    assert!(needs_owner(&form, &shipped, "writer", &approved));
+}
+
+#[test]
 fn a_compiled_file_is_verified_only_while_it_is_what_its_source_gives() {
     let root = Root::new();
     root.write(ONE, &bound("writer", "owner", "done"));
