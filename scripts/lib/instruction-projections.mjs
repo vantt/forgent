@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { canonicalJson, replaceDurably } from './native-door.mjs';
-import { resolveActiveHostBin, resolveHostBin } from './host-bin.mjs';
+import { installationDir, mainCheckoutOfLinkedWorktree, resolveActiveHostBin, resolveHostBin } from './host-bin.mjs';
 import { composeStart } from './start-context.mjs';
 import { relabelPending } from './outside-labels.mjs';
 
@@ -84,6 +84,25 @@ function assertNoSymlinkPath(projectRoot, relativePath, label) {
         filePath: cursor,
       });
     }
+  }
+}
+
+/**
+ * True when `projectRoot` is a linked worktree whose `.fgos/installation` is the link a head start makes: a link to
+ * the installation directory of its own main checkout. The ledger behind it is the main checkout's machine state, so
+ * it says nothing about the projections of this worktree. A link to any other place is not this one.
+ */
+function installationIsMainCheckoutLink(projectRoot) {
+  const link = installationDir(projectRoot);
+  if (!fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+  const main = mainCheckoutOfLinkedWorktree(projectRoot);
+  if (!main) return false;
+  try {
+    // `main` is a real path, so a main checkout whose own directory is a link never compares equal.
+    return fs.realpathSync(link) === installationDir(main);
+  } catch (err) {
+    if (err.code === 'ENOENT') return false; // a dangling link
+    throw err;
   }
 }
 
@@ -512,7 +531,8 @@ export function inspectInstructionProjection(projectRoot, options = {}) {
   let hasLedgerEntry = false;
 
   assertNoSymlinkPath(projectRoot, computed.destinationRelativePath, 'Instruction projection destination path');
-  assertNoSymlinkPath(projectRoot, computed.ledgerRelativePath, 'Projection ledger path');
+  const ledgerIsOwn = !installationIsMainCheckoutLink(projectRoot);
+  if (ledgerIsOwn) assertNoSymlinkPath(projectRoot, computed.ledgerRelativePath, 'Projection ledger path');
 
   if (!fs.existsSync(destinationPath)) {
     hasManagedBlock = false;
@@ -525,7 +545,7 @@ export function inspectInstructionProjection(projectRoot, options = {}) {
     hasManagedBlock = hasAnyMarker;
   }
 
-  if (fs.existsSync(ledgerPath)) {
+  if (ledgerIsOwn && fs.existsSync(ledgerPath)) {
     const ledger = readLedger(ledgerPath);
     const existing = ledger.projections.find((entry) => entry.id === computed.ledgerEntry.id);
     hasLedgerEntry = Boolean(existing);

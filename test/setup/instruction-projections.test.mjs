@@ -453,6 +453,51 @@ test('in a linked worktree the staged projection files equal a fresh render, not
   );
 });
 
+// A head start links the worktree's .fgos/installation to the main checkout's. No other test has that link: the
+// repository tests above meet it only when they happen to run in a head's own worktree.
+test('inspectInstructionProjection judges a worktree through the installation link a head start makes, and refuses every other link', () => {
+  const main = mkTempDir('fgos-instruction-projection-head-main-');
+  projectionLaw(main);
+  materializeInstructionProjection(main);
+  git(main, ['init', '-q']);
+  git(main, ['add', 'AGENTS.md', 'core']);
+  git(main, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'fixture']);
+  const worktree = path.join(mkTempDir('fgos-instruction-projection-head-worktree-'), 'wt');
+  git(main, ['worktree', 'add', '-q', '-b', 'head', worktree]);
+  fs.mkdirSync(path.join(worktree, '.fgos'));
+  const link = path.join(worktree, '.fgos', 'installation');
+  const relink = (target) => {
+    fs.rmSync(link, { force: true });
+    fs.symlinkSync(target, link, 'junction');
+  };
+
+  relink(path.join(main, '.fgos', 'installation'));
+  // The worktree's rules moved on with its render: the main checkout's ledger entry is not about this worktree.
+  writeRule(worktree, 'projection-law', {}, '# Projection Law\nRender the branch.');
+  const stale = inspectInstructionProjection(worktree);
+  assert.deepEqual(stale.problems, ['AGENTS.md managed instruction block stale']);
+  const agentsPath = path.join(worktree, 'AGENTS.md');
+  fs.writeFileSync(agentsPath, spliceManagedProjection(fs.readFileSync(agentsPath, 'utf8'), stale.computed.projectionContent), 'utf8');
+  const current = inspectInstructionProjection(worktree);
+  assert.deepEqual(current.problems, []);
+  assert.equal(current.materialized, true);
+  // Writing still refuses the link: it would change the main checkout's ledger.
+  assert.throws(() => materializeInstructionProjection(worktree), /must not cross a symlink/);
+
+  const otherProject = mkTempDir('fgos-instruction-projection-head-other-');
+  const elsewhere = path.join(otherProject, '.fgos', 'installation');
+  fs.mkdirSync(elsewhere);
+  for (const target of [elsewhere, path.join(otherProject, 'missing')]) {
+    relink(target);
+    assert.throws(() => inspectInstructionProjection(worktree), /must not cross a symlink/, target);
+  }
+  // The same link in a directory that is no worktree of that main checkout.
+  projectionLaw(otherProject);
+  fs.rmSync(elsewhere, { recursive: true });
+  fs.symlinkSync(path.join(main, '.fgos', 'installation'), elsewhere, 'junction');
+  assert.throws(() => inspectInstructionProjection(otherProject), /must not cross a symlink/);
+});
+
 test('materializeInstructionProjection refuses malformed managed markers instead of overwriting user content', () => {
   const root = mkTempDir('fgos-instruction-projection-malformed-');
   fs.writeFileSync(path.join(root, 'AGENTS.md'), `# Human content\n\n${MANAGED_BLOCK_START}\nmissing end\n`, 'utf8');
