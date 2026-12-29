@@ -25,10 +25,23 @@ in `CARGO_TARGET_DIR`, ran `node scripts/git-one-door-scan.mjs --root .`.
 
 The Git addon build alone took 5.6 GB in each directory.
 
+## Full workspace, shared directory (before)
+
+`cargo build --workspace --bins --lib --tests --keep-going` on a copy of the branch, `CARGO_BUILD_JOBS=8`, load 38 at
+the reading, no `ORT_LIB_LOCATION` in the environment. No target failed.
+
+| tree | build | seconds | size |
+|---|---|---|---|
+| A | cold, 304 crates | 214 | 21 GB |
+| A | no change | 0.5 | |
+
+The size was read after the run was stopped, when the next step (one leaf crate touched) had already started.
+
 ## Not measured
 
-- The full `--workspace --bins --lib --tests` build, before and after. The figures taken while the plan was written (cold
-  7 min 38 s, 14 GB, shared directory) remain the only ones for that shape.
-- The same commands in the old shared directory (before): a no-change or touched build in one directory shared by one
-  tree behaves as in that tree's own directory, so only the cross-tree case differs, and that case was wrong, not slow.
-- The ONNX-linked test targets.
+The run was stopped on purpose: it held up the landing and disk was tight. These are still owed before the plan closes,
+so criterion 6 is not met yet:
+
+- full workspace, shared directory: one leaf crate touched, and tree B building after tree A;
+- full workspace, a worktree's own directory (after): cold, no change, one leaf crate touched, size;
+- a second worktree's own directory for the full workspace.
