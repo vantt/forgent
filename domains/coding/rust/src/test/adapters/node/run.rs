@@ -3,13 +3,13 @@
 
 use super::{name_filters, ID as NODE_SIDE};
 use crate::settings::TestSettings;
+use crate::test::adapter::{side, ChildRequest};
 use crate::test::depmap::{self, DEP_MAP_PATH};
 use crate::test::plan::PlanOutcome;
 use crate::test::run::{
     interrupted, now, report_unnamed_failure, ChildSpec, JobShape, Refusal, RunArgs, RunPorts,
     MAP_LOCK_WAIT_MS, QUEUE_HELD_ENV, RERUN_LIMIT,
 };
-use crate::test::toolchain::{side, ChildRequest};
 use fgos_host_runtime::verify_contract::{read_report, Report, REPORT_ENV};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -19,7 +19,7 @@ pub const FAILED_FILES_ENV: &str = "FGOS_TEST_FAILED_FILES_TO";
 pub const DEP_RECORD_ENV: &str = "FGOS_TEST_DEP_RECORD_TO";
 
 /// Node test files without a declared runner, never a green run of zero files.
-pub fn require_runner(settings: &TestSettings, all_tests: &[String]) -> Result<(), Refusal> {
+pub(crate) fn require_runner(settings: &TestSettings, all_tests: &[String]) -> Result<(), Refusal> {
     if settings.node_run.is_none() && !all_tests.is_empty() {
         return Err(Refusal {
             code: "node-runner-undeclared",
@@ -33,7 +33,7 @@ pub fn require_runner(settings: &TestSettings, all_tests: &[String]) -> Result<(
 }
 
 /// The runner over `files_then_rest`, the Node adapter's child.
-pub fn runner_spec(
+pub(crate) fn runner_spec(
     settings: &TestSettings,
     files_then_rest: Vec<String>,
     env: Vec<(String, String)>,
@@ -51,7 +51,7 @@ pub fn runner_spec(
 }
 
 /// The test files among `known` that the runner named as failed, repo-relative.
-pub fn read_failed(log: &Path, root: &Path, known: &[String]) -> Vec<String> {
+pub(crate) fn read_failed(log: &Path, root: &Path, known: &[String]) -> Vec<String> {
     let text = std::fs::read_to_string(log).unwrap_or_default();
     let mut failed: Vec<String> = text
         .lines()
@@ -70,7 +70,7 @@ pub fn read_failed(log: &Path, root: &Path, known: &[String]) -> Vec<String> {
 }
 
 /// After a recorded run: each file that passed gets its map entry replaced; failed files keep their old one.
-pub fn merge_recorded(
+pub(crate) fn merge_recorded(
     record: &Path,
     failed_log: &Path,
     ran_files: &[String],
@@ -158,7 +158,7 @@ fn rerun_failed(
 }
 
 /// What the Node side of a test run produced.
-pub struct NodeOutcome {
+pub(crate) struct NodeOutcome {
     pub status: i32,
     pub seconds: f64,
     pub count: Option<u64>,
@@ -167,7 +167,7 @@ pub struct NodeOutcome {
 
 /// Runs the Node runner child, records dependencies when requested, reruns up to [`RERUN_LIMIT`] failing files once
 /// on status 1, and reports an unnamed failure when red without files.
-pub fn run_node(
+pub(crate) fn run_node(
     plan: &PlanOutcome,
     args: &RunArgs,
     settings: &TestSettings,

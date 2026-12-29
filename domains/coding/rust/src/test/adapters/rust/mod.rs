@@ -5,24 +5,22 @@
 //! is a source prefix, plus the workspace files of [`RUST_SOURCE_FILES`]. A top-level directory that holds no crate is
 //! never Rust source.
 
-pub mod run;
+pub(crate) mod run;
 
-pub use run::{
-    compile_cache, compile_cache_dir, compile_cache_with, require_artifacts, run_cargo,
-    sccache_version, CargoOutcome, CompileCache, COMPILE_CACHE_KEY, SCCACHE_MIN_VERSION,
-};
+pub(crate) use run::{compile_cache, require_artifacts, run_cargo};
+pub use run::{compile_cache_with, sccache_version, CompileCache};
 
 use crate::settings::TestSettings;
+use crate::test::adapter::{ChildRequest, ReachRequest, Reached, Toolchain};
 use crate::test::plan::PlanOutcome;
 use crate::test::run::{ChildSpec, RunArgs};
-use crate::test::toolchain::{ChildRequest, ReachRequest, Reached, Toolchain};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// Workspace files whose change reaches every crate.
-pub const RUST_SOURCE_FILES: [&str; 4] = [
+pub(crate) const RUST_SOURCE_FILES: [&str; 4] = [
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",
@@ -45,7 +43,7 @@ pub struct Crate {
 /// The crate directories a change touches: `source` the crates whose artifact changes, `test_only` the crates
 /// touched only under their `tests/`, `benches/` or `examples/` directory.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CrateDirs {
+pub(crate) struct CrateDirs {
     pub source: Vec<String>,
     pub test_only: Vec<String>,
 }
@@ -91,7 +89,7 @@ pub fn workspace_crates(root: &Path) -> Result<Vec<Crate>, String> {
 }
 
 /// The crates `cargo metadata` JSON names, with directories relative to `root`.
-pub fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>, String> {
+pub(crate) fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>, String> {
     let value: Value =
         serde_json::from_str(json).map_err(|e| format!("cargo metadata is not JSON: {e}"))?;
     let packages = value["packages"]
@@ -137,7 +135,7 @@ pub fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>, Strin
 }
 
 /// The distinct first path segments of the crate directories, each with a trailing `/`.
-pub fn source_prefixes(crates: &[Crate]) -> Vec<String> {
+pub(crate) fn source_prefixes(crates: &[Crate]) -> Vec<String> {
     let set: BTreeSet<String> = crates
         .iter()
         .filter_map(|c| c.dir.split('/').next().filter(|s| !s.is_empty()))
@@ -147,7 +145,7 @@ pub fn source_prefixes(crates: &[Crate]) -> Vec<String> {
 }
 
 /// Whether `path` is Rust source: a workspace file or a path under a source prefix.
-pub fn is_rust_source(path: &str, prefixes: &[String]) -> bool {
+pub(crate) fn is_rust_source(path: &str, prefixes: &[String]) -> bool {
     RUST_SOURCE_FILES.contains(&path) || prefixes.iter().any(|p| path.starts_with(p.as_str()))
 }
 
@@ -155,7 +153,7 @@ pub fn is_rust_source(path: &str, prefixes: &[String]) -> bool {
 /// first two segments) but outside any crate belongs to every crate of that package; a path under a package root
 /// that `is_other_workspace` names (a Cargo workspace of its own) reaches nothing; any other Rust path no crate owns,
 /// and a workspace file, widen to the whole workspace.
-pub fn changed_crate_dirs(
+pub(crate) fn changed_crate_dirs(
     paths: &[String],
     crate_dirs: &[String],
     prefixes: &[String],
@@ -208,7 +206,7 @@ pub fn changed_crate_dirs(
 }
 
 /// What `paths` reach among `crates`, or `None` for the whole workspace.
-pub fn affected_crates(
+pub(crate) fn affected_crates(
     paths: &[String],
     crates: &[Crate],
     prefixes: &[String],
@@ -295,7 +293,7 @@ pub fn rust_reach(
 
 /// How many tests the `test result:` lines of a `cargo test` run say ran (passed and failed; ignored and filtered
 /// out did not); `None` without such a line.
-pub fn cargo_tests_ran(stdout: &str) -> Option<u64> {
+pub(crate) fn cargo_tests_ran(stdout: &str) -> Option<u64> {
     let mut total = None;
     for line in stdout.lines() {
         let Some(result) = line.strip_prefix("test result:") else {
@@ -316,10 +314,10 @@ pub fn cargo_tests_ran(stdout: &str) -> Option<u64> {
 }
 
 /// The Rust side of the toolchain port: the workspace's crates, the crates a change reaches, `cargo test`.
-pub struct RustToolchain;
+pub(crate) struct RustToolchain;
 
 /// The language id of the Rust adapter.
-pub const ID: &str = "rust";
+pub(crate) const ID: &str = "rust";
 
 impl Toolchain for RustToolchain {
     fn id(&self) -> &'static str {

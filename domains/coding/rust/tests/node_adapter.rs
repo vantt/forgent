@@ -1,103 +1,18 @@
 //! The Node adapter: dependency-recorded runs and missing runner refusal.
 
+use crate::support::{args, both, full_plan, light_plan, no_pressure, settings, strings, temp};
 use fgos_coding::settings::TestSettings;
 use fgos_coding::test::adapters::node::{DEP_RECORD_ENV, FAILED_FILES_ENV};
-use fgos_coding::test::adapters::rust::Affected;
 use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
-use fgos_coding::test::plan::PlanOutcome;
-use fgos_coding::test::run::{run, ChildSpec, Hold, PressureSnapshot, RunArgs, RunPorts, Seat};
-use fgos_coding::test::toolchain::{toolchains, Toolchain};
+use fgos_coding::test::run::{run, ChildSpec, Hold, RunPorts, Seat};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-static DIRS: AtomicUsize = AtomicUsize::new(0);
-
-fn temp(label: &str) -> PathBuf {
-    let dir = fgos_process::test_support::temp_dir().join(format!(
-        "fgos-coding-node-adapter-{label}-{}-{}",
-        std::process::id(),
-        DIRS.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    fs::canonicalize(dir).unwrap()
-}
-
-fn strings(list: &[&str]) -> Vec<String> {
-    list.iter().map(|s| s.to_string()).collect()
-}
 
 fn record(owner: &str, deps: &[&str]) -> depmap::Record {
     depmap::Record {
         owner: owner.into(),
         deps: strings(deps),
-    }
-}
-
-fn both() -> Vec<Box<dyn Toolchain>> {
-    toolchains(&["rust".to_owned(), "node".to_owned()])
-}
-
-fn no_pressure() -> PressureSnapshot {
-    PressureSnapshot::default()
-}
-
-fn settings() -> TestSettings {
-    TestSettings {
-        node_run: Some(strings(&["runner", "--flag"])),
-        ..TestSettings::default()
-    }
-}
-
-fn full_plan(tests: usize) -> PlanOutcome {
-    let all: Vec<String> = (0..tests).map(|i| format!("test/t{i}.test.mjs")).collect();
-    PlanOutcome {
-        full: true,
-        why: Some("no change against main: the trunk tip itself, so the whole suite".into()),
-        all_tests: all,
-        paths: vec![],
-        map_sha: None,
-        refreshed_entries: 0,
-        selected: vec![],
-        reasons: BTreeMap::new(),
-        unmapped: vec![],
-        untouched: 0,
-        run: vec![],
-        deferred: vec![],
-        crates: None,
-        rust_why: String::new(),
-    }
-}
-
-fn light_plan(run: &[&str]) -> PlanOutcome {
-    let mut plan = full_plan(3);
-    plan.full = false;
-    plan.why = None;
-    plan.selected = strings(run);
-    plan.run = strings(run);
-    plan.reasons = run
-        .iter()
-        .map(|t| (t.to_string(), "the test file itself changed".to_owned()))
-        .collect();
-    plan.crates = Some(Affected {
-        artifacts: strings(&["one"]),
-        tests: strings(&["one"]),
-    });
-    plan
-}
-
-fn args(record: bool, rest: &[&str]) -> RunArgs {
-    RunArgs {
-        shared: false,
-        base: "main".into(),
-        only: None,
-        record,
-        rest: strings(rest),
-        only_tests: Vec::new(),
-        report: None,
     }
 }
 

@@ -4,6 +4,8 @@
 //!
 //! Module names are the file names, so `cargo test -p fgos-coding <file name>` still selects one file's tests.
 
+mod support;
+
 #[path = "authority_check_edges.rs"]
 mod authority_check_edges;
 

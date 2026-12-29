@@ -3,12 +3,12 @@
 
 use super::{cargo_tests_ran, ID as CARGO_SIDE};
 use crate::settings::TestSettings;
+use crate::test::adapter::{side, ChildRequest};
 use crate::test::junit;
 use crate::test::run::{
     cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure, JobShape, Refusal,
     RunArgs, RunPorts, RERUN_LIMIT,
 };
-use crate::test::toolchain::{side, ChildRequest};
 use fgos_run_supervisor::machine_capacity::RunPressure;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -16,10 +16,10 @@ use std::time::Instant;
 
 /// The switch of the opt-in local compile cache: `sccache` turns it on, anything else (the standard's `off`) leaves
 /// it off. A global-only key, so it is set per machine and per user, never by a project.
-pub const COMPILE_CACHE_KEY: &str = "verify.compileCache";
+pub(crate) const COMPILE_CACHE_KEY: &str = "verify.compileCache";
 /// The oldest sccache the cache uses: 0.10.0 ignores `SCCACHE_BASEDIRS` and gets no hit in a second checkout
 /// (plans/261218-2353-rust-test-run-faster/phase-07-content-addressed-cache.md). An older one counts as absent.
-pub const SCCACHE_MIN_VERSION: [u64; 3] = [0, 21, 0];
+pub(crate) const SCCACHE_MIN_VERSION: [u64; 3] = [0, 21, 0];
 /// The server exits after this many idle seconds (never 0, which would keep it forever).
 const SCCACHE_IDLE_SECONDS: &str = "600";
 /// sccache evicts the least recently used entries above this size; a full workspace on one profile is about 0.7 GB.
@@ -49,7 +49,7 @@ pub fn sccache_version(text: &str) -> Option<[u64; 3]> {
 
 /// The machine's cache directory of the compile cache: `$XDG_CACHE_HOME/fgos/sccache` when that is absolute, else
 /// `<home>/.cache/fgos/sccache`.
-pub fn compile_cache_dir() -> Option<PathBuf> {
+pub(crate) fn compile_cache_dir() -> Option<PathBuf> {
     let lookup = |key: &str| std::env::var(key).ok();
     lookup("XDG_CACHE_HOME")
         .map(PathBuf::from)
@@ -62,7 +62,7 @@ pub fn compile_cache_dir() -> Option<PathBuf> {
 /// read from the configuration of `main`; sccache must be on the search path and answer `--version` with
 /// [`SCCACHE_MIN_VERSION`] or later. Off by default, and never a shared cache: the cache directory and the server
 /// socket are the user's own.
-pub fn compile_cache(root: &Path, main: &Path) -> Option<CompileCache> {
+pub(crate) fn compile_cache(root: &Path, main: &Path) -> Option<CompileCache> {
     let on = fgos_config::provider::effective_value(main, COMPILE_CACHE_KEY)
         .ok()
         .flatten()
@@ -183,7 +183,7 @@ pub fn compile_cache_with(
 }
 
 /// A recording run in a Cargo workspace without the artifact table would drop every binary edge from the map.
-pub fn require_artifacts(settings: &TestSettings, root: &Path) -> Result<(), Refusal> {
+pub(crate) fn require_artifacts(settings: &TestSettings, root: &Path) -> Result<(), Refusal> {
     if root.join("Cargo.toml").is_file() && settings.rust_artifacts.is_empty() {
         return Err(Refusal {
             code: "artifacts-undeclared",
@@ -338,7 +338,7 @@ fn rerun_failed_targets(
 }
 
 /// What the Rust side of a test run produced.
-pub struct CargoOutcome {
+pub(crate) struct CargoOutcome {
     pub status: i32,
     pub seconds: f64,
     pub cpu_seconds: Option<f64>,
@@ -352,7 +352,7 @@ pub struct CargoOutcome {
 
 /// Runs the cargo/JUnit child, reruns any named failures once, runs workspace doctests when using an external
 /// JUnit runner, and reports an unnamed failure when red without names.
-pub fn run_cargo(
+pub(crate) fn run_cargo(
     args: &RunArgs,
     settings: &TestSettings,
     ports: &RunPorts<'_>,

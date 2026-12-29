@@ -11,6 +11,7 @@
 //! Every child runs with no shell, stdin closed, in its own process group; a SIGINT or SIGTERM the pack receives is
 //! forwarded to the running child's group, the pack waits for it, releases the queue only then, and exits `128+n`.
 
+use super::adapter::{side, Toolchain};
 use super::adapters::node::{
     read_failed, require_runner, run_node, runner_spec, DEP_RECORD_ENV, FAILED_FILES_ENV,
     ID as NODE_SIDE,
@@ -20,7 +21,6 @@ use super::changes::commit_and_tree;
 use super::depmap::{self, DepMap, DEP_MAP_PATH};
 use super::plan::{audit, render_audit, render_text, Checkout, Graph, PlanOutcome};
 use super::select::{read_json_lines, summarize_runs};
-use super::toolchain::{side, Toolchain};
 use crate::settings::TestSettings;
 use fgos_host_runtime::verify_contract::append_tests_run;
 use fgos_process::facts::{MachinePressure, PressureReading};
@@ -170,7 +170,7 @@ pub struct RunPorts<'a> {
 }
 
 impl RunPorts<'_> {
-    pub fn runtime(&self) -> PathBuf {
+    pub(crate) fn runtime(&self) -> PathBuf {
         self.main.join(".fgos/runtime")
     }
 }

@@ -1,35 +1,19 @@
 //! The Rust adapter: workspace crate graph over `cargo metadata --offline`, red cargo runs, compile cache,
 //! JUnit runner and artifact-table checks.
 
+use crate::support::{args, both, full_plan, light_plan, no_pressure, settings, strings, temp};
 use fgos_coding::settings::TestSettings;
+use fgos_coding::test::adapter::toolchains;
 use fgos_coding::test::adapters::rust::{
-    compile_cache_with, rust_reach, sccache_version, workspace_crates, Affected,
+    compile_cache_with, rust_reach, sccache_version, workspace_crates,
 };
-use fgos_coding::test::plan::PlanOutcome;
-use fgos_coding::test::run::{
-    run, ChildSpec, Hold, PressureSnapshot, RunArgs, RunPorts, Seat, RUN_METRICS_PATH,
-};
-use fgos_coding::test::toolchain::{toolchains, Toolchain};
+use fgos_coding::test::run::{run, ChildSpec, Hold, RunPorts, Seat, RUN_METRICS_PATH};
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-static DIRS: AtomicUsize = AtomicUsize::new(0);
-
-fn temp(label: &str) -> PathBuf {
-    let dir = fgos_process::test_support::temp_dir().join(format!(
-        "fgos-coding-rust-adapter-{label}-{}-{}",
-        std::process::id(),
-        DIRS.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    fs::canonicalize(dir).unwrap()
-}
+use std::path::Path;
 
 fn write(root: &Path, path: &str, text: &str) {
     let file = root.join(path);
@@ -46,18 +30,6 @@ fn member(root: &Path, dir: &str, name: &str, deps: &str) {
     write(root, &format!("{dir}/src/lib.rs"), "");
 }
 
-fn strings(list: &[&str]) -> Vec<String> {
-    list.iter().map(|s| s.to_string()).collect()
-}
-
-fn both() -> Vec<Box<dyn Toolchain>> {
-    toolchains(&["rust".to_owned(), "node".to_owned()])
-}
-
-fn no_pressure() -> PressureSnapshot {
-    PressureSnapshot::default()
-}
-
 fn take_inbox(root: &Path) -> Vec<RunRecord> {
     let Ok(entries) = fs::read_dir(inbox_dir(root)) else {
         return Vec::new();
@@ -70,62 +42,6 @@ fn take_inbox(root: &Path) -> Vec<RunRecord> {
             record
         })
         .collect()
-}
-
-fn settings() -> TestSettings {
-    TestSettings {
-        node_run: Some(strings(&["runner", "--flag"])),
-        ..TestSettings::default()
-    }
-}
-
-fn full_plan(tests: usize) -> PlanOutcome {
-    let all: Vec<String> = (0..tests).map(|i| format!("test/t{i}.test.mjs")).collect();
-    PlanOutcome {
-        full: true,
-        why: Some("no change against main: the trunk tip itself, so the whole suite".into()),
-        all_tests: all,
-        paths: vec![],
-        map_sha: None,
-        refreshed_entries: 0,
-        selected: vec![],
-        reasons: BTreeMap::new(),
-        unmapped: vec![],
-        untouched: 0,
-        run: vec![],
-        deferred: vec![],
-        crates: None,
-        rust_why: String::new(),
-    }
-}
-
-fn light_plan(run: &[&str]) -> PlanOutcome {
-    let mut plan = full_plan(3);
-    plan.full = false;
-    plan.why = None;
-    plan.selected = strings(run);
-    plan.run = strings(run);
-    plan.reasons = run
-        .iter()
-        .map(|t| (t.to_string(), "the test file itself changed".to_owned()))
-        .collect();
-    plan.crates = Some(Affected {
-        artifacts: strings(&["one"]),
-        tests: strings(&["one"]),
-    });
-    plan
-}
-
-fn args(record: bool, rest: &[&str]) -> RunArgs {
-    RunArgs {
-        shared: false,
-        base: "main".into(),
-        only: None,
-        record,
-        rest: strings(rest),
-        only_tests: Vec::new(),
-        report: None,
-    }
 }
 
 #[test]

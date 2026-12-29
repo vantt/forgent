@@ -7,7 +7,7 @@
 //! the whole run, one check after the other, and an empty one is the pack's default order.
 
 use crate::settings::{Moment, VerifyCheck, LAND};
-use crate::test::toolchain::{project_languages, toolchains};
+use crate::test::adapter::{project_languages, toolchains};
 use fgos_config::ladder::{catalogue_with, resolve, Keys, Resolved};
 use serde_json::Value;
 use std::collections::BTreeSet;

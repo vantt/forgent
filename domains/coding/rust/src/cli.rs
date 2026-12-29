@@ -236,11 +236,11 @@ fn test_verb(
     base: String,
     json: bool,
 ) -> Result<i32, Failure> {
-    use crate::test::{depmap, plan, run, select, toolchain};
+    use crate::test::{adapter, depmap, plan, run, select};
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
-    let languages = toolchain::project_languages(root).map_err(settings_refusal)?;
-    let toolchains = toolchain::toolchains(&languages);
-    let all_tests = toolchain::discover_tests(&toolchains, root, &settings);
+    let languages = adapter::project_languages(root).map_err(settings_refusal)?;
+    let toolchains = adapter::toolchains(&languages);
+    let all_tests = adapter::discover_tests(&toolchains, root, &settings);
     // The runner's arguments are the tokens after `--`, passed unchanged; nothing else is positional.
     let before = call.flags().positional.len().saturating_sub(1);
     if before > 0 {
@@ -249,7 +249,7 @@ fn test_verb(
         )));
     }
     let rest = call.arguments();
-    let graph = |root: &std::path::Path| toolchain::workspace_crates(root);
+    let graph = |root: &std::path::Path| adapter::workspace_crates(root);
     // Read before the contract is scrubbed. A unit's verify names the file; a gate under a ticket inherits it.
     let wait_file = [WAIT_FILE_ENV, HEAD_TICKET_PROGRESS_ENV]
         .iter()
@@ -387,8 +387,8 @@ fn branch_point_env(
     root: &std::path::Path,
     main: &std::path::Path,
 ) -> Result<crate::branch_point::BuildEnv, Failure> {
-    let languages = crate::test::toolchain::project_languages(root).map_err(settings_refusal)?;
-    let toolchain: Vec<&str> = crate::test::toolchain::toolchains(&languages)
+    let languages = crate::test::adapter::project_languages(root).map_err(settings_refusal)?;
+    let toolchain: Vec<&str> = crate::test::adapter::toolchains(&languages)
         .iter()
         .flat_map(|t| t.cache_env().iter().copied())
         .collect();

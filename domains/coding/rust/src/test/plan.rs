@@ -3,11 +3,11 @@
 //! change is never a smaller run; a run that compares a branch's failing tests in a tree without the change selects by
 //! the paths that change names. Also the audit `refresh` writes: what the old map's selection would have skipped.
 
+use super::adapter::{self, Affected, Crate, ReachRequest, Toolchain};
 use super::adapters::rust::{is_rust_source, source_prefixes};
 use super::changes::{collect_changed, collect_range, Change};
 use super::depmap::{self, DepMap};
 use super::select::{audit_selection, defer_heavy, select_affected, DEFER_OVER_SECONDS};
-use super::toolchain::{self, Affected, Crate, ReachRequest, Toolchain};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -126,7 +126,7 @@ pub fn select_for(
         .filter(|c| seen.insert(c.path.clone()))
         .map(|c| c.path.clone())
         .collect();
-    let (reach, importers) = toolchain::reach(
+    let (reach, importers) = adapter::reach(
         toolchains,
         &ReachRequest {
             paths: &paths,
