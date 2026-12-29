@@ -273,7 +273,7 @@ Hoãn việc bỏ qua test đã chứng minh, làm chạy song song trước r�
 
 ### Q4
 
-Duyệt bản thiết kế đã chỉnh theo bản fg-server2 land (D2 đến D21, 17 tiêu chí) để chốt và chuyển sang lập kế hoạch.
+Duyệt bản thiết kế đã chỉnh theo bản fg-server2 land (D2 đến D21, 17 tiêu chí) để chốt và chuyển sang lập kế hoạch. Câu hỏi: `q-sdzslyg7jc`. Khuyến nghị: Approve.
 
 ## 6. Thiết kế {#design}
 
