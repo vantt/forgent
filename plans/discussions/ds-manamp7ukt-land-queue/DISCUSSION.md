@@ -26,7 +26,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 20 (2026-12-29). Owner thấy đã rõ; đã chốt D2 đến D13. Chờ owner duyệt lần cuối (Q2) để chuyển sang lập kế hoạch.
+Vòng 21 (2026-12-29). Đã chốt D2 đến D14; còn mở tên các thời điểm (§3 dòng 41). Chốt tên xong mới xin duyệt lại (Q2).
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
 ## 2. Mục tiêu & đề bài
@@ -82,6 +82,7 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 38 | Ngôn ngữ chưa có bộ nối | đề xuất, đang bàn | Một bộ nối chung, khai bằng cấu hình: file nào là test, lệnh chạy, báo cáo JUnit nằm đâu. Đủ để chạy đúng và ghi kết quả; chưa theo dõi đầu vào nên không bỏ qua test nào, trừ khi project khai rõ đầu vào. Làm khi có project thật cần. |
 | 39 | Tên độ rộng: `scope`, và đặt ở đâu | owner gợi ý tên (vòng 16) và nhắc cấu trúc cũ (vòng 17) | `own`, `affected`, `all`, là cờ của lệnh test trong `verify.checks`, không phải khoá của `verify.moments`. Bản nháp vòng 15 đã đổi `moments` từ danh sách nhóm sang bảng khoá mà không nêu ra; đã bỏ, vì cấu trúc cũ đủ dùng và `docWriterDoor` dùng chung bộ đọc (`packages/config/rust/src/ladder.rs`). Vướng một chỗ: biến `FGOS_VERIFY_SCOPE` (có từ 26/12, giá trị `unit`, `branch`) thật ra nói thời điểm. Khi làm việc 3, đổi nó thành tên theo thời điểm và chuyển hết chỗ dùng: `verify_contract.rs`, `cli.rs`, `verify.rs`, `unit_run_host/verify.rs`. Chưa kiểm project ngoài repo này có đọc biến đó không. |
 | 40 | Đây là bộ chọn, không phải bộ nhớ | owner nêu (vòng 19), shaper đồng ý; cách ghi đang bàn | Chức năng là chọn test nào phải chạy; mốc xanh chỉ là dữ liệu bộ chọn đọc. Nên mở rộng bộ chọn đang có (`domains/coding/rust/src/test/select.rs`), không lập khái niệm riêng: bỏ cả `memory` và `resultCache`. Thêm một giá trị cho `scope`: `unproven`, tức test bị ảnh hưởng trừ đi test đã xanh với đúng đầu vào hiện tại; kho trống thì bằng `affected`. Mốc xanh luôn được ghi, không cần công tắc. Trong 7 ngày đo, các thời điểm vẫn dùng `affected`, bộ chọn chỉ báo `unproven` sẽ bỏ những gì. |
+| 41 | Tên các thời điểm | chờ owner | `land` hôm nay là: verify một nhánh đã xong, ngay trước khi đưa nó vào main. Tên trùng với hành động land. Đề xuất đặt theo thời điểm thật: `after-unit`, `after-phase`, `before-land`, `before-release`. Lưu ý: `docWriterDoor.moments` cũng đặt tên theo hành động (`write`, `commit`). Đổi tên thì phải sửa mặc định `--moment`, gói mặc định, tài liệu và cấu hình project đã khai `land`; chưa kiểm các project khác. |
 
 ### Bảng thời điểm và mức verify {#moments}
 
@@ -112,6 +113,7 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 | D11 | Đây là nâng cấp bộ chọn test đang có, không phải tool hay kho nhớ riêng. Độ rộng là `scope`: `own`, `affected`, `unproven`, `all`; mốc xanh là dữ liệu bộ chọn đọc và luôn được ghi. (vòng 16 đến 20) |
 | D12 | Giữ cấu trúc `verify.checks` và `verify.moments`, giữ tên thời điểm `land`. `scope` là tham số lệnh của kiểm tra. (vòng 17 đến 20) |
 | D13 | Ba lớp cấu hình: project đặt cách verify, máy giữ trần tài nguyên, harness giữ D7 và mặc định; project chỉ xin trong trần. (vòng 15 đến 20) |
+| D14 | Thay phần "giữ tên thời điểm `land`" của D12: tên các thời điểm chưa chốt, xem §3 dòng 41. Phần còn lại của D12 giữ nguyên. (owner, vòng 21) |
 
 ## 5. Q&A log
 
@@ -137,6 +139,7 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 - 2026-12-29, vòng 18: owner thấy tên memory chưa ổn. Đề xuất `resultCache`, ghi dòng 40.
 - 2026-12-29, vòng 19: owner: chức năng của nó đúng nhất là bộ chọn. Bỏ khái niệm riêng, thành giá trị `unproven` của `scope`; sửa §6, dòng 40.
 - 2026-12-29, vòng 20: owner đồng ý tên mới, giữ `land`, máy giữ trần; nói thảo luận đã rõ. Ghi D11 đến D13, đổi nguồn, thêm điều kiện an toàn và tiêu chí 11. Hỏi Q2.
+- 2026-12-29, vòng 21: owner: tên các thời điểm chưa chốt, hỏi `land` là gì. Rút câu duyệt `q-25chrktb3k`, ghi D14, dòng 41.
 
 ### Q1
 
