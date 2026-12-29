@@ -40,7 +40,7 @@ fgos-semantic-search = { path = "../../../packages/semantic-search/rust", featur
 fgos-session-host = { path = "../../../packages/session-host/rust" }
 fgos-write-scope = { path = "../../../packages/write-scope" }
 fgos-yaml-doc = { path = "../../../packages/yaml-doc/rust" }
-# The import-specifier pattern of the Node adapter (src/test/node.rs); already in the workspace lock.
+# The import-specifier pattern of the Node adapter (src/test/adapters/node/mod.rs); already in the workspace lock.
 regex = { version = "=1.13.1", default-features = false, features = ["std"] }
 serde = { workspace = true }
 sha2 = { workspace = true }

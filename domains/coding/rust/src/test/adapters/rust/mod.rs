@@ -5,10 +5,17 @@
 //! is a source prefix, plus the workspace files of [`RUST_SOURCE_FILES`]. A top-level directory that holds no crate is
 //! never Rust source.
 
-use super::plan::PlanOutcome;
-use super::run::{ChildSpec, RunArgs};
-use super::toolchain::{ChildRequest, ReachRequest, Reached, Toolchain};
+pub mod run;
+
+pub use run::{
+    compile_cache, compile_cache_dir, compile_cache_with, require_artifacts, run_cargo,
+    sccache_version, CargoOutcome, CompileCache, COMPILE_CACHE_KEY, SCCACHE_MIN_VERSION,
+};
+
 use crate::settings::TestSettings;
+use crate::test::plan::PlanOutcome;
+use crate::test::run::{ChildSpec, RunArgs};
+use crate::test::toolchain::{ChildRequest, ReachRequest, Reached, Toolchain};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;

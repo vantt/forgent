@@ -1,19 +1,19 @@
 //! The per-language port of test selection and run (D-ADR0098): one [`Toolchain`] per language a project uses, the
 //! same shape as the authority check's `EdgeReader`. Selection (`plan`), the dependency map and the run (`run`,
-//! `cli`) reach cargo and Node only through it; the Rust adapter lives in `cargo.rs`, the Node adapter in `node.rs`.
+//! `cli`) reach cargo and Node only through it; the Rust adapter lives in `adapters/rust/`, the Node adapter in `adapters/node/`.
 //! `EdgeReader` picks a reader by each file's path and `Toolchain` picks adapters by the project's languages: they
 //! share only the language ids.
 
-use super::cargo::{RustToolchain, ID as RUST};
-use super::node::{NodeToolchain, ID as NODE};
+use super::adapters::node::{NodeToolchain, ID as NODE};
+use super::adapters::rust::{RustToolchain, ID as RUST};
 use super::plan::{Graph, PlanOutcome};
 use super::run::{ChildSpec, RunArgs};
 use crate::settings::TestSettings;
 use std::path::{Path, PathBuf};
 
 /// The production crate-graph reader (`cargo metadata`), the `Graph` seam's default.
-pub use super::cargo::workspace_crates;
-pub use super::cargo::{Affected, Crate, RustReach};
+pub use super::adapters::rust::workspace_crates;
+pub use super::adapters::rust::{Affected, Crate, RustReach};
 
 /// What one adapter says a change reaches.
 #[derive(Debug, Default)]

@@ -5,11 +5,18 @@
 //! The recorded map says what a test loaded when it was recorded; the import graph says who imports whom now, so a
 //! module that gained an import since the recording still reaches the tests of its importers.
 
-use super::changes::{text_at_revision, ReadAt};
-use super::plan::PlanOutcome;
-use super::run::{ChildSpec, RunArgs};
-use super::toolchain::{ChildRequest, ReachRequest, Reached, Toolchain};
+pub mod run;
+
+pub use run::{
+    merge_recorded, read_failed, require_runner, run_node, runner_spec, NodeOutcome,
+    DEP_RECORD_ENV, FAILED_FILES_ENV,
+};
+
 use crate::settings::TestSettings;
+use crate::test::changes::{text_at_revision, ReadAt};
+use crate::test::plan::PlanOutcome;
+use crate::test::run::{ChildSpec, RunArgs};
+use crate::test::toolchain::{ChildRequest, ReachRequest, Reached, Toolchain};
 use regex::Regex;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};

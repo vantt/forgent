@@ -2,14 +2,14 @@
 //! record what they were asked (the ports a production run fills with real processes and the `full-suite` lock).
 
 use fgos_coding::settings::TestSettings;
-use fgos_coding::test::cargo::Affected;
+use fgos_coding::test::adapters::node::FAILED_FILES_ENV;
+use fgos_coding::test::adapters::rust::{Affected, CompileCache};
 use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
 use fgos_coding::test::plan::{audit, plan, render_text, Checkout, PlanInput, PlanOutcome};
 use fgos_coding::test::run::{
-    cargo_build_jobs, compile_cache_with, full_suite_queue, run, sccache_version, spawn_child,
-    ChildSpec, CompileCache, Hold, PressureSnapshot, RunArgs, RunPorts, Seat, BUILD_SEAT_WAIT,
-    CARGO_SLOTS, DEP_RECORD_ENV, FAILED_FILES_ENV, HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV,
-    QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
+    cargo_build_jobs, full_suite_queue, run, spawn_child, ChildSpec, Hold, PressureSnapshot,
+    RunArgs, RunPorts, Seat, BUILD_SEAT_WAIT, CARGO_SLOTS, HEAVY_CRATES, HEAVY_NODE_FILES,
+    QUEUE_HELD_ENV, QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
 };
 use fgos_coding::test::toolchain::{toolchains, Toolchain};
 use fgos_host_runtime::verify_contract::{read_report, Report};
@@ -115,7 +115,7 @@ fn checkout<'a>(root: &'a Path, toolchains: &'a [Box<dyn Toolchain>]) -> Checkou
     }
 }
 
-fn no_graph(_: &Path) -> Result<Vec<fgos_coding::test::cargo::Crate>, String> {
+fn no_graph(_: &Path) -> Result<Vec<fgos_coding::test::adapters::rust::Crate>, String> {
     Ok(Vec::new())
 }
 
@@ -773,67 +773,6 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
 }
 
 #[test]
-fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_records_nothing() {
-    let root = temp("record");
-    let stored = depmap::build(
-        &[
-            record("test/t1.test.mjs", &["old"]),
-            record("test/t2.test.mjs", &["old"]),
-        ],
-        Some("s".into()),
-        "T0",
-        &BTreeMap::new(),
-    );
-    depmap::write_atomic(&root.join(DEP_MAP_PATH), &stored).unwrap();
-    let recorded: RefCell<Vec<Option<String>>> = RefCell::new(Vec::new());
-    let spawn = |spec: &ChildSpec| {
-        let record_to = env_of(spec, DEP_RECORD_ENV).map(str::to_owned);
-        recorded.borrow_mut().push(record_to.clone());
-        if let Some(file) = record_to {
-            fs::write(
-                &file,
-                "{\"owner\":\"test/t1.test.mjs\",\"deps\":[\"new\"]}\n{\"owner\":\"test/t2.test.mjs\",\"deps\":[\"new\"]}\n",
-            )
-            .unwrap();
-            let log = env_of(spec, FAILED_FILES_ENV).unwrap();
-            fs::write(
-                log,
-                format!("{}\n", root.join("test/t2.test.mjs").display()),
-            )
-            .unwrap();
-            return 1;
-        }
-        1
-    };
-    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
-    let ports = RunPorts {
-        spawn: &spawn,
-        queue: &queue,
-        pressure: &no_pressure,
-        agents: &|| None,
-        root: root.clone(),
-        main: root.clone(),
-        compile_cache: &|| None,
-        toolchains: &both(),
-    };
-    let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
-    assert_eq!(run(&plan, &args(true, &[]), &settings(), &ports), Ok(1));
-    let map = depmap::read(&root.join(DEP_MAP_PATH)).unwrap();
-    assert_eq!(map.tests["test/t1.test.mjs"], ["new", "test/t1.test.mjs"]);
-    assert_eq!(map.tests["test/t2.test.mjs"], ["old", "test/t2.test.mjs"]);
-    assert_eq!(map.sha.as_deref(), Some("s"));
-
-    recorded.borrow_mut().clear();
-    let _ = run(&full_plan(3), &args(true, &["--x"]), &settings(), &ports);
-    assert_eq!(
-        recorded.borrow()[0],
-        None,
-        "a full run with runner arguments records nothing"
-    );
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
 fn a_metrics_write_that_fails_only_warns() {
     let root = temp("metrics");
     fs::create_dir_all(root.join(RUN_METRICS_PATH)).unwrap();
@@ -859,85 +798,6 @@ fn a_metrics_write_that_fails_only_warns() {
             &ports
         ),
         Ok(0)
-    );
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target() {
-    // No other test drives a red cargo child: the green tests cannot see whether the run line names red targets.
-    let root = temp("cargo-red");
-    write(&root, "Cargo.toml", "");
-    let specs: RefCell<Vec<ChildSpec>> = RefCell::new(Vec::new());
-    let spawn = |spec: &ChildSpec| {
-        specs.borrow_mut().push(spec.clone());
-        if spec.program != "cargo" {
-            return 0;
-        }
-        // The rerun of each named target stays red.
-        let Some(copy) = &spec.stderr_copy else {
-            return 101;
-        };
-        // What cargo writes to stderr when two binaries fail under --no-fail-fast.
-        let stderr = "error: test failed, to rerun pass `-p one --lib`\n\
-                      error: test failed, to rerun pass `-p one --test all`\n\
-                      error: 2 targets failed:\n    `-p one --lib`\n    `-p one --test all`\n";
-        fs::write(copy, stderr).unwrap();
-        101
-    };
-    let queue = |seat: Seat| -> Result<Hold, String> {
-        assert_ne!(seat, Seat::Suite, "a light run takes only a build seat");
-        Ok(Box::new(()))
-    };
-    let ports = RunPorts {
-        spawn: &spawn,
-        queue: &queue,
-        pressure: &no_pressure,
-        agents: &|| None,
-        root: root.clone(),
-        main: root.clone(),
-        compile_cache: &|| None,
-        toolchains: &both(),
-    };
-    assert_eq!(
-        run(&light_plan(&[]), &args(false, &[]), &settings(), &ports),
-        Ok(101)
-    );
-    let cargo = specs.borrow()[0].clone();
-    assert_eq!(cargo.program, "cargo");
-    assert_eq!(cargo.args, ["test", "--no-fail-fast", "-p", "one"]);
-    let line: Value = serde_json::from_str(
-        fs::read_to_string(root.join(RUN_METRICS_PATH))
-            .unwrap()
-            .lines()
-            .last()
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(line["cargoStatus"], 101);
-    // Facts that cannot be read are null, never 0, and a red cargo run is no standard run.
-    assert_eq!(
-        line["pressure"],
-        serde_json::json!({"disk": null, "memory": null, "cpu": null})
-    );
-    assert_eq!(
-        line["agents"],
-        serde_json::json!({"start": null, "end": null})
-    );
-    let records = take_inbox(&root);
-    assert_eq!(records.len(), 1, "{records:?}");
-    assert_eq!(
-        (records[0].pressure.disk, records[0].agents.start),
-        (None, None)
-    );
-    assert!(!records[0].standard);
-    assert_eq!(
-        line["cargoFailedTargets"],
-        serde_json::json!(["-p one --lib", "-p one --test all"])
-    );
-    assert!(
-        !cargo.stderr_copy.unwrap().exists(),
-        "the stderr copy is scratch, removed after the run"
     );
     let _ = fs::remove_dir_all(&root);
 }
@@ -1054,64 +914,6 @@ fn the_cargo_child_never_receives_a_foreign_host_and_keeps_a_pinned_state_root()
         fs::read_to_string(root.join("seen")).unwrap(),
         "unset|/pinned"
     );
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn node_test_files_without_a_declared_runner_refuse_instead_of_a_green_empty_run() {
-    let root = temp("no-runner");
-    let spawned = RefCell::new(0);
-    let spawn = |_: &ChildSpec| {
-        *spawned.borrow_mut() += 1;
-        0
-    };
-    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
-    let ports = RunPorts {
-        spawn: &spawn,
-        queue: &queue,
-        pressure: &no_pressure,
-        agents: &|| None,
-        root: root.clone(),
-        main: root.clone(),
-        compile_cache: &|| None,
-        toolchains: &both(),
-    };
-    let refusal = run(
-        &light_plan(&["test/t1.test.mjs"]),
-        &args(false, &[]),
-        &TestSettings::default(),
-        &ports,
-    )
-    .unwrap_err();
-    assert_eq!(refusal.code, "node-runner-undeclared");
-    assert_eq!(*spawned.borrow(), 0);
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
-    let root = temp("no-artifacts");
-    write(&root, "Cargo.toml", "");
-    let spawn = |_: &ChildSpec| -> i32 { panic!("no child may start") };
-    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
-    let ports = RunPorts {
-        spawn: &spawn,
-        queue: &queue,
-        pressure: &no_pressure,
-        agents: &|| None,
-        root: root.clone(),
-        main: root.clone(),
-        compile_cache: &|| None,
-        toolchains: &both(),
-    };
-    let refusal = run(
-        &light_plan(&["test/t1.test.mjs"]),
-        &args(true, &[]),
-        &settings(),
-        &ports,
-    )
-    .unwrap_err();
-    assert_eq!(refusal.code, "artifacts-undeclared");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -1288,77 +1090,6 @@ fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_furth
     let _ = fs::remove_dir_all(&state);
 }
 
-/// The opt-in compile cache's gate: a missing or pre-0.21 sccache counts as absent; a usable one gets a user-only
-/// cache directory, a server started without `SCCACHE_BASEDIRS` of its own (a base set on the server would win over
-/// each build's own checkout, measured in phase 7), and a cargo env that strips the build's checkout.
-#[cfg(unix)]
-#[test]
-fn the_compile_cache_needs_sccache_0_21_and_starts_a_user_only_server_without_bases() {
-    assert_eq!(sccache_version("sccache 0.21.0\n"), Some([0, 21, 0]));
-    assert_eq!(sccache_version("sccache 0.10.0"), Some([0, 10, 0]));
-    assert_eq!(sccache_version("sccache 1.2.3-beta"), Some([1, 2, 3]));
-    assert_eq!(sccache_version("sccache"), None);
-    assert_eq!(sccache_version("sccache x.y"), None);
-
-    let at = temp("sccache");
-    let fake = |version: &str| {
-        let bin = at.join(format!("sccache-{version}"));
-        let log = at.join(format!("calls-{version}.txt"));
-        let script = format!(
-            "#!/bin/sh\necho \"$1 basedirs=${{SCCACHE_BASEDIRS-unset}} idle=$SCCACHE_IDLE_TIMEOUT\" >> {}\n\
-             case \"$1\" in --version) echo \"sccache {version}\";; esac\nexit 0\n",
-            log.display()
-        );
-        fgos_process::test_support::install_script(&bin, script.as_bytes());
-        (bin, log)
-    };
-    let (root, main) = (at.join("wt"), at.join("main"));
-    for old in ["0.20.9", "0.10.0"] {
-        let (bin, log) = fake(old);
-        let refused = compile_cache_with(&bin, &at.join("dir-old"), &root, &main).unwrap_err();
-        assert!(refused.contains("older than 0.21.0"), "{refused}");
-        assert_eq!(
-            fs::read_to_string(&log).unwrap().lines().count(),
-            1,
-            "only --version ran"
-        );
-        assert!(!at.join("dir-old").exists());
-    }
-
-    let (bin, log) = fake("0.21.0");
-    let dir = at.join("cache-dir");
-    let cache = compile_cache_with(&bin, &dir, &root, &main).unwrap();
-    assert_eq!(cache.version, "0.21.0");
-    let env: BTreeMap<String, String> = cache.env.into_iter().collect();
-    assert_eq!(env["RUSTC_WRAPPER"], bin.display().to_string());
-    assert_eq!(env["CARGO_INCREMENTAL"], "0");
-    assert_eq!(
-        env["SCCACHE_BASEDIRS"],
-        format!("{}:{}", root.display(), main.display())
-    );
-    assert_eq!(env["SCCACHE_DIR"], dir.join("cache").display().to_string());
-    assert_eq!(
-        env["SCCACHE_SERVER_UDS"],
-        dir.join("server.sock").display().to_string()
-    );
-    assert_eq!(env["SCCACHE_IGNORE_SERVER_IO_ERROR"], "1");
-    let idle: u64 = env["SCCACHE_IDLE_TIMEOUT"].parse().unwrap();
-    assert!(idle > 0, "the server always exits when idle");
-    use std::os::unix::fs::PermissionsExt;
-    assert_eq!(
-        fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
-        0o700,
-        "the cache directory and its socket are the user's own"
-    );
-    assert_eq!(
-        fs::read_to_string(&log).unwrap(),
-        format!(
-            "--version basedirs=unset idle=\n--start-server basedirs=unset idle={idle}\n\
-             --show-stats basedirs=unset idle={idle}\n"
-        )
-    );
-}
-
 /// Owns the narrowed run of a whole plan: the files that quote a failing name, a name pattern for the runner (on the
 /// rerun too) and exact filters for libtest; every file when a name is quoted nowhere, no narrowing when the failing
 /// name is a test file.
@@ -1438,66 +1169,5 @@ fn a_whole_run_given_failing_names_runs_only_those_tests() {
 
     let ran = narrowed(&["/x/test/t1.test.mjs"]);
     assert_eq!(ran[0], ["--flag"]);
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_leaves_doctests_to_cargo(
-) {
-    let root = temp("junit-runner");
-    write(&root, "Cargo.toml", "[workspace]\n");
-    let report = root.join("junit.xml");
-    let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["fake-runner", "run"]),
-            report: report.display().to_string(),
-        }),
-        ..TestSettings::default()
-    };
-    let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
-    let spawn = |spec: &ChildSpec| {
-        let mut call = vec![spec.program.clone()];
-        call.extend(spec.args.clone());
-        calls.borrow_mut().push(call);
-        if spec.program != "fake-runner" {
-            return 0;
-        }
-        let again = spec.args.iter().any(|a| a == "--exact");
-        let red = if again { "" } else { "<failure/>" };
-        fs::write(
-            &report,
-            format!("<testsuite><testcase name=\"m::t\">{red}</testcase></testsuite>"),
-        )
-        .unwrap();
-        if again {
-            0
-        } else {
-            100
-        }
-    };
-    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
-    let ports = RunPorts {
-        spawn: &spawn,
-        queue: &queue,
-        pressure: &no_pressure,
-        agents: &|| None,
-        root: root.clone(),
-        main: root.clone(),
-        compile_cache: &|| None,
-        toolchains: &toolchains(&strings(&["rust"])),
-    };
-    assert_eq!(
-        run(&full_plan(0), &args(false, &[]), &settings, &ports),
-        Ok(0),
-        "green on the second run is flaky, not red"
-    );
-    assert_eq!(
-        *calls.borrow(),
-        [
-            strings(&["fake-runner", "run", "--workspace"]),
-            strings(&["fake-runner", "run", "--workspace", "--", "--exact", "m::t"]),
-            strings(&["cargo", "test", "--no-fail-fast", "--doc", "--workspace"]),
-        ]
-    );
     let _ = fs::remove_dir_all(&root);
 }
