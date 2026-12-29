@@ -343,6 +343,21 @@ fn a_run_that_asks_again_after_its_settle_holds_a_new_reservation_and_pays_one_d
 }
 
 #[test]
+fn a_resume_that_names_no_unit_keeps_the_unit_of_its_earlier_reservation() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let mut ask = run_proposal("look", "u1", "ur-1", &[], worktree.path());
+    let first = admitted(&port, &ask);
+    settle_as(&port, &first, "ur-1", "blocked");
+    ask["caseRef"].as_object_mut().unwrap().remove("unitId");
+    let second = admitted(&port, &ask);
+    assert_eq!(reservation_of(root, &second)["unitId"], "u1");
+}
+
+#[test]
 fn a_reservation_given_back_as_not_started_costs_the_run_nothing_and_answers_no_brief() {
     let project = tempfile::tempdir().unwrap();
     let root = project.path();

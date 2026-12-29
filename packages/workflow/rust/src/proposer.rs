@@ -123,6 +123,7 @@ fn progress_line(stored: &Value) -> Option<String> {
             )
         ),
         "gate.park" => "parked, waiting for an answer".to_string(),
+        "unit.waiting" => format!("waits: {}", js::text(p.get("reason"))),
         _ => return None,
     };
     let line = format!("[{}] step {step} {what}", js::text(stored.get("ts")));
@@ -419,8 +420,14 @@ fn unit_failure_reason(
         .iter()
         .find_map(|r| r.get("refused").filter(|v| truthy(Some(v))))
     {
+        // The run could be gone on with by hand, but this step ends here and takes no resume.
+        let ended = if str_of(refused, "reason") == Some("seat-continuity-unavailable") {
+            ". The step ends with this run, so it is not resumed: a new case is needed"
+        } else {
+            ""
+        };
         return format!(
-            "{}: {}",
+            "{}: {}{ended}",
             js::text(refused.get("reason")),
             js::text(refused.get("detail"))
         );
@@ -727,7 +734,6 @@ fn run_unit_with_recovery<H: ProposerHost>(
     );
     options.insert("overrides".into(), Value::Array(overrides));
     options.insert("accountPin".into(), json!("where-served"));
-    options.insert("playbookStep".into(), json!(true));
     options.insert(
         "caseRef".into(),
         json!({ "caseId": run.case_id(), "activity": step_id, "unitId": unit_id }),
@@ -1000,11 +1006,19 @@ fn refuse_unit<H: ProposerHost>(
         return Ok(Ended::Parked);
     }
     if resumed && str_of(&refused, "code").is_some_and(|c| !FINAL_RESUME_REFUSALS.contains(&c)) {
-        run.host.log(&format!(
-            "step {step_id} waits: unit {unit_id} could not go on: {}: {}",
+        let reason = format!(
+            "unit {unit_id} could not go on: {}: {}",
             js::text(refused.get("code")),
             js::text(refused.get("condition"))
-        ));
+        );
+        // Said once per reason, so the step's status shows why it has not gone on.
+        let (read, _) = run.reread()?;
+        if read.state["steps"][step_id]["units"][unit_id]["waiting"] != json!(reason) {
+            run.emit(
+                "unit.waiting",
+                json!({ "stepId": step_id, "unitId": unit_id, "reason": reason }),
+            )?;
+        }
         return Ok(Ended::Waiting);
     }
     let note = cleanup_failure.map_or(String::new(), |e| {
@@ -1159,6 +1173,14 @@ fn settle_unit_worktrees<H: ProposerHost>(
     (removed, kept)
 }
 
+/// The events that took the run somewhere: a note that a Unit waits is not one.
+fn went_on(events: &[Value]) -> usize {
+    events
+        .iter()
+        .filter(|e| event_type(e) != "unit.waiting")
+        .count()
+}
+
 /// Advance the ready steps of a playbook case until it completes, fails or parks, under `hold` the caller took.
 /// A case recorded before cases existed is opened on its first advance with its guide's defaults; a case that ran to
 /// a pass closes itself by the rules of `fgos workflow close`. Answers the run's state.
@@ -1213,18 +1235,16 @@ pub fn advance_workflow_run<H: ProposerHost>(
                 }
                 break;
             }
-            let mut waiting = false;
+            // A waiting step holds back none of the others: one of them may be what it waits for.
             for step in ready {
-                let ended = advance_step(&run, step, &read.state)?;
-                waiting = ended == Ended::Waiting;
-                if waiting || ended == Ended::Failed {
+                if advance_step(&run, step, &read.state)? == Ended::Failed {
                     break;
                 }
             }
             let (next, _) = run.reread()?;
-            let progressed = next.events.len() > read.events.len();
+            let progressed = went_on(&next.events) > went_on(&read.events);
             read = next;
-            if waiting || !progressed {
+            if !progressed {
                 break;
             }
         }

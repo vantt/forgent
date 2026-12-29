@@ -1672,6 +1672,9 @@ mod run_loop {
         settles: Mutex<Vec<Value>>,
         /// Runs when the run rechecks its effect: after settlement judged the round, before the commit.
         at_recheck: Option<Box<dyn Fn() + Send + Sync>>,
+        /// Set once the run lets its unit control go, and what each settle saw of it.
+        released: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        released_at_settle: Mutex<Vec<bool>>,
     }
 
     impl Port {
@@ -1682,6 +1685,8 @@ mod run_loop {
                 recheck: Recheck::Ok,
                 settles: Mutex::default(),
                 at_recheck: None,
+                released: Default::default(),
+                released_at_settle: Mutex::default(),
             }
         }
     }
@@ -1711,6 +1716,8 @@ mod run_loop {
         }
         fn settle(&self, _: &str, settle: &Value) -> Result<(), Self::Error> {
             self.settles.lock().unwrap().push(settle.clone());
+            let released = self.released.load(Ordering::Relaxed);
+            self.released_at_settle.lock().unwrap().push(released);
             Ok(())
         }
         fn activity_unit_of(
@@ -1730,9 +1737,10 @@ mod run_loop {
         }
     }
 
-    struct NoControl;
-    impl UnitControl for NoControl {
+    struct Control(std::sync::Arc<std::sync::atomic::AtomicBool>);
+    impl UnitControl for Control {
         fn release(&mut self) -> Result<(), String> {
+            self.0.store(true, Ordering::Relaxed);
             Ok(())
         }
     }
@@ -1748,6 +1756,7 @@ mod run_loop {
     /// The machine around the run: a repository, a port, an effective loop and the agent each seat stands for.
     struct Host<'a, A: CaseAdmission> {
         repo: &'a Repo,
+        control_released: std::sync::Arc<std::sync::atomic::AtomicBool>,
         port: Option<A>,
         effective: Value,
         cfg: Value,
@@ -1796,6 +1805,7 @@ mod run_loop {
                 bound_runners: Mutex::default(),
                 account_read: None,
                 bind_fn: None,
+                control_released: Default::default(),
                 receipts: false,
                 commit_faults: Mutex::default(),
                 commit_calls: Mutex::default(),
@@ -1938,7 +1948,7 @@ mod run_loop {
             _: &Path,
             _: &str,
         ) -> Result<Box<dyn UnitControl>, ControlHeld> {
-            Ok(Box::new(NoControl))
+            Ok(Box::new(Control(self.control_released.clone())))
         }
         fn is_seat_record(&self, _: &Value) -> bool {
             true
@@ -3011,13 +3021,6 @@ mod run_loop {
                 .to_string();
             detail
         };
-        let mut in_playbook = options.clone();
-        in_playbook["playbookStep"] = json!(true);
-        let detail = refusal_detail(&in_playbook);
-        assert!(
-            detail.contains("a new case is needed") && !detail.contains("--resume"),
-            "{detail}"
-        );
         let detail = refusal_detail(&options);
         let id = first["unitRunId"].as_str().unwrap();
         assert!(
@@ -3031,6 +3034,82 @@ mod run_loop {
         options.as_object_mut().unwrap().remove("briefAnswer");
         let resumed = run_unit(&options, &host).unwrap();
         assert_eq!(resumed["outcome"], "pass", "{resumed:#}");
+    }
+
+    #[test]
+    fn a_resume_handed_the_reservation_its_run_still_holds_does_not_give_the_spent_dispatch_back() {
+        let repo = Repo::new();
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    passed(&[])
+                } else {
+                    producer_writes_only_b(seat)
+                }
+            }),
+        );
+        let mut options = case_options(&host);
+        let first = run_unit(&options, &host).unwrap();
+        // The port answers the id the record names, as it does for a live reservation; the resume is then refused
+        // before it writes anything.
+        let id = first["unitRunId"].as_str().unwrap();
+        let record = repo
+            .main
+            .join(".fgos/assignments")
+            .join(id)
+            .join("unit.json");
+        let mut unit: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+        unit["sync"] = json!({ "status": "aborted", "ref": "main" });
+        fs::write(&record, unit.to_string()).unwrap();
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = json!(id);
+        run_unit(&options, &host).unwrap_err();
+        let settle = host
+            .port
+            .as_ref()
+            .unwrap()
+            .settles
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        assert_ne!(settle["outcome"], "not-started", "{settle:#}");
+    }
+
+    #[test]
+    fn a_case_run_settles_its_reservation_while_it_still_holds_its_control() {
+        let repo = Repo::new();
+        let port = admitted_port();
+        let released = port.released.clone();
+        let mut host = Host::new(
+            &repo,
+            Some(port),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    passed(&[])
+                } else {
+                    producer_writes_only_b(seat)
+                }
+            }),
+        );
+        host.control_released = released.clone();
+        run_unit(&case_options(&host), &host).unwrap();
+        assert!(released.load(Ordering::Relaxed));
+        assert_eq!(
+            *host
+                .port
+                .as_ref()
+                .unwrap()
+                .released_at_settle
+                .lock()
+                .unwrap(),
+            [false]
+        );
     }
 
     #[test]

@@ -461,9 +461,12 @@ struct CaseAsk<'a> {
     reason: Value,
     /// The dead run this one recovers from, whose claim of a wrong brief does not hold it back.
     replaces: Option<&'a Value>,
+    /// The reservation the run's record names: getting it back means it is still live and its dispatch is spent.
+    recorded: Option<&'a str>,
 }
 
-/// Ask the case port to admit a run. A yes is held in `scope` as not yet started, and answers the seat ceiling.
+/// Ask the case port to admit a run. A yes is held in `scope` and answers the seat ceiling; the run counts as
+/// started only when the reservation is the one its record already names.
 fn ask_admission<H: UnitRunHost, A: CaseAdmission>(
     host: &H,
     port: &A,
@@ -515,9 +518,9 @@ fn ask_admission<H: UnitRunHost, A: CaseAdmission>(
             host.on_case_admitted(&case_id, &reservation_id);
             scope.admission = Some(HeldCase {
                 case_id,
+                started: ask.recorded == Some(reservation_id.as_str()),
                 reservation_id,
                 unit_run_id: ask.unit_run_id.to_string(),
-                started: false,
                 settled: false,
             });
             Ok(seat_launch_ceiling)
@@ -573,6 +576,7 @@ pub fn admit_resumed_unit<H: UnitRunHost>(
             .unwrap_or(&Value::Null),
         reason: opt(base.options, "reason").cloned().unwrap_or(Value::Null),
         replaces: None,
+        recorded: link.reservation_id.as_deref(),
     };
     ask_admission(host, port, scope, ask)?;
     if let Some(held) = &scope.admission {
@@ -737,6 +741,7 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
             runner: &config_snapshot_runner,
             reason: reason.clone(),
             replaces: opt(options, "replacesUnitRunId"),
+            recorded: None,
         };
         admitted_ceiling = ask_admission(host, port, scope, ask)?.map(|c| json!(c));
     }
