@@ -27,7 +27,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 32 (2026-12-29, khoảng 20:15). Trạng thái discussion: `open`, **chưa chốt theo lời owner**, dù owner đã bấm Approve (`q-xp6qpmus6a`) cho
+Vòng 33 (2026-12-29, khoảng 20:30). Trạng thái discussion: `open`, **chưa chốt theo lời owner**, dù owner đã bấm Approve (`q-xp6qpmus6a`) cho
 bản D2 đến D18. Owner dặn: không đóng phiên shaper; rà việc của fg-server2 thật khắt khe rồi mới chốt.
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
@@ -50,7 +50,7 @@ Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn 
 
 1. Nhận ý kiến cố vấn, kiểm từng điểm trong code, báo owner chỗ nào đổi.
 2. Khi họ land: so bản trên main với `0b02fab5cf`, kiểm N1; trả lời owner: ảnh hưởng gì tới thiết kế, họ làm đã ổn chưa.
-3. Viết lại §6 và §7 theo P1 đến P11 ([đối chiếu](#peer)) và ý kiến cố vấn, thu nhỏ tiêu chí 9, sửa Hand-off; lưu, land, rồi xin owner duyệt lại bằng câu hỏi mới có hộp chọn
+3. Viết lại §6 và §7 theo P1 đến P12 ([đối chiếu](#peer)) và ý kiến cố vấn, thu nhỏ tiêu chí 9, sửa Hand-off; lưu, land, rồi xin owner duyệt lại bằng câu hỏi mới có hộp chọn
    (lời shaper ghi hộ không được tính), rồi mới đặt `settled`.
 
 Phiên này không merge main vào nhánh được: khi land bị `land-base-overlap` thì nhờ supervisor chạy `fgos run --sync origin/main`.
@@ -128,6 +128,7 @@ Nhánh `batch/verify-land-unblock` ở `234f3b2143`, chưa land; mục này sẽ
 | P9 | Bài học từ phase 7 (nhớ kết quả, đã gỡ) | đưa vào thiết kế | (a) Tính lại lựa chọn ở HEAD mới, gồm test main vừa thêm và crate phụ thuộc; đường dẫn không xếp được thì chạy. (b) Kiểm tra có dùng `{base}`: kết quả xanh với base hẹp không dùng được cho base rộng, nên `{base}` là một đầu vào của dấu. (c) Dấu gồm môi trường và bản fgOS, không đòi project phải có `rustc` hay `node`; chỉ lấy từ lượt chạy thật, không lấy từ lượt đã được bỏ qua. (d) Kho kết quả chỉ ghi thêm: verify lại cùng commit không được ghi đè. |
 | P10 | Điều phải giữ khi chuyển sang JUnit | đưa vào thiết kế | Lỗi biên dịch, binary chết vì tín hiệu, guard của `run-tests`, runner chết hoặc thiếu file báo cáo: không có XML nên luôn là đỏ chưa đủ tên, không bao giờ là đỏ sẵn của main. Số đỏ lớn hơn số tên, hoặc danh sách bị cắt: cũng vậy. Kiểm tra không phải bộ chạy test: mặc định như vậy, và cần đường báo cáo thay cho dòng chữ trong log. Tên test phải kèm bộ công cụ, crate hoặc file. Lượt ở điểm rẽ nhánh không dùng thư mục build của nhánh. |
 | P11 | Khi nào dựng | đưa vào thiết kế | Trên main sau khi đợt của họ land, vì `release.rs` đổi nhiều. |
+| P12 | Thiết kế cho mọi project, không chỉ project Rust | owner nêu (vòng 33); cách làm bên dưới là đề xuất | (a) Lõi (chọn, dấu, kho kết quả, so đỏ, bằng chứng) không biết tên ngôn ngữ nào; hiện chưa đạt ([A12](#audit), P4, P5). (b) Bộ nối giao cho lõi bốn thứ: danh sách test, đầu vào của từng test, cách chạy một nhóm test, file JUnit; không biết đầu vào thì nói rõ và test đó luôn chạy. (c) Bộ nối chung khai bằng cấu hình (§3 dòng 38) vào đợt này thay vì để sau, để project chưa có bộ nối riêng vẫn verify được. (d) nextest, sccache, file `.d`, `Cargo.lock` là việc của bộ nối Rust, không phải của lõi; tiêu chí 2, 12, 14 ghi rõ như vậy. (e) Thêm tiêu chí: một project mẫu không có Rust và Node chạy được verify, có kết quả từng test, chỉ bằng cấu hình. |
 
 ### Soát bộ chọn hiện tại so với yêu cầu mới (vòng 24) {#audit}
 
@@ -234,6 +235,7 @@ Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra 
 - 2026-12-29, vòng 29: trao đổi trực tiếp với phiên fg-server2 qua mailbox. Họ nhận năm lỗi, nêu bài học phase 7 và điều phải giữ khi chuyển sang JUnit. Ghi P8 đến P11; §6 viết lại sau khi họ land.
 - 2026-12-29, vòng 30: owner báo p-dsitfzygc6 và p-hhhbys4pzz đã đóng, p-ytwruswjbk còn mở (ba cách vá đều bị review chặn; thuộc plan 1405): thêm lý do cho P2. Owner chọn tắt tạm `mailbox.remote.bodyRef` để hai phiên trao đổi được.
 - 2026-12-29, vòng 32: soát lần hai bản sửa của fg-server2; owner cho phép nhờ cố vấn Fable đánh giá khi cần thiết. Đã nhờ một lượt.
+- 2026-12-29, vòng 33: owner nhắc thiết kế không chỉ cho project Rust. Ghi P12. Lượt cố vấn trước mất kết quả khi đổi phiên; đã nhờ lại, kèm ràng buộc này.
 
 ### Q1
 
