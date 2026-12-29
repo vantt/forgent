@@ -1,1 +1,0 @@
-- Fixed: `fgos coding verify` no longer names a `not ok` line that a passing Rust test's child process printed as a failing test, so a check that is red only on trunk is reported as trunk red instead of as introduced by the branch.

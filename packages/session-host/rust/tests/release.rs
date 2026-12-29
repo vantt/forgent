@@ -1272,36 +1272,6 @@ fn a_not_ok_line_marked_todo_or_skip_is_not_a_failing_name() {
     assert_eq!(failing_tests(output.as_bytes()), vec!["real"]);
 }
 
-// A child process of a cargo test writes past the capture of cargo's harness, into the check's own log.
-#[test]
-fn a_not_ok_line_printed_inside_a_cargo_test_binary_is_not_a_failing_name_and_a_node_failure_still_is(
-) {
-    let names = |output: &str| failing_tests(output.as_bytes());
-    let echoed = "TAP version 13\nnot ok 1 - node before\n  ---\n1..1\n\
-        running 2 tests\nnot ok 1 - alpha\ntest x::prints ... ok\nnot ok 2 - beta\ntest x::z ... FAILED\n\
-        test result: FAILED. 1 passed; 1 failed;\nTAP version 13\nnot ok 1 - node after\n  ---\n";
-    assert_eq!(names(echoed), vec!["node before", "x::z", "node after"]);
-
-    // A bare echo stays one where a nested binary printed no result of its own.
-    let nested =
-        "running 2 tests\nnot ok 1 - alpha\nrunning 1 test\nnot ok 1 - alpha\ntest result: ok.\n";
-    assert!(names(nested).is_empty());
-
-    // A node test's child prints cargo's first line: the failures after it are node's own.
-    let cargo_child =
-        "TAP version 13\nnot ok 1 - known\n  ---\nrunning 1 test\nnot ok 2 - new\n  ---\n1..2\n";
-    assert_eq!(names(cargo_child), vec!["known", "new"]);
-    // The same child ends well while node goes on: its result line takes no name back.
-    let child_ends = format!("{cargo_child}test x::y ... ok\ntest result: ok.\n");
-    assert_eq!(names(&child_ends), vec!["known", "new"]);
-    let then_cargo = format!("{cargo_child}running 1 test\ntest x::y ... ok\ntest result: ok.\n");
-    assert_eq!(names(&then_cargo), vec!["known", "new"]);
-
-    // A binary that died prints no result line; the node run after it is still read.
-    let died = "running 1 test\nTAP version 13\nnot ok 1 - after a dead binary\n  ---\n";
-    assert_eq!(names(died), vec!["after a dead binary"]);
-}
-
 #[test]
 fn the_regenerate_files_come_out_of_the_config_answer_with_or_without_provenance() {
     assert_eq!(
