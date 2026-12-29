@@ -98,7 +98,7 @@ const STARTING_PROCESS_PAUSE: std::time::Duration = std::time::Duration::from_mi
 /// What `quiesce-scan` says of a process whose command line could not be judged yet. A process whose argv is still
 /// empty was forked and has not yet run its program; one whose argv cannot be read at all is, on Windows, most often a
 /// process that is ending (its parameter block is already gone while its handle is still open, as a detached
-/// `fgos events sync` child's is just after it finishes). Both show their real argv or leave the table within
+/// `fgos store sync` child's is just after it finishes). Both show their real argv or leave the table within
 /// moments, so the scan is judged again; a process that stays unreadable for the whole wait still refuses.
 const STARTING_PROCESS_MARKS: [&str; 2] = ["argv empty (still starting?)", "argv unreadable"];
 

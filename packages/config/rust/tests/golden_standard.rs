@@ -323,7 +323,7 @@ fn the_standard_confined_claude_worker_grant_is_test_commands_and_four_fgos_read
             "Bash(cargo:*)",
             "Bash(node:*)",
             "Bash(npm test:*)",
-            "Bash(fgos events:*)",
+            "Bash(fgos store:*)",
             "Bash(fgos supervisor queue:*)",
             "Bash(fgos supervisor plans:*)",
             "Bash(fgos workflow records:*)"

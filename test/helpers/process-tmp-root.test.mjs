@@ -7,12 +7,12 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { waitForSealChildrenOf } from './process-tmp-root.mjs';
 
-// The detached `fgos events sync` child an fgctl run leaves behind runs a script from the release under the state home and keeps writing into that home after the command returned. Proves the wait ends only when such a child is gone, so removing the home right after cannot meet a writer (no existing test owns this wait, which removeTree in the fgctl fixture relies on).
+// The detached `fgos store sync` child an fgctl run leaves behind runs a script from the release under the state home and keeps writing into that home after the command returned. Proves the wait ends only when such a child is gone, so removing the home right after cannot meet a writer (no existing test owns this wait, which removeTree in the fgctl fixture relies on).
 test('waitForSealChildrenOf returns only after a detached sync child running from the directory has ended', { skip: process.platform === 'win32' && 'no /proc process facts' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seal-wait-'));
   const script = path.join(dir, 'writer.mjs');
   fs.writeFileSync(script, `import fs from 'node:fs'; for (let i = 0; i < 40; i++) { fs.writeFileSync(${JSON.stringify(dir)} + '/w' + i, 'x'); await new Promise((r) => setTimeout(r, 25)); }\n`);
-  const child = spawn(process.execPath, [script, 'events', 'sync', '--opportunistic'], { detached: true, stdio: 'ignore' });
+  const child = spawn(process.execPath, [script, 'store', 'sync', '--opportunistic'], { detached: true, stdio: 'ignore' });
   child.unref();
   await new Promise((r) => setTimeout(r, 300)); // the process door loads asynchronously and the child needs to be running
   assert.ok(fs.readdirSync(dir).length < 41, 'the writer is still running when the wait starts');
@@ -29,7 +29,7 @@ test('waitForSealChildrenOf also waits for a detached sync child whose state roo
   const script = path.join(outside, 'writer.mjs');
   fs.writeFileSync(script, `import fs from 'node:fs'; const root = process.env.FGOS_STATE_ROOT; for (let i = 0; i < 40; i++) { fs.mkdirSync(root + '/locks/l' + i, { recursive: true }); await new Promise((r) => setTimeout(r, 25)); }\n`);
   const stateRoot = path.join(dir, 'fgos-work-state-root-x');
-  const child = spawn(process.execPath, [script, 'events', 'sync', '--opportunistic', '--dir', outside], { detached: true, stdio: 'ignore', env: { ...process.env, FGOS_STATE_ROOT: stateRoot } });
+  const child = spawn(process.execPath, [script, 'store', 'sync', '--opportunistic', '--dir', outside], { detached: true, stdio: 'ignore', env: { ...process.env, FGOS_STATE_ROOT: stateRoot } });
   child.unref();
   try {
     await new Promise((r) => setTimeout(r, 300));

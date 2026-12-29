@@ -1,4 +1,4 @@
-//! Exchange with peers over the link: the `events` channel of the message bus. Nothing here remembers a message:
+//! Exchange with peers over the link: the `store-sync` channel of the message bus. Nothing here remembers a message:
 //! what is lost, repeated or reordered is asked for again when the numbers are next compared, which the bus asks for
 //! when a link comes up and at each of its pulses. What is done with an event is decided by the rules of
 //! [`fgos_store_core::sync`]; this module carries their messages and keeps what it measured on the way.
