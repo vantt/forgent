@@ -1,6 +1,6 @@
 ---
 contract: plan-v1
-title: "A resumed unit run keeps its seats when the resume runs in another kind of terminal"
+title: "A resumed unit run keeps its seats and its case reservation, whatever terminal resumes it"
 status: draft
 blockedBy: []
 footprint:
@@ -10,9 +10,22 @@ footprint:
   - packages/seat-binding/contracts/seat-binding.golden.v1.json
   - packages/seat-binding/rust/tests/golden.rs
   - packages/execution/contracts/bind.v1.json
+  - packages/execution/rust/src/admission/mod.rs
+  - packages/execution/engine/src/unit_run/consent.rs
+  - packages/execution/engine/src/unit_run/peer.rs
+  - packages/execution/contracts/admission-peer/admission-peer.v1.json
+  - packages/execution/engine/src/unit_run/start.rs
   - packages/execution/engine/src/unit_run/run.rs
   - packages/execution/engine/tests/unit_run.rs
+  - packages/workflow/rust/src/admission/port.rs
+  - packages/workflow/rust/src/admission/rules.rs
+  - packages/workflow/rust/src/runtime.rs
+  - packages/workflow/rust/src/projection.rs
+  - packages/workflow/rust/tests/admission.rs
+  - packages/workflow/rust/tests/projection.rs
+  - apps/fgos/src/wiring/unit_run_host/tests/run_unit.rs
   - docs/platform/seat-binding/spec.md
+  - docs/platform/workflow/spec.md
   - changelog.d/261229-1157-resume-keeps-seat-across-drivers.md
 source:
   - p-ucomzh3ugx
@@ -20,17 +33,17 @@ created: 2026-12-29
 base: ebd715313654f8185d1e8d16f282cd59156134d6
 ---
 
-# A resumed unit run keeps its seats across drivers
+# A resumed unit run keeps its seats and its reservation
 
-Mode: standard. Flags: existing covered behavior (the continuity rule and its golden cases), a run dying halfway (what a refused
-resume leaves behind). `small` is not honest because the change crosses two components and a contract file.
-`impact-analysis: full` by the gate, not used: the callers were found with grep and are listed below.
+Mode: high-risk. Flags: existing covered behavior (the continuity rule, the settle rule), stored event semantics (a case ledger), a run
+dying halfway. A smaller lane is not honest: three components change. `impact-analysis: full` by the gate, not used: the callers were
+found with grep and are listed under Approach.
 
 ## Outcome
 
-A blocked unit run can be resumed from any terminal, inside herdr or not, and goes on with the same executor, model and
-effort. When a kept seat really cannot go on, the refusal says what is missing, and an answer given with that resume is not
-used up if the seat that must run next is the one refused.
+A blocked unit run can be resumed from any terminal, inside herdr or not. It goes on with the same executor, model and effort,
+commits its work, and its result counts in its case. When a kept seat really cannot go on, the refusal says what is missing and what
+to do, and the same resume can be given again with nothing lost.
 
 ## Cause, measured
 
@@ -51,51 +64,73 @@ Read from `unit.json` of the two runs on fg-server2 (`.fgos/assignments/`):
   left, and the seat is refused.
 - It was not quota. The refusal text is that of the identity filter, which runs before any account is looked at. An account
   shortage gives the other text ("has no usable account left").
-- For the first run the herdr surroundings of the resume are inferred: nothing was launched, so nothing recorded them. Same cause,
-  same config, same text and the same way of running it. The first step of the phase reproduces it.
+- For the first run the herdr surroundings are inferred, because nothing was launched to record them. The inference is strong: its
+  controller released at 1798509519712 and the second run's resume took control at 1798509521580, 1.9 s later, so both were chained in
+  one terminal, and the second was inside herdr. The first step of phase 1 reproduces the refusal.
 - The rule in `docs/platform/seat-binding/spec.md` 5.4 point 6 keeps executor, model and effort. It never named the invocation.
   The filter has compared it since the crate was written (`dc65c10495`), so this is a defect against the spec, not a changed decision.
+
+**A second fault behind the first.** Fixing the seat alone would not have saved the work of the second run.
+
+- The settle of the blocked round ends the case reservation and unbinds the worktree (`settle` in
+  `packages/workflow/rust/src/projection.rs`; `apply_settle` in `runtime.rs`). Nothing on the resume path reopens it.
+- Before a passing writing round is committed, the engine asks the case whether the reservation still holds
+  (`recheck`, `unit_run/run.rs`). The answer would be `reservation-not-live`: a full producer round, then no commit.
+- Once a resume has settled with a real outcome, a later settle is dropped (`fresh` in `apply_settle`), so repeating the resume could
+  pass and the case would never know. Both ledgers are in that state now: `blocked` with `wrongBrief`, then `policy-refusal`.
+- This comes from the code, its tests and the ledgers; it was not seen live.
 
 ## Approach
 
 **Chosen.**
 
-1. In the continuity filter, compare the invocation only for a candidate whose invocation is pinned (`prefer` entry or
-   override). An unpinned one takes the invocation the current surroundings give, as every first round does. Executor, model, pool
-   and effort are still compared. The new binding records its invocation, its transport and why, as today.
-2. When the filter leaves nothing, the refusal names the first thing that differs (executor no longer a candidate, model, pool,
-   effort, pinned invocation, or already failed), the kept value and what is offered now, with the config line where there is one.
-3. A resume that brings an answer to a wrong brief first binds the seats it is certain to run (the ones it binds again). If one is
-   refused, the resume stops with that reason and the command to repeat; the answer is not recorded and the unit is not settled.
+1. *Seat rule.* In the continuity filter, compare the invocation only for a candidate whose invocation is pinned (`prefer` entry or
+   override). An unpinned one takes what the current surroundings give, as every first round does. Executor, model, pool and effort are
+   still compared. A kept candidate that already failed stays failed when only its unpinned invocation differs.
+2. *Reason.* A refusal names the first thing that differs (executor no longer a candidate, model, pool, effort, pinned invocation,
+   already failed), the kept value, what is offered now, and the config line where there is one. The later refusal stops saying "no
+   usable account" for every cause and gives the inner reason; for quota that is the pool and why its accounts are out.
+3. *Reservation.* A resume of a case run whose reservation is settled asks the case to reopen it, before anything of the resume is
+   recorded. The case judges it under its `advance` hold with the overlap and worktree-binding guards of a new admission, binds the
+   worktree again, and appends the existing `reservation` event with the same id. The projection already turns that into a live
+   reservation, so there is no new event kind. If another run holds the paths, the resume is refused with that guard's code and nothing changes.
+4. *Settle.* `apply_settle` looks only at settles after the last `reservation` event of that id, so each reopened run settles once and counts.
+5. *What to do next.* A `seat-continuity-unavailable` refusal of a unit run ends with `fgos run --resume <id>`. The answer stays in the
+   record, so that command needs no answer again.
+
+**Callers of the continuity walk.** `bind_seat` (the resume), `bind_in_queue` (next candidate), the account rotation and lost-brief walks
+(`provider_limit.rs`): after a crash and a resume elsewhere these may move between the cli and herdr invocation too, which is wanted. The
+legality replay (`legality.rs`) compares executor, pool, tier, effort and posture, never the invocation, so it stays valid.
 
 **Rejected.**
 
-- *Pin the kept invocation.* A run started inside herdr and resumed outside it would then need a pane that is not there.
-- *Record the first driver's surroundings and reuse them.* Same fault, plus a new stored field.
-- *Move the seat to another model when the kept one is gone.* The row allows it, but the spec refuses on purpose: a multi-round
-  seat that changes model is a different judge. Clear refusal instead (the row's third point).
-
-**Limit.** A seat that is needed only after another has run (the producer of the second incident) cannot be judged before the
-answer is used. Its refusal comes later and settles the unit. The answer stays in the record, and the same
-`fgos run --resume` can be given again.
+- *Pin the kept invocation.* A run started inside herdr and resumed outside would need a pane that is not there.
+- *Move the seat to another model when the kept one is gone.* The row allows it, but the spec refuses on purpose: a multi-round seat that
+  changes model is a different judge. See Beyond the rule.
+- *Bind the next seats before recording the answer.* It would cover one of the two real refusals, and the run is already recorded when the
+  seats are known. With points 3 to 5 a used answer is not lost, for any seat.
+- *Skip the recheck on a resume, or never settle a wrong brief.* The first removes the guard against two writers. The second keeps the
+  paths locked for as long as nobody answers.
 
 **Risk map.**
 
 | Part | Risk | What proves it |
 |---|---|---|
-| A kept seat drifts to another model or account pool | medium | golden cases: other model, pool or effort still refused |
-| A pinned invocation is swapped | medium | golden case: a pinned invocation that differs is refused |
-| The early check settles the unit or releases its reservation | medium | engine test: after the refused resume the record is unchanged and the port saw no new settle |
-| The early check leases an account | low | `bind_with` reads account state only; the reviewer confirms no lease receipt is written |
+| Two runs write the same paths after a reopen | high | phase 2: another live run on the paths makes the reopen refused, on the real `CasePort` |
+| A crash between reopen and the end leaves the reservation live | high | phase 2: the existing release of dead reservations frees it, and a further resume reopens it |
+| The reopened run is counted twice in the case frame | medium | phase 2: the used dispatches are the same before and after |
+| A settle is written twice, or an old case reads differently | medium | phase 2: a second settle with no reopen is still dropped; `fold.v1.json` stays unchanged and green |
+| A kept seat drifts to another model or pool | medium | phase 1 golden cases |
 
 ## Acceptance criteria
 
-1. [core] The cause of both refusals is measured from the two records. This file, "Cause, measured".
+1. [core] The cause of both refusals is measured from the two records. This file, "Cause, measured"; the one inferred fact is named there.
 2. [core] A kept seat bound without herdr binds again inside herdr with the same executor, model, pool and effort, and the reverse. `cargo test -p fgos-seat-binding`.
-3. [core] A unit blocked by a wrong brief, first driven without herdr and resumed with herdr present and an answer, goes on through a seat that has an earlier round. `cargo test -p fgos-execution-engine unit_run`.
-4. [core] A different model, pool, effort or pinned invocation is still refused `seat-continuity-unavailable`, and the detail names what differs, the kept value and what is offered. `cargo test -p fgos-seat-binding` and `cargo test -p fgos-execution golden_bind`.
-5. [core] A resume with an answer whose next seat is refused records no answer, settles nothing, and prints the reason and the resume command. `cargo test -p fgos-execution-engine unit_run`.
-6. [core] `docs/platform/seat-binding/spec.md` 5.4 point 6 says that the invocation follows the surroundings unless pinned.
+3. [core] A different model, pool, effort or pinned invocation is refused `seat-continuity-unavailable`, naming what differs, the kept value and what is offered; exhausted accounts are named by pool and reason. `cargo test -p fgos-seat-binding` and `cargo test -p fgos-execution golden_bind`.
+4. [core] A settled case run that is resumed holds its reservation again, or is refused before anything is recorded when another run holds the paths; its new result is settled in the case. `cargo test -p fgos-workflow admission`.
+5. [core] A writing unit blocked by a wrong brief, first driven without herdr, resumed with herdr present and an answer, passes through a seat with an earlier round and commits. `cargo test -p fgos-execution-engine --test unit_run`.
+6. [core] A resume whose seat is refused names the command to repeat; repeated once the cause is gone, without the answer, it goes on. `cargo test -p fgos-execution-engine --test unit_run`.
+7. [core] Both specs say so: `docs/platform/seat-binding/spec.md` 5.4 point 6 and the wrong-brief paragraph of `docs/platform/workflow/spec.md`.
 
 ## Non-goals
 
@@ -108,16 +143,19 @@ answer is used. Its refusal comes later and settles the unit. The answer stays i
 
 | New thing | Model row | Note |
 |---|---|---|
-| Compare a kept seat's invocation only when pinned; name what differs | seat-binding | the existing rule in `rank.rs`, no new module |
-| Bind the seats an answered resume must run before recording the answer | execution-core | uses the existing `bind_with` of the unit run |
+| Compare a kept seat's invocation only when pinned; name what differs | seat-binding | the existing rule in `rank.rs` |
+| Reopen a settled reservation | workflow | a method of the existing case admission; reuses its guards and the `reservation` event |
+| The engine asks for it on resume | execution-core | one operation on the existing `CaseAdmission` port |
 
 ## Phases
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Keep the seat, name the reason, keep the answer](phase-01-keep-seat-across-drivers.md) | - | `packages/seat-binding/rust/src/rank.rs`, `packages/seat-binding/rust/src/model.rs`, `packages/seat-binding/contracts/seat-binding.golden.v1.json`, `packages/seat-binding/rust/tests/golden.rs`, `packages/execution/contracts/bind.v1.json`, `packages/execution/engine/src/unit_run/run.rs`, `packages/execution/engine/tests/unit_run.rs`, `docs/platform/seat-binding/spec.md`, `changelog.d/261229-1157-resume-keeps-seat-across-drivers.md` | 1 | draft |
+| 1 | [Keep the seat and name the reason](phase-01-keep-the-seat.md) | - | `packages/seat-binding/rust/src/rank.rs`, `packages/seat-binding/rust/src/model.rs`, `packages/seat-binding/contracts/seat-binding.golden.v1.json`, `packages/seat-binding/rust/tests/golden.rs`, `packages/execution/contracts/bind.v1.json`, `docs/platform/seat-binding/spec.md` | 1 | draft |
+| 2 | [Reopen the reservation of a resumed run](phase-02-reopen-the-reservation.md) | - | `packages/execution/rust/src/admission/mod.rs`, `packages/execution/engine/src/unit_run/consent.rs`, `packages/execution/engine/src/unit_run/peer.rs`, `packages/execution/contracts/admission-peer/admission-peer.v1.json`, `packages/execution/engine/src/unit_run/start.rs`, `packages/workflow/rust/src/admission/port.rs`, `packages/workflow/rust/src/admission/rules.rs`, `packages/workflow/rust/src/runtime.rs`, `packages/workflow/rust/src/projection.rs`, `packages/workflow/rust/tests/admission.rs`, `packages/workflow/rust/tests/projection.rs`, `apps/fgos/src/wiring/unit_run_host/tests/run_unit.rs`, `packages/execution/engine/tests/unit_run.rs`, `docs/platform/workflow/spec.md` | 1 | draft |
+| 3 | [Prove the whole resume and land](phase-03-prove-the-whole-resume.md) | 1, 2 | `packages/execution/engine/src/unit_run/run.rs`, `packages/execution/engine/tests/unit_run.rs`, `changelog.d/261229-1157-resume-keeps-seat-across-drivers.md` | 2 | draft |
 
-Estimate: about 70 lines of source, 180 of tests and contract cases, under one day.
+Estimate: about 200 lines of source and 400 of tests and contract cases, about two days.
 
 ## Unattended run
 
@@ -133,11 +171,14 @@ Standing rule.
 
 ### Beyond the rule
 
-None.
+| item | question |
+|---|---|
+| The row lets a seat move to a declared fallback model when the kept one is gone. This plan refuses clearly instead, as the seat binding spec decides. | asked with the approval |
+| The row wants the refusal before the answer is used. This plan lets it come after, and makes the answer reusable. | asked with the approval |
 
 ### Split
 
-One phase in one step: the parts share one rule and one test fixture, and nothing outside the worktree changes before the land.
+One release; two independent phases side by side, then one that joins them. Nothing outside the worktree changes before the land.
 
 ## Owner questions
 
@@ -151,4 +192,5 @@ Not checked: pending.
 
 ## Risks and rollback
 
-No stored format changes; older records are read as before. Revert the plan's merge commit to undo it.
+A ledger written by the new code may hold a second `reservation` event of one id. Older code folds it as live again, but drops the settle that
+follows, so after a revert a case resumed meanwhile may show a live reservation; `fgos workflow close` ends such a case. Otherwise revert the merge commit.
