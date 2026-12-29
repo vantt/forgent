@@ -2,6 +2,7 @@
 
 | ID | Title | Status | Priority | Area | Citing |
 |---|---|---|---|---|---|
+| [p-m3cd73p4cf](backlog/p-m3cd73p4cf-trunk-red-at-release-test-run-without-a-diff-selects-by-the-named-paths-of-the-compared-change-gets-workspace-instead-of-p-one.md) | Trunk red at release: test_run_without_a_diff_selects_by_the_named_paths_of_the_compared_change gets --workspace instead of -p one | proposed |  | coding | - |
 | [p-oklrfq6t22](backlog/p-oklrfq6t22-fgos-coding-test-run-cannot-select-tests-for-a-branch-in-a-linked-worktree-it-refuses-there-and-with-dir-it-reads-the-main-checkout-dirty-tree.md) | fgos coding test run cannot select tests for a branch in a linked worktree: it refuses there, and with --dir it reads the main checkout dirty tree | proposed | dod | coding | - |
 | [p-ipwtb5tbz7](backlog/p-ipwtb5tbz7-a-blocked-sync-run-leaves-a-sync-operation-that-no-recovery-verb-settles.md) | A blocked --sync run leaves a Sync operation that no recovery verb settles | proposed |  | git | - |
 | [p-fwcs5dcqre](backlog/p-fwcs5dcqre-live-proof-on-the-activated-release-land-refusal-names-its-step-and-git-command-plan-1529-criterion-8.md) | Live proof on the activated release: land refusal names its step and Git command (plan 1529 criterion 8) | proposed | dod | land | [ds-zculiseayr](discussions/ds-zculiseayr-discover-p-fwcs5dcqre/DISCUSSION.md) (settled), [261226-1335-land-refusal-names-step-live-proof](261226-1335-land-refusal-names-step-live-proof/plan.md) (draft) |
