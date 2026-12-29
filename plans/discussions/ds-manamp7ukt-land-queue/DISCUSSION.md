@@ -68,7 +68,7 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 36 | Con số còn viết cứng | rõ (đọc code) | Trong `domains/coding/rust/src/test/`: 3 suất biên dịch, chờ suất 600 giây, "lượt nặng" từ 100 file Node hoặc 6 crate, chạy lại tối đa 10 file đỏ, hoãn test Node nặng từ 20 giây CPU, bộ nhớ sccache 10 GB. Chỉ có bộ nối Rust và Node. `failing_tests` (`packages/session-host/rust/src/release.rs`) chỉ hiểu dạng in của Node và cargo. `verify.compileCache` chỉ đặt được ở cấp máy, không theo project hay thời điểm. |
 | 37 | Ba lớp cấu hình | đề xuất, đang bàn | Dùng cơ chế có sẵn (`docs/platform/config/spec.md`): chuẩn, rồi máy, rồi project đè lên. **Project** quyết định cách verify của nó. **Máy** quyết định trần tài nguyên, vì nhiều project dùng chung máy và file project ai land được cũng sửa được (spec mục 3); project chỉ được xin ít hơn trần. **Harness** giữ D7. Project không khai gì vẫn chạy được bằng mặc định theo ngôn ngữ. |
 | 38 | Ngôn ngữ chưa có bộ nối | đề xuất, đang bàn | Một bộ nối chung, khai bằng cấu hình: file nào là test, lệnh chạy, báo cáo JUnit nằm đâu. Đủ để chạy đúng và ghi kết quả; chưa theo dõi đầu vào nên không bỏ qua test nào, trừ khi project khai rõ đầu vào. Làm khi có project thật cần. |
-| 39 | Tên khoá độ rộng: `scope` | owner gợi ý (vòng 16), shaper đồng ý | `scope: own, affected, all` thay cho `breadth`. Vướng một chỗ: biến `FGOS_VERIFY_SCOPE` (có từ 26/12, giá trị `unit`, `branch`) thật ra nói thời điểm, không phải độ rộng. Khi làm việc 3 (mọi thời điểm qua một verify), đổi nó thành tên theo thời điểm và chuyển hết chỗ dùng: `verify_contract.rs`, `cli.rs`, `verify.rs`, `unit_run_host/verify.rs`. Chưa kiểm project ngoài repo này có đọc biến đó không. |
+| 39 | Tên độ rộng: `scope`, và đặt ở đâu | owner gợi ý tên (vòng 16) và nhắc cấu trúc cũ (vòng 17) | `own`, `affected`, `all`, là cờ của lệnh test trong `verify.checks`, không phải khoá của `verify.moments`. Bản nháp vòng 15 đã đổi `moments` từ danh sách nhóm sang bảng khoá mà không nêu ra; đã bỏ, vì cấu trúc cũ đủ dùng và `docWriterDoor` dùng chung bộ đọc (`packages/config/rust/src/ladder.rs`). Vướng một chỗ: biến `FGOS_VERIFY_SCOPE` (có từ 26/12, giá trị `unit`, `branch`) thật ra nói thời điểm. Khi làm việc 3, đổi nó thành tên theo thời điểm và chuyển hết chỗ dùng: `verify_contract.rs`, `cli.rs`, `verify.rs`, `unit_run_host/verify.rs`. Chưa kiểm project ngoài repo này có đọc biến đó không. |
 
 ### Bảng thời điểm và mức verify {#moments}
 
@@ -117,6 +117,7 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 - 2026-12-29, vòng 14: owner đồng ý bốn điều không cấu hình và thứ tự năm việc; ghi D2 đến D8. Bàn biên dịch: đo, ghi dòng 33 đến 35.
 - 2026-12-29, vòng 15: owner đồng ý thêm nextest và sccache theo thời điểm; yêu cầu các project tự cấu hình thay vì viết cứng. Ghi D9, D10, dòng 36 đến 38, tiêu chí nghiệm thu nháp.
 - 2026-12-29, vòng 16: owner hỏi có nên dùng scope thay breadth. Đổi, ghi dòng 39.
+- 2026-12-29, vòng 17: owner nhắc cấu trúc cấu hình đã có checks và moments. Bỏ dạng mới trong nháp, giữ cấu trúc cũ; sửa §6, dòng 39.
 
 ### Q1
 
@@ -155,8 +156,7 @@ làm sau và chỉ khi verify đã nhanh mà vẫn còn hàng chờ.
 | Bộ nhớ mốc xanh: tính dấu, tra, ghi, dọn | Mức dùng bộ nhớ (tắt, chỉ ghi, bỏ qua test đã xanh) theo project và theo thời điểm; giữ bao nhiêu ngày | Nhánh không tự đổi luật verify của chính nó |
 | Theo dõi file mỗi test dùng | Test luôn phải chạy; file đầu vào khai thêm; file bỏ khỏi theo dõi; công cụ và biến môi trường tính vào dấu | Không chắc đầu vào thì chạy, không đoán |
 
-Mặc định: bộ nhớ tắt; thời điểm phát hành chạy toàn bộ. Tên khoá cấu hình do planner đặt. `verify.moments` hiện chỉ nhận danh sách
-nhóm kiểm tra, chưa có độ rộng và mức dùng bộ nhớ.
+Mặc định: bộ nhớ tắt; thời điểm phát hành chạy toàn bộ. Tên khoá cấu hình do planner đặt. `verify.moments` giữ nguyên dạng hôm nay.
 
 **Ba lớp cấu hình** (đề xuất, §3 dòng 37)
 
@@ -166,19 +166,21 @@ nhóm kiểm tra, chưa có độ rộng và mức dùng bộ nhớ.
 | Máy | Trần số test và số lượt biên dịch cùng lúc; có cho dùng sccache không, tối đa bao nhiêu GB |
 | Harness | D7 và giá trị mặc định theo ngôn ngữ |
 
-Mỗi mục của project có một giá trị chung, và từng thời điểm được đè lên. Ví dụ minh hoạ, tên khoá do planner đặt:
+**Giữ nguyên cấu trúc `verify.checks` và `verify.moments` đang có** (owner nhắc, vòng 17): `checks` khai từng kiểm tra có tên và lệnh
+của nó; `moments` chỉ xếp các tên đó theo nhóm. Độ rộng, bộ nhớ mốc xanh và bộ nhớ biên dịch là tham số trong lệnh của kiểm tra,
+nên không thêm khoá nào vào `moments`. Ví dụ minh hoạ, tên cờ do planner đặt:
 
 ```yaml
 verify:
-  tests:
-    rust: { run: [cargo, nextest, run], results: junit, parallel: 4 }
-    alwaysRun: ["apps/*/tests/live_*.rs"]
-  memory: record            # off | record | skip
+  checks:
+    - { name: tests-own,      run: [fgos, coding, test, run, --scope, own,      --base, "{base}"] }
+    - { name: tests-affected, run: [fgos, coding, test, run, --scope, affected, --base, "{base}"] }
+    - { name: tests-all,      run: [fgos, coding, test, run, --scope, all] }
   moments:
-    unit:    { checks: [[tests]], scope: own, compileCache: off }
-    phase:   { checks: [[tests]], scope: affected }
-    plan:    { checks: [[plan-contract, authority, fmt, citations], [tests]], scope: affected, compileCache: on }
-    release: { checks: [[tests]], scope: all, memory: record }
+    unit:    [[tests-own]]
+    phase:   [[tests-affected]]
+    land:    [[plan-contract, authority, fmt, citations], [tests-affected]]
+    release: [[authority, fmt], [tests-all]]
 ```
 
 **Tiêu chí nghiệm thu (nháp)**
