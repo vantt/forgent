@@ -44,29 +44,23 @@ The link between the owner's machines is the component `machine-link`, and `mess
 
 # Non-goals
 
-Two protocols on one listener; long, cancellable or resumable streams; a rename of the `events` channel.
+Two protocols on one listener; resumable streams; a rename of the `events` channel.
 
 # Authority map
 
 | New thing | Model row | Note |
 |---|---|---|
-| component machine-link | declare: component machine-link | at: packages/machine-link/rust/src/lib.rs; stack=T0-native, hexagon=infra, orchestration-ring=none; row in `machine-link.component.json` |
-| contract machine-link/link.v1 | declare: contract machine-link/link.v1 | row in `machine-link.contract.json` |
+| component machine-link | declare: component machine-link | at: packages/machine-link/rust/src/lib.rs; stack=T0-native, hexagon=infra, orchestration-ring=none |
+| contract machine-link/link.v1 | declare: contract machine-link/link.v1 | |
 
 # Phases
 
 | id | title | dependsOn | footprint | status |
 |---|---|---|---|---|
-| 1 | Split the link into `machine-link` (`p-jkyxkkojjl`) | - | `packages/machine-link/**`, `packages/message-bus/**`, `packages/component-authority/model/**`, `docs/**`, `test/architecture.test.mjs`, `Cargo.toml`, `Cargo.lock` | running |
-| 2 | Message types (`p-wwrnes2bub`) | 1 | `packages/message-bus/**`, `apps/fgos/src/wiring/message_bus/**`, `docs/platform/message-bus/**` | ready |
+| 1 | Split the link into `machine-link` (`p-jkyxkkojjl`) | - | `packages/machine-link/**`, `packages/message-bus/**`, `packages/component-authority/model/**`, `docs/**`, `test/architecture.test.mjs`, `Cargo.toml`, `Cargo.lock` | done |
+| 2 | Message types (`p-wwrnes2bub`) | 1 | `packages/message-bus/**`, `apps/fgos/src/wiring/message_bus/**`, `docs/platform/message-bus/**` | running |
 
-Phase 1 is open on one step: the component declaration needs an approval the door accepts (an answered owner question
-or a settled decision). None exists yet: `ds-tavwapf4xk#D2` decided one component. After it:
-
-```bash
-fgos coding authority declare --kind component --row plans/261229-0955-machine-link-and-message-types/machine-link.component.json --approved-by <q-id> --dir <worktree>
-fgos coding authority declare --kind contract --row plans/261229-0955-machine-link-and-message-types/machine-link.contract.json --dir <worktree>
-```
+The component `machine-link` was approved by the owner (`q-ekswydjuk5`) and declared through the authority door.
 
 # Unattended run
 
@@ -77,14 +71,14 @@ fgos coding authority declare --kind contract --row plans/261229-0955-machine-li
 The fixed cleanup.
 
 ## Beyond the rule
-A new component (`machine-link`): waits on the approval above.
+A new component (`machine-link`): approved, `q-ekswydjuk5`.
 
 ## Split
 One plan, two phases in order: the row `p-wwrnes2bub` depends on `p-jkyxkkojjl`.
 
 # Owner questions
 
-None asked. The approval the component declaration needs (phase 1 above) is open.
+- `q-ekswydjuk5` Approve the new component machine-link? Answered: approve.
 
 # Risks and rollback
 

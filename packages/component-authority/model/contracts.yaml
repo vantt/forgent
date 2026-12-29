@@ -2066,7 +2066,7 @@
   canonical: message-bus/channels.v1
   aliases:
     - message-bus-channels
-  meaning: The channel table, the item file, the answer, the hello, the frame limits and the refusal words of message-bus.
+  meaning: The channel table, the item file, the answer, the hello and the refusal words of message-bus.
   provider: message-bus
   consumers:
     - host-surface
@@ -2085,3 +2085,14 @@
   evidence: []
   status: live
   reason: The form of a declaration is defined by the store kernel that loads it; the file sits with the other store contracts in packages/store/contracts/.
+- id: machine-link/link.v1
+  canonical: machine-link/link.v1
+  aliases:
+    - machine-link-limits
+  meaning: The protocol name and the frame limits of the link between two machines.
+  provider: machine-link
+  consumers:
+    - message-bus
+  path: packages/machine-link/contracts/link.v1.json
+  evidence: []
+  status: live
