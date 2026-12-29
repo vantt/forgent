@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "The pre-land verify reads fixture output such as `not ok 1 - alpha` as failing tests, so a trunk red is reported as introduced by the branch"
 lane: fast
-status: withdrawn
+status: running
 blockedBy: []
 source:
   - p-ytwruswjbk
@@ -17,6 +17,8 @@ footprint:
   - apps/fgos/tests/questions_hook.rs
   - changelog.d/261229-1335-verify-ignores-echoed-tap-lines.md
 created: 2026-12-29
+lead: head:lead-forgent-261229-1325-fast-p-ytwr
+host: fg-server2-jdp2bv
 ---
 
 # The pre-land verify reads fixture output such as `not ok 1 - alpha` as failing tests, so a trunk red is reported as introduced by the branch
