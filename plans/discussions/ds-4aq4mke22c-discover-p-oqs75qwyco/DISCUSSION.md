@@ -38,7 +38,7 @@ Kết quả này **thay** điều kiện hoàn thành gốc của p-oqs75qwyco: 
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25, shaper). Discovery đề nghị một thí nghiệm hai agent chạy thật. Đo trên máy fg-server cho thấy câu hỏi đứng trước đó đã có câu trả lời: quyền `peers` hiện không cho một đường nhắn nào hoạt động, trong khi lỗ hổng vẫn mở. Đề xuất: gỡ quyền thay vì xây cách giữ nó. Đang chờ owner duyệt.
+Vòng 2 (2026-12-29, shaper). Vòng 1 nói SendMessage tới secretary và supervisor không hoạt động. Điều đó đúng ngày 2026-12-25 nhưng **nay sai**: từ 2026-12-26 hai agent này nhắn được nhau hai chiều. Đề xuất vẫn là gỡ quyền, với lý do khác: đường nhắn này chạy được nhưng gần như không ai dùng, còn lỗ hổng vẫn mở. Câu hỏi duyệt cũ (q-ta6d2k6hsn) được thay bằng câu hỏi mới có tiền đề đúng. Đang chờ owner duyệt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -46,20 +46,21 @@ Quyền `peers` cho secretary và supervisor nhìn cả bảng tiến trình c�
 
 ## 3. Vấn đề rõ / chưa rõ
 
-Đo ngày 2026-12-25 trên fg-server, Claude Code 2.1.354. fg-server2 chưa đo.
+Đo lại ngày 2026-12-29 trên fg-server, Claude Code 2.1.358. fg-server2 chưa đo.
 
 | # | Điểm | Trạng thái | Căn cứ |
 |---|---|---|---|
-| 1 | Lỗ hổng đang mở: hai agent đang sống đều chạy trong pid namespace của máy (`pid:[4026531836]`) | rõ, đo được | `~/.claude/sessions/*.json` |
-| 2 | Không ai nhắn được cho chúng bằng SendMessage: bản đăng ký của cả hai không có địa chỉ socket (`messagingSocketPath` trống) | rõ, đo được | như trên |
-| 3 | Cả 209 lần khởi động hai agent này còn lưu trên đĩa, từ 2026-11-27, đều gắn `/tmp/cc-socks`; không phiên nào đang nghe ở đó. Socket đang nghe nằm ở `/run/user/1000/cc-socks` (3) và `/tmp/cc-socks-0` (14) | rõ, đo được | `launcher.sh` của từng lần chạy; `ss -xl` |
-| 4 | Vì sao trống: thư mục socket bị khoá chỉ-đọc ở cuối lệnh dựng vùng cách ly (`--remount-ro /tmp/cc-socks` sau `--bind`) | suy luận, chưa chứng minh; không cần nếu gỡ quyền | `launcher.sh` |
-| 5 | Chiều gửi đi: danh sách phiên chung chỉ có chính hai agent này, đều không có socket, nên hiện không có ai để gửi | rõ tại lúc đo; các lúc khác chưa biết | `~/.claude/sessions` |
-| 6 | Hai agent có từng dùng SendMessage gần đây không | chưa đo được: không tìm thấy bản ghi hội thoại của chúng ở chỗ shaper đọc được | |
-| 7 | Mailbox đang chạy: 351 mail đã giao trên máy này; từ lúc ghi tới lúc giao, một nửa dưới 2 phút, 5% lâu hơn 1 giờ (gồm cả mail không yêu cầu đánh thức) | rõ, đo được | `fgos mailbox status` |
+| 1 | Lỗ hổng đang mở: cả hai agent chạy trong pid namespace của máy (`pid:[4026531836]`) | rõ, đo được | `agent-binding.json` của `head-secretary-miu-27` và `head-supervisor-forgent-395` |
+| 2 | SendMessage tới chúng hoạt động. Socket của secretary (`/run/user/1000/cc-socks/1428881.sock`) đang nghe; 21:07 ngày 2026-12-29 supervisor nhận một tin của secretary và gửi trả một tin, báo thành công. Thay kết luận "không ai nhắn được" của vòng 1 | rõ, đo được | `ss -xl`; bản ghi hội thoại của `head-supervisor-forgent-393` |
+| 3 | Nơi gắn socket đã đổi: các lần khởi động còn lưu từ 2026-11-27 gắn `/tmp/cc-socks` (không phiên nào nghe lúc đo vòng 1); từ 12:03 ngày 2026-12-26 mọi lần gắn `/run/user/1000/cc-socks`, đúng chỗ các phiên đang nghe | rõ, đo được | `launcher.sh` của từng lần chạy |
+| 4 | Vì sao đổi: commit b09424b0c8 (2026-12-26 00:00) đưa đúng thư mục runtime và vị trí socket của máy cho resolver | suy luận từ nội dung và thời điểm commit, chưa chứng minh. Giả thuyết `--remount-ro` của vòng 1 bỏ | `git show b09424b0c8` |
+| 5 | Vì đường gắn nay đúng chỗ, hai agent cũng ghi được vào thư mục socket đang dùng thật của các phiên khác | suy luận từ lệnh gắn đọc-ghi; không thử ghi | `launcher.sh` (`--bind`) |
+| 6 | SendMessage hầu như không được dùng: 3 lần gửi trong 808 bản ghi hội thoại của hai agent từ 2026-11-27 (2 lần ngày 2026-11-28, 1 lần ngày 2026-12-29), nhận 1 tin. Cùng các bản ghi đó có khoảng 686 lệnh gửi mailbox. Phiên secretary đang sống chưa có bản ghi nên không tính | rõ, đo được | bản ghi hội thoại dưới `.fgos/assignments/head-{secretary,supervisor}*/` |
+| 7 | Mailbox đang chạy. 45 mail gần nhất còn trong số liệu: từ lúc ghi tới lúc giao, một nửa dưới 11 giây, 5% lâu hơn 31 phút | rõ, đo được | `fgos mailbox status` |
 | 8 | Mailbox đã là kênh chính thức giữa các agent; SendMessage bị loại khỏi thang kênh vì không có bản ghi hay báo cáo giao | rõ | `plans/discussions/ds-h3fvnp6qbt-head-communication-and-requests/DISCUSSION.md` §3 dòng 4 |
 | 9 | SP-D6 (2026-11-19) cho phép ba cách tới một phiên: mailbox, SendMessage, gõ vào pane | sẽ bị thu lại còn hai nếu owner duyệt | `plans/discussions/ds-nmk2mz6vkk-secretary-supervisor-powers/DISCUSSION.md` §4 |
-| 10 | Giữ SendMessage thì phải công bố đăng ký thay cho agent, dựa vào định dạng tệp không tài liệu của Claude Code, và cần thí nghiệm có tài khoản thật. Hành vi đó đã đổi giữa các bản: dự đoán từ 2.1.337 trái với đo thật ở 2.1.340 | rõ | hai báo cáo spike dẫn ở phần cuối |
+| 10 | Giữ SendMessage mà bịt hẳn lỗ hổng thì phải công bố đăng ký thay cho agent, dựa vào định dạng tệp không tài liệu của Claude Code, và cần thí nghiệm có tài khoản thật. Hành vi đó đã đổi giữa các bản: dự đoán từ 2.1.337 trái với đo thật ở 2.1.340 | rõ | hai báo cáo spike dẫn ở phần cuối |
+| 11 | Có đường nửa chừng: chỉ thêm `--unshare-pid`, giữ hai thư mục chung. Bịt được phần gửi tín hiệu; SendMessage đã chạy hai chiều kiểu này ở 2.1.340 (dựng tay). Không bịt phần ghi đăng ký, khoá, socket của phiên khác, và hai agent dễ trùng tên tệp vì cùng có pid nhỏ trong namespace riêng | đo ở 2.1.340, chưa thử với agent do fgOS khởi động | `plans/261208-1813-confinement-live-after-rc/reports/two-peer-spike.md`; `plans/261124-1853-confinement-to-rust/reports/cage-pid-namespace-spike.md` |
 
 ## 4. Quyết định đã chốt
 
@@ -67,13 +68,14 @@ Có hiệu lực khi owner duyệt.
 
 | ID | Quyết định | Vì sao |
 |---|---|---|
-| D1 | Gỡ quyền `peers` khỏi secretary và supervisor, xoá resource `peer-sessions`; hai agent có pid namespace riêng | §3 dòng 1-5 |
-| D2 | Mailbox là kênh nhắn duy nhất của hai agent này; gõ vào pane giữ nguyên cho supervisor với phiên bị kẹt. Thu hẹp SP-D6, thay hai quyết định ngày 2026-11-18 và 2026-11-19 về quyền này | §3 dòng 7-9 |
-| D3 | Không xây verb trả lời peer còn sống và không công bố đăng ký thay agent | §3 dòng 10 |
+| D1 | Gỡ quyền `peers` khỏi secretary và supervisor, xoá resource `peer-sessions`; hai agent có pid namespace riêng | §3 dòng 1, 5, 6: lỗ hổng mở để giữ một đường nhắn gần như không dùng |
+| D2 | Mailbox là kênh nhắn duy nhất của hai agent này; gõ vào pane giữ nguyên cho supervisor với phiên bị kẹt. Thu hẹp SP-D6, thay hai quyết định ngày 2026-11-18 và 2026-11-19 về quyền này | §3 dòng 6-9 |
+| D3 | Không xây verb trả lời peer còn sống và không công bố đăng ký thay agent | §3 dòng 6, 10, 11 |
 
 ## 5. Q&A log
 
 - 2026-12-25, vòng 1: shaper đo và đề xuất D1-D3, rồi xin owner duyệt trong một câu hỏi (kho câu hỏi giữ mã và câu trả lời).
+- 2026-12-29, vòng 2: supervisor báo (theo yêu cầu của secretary) rằng tiền đề của câu hỏi đã sai. Shaper đo lại, xác nhận SendMessage nay hoạt động hai chiều, sửa §3 và lý do của D1-D3, giữ đề xuất gỡ, thêm đường nửa chừng (§3 dòng 11) vào các lựa chọn, và hỏi lại owner thay cho q-ta6d2k6hsn.
 
 ## 6. Thiết kế đã chốt {#design}
 
