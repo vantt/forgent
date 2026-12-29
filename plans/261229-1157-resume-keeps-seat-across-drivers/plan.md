@@ -72,8 +72,8 @@ Read from `unit.json` of the two runs on fg-server2 (`.fgos/assignments/`):
 **A second fault behind the first.** Fixing the seat alone would not have saved the work of the second run.
 
 - The settle of the blocked round ends the case reservation and unbinds the worktree (`settle` in
-  `packages/workflow/rust/src/projection.rs`; `apply_settle` in `runtime.rs`). Nothing on the resume path
-  gets another.
+  `packages/workflow/rust/src/projection.rs`; `apply_settle` in `runtime.rs`). A resume does not ask
+  for a new one.
 - Before a passing writing round is committed, the engine asks the case whether the reservation still holds
   (`recheck`, `unit_run/run.rs`). The answer would be `reservation-not-live`: a full producer round, then no commit.
 - Once a resume has settled with a real outcome, a later settle is dropped (`fresh` in `apply_settle`), so repeating the resume could
@@ -94,17 +94,21 @@ Read from `unit.json` of the two runs on fg-server2 (`.fgos/assignments/`):
    reservation. It is asked after the answer is accepted in memory and the worktree's custody is held, and before the first write of the
    resume. `admit` already drains the case inbox, checks overlap, worktree, entry milestones, confinement and the playbook rule, and binds
    the worktree. What changes for a run that asks again:
-   - its live reservation, if it still has one (a crashed run), is handed back, found by `unitRunId`;
-   - its own wrong-brief mark does not refuse it, and is cleared only when the new reservation settles with a real outcome;
-   - the new reservation costs nothing of the frame when an earlier one of the run already spent its dispatch (`counters` 0), else one;
+   - its live reservation, if it still has one (a crashed run), is handed back, found by `unitRunId` only, never by activity and unit id;
+   - the wrong-brief guard is skipped, also for the mark of another blocked unit of the activity. Its own mark is cleared only when the new
+     reservation settles with a real outcome;
+   - when an earlier reservation of the run spent its dispatch, the new one costs nothing (`counters` 0) and the two "none left" checks of the
+     frame are skipped; ceiling and rigor are still judged. Otherwise it costs one and the whole frame guard applies;
    - its route is not judged or recorded a second time;
-   - it is refused `run-superseded` when a later run of the same activity with overlapping writes has been launched.
+   - it is refused `run-superseded` when a later run, of any activity, settled `pass` or `findings` with overlapping writes (gate runs do not count).
 4. *Nothing changes on a refusal.* The resume holds no case reservation until `admit` says yes, so a refused resume settles nothing. Today any
-   error while loading a resume settles `execution-failure` and clears the wrong-brief mark.
+   error while loading a resume settles `execution-failure` and clears the wrong-brief mark. An error after the yes and before the first record
+   write settles `not-started`, which clears nothing.
 5. *Settle.* Each reservation settles once; the exception for a wrong brief in `apply_settle` goes away, since the resume has its own
    reservation. A run settles its case before it releases its control, so a resume can never be handed a reservation about to end.
 6. *What to do next.* A `seat-continuity-unavailable` refusal says what removes the cause (wait for the pool, restore the config line, install the
    CLI) and ends with `fgos run --resume <id>`. The answer stays in the record, so that command needs no answer again.
+   In a playbook case the refusal names `fgos workflow resume <case>` instead, which starts the step's unit anew (see Beyond the rule).
 
 **Callers of the continuity walk.** `bind_seat` (the resume), `bind_in_queue` (next candidate), the account rotation and lost-brief walks
 (`provider_limit.rs`): after a crash and a resume elsewhere these may move between the cli and herdr invocation too, which is wanted. The
@@ -128,9 +132,11 @@ legality replay (`legality.rs`) compares executor, pool, tier, effort and postur
 |---|---|---|
 | Two runs write the same paths after a resume | high | phase 2, on the real `CasePort`: another live run on the paths refuses the resume |
 | A refused resume still changes the case | high | phase 2: `events.jsonl` and `unit.json` are byte-identical after it, and the wrong-brief guard still holds |
-| A crash between the new reservation and the first record write | high | phase 2: it is released as not started; the spent dispatch and the mark stay; the next resume works |
+| A crash between the new reservation and the first record write | high | phase 2: a writing unit's is released as not started, a read-only one's is handed back to the next resume; the spent dispatch and the mark stay; the next resume works |
 | A crash later in the resume | medium | unchanged from any crashed run: the paths stay reserved until it is resumed or the case is closed. Phase 2: that next resume gets the same reservation and settles once |
 | The run is counted twice, or free when it was never paid | medium | phase 2: frame counts after `blocked` and after `not-started` |
+| A run is handed another run's reservation | high | phase 2: a resume beside a live sibling with the same unit id; a playbook recovery run after a dead one |
+| Blocked units of one activity lock each other out | high | phase 2: two blocked units, each answered and resumed |
 | An old case reads differently | medium | phase 2: `fold.v1.json` unchanged and green |
 | A kept seat drifts to another model or pool | medium | phase 1 golden cases |
 
@@ -141,7 +147,7 @@ legality replay (`legality.rs`) compares executor, pool, tier, effort and postur
 3. [core] A different model, pool, effort or pinned invocation is refused `seat-continuity-unavailable`, naming what differs, the kept value and what is offered; exhausted accounts are named by pool and reason. `cargo test -p fgos-seat-binding` and `cargo test -p fgos-execution golden_bind`.
 4. [core] A settled case run that is resumed holds a live reservation, its new result is settled in the case, and it is charged one dispatch in all; when another run holds the paths it is refused and nothing is recorded. `cargo test -p fgos-workflow admission` and `cargo test -p fgos-workflow --test case_state`.
 5. [core] A writing unit blocked by a wrong brief, first driven without herdr, resumed with herdr present and an answer, passes through a seat with an earlier round and commits. `cargo test -p fgos-execution-engine --test unit_run`.
-6. [core] A resume whose seat is refused names what removes the cause and the command to repeat; repeated once the cause is gone, without the answer, it goes on. `cargo test -p fgos-execution-engine --test unit_run`.
+6. [core] In a conductor case or outside a case, a resume whose seat is refused names what removes the cause and the command to repeat; repeated once the cause is gone, without the answer, it goes on. `cargo test -p fgos-execution-engine --test unit_run`.
 7. [core] Both specs say so: `docs/platform/seat-binding/spec.md` 5.4 point 6 and `docs/platform/workflow/spec.md` (wrong brief, admission, settle).
 
 ## Non-goals
@@ -188,6 +194,7 @@ Standing rule.
 | The row lets a seat move to a declared fallback model when the kept one is gone. This plan refuses clearly instead, as the seat binding spec decides. | asked with the approval |
 | The row wants the same executors. The executor, model and effort are the same; the way the CLI is launched may change between a herdr pane and a plain process. | asked with the approval |
 | The row wants both causes measured. For the first run, that the resume was inside herdr is inferred. | asked with the approval |
+| The row speaks of resuming any blocked unit. A closed case, a superseded run and an outside `fgos run --resume` of a playbook unit are refused, and a playbook step whose kept seat is gone starts its unit anew. | asked with the approval |
 | The row wants the refusal before the answer is used. This plan lets it come after, and makes the answer reusable. | asked with the approval |
 
 ### Split
@@ -200,7 +207,7 @@ The approval question; its id is added when it is asked.
 
 ## Reality check
 
-Reader: two fresh agents that did not write the plan (the first read the one-phase draft, the second the three-phase draft), and a red team on the second. A recheck of this text is pending.
+Reader: two fresh agents that did not write the plan (the first read the one-phase draft, the second the later drafts), and a red team on the later drafts. The last recheck is pending.
 Worst case: pending the recheck.
 Not checked: no test was run and nothing was reproduced; the findings come from code, tests and records.
 
@@ -210,7 +217,7 @@ Not checked: no test was run and nothing was reproduced; the findings come from 
 | A second settle of a resumed run is dropped | accepted: each resume has its own reservation |
 | The engine test filter skipped the intended test | accepted: `--test unit_run` |
 | Binding the next seats early is not feasible as written and misses the second incident | accepted: dropped; the answer is reusable instead |
-| Narrowings of the row were not listed | accepted: four items under Beyond the rule |
+| Narrowings of the row were not listed | accepted: all under Beyond the rule |
 | The later refusal blames accounts for every cause | accepted: Approach 2, phase 1 step 4 |
 | A failed candidate could be tried again under the other invocation | accepted: Approach 1, phase 1 step 2 |
 | The callers of the continuity walk were not listed | accepted: Approach |
@@ -228,6 +235,13 @@ Not checked: no test was run and nothing was reproduced; the findings come from 
 | Closed, playbook and confined cases were undecided | accepted: `admit`'s rules hold: closed is refused, a playbook case only through its proposer, a confined writer is refused |
 | No test joins the engine to the real port | accepted: phase 3 step 3 |
 | More spec text to update | accepted: phase 2 step 8 |
+| Two blocked units of one activity would refuse each other's resume | accepted: the guard is skipped for a run that asks again |
+| The lookup by activity and unit id can hand over another run's reservation | accepted: by `unitRunId` only; the proposer settles an abandoned run before its recovery run asks |
+| The frame guard would refuse a run that took the last dispatch | accepted: Approach 3 |
+| An error between the yes and the first record write clears the mark | accepted: Approach 4, phase 2 step 5 |
+| `run-superseded` refused good resumes and missed other activities | accepted: Approach 3. A later run that failed does not count, though it may have committed; a fresh run would start on the same tree |
+| The command named in a refusal cannot work in a playbook case | accepted: Approach 6; criterion 6 narrowed and listed |
+| The resume's proposal needs its own sources for worktree, unit id and seat launches | accepted: phase 2 step 4 |
 
 ## Risks and rollback
 
