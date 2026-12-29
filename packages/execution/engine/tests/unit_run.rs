@@ -2814,6 +2814,225 @@ mod run_loop {
         assert!(settles()[1].get("wrongBrief").is_none());
     }
 
+    /// A machine that can sandbox, inside a herdr pane or not.
+    struct Surroundings {
+        herdr: bool,
+    }
+
+    impl fgos_execution::ports::Machine for Surroundings {
+        fn on_path(&self, _: &str) -> bool {
+            true
+        }
+        fn posture_backend(&self, _: &str) -> Option<fgos_execution::ports::Backend> {
+            Some(fgos_execution::ports::Backend {
+                enabled: true,
+                kind: "bwrap".into(),
+                executable: None,
+            })
+        }
+        fn herdr_present(&self) -> bool {
+            self.herdr
+        }
+        fn home_dir(&self) -> Option<String> {
+            Some("/home/fixture".into())
+        }
+    }
+
+    /// What a test changes between a run and its resume, and the invocation each bind chose.
+    #[derive(Default)]
+    struct Driver {
+        herdr: std::sync::atomic::AtomicBool,
+        model_gone: std::sync::atomic::AtomicBool,
+        bound: Mutex<Vec<(String, String)>>,
+    }
+
+    /// Seat Binding's real answer for a seat of the unit run, as the surroundings `driver` states.
+    fn real_bind(driver: &std::sync::Arc<Driver>) -> Option<Box<Binder>> {
+        use fgos_execution_engine::planning::bind_facade::{bind, BindContext};
+        let driver = driver.clone();
+        Some(Box::new(move |ask: &Value, walk: &Value| {
+            let model = if driver.model_gone.load(Ordering::Relaxed) {
+                "haiku"
+            } else {
+                "sonnet"
+            };
+            let executor = |name: &str, command: &str| {
+                let launch = |id: String, adapter: &str| {
+                    json!({ "id": id, "via": "cli", "adapter": adapter, "command": command,
+                        "confinement": { "backend": "bwrap" } })
+                };
+                json!({ "kind": "agent", "providerModel": name, "invocations": [
+                    launch(format!("{name}-cli-bwrap"), "cli-spawn"),
+                    launch(format!("{name}-herdr-bwrap"), "herdr-spawn"),
+                ] })
+            };
+            // Two families: a reviewer is independent of the producer.
+            let runner = json!({
+                "executors": { "claude": executor("claude", "claude"), "openai": executor("openai", "codex") },
+                "modelPolicies": { "claude": { "standard": model }, "openai": { "standard": "gpt" } },
+                "tierFallback": { "standard": ["claude", "openai"] },
+                "defaults": { "tier": "standard" },
+            });
+            let machine = Surroundings {
+                herdr: driver.herdr.load(Ordering::Relaxed),
+            };
+            let ctx = BindContext {
+                runner_config: &runner,
+                session: fgos_execution::bind::BindSession {
+                    headless: true,
+                    has_native_agent: false,
+                    posture_at_launch: true,
+                },
+                machine: &machine,
+                accounts: None,
+            };
+            let binding = bind(ask, &ctx, walk, false, 1_800_000_000_000).unwrap();
+            if let Some(invocation) = binding["invocation"].as_str() {
+                driver.bound.lock().unwrap().push((
+                    ask["seat"].as_str().unwrap().to_string(),
+                    invocation.to_string(),
+                ));
+            }
+            binding
+        }))
+    }
+
+    /// A reviewed writing unit whose reviewer first says the brief is wrong, then finds fault until the producer
+    /// has written a second round.
+    fn blocked_then_reworked_host<'a>(
+        repo: &'a Repo,
+        driver: &std::sync::Arc<Driver>,
+    ) -> Host<'a, Port> {
+        let blocked = std::sync::atomic::AtomicBool::new(false);
+        let rounds = Mutex::new(0);
+        let port = Port {
+            admit: Admission::Admitted {
+                reservation_id: "res-1".into(),
+                case_id: "case-1".into(),
+                seat_launch_ceiling: Some(12),
+            },
+            ..Port::free()
+        };
+        let mut host = Host::new(
+            repo,
+            Some(port),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(move |seat: &SeatDispatch<'_>| {
+                // A settled attempt is kept on disk as Dispatch keeps it, so a resume replays it.
+                let keep = |answer: Value| {
+                    let run = seat.assignment_dir.join("runs/01");
+                    fs::create_dir_all(&run).unwrap();
+                    fs::write(run.join("result.json"), answer.to_string()).unwrap();
+                    answer
+                };
+                if !seat.read_only {
+                    let mut rounds = rounds.lock().unwrap();
+                    *rounds += 1;
+                    let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                    fs::write(tree.join("b.txt"), format!("round {rounds}\n")).unwrap();
+                    return keep(passed(&["b.txt"]));
+                }
+                let reviewed = *rounds.lock().unwrap();
+                keep(match reviewed {
+                    _ if !blocked.swap(true, Ordering::Relaxed) => json!({
+                        "runId": "run-1",
+                        "classification": { "outcome": { "category": "blocked", "reason": "verdict-blocked" } },
+                        "agentClaim": { "summary": "stopped", "status": "blocked",
+                            "wrongBrief": { "problem": "a.mjs is not there", "evidence": ["ls"] } },
+                        "evidence": { "changedFiles": [] },
+                    }),
+                    1 => json!({
+                        "runId": "run-1",
+                        "classification": { "outcome": { "category": "verdict", "reason": "findings" },
+                            "assessment": { "verdict": "findings" } },
+                        "agentClaim": { "summary": "needs work" },
+                        "evidence": { "changedFiles": [] },
+                    }),
+                    _ => passed(&[]),
+                })
+            }),
+        );
+        host.bind_fn = real_bind(driver);
+        host
+    }
+
+    #[test]
+    fn a_unit_blocked_outside_herdr_and_resumed_inside_it_keeps_its_producer_seat_and_commits() {
+        let repo = Repo::new();
+        let driver = std::sync::Arc::new(Driver::default());
+        let host = blocked_then_reworked_host(&repo, &driver);
+        let mut options = case_options(&host);
+        let first = run_unit(&options, &host).unwrap();
+        assert_eq!(first["outcome"], "blocked", "{first:#}");
+
+        driver.herdr.store(true, Ordering::Relaxed);
+        driver.bound.lock().unwrap().clear();
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = first["unitRunId"].clone();
+        options["briefAnswer"] = json!("write b.mjs instead");
+        let resumed = run_unit(&options, &host).unwrap();
+        assert_eq!(resumed["outcome"], "pass", "{resumed:#}");
+        assert_eq!(git(&repo.tree, &["show", "HEAD:b.txt"]), "round 2");
+        assert!(
+            driver
+                .bound
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(seat, invocation)| seat == "producer" && invocation == "claude-herdr-bwrap"),
+            "{:?}",
+            driver.bound.lock().unwrap()
+        );
+    }
+
+    #[test]
+    fn a_resume_whose_kept_model_is_gone_says_how_to_go_on_and_goes_on_without_the_answer_once_it_is_back(
+    ) {
+        let repo = Repo::new();
+        let driver = std::sync::Arc::new(Driver::default());
+        let host = blocked_then_reworked_host(&repo, &driver);
+        let mut options = case_options(&host);
+        let first = run_unit(&options, &host).unwrap();
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = first["unitRunId"].clone();
+        options["briefAnswer"] = json!("write b.mjs instead");
+
+        driver.model_gone.store(true, Ordering::Relaxed);
+        let refusal_detail = |options: &Value| {
+            let refused = run_unit(options, &host).unwrap();
+            let detail = refused["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["refused"]["reason"] == "seat-continuity-unavailable")
+                .unwrap_or_else(|| panic!("{refused:#}"))["refused"]["detail"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            detail
+        };
+        let mut in_playbook = options.clone();
+        in_playbook["playbookStep"] = json!(true);
+        let detail = refusal_detail(&in_playbook);
+        assert!(
+            detail.contains("a new case is needed") && !detail.contains("--resume"),
+            "{detail}"
+        );
+        let detail = refusal_detail(&options);
+        let id = first["unitRunId"].as_str().unwrap();
+        assert!(
+            detail.contains("sonnet")
+                && detail.contains("restore the config line modelPolicies.claude.standard,")
+                && detail.ends_with(&format!("fgos run --resume {id}")),
+            "{detail}"
+        );
+
+        driver.model_gone.store(false, Ordering::Relaxed);
+        options.as_object_mut().unwrap().remove("briefAnswer");
+        let resumed = run_unit(&options, &host).unwrap();
+        assert_eq!(resumed["outcome"], "pass", "{resumed:#}");
+    }
+
     #[test]
     fn a_resume_refuses_an_answer_when_no_wrong_brief_was_claimed() {
         let repo = Repo::new();

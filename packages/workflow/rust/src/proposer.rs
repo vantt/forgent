@@ -727,6 +727,7 @@ fn run_unit_with_recovery<H: ProposerHost>(
     );
     options.insert("overrides".into(), Value::Array(overrides));
     options.insert("accountPin".into(), json!("where-served"));
+    options.insert("playbookStep".into(), json!(true));
     options.insert(
         "caseRef".into(),
         json!({ "caseId": run.case_id(), "activity": step_id, "unitId": unit_id }),
