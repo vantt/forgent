@@ -5,9 +5,9 @@
 use fgos_fgosd::files::{Machine, ProjectEntry};
 use fgos_identity::bridge::{self, Endpoint, BRIDGE_PUBLISHED};
 use fgos_identity::{pins, project, signing, EntryLog, RawEvent, Refusal};
+use fgos_machine_link::{Link, LinkKey, Peer as LinkPeer, PublicKey};
 use fgos_message_bus::item::Refusal as Word;
 use fgos_message_bus::outbox::{submit, submit_routed, Outbox, Route};
-use fgos_message_bus_link::{Link, LinkKey, Peer as LinkPeer, PublicKey};
 use fgos_message_bus_program::{run, Args, EXIT_LOCK_HELD};
 use fgos_process::test_support::Scratch;
 use serde_json::{json, Value};

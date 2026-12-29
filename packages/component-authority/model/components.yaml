@@ -1646,11 +1646,9 @@
 - id: message-bus
   canonical: message-bus
   aliases:
-    - machine link
-    - machine bridge
     - cầu nối giữa các máy
-  meaning: "The one component that lets the owner's machines learn of each other's work within seconds: it links confirmed machines directly, carries items on declared channels and hands each to the component that owns that kind of goods. It keeps nothing that must not be lost; git carries that."
-  summary: Direct link between the owner's machines and the channels over it; keeps no mail and no truth.
+  meaning: "The protocol on top of machine-link that lets the owner's machines learn of each other's work within seconds: it carries items on declared channels between confirmed machines and hands each to the component that owns that kind of goods. It keeps nothing that must not be lost; git carries that."
+  summary: Channels, outbox and delivery between the owner's machines, over machine-link; keeps no mail and no truth.
   hexagon: infra
   stack: T3-event
   orchestration-ring: none
@@ -1659,11 +1657,12 @@
     - core/config-standard/messageBus.yaml
     - core/config-schema/messageBus.schema.yaml
   owns:
-    - "the link between two of the owner's machines: its key, connections and bytes"
     - the channel table and the services over the link
     - the item, the outbox and the lock that says a process accepts items
+    - which machines are given to the link as peers, where its key is kept and the switch that closes it
     - the message-bus process
   mustNotOwn:
+    - connections and the bytes they carry (machine-link)
     - mail and its records (agent-mailbox)
     - the machine key, pins and who is who (identity)
     - what a receiver does with an item

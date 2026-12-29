@@ -1,0 +1,11 @@
+{
+ "id": "machine-link/link.v1",
+ "canonical": "machine-link/link.v1",
+ "aliases": ["machine-link-limits"],
+ "meaning": "The protocol name and the frame limits of the link between two machines.",
+ "provider": "machine-link",
+ "consumers": ["message-bus"],
+ "path": "packages/machine-link/contracts/link.v1.json",
+ "evidence": [],
+ "status": "live"
+}

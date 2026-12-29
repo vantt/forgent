@@ -1,0 +1,16 @@
+{
+ "id": "machine-link",
+ "canonical": "machine-link",
+ "aliases": ["machine link", "machine bridge", "đường nối giữa các máy"],
+ "meaning": "The link between two of the owner's machines: it listens and dials on the addresses it is given, accepts the keys it is given and carries opaque frames. It knows no service, channel or receiver.",
+ "summary": "Keys, connections and bytes between two of the owner's machines; depends on no fgOS component.",
+ "hexagon": "infra",
+ "stack": "T0-native",
+ "orchestration-ring": "none",
+ "paths": ["packages/machine-link/", "docs/platform/machine-link/"],
+ "exceptions": [],
+ "owns": ["the link key type and its proof in the handshake", "connections between two machines", "the bytes they carry: hello, frames, their confirmation and their limits"],
+ "mustNotOwn": ["channels, items, the outbox and delivery (message-bus)", "who is a peer and where the key is kept (message-bus, identity)", "a process"],
+ "spec": "docs/platform/machine-link/spec.md",
+ "status": "live"
+}

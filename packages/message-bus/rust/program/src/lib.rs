@@ -13,11 +13,11 @@ mod world;
 use fgos_fgosd::files::Machine;
 use fgos_holder_lock::port::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use fgos_identity::bridge::Endpoint;
+use fgos_machine_link::{LinkError, LinkKey};
 use fgos_message_bus::decide::{Action, Bus, Carried, End, Frame, Project, PEER_QUEUE};
 use fgos_message_bus::deliver::Deliverer;
 use fgos_message_bus::item::{channel as bus_channel, channels, Answer};
 use fgos_message_bus::outbox::Outbox;
-use fgos_message_bus_link::{LinkError, LinkKey};
 use files::Files;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -493,7 +493,7 @@ impl Process {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgos_message_bus_link::Received;
+    use fgos_machine_link::Received;
     use fgos_process::test_support::Scratch;
 
     #[test]

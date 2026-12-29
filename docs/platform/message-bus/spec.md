@@ -8,16 +8,17 @@ Design status: Accepted (settled discussion ds-tavwapf4xk)
 Implementation: Level 1 is built. The process links the machines, `fgosd` keeps it alive, the release ships and installs it, and doctor looks at it. It runs on no real machine until a release with it is activated, and the path between two real machines is not yet measured
 Canonical: Yes
 Owner: message-bus component
-Source: packages/message-bus/rust (crates fgos-message-bus-link, fgos-message-bus, fgos-message-bus-program)
+Source: packages/message-bus/rust (crates fgos-message-bus, fgos-message-bus-program)
 Contracts: packages/message-bus/contracts/channels.v1.json
 Provenance: First committed with the first phase of plan 261224-2212-message-bus-level-one (2026-12-25)
 Writer type: Agent
-Canonical for: The link between the owner's machines, the channels carried over it, the outbox, and the delivery door
+Canonical for: The protocol on top of the link between the owner's machines: channels, outbox, delivery door, and which machines are peers
 Use this when: Sending something to another of the owner's machines, adding a channel, or changing what trusts a peer
 Do not use this for: Mail itself (docs/platform/agent-mailbox/spec.md), machine keys and pins (docs/platform/identity/spec.md), what a notice leads to (docs/platform/supervision/spec.md), keeping the process alive (docs/platform/fgosd/spec.md)
 Last reviewed: 2026-12-27
 Installed by: packaging-distribution (release manifest `entries.messageBus`)
 Related:
+- docs/platform/machine-link/spec.md
 - docs/platform/agent-mailbox/spec.md
 - docs/platform/identity/spec.md
 - docs/platform/fgosd/spec.md
@@ -43,12 +44,14 @@ Store: from any linked machine that holds the event, or from git.
 ## 3. Ownership boundary
 
 ### Owns
-- The link between two of the owner's machines: its key, its connections and the bytes they carry.
 - The channel table and the services: what is sent, delivered, merged, dropped or given back.
 - The item, the outbox, and the lock that says a process accepts items.
-- The process that joins the link and the services.
+- The process that joins the link and the services: where the link's key is kept, which keys and addresses it is
+  given as peers, and the switch that closes it.
 
 ### Must not own
+- Keys on the wire, connections and the bytes they carry (machine-link). `message-bus` depends on `machine-link`,
+  never the reverse.
 - Mail, its records, its limits and its wake (agent-mailbox).
 - The machine key, the pins and who is who (identity). `message-bus` never reads the machine key.
 - What a receiver does with an item. It reads the channel name and never the body.
@@ -61,9 +64,9 @@ Store: from any linked machine that holds the event, or from git.
 
 | Package | Holds | Network code |
 |---|---|---|
-| `fgos-message-bus-link` | keys, connections, sending bytes | yes |
+| `fgos-machine-link` (component `machine-link`) | keys, connections, sending bytes | yes |
 | `fgos-message-bus` | channels, item, outbox, service rules, delivery | no |
-| `fgos-message-bus-program` | joins the two into the process `fgos-message-bus` | yes |
+| `fgos-message-bus-program` | joins the link and the services into the process `fgos-message-bus` | yes |
 
 The link names neither the services nor any fgOS receiver, and `fgos` links only the service crate, so no build of
 `fgos` carries network code. `test/architecture.test.mjs` holds both.
@@ -125,7 +128,8 @@ sees as empty (`agent-confinement`), so a confined head cannot speak to a peer a
 
 ## 9. Limits
 
-The contract holds them: each channel's size cap and deadline, and the frame limits. An outbox holds 500 items; over
+The contract holds them: each channel's size cap and deadline. The frame limits are the link's
+(`docs/platform/machine-link/spec.md`). An outbox holds 500 items; over
 that the oldest cast item makes room.
 
 ## 10. Failure
@@ -155,6 +159,9 @@ The doctor row `message-bus` warns, and has no fix, when another machine is conf
 is not running, finds no Tailscale, or has never reached a confirmed machine. With no confirmed other machine it passes.
 
 ## Lịch sử quyết định
+
+**Owner, 2026-12-28 (backlog row `p-jkyxkkojjl`).** The link is a component of its own, `machine-link`, and
+`message-bus` is the protocol on top. This replaces "one component with a link crate" below; the one process stays.
 
 **D-ADR0105 (2026-12-27; `docs/platform/store/spec.md` § Lịch sử quyết định).** It replaces two statements of the
 first decision below: a machine that was off no longer gets what it missed only from git, and a machine does hand on

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use fgos_message_bus_link::{Link, LinkKey, Peer, Received};
+use fgos_machine_link::{Link, LinkKey, Peer, Received};
 use tokio::sync::mpsc::Receiver;
 
 pub struct Node {

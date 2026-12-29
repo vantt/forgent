@@ -1,6 +1,6 @@
 {
   "contract": { "id": "message-bus/channels", "version": 1 },
-  "description": "What message-bus carries between two machines of one owner and hands to the receiving fgos: the channels, the item, the answer, the hello, the frame limits and the refusal words. Implemented by packages/message-bus/rust.",
+  "description": "What message-bus carries between two machines of one owner and hands to the receiving fgos: the channels, the item, the answer, the hello and the refusal words. Implemented by packages/message-bus/rust. The link under it and its frame limits are machine-link's (machine-link/link.v1).",
   "channels": [
     {
       "name": "mail",
@@ -127,12 +127,5 @@
       "version": "required string, the message-bus version",
       "channels": "required list of channel names this side understands"
     }
-  },
-  "frame": {
-    "alpn": "fgos-bridge/1",
-    "maxFrameBytes": 65536,
-    "maxHelloBytes": 4096,
-    "maxStreamsPerConnection": 64,
-    "maxUnfinishedHandshakes": 16
   }
 }
