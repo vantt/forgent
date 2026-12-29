@@ -4,6 +4,7 @@ title: Parallel worker runs share one Cargo target, so a run can fail to build o
 status: proposed
 area: run-supervisor
 workType: task
+ceiling: execute
 created: 2026-12-23
 createdBy: supervisor:fgos-d4jd@fg-server2
 ---
