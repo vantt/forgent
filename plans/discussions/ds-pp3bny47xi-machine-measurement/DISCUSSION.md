@@ -11,8 +11,8 @@ host: fg-server2-jdp2bv
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-29, shaper). D1 đến D4 giữ nguyên (§4). U1 đến U4 đã có đề xuất kèm số đo ở §3, **tạm**, chưa thành quyết định; bản
-nháp thiết kế ở §6. Chưa có câu hỏi nào cần owner trả lời ngay. Quota của `/tmp` đọc được trên máy thật (F5).
+Vòng 2 (2026-12-29, shaper). D1 đến D4 giữ nguyên. U1, U2 và U4 đứng vững qua hai vòng, thành D5, D6, D7. U3 vừa sửa ở vòng này (F11, F12), còn
+**tạm**. Bản nháp thiết kế ở §6. Bước tới: soát lại U3, rồi đưa lên main và xin owner duyệt.
 
 Domain: coding. Chủ theo mã nguồn: `process` đọc hệ điều hành, `convention` giữ khai báo thư mục, `run-supervisor` giữ bản ghi số đo
 và cổng mở phiên, `supervision` giữ keeper và cảnh báo. `fgos coding authority locate` chỉ trả về kết quả khớp yếu, không dòng nào nhận việc này; không thấy cần component mới.
@@ -28,10 +28,10 @@ Ba nơi đang tự đọc dung lượng đĩa, mỗi nơi một kiểu, và khô
 | C1 | Job `presence measure` chỉ đọc dung lượng của checkout chính (`run_measure`, `apps/fgos/src/wiring/supervision.rs`); keeper đọc `disk_protected_dirs`; cổng mở phiên đọc `start_write_dirs` | rõ |
 | C2 | `disk_space` dùng `statvfs` nhưng bỏ inode; không nơi nào đọc quota của user trên `/tmp` | rõ |
 | C3 | Convention `buildDirectories` chỉ khai cache build; `/tmp`, `~/.cache/fgos-confinement`, `.fgos/assignments`, `target` của checkout chính và `CARGO_TARGET_DIR` không được khai | rõ |
-| U1 | Số đo cũ bao lâu thì cổng mở phiên không tin và phải tự đo | đề xuất, tạm: trên máy thật luôn đo lại lúc mở; bản lưu chỉ dùng khi không đo được, và không quá 120 giây (F1, F2, F5) |
-| U2 | Một máy nhiều project: ai đo đường dẫn của ai, khi `measure` bỏ lượt vì project khác vừa đo | đề xuất, tạm: bỏ lượt theo từng filesystem, không theo cả máy (F6) |
-| U3 | Ngưỡng cảnh báo và người nhận | đề xuất, tạm: gấp đôi sàn dọn, sàn bị chặn theo cỡ filesystem; keeper dọn trước, không đủ mới gọi supervisor (F3, F4, F7) |
-| U4 | Dạng khai báo thư mục kèm chủ sở hữu và lệnh dọn | đề xuất, tạm: thêm trường vào chính `buildDirectories`, và chặn hai bẫy (F8, F9) trước khi thêm dòng nào |
+| U1 | Số đo cũ bao lâu thì cổng mở phiên không tin và phải tự đo | rõ, D5: trên máy thật luôn đo lại lúc mở; bản lưu chỉ dùng khi không đo được, và không quá 120 giây (F1, F2, F5) |
+| U2 | Một máy nhiều project: ai đo đường dẫn của ai, khi `measure` bỏ lượt vì project khác vừa đo | rõ, D6: bỏ lượt theo từng filesystem, không theo cả máy (F6) |
+| U3 | Ngưỡng cảnh báo và người nhận | đề xuất, tạm: gấp đôi sàn dọn, sàn bị chặn theo cỡ filesystem; báo supervisor một lần cho mỗi đợt xuống dưới mức (F4, F7, F11, F12) |
+| U4 | Dạng khai báo thư mục kèm chủ sở hữu và lệnh dọn | rõ, D7: thêm trường vào chính `buildDirectories`, và chặn hai bẫy (F8, F9) trước khi thêm dòng nào |
 
 ### Sự thật đã kiểm (vòng 1)
 
@@ -50,6 +50,9 @@ số của fg-server.
 | F8 | **Bẫy 1.** `worktree_builds` coi mọi dòng khai có `root: worktree` là sản phẩm build được phép xoá. Khai một thư mục không phải build ở đó là cho phép xoá nó | `packages/distribution/rust/src/targets.rs` |
 | F9 | **Bẫy 2.** `start_write_dirs` lấy mọi dòng khai để so sàn. Khai `/tmp` (tối đa 22,8 GiB) khi sàn là 20 GiB thì gần như mọi lần mở phiên bị giữ | `packages/run-supervisor/rust/src/controller/launch.rs`; `.fgos/config.yaml` |
 | F10 | Trên hệ không phải unix, `volume_of` trả cùng một mã cho mọi ổ đĩa, nên "mỗi filesystem một lần" chưa đúng ở Windows | `packages/process/rust/src/facts.rs` |
+| F11 | Đã có tiền lệ báo lặp lại: cache vượt ngân sách dùng id gồm máy và ngày. Nhưng một lần mỗi ngày vẫn sót: ngày 29/12 `/tmp` được dọn lúc 06:50 và đầy lại 11,2 GiB lúc 12:16 | `raise_over_budget_caches` trong `apps/fgos/src/wiring/supervision.rs` |
+| F12 | Plan nháp `261229-1159-each-worktree-builds-in-its-own-cargo-directory` cho mỗi worktree một thư mục build 14 đến 20 GB và tự dự báo sàn 20 GiB sẽ bị chạm vào ngày bận. Số liệu hai ngày "không báo lần nào" vì vậy không còn đúng sau plan đó. Plan này sửa cùng file khai báo và cùng code dọn | `plan.md` của plan đó |
+| F13 | Cổng đĩa chung còn giữ cả land và lượt kiểm trước release, không chỉ mở phiên: khai `/tmp` sai sàn thì cả ba dừng | `run_land` trong `apps/fgos/src/wiring/land.rs`; `take_gate` trong `packages/run-supervisor/rust/src/head_request.rs` |
 
 ### Đề xuất và lý do
 
@@ -59,8 +62,11 @@ số của fg-server.
 - **U2.** Mỗi project đo các filesystem mà nó ghi vào và chưa có số nào mới hơn 50 giây. Không project nào cần biết đường dẫn của
   project khác. Mức song song của máy vẫn tính một lần mỗi phút như hiện nay.
 - **U3.** Giới hạn của một filesystem là số nhỏ hơn giữa dung lượng và quota; phần trống tính theo giới hạn đó; inode cũng có sàn. Sàn hiệu lực là số
-  nhỏ hơn giữa cấu hình và 10% giới hạn: đĩa 457 GiB vẫn 20 GiB, `/tmp` giới hạn 18 GiB còn 1,8 GiB. Cảnh báo ở gấp đôi sàn dọn. Trong hai ngày số liệu, mức 40 GiB không báo lần nào (thấp nhất 66 GiB), nên không ồn. Không làm dự báo theo tốc độ: thử trên cùng số liệu, nó không báo thêm được gì đáng kể.
-  Người nhận: keeper chạy lệnh dọn sẵn có trước; vẫn dưới mức cảnh báo thì gọi supervisor, nêu filesystem, số đo và các thư mục đã khai trên đó kèm chủ. Mỗi máy, mỗi filesystem nhiều nhất một sự kiện đang mở; đầy lại sau khi xử lý thì báo lại (F7). Không báo owner.
+  nhỏ hơn giữa cấu hình và 10% giới hạn: đĩa 457 GiB vẫn 20 GiB, `/tmp` giới hạn 18 GiB còn 1,8 GiB. Cảnh báo ở gấp đôi sàn dọn. Không làm dự báo theo tốc độ: thử trên số liệu hai ngày, nó không báo thêm được gì đáng kể.
+  Keeper vẫn chỉ dọn khi dưới sàn dọn như hôm nay (vòng 1 ghi "keeper dọn trước" ở mức cảnh báo; rút lại, vì như vậy là nâng sàn dọn lên gấp đôi
+  và bắt mọi người build lại nhiều hơn). Người nhận là supervisor, không phải owner; sự kiện nêu filesystem, số đo và các thư mục đã khai trên đó kèm chủ và lệnh dọn. Mỗi **đợt**
+  xuống dưới mức có một sự kiện: job mỗi phút ghi lúc bắt đầu đợt, id mang máy, filesystem và lúc đó; đợt hết khi phần trống lên lại trên mức.
+  Cách này báo được cả lần đầy lại trong cùng ngày (F11). Sau plan ở F12, đĩa chính có thể xuống dưới mức nhiều hơn; chưa đo là bao nhiêu.
 - **U4.** Mỗi dòng thêm `owner` (component ghi vào) và `freedBy` (lệnh dọn; để trống nghĩa là chưa có, thành danh sách nợ cho plan sau). Thêm
   gốc cho thư mục tạm và `~/.cache`. Chỉ dòng loại build mới được phép vào đường xoá (F8). `CARGO_TARGET_DIR` không khai ở đây: plan
   `261226-1743-developer-build-cache-budget` đang giữ phần đó, chờ câu `q-b5yt37t4jn`.
@@ -73,6 +79,11 @@ số của fg-server.
 | D2 | Đo theo filesystem, mỗi filesystem một lần, chỉ những filesystem fgOS có ghi vào |
 | D3 | Phép đo mỗi phút chỉ lấy số rẻ, không duyệt cây thư mục |
 | D4 | Component nào ghi vào thư mục thì khai thư mục đó; mở rộng `buildDirectories`, không tạo danh sách mới |
+| D5 | Trên máy thật, cổng mở phiên và keeper đo lại tại chỗ bằng hàm đo chung; bản lưu mỗi phút chỉ dùng khi bên gọi không đo được, và không quá 120 giây; cũ hơn là "không biết" (U1, vòng 1 đến 2) |
+| D6 | Mỗi project đo các filesystem nó ghi vào mà chưa có số nào mới hơn 50 giây; mức song song của máy vẫn tính một lần mỗi phút (U2, vòng 1 đến 2) |
+| D7 | Khai báo thêm `owner` và `freedBy` vào chính `buildDirectories`, thêm gốc thư mục tạm và `~/.cache`; chỉ loại build được vào đường xoá (U4, vòng 1 đến 2) |
+
+D5 đến D7 do shaper chốt trong khung D1 đến D4; owner xem lại ở câu duyệt cuối.
 
 Ngoài phạm vi: lệnh dọn mới cho những thư mục chưa có lệnh dọn là một plan sau.
 
@@ -81,13 +92,15 @@ Ngoài phạm vi: lệnh dọn mới cho những thư mục chưa có lệnh d�
 - 2026-12-29 11:48 — Owner đồng ý D1 đến D4 và bảo mở dòng backlog cùng shaper.
 - 2026-12-29 12:00 — Vòng 1, shaper: đọc code và số đo, ghi F1 đến F10, đề xuất tạm cho U1 đến U4. Chưa có trao đổi với owner ở vòng này.
 - 2026-12-29 12:20 — Owner hỏi "giải thích đi" và "giờ tiếp làm gì", rồi chạy lệnh kiểm `/tmp` trên fg-server2. Kết quả: 8 thư mục `mb-*` của test `message_bus_world` (khoảng 7,7 GB), tiến trình tạo ra chúng đều đã chết; đây là lỗi của `p-oly34yhexh`, ngoài phạm vi thảo luận này. Owner chưa nói gì về U1 đến U4.
+- 2026-12-29 12:25 — Owner: "2. có", tức làm `p-oly34yhexh` trước thiết kế này. Đã chuyển cho supervisor (`2cb1fd3c618e99ac`).
+- 2026-12-29 12:40 — Vòng 2, shaper: soát với plan thư mục build mới và mọi chỗ gọi cổng đĩa; thêm F11 đến F13, chốt D5 đến D7, sửa U3.
 
 ## 6. Thiết kế đã chốt {#design}
 
-**Bản nháp, chưa chốt** (U1 đến U4 còn tạm).
+**Bản nháp** (U3 còn tạm).
 
 Một hàm đo trả về, cho mỗi filesystem mà fgOS ghi vào: giới hạn, phần trống, inode trống, và loại nào không đọc được. Danh sách thư mục lấy từ
-khai báo ở Convention cộng các worktree. Ba bên gọi cùng hàm và cùng luật sàn; job mỗi phút lưu kết quả ở thư mục state của máy, thay trường `diskFreeBytes` chỉ có một số.
+khai báo ở Convention cộng các worktree. Cổng mở phiên (cũng là cổng của land và lượt kiểm release), keeper và job mỗi phút gọi cùng hàm và cùng luật sàn; job mỗi phút lưu kết quả ở thư mục state của máy, thay trường `diskFreeBytes` chỉ có một số.
 
 ```mermaid
 flowchart LR
@@ -96,7 +109,7 @@ flowchart LR
   M --> G[Cổng mở phiên: giữ khi dưới sàn]
   M --> K[Keeper: dọn khi dưới sàn]
   M --> J[Job mỗi phút: lưu bản ghi]
-  J --> W[Dưới gấp đôi sàn: keeper dọn, không đủ thì gọi supervisor]
+  J --> W[Dưới gấp đôi sàn: một sự kiện mỗi đợt cho supervisor]
 ```
 
 ## 7. Danh mục hạng mục / task {#tasks}
@@ -108,11 +121,12 @@ flowchart LR
   1. `[core]` Quota của user hết trong khi filesystem còn trống: phép đo báo hết, không báo còn trống.
   2. `[core]` Cổng mở phiên, keeper và job mỗi phút dùng một hàm đo và một luật sàn; đường đọc cũ bị xoá.
   3. `[core]` Hai project trên hai filesystem: cả hai filesystem đều có số mới mỗi phút.
-  4. `[core]` Filesystem xuống dưới mức cảnh báo thì có một sự kiện trước khi chạm sàn; đầy lại sau khi xử lý thì có sự kiện mới.
-  5. `[core]` `/tmp` nhỏ hơn sàn cấu hình không giữ mọi lần mở phiên.
+  4. `[core]` Filesystem xuống dưới mức cảnh báo thì có một sự kiện trước khi chạm sàn; đầy lại trong cùng ngày thì có sự kiện mới.
+  5. `[core]` `/tmp` nhỏ hơn sàn cấu hình không giữ mọi lần mở phiên, land và lượt kiểm release.
   6. `[core]` Thư mục khai không phải build không bao giờ vào đường xoá.
   7. `[core]` Phép đo mỗi phút không duyệt cây thư mục.
 - **Kiểm nháp:** `cargo test -p fgos-process -p fgos-convention -p fgos-run-supervisor`, `cargo test -p fgos disk_floor`, rồi `fgos coding verify --base main`.
-- **Việc liên quan:** `p-krvypnakvz` (id sự kiện, cần có trước hoặc cùng lúc với cảnh báo), `p-54ilseqmjr` (phần đo quota nằm ở đây; phần lỗi git thì không), `p-isgymk7mgn` (thứ tự dọn) và `p-koquzbgoiq` (land chỉ sửa đường dẫn) là việc riêng.
+- **Thứ tự:** lập kế hoạch sau khi plan ở F12 đã land hoặc bị bỏ, vì hai bên sửa cùng file.
+- **Việc liên quan:** `p-krvypnakvz` (id cố định của các sự kiện cũ; cảnh báo mới có id riêng nên không phải chờ), `p-54ilseqmjr` (phần đo quota nằm ở đây; phần lỗi git thì không), `p-isgymk7mgn` (thứ tự dọn) và `p-koquzbgoiq` (land chỉ sửa đường dẫn) là việc riêng.
 
 Đọc trước khi thiết kế: `plans/discussions/ds-wp7ibx6xtx-free-lead-slots-trusted-capacity/DISCUSSION.md` và plan `261222-1321-free-agent-slots-per-machine` (nguồn gốc job `measure`), plan `261227-1520-disk-floor-per-filesystem`, discussion `ds-5o4n4rmclt-watcher-keeper-boundary-and-cleanup`. Dòng liên quan: `p-54ilseqmjr`, `p-krvypnakvz`, `p-isgymk7mgn`, `p-koquzbgoiq`.
