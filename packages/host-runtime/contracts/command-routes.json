@@ -531,6 +531,11 @@
       "promote",
       "supersede",
       "retire"
+    ],
+    "storeless": [
+      "locate",
+      "check",
+      "ticket"
     ]
   },
   "docs-index": {

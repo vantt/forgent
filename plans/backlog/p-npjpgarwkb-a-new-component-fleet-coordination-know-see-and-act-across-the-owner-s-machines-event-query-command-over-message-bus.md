@@ -1,9 +1,12 @@
 ---
 id: p-npjpgarwkb
 title: "A new component `fleet-coordination`: the content and rules of what the owner's machines tell, ask and order each other"
-status: proposed
+status: todo
+statusC: in-flight
 area: fleet-coordination
 workType: task
+source:
+  - discussion:ds-j63lxb55ws
 created: 2026-12-28
 createdBy: secretary:fgos-k35i@fg-server
 ---
