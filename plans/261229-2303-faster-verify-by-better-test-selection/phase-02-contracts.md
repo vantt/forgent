@@ -30,7 +30,7 @@ As in the phase table.
    `verify.tests.deferOverSeconds` 20; `verify.tests.rerunLimit` 10. Machine, global-only: `verify.machine.testsAtOnce`
    (null: cores), `compilesAtOnce` 3, `compileSeatWaitSeconds` 600, `resultDays` 14, `compileCacheGb` 10.
    `verify.compileCache` becomes the machine's permission, default `sccache`.
-   The description of every key that `.fgos/config.yaml` already holds stays word for word until follow-up step 2, because
+   The description of every key that `.fgos/config.yaml` already holds stays word for word until follow-up step 4, because
    `test/config/committed-config-render.test.mjs` compares them; describe new behaviour on new keys.
 6. Register one adapter per `verify.tests.adapters` name, beside those of the project's languages; `--only` takes any name.
 7. Flags in `pack.yaml` and `cli.rs`: `--scope own|affected|all`, `--compile-cache`. Until phases 8 and 9 a value they do

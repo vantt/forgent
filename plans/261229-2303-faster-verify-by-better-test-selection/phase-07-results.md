@@ -22,7 +22,8 @@ Capability: `code:implement`. Implements D7, D16, F1 to F4, F8, P9, P10. Criteri
 3. **Store.** `.fgos/runtime/coding/test-results.db` in the main checkout: WAL, one transaction at the end of a run, rows only
    added, equal lists stored once, rows older than `resultDays` removed. Each result keeps its own list, the commit, and
    whether the tree was clean.
-4. Mark a list complete only for a green, unfiltered run of the whole unit.
+4. Mark a list complete only for a green, unfiltered run of the whole unit. When a binary was red under the trace and green
+   without it, remember to run that same compiled binary untraced; a rebuilt one is traced again.
 5. A write or read that fails is one printed line and changes no answer. A sandboxed run falls under this.
 
 ## Verification

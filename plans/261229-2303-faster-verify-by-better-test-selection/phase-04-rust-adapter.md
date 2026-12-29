@@ -20,8 +20,8 @@ As in the phase table.
 3. Runtime inputs from the wrapper of phase 3, now part of the pack: opens, stats, probes of paths that do not exist (F3),
    listings. Join the logs of all processes of one binary. Starting a workspace binary records that binary's crate. A lost
    or cut log, or a binary in `untraced`, means unknown. A binary that is red under the trace runs once more untraced:
-   that run decides, its runtime reads are unknown, the result is recorded as flaky so it never counts as proof, and the
-   store remembers to run that binary untraced from then on. No configuration is needed for this. Test it with a fixture
+   that run decides, its runtime reads are unknown and a green result is recorded as flaky so it never counts
+   as proof. Red both ways is an ordinary red and changes nothing. No configuration is needed for this. Test it with a fixture
    that calls `PTRACE_TRACEME`.
 4. Without `strace`: scan the test's sources and every workspace crate it links; a sign of starting a program, reading a
    file or opening a socket in any of them means unknown (`packages/choice/rust/tests/record_shape.rs` reads through a

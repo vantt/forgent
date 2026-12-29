@@ -14,7 +14,8 @@ As in the phase table.
 
 1. `sample_projects_`: three fixture projects run through the built binary from unit to release: Rust with its own moments,
    Node with other limits, the declared adapter alone. Two verifies at once stay under the ceiling.
-2. Write `reports/config-after-activation.yaml` with the exact configuration of follow-up step 2. A fixture project whose main
+2. Write `reports/config-after-activation.yaml` with the exact configuration of follow-up step 2, with
+   `verify.tests.rust.untraced` from phase 3. A fixture project whose main
    checkout holds it proves it: a unit in a sandbox-like read-only main checkout, a phase, a land, and a release with a red
    check that must fail.
 3. Doctrine: `domains/coding/AGENTS.md`, the verification units, the worker contract, the delivery skill and `verify-setup.md`

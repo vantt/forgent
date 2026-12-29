@@ -114,7 +114,8 @@ impact-analysis: degraded. GitNexus answers but its index was not checked agains
      on that binary's crate.
 3. **When a list can be trusted** (D7: not sure means run). A list is complete only when it comes from a green,
    unfiltered run of the whole unit. Any other list may add tests but is not complete. A test runs on every change when it
-   has no complete list, or when no complete list was recorded with the same loaded code as the merge base.
+   has no complete list, or when no complete list was recorded with the same inputs (code, content of files read,
+   names in listed directories) as the merge base.
 4. **No change against the base runs everything**, as today.
 5. **Rust runtime reads** are seen by running test binaries under `strace` through Cargo's `runner`. The fallback is per
    binary: one that is much slower, goes red or uses tracing itself runs untraced, its runtime reads are unknown, and it
@@ -271,7 +272,7 @@ supervisor. Step 4 is a small code change, so its row becomes a plan of its own.
 1. Every machine that shares this origin runs the new release: each one's supervisor confirms by mail with its
    `fgos --version`. Before that, nothing below may land.
 2. Land the prepared configuration (`reports/config-after-activation.yaml`): the four moments, their checks, `unitVerify`,
-   `release.checks`; `land` and the old `tests` check go.
+   `release.checks`, `verify.tests.rust.untraced`; `land` and the old `tests` check go.
 3. When the tools are installed: measure nextest and sccache, turn nextest on by the 30% rule, write the owner's report of
    criterion 9.
 4. When no live branch and no merge base in use is older than this plan's land: remove the old forms of Approach 8.
@@ -283,9 +284,10 @@ supervisor. Step 4 is a small code change, so its row becomes a plan of its own.
 ## Reality check
 
 Reader: three fresh agents that did not write the plan, on the draft at `e34ad7c353`: a reality-check reader, a red team and
-a cold reader in the lead's place. A fourth fresh agent rechecked every fix on `5bf41a6e43`; its findings are the last rows.
-Worst case: right after a land from another machine, the lists of the tests that load the changed code are out of date, so
-those tests run until a run here records them again; at the limit that is a whole Rust set, p50 26 minutes of cargo, which
+a cold reader in the lead's place. A fourth fresh agent rechecked every fix on `5bf41a6e43`; its findings are the last rows. It then
+checked the result on `6cc19614df` and said the plan may go ready once its last two findings were fixed as it worded them.
+Worst case: right after a land from another machine, the lists of the tests that use the changed files no longer match, so
+those tests run until one green run here records them again; at the limit that is a whole Rust set, p50 26 minutes of cargo, which
 115 of 206 runs already do today. The longest cargo run on record is 70 minutes, but a waiting
 run gets test seats after about five minutes, except behind a command that can only run everything.
 Not checked: tracing cost and nextest or sccache gain on this repo (phase 3 and the follow-up measure them); macOS and
@@ -320,14 +322,17 @@ Windows; configuration of projects on other machines; the state of fg-server2.
 | Criteria 10, 15, 16 lacked the live mark | accepted: criteria 18 to 20 |
 | Authority row for moments | accepted: `coding-pack` |
 | Recheck: tests that trace go red between activation and the follow-up | accepted: red under the trace runs again untraced, and is remembered (phase 4) |
-| Recheck: "newest list" let another branch's run push a test back to "always run" | accepted: any list recorded with the same loaded code counts |
+| Recheck: "newest list" let another branch's run push a test back to "always run" | accepted: any list recorded with the same inputs counts |
 | Recheck: a scan of the test's own sources misses reads in linked crates | accepted: linked crates are scanned too |
 | Recheck: old runner's file-level red could read as trunk red | accepted: it is a red without names (phases 5 and 10) |
-| Recheck: new wording of existing keys breaks the committed-config test | accepted: wording stays until follow-up step 2 (phase 2) |
+| Recheck: new wording of existing keys breaks the committed-config test | accepted: wording stays until follow-up step 4 (phase 2) |
 | Recheck: files missing from phases 2, 4 and 9 | accepted: footprints widened |
 | Recheck: a long wait for seats can end a unit's 35 minutes | accepted: work in batches, seats given back (phase 9) |
 | Recheck: a dirty tree on its own merge base; old supervisors reading logs | accepted: phase 10 steps 5 and 6 |
 | Recheck: removing old forms is code, not configuration | accepted: its own row; the closing report tells the owner |
+| Second recheck: every red would have switched tracing off for good | accepted: only red traced and green untraced, for that compiled binary (phases 4 and 7) |
+| Second recheck: a list with the same code misses files another machine added | accepted: all inputs must match (Approach 3, phase 8) |
+| Second recheck: batches drop the Node runner's whole-run guards | accepted: a whole run is one batch (phase 9) |
 | Recheck: scan does not write, inline tests, a filter, plain test commands | accepted: phases 1, 8, 9, 11, 12 |
 
 ## Risks and rollback
