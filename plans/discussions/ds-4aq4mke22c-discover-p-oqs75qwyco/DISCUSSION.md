@@ -1,13 +1,11 @@
 ---
 id: ds-4aq4mke22c
 title: "Discovery: A peers-granted head keeps its pid namespace (agent confinement, priority medium)"
-status: open
+status: paused
 source:
   - p-oqs75qwyco
 created: 2026-12-24
 case: wf-run-1798144983534-3d820b6b
-planner: head:shaper-ds-4aq4mke22c
-host: fg-server-sqs7es
 ---
 
 # Discovery: A peers-granted head keeps its pid namespace (agent confinement, priority medium)
