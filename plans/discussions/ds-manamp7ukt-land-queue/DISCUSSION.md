@@ -184,6 +184,7 @@ Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra 
 - 2026-12-29, vòng 23: owner thấy các bộ tên ví von khó hiểu. Dùng bộ tên dễ hiểu, ghi D15; hỏi lại Q2.
 - 2026-12-29, vòng 24: owner chọn "Chưa duyệt, sửa thêm" (`q-flllmhgjq3`): soát kỹ bộ chọn hiện tại so với yêu cầu mới; chọn trước mà thiếu resultCache là chưa đủ. Ghi mục Soát bộ chọn. Đề xuất đổi thứ tự việc, chờ owner.
 - 2026-12-29, vòng 25: owner đồng ý thứ tự mới, và nhấn bộ chọn phải trả lời cùng lúc hai câu "có thể bị ảnh hưởng" và "chưa được chứng minh". Ghi D16, D17, viết lại §6, §7. Hỏi lại Q2.
+- 2026-12-29, vòng 26: owner hỏi lưu bằng gì, có phải SQLite luôn không. Có: một file SQLite cho cả danh sách đầu vào và kết quả, thay `test-deps.json`; ghi vào §6. Bản này chưa lên main: land bị từ chối `land-base-overlap` vì checkpoint đã thêm hai dòng vào cùng file.
 
 ### Q1
 
@@ -224,7 +225,7 @@ flowchart LR
   K --> U
 ```
 
-**Kho kết quả.** Một file SQLite mỗi máy dưới `.fgos/runtime`: test, dấu, kết quả, số test đã chạy, thời gian, commit. Ghi gộp một lần
+**Kho dữ liệu của bộ chọn.** Một file SQLite mỗi máy dưới `.fgos/runtime`, giữ cả hai: danh sách đầu vào của từng test, và kết quả (test, dấu, kết quả, số test đã chạy, thời gian, commit). Nó thay `test-deps.json` (JSON 5,3 MB, mỗi lần cập nhật phải ghi lại cả file), bỏ file cũ trong cùng đợt. Số đo (`test-affected-runs.jsonl`) giữ nguyên. Ghi gộp một lần
 cuối mỗi lượt; ghi không được thì bỏ, không làm test đỏ; mất file thì chạy lại. Chỉ kết quả xanh ngay lần đầu mới cho bỏ qua. Bằng chứng
 verify ghi rõ test nào đã chạy, bỏ qua vì đã xanh, bị hoãn, và chập chờn; không còn "đạt" mà giấu test bị hoãn.
 
