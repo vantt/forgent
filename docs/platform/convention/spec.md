@@ -132,6 +132,8 @@ The section holds no size, no free space and no list of directories that exist: 
 
 The `lane` kind is a worktree's build directories: `worktree_build_directories` answers the two names (`<name>` and `gate-<name>`) of a checkout under the project's worktrees directory, putting a digest of the path in front for a checkout outside it or one named like a `head-` or `gate-` directory. The `seat` kind remains only so cleanup can find the shared directory it replaced.
 
+The `branch-point` kind is the persistent directory, one per environment variable name, that the run of a verify at the merge base names; `branch-point-checkout` and `branch-point-cold-checkout` are the fixed checkout path of that run and the one of a run that cannot use it. The `gate-seat` kind is the directory, one per seat and variable, of a gate seat other than the first one's cargo directory, which stays the `release` one (`gate_seat_directory`). A name that is no environment variable name has no directory.
+
 ## 4. Operations
 
 All path output uses `/`, is relative to the caller-provided `--dir`, and rejects absolute paths or `..` traversal.
