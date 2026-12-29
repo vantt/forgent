@@ -140,6 +140,46 @@ fn make_writable(dir: &std::path::Path) {
     }
 }
 
+/// The file in a directory that names the process it belongs to.
+#[cfg(any(unix, windows))]
+const OWNER_RECORD: &str = ".owner";
+
+/// Names this process as the owner of `dir`, a directory a test keeps after a failure for a person to look at.
+/// [`remove_dead_dirs`] removes it once this process is gone.
+#[cfg(any(unix, windows))]
+pub fn record_owner(dir: &std::path::Path) {
+    if let Some(owner) = crate::facts::self_identity() {
+        let record = owner.to_record().to_json().to_string();
+        std::fs::write(dir.join(OWNER_RECORD), record).unwrap();
+    }
+}
+
+/// Removes the directories under `parent` whose name starts with `prefix`, whose owner record is at least `keep`
+/// old and names a process that is provably dead. A directory with no readable record, or whose owner cannot be
+/// judged from here, stays.
+#[cfg(any(unix, windows))]
+pub fn remove_dead_dirs(parent: &std::path::Path, prefix: &str, keep: Duration) {
+    use crate::facts::{judge_here, Record, Verdict};
+    for entry in std::fs::read_dir(parent).into_iter().flatten().flatten() {
+        let named = entry.file_name().to_string_lossy().starts_with(prefix);
+        if !named || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let record = entry.path().join(OWNER_RECORD);
+        let old = std::fs::metadata(&record)
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age >= keep));
+        let dead = old
+            && std::fs::read(&record)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .is_some_and(|value| judge_here(&Record::from_json(&value)) == Verdict::Dead);
+        if dead {
+            remove_tree(&entry.path());
+        }
+    }
+}
+
 const BUSY_TRIES: usize = 50;
 const BUSY_PAUSE: Duration = Duration::from_millis(20);
 
@@ -232,6 +272,47 @@ mod tests {
         assert!(failed.is_err());
         let path = kept.lock().unwrap().take().unwrap();
         assert!(!path.exists(), "{} was leaked", path.display());
+    }
+
+    #[test]
+    fn only_an_old_directory_of_a_dead_process_is_removed() {
+        let parent = Scratch::new("fgos-owner-proof-");
+        let keep = Duration::from_secs(3600);
+        let past = std::time::SystemTime::now() - keep * 2;
+        let dir = |name: &str| {
+            let dir = parent.join(name);
+            std::fs::create_dir_all(dir.join("held")).unwrap();
+            dir
+        };
+        let owned_by_a_killed_process = |name: &str| {
+            let dir = dir(name);
+            let mut owner = std::process::Command::new("sleep")
+                .arg("600")
+                .spawn()
+                .unwrap();
+            let id = crate::ProcId(owner.id());
+            let record = crate::facts::identity_of_child(id).unwrap().to_record();
+            std::fs::write(dir.join(OWNER_RECORD), record.to_json().to_string()).unwrap();
+            owner.kill().unwrap();
+            owner.wait().unwrap();
+            dir
+        };
+        let dead = owned_by_a_killed_process("w-dead");
+        let fresh = owned_by_a_killed_process("w-fresh");
+        let other_prefix = owned_by_a_killed_process("x-dead");
+        let live = dir("w-live");
+        record_owner(&live);
+        let unowned = dir("w-unowned");
+        for aged in [&dead, &other_prefix, &live] {
+            set_modified(&aged.join(OWNER_RECORD), past);
+        }
+
+        remove_dead_dirs(&parent, "w-", keep);
+
+        assert!(!dead.exists(), "the dead process's directory stayed");
+        for kept in [fresh, other_prefix, live, unowned] {
+            assert!(kept.exists(), "{} was removed", kept.display());
+        }
     }
 
     #[test]

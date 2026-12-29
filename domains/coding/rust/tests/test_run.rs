@@ -130,6 +130,7 @@ fn plan_of(root: &Path, base: &str) -> PlanOutcome {
         map_path: root.join(DEP_MAP_PATH),
         graph: &no_graph,
         toolchains: &both(),
+        named_paths: None,
     })
 }
 
@@ -667,6 +668,33 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
         serde_json::json!(["test/t1.test.mjs"])
     );
     assert_eq!(line["nodeStatus"], 0);
+
+    // Only status 1 says "tests failed". Any other red (a guard of the runner, a signal) stands for more than the
+    // named files, so a green rerun of those files must not clear it.
+    for red in [2, 137] {
+        let ran = RefCell::new(0);
+        let spawn = |spec: &ChildSpec| {
+            *ran.borrow_mut() += 1;
+            let Some(log) = env_of(spec, FAILED_FILES_ENV) else {
+                return 0;
+            };
+            let named = format!("{}\n", root.join("test/t1.test.mjs").display());
+            fs::write(log, named).unwrap();
+            red
+        };
+        let ports = RunPorts {
+            spawn: &spawn,
+            queue: &queue,
+            pressure: &no_pressure,
+            agents: &|| None,
+            root: root.clone(),
+            main: root.clone(),
+            compile_cache: &|| None,
+            toolchains: &both(),
+        };
+        assert_eq!(run(&plan, &args(false, &[]), &settings(), &ports), Ok(red));
+        assert_eq!(*ran.borrow(), 1, "status {red}");
+    }
 
     // A cargo run is judged the same way, by the targets cargo names: each runs once more, alone, under the first
     // run's filters. Red again stays red; no name, or more than the limit, is not rerun.

@@ -1,0 +1,3 @@
+- Changed: the verify's run at the merge base keeps its dependencies in persistent directories (`verify.branchPoint.cacheEnv`, budget `cleanup.branchPointCacheBudgetGb`) and runs only the crates the branch selected; it never builds in the branch's build directory.
+- Added: each release gate seat and each worktree's verify build in their own directories (`release.buildDirEnv`, per project), so `release.gate.ceiling` can be raised; a second ticketed verify of one worktree is refused `verify-worktree-busy`.
+- Fixed: a red check whose failing-name list may be cut short is no longer answered as trunk red.
