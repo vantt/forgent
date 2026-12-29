@@ -3008,26 +3008,26 @@ mod run_loop {
         options["briefAnswer"] = json!("write b.mjs instead");
 
         driver.model_gone.store(true, Ordering::Relaxed);
-        let refusal_detail = |options: &Value| {
+        let refusal_of = |options: &Value| {
             let refused = run_unit(options, &host).unwrap();
-            let detail = refused["results"]
+            let refusal = refused["results"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .find(|r| r["refused"]["reason"] == "seat-continuity-unavailable")
-                .unwrap_or_else(|| panic!("{refused:#}"))["refused"]["detail"]
-                .as_str()
-                .unwrap()
-                .to_string();
-            detail
+                .unwrap_or_else(|| panic!("{refused:#}"))["refused"]
+                .clone();
+            let text = |key: &str| refusal[key].as_str().unwrap().to_string();
+            (text("detail"), text("resume"))
         };
-        let detail = refusal_detail(&options);
+        let (detail, resume) = refusal_of(&options);
         let id = first["unitRunId"].as_str().unwrap();
         assert!(
             detail.contains("sonnet")
-                && detail.contains("restore the config line modelPolicies.claude.standard,")
-                && detail.ends_with(&format!("fgos run --resume {id}")),
-            "{detail}"
+                && !detail.contains("fgos run")
+                && resume.contains("restore the config line modelPolicies.claude.standard,")
+                && resume.ends_with(&format!("fgos run --resume {id}")),
+            "{detail} / {resume}"
         );
 
         driver.model_gone.store(false, Ordering::Relaxed);

@@ -1777,8 +1777,8 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         Ok(binding)
     }
 
-    /// A kept seat that cannot go on is refused with what removes the cause and, where this run can be resumed, the
-    /// command that goes on with it.
+    /// A kept seat that cannot go on is refused with what removes the cause and the command that goes on with the run,
+    /// apart from the refusal's text so a caller that takes no resume can leave it out.
     fn say_how_to_go_on(&self, binding: &mut Value) {
         if binding.pointer("/refused/reason") != Some(&json!("seat-continuity-unavailable")) {
             return;
@@ -1786,12 +1786,10 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         let restore = text(binding.pointer("/refused/config"))
             .map(|line| format!("restore the config line {line}"))
             .unwrap_or_else(|| "restore the config".to_string());
-        let next = format!(
+        binding["refused"]["resume"] = json!(format!(
             "To go on, remove the cause (wait for the account pool, {restore}, or install the missing CLI), then run: fgos run --resume {}",
             self.unit_run_id
-        );
-        let detail = text(binding.pointer("/refused/detail")).unwrap_or_default();
-        binding["refused"]["detail"] = json!(format!("{detail}. {next}"));
+        ));
     }
 
     /// The seat's first binding: an earlier round's executor is kept, a recorded attempt keeps its binding.

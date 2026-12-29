@@ -403,6 +403,10 @@ fn without_evidence(results: &[Value]) -> Vec<Value> {
             if let Some(run_result) = r.get_mut("runResult").and_then(Value::as_object_mut) {
                 run_result.remove("evidence");
             }
+            // A case takes no resume by hand: its record carries no command for one.
+            if let Some(refused) = r.get_mut("refused").and_then(Value::as_object_mut) {
+                refused.remove("resume");
+            }
             r
         })
         .collect()
@@ -420,7 +424,6 @@ fn unit_failure_reason(
         .iter()
         .find_map(|r| r.get("refused").filter(|v| truthy(Some(v))))
     {
-        // The run could be gone on with by hand, but this step ends here and takes no resume.
         let ended = if str_of(refused, "reason") == Some("seat-continuity-unavailable") {
             ". The step ends with this run, so it is not resumed: a new case is needed"
         } else {
