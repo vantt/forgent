@@ -22,3 +22,15 @@ Plan 261225-1225-mailbox-delivery-latency-and-loss is on main (1c598cf863). Its 
 # Notes
 
 Owner of the proof: supervisor. The due instant set on this row assumes the release is activated within a day of the land; if it is activated later, move it to 24 h after activation. receiptLatencyMs covers only sends of the last 24 h, so read it at the end of the window.
+
+Reading 1, fg-server2, 2026-12-29 20:01 (+07), `fgos mailbox status --json`; the fix has been active here since 2026-12-25 21:01. Not met yet:
+
+| Route | Mails | p50 / p95 / max | Not delivered |
+|---|---|---|---|
+| woken | 203 | 4.4 s / 44 s / 4.0 h | 10 waiting, 12 expired |
+| wake dropped by a quota | 25 | 12 s / 44 s / 45 s | 0 |
+| no wake asked | 37 | 2.7 min / 75 min / 92 min | 2 waiting, 1 expired |
+| from another machine | 0 | - | - |
+| to another machine | 3 (sent 19:21 to 19:32) | no receipt for any | 3 waiting |
+
+The 12 waiting mails belong to two sessions that never drained. No idle nudge result is kept: `idle-nudges.json` holds one entry from 2026-12-24, without a result. fg-server was not read. It refuses its own mail to fg-server2 (p-xetrmaxtj4), so the cross-machine part is measured again after that fix is active on both machines; whether that refusal also explains the missing receipts is not proven. If the release comes later than 2026-12-30 20:00 (+07), move the due instant to 24 h after it.
