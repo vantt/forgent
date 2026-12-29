@@ -85,7 +85,7 @@ Nơi lọc và lắp ráp khai báo, mức độ nằm đâu, watcher và keeper
 
 1. Theo D21, D22: không tạo kênh cho mỗi tên sự kiện; danh sách kênh đóng, mỗi kênh ghi lý do trong bảng kênh. Phong bì thêm trường tên, bus chỉ đọc trường đó, không đọc nội dung. Người nghe khai tên muốn
    nhận trên kênh, không khai là nhận tất cả; bus lọc trước khi giao. Tin không có tên (máy bản cũ) đi tới mọi người nghe.
-2. Gộp theo project và tên (`notice` đang gộp chỉ theo project; `status` đã theo máy và `kind`, giữ máy trong khoá). Gộp cũng phải đúng khi một kênh có nhiều người nghe.
+2. Gộp theo máy gửi, project và tên; gộp cũng phải đúng khi một kênh có nhiều người nghe.
 3. Loại tin `query`, `command`: đúng một người nhận, một lần trả lời, có hạn; `query` trả lời dài và huỷ được; máy bên kia không hiểu kênh thì bên gửi được báo ngay, không im lặng. (D25) Hai kênh đang khai tên `query`, `command` đổi thành
    `fleet-query`, `fleet-command`, loại tin giữ `query`, `command`, mỗi kênh ghi lý do.
 4. Kênh `events` (chép Store) nên được ghi rõ là không phải loại `event`.
