@@ -154,8 +154,9 @@ to filter and merge, and knows no name's meaning. It keeps no list of names.
   which may be an older build than the project's declarations. An item nobody wants is answered `done` with code
   `filtered`, which is how the bus counts it.
 - An item without a name (an older bus process drops the field) goes to every subscriber.
-- One channel carries all events, so a delivery has no time limit (a subscriber's tick may be long), and an event that
-  arrives while a delivery of its directory runs waits for it to end.
+- One channel carries all events, one delivery per directory. A delivery that has not said `began` within 20 s is
+  stopped. One that has (a subscriber's tick may be long) stops holding the directory after those 20 s, so later events
+  are delivered beside it, and is stopped after an hour. A stopped delivery is not done: its events wait again.
 
 A machine that runs an older release has no `broadcast` channel: it is not sent events, and what it sends on the two
 channels it used (`notice`, `status`) is answered `unknown-channel`. Until both are upgraded, a moved trunk and an

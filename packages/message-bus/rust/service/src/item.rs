@@ -79,6 +79,12 @@ pub struct Channel {
     /// Deliveries at once, of a channel with slots.
     #[serde(default)]
     pub runs: usize,
+    /// How long a pass of a coalesced channel may hold its directory, and be stopped if it has not said `began`.
+    #[serde(default)]
+    pub limit_ms: u64,
+    /// The age at which a pass that said `began` is stopped.
+    #[serde(default)]
+    pub begun_limit_ms: u64,
     pub tells: Option<Tells>,
     pub service: Service,
     pub delivery: Delivery,

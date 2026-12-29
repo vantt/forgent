@@ -99,7 +99,7 @@ impl Deliverer {
     }
 }
 
-/// A `notice` delivery runs the watcher and has no limit; a query or a command has until its deadline.
+/// A coalesced delivery is timed by the bus, which stops it; a query or a command has until its deadline.
 fn limit_of(run: &Run) -> Option<Duration> {
     if channel(&run.channel).is_some_and(|row| row.flow == Flow::Coalesced) {
         return None;

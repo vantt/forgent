@@ -1126,3 +1126,40 @@ fn an_older_machine_is_sent_no_event_and_still_gets_what_carries_the_facts() {
     assert!(runs(&actions).is_empty());
     assert_eq!(told(&actions), [pair("old", "unknown-channel")]);
 }
+
+#[test]
+fn a_hung_receiver_does_not_block_the_next_delivery_and_loses_no_event() {
+    let row = channel("broadcast").unwrap();
+    let mut bus = bus(&[("/one", "p")]);
+    let stops = |actions: &[Action]| -> Vec<u64> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Stop(run) => Some(*run),
+                _ => None,
+            })
+            .collect()
+    };
+    // Never says `began`: stopped at the limit, not done, and run again with what arrived meanwhile.
+    let hung = one_run(&bus.receive("b", named("broadcast", "a", "x.load", "p"), 0));
+    bus.receive("b", named("broadcast", "b", "x.moved", "p"), 1);
+    assert_eq!(stops(&bus.tick(row.limit_ms)), [hung.id]);
+    let next = one_run(&bus.ended(hung.id, End::Done, row.limit_ms + 1));
+    // The bus's own link report shares the channel.
+    let sent = |run: &Run| {
+        let mut ids: Vec<String> = delivered_ids(run).into_iter().map(str::to_owned).collect();
+        ids.retain(|id| !id.starts_with("link-"));
+        ids
+    };
+    assert_eq!(sent(&next), ["b", "a"]);
+
+    // Said `began` and hangs: the next pass starts beside it after the limit, and it is stopped at the long one.
+    let began_at = row.limit_ms + 1;
+    say(&mut bus, &next, "b", "began", began_at);
+    assert!(runs(&bus.receive("b", named("broadcast", "c", "x.other", "p"), began_at)).is_empty());
+    let beside = bus.tick(began_at + row.limit_ms);
+    assert!(stops(&beside).is_empty());
+    assert_eq!(sent(&one_run(&beside)), ["c"]);
+    let late = bus.tick(began_at + row.begun_limit_ms);
+    assert!(stops(&late).contains(&next.id));
+}

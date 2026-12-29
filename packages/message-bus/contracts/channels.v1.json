@@ -32,6 +32,8 @@
       "mergeKey": "source machine, project directory and name",
       "maxBytes": 4096,
       "deadlineMs": 60000,
+      "limitMs": 20000,
+      "begunLimitMs": 3600000,
       "outboxCap": 500,
       "peerQueue": 200
     },
@@ -87,6 +89,11 @@
   },
   "redelivery": "the bus remembers the calls it has taken only while it runs: a query or command not yet confirmed may reach the receiver again, with the same id, after a restart of the receiving bus. At-most-once is the receiver's job, by call id",
   "counters": "status.json events: for each name, sent (offered by this machine), delivered, filtered, failed (items arriving here) and lastMs; in memory, reset when the bus restarts",
+  "passLimits": {
+    "limitMs": "a pass of a coalesced channel whose receiver has not said began by then is stopped; one that has said began no longer holds its directory, so the next pass starts beside it",
+    "begunLimitMs": "a begun pass is stopped at this age",
+    "stopped": "a stopped pass is not done: the events it had not answered wait again, a newer one of the same machine and name winning, and its directory is not left alone for it"
+  },
   "caps": {
     "outboxCap": "items of this channel one outbox holds, and items of it the sending bus holds back for one machine and project",
     "peerQueue": "items of this channel from one machine and project waiting for a delivery (items marked catchUp counted apart), calls of it waiting for one machine and project, and items of it the sending bus has on the link to one machine"

@@ -242,6 +242,10 @@ struct Running {
     channel: &'static Channel,
     dir: PathBuf,
     jobs: Vec<Job>,
+    /// Of a coalesced pass: when it started, whether it said `began`, and whether the bus stopped it for its age.
+    started_ms: u64,
+    begun: bool,
+    stopped: bool,
 }
 
 /// The notice slot of one project directory.
@@ -766,6 +770,7 @@ impl Bus {
             return actions;
         };
         if answer.answer == "began" {
+            running.begun = true;
             if let Some(notice) = self.notices.get_mut(&running.dir) {
                 if notice.running.is_some_and(|(id, _)| id == run) {
                     notice.running = Some((run, true));
@@ -799,7 +804,7 @@ impl Bus {
         let Some(running) = self.running.remove(&run) else {
             return actions;
         };
-        if end == End::Failed {
+        if end == End::Failed && !running.stopped {
             self.cooling.insert(
                 (running.dir.clone(), running.channel.name.as_str()),
                 now_ms + COOLDOWN_MS,
@@ -811,6 +816,20 @@ impl Bus {
             }
         }
         for job in running.jobs {
+            if running.stopped {
+                // Not done: it waits again, unless something newer of its machine and name already does.
+                let name = job.item.name.clone();
+                self.count(name.as_deref(), now_ms, |count| count.failed += 1);
+                let notice = self.notices.entry(running.dir.clone()).or_default();
+                let newer = notice
+                    .waiting
+                    .iter()
+                    .any(|held| held.machine == job.machine && held.item.name == job.item.name);
+                if !newer {
+                    notice.waiting.push(job);
+                }
+                continue;
+            }
             let answer = Answer::refusal(&job.item.id, Refusal::NotReady);
             self.settle(job, answer, now_ms, &mut actions);
         }
@@ -818,9 +837,37 @@ impl Bus {
         actions
     }
 
+    /// Stops a coalesced pass past its age, and lets the next one of its directory start beside a begun pass that
+    /// has held it long enough.
+    fn age_passes(&mut self, now_ms: u64, actions: &mut Vec<Action>) {
+        for (&id, running) in &mut self.running {
+            let row = running.channel;
+            if row.flow != Flow::Coalesced || running.stopped {
+                continue;
+            }
+            let age = now_ms.saturating_sub(running.started_ms);
+            let limit = if running.begun {
+                row.begun_limit_ms
+            } else {
+                row.limit_ms
+            };
+            if limit > 0 && age >= limit {
+                running.stopped = true;
+                actions.push(Action::Stop(id));
+            } else if running.begun && row.limit_ms > 0 && age >= row.limit_ms {
+                if let Some(notice) = self.notices.get_mut(&running.dir) {
+                    if notice.running.is_some_and(|(held, _)| held == id) {
+                        notice.running = None;
+                    }
+                }
+            }
+        }
+    }
+
     /// What time alone brings: sends again, deadlines, spaced notices and the link report. Call it often.
     pub fn tick(&mut self, now_ms: u64) -> Vec<Action> {
         let mut actions = Vec::new();
+        self.age_passes(now_ms, &mut actions);
         if self
             .reported_ms
             .is_none_or(|at| now_ms >= at + LINK_REPORT_MS)
@@ -1381,6 +1428,9 @@ impl Bus {
             if let (Some(run), Some(notice)) = (run, self.notices.get_mut(&dir)) {
                 notice.running = Some((run, false));
             }
+            if let Some(started) = run.and_then(|run| self.running.get_mut(&run)) {
+                started.started_ms = now_ms;
+            }
         }
     }
 
@@ -1748,6 +1798,9 @@ impl Bus {
                 channel: row,
                 dir,
                 jobs,
+                started_ms: 0,
+                begun: false,
+                stopped: false,
             },
         );
         Some(id)
