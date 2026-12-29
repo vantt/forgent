@@ -3,6 +3,25 @@
 Lọc tự động từ `plans/backlog` ngày 2026-12-29 theo tiêu đề: 204 dòng chưa đóng. Phân nhóm bằng từ khoá nên có dòng lạc nhóm; dòng nào chưa được đối chiếu với code thì chỉ là lời ghi lúc mở dòng.
 
 
+## Thứ tự làm, theo khả năng giải nghẽn sớm nhất (29/12, 14:45)
+
+| # | Việc | Giải nghẽn gì | Thảo luận? | Trạng thái, bước kế | Cần release mới có tác dụng |
+|---|---|---|---|---|---|
+| 1 | Dời hai bản ONNX không phải Linux trên fg-server2 | seat link được ngay | không | một lệnh, chờ owner nói | không |
+| 2 | Socket quá dài (`p-dsitfzygc6`, `p-hhhbys4pzz`) | bớt đỏ giả | không | plan fast 261229-1325 đang land | không, chỉ cần kéo main |
+| 3 | Đọc nhầm `alpha`/`beta` (`p-ytwruswjbk`) | hết kết tội oan, land được | không | plan 261229-1405 ready, thiếu lead | có |
+| 4 | Rác test đầy `/tmp` (`p-oly34yhexh`) | plan không bị đứng vì đĩa | không | plan fast 261229-1230 ready, thiếu lead | không |
+| 5 | Mỗi worktree một thư mục build (`p-7uqio5zlge`, `p-7eksvudkbk`) | hết đỏ do nhặt nhầm thư viện, chạy phase song song | không | plan 261229-1159 ready, 4 phase | có |
+| 6 | Chạy lại lượt bị chặn (`p-ucomzh3ugx`) | plan không chết giữa chừng | không | plan 261229-1157 ready, 3 phase | có |
+| 7 | Verify dừng cargo ở crate hỏng đầu (`p-aid6tyusln`) | đỡ phải chạy verify nhiều vòng | không | làm ngay được, đường fast, chưa kiểm còn đúng | có |
+| 8 | Test skill-attach treo 600 giây ở điểm rẽ nhánh (`p-bxj7inppik`) | bớt 10 phút và đỏ giả | không | cần điều tra ngắn, đường fast, chưa kiểm còn đúng | không |
+| 9 | Nhớ kết quả điểm rẽ nhánh (`p-ly3lpnt4xk`) | lượt đỏ bớt 21 đến 54 phút | không | cần planner, đo code trước | có |
+| 10 | Cho chạy hai suất verify (`p-bipmnlr7uh`) | hết xếp hàng một hàng | không, nhưng sau số 5 | cần planner | có |
+| 11 | Land queue (`p-cafuievjnm`) | nhiều nhánh một lượt verify | có | discussion `ds-manamp7ukt`, sau 2, 3, 5 | có |
+| 12 | Release chậm ở đâu | chưa biết | chưa biết | chưa đo, cần điều tra | |
+
+Thứ tự là phán đoán của phiên quan sát theo công bỏ ra và chỗ đang đứng, chưa đo lợi của từng việc.
+
 ## Những vấn đề đã thấy tận mắt khi quan sát (28 và 29/12)
 
 **Làm verify đỏ giả**
