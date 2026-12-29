@@ -77,3 +77,16 @@ So với `0b02fab5cf`, đọc bản sửa và test của nó qua GitHub; không 
 
 - **N4, nhỏ, không chặn.** `refusedByName` trong `scripts/run-tests.mjs` bắt mọi lỗi ném ra và trả mã 1. Nếu runner ném lỗi sau khi đã ghi file đỏ, lượt chạy lại vẫn có thể
   xoá đỏ như N1 cũ. Hiếm; sửa một dòng: trả thêm `guardFailed: true`. Đợt này không sửa thì đưa vào tiêu chí 11 của ta.
+
+## Soát lần bốn: 4a3f4f67cc (21:17, chưa land, đang verify)
+
+So với `511cc0c06f`, đọc code và test; không chạy bộ test. Không có lỗi nào phải chặn land.
+
+| # | Kết quả | Ghi chú |
+|---|---|---|
+| N4 | đạt | `refusedByName` trả `guardFailed: true`, nên runner thoát mã 2 và `run.rs` không chạy lại để xoá đỏ; có test |
+| Hạn mức test một cửa | đạt | `worktree.rs` từ 7 lên 9 lời gọi `fgos_checkout`, đếm lại đúng 9; hai lời gọi mới là của `--repoint` |
+| Phần còn lại | không soát | Gộp từ main: bản sửa thư bị kẹt (`771a19934f`), dòng backlog |
+
+- Soát lần ba ghi N2 đạt nhưng bỏ sót hạn mức này, vì chỉ đọc code mà không chạy kiểm tra một cửa.
+- CI `message-bus` đỏ ở `0b02fab5cf`: "package ID specification `fgos-message-bus-link` did not match any packages". Main cũng đỏ cùng lỗi, không do đợt này.
