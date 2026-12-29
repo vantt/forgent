@@ -598,6 +598,7 @@ dependencies = [
  "fgos-execution",
  "fgos-execution-engine",
  "fgos-fgosd",
+ "fgos-fleet-coordination",
  "fgos-git",
  "fgos-graph",
  "fgos-holder-lock",
