@@ -84,6 +84,8 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 | 18 | Báo trên màn hình bằng gì | tạm chốt | Hai chỗ: thông báo nổi của herdr (`herdr notification show`, có tiêu đề, nội dung, âm thanh; keeper gọi được cả khi observer đã chết) và dòng đầu mỗi lượt của phiên observer, giữ tới khi owner nói đã biết. Mục luôn có trong sổ, nên lỡ thông báo không mất. Mặc định của herdr là tắt thông báo nổi (`ui.toast.delivery = "off"`), nên phải kiểm cấu hình máy trước khi tin |
 | 19 | Dùng tạm khi chưa xây | gợi ý, chưa thử | Phiên mở tay chạy `/loop` có ghi khoảng giờ cố định (ví dụ `/loop 15m`): đồng hồ của Claude Code gọi lại đều, không cần agent nhớ. `/loop` không ghi giờ thì agent tự hẹn lượt sau, quên là ngủ. Phiên chết thì đồng hồ này mất theo |
 | 20 | Báo cáo trông thế nào | rõ, D10; mẫu ở mục 6 | Hai file: sổ thô để không mất, báo cáo để dùng. Vấn đề rõ tới đâu thì chuyển vào báo cáo tới đó, ngay trong lúc canh; điều chưa rõ nằm riêng một mục |
+| 21 | Keeper biết bằng gì, gọi bằng gì | rõ hướng, planner chốt chi tiết | Nhịp: `fgosd` phát mỗi 60 giây, việc `detect` ghi sự kiện, việc `keep` xử lý. Biết: sự kiện `detect` đã có (phiên mất, phiên im lâu, lượt chạy không có kết quả, plan đứng), cộng so sánh mới phải thêm (ticket đỏ hoặc quá lâu, câu hỏi mới, thư nằm lâu, đĩa và tải). Gọi: phiên rảnh thì gõ một dòng vào; đang bận thì để yên, sự kiện nằm chờ; chết thì mở lại. Sửa lời ở điểm 6: luật gọi có sẵn (`nudge_idle_heads`) chỉ gọi phiên có thư chưa đọc, và cấu hình hiện tại chờ 30 phút (2 x 900 giây), nên observer cần ngưỡng riêng. `--attention` mất 10,5 giây một lần: không chạy trọn mỗi phút, chỉ đọc phần thay đổi. `session-gone` và `head-gone` liệt kê persona bằng tên, phải thêm observer |
+| 22 | Chuyện máy không nhận ra | rõ giới hạn | Worker vẫn bận nhưng loay hoay sai hướng thì không sinh sự kiện (như 22 phút build và test ở phase 04 đêm 28/12). Chỉ lượt tự soát định kỳ thấy được, nên có thể trễ tới 60 phút; owner rút ngắn nhịp này được khi giao việc canh |
 
 ## 4. Quyết định đã chốt
 
@@ -114,6 +116,7 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 - 2026-12-29 (vòng 4): owner: không tham gia giải quyết, chỉ ghi nhận; ghi được vấn đề và chi tiết phát sinh ngay lúc phát hiện và không đánh mất báo cáo là quan trọng; nghiêm trọng và đặc biệt thì báo owner; tham gia sẽ làm lệch vấn đề.
 - 2026-12-29 (vòng 5): owner: báo thì báo trên màn hình trước. Owner hỏi lại: làm sao để giữ observer sống.
 - 2026-12-29 (vòng 6): owner: không để mất chi tiết, nhưng khi vấn đề đã rõ thì phải ghi vào báo cáo chỉnh chu; ghi tùm lum là khó dùng.
+- 2026-12-29 (vòng 7): owner hỏi khi nào keeper biết mà gọi, bằng cơ chế nào. Shaper đọc code và trả lời ở điểm 21, 22; tiêu chí nghiệm thu không đổi.
 
 ## 6. Thiết kế đã chốt {#design}
 
