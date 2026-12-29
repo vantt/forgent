@@ -542,7 +542,8 @@ fn a_step_ended_by_a_seat_that_cannot_be_kept_says_a_new_case_is_needed() {
         "a",
         Ok(
             json!({ "unitRunId": "ur-a", "outcome": "policy-refusal", "results": [{ "seat": "producer",
-            "refused": { "reason": "seat-continuity-unavailable", "detail": "the kept model is gone" } }] }),
+            "refused": { "reason": "seat-continuity-unavailable", "detail": "the kept model is gone",
+                "resume": "then run: fgos run --resume ur-a" } }] }),
         ),
     )]);
     advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
@@ -553,6 +554,9 @@ fn a_step_ended_by_a_seat_that_cannot_be_kept_says_a_new_case_is_needed() {
         reason.contains("the kept model is gone") && reason.ends_with("a new case is needed"),
         "{reason}"
     );
+    // Nothing the case records tells its lead to resume the run.
+    let recorded = serde_json::to_string(&events).unwrap();
+    assert!(!recorded.contains("--resume"), "{recorded}");
 }
 
 #[test]
