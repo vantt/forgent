@@ -1442,6 +1442,8 @@ if (isMainModule(import.meta.url)) {
     const report = suiteReport({ files, wallSeconds, cpuSeconds, fileCpu, cloneFiles: allFiles, shard: shardRun });
     for (const line of report.lines) console.error(line);
     reportStatus = report.status;
+    // The report fails a run on its own: without this line its red would pass for the named tests alone.
+    if (reportStatus) console.error(`${UNNAMED_FAILURE_LINE} run-tests suite report`);
   }
   process.exitCode = exitStatus({ status, guardFailed }, reportStatus);
 }
