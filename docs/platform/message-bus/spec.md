@@ -100,6 +100,8 @@ Store's events between machines; it is not the type `event`.
 
 The reply to a query or a command names one machine and may be long: any number of parts and then one final answer,
 handed to the caller's directory in order and each once. The caller may cancel it, which stops the receiver there. A
+query or command for a machine that is not connected when it is offered (the link lost, or never up since the bus
+started) is answered `unreachable` at once and not sent, so it never runs late. For a call already sent, a
 link lost for under 15 s loses nothing; lost for longer, the caller is answered `unreachable` and the other side stops.
 A call not finished by its deadline ends `expired`. A part over its size, or more than 256 parts the caller's machine
 has not confirmed, ends the reply (`too-large`, `queue-full`): a receiver paces itself. A machine whose bus does not
@@ -114,6 +116,11 @@ receiver again, with the same id, after the receiving bus restarts: at-most-once
 
 A call and its answer are each sent again every 2 s until the other machine's bus confirms it has them: the call until
 its deadline, the answer for 60 s. Neither outlives a restart of the bus that holds it.
+
+A sender may give a call a shorter lifetime than its channel's deadline, never a longer one. Every send of a call says
+when it was made, so the receiving bus gives it only the life left: a call resent late, or waiting behind others, expires
+when its sender's does (give or take the time on the link) and is then not started. One already running is stopped
+then and answered `expired`, whether or not the sender's cancel arrives.
 
 Guaranteed delivery is not a service here: it is the Store, which compares numbers over the link and keeps git as its
 durable place (`docs/platform/store/spec.md`, sections 10 and 11), and the mailbox on top of it.

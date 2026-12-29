@@ -7,7 +7,7 @@ use fgos_message_bus::item::Item;
 use fgos_process::test_support::{install_script, retry_on_busy, Scratch};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 struct Scene {
     root: Scratch,
@@ -172,6 +172,19 @@ fn a_delivery_over_its_time_is_ended() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!running(), "the delivery's own child outlived it");
+}
+
+#[test]
+fn a_query_delivery_has_only_the_life_its_call_has_left() {
+    let scene = Scene::new();
+    scene.activate('f', "sleep 60");
+    let mut run = scene.run("fleet-query");
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    run.items[0].deadline_ms = u64::try_from(now.as_millis()).unwrap() + 1_000;
+    let started = Instant::now();
+    let end = Deliverer::default().deliver(&run, &AtomicBool::new(false), |_| {});
+    assert_eq!(end, End::Failed);
+    assert!(started.elapsed() < Duration::from_secs(10));
 }
 
 #[test]
