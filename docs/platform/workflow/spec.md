@@ -443,7 +443,7 @@ answer: it reaches no milestone, consents to nothing and leaves the step's own a
   status the work-item door writes leave it standing. The rule began as the Node runner's validate pin
   (`src/runner/operation-choice.mjs`, deleted in `471aa547aa`).
 
-- **RUL-WF-45 (engine đọc bản đã biên dịch).** YAML là nguồn; engine, propose, keeper, doctor và cửa backlog chỉ đọc `compiled.json` (một file cho mỗi domain, và một file cho thư mục core khi core có workflow riêng). `fgos workflow compile [--check] [--dir <root>]` đọc `registry.yaml` và mọi workflow, chạy mọi kiểm tra lúc nạp (guide, `proof`, role, route table, id định nghĩa hai lần) và chỉ ghi khi tất cả qua; một lỗi thì không ghi gì và gọi tên mọi file hỏng. File giữ contract `domain-compiled` 1 và khoá `registry`, `workflows`, thêm `sources` (đường dẫn, sha256, thư mục của workflow đóng gói) và `loosened`. File không có `sources` là chưa biên dịch: workflow của nó bị từ chối theo tên kèm lệnh cần chạy. Workflow mà binary không đọc được vẫn ở trong catalog theo id kèm lý do: start bị từ chối, route table vẫn nạp, item của nó nhận hold `workflow-unreadable:<id>`. **Nới lỏng** (activity mất `proof`, thêm `effects: writes`, bị xoá khi đang nợ proof, role thôi chỉ đọc, hoặc mất một hàng `must`) so với bản đang hiệu lực (file của main checkout, kể cả khi đứng ở worktree liên kết) bị từ chối, trừ khi `--loosened-by <question id>` gọi một câu hỏi owner trả `Approve` có ref là plan hoặc một case của workflow; bản ghi `{activity, change, question}` nằm trong file và mất khi siết lại. Lần biên dịch đầu của một project so với bản phát hành, chỉ báo, không từ chối. Doctor: thiếu bản biên dịch là hàng fail (`--fix` biên dịch), bản chậm hơn nguồn chỉ cảnh báo. **Đọc một workflow:** `fgos workflow show <id> [--json]` (chỉ đọc) trả đúng một definition đang hiệu lực: mục đích, input/output, mỗi activity (role, skills, task-spec, entry, produces, effects, proof), decision kèm lý do, must, closure, và các hàng route dẫn tới và rời khỏi nó; nói definition là của project hay của bản phát hành, cảnh báo khi nguồn đã sửa mà chưa biên dịch, và từ chối id lạ kèm danh sách id đã biết. Người làm theo workflow đọc lệnh này; chỉ người sửa workflow mở YAML.
+- **RUL-WF-45 (engine đọc bản đã biên dịch).** YAML là nguồn; engine, propose, keeper, doctor và cửa backlog chỉ đọc `compiled.json` (một file cho mỗi domain, và một file cho thư mục core khi core có workflow riêng). `fgos workflow compile [--check] [--dir <root>]` đọc `registry.yaml` và mọi workflow, chạy mọi kiểm tra lúc nạp (guide, `proof`, role, route table, id định nghĩa hai lần) và chỉ ghi khi tất cả qua; một lỗi thì không ghi gì và gọi tên mọi file hỏng. File giữ contract `domain-compiled` 1 và khoá `registry`, `workflows`, thêm `sources` (đường dẫn, sha256, thư mục của workflow đóng gói) và `loosened`. File không có `sources` là chưa biên dịch: workflow của nó bị từ chối theo tên kèm lệnh cần chạy. Workflow mà binary không đọc được vẫn ở trong catalog theo id kèm lý do: start bị từ chối, route table vẫn nạp, item của nó nhận hold `workflow-unreadable:<id>`. **Nới lỏng** (activity mất `proof`, thêm `effects: writes`, bị xoá khi đang nợ proof, role thôi chỉ đọc, hoặc mất một hàng `must`) so với bản đang hiệu lực (file của main checkout, kể cả khi đứng ở worktree liên kết) bị từ chối, trừ khi `--loosened-by <question id>` gọi một câu hỏi owner trả `Approve` có ref là plan hoặc một case của workflow; bản ghi `{activity, change, question}` nằm trong file và mất khi siết lại. Siết hay nới đều xét trên form đang hiệu lực: định nghĩa của project, cộng định nghĩa bản phát hành cho mọi id project không định nghĩa; nên gỡ một override là siết về bản phát hành, bản ghi của nó mất và lần nới lại phải hỏi owner. Riêng trong checkout nguồn của fgOS (nơi dựng ra bản phát hành sau; host trả lời) form đang hiệu lực chỉ là nguồn: xoá một workflow ở đó là nới lỏng, phải hỏi owner, bản ghi còn chừng nào workflow còn vắng (xoá workflow cuối của unit thì `compiled.json` ở lại, không còn definition, chỉ để giữ bản ghi), và route tới nó không còn được bản phát hành đỡ. Loại nới lỏng `approver-lost` xét theo từng persona trên cả form (ở bản ghi, `activity` là persona): persona cần owner ở form cũ mà form mới không còn cần, dù đổi ở người duyệt, milestone, output hay `runner`. `--check` cũng từ chối một nới lỏng so với main checkout mà chưa bản ghi nào che. `land.scope` rộng hơn không phải nới lỏng: trần ở bảng quyền giữ nó. Lần biên dịch đầu của một project so với bản phát hành, chỉ báo, không từ chối. Doctor: thiếu bản biên dịch là hàng fail (`--fix` biên dịch), bản chậm hơn nguồn chỉ cảnh báo. **Đọc một workflow:** `fgos workflow show <id> [--json]` (chỉ đọc) trả đúng một definition đang hiệu lực: mục đích, input/output, mỗi activity (role, skills, task-spec, entry, produces, effects, proof), decision kèm lý do, must, closure, và các hàng route dẫn tới và rời khỏi nó; nói definition là của project hay của bản phát hành, cảnh báo khi nguồn đã sửa mà chưa biên dịch, và từ chối id lạ kèm danh sách id đã biết. Người làm theo workflow đọc lệnh này; chỉ người sửa workflow mở YAML.
 
 ## 7. Luồng (Behaviors)
 
@@ -619,7 +619,33 @@ mốc không phải mốc giao hàng cũng đạt khi claim `done` có findings.
 (`*` là mọi loại; dòng của đúng workType thắng dòng `*`) có `should`, `mayInstead`, `reason` bắt buộc; route là `none`
 hoặc một workflow của chính domain. Kernel đọc bảng qua `definition::route_table` và từ chối bảng sai khi nạp.
 
-**Seam** (DB4, `records::records_of_item`): với một item (workType, artifact:status, ceiling), seam chọn workflow kế:
+**Ý định của owner** (`onIntent`, bảng **top-level** của `registry.yaml`, vì một dòng route không nhận khoá mới): khoá
+theo workType rồi `artifact:status` như `workflowFor`, mỗi ô là `{ <từ ý định>: <workflow của domain> }`; workType không
+có ô riêng thì lấy ô `*`. `onIntent` không được dùng làm tên workType.
+
+**Hai luật workflow khai về head chạy nó** (`definition::laws`, hàm thuần, không nêu tên persona):
+
+- *Ai cần owner* (`needs_owner`): persona cần owner khi nó là `runner` role của một workflow có output
+  `discussion:settled` hoặc `plan:ready` và milestone đóng cần owner. `acceptedBy` đọc là các phần nối bằng `and`, mỗi
+  phần là lựa chọn nối bằng `or`; cần owner khi có một phần chỉ là `owner`; chữ không đọc được thì cần. Form đang hiệu
+  lực là definition của project, và của bản phát hành cho id project không định nghĩa. Form project **yếu hơn** bản phát
+  hành (một persona bản phát hành đòi owner không còn bị đòi ở đâu, hoặc form project của một workflow đó không đòi ai)
+  là một nghi ngờ: mọi head đều cần owner, cho tới khi loosening `approver-lost` của persona đó trỏ tới câu hỏi owner trả
+  `Approve`. `needs_owner` và compile xét bằng cùng một vị từ (`laws::weakenings`): mọi form làm câu trả lời chặt đều là
+  một loosening `approver-lost` mà compile hỏi owner và ghi lại, kể cả khi persona còn bị workflow khác đòi và kể cả ở
+  lần compile đầu của project. Có definition không dùng được thì mọi head đều cần owner.
+- *Được land gì* (`land_scope`): khoá top-level `land: { scope: [own, "new:<thư mục tương đối>"] }` của workflow.
+  `own` là thư mục head được gắn; `new:` cho tạo thư mục mới ngay dưới thư mục nêu. Không khai là `own`. Từ khác,
+  đường dẫn tuyệt đối, `..`, danh sách rỗng và `.fgos` bị từ chối khi nạp.
+
+`compile::verified_unit` trả lời file đã biên dịch của một unit có đúng là kết quả của nguồn hay không, không ghi gì.
+
+**Seam** (DB4, `records::records_of_item`): với một item (workType, artifact:status, ceiling, ý định, đầu vào còn
+thiếu), seam chọn workflow kế theo thứ tự: hàng rào, ý định của owner, dòng bảng route. Ý định chỉ có hiệu lực khi do
+owner nói và trạng thái đó có ô `onIntent`: từ ý định gọi tên workflow; vượt ceiling thì dừng ở ceiling; thiếu đầu vào
+thì để phán xét kèm lý do; ô không có từ đó thì phán xét, không đoán. Trạng thái không có ô `onIntent`, hoặc ý định
+không phải của owner, đi theo dòng route. Lý do chọn trả về bên cạnh bản ghi (`choice_of_item`), không nằm trong bản
+ghi. Theo dòng route:
 không dòng route nhưng cặp đó là output của một chặng thì ra bản ghi phán xét `next-workflow`; một route duy nhất có
 runner `role` ra bản ghi cần role đó (kèm `maxRounds`); một route duy nhất có runner `case` khai `maxRounds` ra bản
 ghi cần capability (`ref` của runner, kèm `maxRounds`), khởi bằng `fgos workflow start <workflow> --item <item>`; runner

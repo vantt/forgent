@@ -11,6 +11,8 @@ output:
   - { items: discoveredFrom }
 runner: { kind: role, ref: shaper, maxRounds: 1 }
 person: during
+# What the shaper's branch may land: its own discussion, and discussions the branch itself makes by a split.
+land: { scope: [own, "new:plans/discussions"] }
 
 steps:
   - id: shape
@@ -28,6 +30,11 @@ steps:
         role: researcher
         reason: consult
         skills: [fgos-coding-investigating]
+      - id: judge-ambiguity
+        taskSpec: judge-ambiguity
+        role: researcher
+        reason: consult
+        skills: [fgos-coding-discovering]
       - id: answer-question
         taskSpec: answer-question
         role: advisor
@@ -51,16 +58,18 @@ activities:
   - { id: investigate-cause, operation: shape/investigate-cause, entry: [request-received], produces: [cause-proven], effects: none, proof: none, unit: { pattern: solo, persona: investigator } }
   - { id: answer-question, operation: shape/answer-question, entry: [request-received], produces: [], effects: none, proof: none }
   - { id: resolve-question, operation: shape/resolve-question, entry: [request-received], produces: [], effects: none, proof: none, unit: { persona: researcher } }
+  # A first machine pass over a fresh request; its verdict goes back to the shaper, which decides what to write.
+  - { id: judge-ambiguity, operation: shape/judge-ambiguity, entry: [request-received], produces: [], effects: none, proof: none, unit: { persona: researcher } }
 decisions:
   - at: request-received
     should: shape-discussion
     reason: the owner settles what the machine pass could not
-    mayInstead: [resolve-question, answer-question]
+    mayInstead: [resolve-question, answer-question, judge-ambiguity]
     variants:
       bug:
         should: investigate-cause
         reason: a bug is shaped on a proven cause; a discussion that already carries a rooted report has it
-        mayInstead: [resolve-question, answer-question]
+        mayInstead: [resolve-question, answer-question, judge-ambiguity]
   - at: cause-proven
     should: shape-discussion
     reason: the owner settles what the fix trades away

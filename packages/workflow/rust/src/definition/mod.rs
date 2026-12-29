@@ -12,6 +12,7 @@ pub mod catalog;
 pub mod checked;
 pub mod compile;
 pub mod guide;
+pub mod laws;
 pub mod seats;
 pub mod show;
 pub mod steps;

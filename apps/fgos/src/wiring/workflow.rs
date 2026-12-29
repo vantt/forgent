@@ -908,6 +908,7 @@ fn compile(ask: &CompileAsk) -> Result<VerbAnswer, CategorisedRefusal> {
             root: &root,
             main_root: &main_root,
             payload: payload.as_deref(),
+            source_checkout: fgos_distribution::launcher::source_checkout(&root),
             check: ask.check,
             loosened_by: ask.loosened_by.as_deref(),
             approve: &|question, workflow| loosening_approval(&main_root, question, workflow),
