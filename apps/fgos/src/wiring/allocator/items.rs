@@ -82,6 +82,11 @@ impl Listing<'_> {
     fn claims(&self, addresses: &[String]) -> Vec<Claim> {
         let mut claims: Vec<Claim> = Vec::new();
         for address in addresses {
+            let artifact = self.work.view.artifact(address);
+            if fgos_supervision::portfolio::work_closed(artifact.and_then(|a| a.status.as_deref()))
+            {
+                continue;
+            }
             let recorded = self
                 .work
                 .view

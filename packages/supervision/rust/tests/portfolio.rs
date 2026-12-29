@@ -39,6 +39,14 @@ impl ArtifactRecord for Record {
             .push((address.to_owned(), holder.to_owned()));
         Ok(())
     }
+    fn claim_reopening(&self, address: &str, holder: &str, why: &str) -> Result<(), String> {
+        // As the door does: a refused claim writes neither, else the status goes before the claim.
+        if let Some(text) = &self.refuse_claim {
+            return Err(text.clone());
+        }
+        self.set_status(address, "open")?;
+        self.claim(address, holder, None, why)
+    }
     fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
         self.statuses
             .borrow_mut()
@@ -1415,4 +1423,51 @@ fn a_shaper_claim_ends_with_its_discussion_and_a_planner_claim_with_its_plans() 
         "head:shaper-d",
         &[(&row, "done")]
     ));
+}
+
+// Why no existing test proves it: a claim of closed work ends whatever its holder, which no holder's rule says.
+#[test]
+fn only_done_and_withdrawn_close_the_work_of_a_claim() {
+    use fgos_supervision::portfolio::work_closed;
+    for status in ["done", "withdrawn"] {
+        assert!(work_closed(Some(status)), "{status}");
+    }
+    for status in [
+        "draft", "open", "ready", "running", "parked", "paused", "settled",
+    ] {
+        assert!(!work_closed(Some(status)), "{status}");
+    }
+    assert!(!work_closed(None));
+}
+
+// Why no existing test proves it: none has a reopening whose claim fails.
+#[test]
+fn a_reopening_start_whose_claim_fails_writes_no_status() {
+    let take = |refusal: Option<&str>| {
+        let mut record = discussion_record("paused");
+        record.refuse_claim = refusal.map(str::to_owned);
+        let answer = claim_planner_on_record(
+            &record,
+            "discussion:ds-aaaaaaaaaa",
+            "head:shaper-d",
+            "m1",
+            &fgos_supervision::portfolio::SHAPER_INPUT,
+        );
+        let written: Vec<String> = record
+            .statuses
+            .borrow()
+            .iter()
+            .map(|(_, status)| status.clone())
+            .collect();
+        (answer, written)
+    };
+    let (answer, written) = take(Some("claims-unavailable"));
+    assert_eq!(answer, Err("claims-unavailable".to_owned()));
+    assert!(written.is_empty(), "{written:?}");
+    let (answer, written) = take(Some("held-other-machine:m2"));
+    assert!(matches!(answer, Ok(PlannerClaim::Refused(_))));
+    assert!(written.is_empty(), "{written:?}");
+    let (answer, written) = take(None);
+    assert_eq!(answer, Ok(PlannerClaim::Claim));
+    assert_eq!(written, ["open"]);
 }

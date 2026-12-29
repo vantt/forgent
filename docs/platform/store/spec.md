@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one component that keeps every ledger of fgOS events: how an event becomes durable, how it reaches other machines, how it reaches git, and how it is read back
 Design status: Accepted by the owner with discussion ds-oeexio66vo section 6 (2026-12-26); decision D-ADR0105, which supersedes D-ADR0055
-Implementation: Built for the database, the ports, sync over the link, clone ids, the conversion, the paced push to git, floors and retention, declaring a writer lost, and window ledgers. No component declares a window ledger. The pace and every ledger's way off git are off until a project's config turns them on. Not built: what section 18 lists. A clone uses the database only after a release with it is activated there
+Implementation: Built for the database, the ports, sync over the link, clone ids, the conversion, the paced push to git, floors and retention, declaring a writer lost, and window ledgers. One ledger is a window ledger, `project:allocation`. The pace and every ledger's way off git are off until a project's config turns them on. Not built: what section 18 lists. A clone uses the database only after a release with it is activated there
 Canonical: Yes (D-ADR0105)
 Owner: Store component
 Source: packages/store/rust (crates fgos-store-core, fgos-store-sqlite, fgos-store-git, fgos-store-open, fgos-store-model)
@@ -128,7 +128,7 @@ ref is refused by name, because that history can never be removed from git. Ever
 and runs none for a refused one, so it is never published to a window ref, deleted or pruned; the warning and
 `events status` name it.
 
-Declared today, all `peers`, `git`, `forever`:
+Declared today, all `peers`, `git`, `forever`, but `project:allocation`, which is `git-window` with `keep: 7`:
 
 | Ledger | Component | State |
 |---|---|---|
@@ -140,7 +140,7 @@ Declared today, all `peers`, `git`, `forever`:
 | `project:mailbox` | mailbox | mergeable |
 | `project:supervision` | supervision queue and keeper history | mergeable |
 | `project:release-check` | release checks | mergeable |
-| `project:allocation` | the allocation ledger ([supervision spec §1.5](../supervision/spec.md#15-the-allocator)); not compacted yet | mergeable |
+| `project:allocation` | the allocation ledger ([supervision spec §1.5](../supervision/spec.md#15-the-allocator)); a window of 7 days | mergeable |
 | `project:documentation`, `project:choice`, `project:authority` | documentation, choice, component authority | ordered |
 
 The last three rows of the table (supervision, release checks, documentation, choice, authority) are ledgers that left
@@ -396,8 +396,8 @@ sends, except of a ledger it keeps on git, which it never prunes.
 
 Retention runs once a day from the end of a command. It prunes a ledger that is mergeable, has no durable place and has
 a number of days: events older than that are replaced by their floor. A consumer keeps what it has not taken. No ledger
-is declared with a number of days or a window, so none is pruned until a project's `store.ledgers` says so. Nothing is
-pruned in the 30 days after the conversion or while a file of the older form is left.
+is declared with a number of days and one, `project:allocation`, with a window, so no other is pruned until a project's
+`store.ledgers` says so. Nothing is pruned in the 30 days after the conversion or while a file of the older form is left.
 
 A window ledger is pruned too, although it is recorded as kept for ever: events older than its window that the last pass
 saw on the remote, whichever clone pushed them, are replaced by a floor that gives up their hashes. It is pruned only

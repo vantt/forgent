@@ -4176,6 +4176,101 @@ impl Talk {
     }
 }
 
+// Why no existing test proves it: none writes a status with a claim, or releases a claim judged before the next one.
+#[test]
+fn a_reopening_claim_writes_the_status_first_and_a_stale_release_keeps_the_claim() {
+    let talk = Talk::new("reopening-claim");
+    let call = |sub: &str, status: Option<&str>, judged: Option<portfolio::Judged>| {
+        talk.call(portfolio::DoorCall {
+            sub: sub.into(),
+            positional: vec![SHORT_TALK.into()],
+            holder: Some("planner".into()),
+            status: status.map(str::to_owned),
+            release: judged.is_some(),
+            // Every plain take carries one replay key, so a key never tells two claims apart.
+            key: (sub == "claim" && status.is_none() && judged.is_none()).then(|| "same".into()),
+            claim_base: Some(talk.scene.head()),
+            judged,
+            ..Default::default()
+        })
+    };
+    let judge = || {
+        let shown = talk.show(SHORT_TALK);
+        portfolio::Judged {
+            claim: (
+                shown["claim"]["id"].as_str().map(str::to_owned),
+                shown["claim"]["epoch"].as_u64().unwrap(),
+            ),
+            status: shown["status"].as_str().map(str::to_owned),
+        }
+    };
+    call("set", Some("paused"), None).unwrap();
+
+    let other = talk.raw("m2");
+    other.create(SHORT_TALK, "planner", "m2", "base").unwrap();
+    assert_eq!(
+        call("claim", Some("open"), None).unwrap_err(),
+        "held-other-machine:m2"
+    );
+    assert_eq!(talk.show(SHORT_TALK)["status"], "paused");
+    other.delete(SHORT_TALK, "planner").unwrap();
+
+    call("claim", Some("open"), None).unwrap();
+    assert_eq!(talk.show(SHORT_TALK)["status"], "open");
+    talk.release(SHORT_TALK).unwrap();
+
+    // The same holder takes the claim again with the same replay key. A key is refused twice on one address, so the
+    // second take goes under the short one, which a claim keeps once two directories name the discussion.
+    call("claim", None, None).unwrap();
+    let before = judge();
+    talk.release(SHORT_TALK).unwrap();
+    fs::create_dir(
+        talk.scene
+            .project
+            .join("plans/discussions/ds-aaaaaaaaaa-other"),
+    )
+    .unwrap();
+    call("claim", None, None).unwrap();
+    let refused = call("claim", None, Some(before)).unwrap_err();
+    assert!(refused.contains("judged-claim-changed"), "{refused}");
+    // The judged claim, under another status than the judged one.
+    let before = judge();
+    call("set", Some("paused"), None).unwrap();
+    let refused = call("claim", None, Some(before)).unwrap_err();
+    assert!(refused.contains("judged-claim-changed"), "{refused}");
+    assert_eq!(talk.refs().len(), 1);
+    assert_eq!(talk.show(SHORT_TALK)["claim"]["holder"], "planner");
+
+    call("claim", None, Some(judge())).unwrap();
+    assert!(talk.refs().is_empty());
+
+    // A status written while a release deletes the ref waits for that release. Origin holds the delete open here.
+    talk.claim(SHORT_TALK).unwrap();
+    git(
+        &talk.scene.remote,
+        &["config", "core.filesRefLockTimeout", "60000"],
+    );
+    // Two directories name the discussion by now, so the claim is under the short address.
+    let lock = talk.scene.remote.join(format!("{SHORT_REF}.lock"));
+    fs::write(&lock, "").unwrap();
+    let (held, during) = std::thread::scope(|scope| {
+        let pause = || std::thread::sleep(std::time::Duration::from_secs(3));
+        let release = scope.spawn(|| talk.release(SHORT_TALK));
+        pause();
+        let reopen = scope.spawn(|| talk.status(SHORT_TALK, "open"));
+        pause();
+        let held = !release.is_finished();
+        let during = talk.show(SHORT_TALK)["status"].clone();
+        fs::remove_file(&lock).unwrap();
+        release.join().unwrap().unwrap();
+        reopen.join().unwrap();
+        (held, during)
+    });
+    assert!(held, "the delete was not held open");
+    assert_eq!(during, "paused");
+    assert_eq!(talk.show(SHORT_TALK)["status"], "open");
+}
+
 #[test]
 fn an_earlier_releases_planner_claim_excludes_a_claim_under_the_short_address() {
     let talk = Talk::new("old-claims-first");

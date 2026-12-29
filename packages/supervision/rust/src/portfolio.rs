@@ -600,6 +600,9 @@ pub trait ArtifactRecord {
         base: Option<&str>,
         why: &str,
     ) -> Result<(), String>;
+    /// [`ArtifactRecord::claim`] that takes a paused discussion up again: once the claim ref is this holder's, and in
+    /// the same write, `open` is recorded before the claim. A refused claim records neither.
+    fn claim_reopening(&self, address: &str, holder: &str, why: &str) -> Result<(), String>;
     /// `set <address> --status <status>`.
     fn set_status(&self, address: &str, status: &str) -> Result<(), String>;
 }
@@ -661,7 +664,7 @@ pub struct PlannerInput {
     pub ready: &'static [&'static str],
     /// Whether an artifact the record holds no status of is ready too.
     pub unrecorded_ready: bool,
-    /// The status a start takes the artifact out of: the claim is followed by `open`.
+    /// The status a start takes the artifact out of: its claim records `open` first.
     pub reopens: Option<&'static str>,
     pub needs_heading: Option<&'static str>,
     pub not_ready: &'static str,
@@ -712,6 +715,13 @@ pub fn claim_persona(holder: &str) -> Option<&str> {
 /// Whether a discussion's recorded status gives back a shaper's claim of it.
 pub fn shaper_claim_ended(holder: &str, status: Option<&str>) -> bool {
     claim_persona(holder) == Some("shaper") && matches!(status, Some("settled" | "paused"))
+}
+
+/// Whether the recorded status of a plan or discussion closes its work: every claim of it has ended, whatever its
+/// holder. The record keeps no order between a claim and a status, so whoever reopens work writes the status first
+/// and claims after.
+pub fn work_closed(status: Option<&str>) -> bool {
+    matches!(status, Some("done" | "withdrawn"))
 }
 
 /// Whether a planner's claim of the discussion or row `address` has ended: some plan names it under `source`, and
@@ -817,13 +827,15 @@ pub fn claim_planner_on_record(
     if !ready {
         return Err(input.not_ready.to_owned());
     }
-    match record.claim(address, planner, None, "planner-take") {
-        Ok(()) => {
-            if status.is_some() && status.as_deref() == input.reopens {
-                record.set_status(address, "open")?;
-            }
-            Ok(PlannerClaim::Claim)
-        }
+    // A reopening writes the status before the claim (see [`work_closed`]), and in one write with it: taken back in a
+    // second write, it could pause the discussion another start had claimed in between.
+    let taken = if input.reopens.is_some() && status.as_deref() == input.reopens {
+        record.claim_reopening(address, planner, "planner-take")
+    } else {
+        record.claim(address, planner, None, "planner-take")
+    };
+    match taken {
+        Ok(()) => Ok(PlannerClaim::Claim),
         Err(text) if text.starts_with("held-") => Ok(PlannerClaim::Refused(text)),
         Err(other) => Err(other),
     }

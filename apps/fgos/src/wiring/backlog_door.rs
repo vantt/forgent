@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::origin_ref::OriginRef;
+use super::portfolio::Judged;
 use fgos_supervision::pending::{PendingFile, PendingFileStore};
 use fgos_work_item::model::artifact::{
     check_artifact_status, check_claim_fact_path, kind_of, WritePath,
@@ -42,6 +43,9 @@ use fgos_work_item::{
     query, Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, ItemLog, Refusal, Registry,
 };
 use serde_json::{json, Value};
+
+/// The refusal of a give-back whose claim or status changed since the caller judged it.
+pub const JUDGED_CHANGED: &str = "judged-claim-changed";
 
 /// The relations `link` adds or removes.
 pub const RELATIONS: [&str; 8] = [
@@ -892,6 +896,31 @@ impl Door<'_> {
         deviation: Option<Deviation>,
         opts: &WriteOpts,
     ) -> Result<Value, Refusal> {
+        self.take(address, holder, base, None, deviation, opts)
+    }
+
+    /// [`Door::claim`] that records `status` before the claim, once the ref is this holder's. One record lock covers
+    /// both, so no other write of this machine stands between them, and a refused ref writes neither.
+    pub fn claim_reopening(
+        &self,
+        address: &str,
+        holder: &str,
+        status: &str,
+        deviation: Option<Deviation>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        self.take(address, holder, None, Some(status), deviation, opts)
+    }
+
+    fn take(
+        &self,
+        address: &str,
+        holder: &str,
+        base: Option<&str>,
+        reopen: Option<&str>,
+        deviation: Option<Deviation>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
         if !matches!(kind_of(address), Some(k) if k != fgos_work_item::model::artifact::ArtifactKind::Phase)
         {
             return Err(Refusal::new(code::UNKNOWN_ITEM).with("id", address));
@@ -909,6 +938,12 @@ impl Door<'_> {
         {
             return Err(Refusal::new("held-other-machine").with("host", pin));
         }
+        let record = |held: ClaimHolder, deviation: Option<Deviation>| {
+            if let Some(status) = reopen {
+                self.set_artifact(address, status, None, None, &WriteOpts::default())?;
+            }
+            self.record_claim(address, held, deviation, opts)
+        };
         let held = match self
             .claims
             .create(address, holder, &who.machine, base.unwrap_or(""))
@@ -923,7 +958,7 @@ impl Door<'_> {
                             && held.holder == holder
                             && view.claim_of(address).is_none() =>
                     {
-                        self.record_claim(address, held, deviation, opts)
+                        record(held, deviation)
                     }
                     Some(held) => Err(refuse_held(&held, &who.machine)),
                     None => Err(lost),
@@ -931,7 +966,7 @@ impl Door<'_> {
             }
             Err(other) => return Err(other),
         };
-        self.record_claim(address, held, deviation, opts)
+        record(held, deviation)
     }
 
     /// The deviation a take of `address` records, or the refusal that asks for its reason (VO-D5). The advice is the
@@ -1142,6 +1177,27 @@ impl Door<'_> {
         answer["tookOver"] = json!({"from": origin.host, "fromEpoch": origin.epoch,
             "epoch": held.epoch, "reason": reason});
         Ok(answer)
+    }
+
+    /// Refuses [`JUDGED_CHANGED`] when the claim of `address` (the record's, else origin's) or its status is no
+    /// longer what the caller judged. The caller holds the artifact's effect mutex and has written nothing yet.
+    pub fn check_judged(&self, address: &str, judged: &Judged) -> Result<(), Refusal> {
+        let mut view = self.view()?;
+        let present = match view.claim_of(address) {
+            Some(claim) => Some((claim.id.clone(), claim.epoch)),
+            None => {
+                let held = self.claims.read_holder(address)?;
+                // The record lock was given up for origin: the status is read after it.
+                view = self.view()?;
+                held.map(|held| (Some(held.id).filter(|id| !id.is_empty()), held.epoch))
+            }
+        };
+        let status = view.artifact(address).and_then(|a| a.status.as_deref());
+        if present.as_ref() == Some(&judged.claim) && status == judged.status.as_deref() {
+            Ok(())
+        } else {
+            Err(Refusal::new(JUDGED_CHANGED).with("ref", address))
+        }
     }
 
     /// `claim --release`: only the holder, only after the claim ref is deleted.

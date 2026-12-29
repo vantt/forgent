@@ -239,8 +239,9 @@ fn a_hold_with_no_end_reaches_the_owner_as_a_notice_with_its_release_command() {
             Ok(Decision::Write(vec![EventInput {
                 event_type: "supervision.ledger-hold".into(),
                 schema_version: 1,
-                payload: json!({ "step": 1, "hold": "h-old", "scope": { "kind": "all" },
-                    "level": "no-new", "reason": "away", "by": "owner", "since": since }),
+                payload: allocation_ledger::named(json!({ "step": 1, "hold": "h-old",
+                    "scope": { "kind": "all" }, "level": "no-new", "reason": "away", "by": "owner",
+                    "since": since })),
                 ts: since.clone(),
             }]))
         })

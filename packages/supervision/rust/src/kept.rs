@@ -3,11 +3,12 @@
 //! The queue and the keeper's history are read from two ledgers as one: `project`, where releases from before the
 //! move write, and `project:supervision`. Release checks are read from `project` and `project:release-check`. Every
 //! rule keeps sets that only grow, so two clones hold the same rows whatever order the events arrived in. The
-//! allocation ledger (`project:allocation`) is read alone; its fold is a join of the same kind ([`crate::ledger`]).
+//! allocation ledger (`project:allocation`) is read alone, and its fold and merge are a rule of their own
+//! ([`crate::ledger_rule`]).
 
 use crate::keeper::{base_reason, Action, Decision, Key, POOL_FULL};
 use crate::ledger::STREAM as ALLOCATION_LEDGER;
-use crate::ledger_rule::{allocation, FOLD as ALLOCATION_FOLD};
+use crate::ledger_rule::AllocationRule;
 pub use crate::queue::QUEUE_FOLD;
 use crate::queue::{is_open, open_row, queue, raised_key, row, Apply};
 use fgos_store_core::{
@@ -220,16 +221,15 @@ impl FoldRule for Rule {
 
 /// The rules the program that opens the store hands it.
 pub fn rules() -> Result<Vec<Box<dyn FoldRule>>, Error> {
-    let folds: [(&str, &'static str, Apply); 7] = [
+    let folds: [(&str, &'static str, Apply); 6] = [
         (SHARED, QUEUE_FOLD, queue),
         (LEDGER, QUEUE_FOLD, queue),
         (SHARED, KEEPER_FOLD, keeper),
         (LEDGER, KEEPER_FOLD, keeper),
         (SHARED, CHECKS_FOLD, checks),
         (CHECKS_LEDGER, CHECKS_FOLD, checks),
-        (ALLOCATION_LEDGER, ALLOCATION_FOLD, allocation),
     ];
-    folds
+    let mut rules = folds
         .into_iter()
         .map(|(ledger, name, apply)| {
             Ok(Box::new(Rule {
@@ -238,7 +238,11 @@ pub fn rules() -> Result<Vec<Box<dyn FoldRule>>, Error> {
                 apply,
             }) as Box<dyn FoldRule>)
         })
-        .collect()
+        .collect::<Result<Vec<_>, Error>>()?;
+    rules.push(Box::new(AllocationRule {
+        ledger: LedgerId::parse(ALLOCATION_LEDGER)?,
+    }));
+    Ok(rules)
 }
 
 #[cfg(test)]
@@ -289,6 +293,55 @@ mod tests {
             counts.value["records"] = Value::Null;
         }
         rows
+    }
+
+    /// The allocation ledger's rows are records, not latest values: the rule the store is handed for it keeps the
+    /// other clone's rows, and drops what one side forgot.
+    #[test]
+    fn merged_allocation_rows_keep_what_only_one_clone_saw_and_drop_what_one_forgot() {
+        let rule = rules()
+            .unwrap()
+            .into_iter()
+            .find(|rule| rule.ledger().as_str() == ALLOCATION_LEDGER)
+            .unwrap();
+        let ledger_event = |line: &str, n: u64, event_type: &str, mut payload: Value| {
+            payload["line"] = json!(line);
+            payload["n"] = json!(n);
+            payload["step"] = json!(n);
+            event(n, event_type, payload)
+        };
+        let hold = |line: &str, id: &str| {
+            let payload =
+                json!({"hold": id, "scope": {"kind": "all"}, "level": "no-new", "reason": "r"});
+            ledger_event(line, 1, "supervision.ledger-hold", payload)
+        };
+        let forgotten = ledger_event(
+            "a",
+            2,
+            "supervision.ledger-forgotten",
+            json!({"records": [{"line": "a", "n": 1}]}),
+        );
+        let folded = |events: &[&Envelope]| {
+            let mut rows = BTreeMap::new();
+            for event in events {
+                rule.apply(&mut rows, event).unwrap();
+            }
+            rows
+        };
+        let (gone, seen) = (hold("a", "gone"), hold("b", "seen"));
+        let mut ours = folded(&[&gone, &forgotten]);
+        let merge = rule.mergeable().unwrap();
+        for (key, row) in folded(&[&gone, &seen]) {
+            match ours.get_mut(&key) {
+                Some(held) => merge.merge(held, row),
+                None => {
+                    ours.insert(key, row);
+                }
+            }
+        }
+        merge.finish(&mut ours);
+        assert_eq!(ours, folded(&[&gone, &seen, &forgotten]));
+        assert!(ours.contains_key("record/b/1") && !ours.contains_key("record/a/1"));
     }
 
     /// Two clones that pruned apart hold, merged, what one clone that saw everything holds.

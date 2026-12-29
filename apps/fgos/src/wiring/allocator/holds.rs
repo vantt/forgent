@@ -361,7 +361,7 @@ pub fn run(main: &Path, command: &HoldCommand) -> Result<Value, Refused> {
                     })]
                 })
                 .map_err(unreadable)?;
-            // A hold that was released stays released: its name places nothing again.
+            // A hold that was released stays released: its name places nothing again until the seat forgets it.
             if !standing(main)
                 .map_err(unreadable)?
                 .iter()

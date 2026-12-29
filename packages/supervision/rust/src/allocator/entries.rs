@@ -77,13 +77,12 @@ pub fn settle(
             Some(listed) => listed,
             None => {
                 let Some(phase) = phase(held) else { continue };
-                // Named by the claim, so two writers of one start write one entry.
-                let id = format!("{}/{}/{}", facts.machine, held.claim.id, held.claim.epoch);
-                // An ended entry is never reopened.
-                let id = match state.knows(&id) && !started.iter().any(|e| e.entry == id) {
-                    true => format!("{id}/{step}"),
-                    false => id,
-                };
+                // Named by the claim and the step: an id is never used twice, also after its records are forgotten.
+                // Two writers of one start write one entry, as the second sees the first's as started.
+                let id = format!(
+                    "{}/{}/{}/{step}",
+                    facts.machine, held.claim.id, held.claim.epoch
+                );
                 (id, phase)
             }
         };

@@ -5475,8 +5475,66 @@ fn an_idle_live_lead_with_a_ready_phase_and_no_ticket_raises_one_lead_turn_ended
     let after_failure = mailed().unwrap();
     assert!(after_failure > after_wait);
 
-    // A ledger nobody can read: a lead that would be mailed is not.
+    // A wait opened again by a writer that had not seen its forgotten end stands open, and the machine that holds its
+    // item ends it as any wait whose condition is met.
     scene.data(&end);
+    let finished = seed_plan(&scene, "260102-0000-finished", "other/**");
+    scene.data(&[
+        "backlog",
+        "set",
+        "plan:260102-0000-finished",
+        "--status",
+        "done",
+    ]);
+    let file = scene.project().join("plans/260102-0000-finished/plan.md");
+    let body = fs::read_to_string(&file).unwrap();
+    let done = format!("status: done\nsource:\n  - {finished}");
+    // Copied from the seed plan, which runs by now.
+    fs::write(&file, body.replace("status: running", &done)).unwrap();
+    git(&scene.project(), &["commit", "-qam", "finished plan done"]);
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    scene.data(&["backlog", "set", &finished, "--status", "done"]);
+    let written = || allocation_ledger::events(&scene.project(), &scene.root.join("state"));
+    let id = written()
+        .into_iter()
+        .find_map(|e| match e.body {
+            fgos_supervision::ledger::Body::Wait(w) => Some(w.wait.wait),
+            _ => None,
+        })
+        .expect("a wait was opened");
+    let of_wait = |body: &fgos_supervision::ledger::Body| match body {
+        fgos_supervision::ledger::Body::Wait(w) => w.wait.wait == id,
+        fgos_supervision::ledger::Body::WaitEnded(w) => w.wait == id,
+        _ => false,
+    };
+    let records: Vec<_> = written()
+        .into_iter()
+        .filter(|e| of_wait(&e.body))
+        .map(|e| e.name)
+        .collect();
+    ledger_write(
+        &scene,
+        fgos_supervision::ledger::FORGOTTEN,
+        serde_json::json!({"step": 103, "records": records}),
+    );
+    ledger_write(
+        &scene,
+        fgos_supervision::ledger::WAIT,
+        serde_json::json!({"step": 104, "wait": id, "item": item, "on": finished,
+            "condition": "on-main"}),
+    );
+    let ended_by_the_machine = || {
+        written()
+            .into_iter()
+            .filter(|e| e.name.line != "by-hand" && of_wait(&e.body))
+            .filter(|e| matches!(e.body, fgos_supervision::ledger::Body::WaitEnded(_)))
+            .count()
+    };
+    let before = ended_by_the_machine();
+    keep(&scene);
+    assert_eq!(ended_by_the_machine(), before + 1);
+
+    // A ledger nobody can read: a lead that would be mailed is not.
     fs::remove_file(scene.project().join(".fgos/runtime/keeper/lead-wakes.json")).unwrap();
     spoil_the_ledger(&scene);
     idle_past_the_interval();
@@ -5499,7 +5557,7 @@ fn ledger_write(scene: &Scene, event_type: &str, payload: Value) {
         .append(&[EventInput {
             event_type: event_type.to_owned(),
             schema_version: 1,
-            payload,
+            payload: allocation_ledger::named(payload),
             ts: fgos_identity::text::iso_utc_now(),
         }])
         .unwrap();
@@ -6137,6 +6195,16 @@ fn claim_plan(scene: &Scene, dir: &str) {
     ]);
 }
 
+/// Runs `act` under another machine's id. A claim of a `done` plan stands only as another machine's: a keeper run
+/// gives its own back.
+fn on_another_machine(scene: &Scene, act: impl FnOnce()) {
+    let id_file = scene.root.join("state/machine-id");
+    let mine = fs::read_to_string(&id_file).unwrap();
+    fs::write(&id_file, "fg-other-abc123\n").unwrap();
+    act();
+    fs::write(&id_file, mine).unwrap();
+}
+
 /// A case ledger as `workflow` writes it, one `(type, payload)` per line.
 fn write_case(scene: &Scene, id: &str, events: &[(&str, Value)]) {
     let dir = scene.project().join(".fgos/workflow-runs").join(id);
@@ -6193,7 +6261,7 @@ fn a_keeper_run_closes_the_case_of_a_done_unclaimed_plan_once_and_leaves_every_o
         &scene,
         &[(done, "done"), (claimed, "done"), (running, "running")],
     );
-    claim_plan(&scene, claimed);
+    on_another_machine(&scene, || claim_plan(&scene, claimed));
     let bound = |case: &str, name: String| vec![binding(&scene, case, &name, "bound")];
     // Its attempt has settled: the binding it held is released.
     write_case(
@@ -6402,7 +6470,7 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
             .find(|(subject, _)| subject.ends_with(name))
             .map(|(_, code)| code)
     };
-    claim_plan(&scene, done);
+    on_another_machine(&scene, || claim_plan(&scene, done));
     let report = keep(&scene);
     assert!(worktrees.join(&delivered).is_dir(), "{report}");
     assert_eq!(
@@ -6424,16 +6492,18 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
     let saved = fs::read_to_string(project.join(".fgos/runtime/keeper/cleanup-kept.json")).unwrap();
     assert!(saved.contains(&undelivered), "{saved}");
 
-    scene.data(&[
-        "backlog",
-        "claim",
-        &format!("plan:{done}"),
-        "--release",
-        "--holder",
-        "lead:S6A",
-        "--reason",
-        "closed",
-    ]);
+    on_another_machine(&scene, || {
+        scene.data(&[
+            "backlog",
+            "claim",
+            &format!("plan:{done}"),
+            "--release",
+            "--holder",
+            "lead:S6A",
+            "--reason",
+            "closed",
+        ]);
+    });
     // A file where a plan's pending-widen directory belongs: the portfolio, so the hold list, cannot be read.
     let pending = project.join(".fgos/runtime/pending-widens");
     fs::create_dir_all(&pending).unwrap();

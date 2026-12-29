@@ -2358,6 +2358,16 @@ pub struct DoorCall {
     pub handoff: bool,
     pub to: Option<String>,
     pub take_over: bool,
+    /// What the keeper judged before it gives a claim back, or records it to give it back; no flag sets it.
+    pub judged: Option<Judged>,
+}
+
+/// The claim and the status of an artifact as a caller judged them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Judged {
+    /// The claim's own id (`None` for one recorded before ids) and its epoch.
+    pub claim: (Option<String>, u64),
+    pub status: Option<String>,
 }
 
 /// The relation flags of `link` and the relation each names.

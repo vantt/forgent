@@ -502,6 +502,76 @@ fn an_unreadable_history_gives_no_decision_and_leaves_the_seat_to_another_machin
     assert_eq!(world.seat_holder(), Some(world.b.id.clone()), "{report}");
 }
 
+/// The ledger's kept rows: what a clone holds, whether it came as events or as a snapshot.
+fn kept(machine: &Machine) -> Vec<(String, Value)> {
+    use fgos_store_core::ports::ledger::Ledger as _;
+    allocation_ledger::open(&machine.root, &machine.state)
+        .select(fgos_supervision::ledger_rule::FOLD, &Default::default())
+        .unwrap()
+        .rows
+        .into_iter()
+        .map(|row| (row.key, row.value))
+        .collect()
+}
+
+fn refs(at: &std::path::Path, family: &str) -> Vec<String> {
+    git(at, &["for-each-ref", "--format=%(refname)", family])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+// The allocation ledger is a window ledger: git holds it on refs of its own, and a clone that comes late takes the
+// state from a snapshot.
+#[test]
+fn two_clones_meet_through_window_refs_and_a_snapshot_and_no_event_ref_holds_an_allocation() {
+    let world = World::new("window");
+    let (a, b) = (&world.a, &world.b);
+    a.watch();
+    b.watch();
+    a.knows(b, &b.id);
+    b.knows(a, &a.id);
+    a.map_events();
+    b.map_events();
+    let row = data(&a.run(&["backlog", "set", &world.item, "--ceiling", "plan", "--json"]));
+    assert!(row.is_object(), "{row}");
+    a.keep();
+    data(&a.run(&["events", "sync", "--json"]));
+
+    // The period of `a`'s ref is long over: the next pass puts its state in a snapshot and deletes it.
+    let published = refs(&world.remote, "refs/fgos/window/");
+    let [first] = &published[..] else {
+        panic!("one ref of one machine: {published:?}");
+    };
+    let (slug, rest) = first.split_once('.').unwrap();
+    let (end, machine) = rest.split_once('.').unwrap();
+    let old = format!("{slug}.{}.{machine}", end.parse::<u64>().unwrap() - 70);
+    git(&world.remote, &["update-ref", &old, first]);
+    git(&world.remote, &["update-ref", "-d", first]);
+    data(&a.run(&["events", "sync", "--json"]));
+    let left = refs(&world.remote, "refs/fgos/window/");
+    assert_eq!(
+        left,
+        std::slice::from_ref(first),
+        "a fresh ref, the old gone"
+    );
+
+    data(&b.run(&["events", "sync", "--json"]));
+    assert!(ledger(b).is_empty(), "`b` got a snapshot and no event");
+    assert!(kept(a).iter().any(|(key, _)| key.starts_with("record/")));
+    assert_eq!(kept(b), kept(a));
+    git(&b.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    assert_eq!(
+        board_row(b, &world.item)["status"],
+        board_row(a, &world.item)["status"],
+    );
+
+    for reference in refs(&world.remote, "refs/fgos/events/") {
+        let log = git(&world.remote, &["log", "-p", &reference]);
+        assert!(!log.contains("supervision.ledger-"), "{reference}: {log}");
+    }
+}
+
 /// Writes the record of one machine to the other, as the events sync of either does.
 fn exchange(world: &World) {
     for machine in [&world.a, &world.b, &world.a] {
@@ -519,7 +589,7 @@ fn record(machine: &Machine, event_type: &str, payload: Value) {
             Ok(Decision::Write(vec![EventInput {
                 event_type: event_type.to_owned(),
                 schema_version: 1,
-                payload: payload.clone(),
+                payload: allocation_ledger::named(payload.clone()),
                 ts: fgos_identity::text::iso_utc_now(),
             }]))
         })
@@ -792,4 +862,259 @@ exit 0"##,
             .all(|e| matches!(e.2, Status::Done | Status::Failed)),
         "{ended:?} {report}"
     );
+}
+
+// No proof owns a claim no write ended: its plan is closed by a machine that does not hold it, by a checkpoint, or
+// while the claim is one written before claims carried an epoch.
+#[test]
+fn a_claim_of_closed_work_is_given_back_at_its_machines_next_keeper_run() {
+    let world = World::new("closed");
+    let a = &world.a;
+    for machine in [a, &world.b] {
+        machine.watch();
+        machine.map_events();
+    }
+    let plan = |n: u8| format!("261229-000{n}-door");
+    let address = |n: u8| format!("plan:{}", plan(n));
+    let set = |machine: &Machine, n: u8, status: &str, more: &[&str]| {
+        let address = address(n);
+        let mut args = vec![
+            "backlog",
+            "set",
+            address.as_str(),
+            "--status",
+            status,
+            "--json",
+        ];
+        args.extend(more);
+        data(&machine.run(&args));
+    };
+    let claim = |n: u8| {
+        let address = address(n);
+        data(&a.run(&[
+            "backlog", "claim", &address, "--holder", "lead:S1", "--why", "taken", "--json",
+        ]));
+    };
+    let claimed = |n: u8| {
+        let reference = format!("refs/fgos/claims/plan/{}", plan(n));
+        !git(&world.remote, &["for-each-ref", &reference]).is_empty()
+    };
+    let running = |n: u8| {
+        entries(a).iter().any(|e| {
+            e.phase.artifact == address(n) && e.status == fgos_supervision::ledger::Status::Running
+        })
+    };
+    // 1 is closed on the other machine, 2 by a checkpoint, 3 has a legacy ref; 4 to 6 stay open, 7 is reopened.
+    set(a, 1, "running", &[]);
+    set(a, 4, "running", &[]);
+    set(a, 5, "draft", &[]);
+    set(a, 6, "running", &[]);
+    let parked = format!("{}#phase-1", address(6));
+    data(&a.run(&[
+        "backlog",
+        "set",
+        &parked,
+        "--status",
+        "parked",
+        "--reason",
+        "waits",
+        "--lifts",
+        "p-aaaaaaaaaa",
+        "--json",
+    ]));
+    set(a, 7, "done", &[]);
+    set(a, 7, "draft", &[]);
+    for n in [1, 4, 5, 6, 7] {
+        claim(n);
+    }
+    assert!(running(1), "the claim opens an entry: {:?}", entries(a));
+
+    let dir = a.root.join("plans").join(plan(2));
+    fs::create_dir_all(&dir).unwrap();
+    let path = format!("plans/{}/plan.md", plan(2));
+    let landed = |message: &str| {
+        git(&a.root, &["add", &path]);
+        git(&a.root, &["commit", "-q", "-m", message]);
+        git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
+    };
+    git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    fs::write(
+        a.root.join(&path),
+        "---\ncontract: plan-v1\ntitle: door\nstatus: running\npriority: P2\nfootprint:\n  - src/**\ncreated: 2026-01-01\n---\n\n# Door\n",
+    )
+    .unwrap();
+    landed("a plan");
+    set(a, 2, "running", &[]);
+    claim(2);
+    data(&a.run(&["backlog", "checkpoint", "--json"]));
+    git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    let rendered = fs::read_to_string(a.root.join(&path)).unwrap();
+    fs::write(
+        a.root.join(&path),
+        rendered.replace("status: running", "status: done"),
+    )
+    .unwrap();
+    landed("closed by hand");
+    data(&a.run(&["backlog", "checkpoint", "--json"]));
+    let held = data(&a.run(&["backlog", "show", &address(2), "--json"]));
+    assert_eq!(held["status"], "done", "{held}");
+    assert!(claimed(2), "a checkpoint leaves the claim");
+
+    let tree = git(&a.root, &["hash-object", "-t", "tree", "/dev/null"]);
+    let message = json!({ "holder": "lead:S1", "host": a.id, "base": "old",
+        "at": "2026-01-01T00:00:00Z", "nonce": "x" });
+    let commit = git(&a.root, &["commit-tree", &tree, "-m", &message.to_string()]);
+    let legacy = format!("{commit}:refs/fgos/claims/plan/{}", plan(3));
+    git(&a.root, &["push", "-q", "origin", &legacy]);
+    set(a, 3, "withdrawn", &[]);
+
+    exchange(&world);
+    set(&world.b, 1, "done", &[]);
+    exchange(&world);
+    assert!(claimed(1), "another machine does not give it back");
+    let held = data(&a.run(&["backlog", "show", &address(1), "--json"]));
+    assert_eq!(
+        held["status"], "done",
+        "the close reaches the holder: {held}"
+    );
+
+    let report = a.keep();
+    for n in [1, 2, 3] {
+        assert!(!claimed(n), "plan {n}: {report}");
+        assert!(!running(n), "plan {n}: {:?}", entries(a));
+    }
+    for n in [4, 5, 6, 7] {
+        assert!(claimed(n), "plan {n}: {report}");
+    }
+    let stands = || {
+        let claims = git(&world.remote, &["for-each-ref", "refs/fgos/claims"]);
+        (claims, entries(a))
+    };
+    let before = stands();
+    a.keep();
+    assert_eq!(stands(), before);
+
+    // Work opened again and claimed between the keeper's judgement and its release keeps the new claim. The keeper
+    // releases in address order: the first claim gone says it has judged them all, and it then waits for the lock
+    // of the second, held here, so the later ones are reopened and claimed again while it waits.
+    let talk = |id: &str| format!("discussion:ds-{id}");
+    let run = |args: &[&str]| data(&a.run(args));
+    let status = |address: &str, status: &str| {
+        run(&["backlog", "set", address, "--status", status, "--json"]);
+    };
+    // A shaper's claim has ended once its discussion is paused; a plan's once the plan is done.
+    let holder = |address: &str| {
+        if address.starts_with("plan:") {
+            "lead:S1"
+        } else {
+            "head:shaper-door"
+        }
+    };
+    let take = |address: &str| {
+        run(&[
+            "backlog",
+            "claim",
+            address,
+            "--holder",
+            holder(address),
+            "--why",
+            "taken",
+            "--json",
+        ]);
+    };
+    let held = |family: &str, name: &str| {
+        let reference = format!("refs/fgos/claims/{family}/{name}");
+        !git(&world.remote, &["for-each-ref", &reference]).is_empty()
+    };
+    fs::create_dir_all(a.root.join("plans/discussions/ds-dddddddddd-topic")).unwrap();
+    // The statuses go under the short address; the claim of the last one is under the long one.
+    let short = talk("cccccccccc");
+    let (long_short, long) = (talk("dddddddddd"), talk("dddddddddd-topic"));
+    let plan_again = address(8);
+    for address in [
+        &talk("aaaaaaaaaa"),
+        &talk("bbbbbbbbbb"),
+        &short,
+        &long_short,
+        &plan_again,
+    ] {
+        let closed = if address.starts_with("plan:") {
+            "done"
+        } else {
+            "paused"
+        };
+        status(address, closed);
+    }
+    take(&talk("aaaaaaaaaa"));
+    take(&talk("bbbbbbbbbb"));
+    take(&short);
+    take(&long);
+    take(&plan_again);
+    // A claim only origin holds, under the short name, of work whose record is under the long one: given back.
+    fs::create_dir_all(a.root.join("plans/discussions/ds-eeeeeeeeee-topic")).unwrap();
+    status(&talk("eeeeeeeeee-topic"), "paused");
+    let shaper = json!({ "holder": "head:shaper-door", "host": a.id, "base": "old",
+        "at": "2026-01-01T00:00:00Z", "nonce": "y" });
+    let commit = git(&a.root, &["commit-tree", &tree, "-m", &shaper.to_string()]);
+    let only_origin = format!("{commit}:refs/fgos/claims/discussion/ds-eeeeeeeeee");
+    git(&a.root, &["push", "-q", "origin", &only_origin]);
+
+    let mut blocker =
+        fgos_holder_lock::LockScope::seeded(Vec::new()).expect("a lock scope of this process");
+    let params = std::collections::BTreeMap::from([
+        (
+            "fgosDir".to_owned(),
+            a.root.join(".fgos").to_string_lossy().into_owned(),
+        ),
+        ("key".to_owned(), "discussion-ds-bbbbbbbbbb".to_owned()),
+    ]);
+    blocker
+        .acquire(
+            "work-item-effect",
+            &params,
+            fgos_holder_lock::Wait::Ms(1000),
+        )
+        .unwrap();
+    let report = std::thread::scope(|scope| {
+        let keeper = scope.spawn(|| a.keep());
+        let until = Instant::now() + Duration::from_secs(120);
+        while held("discussion", "ds-aaaaaaaaaa") {
+            assert!(Instant::now() < until, "the first claim was never released");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        for (claimed, set, open) in [
+            (&short, &short, "open"),
+            (&long, &long_short, "open"),
+            (&plan_again, &plan_again, "draft"),
+        ] {
+            run(&[
+                "backlog",
+                "claim",
+                claimed,
+                "--holder",
+                holder(claimed),
+                "--release",
+                "--json",
+            ]);
+            status(set, open);
+            take(claimed);
+        }
+        assert!(held("discussion", "ds-bbbbbbbbbb"), "the keeper is waiting");
+        drop(blocker);
+        keeper.join().unwrap()
+    });
+    for (family, name, claimed) in [
+        ("discussion", "ds-cccccccccc", &short),
+        ("discussion", "ds-dddddddddd-topic", &long),
+        ("plan", "261229-0008-door", &plan_again),
+    ] {
+        assert!(held(family, name), "{claimed} on origin: {report}");
+        let shown = run(&["backlog", "show", claimed, "--json"]);
+        assert_eq!(
+            shown["claim"]["holder"],
+            holder(claimed),
+            "{claimed}: {report}"
+        );
+    }
+    assert!(!held("discussion", "ds-eeeeeeeeee"), "{report}");
 }
