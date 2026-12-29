@@ -342,7 +342,7 @@ With the establishment of Component Authority, previous disparate ownership ledg
 
 - **Ngày**: 2026-12-29
 - **Nguồn**: [plan 261229-1515-verify-in-minutes-and-two-verify-seats](../../../plans/261229-1515-verify-in-minutes-and-two-verify-seats/plan.md); hàng backlog p-ly3lpnt4xk, p-bipmnlr7uh
-- **Nội dung**: một lần verify đỏ tốn thêm 21 đến 57 phút ở điểm rẽ nhánh (chạy cả workspace, biên dịch lại mọi phụ thuộc). Luật 19 ghi cách làm. Không chọn: cache kết quả điểm rẽ theo merge base (main đổi mỗi lần land nên hiếm khi trúng), một thư mục gate cho mỗi checkout tạm (luôn lạnh). Chưa làm: bỏ qua check đã xanh khi cây đã đổi; theo ds-manamp7ukt D6 và D11 đó là phần nâng cấp của bộ chọn test sẵn có, không phải kho riêng, và phải đo trước khi bỏ qua.
+- **Nội dung**: một lần verify đỏ tốn thêm 21 đến 57 phút ở điểm rẽ nhánh (chạy cả workspace, biên dịch lại mọi phụ thuộc). Luật 19 ghi cách làm. Không chọn: cache kết quả điểm rẽ theo merge base (main đổi mỗi lần land nên hiếm khi trúng), một thư mục gate cho mỗi checkout tạm (luôn lạnh). Chưa làm: bỏ qua check đã xanh khi cây đã đổi; theo quyết định của owner trong thảo luận ds-manamp7ukt, đó là phần nâng cấp của bộ chọn test sẵn có, không phải kho nhớ riêng, và phải đo trước khi bỏ qua.
 
 ### Check và moment là hai cấu hình của coding pack
 
