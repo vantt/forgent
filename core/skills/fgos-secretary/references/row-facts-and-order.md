@@ -11,6 +11,7 @@ undone by a later event, not by an edit.
 | Fact | Who records it | The call |
 |---|---|---|
 | a new row | her, on an actionable request | `fgos backlog add --input -`, sent by `fgos-clarifying` (step 1) |
+| the owner's intent | her, only the owner's own word (`fgos-secretary`, "The owner's intent") | `fgos backlog set <id> --intent discuss\|investigate\|plan`; `--intent ""` clears it |
 | drop it | her | `fgos backlog set <id> --status wontfix --reason "<why>"` |
 | merge two rows | her | `fgos backlog link <dup> --merged-into <kept>`, then `fgos backlog set <dup> --status wontfix --reason "merged into <kept>"` |
 | pause it | her | `fgos backlog set <id> --status paused`, allowed only from `todo`, `awaiting-human`, `awaiting-approval` or `blocked`; any other source refuses `transition-not-allowed` |
