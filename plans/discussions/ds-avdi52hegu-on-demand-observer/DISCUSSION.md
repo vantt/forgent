@@ -45,7 +45,7 @@ herdr chưa (điểm 18). Domain: coding là loại việc; sản phẩm nằm �
 
 Sau 6 vòng ngày 2026-12-29, thảo luận đã đủ để duyệt. Không cần dựng hệ thống mới: phần lớn là nối và mở rộng cửa sẵn có.
 
-- **Đã chốt:** D1 tới D15 (mục 4). Quyền đọc do owner chọn ở `q-sateqsc5jb`.
+- **Đã chốt:** D1 tới D16 (mục 4). Quyền đọc do owner chọn ở `q-sateqsc5jb`.
 - **Đang chờ:** owner duyệt kết quả và tiêu chí nghiệm thu ở phần Hand-off.
 - **Còn mở, không chặn:** điểm 13 và 18 ở mục 3.
 - **Domain:** `coding` ở đầu file là loại việc (sửa code fgOS). Sản phẩm là năng lực của core (D15).
@@ -86,7 +86,7 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 | 20 | Báo cáo trông thế nào | rõ, D10; mẫu ở mục 6 | Hai file: sổ thô để không mất, báo cáo để dùng. Vấn đề rõ tới đâu thì chuyển vào báo cáo tới đó, ngay trong lúc canh; điều chưa rõ nằm riêng một mục |
 | 21 | Keeper biết bằng gì, gọi bằng gì | rõ hướng, planner chốt chi tiết | Nhịp: `fgosd` phát mỗi 60 giây, việc `detect` ghi sự kiện, việc `keep` xử lý. Biết: sự kiện `detect` đã có (phiên mất, phiên im lâu, lượt chạy không có kết quả, plan đứng), cộng so sánh mới phải thêm (ticket đỏ hoặc quá lâu, câu hỏi mới, thư nằm lâu, đĩa và tải). Gọi: phiên rảnh thì gõ một dòng vào; đang bận thì để yên, sự kiện nằm chờ; chết thì mở lại. Sửa lời ở điểm 6: luật gọi có sẵn (`nudge_idle_heads`) chỉ gọi phiên có thư chưa đọc, và cấu hình hiện tại chờ 30 phút (2 x 900 giây), nên observer cần ngưỡng riêng. `--attention` mất 10,5 giây một lần: không chạy trọn mỗi phút, chỉ đọc phần thay đổi. `session-gone` và `head-gone` liệt kê persona bằng tên, phải thêm observer |
 | 22 | Chuyện máy không nhận ra | rõ giới hạn | Worker vẫn bận nhưng loay hoay sai hướng thì không sinh sự kiện (như 22 phút build và test ở phase 04 đêm 28/12). Chỉ lượt tự soát định kỳ thấy được, nên có thể trễ tới 60 phút; owner rút ngắn nhịp này được khi giao việc canh |
-| 23 | Keeper biết lúc nào owner muốn dùng | rõ, cụ thể hoá D1 và D13 | Keeper không đoán. Bản ghi việc canh là công tắc: có bản ghi còn hạn thì gọi, không có thì không làm gì cho observer. Chỉ owner, hoặc thư ký theo lời owner, tạo bản ghi; không sự kiện nào tự tạo được. Tắt: owner bảo dừng lúc nào cũng được, hoặc các điều kiện ở điểm 11. Tắt nghĩa là ngừng gọi ngay, rồi observer viết nốt báo cáo và đóng phiên |
+| 23 | Ai ghi và gỡ phiếu canh (bản ghi việc canh) | rõ, D16 | Phiếu là công tắc: có phiếu còn hạn thì keeper gọi, không có thì không làm gì. Mở observer là host tạo sẵn phiếu với hạn mặc định, để không có khoảng hở khi observer quên ghi. Observer điền canh gì, tới khi nào, và tự gỡ khi xong. Hai chốt của máy: chỉ gỡ được khi báo cáo đã lên main (tiêu chí 8); không tự gia hạn quá hạn owner đã cho. Observer chết hoặc không gỡ thì keeper đóng khi hết hạn |
 
 ## 4. Quyết định đã chốt
 
@@ -107,6 +107,7 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 | D13 | Việc canh là một bản ghi ngoài phiên; keeper giữ giờ, gọi dậy và mở lại phiên (điểm 6, 7; giữ từ vòng 3). |
 | D14 | Backlog: mở dòng, nối liên kết, sửa lời văn; không đổi trạng thái, không nhận việc. Dòng mở lúc viết báo cáo cuối (điểm 10 từ vòng 1, điểm 16 từ vòng 4). |
 | D15 | Observer thuộc core, không thuộc coding pack: persona ở `core/agents`, skill ở `core/skills`, chạy cho mọi domain. Kiến thức riêng của một nghề (ví dụ verify đỏ có phải do main đã đỏ sẵn) do pack của domain đó đóng góp dạng định nghĩa truy vấn, core không gọi tên domain nào. (Owner nêu, shaper đồng ý, chat 2026-12-29; cùng cách coach đang làm.) |
+| D16 | Observer tự ghi và tự gỡ phiếu canh của nó; không cần lệnh riêng cho owner hay thư ký. Việc mở phiên observer tạo sẵn phiếu, và máy giữ hai chốt ở điểm 23. (Owner đề xuất, shaper đồng ý và thêm chốt, chat 2026-12-29.) |
 
 ## 5. Q&A log
 
@@ -121,12 +122,14 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 - 2026-12-29 (vòng 7): owner hỏi khi nào keeper biết mà gọi, bằng cơ chế nào. Shaper đọc code và trả lời ở điểm 21, 22; tiêu chí nghiệm thu không đổi.
 - 2026-12-29 (vòng 8): owner: đây là kỹ năng của core, không phải của coding pack, shaper có thể debate. Shaper đồng ý, thêm một ranh giới: phần riêng của nghề do pack đóng góp (D15).
 - 2026-12-29 (vòng 9): owner chưa hiểu chỗ keeper/fgosd: làm sao keeper biết lúc nào owner muốn dùng observer. Trả lời ở điểm 23.
+- 2026-12-29 (vòng 10): owner đề xuất observer tự ghi và gỡ phiếu của nó cho gọn. Shaper đồng ý, thêm phiếu tạo sẵn lúc mở phiên và hai chốt (D16).
 
 ## 6. Thiết kế đã chốt {#design}
 
 Bản sau vòng 6, chờ owner duyệt. Các con số (60 phút, 4 giờ, 2 giờ) là giá trị ban đầu, để trong cấu hình.
 
-Owner (hoặc thư ký thay owner) giao một việc canh: canh gì, tới khi nào. Việc đó là một bản ghi nằm ngoài phiên. Keeper
+Owner (hoặc thư ký thay owner) mở observer và nói canh gì, tới khi nào. Mở phiên là có sẵn một phiếu canh nằm ngoài
+phiên; observer điền phiếu, và tự gỡ khi báo cáo đã lên main (D16). Keeper
 (việc định kỳ mỗi phút, không dùng model) so toàn cảnh với lần trước; có chuyện mới hoặc tới lượt soát thì gọi observer
 dậy, phiên chết thì mở lại. Observer thức, xem tận nơi (màn hình phiên, hồ sơ lượt chạy, log), phân biệt điều đã kiểm với
 điều đoán, ghi sổ và friction, rồi kết thúc lượt. Nó không phải nhớ gì để được gọi lần sau. Chuyện nghiêm trọng thì báo
