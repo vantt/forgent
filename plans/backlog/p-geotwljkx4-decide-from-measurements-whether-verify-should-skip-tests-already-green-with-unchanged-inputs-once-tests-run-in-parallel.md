@@ -12,7 +12,7 @@ createdBy: shaper:fgos-rxcx@fg-server
 
 # Why
 
-The owner deferred this on 2026-12-29 (discussion ds-manamp7ukt, D21). A test that passed at the unit or phase level runs again at the plan level even when none of its inputs changed. A simulation on fg-server found 25 to 46% of Rust test file runs repeatable this way. An independent advisor found false-green risks, and by calculation parallel runs bring 33 minutes of test time to about 4 to 8, after which skipping would save only about 1 to 4 minutes more. That calculation is not measured.
+The owner deferred this on 2026-12-29 (discussion ds-manamp7ukt, the decision to defer it). A test that passed at the unit or phase level runs again at the plan level even when none of its inputs changed. A simulation on fg-server found 25 to 46% of Rust test file runs repeatable this way. An independent advisor found false-green risks, and by calculation parallel runs bring 33 minutes of test time to about 4 to 8, after which skipping would save only about 1 to 4 minutes more. That calculation is not measured.
 
 # Done when
 
