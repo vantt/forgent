@@ -159,12 +159,12 @@ Standing rule.
 
 | item | question |
 |---|---|
-| The row wants the head woken whenever a run it waits on is continued. Only a head that declared the wait is woken. | pending |
-| The row wants the question closed with the outcome. The head does it, guided by its skill; no code does. | pending |
-| The row says "resumed or settled". The wake comes when the continued run has stopped, not when it starts. A resume refused before it takes control leaves no record, so nobody is told. | pending |
-| A head that parks after the run already stopped is not woken; its skill tells it to read the run. Nor is one whose run was taken up before the park and whose process was then killed. | pending |
-| A question that another head asked stays open until the supervisor's next wake closes it. | pending |
-| The wait belongs to a phase of a running plan. A head with no plan (a shaper, the supervisor) cannot declare one. | pending |
+| The row wants the head woken whenever a run it waits on is continued. Only a head that declared the wait is woken. | q-llh5vvzct2 |
+| The row wants the question closed with the outcome. The head does it, guided by its skill; no code does. | q-llh5vvzct2 |
+| The row says "resumed or settled". The wake comes when the continued run has stopped, not when it starts. A resume refused before it takes control leaves no record, so nobody is told. | q-llh5vvzct2 |
+| A head that parks after the run already stopped is not woken; its skill tells it to read the run. Nor is one whose run was taken up before the park and whose process was then killed. | q-llh5vvzct2 |
+| A question that another head asked stays open until the supervisor's next wake closes it. | q-llh5vvzct2 |
+| The wait belongs to a phase of a running plan. A head with no plan (a shaper, the supervisor) cannot declare one. | q-llh5vvzct2 |
 
 ### Split
 
@@ -172,7 +172,8 @@ One release, one phase: the parts are small and none is useful alone. Nothing ou
 
 ## Owner questions
 
-- The approval question of this plan. The first one, `q-kzqfvbmcm6`, was withdrawn when the owner chose option A.
+- `q-llh5vvzct2`: "Duyệt: cho agent tự khai \"tôi đang chờ lượt chạy này\" để được báo khi có người chạy tiếp xong?" Answered 2026-12-29: Approve. It covers
+  the items under Beyond the rule. The first one, `q-kzqfvbmcm6`, was withdrawn when the owner chose option A.
 
 ## Reality check
 
