@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A check compiles only the crates of the tree it checks"
-status: draft
+status: ready
 blockedBy: []
 footprint:
   - packages/convention/contracts/convention.rules.v1.json
