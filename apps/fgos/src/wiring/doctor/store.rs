@@ -4,7 +4,7 @@
 //! reports the one remembered error instead of recomputing the setup per row.
 
 use super::{Rows, Run};
-use crate::wiring::{events::resolve_message, store_host};
+use crate::wiring::{store::resolve_message, store_host};
 use fgos_config::store::StoreConfig;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult};
 use fgos_git::RepoHandle;
@@ -98,7 +98,7 @@ pub fn build_context(root: &Path, state_root: &Path) -> Result<Context, String> 
 }
 
 impl Context {
-    /// The facts of the store's remote, as `fgos events status` reports them.
+    /// The facts of the store's remote, as `fgos store status` reports them.
     pub fn facts(&self) -> &Value {
         &self.facts
     }
@@ -252,7 +252,7 @@ struct IncidentInput<'a> {
     now_sec: u64,
 }
 
-/// A read-only pointer to `fgos events status`: it counts what that verb reports from the same snapshot and never
+/// A read-only pointer to `fgos store status`: it counts what that verb reports from the same snapshot and never
 /// repairs. Integrity problems (errors, skipped peer mirrors, their sync warnings) fail, because a broken store
 /// does not heal on the normal path and the status verb always exits 0; every other count only warns.
 fn incidents(ctx: &Context, now_sec: u64) -> Result<RowResult, String> {
@@ -328,7 +328,7 @@ fn incidents_of(input: &IncidentInput) -> RowResult {
             array_len(&status["deferred"])
         ));
     }
-    let point = format!("{}; run `fgos events status`", open.join("; "));
+    let point = format!("{}; run `fgos store status`", open.join("; "));
     if !open.is_empty() {
         warn(point)
     } else {
@@ -459,7 +459,7 @@ mod tests {
             if warns {
                 assert_eq!(
                     text(&row),
-                    format!("warning: unsealed events age {age}s; run `fgos events status`")
+                    format!("warning: unsealed events age {age}s; run `fgos store status`")
                 );
             }
         }
@@ -479,7 +479,7 @@ mod tests {
         );
         assert_eq!(
             text(&orphan),
-            "warning: 1 orphan branch stream(s); run `fgos events status`"
+            "warning: 1 orphan branch stream(s); run `fgos store status`"
         );
         let broken = pointer(
             &status(
@@ -495,7 +495,7 @@ mod tests {
         );
         assert_eq!(
             text(&broken),
-            "warning: 1 orphan branch stream(s); 1 integrity problem(s); run `fgos events status`"
+            "warning: 1 orphan branch stream(s); 1 integrity problem(s); run `fgos store status`"
         );
         let waiting = pointer(
             &status(
@@ -507,7 +507,7 @@ mod tests {
         );
         assert_eq!(
             text(&waiting),
-            "warning: 1 missing predecessor(s), 1 event(s) deferred; run `fgos events status`"
+            "warning: 1 missing predecessor(s), 1 event(s) deferred; run `fgos store status`"
         );
     }
 
@@ -521,7 +521,7 @@ mod tests {
         let row = pointer(&status, false, 0);
         assert_eq!(
             text(&row),
-            "warning: 2 integrity problem(s); run `fgos events status`"
+            "warning: 2 integrity problem(s); run `fgos store status`"
         );
     }
 
@@ -537,7 +537,7 @@ mod tests {
             json!({}),
         );
         assert!(text(&pointer(&project, true, 0))
-            .ends_with("unpublished events; run `fgos events status`"));
+            .ends_with("unpublished events; run `fgos store status`"));
         // No remote to publish to, or a push that succeeded within the day: nothing is overdue.
         assert!(!text(&pointer(&project, false, 0)).contains("unpublished events"));
         let pushed = status(
@@ -665,7 +665,7 @@ mod tests {
         assert!(row.passed);
         assert_eq!(
             text(&row),
-            "warning: 1 integrity problem(s); run `fgos events status`"
+            "warning: 1 integrity problem(s); run `fgos store status`"
         );
     }
 

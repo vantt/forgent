@@ -1,5 +1,8 @@
 ---
-status: draft
+title: "Window ledgers: git keeps only a recent window of a ledger"
+status: done
+source:
+  - p-jgskfk2czl
 ---
 # Window ledgers: git keeps only a recent window of a ledger
 

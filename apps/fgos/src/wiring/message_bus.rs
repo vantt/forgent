@@ -4,11 +4,11 @@
 //! arriving items to. Items come one per line on standard input and every one is answered with one line; the module
 //! of the channel is the receiver. The contract is `packages/message-bus/contracts/channels.v1.json`.
 
-mod events;
 mod mail;
 mod notice;
 pub mod send;
 mod status;
+mod store_sync;
 
 use fgos_message_bus::item::{channel, Answer, Item, Refusal};
 use std::io::{BufRead, Read, Write};
@@ -66,7 +66,7 @@ fn deliver(name: &str, dir: &Path, items: &[Item], emit: &mut dyn FnMut(Answer))
         emit(Answer::refusal(&item.id, Refusal::UnknownChannel));
     }
     let answers = match name {
-        "events" => events::deliver(dir, &known),
+        "store-sync" => store_sync::deliver(dir, &known),
         "mail" => mail::deliver(dir, &known),
         "notice" => return notice::deliver(dir, &known, emit),
         "status" => status::deliver(&known),

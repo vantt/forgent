@@ -214,7 +214,7 @@ pub(crate) fn config_read_text(error: fgos_config::store::ReadError) -> String {
     use fgos_config::store::ReadError;
     match error {
         ReadError::Snapshot(refused @ SnapshotError::Refused(_)) => config_snapshot_text(refused),
-        other => crate::wiring::events::config_message(other),
+        other => crate::wiring::store::config_message(other),
     }
 }
 

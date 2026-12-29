@@ -4,6 +4,8 @@ title: The pre-land verify of a plan finishes in minutes and does not rerun whol
 status: proposed
 area: runner
 workType: task
+source:
+  - discussion:ds-manamp7ukt
 created: 2026-12-27
 createdBy: agent:claude-onxd@fg-server2
 ---

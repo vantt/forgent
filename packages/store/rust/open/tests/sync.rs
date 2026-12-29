@@ -144,7 +144,7 @@ impl Net {
                 for item in self.taken(from) {
                     moved = true;
                     assert!(
-                        item.body.to_string().len() <= channel("events").unwrap().max_bytes,
+                        item.body.to_string().len() <= channel("store-sync").unwrap().max_bytes,
                         "over the item limit"
                     );
                     let n = self.carried.replace(self.carried.get() + 1);
@@ -304,7 +304,7 @@ fn slow_far_side_delays_no_write_and_loses_nothing() {
         net.write(0, &format!("k{n}"));
     }
     let outbox = Outbox::of_checkout(&net.clones[0].dir);
-    assert!(outbox.list().len() <= channel("events").unwrap().outbox_cap);
+    assert!(outbox.list().len() <= channel("store-sync").unwrap().outbox_cap);
     net.carry(|_| Way::Lost);
     assert!(net.keys(1).is_empty());
     net.pulse(sound);
