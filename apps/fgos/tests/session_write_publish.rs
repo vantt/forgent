@@ -1764,3 +1764,148 @@ fn a_death_between_a_saves_commit_and_its_refresh_leaves_the_refresh_to_the_next
         assert_eq!(git(&tree, &["status", "--porcelain"]), "");
     });
 }
+
+/// A solved conflict and a `pre-commit` hook running `body`, which does not let its merge commit happen.
+fn solved_conflict_under_a_hook(scene: &Scene, tree: &Path, body: &str) -> PathBuf {
+    solved_conflict(scene, tree);
+    hook(scene, "pre-commit", body)
+}
+
+/// HEAD holds the trunk and the head's resolution.
+fn assert_resolution_committed(scene: &Scene, tree: &Path) {
+    assert!(!merging(tree));
+    assert!(holds(tree, &scene.remote_tip()));
+    assert!(git(tree, &["show", &format!("HEAD:{DOC}")]).contains("two, both"));
+}
+
+#[test]
+fn a_solved_conflict_whose_merge_commit_a_hook_refused_is_committed_by_the_next_save() {
+    run_in_child(
+        "a_solved_conflict_whose_merge_commit_a_hook_refused_is_committed_by_the_next_save",
+        || {
+            let (scene, tree) = discussion_scene();
+            let hook = solved_conflict_under_a_hook(&scene, &tree, "exit 1");
+            save_as(&tree, "att-1", &[DOC]).unwrap_err();
+            // Refused again while the hook stands: the merge stays open with the resolution.
+            save_as(&tree, "att-1", &[DOC]).unwrap_err();
+            assert!(merging(&tree));
+            assert!(read_in(&tree, DOC).contains("two, both"));
+            fs::remove_file(hook).unwrap();
+
+            let saved = save_as(&tree, "att-2", &[DOC]).unwrap();
+            assert!(saved["merged"]["commit"].is_string(), "{saved}");
+            assert_resolution_committed(&scene, &tree);
+        },
+    );
+}
+
+#[test]
+fn a_start_after_a_refused_merge_commit_leaves_the_resolution_in_the_open_merge() {
+    run_in_child(
+        "a_start_after_a_refused_merge_commit_leaves_the_resolution_in_the_open_merge",
+        || {
+            let (scene, tree) = discussion_scene();
+            let hook = solved_conflict_under_a_hook(&scene, &tree, "exit 1");
+            save_as(&tree, "att-1", &[DOC]).unwrap_err();
+            fs::remove_file(hook).unwrap();
+
+            let open = branch_refresh::Refresh::Conflicted(vec![DOC.to_owned()]);
+            assert_eq!(refresh_now(&tree), open);
+            assert!(read_in(&tree, DOC).contains("two, both"));
+            save_as(&tree, "att-2", &[DOC]).unwrap();
+            assert_resolution_committed(&scene, &tree);
+        },
+    );
+}
+
+#[test]
+fn a_death_after_the_resolution_is_staged_and_before_the_merge_commit_loses_no_text() {
+    const NAME: &str =
+        "a_death_after_the_resolution_is_staged_and_before_the_merge_commit_loses_no_text";
+    run_in_child(NAME, || {
+        if let Some(tree) = std::env::var_os(KILLED_TREE) {
+            let tree = PathBuf::from(tree);
+            name_for_the_hook(&tree);
+            let _ = save_as(&tree, "att-1", &[DOC]);
+            return;
+        }
+        let (scene, tree) = discussion_scene();
+        let pid_file = scene.root.join("kill.pid");
+        let body = format!("kill -9 \"$(cat '{}')\"; exit 1", pid_file.display());
+        let hook = solved_conflict_under_a_hook(&scene, &tree, &body);
+        assert_killed(process_to_kill(NAME, &tree));
+        // The orphaned `git commit` holds the index until its hook has failed it.
+        let git_dir = git(&tree, &["rev-parse", "--absolute-git-dir"]);
+        while Path::new(&git_dir).join("index.lock").exists() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        fs::remove_file(hook).unwrap();
+        assert!(merging(&tree));
+
+        // Nothing says this commit was refused, so the merge is aborted and made again.
+        let saved = save_as(&tree, "att-2", &[DOC]).unwrap();
+        let committed = git(&tree, &["show", &format!("HEAD:{DOC}")]);
+        assert!(committed.contains("two, both"), "{saved}");
+        assert_eq!(saved["refresh"]["state"], "conflicted", "{saved}");
+        assert_eq!(saved["refresh"]["paths"], json!([DOC]), "{saved}");
+    });
+}
+
+#[test]
+fn a_failure_after_the_merge_commit_answers_with_that_commit() {
+    run_in_child(
+        "a_failure_after_the_merge_commit_answers_with_that_commit",
+        || {
+            let (scene, tree) = discussion_scene();
+            solved_conflict(&scene, &tree);
+            // The journal cannot take the commit's outcome.
+            let journal = scene.project.join(".git/fgos");
+            let body = format!(
+                "find '{}' -type d -name 'branch-sync-*' -exec chmod a-w {{}} +",
+                journal.display()
+            );
+            hook(&scene, "post-commit", &body);
+
+            let answer = save_as(&tree, "att-1", &[DOC]);
+            let writable = Command::new("chmod")
+                .args(["-R", "u+w"])
+                .arg(&journal)
+                .status()
+                .unwrap();
+            assert!(writable.success());
+            let merge = git(&tree, &["rev-parse", "HEAD"]);
+            assert_resolution_committed(&scene, &tree);
+            // The journal also holds the commit of the named paths back, and the refusal says the merge is made.
+            let refused = answer.unwrap_err();
+            assert_eq!(refused.code, "save-paths-not-committed", "{refused:?}");
+            assert!(refused.detail.contains(&merge), "{refused:?}");
+        },
+    );
+}
+
+#[test]
+fn a_staged_edit_and_a_staged_deletion_survive_the_abort_of_a_merge() {
+    run_in_child(
+        "a_staged_edit_and_a_staged_deletion_survive_the_abort_of_a_merge",
+        || {
+            let (scene, tree) = discussion_scene();
+            let extra: Vec<String> = ["gone", "unindexed"]
+                .iter()
+                .map(|n| format!("plans/discussions/ds-aaaaaaaaaa-topic/{n}.md"))
+                .collect();
+            notes_the_trunk_changed(&scene, &tree, &extra);
+            leave_an_unrecorded_merge(&scene, &tree);
+            write_in(&tree, NOTES, "staged since\n");
+            git(&tree, &["add", NOTES]);
+            git(&tree, &["rm", "-qf", &extra[0]]);
+            git(&tree, &["rm", "-q", "--cached", &extra[1]]);
+            write_in(&tree, &extra[1], "kept off the index\n");
+
+            refresh_now(&tree);
+            assert!(!merging(&tree));
+            assert_eq!(read_in(&tree, NOTES), "staged since\n");
+            assert!(!tree.join(&extra[0]).exists());
+            assert_eq!(read_in(&tree, &extra[1]), "kept off the index\n");
+        },
+    );
+}

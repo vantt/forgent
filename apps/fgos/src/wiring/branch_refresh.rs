@@ -9,6 +9,7 @@
 //! What a process death leaves, at each step: before the merge, nothing (or a chain the next call closes); between
 //! the merge and its commit, an open merge the next call continues, or, when the merge was not yet recorded, aborts;
 //! during an abort, copies of the head's own edits under the worktree's Git directory, put back by the next call.
+//! A merge commit a hook refused leaves the merge open with the head's resolution, and a later call commits it again.
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -16,6 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fgos_git::{
+    wal::{OperationKind, OsFileSystem, Outcome, Wal, WAL_SCAN_BOUND},
     DiffScope, DiffSides, GitDriver, Ignored, Inspect, Oid, OperationError, PathValue, RefName,
     RefValue, RemoteGrant, RepoHandle, ResolveRepo, Submodules, TrunkFact, Untracked,
 };
@@ -235,15 +237,10 @@ impl Checkout {
                     PAGE,
                 )
                 .map_err(|e| git_failed("status", e))?;
-            for entry in &page.entries {
-                let off_index = entry.unmerged
-                    || (!entry.untracked && !matches!(entry.worktree, b'.' | b' ' | 0));
-                out.push(Change {
-                    path: String::from_utf8_lossy(&entry.path).into_owned(),
-                    off_index,
-                    untracked: entry.untracked,
-                });
-            }
+            out.extend(page.entries.iter().map(|entry| Change {
+                path: String::from_utf8_lossy(&entry.path).into_owned(),
+                untracked: entry.untracked,
+            }));
             if page.complete {
                 return Ok(out);
             }
@@ -270,12 +267,53 @@ impl Checkout {
         }
     }
 
-    /// The operation this worktree's journal has not finished: its id, writer and whether its merge was recorded.
+    /// The sync this worktree's journal has not finished, or else the one whose refused commit left its merge open:
+    /// its id, writer and whether its merge was recorded.
     fn pending(&self) -> Option<Pending> {
-        let listing = self
+        self.unfinished().or_else(|| self.refused())
+    }
+
+    /// A refused commit ends its operation in the journal while the merge stays in the worktree, so the listing of
+    /// unfinished operations no longer has it.
+    fn refused(&self) -> Option<Pending> {
+        let target = self
             .driver
-            .list_pending(&self.repo, fgos_git::wal::WAL_SCAN_BOUND)
-            .ok()?;
+            .resolve_commit_ref(&self.repo, "MERGE_HEAD")
+            .ok()??;
+        let head = self.head().ok()?;
+        let wal = Wal::open_existing(self.repo.common_dir(), OsFileSystem).ok()?;
+        let chains = wal.retained(WAL_SCAN_BOUND).ok()?;
+        chains
+            .iter()
+            .filter_map(|chain| {
+                let OperationKind::Sync(sync) = &chain.intent().kind else {
+                    return None;
+                };
+                let Some(Outcome::CommitRejected { cause }) = chain.outcome() else {
+                    return None;
+                };
+                // Git's refusal can be committed again; a commit attempt nobody saw end cannot.
+                let retryable = match cause.as_str() {
+                    "commit-rejected" | "hook-refused" | "hook-rejected" => true,
+                    "sync-commit-effect-unknown" => false,
+                    _ => return None,
+                };
+                let here = std::fs::canonicalize(&sync.worktree).ok()? == self.dir;
+                (here && sync.head == head.as_str() && sync.target == target.as_str()).then(|| {
+                    let pending = Pending {
+                        id: chain.last().operation_id.clone(),
+                        writer: chain.intent().writer_identity.clone(),
+                        recorded: true,
+                    };
+                    (retryable, pending)
+                })
+            })
+            .max_by_key(|(retryable, _)| *retryable)
+            .map(|(_, pending)| pending)
+    }
+
+    fn unfinished(&self) -> Option<Pending> {
+        let listing = self.driver.list_pending(&self.repo, WAL_SCAN_BOUND).ok()?;
         listing["operations"].as_array()?.iter().find_map(|op| {
             let worktree = op["intent"]["kind"]["Sync"]["worktree"].as_str()?;
             if std::fs::canonicalize(worktree).ok()? != self.dir {
@@ -292,8 +330,6 @@ impl Checkout {
 
 struct Change {
     path: String,
-    /// The worktree differs from the index, or the path is unmerged.
-    off_index: bool,
     untracked: bool,
 }
 
@@ -473,7 +509,8 @@ fn settle(at: &Checkout, head: &Head<'_>) -> Result<Option<Refresh>, Failed> {
         .inspect_sync(&at.repo, lend(&custody)?, head.role, &pending.id)
         .map_err(|e| git_failed("sync-state", e))?;
     match state.state.as_str() {
-        "in-progress" => {
+        open @ ("in-progress" | "rejected-open") => {
+            let refused = open == "rejected-open";
             let conflicts = state.resolver_grant;
             let outside = conflicts.iter().any(|p| !allowed(head.writes, p));
             if !pending.recorded || outside {
@@ -483,12 +520,8 @@ fn settle(at: &Checkout, head: &Head<'_>) -> Result<Option<Refresh>, Failed> {
             if !conflicts.is_empty() {
                 return Ok(Some(Refresh::Conflicted(conflicts)));
             }
-            // A clean merge whose commit never ran.
-            conclude_merge(at, head, &custody, &pending).map(|m| m.map(Refresh::Merged))
-        }
-        "rejected-open" => {
-            abort(at, head, &custody, &pending)?;
-            Ok(None)
+            // A clean merge whose commit never ran, or was refused.
+            conclude_merge(at, head, &custody, &pending, refused).map(|m| m.map(Refresh::Merged))
         }
         _ => Ok(None),
     }
@@ -585,17 +618,39 @@ fn merged_of(commit: Option<fgos_git::CommitResult>) -> Result<Merged, Failed> {
     })
 }
 
-/// Commits the recorded open merge; `Ok(None)` when it could not be and was aborted.
+/// Commits the recorded open merge, as a new attempt when a commit of it was `refused`; `Ok(None)` when it could not be
+/// and was aborted. A failure that comes after the commit answers with the commit.
 fn conclude_merge(
     at: &Checkout,
     head: &Head<'_>,
     custody: &Handle,
     pending: &Pending,
+    refused: bool,
 ) -> Result<Option<Merged>, Failed> {
-    match at
+    let own = at.head()?;
+    let target = at
         .driver
-        .continue_sync(&at.repo, lend(custody)?, head.role, &pending.id)
-    {
+        .resolve_commit_ref(&at.repo, "MERGE_HEAD")
+        .map_err(|e| git_failed("merge-head", e))?;
+    let held = lend(custody)?;
+    let attempt = match refused {
+        true => at.driver.retry_sync_commit(
+            &at.repo,
+            held,
+            head.role,
+            &pending.id,
+            &operation_id("sync"),
+        ),
+        false => at
+            .driver
+            .continue_sync(&at.repo, held, head.role, &pending.id),
+    };
+    if let (Err(_), Some(target)) = (&attempt, &target) {
+        if let Some(merged) = committed_since(at, &own, target)? {
+            return Ok(Some(merged));
+        }
+    }
+    match attempt {
         Ok(result) if result.state == "done" => merged_of(result.commit).map(Some),
         Ok(_) => Ok(None),
         Err(e) if e.cause == "conflict-markers" => {
@@ -609,12 +664,32 @@ fn conclude_merge(
                 .collect();
             Err(failed("save-conflict-open", paths.join(", ")))
         }
-        Err(e) if e.cause == "sync-state-recovery-required" => {
+        Err(e)
+            if e.cause == "sync-state-recovery-required"
+                || e.cause == "sync-commit-effect-unknown" =>
+        {
             abort(at, head, custody, pending)?;
             Ok(None)
         }
         Err(e) => Err(git_failed("merge-commit", e)),
     }
+}
+
+/// The merge of `target` that HEAD has moved to from `own`, when it has.
+fn committed_since(at: &Checkout, own: &Oid, target: &Oid) -> Result<Option<Merged>, Failed> {
+    let now = at.head()?;
+    let merged = now != *own
+        && at
+            .driver
+            .ancestry(&at.repo, target, &now)
+            .map_err(|e| git_failed("ancestry", e))?;
+    if !merged {
+        return Ok(None);
+    }
+    Ok(Some(Merged {
+        paths: at.changed(own, &now)?.into_iter().collect(),
+        commit: now.as_str().to_owned(),
+    }))
 }
 
 /// Before a save commits `named`: ends the merge this role left open in `dir`. `Ok(None)` when there was none to
@@ -632,7 +707,8 @@ pub fn conclude(dir: &Path, head: &Head<'_>, named: &[String]) -> Result<Option<
         .inspect_sync(&at.repo, lend(&custody)?, head.role, &pending.id)
         .map_err(|e| git_failed("sync-state", e))?;
     match state.state.as_str() {
-        "in-progress" => {
+        open @ ("in-progress" | "rejected-open") => {
+            let refused = open == "rejected-open";
             let conflicts = state.resolver_grant;
             if !pending.recorded || conflicts.iter().any(|p| !allowed(head.writes, p)) {
                 abort(&at, head, &custody, &pending)?;
@@ -653,11 +729,7 @@ pub fn conclude(dir: &Path, head: &Head<'_>, named: &[String]) -> Result<Option<
             if !unnamed.is_empty() {
                 return Err(failed("save-conflict-open", unnamed.join(", ")));
             }
-            conclude_merge(&at, head, &custody, &pending)
-        }
-        "rejected-open" => {
-            abort(&at, head, &custody, &pending)?;
-            Ok(None)
+            conclude_merge(&at, head, &custody, &pending, refused)
         }
         _ => Ok(None),
     }
@@ -721,9 +793,9 @@ fn held(root: &Path, path: &str) -> Result<(PathBuf, Option<Vec<u8>>), Failed> {
     Ok((file, bytes))
 }
 
-/// Ends a merge that cannot be committed. What the head has at each dirty path inside its writes, a deletion
-/// included, is kept first and put back after: the abort restores merged paths from HEAD. When one cannot be kept,
-/// nothing is aborted.
+/// Ends a merge that cannot be committed. The abort restores merged paths from HEAD, so whatever the worktree holds
+/// inside the head's writes that neither HEAD nor the merge does, a deletion included and staged or not, is kept first
+/// and put back after. When one cannot be kept, nothing is aborted.
 fn abort(
     at: &Checkout,
     head: &Head<'_>,
@@ -736,23 +808,37 @@ fn abort(
         .driver
         .resolve_commit_ref(&at.repo, "MERGE_HEAD")
         .map_err(|e| git_failed("merge-head", e))?;
+    let merged = match &target {
+        Some(target) => Some(
+            at.driver
+                .merge_tree(&at.repo, &own, target)
+                .map_err(|e| git_failed("merge-tree", e))?
+                .tree,
+        ),
+        None => None,
+    };
     let changes = at.status()?;
-    let indexed: BTreeSet<&str> = changes
+    // The abort leaves alone an untracked file on a path neither the index nor the merged commit knows.
+    let mut candidates: BTreeSet<&str> = changes
         .iter()
         .filter(|c| !c.untracked)
         .map(|c| c.path.as_str())
         .collect();
+    if let Some(target) = &target {
+        for change in changes.iter().filter(|c| c.untracked) {
+            if at.blob(target, &change.path)?.is_some() {
+                candidates.insert(&change.path);
+            }
+        }
+    }
     let (mut kept, mut removed) = (Vec::new(), Vec::new());
-    for change in &changes {
-        let path = change.path.as_str();
-        // The abort rewrites an untracked file only where the index has an entry for its path too.
-        let dirty = change.off_index || (change.untracked && indexed.contains(path));
-        if !dirty || !allowed(head.writes, path) {
+    for path in candidates.into_iter().filter(|p| allowed(head.writes, p)) {
+        let (_, now) = held(&at.dir, path)?;
+        if now == at.blob(&own, path)? {
             continue;
         }
-        let (_, now) = held(&at.dir, path)?;
-        if let Some(target) = &target {
-            if merge_wrote(at, &own, target, path, now.as_deref())? {
+        if let Some(tree) = &merged {
+            if merge_wrote(at, tree, path, now.as_deref())? {
                 continue;
             }
         }
@@ -776,19 +862,9 @@ fn abort(
     aborted.map(drop).map_err(|e| git_failed("merge-abort", e))
 }
 
-/// Whether `now` is what merging `target` into `own` leaves at `path`, conflict markers included: then nobody
-/// edited it and there is nothing of the head's to keep. Marker labels differ between Git's commands and are ignored.
-fn merge_wrote(
-    at: &Checkout,
-    own: &Oid,
-    target: &Oid,
-    path: &str,
-    now: Option<&[u8]>,
-) -> Result<bool, Failed> {
-    let merged = at
-        .driver
-        .merge_tree(&at.repo, own, target)
-        .map_err(|e| git_failed("merge-tree", e))?;
+/// Whether `now` is what the merged `tree` leaves at `path`, conflict markers included: then nobody edited it and
+/// there is nothing of the head's to keep. Marker labels differ between Git's commands and are ignored.
+fn merge_wrote(at: &Checkout, tree: &Oid, path: &str, now: Option<&[u8]>) -> Result<bool, Failed> {
     let unlabelled = |bytes: &[u8]| -> Vec<u8> {
         bytes
             .split_inclusive(|b| *b == b'\n')
@@ -805,7 +881,7 @@ fn merge_wrote(
             .copied()
             .collect()
     };
-    let wrote = at.blob(&merged.tree, path)?;
+    let wrote = at.blob(tree, path)?;
     Ok(wrote.map(|w| unlabelled(&w)) == now.map(unlabelled))
 }
 
