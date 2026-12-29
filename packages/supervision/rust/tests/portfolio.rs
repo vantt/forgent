@@ -40,8 +40,12 @@ impl ArtifactRecord for Record {
         Ok(())
     }
     fn claim_reopening(&self, address: &str, holder: &str, why: &str) -> Result<(), String> {
-        self.claim(address, holder, None, why)?;
-        self.set_status(address, "open")
+        // As the door does: a refused claim writes neither, else the status goes before the claim.
+        if let Some(text) = &self.refuse_claim {
+            return Err(text.clone());
+        }
+        self.set_status(address, "open")?;
+        self.claim(address, holder, None, why)
     }
     fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
         self.statuses

@@ -94,7 +94,7 @@
         "--to": { "type": "string", "description": "The machine id that receives the claim of --handoff." },
         "--take-over": { "type": "boolean", "description": "Take the claim of a holder machine whose presence is stale or retired, as --holder." },
         "--reason": { "type": "string", "description": "Why the claim is released, handed off or taken over." },
-        "--base": { "type": "string", "description": "The event version last read; refuse a stale work-item version before pushing." },
+        "--base": { "type": "string", "description": "The event version last read; refuse a stale work-item version before pushing. A discussion's version is the last write under its short or long address, as show prints it." },
         "--key": { "type": "string", "description": "The event key for recording the acknowledged claim fact." }
       },
       "required": ["holder"],

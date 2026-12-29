@@ -31,7 +31,7 @@ use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::stage::{check_ceiling, derive_stage, is_last_stage, StageInput};
 use fgos_work_item::model::transition::{check_status_transition, TransitionCtx};
 use fgos_work_item::model::value::{check_value_facts, ValueFacts};
-use fgos_work_item::model::view::{RecordedDeviation, View};
+use fgos_work_item::model::view::{same_artifact, RecordedDeviation, View};
 use fgos_work_item::model::vocabulary::vocabulary;
 use fgos_work_item::query::{Criterion, Filter, LensFacts, Signal, ValueProjection};
 use fgos_work_item::render::{
@@ -42,6 +42,22 @@ use fgos_work_item::{
     query, Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, ItemLog, Refusal, Registry,
 };
 use serde_json::{json, Value};
+
+/// The version a caller reads for `address`: the last write over every form of one artifact (a discussion has a
+/// short and a long address), so a base read under one form is stale once any form is written.
+pub fn version_over(log: &dyn ItemLog, view: &View, address: &str) -> Result<String, Refusal> {
+    let written = |form: &String| {
+        form != address && same_artifact(form, address) && !view.version(form).is_empty()
+    };
+    if !view.artifacts.keys().any(written) {
+        return Ok(view.version(address).to_owned());
+    }
+    let last = log.read_since(0)?.into_iter().rev().find_map(|(_, event)| {
+        let (target, key) = (event.target(), &event.envelope().idempotency_key);
+        (same_artifact(target, address) && view.version(target) == key).then(|| key.clone())
+    });
+    Ok(last.unwrap_or_default())
+}
 
 /// The relations `link` adds or removes.
 pub const RELATIONS: [&str; 8] = [
@@ -870,14 +886,21 @@ impl Door<'_> {
                 }
             }
         }
-        let answer = self.append_all(address, opts, parts)?;
+        let mut answer = self.append_all(address, opts, parts)?;
         // A release is an event of the address that holds the claim, with that address's own version chain.
         if let Some(release) = released_apart {
             let part = WriteOpts {
                 base: None,
                 key: opts.key.as_ref().map(|k| format!("{k}@release")),
             };
-            self.append_all(&claimed, &part, vec![release])?;
+            let after = self.append_all(&claimed, &part, vec![release])?;
+            // The release is the last write: a caller that goes on from this answer names it.
+            if let (Some(all), Some(more)) = (
+                answer["versions"].as_array_mut(),
+                after["versions"].as_array(),
+            ) {
+                all.extend(more.iter().cloned());
+            }
         }
         Ok(answer)
     }
@@ -1399,7 +1422,7 @@ impl Door<'_> {
             // One discussion, one item: the asked address answers with the claim held under either form.
             out["address"] = json!(id);
             out["claim"] = json!(view.claim_of(id));
-            out["version"] = json!(view.version(id));
+            out["version"] = json!(version_over(self.log, view, id)?);
             // The facts the fold held out as written under an older claim epoch: review entries, not state.
             let held_out: Vec<_> = view
                 .stale_epoch_events

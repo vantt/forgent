@@ -993,4 +993,128 @@ fn a_claim_of_closed_work_is_given_back_at_its_machines_next_keeper_run() {
     let before = stands();
     a.keep();
     assert_eq!(stands(), before);
+
+    // Work opened again and claimed between the keeper's judgement and its release keeps the new claim. The keeper
+    // releases in address order: the first claim gone says it has judged them all, and it then waits for the lock
+    // of the second, held here, so the later ones are reopened and claimed again while it waits.
+    let talk = |id: &str| format!("discussion:ds-{id}");
+    let run = |args: &[&str]| data(&a.run(args));
+    let status = |address: &str, status: &str| {
+        run(&["backlog", "set", address, "--status", status, "--json"]);
+    };
+    // A shaper's claim has ended once its discussion is paused; a plan's once the plan is done.
+    let holder = |address: &str| {
+        if address.starts_with("plan:") {
+            "lead:S1"
+        } else {
+            "head:shaper-door"
+        }
+    };
+    let take = |address: &str| {
+        run(&[
+            "backlog",
+            "claim",
+            address,
+            "--holder",
+            holder(address),
+            "--why",
+            "taken",
+            "--json",
+        ]);
+    };
+    let held = |family: &str, name: &str| {
+        let reference = format!("refs/fgos/claims/{family}/{name}");
+        !git(&world.remote, &["for-each-ref", &reference]).is_empty()
+    };
+    fs::create_dir_all(a.root.join("plans/discussions/ds-dddddddddd-topic")).unwrap();
+    // The statuses go under the short address; the claim of the last one is under the long one.
+    let short = talk("cccccccccc");
+    let (long_short, long) = (talk("dddddddddd"), talk("dddddddddd-topic"));
+    let plan_again = address(8);
+    for address in [
+        &talk("aaaaaaaaaa"),
+        &talk("bbbbbbbbbb"),
+        &short,
+        &long_short,
+        &plan_again,
+    ] {
+        let closed = if address.starts_with("plan:") {
+            "done"
+        } else {
+            "paused"
+        };
+        status(address, closed);
+    }
+    take(&talk("aaaaaaaaaa"));
+    take(&talk("bbbbbbbbbb"));
+    take(&short);
+    take(&long);
+    take(&plan_again);
+    // A claim only origin holds, under the short name, of work whose record is under the long one: given back.
+    fs::create_dir_all(a.root.join("plans/discussions/ds-eeeeeeeeee-topic")).unwrap();
+    status(&talk("eeeeeeeeee-topic"), "paused");
+    let shaper = json!({ "holder": "head:shaper-door", "host": a.id, "base": "old",
+        "at": "2026-01-01T00:00:00Z", "nonce": "y" });
+    let commit = git(&a.root, &["commit-tree", &tree, "-m", &shaper.to_string()]);
+    let only_origin = format!("{commit}:refs/fgos/claims/discussion/ds-eeeeeeeeee");
+    git(&a.root, &["push", "-q", "origin", &only_origin]);
+
+    let mut blocker =
+        fgos_holder_lock::LockScope::seeded(Vec::new()).expect("a lock scope of this process");
+    let params = std::collections::BTreeMap::from([
+        (
+            "fgosDir".to_owned(),
+            a.root.join(".fgos").to_string_lossy().into_owned(),
+        ),
+        ("key".to_owned(), "discussion-ds-bbbbbbbbbb".to_owned()),
+    ]);
+    blocker
+        .acquire(
+            "work-item-effect",
+            &params,
+            fgos_holder_lock::Wait::Ms(1000),
+        )
+        .unwrap();
+    let report = std::thread::scope(|scope| {
+        let keeper = scope.spawn(|| a.keep());
+        let until = Instant::now() + Duration::from_secs(120);
+        while held("discussion", "ds-aaaaaaaaaa") {
+            assert!(Instant::now() < until, "the first claim was never released");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        for (claimed, set, open) in [
+            (&short, &short, "open"),
+            (&long, &long_short, "open"),
+            (&plan_again, &plan_again, "draft"),
+        ] {
+            run(&[
+                "backlog",
+                "claim",
+                claimed,
+                "--holder",
+                holder(claimed),
+                "--release",
+                "--json",
+            ]);
+            status(set, open);
+            take(claimed);
+        }
+        assert!(held("discussion", "ds-bbbbbbbbbb"), "the keeper is waiting");
+        drop(blocker);
+        keeper.join().unwrap()
+    });
+    for (family, name, claimed) in [
+        ("discussion", "ds-cccccccccc", &short),
+        ("discussion", "ds-dddddddddd-topic", &long),
+        ("plan", "261229-0008-door", &plan_again),
+    ] {
+        assert!(held(family, name), "{claimed} on origin: {report}");
+        let shown = run(&["backlog", "show", claimed, "--json"]);
+        assert_eq!(
+            shown["claim"]["holder"],
+            holder(claimed),
+            "{claimed}: {report}"
+        );
+    }
+    assert!(!held("discussion", "ds-eeeeeeeeee"), "{report}");
 }

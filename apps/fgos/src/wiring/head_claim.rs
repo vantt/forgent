@@ -237,8 +237,10 @@ pub(super) fn release_ended_claims(
             true => WORK_FAILED,
             false => WORK_ENDED,
         };
-        let version = Some(seen.version(&address));
-        match release(&record, &address, &holder, known, reason, version) {
+        // Over every form of the address: the door judges the form that holds the claim, which may not be this one.
+        let version = backlog_host::version_over(&main, "claim-release", &seen, &address)
+            .map_err(|e| e.code)?;
+        match release(&record, &address, &holder, known, reason, Some(&version)) {
             // Written since it was judged: the next run judges it again.
             Err(why) if why != code::STALE_BASE_VERSION => failed.push((address, why)),
             _ => {}

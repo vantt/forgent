@@ -37,6 +37,7 @@ use super::portfolio::{
 use super::store_host::kept_rules::{work_item_event, WORK_ITEM_FOLD};
 use super::strategic_themes;
 use fgos_work_item::model::event::Deviation;
+use fgos_work_item::model::refusal::code;
 use fgos_work_item::render::index::closing_plan;
 use fgos_work_item::render::{render_item_over, DEFAULT_DOMAIN};
 
@@ -1224,6 +1225,16 @@ fn with_door(
     serve(&door, claim.map(|_| &record)).map_err(refuse)
 }
 
+/// [`backlog_door::version_over`] on the clone `dir` is in, over a view the caller read.
+pub fn version_over(
+    dir: &Path,
+    reader: &str,
+    view: &View,
+    address: &str,
+) -> Result<String, Refusal> {
+    super::backlog_door::version_over(&StoreItemLog::open(dir, reader)?, view, address)
+}
+
 /// Every artifact fact (plan, phase, discussion: status and claim) of the view, keyed by address, in one fold of the
 /// stream. The supervision's readers of plan and discussion status take it through the door's view, never from a
 /// file's frontmatter.
@@ -1542,14 +1553,6 @@ fn serve_call(
         given.to_owned()
     };
     let first = resolved.as_str();
-    // The base a caller read under the given form stands for the same version of the resolved one.
-    if first != given && opts.base.is_some() {
-        if let Ok(view) = view(root, &caller.writer) {
-            if opts.base.as_deref() == Some(view.version(given)) {
-                opts.base = Some(view.version(first).to_owned());
-            }
-        }
-    }
     let write = !matches!(call.sub.as_str(), "show" | "query");
     let checked = check_ready(root, call, caller)?;
     let claims = call.sub == "claim" || may_end_claim(root, caller, call, first);
@@ -1582,6 +1585,19 @@ fn serve_call(
         write,
         claims.then_some((state, first)),
         |door, record| {
+            // A base names the last write over every form of the address; the door's own check is per form.
+            if let Some(base) = opts.base.clone() {
+                let view = door.view()?;
+                let last = super::backlog_door::version_over(door.log, &view, first)?;
+                let form = view.version(first);
+                if base == last {
+                    opts.base = Some(form.to_owned());
+                } else if base == form {
+                    return Err(Refusal::new(code::STALE_BASE_VERSION)
+                        .with("expected", base)
+                        .with("actual", last));
+                }
+            }
             match call.sub.as_str() {
                 "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
                     // The status write and the pin write are two events; each carries its own key.
