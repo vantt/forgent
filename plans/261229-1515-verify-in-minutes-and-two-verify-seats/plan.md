@@ -33,7 +33,6 @@ footprint:
   - docs/platform/session-host/spec.md
   - changelog.d/261229-1515-verify-in-minutes-and-two-verify-seats.md
   - plans/261229-1515-verify-in-minutes-and-two-verify-seats/**
-base: 52f14220be9b793ffbce90f5d525d259365271bc
 source:
   - p-ly3lpnt4xk
   - p-bipmnlr7uh
