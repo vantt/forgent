@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A head can declare that it waits for a unit run, and is woken with the result when somebody continued it"
-status: draft
+status: ready
 blockedBy: []
 footprint:
   - plans/261229-1246-waiting-head-hears-a-continued-run/**
