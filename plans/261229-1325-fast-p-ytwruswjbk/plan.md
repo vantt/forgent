@@ -8,6 +8,8 @@ source:
   - p-ytwruswjbk
   - p-dsitfzygc6
   - p-hhhbys4pzz
+keepOpen:
+  - p-ytwruswjbk
 footprint:
   - plans/261229-1325-fast-p-ytwruswjbk/**
   - packages/session-host/rust/src/release.rs

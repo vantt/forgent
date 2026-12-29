@@ -52,3 +52,25 @@ Two directions, neither tried:
 
 A confined lead cannot link `apps/fgos` (p-3p4v2masrz). `ORT_LIB_PATH` set to the one directory under
 `~/.cache/ort.pyke.io/dfbin/x86_64-unknown-linux-gnu/` works for its own test builds.
+
+## After the owner reopened the plan (2026-12-29 14:05)
+
+The owner chose one more fix round with a simpler rule: inside a cargo section a `not ok` line counts only when the next
+line is `---`, and nothing is taken back (3ad0499243). The third review (unit-run-1798527991385-1d4fbac2, same reviewer)
+found F1 and F3 closed and two new findings, both accepted:
+
+| Id | Finding |
+|---|---|
+| F4, blocking | Node writes the failure line and its block as separate chunks. Another process that shares the stream can write between them, and the rule then drops a real failure. Reproduced with real direct node and cargo output: three of eleven failures lost, while the function on main keeps all eleven. |
+| F5 | The changelog line promised that no echoed line is named; a child node run with real blocks still is. |
+
+So the statement above that the first direction "never hides a node failure" is wrong. Plan
+261229-1405-verify-ignores-echoed-tap-lines proposes this same rule and names the case as a rare risk; the reproduction
+is `concurrent.cjs`, `concurrent.rs` and `concurrent.log` in that run's `worker-output/outbox` on fg-server2.
+
+The parser change is taken back out of the branch; its attempts stay in the branch history up to 3ad0499243. This plan now
+delivers only the socket fix, and `keepOpen` keeps p-ytwruswjbk open for the other plan.
+
+## Named debt
+
+- p-ytwruswjbk: criterion 1 is not met here; plan 261229-1405-verify-ignores-echoed-tap-lines carries it.
