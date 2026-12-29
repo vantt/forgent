@@ -4,7 +4,9 @@ title: "Live proof on fg-server2: finished claim and presence transfers leave th
 status: proposed
 area: git
 workType: task
-notBefore: 2026-12-29T02:00:00Z
+dependsOn:
+  - p-ipwtb5tbz7
+notBefore: 2027-01-05T02:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-24
 createdBy: supervisor:fgos-6xj5@fg-server
