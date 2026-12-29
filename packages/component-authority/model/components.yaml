@@ -1667,6 +1667,7 @@
     - the machine key, pins and who is who (identity)
     - what a receiver does with an item
     - truth about work (git and the store)
+    - a list of event or operation names, or their meaning (the producing and receiving components)
   spec: docs/platform/message-bus/spec.md
   status: live
 - id: store-core
@@ -1776,4 +1777,30 @@
     - who is a peer and where the key is kept (message-bus, identity)
     - a process
   spec: docs/platform/machine-link/spec.md
+  status: live
+- id: fleet-coordination
+  canonical: fleet-coordination
+  aliases:
+    - remote queries and commands
+  meaning: The one closed, recorded door through which another of the owner's machines asks this one a listed question or starts and stops a head here.
+  summary: Closed door for queries and commands from another of the owner's machines, with its allow list and record.
+  hexagon: domain
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/fleet-coordination/
+    - docs/platform/fleet-coordination/
+  owns:
+    - the door for queries and commands from another machine on fleet-query and fleet-command
+    - the rule of who may send and which operations are accepted from another machine
+    - the record of the calls taken or refused
+    - events of its own
+  mustNotOwn:
+    - envelope structure, channels, delivery and filtering (message-bus)
+    - names and meaning of events and operations (the producing or performing component)
+    - the link between machines (machine-link)
+    - machine keys and pins (identity)
+    - the permission table by role (session-host)
+    - the Store and mail
+  spec: docs/platform/fleet-coordination/spec.md
   status: live

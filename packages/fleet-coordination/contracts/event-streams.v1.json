@@ -1,0 +1,29 @@
+{
+  "v": 1,
+  "types": [
+    { "type": "fleet-coordination.command-accepted", "domain": "fleet-coordination", "schemaVersion": 1, "scope": "project", "sealOnWrite": false },
+    { "type": "fleet-coordination.command-refused", "domain": "fleet-coordination", "schemaVersion": 1, "scope": "project", "sealOnWrite": false },
+    { "type": "fleet-coordination.command-settled", "domain": "fleet-coordination", "schemaVersion": 1, "scope": "project", "sealOnWrite": false },
+    { "type": "fleet-coordination.query-refused", "domain": "fleet-coordination", "schemaVersion": 1, "scope": "project", "sealOnWrite": false }
+  ],
+  "ledgers": [
+    {
+      "ledger": "project:fleet-coordination",
+      "sync": "peers",
+      "durable": "git-window",
+      "keep": 30,
+      "state": "mergeable",
+      "folds": [
+        {
+          "name": "fleetCalls",
+          "ruleVersion": 1,
+          "fields": [
+            { "name": "state", "type": "text" },
+            { "name": "sender", "type": "text" },
+            { "name": "receiver", "type": "text" }
+          ]
+        }
+      ]
+    }
+  ]
+}
