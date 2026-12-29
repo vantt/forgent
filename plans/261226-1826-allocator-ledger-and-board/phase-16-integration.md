@@ -46,7 +46,8 @@ Drop the merge commit on the branch; main is untouched.
 # Round 2, 2026-12-29: the ledger is a window ledger
 
 The owner asked on 2026-12-29 to try again to forget ended ids, as chosen on 2026-12-28 (decision 3), and for proof that closing work always
-ends its claim (section "Closing work ends its claim"). Three rules for forgetting were refuted; the one below replaces them.
+ends its claim (section "Closing work ends its claim"). Three rules for forgetting were refuted; the one
+below replaces them, corrected once after unit-run-1798503699980-8ecd7000 (records were named by the store's number, which a copied disk gives twice).
 
 Why: the owner's answers in `../261228-2010-store-window-ledger/design.md` (decisions 1, 3, 4, 5) and that plan's section
 "Dependency: the allocator". The store has the class on main (16c8697cf9); its rules are `docs/platform/store/spec.md` sections 5
@@ -78,11 +79,17 @@ for itself, from times, what is old. Clones hold different events at one moment,
 it hands every fold the events of each writer without a gap and after everything they name in `seen`. The rule now uses that.
 - The state is the set of live records: one row per event that says something of an entry, wait or hold. No record replaces or absorbs
   another; "ended wins" and "latest" are worked out when the state is read, by the join in `ledger.rs` that exists.
-- A new event, `supervision.ledger-forgotten`, names records by writer and number. Folding it removes exactly those. Only the seat writes
-  it, for an entry, wait or hold that has ended more than the window ago by the seat's own clock, naming every record of it the seat holds;
-  never for an entry an open wait names, never for anything open. A bounded number per run.
-- One row per writer, `counted/<writer>` = `{ upto, live, missing }`: the highest number folded, the numbers that have a row, and the
-  numbers below `upto` that never came (waived, or a statement the fold is not given). A named number counts as folded even if it never came.
+- Each event names itself in its payload: `line` and `n`. A line is one clone, in one boot, on one database file (a digest of clone id, boot id,
+  and the file's device and inode); `n` counts 1, 2, 3 within the line, taken from the state inside `append_after`. The store's own number is
+  not used: after a disk is copied two events stand at one number, and a rewritten event keeps its payload, so its `line` and `n` too.
+- A new event, `supervision.ledger-forgotten`, names records by line and `n`. Folding it removes exactly those. Only the seat writes
+  it, for an entry, wait or hold that has ended more than the window ago by the seat's own clock (or `supervisor.ledgerKeepHours`, if that
+  is longer), naming every record of it the seat holds, one thing whole or not at all. Not while the seat lacks its opening record: a late
+  one would open it again. Not for an entry whose item an open wait names on either side. A bounded number of things per run.
+- For a thing still open the seat may name records older than the window whose removal leaves its join unchanged, so a long run does not grow
+  without end; a direction for an entry with no other record, older than the window and of an older seat epoch, goes too.
+- One row per line, `counted/<line>` = `{ upto, live, missing }`: the highest number folded, the numbers that have a row, and the
+  numbers below `upto` that never came. A named number counts as folded even if it never came.
 - Merging: a record stays when each side either has it live or has not counted it; so what one side forgot goes, and what it never saw stays.
 - `head` (highest seat epoch and step) and `place` stay as they are and are never forgotten.
 
@@ -91,14 +98,16 @@ not on their order. For the merge: if one side counted an event naming a record,
 No time is read in the fold. A wrong clock at the seat can only forget ended things early or late. Nothing open is ever forgotten, so a pause
 of any length stays.
 
-Modelled, not only argued: `reports/forget-rule-model.py` (200,000 random histories of three writers, clocks apart, writers away) and
-`reports/forget-rule-model-late.py` (48,000 with waived numbers whose originals come late, and repeats): no violation of commutativity,
-associativity, idempotence, order, or the exact set. The first also runs refuted rules 1 and 3, and finds them broken. The models know no
-store code, no fork of a disk and no size.
+Modelled, not only argued: `reports/forget-rule-model.py <from> <to>`, 200,000 random histories of three clones and a copied disk, often apart,
+with events lost, late and given twice. Named by line: no violation of commutativity, associativity, idempotence, the exact set, "no open
+record lost" and "nothing ended opens again". Named by the store's number the same histories fail thousands of times. The model knows no store
+code and no size.
+
+Known limit to write down: a running virtual machine copied with its memory keeps boot, file and clone id, so its two copies share a line.
 
 What can still be seen: a record written without having seen the end, arriving after the forgetting, stands as an open record, the same on every
 clone. For an entry `view` counts it only under a present claim and `settle` on its machine ends it. A hold written that way stands, by
-decision 4.
+decision 4, also under a name that was used before.
 
 ## Closing work ends its claim
 Read on the plan branch and on origin, 2026-12-29; the same for every domain, since only plans and discussions carry claims.
@@ -119,7 +128,8 @@ Read on the plan branch and on origin, 2026-12-29; the same for every domain, si
    `apps/fgos/src/wiring/allocator/ledger.rs` applies events straight to `State`, so `State` applies a forgetting itself and the row fold
    calls the same code.
 4. The new event type in both contracts, and the seat's step that writes it, in `allocator/`. Measure the state's size with 100 entries a day
-   over the window plus one, and write it down; the snapshot limit is 32 MiB.
+   over the window plus one and with one entry open for 60 days, and write it down; the snapshot limit is 32 MiB. With no working seat nothing
+   is forgotten: the keeper raises an event when the state passes half the limit.
 5. An entry id is never used twice, also after it was forgotten: the id in `allocator/entries.rs` (`machine/claim/epoch`) relies on
    `knows`, so it always carries the step. A hold's name given by a person is free again once the ended hold is forgotten; say so in the spec.
 6. A clone that starts from a snapshot has the state but not the events: every reader of this ledger reads the state. The check found one
@@ -128,7 +138,8 @@ Read on the plan branch and on origin, 2026-12-29; the same for every domain, si
    `docs/platform/store/spec.md` (the implementation line, the table of declared ledgers, section 13) and the changelog say the same.
 8. Closing: one rule in `portfolio.rs` beside `shaper_claim_ended`: a claim of a plan or discussion the record holds `done` or `withdrawn`
    has ended, whatever its holder. `release_ended_claims` gives back this machine's, so each keeper run repairs both gaps and the 34 old
-   ones, legacy refs of epoch 0 included. The claims `settle` and `pause` read (`allocator/entries.rs` in the host, `claims`) leave out those
+   ones, legacy refs of epoch 0 included. Only a claim taken before the closing status was written: one taken after it reopens the work, and
+   stays. If the record cannot tell the order, reopening sets the status first and the spec says so. The claims `settle` and `pause` read (`allocator/entries.rs` in the host, `claims`) leave out those
    of closed work, so a claim of a machine that never returns opens nothing.
 
 ## Proof
@@ -136,7 +147,7 @@ Extend `packages/supervision/rust/tests/ledger.rs` and the test module of `kept.
 way the store cuts them, by a gap-free, causally closed prefix of each writer, never at arbitrary events.
 - In random histories of three writers with all event types, forgetting included, clocks apart and writers away: merging is commutative,
   associative and idempotent, folding order does not matter, and merged states equal the fold of the union. The same with a waived number
-  whose original comes late.
+  whose original comes late, and with a copied disk: two events at one number, one line closed by the store and written again.
 - The refuting cases of all three checks by name, and: a hold written while away stands; an ended hold never comes back; a pause longer
   than the window stays, also when its machine was off; one event stamped 30 days ahead changes nothing the seat decides.
 - An open wait keeps the ended entry it names; a restarted run under an old claim gets a new entry.
@@ -144,7 +155,7 @@ way the store cuts them, by a gap-free, causally closed prefix of each writer, n
   `refs/fgos/events/*`.
 - Closing, in the owning tests (`portfolio.rs`, `allocator_two_machines.rs`, `supervision_verbs.rs`): a plan closed from the other machine, one
   closed by a checkpoint, and a legacy claim each lose the claim on origin and in the record at the holder's next keeper run, and its
-  entry ends; a claim of a running, draft or parked plan stays; a second run changes nothing.
+  entry ends; a claim of a running, draft or parked plan stays, and so does one taken to reopen a done plan; a second run changes nothing.
 
 ## Verify
 As above: `fgos coding verify --base main --worktree <plan-branch worktree>`, `passed`.
