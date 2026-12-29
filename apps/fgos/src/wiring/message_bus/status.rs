@@ -44,7 +44,9 @@ fn note(state: &Path, item: &Item) -> Result<(), &'static str> {
                 .map(|_| ())
                 .map_err(|r| r.reason)
         }
-        _ => Err("invalid-status"),
+        // A kind a newer machine says is not this register's: ignored, not refused.
+        Some(_) => Ok(()),
+        None => Err("invalid-status"),
     }
 }
 
@@ -67,6 +69,8 @@ mod tests {
             to_clone: None,
             catch_up: false,
             cancels: None,
+            name: None,
+            level: None,
             created_at_ms: 7,
             deadline_ms: 8,
             body,
@@ -77,7 +81,9 @@ mod tests {
             "done"
         );
         assert_eq!(said(json!({"kind":"link","up":false})), "done");
-        assert_eq!(said(json!({"kind":"weather"})), "refused");
+        // A kind this release does not know is ignored; a body with none is no status.
+        assert_eq!(said(json!({"kind":"weather"})), "done");
+        assert_eq!(said(json!({})), "refused");
         let held = live::read(&state, "other-abcdef").unwrap();
         assert_eq!(held.handle.as_deref(), Some("other"));
         assert!(!held.link.unwrap().up);

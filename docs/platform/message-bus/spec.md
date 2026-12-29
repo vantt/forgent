@@ -83,9 +83,17 @@ What an exchange is, is the channel's type:
 
 | Type | Promise |
 |---|---|
-| `event` | it reaches every subscriber of its channel on a machine; one subscriber's failure does not stop the others; nobody answers it |
+| `event` | it reaches every subscriber of its channel on a machine that wants its name; one subscriber's failure does not stop the others; nobody answers it |
 | `query` | changes nothing; exactly one receiver on a machine and one reply |
 | `command` | asks to act; exactly one receiver on a machine and one reply |
+
+`query` and `command` are standard message types of `message-bus`: any component may open a channel of its own with
+either. `fleet-query` and `fleet-command` are simply the two channels `fleet-coordination` uses. How a channel behaves
+follows its row (type, flow, runs, what it is told about links), never its name.
+
+`query` and `command` are standard message types of `message-bus`: any component may open a channel of its own with
+either. `fleet-query` and `fleet-command` are simply the two channels `fleet-coordination` uses. How a channel behaves
+follows its row (type, flow, runs, what it is told about links), never its name.
 
 A channel without a type (`mail`, `events`) carries another component's own goods. The `events` channel copies the
 Store's events between machines; it is not the type `event`.
@@ -98,6 +106,12 @@ has not confirmed, ends the reply (`too-large`, `queue-full`): a receiver paces 
 know the channel is not sent the call, and the caller is answered `unknown-channel` at once. As with every call, nothing
 outlives a restart of the bus that holds it.
 
+The bus remembers the calls it has taken only while it runs. A query or command not yet confirmed may reach the
+receiver again, with the same id, after the receiving bus restarts: at-most-once is the receiver's job, by call id.
+
+The bus remembers the calls it has taken only while it runs. A query or command not yet confirmed may reach the
+receiver again, with the same id, after the receiving bus restarts: at-most-once is the receiver's job, by call id.
+
 A call and its answer are each sent again every 2 s until the other machine's bus confirms it has them: the call until
 its deadline, the answer for 60 s. Neither outlives a restart of the bus that holds it.
 
@@ -106,25 +120,48 @@ durable place (`docs/platform/store/spec.md`, sections 10 and 11), and the mailb
 
 ## 6. Channels
 
-| Channel | Service | Receiver | What it does |
+The list is closed and each channel states its reason. A new event name never needs a new channel.
+
+| Channel | Service | Receiver | Why it is a channel of its own |
 |---|---|---|---|
-| `mail` | call, one item each | agent-mailbox | same checks as git mail, records it, answers "received" |
-| `notice` | cast, merged per project directory | event: watcher | fetches events and runs one tick |
-| `query` | call | fleet-coordination (not built: answered `not-ready`) | a question; the reply may be many parts |
-| `command` | call | fleet-coordination (not built: answered `not-ready`) | a request to act; the reply may be many parts |
-| `status` | cast, merged per machine and kind | event: identity | replaces that machine's entry in the register |
-| `events` | cast, each | store | stores events another clone wrote and compares numbers with it |
+| `mail` | call, one item each | agent-mailbox: same checks as git mail, records it, answers "received" | guaranteed, acknowledged carriage with slots of its own |
+| `notice` | cast, merged per machine, project and name | events: fetches events and runs one tick | events that wake the receiver |
+| `status` | cast, merged per machine, project and name | events: replaces that machine's entry in the register | events that say how things are |
+| `events` | cast, each | store: stores events another clone wrote and compares numbers | Store replication, paced; not the type `event` |
+| `fleet-query` | call | fleet-coordination (not built: answered `not-ready`) | questions about another machine, with their own permissions and record |
+| `fleet-command` | call | fleet-coordination (not built: answered `not-ready`) | requests to act, apart so neither holds up the other, with their own switch |
 
 When the link to a peer that takes `events` comes up, and again each minute, the bus itself hands the store of every
 project shared with that peer the item `{ kind: link, up: true }`, which asks it to compare numbers.
 
-The receiver or subscriber of a channel is the component that owns that kind of goods, never an agent or a person. A
-new channel, and a new subscriber of an event channel, is a change of its row of the contract.
+The receiver or subscriber of a channel is a component, never an agent or a person.
 
 The `events` channel carries every event of every ledger the Store shares with peers, not only mail or work: questions
 and owner answers, approvals, supervision and the rest travel with it. It reaches only confirmed machines that have the
 project (section 8). A machine that was off is served by any machine that holds the events. Its limits and the order of
 projects and catch-up traffic are in the contract.
+
+### Event names
+
+An event's envelope has a name, a level (absent means info), a time, a source and data. The bus reads the name only,
+to filter and merge, and knows no name's meaning. It keeps no list of names.
+
+- The producer declares each name it sends in its own `contracts/bus-events.v1.json`; the receiver declares what it
+  wants in `contracts/bus-subscriptions.v1.json`, and no names means every name.
+- The declarations are built into the program that sends and delivers (`include_str!`). The send door refuses a name
+  nobody declares (`undeclared-name`). A name this release does not know, from a newer machine, is filtered, not an
+  error.
+- The filter runs in the delivery door of the receiving project's activated release, not in the long-running bus,
+  which may be an older build than the project's declarations. An item nobody wants is answered `done` with code
+  `filtered`, which is how the bus counts it.
+- An item without a name (an older sender, or an older bus that drops the field) goes to every subscriber. The data
+  of `notice` and `status` items is unchanged, so an older receiver understands them.
+
+Today's names: `land.main-moved`, `questions.answered`, `identity.presence`, `message-bus.link`.
+
+`fgos internal message-bus events [--json]` shows each name with its channel, producer and subscribers, flags a name
+with no subscriber or no producer, and shows what the running bus has counted per name (sent, delivered, filtered,
+failed, last time). The counts are in the bus's `status.json`, kept in memory and reset when it restarts.
 
 ## 7. Outbox and delivery
 
@@ -181,6 +218,11 @@ The doctor row `message-bus` warns, and has no fix, when another machine is conf
 is not running, finds no Tailscale, or has never reached a confirmed machine. With no confirmed other machine it passes.
 
 ## Lịch sử quyết định
+
+Owner, 2026-12-29 (backlog row `p-wwrnes2bub`, rounds 5 to 8 of the discussion `ds-j63lxb55ws-fleet-coordination`):
+a new event name never needs a new channel. The bus provides a name filter to subscribers, owns the event structure,
+channels and delivery, and knows no name's meaning; names are declared by the modules that send and receive them. The
+channels of `fleet-coordination` are `fleet-query` and `fleet-command`.
 
 **Owner, 2026-12-28 and 2026-12-29 (backlog row `p-wwrnes2bub`).** `message-bus` has three types of exchange, `event`,
 `query` and `command`, and long, cancellable replies are part of them, including link loss and an older machine. Who

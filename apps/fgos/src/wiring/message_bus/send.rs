@@ -36,16 +36,17 @@ fn now() -> std::time::Duration {
         .unwrap_or_default()
 }
 
-/// Writes one item into `main`'s outbox when a bus accepts items.
-fn submit(home: &Path, main: &Path, channel: &str, body: Value) {
+/// Writes one event into `main`'s outbox when a bus accepts items.
+fn submit(home: &Path, main: &Path, name: &str, body: Value) {
     let now_ms = u64::try_from(now().as_millis()).unwrap_or(u64::MAX);
     let lock = bus_lock(home, "message-bus-open");
     // Every refusal is an answer to ignore: git carries what was sent.
-    let _ = outbox::submit(
+    let _ = outbox::submit_event(
         &lock,
         &Outbox::of_checkout(main),
-        channel,
-        None,
+        super::declared::declared(),
+        (name, None),
+        outbox::Route::default(),
         body,
         now_ms,
     );
@@ -54,7 +55,16 @@ fn submit(home: &Path, main: &Path, channel: &str, body: Value) {
 /// Says the notice `kind` to every usable peer.
 pub fn notify(main: &Path, kind: &str) {
     if let Some(home) = fgos_process::facts::account_home() {
-        submit(&home, main, "notice", json!({ "kind": kind }));
+        submit(&home, main, notice_name(kind), json!({ "kind": kind }));
+    }
+}
+
+/// The declared name of a notice; `kind` is what an older machine reads in the body.
+fn notice_name(kind: &str) -> &'static str {
+    match kind {
+        "main-moved" => "land.main-moved",
+        "question-answered" => "questions.answered",
+        _ => "",
     }
 }
 
@@ -146,7 +156,7 @@ fn beat(home: &Path, state: &Path, main: &Path) -> Result<(), String> {
         now().as_secs(),
         &|push| sync_events(&main, &remote, !push, false).map(|_| ()),
     );
-    submit(home, &main, "status", status_body(state, &main)?);
+    submit(home, &main, "identity.presence", status_body(state, &main)?);
     Ok(())
 }
 
@@ -355,7 +365,12 @@ mod tests {
         let home = root("notice-home");
         let main = root("notice-main");
         let outbox = Outbox::of_checkout(&main);
-        submit(&home, &main, "notice", json!({ "kind": "main-moved" }));
+        submit(
+            &home,
+            &main,
+            "land.main-moved",
+            json!({ "kind": "main-moved" }),
+        );
         assert!(outbox.list().is_empty());
         let lock = bus_lock(&home, "message-bus-open");
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
@@ -363,7 +378,12 @@ mod tests {
         let Acquire::Acquired(_bus) = acquire(&resource, Mode::Ex, Wait::Try, 0) else {
             panic!("the lock is free")
         };
-        submit(&home, &main, "notice", json!({ "kind": "main-moved" }));
+        submit(
+            &home,
+            &main,
+            "land.main-moved",
+            json!({ "kind": "main-moved" }),
+        );
         assert_eq!(outbox.list().len(), 1);
         let _ = std::fs::remove_dir_all(&home);
         let _ = std::fs::remove_dir_all(&main);

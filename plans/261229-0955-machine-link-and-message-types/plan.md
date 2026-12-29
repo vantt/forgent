@@ -23,6 +23,11 @@ footprint:
   - apps/fgos/src/wiring/message_bus.rs
   - apps/fgos/src/wiring/message_bus/**
   - changelog.d/261229-0955-message-types.md
+  - apps/fgos/contracts/bus-subscriptions.v1.json
+  - packages/land/contracts/bus-events.v1.json
+  - packages/questions/contracts/bus-events.v1.json
+  - packages/identity/contracts/bus-events.v1.json
+  - packages/identity/contracts/bus-subscriptions.v1.json
   - plans/261229-0955-machine-link-and-message-types/**
 base: 7d1ac39126303867a7d3d238ef81aec663d352e2
 source:
@@ -34,8 +39,8 @@ created: 2026-12-29
 # Outcome
 
 The link between the owner's machines is the component `machine-link`, and `message-bus` is the protocol on top of it
-(phase 1). `message-bus` then gets event, query and command as its default message types (phase 2, row
-`p-wwrnes2bub`, not started; its criteria are written before it starts).
+(phase 1). `message-bus` also gets event, query and command as its default message types, a closed channel list and a
+name filter for events (phase 2, row `p-wwrnes2bub`).
 
 # Acceptance criteria
 
@@ -49,7 +54,11 @@ The link between the owner's machines is the component `machine-link`, and `mess
 7. [core] A query and a command have one receiver and one reply in parts, which can be cancelled, survives a short link
    loss, ends on a long one, and is answered at once for an older machine: `cargo test -p fgos-message-bus --test decide`,
    `cargo test -p fgos-message-bus-program --test program`.
-8. [core] The `notice` and `status` items on the wire and the `mail` and `events` channels are unchanged.
+8. [core] The data of `notice` and `status` items on the wire and the `mail` and `events` channels are unchanged.
+9. [core] A subscriber gets the event names it declared and nameless items; queued events merge by machine, project and
+   name: `cargo test -p fgos-message-bus --test fanout`, `--test decide`.
+10. [core] An undeclared name is refused at the send door: `cargo test -p fgos-message-bus --test outbox`.
+11. [core] A read-only verb shows the declared map and live counts per name: `cargo test -p fgos message_bus`.
 
 # Non-goals
 

@@ -366,6 +366,7 @@ impl Process {
             "reason": reason,
             "listening": self.wire.as_ref().map(|w| &w.listening),
             "peers": peers,
+            "events": self.bus.counts(),
         }));
     }
 

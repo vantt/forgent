@@ -6,8 +6,9 @@ use fgos_fgosd::files::{Machine, ProjectEntry};
 use fgos_identity::bridge::{self, Endpoint, BRIDGE_PUBLISHED};
 use fgos_identity::{pins, project, signing, EntryLog, RawEvent, Refusal};
 use fgos_machine_link::{Link, LinkKey, Peer as LinkPeer, PublicKey};
+use fgos_message_bus::declare::Declared;
 use fgos_message_bus::item::Refusal as Word;
-use fgos_message_bus::outbox::{cancel, submit, submit_routed, Outbox, Route};
+use fgos_message_bus::outbox::{cancel, submit, submit_event, submit_routed, Outbox, Route};
 use fgos_message_bus_program::{run, Args, EXIT_LOCK_HELD};
 use fgos_process::test_support::Scratch;
 use serde_json::{json, Value};
@@ -420,7 +421,14 @@ fn an_events_item_at_its_cap_crosses_the_link_whole() {
     a.accepting();
     assert_eq!(
         a.read("status.json")["peers"]["machine-b"]["channels"],
-        json!(["command", "events", "mail", "notice", "query", "status"])
+        json!([
+            "events",
+            "fleet-command",
+            "fleet-query",
+            "mail",
+            "notice",
+            "status"
+        ])
     );
 
     let body = json!("x".repeat(49_152 - 2));
@@ -558,9 +566,11 @@ fn a_peer_of_the_previous_contract_exchanges_mail_and_is_sent_no_events() {
     a.accepting();
 
     a.send("events", None, "not for it").unwrap();
-    let asked = a.send("query", Some("machine-b"), "nor this").unwrap();
+    let asked = a
+        .send("fleet-query", Some("machine-b"), "nor this")
+        .unwrap();
     eventually("to be told", || {
-        a.delivered("query")
+        a.delivered("fleet-query")
             .iter()
             .any(|item| item["body"]["id"] == asked && item["body"]["answer"] == "unknown-channel")
     });
@@ -571,7 +581,7 @@ fn a_peer_of_the_previous_contract_exchanges_mail_and_is_sent_no_events() {
             .any(|item| item["body"] == json!({ "id": id, "answer": "received" }))
     });
     assert_eq!(
-        (old.got("mail"), old.got("events"), old.got("query")),
+        (old.got("mail"), old.got("events"), old.got("fleet-query")),
         (1, 0, 0)
     );
     assert_eq!(
@@ -596,7 +606,7 @@ fn a_query_is_answered_in_parts_over_the_link_and_a_cancel_ends_the_receiver() {
     a.accepting();
 
     let replies = |a: &Host, id: &str| -> Vec<(String, Value)> {
-        a.delivered("query")
+        a.delivered("fleet-query")
             .iter()
             .filter(|item| item["body"]["id"] == id)
             .map(|item| {
@@ -608,7 +618,7 @@ fn a_query_is_answered_in_parts_over_the_link_and_a_cancel_ends_the_receiver() {
             })
             .collect()
     };
-    let id = a.send("query", Some("machine-b"), "three").unwrap();
+    let id = a.send("fleet-query", Some("machine-b"), "three").unwrap();
     eventually("the whole reply", || replies(&a, &id).len() == 4);
     assert_eq!(
         replies(&a, &id),
@@ -620,14 +630,14 @@ fn a_query_is_answered_in_parts_over_the_link_and_a_cancel_ends_the_receiver() {
         ]
     );
 
-    let id = a.send("query", Some("machine-b"), "forever").unwrap();
+    let id = a.send("fleet-query", Some("machine-b"), "forever").unwrap();
     eventually("a part of an endless reply", || {
         !replies(&a, &id).is_empty()
     });
     cancel(
         &a.open_lock(),
         &Outbox::of_checkout(&a.project()),
-        "query",
+        "fleet-query",
         &id,
         now_ms(),
     )
@@ -642,6 +652,27 @@ fn a_query_is_answered_in_parts_over_the_link_and_a_cancel_ends_the_receiver() {
         let before = alive();
         std::thread::sleep(Duration::from_millis(500));
         before == alive()
+    });
+
+    // A named event is counted by name in the status file, on both sides.
+    let declared = Declared::parse(
+        &[r#"{"events":[{"name":"x.said","channel":"notice"}]}"#],
+        &[],
+    )
+    .unwrap();
+    submit_event(
+        &a.open_lock(),
+        &Outbox::of_checkout(&a.project()),
+        &declared,
+        ("x.said", None),
+        Route::default(),
+        json!("named"),
+        now_ms(),
+    )
+    .unwrap();
+    eventually("both to count it", || {
+        a.read("status.json")["events"]["x.said"]["sent"] == 1
+            && b.read("status.json")["events"]["x.said"]["delivered"] == 1
     });
 }
 

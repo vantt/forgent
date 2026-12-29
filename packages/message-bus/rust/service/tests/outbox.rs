@@ -1,8 +1,9 @@
 //! The sender's door and the outbox behind it, on a temporary checkout.
 
 use fgos_holder_lock::port::{acquire, Acquire, Mode, Resource, Wait};
+use fgos_message_bus::declare::Declared;
 use fgos_message_bus::item::{channel, channels, Item, Refusal};
-use fgos_message_bus::outbox::{submit, submit_routed, Outbox, Route};
+use fgos_message_bus::outbox::{submit, submit_event, submit_routed, Outbox, Route};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -35,6 +36,8 @@ impl Drop for Checkout {
 
 fn item(channel: &str, id: &str, created_at_ms: u64) -> Item {
     Item {
+        name: None,
+        level: None,
         v: 1,
         id: id.to_owned(),
         channel: channel.to_owned(),
@@ -117,7 +120,14 @@ fn a_sender_is_refused_by_the_contract_s_words() {
     let names: Vec<&str> = channels().iter().map(|row| row.name.as_str()).collect();
     assert_eq!(
         names,
-        ["mail", "notice", "query", "command", "status", "events"]
+        [
+            "mail",
+            "notice",
+            "fleet-query",
+            "fleet-command",
+            "status",
+            "events"
+        ]
     );
 }
 
@@ -223,4 +233,61 @@ fn a_sender_that_names_its_clone_leaves_it_for_the_bus_to_route_by() {
         ),
         (Some("mine"), Some("theirs"), true)
     );
+}
+
+#[test]
+fn an_event_goes_on_its_declared_channel_and_an_undeclared_name_is_refused() {
+    let checkout = Checkout::new("declared");
+    let outbox = checkout.outbox();
+    let _bus = acquire(
+        &Resource::new("message-bus-open", checkout.lock()),
+        Mode::Ex,
+        Wait::Try,
+        0,
+    );
+    let declared = Declared::parse(
+        &[r#"{"events":[{"name":"land.main-moved","channel":"notice"}]}"#],
+        &[],
+    )
+    .unwrap();
+    let send = |name: &str| {
+        submit_event(
+            &checkout.lock(),
+            &outbox,
+            &declared,
+            (name, Some("warn")),
+            Route::default(),
+            json!({}),
+            5,
+        )
+    };
+    assert_eq!(send("land.unsaid").unwrap_err(), Refusal::UndeclaredName);
+    assert!(outbox.list().is_empty());
+    send("land.main-moved").unwrap();
+    let written = outbox.take(&outbox.list()[0]).unwrap();
+    assert_eq!(
+        (
+            written.channel.as_str(),
+            written.name.as_deref(),
+            written.level.as_deref()
+        ),
+        ("notice", Some("land.main-moved"), Some("warn"))
+    );
+}
+
+#[test]
+fn a_full_merged_channel_gives_up_the_older_item_of_the_same_name_first() {
+    let checkout = Checkout::new("merged");
+    let outbox = checkout.outbox();
+    let cap = channel("notice").unwrap().outbox_cap;
+    let named = |id: usize, name: &str| Item {
+        name: Some(name.to_owned()),
+        ..item("notice", &format!("{id:04}"), id as u64)
+    };
+    outbox.write(&named(0, "rare")).unwrap();
+    for id in 1..=cap {
+        outbox.write(&named(id, "often")).unwrap();
+    }
+    let held = ids(&outbox);
+    assert_eq!((held.len(), held[0].as_str()), (cap, "0000"));
 }

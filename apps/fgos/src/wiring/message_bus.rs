@@ -4,6 +4,7 @@
 //! arriving items to. Items come one per line on standard input and every one is answered with one line; the module
 //! of the channel is the receiver. The contract is `packages/message-bus/contracts/channels.v1.json`.
 
+mod declared;
 mod events;
 mod mail;
 mod notice;
@@ -22,13 +23,15 @@ pub fn internal(args: &[String]) -> i32 {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let (name, dir) = match words[..] {
         ["deliver", "--channel", name, "--dir", dir] => (name, dir),
+        ["events"] => return declared::show(false),
+        ["events", "--json"] => return declared::show(true),
         ["announce", "--dir", dir] => {
             send::announce(Path::new(dir));
             return 0;
         }
         _ => {
             eprintln!(
-                "usage: fgos internal message-bus deliver --channel <name> --dir <project> | announce --dir <project>"
+                "usage: fgos internal message-bus deliver --channel <name> --dir <project> | announce --dir <project> | events [--json]"
             );
             return 2;
         }
@@ -76,18 +79,27 @@ fn deliver(name: &str, dir: &Path, items: &[Item], emit: &mut dyn FnMut(Answer))
     answers.into_iter().for_each(emit);
 }
 
-/// Hands an event to every subscriber the channel table names for its channel.
+/// Hands an event to every subscriber of its channel that wants its name, as the receivers declare themselves.
 fn publish(name: &str, dir: &Path, items: &[&Item], emit: &mut dyn FnMut(Answer)) {
     let watcher = |items: &[&Item], emit: &mut dyn FnMut(Answer)| notice::deliver(dir, items, emit);
     let identity = |items: &[&Item], emit: &mut dyn FnMut(Answer)| {
         status::deliver(items).into_iter().for_each(emit)
     };
     let known: [(&str, &Take<'_>); 2] = [("watcher", &watcher), ("identity", &identity)];
-    let subscribers: Vec<Subscriber<'_>> = channel(name)
-        .into_iter()
-        .flat_map(|row| &row.subscribers)
-        .filter_map(|wanted| known.iter().find(|(name, _)| name == wanted))
-        .map(|&(name, take)| Subscriber { name, take })
+    let subscribers: Vec<Subscriber<'_>> = declared::declared()
+        .subscriptions
+        .iter()
+        .filter(|wanted| wanted.channel == name)
+        .filter_map(|wanted| {
+            let &(_, take) = known
+                .iter()
+                .find(|(known, _)| *known == wanted.subscriber)?;
+            Some(Subscriber {
+                name: &wanted.subscriber,
+                names: &wanted.names,
+                take,
+            })
+        })
         .collect();
     fan_out(&subscribers, items, emit);
 }

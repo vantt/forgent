@@ -1,0 +1,6 @@
+{
+  "contract": { "id": "questions/bus-events", "version": 1 },
+  "events": [
+    { "name": "questions.answered", "channel": "notice", "meaning": "an owner answer is recorded and pushed", "data": "{ kind: question-answered }" }
+  ]
+}

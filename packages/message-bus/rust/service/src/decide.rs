@@ -2,16 +2,14 @@
 //! started. The caller performs every [`Action`] and reports back what happened; the link to other machines is the
 //! [`Action::Send`] port, and this crate has no network code.
 
-use crate::item::{channel, channels, Answer, Channel, Delivery, Item, Refusal, Reply, Service};
+use crate::item::{
+    channels, Answer, Channel, Delivery, Flow, Item, Refusal, Reply, Service, Tells,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
-/// `mail` deliveries running at once. Every channel has slots of its own.
-pub const MAIL_RUNS: usize = 4;
-/// The channel that carries store events: paced by the sender, with a delivery slot per project directory.
-const EVENTS: &str = "events";
 /// Event items of one machine and project the peer has not confirmed, at most.
 pub const EVENT_WINDOW: usize = 32;
 /// Items one delivery process takes at most.
@@ -34,8 +32,8 @@ pub const NOTICE_SPACING_MS: u64 = 5_000;
 /// How long past its deadline a confirmed call still takes its answer, and so how long an unconfirmed answer is
 /// sent again.
 const ANSWER_GRACE_MS: u64 = 60_000;
-/// Queries, and apart from them commands, being served at once.
-pub const CALL_RUNS: usize = 4;
+/// Event names counted at most, so a peer cannot grow the table.
+const COUNTED_NAMES: usize = 256;
 /// A link lost this long ends the replies under way over it.
 pub const LINK_LOST_MS: u64 = 15_000;
 /// The answer word of a reply line that is not the last.
@@ -108,6 +106,21 @@ impl Frame {
     }
 }
 
+/// What has happened to one event name since the bus started.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Count {
+    /// Offered by this machine to at least one other.
+    pub sent: u64,
+    /// Arrived here and taken by a subscriber.
+    pub delivered: u64,
+    /// Arrived here and wanted by none.
+    pub filtered: u64,
+    /// Arrived here and refused, or a subscriber of it failed.
+    pub failed: u64,
+    pub last_ms: u64,
+}
+
 /// One delivery process to run: `items` of one channel for one project directory.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {
@@ -129,6 +142,8 @@ pub enum End {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+// Actions live only for the turn that returns them; boxing the frame would buy nothing.
+#[allow(clippy::large_enum_variant)]
 pub enum Action {
     /// Hand `frame` to the link; [`Bus::confirmed`] says the peer has it.
     Send { machine: String, frame: Frame },
@@ -233,7 +248,8 @@ struct Running {
 struct Notice {
     /// The run and whether its receiver has said `began`.
     running: Option<(u64, bool)>,
-    waiting: Option<Job>,
+    /// The latest of each machine and name.
+    waiting: Vec<Job>,
     starts: VecDeque<u64>,
 }
 
@@ -325,6 +341,9 @@ impl Bucket {
 /// The services' state. It lives as long as the process: after a restart everything here is told or sent again.
 #[derive(Debug, Default)]
 pub struct Bus {
+    /// Another channel table than the contract's, for a proof that behaviour follows the row.
+    table: Option<&'static [Channel]>,
+    counts: BTreeMap<String, Count>,
     projects: Vec<Project>,
     peers: BTreeMap<String, Peer>,
     up: BTreeSet<String>,
@@ -357,6 +376,43 @@ pub struct Bus {
 impl Bus {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_channels(table: &'static [Channel]) -> Self {
+        Self {
+            table: Some(table),
+            ..Self::default()
+        }
+    }
+
+    pub fn counts(&self) -> &BTreeMap<String, Count> {
+        &self.counts
+    }
+
+    fn table(&self) -> &'static [Channel] {
+        self.table.unwrap_or_else(channels)
+    }
+
+    fn row(&self, name: &str) -> Option<&'static Channel> {
+        self.table().iter().find(|row| row.name == name)
+    }
+
+    fn flowing(&self, flow: Flow) -> Option<&'static Channel> {
+        self.table().iter().find(|row| row.flow == flow)
+    }
+
+    fn telling(&self, tells: Tells) -> Option<&'static Channel> {
+        self.table().iter().find(|row| row.tells == Some(tells))
+    }
+
+    fn count(&mut self, name: Option<&str>, now_ms: u64, add: impl FnOnce(&mut Count)) {
+        let Some(name) = name else { return };
+        if self.counts.len() >= COUNTED_NAMES && !self.counts.contains_key(name) {
+            return;
+        }
+        let count = self.counts.entry(name.to_owned()).or_default();
+        add(count);
+        count.last_ms = now_ms;
     }
 
     /// The projects and usable peers as they are now. What belongs to a peer that is gone is dropped.
@@ -398,17 +454,19 @@ impl Bus {
         self.down.retain(|machine, _| peers.contains_key(machine));
         self.replies
             .retain(|(machine, _), _| peers.contains_key(machine));
+        let table = self.table();
         // A reply already queued for a caller here is still owed to it though its machine is gone.
         self.queue.retain(|job| {
             peers.contains_key(&job.machine)
                 || job.source == Source::Answer
-                    && channel(&job.item.channel).is_some_and(Channel::replies)
+                    && table
+                        .iter()
+                        .any(|row| row.name == job.item.channel && row.replies())
         });
         for notice in self.notices.values_mut() {
-            notice.waiting = notice
+            notice
                 .waiting
-                .take()
-                .filter(|job| peers.contains_key(&job.machine));
+                .retain(|job| peers.contains_key(&job.machine));
         }
         // A caller of a gone machine is told. No clock comes with the world, so the call's deadline stamps the item.
         for ((machine, id), mut sent) in orphaned {
@@ -435,7 +493,7 @@ impl Bus {
         }
         let project = self.projects.iter().find(|project| project.dir == dir);
         let (Some(row), Some(project)) = (
-            channel(&item.channel),
+            self.row(&item.channel),
             project.map(|found| found.id.clone()),
         ) else {
             return actions;
@@ -469,7 +527,8 @@ impl Bus {
             self.pump(now_ms, &mut actions);
             return actions;
         }
-        if row.name == EVENTS {
+        self.count(item.name.as_deref(), now_ms, |count| count.sent += 1);
+        if row.flow == Flow::Paced {
             for machine in targets {
                 self.lanes
                     .entry((machine, project.clone()))
@@ -908,7 +967,7 @@ impl Bus {
         actions: &mut Vec<Action>,
     ) {
         item.from = Some(machine.to_owned());
-        let row = channel(&item.channel);
+        let row = self.row(&item.channel);
         // A call already taken, answered or cancelled is never served twice.
         if self
             .serving
@@ -987,12 +1046,23 @@ impl Bus {
             project: project.clone(),
             dirs,
         };
-        if row.delivery == Delivery::Merge && row.name == "notice" {
+        if row.flow == Flow::Coalesced {
+            let same = |held: &Job| held.machine == machine && held.item.name == item.name;
             for dir in dirs {
                 let notice = self.notices.entry(dir.clone()).or_default();
-                // A receiver that has not begun will see what this notice is about.
-                if !matches!(notice.running, Some((_, false))) {
-                    notice.waiting = Some(job(item.clone(), VecDeque::from([dir])));
+                // A receiver that has not begun will see what this notice is about, if its batch has the name.
+                let covered = match notice.running {
+                    Some((run, false)) => self
+                        .running
+                        .get(&run)
+                        .is_some_and(|running| running.jobs.iter().any(same)),
+                    _ => false,
+                };
+                if !covered {
+                    notice.waiting.retain(|held| !same(held));
+                    notice
+                        .waiting
+                        .push(job(item.clone(), VecDeque::from([dir])));
                 }
             }
             return;
@@ -1019,7 +1089,7 @@ impl Bus {
                 })
                 .count()
         };
-        if row.name == EVENTS {
+        if row.flow == Flow::Paced {
             for dir in dirs {
                 if held(self, Some(&dir)) < row.peer_queue {
                     self.queue
@@ -1031,7 +1101,11 @@ impl Bus {
         let mut dirs = dirs;
         if row.delivery == Delivery::Merge {
             self.queue.retain(|job| {
-                job.item.channel != row.name || job.machine != machine || job.source != Source::Peer
+                job.item.channel != row.name
+                    || job.machine != machine
+                    || job.source != Source::Peer
+                    || job.project != project
+                    || job.item.name != item.name
             });
             dirs.truncate(1);
         }
@@ -1065,6 +1139,8 @@ impl Bus {
     ) {
         self.queue.push_back(Job {
             item: Item {
+                name: None,
+                level: None,
                 v: 1,
                 id: answer.id.clone(),
                 channel: row.name.clone(),
@@ -1088,13 +1164,13 @@ impl Bus {
     /// Tells the store of every project shared with `machine` that the link is up, so it compares numbers: when the
     /// link comes up and at each report. Only for a peer that takes `events`.
     fn compare(&mut self, machine: &str, now_ms: u64) {
-        let (Some(peer), Some(row)) = (self.peers.get(machine), channel(EVENTS)) else {
+        let (Some(peer), Some(row)) = (self.peers.get(machine), self.telling(Tells::LinkUp)) else {
             return;
         };
         let carried = self
             .carries
             .get(machine)
-            .is_some_and(|channels| channels.contains(EVENTS));
+            .is_some_and(|channels| channels.contains(&row.name));
         if !carried || !self.up.contains(machine) {
             return;
         }
@@ -1105,12 +1181,14 @@ impl Bus {
             .map(|project| (project.id.clone(), project.dir.clone()))
             .collect();
         self.queue.retain(|old| {
-            old.source != Source::Link || old.machine != machine || old.item.channel != EVENTS
+            old.source != Source::Link || old.machine != machine || old.item.channel != row.name
         });
         for (project, dir) in shared {
             self.sequence += 1;
             let job = Job {
                 item: Item {
+                    name: None,
+                    level: None,
                     v: 1,
                     id: format!("up-{now_ms:x}-{:x}", self.sequence),
                     channel: row.name.clone(),
@@ -1136,7 +1214,8 @@ impl Bus {
     /// Queues the link state of `machine` for Identity, in a project shared with it or else any listed one. The
     /// latest state replaces a waiting one.
     fn report(&mut self, machine: &str, now_ms: u64) {
-        let (Some(peer), Some(row)) = (self.peers.get(machine), channel("status")) else {
+        let (Some(peer), Some(row)) = (self.peers.get(machine), self.telling(Tells::LinkState))
+        else {
             return;
         };
         let Some(project) = self
@@ -1150,6 +1229,8 @@ impl Bus {
         self.sequence += 1;
         let job = Job {
             item: Item {
+                name: Some("message-bus.link".to_owned()),
+                level: None,
                 v: 1,
                 id: format!("link-{now_ms:x}-{:x}", self.sequence),
                 channel: row.name.clone(),
@@ -1178,11 +1259,26 @@ impl Bus {
 
     /// What one delivered item leads to: a peer's call gets its answer, or its next clone.
     fn settle(&mut self, mut job: Job, answer: Answer, now_ms: u64, actions: &mut Vec<Action>) {
-        let call = channel(&job.item.channel).is_some_and(|row| row.service == Service::Call);
+        if job.source != Source::Answer {
+            let code = answer.code.as_deref();
+            let taken = matches!(answer.answer.as_str(), "done" | "received");
+            self.count(job.item.name.as_deref(), now_ms, |count| match code {
+                Some("filtered") => count.filtered += 1,
+                Some("subscriber-failed") => {
+                    count.delivered += 1;
+                    count.failed += 1;
+                }
+                _ if taken => count.delivered += 1,
+                _ => count.failed += 1,
+            });
+        }
+        let call = self
+            .row(&job.item.channel)
+            .is_some_and(|row| row.service == Service::Call);
         if job.source != Source::Peer || !call {
             return;
         }
-        let replies = channel(&job.item.channel).filter(|row| row.replies());
+        let replies = self.row(&job.item.channel).filter(|row| row.replies());
         // Once a part of a reply has gone, no other clone may start the reply again.
         let begun = self
             .serving
@@ -1214,16 +1310,20 @@ impl Bus {
     fn pump(&mut self, now_ms: u64, actions: &mut Vec<Action>) {
         // A cooling directory answers at once; a call then goes on to its next clone.
         while let Some(at) = self.queue.iter().position(|job| {
-            channel(&job.item.channel).is_some_and(|row| self.is_cooling(job.dir(), row, now_ms))
+            self.row(&job.item.channel)
+                .is_some_and(|row| self.is_cooling(job.dir(), row, now_ms))
         }) {
             if let Some(job) = self.queue.remove(at) {
                 let answer = Answer::refusal(&job.item.id, Refusal::NotReady);
                 self.settle(job, answer, now_ms, actions);
             }
         }
-        for (name, slots) in [("mail", MAIL_RUNS), ("status", 1)] {
-            let Some(row) = channel(name) else { continue };
-            while self.runs_of(row) < slots {
+        for row in self.table() {
+            if row.flow != Flow::Slots || row.replies() {
+                continue;
+            }
+            let name = row.name.as_str();
+            while self.runs_of(row) < row.runs {
                 let Some(first) = self.queue.iter().position(|job| job.item.channel == name) else {
                     break;
                 };
@@ -1250,7 +1350,9 @@ impl Bus {
         actions.extend(self.stops.drain(..).map(Action::Stop));
         self.pump_events(actions);
         self.release(now_ms, actions);
-        let Some(row) = channel("notice") else { return };
+        let Some(row) = self.flowing(Flow::Coalesced) else {
+            return;
+        };
         let dirs: Vec<PathBuf> = self.notices.keys().cloned().collect();
         for dir in dirs {
             let cooling = self.is_cooling(&dir, row, now_ms);
@@ -1265,21 +1367,19 @@ impl Bus {
                 notice.starts.pop_front();
             }
             if cooling {
-                notice.waiting = None;
+                notice.waiting.clear();
             }
             let spaced = notice.starts.len() >= NOTICE_FREE_STARTS
                 && notice
                     .starts
                     .back()
                     .is_some_and(|at| now_ms < at + NOTICE_SPACING_MS);
-            if notice.running.is_some() || spaced {
+            if notice.running.is_some() || spaced || notice.waiting.is_empty() {
                 continue;
             }
-            let Some(job) = notice.waiting.take() else {
-                continue;
-            };
+            let jobs = std::mem::take(&mut notice.waiting);
             notice.starts.push_back(now_ms);
-            let run = self.start(row, dir.clone(), vec![job], actions);
+            let run = self.start(row, dir.clone(), jobs, actions);
             if let (Some(run), Some(notice)) = (run, self.notices.get_mut(&dir)) {
                 notice.running = Some((run, false));
             }
@@ -1289,7 +1389,7 @@ impl Bus {
     /// Queries and commands: each one a peer sent gets a delivery of its own, so cancelling it ends nothing
     /// else; the replies for one directory go in order, one delivery at a time.
     fn pump_calls(&mut self, actions: &mut Vec<Action>) {
-        for row in channels().iter().filter(|row| row.replies()) {
+        for row in self.table().iter().filter(|row| row.replies()) {
             loop {
                 let serving = self
                     .running
@@ -1308,7 +1408,7 @@ impl Bus {
                     job.item.channel == row.name
                         && match job.source {
                             Source::Answer => !busy.contains(job.dir()),
-                            _ => serving < CALL_RUNS,
+                            _ => serving < row.runs,
                         }
                 }) else {
                     break;
@@ -1514,18 +1614,20 @@ impl Bus {
 
     /// One delivery of events at a time for each directory, new items before those catching up.
     fn pump_events(&mut self, actions: &mut Vec<Action>) {
-        let Some(row) = channel(EVENTS) else { return };
+        let Some(row) = self.flowing(Flow::Paced) else {
+            return;
+        };
         loop {
             let busy: BTreeSet<&Path> = self
                 .running
                 .values()
-                .filter(|running| running.channel.name == EVENTS)
+                .filter(|running| running.channel.name == row.name)
                 .map(|running| running.dir.as_path())
                 .collect();
             let mut free: Vec<usize> = (0..self.queue.len())
                 .filter(|&at| {
                     let job = &self.queue[at];
-                    job.item.channel == EVENTS && !busy.contains(job.dir())
+                    job.item.channel == row.name && !busy.contains(job.dir())
                 })
                 .collect();
             free.sort_by_key(|&at| (self.queue[at].item.catch_up, at));
@@ -1560,7 +1662,9 @@ impl Bus {
     /// Sends what the lanes may send now, one item of each in turn. A machine gets no more on the link than the
     /// channel's peer queue holds, so events never push another channel's frames out of it.
     fn release(&mut self, now_ms: u64, actions: &mut Vec<Action>) {
-        let Some(row) = channel(EVENTS) else { return };
+        let Some(row) = self.flowing(Flow::Paced) else {
+            return;
+        };
         let mut lanes: Vec<(String, String)> = self.lanes.keys().cloned().collect();
         let after = lanes.partition_point(|key| Some(key) <= self.turn.as_ref());
         lanes.rotate_left(after);
@@ -1572,7 +1676,7 @@ impl Bus {
                 let carried = self
                     .carries
                     .get(machine)
-                    .is_some_and(|channels| channels.contains(EVENTS));
+                    .is_some_and(|channels| channels.contains(&row.name));
                 let on_link: usize = self
                     .lanes
                     .iter()

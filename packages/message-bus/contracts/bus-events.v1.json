@@ -1,0 +1,6 @@
+{
+  "contract": { "id": "message-bus/bus-events", "version": 1 },
+  "events": [
+    { "name": "message-bus.link", "channel": "status", "meaning": "the link to a machine came up or was lost", "data": "{ kind: link, up }" }
+  ]
+}

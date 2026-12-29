@@ -1,0 +1,6 @@
+{
+  "contract": { "id": "identity/bus-subscriptions", "version": 1 },
+  "subscriptions": [
+    { "subscriber": "identity", "channel": "status", "names": ["identity.presence", "message-bus.link"] }
+  ]
+}

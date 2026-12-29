@@ -22,7 +22,7 @@ fn main() {
         // One write, so deliveries of two channels running at once never split each other's lines.
         log.write_all(format!("{line}\n").as_bytes()).expect("log");
         // A query is answered in three parts; one that says `forever` goes on until the bus ends this process.
-        if item["channel"] == "query"
+        if item["channel"] == "fleet-query"
             && item["from"].is_string()
             && item["body"]["answer"].is_null()
         {

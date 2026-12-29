@@ -54,6 +54,8 @@ impl Scene {
                 clone: None,
             },
             items: vec![Item {
+                name: None,
+                level: None,
                 v: 1,
                 id: "m".to_owned(),
                 channel: channel.to_owned(),

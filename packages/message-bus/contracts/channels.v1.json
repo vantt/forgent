@@ -2,14 +2,17 @@
   "contract": { "id": "message-bus/channels", "version": 1 },
   "description": "What message-bus carries between two machines of one owner and hands to the receiving fgos: the channels, the item, the answer, the hello and the refusal words. Implemented by packages/message-bus/rust. The link under it and its frame limits are machine-link's (machine-link/link.v1).",
   "types": {
-    "event": "something is so: it reaches every subscriber of its channel on the receiving machine, and one subscriber's failure does not stop the others; nobody answers it",
-    "query": "a question that changes nothing: exactly one receiver on the receiving machine and one reply, which may be many parts",
-    "command": "a request to act: exactly one receiver on the receiving machine and one reply, which may be many parts",
+    "event": "something is so: it reaches every subscriber of its channel on the receiving machine that wants its name, and one subscriber's failure does not stop the others; nobody answers it",
+    "query": "a standard message type of message-bus. A question that changes nothing: exactly one receiver on the receiving machine and one reply, which may be many parts",
+    "command": "a standard message type of message-bus. A request to act: exactly one receiver on the receiving machine and one reply, which may be many parts",
+    "channels": "the list is closed, each row states its reason, and a new event name never needs a new row. Any component may add a query or command channel of its own; fleet-query and fleet-command are the ones fleet-coordination uses. Behaviour follows a row's type, flow, runs and tells, never its name",
     "untyped": "a channel with no type (mail, events) carries another component's own goods; the events channel copies Store events and is not the type event"
   },
   "channels": [
     {
       "name": "mail",
+      "reason": "guaranteed, acknowledged carriage of one mail, with its own slots",
+      "runs": 4,
       "service": "call",
       "delivery": "each",
       "maxBytes": 32768,
@@ -20,18 +23,21 @@
     },
     {
       "name": "notice",
+      "reason": "events that wake the receiver: one run per project directory, held until it begins",
+      "flow": "coalesced",
       "type": "event",
       "service": "cast",
       "delivery": "merge",
-      "mergeKey": "project directory",
+      "mergeKey": "source machine, project directory and name",
       "maxBytes": 1024,
       "deadlineMs": 30000,
-      "subscribers": ["watcher"],
       "outboxCap": 500,
       "peerQueue": 200
     },
     {
-      "name": "query",
+      "name": "fleet-query",
+      "reason": "fleet-coordination questions about another machine: bounded, cancellable replies, its own permissions and record",
+      "runs": 4,
       "type": "query",
       "service": "call",
       "delivery": "each",
@@ -44,7 +50,9 @@
       "peerQueue": 32
     },
     {
-      "name": "command",
+      "name": "fleet-command",
+      "reason": "fleet-coordination requests to act on another machine: apart from questions so neither holds up the other, with its own permissions, record and switch",
+      "runs": 4,
       "type": "command",
       "service": "call",
       "delivery": "each",
@@ -58,18 +66,23 @@
     },
     {
       "name": "status",
+      "reason": "events that say how things are: only the latest per machine, project and name is kept",
+      "runs": 1,
+      "tells": "link-state",
       "type": "event",
       "service": "cast",
       "delivery": "merge",
-      "mergeKey": "source machine and kind",
+      "mergeKey": "source machine, project and name",
       "maxBytes": 4096,
       "deadlineMs": 60000,
-      "subscribers": ["identity"],
       "outboxCap": 500,
       "peerQueue": 200
     },
     {
       "name": "events",
+      "reason": "Store replication: paced, catching up behind new events, never merged",
+      "flow": "paced",
+      "tells": "link-up",
       "service": "cast",
       "delivery": "each",
       "maxBytes": 49152,
@@ -79,6 +92,14 @@
       "peerQueue": 200
     }
   ],
+  "declarations": {
+    "events": "packages/<component>/contracts/bus-events.v1.json of each producer: { events: [ { name, channel, meaning, data } ] }; name is <producer>.<fact>",
+    "subscriptions": "packages/<component>/contracts/bus-subscriptions.v1.json of each receiver: { subscriptions: [ { subscriber, channel, names } ] }; no names means every name",
+    "assembly": "the program that sends or delivers (fgos) builds them in with include_str; the bus keeps no name list. The send door refuses a name no producer declares; a name this release does not know, from a newer machine, is filtered, not an error",
+    "filtering": "in the delivery door of the receiving project's activated release, not in the long-running bus, which may be older than the project's declarations; an item nobody wants is answered done with code filtered"
+  },
+  "redelivery": "the bus remembers the calls it has taken only while it runs: a query or command not yet confirmed may reach the receiver again, with the same id, after a restart of the receiving bus. At-most-once is the receiver's job, by call id",
+  "counters": "status.json events: for each name, sent (offered by this machine), delivered, filtered, failed (items arriving here) and lastMs; in memory, reset when the bus restarts",
   "caps": {
     "outboxCap": "items of this channel one outbox holds, and items of it the sending bus holds back for one machine and project",
     "peerQueue": "items of this channel from one machine and project waiting for a delivery (items marked catchUp counted apart), calls of it waiting for one machine and project, and items of it the sending bus has on the link to one machine"
@@ -102,7 +123,9 @@
       "cancels": "optional string, on a query or command channel: the id of an earlier call of this checkout to cancel; the item carries nothing else",
       "createdAtMs": "required number, wall clock of the sender in milliseconds",
       "deadlineMs": "required number, the instant after which the item is dropped as expired",
-      "body": "required JSON value only the sender and the receiver read; its serialised length is what maxBytes caps",
+      "body": "required JSON value only the sender and the receiver read; its serialised length is what maxBytes caps. It is the data of an event",
+      "name": "optional string, the envelope name of an event, declared by the module that produces it; the bus compares it and never reads its meaning. An item without one goes to every subscriber",
+      "level": "optional string set by the sender; the bus never reads it; absent means info",
       "clone": "optional string, the clone id of the sending clone: the sending machine's own statement, used to route, never to grant anything",
       "toClone": "optional string, the clone the item is for; absent means every clone of the project on the receiving machine",
       "catchUp": "optional boolean, true for an item that waits for new ones of its project"
@@ -168,7 +191,8 @@
     "queue-full": "the outbox or the peer's queue is full",
     "not-ready": "the receiving side cannot take the item now; nothing was recorded",
     "unreachable": "the peer did not confirm receipt in time, or the link was lost during a reply",
-    "cancelled": "the caller cancelled the call"
+    "cancelled": "the caller cancelled the call",
+    "undeclared-name": "no producer declares this event name, so nothing was written"
   },
   "hello": {
     "description": "The first message each way after the handshake; the link carries it without reading it.",

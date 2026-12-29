@@ -44,6 +44,29 @@ pub enum Kind {
     Command,
 }
 
+/// How items of a channel are sent and run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Flow {
+    /// Up to `runs` deliveries at once.
+    #[default]
+    Slots,
+    /// One delivery per project directory, held until the receiver says `began`.
+    Coalesced,
+    /// Paced by the sender, one delivery per project directory.
+    Paced,
+}
+
+/// What the bus itself hands a channel about its links.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Tells {
+    /// Whether the link to a machine is up.
+    LinkState,
+    /// That a link is up, for each shared project, when the peer takes the channel.
+    LinkUp,
+}
+
 /// One row of the channel table.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,9 +74,12 @@ pub struct Channel {
     pub name: String,
     #[serde(rename = "type")]
     pub kind: Option<Kind>,
-    /// Who takes an `event` on the receiving machine.
     #[serde(default)]
-    pub subscribers: Vec<String>,
+    pub flow: Flow,
+    /// Deliveries at once, of a channel with slots.
+    #[serde(default)]
+    pub runs: usize,
+    pub tells: Option<Tells>,
     pub service: Service,
     pub delivery: Delivery,
     /// Cap on the serialised body.
@@ -102,6 +128,12 @@ pub fn channel(name: &str) -> Option<&'static Channel> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
+    /// The envelope name of an event; the bus compares it and never reads its meaning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The sender's word; the bus never reads it. Absent means info.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
     pub v: u32,
     pub id: String,
     pub channel: String,
@@ -138,10 +170,11 @@ pub enum Refusal {
     NotReady,
     Unreachable,
     Cancelled,
+    UndeclaredName,
 }
 
 impl Refusal {
-    pub const ALL: [Refusal; 8] = [
+    pub const ALL: [Refusal; 9] = [
         Self::NotRunning,
         Self::UnknownChannel,
         Self::TooLarge,
@@ -150,6 +183,7 @@ impl Refusal {
         Self::NotReady,
         Self::Unreachable,
         Self::Cancelled,
+        Self::UndeclaredName,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -162,6 +196,7 @@ impl Refusal {
             Self::NotReady => "not-ready",
             Self::Unreachable => "unreachable",
             Self::Cancelled => "cancelled",
+            Self::UndeclaredName => "undeclared-name",
         }
     }
 }
