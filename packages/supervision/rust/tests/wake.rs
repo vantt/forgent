@@ -1926,6 +1926,9 @@ struct AdmissionRecord {
 }
 
 impl fgos_supervision::portfolio::ArtifactRecord for AdmissionRecord {
+    fn holder_on_origin(&self, _: &str) -> Result<Option<(String, String)>, String> {
+        Ok(None)
+    }
     fn artifacts(
         &self,
     ) -> Result<
@@ -1958,6 +1961,12 @@ impl fgos_supervision::portfolio::ArtifactRecord for AdmissionRecord {
         self.log
             .borrow_mut()
             .push(format!("set {address} {status}"));
+        Ok(())
+    }
+    fn release(&self, address: &str, holder: &str, _: &str) -> Result<(), String> {
+        self.log
+            .borrow_mut()
+            .push(format!("release {address} {holder}"));
         Ok(())
     }
 }

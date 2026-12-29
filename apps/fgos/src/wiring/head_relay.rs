@@ -24,8 +24,8 @@ use std::time::Duration;
 use fgos_git::{GitDriver, Inspect, PathValue, RefName, RefValue, RepoHandle, TrunkFact};
 use fgos_process::spawn::{run_bounded_command, Outcome as BoundedOutcome};
 use fgos_run_supervisor::head_relay::{
-    relay, BranchScope, Caller, CallerPlan, Ceilings, DiscussionScope, FinishFacts, FrameApproval,
-    FrameCeiling, PlanFileLand, Refusal, RelayPorts,
+    relay, BranchScope, Caller, CallerPlan, Ceilings, DiscussionScope, FinishFacts, FirstLand,
+    FrameApproval, FrameCeiling, PlanFileLand, Refusal, RelayPorts,
 };
 use fgos_run_supervisor::head_request_names::{HEAD_TICKET_ENV, HEAD_TICKET_PROGRESS_ENV};
 use fgos_run_supervisor::head_ticket;
@@ -116,6 +116,8 @@ fn read_envelope(run_dir: &Path) -> Result<Envelope, Refusal> {
 struct HostPorts<'a> {
     envelope: &'a Envelope,
     id: &'a str,
+    /// The discussions this request claimed; the ticket of a land carries them to its runner.
+    claimed: std::cell::RefCell<BTreeSet<String>>,
 }
 
 impl HostPorts<'_> {
@@ -195,27 +197,57 @@ impl HostPorts<'_> {
             .worktree
     }
 
-    /// The scope of a discussion branch: the workflows of the main checkout, and what `branch` changes against the
-    /// trunk.
+    /// The scope of a discussion branch: the workflows of the main checkout, what the head's claims say is its own,
+    /// and what `branch` changes against the trunk.
     fn discussion_scope(&self, branch: &str) -> Result<DiscussionScope, Refusal> {
-        let dir = self.discussion_dir(branch)?;
+        let (persona, name) = (&self.envelope.persona, &self.envelope.name);
+        let role = &self.envelope.role;
+        let row = opened_row(self.root(), persona, name);
+        let claimed = || {
+            super::head_claim::discussion_claims(self.root(), role).map_err(|why| {
+                refusal(
+                    "claim-unreadable",
+                    format!("the discussion claims could not be read ({why})"),
+                )
+            })
+        };
+        // A head on a row owns what it holds the claim of; its branch is the row's or that of a discussion it owns.
+        // Any other head is bound to the one discussion it is named after.
+        let (branches, dirs, mut claims) = match &row {
+            None => {
+                let dir = self.discussion_dir(branch)?;
+                (vec![format!("discussion/{dir}")], vec![dir], None)
+            }
+            Some(row) => {
+                let claims = claimed()?;
+                let dirs: Vec<String> = discussion_dirs(self.root(), branch)?
+                    .into_iter()
+                    .filter(|dir| claims.owns(dir))
+                    .collect();
+                let branches = std::iter::once(row)
+                    .chain(&dirs)
+                    .map(|own| format!("discussion/{own}"))
+                    .collect();
+                (branches, dirs, Some(claims))
+            }
+        };
         let main = fgos_git::main_checkout_root(self.root())
             .ok()
             .flatten()
             .unwrap_or_else(|| self.root().to_path_buf());
-        let law = super::workflow_laws::land_scope(
-            &main,
-            crate::active_payload_root,
-            &self.envelope.persona,
-        );
+        let law = super::workflow_laws::land_scope(&main, crate::active_payload_root, persona);
         let mut scope = DiscussionScope {
-            dir,
+            branches,
+            by_claim: row.is_some(),
+            dirs,
             own: law.own,
             new_under: law.new_under.into_iter().collect(),
             ..Default::default()
         };
         // With no directory to make, the land's own footprint check judges the branch.
-        if scope.new_under.is_empty() || branch != format!("discussion/{}", scope.dir) {
+        if !scope.branches.iter().any(|own| own == branch)
+            || (scope.new_under.is_empty() && row.is_none())
+        {
             return Ok(scope);
         }
         let (driver, repo) = open_repo(&main)?;
@@ -234,19 +266,64 @@ impl HostPorts<'_> {
             })
             .collect();
         let origin = origin_trunk_tip(&driver, &repo);
-        for child in children {
+        if claims.is_none() && !children.is_empty() {
+            claims = Some(claimed()?);
+        }
+        let dir_name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
+        for child in &children {
             let on_origin = match &origin {
                 Ok(None) => false,
-                Ok(Some(at)) => held_at(&driver, &repo, at, &child).unwrap_or(true),
+                Ok(Some(at)) => held_at(&driver, &repo, at, child).unwrap_or(true),
                 Err(()) => true,
             };
+            // A directory another head made but did not land yet is its own too: its claim says so.
             if on_origin
-                || held_at(&driver, &repo, &base, &child)?
-                || held_at(&driver, &repo, &tip, &child)?
+                || held_at(&driver, &repo, &base, child)?
+                || held_at(&driver, &repo, &tip, child)?
+                || claims
+                    .as_ref()
+                    .is_some_and(|claims| claims.held_by_another(&dir_name(child)))
             {
-                scope.held.insert(child);
+                scope.held.insert(child.clone());
             }
         }
+        let Some(row) = row else {
+            return Ok(scope);
+        };
+        let names_row = |at, path: &str| -> Result<bool, Refusal> {
+            let file = format!("{path}/DISCUSSION.md");
+            let bytes = blob_bytes(&driver, &repo, at, &file).map_err(|why| {
+                refusal(
+                    "land-branch-unknown",
+                    format!("{file} cannot be read: {why}"),
+                )
+            })?;
+            Ok(bytes.is_some_and(|bytes| {
+                super::supervision::sources_of_text(
+                    &String::from_utf8_lossy(&bytes),
+                    &dir_name(path),
+                )
+                .contains(&row)
+            }))
+        };
+        // A first land is judged by what the trunk holds: a claim says who works on a directory, not that anything
+        // of it was published, so a land that died behind its claim changes nothing here.
+        let published = [Some(&tip), origin.as_ref().ok().and_then(Option::as_ref)];
+        for dir in &scope.dirs {
+            let path = format!("{DISCUSSION_ROOT}/{dir}");
+            for at in published.into_iter().flatten() {
+                if held_at(&driver, &repo, at, &path)? && names_row(at, &path)? {
+                    return Ok(scope);
+                }
+            }
+        }
+        let mut naming = Vec::new();
+        for child in &children {
+            if !scope.held.contains(child) && names_row(&head, child)? {
+                naming.push(child.clone());
+            }
+        }
+        scope.first = Some(FirstLand { row, naming });
         Ok(scope)
     }
 
@@ -566,6 +643,18 @@ impl RelayPorts for HostPorts<'_> {
         }
     }
 
+    fn publishes_by_claim(&self) -> bool {
+        opened_row(self.root(), &self.envelope.persona, &self.envelope.name).is_some()
+    }
+
+    fn claim_discussion(&self, dir: &str) -> Result<(), Refusal> {
+        let (persona, role) = (&self.envelope.persona, &self.envelope.role);
+        super::head_claim::claim_discussion(self.root(), dir, persona, role)
+            .map_err(|(code, detail)| refusal(&code, not_claimed(dir, &detail)))?;
+        self.claimed.borrow_mut().insert(dir.to_owned());
+        Ok(())
+    }
+
     fn plan_bound(&self) -> bool {
         self.declared_worktree()
             .is_some_and(|worktree| !worktree.branch.starts_with("discussion/"))
@@ -607,7 +696,7 @@ impl RelayPorts for HostPorts<'_> {
 
     fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal> {
         let host = host_bin();
-        let (file, ticket) = head_ticket::create(
+        let (file, mut ticket) = head_ticket::create(
             self.root(),
             &self.envelope.role,
             self.id,
@@ -616,6 +705,17 @@ impl RelayPorts for HostPorts<'_> {
             &host.to_string_lossy(),
             &iso_now(),
         )?;
+        // The runner of a land takes these claims again: a keeper pass may give one back before it starts.
+        let claimed = self.claimed.borrow();
+        if verb == "land" && !claimed.is_empty() {
+            ticket["claims"] = json!(*claimed);
+            head_ticket::write(&file, &ticket, false).map_err(|e| {
+                refusal(
+                    "verb-failed",
+                    format!("the ticket could not be written: {e}"),
+                )
+            })?;
+        }
         start_runner(&file, &ticket, self.root())?;
         Ok(json!({ "ticket": self.id, "state": "running" }))
     }
@@ -1377,6 +1477,8 @@ pub struct Task {
     pub path: String,
     /// The item's domain, decided at intake; none when it names none.
     pub domain: Option<String>,
+    /// The backlog row the head opens on and is named after: its start claims the row, and the discussion with it.
+    pub row: Option<String>,
 }
 
 fn domain_of(text: &str) -> Option<String> {
@@ -1385,19 +1487,21 @@ fn domain_of(text: &str) -> Option<String> {
 
 /// The task of a head (`None` for a persona that owns none). A lead's plan is read at the trunk tip; a planner's
 /// input is its discussion, else its backlog row (`<handle>-p-<id>`), else a draft plan it is shaping; a shaper's is
-/// its discussion. A refusal carries the code the Node `taskOfHead` used.
+/// its discussion. A head the workflows open on a row, named after one, gets what `opened_row_task` answers. A refusal
+/// carries the code the Node `taskOfHead` used.
 pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Task>, Refusal> {
     let plan_task = |(dir, text): (String, String)| Task {
         kind: "plan",
         path: format!("plans/{dir}/plan.md"),
         domain: domain_of(&text),
         dir,
+        row: None,
     };
     match persona {
         "lead" => plan_text_of_head(root, persona, name)
             .map(plan_task)
             .map(Some),
-        "planner" | "shaper" => {
+        _ => {
             let prefix = handle_prefix(root).map(|(_, p)| p);
             let key = prefix
                 .as_deref()
@@ -1407,19 +1511,17 @@ pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Tas
             if persona == "planner" && is_row_key(key) {
                 return backlog_row_task(root, key).map(Some);
             }
+            if let Some(row) = opened_row(root, persona, name) {
+                return opened_row_task(root, persona, name, &row).map(Some);
+            }
+            if persona != "planner" && persona != "shaper" {
+                return Ok(None);
+            }
             match discussion_of_head(root, persona, name, "") {
                 Ok(dir) => {
                     let path = format!("{DISCUSSION_ROOT}/{dir}/DISCUSSION.md");
-                    let domain = std::fs::read_to_string(root.join(&path))
-                        .ok()
-                        .as_deref()
-                        .and_then(domain_of);
-                    Ok(Some(Task {
-                        kind: "discussion",
-                        dir,
-                        path,
-                        domain,
-                    }))
+                    let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+                    Ok(Some(discussion_task(dir, &text)))
                 }
                 Err(e) if persona == "planner" && e.code == "discussion-not-found" => {
                     match plan_text_of_head(root, persona, name) {
@@ -1434,7 +1536,161 @@ pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Tas
                 Err(e) => Err(e),
             }
         }
-        _ => Ok(None),
+    }
+}
+
+fn discussion_task(dir: String, text: &str) -> Task {
+    Task {
+        kind: "discussion",
+        path: format!("{DISCUSSION_ROOT}/{dir}/DISCUSSION.md"),
+        domain: domain_of(text),
+        dir,
+        row: None,
+    }
+}
+
+/// How the head of `persona` opens on backlog row `row` in the project of `root`; `None` when the workflows say it
+/// does not for a row of that domain and work type.
+pub(super) fn row_opening(
+    root: &Path,
+    persona: &str,
+    row: &str,
+) -> Option<super::workflow_laws::RowOpening> {
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
+    super::workflow_laws::row_opening(&main, crate::active_payload_root, persona, Some(row))
+}
+
+/// The backlog row the head of `persona` is named after (`<handle>-p-<id>`) and opens on, `None` for any other head.
+pub(super) fn opened_row(root: &Path, persona: &str, name: &str) -> Option<String> {
+    let prefix = handle_prefix(root).map(|(_, p)| p);
+    let key = prefix
+        .as_deref()
+        .and_then(|p| name.strip_prefix(&format!("{p}-")))
+        .unwrap_or(name);
+    (is_row_key(key) && row_opening(root, persona, key).is_some()).then(|| key.to_owned())
+}
+
+/// The discussions that name `row` under `source`, with their text: those of the project checkout, then those only
+/// `origin` holds.
+fn discussions_naming(
+    root: &Path,
+    row: &str,
+    origin: Vec<(String, String)>,
+) -> std::collections::BTreeMap<String, String> {
+    let local = std::fs::read_dir(root.join(DISCUSSION_ROOT))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let text = std::fs::read_to_string(entry.path().join("DISCUSSION.md")).ok()?;
+            Some((entry.file_name().to_string_lossy().into_owned(), text))
+        });
+    let mut named = std::collections::BTreeMap::new();
+    for (dir, text) in local.chain(origin) {
+        if super::supervision::sources_of_text(&text, &dir)
+            .iter()
+            .any(|source| source == row)
+        {
+            named.entry(dir).or_insert(text);
+        }
+    }
+    named
+}
+
+/// The task of a head that opens on backlog row `row`; its start claims the row, and the discussion too when it is
+/// bound to one. The claim is asked before the discussions are: a role that holds the row's claim stays where it was
+/// bound (the claim records it: the discussion it was bound to, else the bare row), whatever names the row by now and
+/// whatever its worktrees hold. A row another holds is refused. A row nobody holds goes to the discussion that names
+/// it: the one this role claimed, else the one open or paused (two are `task-ambiguous`), else a settled one, which
+/// the claim refuses.
+fn opened_row_task(root: &Path, persona: &str, name: &str, row: &str) -> Result<Task, Refusal> {
+    use super::head_claim::RowClaim;
+    let role = super::head_session::head_role(persona, name);
+    let bare = || {
+        backlog_row_task(root, row).map(|task| Task {
+            row: Some(row.to_owned()),
+            ..task
+        })
+    };
+    let bound = |dir: &str, text: &str| Task {
+        row: Some(row.to_owned()),
+        ..discussion_task(dir.to_owned(), text)
+    };
+    let unreadable = |why: String| {
+        refusal(
+            "claim-unreadable",
+            format!("who holds row {row} could not be read ({why})"),
+        )
+    };
+    let claim = super::head_claim::row_claim(root, row, &role).map_err(unreadable)?;
+    match &claim {
+        RowClaim::Ours { .. } | RowClaim::Lapsed { .. } => {
+            return match claim.bound_discussion() {
+                Some(dir) => {
+                    let path = root.join(DISCUSSION_ROOT).join(dir).join("DISCUSSION.md");
+                    Ok(bound(
+                        dir,
+                        &std::fs::read_to_string(path).unwrap_or_default(),
+                    ))
+                }
+                None => bare(),
+            };
+        }
+        RowClaim::Held(code) => {
+            let message = format!("{role} was not started: row {row} is held ({code})");
+            return Err(refusal(code, message));
+        }
+        RowClaim::Free => {}
+    }
+    // Read after the claim: a discovery that lands and releases between the two is then seen.
+    let origin = super::head_claim::origin_discussions(root).map_err(|why| {
+        refusal(
+            "discussion-origin-unreadable",
+            format!("origin's discussions could not be read ({why})"),
+        )
+    })?;
+    let mut named = discussions_naming(root, row, origin);
+    let view =
+        super::backlog_host::view(root, "head-task").map_err(|r| unreadable(r.code.to_string()))?;
+    let machine = super::supervision::machine_id().map_err(unreadable)?;
+    let (mut own, mut open, mut settled) = (Vec::new(), Vec::new(), Vec::new());
+    for dir in named.keys() {
+        let short = portfolio::discussion_id(dir).map(|id| format!("discussion:{id}"));
+        let long = format!("discussion:{dir}");
+        let addresses = || short.iter().chain([&long]);
+        if addresses()
+            .filter_map(|address| view.claim_of(address))
+            .any(|claim| claim.host == machine && claim.holder == role)
+        {
+            own.push(dir.clone());
+        }
+        match addresses().find_map(|address| view.artifacts.get(address)?.status.as_deref()) {
+            Some("settled") => settled.push(dir.clone()),
+            None | Some("open" | "paused") => open.push(dir.clone()),
+            Some(_) => {}
+        };
+    }
+    let chosen = [own, open, settled]
+        .into_iter()
+        .find(|group| !group.is_empty())
+        .unwrap_or_default();
+    match chosen.as_slice() {
+        [] => bare(),
+        [dir] => Ok(bound(dir, &named.remove(dir).unwrap_or_default())),
+        many => Err(refusal(
+            "task-ambiguous",
+            format!(
+                "{} discussions name row {row}: {}",
+                many.len(),
+                many.iter()
+                    .map(|dir| format!("{DISCUSSION_ROOT}/{dir}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )),
     }
 }
 
@@ -1474,6 +1730,7 @@ fn backlog_row_task(root: &Path, id: &str) -> Result<Task, Refusal> {
                 dir: id.to_owned(),
                 path,
                 domain,
+                row: None,
             })
         }
         many => Err(refusal(
@@ -1571,17 +1828,6 @@ pub fn resolve_discussion(
         .filter(|k| !k.is_empty())
         .unwrap_or(name);
     let branch_dir = branch.strip_prefix("discussion/");
-    let is_row = name_key.len() == 12
-        && name_key.starts_with("p-")
-        && name_key[2..]
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || ('2'..='7').contains(&c));
-    if branch_dir.is_none() && is_row && persona != "planner" {
-        return Err(refusal(
-            "row-not-shapeable",
-            format!("{name_key} is a backlog row; a shaper needs a discussion"),
-        ));
-    }
     let ambiguous = |key: &str, hits: &[&String]| {
         refusal(
             "task-ambiguous",
@@ -1641,38 +1887,77 @@ fn discussion_of_head(
     branch: &str,
 ) -> Result<String, Refusal> {
     let prefix = handle_prefix(root).map(|(_, p)| p);
-    let dirs: Vec<String> = match branch.strip_prefix("discussion/") {
+    let dirs = discussion_dirs(root, branch)?;
+    // A head named after a row has no name of a discussion: its own is one its claims say, never any that names the
+    // row. Of several, the one that names the row.
+    if let Some(row) = opened_row(root, persona, name) {
+        let role = super::head_session::head_role(persona, name);
+        let claims = super::head_claim::discussion_claims(root, &role).map_err(|why| {
+            refusal(
+                "claim-unreadable",
+                format!("the discussion claims could not be read ({why})"),
+            )
+        })?;
+        let mut own: Vec<String> = dirs.into_iter().filter(|dir| claims.owns(dir)).collect();
+        if own.len() > 1 {
+            let naming = discussions_naming(root, &row, Vec::new());
+            let of_row: Vec<String> = own
+                .iter()
+                .filter(|dir| naming.contains_key(*dir))
+                .cloned()
+                .collect();
+            if !of_row.is_empty() {
+                own = of_row;
+            }
+        }
+        return match own.as_slice() {
+            [one] => Ok(one.clone()),
+            [] => Err(refusal(
+                "discussion-not-found",
+                format!("{role} holds the claim of no discussion it can read"),
+            )),
+            many => Err(refusal(
+                "task-ambiguous",
+                format!(
+                    "{role} owns {} discussions: {}",
+                    many.len(),
+                    many.join(", ")
+                ),
+            )),
+        };
+    }
+    resolve_discussion(prefix.as_deref(), persona, name, branch, &dirs)
+}
+
+/// The discussion directories with a `DISCUSSION.md`, sorted: at the tip of `branch` when it is a discussion branch,
+/// else in the project checkout.
+fn discussion_dirs(root: &Path, branch: &str) -> Result<Vec<String>, Refusal> {
+    let mut dirs: Vec<String> = match branch.strip_prefix("discussion/") {
         Some(_) => {
             let (driver, repo) = open_repo(root)?;
-            let mut dirs: Vec<String> =
-                match tip_of(&driver, &repo, &format!("refs/heads/{branch}")) {
-                    Some(tip) => tree_paths(&driver, &repo, &tip, &format!("{DISCUSSION_ROOT}/"))
-                        .into_iter()
-                        .filter_map(|p| {
-                            let rel = p.strip_prefix(&format!("{DISCUSSION_ROOT}/"))?.to_string();
-                            let (dir, file) = rel.split_once('/')?;
-                            (file == "DISCUSSION.md").then(|| dir.to_string())
-                        })
-                        .collect(),
-                    None => Vec::new(),
-                };
-            dirs.sort();
-            dirs.dedup();
-            dirs
+            match tip_of(&driver, &repo, &format!("refs/heads/{branch}")) {
+                Some(tip) => tree_paths(&driver, &repo, &tip, &format!("{DISCUSSION_ROOT}/"))
+                    .into_iter()
+                    .filter_map(|p| {
+                        let rel = p.strip_prefix(&format!("{DISCUSSION_ROOT}/"))?.to_string();
+                        let (dir, file) = rel.split_once('/')?;
+                        (file == "DISCUSSION.md").then(|| dir.to_string())
+                    })
+                    .collect(),
+                None => Vec::new(),
+            }
         }
-        None => {
-            let mut dirs: Vec<String> = std::fs::read_dir(root.join(DISCUSSION_ROOT))
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter(|e| e.path().join("DISCUSSION.md").is_file())
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect();
-            dirs.sort();
-            dirs
-        }
+        None => std::fs::read_dir(root.join(DISCUSSION_ROOT))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().join("DISCUSSION.md").is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect(),
     };
-    resolve_discussion(prefix.as_deref(), persona, name, branch, &dirs)
+    dirs.sort();
+    dirs.dedup();
+    Ok(dirs)
 }
 
 // ---- the routes ----------------------------------------------------------------------------------------
@@ -1699,11 +1984,13 @@ impl fgos_run_supervisor::head_request::SessionPorts for HostPorts<'_> {
             .map_err(|r| refusal(&r.code, r.message))
     }
     fn claims_item(&self, persona: &str, name: &str) -> bool {
-        persona == "planner"
-            && task_of_head(self.root(), persona, name)
-                .ok()
-                .flatten()
-                .is_some_and(|t| t.kind == "discussion" || t.kind == "backlog")
+        // A head that opens on a row claims it too; its task is not resolved here, which would read origin.
+        opened_row(self.root(), persona, name).is_some()
+            || (persona == "planner"
+                && task_of_head(self.root(), persona, name)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|t| t.kind == "discussion" || t.kind == "backlog"))
     }
     fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal> {
         RelayPorts::start_ticket(self, verb, argv)
@@ -1823,6 +2110,7 @@ pub fn main(args: &[String]) -> i32 {
     let ports = HostPorts {
         envelope: &envelope,
         id: &id,
+        claimed: Default::default(),
     };
     let caller = Caller {
         persona: &envelope.persona,
@@ -1870,6 +2158,87 @@ fn wake_scrubbed() -> Vec<&'static str> {
     names
 }
 
+fn not_claimed(dir: &str, detail: &str) -> String {
+    format!("discussion {dir} was not claimed, so nothing was landed: {detail}")
+}
+
+/// Takes again each claim the ticket of a land carries: one the head still holds is kept. `Some((code, message))` when
+/// one cannot be taken, or the ticket could not be made to name its runner: the land does not run.
+fn claim_again(root: &Path, folder: &str, ticket: &Value, named: bool) -> Option<(String, String)> {
+    let dirs: Vec<String> = serde_json::from_value(ticket["claims"].clone()).unwrap_or_default();
+    let first = dirs.first()?;
+    let role = format!("head:{folder}");
+    let refused = |code: &str, detail: &str| Some((code.to_owned(), not_claimed(first, detail)));
+    if !named {
+        return refused("ticket-write-failed", "the ticket does not name its runner");
+    }
+    let Some(persona) = fgos_session_host::permissions::persona_of_role(&role) else {
+        return refused("role-mismatch", "the ticket's folder is no head's");
+    };
+    let _lock = match super::head_claim::claim_lock(root, &role) {
+        Ok(lock) => lock,
+        Err(why) => return refused("claim-unreadable", &why),
+    };
+    dirs.iter().find_map(|dir| {
+        super::head_claim::claim_discussion(root, dir, persona, &role)
+            .err()
+            .map(|(code, detail)| (code, not_claimed(dir, &detail)))
+    })
+}
+
+/// Brings the branch of a `land --branch` ticket up to the trunk before the land, for a head whose permission row
+/// declares a worktree of its own, in the worktree that has the branch checked out. `Some((code, message))` when the
+/// merge is left open with conflicts: the land does not run. Any other outcome is left to the land to judge.
+fn land_refresh(root: &Path, folder: &str, argv: &[String]) -> Option<(String, String)> {
+    if argv.first().map(String::as_str) != Some("land") {
+        return None;
+    }
+    let branch = argv.get(argv.iter().position(|a| a == "--branch")? + 1)?;
+    let role = format!("head:{folder}");
+    let persona = fgos_session_host::permissions::persona_of_role(&role)?;
+    let cage = fgos_session_host::permissions::head_cage(persona, None).ok()?;
+    if !cage.worktree.is_some_and(|worktree| worktree.session) {
+        return None;
+    }
+    let worktree = worktree_on(root, branch)?;
+    let head = super::branch_refresh::Head {
+        role: &role,
+        commit_for: &role,
+        writes: &cage.writes,
+    };
+    match super::branch_refresh::refresh(&worktree, &head, super::branch_refresh::When::Behind) {
+        super::branch_refresh::Refresh::Conflicted(paths) => Some((
+            "land-branch-conflicted".to_owned(),
+            format!(
+                "nothing was landed: the trunk is merged into {branch} with conflicts in {}; solve them, save, and land again",
+                paths.join(", ")
+            ),
+        )),
+        _ => None,
+    }
+}
+
+/// The linked worktree of the project at `root` that has `branch` checked out.
+fn worktree_on(root: &Path, branch: &str) -> Option<PathBuf> {
+    let (driver, repo) = open_repo(root).ok()?;
+    let wanted = format!("refs/heads/{branch}");
+    let mut cursor = None;
+    loop {
+        let page = driver.list_worktrees(&repo, cursor, 4096).ok()?;
+        for row in page.entries.into_iter().filter(|row| !row.bare) {
+            if row.branch.as_ref().is_some_and(|b| b.as_str() == wanted) {
+                return Some(PathBuf::from(super::head_session::start::os_string_of(
+                    row.path,
+                )));
+            }
+        }
+        if page.complete {
+            return None;
+        }
+        cursor = page.next_cursor;
+    }
+}
+
 fn run_ticket(file: &Path) -> i32 {
     let (ticket, file) = match head_ticket::admit(file, &persona_allows) {
         Ok(admitted) => admitted,
@@ -1882,7 +2251,7 @@ fn run_ticket(file: &Path) -> i32 {
         fgos_process::facts::self_identity().map_or(Value::Null, |t| t.to_record().to_json());
     let mut running = ticket.clone();
     running["runner"] = runner.clone();
-    let _ = head_ticket::write(&file, &running, false);
+    let named = head_ticket::write(&file, &running, false);
     let dir = file.parent().unwrap_or(Path::new("."));
     let folder = dir
         .file_name()
@@ -1899,8 +2268,17 @@ fn run_ticket(file: &Path) -> i32 {
         .env_remove("FGOS_DISPATCH_DEPTH")
         .env(HEAD_TICKET_ENV, format!("{folder}/{id}"))
         .env(HEAD_TICKET_PROGRESS_ENV, &progress_file);
-    let (exit, stdout, stderr, spawn_error) =
-        match run_bounded_command(command, None, RUNNER_TIMEOUT, |_| ()) {
+    // Claims first, once the ticket names this live runner, so no keeper pass gives one back from here to the end.
+    let refused = claim_again(&cwd, &folder, &ticket, named.is_ok() && !runner.is_null())
+        .or_else(|| land_refresh(&cwd, &folder, &argv));
+    let (exit, stdout, stderr, spawn_error) = match refused {
+        Some((code, message)) => (
+            Some(EXIT_ERROR),
+            json!({ "code": code, "message": message }).to_string(),
+            String::new(),
+            None,
+        ),
+        None => match run_bounded_command(command, None, RUNNER_TIMEOUT, |_| ()) {
             Ok(BoundedOutcome::Exited(out)) => (
                 out.status.code(),
                 String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -1919,7 +2297,8 @@ fn run_ticket(file: &Path) -> i32 {
                 String::new(),
                 Some(format!("the host did not run: {e}")),
             ),
-        };
+        },
+    };
     let progress = head_ticket::read_file(&progress_file);
     let mut done = head_ticket::settle(
         &running,
@@ -2510,8 +2889,6 @@ mod tests {
             &dirs,
         );
         assert_eq!(missing.unwrap_err().code, "discussion-not-found");
-        let row = resolve_discussion(Some("proj"), "shaper", "proj-p-abcdefghij", "task/x", &dirs);
-        assert_eq!(row.unwrap_err().code, "row-not-shapeable");
         assert_eq!(
             resolve_discussion(None, "lead", "x", "b", &dirs)
                 .unwrap_err()

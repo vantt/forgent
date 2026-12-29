@@ -1,7 +1,8 @@
 ---
 id: p-zyxnj3m3u6
 title: fgos watcher tick holds 3 to 3.8 GB of memory on every run
-status: proposed
+status: done
+statusC: done
 area: runner
 workType: bug
 created: 2026-12-28

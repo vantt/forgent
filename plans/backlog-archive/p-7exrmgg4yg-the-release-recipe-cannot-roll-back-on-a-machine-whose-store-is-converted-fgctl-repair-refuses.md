@@ -1,7 +1,8 @@
 ---
 id: p-7exrmgg4yg
 title: "The release recipe cannot roll back on a machine whose store is converted: fgctl repair refuses"
-status: proposed
+status: done
+statusC: done
 area: packaging-distribution
 workType: task
 created: 2026-12-28

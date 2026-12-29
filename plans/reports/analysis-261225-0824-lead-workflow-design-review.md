@@ -820,3 +820,43 @@ Phase 04 của plan `261228-2356` bị timeout (29/12, 00:15 tới 00:50): seat 
 đầu, khoảng 22 phút là lệnh build và test: `cargo test -p fgos` không link được vì seat không có `ORT_LIB_LOCATION`
 (`scripts/ort-static.mjs` đặt biến này cho `run-tests.mjs` và CI), seat tự mò cách vá bằng rustflags và build vào target
 riêng `/tmp/p04-target` (build nguội), trên máy tải khoảng 30. Nên sửa môi trường của seat trước khi nới giờ. Chưa có row.
+
+`/tmp` đầy (29/12, 01:12 tới 06:50): 14 GB là 17 thư mục `/tmp/mb-*` của test hộp thư bị cắt giữa chừng; đã xoá, còn 5,2 GB. Plan `261228-2356` phải dừng chờ trong khoảng đó. Ghi trong `p-54ilseqmjr`.
+
+## Danh sách vấn đề phát hiện khi quan sát (28 và 29/12)
+
+Chặn hoặc làm đứng việc:
+
+1. Một lượt chạy bị chặn, mở lại thì `seat-continuity-unavailable`: model chỗ ngồi giữ không còn (hai lượt ngày 29/12). Nguyên nhân chưa rõ. Row `p-ucomzh3ugx`.
+2. Phiên bị giới hạn không gửi được `fgos run --resume --reason`, phải nhờ owner dán lệnh (`p-uakc3mczcz`).
+3. Người chạy lệnh giúp xong không có gì báo lại lead; lead ngồi chờ tiếp. Row `p-izxxegvpuq`.
+4. `/tmp` hết hạn mức 01:12 tới 06:50, không báo trước, lỗi che mất nguyên nhân (`p-54ilseqmjr`; 14 GB là rác test hộp thư, test không dọn phần sót của lượt đã chết).
+5. Thư gửi `lead:SUPERVISOR` nằm chưa đọc nhiều giờ. Chưa có row.
+
+Verify và môi trường seat:
+
+6. Máy không kham nổi nhiều plan cùng verify: tải 30 tới 35, một lượt chờ 48 phút.
+7. Verify phase 1 đỏ nhầm sau 54 phút (ticket `c-34227-1798508642751`): target Cargo release dùng chung giữ crate của nhánh phase 2; không test nào của phase 1 chạy. Đã kiểm trên log. Row `p-7uqio5zlge`, seat có cùng lỗi ở `p-7eksvudkbk`.
+8. Seat thiếu `ORT_LIB_LOCATION`, mò cách vá rồi bị cắt ở 35 phút. Chưa có row.
+9. Worktree do phiên head tạo: test instruction projection đỏ (`p-dhkx4z27le`, đã sửa); `build:skills` còn hỏng (`p-vgwtkzgdbn`).
+10. Một test hook câu hỏi đỏ vì đường dẫn socket quá dài (`p-hhhbys4pzz`, chưa ghi test này vào row).
+
+Cửa, giấy tờ và đề bài:
+
+11. Bật tay lead, shaper, fast-lane bị từ chối bốn kiểu; skill secretary dặn sai thứ tự mở shaper; không thấy lệnh cấp mã discussion. Chưa có row.
+12. Đề bài giao phản biện sai: nhầm commit, trỏ file không track nên worktree không có. Chưa có row.
+13. Dòng backlog do agent tạo ghi `area` mà đường fast không nhận; `backlog set` không sửa được `area`. Chưa có row.
+14. Từ vựng workflow viết tay, không gì buộc khớp bộ kiểm (`p-ebe6voxj72`).
+15. `fgos events export --stream` chưa có mô tả. Chưa có row.
+
+Thói quen của agent:
+
+16. Lead đặt plan `done` trước khi xác nhận đã land.
+17. `fgos plan-branch-push` từ chối vì tưởng nhánh là main; rào chặn xoá không cho dọn clone nháp; hook chặn lệnh chỉ nhắc chữ `.git` hay dấu in đậm; hook linter chèn sau mỗi lượt trong phiên head.
+18. Phiên quan sát (chính tôi) chỉ nhìn đuôi màn hình ở vài thời điểm nên sót seat timeout, sót hai giờ không canh, và báo sai là lead không mở câu hỏi.
+
+Observer theo yêu cầu: row `p-xtoff5w3za`, discussion `ds-avdi52hegu` (mở ngày 29/12, owner đã chốt chỉ chạy khi được gọi).
+
+Đo verify (29/12 13:20, từ ticket từ 27/12): 19 lượt, 14,1 giờ, 11 đỏ; khoảng 5,4 giờ (38%) chỉ có ở lượt đỏ, nhiều khả năng là chạy lại ở điểm rẽ nhánh. Đỏ lặp lại: `alpha`/`beta` không phải test (`p-ytwruswjbk`), test click hỏng vì đường dẫn socket (`p-dsitfzygc6`, `p-hhhbys4pzz`), một test theo giờ. Cửa land không tốn (68 lần, 0,4 giờ). Release chưa đo. Số đo ghi ở `p-ly3lpnt4xk`.
+
+Land queue: row `p-cafuievjnm`, discussion `ds-manamp7ukt` (mở ngày 29/12, làm sau khi hết đỏ giả và mỗi worktree có thư mục build riêng).

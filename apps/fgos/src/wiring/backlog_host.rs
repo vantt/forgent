@@ -463,6 +463,49 @@ fn owners_word(caller: &AddCaller) -> bool {
             && std::env::var_os("FGOS_HEAD_ROLE").is_none_or(|role| role.is_empty()))
 }
 
+/// Why row `id` cannot enter the workflow the owner's intent `word` leads to in the row's own domain and work type:
+/// the workflow takes a settled discussion, which a bare row stands in for only with the heading a claim of the row
+/// asks for. `None` when nothing is missing, or no route of that word can be read here (the router then refuses or
+/// judges it). The one judgement for every entry, the door among them.
+pub(super) fn intent_missing_input(
+    main: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    id: &str,
+    word: &str,
+) -> Result<Option<String>, Refusal> {
+    let view = view(main, "intent-input")?;
+    let Some(item) = view.items.get(id) else {
+        return Ok(None);
+    };
+    let domain = match item.domain.as_str() {
+        "" => fgos_work_item::render::DEFAULT_DOMAIN,
+        domain => domain,
+    };
+    let Ok((routes, catalog)) = super::workflow_laws::domain_routes(main, payload_root, domain)
+    else {
+        return Ok(None);
+    };
+    let takes_a_settled_discussion =
+        fgos_workflow::definition::intent_for(&routes, &item.work_type, "item", "init")
+            .and_then(|words| words.get(word))
+            .and_then(Value::as_str)
+            .is_some_and(|id| {
+                catalog.iter().any(|entry| {
+                    entry.id == id
+                        && entry.workflow["runner"]["kind"] == "role"
+                        && entry.workflow["input"]["artifact"] == "discussion"
+                        && entry.workflow["input"]["status"] == "settled"
+                })
+            });
+    if !takes_a_settled_discussion || has_done_when(main, id)? {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "the owner's intent \"{word}\" needs the row's `{}` heading",
+        ROW_INPUT.needs_heading.unwrap_or_default()
+    )))
+}
+
 /// Whether the file of row `id`, landed or still pending, carries the heading a planner's claim of a row needs.
 fn has_done_when(main: &Path, id: &str) -> Result<bool, Refusal> {
     let Some(heading) = ROW_INPUT.needs_heading else {
@@ -670,6 +713,81 @@ fn approval_questions<'a>(fold: &'a Fold, address: &str, names: &[String]) -> Ve
         .collect();
     found.sort_by_key(|q| std::cmp::Reverse(parse_rfc3339_millis(&q.asked.asked_at)));
     found
+}
+
+/// The discussions `holder` held when it took `row` and each one it claimed since, released ones included: the door
+/// gives a discussion's claim back in the same write that ends it, so only the record's events still say whose it was.
+/// Claiming again a row never released (a claim origin lost) keeps what was counted.
+pub(super) fn discussions_claimed_since(
+    main: &Path,
+    row: &str,
+    holder: &str,
+    writer: &str,
+) -> Result<Vec<String>, String> {
+    let events = StoreItemLog::open_if_present(main, writer)
+        .and_then(|log| log.map_or_else(|| Ok(Vec::new()), |log| log.read_since(0)))
+        .map_err(|why| format!("{row}: {}", refusal_text(&why)))?;
+    let mut live = std::collections::BTreeSet::<String>::new();
+    let mut claimed = std::collections::BTreeSet::<String>::new();
+    let mut row_held = false;
+    for (_, event) in events {
+        match event {
+            Event::ArtifactClaimSet(claim) if claim.artifact == row => {
+                if claim.holder != holder {
+                    row_held = false;
+                } else if !row_held {
+                    row_held = true;
+                    claimed = live.clone();
+                }
+            }
+            Event::ArtifactClaimSet(claim)
+                if claim.holder == holder && claim.artifact.starts_with("discussion:") =>
+            {
+                live.insert(claim.artifact.clone());
+                if row_held {
+                    claimed.insert(claim.artifact);
+                }
+            }
+            Event::ArtifactClaimReleased(release) if release.holder == holder => {
+                if release.artifact == row {
+                    row_held = false;
+                } else {
+                    live.remove(&release.artifact);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(claimed.into_iter().collect())
+}
+
+/// The discussions whose latest claim in the record is `holder`'s on `machine`, released ones included: the door gives
+/// a claim back in the same write that settles or pauses a discussion, so only the record's events still say whose it
+/// was.
+// The test crates that mount the backlog door include this file without the heads that ask.
+#[allow(dead_code)]
+pub(super) fn discussions_last_claimed_by(
+    main: &Path,
+    holder: &str,
+    machine: &str,
+    writer: &str,
+) -> Result<Vec<String>, String> {
+    let events = StoreItemLog::open_if_present(main, writer)
+        .and_then(|log| log.map_or_else(|| Ok(Vec::new()), |log| log.read_since(0)))
+        .map_err(|why| format!("{holder}: {}", refusal_text(&why)))?;
+    let mut last = std::collections::BTreeMap::<String, bool>::new();
+    for (_, event) in events {
+        if let Event::ArtifactClaimSet(claim) = event {
+            if claim.artifact.starts_with("discussion:") {
+                let mine = claim.holder == holder && claim.host == machine;
+                last.insert(claim.artifact, mine);
+            }
+        }
+    }
+    Ok(last
+        .into_iter()
+        .filter_map(|(address, mine)| mine.then_some(address))
+        .collect())
 }
 
 /// When `address` was last reopened, read from the record.
@@ -1557,8 +1675,13 @@ fn serve_call(
                         hosts: call.hosts.clone(),
                         intent: call.intent.clone(),
                         intent_by_owner: owners_word(caller),
-                        has_done_when: call.intent.as_deref() == Some("plan")
-                            && has_done_when(&main_root(root), first)?,
+                        intent_input_missing: match call.intent.as_deref() {
+                            Some(word) => {
+                                intent_missing_input(&main_root(root), payload_root, first, word)?
+                                    .is_some()
+                            }
+                            None => false,
+                        },
                     },
                     &opts,
                 ),

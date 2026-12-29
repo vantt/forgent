@@ -669,7 +669,7 @@ fn a_delivered_notice_runs_the_watcher_tick_only_where_the_watcher_is_on_and_sen
     for entry in std::fs::read_dir(outbox).into_iter().flatten() {
         let item = std::fs::read_to_string(entry.unwrap().path()).unwrap();
         let item: Value = serde_json::from_str(&item).unwrap();
-        assert_eq!(item["channel"], "events", "{item}");
+        assert_eq!(item["channel"], "store-sync", "{item}");
     }
 }
 
@@ -1474,6 +1474,20 @@ fn add_backlog_row(scene: &Scene, title: &str) -> String {
         "A planner needs a proposed row to claim.",
         "The planner claim is taken through the record.",
     )
+}
+
+/// Gives the scene's project the coding route table and the Workflows it routes into, as an installed release does:
+/// the seam, the fast lane and the standing order ask them which head runs a thing.
+fn give_coding_routes(scene: &Scene) {
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
+    let domain = scene.project().join("domains/coding");
+    fs::create_dir_all(domain.join("workflows")).unwrap();
+    for file in ["registry.yaml", "compiled.json"] {
+        fs::copy(shipped.join(file), domain.join(file)).unwrap();
+    }
+    for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
+        fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
+    }
 }
 
 fn add_backlog_row_text(scene: &Scene, title: &str, why: &str, done_when: &str) -> String {
@@ -5127,6 +5141,7 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
         "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
     )
     .unwrap();
+    give_coding_routes(&scene);
     git(&project, &["add", "-f", "."]);
     git(
         &project,
@@ -5267,6 +5282,7 @@ fn a_waiting_planners_draft_plan_named_by_a_standing_order_gets_no_second_start(
         ),
     )
     .unwrap();
+    give_coding_routes(&scene);
     git(&project, &["add", "-f", "."]);
     git(
         &project,
@@ -5319,6 +5335,7 @@ fn a_planner_waiting_for_the_owners_approval_does_not_hold_the_planner_cap() {
         "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
     )
     .unwrap();
+    give_coding_routes(&scene);
     git(&project, &["add", "-f", "."]);
     git(
         &project,
@@ -6286,16 +6303,7 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
             .join(".fgos/runtime/session-rotation/shaper-demo-ds-ffffffffff-loom");
         fs::create_dir_all(&placed).unwrap();
         fs::write(placed.join("placement.json"), "{}").unwrap();
-        // The seam reads the coding route table and the Workflows it routes into.
-        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
-        let domain = scene.project().join("domains/coding");
-        fs::create_dir_all(domain.join("workflows")).unwrap();
-        for file in ["registry.yaml", "compiled.json"] {
-            fs::copy(shipped.join(file), domain.join(file)).unwrap();
-        }
-        for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
-            fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
-        }
+        give_coding_routes(&scene);
         // The second in pull order is a bug: its first hop is an investigation, which takes one of the same places.
         scene.data(&["backlog", "set", &rows[1], "--work-type", "bug"]);
         git(&scene.project(), &["push", "-q", "origin", "main"]);

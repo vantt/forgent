@@ -186,7 +186,7 @@ mod tests {
             held: HashMap::new(),
         };
         for _ in 0..2_000 {
-            peer.push("events", 200, b"event".to_vec(), None);
+            peer.push("store-sync", 200, b"event".to_vec(), None);
         }
         peer.push("notice", 200, b"notice".to_vec(), None);
         let held: Vec<Vec<u8>> = std::iter::from_fn(|| waiting.try_recv().ok())

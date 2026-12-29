@@ -5,9 +5,9 @@
 //! `git-incidents` points to.
 
 use super::{Rows, Run};
-use crate::wiring::events::resolve_message;
 use crate::wiring::git_incidents::describe_operation_error as describe;
 use crate::wiring::git_incidents::writer_is_dead;
+use crate::wiring::store::resolve_message;
 use fgos_config::store::StoreConfig;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult, Status};
 use fgos_git::common_dir_identity::{self, IdentityError};

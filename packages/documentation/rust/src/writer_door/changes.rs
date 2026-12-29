@@ -101,10 +101,11 @@ fn new_headings(before: &[Heading], after: &[Heading]) -> Vec<usize> {
     let (mut from_before, mut from_after) = (0, 0);
     for (end_before, end_after) in matched {
         let mut removed: Vec<usize> = (from_before..end_before).collect();
-        for added in from_after..end_after {
+        let run = after.iter().enumerate().take(end_after).skip(from_after);
+        for (added, heading) in run {
             match removed
                 .iter()
-                .position(|r| before[*r].level == after[added].level)
+                .position(|r| before[*r].level == heading.level)
             {
                 Some(at) => {
                     removed.remove(at);

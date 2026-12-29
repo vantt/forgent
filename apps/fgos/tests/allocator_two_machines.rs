@@ -615,6 +615,292 @@ fn a_shaper_claim_excludes_the_other_machine_until_its_discussion_is_paused() {
     );
 }
 
+// Why no existing test proves it: a shaper's claim of a row is the reservation against discovery, and it ends on the
+// discussions that shaper claimed, not on a status of its own.
+#[test]
+fn a_shapers_row_claim_keeps_discovery_off_it_until_the_discussion_that_shaper_claimed_is_paused() {
+    let world = World::new("shaper-row");
+    let claim_row = |machine: &Machine| {
+        let out = machine.run(&[
+            "internal",
+            "claim-head",
+            "--row",
+            &world.item,
+            "--head",
+            "head:shaper-door",
+            "--json",
+        ]);
+        serde_json::from_slice::<Value>(&out.stdout).unwrap_or_else(|_| panic!("{}", said(&out)))
+    };
+    assert_eq!(claim_row(&world.a)["claim"], "claimed");
+    assert_eq!(claim_row(&world.a)["claim"], "ours");
+    assert_eq!(
+        claim_row(&world.b)["code"],
+        format!("held-other-machine:{}", world.a.id)
+    );
+    let out = world.a.discover(&world.item);
+    assert!(!out.status.success(), "{}", said(&out));
+    assert!(
+        said(&out).contains("held-claimed:head:shaper-door"),
+        "{}",
+        said(&out)
+    );
+    world.b_is_refused();
+
+    let dir = "ds-aaaaaaaaaa-door";
+    assert_eq!(
+        world.a.claim_head(dir, "head:shaper-door")["claim"],
+        "claimed"
+    );
+    let report = world.a.keep();
+    assert!(world.claim_ref(&world.item).is_some(), "open: {report}");
+    data(&world.a.run(&[
+        "backlog",
+        "set",
+        &format!("discussion:{dir}"),
+        "--status",
+        "paused",
+        "--json",
+    ]));
+    assert_eq!(world.claim_ref(dir), None, "the write gives it back");
+    let report = world.a.keep();
+    assert_eq!(world.claim_ref(&world.item), None, "{report}");
+    assert_eq!(world.a.started(), 0, "{report}");
+}
+
+/// `internal claim-head` with `args`, for `head`: the one JSON line.
+fn claim_as(machine: &Machine, args: &[&str], head: &str) -> Value {
+    let mut argv = vec!["internal", "claim-head"];
+    argv.extend_from_slice(args);
+    argv.extend(["--head", head, "--json"]);
+    let out = machine.run(&argv);
+    serde_json::from_slice(&out.stdout).unwrap_or_else(|_| panic!("{}", said(&out)))
+}
+
+/// Gives back the claim `head` holds on `discussion:<name>`.
+fn release_as(machine: &Machine, name: &str, head: &str) {
+    data(&machine.run(&[
+        "backlog",
+        "claim",
+        &format!("discussion:{name}"),
+        "--holder",
+        head,
+        "--release",
+        "--reason",
+        "test",
+        "--json",
+    ]));
+}
+
+fn set_discussion(machine: &Machine, dir: &str, status: &str) {
+    data(&machine.run(&[
+        "backlog",
+        "set",
+        &format!("discussion:{dir}"),
+        "--status",
+        status,
+        "--json",
+    ]));
+}
+
+// Why no existing test proves it: a head bound to a discussion of the row it opened on holds two claims, taken and
+// given back together.
+#[test]
+fn a_head_bound_to_a_discussion_of_its_row_claims_both_or_neither_and_the_row_ends_with_the_discussion(
+) {
+    let world = World::new("row-both");
+    let head = "head:shaper-door";
+    let both = |dir: &str| claim_as(&world.a, &["--row", &world.item, "--discussion", dir], head);
+    let taken = "ds-bbbbbbbbbb-taken";
+    world.a.claim_head(taken, "head:shaper-other");
+
+    let refused = both(taken);
+    assert_eq!(
+        refused["code"], "held-claimed:head:shaper-other",
+        "{refused}"
+    );
+    assert_eq!(world.claim_ref(&world.item), None, "the row is given back");
+
+    claim_as(&world.a, &["--row", &world.item], head);
+    assert_eq!(both(taken)["code"], "held-claimed:head:shaper-other");
+    assert!(
+        world.claim_ref(&world.item).is_some(),
+        "a row the head already held is kept"
+    );
+    release_as(&world.a, &world.item, head);
+
+    // A head that already holds its discussion takes the row: the row still ends with that discussion.
+    let dir = "ds-aaaaaaaaaa-door";
+    assert_eq!(world.a.claim_head(dir, head)["claim"], "claimed");
+    assert_eq!(both(dir)["claim"], "claimed");
+    assert_eq!(both(dir)["claim"], "ours");
+    assert_eq!(
+        claim_as(&world.b, &["--row", &world.item], head)["code"],
+        format!("held-other-machine:{}", world.a.id)
+    );
+    let recorded = git(
+        &world.remote,
+        &[
+            "log",
+            "-1",
+            "--format=%B",
+            &format!("refs/fgos/claims/discussion/{}", world.item),
+        ],
+    );
+    assert!(
+        recorded.contains(&format!("discussion:{dir}")),
+        "{recorded}"
+    );
+    let report = world.a.keep();
+    assert!(world.claim_ref(&world.item).is_some(), "open: {report}");
+    set_discussion(&world.a, dir, "paused");
+    let report = world.a.keep();
+    assert_eq!(world.claim_ref(&world.item), None, "{report}");
+
+    let settled = "ds-cccccccccc-settled";
+    set_discussion(&world.a, settled, "settled");
+    let refused = both(settled);
+    assert_eq!(refused["code"], "discussion-not-open", "{refused}");
+    assert_eq!(world.claim_ref(&world.item), None, "the row is given back");
+}
+
+// Why no existing test proves it: a release cut off after its ref delete leaves the record naming a holder origin
+// does not, and a start must not take that record for a reservation.
+#[test]
+fn a_recorded_claim_origin_no_longer_holds_is_taken_again_or_refused() {
+    let world = World::new("claim-lapsed");
+    let dir = "ds-aaaaaaaaaa-door";
+    let head = "head:shaper-door";
+    for (flag, address) in [("--row", world.item.as_str()), ("--discussion", dir)] {
+        let args = [flag, address];
+        let reference = format!("refs/fgos/claims/discussion/{address}");
+        let lose = || git(&world.remote, &["update-ref", "-d", &reference]);
+        assert_eq!(claim_as(&world.a, &args, head)["claim"], "claimed");
+
+        lose();
+        assert_eq!(claim_as(&world.a, &args, head)["claim"], "claimed");
+        assert!(world.claim_ref(address).is_some(), "the ref is back");
+
+        lose();
+        assert_eq!(claim_as(&world.b, &args, head)["claim"], "claimed");
+        assert_eq!(
+            claim_as(&world.a, &args, head)["code"],
+            format!("held-other-machine:{}", world.b.id),
+            "{address}"
+        );
+    }
+}
+
+// Why no existing test proves it: one row whose claim cannot be read must not keep every other ended claim held.
+#[test]
+fn a_row_claim_the_keeper_cannot_read_is_reported_and_the_other_ended_claims_are_still_given_back()
+{
+    let world = World::new("row-unreadable");
+    claim_as(&world.a, &["--row", &world.item], "head:shaper-door");
+    // Sorts after every row address, so the pass reaches it after the row that fails.
+    data(&world.a.run(&[
+        "backlog",
+        "claim",
+        "discussion:zz-later",
+        "--holder",
+        "discover:zz-later",
+        "--why",
+        "test",
+        "--json",
+    ]));
+    let commit = git(&world.remote, &["rev-parse", "main"]);
+    git(
+        &world.remote,
+        &[
+            "update-ref",
+            &format!("refs/fgos/claims/discussion/{}", world.item),
+            &commit,
+        ],
+    );
+    let report = world.a.keep();
+    assert_eq!(world.claim_ref("zz-later"), None, "{report}");
+    assert!(report.to_string().contains(&world.item), "{report}");
+}
+
+// Why no existing test proves it: which head opens on a row is read from the workflow and its route table, so the
+// same binary answers differently for a project that declares otherwise.
+#[test]
+fn which_head_opens_on_a_row_follows_the_runner_and_route_the_project_declares() {
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap().flatten() {
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let shipped = repo_root().join("domains/coding");
+    let shape = fs::read_to_string(shipped.join("workflows/shape.yaml")).unwrap();
+    let registry = fs::read_to_string(shipped.join("registry.yaml")).unwrap();
+    let runner = "runner: { kind: role, ref: shaper,";
+    let route = "discuss: coding/shape";
+    assert!(shape.contains(runner) && registry.contains(route));
+    for (tag, file, text, coach_opens) in [
+        (
+            "runner",
+            "workflows/shape.yaml",
+            shape.replace(runner, "runner: { kind: role, ref: coach,"),
+            true,
+        ),
+        (
+            "route",
+            "registry.yaml",
+            registry.replace(route, "discuss: coding/plan"),
+            false,
+        ),
+    ] {
+        let world = World::new(&format!("row-{tag}"));
+        let row = ["--row", world.item.as_str()];
+        let domain = world.a.root.join("domains/coding");
+        copy(&shipped, &domain);
+        fs::write(domain.join(file), text).unwrap();
+        if coach_opens {
+            // The shaper stays bound to the owner's approval through a workflow no word leads to; without it the
+            // move would loosen a law and need the owner to compile.
+            let kept = shape.replace("\nid: coding/shape\n", "\nid: coding/shape-kept\n");
+            assert_ne!(kept, shape);
+            fs::write(domain.join("workflows/shape-kept.yaml"), kept).unwrap();
+        }
+        // Compiled by the binary itself, against the same payload it reads.
+        data(&world.a.run(&["workflow", "compile", "--json"]));
+
+        let refused = claim_as(&world.a, &row, "head:shaper-door");
+        assert_eq!(refused["code"], "claim-usage", "{tag}: {refused}");
+        // Only a head that opens on rows may claim a row together with its discussion.
+        let pair = [
+            "--row",
+            world.item.as_str(),
+            "--discussion",
+            "ds-aaaaaaaaaa-door",
+        ];
+        let coach = claim_as(&world.a, &pair, "head:coach-door");
+        let expected = if coach_opens {
+            json!({ "claim": "claimed" })
+        } else {
+            json!({ "code": "claim-usage" })
+        };
+        assert_eq!(coach, expected, "{tag}");
+        if coach_opens {
+            release_as(&world.a, &world.item, "head:coach-door");
+        }
+        // The same row, the same binary, the shipped declarations: the shaper's.
+        fs::remove_dir_all(world.a.root.join("domains")).unwrap();
+        assert_eq!(
+            claim_as(&world.a, &row, "head:shaper-door")["claim"],
+            "claimed",
+            "{tag}"
+        );
+    }
+}
+
 #[test]
 fn a_heartbeat_publishes_what_the_machine_can_take_for_the_other_to_read() {
     let world = World::new("rooms");

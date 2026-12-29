@@ -7,8 +7,9 @@ use std::collections::BTreeMap;
 use fgos_supervision::portfolio::{
     admission_hold, admission_verdict, body_has_heading, claim_planner_on_record, collisions,
     head_name, name_tag, plan_on_record, plan_overlaps, planner_claim_ended, read_plan,
-    shaper_claim_ended, supervisor_name, widened_text, widened_text_on_record, ArtifactFacts,
-    ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT, SHAPER_INPUT,
+    row_claim_ended, shaper_claim_ended, still_ended, supervisor_name, widened_text,
+    widened_text_on_record, ArtifactFacts, ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT,
+    ROW_INPUT, SHAPER_INPUT, UNSHAPED_ROW_INPUT,
 };
 use fgos_supervision::portfolio_verdict::{evaluate_units, plan_policy, units_of_phases};
 
@@ -20,9 +21,24 @@ struct Record {
     refuse_claim: Option<String>,
     claims: RefCell<Vec<(String, String)>>,
     statuses: RefCell<Vec<(String, String)>>,
+    /// What origin's claim ref says where it differs from the record; `None` for an origin that agrees with it.
+    origin: Option<Option<(String, String)>>,
+    refuse_status: bool,
+    releases: RefCell<Vec<(String, String)>>,
 }
 
 impl ArtifactRecord for Record {
+    fn holder_on_origin(&self, address: &str) -> Result<Option<(String, String)>, String> {
+        Ok(match &self.origin {
+            Some(differs) => differs.clone(),
+            None => self
+                .artifacts
+                .get(address)
+                .into_iter()
+                .chain(self.artifacts.values())
+                .find_map(|f| f.host.clone().zip(f.holder.clone())),
+        })
+    }
     fn artifacts(&self) -> Result<BTreeMap<String, ArtifactFacts>, String> {
         Ok(self.artifacts.clone())
     }
@@ -38,7 +54,16 @@ impl ArtifactRecord for Record {
             .push((address.to_owned(), holder.to_owned()));
         Ok(())
     }
+    fn release(&self, address: &str, holder: &str, _: &str) -> Result<(), String> {
+        self.releases
+            .borrow_mut()
+            .push((address.to_owned(), holder.to_owned()));
+        Ok(())
+    }
     fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
+        if self.refuse_status {
+            return Err("store-busy".to_owned());
+        }
         self.statuses
             .borrow_mut()
             .push((address.to_owned(), status.to_owned()));
@@ -1368,6 +1393,148 @@ fn a_shaper_claims_an_unsettled_discussion_and_a_paused_one_is_open_again_once_c
         take(&discussion_record("settled")),
         Err("discussion-not-open".to_owned())
     );
+}
+
+// Why no existing test proves it: the test above reopens with a write that succeeds; a write that fails, or a death
+// before it, leaves the claim and the paused status apart.
+#[test]
+fn a_reopening_that_fails_gives_the_claim_back_and_a_restart_that_holds_it_reopens() {
+    let take = |record: &Record| {
+        claim_planner_on_record(
+            record,
+            "discussion:ds-aaaaaaaaaa",
+            "head:shaper-d",
+            "m1",
+            &SHAPER_INPUT,
+        )
+    };
+    let mut record = discussion_record("paused");
+    record.refuse_status = true;
+    assert_eq!(take(&record), Err("store-busy".to_owned()));
+    assert_eq!(
+        *record.releases.borrow(),
+        [(
+            "discussion:ds-aaaaaaaaaa".to_owned(),
+            "head:shaper-d".to_owned()
+        )]
+    );
+
+    let mut record = discussion_record("paused");
+    let facts = record
+        .artifacts
+        .get_mut("discussion:ds-aaaaaaaaaa")
+        .unwrap();
+    facts.host = Some("m1".to_owned());
+    facts.holder = Some("head:shaper-d".to_owned());
+    assert_eq!(take(&record), Ok(PlannerClaim::Ours));
+    assert_eq!(
+        *record.statuses.borrow(),
+        [("discussion:ds-aaaaaaaaaa".to_owned(), "open".to_owned())]
+    );
+    assert!(record.claims.borrow().is_empty());
+}
+
+// Why no existing test proves it: the release rules are asked of given statuses; this is when they are read.
+#[test]
+fn a_claim_judged_ended_is_kept_when_the_record_no_longer_says_so_right_before_its_release() {
+    let row_over = |artifacts: &BTreeMap<String, ArtifactFacts>| {
+        Ok(row_claim_ended(&[artifacts
+            .get("discussion:ds-aaaaaaaaaa")
+            .and_then(|facts| facts.status.clone())]))
+    };
+    let read = discussion_record("paused").artifacts;
+    for (now, ended) in [("paused", true), ("open", false)] {
+        assert_eq!(
+            still_ended(&discussion_record(now), &read, &row_over),
+            Ok(ended),
+            "{now}"
+        );
+    }
+}
+
+// Why no existing test proves it: this row input asks for no `Done when` and no discussion.
+#[test]
+fn an_unshaped_proposed_row_is_claimed_without_a_done_when_or_a_discussion() {
+    let claim = |status: &str| {
+        let mut record = Record::default();
+        record
+            .rows
+            .insert("p-aaaaaaaaaa".to_owned(), status.to_owned());
+        claim_planner_on_record(
+            &record,
+            "discussion:p-aaaaaaaaaa",
+            "head:shaper-d",
+            "m1",
+            &UNSHAPED_ROW_INPUT,
+        )
+    };
+    assert_eq!(UNSHAPED_ROW_INPUT.needs_heading, None);
+    assert_eq!(claim("proposed"), Ok(PlannerClaim::Claim));
+    assert_eq!(claim("done"), Err("row-not-ready".to_owned()));
+}
+
+// Why no existing test proves it: a claim the record still names after a release cut off behind its ref delete
+// reserves nothing, and only origin can say who holds it now.
+#[test]
+fn a_recorded_claim_is_ours_only_while_origin_holds_it_and_is_taken_again_when_origin_has_none() {
+    let take = |origin: Option<Option<(&str, &str)>>| {
+        let mut record = discussion_record("settled");
+        let facts = record
+            .artifacts
+            .get_mut("discussion:ds-aaaaaaaaaa")
+            .unwrap();
+        facts.host = Some("m1".to_owned());
+        facts.holder = Some("head:planner-d".to_owned());
+        record.origin = origin.map(|held| held.map(|(h, who)| (h.to_owned(), who.to_owned())));
+        let answer = claim_planner_on_record(
+            &record,
+            "discussion:ds-aaaaaaaaaa",
+            "head:planner-d",
+            "m1",
+            &DISCUSSION_INPUT,
+        );
+        let taken = record.claims.borrow().len();
+        (answer, taken)
+    };
+    assert_eq!(take(None), (Ok(PlannerClaim::Ours), 0));
+    assert_eq!(take(Some(None)), (Ok(PlannerClaim::Claim), 1));
+    assert_eq!(
+        take(Some(Some(("m2", "head:planner-d")))),
+        (
+            Ok(PlannerClaim::Refused("held-other-machine:m2".to_owned())),
+            0
+        )
+    );
+    assert_eq!(
+        take(Some(Some(("m1", "discover:p-x")))),
+        (
+            Ok(PlannerClaim::Refused(
+                "held-claimed:discover:p-x".to_owned()
+            )),
+            0
+        )
+    );
+}
+
+// Why no existing test proves it: a row's claim ends on the statuses of its discussions, never on its own.
+#[test]
+fn a_rows_claim_ends_only_once_every_discussion_it_stands_on_is_settled_or_paused() {
+    let claimed = |statuses: &[Option<&str>]| -> Vec<Option<String>> {
+        statuses
+            .iter()
+            .map(|status| status.map(str::to_owned))
+            .collect()
+    };
+    for (statuses, ended) in [
+        (&[][..], false),
+        (&[Some("open")][..], false),
+        (&[None][..], false),
+        (&[Some("settled"), Some("open")][..], false),
+        (&[Some("settled")][..], true),
+        (&[Some("paused"), Some("settled")][..], true),
+    ] {
+        assert_eq!(row_claim_ended(&claimed(statuses)), ended, "{statuses:?}");
+    }
 }
 
 // Why no existing test proves it: which recorded facts end a claim is new, and each persona ends on its own.

@@ -1,0 +1,11 @@
+- set: scheduler.jobs
+  value:
+    - name: nightly-full-suite
+      argv: [node, scripts/nightly-full-suite.mjs]
+      intervalSec: 86400
+      switchKey: watcher.enabled
+      leavesProcessesRunning: true
+    - name: observer-clock
+      argv: [fgos, mailbox, send, --to, "head:observer-forgent", --wake, "Time to look: run your observer turn."]
+      intervalSec: 900
+      switchKey: watcher.enabled

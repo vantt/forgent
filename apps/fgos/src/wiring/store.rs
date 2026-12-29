@@ -1,4 +1,4 @@
-//! The host provider behind `fgos events sync|status|seal|export|declare-lost|revert-conversion|rebuild`: it opens the clone's store
+//! The host provider behind `fgos store sync|status|seal|export|declare-lost|revert-conversion|rebuild`: it opens the clone's store
 //! through the one door (`fgos_store_open`), runs the one operation the verb names and shapes the answer. It decides
 //! nothing about the store: sealing, publishing, status and export are the store's; the `store` config section is the
 //! config crate's; the main checkout is Git's.
@@ -119,7 +119,7 @@ pub const DECLARE_LOST_DESCRIPTOR: ProviderDescriptor = descriptor(
     "store.declare-lost.outcome",
 );
 
-/// What the caller asked `fgos events` for. A flag the call did not name is `None`/`false`.
+/// What the caller asked `fgos store` for. A flag the call did not name is `None`/`false`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verb {
     Sync {
@@ -155,13 +155,13 @@ pub enum Verb {
 
 /// `root`: the project the verb runs for. `detached`: the call is a seal or publish child.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EventsRequest {
+pub struct StoreRequest {
     pub root: PathBuf,
     pub verb: Verb,
     pub detached: bool,
 }
 
-impl EventsRequest {
+impl StoreRequest {
     /// The operation (and so the authority policy) the request runs under.
     pub fn operation_id(&self) -> &'static str {
         match self.verb {
@@ -245,7 +245,7 @@ fn resolve_failure(error: ResolveError) -> Refused {
     }
 }
 
-/// What a config the `events` verbs refuse says: the section's own rule, or the refusal of a config file.
+/// What a config the `store` verbs refuse says: the section's own rule, or the refusal of a config file.
 pub(crate) fn config_message(error: ReadError) -> String {
     match error {
         ReadError::HomeUnset => fgos_config::machine::HOME_UNSET_ID.to_owned(),
@@ -352,7 +352,7 @@ fn open_refusal(error: OpenError) -> Refused {
     }
 }
 
-/// The diagnostic facts of the verb's remote: a whole-ledger read, so only `events status` and an explicit sync
+/// The diagnostic facts of the verb's remote: a whole-ledger read, so only `store status` and an explicit sync
 /// (which reports status) pay it.
 fn facts_of(open: &Open, env: &Environment) -> Result<Value, Refused> {
     fgos_store_open::facts(&open.driver, &open.repo, &env.state_root, &open.remote)
@@ -401,7 +401,7 @@ fn sync_verb(
     }
     // The background publish of a command's end trigger returns no status (it walks every ref and nobody reads
     // it) and answers a failed attempt as `{ error }` when the sync itself persisted that attempt, which
-    // `store-incidents` and `events status` read. A failure before the sync could record its attempt (a
+    // `store-incidents` and `store status` read. A failure before the sync could record its attempt (a
     // refused lock directory) is the child's error.
     let started_sec = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -489,7 +489,7 @@ fn seal_verb(
 
 fn history_refusal(cache_dir: &str) -> Refused {
     validation(format!(
-        "events seal --history must be a file under {cache_dir}"
+        "store seal --history must be a file under {cache_dir}"
     ))
 }
 
@@ -502,7 +502,7 @@ fn export_verb(
 ) -> Result<Value, Refused> {
     if let Some(text) = since {
         serde_json::from_str::<Value>(text)
-            .map_err(|_| validation("events export --since must be a cursor as JSON"))?;
+            .map_err(|_| validation("store export --since must be a cursor as JSON"))?;
     }
     let out = resolve_lexically(&open.root, Path::new(out));
     let ledger = stream
@@ -517,7 +517,7 @@ fn export_verb(
 /// Runs one request: its own validation first, then the store. A detached child is background work nobody waits
 /// for and whose work is durable (the next trigger seals or publishes), so a read that raced a config write is a
 /// skipped run, not a fault; a foreground call still reports it.
-pub fn answer(request: &EventsRequest, env: &Environment) -> Result<Value, CategorisedRefusal> {
+pub fn answer(request: &StoreRequest, env: &Environment) -> Result<Value, CategorisedRefusal> {
     skip_a_raced_read(request.detached, run(request, env))
 }
 
@@ -571,7 +571,7 @@ fn rebuild_verb(root: &Path, env: &Environment) -> Result<Value, Refused> {
     }))
 }
 
-fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
+fn run(request: &StoreRequest, env: &Environment) -> Result<Value, Refused> {
     match &request.verb {
         Verb::Rebuild => {
             ensure_platform()?;
@@ -587,7 +587,7 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
             reason,
         } => {
             let usage = || {
-                validation("events declare-lost needs <clone-id> --from <number> --reason <text>")
+                validation("store declare-lost needs <clone-id> --from <number> --reason <text>")
             };
             let (Some(clone), Some(from), Some(reason)) = (clone, from, reason) else {
                 return Err(usage());
@@ -607,7 +607,7 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
             let stream = stream
                 .as_deref()
                 .filter(|name| is_ledger_name(name))
-                .ok_or_else(|| validation("events seal requires --stream <name>"))?;
+                .ok_or_else(|| validation("store seal requires --stream <name>"))?;
             ensure_platform()?;
             let open = match open(&request.root, request.detached, None, env)? {
                 Opened::Ready(open) => *open,
@@ -620,10 +620,10 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
             let out = out
                 .as_deref()
                 .filter(|out| !out.is_empty())
-                .ok_or_else(|| failed("events export requires --out <dir>"))?;
+                .ok_or_else(|| failed("store export requires --out <dir>"))?;
             if stream.is_none() && since.is_none() {
                 return Err(validation(
-                    "events export needs a bound: --stream <name> or --since <cursor json>",
+                    "store export needs a bound: --stream <name> or --since <cursor json>",
                 ));
             }
             ensure_platform()?;
@@ -661,17 +661,17 @@ fn is_ledger_name(name: &str) -> bool {
 }
 
 /// The provider of the six operations.
-pub struct EventsProvider {
+pub struct StoreProvider {
     descriptor: ProviderDescriptor,
 }
 
-impl EventsProvider {
+impl StoreProvider {
     pub fn for_descriptor(descriptor: ProviderDescriptor) -> Self {
         Self { descriptor }
     }
 }
 
-impl OperationProvider for EventsProvider {
+impl OperationProvider for StoreProvider {
     fn descriptor(&self) -> &ProviderDescriptor {
         &self.descriptor
     }
@@ -687,9 +687,9 @@ impl OperationProvider for EventsProvider {
             events.record_event(&format!("{}.invoked", self.descriptor.operation_id));
             let request = request
                 .input
-                .downcast_ref::<EventsRequest>()
+                .downcast_ref::<StoreRequest>()
                 .ok_or_else(|| {
-                    ProviderError::SemanticValidation("input is not EventsRequest".into())
+                    ProviderError::SemanticValidation("input is not StoreRequest".into())
                 })?;
             let lookup = |key: &str| std::env::var(key).ok();
             let env = Environment {
@@ -718,8 +718,8 @@ mod tests {
         None
     }
 
-    fn request(verb: Verb, root: &Path, detached: bool) -> EventsRequest {
-        EventsRequest {
+    fn request(verb: Verb, root: &Path, detached: bool) -> StoreRequest {
+        StoreRequest {
             root: root.to_path_buf(),
             verb,
             detached,
@@ -771,7 +771,7 @@ mod tests {
             );
             let refusal = refusal_of(answer(&seal, &env));
             assert_eq!(refusal.category, "validation");
-            assert_eq!(refusal.message, "events seal requires --stream <name>");
+            assert_eq!(refusal.message, "store seal requires --stream <name>");
         }
         assert!(
             !root.join("state").exists(),
@@ -798,7 +798,7 @@ mod tests {
             );
             let refusal = refusal_of(answer(&export, &env));
             assert_eq!(refusal.category, "unexpected");
-            assert_eq!(refusal.message, "events export requires --out <dir>");
+            assert_eq!(refusal.message, "store export requires --out <dir>");
             assert_eq!(
                 refusal.exit_code(),
                 fgos_host_runtime::exit_codes::unexpected()
@@ -1055,7 +1055,7 @@ mod tests {
             assert!(
                 refusal
                     .message
-                    .starts_with("events seal --history must be a file under ")
+                    .starts_with("store seal --history must be a file under ")
                     && refusal.message.ends_with("/.fgos/cache/"),
                 "{}",
                 refusal.message

@@ -878,7 +878,7 @@ mod tests {
 
     #[test]
     fn a_verb_shown_alone_lists_every_optional_flag_once_and_the_whole_list_none() {
-        let export = verb("events", Some("export"), false).unwrap();
+        let export = verb("store", Some("export"), false).unwrap();
         let (_, optional) = export
             .split_once("        required: --out\n        optional:\n")
             .unwrap_or_else(|| panic!("{export}"));
@@ -1026,9 +1026,7 @@ mod tests {
     #[test]
     fn the_verbs_of_the_usage_line_are_the_route_table_verbs_in_registry_order() {
         let mut named: Vec<&str> = verb_names();
-        assert!(
-            named.iter().position(|v| *v == "init") < named.iter().position(|v| *v == "events")
-        );
+        assert!(named.iter().position(|v| *v == "init") < named.iter().position(|v| *v == "store"));
         named.sort_unstable();
         let mut routes: Vec<&str> = crate::routing::command_routes()
             .keys()

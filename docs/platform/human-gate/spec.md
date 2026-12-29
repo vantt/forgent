@@ -261,7 +261,7 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
   or origin (they are on the answer event in the questions store); a policy grant shows the envelope's `src` and
   `origin`.
 - **Across machines.** A grant written on one machine is honoured by `require` on another once its events have
-  arrived, over the link or by `fgos events sync` (D-ADR0105 (events in the Store are the truth)); until then `require` names the pending `q-` id.
+  arrived, over the link or by `fgos store sync` (D-ADR0105 (events in the Store are the truth)); until then `require` names the pending `q-` id.
 - **Display.** `fgos show` (retired before 468c61e7a6) always carries `gate: {pending[{ref, askId}], granted[{ref, source, via?, askId?, at}]}`;
   `fgos list` (retired before 468c61e7a6) adds it only to items with gate state. A door that cannot answer (no host, no repository) leaves the field
   out. The dashboard's task detail (pending q- ids open S04) and S04 read the same state; the scorecard counts, per

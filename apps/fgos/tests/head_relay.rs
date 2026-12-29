@@ -430,6 +430,18 @@ fn finishing_project(root: &Path) -> (PathBuf, PathBuf) {
 
 /// The attempt directory of the head `<persona>-<name>` whose session runs in `cwd`.
 fn head_attempt(root: &Path, project: &Path, cwd: &Path, persona: &str, name: &str) -> PathBuf {
+    head_attempt_writing(root, project, cwd, persona, name, &["plans"])
+}
+
+/// [`head_attempt`] for a head granted the paths `writes`.
+fn head_attempt_writing(
+    root: &Path,
+    project: &Path,
+    cwd: &Path,
+    persona: &str,
+    name: &str,
+    writes: &[&str],
+) -> PathBuf {
     let run_dir = root.join(format!("run-{persona}-{name}"));
     fs::create_dir_all(&run_dir).unwrap();
     let mut envelope = json!({
@@ -441,7 +453,7 @@ fn head_attempt(root: &Path, project: &Path, cwd: &Path, persona: &str, name: &s
             "role": format!("head:{persona}-{name}"),
             "persona": persona,
             "name": name,
-            "writes": ["plans"],
+            "writes": writes,
             "requestSocketPath": root.join("s.sock"),
             "projectRoot": project,
         },
@@ -798,4 +810,641 @@ fn a_discussion_branch_lands_what_the_main_checkouts_workflow_allows_and_the_tar
         git(&project, &["cat-file", "-e", &landed]);
     }
     let _ = fs::remove_dir_all(&root);
+}
+
+// ---- a shaper on a row: land and split, on a real repository with a bare origin ---------------------------------
+
+use crate::head_session::{git as run_git, World, ROW};
+
+const PARENT: &str = "ds-bbbbbbbbbb-topic";
+const TWO: &str = "ds-cccccccccc-two";
+const THREE: &str = "ds-dddddddddd-three";
+
+fn shaper_role() -> String {
+    format!("head:shaper-t-{ROW}")
+}
+
+/// A shaper on the row of a world, its session standing in the row's worktree.
+struct Shaper {
+    world: World,
+    tree: PathBuf,
+    run_dir: PathBuf,
+    asked: std::cell::Cell<u32>,
+}
+
+impl Shaper {
+    fn open(world: World) -> Self {
+        let tree = world.open_row(&shaper_role());
+        world.hold("shaper", &shaper_role());
+        let run_dir = head_attempt_writing(
+            &world.root,
+            &world.project,
+            &tree,
+            "shaper",
+            &format!("t-{ROW}"),
+            &["plans/discussions", "plans/backlog/*"],
+        );
+        Self {
+            world,
+            tree,
+            run_dir,
+            asked: Default::default(),
+        }
+    }
+
+    /// Writes each `(path, text)` in the worktree and saves them on the head's branch.
+    fn save(&self, files: &[(String, String)]) {
+        for (path, text) in files {
+            write_at(&self.tree, path, text);
+        }
+        run_git(&self.tree, &["add", "plans"]);
+        run_git(&self.tree, &["commit", "-qm", "shape"]);
+    }
+
+    /// The relay's refusal, or the settled ticket of a started land.
+    fn land(&self) -> Value {
+        self.asked.set(self.asked.get() + 1);
+        let id = format!("l{}", self.asked.get());
+        let branch = format!("discussion/{ROW}");
+        let request = json!({"id": id, "verb": "land", "args": {"branch": branch}});
+        let (out, line) = relay_from(
+            &self.run_dir,
+            &self.world.project,
+            &request,
+            &self.world.vars("shaper"),
+        );
+        if line["result"] != "done" {
+            assert!(line["code"].is_string(), "{line} {out:?}");
+            return line;
+        }
+        let file = self.world.project.join(format!(
+            ".fgos/runtime/head-tickets/shaper-t-{ROW}/{id}.json"
+        ));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(90);
+        loop {
+            let ticket: Value = fs::read_to_string(&file)
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default();
+            if ticket["state"].is_string() && ticket["state"] != "running" {
+                return ticket;
+            }
+            assert!(std::time::Instant::now() < until, "still running: {ticket}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+
+    fn landed(&self) -> Value {
+        let ticket = self.land();
+        assert_eq!(ticket["state"], "done", "{ticket}");
+        ticket
+    }
+
+    /// Runs a verb of the shaper's own, which its permission row allows without a question to the owner.
+    fn verb(&self, argv: &[&str]) -> Value {
+        let words: Vec<String> = argv.iter().map(|word| (*word).to_owned()).collect();
+        let verdict = fgos_session_host::permissions::decide("shaper", &words).unwrap();
+        assert_eq!(
+            verdict.decision,
+            fgos_session_host::permissions::Decision::Allow,
+            "{argv:?}"
+        );
+        let answer = self.world.ok("shaper", argv);
+        answer.get("data").cloned().unwrap_or(answer)
+    }
+
+    /// What main holds at `path`, `None` when it holds nothing there.
+    fn on_main(&self, path: &str) -> Option<String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&self.world.project)
+            .args(["show", &format!("main:{path}")])
+            .output()
+            .unwrap();
+        out.status
+            .success()
+            .then(|| String::from_utf8(out.stdout).unwrap())
+    }
+}
+
+/// The keeper's record of `item` as `supervisor records` answers in `world`, `None` when it holds none.
+fn keeper_record(world: &World, item: &str) -> Option<Value> {
+    let answer = world.ok("as-person", &["supervisor", "records", "--json"]);
+    let data = answer.get("data").unwrap_or(&answer);
+    data["records"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{answer}"))
+        .iter()
+        .find(|record| record["item"] == item)
+        .cloned()
+}
+
+fn discussion_path(dir: &str) -> String {
+    format!("plans/discussions/{dir}/DISCUSSION.md")
+}
+
+fn discussion_text(row: &str, body: &str) -> String {
+    format!("---\nstatus: open\nsource:\n  - {row}\n---\n\n# Topic\n\n{body}\n")
+}
+
+// Criterion 1. Why no existing test proves it: the vectors judge the footprint from facts they state; this is the
+// whole of one shaper's split over the host's real doors, up to the children standing ready for their own heads.
+#[test]
+fn a_shaper_on_a_row_splits_its_discussion_into_three_by_one_land_and_the_keeper_opens_a_child_after_its_ceiling(
+) {
+    let shaper = Shaper::open(World::with_row("split"));
+    let full = discussion_text(ROW, "part one\npart two\npart three");
+    shaper.save(&[(discussion_path(PARENT), full.clone())]);
+    shaper.landed();
+    let role = shaper_role();
+    assert!(shaper.world.holder("ds-bbbbbbbbbb").contains(&role));
+    assert_eq!(shaper.on_main(&discussion_path(PARENT)), Some(full));
+
+    let mut rows = Vec::new();
+    for part in ["two", "three"] {
+        let input = shaper.world.root.join(format!("{part}.json"));
+        let row = json!({
+            "title": format!("Part {part}"), "why": "Too large to settle as one.",
+            "doneWhen": "The part is settled.", "notes": "Split.", "area": "platform",
+        });
+        fs::write(&input, row.to_string()).unwrap();
+        let input = input.display().to_string();
+        let added = shaper.verb(&["backlog", "add", "--input", &input, "--json"]);
+        let id = added["id"].as_str().unwrap_or_else(|| panic!("{added}"));
+        shaper.verb(&["backlog", "link", id, "--discovered-from", ROW, "--json"]);
+        rows.push(id.to_owned());
+    }
+    let parts = [
+        (
+            discussion_path(PARENT),
+            discussion_text(
+                ROW,
+                "part one\nparts two and three: see ds-cccccccccc and ds-dddddddddd",
+            ),
+        ),
+        (discussion_path(TWO), discussion_text(&rows[0], "part two")),
+        (
+            discussion_path(THREE),
+            discussion_text(&rows[1], "part three"),
+        ),
+    ];
+    shaper.save(&parts);
+    assert_eq!(shaper.on_main(&discussion_path(TWO)), None);
+    let ticket = shaper.landed();
+    assert_eq!(
+        footprint_of(&ticket),
+        format!("plans/discussions/{PARENT},plans/discussions/{TWO},plans/discussions/{THREE}"),
+        "one land takes all three"
+    );
+    for (path, text) in &parts {
+        assert_eq!(shaper.on_main(path).as_ref(), Some(text), "{path}");
+    }
+
+    // The verbs after the land, each repeated as after a stop.
+    let child = "discussion:ds-cccccccccc";
+    for _ in 0..2 {
+        shaper.verb(&["backlog", "set", child, "--status", "open", "--json"]);
+        shaper.verb(&[
+            "backlog",
+            "link",
+            &rows[1],
+            "--depends-on",
+            &rows[0],
+            "--json",
+        ]);
+    }
+    assert_eq!(
+        keeper_record(&shaper.world, TWO),
+        None,
+        "a child without a ceiling stays still"
+    );
+    for _ in 0..2 {
+        shaper.verb(&["backlog", "set", &rows[0], "--ceiling", "plan", "--json"]);
+    }
+    let opened = keeper_record(&shaper.world, TWO).expect("the child's record");
+    let head = opened["needs"]["ref"].as_str().unwrap_or_default();
+    assert!(
+        head.starts_with("head:shaper-t-") && head != role,
+        "{opened}"
+    );
+
+    let asked = shaper
+        .world
+        .ok("as-person", &["questions", "--all", "--json"]);
+    let asked = asked.get("data").unwrap_or(&asked);
+    assert_eq!(asked["questions"], json!([]), "no question was filed");
+    let _ = fs::remove_dir_all(&shaper.world.root);
+}
+
+// Why no existing test proves it: what a head on a row owns is read from claims; a directory naming the row is not.
+#[test]
+fn two_lands_from_a_head_on_a_row_take_its_claimed_discussion_and_never_another_that_names_the_row()
+{
+    let world = World::with_row("own");
+    world.discussion("ds-eeeeeeeeee-theirs");
+    let shaper = Shaper::open(world);
+    let own = |body: &str| (discussion_path(PARENT), discussion_text(ROW, body));
+    shaper.save(&[own("round one")]);
+    shaper.landed();
+    shaper.save(&[own("round two")]);
+    shaper.landed();
+    assert_eq!(
+        shaper.on_main(&discussion_path(PARENT)),
+        Some(own("round two").1)
+    );
+
+    // A directory another head made and claimed but has not landed.
+    shaper.world.ok(
+        "asker",
+        &[
+            "internal",
+            "claim-head",
+            "--discussion",
+            "ds-ffffffffff-unlanded",
+            "--head",
+            "head:shaper-t-other",
+            "--json",
+        ],
+    );
+    for theirs in ["ds-eeeeeeeeee-theirs", "ds-ffffffffff-unlanded"] {
+        let kept = run_git(&shaper.tree, &["rev-parse", "HEAD"]);
+        let main = shaper.on_main(&discussion_path(theirs));
+        shaper.save(&[(discussion_path(theirs), discussion_text(ROW, "mine now"))]);
+        let refused = shaper.land();
+        assert_eq!(
+            refused["code"], "land-branch-not-own",
+            "{theirs}: {refused}"
+        );
+        assert_eq!(shaper.on_main(&discussion_path(theirs)), main, "{theirs}");
+        run_git(&shaper.tree, &["reset", "-q", "--hard", &kept]);
+    }
+    let _ = fs::remove_dir_all(&shaper.world.root);
+}
+
+// Why no existing test proves it: the finish test binds its head by name; a head on a row has only its claims, which
+// the door gives back in the write that pauses the discussion.
+#[test]
+fn a_finish_of_a_head_on_a_row_judges_the_discussion_it_claimed_also_after_the_claim_is_given_back()
+{
+    let world = World::with_row("own-finish");
+    world.discussion("ds-eeeeeeeeee-theirs");
+    let shaper = Shaper::open(world);
+    let finish = || {
+        let request = json!({"id": "f1", "verb": "session finish", "args": {}});
+        let (_, line) = relay_from(
+            &shaper.run_dir,
+            &shaper.world.project,
+            &request,
+            &shaper.world.vars("shaper"),
+        );
+        line.to_string()
+    };
+    let none = finish();
+    assert!(none.contains("discussion-not-found"), "{none}");
+
+    let role = shaper_role();
+    let claim = [
+        "internal",
+        "claim-head",
+        "--discussion",
+        PARENT,
+        "--head",
+        &role,
+        "--json",
+    ];
+    shaper.world.ok("shaper", &claim);
+    shaper.world.discussion("ds-bbbbbbbbbb-topic");
+    let own = finish();
+    assert!(own.contains("discussion:ds-bbbbbbbbbb is"), "{own}");
+
+    let paused = [
+        "backlog",
+        "set",
+        "discussion:ds-bbbbbbbbbb",
+        "--status",
+        "paused",
+        "--json",
+    ];
+    shaper.world.ok("shaper", &paused);
+    assert_eq!(shaper.world.holder("ds-bbbbbbbbbb"), "");
+    let after = finish();
+    assert!(!after.contains("discussion-not-found"), "{after}");
+    assert!(!after.contains("discussion:ds-bbbbbbbbbb is"), "{after}");
+    let _ = fs::remove_dir_all(&shaper.world.root);
+}
+
+// Why no existing test proves it: a kill after the claim leaves a claim with nothing published; and only a land
+// refreshes the branch inside its ticket.
+#[test]
+fn a_land_after_a_kill_behind_its_claim_uses_that_claim_and_a_conflicting_trunk_leaves_the_merge_open(
+) {
+    let shaper = Shaper::open(World::with_row("kill"));
+    let own = |body: &str| (discussion_path(PARENT), discussion_text(ROW, body));
+    shaper.save(&[own("round one")]);
+    let role = shaper_role();
+    let claim = [
+        "internal",
+        "claim-head",
+        "--discussion",
+        PARENT,
+        "--head",
+        &role,
+        "--json",
+    ];
+    shaper.world.ok("shaper", &claim);
+    shaper.landed();
+
+    // Main changes the same lines; the head's next round meets them inside the land.
+    let (path, theirs) = own("main's words");
+    write_at(&shaper.world.project, &path, &theirs);
+    shaper.world.publish("main moved");
+    shaper.save(&[own("round two")]);
+    let refused = shaper.land();
+    let said = refused.to_string();
+    assert!(said.contains("land-branch-conflicted"), "{said}");
+    assert!(said.contains(&path), "{said}");
+    assert_eq!(shaper.on_main(&path), Some(theirs));
+    run_git(&shaper.tree, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+    assert!(fs::read_to_string(shaper.tree.join(&path))
+        .unwrap()
+        .contains("<<<<<<<"));
+
+    write_at(&shaper.tree, &path, &own("both").1);
+    run_git(&shaper.tree, &["add", "plans"]);
+    run_git(&shaper.tree, &["commit", "-qm", "solved"]);
+    shaper.landed();
+    assert_eq!(shaper.on_main(&path), Some(own("both").1));
+    let _ = fs::remove_dir_all(&shaper.world.root);
+}
+
+// Why no existing test proves it: the split test lands while its head still holds the claim; a pause or a settle gives
+// the claim back in its own write, and the head's last round lands after it.
+#[test]
+fn the_last_save_of_a_head_on_a_row_after_a_settle_lands_and_holds_the_discussions_claim() {
+    let shaper = Shaper::open(World::with_row("last-save"));
+    let own = |body: &str| (discussion_path(PARENT), discussion_text(ROW, body));
+    shaper.save(&[own("round one")]);
+    shaper.landed();
+    let settled = [
+        "backlog",
+        "set",
+        "discussion:ds-bbbbbbbbbb",
+        "--status",
+        "settled",
+        "--json",
+    ];
+    shaper.world.ok("as-person", &settled);
+    assert_eq!(shaper.world.holder("ds-bbbbbbbbbb"), "");
+    shaper.save(&[own("the settled text")]);
+    assert_eq!(shaper.landed()["claims"], json!([PARENT]));
+    assert_eq!(
+        shaper.on_main(&discussion_path(PARENT)),
+        Some(own("the settled text").1)
+    );
+    assert!(shaper
+        .world
+        .holder("ds-bbbbbbbbbb")
+        .contains(&shaper_role()));
+    let _ = fs::remove_dir_all(&shaper.world.root);
+}
+
+// Why no existing test proves it: a head on a row is judged here after its own claim is gone and another machine's
+// stands in its place.
+#[test]
+fn a_discussion_a_head_released_and_another_clone_took_is_not_published_by_that_head() {
+    let shaper = Shaper::open(World::with_row("taken"));
+    let own = |body: &str| (discussion_path(PARENT), discussion_text(ROW, body));
+    shaper.save(&[own("round one")]);
+    shaper.landed();
+    let paused = [
+        "backlog",
+        "set",
+        "discussion:ds-bbbbbbbbbb",
+        "--status",
+        "paused",
+        "--json",
+    ];
+    shaper.world.ok("shaper", &paused);
+    let second = shaper.world.clone_world("taken-second");
+    let theirs = [
+        "internal",
+        "claim-head",
+        "--discussion",
+        PARENT,
+        "--head",
+        "head:shaper-t-other",
+        "--json",
+    ];
+    second.ok("shaper", &theirs);
+    shaper.save(&[own("after they took it")]);
+    let refused = shaper.land();
+    assert_eq!(refused["code"], "land-branch-not-own", "{refused}");
+    assert_eq!(
+        shaper.on_main(&discussion_path(PARENT)),
+        Some(own("round one").1)
+    );
+    let _ = fs::remove_dir_all(&shaper.world.root);
+    let _ = fs::remove_dir_all(&second.root);
+}
+
+// Why no existing test proves it: the kill test retries with one directory; a claim a dead land left must not stand
+// for a discussion the trunk never got.
+#[test]
+fn a_retry_after_a_land_died_behind_its_claim_still_takes_one_new_discussion_that_names_the_row() {
+    let shaper = Shaper::open(World::with_row("retry"));
+    shaper.save(&[(discussion_path(PARENT), discussion_text(ROW, "round one"))]);
+    let role = shaper_role();
+    let claim = [
+        "internal",
+        "claim-head",
+        "--discussion",
+        PARENT,
+        "--head",
+        &role,
+        "--json",
+    ];
+    shaper.world.ok("shaper", &claim);
+    shaper.save(&[(discussion_path(TWO), discussion_text(ROW, "a second one"))]);
+    let refused = shaper.land();
+    assert_eq!(refused["code"], "land-row-discussion-several", "{refused}");
+    assert_eq!(shaper.on_main(&discussion_path(PARENT)), None);
+    assert_eq!(shaper.on_main(&discussion_path(TWO)), None);
+    let _ = fs::remove_dir_all(&shaper.world.root);
+}
+
+// Why no existing test proves it: the route tests hand the router its facts; this is the keeper reading the owner's
+// recorded intent off the row and recording the head it would start.
+#[test]
+fn the_keeper_records_that_a_row_the_owner_wants_discussed_needs_a_shaper_and_no_discovery() {
+    let world = World::with_row("intent");
+    world.ok(
+        "as-person",
+        &["backlog", "set", ROW, "--intent", "discuss", "--json"],
+    );
+    world.ok(
+        "as-person",
+        &["backlog", "set", ROW, "--ceiling", "plan", "--json"],
+    );
+    let record = keeper_record(&world, ROW).expect("the row's record");
+    assert_eq!(record["needs"]["kind"], "role", "{record}");
+    let head = record["needs"]["ref"].as_str().unwrap_or_default();
+    assert!(head.starts_with("head:shaper-t-"), "{record}");
+    assert!(
+        record.to_string().contains("intent"),
+        "the record carries the router's reason: {record}"
+    );
+    assert!(!record.to_string().contains("discover"), "{record}");
+    let _ = fs::remove_dir_all(&world.root);
+}
+
+// Why no existing test proves it: the form test hands the keeper a claim; this is a second machine reading it from
+// the one origin its clone shares.
+#[test]
+fn a_second_clones_keeper_starts_no_shaper_on_a_discussion_the_first_machine_claims() {
+    let shaper = Shaper::open(World::with_row("clones"));
+    shaper.save(&[(discussion_path(PARENT), discussion_text(ROW, "round one"))]);
+    shaper.landed();
+    let second = shaper.world.clone_world("clones-second");
+    let row = format!("plans/backlog/{ROW}-a-row.md");
+    second.ok("as-person", &["backlog", "import", &row, "--json"]);
+    for world in [&shaper.world, &second] {
+        world.ok(
+            "as-person",
+            &["backlog", "set", ROW, "--ceiling", "plan", "--json"],
+        );
+        world.ok(
+            "as-person",
+            &[
+                "backlog",
+                "set",
+                "discussion:ds-bbbbbbbbbb",
+                "--status",
+                "open",
+                "--json",
+            ],
+        );
+    }
+    let first = keeper_record(&shaper.world, PARENT).expect("the first machine's record");
+    assert_eq!(first["needs"]["ref"], shaper_role(), "{first}");
+    let other = keeper_record(&second, PARENT).expect("the second machine's record");
+    assert!(other["needs"].is_null(), "{other}");
+    assert!(other.to_string().contains("held-other-machine"), "{other}");
+    let _ = fs::remove_dir_all(&shaper.world.root);
+    let _ = fs::remove_dir_all(&second.root);
+}
+
+impl Shaper {
+    /// The ticket `id` of a land as the relay leaves it, carrying the discussion's claim and naming no runner yet,
+    /// after its runner ran.
+    fn run_land_ticket(&self, id: &str) -> Value {
+        let file = self.world.project.join(format!(
+            ".fgos/runtime/head-tickets/shaper-t-{ROW}/{id}.json"
+        ));
+        let ticket = json!({
+            "id": id, "verb": "land", "state": "running", "runner": null,
+            "startedAt": "2026-12-29T00:00:00Z", "hostBin": fgos_bin(), "cwd": self.world.project,
+            "argv": ["land", "--json", "--branch", format!("discussion/{ROW}"),
+                "--footprint", format!("plans/discussions/{PARENT}")],
+            "claims": [PARENT],
+        });
+        fs::write(&file, ticket.to_string()).unwrap();
+        Command::new(fgos_bin())
+            .args(["internal", "head-ticket", "--ticket"])
+            .arg(&file)
+            .current_dir(&self.world.project)
+            .envs(self.world.vars("shaper"))
+            .output()
+            .unwrap();
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap()
+    }
+}
+
+// Why no existing test proves it: the land tests run relay and runner back to back; a keeper pass can give the claim
+// back between the two, and another clone can take it then.
+#[test]
+fn a_lands_runner_takes_the_given_back_claim_again_and_publishes_nothing_when_another_holds_it() {
+    let shaper = Shaper::open(World::with_row("runner"));
+    let own = |body: &str| (discussion_path(PARENT), discussion_text(ROW, body));
+    shaper.save(&[own("round one")]);
+    shaper.landed();
+    let give_back = [
+        "backlog",
+        "set",
+        "discussion:ds-bbbbbbbbbb",
+        "--status",
+        "paused",
+        "--json",
+    ];
+    shaper.world.ok("shaper", &give_back);
+    assert_eq!(shaper.world.holder("ds-bbbbbbbbbb"), "");
+    shaper.save(&[own("round two")]);
+    let ticket = shaper.run_land_ticket("r1");
+    assert_eq!(ticket["state"], "done", "{ticket}");
+    assert_eq!(
+        shaper.on_main(&discussion_path(PARENT)),
+        Some(own("round two").1)
+    );
+    assert!(shaper
+        .world
+        .holder("ds-bbbbbbbbbb")
+        .contains(&shaper_role()));
+
+    shaper.world.ok("shaper", &give_back);
+    let second = shaper.world.clone_world("runner-second");
+    let theirs = [
+        "internal",
+        "claim-head",
+        "--discussion",
+        PARENT,
+        "--head",
+        "head:shaper-t-other",
+        "--json",
+    ];
+    second.ok("shaper", &theirs);
+    shaper.save(&[own("after they took it")]);
+    let ticket = shaper.run_land_ticket("r2");
+    assert_eq!(ticket["state"], "failed", "{ticket}");
+    assert!(ticket.to_string().contains("was not claimed"), "{ticket}");
+    assert_eq!(
+        shaper.on_main(&discussion_path(PARENT)),
+        Some(own("round two").1)
+    );
+    let _ = fs::remove_dir_all(&shaper.world.root);
+    let _ = fs::remove_dir_all(&second.root);
+}
+
+// Why no existing test proves it: every other claim test has the coding domain alone; the claim door asks only the
+// discussion's domain whether a persona shapes it.
+#[test]
+fn another_domains_planner_that_takes_open_discussions_leaves_a_coding_planners_claim_as_it_was() {
+    let world = World::with_row("domains");
+    let review = include_str!("../../../domains/coding/workflows/shape.yaml")
+        .replace("id: coding/shape", "id: second/review")
+        .replace("ref: shaper", "ref: planner");
+    write_at(
+        &world.project,
+        "domains/second/workflows/review.yaml",
+        &review,
+    );
+    world.discussion(PARENT);
+    let settled = [
+        "backlog",
+        "set",
+        "discussion:ds-bbbbbbbbbb",
+        "--status",
+        "settled",
+        "--json",
+    ];
+    world.ok("as-person", &settled);
+    let claim = [
+        "internal",
+        "claim-head",
+        "--discussion",
+        PARENT,
+        "--head",
+        "head:planner-t-topic",
+        "--json",
+    ];
+    assert_eq!(world.ok("asker", &claim)["claim"], "claimed");
+    let _ = fs::remove_dir_all(&world.root);
 }

@@ -5,8 +5,8 @@ status: proposed
 area: supervision
 workType: task
 discoveredFrom: p-7ow6cecyge
-notBefore: 2026-12-29T02:00:00Z
-waitingOn: owner:supervisor
+notBefore: 2026-12-30T02:00:00Z
+waitingOn: owner:secretary
 created: 2026-12-23
 createdBy: lead:fgos-loy5@fg-server2
 ---
@@ -28,3 +28,4 @@ Measured 2026-12-25 13:05 on fg-server by the supervisor. The first release carr
 - runs.log: 607 playbook-case-admits-via-proposer-only lines in all, the last at line 609 of 2954. The next line was written after 2026-12-24 00:51 +07. The log has no timestamps, so a refusal between 22:43 and 00:51 is not excluded.
 - fg-server2: not measured; asked of lead:SUPERVISOR there. The row stays open for it.
 Read again 2026-12-27 13:02 +07 on fg-server: runs.log has 17924 lines and still 607 playbook-case-admits-via-proposer-only lines, the last at line 609, so none was added since the 2026-12-25 reading. fg-server2 is still not measured.
+Measured 2026-12-29 09:07 +07 on fg-server2 by head:supervisor-forgent, for the 24 hours before (a release holding 0ae6985637 was active by 2026-12-28T02:14Z; the current one, c1709303, since 18:26Z): 0 supervisor wakes and 0 verdicts naming a wf-run subject. runs.log holds 7 playbook-case-admits-via-proposer-only lines, the last at line 7 of 114798, but its last write is 2026-12-26 21:55 +07, so it says nothing about this window. An earlier window was not clean: on 2026-12-26, 07:58Z to 13:26Z, six needs-judgement raises named wf-run cases (five review-item, one check-plan; spent review rounds, see p-lhy2h66e5n). Both machines now have a clean 24 hours; fg-server keeps the untimed gap noted above. What is left is the decision to close the row.
