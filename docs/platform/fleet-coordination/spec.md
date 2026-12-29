@@ -33,7 +33,8 @@ delivery runs the receiving project's activated release, which judges the reques
 - The door for queries and commands from another machine on its two channels, `fleet-query` and `fleet-command`.
 - The rule of who may send, and the closed list of operations accepted from another machine.
 - The record of the commands taken or refused and of the refused queries.
-- Events of its own (none yet).
+- Events of its own: `fleet-coordination.command-accepted`, `.command-refused`, `.command-settled` and
+  `.query-refused`, folded into `fleetCalls`.
 
 ### Must not own
 - The envelope, channels, delivery and filtering (message-bus).
@@ -65,7 +66,7 @@ sending machine, call id), the same whatever order the events arrive in.
 
 ## Lịch sử quyết định
 
-- D1, D23 (ds-j63lxb55ws): the component holds the door for remote queries and commands; message-bus holds structure
+- Discussion ds-j63lxb55ws: the component holds the door for remote queries and commands; message-bus holds structure
   and carriage and keeps no name list.
-- D2, D24: the module that performs an operation declares it; the declarations are built into the release.
-- D6: the sending side uses the permission table; the receiving side judges no role, only the closed list and fields.
+- The module that performs an operation declares it; the declarations are built into the release.
+- The sending side uses the permission table; the receiving side judges no role, only the closed list and fields.

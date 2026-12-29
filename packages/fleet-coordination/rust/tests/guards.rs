@@ -41,15 +41,21 @@ fn a_declared_operation_that_is_not_listed_is_not_callable() {
 #[test]
 fn no_listed_operation_runs_or_reads_a_closed_or_cage_verb() {
     let table: Value = serde_json::from_str(HEAD_PERMISSIONS).unwrap();
-    let closed: Vec<&str> = ["closedReads", "cageReads"]
+    let closed: Vec<Vec<&str>> = ["closedReads", "cageReads"]
         .iter()
         .flat_map(|list| table[*list].as_array().unwrap())
-        .map(|row| row["prefix"].as_str().unwrap())
+        .map(|row| row["prefix"].as_str().unwrap().split_whitespace().collect())
         .collect();
     assert!(!closed.is_empty());
     for operation in Catalog::built_in().listed() {
         if let Some(verb) = &operation.verb {
-            assert!(!closed.contains(&verb.as_str()), "{}", operation.name);
+            // As permissions match it: a row holds every argv whose leading words equal its prefix.
+            let words: Vec<&str> = verb.split_whitespace().collect();
+            assert!(
+                !closed.iter().any(|prefix| words.starts_with(prefix)),
+                "{}",
+                operation.name
+            );
         }
     }
 }

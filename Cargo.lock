@@ -905,7 +905,6 @@ dependencies = [
 name = "fgos-fleet-coordination"
 version = "0.2.0"
 dependencies = [
- "fgos-identity",
  "fgos-store-core",
  "serde",
  "serde_json",

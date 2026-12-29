@@ -2,7 +2,6 @@
 //! facts of this machine. That the sending machine is a confirmed one is message-bus's proof, made before both.
 
 use crate::declare::{is_id, Catalog, Kind};
-use fgos_identity::machine::valid_machine_id;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -76,12 +75,15 @@ fn is_role(text: &str) -> bool {
 }
 
 /// The steps that need only the request: listed, kind of the channel, exact fields, closed id and sender shapes.
+/// `is_machine_id` is identity's one check of a machine id, passed in by the composition root: identity is
+/// infrastructure, which this domain crate does not depend on.
 pub fn admit(
     catalog: &Catalog,
     channel: Kind,
     call_id: &str,
     sender: &str,
     body: &Value,
+    is_machine_id: fn(&str) -> bool,
 ) -> Result<Request, Refusal> {
     let body = Body::deserialize(body).map_err(|_| Refusal::BadRequest)?;
     if !is_role(&body.requested_by) {
@@ -105,7 +107,7 @@ pub fn admit(
         args.insert(arg.name.clone(), value.to_owned());
     }
     // A machine id also makes a valid ticket role, `head:fleet-<machine>`.
-    if !is_id(call_id) || !valid_machine_id(sender) {
+    if !is_id(call_id) || !is_machine_id(sender) {
         return Err(Refusal::BadId);
     }
     Ok(Request {
@@ -229,8 +231,12 @@ mod tests {
 
     const SENDER: &str = "fg-server-abc123";
 
+    fn known(sender: &str) -> bool {
+        sender == SENDER
+    }
+
     fn ask(channel: Kind, body: Value) -> Result<Request, Refusal> {
-        admit(&Catalog::built_in(), channel, "c-1", SENDER, &body)
+        admit(&Catalog::built_in(), channel, "c-1", SENDER, &body, known)
     }
 
     fn start_body(persona: &str) -> Value {
@@ -287,7 +293,7 @@ mod tests {
         let catalog = Catalog::built_in();
         for (id, sender) in [(".c", SENDER), ("a/b", SENDER), ("c", "Not A Machine")] {
             assert_eq!(
-                admit(&catalog, Kind::Query, id, sender, &body),
+                admit(&catalog, Kind::Query, id, sender, &body, known),
                 Err(Refusal::BadId)
             );
         }

@@ -8,8 +8,6 @@ autotests = false
 # The pure core of the door for other machines: declarations, allow list, judgement and record fold. Effects are
 # wired in apps/fgos.
 [dependencies]
-# The one check of a machine id. Library only: the host provider belongs to the composition root.
-fgos-identity = { path = "../../identity/rust", default-features = false }
 fgos-store-core = { path = "../../store/rust/core" }
 serde = { workspace = true }
 serde_json = { workspace = true }
