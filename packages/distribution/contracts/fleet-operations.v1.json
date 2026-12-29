@@ -1,0 +1,15 @@
+{
+  "contract": { "id": "distribution/fleet-operations", "version": 1 },
+  "operations": [
+    {
+      "name": "distribution.running-builds",
+      "kind": "query",
+      "meaning": "what the machine runs: the installed version and state of fgosd and message-bus, and each project's activated build; no path; a fact that cannot be read is `unknown`",
+      "args": [],
+      "answer": [
+        "fgosd.version", "fgosd.state", "messageBus.version", "messageBus.state",
+        "projects.id", "projects.name", "projects.artifactDigest", "projects.sourceRevision", "projects.activatedAt"
+      ]
+    }
+  ]
+}

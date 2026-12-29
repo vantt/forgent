@@ -902,6 +902,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgos-fleet-coordination"
+version = "0.2.0"
+dependencies = [
+ "fgos-identity",
+ "fgos-store-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fgos-git"
 version = "0.2.0"
 dependencies = [
