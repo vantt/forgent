@@ -43,18 +43,12 @@ herdr chưa (điểm 18). Domain: coding. Nguồn: `p-xtoff5w3za`.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-29, shaper). Đã khảo sát những gì đang có. Kết luận: không cần dựng hệ thống mới. Phần lớn dữ liệu đã có
-cửa đọc; thiếu ba thứ: quyền xem màn hình phiên khác, một lần nhìn gom đủ mọi nguồn, và chế độ chờ. Thiết kế tạm ở mục 6.
+Sau 6 vòng ngày 2026-12-29, thảo luận đã đủ để duyệt. Không cần dựng hệ thống mới: phần lớn là nối và mở rộng cửa sẵn có.
 
-- Owner đã trả lời Q1 (`q-sateqsc5jb`): A, đọc màn hình mọi phiên và transcript của dự án, trong sandbox. Không còn câu hỏi mở.
-- Vòng 3: owner nhấn mạnh không chạy thường trực vì tốn, và kinh nghiệm là nó hay ngủ quên. Đổi thiết kế: keeper giữ giờ và đánh thức, không trông vào agent tự nhớ (mục 3, điểm 6, 7, 8, 11).
-- Vòng 4: owner chốt observer chỉ ghi nhận, không tham gia (D7), và ghi ngay, không mất báo cáo là quan trọng nhất (D8).
-  Báo owner thì báo trên màn hình trước (D9).
-- Vòng 5: owner hỏi lại làm sao giữ observer sống. Trả lời: không giữ phiên sống, giữ việc canh sống ngoài phiên (điểm 6);
-  bản dùng tạm khi chưa xây ở điểm 19.
-- Vòng 6: owner yêu cầu báo cáo chỉnh chu, không ghi lộn xộn (D10). Shaper viết tiêu chí nghiệm thu, xin owner duyệt.
-- Các điểm khác ở mục 3 shaper đã chọn tạm, có lý do; chưa điểm nào thành quyết định.
-- Domain: coding.
+- **Đã chốt:** D1 tới D14 (mục 4). Quyền đọc do owner chọn ở `q-sateqsc5jb`.
+- **Đang chờ:** owner duyệt kết quả và tiêu chí nghiệm thu ở phần Hand-off.
+- **Còn mở, không chặn:** điểm 13 và 18 ở mục 3.
+- **Domain:** coding.
 
 ## 2. Mục tiêu & đề bài
 
@@ -98,7 +92,7 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 | D1 | Observer chỉ chạy khi được yêu cầu, không tự chạy mặc định. |
 | D2 | Đọc được mọi thứ; không ghi vào chỗ của người khác; được viết báo cáo, ghi và cập nhật backlog và friction. |
 | D3 | Trong lúc đang được giao thì không được ngủ quên: có lệnh chờ đánh thức khi có chuyện đáng xem hoặc hết nhịp quét. |
-| D4 | Observer không gỡ tắc; nó ghi nhận và báo supervisor hoặc owner. |
+| D4 | Observer không gỡ tắc; nó ghi nhận và báo supervisor hoặc owner. (Đã thay bằng D7.) |
 | D5 | Hạn chế viết code, không cấm; dự kiến chỉ một lệnh chụp toàn cảnh kèm chế độ chờ. |
 | D6 | Làm rõ D2: observer chạy trong sandbox, chỉ đọc màn hình mọi phiên và transcript của dự án này; số liệu máy do lệnh chụp phía host đưa vào. Không mở file đăng nhập, dự án khác, hay quyền gõ vào phiên khác. Owner trả lời A cho `q-sateqsc5jb`. |
 | D7 | Thay D4. Observer chỉ ghi nhận, không tham gia giải quyết, vì tham gia làm lệch thứ đang quan sát. Chỉ chuyện nghiêm trọng hoặc đặc biệt mới báo, và báo cho owner, không báo supervisor. (Owner, chat 2026-12-29; phần không gỡ tắc đã giữ từ D4.) |
