@@ -1,8 +1,8 @@
 ---
 id: p-ox2elvs6kl
 title: Rename the `fgos events` verbs to `fgos store` and the `events` bus channel to `store-sync`
-status: todo
-statusC: in-flight
+status: done
+statusC: done
 area: store
 workType: task
 dependsOn:
