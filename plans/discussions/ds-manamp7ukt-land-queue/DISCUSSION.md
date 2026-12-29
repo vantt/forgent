@@ -14,12 +14,10 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 8 (2026-12-29). Owner đồng ý trọng tâm là nhớ kết quả đã xanh (§3 dòng 22, 23). Mục đích: cô lập đúng phần mới thay đổi, khoanh vùng ảnh hưởng của riêng phần đó, và
-kiểm cho nhanh. Gom lô chỉ là việc phụ sau đó.
-Owner đồng ý, chưa thành D-ID: test là một phần của verify; verify là hành động chung cho mọi mảng; bảng thời điểm và mức
-verify (dưới §3) và nó phải cấu hình được; cha đổi khi con đang verify thì chỉ chạy lại phần bị chạm tới.
-Đo được: bộ chọn test hiện có gần như không thu hẹp phần Rust, vì ba lý do ở §3 dòng 20.
-Đo được (§3 dòng 26 đến 28): nhớ kết quả bỏ qua được 25 đến 46% lượt file test Rust; lưu bảng ghi không phải chỗ nghẽn. Owner đồng ý bước đầu là chạy thử chỉ ghi (dòng 29). Nhiều lượt cùng ghi: đã đo, không nghẽn (dòng 30).
+Vòng 13 (2026-12-29). Đã có bản nháp thiết kế (§6) và năm việc theo thứ tự (§7), chờ owner đọc. Chưa chốt gì ngoài D1.
+Trọng tâm: mỗi thời điểm verify chỉ chạy những kiểm tra có đầu vào đã đổi kể từ lần xanh gần nhất; gom nhánh làm sau cùng.
+Harness làm bộ nối ngôn ngữ và bộ nhớ; project cấu hình mọi chi tiết. Bước đầu chỉ ghi và đo, chưa bỏ qua test nào.
+Số đo ở §3 dòng 20 và 25 đến 30. Phần còn mở ghi cuối §6.
 
 ## 2. Mục tiêu & đề bài
 
@@ -65,6 +63,7 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 29 | Bước đầu an toàn | owner đồng ý đo trước (vòng 11), chưa thành D-ID | Chạy thử chỉ ghi: vẫn chạy đủ test, ghi mốc và dự đoán test nào đáng lẽ bỏ qua, rồi so với kết quả thật. Bật bỏ qua khi số dự đoán sai chấp nhận được. |
 | 30 | Nhiều agent cùng test, cùng ghi | rõ (đo), cách làm đề xuất | Đo trên ổ thật, SQLite chế độ WAL, mỗi lượt ghi 700 mốc trong một giao dịch: 5 lượt ghi cùng lúc chờ nhiều nhất 0,1 giây; 20 lượt chờ nhiều nhất 1,3 giây, không lỗi, không mất dòng; 20 lượt ghi trùng khoá chỉ thành 700 dòng; lượt đọc cùng lúc chậm nhất 7 ms; tiến trình bị giết giữa chừng không để lại dòng dở, file còn nguyên vẹn. Cách làm: chạy test không giữ khoá, chỉ khoá lúc ghi cuối lượt; ghi không được thì bỏ mốc, không làm test đỏ. Harness ghi, không phải agent: agent bị nhốt không ghi được vào main checkout, và không được tự khai xanh; đường ghi từ trong sandbox ra chưa thiết kế. Mỗi máy một file. |
 | 31 | Có phải tool mới, và có xung đột với bộ chạy test từng ngôn ngữ không | rõ (đọc code, tài liệu), cách làm đề xuất | Không tool mới, không thay bộ chạy test: thêm vào `fgos coding test run`, đứng trước (chọn test) và sau (đọc kết quả, ghi mốc). Code đã có cổng theo ngôn ngữ (`Toolchain`, `domains/coding/rust/src/test/toolchain.rs`), mới có Rust và Node; Go, Python chưa có. Rust chạy được bằng `cargo test` hoặc nextest (báo cáo JUnit, `verify.tests.rust.results`); project này chưa khai nextest. Ngôn ngữ đã có bộ nhớ riêng thì dùng của nó: [Go](https://pkg.go.dev/cmd/go) tự nhớ gói test xanh theo binary, cờ, file và biến môi trường test đọc; Python có [pytest-testmon](https://pypi.org/project/pytest-testmon), chọn test theo code đã chạy, không tự thấy file dữ liệu. nextest có [chạy lại test đỏ](https://nexte.st/docs/features/record-replay-rerun/rerun/), còn thử nghiệm; chưa thấy nó nhớ theo nội dung. Ngôn ngữ chưa có adapter hoặc bộ chạy không báo kết quả từng test: luôn chạy đủ. Chạy thẳng `cargo test` vẫn được, chỉ là không ghi mốc. |
+| 32 | Harness làm gì, project cấu hình gì | owner nêu (vòng 13), chưa thành D-ID | Bộ nối ngôn ngữ do harness làm; mọi chi tiết do project cấu hình. Ranh giới cụ thể ở §6. |
 
 ### Bảng thời điểm và mức verify {#moments}
 
@@ -100,6 +99,7 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 - 2026-12-29, vòng 10: owner bảo làm, và nghiên cứu cách tổ chức bảng ghi để ghi nhanh, đọc nhanh. Đo, ghi dòng 26 đến 29.
 - 2026-12-29, vòng 11: owner đồng ý đo trước, chưa bỏ qua test nào; hỏi nhiều agent cùng ghi một file thì sao. Đo, ghi dòng 30.
 - 2026-12-29, vòng 12: owner hỏi có phải làm một tool harness cho mọi test, và có xung đột với nextest, Go, Python, Node không. Ghi dòng 31.
+- 2026-12-29, vòng 13: owner: bộ nối do harness làm, mọi chi tiết phải cấu hình được bởi project. Viết bản nháp §6, §7.
 
 ### Q1
 
@@ -107,8 +107,67 @@ Gom lô bằng quy trình trên công cụ đã có, hay xây hàng đợi trong
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có.
+**Bản nháp vòng 13, chờ owner đọc. Chưa chốt, chưa có D-ID mới.**
+
+**Ý chính.** Verify là một hành động, chạy ở nhiều thời điểm với mức độ khác nhau. Mỗi thời điểm chỉ chạy những kiểm tra mà
+đầu vào đã đổi kể từ lần xanh gần nhất. Lỗi luôn được sửa trên nhánh con gây ra nó.
+
+```mermaid
+flowchart LR
+  S[Sync cha vào con] --> C[Giải xung đột ở con]
+  C --> P[Chọn kiểm tra theo thời điểm]
+  P --> M{Đã xanh với đúng đầu vào này?}
+  M -- có --> K[Bỏ qua]
+  M -- không --> R[Bộ chạy test của ngôn ngữ]
+  R -- xanh --> G[Ghi mốc xanh]
+  R -- đỏ --> F[Con tự sửa trên nhánh của mình]
+  F --> S
+  K --> U[Merge lên cha]
+  G --> U
+```
+
+Chu trình này lặp ở mọi tầng: unit, phase, plan, main. Bảng thời điểm: [§3](#moments). Gom nhiều nhánh là thêm một nhánh cha,
+làm sau và chỉ khi verify đã nhanh mà vẫn còn hàng chờ.
+
+**Ai giữ phần nào**
+
+| Harness làm | Project cấu hình (đọc từ main checkout) | Không cấu hình được |
+|---|---|---|
+| Lõi verify chung: chạy theo thời điểm, so đỏ với điểm rẽ nhánh, ghi bằng chứng | Có những thời điểm nào; mỗi thời điểm chạy kiểm tra nào, theo thứ tự nào, rộng tới đâu | Đỏ, chập chờn hoặc chạy 0 test không bao giờ thành mốc xanh |
+| Bộ nối từng ngôn ngữ: tìm test, chạy đúng test được chọn, đọc kết quả. Rust và Node trước | Lệnh chạy test, dạng báo cáo, file nào là test | Chỉ harness ghi mốc; agent không tự khai xanh |
+| Bộ nhớ mốc xanh: tính dấu, tra, ghi, dọn | Mức dùng bộ nhớ (tắt, chỉ ghi, bỏ qua test đã xanh) theo project và theo thời điểm; giữ bao nhiêu ngày | Nhánh không tự đổi luật verify của chính nó |
+| Theo dõi file mỗi test dùng | Test luôn phải chạy; file đầu vào khai thêm; file bỏ khỏi theo dõi; công cụ và biến môi trường tính vào dấu | Không chắc đầu vào thì chạy, không đoán |
+
+Mặc định: bộ nhớ tắt; thời điểm phát hành chạy toàn bộ. Tên khoá cấu hình do planner đặt. `verify.moments` hiện chỉ nhận danh sách
+nhóm kiểm tra, chưa có độ rộng và mức dùng bộ nhớ.
+
+**Mốc xanh.** Ghi cho từng file test (hoặc từng kiểm tra): lệnh, dấu nội dung các file nó dùng, môi trường; kèm kết quả, số test,
+thời gian, commit, máy. Dấu nội dung lấy từ git. Lưu một file SQLite mỗi máy dưới `.fgos/runtime`, ghi gộp một lần cuối mỗi lượt;
+ghi không được thì bỏ mốc, không làm test đỏ. Mất file thì chỉ chạy lại.
+
+**Còn mở, planner hoặc vòng sau giải:** cách theo dõi file của 261 file test Rust khó theo dõi và chi phí của nó; đường ghi mốc từ
+trong sandbox; thời gian biên dịch (bộ nhớ không giảm phần này); ngưỡng đoán sai cho phép bật bỏ qua (đề xuất: 0 trong 7 ngày).
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có.
+Nháp, theo thứ tự làm. Việc 1 và 2 độc lập với nhau.
+
+### 1. Ghi mốc xanh, chưa bỏ qua gì {#task-green-record}
+Verify chạy ngoài sandbox ghi mốc cho Rust và Node, và báo test nào đáng lẽ bỏ qua, đúng hay sai, tiết kiệm bao nhiêu phút.
+Xong khi: sau 7 ngày có số đoán sai và số giờ tiết kiệm; kết quả verify không đổi so với khi tắt. Verify nháp: test của crate `fgos-coding`.
+
+### 2. Bỏ các lần chạy hết oan {#task-false-widening}
+Dòng `p-wml7z4k6zz`; kèm làm mới bản đồ phụ thuộc Node (p-tvljgdrmqy).
+
+### 3. Mọi thời điểm đi qua một verify {#task-one-verify}
+Unit, phase, plan, phát hành dùng chung một hành động verify, mức độ đọc từ cấu hình; lõi chuyển về lớp chung; bỏ đường cũ thừa.
+Sửa D-ADR0104. Cần kiểm ai còn dùng `fgos release check`.
+
+### 4. Bật bỏ qua test đã xanh {#task-green-skip}
+Sau việc 1, khi số đoán sai đạt ngưỡng. Lượt phát hành vẫn chạy toàn bộ.
+
+### 5. Gom nhánh {#task-batch}
+p-cafuievjnm. Chỉ làm nếu sau việc 1 đến 4 vẫn còn hàng chờ.
+
+Việc liên quan ngoài discussion này: mỗi worktree một thư mục build (p-7uqio5zlge), hết đỏ giả (p-ytwruswjbk, p-dsitfzygc6), main đổi
+giữa lúc verify (p-ly3lpnt4xk, được việc 4 giải một phần).
