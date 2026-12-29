@@ -68,6 +68,7 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 36 | Con số còn viết cứng | rõ (đọc code) | Trong `domains/coding/rust/src/test/`: 3 suất biên dịch, chờ suất 600 giây, "lượt nặng" từ 100 file Node hoặc 6 crate, chạy lại tối đa 10 file đỏ, hoãn test Node nặng từ 20 giây CPU, bộ nhớ sccache 10 GB. Chỉ có bộ nối Rust và Node. `failing_tests` (`packages/session-host/rust/src/release.rs`) chỉ hiểu dạng in của Node và cargo. `verify.compileCache` chỉ đặt được ở cấp máy, không theo project hay thời điểm. |
 | 37 | Ba lớp cấu hình | đề xuất, đang bàn | Dùng cơ chế có sẵn (`docs/platform/config/spec.md`): chuẩn, rồi máy, rồi project đè lên. **Project** quyết định cách verify của nó. **Máy** quyết định trần tài nguyên, vì nhiều project dùng chung máy và file project ai land được cũng sửa được (spec mục 3); project chỉ được xin ít hơn trần. **Harness** giữ D7. Project không khai gì vẫn chạy được bằng mặc định theo ngôn ngữ. |
 | 38 | Ngôn ngữ chưa có bộ nối | đề xuất, đang bàn | Một bộ nối chung, khai bằng cấu hình: file nào là test, lệnh chạy, báo cáo JUnit nằm đâu. Đủ để chạy đúng và ghi kết quả; chưa theo dõi đầu vào nên không bỏ qua test nào, trừ khi project khai rõ đầu vào. Làm khi có project thật cần. |
+| 39 | Tên khoá độ rộng: `scope` | owner gợi ý (vòng 16), shaper đồng ý | `scope: own, affected, all` thay cho `breadth`. Vướng một chỗ: biến `FGOS_VERIFY_SCOPE` (có từ 26/12, giá trị `unit`, `branch`) thật ra nói thời điểm, không phải độ rộng. Khi làm việc 3 (mọi thời điểm qua một verify), đổi nó thành tên theo thời điểm và chuyển hết chỗ dùng: `verify_contract.rs`, `cli.rs`, `verify.rs`, `unit_run_host/verify.rs`. Chưa kiểm project ngoài repo này có đọc biến đó không. |
 
 ### Bảng thời điểm và mức verify {#moments}
 
@@ -115,6 +116,7 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 - 2026-12-29, vòng 13: owner: bộ nối do harness làm, mọi chi tiết phải cấu hình được bởi project. Viết bản nháp §6, §7.
 - 2026-12-29, vòng 14: owner đồng ý bốn điều không cấu hình và thứ tự năm việc; ghi D2 đến D8. Bàn biên dịch: đo, ghi dòng 33 đến 35.
 - 2026-12-29, vòng 15: owner đồng ý thêm nextest và sccache theo thời điểm; yêu cầu các project tự cấu hình thay vì viết cứng. Ghi D9, D10, dòng 36 đến 38, tiêu chí nghiệm thu nháp.
+- 2026-12-29, vòng 16: owner hỏi có nên dùng scope thay breadth. Đổi, ghi dòng 39.
 
 ### Q1
 
@@ -173,10 +175,10 @@ verify:
     alwaysRun: ["apps/*/tests/live_*.rs"]
   memory: record            # off | record | skip
   moments:
-    unit:    { checks: [[tests]], breadth: own, compileCache: off }
-    phase:   { checks: [[tests]], breadth: affected }
-    plan:    { checks: [[plan-contract, authority, fmt, citations], [tests]], breadth: affected, compileCache: on }
-    release: { checks: [[tests]], breadth: all, memory: record }
+    unit:    { checks: [[tests]], scope: own, compileCache: off }
+    phase:   { checks: [[tests]], scope: affected }
+    plan:    { checks: [[plan-contract, authority, fmt, citations], [tests]], scope: affected, compileCache: on }
+    release: { checks: [[tests]], scope: all, memory: record }
 ```
 
 **Tiêu chí nghiệm thu (nháp)**
