@@ -108,6 +108,140 @@ fn project(root: &Path) -> (PathBuf, PathBuf) {
     (project, state)
 }
 
+const DISCUSSION: &str = "plans/discussions/ds-aaaaaaaaaa-topic/DISCUSSION.md";
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// A project with a bare origin whose `origin/main` this checkout last saw BEFORE the discussion reached main:
+/// `published` says whether origin holds the discussion by now.
+fn discussion_project(root: &Path, published: bool) -> (PathBuf, PathBuf) {
+    let (project, state) = project(root);
+    use std::os::unix::fs::PermissionsExt;
+    let origin = root.join("origin.git");
+    git(
+        root,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "--initial-branch=main",
+            "origin.git",
+        ],
+    );
+    git(&project, &["config", "user.name", "Fixture"]);
+    git(
+        &project,
+        &["config", "user.email", "fixture@example.invalid"],
+    );
+    fs::write(project.join(".gitignore"), ".fgos/runtime/\n.fgos/locks/\n").unwrap();
+    git(&project, &["add", "."]);
+    git(&project, &["commit", "-qm", "base"]);
+    let base = git(&project, &["rev-parse", "HEAD"]);
+    git(
+        &project,
+        &["remote", "add", "origin", origin.to_str().unwrap()],
+    );
+    git(&project, &["push", "-q", "-u", "origin", "main"]);
+    git(&project, &["remote", "set-head", "origin", "main"]);
+    fs::create_dir_all(project.join(DISCUSSION).parent().unwrap()).unwrap();
+    fs::write(
+        project.join(DISCUSSION),
+        "---\nstatus: open\n---\n\n# Topic\n",
+    )
+    .unwrap();
+    if published {
+        git(&project, &["add", "plans"]);
+        git(&project, &["commit", "-qm", "discussion"]);
+        git(&project, &["push", "-q", "origin", "main"]);
+        git(&project, &["update-ref", "refs/remotes/origin/main", &base]);
+    }
+    fs::set_permissions(project.join(".git"), fs::Permissions::from_mode(0o700)).unwrap();
+    (project, state)
+}
+
+fn start_shaper(project: &Path, state: &Path) -> String {
+    let out = fgos(
+        project,
+        state,
+        &["session", "start", "shaper", "--name", "t-topic"],
+    );
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+}
+
+#[test]
+fn a_shapers_branch_holds_a_discussion_that_only_just_reached_origin_and_lands_without_add_add() {
+    let root = scratch("stale");
+    let (project, state) = discussion_project(&root, true);
+    // The start goes on to launch a head, which this fixture has no release or runner for; the worktree is made
+    // before that.
+    let said = start_shaper(&project, &state);
+    let tree = root.join("project-worktrees/ds-aaaaaaaaaa-topic");
+    assert!(tree.join(DISCUSSION).is_file(), "{said}");
+
+    // The head writes its round and the branch is merged into what origin holds: no add/add.
+    let text = fs::read_to_string(tree.join(DISCUSSION)).unwrap();
+    fs::write(tree.join(DISCUSSION), format!("{text}\nround one\n")).unwrap();
+    git(&tree, &["commit", "-qam", "round"]);
+    git(&project, &["fetch", "-q", "origin"]);
+    git(
+        &project,
+        &["merge", "-q", "--no-edit", "discussion/ds-aaaaaaaaaa-topic"],
+    );
+    let landed = fs::read_to_string(project.join(DISCUSSION)).unwrap();
+    assert!(landed.contains("round one"), "{landed}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_shaper_whose_discussion_the_trunk_does_not_hold_is_refused_and_leaves_no_worktree() {
+    let root = scratch("missing");
+    let (project, state) = discussion_project(&root, false);
+    let said = start_shaper(&project, &state);
+    assert!(said.contains("head-discussion-missing"), "{said}");
+    assert!(said.contains(DISCUSSION), "{said}");
+    assert!(
+        said.contains(&git(&project, &["rev-parse", "origin/main"])),
+        "{said}"
+    );
+    assert!(!root.join("project-worktrees/ds-aaaaaaaaaa-topic").exists());
+    assert_eq!(git(&project, &["branch", "--list", "discussion/*"]), "");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_session_start_brings_a_branch_that_lacks_the_discussion_up_to_the_trunk_first() {
+    let root = scratch("existing");
+    let (project, state) = discussion_project(&root, true);
+    // A branch cut before the discussion reached main.
+    git(
+        &project,
+        &["branch", "discussion/ds-aaaaaaaaaa-topic", "origin/main"],
+    );
+    let said = start_shaper(&project, &state);
+    let tree = root.join("project-worktrees/ds-aaaaaaaaaa-topic");
+    assert!(tree.join(DISCUSSION).is_file(), "{said}");
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn session_list_is_answered_by_the_host_and_shows_a_slept_head_as_sleeping_with_its_wake_instant() {
     let root = scratch("list");

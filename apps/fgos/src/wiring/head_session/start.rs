@@ -18,6 +18,7 @@ use fgos_execution_engine::transport_round::session_attempt::{SessionLaunchError
 use fgos_session_host::{permissions, placement, rotation::handoff};
 
 use super::{check_head_args, head_key, head_role, lineage_of, HeadRefusal};
+use crate::wiring::branch_refresh;
 use crate::wiring::head_relay::{self, Task};
 use crate::wiring::supervision;
 
@@ -34,6 +35,15 @@ pub struct StartArgs {
     pub for_question: Option<String>,
     /// The live key of the session whose tab the new one opens next to.
     pub beside: Option<String>,
+}
+
+/// What a head's own worktree must hold before the head starts in it.
+pub struct Usable<'a> {
+    pub role: &'a str,
+    /// The discussion the head starts on, relative to the worktree.
+    pub file: Option<&'a str>,
+    /// The head's granted writes, relative to the worktree.
+    pub writes: &'a [String],
 }
 
 /// What the start needs from the machine; [`HostStart`] is the real one.
@@ -54,8 +64,14 @@ pub trait StartPorts {
     fn origin_claim(&self, dir: &str) -> Result<Option<OriginClaim>, String>;
     /// This machine's id and handle.
     fn this_machine(&self) -> Result<(String, String), String>;
-    /// Ensures the linked worktree a persona's row declares at `path` on `branch`.
-    fn ensure_worktree(&self, path: &Path, branch: &str) -> Result<(), HeadRefusal>;
+    /// Ensures the linked worktree a persona's row declares at `path` on `branch`, and, for a head that runs in it,
+    /// that it holds its discussion and the trunk (`usable`). Answers the warnings of a start that goes on.
+    fn ensure_worktree(
+        &self,
+        path: &Path,
+        branch: &str,
+        usable: Option<&Usable<'_>>,
+    ) -> Result<Vec<String>, HeadRefusal>;
     /// Refuses a persona no agent definition names.
     fn pin(&self, persona: &str) -> Result<(), HeadRefusal>;
     /// The path of the lineage's latest handoff, while a successor still awaits its answer; a consumed one is not
@@ -538,6 +554,18 @@ fn grant_of(cage: &permissions::Cage, worktree: Option<&Path>) -> Value {
     grant
 }
 
+/// The refusal of a head whose worktree would not hold its discussion: nothing is started.
+fn discussion_missing(usable: &Usable<'_>, looked: &str) -> HeadRefusal {
+    let file = usable.file.unwrap_or_default();
+    HeadRefusal::new(
+        "head-discussion-missing",
+        format!(
+            "{} was not started: {file} is not in commit {looked}",
+            usable.role
+        ),
+    )
+}
+
 /// Binds a seat and launches the head as a confined supervised attempt: the one launch path of a head, with no
 /// check of who holds the role and no record of where it went. `gen` is the lineage's generation (absent: the
 /// first unused one); `wake_from` the slept placement record a wake reads.
@@ -596,9 +624,21 @@ pub fn place_head(
     if let (Some(spec), Some(task)) = (&cage.worktree, &task) {
         let (dir, branch) = spec.for_task(&task.dir);
         let path = head_worktree_of(root, &dir);
-        match ports.ensure_worktree(&path, &branch) {
-            Ok(()) if spec.session => workdir = Some(path),
-            Ok(()) => written = Some(path),
+        // Only a head's own worktree is made usable: a written one (a lead's plan branch) is left to its owner.
+        let usable = spec.session.then(|| Usable {
+            role: &role,
+            file: (task.kind == "discussion").then_some(task.path.as_str()),
+            writes: &cage.writes,
+        });
+        match ports.ensure_worktree(&path, &branch, usable.as_ref()) {
+            Ok(said) => {
+                warnings.extend(said);
+                if spec.session {
+                    workdir = Some(path);
+                } else {
+                    written = Some(path);
+                }
+            }
             Err(refused) if spec.session => return Err(refused),
             Err(refused) => warnings.push(format!("{}: {}", refused.code, refused.message)),
         }
@@ -849,6 +889,41 @@ impl HostStart<'_> {
         }
     }
 
+    /// Brings the head's own worktree up to the trunk and checks it holds the discussion; a worktree made by this
+    /// start that still lacks it is removed again.
+    fn make_usable(
+        &self,
+        path: &Path,
+        usable: Option<&Usable<'_>>,
+        created: bool,
+    ) -> Result<Vec<String>, HeadRefusal> {
+        let Some(usable) = usable else {
+            return Ok(Vec::new());
+        };
+        let head = branch_refresh::Head {
+            role: usable.role,
+            commit_for: usable.role,
+            writes: usable.writes,
+        };
+        let outcome = branch_refresh::refresh(path, &head, branch_refresh::When::Behind);
+        if usable.file.is_some_and(|file| !path.join(file).is_file()) {
+            let looked = fgos_git::GitDriver::head_commit_at(path)
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            if created {
+                let shown = path.display().to_string();
+                // Its trunk is the ref the new worktree's tip is delivered to: it holds no work of its own.
+                let _ = self.host(
+                    &["worktree", "remove", &shown, "--delivered-to", &looked],
+                    Duration::from_secs(120),
+                );
+            }
+            return Err(discussion_missing(usable, &looked));
+        }
+        Ok(outcome.warning().into_iter().collect())
+    }
+
     /// Makes `<worktree>/.fgos/installation` a link to the project's, so the project hooks answer from inside the
     /// worktree. A link to the same target is kept; anything else there is refused.
     fn link_installation(&self, worktree: &Path) -> Result<(), HeadRefusal> {
@@ -1035,7 +1110,12 @@ impl StartPorts for HostStart<'_> {
             .map(|m| (m.id, m.handle))
             .map_err(|r| format!("{}: {}", r.reason, r.detail))
     }
-    fn ensure_worktree(&self, path: &Path, branch: &str) -> Result<(), HeadRefusal> {
+    fn ensure_worktree(
+        &self,
+        path: &Path,
+        branch: &str,
+        usable: Option<&Usable<'_>>,
+    ) -> Result<Vec<String>, HeadRefusal> {
         let failed = |why: String| HeadRefusal::new("head-worktree-failed", why);
         let (driver, repo) = fgos_git::GitDriver::open_at(self.root)
             .ok()
@@ -1064,7 +1144,8 @@ impl StartPorts for HostStart<'_> {
                             ),
                         ));
                     }
-                    return self.link_installation(path);
+                    self.link_installation(path)?;
+                    return self.make_usable(path, usable, false);
                 }
             }
             if page.complete {
@@ -1082,9 +1163,21 @@ impl StartPorts for HostStart<'_> {
         };
         let held = tip(format!("refs/heads/{branch}"))
             .or_else(|| tip(format!("refs/remotes/origin/{branch}")));
-        let base = match held {
-            Some(oid) => oid,
-            None => match driver.resolve_trunk(&repo, None) {
+        // A head's own worktree starts where its discussion is: the trunk is fetched first, so a discussion that only
+        // just reached origin is there.
+        let base = match (usable, held) {
+            (Some(usable), _) => {
+                match branch_refresh::start_point(self.root, branch, usable.file, usable.role)
+                    .map_err(|why| failed(format!("{}: {}", why.code, why.detail)))?
+                {
+                    branch_refresh::Start::At(oid) => oid.as_str().to_owned(),
+                    branch_refresh::Start::Missing(looked) => {
+                        return Err(discussion_missing(usable, looked.as_str()))
+                    }
+                }
+            }
+            (None, Some(oid)) => oid,
+            (None, None) => match driver.resolve_trunk(&repo, None) {
                 Ok(fgos_git::TrunkFact::Known { trunk, .. }) => trunk.as_str().to_owned(),
                 _ => {
                     return Err(failed(
@@ -1118,7 +1211,8 @@ impl StartPorts for HostStart<'_> {
                 "the worktree {shown} was not created: {said}"
             )));
         }
-        self.link_installation(path)
+        self.link_installation(path)?;
+        self.make_usable(path, usable, true)
     }
     fn pin(&self, persona: &str) -> Result<(), HeadRefusal> {
         let install = crate::active_payload_root()

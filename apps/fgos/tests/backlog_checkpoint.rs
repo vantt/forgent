@@ -42,6 +42,9 @@ mod presence;
 mod store_host;
 
 #[allow(dead_code)]
+#[path = "../src/wiring/branch_refresh.rs"]
+mod branch_refresh;
+#[allow(dead_code)]
 #[path = "../src/wiring/session_write_publish.rs"]
 mod session_write_publish;
 #[path = "../src/wiring/strategic_themes.rs"]

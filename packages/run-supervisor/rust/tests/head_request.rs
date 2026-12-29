@@ -320,7 +320,10 @@ fn serve_config(
                     .lock()
                     .unwrap()
                     .push(format!("save {paths:?} {message:?}"));
-                publish.commit.clone()
+                publish
+                    .commit
+                    .clone()
+                    .map(|commit| json!({"commit": commit, "paths": paths}))
             }
         }),
         log: Box::new(move |line| sink.lock().unwrap().push(line.to_string())),
@@ -4650,9 +4653,11 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "role-not-held",
             "role-pending-rotation",
             "role-take-failed",
+            "save-conflict-open",
             "save-failed",
             "save-needs-linked-worktree",
             "save-nothing-to-commit",
+            "save-paths-not-committed",
             "session-bind-failed",
             "session-not-registered",
             "ticket-unknown",
@@ -6432,6 +6437,46 @@ fn head_save_of_a_granted_worktree_commits_there_anything_but_its_project_files(
 }
 
 #[test]
+fn a_save_refused_for_a_shapers_open_conflict_names_the_files_and_raises_no_help_event() {
+    let served = serve_config(
+        "save-conflict",
+        RECORDING_HOST,
+        Ok(true),
+        Identity::default(),
+        &[SAVE_VERB],
+        Duration::from_secs(10),
+        |mut cfg| {
+            cfg.persona = "shaper".into();
+            cfg.role = "head:shaper-x".into();
+            cfg.writes = vec!["plans/discussions".into()];
+            cfg.save_commit = Box::new(|_, _, _| {
+                Err(refusal(
+                    "save-conflict-open",
+                    "plans/discussions/d/DISCUSSION.md",
+                ))
+            });
+            cfg
+        },
+    );
+    fs::write(served.dir.join(".git"), "gitdir: /elsewhere/worktrees/w\n").unwrap();
+    let reply = save_request(
+        &served,
+        json!({"paths": ["plans/discussions/d/DISCUSSION.md"], "message": "m"}),
+    );
+    assert_eq!(reply["code"], "save-conflict-open", "{reply}");
+    assert_eq!(reply["detail"], "plans/discussions/d/DISCUSSION.md");
+    // A later refused door is raised: by then an earlier raise would be in the same record.
+    let refused = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "w1", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(refused["code"], "verb-not-granted", "{refused}");
+    let calls = calls_after(&served, "supervisor raise");
+    assert_eq!(calls.matches("ARGV supervisor raise").count(), 1, "{calls}");
+    assert!(!calls.contains("save-conflict-open"), "{calls}");
+}
+
+#[test]
 fn head_save_that_changes_nothing_is_refused_save_nothing_to_commit() {
     let publish = Publish {
         commit: Err(refusal(
@@ -6446,6 +6491,24 @@ fn head_save_that_changes_nothing_is_refused_save_nothing_to_commit() {
         json!({"paths": ["docs/backlog.md"], "message": "m"}),
     );
     assert_eq!(reply["code"], "save-nothing-to-commit", "{reply}");
+}
+
+#[test]
+fn a_save_that_committed_the_merge_and_not_the_paths_is_not_answered_save_failed() {
+    let publish = Publish {
+        commit: Err(refusal(
+            "save-paths-not-committed",
+            "the merge is committed as abc",
+        )),
+        ..Publish::default()
+    };
+    let served = save_served("save-partial", &publish, true);
+    let reply = save_request(
+        &served,
+        json!({"paths": ["docs/backlog.md"], "message": "m"}),
+    );
+    assert_eq!(reply["code"], "save-paths-not-committed", "{reply}");
+    assert_eq!(reply["detail"], "the merge is committed as abc");
 }
 
 #[test]
