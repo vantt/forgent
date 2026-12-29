@@ -14,15 +14,19 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-29): đã khảo sát code, số đo và các thiết kế cũ; chưa chốt gì thêm ngoài D1. Domain: coding.
-Đang chờ owner: Q1 (gom lô bằng quy trình hay xây hàng đợi trong code), câu hỏi `q-mdj7rl5apq`.
-Thấy được: gom lô đã được làm tay sáu lần từ 25 đến 28/12 mà không cần công cụ mới, và gom lô chỉ có lợi khi verify ít đỏ.
+Vòng 6 (2026-12-29): owner mở rộng đề bài. Không chỉ gom ở main, mà là một chu trình lặp ở mọi tầng: sync cha vào con, giải
+xung đột ở con, verify ở con, ổn mới merge lên cha. Mỗi thời điểm có cơ chế và mức độ verify riêng, cấu hình được.
+Owner đồng ý: test là một phần của verify; verify là hành động chung cho mọi mảng. Chưa thành D-ID, owner dặn khoan chốt.
+Q1 (`q-mdj7rl5apq`) đã rút vì hỏi hẹp hơn đề bài mới. Đang bàn: khung ở §3 dòng 16 đến 20.
 
 ## 2. Mục tiêu & đề bài
 
 Giảm nghẽn verify và land: mỗi nhánh đang tự trả nguyên một lượt verify, và lượt verify của các lead bị nhốt xếp hàng sau
 nhau vì máy có một suất gate. Số đo (27 đến 29/12, fg-server2, lấy từ dòng p-ly3lpnt4xk): 19 lượt verify tốn 14,1 giờ, 11
 lượt đỏ, có lượt 40 đến 110 phút; cửa land chỉ 0,4 giờ cho 68 lần và đã xếp hàng từng lượt.
+
+Mở rộng (owner, vòng 6): câu hỏi thật là làm sao mỗi tầng (unit, phase, plan, main) chỉ verify vừa đủ, lỗi về đúng worker gây
+ra nó, và gom khi có nhiều con cùng chờ một cha.
 
 ## 3. Vấn đề rõ / chưa rõ
 
@@ -43,6 +47,12 @@ lượt đỏ, có lượt 40 đến 110 phút; cửa land chỉ 0,4 giờ cho 6
 | 13 | Test khác gì verify | owner đồng ý (vòng 4), chưa thành D-ID | Test là một loại kiểm tra nằm trong verify, không phải hành động ngang hàng: `verify.moments.land` chạy plan-contract, authority, fmt, citations rồi mới tới `tests`, và `tests` gọi `fgos coding test run`. Ngoài chạy test, verify còn so đỏ với điểm rẽ nhánh và ghi bằng chứng theo tree. Unit thì chạy thẳng lệnh verify của nó, thường là `coding test run`. |
 | 14 | `release check` chung hay riêng coding | rõ (đọc code) | Là verb chung, ở lớp nền (`packages/session-host/rust/src/release.rs`); công thức `release.checks` là dữ liệu của project. Nhưng có chỗ biết coding: `failing_tests` đọc dạng in của node và cargo, và `recipe_command` đặt `CARGO_TARGET_DIR`. `coding verify` gọi ngược phần so sánh (`mark_origins`) của file này. `release check` chỉ cấp cho lead, không còn là bước bắt buộc từ D-ADR0104; phát hành thật là `release run`, tự chạy `release.checks`. |
 | 15 | Verify có là hành động chung cho mọi mảng không | owner đồng ý (vòng 5), chưa thành D-ID | Lõi (chạy danh sách kiểm tra của một thời điểm, so đỏ, ghi bằng chứng) ở lớp chung; mỗi mảng khai các kiểm tra của mình. Phạm vi rộng hơn việc gom lô và sửa D-ADR0104, nên đề nghị tách thành dòng backlog riêng; owner chưa trả lời đề nghị này. |
+| 16 | Một chu trình ở mọi tầng | đề xuất, đang bàn | Phase vào plan đã chạy như vậy theo `fgos-coding-delivering`, "Bringing branches together": từng phase một; sync plan vào phase, giải xung đột ở phase, verify lại khi sync có thay đổi, rồi mới merge lên. Plan vào main: sync main, `fgos coding verify`, `fgos land`. Nhánh gộp chỉ là một nút cha nữa, con của nó là các nhánh plan. |
+| 17 | Lỗi về đúng worker thế nào | đề xuất, đang bàn | Sửa luôn ở nhánh con, không sửa trên nhánh cha hay nhánh gộp. Merge từng con: con vừa sync mà đỏ thì con đó sửa (không nhất thiết là "thủ phạm": có thể do hai con ghép lại). Gộp nhiều con một lúc thì mất tính chất này, nên khi đỏ phải tìm: xung đột thì con vào sau; test đỏ thì đối chiếu file đổi, không rõ thì chia đôi. Con bị loại nhận log, sync cha mới rồi sửa trên nhánh của mình; các con khác đi tiếp. |
+| 18 | Cha đổi khi con đang verify | chưa rõ | Đây là chỗ sinh hàng đợi. Doctrine hiện nay: merge target sau verify thì chạy lại verify. p-ly3lpnt4xk đề nghị chỉ chạy lại phần commit mới chạm tới. |
+| 19 | Mức verify theo thời điểm | đề xuất, đang bàn | Unit: test của chính nó. Phase: test bị ảnh hưởng so với plan. Plan: đủ kiểm tra trên cây đã ghép. Nhánh gộp: chủ yếu tìm lỗi do ghép. Release: toàn bộ. |
+| 20 | Chọn test đang quá thô | rõ (đo trên fg-server, từ 20/12) | 145 lượt chạy test có chọn lọc: 54 lượt (37%) vẫn chọn toàn bộ crate Rust. Tổng thời gian p50 11 phút, p90 40 phút. Chưa biết vì sao chọn hết. Chia nhỏ ở đây có thể lợi hơn gom lô. |
+| 21 | Thực hành bên ngoài | rõ | Linux: nhiều tầng cây của maintainer, linux-next ghép thử trước ([kernel docs](https://docs.kernel.org/process/2.Process.html)). Trunk: lô đỏ thì chia đôi, chỉ loại PR gây lỗi, PR tốt vẫn vào; gợi ý bắt đầu lô 4, chờ 5 phút ([docs](https://docs.trunk.io/merge-queue/optimizations/batching)). GitHub: loại PR khi check đỏ hoặc xung đột, ghi lý do lên PR. Google: trước khi vào chỉ chạy test nhanh, ổn định; sau đó chạy rộng, chia lô để tìm thủ phạm, rollback; bản release chạy lớn nhất ([SWE book ch. 23](https://abseil.io/resources/swe-book/html/ch23.html)). Zuul, Uber: xem nghiên cứu ở dòng 5 (trang Zuul không mở được hôm nay). |
 
 ## 4. Quyết định đã chốt
 
@@ -58,10 +68,11 @@ lượt đỏ, có lượt 40 đến 110 phút; cửa land chỉ 0,4 giờ cho 6
 - 2026-12-29, vòng 3: owner xác nhận cách hiểu ở §3 dòng 12 nhưng bảo khoan chốt; hỏi verify và test có cùng bản chất không, và release check là verb chung hay riêng coding. Ghi §3 dòng 13, 14. Sửa §3 dòng 1: release nhường verify, không phải ngược lại.
 - 2026-12-29, vòng 4: owner đồng ý test là một phần của verify. Còn mở: verify có là hành động chung cho cả mảng không có code không.
 - 2026-12-29, vòng 5: owner đồng ý verify là hành động chung cho mọi mảng; nhờ giải thích Q1.
+- 2026-12-29, vòng 6: owner: nhìn rộng ra cả plan nhiều phase; chu trình sync cha vào con, giải xung đột, verify, merge lên cha; hỏi gộp kiểu gì, worker nhận lỗi của mình thế nào, thế giới làm sao; mỗi thời điểm cần mức verify khác nhau, engine cấu hình càng chi tiết càng tiết kiệm. Rút Q1, ghi §3 dòng 16 đến 21.
 
 ### Q1
 
-Gom lô bằng quy trình trên công cụ đã có, hay xây hàng đợi trong code? Câu hỏi: `q-mdj7rl5apq`. Khuyến nghị: quy trình.
+Gom lô bằng quy trình trên công cụ đã có, hay xây hàng đợi trong code? Câu hỏi: `q-mdj7rl5apq`, đã rút ở vòng 6. Khuyến nghị lúc hỏi: quy trình.
 
 ## 6. Thiết kế đã chốt {#design}
 
