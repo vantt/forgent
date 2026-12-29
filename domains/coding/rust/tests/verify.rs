@@ -5,7 +5,7 @@
 
 use fgos_coding::checks::{ladder, Ladder, Moments};
 use fgos_coding::settings::{Moment, VerifyCheck};
-use fgos_coding::test::run::spawn_child;
+use fgos_coding::test::run::ChildSpec;
 use fgos_coding::verify::{render_text, verify, Verified, VerifyInput, VerifyPorts, EVIDENCE_DIR};
 use fgos_process::test_support::Scratch;
 use std::fs;
@@ -65,6 +65,26 @@ fn run(repo: &Path, base: &str, checks: &[VerifyCheck], nested: bool) -> Result<
     run_ladder(repo, base, &ladder, nested)
 }
 
+/// Runs a check with its output only in the copies the verify reads: what a fixture prints must not reach the log
+/// of a real verify that runs this test, where it would read as that verify's own failure.
+fn spawn_captured(spec: &ChildSpec) -> i32 {
+    let out = std::process::Command::new(&spec.program)
+        .args(&spec.args)
+        .current_dir(&spec.cwd)
+        .envs(spec.env.iter().cloned())
+        .output()
+        .unwrap();
+    for (path, bytes) in [
+        (&spec.stdout_copy, out.stdout),
+        (&spec.stderr_copy, out.stderr),
+    ] {
+        if let Some(path) = path {
+            fs::write(path, bytes).unwrap();
+        }
+    }
+    out.status.code().unwrap_or(1)
+}
+
 fn run_ladder(repo: &Path, base: &str, ladder: &Ladder, nested: bool) -> Result<Verified, String> {
     let now = || "2026-12-17T00:00:00.000Z".to_owned();
     let checkout = |tip: &str| {
@@ -92,7 +112,7 @@ fn run_ladder(repo: &Path, base: &str, ladder: &Ladder, nested: bool) -> Result<
             tests_digest: "tests-digest",
         },
         &VerifyPorts {
-            spawn: &spawn_child,
+            spawn: &spawn_captured,
             now: &now,
             nested,
             checks_to_stderr: false,
@@ -263,7 +283,7 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
     let defaults = ladder(&repo, Vec::new(), Moments::land(None)).unwrap();
     let merge_base = git(&repo, &["rev-parse", "main"]);
     let seen = std::cell::RefCell::new(Vec::new());
-    let spawn = |spec: &fgos_coding::test::run::ChildSpec| {
+    let spawn = |spec: &ChildSpec| {
         seen.borrow_mut()
             .push(format!("{} {}", spec.program, spec.args.join(" ")));
         0
@@ -388,7 +408,14 @@ fn groups(of: &[&[&str]]) -> Option<Moment> {
 fn every_check_of_a_group_runs_and_a_red_group_stops_the_later_ones() {
     let (_scratch, repo, log) = repo();
     let mark = |name: &str| check(name, &format!("echo {name} >> {}", log.display()));
-    let red = |name: &str| check(name, &format!("echo {name} >> {}; exit 1", log.display()));
+    let red = |name: &str| {
+        // Red only on the branch (b.txt), so a new red.
+        let script = format!(
+            "echo {name} >> {}; test ! -f b.txt || {{ echo 'not ok 1 - x'; exit 1; }}",
+            log.display()
+        );
+        check(name, &script)
+    };
     let ladder = Ladder {
         groups: vec![
             vec![red("one"), mark("two"), red("three")],
@@ -550,8 +577,7 @@ fn a_red_check_fails_the_branch_only_when_the_branch_point_does_not_have_it_too(
         "{text}"
     );
 
-    // Only the branch's run carries a line a passing Rust test's child printed: it is no failing name. The fixture
-    // prints no result line, which would end the enclosing section in the log of a verify that runs this test.
+    // Only the branch's run carries a line a passing Rust test's child printed: it is no failing name.
     let echoed = "echo 'not ok 1 - alpha'; test -f b.txt && printf 'running 1 test\\nnot ok 2 - beta\\n'; exit 1";
     let ladder = Ladder {
         groups: vec![vec![check("echoed", echoed)]],
@@ -563,7 +589,10 @@ fn a_red_check_fails_the_branch_only_when_the_branch_point_does_not_have_it_too(
 
     // b.txt is only on the branch: green at the branch point, a further failing name, and a red naming nothing.
     for (script, origin) in [
-        ("test ! -f b.txt", "introduced"),
+        (
+            "test ! -f b.txt || { echo 'not ok 1 - gone'; exit 1; }",
+            "introduced",
+        ),
         (
             "echo 'not ok 1 - alpha'; test -f b.txt && echo 'not ok 2 - beta'; exit 1",
             "introduced",
@@ -578,7 +607,74 @@ fn a_red_check_fails_the_branch_only_when_the_branch_point_does_not_have_it_too(
         assert_eq!(verified.evidence["passed"], false, "{script}");
         assert_eq!(verified.evidence["checks"][0]["origin"], origin, "{script}");
         assert_eq!(verified.not_started, ["later"], "{script}");
+        // Only a red whose names are its whole failure is run again at the branch point, and the evidence says so.
+        let skipped: &[&str] = if origin == "incomplete" {
+            &["red"]
+        } else {
+            &[]
+        };
+        let point = &verified.evidence["branchPoint"];
+        assert_eq!(point["skipped"], serde_json::json!(skipped), "{script}");
+        assert!(point["seconds"].is_number(), "{script}");
+        assert!(
+            render_text(&verified).contains("branch point: "),
+            "{script}"
+        );
     }
+}
+
+#[test]
+fn a_red_with_a_part_that_names_no_test_is_never_the_trunks_red() {
+    let (_scratch, repo, _log) = repo();
+    // One check, two runners: the first fails as on the trunk. b.txt is only on the branch, where the second one
+    // fails without naming a test: a compile error, then a test binary that aborted. The abort leaves cargo's
+    // section open, so the bare `not ok` a later TAP runner prints is not read as a name either.
+    for second in [
+        "echo 'error: could not compile `x` (lib test) due to 1 previous error' >&2",
+        "printf 'running 1 test\\n'; echo 'not ok 1 - x'; printf 'error: test failed, to rerun pass `-p x --lib`\\n\\nCaused by:\\n  process didn\\047t exit successfully: `x` (signal: 6, SIGABRT)\\n' >&2",
+    ] {
+        let script = format!(
+            "printf 'not ok 1 - alpha\\n  ---\\n'; test -f b.txt && {{ {second}; }}; exit 1"
+        );
+        let ladder = Ladder {
+            groups: vec![vec![check("two-runners", &script)]],
+            ..Ladder::default()
+        };
+        let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
+        assert_eq!(verified.evidence["checks"][0]["origin"], "incomplete", "{second}");
+        assert_eq!(verified.evidence["passed"], false, "{second}");
+        assert_eq!(verified.evidence["checks"][0]["failing"], serde_json::json!(["alpha"]));
+    }
+}
+
+#[test]
+fn a_test_run_side_that_fails_without_naming_a_test_says_so() {
+    let (_scratch, repo, _log) = repo();
+    fs::create_dir_all(repo.join(".fgos")).unwrap();
+    fs::create_dir_all(repo.join("test")).unwrap();
+    fs::write(repo.join("test/a.test.mjs"), "\n").unwrap();
+    fs::write(
+        repo.join(".fgos/config.yaml"),
+        "startContext:\n  languages: [node]\nverify:\n  tests:\n    node:\n      run: [sh, -c, 'exit 1', runner]\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
+        .args(["test", "run"])
+        .env_remove("FGOS_CONFINED")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+        .env_remove("FGOS_TEST_ONLY_NAMES")
+        .env("FGOS_FULL_SUITE_QUEUE", "off")
+        .env("FGOS_STATE_HOME", repo.with_extension("state"))
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        said.lines()
+            .any(|line| line == "check failure without test names: node"),
+        "{said}"
+    );
 }
 
 #[test]

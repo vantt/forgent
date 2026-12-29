@@ -4,9 +4,9 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use fgos_session_host::release::{
-    envelope_data, failing_tests, merge_slot_hold, order, regenerate_files, release_subtree, run,
-    run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Order, Origin, Outcome,
-    Recipe, ReleasePorts, Reused, RunOptions, STAGED_CHECK_ENV,
+    envelope_data, failing_tests, has_unnamed_failure, merge_slot_hold, order, regenerate_files,
+    release_subtree, run, run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Order,
+    Origin, Outcome, Recipe, ReleasePorts, Reused, RunOptions, STAGED_CHECK_ENV,
 };
 use serde_json::{json, Value};
 
@@ -1128,7 +1128,10 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     let mut fixture = CheckFixture::with(three());
     fixture.base = Some(BASE);
     fixture.failing = vec!["check one", "check two"];
-    fixture.writes = vec![("check two", "not ok 1 - a\nnot ok 2 - new\n")];
+    fixture.writes = vec![
+        ("check one", "not ok 1 - a\n"),
+        ("check two", "not ok 1 - a\nnot ok 2 - new\n"),
+    ];
     fixture.base_failing = vec!["check two"];
     fixture.base_writes = vec![("check two", "not ok 1 - a\n")];
     let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
@@ -1140,8 +1143,8 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     assert_eq!(at_base(&fixture), ["check one", "check two"]);
     assert_eq!(report.to_value()["noNewRed"], false);
 
-    // No name, or a list that reached the cap and so may be cut short: the branch point runs everything. With no
-    // name at all two reds are not compared, so the red is never the trunk's.
+    // With no name at all there is nothing to compare: nothing runs at the branch point, and the red is never the
+    // trunk's. A list that reached the cap may be cut short, so the branch point runs everything.
     let mut fixture = CheckFixture::with(three());
     fixture.base = Some(BASE);
     fixture.failing = vec!["check one"];
@@ -1151,6 +1154,7 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
     assert!(fixture.narrowed.borrow().is_empty());
     assert!(report.note.unwrap().contains("names no failing test"));
+    assert!(!fixture.events.borrow().contains(&format!("make {BASE}")));
 
     let many: &'static str = (0..20)
         .map(|i| format!("not ok {i} - case {i}\n"))
@@ -1195,6 +1199,7 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     let mut base_unrunnable = CheckFixture::with(three());
     base_unrunnable.base = Some(BASE);
     base_unrunnable.failing = vec!["check one"];
+    base_unrunnable.writes = vec![("check one", "not ok 1 - a\n")];
     base_unrunnable.base_unrunnable = vec!["check one"];
     let report = run_checks_in(
         &base_unrunnable,
@@ -1321,6 +1326,24 @@ fn a_not_ok_line_with_its_block_is_named_whatever_cargo_output_surrounds_it() {
         named("running 5 tests\nrunning 1 test\ntest result: ok.\nnot ok 1 - alpha\n".to_owned()),
         ["alpha"]
     );
+}
+
+#[test]
+fn a_failure_part_that_names_no_test_is_seen_in_a_checks_output() {
+    let unnamed = |output: &str| has_unnamed_failure(output.as_bytes());
+    let failed = "test result: FAILED. 0 passed; 1 failed;\nerror: test failed, to rerun pass `-p x --lib`\n";
+    assert!(!unnamed(failed));
+    assert!(!unnamed("not ok 1 - alpha\n  ---\n"));
+    for output in [
+        "error: could not compile `x` (lib test) due to 1 previous error\n",
+        "error: failed to run custom build command for `x v0.1.0`\n",
+        "  process didn't exit successfully: `x` (signal: 11, SIGSEGV)\n",
+        "check failure without test names: node\n",
+        "running 1 test\nerror: test failed, to rerun pass `-p x --lib`\n",
+    ] {
+        assert!(unnamed(output), "{output}");
+        assert!(unnamed(&format!("{failed}{output}")), "{output}");
+    }
 }
 
 #[test]
