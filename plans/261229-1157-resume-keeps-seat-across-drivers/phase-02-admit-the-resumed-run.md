@@ -32,7 +32,9 @@ The footprint of phase 2 in `plan.md`.
    `prepare`; two blocked units of one activity; a live sibling with the same unit id; superseded (`pass` refuses; a failed run and a gate run do not);
    a read-only unit; a closed case; a resume started from the main checkout.
 7. Playbook: the proposer's own resume is admitted through its held `advance`. A resumed unit refused for a reason that can
-   pass leaves the step as it was; a closed or superseded one fails it. Before a recovery run asks, the proposer settles the abandoned run's live reservation. Check who else reads the reservation id of a scheduled unit.
+   pass leaves the step as it was; a closed or superseded one fails it. Before a recovery run asks, the proposer settles the abandoned run's live reservation as `execution-failure` (its dispatch was spent). The
+   recovery proposal names the run it replaces: that run's wrong-brief mark does not refuse it, and is cleared when the recovery run settles. Test a
+   recovery after an answered wrong brief. Check who else reads the reservation id of a scheduled unit.
 8. Update the workflow spec: wrong brief, the operations of the port, one settle per reservation, RUL-WF-37 (release).
 
 ## Verify

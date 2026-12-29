@@ -16,7 +16,7 @@ The footprint of phase 3 in `plan.md`.
 ## Steps
 
 1. To the detail of a `seat-continuity-unavailable` refusal add, where the engine takes the binding, what removes the cause and `fgos run --resume <id>`,
-   or `fgos workflow resume <case>` in a playbook case.
+   or, in a playbook case, that the step has ended and a new case is needed.
 2. Test the whole path with the real bind: a writing unit driven without herdr, a checker blocked by a wrong brief, a resume with herdr
    present and an answer, a second producer round that commits. No test-only branch in source.
 3. In the host's wiring tests join the engine to the real `CasePort` once: blocked, answered, committed, settled in the case.

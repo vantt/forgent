@@ -108,7 +108,8 @@ Read from `unit.json` of the two runs on fg-server2 (`.fgos/assignments/`):
    reservation. A run settles its case before it releases its control, so a resume can never be handed a reservation about to end.
 6. *What to do next.* A `seat-continuity-unavailable` refusal says what removes the cause (wait for the pool, restore the config line, install the
    CLI) and ends with `fgos run --resume <id>`. The answer stays in the record, so that command needs no answer again.
-   In a playbook case the refusal names `fgos workflow resume <case>` instead, which starts the step's unit anew (see Beyond the rule).
+   In a playbook case the step has ended (RUL-WF-38 reopens infrastructure failures only), so the refusal says that a new case is needed and
+   names no resume command (see Beyond the rule).
 
 **Callers of the continuity walk.** `bind_seat` (the resume), `bind_in_queue` (next candidate), the account rotation and lost-brief walks
 (`provider_limit.rs`): after a crash and a resume elsewhere these may move between the cli and herdr invocation too, which is wanted. The
@@ -194,7 +195,7 @@ Standing rule.
 | The row lets a seat move to a declared fallback model when the kept one is gone. This plan refuses clearly instead, as the seat binding spec decides. | asked with the approval |
 | The row wants the same executors. The executor, model and effort are the same; the way the CLI is launched may change between a herdr pane and a plain process. | asked with the approval |
 | The row wants both causes measured. For the first run, that the resume was inside herdr is inferred. | asked with the approval |
-| The row speaks of resuming any blocked unit. A closed case, a superseded run and an outside `fgos run --resume` of a playbook unit are refused, and a playbook step whose kept seat is gone starts its unit anew. | asked with the approval |
+| The row speaks of resuming any blocked unit. A closed case, a superseded run and an outside `fgos run --resume` of a playbook unit are refused, and a playbook step whose kept seat is gone ends, so a new case is needed. | asked with the approval |
 | The row wants the refusal before the answer is used. This plan lets it come after, and makes the answer reusable. | asked with the approval |
 
 ### Split
@@ -207,9 +208,11 @@ The approval question; its id is added when it is asked.
 
 ## Reality check
 
-Reader: two fresh agents that did not write the plan (the first read the one-phase draft, the second the later drafts), and a red team on the later drafts. The last recheck is pending.
-Worst case: pending the recheck.
-Not checked: no test was run and nothing was reproduced; the findings come from code, tests and records.
+Reader: two fresh agents that did not write the plan (the first read the one-phase draft, the second the later drafts and two rechecks), and a red team on two drafts. The last two rows were corrected as the reader proposed and not read again.
+Worst case: a blocked run is resumed after a later run on the same paths failed but had committed. It is admitted free of charge and goes on
+from its old brief on the newer branch. Today `unit-run-1798506115836-add5ed01` is in that state; the other incident run is refused as superseded.
+Not checked: no test was run and nothing was reproduced; whether a playbook step left open after a passing refusal keeps its answer; why the first
+resume took 14 minutes. The host step was checked in `domains/coding/pack.yaml`: a lead is allowed, as a ticket.
 
 | finding | disposition |
 |---|---|
@@ -242,6 +245,8 @@ Not checked: no test was run and nothing was reproduced; the findings come from 
 | `run-superseded` refused good resumes and missed other activities | accepted: Approach 3. A later run that failed does not count, though it may have committed; a fresh run would start on the same tree |
 | The command named in a refusal cannot work in a playbook case | accepted: Approach 6; criterion 6 narrowed and listed |
 | The resume's proposal needs its own sources for worktree, unit id and seat launches | accepted: phase 2 step 4 |
+| `fgos workflow resume` does not reopen a step that ended on a refused seat | accepted: Approach 6, phase 3 step 1, Beyond the rule |
+| A recovery run after an answered wrong brief would be refused | accepted: phase 2 step 7 |
 
 ## Risks and rollback
 
