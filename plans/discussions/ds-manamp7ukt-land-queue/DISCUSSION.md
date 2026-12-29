@@ -99,6 +99,10 @@ Nhánh `batch/verify-land-unblock` ở `234f3b2143`, chưa land; mục này sẽ
 | P5 | Mặc định `CARGO_TARGET_DIR` ở hai nơi | cần chỉnh, việc của ta | `fgos_convention::build_dir_env_names` và `cache_env` của bộ nối Rust. |
 | P6 | Tiêu chí 9 của ta | sẽ thu nhỏ | Họ đã thu hẹp lượt chạy lại và giữ thư viện đã biên dịch. Còn: chỉ chạy ngôn ngữ có test đỏ; test chập chờn không làm đổ lỗi oan. |
 | P7 | Dòng `p-ly3lpnt4xk` | chờ họ | Plan 261229-1515 cần `keepOpen`, nếu không dòng này bị đóng khi plan xong. |
+| P8 | Bên kia nhận cả năm lỗi R1 đến R5 của [bản soát](review-fg-server2-batch.md) và nói đã sửa | chờ kiểm | Các commit dcd9813c99, 7e83a3ab50, 6d826e0b6f, 0dfa89a905, e40bb71fa1 chưa đẩy lên; soát lại khi có. Họ dự kiến land 21:00 đến 21:30. |
+| P9 | Bài học từ phase 7 (nhớ kết quả, đã gỡ) | đưa vào thiết kế | (a) Tính lại lựa chọn ở HEAD mới, gồm test main vừa thêm và crate phụ thuộc; đường dẫn không xếp được thì chạy. (b) Kiểm tra có dùng `{base}`: kết quả xanh với base hẹp không dùng được cho base rộng, nên `{base}` là một đầu vào của dấu. (c) Dấu gồm môi trường và bản fgOS, không đòi project phải có `rustc` hay `node`; chỉ lấy từ lượt chạy thật, không lấy từ lượt đã được bỏ qua. (d) Kho kết quả chỉ ghi thêm: verify lại cùng commit không được ghi đè. |
+| P10 | Điều phải giữ khi chuyển sang JUnit | đưa vào thiết kế | Lỗi biên dịch, binary chết vì tín hiệu, guard của `run-tests`, runner chết hoặc thiếu file báo cáo: không có XML nên luôn là đỏ chưa đủ tên, không bao giờ là đỏ sẵn của main. Số đỏ lớn hơn số tên, hoặc danh sách bị cắt: cũng vậy. Kiểm tra không phải bộ chạy test: mặc định như vậy, và cần đường báo cáo thay cho dòng chữ trong log. Tên test phải kèm bộ công cụ, crate hoặc file. Lượt ở điểm rẽ nhánh không dùng thư mục build của nhánh. |
+| P11 | Khi nào dựng | đưa vào thiết kế | Trên main sau khi đợt của họ land, vì `release.rs` đổi nhiều. |
 
 ### Soát bộ chọn hiện tại so với yêu cầu mới (vòng 24) {#audit}
 
@@ -202,6 +206,7 @@ Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra 
 - 2026-12-29, vòng 26: owner hỏi lưu bằng gì, có phải SQLite luôn không. Có: một file SQLite cho cả danh sách đầu vào và kết quả, thay `test-deps.json`; ghi vào §6. Bản này chưa lên main: land bị từ chối `land-base-overlap` vì checkpoint đã thêm hai dòng vào cùng file.
 - 2026-12-29, vòng 27: owner hỏi biên dịch có nằm trong đợt này không; đồng ý đổi sccache thành bắt buộc. Ghi D18, sửa tiêu chí 14, thêm một việc ở §7.
 - 2026-12-29, vòng 28: owner duyệt (`q-xp6qpmus6a`) rồi bảo khoan chốt: rà việc fg-server2 đang làm trước, và rà rất khắt khe. Nêu thước đo bin, config, doctrine; kết quả test theo chuẩn JUnit. Đưa discussion về `open`. Ghi mục Đối chiếu.
+- 2026-12-29, vòng 29: trao đổi trực tiếp với phiên fg-server2 qua mailbox. Họ nhận năm lỗi, nêu bài học phase 7 và điều phải giữ khi chuyển sang JUnit. Ghi P8 đến P11; §6 viết lại sau khi họ land.
 
 ### Q1
 
