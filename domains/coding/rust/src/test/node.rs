@@ -323,8 +323,10 @@ impl Toolchain for NodeToolchain {
         discover_tests(root, &settings.node_files)
     }
 
-    fn compiler(&self) -> Option<&'static str> {
-        Some("node")
+    fn version_command(&self) -> Option<std::process::Command> {
+        let mut command = std::process::Command::new("node");
+        command.arg("--version");
+        Some(command)
     }
 
     fn reach(&self, request: &ReachRequest<'_>) -> Reached {

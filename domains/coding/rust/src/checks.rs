@@ -86,7 +86,10 @@ fn defaults(languages: &[&str]) -> (Vec<VerifyCheck>, Vec<Vec<String>>) {
 /// Whether `check` is the pack's own `tests` check, whose selector says what it reads.
 pub fn is_pack_tests(check: &VerifyCheck) -> bool {
     let (checks, _) = defaults(&["rust"]);
-    check.name == "tests" && checks.iter().any(|d| d.name == "tests" && d.run == check.run)
+    check.name == "tests"
+        && checks
+            .iter()
+            .any(|d| d.name == "tests" && d.run == check.run)
 }
 
 /// The run of one moment of the project at `root`: `declared` is its `verify.checks`.

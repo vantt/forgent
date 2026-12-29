@@ -383,8 +383,10 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
                 standing(&evidence_dir, input.root, &policy, reuse, check, tests)
             });
             if let Some(earlier) = earlier {
-                ran.push(json!({"name": check.name, "argv": argv, "exit": 0, "seconds": 0,
-                    "reused": earlier}));
+                ran.push(
+                    json!({"name": check.name, "argv": argv, "exit": 0, "seconds": 0,
+                    "reused": earlier}),
+                );
                 results.push(CheckResult {
                     argv,
                     exit: Some(0),

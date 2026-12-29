@@ -781,7 +781,13 @@ fn the_branch_point_run_keeps_its_declared_directories_and_is_cold_when_it_canno
     // A run that died left a checkout at the fixed path: it is replaced, and the directory is the same one.
     git(
         &repo,
-        &["worktree", "add", "--detach", fixed.to_str().unwrap(), "HEAD"],
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            fixed.to_str().unwrap(),
+            "HEAD",
+        ],
     );
     let (second, warm, _) = probed(&repo, &log, &tool_cache());
     assert!(warm);
@@ -929,7 +935,15 @@ fn reused_by(environment: &str, repo: &Path, checks: &[VerifyCheck]) -> Verified
         branch: &|_| None,
         delta: &|_| None,
     };
-    run_reusing(repo, "main", &ladder, false, &BuildEnv::default(), Some(&ports)).unwrap()
+    run_reusing(
+        repo,
+        "main",
+        &ladder,
+        false,
+        &BuildEnv::default(),
+        Some(&ports),
+    )
+    .unwrap()
 }
 
 fn reused(verified: &Verified) -> Vec<bool> {
@@ -963,13 +977,20 @@ fn a_green_check_is_reused_only_while_nothing_it_reads_changed_under_the_same_ma
         moved.evidence["checks"][0]["reused"]
     );
     // Off: without the ports everything runs.
-    assert_eq!(reused(&run(&repo, "main", &checks, false).unwrap()), [false, false]);
+    assert_eq!(
+        reused(&run(&repo, "main", &checks, false).unwrap()),
+        [false, false]
+    );
 
     // Another machine, a touched read path, and the project's own `.fgos`.
     assert_eq!(reused(&reused_by("other", &repo, &checks)), [false, false]);
     for path in ["src/lib.rs", ".fgos/config.yaml"] {
         commit(&repo, path);
-        assert_eq!(reused(&reused_by("m", &repo, &checks)), [false, false], "{path}");
+        assert_eq!(
+            reused(&reused_by("m", &repo, &checks)),
+            [false, false],
+            "{path}"
+        );
     }
 
     // History that is not this one's: the earlier heads are no ancestors.
@@ -1027,7 +1048,11 @@ fn the_tests_check_is_reused_only_when_the_change_since_selects_none_of_what_the
         })
     );
     assert_eq!(
-        delta(&[fgos_coding::test::changes::Change::new("new.md", "A", "committed")]),
+        delta(&[fgos_coding::test::changes::Change::new(
+            "new.md",
+            "A",
+            "committed"
+        )]),
         Some(Delta {
             selected: Selected::default(),
             unplaced: vec!["new.md".to_owned()]

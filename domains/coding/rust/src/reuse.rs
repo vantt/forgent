@@ -169,9 +169,8 @@ fn newest_run(
 /// with no toolchain has its system alone.
 pub fn environment_fingerprint(root: &Path, toolchains: &[Box<dyn Toolchain>]) -> Option<String> {
     let mut out = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
-    for program in toolchains.iter().filter_map(|t| t.compiler()) {
-        let output = std::process::Command::new(program)
-            .arg("--version")
+    for mut command in toolchains.iter().filter_map(|t| t.version_command()) {
+        let output = command
             .current_dir(root)
             .stdin(std::process::Stdio::null())
             .output()
@@ -187,7 +186,9 @@ pub fn environment_fingerprint(root: &Path, toolchains: &[Box<dyn Toolchain>]) -
 
 /// The release that runs: the binary's own file, told apart by path, size and time. `None` when unreadable.
 pub fn release_identity() -> Option<String> {
-    let exe = std::env::current_exe().and_then(std::fs::canonicalize).ok()?;
+    let exe = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .ok()?;
     let meta = std::fs::metadata(&exe).ok()?;
     let built = meta
         .modified()
@@ -281,11 +282,14 @@ impl Selector<'_> {
     }
 }
 
+/// The adapters of a project and its test files.
+pub type ProjectTests = (Vec<Box<dyn Toolchain>>, Vec<String>);
+
 /// The adapters of the project at `root`, and its test files.
 pub fn project_tests(
     root: &Path,
     settings: &crate::settings::TestSettings,
-) -> Result<(Vec<Box<dyn Toolchain>>, Vec<String>), String> {
+) -> Result<ProjectTests, String> {
     let toolchains = toolchain::toolchains(&toolchain::project_languages(root)?);
     let tests = toolchain::discover_tests(&toolchains, root, settings);
     Ok((toolchains, tests))

@@ -117,7 +117,8 @@ pub(crate) fn open(
     make: &Checkout<'_>,
     remove: &Checkout<'_>,
 ) -> Result<Place, String> {
-    let worktrees = fgos_git::root_dir("worktrees", main).ok_or("the project root has no parent")?;
+    let worktrees =
+        fgos_git::root_dir("worktrees", main).ok_or("the project root has no parent")?;
     let mut note = None;
     if !names.warm.is_empty() {
         let path = worktrees.join(&build_directory("branch-point-checkout").path);

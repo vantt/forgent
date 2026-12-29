@@ -67,8 +67,8 @@ pub trait Toolchain {
         &[]
     }
 
-    /// The program whose `--version` says what compiles or runs this language; none by default.
-    fn compiler(&self) -> Option<&'static str> {
+    /// The command that prints the version of what compiles or runs this language; none by default.
+    fn version_command(&self) -> Option<std::process::Command> {
         None
     }
 

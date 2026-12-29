@@ -319,8 +319,10 @@ impl Toolchain for RustToolchain {
         ID
     }
 
-    fn compiler(&self) -> Option<&'static str> {
-        Some("rustc")
+    fn version_command(&self) -> Option<Command> {
+        let mut command = Command::new("rustc");
+        command.arg("--version");
+        Some(command)
     }
 
     fn cache_env(&self) -> &'static [&'static str] {

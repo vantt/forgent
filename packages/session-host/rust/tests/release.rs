@@ -1170,8 +1170,7 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
         fixture.writes = vec![("check one", names)];
         fixture.base_failing = vec!["check one"];
         fixture.base_writes = vec![("check one", names)];
-        let report =
-            run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+        let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
         assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
         assert!(!report.no_new_red);
         assert!(at_base(&fixture).is_empty());
