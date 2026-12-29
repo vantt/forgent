@@ -15,8 +15,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const AVAILABLE_SUBCOMMANDS: &[&str] = &["ask"];
 
 const CHANNEL: &str = "fleet-query";
-/// How long one call waits, over every project it tries: under the 60 s at which a forwarded head verb is killed.
+/// How long one ask waits, over every project it tries.
 const WAIT: Duration = Duration::from_secs(30);
+/// A head's verb is forwarded and killed at 60 s, so it may wait longer, but under that.
+const HEAD_WAIT: Duration = Duration::from_secs(50);
 /// How long after the final line an earlier one may still be on its way to this checkout.
 const GAP_GRACE: Duration = Duration::from_secs(1);
 const KEPT_REPLIES: Duration = Duration::from_secs(24 * 60 * 60);
@@ -86,12 +88,24 @@ pub fn project_ask_request(args: &[OsString]) -> Result<AskCall, CategorisedRefu
     })
 }
 
+/// The role of the head that asks, when a head does.
+fn head_role() -> Option<String> {
+    std::env::var(fgos_run_supervisor::head_request_names::HEAD_ROLE_ENV)
+        .ok()
+        .filter(|role| !role.is_empty())
+}
+
+fn wait_of(head_role: Option<&str>) -> Duration {
+    if head_role.is_some() {
+        HEAD_WAIT
+    } else {
+        WAIT
+    }
+}
+
 /// Who asks, as this machine knows it: a statement kept in the other machine's record, never a grant.
 fn requested_by() -> String {
-    let role = std::env::var(fgos_run_supervisor::head_request_names::HEAD_ROLE_ENV)
-        .ok()
-        .filter(|role| !role.is_empty());
-    role.unwrap_or_else(|| {
+    head_role().unwrap_or_else(|| {
         match fgos_identity::resolve::env_identity(&|key| std::env::var(key).ok()) {
             Some(_) => "agent".to_owned(),
             None => "owner".to_owned(),
@@ -303,7 +317,7 @@ pub fn run(root: &Path, ask: &AskCall) -> Result<Value, String> {
                 }
                 None => {}
             }
-            let until = Instant::now() + WAIT;
+            let until = Instant::now() + wait_of(head_role().as_deref());
             let mut ended = refused(if ask.query == MACHINE_WIDE {
                 "not-supported"
             } else {
@@ -337,6 +351,12 @@ pub fn run(root: &Path, ask: &AskCall) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_head_waits_up_to_fifty_seconds() {
+        assert_eq!(wait_of(None), Duration::from_secs(30));
+        assert_eq!(wait_of(Some("lead")), Duration::from_secs(50));
+    }
 
     #[test]
     fn a_reply_with_a_missing_number_is_never_taken_as_whole() {

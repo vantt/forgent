@@ -4,9 +4,11 @@
 
 mod message_bus_world;
 
+use fgos_fgosd::files::{InstalledBinary, Machine as Account, ProcessRef, Status, StatusWriter};
 use message_bus_world::*;
 use serde_json::{json, Value};
 use std::io::Write;
+use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::process::{Output, Stdio};
 
@@ -46,7 +48,13 @@ fn refusals(world: &World) -> Vec<String> {
 }
 
 /// Hands one request to the receiving door itself, as a bus would, and returns its lines.
-fn deliver(world: &World, dir: &Path, channel: &str, item: Value, session: Option<&str>) -> Value {
+fn deliver_lines(
+    world: &World,
+    dir: &Path,
+    channel: &str,
+    item: Value,
+    session: Option<&str>,
+) -> Vec<Value> {
     let mut command = world.b.command(
         &[
             "internal",
@@ -71,9 +79,19 @@ fn deliver(world: &World, dir: &Path, channel: &str, item: Value, session: Optio
         .unwrap();
     writeln!(child.stdin.take().unwrap(), "{item}").unwrap();
     let out = child.wait_with_output().unwrap();
-    let text = String::from_utf8_lossy(&out.stdout);
-    let last = text.lines().last().unwrap_or_else(|| panic!("{out:?}"));
-    serde_json::from_str(last).unwrap()
+    let lines: Vec<Value> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(!lines.is_empty(), "{out:?}");
+    lines
+}
+
+/// The last line: the answer of the call.
+fn deliver(world: &World, dir: &Path, channel: &str, item: Value, session: Option<&str>) -> Value {
+    deliver_lines(world, dir, channel, item, session)
+        .pop()
+        .unwrap()
 }
 
 fn request(id: &str, from: &str, body: Value) -> Value {
@@ -230,6 +248,98 @@ fn the_receiving_door_refuses_with_one_word_per_fault_and_serves_no_agent() {
         Some("an-agent"),
     );
     assert_eq!(line["answer"], "not-ready", "{line}");
+}
+
+/// What the second machine says its `fgosd` and message bus are.
+fn programs(world: &World) -> Value {
+    let item = request(
+        "c-20",
+        &world.a.machine,
+        json!({ "op": BUILDS, "args": {}, "requestedBy": "owner" }),
+    );
+    let lines = deliver_lines(world, &world.b.main(), "fleet-query", item, None);
+    let body = &lines[0]["body"];
+    json!([body["fgosd"], body["messageBus"]])
+}
+
+fn build(version: &str, state: &str) -> Value {
+    json!({ "version": version, "state": state })
+}
+
+#[test]
+fn a_build_is_named_only_when_the_process_or_the_install_record_proves_it() {
+    let world = World::new("fleet-programs", json!({}));
+    let account = Account::of_home(&world.b.root.join("home"));
+    let digest = |c: &str| format!("sha256:{}", c.repeat(64));
+    let (old, new, bus) = (digest("1"), digest("2"), digest("3"));
+    let me = fgos_process::facts::self_identity().unwrap();
+    let mut status = Status {
+        at: "2026-01-01T00:00:00Z".into(),
+        started_at: "2026-01-01T00:00:00Z".into(),
+        version: "0.1.0".into(),
+        digest: old.clone(),
+        boot_id: fgos_process::facts::boot_id(),
+        worker: Some(ProcessRef {
+            pid: me.pid.0,
+            start_time: "not the one of this process".into(),
+        }),
+        ..Status::default()
+    };
+    let mut writer = StatusWriter::default();
+    std::fs::create_dir_all(account.dir()).unwrap();
+    writer.write(&account, &status).unwrap();
+    let bus_status = world.b.state().join("message-bus");
+    std::fs::create_dir_all(&bus_status).unwrap();
+    std::fs::write(bus_status.join("status.json"), r#"{"version":"0.1.0"}"#).unwrap();
+
+    // Nothing installed and nothing running: what a gone process wrote is not the machine's build.
+    let missing = build("unknown", "missing");
+    assert_eq!(programs(&world), json!([missing, missing]));
+
+    // Stopped after its binary was replaced: only the installed record speaks.
+    account
+        .write_installed(&InstalledBinary {
+            digest: new.clone(),
+            source_time: None,
+            good: true,
+            rejected: Vec::new(),
+            path: None,
+            previous: None,
+        })
+        .unwrap();
+    let record = account.dir().join("message-bus.json");
+    std::fs::write(&record, json!({ "digest": bus }).to_string()).unwrap();
+    assert_eq!(
+        programs(&world),
+        json!([build(&new, "installed"), build(&bus, "installed")])
+    );
+
+    // Running, and the status is still the gone worker's: the build that runs is not known yet.
+    std::fs::create_dir_all(account.lock_root()).unwrap();
+    let lock = account.lock_root().join("fgosd.lock");
+    let held = std::fs::File::create(&lock).unwrap();
+    assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) }, 0);
+    assert_eq!(programs(&world)[0], build("unknown", "running"));
+    status.worker = Some(ProcessRef {
+        pid: me.pid.0,
+        start_time: me.start_time.clone(),
+    });
+    writer.write(&account, &status).unwrap();
+    assert_eq!(programs(&world)[0], build(&old, "running"));
+    drop(held);
+
+    // A record that cannot be read is neither installed nor missing.
+    std::fs::write(account.dir().join("installed.json"), "not json").unwrap();
+    std::fs::write(&record, "not json").unwrap();
+    let unknown = build("unknown", "unknown");
+    assert_eq!(programs(&world), json!([unknown, unknown]));
+
+    // A lock that cannot be read says neither running nor stopped.
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    std::fs::create_dir_all(account.lock_root().join("message-bus.lock")).unwrap();
+    std::fs::write(&record, json!({ "digest": bus }).to_string()).unwrap();
+    assert_eq!(programs(&world), json!([unknown, unknown]));
 }
 
 #[test]

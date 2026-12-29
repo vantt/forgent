@@ -4,7 +4,7 @@
     {
       "name": "distribution.running-builds",
       "kind": "query",
-      "meaning": "what the machine runs: the installed version and state of fgosd and message-bus, and each project's activated build; no path; a fact that cannot be read is `unknown`",
+      "meaning": "what the machine runs: the version and state of fgosd and message-bus, and each project's activated build. State `running` carries what the running process says of itself (fgosd: its digest; message-bus: its version); `installed` carries the digest of the installed build, which is not running; `missing` means none is installed. No path; a fact that cannot be read is `unknown`",
       "args": [],
       "answer": [
         "fgosd.version", "fgosd.state", "messageBus.version", "messageBus.state",
