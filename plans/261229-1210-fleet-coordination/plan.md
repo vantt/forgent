@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "fleet-coordination: ask and order another of the owner's machines through one closed door"
-status: draft
+status: running
 blockedBy:
   - 261229-0955-machine-link-and-message-types
 footprint:
@@ -55,6 +55,9 @@ source:
   - plans/discussions/ds-j63lxb55ws-fleet-coordination/DISCUSSION.md
   - p-npjpgarwkb
 created: 2026-12-29
+lead: lead:FLEET
+host: fg-server2-jdp2bv
+base: 618ad78e45333ac7b1f2dc2aa7979b6bae1a2339
 ---
 
 # fleet-coordination
@@ -219,8 +222,8 @@ claim between machines; a query from a confined dispatched worker (it has no req
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Component, declarations and the pure judgement](phase-01-component.md) | - | docs/platform/fleet-coordination/**, packages/fleet-coordination/**, packages/distribution/contracts/fleet-operations.v1.json, packages/session-host/contracts/fleet-operations.v1.json, packages/supervision/contracts/fleet-operations.v1.json, packages/component-authority/model/**, Cargo.toml, Cargo.lock, test/architecture.test.mjs | 1 | draft |
-| 2 | [A caller bounds a call's lifetime](phase-02-call-lifetime.md) | - | packages/message-bus/rust/service/**, packages/message-bus/contracts/channels.v1.json, docs/platform/message-bus/spec.md | 1 | draft |
+| 1 | [Component, declarations and the pure judgement](phase-01-component.md) | - | docs/platform/fleet-coordination/**, packages/fleet-coordination/**, packages/distribution/contracts/fleet-operations.v1.json, packages/session-host/contracts/fleet-operations.v1.json, packages/supervision/contracts/fleet-operations.v1.json, packages/component-authority/model/**, Cargo.toml, Cargo.lock, test/architecture.test.mjs | 1 | running |
+| 2 | [A caller bounds a call's lifetime](phase-02-call-lifetime.md) | - | packages/message-bus/rust/service/**, packages/message-bus/contracts/channels.v1.json, docs/platform/message-bus/spec.md | 1 | running |
 | 3 | [Ask a machine what it runs](phase-03-first-query.md) | 1, 2 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/store_host.rs, apps/fgos/src/wiring/kept_rules.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/Cargo.toml, apps/fgos/tests/fleet_query.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs | 2 | draft |
 | 4 | [The other listed questions](phase-04-other-queries.md) | 3 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/fleet_query.rs | 3 | draft |
 | 5 | [The command door](phase-05-command-door.md) | 4 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/main.rs, apps/fgos/Cargo.toml, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/tests/fleet_command.rs, packages/config/rust/src/bundle.rs, packages/fleet-coordination/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/config/contracts/fixtures/**, core/config-standard/fleetCoordination.yaml, core/config-schema/fleetCoordination.schema.yaml | 4 | draft |
@@ -268,7 +271,7 @@ Standing rule.
 | item | question |
 |---|---|
 | new component `fleet-coordination` | `q-s2bwwknloh` |
-| new trust boundary: a confirmed machine starts and stops heads here (switch off by default), with new permission rows (that answer grants no permission) | in the plan approval question, not asked yet |
+| new trust boundary: a confirmed machine starts and stops heads here (switch off by default), with new permission rows (that answer grants no permission) | `q-srpi7kwnws` |
 
 ### Split
 
@@ -277,8 +280,8 @@ reverse path is the branch revert before the land and the switch (off) after it.
 
 ## Owner questions
 
-- The plan approval (`approve-end-state`), not asked yet: the plan, the trust boundary with its permission rows, and the run frame
-  `Run frame: dispatches=28, mutatingDispatches=12, rigorFloor=standard`.
+- The plan approval (`approve-end-state`): `q-srpi7kwnws`, answered Approve on 2026-12-29: the plan, the trust boundary
+  with its permission rows, and the run frame `Run frame: dispatches=28, mutatingDispatches=12, rigorFloor=standard`.
 - Turning the switch on, on each machine, stays the owner's own act at the live proof.
 
 ## Reality check

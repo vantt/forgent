@@ -11,7 +11,7 @@ use std::path::Path;
 const SYMLINKED_BUILD_ARTIFACT_PATHS: [&str; 2] = ["node_modules", "target"];
 
 /// One changed path. A rename gives two: the old path (`status` `D`, `renamed_to`) and the new one
-/// (`renamed_from`). `source`: `committed`, `staged`, `unstaged`, `untracked`, `range` or `importer`.
+/// (`renamed_from`). `source`: `committed`, `staged`, `unstaged`, `untracked`, `range`, `named` or `importer`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     pub path: String,
@@ -175,6 +175,17 @@ pub fn head_and_merge_base(root: &Path, base: &str) -> Result<(String, String), 
     let base = checkout.resolve(base)?;
     let merge_base = checkout.merge_base(&base, &head)?;
     Ok((head.as_str().to_owned(), merge_base.as_str().to_owned()))
+}
+
+/// Whether the commit `ancestor` names is in the history of the one `of` names (or is it); false when unreadable.
+pub fn is_ancestor(root: &Path, ancestor: &str, of: &str) -> bool {
+    let read = || -> Result<bool, String> {
+        let checkout = open(root)?;
+        let ancestor = checkout.resolve(ancestor)?;
+        let of = checkout.resolve(of)?;
+        Ok(checkout.merge_base(&ancestor, &of)? == ancestor)
+    };
+    read().unwrap_or(false)
 }
 
 /// The checkout's dirty paths: changed tracked paths and untracked files that are not ignored (the symlinked

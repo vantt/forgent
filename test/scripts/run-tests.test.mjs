@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { cargoToolchainEnv } from '../../scripts/lib/git-addon-stage.mjs';
 import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs, scopeMemoryFile } from '../../scripts/lib/test-file-watchdog.mjs';
-import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, refusedByName, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo } from '../../scripts/run-tests.mjs';
+import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, refusedByName, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo, exitStatus, GUARD_FAILURE_EXIT } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../scripts/lib/native-door.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { HEAVY_NODE_FILES, QUEUE_HELD_ENV } from '../../scripts/lib/full-suite-queue.mjs';
@@ -492,6 +492,8 @@ test('a test file that exits after its first case fails the run, naming the file
   assert.equal(vanishedCases[0].file, 'cut.test.mjs', why);
   assert.equal(vanishedCases[0].declared, 3, why);
   assert.ok(vanishedCases[0].reported < 3, why);
+  // No failing test file stands for a guard's red, so the run says its failing names are not the whole of it.
+  assert.ok(lines.includes('check failure without test names: run-tests guard'), why);
 });
 
 test('a real run writes the verify report with the cases that ran, skipped ones left out', () => {
@@ -978,7 +980,7 @@ console.log(JSON.stringify({ spawned, status: r.status, message: r.message }));`
   assert.equal(out.spawned, false);
   assert.equal(out.status, 1);
   assert.match(out.message, /no test was run: the native addon and host binary could not be staged: /);
-  assert.deepEqual(refusedByName(() => { throw new Error('boom'); }), { status: 1, files: [], message: 'run-tests: ERROR: no test was run: boom' });
+  assert.deepEqual(refusedByName(() => { throw new Error('boom'); }), { status: 1, guardFailed: true, files: [], message: 'run-tests: ERROR: no test was run: boom\ncheck failure without test names: run-tests threw' });
   fs.rmSync(base, { recursive: true, force: true });
 });
 
@@ -1404,6 +1406,27 @@ test('a path a test process was allowed to change in .fgos does not fail the run
 
   assert.equal(result.status, 0, logs);
   assert.equal(result.fgosDiff.leaked, false);
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('a runner that dies by a signal or leaves no case counts fails as a guard, naming no failing test', () => {
+  const base = tempBase();
+  fs.mkdirSync(path.join(base, '.fgos'), { recursive: true });
+  const dies = [
+    ['killed by a signal', () => ({ status: null, signal: 'SIGKILL' })],
+    ['no case counts, red', (_exec, _argv, { env }) => { fs.rmSync(env.FGOS_TEST_CASE_COUNT_LOG, { force: true }); return { status: 1 }; }],
+    ['no case counts, green', (_exec, _argv, { env }) => { fs.rmSync(env.FGOS_TEST_CASE_COUNT_LOG, { force: true }); return { status: 0 }; }],
+  ];
+  for (const [how, spawn] of dies) {
+    const logs = [];
+    const result = runSelectedTests(['a.test.mjs'], { cwd: base, spawn, log: (msg) => logs.push(msg) });
+    assert.equal(result.status, 1, how);
+    assert.ok(logs.includes('check failure without test names: run-tests guard'), `${how}: ${logs.join('\n')}`);
+    // The process exits apart from "tests failed" (1), so no caller clears a guard by rerunning the named files.
+    assert.equal(exitStatus(result), GUARD_FAILURE_EXIT, how);
+  }
+  assert.equal(exitStatus({ status: 1 }), 1, 'failing tests alone');
+  assert.equal(exitStatus({ status: 0 }, 1), GUARD_FAILURE_EXIT, 'the suite report fails a run by no test file');
   fs.rmSync(base, { recursive: true, force: true });
 });
 

@@ -2079,7 +2079,8 @@
         "dir",
         "json",
         "help",
-        "reap"
+        "reap",
+        "repoint"
       ]
     },
     "store": "none"

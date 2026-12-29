@@ -4,9 +4,9 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use fgos_session_host::release::{
-    envelope_data, failing_tests, merge_slot_hold, order, regenerate_files, release_subtree, run,
-    run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Order, Origin, Outcome,
-    Recipe, ReleasePorts, Reused, RunOptions, STAGED_CHECK_ENV,
+    envelope_data, failing_tests, has_unnamed_failure, merge_slot_hold, order, regenerate_files,
+    release_subtree, run, run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Order,
+    Origin, Outcome, Recipe, ReleasePorts, Reused, RunOptions, STAGED_CHECK_ENV,
 };
 use serde_json::{json, Value};
 
@@ -1128,7 +1128,10 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     let mut fixture = CheckFixture::with(three());
     fixture.base = Some(BASE);
     fixture.failing = vec!["check one", "check two"];
-    fixture.writes = vec![("check two", "not ok 1 - a\nnot ok 2 - new\n")];
+    fixture.writes = vec![
+        ("check one", "not ok 1 - a\n"),
+        ("check two", "not ok 1 - a\nnot ok 2 - new\n"),
+    ];
     fixture.base_failing = vec!["check two"];
     fixture.base_writes = vec![("check two", "not ok 1 - a\n")];
     let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
@@ -1140,8 +1143,8 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     assert_eq!(at_base(&fixture), ["check one", "check two"]);
     assert_eq!(report.to_value()["noNewRed"], false);
 
-    // No name, or a list that reached the cap and so may be cut short: the branch point runs everything. With no
-    // name at all two reds are not compared, so the red is never the trunk's.
+    // With no name at all there is nothing to compare: nothing runs at the branch point, and the red is never the
+    // trunk's.
     let mut fixture = CheckFixture::with(three());
     fixture.base = Some(BASE);
     fixture.failing = vec!["check one"];
@@ -1151,20 +1154,27 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
     assert!(fixture.narrowed.borrow().is_empty());
     assert!(report.note.unwrap().contains("names no failing test"));
+    assert!(!fixture.events.borrow().contains(&format!("make {BASE}")));
 
+    // A list that reached the cap, or holds a name that may be cut, is not known to be the whole failure: a new
+    // failure could hide behind it, so such a red is never the trunk's and nothing runs at the branch point.
     let many: &'static str = (0..20)
         .map(|i| format!("not ok {i} - case {i}\n"))
         .collect::<String>()
         .leak();
-    let mut fixture = CheckFixture::with(three());
-    fixture.base = Some(BASE);
-    fixture.failing = vec!["check one"];
-    fixture.writes = vec![("check one", many)];
-    fixture.base_failing = vec!["check one"];
-    fixture.base_writes = vec![("check one", many)];
-    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
-    assert_eq!(origins(&report), [Some(Origin::Inherited), None, None]);
-    assert!(fixture.narrowed.borrow().is_empty());
+    let cut: &'static str = format!("not ok 1 - {}\n", "n".repeat(200)).leak();
+    for names in [many, cut] {
+        let mut fixture = CheckFixture::with(three());
+        fixture.base = Some(BASE);
+        fixture.failing = vec!["check one"];
+        fixture.writes = vec![("check one", names)];
+        fixture.base_failing = vec!["check one"];
+        fixture.base_writes = vec![("check one", names)];
+        let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+        assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
+        assert!(!report.no_new_red);
+        assert!(at_base(&fixture).is_empty());
+    }
 
     // Environment: a check that cannot run on the tip is not rerun, and it is never no-new-red.
     let mut fixture = CheckFixture::with(three());
@@ -1195,6 +1205,7 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     let mut base_unrunnable = CheckFixture::with(three());
     base_unrunnable.base = Some(BASE);
     base_unrunnable.failing = vec!["check one"];
+    base_unrunnable.writes = vec![("check one", "not ok 1 - a\n")];
     base_unrunnable.base_unrunnable = vec!["check one"];
     let report = run_checks_in(
         &base_unrunnable,
@@ -1270,6 +1281,135 @@ fn failing_names_come_from_node_tap_and_cargo_lines_deduplicated_and_capped() {
 fn a_not_ok_line_marked_todo_or_skip_is_not_a_failing_name() {
     let output = "not ok 1 - wanted later # TODO not yet\nnot ok 2 - env gap # skip no gpu\nnot ok 3 - real # a note\n";
     assert_eq!(failing_tests(output.as_bytes()), vec!["real"]);
+}
+
+/// A node failure as the runner writes it: the `not ok` line, then its block, indented.
+fn node_failure(name: &str) -> String {
+    format!("not ok 1 - {name}\n  ---\n  duration_ms: 1\n  ...\n")
+}
+
+#[test]
+fn a_bare_not_ok_line_inside_cargo_output_is_not_a_failing_name() {
+    let output = format!(
+        "{}running 2 tests\nnot ok 1 - alpha\n  not ok 2 - beta\ntest x::z ... FAILED\ntest result: FAILED.\n{}",
+        node_failure("before"),
+        node_failure("after")
+    );
+    assert_eq!(
+        failing_tests(output.as_bytes()),
+        vec!["before", "x::z", "after"]
+    );
+    let two_binaries =
+        "running 1 test\nnot ok 1 - alpha\nrunning 3 tests\nnot ok 2 - beta\nnot ok 1 - alpha\n";
+    assert!(failing_tests(two_binaries.as_bytes()).is_empty());
+}
+
+#[test]
+fn a_not_ok_line_with_its_block_is_named_whatever_cargo_output_surrounds_it() {
+    let named = |output: String| failing_tests(output.as_bytes());
+    let (one, two) = (node_failure("one"), node_failure("two"));
+    // A node test's child started a test binary that has not reported yet, or died without reporting.
+    assert_eq!(named(format!("{one}running 1 test\n{two}")), ["one", "two"]);
+    // That binary reported only after the new failure.
+    assert_eq!(
+        named(format!("{one}running 1 test\n{two}test result: ok.\n")),
+        ["one", "two"]
+    );
+    assert_eq!(named(format!("running 1 test\n{two}")), ["two"]);
+    // The cargo line is part of a node failure's own error text.
+    let quoting = "not ok 1 - one\n  ---\n  error: |-\n    running 1 test\n  ...\n";
+    assert_eq!(named(format!("{quoting}{two}")), ["one", "two"]);
+    // With no cargo output, a runner that prints no block is still read.
+    assert_eq!(named("not ok 1 - plain\n".to_owned()), ["plain"]);
+    // Accepted: a whole node run that a passing Rust test expects to fail stays counted. Its lines look like a real
+    // failure, and dropping them by line order would also drop real ones, so the error falls towards a false red.
+    assert_eq!(
+        named(format!("running 1 test\n{two}test result: ok.\n")),
+        ["two"]
+    );
+    // Accepted: after a nested binary's own result line, the outer binary's echo is counted.
+    assert_eq!(
+        named("running 5 tests\nrunning 1 test\ntest result: ok.\nnot ok 1 - alpha\n".to_owned()),
+        ["alpha"]
+    );
+}
+
+#[test]
+fn a_not_ok_line_lost_from_its_block_leaves_the_red_partly_unnamed_by_nodes_own_count() {
+    let unnamed = |output: &str| has_unnamed_failure(output.as_bytes());
+    // Node writes the line and its block apart, so a cargo test sharing the stream can print between them.
+    let split = format!(
+        "{}running 1 test\nnot ok 2 - new\nchild progress\n  ---\n  type: 'test'\n  ...\n\
+         test result: ok.\n# fail 2\n# cancelled 0\n",
+        node_failure("known")
+    );
+    assert_eq!(failing_tests(split.as_bytes()), ["known"]);
+    assert!(unnamed(&split));
+    // Node counts neither a suite nor a TODO, counts a cancelled test apart, and each run closes with its own count.
+    let block = |line: &str, kind: &str| format!("{line}\n  ---\n  type: '{kind}'\n  ...\n");
+    let run = [
+        block("    not ok 1 - in suite", "test"),
+        block("not ok 1 - suite", "suite"),
+        block("    not ok 1 - same name", "test"),
+        block("not ok 2 - same name", "test"),
+        block("not ok 3 - timed out", "test"),
+        block("not ok 4 - later # TODO", "test"),
+        block("ok 5 - passing suite", "suite"),
+        "# # fail 9\n# fail 3\n# cancelled 1\n".to_owned(),
+    ]
+    .concat();
+    assert!(!unnamed(&run));
+    assert!(!unnamed(&run.repeat(2)));
+    // A suite's line never stands in for a lost test.
+    assert!(unnamed(&run.replace("# fail 3", "# fail 4")));
+    // A bare echo is neither a failure node counted nor a stand-in for one.
+    let echoed = "running 1 test\nnot ok 1 - alpha\nnot ok 2 - beta\ntest result: ok.\n";
+    assert!(!unnamed(&format!("{run}{echoed}")));
+    assert!(unnamed(&format!(
+        "{echoed}{}",
+        run.replace("# fail 3", "# fail 4")
+    )));
+}
+
+#[test]
+fn a_failure_part_that_names_no_test_is_seen_in_a_checks_output() {
+    let unnamed = |output: &str| has_unnamed_failure(output.as_bytes());
+    // Cargo closes a run that went on past a failing target with the number that failed.
+    let failed = "test a ... FAILED\ntest result: FAILED. 0 passed; 1 failed;\nerror: test failed, to rerun pass `-p x --lib`\n\
+                  error: 1 target failed:\n    `-p x --lib`\n";
+    assert!(!unnamed(failed));
+    assert!(!unnamed("not ok 1 - alpha\n  ---\n"));
+    // A result line may count more failures than the output names: one name was lost to interleaved output.
+    let lost = "test a ... FAILED\ntest result: FAILED. 3 passed; 1 failed; 0 ignored;\n\
+                test b ... FAILED\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n\
+                error: test failed, to rerun pass `--lib`\nerror: test failed, to rerun pass `--test t`\n\
+                error: 2 targets failed:\n";
+    assert!(unnamed(lost));
+    assert!(!unnamed(&lost.replace(
+        "test b ... FAILED",
+        "test b ... FAILED\ntest c ... FAILED"
+    )));
+    // Without that line cargo stopped at the first failing target, so a later one may hide a new failure.
+    let stopped =
+        "test result: FAILED. 0 passed; 1 failed;\nerror: test failed, to rerun pass `--lib`\n";
+    assert!(unnamed(stopped));
+    assert!(unnamed(
+        "test result: FAILED.\nerror: doctest failed, to rerun pass `--doc`\n"
+    ));
+    assert!(unnamed(&format!("{failed}{stopped}")));
+    let both = "test result: FAILED.\nerror: test failed, to rerun pass `--lib`\n\
+                test result: FAILED.\nerror: doctest failed, to rerun pass `--doc`\nerror: 2 targets failed:\n";
+    assert!(!unnamed(both));
+    for output in [
+        "error: could not compile `x` (lib test) due to 1 previous error\n",
+        "error: failed to run custom build command for `x v0.1.0`\n",
+        "  process didn't exit successfully: `x` (signal: 11, SIGSEGV)\n",
+        "check failure without test names: node\n",
+        "running 1 test\nerror: test failed, to rerun pass `-p x --lib`\n",
+    ] {
+        assert!(unnamed(output), "{output}");
+        assert!(unnamed(&format!("{failed}{output}")), "{output}");
+    }
 }
 
 #[test]

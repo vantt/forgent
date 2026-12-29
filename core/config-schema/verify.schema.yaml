@@ -86,6 +86,21 @@ properties:
     type: string
     enum: [off, sccache]
     x-fgos-scope: global-only
+  branchPoint:
+    description: How the comparison of a red check with the branch point (the merge base) builds.
+    type: object
+    additionalProperties: false
+    x-fgos-scope: project-only
+    properties:
+      cacheEnv:
+        $comment: "justification: read from the trusted main checkout with verify.checks, so a branch never chooses which variables the run that judges its red checks gets; a head cannot change it (verify is a protected config path)"
+        description: "Environment variables the branch-point run of `fgos coding verify` points at persistent directories under .fgos/runtime/branch-point/, one verify at a time, so dependencies are not built again; a busy or unusable directory makes that run cold. Null: what the project's toolchains build into (Rust: CARGO_TARGET_DIR; Node: none); an empty list turns the warm directories off. The run never takes the branch's build directories. A check that runs a cached binary without building it first may run one built from another tree."
+        type: [array, "null"]
+        items:
+          type: string
+          pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
+        x-fgos-scope: project-only
+        x-fgos-sensitivity: command
   tests:
     $comment: "justification: read whole from the trusted main checkout, so a branch never chooses the runner, files or weights whose result its own verify evidence records; project-only, one policy source for what \"tests passed\" means"
     description: How `fgos coding test` finds and runs the project's tests. Read whole from the trusted main checkout, so a branch never chooses the policy its own evidence records.

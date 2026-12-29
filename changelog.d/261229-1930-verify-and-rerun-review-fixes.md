@@ -1,0 +1,2 @@
+- Fixed: a workflow unit that runs again because its earlier run cannot be resumed names the run it replaces, so an answered wrong-brief claim no longer refuses it forever.
+- Fixed: a red check that counts more test failures than it names, or a node test runner that dies by a signal or leaves no case counts, is never read as trunk red.
