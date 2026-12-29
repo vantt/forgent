@@ -1,8 +1,9 @@
 ---
 contract: plan-v1
 title: "Leftover code chores of the Store work"
-lane: fast
 status: running
+base: 7d1ac39126303867a7d3d238ef81aec663d352e2
+lead: lead:store-leftover-chores
 blockedBy: []
 source:
   - p-7exrmgg4yg
@@ -12,14 +13,16 @@ footprint:
   - plans/261229-0955-store-leftover-chores/**
   - plans/261228-2010-store-window-ledger/**
   - apps/fgos/src/wiring/doc_check.rs
+  - apps/fgos/src/wiring/execution_routes.rs
   - apps/fgos/tests/message_bus_world/mod.rs
-  - apps/fgos/tests/**
-  - packages/documentation/rust/src/writer_door/**
+  - changelog.d/261229-1145-watcher-tick-memory-and-windows-build.md
+  - packages/documentation/rust/src/writer_door/changes.rs
+  - packages/documentation/rust/src/writer_door/commit.rs
+  - packages/observe/rust/src/definition/mod.rs
+  - packages/observe/rust/src/query/exec.rs
   - packages/semantic-search/rust/tests/external_space.rs
   - packages/store/rust/open/tests/previous_release.rs
-  - packages/observe/rust/src/definition/mod.rs
   - test/rust-host/fgctl-init-fixture.mjs
-  - changelog.d/**
 created: 2026-12-29
 ---
 
@@ -53,6 +56,14 @@ Main's CI build errors are fixed, tests stop leaving large directories behind, a
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Fix the chores](phase-01-chores.md) | - | as the frontmatter | 1 | running |
+
+## Risks and rollback
+
+A tick can take longer on a loaded machine, since its definitions no longer run side by side. Each change is its own commit; revert it to roll back. Nothing writes outside the worktree except backlog row p-jgskfk2czl.
+
+## Owner questions
+
+None.
 
 ## Unattended run
 
