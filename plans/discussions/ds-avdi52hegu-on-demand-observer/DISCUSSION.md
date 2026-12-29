@@ -18,6 +18,7 @@ Vòng 1 (2026-12-29, shaper). Đã khảo sát những gì đang có. Kết lu�
 cửa đọc; thiếu ba thứ: quyền xem màn hình phiên khác, một lần nhìn gom đủ mọi nguồn, và chế độ chờ. Thiết kế tạm ở mục 6.
 
 - Owner đã trả lời Q1 (`q-sateqsc5jb`): A, đọc màn hình mọi phiên và transcript của dự án, trong sandbox. Không còn câu hỏi mở.
+- Vòng 3: owner nhấn mạnh không chạy thường trực vì tốn, và kinh nghiệm là nó hay ngủ quên. Đổi thiết kế: keeper giữ giờ và đánh thức, không trông vào agent tự nhớ (mục 3, điểm 6, 7, 8, 11).
 - Bước kế: owner soát các điểm chọn tạm 2 tới 11, rồi shaper điền mục 7 và tiêu chí nghiệm thu để xin duyệt.
 - Các điểm khác ở mục 3 shaper đã chọn tạm, có lý do; chưa điểm nào thành quyết định.
 - Domain: coding.
@@ -41,12 +42,12 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 | 3 | Số liệu máy (đĩa `/tmp`, tải) | tạm chốt | Trong sandbox `/tmp` là bản riêng (đo: 44 % của ổ gốc, không phải `/tmp` của máy) và chỉ thấy 7 mục tiến trình. Tải máy thì đọc được. Vậy lệnh chụp phải chạy phía host và trả số về, không nới sandbox |
 | 4 | Persona mới hay chế độ của coach | tạm chốt: persona mới | Coach chạy một lượt rồi dừng, watcher tự gọi, tối đa 3 vấn đề. Observer chỉ chạy khi được gọi, ngồi lâu, ghi mọi việc. Gộp thì một vai có hai luật dừng ngược nhau. Phase thêm coach là 15 file, 540 dòng (`f271452d2b`), nhiều file là bản sinh |
 | 5 | Lệnh chụp toàn cảnh đặt ở đâu | tạm chốt: mở rộng cái có sẵn | `fgos dispatch inspect --attention --since <T>` đã gom các lượt chạy cần người xem trên mọi worktree. Thử thật từ 20:00 ngày 28/12: có cả lượt timeout mà người quan sát tay đã sót. Thiếu: phiên, ticket, câu hỏi mở, thư chưa đọc, số liệu máy. Mất 10,5 giây một lần |
-| 6 | Không ngủ quên | tạm chốt cách làm, còn hở một chỗ | Chờ bằng lệnh chạy nền như `fgos ticket wait`: có chuyện mới hoặc hết nhịp thì lệnh thoát và phiên được đánh thức. Chỗ hở: phiên quên bật lại lệnh chờ. Đề xuất: khi việc canh còn hạn mà không có lệnh chờ nào chạy, hook lúc kết thúc lượt từ chối cho dừng một lần (hook này đã biết làm vậy với cuộc nói chuyện chưa ghi, session-host spec 8.11) |
-| 7 | Bị thay phiên giữa chừng | tạm chốt | Phiên đang chờ trông như rảnh nên keeper có thể thay phiên khi có release mới. Bản bàn giao đã chép việc nền đang chạy; phiên kế phải bật lại lệnh chờ và đọc tiếp file ghi chép |
-| 8 | Nhịp quét | tạm chốt: 15 phút, đổi được khi gọi | Chuyện mới thì thức ngay, nhịp chỉ là lưới đỡ. Đảo lại nếu báo cáo cho thấy sót việc |
+| 6 | Không ngủ quên | tạm chốt lại (vòng 3) | Bỏ cách cũ (agent tự bật lệnh chờ nền, hook nhắc một lần): vẫn trông vào trí nhớ của agent, đúng chỗ owner thấy hỏng. Cách mới: việc canh là một bản ghi (canh gì, tới khi nào) và keeper giữ giờ. Keeper là việc định kỳ 60 giây một lần, không dùng model, đang chạy thật trên máy này; nó đã biết gõ lời gọi vào phiên rảnh có thư chưa đọc (`nudge_idle_heads`). Mở rộng đúng luật đó: có chuyện mới hoặc tới nhịp thì gọi observer; phiên đã chết thì mở lại; gọi hai lần không dậy thì báo supervisor. Hở còn lại: máy hoặc keeper dừng thì không ai gọi; tài khoản hết hạn mức thì gọi cũng không dậy, phải báo owner |
+| 7 | Bị thay phiên giữa chừng | tạm chốt | Bản ghi việc canh nằm ngoài phiên, nên phiên kế nhận tiếp mà không cần ai nhớ; nó đọc bản ghi và file ghi chép |
+| 8 | Nhịp quét và chi phí | tạm chốt lại (vòng 3) | Máy xem mỗi phút, không tốn token. Model chỉ thức khi có chuyện mới, cộng một lượt tự soát mỗi 60 phút cho thứ máy không biết nhận ra (trước đề xuất 15 phút). Chi phí token mỗi lượt thức chưa đo |
 | 9 | Model | tạm chốt: mức `standard`, như coach | Phán đoán chính là đối chiếu bằng chứng. Nâng mức nếu báo cáo sai nhiều. Cấu hình ở `runner.personas`, không viết cứng |
 | 10 | "Cập nhật backlog" tới đâu | tạm chốt | Mở dòng mới, nối liên kết, sửa lời văn của dòng. Không đổi trạng thái, không nhận việc, không import: đó là việc của người đang làm |
-| 11 | Khi nào dừng | tạm chốt | Người gọi nêu đối tượng canh và hạn (giờ hoặc "tới khi plan X xong"). Hết hạn thì viết báo cáo, land, dừng |
+| 11 | Khi nào dừng | tạm chốt lại (vòng 3) | Bản ghi luôn có hạn; không nêu thì 4 giờ. Dừng sớm khi thứ được canh đã xong, hoặc 2 giờ liền không có gì mới. Dừng là viết báo cáo, land, đóng phiên và xoá việc canh, nên không để lại gì chạy. Không có việc canh thì không có phiên nào |
 | 12 | `session list` và `supervisor plans` bị từ chối `reply-too-large` từ trong sandbox | rõ, việc của dòng khác | Gặp lại hôm nay (82.202 và 75.745 byte, trần 60.000). Đã có `p-ygiuqi3y2e` và `p-3zmm5jihmg`. Lệnh chụp phải tự giữ câu trả lời dưới trần |
 | 13 | Màn hình của worker (không phải phiên head) | chưa kiểm | `session read` nhận vai, handle hoặc slot key; chưa thử với worker. Đường khác đã đọc được: `stdout.log`, `result.json`, `supervisor.log` trong `.fgos/assignments` |
 
@@ -67,28 +68,33 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 - 2026-12-29 (vòng 1): shaper khảo sát coach, watcher, bảng quyền, các lệnh đọc và thử chúng từ trong sandbox. Mở Q1 về
   quyền đọc. Các điểm 2 tới 11 chọn tạm.
 - 2026-12-29 (vòng 2): owner trả lời A cho Q1 (`q-sateqsc5jb`) trong chat.
+- 2026-12-29 (vòng 3): owner hỏi làm sao để nó sống; không muốn tiến trình mặc định luôn chạy vì tốn, chỉ chạy khi có gì mới cần quan sát, ổn rồi thì thôi; kinh nghiệm thấy nó chuyên ngủ quên. Shaper kiểm `fgos scheduler jobs`: việc `keep` bật, 60 giây một lần.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Bản tạm sau vòng 2. Quyền đọc đã chốt (D6); các phần còn lại dựa trên điểm chọn tạm ở mục 3.
+Bản tạm sau vòng 3. Quyền đọc đã chốt (D6); các phần còn lại dựa trên điểm chọn tạm ở mục 3.
 
-Owner (hoặc thư ký thay owner) mở observer, nêu canh cái gì và tới khi nào. Observer chụp toàn cảnh, ghi điều đáng chú ý,
-rồi bật lệnh chờ ở nền. Lệnh chờ chạy phía host, thoát khi có chuyện mới hoặc hết nhịp quét. Observer thức, đi xem tận nơi
-(màn hình phiên, hồ sơ lượt chạy, log), phân biệt điều đã kiểm với điều đoán, rồi ghi: friction cho trở ngại, dòng backlog
-cho việc cần sửa, báo cáo cho phần còn lại. Việc đang tắc thì báo supervisor hoặc owner, không tự gỡ.
+Owner (hoặc thư ký thay owner) giao một việc canh: canh gì, tới khi nào. Việc đó là một bản ghi nằm ngoài phiên. Keeper
+(việc định kỳ mỗi phút, không dùng model) so toàn cảnh với lần trước; có chuyện mới hoặc tới lượt soát thì gọi observer
+dậy, phiên chết thì mở lại. Observer thức, xem tận nơi (màn hình phiên, hồ sơ lượt chạy, log), phân biệt điều đã kiểm với
+điều đoán, ghi friction, dòng backlog hoặc báo cáo, rồi kết thúc lượt. Nó không phải nhớ gì để được gọi lần sau. Việc đang
+tắc thì báo supervisor hoặc owner, không tự gỡ. Hết hạn, xong việc hoặc yên lâu thì nó báo cáo và biến mất.
 
 ```mermaid
 flowchart LR
-  O[Owner hoặc thư ký] -->|canh gì, tới khi nào| B[Observer]
-  B --> C[Chụp toàn cảnh]
-  C --> D[Xem tận nơi, ghi friction / backlog / báo cáo]
+  O[Owner hoặc thư ký] -->|canh gì, tới khi nào| V[(Bản ghi việc canh)]
+  V --> K[Keeper, mỗi phút, không dùng model]
+  K -->|không có gì mới| K
+  K -->|chuyện mới, tới lượt soát, hoặc phiên chết| B[Observer thức một lượt]
+  B --> D[Xem tận nơi, ghi friction / backlog / báo cáo]
   D -->|việc đang tắc| S[Supervisor hoặc owner]
-  D --> W[Lệnh chờ chạy nền]
-  W -->|chuyện mới hoặc hết nhịp| C
-  D -->|hết hạn| R[Báo cáo cuối, dừng]
+  D -->|hết lượt| K
+  K -->|hết hạn, xong, hoặc yên 2 giờ| R[Báo cáo cuối, đóng phiên, xoá việc canh]
+  K -->|gọi hai lần không dậy| S
 ```
 
-Ba phần phải làm: persona và skill; hàng quyền cùng sandbox; mở rộng cái nhìn `--attention` kèm chế độ chờ.
+Bốn phần phải làm: persona và skill; hàng quyền cùng sandbox; mở rộng cái nhìn `--attention` cho đủ nguồn; bản ghi việc
+canh cùng luật gọi dậy của keeper.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
