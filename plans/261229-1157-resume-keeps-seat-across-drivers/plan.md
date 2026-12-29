@@ -29,8 +29,6 @@ footprint:
 source:
   - p-ucomzh3ugx
 created: 2026-12-29
-lead: lead
-host: fg-server2-jdp2bv
 ---
 
 # A resumed unit run keeps its seats and its reservation

@@ -45,8 +45,6 @@ source:
   - p-7uqio5zlge
   - p-7eksvudkbk
 created: 2026-12-29
-lead: lead
-host: fg-server2-jdp2bv
 ---
 
 # A check compiles only the crates of the tree it checks
