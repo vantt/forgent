@@ -1,4 +1,4 @@
-//! The `events` channel's receiver (Store): what another clone's store sends, and the bus's own word that a link is
+//! The `store-sync` channel's receiver (Store): what another clone's store sends, and the bus's own word that a link is
 //! up, go to this project's store, which stores, compares and answers.
 
 use crate::wiring::store_host;
@@ -12,7 +12,7 @@ pub(super) fn deliver(project: &Path, items: &[&Item]) -> Vec<Answer> {
         Ok(true) => Some("done"),
         Ok(false) => None,
         Err(why) => {
-            eprintln!("fgos internal message-bus deliver: events: {why}");
+            eprintln!("fgos internal message-bus deliver: store-sync: {why}");
             None
         }
     };
@@ -50,7 +50,7 @@ fn take(project: &Path, items: &[&Item]) -> Result<bool, String> {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
     for why in store.deliver(&arrived, now_ms).map_err(|e| e.to_string())? {
-        eprintln!("fgos internal message-bus deliver: events: {why}");
+        eprintln!("fgos internal message-bus deliver: store-sync: {why}");
     }
     Ok(true)
 }

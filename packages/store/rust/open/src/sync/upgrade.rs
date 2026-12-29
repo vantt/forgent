@@ -1,6 +1,6 @@
 //! A release older than closings takes a rewritten event for a new one. Where the event it replaces is already in
 //! git, such a machine would hold both, so the rewritten line stays off git until every active machine is known to
-//! run a release that drops the replaced one. A machine shows that by speaking the `events` channel of the link.
+//! run a release that drops the replaced one. A machine shows that by speaking the `store-sync` channel of the link.
 
 use super::now_ms;
 use crate::door::OpenStore;

@@ -117,7 +117,7 @@ impl Lifecycle for StoreLifecycle {
 /// The arguments of the detached publish child after the host's own executable.
 /// `now`: publish without the pace, waiting for another publisher.
 fn sync_child_args(main: &Path, now: bool) -> Vec<OsString> {
-    let mut args: Vec<OsString> = vec!["events".into(), "sync".into()];
+    let mut args: Vec<OsString> = vec!["store".into(), "sync".into()];
     if !now {
         args.push("--opportunistic".into());
     }
@@ -1161,7 +1161,7 @@ mod tests {
         let base = scratch();
         repository(&base, false);
         let route = route(serde_json::json!({
-            "selector": "events", "store": "open", "store_child": true,
+            "selector": "store", "store": "open", "store_child": true,
             "accepted_flags": ["dir", "json", "help", "opportunistic"],
         }));
         let argv = args(&["--opportunistic"]);
@@ -1201,7 +1201,7 @@ mod tests {
     fn the_publish_child_is_started_with_its_own_arguments() {
         assert_eq!(
             sync_child_args(Path::new("/p"), false),
-            ["events", "sync", "--opportunistic", "--dir", "/p"]
+            ["store", "sync", "--opportunistic", "--dir", "/p"]
         );
     }
 

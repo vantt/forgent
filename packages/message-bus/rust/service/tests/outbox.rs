@@ -114,7 +114,7 @@ fn a_sender_is_refused_by_the_contract_s_words() {
     spoken.sort_unstable();
     assert_eq!(spoken, declared);
     let names: Vec<&str> = channels().iter().map(|row| row.name.as_str()).collect();
-    assert_eq!(names, ["mail", "notice", "status", "events"]);
+    assert_eq!(names, ["mail", "notice", "status", "store-sync"]);
 }
 
 #[test]
@@ -180,13 +180,13 @@ fn catching_up_pushes_no_notice_out_of_the_outbox() {
     let checkout = Checkout::new("catch-up");
     let outbox = checkout.outbox();
     outbox.write(&item("notice", "kept", 0)).unwrap();
-    for at in 1..=cap("events") + 10 {
+    for at in 1..=cap("store-sync") + 10 {
         outbox
-            .write(&item("events", &format!("e-{at}"), at))
+            .write(&item("store-sync", &format!("e-{at}"), at))
             .unwrap();
     }
     let held = ids(&outbox);
-    assert_eq!(held.len() as u64, cap("events") + 1);
+    assert_eq!(held.len() as u64, cap("store-sync") + 1);
     assert_eq!((held[0].as_str(), held[1].as_str()), ("kept", "e-11"));
 }
 
@@ -208,7 +208,7 @@ fn a_sender_that_names_its_clone_leaves_it_for_the_bus_to_route_by() {
         clone: Some("mine"),
         catch_up: true,
     };
-    submit_routed(&checkout.lock(), &outbox, "events", route, json!({}), 5).unwrap();
+    submit_routed(&checkout.lock(), &outbox, "store-sync", route, json!({}), 5).unwrap();
     assert_eq!(outbox.clone_id().as_deref(), Some("mine"));
     let written = outbox.take(&outbox.list()[0]).unwrap();
     assert_eq!(

@@ -537,7 +537,7 @@ impl Queue {
     /// from what it holds, and this says so.
     pub fn warning(&self) -> Result<Option<String>, QueueError> {
         Ok(self.open_entries()?.1.then(|| {
-            "incomplete history: events of another copy are missing; run `fgos events sync`".into()
+            "incomplete history: events of another copy are missing; run `fgos store sync`".into()
         }))
     }
 

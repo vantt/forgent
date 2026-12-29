@@ -1,4 +1,4 @@
-//! `events export`: the events of some ledgers as one `events.jsonl` in their order, from a position a caller gave.
+//! `store export`: the events of some ledgers as one `events.jsonl` in their order, from a position a caller gave.
 
 use crate::{door::OpenStore, files::io_error, history::legacy_events};
 use fgos_store_core::{

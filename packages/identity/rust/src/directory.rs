@@ -1825,7 +1825,7 @@ fn resolve_full_id(
         return match shared {
             Some(view) => view.resolve(id),
             None => Err(not_found(format!(
-                "{id:?} names a session of machine {machine_id:?}, not this one, and no shared directory is available here (a project id and `fgos events sync` bring other machines' sessions)"
+                "{id:?} names a session of machine {machine_id:?}, not this one, and no shared directory is available here (a project id and `fgos store sync` bring other machines' sessions)"
             ))),
         };
     }

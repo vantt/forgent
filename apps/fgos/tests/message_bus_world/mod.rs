@@ -247,7 +247,8 @@ impl World {
         &self.root
     }
 
-    pub fn exchange_records(&self) {
+    /// Waits until both buses have said where they are reached.
+    pub fn exchange_endpoints(&self) {
         for host in [&self.a, &self.b] {
             eventually("an endpoint", Duration::from_secs(20), || {
                 host.state()
@@ -256,9 +257,13 @@ impl World {
                     .then_some(())
             });
         }
+    }
+
+    pub fn exchange_records(&self) {
+        self.exchange_endpoints();
         self.a.ok(&["presence", "heartbeat"]);
         self.b.ok(&["presence", "heartbeat"]);
-        self.a.ok(&["events", "sync"]);
+        self.a.ok(&["store", "sync"]);
         self.a.ok(&["presence", "heartbeat"]);
     }
 }
@@ -295,6 +300,8 @@ pub struct Host {
     pub root: PathBuf,
     pub machine: String,
     release: PathBuf,
+    /// The message-bus program of an installed release, run instead of this build's library.
+    bus_program: Option<PathBuf>,
     bus: Option<Child>,
     publish: Option<SocketAddr>,
     heads: Vec<Child>,
@@ -327,6 +334,7 @@ impl Host {
             root: root.to_owned(),
             machine,
             release,
+            bus_program: None,
             bus: None,
             publish: None,
             heads: Vec::new(),
@@ -553,15 +561,27 @@ impl Host {
         fs::write(dir.join("port"), format!("{port}\n")).unwrap();
     }
 
+    /// Makes this machine run the installed release at `dir`: its `fgos` and its message bus.
+    pub fn install_previous(&mut self, dir: &Path) {
+        assert!(self.bus.is_none());
+        let real = self.fgos();
+        fs::remove_file(&real).unwrap();
+        fs::copy(dir.join("bin/fgos"), &real).unwrap();
+        self.bus_program = Some(dir.join("bin/fgos-message-bus"));
+    }
+
     pub fn start(&mut self) {
         assert!(self.bus.is_none());
-        let mut command = Command::new(std::env::current_exe().unwrap());
+        let here = std::env::current_exe().unwrap();
+        let mut command = Command::new(self.bus_program.as_ref().unwrap_or(&here));
         self.env(&mut command);
-        command
-            .args(["--exact", "bus_child", "--nocapture"])
-            .env(CHILD, &self.root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped());
+        match self.bus_program {
+            Some(_) => command.arg("run"),
+            None => command
+                .args(["--exact", "bus_child", "--nocapture"])
+                .env(CHILD, &self.root),
+        };
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
         if let Some(at) = self.publish {
             command.env(PUBLISH, at.to_string());
         }

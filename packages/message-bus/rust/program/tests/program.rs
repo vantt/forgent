@@ -211,7 +211,7 @@ impl Host {
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
             // The bus's own word to the store that a link is up is no item anyone sent.
             .filter(|item| item["channel"] == channel)
-            .filter(|item| channel != "events" || item["body"]["kind"] != "link")
+            .filter(|item| channel != "store-sync" || item["body"]["kind"] != "link")
             .collect()
     }
 
@@ -420,21 +420,21 @@ fn an_events_item_at_its_cap_crosses_the_link_whole() {
     a.accepting();
     assert_eq!(
         a.read("status.json")["peers"]["machine-b"]["channels"],
-        json!(["events", "mail", "notice", "status"])
+        json!(["mail", "notice", "status", "store-sync"])
     );
 
     let body = json!("x".repeat(49_152 - 2));
     submit(
         &a.open_lock(),
         &Outbox::of_checkout(&a.project()),
-        "events",
+        "store-sync",
         None,
         body.clone(),
         now_ms(),
     )
     .unwrap();
-    eventually("the events item", || !b.delivered("events").is_empty());
-    assert_eq!(b.delivered("events")[0]["body"], body);
+    eventually("the events item", || !b.delivered("store-sync").is_empty());
+    assert_eq!(b.delivered("store-sync")[0]["body"], body);
 
     // The bus reads which clone a checkout is from what that checkout's sender named.
     b.learns(&a, None, 2);
@@ -448,7 +448,7 @@ fn an_events_item_at_its_cap_crosses_the_link_whole() {
         submit_routed(
             &from.open_lock(),
             &Outbox::of_checkout(&from.project()),
-            "events",
+            "store-sync",
             route,
             json!({ "text": text }),
             now_ms(),
@@ -456,18 +456,18 @@ fn an_events_item_at_its_cap_crosses_the_link_whole() {
         .unwrap();
     };
     send(&b, route(None, Some("clone-b")), "from b");
-    eventually("b's item", || a.got("events", "from b"));
-    assert_eq!(a.delivered("events")[0]["clone"], "clone-b");
+    eventually("b's item", || a.got("store-sync", "from b"));
+    assert_eq!(a.delivered("store-sync")[0]["clone"], "clone-b");
     // The bus reads its projects again within two seconds.
     std::thread::sleep(Duration::from_secs(3));
     send(&a, route(Some("clone-gone"), None), "for another clone");
     send(&a, route(Some("clone-b"), None), "for this clone");
-    eventually("the named item", || b.got("events", "for this clone"));
-    assert!(!b.got("events", "for another clone"));
+    eventually("the named item", || b.got("store-sync", "for this clone"));
+    assert!(!b.got("store-sync", "for another clone"));
 }
 
-/// A machine whose bus speaks the contract before `events`: the link itself, with that hello, confirming every
-/// frame and answering each mail.
+/// A machine whose bus speaks the previous contract, where the store's channel was `events`: the link itself, with
+/// that hello, confirming every frame and answering each mail.
 struct OldPeer {
     runtime: tokio::runtime::Runtime,
     got: std::sync::Arc<Mutex<Vec<Value>>>,
@@ -480,7 +480,8 @@ impl OldPeer {
             .build()
             .unwrap();
         let key = LinkKey::from_pkcs8(&LinkKey::generate().unwrap()).unwrap();
-        let hello = json!({ "v": 1, "version": "0", "channels": ["mail", "notice", "status"] });
+        let hello =
+            json!({ "v": 1, "version": "0", "channels": ["events", "mail", "notice", "status"] });
         let _inside = runtime.enter();
         let (link, mut inbox) = Link::open(
             &key,
@@ -545,7 +546,7 @@ impl OldPeer {
 }
 
 #[test]
-fn a_peer_of_the_previous_contract_exchanges_mail_and_is_sent_no_events() {
+fn a_peer_of_the_previous_contract_exchanges_mail_and_is_sent_no_store_sync() {
     let project = project_file();
     let mut a = Host::new("machine-a", &project);
     let b = Host::new("machine-b", &project);
@@ -557,17 +558,20 @@ fn a_peer_of_the_previous_contract_exchanges_mail_and_is_sent_no_events() {
     a.up(&b);
     a.accepting();
 
-    a.send("events", None, "not for it").unwrap();
+    a.send("store-sync", None, "not for it").unwrap();
     let id = a.send("mail", Some("machine-b"), "for b").unwrap();
     eventually("the answer", || {
         a.delivered("mail")
             .iter()
             .any(|item| item["body"] == json!({ "id": id, "answer": "received" }))
     });
-    assert_eq!((old.got("mail"), old.got("events")), (1, 0));
+    assert_eq!(
+        (old.got("mail"), old.got("store-sync"), old.got("events")),
+        (1, 0, 0)
+    );
     assert_eq!(
         a.read("status.json")["peers"]["machine-b"]["channels"],
-        json!(["mail", "notice", "status"])
+        json!(["events", "mail", "notice", "status"])
     );
     old.runtime.shutdown_background();
 }
