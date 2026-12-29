@@ -63,3 +63,17 @@ Dọn dẹp không theo symlink và không xoá thư mục đang dùng; agent b�
   được xoá đỏ.
 - **N2.** `point_cargo_at_own_target` chỉ chạy khi cấp phát (`create.rs:65`, `work_create.rs:240, 325`), nên 70 worktree đang có trên fg-server vẫn trỏ thư mục chung cho tới khi tạo lại.
 - **N3.** Họ đo build đầy đủ một thư mục là 21 GB, trần mặc định `cleanup.seatTargetBudgetGb` là 20 GB: thư mục build đầy đủ luôn bị cắt khi rảnh, lần sau biên dịch lại một phần.
+
+## Soát lần ba: 511cc0c06f (khoảng 21:00, chưa land)
+
+So với `0b02fab5cf`, đọc bản sửa và test của nó qua GitHub; không chạy bộ test. Không có lỗi nào phải chặn land.
+
+| # | Kết quả | Ghi chú |
+|---|---|---|
+| N1 | đạt | Runner thoát mã 2 khi đỏ vì guard hoặc báo cáo bộ test; `run.rs` chỉ chạy lại khi mã đúng bằng 1. Test có cả mã 2 và 137 |
+| N2 | đạt, cần người chạy | `fgos worktree targets --repoint` đổi worktree cũ sang thư mục riêng, bỏ qua worktree đang build. Phải chạy một lần mỗi project sau khi kích hoạt bản mới |
+| N3 | đạt | Trần mặc định 20 lên 30 GB, số đo là 21 GB |
+| Test Node bị mất tên | đạt | So số đỏ Node tự đếm với số dòng có tên; thiếu thì tính là đỏ của nhánh. Sai thì sai về phía đỏ oan |
+
+- **N4, nhỏ, không chặn.** `refusedByName` trong `scripts/run-tests.mjs` bắt mọi lỗi ném ra và trả mã 1. Nếu runner ném lỗi sau khi đã ghi file đỏ, lượt chạy lại vẫn có thể
+  xoá đỏ như N1 cũ. Hiếm; sửa một dòng: trả thêm `guardFailed: true`. Đợt này không sửa thì đưa vào tiêu chí 11 của ta.

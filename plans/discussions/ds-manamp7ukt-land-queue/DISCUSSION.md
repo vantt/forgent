@@ -31,10 +31,10 @@ Vòng 36 (2026-12-29, buổi tối). Trạng thái discussion: `open`, **chưa c
 bản D2 đến D18. Owner dặn: không đóng phiên shaper; rà việc của fg-server2 thật khắt khe rồi mới chốt.
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
-**Đang chờ** (cập nhật 20:15)
+**Đang chờ** (cập nhật 21:05)
 
-- **fg-server2** (`claude-i7q6@fg-server2`): `0b02fab5cf` đã verify xanh nhưng chưa land. Theo thư của họ, owner quyết sửa hết N1, N2, N3 ([soát lần hai](review-fg-server2-batch.md)) và lỗi báo
-  chi tiết test Node trong đợt này; ta không làm. Họ verify lại rồi land, dự kiến khoảng 22:00, sẽ báo commit. Plan 1159 còn nợ tiêu chí 6, họ đo sau land.
+- **fg-server2** (`claude-i7q6@fg-server2`): bản mới `511cc0c06f` đã sửa đúng N1, N2, N3 và lỗi mất tên test Node ([soát lần ba](review-fg-server2-batch.md)); còn N4 nhỏ, không chặn.
+  Chưa land, dự kiến khoảng 22:00. Sau khi bản mới được kích hoạt, cần chạy một lần `fgos worktree targets --repoint` trên fg-server. Plan 1159 còn nợ tiêu chí 6, họ đo sau land.
 - **Thư sang fg-server2**: owner đã tắt `mailbox.remote.bodyRef` (kiểm lại: `false`). Đã gửi thư `ff1cef1b9c1fd672` tới `claude-i7q6@fg-server2`, thay mọi thư trước, xin trả lời trong 2 giờ;
   bên kia đã đọc và trả lời hai thư (d00e9dcc10672d21, 6fd8fc32c28de109). Ba thư cũ (6ebc1f903801a9ba, 8c6f59056ad2022, 690d26ab612f5c77) quá hạn, coi như không tới. Nhắc owner bật lại khoá sau khi đợt này land;
   ghi chú cũ của khoá: "owner 2026-11-08: on for all three machines; was off on 2026-12-29 for p-xetrmaxtj4".
@@ -45,7 +45,7 @@ Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn 
 
 **Việc kế tiếp của shaper**
 
-1. Khi họ land: so bản trên main với `0b02fab5cf`, kiểm N1; trả lời owner: ảnh hưởng gì tới thiết kế, họ làm đã ổn chưa.
+1. Khi họ land: so bản trên main với `511cc0c06f`, kiểm N4; trả lời owner: ảnh hưởng gì tới thiết kế, họ làm đã ổn chưa.
 2. Chỉnh §6, §7 (đã viết lại, bản nháp) theo bản đã land; lưu, land, rồi xin owner duyệt lại bằng câu hỏi mới có hộp chọn (lời shaper ghi hộ không được tính), rồi mới đặt `settled`.
 
 Phiên này không merge main vào nhánh được: khi land bị `land-base-overlap` thì nhờ supervisor chạy `fgos run --sync origin/main`.
