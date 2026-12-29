@@ -37,11 +37,28 @@ the reading, no `ORT_LIB_LOCATION` in the environment. No target failed.
 
 The size was read after the run was stopped, when the next step (one leaf crate touched) had already started.
 
-## Not measured
+## Full workspace, the remaining figures (taken after the landing)
 
-The run was stopped on purpose: it held up the landing and disk was tight. These are still owed before the plan closes,
-so criterion 6 is not met yet:
+Same command and `CARGO_BUILD_JOBS=8`, on two `git archive` copies of the landed commit ffca8e6507 (A and B, both
+written before anything was built), each build directory named in `CARGO_TARGET_DIR` under
+`/data/project-data/forgent/batch-targets/measure`, removed afterwards. No `ORT_LIB_LOCATION`. Every build exited 0.
+The leaf crate touched is `packages/convention/rust/src/lib.rs` (its dependents rebuild, 25 crates). Load is the
+1/5/15 minute average before and after; other work ran on the machine the whole time.
 
-- full workspace, shared directory: one leaf crate touched, and tree B building after tree A;
-- full workspace, a worktree's own directory (after): cold, no change, one leaf crate touched, size;
-- a second worktree's own directory for the full workspace.
+| directory | tree | build | seconds | crates compiled | size | load before | load after |
+|---|---|---|---|---|---|---|---|
+| shared (before) | A | cold | 268 | 304 | 20 GB | 31 21 21 | 31 30 25 |
+| shared (before) | A | no change | 3.0 | 0 | 20 GB | 30 30 25 | 30 30 25 |
+| shared (before) | A | one leaf crate touched | 74 | 25 | 22 GB | 30 30 25 | 33 31 26 |
+| shared (before) | B | after A | 5.0 | 0 | 22 GB | 33 31 26 | 31 31 26 |
+| own (after) | A | cold | 305 | 304 | 20 GB | 30 31 26 | 67 49 34 |
+| own (after) | A | no change | 1.1 | 0 | 20 GB | 67 49 34 | 67 49 34 |
+| own (after) | A | one leaf crate touched | 60 | 25 | 22 GB | 67 49 34 | 54 49 35 |
+| own (after) | B | cold | 220 | 304 | 20 GB | 54 49 35 | 42 44 36 |
+| own (after) | B | no change | 0.9 | 0 | 20 GB | 42 44 36 | 42 44 36 |
+| own (after) | B | one leaf crate touched | 54 | 25 | 22 GB | 42 44 36 | 54 47 38 |
+
+Reading: warm builds cost the same in both layouts. The price of an own directory is one cold build (about 4 to 5
+minutes at load 30 to 67) and 20 to 22 GB per directory, so about 44 GB for two filled worktrees against 22 GB shared.
+The shared "B after A" row is the fault itself: B compiled nothing and took A's artifacts as its own. The seconds were
+taken at different loads and are not a precise before/after comparison.
