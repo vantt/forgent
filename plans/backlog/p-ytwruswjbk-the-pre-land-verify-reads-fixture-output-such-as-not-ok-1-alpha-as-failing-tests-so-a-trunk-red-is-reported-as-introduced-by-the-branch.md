@@ -4,6 +4,7 @@ title: The pre-land verify reads fixture output such as `not ok 1 - alpha` as fa
 status: proposed
 area: session-host
 workType: task
+ceiling: execute
 created: 2026-12-26
 createdBy: supervisor:fgos-w537@fg-server2
 ---

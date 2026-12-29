@@ -4,6 +4,7 @@ title: When someone runs a command a head was waiting for, nothing tells the hea
 status: proposed
 area: supervision
 workType: bug
+ceiling: execute
 created: 2026-12-29
 createdBy: agent:claude-o66y@fg-server2
 ---

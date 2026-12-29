@@ -11,8 +11,9 @@ footprint:
   - domains/coding/rust/tests/verify.rs
   - changelog.d/261229-1405-verify-ignores-echoed-tap-lines.md
   - plans/261229-1405-verify-ignores-echoed-tap-lines/**
-base: 37acd117771f27bea8398be808f22b057c6659ed
 created: 2026-12-29
+lead: lead
+host: fg-server2-jdp2bv
 ---
 
 # The pre-land verify stops naming an echoed `not ok` line as a failing test

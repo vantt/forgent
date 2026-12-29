@@ -4,7 +4,7 @@ title: "Message bus test worlds left by killed or failed runs pile up in /tmp, 1
 lane: fast
 status: ready
 blockedBy: []
-base: 30d4375bdb72f35e1da74aca8f2d94f1d2a79bda
+lead: lead
 host: fg-server2-jdp2bv
 source:
   - p-oly34yhexh

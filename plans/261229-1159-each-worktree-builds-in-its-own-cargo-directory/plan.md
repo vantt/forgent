@@ -41,11 +41,12 @@ footprint:
   - docs/platform/session-host/spec.md
   - changelog.d/261229-1159-each-worktree-builds-in-its-own-cargo-directory.md
   - plans/261229-1159-each-worktree-builds-in-its-own-cargo-directory/**
-base: 2f5cf3508791528fa58a33d8f5b6f4b1f17de151
 source:
   - p-7uqio5zlge
   - p-7eksvudkbk
 created: 2026-12-29
+lead: lead
+host: fg-server2-jdp2bv
 ---
 
 # A check compiles only the crates of the tree it checks
