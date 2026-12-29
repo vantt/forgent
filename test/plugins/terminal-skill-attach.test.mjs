@@ -1,5 +1,5 @@
 import '../helpers/process-tmp-root.mjs';
-import { test, before, after } from 'node:test';
+import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -52,26 +52,6 @@ esac
   );
 }
 
-before(async () => {
-  if (herdrGap) return;
-  assert.ok(hostBin, 'FGOS_HOST_BIN must name a host built from this checkout');
-  harness = await startTerminalHarness();
-  scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-terminal-skill-'));
-  fake = createFakeHerdr(path.join(scratch, 'herdr'));
-  installShims();
-  allocationsDir = () => {
-    const root = path.join(harness.stateRoot, 'terminal', 'herdr');
-    const [incarnation] = fs.existsSync(root) ? fs.readdirSync(root) : [];
-    return incarnation ? path.join(root, incarnation, 'allocations') : null;
-  };
-});
-
-after(() => {
-  fake?.cleanup();
-  harness?.stop();
-  if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
-});
-
 function openPane(label) {
   const out = spawnSync(fake.herdrBin, ['tab', 'create', '--label', label], { encoding: 'utf8' });
   return JSON.parse(out.stdout).result.root_pane.pane_id;
@@ -95,23 +75,47 @@ function siblingProcess() {
   return sleeper.pid;
 }
 
-test('attach names the refusal when the pane belongs to a sibling process, and records nothing', { skip: herdrGap }, () => {
-  const sibling = siblingProcess();
-  const foreign = openPane('named-refusal');
-  const attach = (pane, key, env) => {
-    const out = spawnSync(hostBin, ['internal', 'terminal-control', 'attach', '--protocol', '1', '--json'], {
-      input: JSON.stringify({ v: 1, herdrBin: path.join(binDir, 'herdr'), request: { key, pane } }),
-      encoding: 'utf8',
-      env: callerEnv(env),
-    });
-    assert.equal(out.status, 0, out.stderr);
-    return JSON.parse(out.stdout);
-  };
-  const refused = attach(foreign, 'sess-sibling', { FAKE_FOREIGN_PANE: foreign, FAKE_FOREIGN_PID: String(sibling) });
-  assert.equal(refused.result, 'unknown');
-  assert.match(refused.reason, /^pane-not-owned: the shell of pane \S+ \(process \d+\) is not among the caller's ancestors/);
-  assert.equal(attach(openPane('mine-direct'), 'sess-direct', {}).result, 'slot', 'a pane whose shell is the caller is taken');
-  assert.equal(fs.existsSync(path.join(allocationsDir(), 'sess-sibling.json')), false);
+// The hooks belong to this suite, never to the file: a run filtered by test name leaves a suite with no matching case
+// without running its hooks, but runs a file-level `after` before an async `before` has finished, so the server that
+// `before` opens is never closed and the process never ends.
+describe('the terminal port against a fake herdr', { skip: herdrGap }, () => {
+  before(async () => {
+    assert.ok(hostBin, 'FGOS_HOST_BIN must name a host built from this checkout');
+    harness = await startTerminalHarness();
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-terminal-skill-'));
+    fake = createFakeHerdr(path.join(scratch, 'herdr'));
+    installShims();
+    allocationsDir = () => {
+      const root = path.join(harness.stateRoot, 'terminal', 'herdr');
+      const [incarnation] = fs.existsSync(root) ? fs.readdirSync(root) : [];
+      return incarnation ? path.join(root, incarnation, 'allocations') : null;
+    };
+  });
+
+  after(() => {
+    fake?.cleanup();
+    harness?.stop();
+    if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
+  });
+
+  test('attach names the refusal when the pane belongs to a sibling process, and records nothing', () => {
+    const sibling = siblingProcess();
+    const foreign = openPane('named-refusal');
+    const attach = (pane, key, env) => {
+      const out = spawnSync(hostBin, ['internal', 'terminal-control', 'attach', '--protocol', '1', '--json'], {
+        input: JSON.stringify({ v: 1, herdrBin: path.join(binDir, 'herdr'), request: { key, pane } }),
+        encoding: 'utf8',
+        env: callerEnv(env),
+      });
+      assert.equal(out.status, 0, out.stderr);
+      return JSON.parse(out.stdout);
+    };
+    const refused = attach(foreign, 'sess-sibling', { FAKE_FOREIGN_PANE: foreign, FAKE_FOREIGN_PID: String(sibling) });
+    assert.equal(refused.result, 'unknown');
+    assert.match(refused.reason, /^pane-not-owned: the shell of pane \S+ \(process \d+\) is not among the caller's ancestors/);
+    assert.equal(attach(openPane('mine-direct'), 'sess-direct', {}).result, 'slot', 'a pane whose shell is the caller is taken');
+    assert.equal(fs.existsSync(path.join(allocationsDir(), 'sess-sibling.json')), false);
+  });
 });
 
 test('the plugin skills no longer call herdr pane rename or close', () => {

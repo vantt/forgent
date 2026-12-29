@@ -1272,6 +1272,57 @@ fn a_not_ok_line_marked_todo_or_skip_is_not_a_failing_name() {
     assert_eq!(failing_tests(output.as_bytes()), vec!["real"]);
 }
 
+/// A node failure as the runner writes it: the `not ok` line, then its block, indented.
+fn node_failure(name: &str) -> String {
+    format!("not ok 1 - {name}\n  ---\n  duration_ms: 1\n  ...\n")
+}
+
+#[test]
+fn a_bare_not_ok_line_inside_cargo_output_is_not_a_failing_name() {
+    let output = format!(
+        "{}running 2 tests\nnot ok 1 - alpha\n  not ok 2 - beta\ntest x::z ... FAILED\ntest result: FAILED.\n{}",
+        node_failure("before"),
+        node_failure("after")
+    );
+    assert_eq!(
+        failing_tests(output.as_bytes()),
+        vec!["before", "x::z", "after"]
+    );
+    let two_binaries =
+        "running 1 test\nnot ok 1 - alpha\nrunning 3 tests\nnot ok 2 - beta\nnot ok 1 - alpha\n";
+    assert!(failing_tests(two_binaries.as_bytes()).is_empty());
+}
+
+#[test]
+fn a_not_ok_line_with_its_block_is_named_whatever_cargo_output_surrounds_it() {
+    let named = |output: String| failing_tests(output.as_bytes());
+    let (one, two) = (node_failure("one"), node_failure("two"));
+    // A node test's child started a test binary that has not reported yet, or died without reporting.
+    assert_eq!(named(format!("{one}running 1 test\n{two}")), ["one", "two"]);
+    // That binary reported only after the new failure.
+    assert_eq!(
+        named(format!("{one}running 1 test\n{two}test result: ok.\n")),
+        ["one", "two"]
+    );
+    assert_eq!(named(format!("running 1 test\n{two}")), ["two"]);
+    // The cargo line is part of a node failure's own error text.
+    let quoting = "not ok 1 - one\n  ---\n  error: |-\n    running 1 test\n  ...\n";
+    assert_eq!(named(format!("{quoting}{two}")), ["one", "two"]);
+    // With no cargo output, a runner that prints no block is still read.
+    assert_eq!(named("not ok 1 - plain\n".to_owned()), ["plain"]);
+    // Accepted: a whole node run that a passing Rust test expects to fail stays counted. Its lines look like a real
+    // failure, and dropping them by line order would also drop real ones, so the error falls towards a false red.
+    assert_eq!(
+        named(format!("running 1 test\n{two}test result: ok.\n")),
+        ["two"]
+    );
+    // Accepted: after a nested binary's own result line, the outer binary's echo is counted.
+    assert_eq!(
+        named("running 5 tests\nrunning 1 test\ntest result: ok.\nnot ok 1 - alpha\n".to_owned()),
+        ["alpha"]
+    );
+}
+
 #[test]
 fn the_regenerate_files_come_out_of_the_config_answer_with_or_without_provenance() {
     assert_eq!(
