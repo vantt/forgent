@@ -123,23 +123,41 @@ fn takes_open_discussion(workflow: &serde_json::Value, persona: &str) -> bool {
         && workflow["input"]["status"] == "open"
 }
 
-/// Whether the head of `persona` shapes discussions: it runs a workflow of the project that takes an open one. A
-/// payload or catalog that cannot be read answers no.
+/// Whether the head of `persona` shapes a discussion of `domain`: it runs a workflow of that domain that takes an open
+/// one. A domain with no workflow that takes an open discussion, the empty one included, is shaped as the default
+/// domain's. A payload or catalog that cannot be read answers no.
 // The test crates that mount the backlog door include this file without the heads that ask.
 #[allow(dead_code)]
 pub(super) fn runs_open_discussion(
     main: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
     persona: &str,
+    domain: &str,
 ) -> bool {
-    payload_root()
+    let Some(catalog) = payload_root()
         .ok()
         .and_then(|payload| workflow_catalog(Some(main), &payload, None).ok())
-        .is_some_and(|catalog| {
-            catalog
-                .iter()
-                .any(|e| e.refusal.is_none() && takes_open_discussion(&e.workflow, persona))
-        })
+    else {
+        return false;
+    };
+    let open_of = |domain: &str| {
+        catalog
+            .iter()
+            .filter(|e| {
+                e.refusal.is_none()
+                    && e.source.owning_domain.as_deref() == Some(domain)
+                    && e.workflow["input"]["artifact"] == "discussion"
+                    && e.workflow["input"]["status"] == "open"
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut shaped = open_of(domain);
+    if shaped.is_empty() {
+        shaped = open_of(fgos_work_item::render::DEFAULT_DOMAIN);
+    }
+    shaped
+        .iter()
+        .any(|e| takes_open_discussion(&e.workflow, persona))
 }
 
 /// Whether the head of `persona` opens on a backlog row whose discussion it makes itself: the route table's `onIntent`

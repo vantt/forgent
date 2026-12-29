@@ -1196,7 +1196,7 @@ fn the_last_save_of_a_head_on_a_row_after_a_settle_lands_and_holds_the_discussio
     shaper.world.ok("as-person", &settled);
     assert_eq!(shaper.world.holder("ds-bbbbbbbbbb"), "");
     shaper.save(&[own("the settled text")]);
-    shaper.landed();
+    assert_eq!(shaper.landed()["claims"], json!([PARENT]));
     assert_eq!(
         shaper.on_main(&discussion_path(PARENT)),
         Some(own("the settled text").1)
@@ -1273,9 +1273,9 @@ fn a_retry_after_a_land_died_behind_its_claim_still_takes_one_new_discussion_tha
 }
 
 // Why no existing test proves it: the route tests hand the router its facts; this is the keeper reading the owner's
-// recorded intent off the row and naming the head it starts.
+// recorded intent off the row and recording the head it would start.
 #[test]
-fn the_keeper_takes_a_row_the_owner_wants_discussed_to_a_shaper_and_starts_no_discovery() {
+fn the_keeper_records_that_a_row_the_owner_wants_discussed_needs_a_shaper_and_no_discovery() {
     let world = World::with_row("intent");
     world.ok(
         "as-person",
@@ -1331,4 +1331,120 @@ fn a_second_clones_keeper_starts_no_shaper_on_a_discussion_the_first_machine_cla
     assert!(other.to_string().contains("held-other-machine"), "{other}");
     let _ = fs::remove_dir_all(&shaper.world.root);
     let _ = fs::remove_dir_all(&second.root);
+}
+
+impl Shaper {
+    /// The ticket `id` of a land as the relay leaves it, carrying the discussion's claim and naming no runner yet,
+    /// after its runner ran.
+    fn run_land_ticket(&self, id: &str) -> Value {
+        let file = self.world.project.join(format!(
+            ".fgos/runtime/head-tickets/shaper-t-{ROW}/{id}.json"
+        ));
+        let ticket = json!({
+            "id": id, "verb": "land", "state": "running", "runner": null,
+            "startedAt": "2026-12-29T00:00:00Z", "hostBin": fgos_bin(), "cwd": self.world.project,
+            "argv": ["land", "--json", "--branch", format!("discussion/{ROW}"),
+                "--footprint", format!("plans/discussions/{PARENT}")],
+            "claims": [PARENT],
+        });
+        fs::write(&file, ticket.to_string()).unwrap();
+        Command::new(fgos_bin())
+            .args(["internal", "head-ticket", "--ticket"])
+            .arg(&file)
+            .current_dir(&self.world.project)
+            .envs(self.world.vars("shaper"))
+            .output()
+            .unwrap();
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap()
+    }
+}
+
+// Why no existing test proves it: the land tests run relay and runner back to back; a keeper pass can give the claim
+// back between the two, and another clone can take it then.
+#[test]
+fn a_lands_runner_takes_the_given_back_claim_again_and_publishes_nothing_when_another_holds_it() {
+    let shaper = Shaper::open(World::with_row("runner"));
+    let own = |body: &str| (discussion_path(PARENT), discussion_text(ROW, body));
+    shaper.save(&[own("round one")]);
+    shaper.landed();
+    let give_back = [
+        "backlog",
+        "set",
+        "discussion:ds-bbbbbbbbbb",
+        "--status",
+        "paused",
+        "--json",
+    ];
+    shaper.world.ok("shaper", &give_back);
+    assert_eq!(shaper.world.holder("ds-bbbbbbbbbb"), "");
+    shaper.save(&[own("round two")]);
+    let ticket = shaper.run_land_ticket("r1");
+    assert_eq!(ticket["state"], "done", "{ticket}");
+    assert_eq!(
+        shaper.on_main(&discussion_path(PARENT)),
+        Some(own("round two").1)
+    );
+    assert!(shaper
+        .world
+        .holder("ds-bbbbbbbbbb")
+        .contains(&shaper_role()));
+
+    shaper.world.ok("shaper", &give_back);
+    let second = shaper.world.clone_world("runner-second");
+    let theirs = [
+        "internal",
+        "claim-head",
+        "--discussion",
+        PARENT,
+        "--head",
+        "head:shaper-t-other",
+        "--json",
+    ];
+    second.ok("shaper", &theirs);
+    shaper.save(&[own("after they took it")]);
+    let ticket = shaper.run_land_ticket("r2");
+    assert_eq!(ticket["state"], "failed", "{ticket}");
+    assert!(ticket.to_string().contains("was not claimed"), "{ticket}");
+    assert_eq!(
+        shaper.on_main(&discussion_path(PARENT)),
+        Some(own("round two").1)
+    );
+    let _ = fs::remove_dir_all(&shaper.world.root);
+    let _ = fs::remove_dir_all(&second.root);
+}
+
+// Why no existing test proves it: every other claim test has the coding domain alone; the claim door asks only the
+// discussion's domain whether a persona shapes it.
+#[test]
+fn another_domains_planner_that_takes_open_discussions_leaves_a_coding_planners_claim_as_it_was() {
+    let world = World::with_row("domains");
+    let review = include_str!("../../../domains/coding/workflows/shape.yaml")
+        .replace("id: coding/shape", "id: second/review")
+        .replace("ref: shaper", "ref: planner");
+    write_at(
+        &world.project,
+        "domains/second/workflows/review.yaml",
+        &review,
+    );
+    world.discussion(PARENT);
+    let settled = [
+        "backlog",
+        "set",
+        "discussion:ds-bbbbbbbbbb",
+        "--status",
+        "settled",
+        "--json",
+    ];
+    world.ok("as-person", &settled);
+    let claim = [
+        "internal",
+        "claim-head",
+        "--discussion",
+        PARENT,
+        "--head",
+        "head:planner-t-topic",
+        "--json",
+    ];
+    assert_eq!(world.ok("asker", &claim)["claim"], "claimed");
+    let _ = fs::remove_dir_all(&world.root);
 }

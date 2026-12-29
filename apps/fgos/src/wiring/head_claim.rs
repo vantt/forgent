@@ -160,15 +160,40 @@ pub(super) fn discussion_claims(root: &Path, role: &str) -> Result<DiscussionCla
     Ok(claims)
 }
 
-/// The discussion input of the head of `persona`, read from the workflow it runs: `when_shaping` for one whose
-/// workflow takes an open discussion, else none.
+/// The discussion input of the head of `persona` on work of `domain`, read from the workflow it runs: `when_shaping`
+/// for one whose workflow takes an open discussion, else none.
 fn shaping_input(
     main: &Path,
     persona: &str,
+    domain: &str,
     when_shaping: &'static PlannerInput,
 ) -> Option<&'static PlannerInput> {
-    super::workflow_laws::runs_open_discussion(main, crate::active_payload_root, persona)
+    super::workflow_laws::runs_open_discussion(main, crate::active_payload_root, persona, domain)
         .then_some(when_shaping)
+}
+
+/// The domain the record holds for backlog row `row`, empty when it holds none.
+fn row_domain(main: &Path, row: &str) -> String {
+    backlog_host::view(main, "claim-domain")
+        .ok()
+        .and_then(|view| view.items.get(row).map(|item| item.domain.clone()))
+        .unwrap_or_default()
+}
+
+/// The domain the discussion in directory `dir` belongs to, as its file says; a file this checkout does not hold yet
+/// is a new one of the row the head `role` is named after.
+fn discussion_domain(main: &Path, dir: &str, role: &str) -> String {
+    let file = main.join(format!("plans/discussions/{dir}/DISCUSSION.md"));
+    match std::fs::read_to_string(file) {
+        Ok(text) => super::head_relay::frontmatter_field(&text, "domain"),
+        Err(_) => role
+            .len()
+            .checked_sub(12)
+            .and_then(|at| role.get(at..))
+            .filter(|row| is_row_id(row))
+            .map(|row| row_domain(main, row))
+            .unwrap_or_default(),
+    }
 }
 
 /// Takes the claim of the discussion in directory `dir` for the head `role`, before anything of it is published: also
@@ -184,7 +209,8 @@ pub(super) fn claim_discussion(
     let plain = |code: String| (code, String::new());
     let machine = machine_id().map_err(plain)?;
     let record = DoorRecord::resolved(&main).map_err(plain)?;
-    let Some(input) = shaping_input(&main, persona, &portfolio::PUBLISH_INPUT) else {
+    let domain = discussion_domain(&main, dir, role);
+    let Some(input) = shaping_input(&main, persona, &domain, &portfolio::PUBLISH_INPUT) else {
         return Err(plain("discussion-not-shaped-here".to_owned()));
     };
     // A start claims by the directory's name, a land by the discussion's id: asked by the name, origin answers for
@@ -388,7 +414,30 @@ fn row_discussion_statuses(
         .collect())
 }
 
-/// Whether a land of the head `holder` still runs: its ticket is `running` and its runner is not known dead.
+/// How long one side waits for the other: the keeper holds the lock across a give-back, which reaches origin.
+const CLAIM_LOCK_WAIT_MS: u64 = 120_000;
+
+/// The lock that makes the claims of the head `role` one interval with its land: the keeper holds it from its look for
+/// a running land to the end of a give-back, a land's runner while it takes its claims again. `None` for a holder that
+/// is no head, which lands nothing.
+pub(super) fn claim_lock(
+    root: &Path,
+    role: &str,
+) -> Result<Option<fgos_holder_lock::Handle>, String> {
+    use fgos_holder_lock::{Acquire, Mode, Resource, Wait};
+    let Ok(dir) = fgos_run_supervisor::head_ticket::ticket_dir(&main_of(root), role) else {
+        return Ok(None);
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| format!("claim-lock-unwritable: {e}"))?;
+    let resource = Resource::new("head-claims", dir.join("claims.lock"));
+    match fgos_holder_lock::acquire(&resource, Mode::Ex, Wait::Ms(CLAIM_LOCK_WAIT_MS), 1_000) {
+        Acquire::Acquired(held) => Ok(Some(held)),
+        _ => Err("claim-lock-busy".to_owned()),
+    }
+}
+
+/// Whether a land of the head `holder` still runs: its ticket is `running` and names a runner that is not known dead.
+/// A ticket with no runner yet keeps nothing: its runner takes the claims again before it lands.
 fn publishing(main: &Path, holder: &str) -> bool {
     use fgos_run_supervisor::head_ticket;
     let Ok(dir) = head_ticket::ticket_dir(main, holder) else {
@@ -404,7 +453,8 @@ fn publishing(main: &Path, holder: &str) -> bool {
             let runner = &ticket["runner"];
             ticket["verb"] == "land"
                 && ticket["state"] == "running"
-                && !(runner.is_object() && judge_here(&Record::from_json(runner)) == Verdict::Dead)
+                && runner.is_object()
+                && judge_here(&Record::from_json(runner)) != Verdict::Dead
         })
 }
 
@@ -464,14 +514,23 @@ pub(super) fn release_ended_claims(
             })
         };
         match portfolio::still_ended(&record, &artifacts, &ended) {
-            // A claim is held for as long as its holder's land publishes: it is given back on a later pass.
-            Ok(true) if publishing(&main, &holder) => continue,
             Ok(true) => {}
             Ok(false) => continue,
             Err(why) => {
                 failed.push((address, why));
                 continue;
             }
+        }
+        let _lock = match claim_lock(&main, &holder) {
+            Ok(lock) => lock,
+            Err(why) => {
+                failed.push((address, why));
+                continue;
+            }
+        };
+        // A claim is held for as long as its holder's land publishes: it is given back on a later pass.
+        if publishing(&main, &holder) {
+            continue;
         }
         if let Err(why) = release(&record, &address, &holder, known, "work-ended") {
             failed.push((address, why));
@@ -650,8 +709,13 @@ pub fn claim_head(args: &[String]) -> i32 {
     if dir.is_some() && row.is_some() && !opens_rows {
         return refuse("claim-usage");
     }
-    let shaping =
-        persona.and_then(|persona| shaping_input(&main, persona, &portfolio::SHAPER_INPUT));
+    let domain = match (&row, &dir) {
+        (Some(row), _) => row_domain(&main, row),
+        (None, Some(dir)) => discussion_domain(&main, dir, &head),
+        (None, None) => String::new(),
+    };
+    let shaping = persona
+        .and_then(|persona| shaping_input(&main, persona, &domain, &portfolio::SHAPER_INPUT));
     let input_of = |kind: &str| -> Option<&'static PlannerInput> {
         if opens_rows && kind == "backlog" {
             Some(&portfolio::UNSHAPED_ROW_INPUT)
@@ -779,6 +843,10 @@ mod tests {
             "2026-12-29T00:00:00Z",
         )
         .unwrap();
+        assert!(!publishing(&root, role), "no runner has taken the ticket");
+        let runner = fgos_process::facts::self_identity().unwrap();
+        ticket["runner"] = runner.to_record().to_json();
+        head_ticket::write(&file, &ticket, false).unwrap();
         assert!(publishing(&root, role));
         ticket["state"] = json!("done");
         head_ticket::write(&file, &ticket, false).unwrap();

@@ -116,6 +116,8 @@ fn read_envelope(run_dir: &Path) -> Result<Envelope, Refusal> {
 struct HostPorts<'a> {
     envelope: &'a Envelope,
     id: &'a str,
+    /// The discussions this request claimed; the ticket of a land carries them to its runner.
+    claimed: std::cell::RefCell<BTreeSet<String>>,
 }
 
 impl HostPorts<'_> {
@@ -647,14 +649,10 @@ impl RelayPorts for HostPorts<'_> {
 
     fn claim_discussion(&self, dir: &str) -> Result<(), Refusal> {
         let (persona, role) = (&self.envelope.persona, &self.envelope.role);
-        super::head_claim::claim_discussion(self.root(), dir, persona, role).map_err(
-            |(code, detail)| {
-                refusal(
-                    &code,
-                    format!("discussion {dir} was not claimed, so nothing was landed: {detail}"),
-                )
-            },
-        )
+        super::head_claim::claim_discussion(self.root(), dir, persona, role)
+            .map_err(|(code, detail)| refusal(&code, not_claimed(dir, &detail)))?;
+        self.claimed.borrow_mut().insert(dir.to_owned());
+        Ok(())
     }
 
     fn plan_bound(&self) -> bool {
@@ -698,7 +696,7 @@ impl RelayPorts for HostPorts<'_> {
 
     fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal> {
         let host = host_bin();
-        let (file, ticket) = head_ticket::create(
+        let (file, mut ticket) = head_ticket::create(
             self.root(),
             &self.envelope.role,
             self.id,
@@ -707,6 +705,17 @@ impl RelayPorts for HostPorts<'_> {
             &host.to_string_lossy(),
             &iso_now(),
         )?;
+        // The runner of a land takes these claims again: a keeper pass may give one back before it starts.
+        let claimed = self.claimed.borrow();
+        if verb == "land" && !claimed.is_empty() {
+            ticket["claims"] = json!(*claimed);
+            head_ticket::write(&file, &ticket, false).map_err(|e| {
+                refusal(
+                    "verb-failed",
+                    format!("the ticket could not be written: {e}"),
+                )
+            })?;
+        }
         start_runner(&file, &ticket, self.root())?;
         Ok(json!({ "ticket": self.id, "state": "running" }))
     }
@@ -2101,6 +2110,7 @@ pub fn main(args: &[String]) -> i32 {
     let ports = HostPorts {
         envelope: &envelope,
         id: &id,
+        claimed: Default::default(),
     };
     let caller = Caller {
         persona: &envelope.persona,
@@ -2146,6 +2156,34 @@ fn wake_scrubbed() -> Vec<&'static str> {
     names.sort_unstable();
     names.dedup();
     names
+}
+
+fn not_claimed(dir: &str, detail: &str) -> String {
+    format!("discussion {dir} was not claimed, so nothing was landed: {detail}")
+}
+
+/// Takes again each claim the ticket of a land carries: one the head still holds is kept. `Some((code, message))` when
+/// one cannot be taken, or the ticket could not be made to name its runner: the land does not run.
+fn claim_again(root: &Path, folder: &str, ticket: &Value, named: bool) -> Option<(String, String)> {
+    let dirs: Vec<String> = serde_json::from_value(ticket["claims"].clone()).unwrap_or_default();
+    let first = dirs.first()?;
+    let role = format!("head:{folder}");
+    let refused = |code: &str, detail: &str| Some((code.to_owned(), not_claimed(first, detail)));
+    if !named {
+        return refused("ticket-write-failed", "the ticket does not name its runner");
+    }
+    let Some(persona) = fgos_session_host::permissions::persona_of_role(&role) else {
+        return refused("role-mismatch", "the ticket's folder is no head's");
+    };
+    let _lock = match super::head_claim::claim_lock(root, &role) {
+        Ok(lock) => lock,
+        Err(why) => return refused("claim-unreadable", &why),
+    };
+    dirs.iter().find_map(|dir| {
+        super::head_claim::claim_discussion(root, dir, persona, &role)
+            .err()
+            .map(|(code, detail)| (code, not_claimed(dir, &detail)))
+    })
 }
 
 /// Brings the branch of a `land --branch` ticket up to the trunk before the land, for a head whose permission row
@@ -2213,7 +2251,7 @@ fn run_ticket(file: &Path) -> i32 {
         fgos_process::facts::self_identity().map_or(Value::Null, |t| t.to_record().to_json());
     let mut running = ticket.clone();
     running["runner"] = runner.clone();
-    let _ = head_ticket::write(&file, &running, false);
+    let named = head_ticket::write(&file, &running, false);
     let dir = file.parent().unwrap_or(Path::new("."));
     let folder = dir
         .file_name()
@@ -2230,7 +2268,10 @@ fn run_ticket(file: &Path) -> i32 {
         .env_remove("FGOS_DISPATCH_DEPTH")
         .env(HEAD_TICKET_ENV, format!("{folder}/{id}"))
         .env(HEAD_TICKET_PROGRESS_ENV, &progress_file);
-    let (exit, stdout, stderr, spawn_error) = match land_refresh(&cwd, &folder, &argv) {
+    // Claims first, once the ticket names this live runner, so no keeper pass gives one back from here to the end.
+    let refused = claim_again(&cwd, &folder, &ticket, named.is_ok() && !runner.is_null())
+        .or_else(|| land_refresh(&cwd, &folder, &argv));
+    let (exit, stdout, stderr, spawn_error) = match refused {
         Some((code, message)) => (
             Some(EXIT_ERROR),
             json!({ "code": code, "message": message }).to_string(),
