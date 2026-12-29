@@ -983,6 +983,70 @@ fn save_by(
     (session_write_publish::publisher().save)(tree, &paths, "docs: round", &by)
 }
 
+fn save_with_message(
+    tree: &Path,
+    message: &str,
+    paths: &[&str],
+) -> Result<Value, fgos_run_supervisor::route::PublishRefusal> {
+    let paths: Vec<String> = paths.iter().map(|p| (*p).to_owned()).collect();
+    let writes = shaper_writes();
+    let by = fgos_run_supervisor::route::SaveBy {
+        writer: "att-1",
+        role: SHAPER,
+        session_writes: Some(&writes),
+    };
+    (session_write_publish::publisher().save)(tree, &paths, message, &by)
+}
+
+fn kept_store(tree: &Path) -> PathBuf {
+    PathBuf::from(git(tree, &["rev-parse", "--absolute-git-dir"])).join("fgos-refresh-kept")
+}
+
+fn hook(scene: &Scene, name: &str, body: &str) -> PathBuf {
+    let file = scene.project.join(".git/hooks").join(name);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+    file
+}
+
+/// Set in the process a crash test kills: the worktree it works on.
+const KILLED_TREE: &str = "FGOS_TEST_KILLED_TREE";
+
+/// Runs `test_name` again as the process to be killed, working on `tree` with this scene's state root.
+fn process_to_kill(test_name: &str, tree: &Path) -> std::process::Child {
+    Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test_name, "--nocapture"])
+        .env(KILLED_TREE, tree)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+/// A `post-commit` hook that SIGKILLs the process that named itself, once, after a commit `when` accepts.
+fn kill_after_commit(scene: &Scene, when: &str) -> PathBuf {
+    let pid_file = scene.root.join("kill.pid");
+    let pid_file = pid_file.to_str().unwrap();
+    hook(
+        scene,
+        "post-commit",
+        &format!("if [ -f '{pid_file}' ] && {when}; then kill -9 \"$(cat '{pid_file}')\"; rm '{pid_file}'; fi"),
+    )
+}
+
+/// Inside the process to be killed: names itself for that hook.
+fn name_for_the_hook(tree: &Path) {
+    let pid_file = tree.parent().unwrap().join("kill.pid");
+    fs::write(pid_file, std::process::id().to_string()).unwrap();
+}
+
+fn assert_killed(mut child: std::process::Child) {
+    use std::os::unix::process::ExitStatusExt;
+    let status = child.wait().unwrap();
+    assert_eq!(status.signal(), Some(9), "not killed: {status}");
+}
+
 fn save_as(
     tree: &Path,
     writer: &str,
@@ -1301,14 +1365,24 @@ fn the_edits_an_interrupted_abort_copied_out_are_put_back_and_a_newer_edit_wins(
             let store = PathBuf::from(git_dir).join("fgos-refresh-kept");
             write_in(&store, "0", "kept discussion\n");
             write_in(&store, "1", "kept notes\n");
+            write_in(&store, "2", "kept note\n");
             let head = git(&tree, &["rev-parse", "HEAD"]);
-            let manifest = json!({"head": head, "paths": [DOC, NOTES]});
+            let manifest = json!({
+                "head": head,
+                "paths": [DOC, NOTES, "docs/note.md"],
+                "removed": ["docs/other.md"],
+            });
             write_in(&store, "manifest.json", &manifest.to_string());
             write_in(&tree, NOTES, "edited since\n");
+            // Deleted after the death: the newer deletion wins over the older copy.
+            fs::remove_file(tree.join("docs/note.md")).unwrap();
 
             let outcome = refresh_now(&tree);
             assert_eq!(read_in(&tree, DOC), "kept discussion\n", "{outcome:?}");
             assert_eq!(read_in(&tree, NOTES), "edited since\n");
+            assert!(!tree.join("docs/note.md").exists(), "{outcome:?}");
+            // A deletion the abort undid is made again.
+            assert!(!tree.join("docs/other.md").exists(), "{outcome:?}");
             assert!(!store.exists());
         },
     );
@@ -1452,4 +1526,241 @@ fn a_death_after_the_merge_commit_leaves_a_branch_whose_next_merge_still_runs() 
             assert!(holds(&tree, &scene.remote_tip()));
         },
     );
+}
+
+/// Both sides hold notes and the trunk changed them since the branch took them; the branch has a round of its own.
+fn notes_the_trunk_changed(scene: &Scene, tree: &Path, extra: &[String]) {
+    for path in extra.iter().map(String::as_str).chain([NOTES]) {
+        write_in(&scene.project, path, DOC_TEXT);
+    }
+    git(&scene.project, &["add", "plans"]);
+    git(&scene.project, &["commit", "-qm", "notes"]);
+    git(&scene.project, &["push", "-q", "origin", "trunk"]);
+    git(tree, &["merge", "-q", "--ff-only", "trunk"]);
+    trunk_changes(
+        scene,
+        NOTES,
+        Some(&DOC_TEXT.replace("seven", "seven, trunk")),
+    );
+    write_in(tree, DOC, &DOC_TEXT.replace("one", "one, mine"));
+    git(tree, &["commit", "-qam", "round"]);
+}
+
+/// The merge a process left open before it recorded it: the next refresh or save aborts it.
+fn leave_an_unrecorded_merge(scene: &Scene, tree: &Path) {
+    prepare_merge(scene, tree);
+    forget_the_merge_record(&scene.project.join(".git"), "killed-merge");
+}
+
+#[test]
+fn a_file_deleted_after_an_unrecorded_merge_stays_deleted_when_the_merge_is_aborted() {
+    run_in_child(
+        "a_file_deleted_after_an_unrecorded_merge_stays_deleted_when_the_merge_is_aborted",
+        || {
+            let (scene, tree) = discussion_scene();
+            notes_the_trunk_changed(&scene, &tree, &[]);
+            leave_an_unrecorded_merge(&scene, &tree);
+            fs::remove_file(tree.join(NOTES)).unwrap();
+
+            // The merge would touch the deletion, so it is not made again.
+            assert_eq!(behind_paths(&tree), [NOTES]);
+            assert!(!tree.join(NOTES).exists());
+            assert!(!merging(&tree));
+            assert!(!kept_store(&tree).join("manifest.json").exists());
+        },
+    );
+}
+
+#[test]
+fn a_merge_is_not_aborted_while_a_dirty_file_cannot_be_kept_and_the_file_is_named() {
+    run_in_child(
+        "a_merge_is_not_aborted_while_a_dirty_file_cannot_be_kept_and_the_file_is_named",
+        || {
+            let (scene, tree) = discussion_scene();
+            notes_the_trunk_changed(&scene, &tree, &[]);
+            leave_an_unrecorded_merge(&scene, &tree);
+            write_in(&tree, NOTES, "edited since\n");
+            let file = tree.join(NOTES);
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+            let merge_head = git(&tree, &["rev-parse", "MERGE_HEAD"]);
+
+            let outcome = refresh_now(&tree);
+            match &outcome {
+                branch_refresh::Refresh::Behind { why, .. } => {
+                    assert!(why.contains(NOTES), "{why}")
+                }
+                _ => panic!("not left alone: {outcome:?}"),
+            }
+            let refused = save_as(&tree, "att-2", &[DOC]).unwrap_err();
+            assert!(refused.detail.contains(NOTES), "{refused:?}");
+            assert_eq!(git(&tree, &["rev-parse", "MERGE_HEAD"]), merge_head);
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+            assert_eq!(read_in(&tree, NOTES), "edited since\n");
+        },
+    );
+}
+
+/// A conflict solved in the discussion and a second new file: the next save concludes the merge and commits it.
+fn solved_conflict(scene: &Scene, tree: &Path) {
+    trunk_changes(scene, DOC, Some(&DOC_TEXT.replace("two", "two, trunk")));
+    write_in(tree, DOC, &DOC_TEXT.replace("two", "two, mine"));
+    let saved = save_as(tree, "att-1", &[DOC]).unwrap();
+    assert_eq!(saved["refresh"]["state"], "conflicted", "{saved}");
+    write_in(tree, DOC, &DOC_TEXT.replace("two", "two, both"));
+    write_in(tree, NOTES, "new\n");
+}
+
+#[test]
+fn a_save_that_can_be_refused_is_refused_before_the_open_merge_is_committed() {
+    run_in_child(
+        "a_save_that_can_be_refused_is_refused_before_the_open_merge_is_committed",
+        || {
+            let (scene, tree) = discussion_scene();
+            solved_conflict(&scene, &tree);
+            let head = git(&tree, &["rev-parse", "HEAD"]);
+            for message in ["docs: a\0b", ""] {
+                let refused = save_with_message(&tree, message, &[DOC, NOTES]).unwrap_err();
+                assert!(refused.detail.contains("message"), "{refused:?}");
+            }
+            let refused = save_with_message(&tree, "docs: round", &[DOC, "a\\b"]).unwrap_err();
+            assert!(refused.detail.contains("backslash"), "{refused:?}");
+            assert_eq!(git(&tree, &["rev-parse", "HEAD"]), head);
+            assert!(merging(&tree));
+        },
+    );
+}
+
+#[test]
+fn a_second_commit_that_fails_after_the_merge_commit_answers_with_the_merge_commit() {
+    run_in_child(
+        "a_second_commit_that_fails_after_the_merge_commit_answers_with_the_merge_commit",
+        || {
+            let (scene, tree) = discussion_scene();
+            solved_conflict(&scene, &tree);
+            hook(
+                &scene,
+                "pre-commit",
+                "! git diff --cached --name-only | grep -q notes.md",
+            );
+            let refused = save_as(&tree, "att-1", &[DOC, NOTES]).unwrap_err();
+            assert_eq!(refused.code, "save-paths-not-committed", "{refused:?}");
+            assert!(!merging(&tree));
+            let merge = git(&tree, &["rev-parse", "HEAD"]);
+            assert!(refused.detail.contains(&merge), "{refused:?}");
+            assert_eq!(read_in(&tree, NOTES), "new\n");
+        },
+    );
+}
+
+#[test]
+fn a_death_while_an_abort_copies_the_edits_out_loses_none_of_them() {
+    const NAME: &str = "a_death_while_an_abort_copies_the_edits_out_loses_none_of_them";
+    run_in_child(NAME, || {
+        if let Some(tree) = std::env::var_os(KILLED_TREE) {
+            refresh_now(Path::new(&tree));
+            return;
+        }
+        let (scene, tree) = discussion_scene();
+        // Enough dirty files that the copying is still running when the first copy appears.
+        let extra: Vec<String> = (0..60)
+            .map(|n| format!("plans/discussions/ds-aaaaaaaaaa-topic/x{n:02}.md"))
+            .collect();
+        notes_the_trunk_changed(&scene, &tree, &extra);
+        leave_an_unrecorded_merge(&scene, &tree);
+        for path in &extra {
+            write_in(&tree, path, "edited since\n");
+        }
+        fs::remove_file(tree.join(NOTES)).unwrap();
+
+        let store = kept_store(&tree);
+        let mut child = process_to_kill(NAME, &tree);
+        while !store.join("0").exists() {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "nothing was copied out"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        child.kill().unwrap();
+        assert_killed(child);
+        assert!(!store.join("manifest.json").exists(), "killed too late");
+        assert!(merging(&tree));
+
+        refresh_now(&tree);
+        for path in &extra {
+            assert_eq!(read_in(&tree, path), "edited since\n");
+        }
+        assert!(!tree.join(NOTES).exists());
+        assert!(!merging(&tree));
+    });
+}
+
+#[test]
+fn a_death_between_the_merge_commit_and_the_named_paths_is_finished_by_the_next_save() {
+    const NAME: &str =
+        "a_death_between_the_merge_commit_and_the_named_paths_is_finished_by_the_next_save";
+    run_in_child(NAME, || {
+        if let Some(tree) = std::env::var_os(KILLED_TREE) {
+            let tree = PathBuf::from(tree);
+            name_for_the_hook(&tree);
+            let _ = save_as(&tree, "att-1", &[DOC, NOTES]);
+            return;
+        }
+        let (scene, tree) = discussion_scene();
+        solved_conflict(&scene, &tree);
+        let hook = kill_after_commit(&scene, "git rev-parse -q --verify HEAD^2 >/dev/null");
+        assert_killed(process_to_kill(NAME, &tree));
+        fs::remove_file(hook).unwrap();
+        assert!(!merging(&tree));
+        assert_eq!(
+            git(&tree, &["status", "--porcelain"]),
+            format!("?? {NOTES}")
+        );
+        let merge = git(&tree, &["rev-parse", "HEAD"]);
+
+        write_in(&tree, NOTES, "edited since\n");
+        let saved = save_as(&tree, "att-2", &[DOC, NOTES]).unwrap();
+        assert_eq!(saved["paths"], json!([NOTES]), "{saved}");
+        assert_eq!(git(&tree, &["rev-parse", "HEAD^"]), merge);
+        assert!(read_in(&tree, DOC).contains("two, both"));
+        assert_eq!(read_in(&tree, NOTES), "edited since\n");
+        assert_eq!(git(&tree, &["status", "--porcelain"]), "");
+    });
+}
+
+#[test]
+fn a_death_between_a_saves_commit_and_its_refresh_leaves_the_refresh_to_the_next_save() {
+    const NAME: &str =
+        "a_death_between_a_saves_commit_and_its_refresh_leaves_the_refresh_to_the_next_save";
+    run_in_child(NAME, || {
+        if let Some(tree) = std::env::var_os(KILLED_TREE) {
+            let tree = PathBuf::from(tree);
+            name_for_the_hook(&tree);
+            let _ = save_as(&tree, "att-1", &[DOC]);
+            return;
+        }
+        let (scene, tree) = discussion_scene();
+        trunk_changes(
+            &scene,
+            DOC,
+            Some(&DOC_TEXT.replace("seven", "seven, trunk")),
+        );
+        let round = DOC_TEXT.replace("one", "one, round 1");
+        write_in(&tree, DOC, &round);
+        let before = git(&tree, &["rev-parse", "HEAD"]);
+        let hook = kill_after_commit(&scene, "true");
+        assert_killed(process_to_kill(NAME, &tree));
+        fs::remove_file(hook).unwrap();
+        assert_eq!(git(&tree, &["rev-parse", "HEAD^"]), before);
+        assert!(!holds(&tree, &scene.remote_tip()));
+
+        write_in(&tree, DOC, &round.replace("three", "three, since"));
+        let saved = save_as(&tree, "att-2", &[DOC]).unwrap();
+        assert_eq!(saved["refresh"]["state"], "merged", "{saved}");
+        let text = read_in(&tree, DOC);
+        for part in ["round 1", "three, since", "seven, trunk"] {
+            assert!(text.contains(part), "{text}");
+        }
+        assert_eq!(git(&tree, &["status", "--porcelain"]), "");
+    });
 }

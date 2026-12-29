@@ -219,8 +219,8 @@ impl Checkout {
         Err(failed("refresh-git-refused", "too many changed paths"))
     }
 
-    /// `(path, differs from the index, anything uncommitted)` of each path with an uncommitted change.
-    fn status(&self) -> Result<Vec<(String, bool)>, Failed> {
+    /// The entries with an uncommitted change. A path the index dropped and the worktree holds again has two.
+    fn status(&self) -> Result<Vec<Change>, Failed> {
         let mut out = Vec::new();
         let mut cursor = None;
         for _ in 0..MAX_PAGES {
@@ -238,7 +238,11 @@ impl Checkout {
             for entry in &page.entries {
                 let off_index = entry.unmerged
                     || (!entry.untracked && !matches!(entry.worktree, b'.' | b' ' | 0));
-                out.push((String::from_utf8_lossy(&entry.path).into_owned(), off_index));
+                out.push(Change {
+                    path: String::from_utf8_lossy(&entry.path).into_owned(),
+                    off_index,
+                    untracked: entry.untracked,
+                });
             }
             if page.complete {
                 return Ok(out);
@@ -284,6 +288,13 @@ impl Checkout {
             })
         })
     }
+}
+
+struct Change {
+    path: String,
+    /// The worktree differs from the index, or the path is unmerged.
+    off_index: bool,
+    untracked: bool,
 }
 
 fn lend(custody: &Handle) -> Result<Vec<BorrowedHandle<'_>>, Failed> {
@@ -521,7 +532,7 @@ fn merge(at: &Checkout, head: &Head<'_>, when: When) -> Result<Refresh, Failed> 
     let dirty: Vec<String> = at
         .status()?
         .into_iter()
-        .map(|(path, _)| path)
+        .map(|change| change.path)
         .filter(|path| incoming.contains(path))
         .collect();
     if !dirty.is_empty() {
@@ -695,8 +706,24 @@ fn write_durably(file: &Path, bytes: &[u8]) -> Result<(), Failed> {
         .map_err(|e| unwritable(format!("{e:?}")))
 }
 
-/// Ends a merge that cannot be committed. The head's edits inside its writes are copied out first and put back
-/// after: the abort restores merged paths from HEAD.
+/// What the head has at `path`, and where: the file's bytes, or `None` when there is no file. A path that cannot be
+/// read as either is an error that names it.
+fn held(root: &Path, path: &str) -> Result<(PathBuf, Option<Vec<u8>>), Failed> {
+    let unreadable = |why: String| failed("refresh-keep-failed", format!("{path}: {why}"));
+    let file = plain_file(root, path)
+        .ok_or_else(|| unreadable("a link or a directory is in the way".into()))?;
+    let bytes = match std::fs::symlink_metadata(&file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(unreadable(e.to_string())),
+        Ok(m) if !m.is_file() => return Err(unreadable("not a regular file".into())),
+        Ok(_) => Some(std::fs::read(&file).map_err(|e| unreadable(e.to_string()))?),
+    };
+    Ok((file, bytes))
+}
+
+/// Ends a merge that cannot be committed. What the head has at each dirty path inside its writes, a deletion
+/// included, is kept first and put back after: the abort restores merged paths from HEAD. When one cannot be kept,
+/// nothing is aborted.
 fn abort(
     at: &Checkout,
     head: &Head<'_>,
@@ -709,43 +736,54 @@ fn abort(
         .driver
         .resolve_commit_ref(&at.repo, "MERGE_HEAD")
         .map_err(|e| git_failed("merge-head", e))?;
-    let mut kept = Vec::new();
-    for (path, off_index) in at.status()? {
-        if !off_index || !allowed(head.writes, &path) {
+    let changes = at.status()?;
+    let indexed: BTreeSet<&str> = changes
+        .iter()
+        .filter(|c| !c.untracked)
+        .map(|c| c.path.as_str())
+        .collect();
+    let (mut kept, mut removed) = (Vec::new(), Vec::new());
+    for change in &changes {
+        let path = change.path.as_str();
+        // The abort rewrites an untracked file only where the index has an entry for its path too.
+        let dirty = change.off_index || (change.untracked && indexed.contains(path));
+        if !dirty || !allowed(head.writes, path) {
             continue;
         }
-        let Some(file) = plain_file(&at.dir, &path) else {
-            continue;
-        };
-        let Ok(bytes) = std::fs::read(&file) else {
-            continue;
-        };
+        let (_, now) = held(&at.dir, path)?;
         if let Some(target) = &target {
-            if merge_wrote(at, &own, target, &path, &bytes)? {
+            if merge_wrote(at, &own, target, path, now.as_deref())? {
                 continue;
             }
         }
-        write_durably(&store.join(kept.len().to_string()), &bytes)?;
-        kept.push(path);
+        match now {
+            Some(bytes) => {
+                write_durably(&store.join(kept.len().to_string()), &bytes)?;
+                kept.push(path);
+            }
+            None => removed.push(path),
+        }
     }
-    if !kept.is_empty() {
-        let manifest = json!({"head": own.as_str(), "paths": kept}).to_string();
+    if !kept.is_empty() || !removed.is_empty() {
+        let manifest = json!({"head": own.as_str(), "paths": kept, "removed": removed}).to_string();
         write_durably(&store.join(MANIFEST), manifest.as_bytes())?;
     }
-    at.driver
-        .abort_sync_discarding(&at.repo, lend(custody)?, head.role, &pending.id)
-        .map_err(|e| git_failed("merge-abort", e))?;
-    restore_kept(at)
+    let aborted = at
+        .driver
+        .abort_sync_discarding(&at.repo, lend(custody)?, head.role, &pending.id);
+    // A refused abort may have restored some paths: the copies go back either way, so none outlives this call.
+    restore_kept(at)?;
+    aborted.map(drop).map_err(|e| git_failed("merge-abort", e))
 }
 
-/// Whether `bytes` are what merging `target` into `own` leaves at `path`, conflict markers included: then nobody
+/// Whether `now` is what merging `target` into `own` leaves at `path`, conflict markers included: then nobody
 /// edited it and there is nothing of the head's to keep. Marker labels differ between Git's commands and are ignored.
 fn merge_wrote(
     at: &Checkout,
     own: &Oid,
     target: &Oid,
     path: &str,
-    bytes: &[u8],
+    now: Option<&[u8]>,
 ) -> Result<bool, Failed> {
     let merged = at
         .driver
@@ -767,13 +805,12 @@ fn merge_wrote(
             .copied()
             .collect()
     };
-    Ok(at
-        .blob(&merged.tree, path)?
-        .is_some_and(|wrote| unlabelled(&wrote) == unlabelled(bytes)))
+    let wrote = at.blob(&merged.tree, path)?;
+    Ok(wrote.map(|w| unlabelled(&w)) == now.map(unlabelled))
 }
 
-/// Puts back the edits an abort copied out. A file is replaced only when it holds what the abort left there (HEAD's
-/// content, or nothing), so an edit made since wins.
+/// Puts back what an abort kept. A path is changed only while it holds what the abort leaves there (HEAD's content,
+/// or no file), so an edit or a deletion made since wins. The copies stay when one cannot be put back.
 fn restore_kept(at: &Checkout) -> Result<(), Failed> {
     let store = at.repo.git_dir().join(KEPT);
     let Ok(manifest) = std::fs::read(store.join(MANIFEST)) else {
@@ -788,16 +825,21 @@ fn restore_kept(at: &Checkout) -> Result<(), Failed> {
     .map_err(|e| failed("refresh-keep-failed", e.to_string()))?;
     let paths = manifest["paths"].as_array().cloned().unwrap_or_default();
     for (index, path) in paths.iter().filter_map(Value::as_str).enumerate() {
-        let Some(file) = plain_file(&at.dir, path) else {
-            continue;
-        };
-        let now = std::fs::read(&file).ok();
-        if now.is_some() && now != at.blob(&own, path)? {
+        let (file, now) = held(&at.dir, path)?;
+        if now != at.blob(&own, path)? {
             continue;
         }
         let kept = std::fs::read(store.join(index.to_string()))
             .map_err(|e| failed("refresh-keep-failed", format!("{path}: {e}")))?;
         write_durably(&file, &kept)?;
+    }
+    let removed = manifest["removed"].as_array().cloned().unwrap_or_default();
+    for path in removed.iter().filter_map(Value::as_str) {
+        let (file, now) = held(&at.dir, path)?;
+        if now.is_some() && now == at.blob(&own, path)? {
+            std::fs::remove_file(&file)
+                .map_err(|e| failed("refresh-keep-failed", format!("{path}: {e}")))?;
+        }
     }
     std::fs::remove_dir_all(&store)
         .map_err(|e| failed("refresh-keep-failed", format!("{}: {e}", store.display())))

@@ -201,6 +201,8 @@ impl From<&str> for EditRefusal {
 /// first commits the merge this role left open there, and afterwards merges the trunk when the trunk changed a path the
 /// branch also changed. Nothing is pushed and no merge slot is taken. The save stands whatever the refresh came to:
 /// `refresh` says it. A save that changes nothing and concludes no merge is refused `save-nothing-to-commit`.
+/// What can be judged without Git is refused before the merge is concluded; a commit of the named paths that fails
+/// after it is `save-paths-not-committed`, naming the merge commit.
 fn save(
     checkout: &Path,
     paths: &[String],
@@ -213,6 +215,7 @@ fn save(
         commit_for: by.writer,
         writes,
     });
+    judge_save(paths, message)?;
     let merged = match &head {
         Some(head) => branch_refresh::conclude(checkout, head, paths)
             .map_err(|why| refusal(&why.code, why.detail))?,
@@ -224,7 +227,21 @@ fn save(
             Some(merged) => (merged.commit.clone(), Vec::new()),
             None => return Err(why),
         },
-        Err(why) => return Err(why),
+        Err(why) => {
+            return Err(match &merged {
+                Some(merged) => refusal(
+                    "save-paths-not-committed",
+                    format!(
+                        "the merge is committed as {} ({}); the other named paths are not: {}: {}",
+                        merged.commit,
+                        merged.paths.join(", "),
+                        why.code,
+                        why.detail
+                    ),
+                ),
+                None => why,
+            })
+        }
     };
     let mut reply = serde_json::json!({"commit": commit, "paths": committed});
     if let Some(merged) = merged {
@@ -235,6 +252,17 @@ fn save(
             branch_refresh::refresh(checkout, head, branch_refresh::When::Overlap).reply();
     }
     Ok(reply)
+}
+
+/// The refusals of the commit that the request alone decides, by the Git door's own rules for a message and for
+/// write entries: judged first, so that none of them arrives after a merge commit was made.
+fn judge_save(paths: &[String], message: &str) -> Result<(), PublishRefusal> {
+    if message.is_empty() || message.contains('\0') || message.len() > 1024 * 1024 {
+        return Err(refusal("save-commit-refused", "invalid-commit-message"));
+    }
+    fgos_write_scope::canonicalize_all(paths)
+        .map(drop)
+        .map_err(|e| refusal("save-commit-refused", e.to_string()))
 }
 
 /// One ScopedCommit of the literal `paths` as `writer`: the commit and the files it holds.

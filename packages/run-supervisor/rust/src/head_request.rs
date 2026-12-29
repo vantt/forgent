@@ -1210,7 +1210,8 @@ fn write_and_publish(
 /// [`SAVE_VERB`] in full, in contract order: the arguments (`bad-args`, `path-invalid`), the working checkout is a
 /// linked worktree (`save-needs-linked-worktree`: its `.git` is a file, the main checkout's a directory), every path
 /// lies inside `writes` (`path-outside-grant`), then one commit of exactly those paths (`save-nothing-to-commit` when
-/// it changes nothing). Every refusal leaves nothing committed.
+/// it changes nothing). Every refusal leaves nothing committed, except `save-paths-not-committed`: the merge the role
+/// had left open was committed and the named paths were not.
 fn save_paths(cfg: &Config, args: &Value) -> Outcome {
     let refuse = |code: &'static str, detail: Option<String>| Outcome::Refused { code, detail };
     let bad = || {
@@ -1266,6 +1267,9 @@ fn save_paths(cfg: &Config, args: &Value) -> Outcome {
         }
         Err(why) if why.code == "save-conflict-open" => {
             refuse("save-conflict-open", Some(why.detail))
+        }
+        Err(why) if why.code == "save-paths-not-committed" => {
+            refuse("save-paths-not-committed", Some(why.detail))
         }
         Err(why) => refuse("save-failed", Some(format!("{}: {}", why.code, why.detail))),
     }

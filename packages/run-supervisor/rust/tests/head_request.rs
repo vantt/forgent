@@ -4657,6 +4657,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "save-failed",
             "save-needs-linked-worktree",
             "save-nothing-to-commit",
+            "save-paths-not-committed",
             "session-bind-failed",
             "session-not-registered",
             "ticket-unknown",
@@ -6490,6 +6491,24 @@ fn head_save_that_changes_nothing_is_refused_save_nothing_to_commit() {
         json!({"paths": ["docs/backlog.md"], "message": "m"}),
     );
     assert_eq!(reply["code"], "save-nothing-to-commit", "{reply}");
+}
+
+#[test]
+fn a_save_that_committed_the_merge_and_not_the_paths_is_not_answered_save_failed() {
+    let publish = Publish {
+        commit: Err(refusal(
+            "save-paths-not-committed",
+            "the merge is committed as abc",
+        )),
+        ..Publish::default()
+    };
+    let served = save_served("save-partial", &publish, true);
+    let reply = save_request(
+        &served,
+        json!({"paths": ["docs/backlog.md"], "message": "m"}),
+    );
+    assert_eq!(reply["code"], "save-paths-not-committed", "{reply}");
+    assert_eq!(reply["detail"], "the merge is committed as abc");
 }
 
 #[test]

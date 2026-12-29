@@ -361,6 +361,7 @@
     "role-take-failed": "session answered only: the route recorded the answer but Identity refused to move the role to this session (detail is its code, for example gate-unknown or head-not-live); the executor then finds no holder change and retires the successor",
     "save-needs-linked-worktree": "session save only: attempt cwd is not a linked worktree (cannot save to the main checkout; use session write instead)",
     "save-failed": "session save only: the commit could not be made; detail is `<git refusal code>: <detail>`; nothing was committed",
+    "save-paths-not-committed": "session save only: the merge of the trunk this role left open was committed, then the commit of the other named paths failed; detail names the merge commit, its paths and `<git refusal code>: <detail>`",
     "save-nothing-to-commit": "session save only: working tree and index have no changes relative to HEAD for the specified paths",
     "save-conflict-open": "session save only: the merge of the trunk this role left open cannot be committed yet; detail names the files that still hold a conflict marker, or a conflict without markers that the save does not name. Nothing was committed, and no coordination-help is raised",
     "release-in-progress": "release run only: another release run (either persona, the rollback included) holds the release flock",
