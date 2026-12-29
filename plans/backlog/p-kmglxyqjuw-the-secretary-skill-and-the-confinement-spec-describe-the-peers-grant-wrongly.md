@@ -18,4 +18,4 @@ core/skills/fgos-secretary/SKILL.md says peers can message the secretary back an
 
 # Notes
 
-Text only, no code. Evidence: plans/discussions/ds-4aq4mke22c-discover-p-oqs75qwyco/DISCUSSION.md section 3 lines 1-5 and D4.
+Text only, no code. Evidence: plans/discussions/ds-4aq4mke22c-discover-p-oqs75qwyco/DISCUSSION.md section 3 lines 1-5, and its settled decision that the owner keeps the peers grant of the secretary and the supervisor and accepts the risk.
