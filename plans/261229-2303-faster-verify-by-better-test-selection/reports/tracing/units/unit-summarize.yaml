@@ -1,0 +1,12 @@
+id: p03-trace-summarize
+objective: "Host-side verify preparation: make no edits and immediately return status done so verify summarizes all 16 tracing parts into result.md."
+capability: code:test
+pattern: solo
+rigor: low
+writes:
+  - "plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/**"
+plan:
+  dir: plans/261229-2303-faster-verify-by-better-test-selection
+  phase: "3"
+timeoutMs: 2100000
+verify: "node plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/summarize.mjs"

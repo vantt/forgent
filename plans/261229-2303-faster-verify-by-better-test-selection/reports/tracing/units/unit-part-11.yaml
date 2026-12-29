@@ -1,0 +1,12 @@
+id: p03-trace-part-11
+objective: "Host-side verify preparation for part 11/16: make no edits and immediately return status done so verify runs the measurement part."
+capability: code:test
+pattern: solo
+rigor: low
+writes:
+  - "plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/runs/**"
+plan:
+  dir: plans/261229-2303-faster-verify-by-better-test-selection
+  phase: "3"
+timeoutMs: 2100000
+verify: "node plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/run-part.mjs --part 11 --total 16"
