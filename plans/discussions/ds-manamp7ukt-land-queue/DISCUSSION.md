@@ -22,31 +22,25 @@ discussion: open
 - **Ràng buộc:** D2 đến D21 ở §4.
 - **Không làm:** danh sách "Không làm" ở §6.
 - **Tiêu chí nghiệm thu:** 17 tiêu chí ở §6.
-- **Còn mở, giao planner:** đoạn "Còn mở" ở §6. Owner cần duyệt lại bản mới sau khi so với bản fg-server2 land.
+- **Còn mở, giao planner:** đoạn "Còn mở" ở §6. Đã đối chiếu với bản fg-server2 land (`ffca8e6507`): [P13 đến P18](#peer). Chờ owner duyệt lại (Q4).
 - **Domain:** coding. **Nguồn:** p-ly3lpnt4xk, p-wml7z4k6zz, p-4kherrsc7g, p-tvljgdrmqy, p-cgys5qk6a2.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 36 (2026-12-29, buổi tối). Trạng thái discussion: `open`, **chưa chốt theo lời owner**, dù owner đã bấm Approve (`q-xp6qpmus6a`) cho
-bản D2 đến D18. Owner dặn: không đóng phiên shaper; rà việc của fg-server2 thật khắt khe rồi mới chốt.
+Vòng 37 (2026-12-29, buổi tối). Trạng thái discussion: `open`. Owner đã bấm Approve (`q-xp6qpmus6a`) cho bản D2 đến D18 rồi dặn khoan chốt, rà việc của fg-server2 trước.
+Việc rà đã xong; §6, §7 đã chỉnh theo bản họ land. **Chờ owner duyệt lại (Q4)** rồi mới đặt `settled`.
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
-**Đang chờ** (cập nhật 21:25)
+**Đợt của fg-server2** land lúc 22:35, `ffca8e6507`. Code trùng khớp bản đã soát ([soát lần bốn và lúc land](review-fg-server2-batch.md)). Còn theo dõi, không chặn thiết kế:
 
-- **fg-server2** (`claude-i7q6@fg-server2`): bản mới nhất đã soát `4a3f4f67cc`: N1 đến N4 và lỗi mất tên test Node đều đã sửa, không còn gì phải chặn land ([soát lần bốn](review-fg-server2-batch.md)).
-  Chưa land, họ báo dự kiến khoảng 22:15 (thư b42153e445a155ff): verify trước lộ một đỏ thật do bản sửa N2 (hạn mức đếm của test một cửa), đã sửa, đang verify lại. Sau khi bản mới được kích hoạt, cần chạy một lần `fgos worktree targets --repoint` trên fg-server. Plan 1159 còn nợ tiêu chí 6, họ đo sau land.
-- **Thư sang fg-server2**: owner đã tắt `mailbox.remote.bodyRef` (kiểm lại: `false`). Đã gửi thư `ff1cef1b9c1fd672` tới `claude-i7q6@fg-server2`, thay mọi thư trước, xin trả lời trong 2 giờ;
-  bên kia đã đọc và trả lời hai thư (d00e9dcc10672d21, 6fd8fc32c28de109). Ba thư cũ (6ebc1f903801a9ba, 8c6f59056ad2022, 690d26ab612f5c77) quá hạn, coi như không tới. Nhắc owner bật lại khoá sau khi đợt này land;
-  ghi chú cũ của khoá: "owner 2026-11-08: on for all three machines; was off on 2026-12-29 for p-xetrmaxtj4".
-- **Trao đổi định kỳ với fg-server2** (owner dặn, vòng 36): lịch khoảng 30 phút một lần, chỉ sống trong phiên shaper hiện tại; phiên thay thì **đặt lại** (CronCreate `13,43 * * * *`). Có bản mới
-  hoặc đã land thì soát và gửi kết quả; không có gì mới thì không gửi thư; quá giờ họ hẹn 45 phút mới hỏi thăm, một lần. Dừng khi họ đã land và không còn việc chung.
-- **Cố vấn Fable**: đã trả lời, xem [bảng xử lý](#advisor).
-- Địa chỉ liên hệ đã đưa cho bên kia: `head:shaper-ds-manamp7ukt`. Chiều gửi về đã thông (thư b42153e445a155ff). Thư cần bên kia làm gì thì gửi kèm `--wake`; thiếu nó, phiên đang rảnh không tự đọc và owner phải gõ giúp.
+- Sau khi bản mới được kích hoạt, mỗi máy chạy một lần `fgos worktree targets --repoint`.
+- Sau đó nhắc owner bật lại `mailbox.remote.bodyRef` trên fg-server (đang `false`; bản sửa `771a19934f` đã ở main). Ghi chú cũ của khoá: "owner 2026-11-08: on for all three machines; was off on 2026-12-29 for p-xetrmaxtj4".
+- Plan 261229-1159 còn nợ tiêu chí 6 (số đo trước và sau).
 
 **Việc kế tiếp của shaper**
 
-1. Khi họ land: so bản trên main với `4a3f4f67cc`; trả lời owner: ảnh hưởng gì tới thiết kế, họ làm đã ổn chưa.
-2. Chỉnh §6, §7 (đã viết lại, bản nháp) theo bản đã land; lưu, land, rồi xin owner duyệt lại bằng câu hỏi mới có hộp chọn (lời shaper ghi hộ không được tính), rồi mới đặt `settled`.
+1. Owner duyệt Q4: đặt `settled`, land, chuyển planner. Owner muốn sửa: sửa rồi hỏi lại bằng câu hỏi mới có hộp chọn (lời shaper ghi hộ không được tính).
+2. Lịch hỏi thăm fg-server2 đã dừng. Địa chỉ: gửi `claude-i7q6@fg-server2`, nhận `head:shaper-ds-manamp7ukt`; thư cần bên kia làm gì thì kèm `--wake`.
 
 Phiên này không merge main vào nhánh được: khi land bị `land-base-overlap` thì nhờ supervisor chạy `fgos run --sync origin/main`.
 
@@ -108,7 +102,7 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 
 ### Đối chiếu với việc fg-server2 đang làm (vòng 28) {#peer}
 
-Nhánh `batch/verify-land-unblock` ở `234f3b2143`, chưa land; mục này sẽ sửa lại theo bản đã land. Soát lỗi độc lập đang chạy.
+P1 đến P12 viết khi nhánh `batch/verify-land-unblock` chưa land. P13 đến P18 đối chiếu với bản đã land, `ffca8e6507` (vòng 37), và thắng khi khác nhau.
 
 | # | Điểm | Trạng thái | Ghi chú |
 |---|---|---|---|
@@ -124,6 +118,13 @@ Nhánh `batch/verify-land-unblock` ở `234f3b2143`, chưa land; mục này sẽ
 | P10 | Điều phải giữ khi chuyển sang JUnit | đưa vào thiết kế | Lỗi biên dịch, binary chết vì tín hiệu, guard của `run-tests`, runner chết hoặc thiếu file báo cáo: không có XML nên luôn là đỏ chưa đủ tên, không bao giờ là đỏ sẵn của main. Số đỏ lớn hơn số tên, hoặc danh sách bị cắt: cũng vậy. Kiểm tra không phải bộ chạy test: mặc định như vậy, và cần đường báo cáo thay cho dòng chữ trong log. Tên test phải kèm bộ công cụ, crate hoặc file. Lượt ở điểm rẽ nhánh không dùng thư mục build của nhánh. |
 | P11 | Khi nào dựng | đưa vào thiết kế | Trên main sau khi đợt của họ land, vì `release.rs` đổi nhiều. |
 | P12 | Thiết kế cho mọi project, không chỉ project Rust | owner nêu (vòng 33); cách làm bên dưới là đề xuất | (a) Lõi (chọn, dấu, kho kết quả, so đỏ, bằng chứng) không biết tên ngôn ngữ nào; hiện chưa đạt ([A12](#audit), P4, P5). (b) Bộ nối giao cho lõi bốn thứ: danh sách test, đầu vào của từng test, cách chạy một nhóm test, file JUnit; không biết đầu vào thì nói rõ và test đó luôn chạy. (c) Bộ nối chung khai bằng cấu hình (§3 dòng 38) vào đợt này thay vì để sau, để project chưa có bộ nối riêng vẫn verify được. (d) nextest, sccache, file `.d`, `Cargo.lock` là việc của bộ nối Rust, không phải của lõi; tiêu chí 2, 12, 14 ghi rõ như vậy. (e) Thêm tiêu chí: một project mẫu không có Rust và Node chạy được verify, có kết quả từng test, chỉ bằng cấu hình. |
+
+| P13 | Mỗi worktree một thư mục build | đã có trên main (plan 261229-1159) | Điều kiện này của D1 và của phần bỏ qua sau này đã đạt trong code; p-7uqio5zlge chưa đóng. Có hiệu lực sau khi kích hoạt bản mới và chạy `--repoint`. Hệ quả: thư mục mới phải biên dịch từ đầu, nên sccache (D18) có ích hơn trước. |
+| P14 | Chạy lại ở điểm rẽ nhánh | phần lớn đã xong (plan 261229-1515) | Chỉ test các crate mà nhánh đã chọn, trong thư mục build giữ lại thư viện; đỏ chưa đủ tên thì không chạy lại; lượt chạy lại không xoá được đỏ của guard (N1, N4). Thay A10, P6, P7. Còn của ta: chỉ chạy ngôn ngữ có test đỏ; test chập chờn không làm đổ lỗi oan. |
+| P15 | Bộ chọn (A1 đến A9, A11 đến A13) | không đổi | Họ không sửa phần chọn test. Chọn sót (A1) vẫn còn, nên việc 1 giữ nguyên và vẫn làm đầu tiên. |
+| P16 | Lớp chung biết chữ của Cargo và Node (P4) | vẫn còn | Câu `check failure without test names:` nay là hằng số ở Rust và một bản ở `scripts/run-tests.mjs`. JUnit thay cả hai. |
+| P17 | Hai lượt verify cùng lúc | cho phép bằng config, mặc định vẫn 1 (`release.gate.ceiling`) | Trần số test cùng lúc phải tính chung cả máy, không tính riêng từng lượt verify. |
+| P18 | Test có hạn giờ cứng đỏ khi máy tải cao | có ca thật | Họ land với `eight_writers` đỏ (hạn 1 giây mỗi lần ghi), owner cho qua. Chạy song song sẽ làm loại này đỏ nhiều hơn: tìm và xử lý trước khi bật. |
 
 ### Ý kiến cố vấn Fable và cách xử lý (vòng 34) {#advisor}
 
@@ -256,6 +257,7 @@ Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra 
 - 2026-12-29, vòng 34: cố vấn trả lời; kiểm trong code, ghi bảng xử lý. Hỏi owner Q3 trong chat.
 - 2026-12-29, vòng 35: owner chọn B. Ghi D19, D20; viết lại §6 và §7.
 - 2026-12-29, vòng 36: owner chưa rõ "bỏ qua" nghĩa là gì; sau khi giải thích, owner chọn A. Ghi D21, sửa §6 và §7: phần bỏ qua ra khỏi đợt này.
+- 2026-12-29, vòng 37: fg-server2 land `ffca8e6507`. Đối chiếu, ghi P13 đến P18, chỉnh §6 và §7; không đổi quyết định nào. Hỏi Q4.
 
 ### Q1
 
@@ -269,9 +271,13 @@ Duyệt thiết kế và tiêu chí nghiệm thu để chuyển sang lập kế 
 
 Hoãn việc bỏ qua test đã chứng minh, làm chạy song song trước rồi đo lại? Sẽ thay phần thứ tự của D17 và cách bật ở D6. Hỏi trong chat, vòng 34. Khuyến nghị: hoãn (A). Owner chọn B ở vòng 35, rồi **đổi sang A ở vòng 36** khi đã rõ nghĩa của "bỏ qua".
 
+### Q4
+
+Duyệt bản thiết kế đã chỉnh theo bản fg-server2 land (D2 đến D21, 17 tiêu chí) để chốt và chuyển sang lập kế hoạch.
+
 ## 6. Thiết kế {#design}
 
-Bản viết lại ở vòng 35, sửa ở vòng 36, theo D2 đến D21, [P1 đến P12](#peer) và [F1 đến F12](#advisor). **Nháp, chờ owner duyệt lại**; còn phải so với bản fg-server2 land.
+Bản viết lại ở vòng 35, sửa ở vòng 36, theo D2 đến D21, [P1 đến P18](#peer) và [F1 đến F12](#advisor). Đã đối chiếu với bản fg-server2 land (vòng 37, P13 đến P18). **Chờ owner duyệt lại (Q4).**
 
 **Ý chính.** Verify là một hành động, chạy ở nhiều thời điểm với mức độ khác nhau. Bộ chọn test trả lời hai câu cho từng test: có thể bị ảnh hưởng không, đã được
 chứng minh chưa. **Đợt này chỉ câu thứ nhất quyết định test nào chạy; câu thứ hai được ghi và báo, chưa bớt test nào (D21).** Test chạy song song. Lỗi sửa trên nhánh con
@@ -345,7 +351,7 @@ chưa có trong đợt này.
 
 Nếu xây, thì bật theo cách sau (thay cách đo ở D6; đề xuất, duyệt lại lúc đó). Bật riêng cho từng bộ nối, khi đủ cả ba:
 
-1. Danh sách đầu vào đã đủ (p-cgys5qk6a2), và mỗi worktree một thư mục build (p-7uqio5zlge); kết quả ghi trước đó bỏ.
+1. Danh sách đầu vào đã đủ (p-cgys5qk6a2), và mỗi worktree một thư mục build (đã có trên main, P13); kết quả ghi trước đó bỏ.
 2. Đo ít nhất 7 ngày **và** ít nhất 1.000 lần chạy lại test có dấu đã xanh, không lần nào đỏ. 0 trên 1.000 nghĩa là tỉ lệ sai nhiều khả năng dưới 0,3%. Con số là config.
 3. Lượt chạy toàn bộ hằng ngày không thấy test đỏ nào mà bộ chọn đã nói "không bị ảnh hưởng".
 
@@ -378,7 +384,7 @@ verify:
 | Harness, không cấu hình được | D7; mặc định theo ngôn ngữ |
 
 **Rủi ro còn lại (F12).** Bỏ qua test làm mất dịp lộ test chập chờn (đỡ bằng phần 5%). Một kho cho khoảng 90 worktree, và đường ghi từ sandbox chưa thiết kế.
-Hai rủi ro đầu chủ yếu thuộc phần bỏ qua, nay đã hoãn. Chạy song song có thể làm đỏ test dùng chung trạng thái hoặc có hạn giờ cứng.
+Hai rủi ro đầu chủ yếu thuộc phần bỏ qua, nay đã hoãn. Chạy song song có thể làm đỏ test dùng chung trạng thái hoặc có hạn giờ cứng; đã có một ca thật khi máy tải cao (P18).
 
 **Tiêu chí nghiệm thu**
 
@@ -392,11 +398,11 @@ Hai rủi ro đầu chủ yếu thuộc phần bỏ qua, nay đã hoãn. Chạy 
 8. [core] Mỗi lượt ghi test nào đáng lẽ bỏ qua được và thời gian của nó, nhưng vẫn chạy đủ test bị ảnh hưởng.
 9. [core][live-proof: supervisor] Sau khi chạy song song đã bật, có báo cáo cho owner: phần trăm thời gian bớt được, p50 thời gian test, số lần chạy lại và số lần trái ngược.
 10. [core] Unit, phase, nhánh, phát hành đi qua một hành động verify với tên thời điểm ở D15; đường cũ thừa đã bỏ.
-11. [core] Chạy lại ở điểm rẽ nhánh chỉ chạy ngôn ngữ có test đỏ và dùng lại kết quả đã có; test chập chờn không làm đổ lỗi oan; guard đỏ không bị lượt chạy lại xoá.
-12. [core] Ba project mẫu chạy cùng một bản fgOS: hai project cấu hình khác nhau, và một project không có Rust lẫn Node, chỉ dùng bộ nối chung, có kết quả từng test. Project không vượt trần của máy; con số ở §3 dòng 36 đọc từ config.
+11. [core] Chạy lại ở điểm rẽ nhánh chỉ chạy ngôn ngữ có test đỏ và dùng lại kết quả đã có; test chập chờn không làm đổ lỗi oan. Giữ điều đã có (P14): chỉ các crate nhánh đã chọn, và guard đỏ không bị lượt chạy lại xoá.
+12. [core] Ba project mẫu chạy cùng một bản fgOS: hai project cấu hình khác nhau, và một project không có Rust lẫn Node, chỉ dùng bộ nối chung, có kết quả từng test. Project không vượt trần của máy, kể cả khi hai lượt verify chạy cùng lúc (P17); con số ở §3 dòng 36 đọc từ config.
 13. [core] Lõi không nhắc tên ngôn ngữ hay công cụ của ngôn ngữ; có kiểm tra tự động giữ điều này.
 14. [core] Danh sách đầu vào do harness ghi mỗi lượt test chạy, không cần ai chạy `refresh`.
-15. [core] Số test cùng lúc là config của mọi bộ nối. Bộ nối Rust: có số đo nextest trước và sau trên cùng bộ test, bật khi thời gian chạy test giảm ít nhất 30% và không có test đỏ mới.
+15. [core] Số test cùng lúc là config của mọi bộ nối. Bộ nối Rust: có số đo nextest trước và sau trên cùng bộ test, bật khi thời gian chạy test giảm ít nhất 30% và không có test đỏ mới; test có hạn giờ cứng được tìm và xử lý trước.
 16. [core] Bộ nối Rust: sccache bật, tắt theo từng kiểm tra; worker đang sửa code không bị bật theo; máy không có sccache thì vẫn chạy và báo lý do; có số đo trên thư mục build mới.
 17. [debt-ok] Theo dõi được file đọc lúc chạy của nhóm test Rust khó theo dõi; chưa được thì chúng luôn chạy khi có thay đổi.
 
@@ -407,24 +413,24 @@ Hai rủi ro đầu chủ yếu thuộc phần bỏ qua, nay đã hoãn. Chạy 
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Bắt đầu sau khi đợt của fg-server2 lên main (P11). Thứ tự theo D21.
+Đợt của fg-server2 đã lên main (`ffca8e6507`), nên bắt đầu được ngay khi owner duyệt. Thứ tự theo D21.
 
 ### 1. Hợp đồng bộ nối và đủ danh sách đầu vào {#task-inputs}
 Tách phần Rust, Node khỏi lõi theo hợp đồng ở §6. Bộ nối Rust dùng file `.d` của cargo, bộ nối Node dùng bộ ghi sẵn có; sửa chọn sót và chạy hết oan; tự làm mới. Tiêu chí 1, 2, 3, 13, 14, 17.
 Nguồn: p-cgys5qk6a2, p-wml7z4k6zz, p-tvljgdrmqy.
 
 ### 2. Kết quả từng test, bộ nối chung, bắt đầu đo {#task-results}
-Đọc JUnit, năm loại kết quả, kho kết quả giữ danh sách của từng lượt, bằng chứng verify, bộ nối chung. Vá N1 nếu fg-server2 chưa vá. Ghi test nào đáng lẽ bỏ qua được, nhưng vẫn chạy đủ. Tiêu chí 4, 5, 6, 7, 8, 9. Sau việc 1.
+Đọc JUnit, năm loại kết quả, kho kết quả giữ danh sách của từng lượt, bằng chứng verify, bộ nối chung. Ghi test nào đáng lẽ bỏ qua được, nhưng vẫn chạy đủ. Tiêu chí 4, 5, 6, 7, 8, 9. Sau việc 1.
 
 ### 3. Chạy test song song {#task-nextest}
-Số test cùng lúc khai trong config, trong trần của máy. Bộ nối Rust: nextest (p-4kherrsc7g), sửa hai lỗi ở A11 trước rồi đo. Tiêu chí 15.
+Số test cùng lúc khai trong config, trong trần của máy. Bộ nối Rust: nextest (p-4kherrsc7g), sửa hai lỗi ở A11 và xử lý test có hạn giờ cứng (P18) trước rồi đo. Tiêu chí 15.
 
 ### 4. Một verify cho mọi thời điểm {#task-one-verify}
-Đổi tên thời điểm, đưa con số viết cứng ra config, chạy lại khi đỏ thu hẹp. Sửa D-ADR0104. Tiêu chí 10, 11, 12.
+Đổi tên thời điểm, đưa con số viết cứng ra config, làm nốt phần chạy lại khi đỏ (P14). Sửa D-ADR0104. Tiêu chí 10, 11, 12.
 
 ### Song song: sccache theo từng kiểm tra {#task-compile-cache}
-Trong bộ nối Rust. Hôm nay `verify.compileCache` là một công tắc cho cả máy. Cho mỗi kiểm tra tự chọn, trong trần của máy. Làm trước hoặc cùng lúc với việc mỗi
-worktree một thư mục build (p-7uqio5zlge). Cần cài sccache trên máy. Tiêu chí 16.
+Trong bộ nối Rust. Hôm nay `verify.compileCache` là một công tắc cho cả máy. Cho mỗi kiểm tra tự chọn, trong trần của máy. Nên làm sớm: mỗi
+worktree nay có thư mục build riêng, lần đầu phải biên dịch từ đầu (P13). Cần cài sccache trên máy. Tiêu chí 16.
 
 ### Sau đợt này: bỏ qua test đã chứng minh {#task-unproven}
 Không nằm trong plan của đợt này. Báo cáo ở tiêu chí 9 đưa owner quyết. Dòng backlog riêng: p-geotwljkx4.

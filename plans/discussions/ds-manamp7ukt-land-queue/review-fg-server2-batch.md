@@ -90,3 +90,15 @@ So với `511cc0c06f`, đọc code và test; không chạy bộ test. Không có
 
 - Soát lần ba ghi N2 đạt nhưng bỏ sót hạn mức này, vì chỉ đọc code mà không chạy kiểm tra một cửa.
 - CI `message-bus` đỏ ở `0b02fab5cf`: "package ID specification `fgos-message-bus-link` did not match any packages". Main cũng đỏ cùng lỗi, không do đợt này.
+
+## Lúc land: ffca8e6507 (22:35)
+
+Ngoài `plans/`, không file nào khác `4a3f4f67cc`: bản trên main đúng là bản đã soát.
+
+**Họ làm đã ổn chưa.** Ổn, năm lỗi R và bốn lỗi N đều đã sửa. Còn nợ:
+
+- Land với một test đỏ được owner cho qua theo lời họ: `eight_writers` (hạn 1 giây mỗi lần ghi, đỏ khi tải cao); họ nói sẽ mở dòng backlog.
+- Plan 261229-1159 còn nợ tiêu chí 6 (số đo trước và sau), và tiêu chí 8 đo trên bản đã kích hoạt.
+- Plan 261229-1515 còn ghi `draft` dù code đã ở main; tiêu chí 5 không làm, có ghi rõ; tiêu chí 8 đo trên bản đã kích hoạt.
+
+Ảnh hưởng tới thiết kế của ta: P13 đến P18 trong [DISCUSSION.md](DISCUSSION.md#peer).
