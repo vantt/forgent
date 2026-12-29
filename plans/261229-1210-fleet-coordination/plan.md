@@ -268,7 +268,7 @@ Standing rule.
 | item | question |
 |---|---|
 | new component `fleet-coordination` | `q-s2bwwknloh` |
-| new trust boundary: a confirmed machine starts and stops heads here (switch off by default), with new permission rows (that answer grants no permission) | in the plan approval question, not asked yet |
+| new trust boundary: a confirmed machine starts and stops heads here (switch off by default), with new permission rows (that answer grants no permission) | `q-srpi7kwnws` |
 
 ### Split
 
@@ -277,8 +277,8 @@ reverse path is the branch revert before the land and the switch (off) after it.
 
 ## Owner questions
 
-- The plan approval (`approve-end-state`), not asked yet: the plan, the trust boundary with its permission rows, and the run frame
-  `Run frame: dispatches=28, mutatingDispatches=12, rigorFloor=standard`.
+- The plan approval (`approve-end-state`): `q-srpi7kwnws`, answered Approve on 2026-12-29: the plan, the trust boundary
+  with its permission rows, and the run frame `Run frame: dispatches=28, mutatingDispatches=12, rigorFloor=standard`.
 - Turning the switch on, on each machine, stays the owner's own act at the live proof.
 
 ## Reality check
