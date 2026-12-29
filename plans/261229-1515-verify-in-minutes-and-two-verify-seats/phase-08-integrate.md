@@ -14,4 +14,5 @@ Capability: `code:implement`, run by the lead. Criterion 8.
 
 ## Corrections from the reality check (binding, override the steps above)
 
+- Step 4's ceiling change is not made: `release.gate.ceiling` stays 1 in the fgOS config.
 - Raise the gate ceiling only when no attempt of an older release is still alive.

@@ -37,6 +37,8 @@ base: 52f14220be9b793ffbce90f5d525d259365271bc
 source:
   - p-ly3lpnt4xk
   - p-bipmnlr7uh
+keepOpen:
+  - p-ly3lpnt4xk
 created: 2026-12-29
 ---
 
@@ -108,11 +110,11 @@ Source: head tickets `.fgos/runtime/head-tickets/*/c-*.json` and their logs, ver
 
 | Tool | Contract (input to output) | Config key, neutral default | fgOS value |
 |---|---|---|---|
-| Skip a rerun that cannot change the verdict | red check with no failing name to origin `incomplete`, no checkout | `verify.branchPoint.rerunUnnamed: false` | default |
+| Skip a rerun that cannot change the verdict | red check with no failing name to origin `incomplete`, no checkout | none | none |
 | Rerun over the branch's selection | the branch's changed paths to the same test selection at the merge base | none (the only correct comparison); a project's own check already gets `FGOS_VERIFY_CHANGED_FILES` | none |
 | Warm branch-point build | env names to persistent directories outside agent reach, one user at a time, busy means cold | `verify.branchPoint.cacheEnv: null` (the adapter's own: Rust `CARGO_TARGET_DIR`, Node none; `[]` off); `cleanup.branchPointCacheBudgetGb: 20` | default |
 | Reuse a green check after the tree moved | earlier green evidence and the paths changed since its head, to `reused` or run | `verify.reuse: false`; `verify.checks[].reads: [globs]` (absent: reads everything). The `tests` check asks its own selector | `reuse: true` only on D1 |
-| Gate seats with their own directories | seat number to one directory per env name | `release.gate.ceiling: 1`; `release.gate.buildDirEnv: [CARGO_TARGET_DIR]` (a no-op without Cargo) | `ceiling: 2`, `memoryPercent: 40` (D2) |
+| Gate seats with their own directories | seat number to one directory per env name | `release.gate.ceiling: 1`; `release.gate.buildDirEnv: [CARGO_TARGET_DIR]` (a no-op without Cargo) | `ceiling: 2`, `memoryPercent: 40` (D2), not set |
 
 Doctrine for an agent in any project: `domains/coding/skills/fgos-coding-delivering/` (new
 `references/verify-setup.md`, linked from `SKILL.md`), shipped with the coding pack, plus each key's `@fgos:doc` line in
@@ -139,8 +141,8 @@ impact-analysis: not queried; callers were read with `rg`.
 
 ## Acceptance criteria
 
-1. [core] A red check with no failing name makes no checkout and is `incomplete` with a note; with `rerunUnnamed: true`
-   it behaves as today. `cargo test -p fgos-session-host`, `cargo test -p fgos-coding --test all verify`.
+1. [core] A red check with no failing name makes no checkout and is `incomplete` with a note.
+   `cargo test -p fgos-session-host`, `cargo test -p fgos-coding --test all verify`.
 2. [core] The evidence records the seconds spent at the branch point and which red checks were skipped or warm.
    `cargo test -p fgos-coding --test all verify`.
 3. [core] In a two-crate fixture, the branch-point run of a red test tests only the crates the branch selected.
@@ -215,6 +217,8 @@ Standing rule.
 ### Split
 
 Waves are cut by file collision with 261229-1159. Way back: revert, or set the keys back; only build output is outside Git.
+
+The fgOS config change to `release.gate.ceiling: 2` is not made: the ceiling stays 1.
 
 ## Owner questions
 
