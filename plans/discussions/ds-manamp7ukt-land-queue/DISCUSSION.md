@@ -19,7 +19,7 @@ discussion: open
 ## Hand-off
 
 - **Kết quả:** mỗi thời điểm verify chỉ chạy test vừa có thể bị ảnh hưởng, vừa chưa được chứng minh; mọi project tự cấu hình được. Thiết kế: [§6](#design). Việc theo thứ tự: [§7](#tasks). Soát bộ chọn hiện tại: [§3](#audit).
-- **Ràng buộc:** D2 đến D17 ở §4 và "Điều kiện an toàn" ở §6.
+- **Ràng buộc:** D2 đến D18 ở §4 và "Điều kiện an toàn" ở §6.
 - **Không làm:** danh sách "Không làm" ở §6.
 - **Tiêu chí nghiệm thu:** 14 tiêu chí ở §6.
 - **Còn mở, giao planner:** đoạn "Còn mở" ở §6. Không câu hỏi nào của owner còn treo ngoài câu duyệt (Q2).
@@ -27,7 +27,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 25 (2026-12-29). Đã chốt D2 đến D17; thiết kế và danh sách việc viết lại theo kết quả soát bộ chọn. Chờ owner duyệt lần cuối (Q2).
+Vòng 27 (2026-12-29). Đã chốt D2 đến D18; thiết kế và danh sách việc viết lại theo kết quả soát bộ chọn. Chờ owner duyệt lần cuối (Q2).
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
 ## 2. Mục tiêu & đề bài
@@ -154,6 +154,7 @@ Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra 
 | D15 | Tên các thời điểm: `after-unit`, `after-phase`, `before-land` (thay `land`), `before-release`. Dùng tên dễ hiểu, không dùng tên ví von. (owner, vòng 21 đến 23) |
 | D16 | Bộ chọn trả lời hai câu cùng lúc cho mỗi test: "có thể bị ảnh hưởng không" và "đã được chứng minh chưa", từ một dấu đầu vào chung. (owner, vòng 19, 24, 25) |
 | D17 | Thay thứ tự ở D8 và D9: đủ danh sách đầu vào; ghi kết quả từng test và đo 7 ngày; bật bỏ qua; một verify cho mọi thời điểm. nextest thử song song sau khi sửa hai lỗi ở [A11](#audit). Gom nhánh vẫn sau cùng. (owner, vòng 25) |
+| D18 | sccache bật, tắt theo từng kiểm tra là bắt buộc trong đợt này, không còn được phép nợ. Bật cho verify trên thư mục build mới, tắt cho worker đang sửa code. (owner, vòng 27) |
 
 ## 5. Q&A log
 
@@ -185,6 +186,7 @@ Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra 
 - 2026-12-29, vòng 24: owner chọn "Chưa duyệt, sửa thêm" (`q-flllmhgjq3`): soát kỹ bộ chọn hiện tại so với yêu cầu mới; chọn trước mà thiếu resultCache là chưa đủ. Ghi mục Soát bộ chọn. Đề xuất đổi thứ tự việc, chờ owner.
 - 2026-12-29, vòng 25: owner đồng ý thứ tự mới, và nhấn bộ chọn phải trả lời cùng lúc hai câu "có thể bị ảnh hưởng" và "chưa được chứng minh". Ghi D16, D17, viết lại §6, §7. Hỏi lại Q2.
 - 2026-12-29, vòng 26: owner hỏi lưu bằng gì, có phải SQLite luôn không. Có: một file SQLite cho cả danh sách đầu vào và kết quả, thay `test-deps.json`; ghi vào §6. Bản này chưa lên main: land bị từ chối `land-base-overlap` vì checkpoint đã thêm hai dòng vào cùng file.
+- 2026-12-29, vòng 27: owner hỏi biên dịch có nằm trong đợt này không; đồng ý đổi sccache thành bắt buộc. Ghi D18, sửa tiêu chí 14, thêm một việc ở §7.
 
 ### Q1
 
@@ -196,7 +198,7 @@ Duyệt thiết kế và tiêu chí nghiệm thu để chuyển sang lập kế 
 
 ## 6. Thiết kế đã chốt {#design}
 
-Theo D2 đến D17. Chờ owner duyệt lần cuối (Q2).
+Theo D2 đến D18. Chờ owner duyệt lần cuối (Q2).
 
 **Ý chính.** Verify là một hành động, chạy ở nhiều thời điểm với mức độ khác nhau. Ở mỗi thời điểm, bộ chọn test trả lời hai câu cho
 từng test, rồi chỉ chạy test vừa có thể bị ảnh hưởng, vừa chưa được chứng minh. Lỗi luôn sửa trên nhánh con gây ra nó.
@@ -274,9 +276,9 @@ verify:
 11. [core] Danh sách đầu vào tự được làm mới khi test chạy, không cần ai nhớ chạy `refresh`.
 12. [core] Có số đo nextest trước và sau trên cùng bộ test; bật hay không theo số đó.
 13. [debt-ok] Theo dõi được file đọc lúc chạy của nhóm test Rust khó theo dõi; chưa được thì chúng luôn chạy khi có thay đổi.
-14. [debt-ok] sccache bật, tắt theo từng kiểm tra.
+14. [core] sccache bật, tắt theo từng kiểm tra: verify dùng được, worker đang sửa code không bị bật theo; máy không có sccache thì vẫn chạy và báo rõ lý do; có số đo trước và sau trên thư mục build mới.
 
-**Không làm:** bộ nối Go, Python khi chưa có project cần; dùng chung kết quả giữa các máy; tự động revert; gom nhánh (p-cafuievjnm).
+**Không làm:** làm bản thân việc biên dịch nhanh hơn (chia crate, liên kết), đo lại sau khi bộ chọn mới chạy; bộ nối Go, Python khi chưa có project cần; dùng chung kết quả giữa các máy; tự động revert; gom nhánh (p-cafuievjnm).
 
 **Còn mở, giao planner:** cách theo dõi file đọc lúc chạy của Rust và chi phí; đường ghi kết quả từ trong sandbox; thu hẹp nhóm test Node dính
 `fgos` (A5) và test liệt kê thư mục (A6); ai còn dùng `fgos release check`; project khác có khai thời điểm `land` hoặc đọc `FGOS_VERIFY_SCOPE` không.
@@ -294,7 +296,11 @@ Kho kết quả, bốn loại kết quả, bằng chứng verify nêu rõ phần
 Đổi `after-phase` và `before-land` sang `tests-unproven` khi đủ điều kiện an toàn. Nguồn: p-ly3lpnt4xk.
 
 ### 4. Một verify cho mọi thời điểm {#task-one-verify}
-Đổi tên thời điểm, đưa con số viết cứng ra cấu hình, cổng ngôn ngữ chung, chạy lại khi đỏ thu hẹp. Sửa D-ADR0104. Tiêu chí 8, 9, 10, 14.
+Đổi tên thời điểm, đưa con số viết cứng ra cấu hình, cổng ngôn ngữ chung, chạy lại khi đỏ thu hẹp. Sửa D-ADR0104. Tiêu chí 8, 9, 10.
+
+### Song song: sccache theo từng kiểm tra {#task-compile-cache}
+Hôm nay `verify.compileCache` là một công tắc cho cả máy. Cho mỗi kiểm tra tự chọn, trong trần của máy. Làm trước hoặc cùng lúc với việc mỗi
+worktree một thư mục build (p-7uqio5zlge), vì việc đó tạo nhiều thư mục phải biên dịch từ đầu. Cần cài sccache trên máy. Tiêu chí 14.
 
 ### Song song: nextest {#task-nextest}
 p-4kherrsc7g. Sửa hai lỗi ở A11 trước rồi đo. Tiêu chí 12.
