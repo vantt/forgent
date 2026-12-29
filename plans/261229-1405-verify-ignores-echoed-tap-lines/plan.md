@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The pre-land verify stops naming a bare `not ok` line that a passing Rust test's child printed as a failing test"
-status: draft
+status: ready
 blockedBy: []
 source:
   - p-ytwruswjbk
