@@ -119,6 +119,7 @@ pub mod value_signals;
 pub mod wire_agents;
 pub mod workflow;
 pub mod workflow_advance;
+pub mod workflow_laws;
 pub mod workflow_start;
 pub mod worktree;
 

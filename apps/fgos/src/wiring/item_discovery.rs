@@ -198,13 +198,14 @@ fn refuse_other_flags(ask: &StartAsk) -> Result<(), CategorisedRefusal> {
     )))
 }
 
-/// The rule of the work-item door for a `settled` discussion, applied before anything is written: a planner or a
-/// shaper, or a head whose persona did not resolve, needs the owner's approval, which this start cannot ask for.
-fn refuse_owner_bound(caller: &AddCaller) -> Result<(), CategorisedRefusal> {
-    if !backlog_host::needs_owner(caller) {
+/// The rule of the work-item door for a `settled` discussion, applied before anything is written: a caller the door
+/// asks for the owner's approval (`owner_bound`, `backlog_host::needs_owner`) is refused, which this start cannot ask
+/// for.
+fn refuse_owner_bound(caller: &AddCaller, owner_bound: bool) -> Result<(), CategorisedRefusal> {
+    if !owner_bound {
         return Ok(());
     }
-    // The one persona the door rule holds that is not a named one: a head that did not resolve.
+    // `agent` is owner-bound only as a head that did not resolve.
     let who = if caller.persona == "agent" {
         "head of unresolved persona"
     } else {
@@ -1045,8 +1046,9 @@ pub(crate) fn conduct(ask: &StartAsk, item: &str) -> Result<Value, CategorisedRe
     refuse_other_flags(ask)?;
     let caller = portfolio::resolve_caller()
         .map_err(|r| precondition(format!("{}: {}", r.code, r.detail)))?;
-    refuse_owner_bound(&caller)?;
     let r = workflow_start::resolve_start(ask)?;
+    let owner_bound = backlog_host::needs_owner(&r.main_root, crate::active_payload_root, &caller);
+    refuse_owner_bound(&caller, owner_bound)?;
     let (guide, activity, capability) = startable(&r)?;
     let root: PathBuf = r.main_root.clone();
     let door = Door {
@@ -1315,7 +1317,7 @@ mod tests {
     }
 
     #[test]
-    fn a_planner_or_shaper_caller_is_refused_and_another_is_not() {
+    fn an_owner_bound_caller_is_refused_by_name_and_another_is_not() {
         let caller = |persona: &str| AddCaller {
             persona: persona.into(),
             handle: "h".into(),
@@ -1324,7 +1326,7 @@ mod tests {
             is_agent: true,
         };
         for persona in ["planner", "shaper"] {
-            let refused = refuse_owner_bound(&caller(persona)).unwrap_err();
+            let refused = refuse_owner_bound(&caller(persona), true).unwrap_err();
             assert!(
                 refused.message.contains("end-state-not-approved")
                     && refused.message.contains(persona),
@@ -1332,7 +1334,7 @@ mod tests {
                 refused.message
             );
         }
-        assert!(refuse_owner_bound(&caller("secretary")).is_ok());
+        assert!(refuse_owner_bound(&caller("secretary"), false).is_ok());
     }
 
     #[test]

@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use fgos_run_supervisor::head_relay::{
-    relay, Caller, CallerPlan, Ceilings, FinishFacts, FrameApproval, FrameCeiling, PlanFileLand,
-    Refusal, RelayPorts,
+    relay, BranchScope, Caller, CallerPlan, Ceilings, DiscussionScope, FinishFacts, FrameApproval,
+    FrameCeiling, PlanFileLand, Refusal, RelayPorts,
 };
 use fgos_run_supervisor::head_ticket;
 use serde_json::{json, Value};
@@ -23,6 +23,7 @@ struct Fake {
     fixture: Value,
     tickets: PathBuf,
     role: String,
+    persona: String,
     id: String,
     host: RefCell<Vec<(Vec<String>, Option<String>)>>,
     stops: RefCell<Vec<String>>,
@@ -49,8 +50,29 @@ impl RelayPorts for Fake {
         }
     }
 
-    fn discussion_of_caller(&self, _branch: &str) -> Result<String, Refusal> {
-        Ok(self.fixture["discussion"].as_str().unwrap().into())
+    /// The host's answer for the two rows that declare a worktree, with the scope the fixture names.
+    fn land_scope(&self, _branch: &str) -> Result<BranchScope, Refusal> {
+        Ok(match self.persona.as_str() {
+            "lead" => BranchScope::Plan,
+            "shaper" => {
+                let scope = &self.fixture["scope"];
+                let list = |key: &str| -> Vec<String> {
+                    serde_json::from_value(scope[key].clone()).unwrap_or_default()
+                };
+                BranchScope::Discussion(DiscussionScope {
+                    dir: self.fixture["discussion"].as_str().unwrap().into(),
+                    own: scope["own"].as_bool().unwrap_or(true),
+                    new_under: list("newUnder"),
+                    changed: list("changed"),
+                    held: list("held").into_iter().collect(),
+                })
+            }
+            _ => BranchScope::NoBranch,
+        })
+    }
+
+    fn plan_bound(&self) -> bool {
+        self.persona == "lead"
     }
 
     fn secretary_ceilings(&self) -> Result<Ceilings, Refusal> {
@@ -182,6 +204,7 @@ fn every_vector_of_the_relay_refusals_is_refused_by_its_code_or_runs_the_argv_it
             fixture: fixture.clone(),
             tickets: tickets.clone(),
             role: role.clone(),
+            persona: vector["persona"].as_str().unwrap().into(),
             id: id.clone(),
             host: RefCell::new(Vec::new()),
             stops: RefCell::new(Vec::new()),
@@ -270,6 +293,7 @@ fn every_refusal_code_the_vectors_name_is_produced_by_at_least_one_vector_and_no
         "path-outside-grant",
         "land-branch-lead-only",
         "land-branch-not-own",
+        "land-scope-over-ceiling",
         "write-outside-footprint",
         "plan-not-found",
         "plan-not-own",
@@ -419,6 +443,7 @@ fn a_head_with_nothing_outstanding_is_answered_finished_and_then_stopped() {
                 "outstanding": [] } }),
             tickets: PathBuf::from("/nowhere"),
             role: role.clone(),
+            persona: persona.into(),
             id: "f1".into(),
             host: RefCell::new(Vec::new()),
             stops: RefCell::new(Vec::new()),

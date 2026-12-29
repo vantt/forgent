@@ -46,6 +46,8 @@ mod session_write_publish;
 mod strategic_themes;
 #[path = "../src/wiring/value_signals.rs"]
 mod value_signals;
+#[path = "../src/wiring/workflow_laws.rs"]
+mod workflow_laws;
 
 use fgos_run_supervisor::go_channel::read_frame;
 use fgos_run_supervisor::head_request::HeadRequests;

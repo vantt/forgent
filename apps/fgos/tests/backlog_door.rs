@@ -33,6 +33,8 @@ mod store_host;
 mod strategic_themes;
 #[path = "../src/wiring/value_signals.rs"]
 mod value_signals;
+#[path = "../src/wiring/workflow_laws.rs"]
+mod workflow_laws;
 
 use backlog_door::{
     CompiledRegistry, Door, GitClaims, LensInputs, LensQuery, LinkOp, NewRow, SetItem, SystemClock,
@@ -2703,9 +2705,25 @@ fn the_first_status_of_a_plan_a_discussion_and_a_phase_is_the_fact_its_file_name
     assert_eq!(refused.code, "claim-not-held", "{refused:?}");
 }
 
+/// This repository as the running release: its compiled workflows are the shipped form.
+fn repo_payload_root() -> Result<PathBuf, String> {
+    fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).map_err(|e| e.to_string())
+}
+
 /// The door's `set --status` as a head of `persona` calls it, over the scene's Store.
 fn set_status(
     scene: &Scene,
+    persona: &str,
+    address: &str,
+    status: &str,
+) -> Result<Value, portfolio::AddRefusal> {
+    set_status_from(scene, repo_payload_root, persona, address, status)
+}
+
+/// [`set_status`] on the release `payload_root` answers.
+fn set_status_from(
+    scene: &Scene,
+    payload_root: fn() -> Result<PathBuf, String>,
     persona: &str,
     address: &str,
     status: &str,
@@ -2723,7 +2741,7 @@ fn set_status(
         status: Some(status.into()),
         ..Default::default()
     };
-    backlog_host::run_call(&scene.project, unverified_payload_root, &call, &caller)
+    backlog_host::run_call(&scene.project, payload_root, &call, &caller)
 }
 
 /// How one approval question stands: what it asks about, when it was asked, and the answer it got, if any.
@@ -3034,6 +3052,164 @@ fn a_shaper_settles_a_discussion_only_after_an_approve_asked_by_its_topic_or_dir
         );
         set_status(&scene, "shaper", address, "settled").unwrap();
     }
+}
+
+const LAW_SOURCE: &str = "domains/coding/workflows/shape.yaml";
+const LAW_COMPILED: &str = "domains/coding/compiled.json";
+
+/// Compiles the scene project's workflows against this repository as the release, `question` allowing what loosens.
+fn compile_project(scene: &Scene, question: &str) {
+    use fgos_workflow::definition::compile::{compile, Compile};
+    let payload = repo_payload_root().unwrap();
+    compile(&Compile {
+        root: &scene.project,
+        main_root: &scene.project,
+        payload: Some(&payload),
+        source_checkout: false,
+        check: false,
+        loosened_by: Some(question),
+        approve: &|_, _| Ok(()),
+        resolves: &|_| Ok(()),
+        only: None,
+    })
+    .unwrap();
+}
+
+/// Recompiles `source` as if no loosening had been recorded yet, naming `question`.
+fn compile_again(scene: &Scene, source: &str, question: &str) {
+    fs::remove_file(scene.project.join(LAW_COMPILED)).unwrap();
+    fs::write(scene.project.join(LAW_SOURCE), source).unwrap();
+    compile_project(scene, question);
+}
+
+/// Which of `personas` may settle the open discussion with no approval question of its own.
+fn settles(
+    scene: &Scene,
+    payload_root: fn() -> Result<PathBuf, String>,
+    personas: &[&str],
+) -> Vec<bool> {
+    const ADDRESS: &str = "discussion:ds-aaaaaaaaaa";
+    personas
+        .iter()
+        .map(|persona| {
+            set_status(scene, "lead", ADDRESS, "open").unwrap();
+            match set_status_from(scene, payload_root, persona, ADDRESS, "settled") {
+                Ok(_) => true,
+                Err(refused) => {
+                    assert_eq!(
+                        refused.code, "end-state-not-approved",
+                        "{persona}: {refused:?}"
+                    );
+                    false
+                }
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn who_needs_the_owner_is_read_from_the_workflows_and_any_doubt_about_them_refuses_every_head() {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_APPROVER_FROM_WORKFLOW";
+    if in_child_process(
+        "who_needs_the_owner_is_read_from_the_workflows_and_any_doubt_about_them_refuses_every_head",
+        CHILD,
+    ) {
+        return;
+    }
+    std::env::remove_var("FGOS_HEAD_ROLE");
+    let scene = Scene::with_store("approver-from-workflow");
+    const HEADS: [&str; 4] = ["planner", "shaper", "secretary", "supervisor"];
+    // A caller that is no head, the keeper among them.
+    const NO_HEAD: [&str; 1] = ["agent"];
+    let shipped_law = [false, false, true, true];
+    let doubt = [false; 4];
+    assert_eq!(settles(&scene, repo_payload_root, &HEADS), shipped_law);
+
+    let shipped = fs::read_to_string(repo_payload_root().unwrap().join(LAW_SOURCE)).unwrap();
+    let source = scene.project.join(LAW_SOURCE);
+    let compiled = scene.project.join(LAW_COMPILED);
+    fs::create_dir_all(source.parent().unwrap()).unwrap();
+    fs::write(&source, &shipped).unwrap();
+    compile_project(&scene, "q-none");
+    assert_eq!(settles(&scene, repo_payload_root, &HEADS), shipped_law);
+    let good = fs::read_to_string(&compiled).unwrap();
+
+    let hand_edited = good.replace(r#""acceptedBy": "owner""#, r#""acceptedBy": "reviewer""#);
+    assert_ne!(hand_edited, good);
+    let stale = shipped.replace("acceptedBy: owner", "acceptedBy: reviewer");
+    assert_ne!(stale, shipped);
+    for (how, compiled_bytes, source_text) in [
+        ("hand-edited", Some(hand_edited.as_str()), &shipped),
+        ("behind its source", Some(good.as_str()), &stale),
+        ("missing", None, &shipped),
+        ("unreadable", Some("not json"), &shipped),
+    ] {
+        fs::write(&source, source_text).unwrap();
+        match compiled_bytes {
+            Some(bytes) => fs::write(&compiled, bytes).unwrap(),
+            None => fs::remove_file(&compiled).unwrap(),
+        }
+        assert_eq!(settles(&scene, repo_payload_root, &HEADS), doubt, "{how}");
+        assert_eq!(
+            settles(&scene, repo_payload_root, &NO_HEAD),
+            [true],
+            "{how}"
+        );
+    }
+    fs::write(&source, &shipped).unwrap();
+    fs::write(&compiled, &good).unwrap();
+    assert_eq!(settles(&scene, unverified_payload_root, &HEADS), doubt);
+    assert_eq!(settles(&scene, unverified_payload_root, &NO_HEAD), [true]);
+
+    // The same binary, another `acceptedBy`: it opens the gate only with the owner's recorded Approve.
+    let loosen = |id, asked_at, answer| {
+        ask(
+            &scene,
+            Approval {
+                id,
+                reference: "plan:261201-0000-loosen",
+                asked_at,
+                allows: "a weaker approver",
+                answer,
+            },
+        )
+    };
+    // Until the record's question is approved, the weaker form is a doubt for every head.
+    compile_again(&scene, &stale, "q-absent");
+    assert_eq!(
+        settles(&scene, repo_payload_root, &HEADS),
+        doubt,
+        "no such question"
+    );
+    loosen("q-open", "2100-01-01T00:00:00Z", None);
+    compile_again(&scene, &stale, "q-open");
+    assert_eq!(
+        settles(&scene, repo_payload_root, &HEADS),
+        doubt,
+        "unanswered"
+    );
+    loosen(
+        "q-rejected",
+        "2100-01-02T00:00:00Z",
+        Some((Some("Change"), None, None)),
+    );
+    compile_again(&scene, &stale, "q-rejected");
+    assert_eq!(
+        settles(&scene, repo_payload_root, &HEADS),
+        doubt,
+        "rejected"
+    );
+    loosen(
+        "q-yes",
+        "2100-01-03T00:00:00Z",
+        Some((Some("Approve"), None, None)),
+    );
+    compile_again(&scene, &stale, "q-yes");
+    assert_eq!(
+        settles(&scene, repo_payload_root, &HEADS),
+        [false, true, true, true],
+        "only the persona the record names is released"
+    );
 }
 
 /// A `domains/<domain>/compiled.json` under `root` as the compiler writes one: its work types under the
