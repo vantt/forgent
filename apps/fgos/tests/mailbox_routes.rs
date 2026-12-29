@@ -5305,7 +5305,7 @@ fn the_previous_release_claims_and_sends_mail_bodies_again_after_the_way_back() 
     let back = alpha_ok(
         &cross,
         &host,
-        &["events", "revert-conversion", "--json"],
+        &["store", "revert-conversion", "--json"],
         b"",
     );
     println!("way back: {}", back.trim());

@@ -310,33 +310,10 @@ pub fn window(defs: &mut [Definition], since: Option<&str>, until: Option<&str>)
     }
 }
 
-/// The definitions run on one thread each, and glibc gives contending threads their own arenas, which keep the
-/// memory they freed: with the record store in memory that was a third more at the peak. Two arenas hold it down
-/// at no measurable cost, since the threads spend their time reading, not allocating.
-fn cap_allocator_arenas() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: `mallopt` only sets an allocator limit; it takes no pointer and is safe to call at any time.
-    unsafe {
-        libc::mallopt(libc::M_ARENA_MAX, 2);
-    }
-}
-
-/// Every definition's answer, in the order given. They run at the same time and share their source reads: a source
-/// is read once per window however many definitions ask it, and the slowest source sets the run's time, not the sum.
+/// Every definition's answer, in the order given. They share their source reads: a source is read once per window
+/// however many definitions ask it. One is answered at a time, because each builds its own working set over the
+/// shared records (its items, and what its joins match): all at once, a watcher tick held some 100 MB more.
 pub fn run_definitions(defs: &[Definition], env: &Environment<'_>) -> Vec<DefinitionResult> {
     let reads = SourceReads::default();
-    cap_allocator_arenas();
-    std::thread::scope(|scope| {
-        let running: Vec<_> = defs
-            .iter()
-            .map(|def| scope.spawn(|| answer(def, env, &reads)))
-            .collect();
-        running
-            .into_iter()
-            .map(|run| {
-                run.join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-            })
-            .collect()
-    })
+    defs.iter().map(|def| answer(def, env, &reads)).collect()
 }

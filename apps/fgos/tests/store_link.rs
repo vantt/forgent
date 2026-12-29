@@ -84,7 +84,7 @@ fn connect(three: &mut Three, checkouts: [&[PathBuf]; 3]) {
         for (at, host) in hosts.iter().enumerate() {
             for dir in dirs(at) {
                 host.ok_in(&dir, &["presence", "heartbeat"]);
-                host.ok_in(&dir, &["events", "sync"]);
+                host.ok_in(&dir, &["store", "sync"]);
             }
         }
     }
@@ -268,7 +268,7 @@ fn lost_repeated_and_reordered(three: &mut Three) {
             "message-bus",
             "deliver",
             "--channel",
-            "events",
+            "store-sync",
             "--dir",
             dir.to_str().unwrap(),
         ];
@@ -415,5 +415,95 @@ fn a_second_project_stays_off_the_third_machine_and_two_clones_of_one_never_mix_
     assert_ne!(
         store_fixture::clone_id(&a.state(), &a.main()),
         store_fixture::clone_id(&a.state(), &second)
+    );
+}
+
+/// The second machine still runs the release before the verbs and the channel took the Store's name. The two buses
+/// keep their link, carry nothing of the store over it, and git carries every event both ways. Needs an installed
+/// release:
+/// `FGOS_PREVIOUS_RELEASE=<release dir> cargo test -p fgos --test all previous_release -- --ignored`.
+#[test]
+#[ignore = "needs FGOS_PREVIOUS_RELEASE, the directory of the previous release"]
+fn a_machine_on_the_previous_release_gets_every_event_over_git() {
+    let previous = PathBuf::from(
+        std::env::var_os("FGOS_PREVIOUS_RELEASE").expect("FGOS_PREVIOUS_RELEASE names the release"),
+    );
+    let mut world = World::new("prev", config());
+    world.a.configure(config());
+    world.b.install_previous(&previous);
+    world.a.start();
+    world.b.start();
+    world.exchange_endpoints();
+    let exchange = |world: &World| {
+        world.b.ok(&["events", "sync"]);
+        world.a.ok(&["store", "sync"]);
+        world.b.ok(&["events", "sync"]);
+    };
+    for _ in 0..2 {
+        world.a.ok(&["presence", "heartbeat"]);
+        world.b.ok(&["presence", "heartbeat"]);
+        exchange(&world);
+    }
+    world.a.ok(&["presence", "heartbeat"]);
+    world.b.ok(&["presence", "heartbeat"]);
+    world.a.wait_link(&world.b.machine, true);
+    world.b.wait_link(&world.a.machine, true);
+    world.a.accepting();
+    world.b.accepting();
+    let channels =
+        |host: &Host, other: &Host| host.status()["peers"][&other.machine]["channels"].clone();
+    assert_eq!(channels(&world.a, &world.b)[0], "events");
+    assert_eq!(
+        channels(&world.b, &world.a),
+        json!(["mail", "notice", "status", "store-sync"])
+    );
+
+    // Written after both know each other: what this build sends over the link has nobody to take it.
+    let ids: Vec<String> = (0..40).map(|at| format!("p-new-{at}")).collect();
+    write(&world.a, &world.a.main(), &ids);
+    world.b.ok(&[
+        "supervisor",
+        "raise",
+        "--kind",
+        "coordination-help",
+        "--ref",
+        "plan:demo",
+        "--reason",
+        "raised on the previous release",
+    ]);
+    let export = |world: &World, host: &Host, verb: &str, name: &str| -> String {
+        let out = world.root().join(name);
+        std::fs::create_dir_all(&out).unwrap();
+        let mut all = String::new();
+        for stream in ["project", "project:supervision"] {
+            let out = out.join(stream.replace(':', "-"));
+            host.ok(&[
+                verb,
+                "export",
+                "--out",
+                out.to_str().unwrap(),
+                "--stream",
+                stream,
+            ]);
+            all.push_str(&std::fs::read_to_string(out.join("events.jsonl")).unwrap_or_default());
+        }
+        all
+    };
+    std::thread::sleep(Duration::from_secs(5));
+    let before = export(&world, &world.b, "events", "before");
+    assert!(!before.contains("p-new-0"), "carried without git: {before}");
+
+    exchange(&world);
+    let on_previous = export(&world, &world.b, "events", "previous");
+    for id in &ids {
+        assert!(
+            on_previous.contains(&format!("\"{id}\"")),
+            "{id} is missing"
+        );
+    }
+    let on_this = export(&world, &world.a, "store", "this");
+    assert!(
+        on_this.contains("raised on the previous release"),
+        "{on_this}"
     );
 }

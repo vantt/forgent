@@ -1,4 +1,4 @@
-//! What `events status` says of the link: the delays measured here, and whether the conditions for switching a
+//! What `store status` says of the link: the delays measured here, and whether the conditions for switching a
 //! ledger's durable place or its names hold.
 
 use super::{now_ms, read_state};

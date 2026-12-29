@@ -129,7 +129,7 @@ impl StoreLog {
         if !reading.deferred.is_empty() || !reading.missing.is_empty() {
             return Err(store_fault(
                 "store-incomplete-history",
-                "run `fgos events sync` and retry",
+                "run `fgos store sync` and retry",
             ));
         }
         let origin = ledger.clone_id().map_err(fault)?.unwrap_or_default();
@@ -147,7 +147,7 @@ impl StoreLog {
         if state.incomplete {
             return Err(store_fault(
                 "store-incomplete-history",
-                "run `fgos events sync` and retry",
+                "run `fgos store sync` and retry",
             ));
         }
         Ok((!state.behind).then_some(state))

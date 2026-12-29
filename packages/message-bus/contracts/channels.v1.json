@@ -35,7 +35,7 @@
       "peerQueue": 200
     },
     {
-      "name": "events",
+      "name": "store-sync",
       "service": "cast",
       "delivery": "each",
       "maxBytes": 49152,
@@ -49,11 +49,11 @@
     "outboxCap": "items of this channel one outbox holds, and items of it the sending bus holds back for one machine and project",
     "peerQueue": "items of this channel from one machine and project waiting for a delivery (items marked catchUp counted apart), calls of it waiting for one machine and project, and items of it the sending bus has on the link to one machine"
   },
-  "events": {
+  "store-sync": {
     "slots": "one delivery at a time for each project directory, apart from the other channels",
     "sending": "for each machine and project at most 32 items the peer has not confirmed, at most 20 a second after a burst of 32; a place frees on confirmation or at the item's deadline; projects take turns, and in a project an item marked catchUp goes after the others",
     "peers": "sent only to a machine whose hello lists the channel; status.json lists what each peer's hello says",
-    "linkUp": "an item with body { kind: link, up: true } that the bus hands the store itself, when the link to a peer that takes events comes up and again each minute, in every listed directory of every project shared with that peer; from is the machine of the link"
+    "linkUp": "an item with body { kind: link, up: true } that the bus hands the store itself, when the link to a peer that takes store-sync comes up and again each minute, in every listed directory of every project shared with that peer; from is the machine of the link"
   },
   "item": {
     "file": "<main checkout>/.fgos/runtime/message-bus/outbox/<createdAtMs, 13 digits>.<cast|call>.<channel>.<id>.json",
