@@ -1399,7 +1399,10 @@ fn a_writer_binds_its_own_worktrees_build_directory_and_never_a_gates_or_the_lan
         { "resource": "linked-worktree", "access": "read-write",
           "paths": [format!("{}/main-worktrees/w1", fixture.root)] },
     ]));
-    assert_eq!(bound(&granted, "seat-cargo-target"), [wanted.clone()]);
+    assert_eq!(
+        bound(&granted, "seat-cargo-target"),
+        std::slice::from_ref(&wanted)
+    );
     assert!(bound(&granted, "head-cargo-target").is_empty());
     let without = lead(json!([{ "resource": "build-target", "access": "read-write" }]));
     assert!(bound(&without, "seat-cargo-target").is_empty());
