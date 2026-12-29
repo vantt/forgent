@@ -199,11 +199,16 @@ export function runFgctlRaw(args, { cwd, stateHome, env = {} } = {}) {
     ...env,
   };
   pinGlobalConfig(runEnv.HOME);
-  return spawnSync(FGCTL_BIN, args, {
+  const res = spawnSync(FGCTL_BIN, args, {
     cwd,
     env: runEnv,
     encoding: 'utf8',
   });
+  // A run that never started or was killed has no status and often no output; say which, or the red names no cause.
+  if (res.status === null) {
+    throw new Error(`fgctl ${args.join(' ')} gave no exit status: ${res.error?.message ?? `signal ${res.signal}`}\n${res.stderr ?? ''}`);
+  }
+  return res;
 }
 
 export function runFgctl(args, opts = {}) {
