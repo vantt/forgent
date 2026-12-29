@@ -1381,7 +1381,8 @@ export function refusedByName(run) {
   try {
     return run();
   } catch (err) {
-    return { status: 1, files: [], message: `run-tests: ERROR: no test was run: ${err.message}` };
+    // The throw may follow recorded failures, so it is a guard: no rerun of named files may clear it.
+    return { status: 1, guardFailed: true, files: [], message: `run-tests: ERROR: no test was run: ${err.message}\n${UNNAMED_FAILURE_LINE} run-tests threw` };
   }
 }
 

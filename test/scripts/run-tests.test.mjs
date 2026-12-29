@@ -980,7 +980,7 @@ console.log(JSON.stringify({ spawned, status: r.status, message: r.message }));`
   assert.equal(out.spawned, false);
   assert.equal(out.status, 1);
   assert.match(out.message, /no test was run: the native addon and host binary could not be staged: /);
-  assert.deepEqual(refusedByName(() => { throw new Error('boom'); }), { status: 1, files: [], message: 'run-tests: ERROR: no test was run: boom' });
+  assert.deepEqual(refusedByName(() => { throw new Error('boom'); }), { status: 1, guardFailed: true, files: [], message: 'run-tests: ERROR: no test was run: boom\ncheck failure without test names: run-tests threw' });
   fs.rmSync(base, { recursive: true, force: true });
 });
 
