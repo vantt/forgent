@@ -17,7 +17,8 @@ As in the phase table.
 2. It still writes the failed-files list and the exit codes the active release reads.
 3. A guard red, a killed runner or a file that stopped halfway is a failure without a name, never cleared by a rerun.
 4. The adapter reads JUnit. For a tree whose runner writes none, it reads the failed-files list, so a branch cut earlier is
-   still judged. Neither one: red without names.
+   still judged. A red known only by its file is a red
+   without names, since another test of that file may be red at the branch point. Neither one: also red without names.
 5. Every run records inputs. Measure the cost on 40 files, three runs each way, in `reports/node-recording.md`.
 6. Listings: a listed directory reaches a test when a name below it is added, removed or renamed. A `git` child whose working
    directory is in the checkout lists everything below it. A directory handed to any child counts with its content.

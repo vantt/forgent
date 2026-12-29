@@ -18,15 +18,17 @@ As in the phase table.
    checkout holds it proves it: a unit in a sandbox-like read-only main checkout, a phase, a land, and a release with a red
    check that must fail.
 3. Doctrine: `domains/coding/AGENTS.md`, the verification units, the worker contract, the delivery skill and `verify-setup.md`
-   describe the moments, who fixes a red, and that a project may still use the old names. When to call verify stays there,
+   describe the moments, who fixes a red, and that a project may still use the old names, and that a check of
+   the project's own must write the report to be compared with the branch point (a plain `cargo test` no longer is). When to call verify stays there,
    not in code.
 4. Specs, each through the documentation write door (rule `doc-writer-door`): component-authority rules 17 to 19 with their
    history, run-supervisor on D-ADR0104 (amended by D15 of ds-manamp7ukt), packaging-distribution on the new keys and
    tools, the how-to page, the reading map.
-5. Changelog fragment. Run `verify.regenerate.run` and commit what it changed.
+5. Changelog fragment, which also says that last point. Run `verify.regenerate.run` and commit what it changed.
 6. Run the pre-land verify with the active release, which also proves that it reads the new files. Land the plan branch.
-7. Close: open the follow-up row with its four steps, and the row for the Node tests that start `fgos` (A5) with its measured
-   share. The closing report names criteria 9 and 18 to 20 as the live part.
+7. Close: open the follow-up row with steps 1 to 3, a second row for step 4 that becomes a plan of its own, and the row for the Node tests that start `fgos` (A5) with its measured
+   share. The closing report names criteria 9 and 18 to 20 as the live part and tells the owner that
+   removing the old forms is a small code change.
 
 ## Verification
 

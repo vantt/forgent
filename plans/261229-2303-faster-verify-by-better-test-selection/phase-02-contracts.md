@@ -30,15 +30,18 @@ As in the phase table.
    `verify.tests.deferOverSeconds` 20; `verify.tests.rerunLimit` 10. Machine, global-only: `verify.machine.testsAtOnce`
    (null: cores), `compilesAtOnce` 3, `compileSeatWaitSeconds` 600, `resultDays` 14, `compileCacheGb` 10.
    `verify.compileCache` becomes the machine's permission, default `sccache`.
+   The description of every key that `.fgos/config.yaml` already holds stays word for word until follow-up step 2, because
+   `test/config/committed-config-render.test.mjs` compares them; describe new behaviour on new keys.
 6. Register one adapter per `verify.tests.adapters` name, beside those of the project's languages; `--only` takes any name.
 7. Flags in `pack.yaml` and `cli.rs`: `--scope own|affected|all`, `--compile-cache`. Until phases 8 and 9 a value they do
    not serve yet is refused by name.
-8. Add `rusqlite` with the features the store adapter uses, and the allowed path with its reason. Write
+8. Add `rusqlite` with the features the store adapter uses, the allowed path with its reason, and the manifest in
+   `SQL_USERS` of `test/architecture.test.mjs`. Write
    `core_is_language_neutral` with a list of files still to clean, which phase 10 empties.
 
 ## Verification
 
-`cargo test -p fgos-coding -p fgos-host-runtime -p fgos-execution-engine`, `node --test "test/config/*.test.mjs"`,
+`cargo test -p fgos-coding -p fgos-host-runtime -p fgos-execution-engine`, `node --test "test/config/*.test.mjs" test/architecture.test.mjs`,
 `fgos coding authority check --diff <base>`, then `fgos coding test run --base <plan branch>`. Pass: green, and
 `npm run fgos:dev -- coding test plan --json` answers the same as the active release for three sample changes.
 

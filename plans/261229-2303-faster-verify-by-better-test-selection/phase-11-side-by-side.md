@@ -24,8 +24,8 @@ follow-up, because no agent installs it.
 
 ## Verification
 
-The last three rounds at 8 are green apart from named product bugs, and `fgos coding test run --base <plan branch>` is green. Test files outside `apps` and
-`packages` are added with `fgos supervisor widen`.
+The last three rounds at 8 are green apart from named product bugs, and `fgos coding test run --base <plan branch>` is green. Inline tests in source files,
+and test files outside `apps` and `packages`, are added with `fgos supervisor widen`.
 
 ## Rollback
 

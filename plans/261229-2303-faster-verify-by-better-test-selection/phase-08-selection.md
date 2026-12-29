@@ -12,8 +12,9 @@ As in the phase table.
 
 ## Steps
 
-1. Choose by the union of adapter reach, compile inputs and every kept list. A test with no complete list, or whose loaded
-   code differs between its newest complete list and the merge base, always runs. Print and record each reason, also
+1. Choose by the union of adapter reach, compile inputs and every kept list. A test with no complete list, or for
+   which no complete list was recorded with the same loaded code as the merge base, always runs. Any matching list will do:
+   a later run of another branch never makes it out of date. Print and record each reason, also
    "nothing lists this path".
 2. No change against the base runs everything. Name the test after the two callers that count on it: the release checks and
    `scripts/nightly-full-suite.mjs`, both with `--base HEAD`.
@@ -26,8 +27,8 @@ As in the phase table.
    numbers of criterion 9.
 6. After a whole run, name each red that the selection against the last green trunk run would have left out. This replaces
    the audit.
-7. Delete `depmap.rs`, `refresh`, `--record`, the `test-deps-map` lock row and their tests, and refresh the one-door
-   declarations. Say which test now owns each behaviour.
+7. Delete `depmap.rs`, `refresh`, `--record`, the `test-deps-map` lock row and their tests, and correct the one-door
+   declarations by hand. Say which test now owns each behaviour.
 
 ## Verification
 

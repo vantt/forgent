@@ -39,6 +39,7 @@ footprint:
   - packages/**/tests/**
   - test/**
   - docs/how-to/use-fast-test-feedback-commands.md
+  - docs/how-to/install-fgos-in-a-project-and-use-doctor.md
   - docs/platform/component-authority/spec.md
   - docs/platform/run-supervisor/spec.md
   - docs/platform/packaging-distribution/spec.md
@@ -113,12 +114,12 @@ impact-analysis: degraded. GitNexus answers but its index was not checked agains
      on that binary's crate.
 3. **When a list can be trusted** (D7: not sure means run). A list is complete only when it comes from a green,
    unfiltered run of the whole unit. Any other list may add tests but is not complete. A test runs on every change when it
-   has no complete list, or when code it loads differs between the newest complete list and the merge base.
+   has no complete list, or when no complete list was recorded with the same loaded code as the merge base.
 4. **No change against the base runs everything**, as today.
 5. **Rust runtime reads** are seen by running test binaries under `strace` through Cargo's `runner`. The fallback is per
    binary: one that is much slower, goes red or uses tracing itself runs untraced, its runtime reads are unknown, and it
-   runs on every change (criterion 17). On a machine without `strace` the same holds only for binaries whose sources
-   start programs, read files or open sockets; the others need no trace.
+   runs on every change (criterion 17). Without `strace` the same holds for every binary where the test or
+   any workspace crate it links starts programs, reads files or opens sockets.
 6. **Results** go to one SQLite file per main checkout, append only, written once at the end of a run by the harness. A
    sandboxed run cannot write it, gets no new way to, and says so in one line.
 7. **Reds** are compared by full test identity from a report each check writes, never from its log. A check that writes
@@ -221,14 +222,14 @@ that need the activated release.
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Split code and tests by language](phase-01-split-by-language.md) | - | domains/coding/rust/**, scripts/lib/git-one-door-declarations.v1.json | 1 | draft |
-| 2 | [Contracts and configuration keys](phase-02-contracts.md) | 1 | domains/coding/**, core/config-schema/verify.schema.yaml, core/config-standard/verify.yaml, packages/host-runtime/rust/**, packages/execution/engine/src/unit_run/verify.rs, packages/component-authority/model/**, scripts/lib/git-one-door-declarations.v1.json, Cargo.lock | 2 | draft |
+| 2 | [Contracts and configuration keys](phase-02-contracts.md) | 1 | domains/coding/**, core/config-schema/verify.schema.yaml, core/config-standard/verify.yaml, packages/host-runtime/rust/**, packages/execution/engine/src/unit_run/verify.rs, packages/component-authority/model/**, scripts/lib/git-one-door-declarations.v1.json, test/architecture.test.mjs, Cargo.lock | 2 | draft |
 | 3 | [Measure tracing](phase-03-measure-tracing.md) | - | plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/** | 1 | draft |
-| 4 | [Rust adapter: complete inputs](phase-04-rust-adapter.md) | 2, 3 | domains/coding/rust/src/test/adapters/rust/**, domains/coding/rust/tests/rust_adapter.rs, packages/distribution/contracts/doctor-registry.v1.json, apps/fgos/src/wiring/doctor/packaging.rs, apps/fgos/src/wiring/doctor/mod.rs | 3 | draft |
+| 4 | [Rust adapter: complete inputs](phase-04-rust-adapter.md) | 2, 3 | domains/coding/rust/src/test/adapters/rust/**, domains/coding/rust/tests/rust_adapter.rs, packages/distribution/contracts/doctor-registry.v1.json, apps/fgos/src/wiring/doctor/packaging.rs, apps/fgos/src/wiring/doctor/mod.rs, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md | 3 | draft |
 | 5 | [Node adapter: inputs and JUnit](phase-05-node-adapter.md) | 2 | domains/coding/rust/src/test/adapters/node/**, domains/coding/rust/tests/node_adapter.rs, scripts/run-tests.mjs, scripts/lib/test-dep-recorder.mjs, test/scripts/run-tests.test.mjs, test/scripts/test-dep-recorder.test.mjs, plans/261229-2303-faster-verify-by-better-test-selection/reports/node-recording.md | 3 | draft |
 | 6 | [Adapter declared in configuration](phase-06-declared-adapter.md) | 2 | domains/coding/rust/src/test/adapters/declared.rs, domains/coding/rust/tests/declared_adapter.rs, domains/coding/rust/tests/fixtures/declared/** | 3 | draft |
 | 7 | [Outcomes, fingerprint and result store](phase-07-results.md) | 4, 5, 6 | domains/coding/rust/** | 4 | draft |
 | 8 | [Selection, reasons and the end of the old map](phase-08-selection.md) | 7 | domains/coding/rust/**, domains/coding/pack.yaml, packages/holder-lock/contracts/lock-registry.v1.json, scripts/lib/git-one-door-declarations.v1.json | 5 | draft |
-| 9 | [Machine limits and sccache per check](phase-09-limits.md) | 8 | domains/coding/rust/**, packages/holder-lock/contracts/lock-registry.v1.json, scripts/lib/full-suite-queue.mjs, scripts/run-tests.mjs, test/scripts/full-suite-queue.test.mjs, test/scripts/run-tests.test.mjs, apps/fgos/src/wiring/doctor/packaging.rs | 6 | draft |
+| 9 | [Machine limits and sccache per check](phase-09-limits.md) | 8 | domains/coding/rust/**, packages/holder-lock/contracts/lock-registry.v1.json, scripts/lib/full-suite-queue.mjs, scripts/run-tests.mjs, test/scripts/full-suite-queue.test.mjs, test/scripts/run-tests.test.mjs, packages/distribution/contracts/doctor-registry.v1.json, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md, apps/fgos/src/wiring/doctor/packaging.rs | 6 | draft |
 | 10 | [One verify for every moment](phase-10-one-verify.md) | 9 | domains/coding/**, packages/host-runtime/**, packages/session-host/rust/src/release.rs, packages/session-host/rust/tests/**, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/**, apps/fgos/src/wiring/unit_run_host/verify.rs, scripts/run-tests.mjs, test/scripts/run-tests.test.mjs | 7 | draft |
 | 11 | [Tests that hold side by side](phase-11-side-by-side.md) | 1 | .config/nextest.toml, apps/**/tests/**, packages/**/tests/**, plans/261229-2303-faster-verify-by-better-test-selection/reports/** | 4 | draft |
 | 12 | [Integrate, document, hand over the follow-up](phase-12-integrate.md) | 10, 11 | domains/coding/**, core/instructions/**, core/skills/_shared/coding-worker-contract.md, AGENTS.md, .fgos/instructions/effective/rules.json, packages/agent-context-engine/shipped/core-rules.json, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/**, changelog.d/261229-2303-faster-verify-by-better-test-selection.md, plans/261229-2303-faster-verify-by-better-test-selection/** | 8 | draft |
@@ -254,7 +255,7 @@ Standing rule.
 
 | item | question |
 |---|---|
-| Parts of criteria 10, 15 and 16 are proven after activation (criteria 18 to 20), by one backlog row the supervisor owns | q-p7iwnbrvq2 |
+| Parts of criteria 10, 15 and 16 are proven after activation (criteria 18 to 20), through backlog rows the supervisor owns | q-p7iwnbrvq2 |
 | Someone with a shell installs `cargo-nextest` and `sccache` on each verify machine, after activation. Until then runs fall back and say so | q-p7iwnbrvq2 |
 
 ### Split
@@ -264,7 +265,8 @@ and new release share main in between, and only old forms kept in the code make 
 
 ## The follow-up, after activation
 
-One backlog row, opened at close, due 24 hours after the release is activated here, waiting on the supervisor. In order:
+Two backlog rows, opened at close. Steps 1 to 3: due 24 hours after the release is activated here, waiting on the
+supervisor. Step 4 is a small code change, so its row becomes a plan of its own. In order:
 
 1. Every machine that shares this origin runs the new release: each one's supervisor confirms by mail with its
    `fgos --version`. Before that, nothing below may land.
@@ -281,10 +283,11 @@ One backlog row, opened at close, due 24 hours after the release is activated he
 ## Reality check
 
 Reader: three fresh agents that did not write the plan, on the draft at `e34ad7c353`: a reality-check reader, a red team and
-a cold reader in the lead's place.
+a cold reader in the lead's place. A fourth fresh agent rechecked every fix on `5bf41a6e43`; its findings are the last rows.
 Worst case: right after a land from another machine, the lists of the tests that load the changed code are out of date, so
 those tests run until a run here records them again; at the limit that is a whole Rust set, p50 26 minutes of cargo, which
-115 of 206 runs already do today. The longest cargo run on record is 70 minutes, and a run may wait that long for test seats.
+115 of 206 runs already do today. The longest cargo run on record is 70 minutes, but a waiting
+run gets test seats after about five minutes, except behind a command that can only run everything.
 Not checked: tracing cost and nextest or sccache gain on this repo (phase 3 and the follow-up measure them); macOS and
 Windows; configuration of projects on other machines; the state of fg-server2.
 
@@ -316,6 +319,16 @@ Windows; configuration of projects on other machines; the state of fg-server2.
 | Phases 1 and 5 too large | accepted: nine phases became twelve |
 | Criteria 10, 15, 16 lacked the live mark | accepted: criteria 18 to 20 |
 | Authority row for moments | accepted: `coding-pack` |
+| Recheck: tests that trace go red between activation and the follow-up | accepted: red under the trace runs again untraced, and is remembered (phase 4) |
+| Recheck: "newest list" let another branch's run push a test back to "always run" | accepted: any list recorded with the same loaded code counts |
+| Recheck: a scan of the test's own sources misses reads in linked crates | accepted: linked crates are scanned too |
+| Recheck: old runner's file-level red could read as trunk red | accepted: it is a red without names (phases 5 and 10) |
+| Recheck: new wording of existing keys breaks the committed-config test | accepted: wording stays until follow-up step 2 (phase 2) |
+| Recheck: files missing from phases 2, 4 and 9 | accepted: footprints widened |
+| Recheck: a long wait for seats can end a unit's 35 minutes | accepted: work in batches, seats given back (phase 9) |
+| Recheck: a dirty tree on its own merge base; old supervisors reading logs | accepted: phase 10 steps 5 and 6 |
+| Recheck: removing old forms is code, not configuration | accepted: its own row; the closing report tells the owner |
+| Recheck: scan does not write, inline tests, a filter, plain test commands | accepted: phases 1, 8, 9, 11, 12 |
 
 ## Risks and rollback
 

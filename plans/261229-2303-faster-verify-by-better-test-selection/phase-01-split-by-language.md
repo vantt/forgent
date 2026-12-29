@@ -19,8 +19,8 @@ Capability: `code:implement`. Prepares D20 and P12. Code and tests only move; no
    loop. Every test keeps its name and assertions.
 3. Declare all test files the later phases use in `tests/all.rs`: also `declared_adapter.rs`, `results.rs`, `selection.rs`,
    `limits.rs`, `sample_projects.rs`.
-4. Run `node scripts/git-one-door-scan.mjs --root .`, which refreshes the declared paths; the count of undeclared sites
-   stays zero.
+4. Correct the moved paths in `git-one-door-declarations.v1.json` by hand, then run
+   `node scripts/git-one-door-scan.mjs --root .`: zero undeclared sites, no stale entry.
 
 ## Verification
 

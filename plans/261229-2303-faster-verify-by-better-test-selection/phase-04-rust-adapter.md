@@ -19,8 +19,13 @@ As in the phase table.
    crate.
 3. Runtime inputs from the wrapper of phase 3, now part of the pack: opens, stats, probes of paths that do not exist (F3),
    listings. Join the logs of all processes of one binary. Starting a workspace binary records that binary's crate. A lost
-   or cut log, or a binary in `untraced`, means unknown.
-4. Without `strace`: binaries whose sources start programs, read files or open sockets are unknown; the others need none.
+   or cut log, or a binary in `untraced`, means unknown. A binary that is red under the trace runs once more untraced:
+   that run decides, its runtime reads are unknown, the result is recorded as flaky so it never counts as proof, and the
+   store remembers to run that binary untraced from then on. No configuration is needed for this. Test it with a fixture
+   that calls `PTRACE_TRACEME`.
+4. Without `strace`: scan the test's sources and every workspace crate it links; a sign of starting a program, reading a
+   file or opening a socket in any of them means unknown (`packages/choice/rust/tests/record_shape.rs` reads through a
+   linked crate). Only a binary with no sign anywhere needs none.
    Declared `inputs` make a binary known.
 5. `Cargo.lock`: compare the package sets (name, version, source, checksum). Equal: reach the workspace crates whose edges
    changed, or that reach a package whose edges changed. Not equal: reach everything. Root `Cargo.toml` and toolchain files
@@ -28,12 +33,13 @@ As in the phase table.
 6. nextest: write the report to a directory the adapter sets for the run, and delete the old one first. Doctests run only for
    chosen crates that have a library.
 7. `cargo test`: turn its output into JUnit per binary; counts that do not add up are a failure without a name.
-8. A doctor row that warns when `strace` is missing on Linux, with the row count in `doctor/mod.rs`.
+8. A doctor row that warns when `strace` is missing on Linux, with the row count in `doctor/mod.rs`, its line in
+   `setup-doctor-registry.md` and the generated table of the install how-to.
 
 ## Verification
 
 `cargo test -p fgos-coding --test all rust_adapter`, `cargo test -p fgos-coding --test all runtime_reads_`,
-`cargo test -p fgos --bin fgos doctor`, then `fgos coding test run --base <plan branch>`. Pass: green with more than zero tests each. A fixture workspace covers
+`cargo test -p fgos --bin fgos doctor`, `node --test test/setup/doctor-registry.test.mjs`, then `fgos coding test run --base <plan branch>`. Pass: green with more than zero tests each. A fixture workspace covers
 criterion 2 and the Rust cases of criterion 1. Tests that need `strace` say so and pass by the no-`strace` rule elsewhere.
 
 ## Rollback
