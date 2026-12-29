@@ -38,6 +38,8 @@ Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn 
 - **Thư sang fg-server2**: owner đã tắt `mailbox.remote.bodyRef` (kiểm lại: `false`). Đã gửi thư `ff1cef1b9c1fd672` tới `claude-i7q6@fg-server2`, thay mọi thư trước, xin trả lời trong 2 giờ;
   bên kia đã đọc và trả lời hai thư (d00e9dcc10672d21, 6fd8fc32c28de109). Ba thư cũ (6ebc1f903801a9ba, 8c6f59056ad2022, 690d26ab612f5c77) quá hạn, coi như không tới. Nhắc owner bật lại khoá sau khi đợt này land;
   ghi chú cũ của khoá: "owner 2026-11-08: on for all three machines; was off on 2026-12-29 for p-xetrmaxtj4".
+- **Trao đổi định kỳ với fg-server2** (owner dặn, vòng 36): lịch khoảng 30 phút một lần, chỉ sống trong phiên shaper hiện tại; phiên thay thì **đặt lại** (CronCreate `13,43 * * * *`). Có bản mới
+  hoặc đã land thì soát và gửi kết quả; không có gì mới thì không gửi thư; quá giờ họ hẹn 45 phút mới hỏi thăm, một lần. Dừng khi họ đã land và không còn việc chung.
 - **Cố vấn Fable**: đã trả lời, xem [bảng xử lý](#advisor).
 - Địa chỉ liên hệ đã đưa cho bên kia: `head:shaper-ds-manamp7ukt`. Chưa thử gửi từ fg-server2 bằng tên này.
 
@@ -425,4 +427,4 @@ Trong bộ nối Rust. Hôm nay `verify.compileCache` là một công tắc cho 
 worktree một thư mục build (p-7uqio5zlge). Cần cài sccache trên máy. Tiêu chí 16.
 
 ### Sau đợt này: bỏ qua test đã chứng minh {#task-unproven}
-Không nằm trong plan của đợt này. Báo cáo ở tiêu chí 9 đưa owner quyết. Dòng p-ly3lpnt4xk giữ mở cho việc này.
+Không nằm trong plan của đợt này. Báo cáo ở tiêu chí 9 đưa owner quyết. Dòng backlog riêng: p-geotwljkx4.
