@@ -501,6 +501,39 @@ fn definition_file_cases_are_the_behavior_source() {
 }
 
 #[test]
+fn a_worktrees_build_directories_are_its_own_and_no_worktree_can_name_a_heads_or_a_gates() {
+    let trees = std::path::Path::new("/p-worktrees");
+    let of = |path: &str| {
+        let dirs = fgos_convention::worktree_build_directories(trees, std::path::Path::new(path))
+            .expect("a named path");
+        let name = |dir: &std::path::Path| {
+            dir.strip_prefix(trees.join("targets"))
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        (name(&dirs.workers), name(&dirs.gate))
+    };
+    assert_eq!(
+        of("/p-worktrees/d-plan"),
+        ("d-plan".into(), "gate-d-plan".into())
+    );
+    for (path, name) in [
+        ("/p-worktrees/head-x", "head-x"),
+        ("/p-worktrees/gate-x", "gate-x"),
+        ("/elsewhere/d-plan", "d-plan"),
+    ] {
+        let (workers, gate) = of(path);
+        let digest = workers
+            .strip_suffix(&format!("-{name}"))
+            .expect("digest in front");
+        assert_eq!(digest.len(), 8, "{workers}");
+        assert_eq!(gate, format!("gate-{workers}"));
+        assert!(!workers.starts_with("head-") && !workers.starts_with("gate-"));
+    }
+}
+
+#[test]
 fn build_directories_answer_strings_and_refuse_a_path_outside_their_root() {
     let head = fgos_convention::build_directory("head");
     assert_eq!(head.path_for("lead"), "targets/head-lead");

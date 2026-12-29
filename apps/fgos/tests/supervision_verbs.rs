@@ -1654,11 +1654,13 @@ exec sleep 300
         !project.join("probe.txt").exists(),
         "the main checkout was written: {seen}"
     );
+    // The lead builds in its own worktree's directory.
+    let built_in = format!("project-worktrees/targets/{PLAN}-plan");
     for line in [
         "tree=written",
         "gitfile=refused",
         "fgos=refused",
-        "seat/cargo-target",
+        built_in.as_str(),
         "save=0",
     ] {
         assert!(seen.contains(line), "{line}: {seen}");

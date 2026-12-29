@@ -72,3 +72,110 @@ pub fn run_job(bound: &Value, worktree: &Path) -> Value {
         },
     })
 }
+
+#[cfg(all(test, unix))]
+mod build_directory_tests {
+    use super::run_job;
+    use serde_json::json;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    const SCENE: &str = "FGOS_TEST_BUILD_DIRECTORY_SCENE";
+    const NAME: &str =
+        "unit_run::job::build_directory_tests::a_tool_job_in_a_worktree_runs_that_worktrees_code";
+
+    fn run(cwd: &Path, program: &str, args: &[&str]) -> String {
+        let out = Command::new(program)
+            .args(args)
+            .current_dir(cwd)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{program} {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// A linked worktree holding a program that prints a function only this tree has.
+    fn tree(main: &Path, name: &str) -> PathBuf {
+        let path = format!("../main-worktrees/{name}");
+        run(main, "git", &["worktree", "add", "-q", "-b", name, &path]);
+        let tree = main.parent().unwrap().join("main-worktrees").join(name);
+        std::fs::create_dir_all(tree.join("src")).unwrap();
+        std::fs::write(
+            tree.join("Cargo.toml"),
+            "[package]\nname = \"tiny\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            tree.join("src/lib.rs"),
+            format!("pub fn only_{name}() -> &'static str {{ \"{name}\" }}\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            tree.join("src/main.rs"),
+            format!("fn main() {{ println!(\"{{}}\", tiny::only_{name}()); }}\n"),
+        )
+        .unwrap();
+        tree
+    }
+
+    // No other test proves this: the job's environment over a caller's shared directory, with real cargo. The scene
+    // runs in a process of its own because the shared directory is named in the caller's environment.
+    #[test]
+    fn a_tool_job_in_a_worktree_runs_that_worktrees_code() {
+        let Some(root) = std::env::var_os(SCENE).map(PathBuf::from) else {
+            let root = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-build-directory-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join("main")).unwrap();
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args([NAME, "--exact", "--nocapture"])
+                .env(SCENE, &root)
+                .env("CARGO_TARGET_DIR", root.join("shared"))
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let _ = std::fs::remove_dir_all(&root);
+            return;
+        };
+        let main = root.join("main");
+        run(&main, "git", &["init", "-q", "-b", "main"]);
+        run(
+            &main,
+            "git",
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "one",
+            ],
+        );
+        // B is written before A is built, so B's sources are older than everything A leaves in a shared directory.
+        let b = tree(&main, "b");
+        let a = tree(&main, "a");
+        run(&a, "cargo", &["build", "-q", "--offline"]);
+        let job = |at: &Path| {
+            run_job(
+                &json!({ "job": { "argv": ["cargo", "run", "-q", "--offline"] } }),
+                at,
+            )
+        };
+        let (of_a, of_b) = std::thread::scope(|scope| {
+            let of_a = scope.spawn(|| job(&a));
+            (of_a.join().unwrap(), job(&b))
+        });
+        for (ran, name) in [(of_a, "a"), (of_b, "b")] {
+            assert_eq!(ran["job"]["exitCode"], 0, "{ran}");
+            assert!(ran["job"]["tail"].as_str().unwrap().contains(name), "{ran}");
+        }
+        assert!(root.join("main-worktrees/targets/b").is_dir());
+    }
+}
