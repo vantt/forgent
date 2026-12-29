@@ -18,7 +18,7 @@ discussion: open
 ## Hand-off
 
 - **Kết quả:** mỗi thời điểm verify chỉ chạy những test thật sự cần; mọi project tự cấu hình được. Thiết kế: [§6](#design). Việc theo thứ tự: [§7](#tasks).
-- **Ràng buộc:** D2 đến D13 ở §4. Giữ cấu trúc `verify.checks` và `verify.moments`. Không bật `unproven` trước khi xong 7 ngày đo và p-7uqio5zlge.
+- **Ràng buộc:** D2 đến D15 ở §4. Giữ cấu trúc `verify.checks` và `verify.moments`. Không bật `unproven` trước khi xong 7 ngày đo và p-7uqio5zlge.
 - **Không làm:** danh sách "Không làm" ở §6; gom nhánh (p-cafuievjnm) để riêng, sau plan này.
 - **Tiêu chí nghiệm thu:** 11 tiêu chí ở §6.
 - **Còn mở, giao planner:** đoạn "Còn mở" ở §6. Không câu hỏi nào của owner còn treo ngoài câu duyệt (Q2).
@@ -26,7 +26,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 20 (2026-12-29). Owner thấy đã rõ; đã chốt D2 đến D13. Chờ owner duyệt lần cuối (Q2) để chuyển sang lập kế hoạch.
+Vòng 23 (2026-12-29). Đã chốt D2 đến D15. Chờ owner duyệt lần cuối (Q2) để chuyển sang lập kế hoạch.
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
 ## 2. Mục tiêu & đề bài
@@ -82,18 +82,20 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 38 | Ngôn ngữ chưa có bộ nối | đề xuất, đang bàn | Một bộ nối chung, khai bằng cấu hình: file nào là test, lệnh chạy, báo cáo JUnit nằm đâu. Đủ để chạy đúng và ghi kết quả; chưa theo dõi đầu vào nên không bỏ qua test nào, trừ khi project khai rõ đầu vào. Làm khi có project thật cần. |
 | 39 | Tên độ rộng: `scope`, và đặt ở đâu | owner gợi ý tên (vòng 16) và nhắc cấu trúc cũ (vòng 17) | `own`, `affected`, `all`, là cờ của lệnh test trong `verify.checks`, không phải khoá của `verify.moments`. Bản nháp vòng 15 đã đổi `moments` từ danh sách nhóm sang bảng khoá mà không nêu ra; đã bỏ, vì cấu trúc cũ đủ dùng và `docWriterDoor` dùng chung bộ đọc (`packages/config/rust/src/ladder.rs`). Vướng một chỗ: biến `FGOS_VERIFY_SCOPE` (có từ 26/12, giá trị `unit`, `branch`) thật ra nói thời điểm. Khi làm việc 3, đổi nó thành tên theo thời điểm và chuyển hết chỗ dùng: `verify_contract.rs`, `cli.rs`, `verify.rs`, `unit_run_host/verify.rs`. Chưa kiểm project ngoài repo này có đọc biến đó không. |
 | 40 | Đây là bộ chọn, không phải bộ nhớ | owner nêu (vòng 19), shaper đồng ý; cách ghi đang bàn | Chức năng là chọn test nào phải chạy; mốc xanh chỉ là dữ liệu bộ chọn đọc. Nên mở rộng bộ chọn đang có (`domains/coding/rust/src/test/select.rs`), không lập khái niệm riêng: bỏ cả `memory` và `resultCache`. Thêm một giá trị cho `scope`: `unproven`, tức test bị ảnh hưởng trừ đi test đã xanh với đúng đầu vào hiện tại; kho trống thì bằng `affected`. Mốc xanh luôn được ghi, không cần công tắc. Trong 7 ngày đo, các thời điểm vẫn dùng `affected`, bộ chọn chỉ báo `unproven` sẽ bỏ những gì. |
+| 41 | Tên các thời điểm | rõ, D15 | `land` hôm nay là: verify một nhánh đã xong, ngay trước khi đưa nó vào main. Tên trùng với hành động land. Đề xuất đặt theo thời điểm thật: `after-unit`, `after-phase`, `before-land`, `before-release`. Lưu ý: `docWriterDoor.moments` cũng đặt tên theo hành động (`write`, `commit`). Đổi tên thì phải sửa mặc định `--moment`, gói mặc định, tài liệu và cấu hình project đã khai `land`; chưa kiểm các project khác. |
+| 42 | Tên thú vị hơn | đã bỏ (vòng 23): owner thấy khó hiểu | Owner hiểu bộ tên ở dòng 41 nhưng thấy đọc chưa đã. Ba bộ đưa ra: lò rèn `spark`, `weld`, `temper`, `hallmark` (đề xuất, hợp tên Forgent); dòng nước `spring`, `stream`, `river`, `sea`; phóng tên lửa `bench`, `stack`, `countdown`, `liftoff`. |
 
 ### Bảng thời điểm và mức verify {#moments}
 
-Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời điểm, cùng danh sách kiểm tra và độ rộng, là cấu hình.
+Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra và độ rộng, là cấu hình.
 
 | Thời điểm | Trả lời câu hỏi | Mức độ | Đỏ thì ai sửa |
 |---|---|---|---|
-| Xong unit | Phần này chạy đúng không? | Test của chính nó | Worker của unit |
-| Phase vào plan | Có làm hỏng phần liên quan không? | Test bị ảnh hưởng bởi phase | Worker của phase, trên nhánh phase |
-| Plan vào main | Cả plan ghép lại đúng không? | Mọi loại kiểm tra; test bị ảnh hưởng, trừ phần đã xanh mà đầu vào không đổi | Lead của plan, trên nhánh plan |
+| Xong unit (`after-unit`) | Phần này chạy đúng không? | Test của chính nó | Worker của unit |
+| Phase vào plan (`after-phase`) | Có làm hỏng phần liên quan không? | Test bị ảnh hưởng bởi phase | Worker của phase, trên nhánh phase |
+| Plan vào main (`before-land`) | Cả plan ghép lại đúng không? | Mọi loại kiểm tra; test bị ảnh hưởng, trừ phần đã xanh mà đầu vào không đổi | Lead của plan, trên nhánh plan |
 | Nhánh gộp | Các plan ghép với nhau có hỏng không? | Tập trung chỗ các plan chạm nhau | Plan gây lỗi, trên nhánh của nó; plan khác đi tiếp |
-| Phát hành | Toàn bộ đúng không? | Toàn bộ | Theo quy tắc trunk đỏ hiện có |
+| Phát hành (`before-release`) | Toàn bộ đúng không? | Toàn bộ | Theo quy tắc trunk đỏ hiện có |
 
 ## 4. Quyết định đã chốt
 
@@ -112,6 +114,8 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 | D11 | Đây là nâng cấp bộ chọn test đang có, không phải tool hay kho nhớ riêng. Độ rộng là `scope`: `own`, `affected`, `unproven`, `all`; mốc xanh là dữ liệu bộ chọn đọc và luôn được ghi. (vòng 16 đến 20) |
 | D12 | Giữ cấu trúc `verify.checks` và `verify.moments`, giữ tên thời điểm `land`. `scope` là tham số lệnh của kiểm tra. (vòng 17 đến 20) |
 | D13 | Ba lớp cấu hình: project đặt cách verify, máy giữ trần tài nguyên, harness giữ D7 và mặc định; project chỉ xin trong trần. (vòng 15 đến 20) |
+| D14 | Thay phần "giữ tên thời điểm `land`" của D12: tên các thời điểm chưa chốt, xem §3 dòng 41. Phần còn lại của D12 giữ nguyên. (owner, vòng 21) |
+| D15 | Tên các thời điểm: `after-unit`, `after-phase`, `before-land` (thay `land`), `before-release`. Dùng tên dễ hiểu, không dùng tên ví von. (owner, vòng 21 đến 23) |
 
 ## 5. Q&A log
 
@@ -137,6 +141,9 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 - 2026-12-29, vòng 18: owner thấy tên memory chưa ổn. Đề xuất `resultCache`, ghi dòng 40.
 - 2026-12-29, vòng 19: owner: chức năng của nó đúng nhất là bộ chọn. Bỏ khái niệm riêng, thành giá trị `unproven` của `scope`; sửa §6, dòng 40.
 - 2026-12-29, vòng 20: owner đồng ý tên mới, giữ `land`, máy giữ trần; nói thảo luận đã rõ. Ghi D11 đến D13, đổi nguồn, thêm điều kiện an toàn và tiêu chí 11. Hỏi Q2.
+- 2026-12-29, vòng 21: owner: tên các thời điểm chưa chốt, hỏi `land` là gì. Rút câu duyệt `q-25chrktb3k`, ghi D14, dòng 41.
+- 2026-12-29, vòng 22: owner muốn tên thú vị hơn. Đưa ba bộ, ghi dòng 42.
+- 2026-12-29, vòng 23: owner thấy các bộ tên ví von khó hiểu. Dùng bộ tên dễ hiểu, ghi D15; hỏi lại Q2.
 
 ### Q1
 
@@ -148,7 +155,7 @@ Duyệt thiết kế và tiêu chí nghiệm thu để chuyển sang lập kế 
 
 ## 6. Thiết kế đã chốt {#design}
 
-Theo D2 đến D13. Chờ owner duyệt lần cuối (Q2).
+Theo D2 đến D15. Chờ owner duyệt lần cuối (Q2).
 
 **Ý chính.** Verify là một hành động, chạy ở nhiều thời điểm với mức độ khác nhau. Mỗi thời điểm chỉ chạy những kiểm tra mà
 đầu vào đã đổi kể từ lần xanh gần nhất. Lỗi luôn được sửa trên nhánh con gây ra nó.
@@ -201,10 +208,10 @@ verify:
     - { name: tests-all,      run: [fgos, coding, test, run, --scope, all] }
     - { name: tests-unproven, run: [fgos, coding, test, run, --scope, unproven, --base, "{base}"] }   # bật sau 7 ngày đo
   moments:
-    unit:    [[tests-own]]
-    phase:   [[tests-affected]]
-    land:    [[plan-contract, authority, fmt, citations], [tests-affected]]
-    release: [[authority, fmt], [tests-all]]
+    after-unit:     [[tests-own]]
+    after-phase:    [[tests-affected]]
+    before-land:    [[plan-contract, authority, fmt, citations], [tests-affected]]
+    before-release: [[authority, fmt], [tests-all]]
 ```
 
 **Tiêu chí nghiệm thu**
@@ -250,7 +257,7 @@ Dòng `p-wml7z4k6zz`; kèm làm mới bản đồ phụ thuộc Node (p-tvljgdrm
 ### 3. Mọi thời điểm đi qua một verify {#task-one-verify}
 Unit, phase, plan, phát hành dùng chung một hành động verify, mức độ đọc từ cấu hình; lõi chuyển về lớp chung; bỏ đường cũ thừa.
 Đưa các con số viết cứng (§3 dòng 36) ra cấu hình ba lớp; sccache chọn theo thời điểm, đi cùng p-7uqio5zlge.
-Sửa D-ADR0104. Cần kiểm ai còn dùng `fgos release check`.
+Sửa D-ADR0104. Đổi thời điểm `land` thành `before-land` ở mọi nơi khai và dùng nó, bỏ tên cũ trong cùng đợt; kiểm các project khác trước. Cần kiểm ai còn dùng `fgos release check`.
 
 ### 4. Bật bỏ qua test đã xanh {#task-green-skip}
 Đổi thời điểm sang `unproven`. Sau việc 1 khi đoán sai bằng 0, và sau p-7uqio5zlge. Lượt phát hành vẫn chạy toàn bộ.
