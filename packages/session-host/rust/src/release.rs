@@ -975,15 +975,26 @@ const MAX_TEST_NAME_CHARS: usize = 200;
 
 /// The names of the tests a check's output reports failed, in first-seen order and without repeats, at most
 /// [`MAX_FAILING_TESTS`]: `not ok <n> - <name>` lines (node TAP) and `test <name> ... FAILED` lines (cargo). A
-/// `not ok` line the runner marks `# TODO` or `# SKIP` is not a failure. Read line by line; an unreadable line
-/// ends the read.
+/// `not ok` line the runner marks `# TODO` or `# SKIP` is not a failure, and neither is one inside the output of a
+/// cargo test binary (from its `running <n> tests` line to its `test result:` line, or to the `TAP version` line of a
+/// node run that follows a binary that died): cargo names its own failures, so that line is what a test's child
+/// printed. Read line by line; an unreadable line ends the read.
 pub fn failing_tests(output: impl std::io::BufRead) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
+    let mut in_cargo_binary = false;
     for line in output.split(b'\n') {
         let Ok(line) = line else { break };
         let line = String::from_utf8_lossy(&line);
         let line = line.trim();
+        if starts_cargo_binary(line) {
+            in_cargo_binary = true;
+        } else if line.starts_with("test result:") || line.starts_with("TAP version ") {
+            in_cargo_binary = false;
+        }
         let name = if let Some(rest) = line.strip_prefix("not ok ") {
+            if in_cargo_binary {
+                continue;
+            }
             let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
             rest.strip_prefix(" - ").and_then(|tail| {
                 let mut parts = tail.split(" # ");
@@ -1010,6 +1021,16 @@ pub fn failing_tests(output: impl std::io::BufRead) -> Vec<String> {
         }
     }
     names
+}
+
+/// Whether `line` is the `running <n> test(s)` line a cargo test binary prints first.
+fn starts_cargo_binary(line: &str) -> bool {
+    line.strip_prefix("running ")
+        .and_then(|rest| {
+            rest.strip_suffix(" tests")
+                .or_else(|| rest.strip_suffix(" test"))
+        })
+        .is_some_and(|count| count.parse::<u64>().is_ok())
 }
 
 /// The files `verify.regenerate.files` declares, out of the `data` of `fgos config show --path verify.regenerate.files

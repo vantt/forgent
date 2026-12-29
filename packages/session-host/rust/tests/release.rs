@@ -1272,6 +1272,26 @@ fn a_not_ok_line_marked_todo_or_skip_is_not_a_failing_name() {
     assert_eq!(failing_tests(output.as_bytes()), vec!["real"]);
 }
 
+// A child process of a passing cargo test writes past the capture of cargo's harness, into the check's own log.
+#[test]
+fn a_not_ok_line_printed_inside_a_cargo_test_binary_is_not_a_failing_name_and_a_node_failure_still_is(
+) {
+    let output = "TAP version 13\nnot ok 1 - node before\n  ---\n1..1\n\
+        running 2 tests\nnot ok 1 - alpha\ntest x::prints ... ok\n  not ok 2 - beta\ntest x::z ... FAILED\n\
+        test result: FAILED. 1 passed; 1 failed;\nnot ok 2 - node after\n\
+        running 1 test\nnot ok 1 - alpha\n\
+        TAP version 13\nnot ok 3 - node after a binary that died\n";
+    assert_eq!(
+        failing_tests(output.as_bytes()),
+        vec![
+            "node before",
+            "x::z",
+            "node after",
+            "node after a binary that died"
+        ]
+    );
+}
+
 #[test]
 fn the_regenerate_files_come_out_of_the_config_answer_with_or_without_provenance() {
     assert_eq!(
