@@ -27,7 +27,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 33 (2026-12-29, khoảng 20:30). Trạng thái discussion: `open`, **chưa chốt theo lời owner**, dù owner đã bấm Approve (`q-xp6qpmus6a`) cho
+Vòng 34 (2026-12-29, buổi tối). Trạng thái discussion: `open`, **chưa chốt theo lời owner**, dù owner đã bấm Approve (`q-xp6qpmus6a`) cho
 bản D2 đến D18. Owner dặn: không đóng phiên shaper; rà việc của fg-server2 thật khắt khe rồi mới chốt.
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
@@ -40,15 +40,12 @@ Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn 
   `mailbox.remote.bodyRef` vẫn `true`; supervisor đã hỏi owner ở `q-uxivshaw74`, đừng hỏi lại. Chỉ gửi thư mới sau khi khoá đã tắt; nếu vẫn bị từ chối thì raise
   `coordination-help` kèm dòng lỗi. Bật lại khoá sau khi đợt này land; ghi chú cũ: "owner 2026-11-08: bật thường trực trên cả ba máy, dọn tay khi tắt; fg-server2, fg-server,
   design-lap đều chạy bản có 2d43cdf23".
-- **Cố vấn Fable** (owner cho phép dùng khi cần thiết, vòng 32): đang đánh giá thiết kế. Nếu phiên thay trước khi có kết quả thì hỏi lại, một agent mới, model `fable`, chỉ đọc, không
-  cho biết shaper nghiêng về đâu. Các câu đã hỏi: một dấu cho hai câu hỏi hỏng ở đâu; có đáng không so với cách đơn giản hơn (nextest, sửa chọn sót và chọn thừa, đơn vị nhỏ
-  hơn crate) mà không cần kho kết quả; đo 7 ngày bỏ sót gì; chỗ nào sai thước bin, config, doctrine hoặc xây thừa; JUnit cần kèm gì; tiêu chí nào không kiểm được; ba rủi ro lớn
-  chưa ghi.
+- **Cố vấn Fable**: đã trả lời, xem [bảng xử lý](#advisor). Owner cần chọn thứ tự việc (Q3).
 - Địa chỉ liên hệ đã đưa cho bên kia: `head:shaper-ds-manamp7ukt`. Chưa thử gửi từ fg-server2 bằng tên này.
 
 **Việc kế tiếp của shaper**
 
-1. Nhận ý kiến cố vấn, kiểm từng điểm trong code, báo owner chỗ nào đổi.
+1. Nhận câu trả lời Q3.
 2. Khi họ land: so bản trên main với `0b02fab5cf`, kiểm N1; trả lời owner: ảnh hưởng gì tới thiết kế, họ làm đã ổn chưa.
 3. Viết lại §6 và §7 theo P1 đến P12 ([đối chiếu](#peer)) và ý kiến cố vấn, thu nhỏ tiêu chí 9, sửa Hand-off; lưu, land, rồi xin owner duyệt lại bằng câu hỏi mới có hộp chọn
    (lời shaper ghi hộ không được tính), rồi mới đặt `settled`.
@@ -129,6 +126,25 @@ Nhánh `batch/verify-land-unblock` ở `234f3b2143`, chưa land; mục này sẽ
 | P10 | Điều phải giữ khi chuyển sang JUnit | đưa vào thiết kế | Lỗi biên dịch, binary chết vì tín hiệu, guard của `run-tests`, runner chết hoặc thiếu file báo cáo: không có XML nên luôn là đỏ chưa đủ tên, không bao giờ là đỏ sẵn của main. Số đỏ lớn hơn số tên, hoặc danh sách bị cắt: cũng vậy. Kiểm tra không phải bộ chạy test: mặc định như vậy, và cần đường báo cáo thay cho dòng chữ trong log. Tên test phải kèm bộ công cụ, crate hoặc file. Lượt ở điểm rẽ nhánh không dùng thư mục build của nhánh. |
 | P11 | Khi nào dựng | đưa vào thiết kế | Trên main sau khi đợt của họ land, vì `release.rs` đổi nhiều. |
 | P12 | Thiết kế cho mọi project, không chỉ project Rust | owner nêu (vòng 33); cách làm bên dưới là đề xuất | (a) Lõi (chọn, dấu, kho kết quả, so đỏ, bằng chứng) không biết tên ngôn ngữ nào; hiện chưa đạt ([A12](#audit), P4, P5). (b) Bộ nối giao cho lõi bốn thứ: danh sách test, đầu vào của từng test, cách chạy một nhóm test, file JUnit; không biết đầu vào thì nói rõ và test đó luôn chạy. (c) Bộ nối chung khai bằng cấu hình (§3 dòng 38) vào đợt này thay vì để sau, để project chưa có bộ nối riêng vẫn verify được. (d) nextest, sccache, file `.d`, `Cargo.lock` là việc của bộ nối Rust, không phải của lõi; tiêu chí 2, 12, 14 ghi rõ như vậy. (e) Thêm tiêu chí: một project mẫu không có Rust và Node chạy được verify, có kết quả từng test, chỉ bằng cấu hình. |
+
+### Ý kiến cố vấn Fable và cách xử lý (vòng 34) {#advisor}
+
+Cố vấn chỉ đọc, làm việc độc lập. Kết luận của nó: giữ phần ghi kết quả từng test, một verify, bằng chứng trung thực; chưa duyệt phần bỏ qua test.
+
+| # | Điểm | Shaper kiểm | Xử lý |
+|---|---|---|---|
+| F1 | Danh sách đầu vào của một test dùng chung cho mọi nhánh, lượt ghi sau thay lượt trước. Nhánh A cho test đọc thêm file Z, nhánh B cũ chạy lại và ghi danh sách không có Z; sau đó A chỉ sửa Z thì test bị bỏ qua: xanh giả | đúng: `merge_recorded` ghi vào bản đồ của main checkout, `depmap::merge` thay cả danh sách | nhận: mỗi kết quả xanh giữ danh sách đầu vào của chính lượt đó |
+| F2 | Dấu lấy từ git không thấy file đang sửa dở, trong khi unit chạy trên cây chưa commit | đúng: `collect_changed` có tính file chưa commit; §6 nói dấu lấy từ git | nhận: file đang sửa thì băm nội dung thật |
+| F3 | Đầu vào ngoài git: bản `fgos` đang chạy, cấu hình máy, `node_modules`, bộ chạy test thật sự được dùng; file chưa tồn tại lúc ghi | đúng một phần: `environment_fingerprint` chỉ có hệ điều hành, kiến trúc, rustc, node; phần còn lại là suy luận | nhận: bộ nối khai các đầu vào này, không khai được thì test luôn chạy |
+| F4 | Test chập chờn mà lần này xanh ngay vẫn thành mốc; `flakyFailure` của nextest bị đọc là xanh | đúng: `junit.rs` chỉ coi `failure` và `error` là đỏ | nhận: dấu nào từng đỏ thì không được bỏ qua |
+| F5 | Chạy song song lợi hơn bỏ qua nhiều. 33 phút test, 4 đến 8 file cùng lúc còn khoảng 4 đến 8 phút; bỏ qua 25 đến 46% của phần đó chỉ bớt 1 đến 4 phút, không bớt biên dịch | phép tính đúng theo số ở §3 dòng 26, 33, 34; là lý thuyết, chưa đo nextest | nhận: đề xuất đổi thứ tự, chờ owner (Q3) |
+| F6 | "7 ngày không đoán sai" không có nghĩa nếu không nói bao nhiêu lần chạy lại; tuần đó có thể không đổi công cụ; không đo được test bị coi là không ảnh hưởng | đồng ý, lập luận | nhận: thay bằng số lần kiểm tối thiểu, luôn chạy lại một phần test đáng lẽ bỏ qua, so với lượt chạy toàn bộ hằng ngày, sai là tự tắt |
+| F7 | Hợp đồng bộ nối: bắt buộc liệt kê test và chạy ra JUnit; tuỳ chọn đầu vào và phạm vi ảnh hưởng. Thiếu phần nào thì chạy nhiều hơn | khớp A12, P12; `Reached.rust` và `require_tests` nêu tên Cargo | nhận, thay (b) của P12; bộ nối chung thuộc việc 2 |
+| F8 | JUnit: định danh gồm bộ nối, suite, classname, tên; so với danh sách lấy trước khi chạy, thiếu là không xanh; mã thoát khác 0 mà XML toàn xanh là đỏ không tên; bị bỏ qua hay 0 test không là xanh | bổ sung cho P2, P10 | nhận |
+| F9 | N1 vẫn còn | đúng, cả trên `0b02fab5cf` | đưa vào việc đầu tiên nếu họ chưa sửa |
+| F10 | Tiêu chí 1, 3, 6, 7, 10, 11, 12, 14 cần viết lại cho kiểm được; `own` chưa định nghĩa | đồng ý | nhận, sửa khi viết lại §6 |
+| F11 | sccache là việc riêng của Rust, xây thừa | đúng là việc của bộ nối Rust | giữ theo D18 của owner, chuyển sang bộ nối Rust |
+| F12 | Rủi ro chưa ghi: bỏ qua test làm mất dịp lộ test chập chờn; một kho cho khoảng 90 worktree; làm phần bỏ qua trước khi chạy song song | hợp lý, suy luận | nhận, ghi vào §6 |
 
 ### Soát bộ chọn hiện tại so với yêu cầu mới (vòng 24) {#audit}
 
@@ -236,6 +252,7 @@ Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra 
 - 2026-12-29, vòng 30: owner báo p-dsitfzygc6 và p-hhhbys4pzz đã đóng, p-ytwruswjbk còn mở (ba cách vá đều bị review chặn; thuộc plan 1405): thêm lý do cho P2. Owner chọn tắt tạm `mailbox.remote.bodyRef` để hai phiên trao đổi được.
 - 2026-12-29, vòng 32: soát lần hai bản sửa của fg-server2; owner cho phép nhờ cố vấn Fable đánh giá khi cần thiết. Đã nhờ một lượt.
 - 2026-12-29, vòng 33: owner nhắc thiết kế không chỉ cho project Rust. Ghi P12. Lượt cố vấn trước mất kết quả khi đổi phiên; đã nhờ lại, kèm ràng buộc này.
+- 2026-12-29, vòng 34: cố vấn trả lời; kiểm trong code, ghi bảng xử lý. Hỏi owner Q3 trong chat.
 
 ### Q1
 
@@ -244,6 +261,10 @@ Gom lô bằng quy trình trên công cụ đã có, hay xây hàng đợi trong
 ### Q2
 
 Duyệt thiết kế và tiêu chí nghiệm thu để chuyển sang lập kế hoạch.
+
+### Q3
+
+Hoãn việc bỏ qua test đã chứng minh, làm chạy song song trước rồi đo lại? Sẽ thay phần thứ tự của D17 và cách bật ở D6. Hỏi trong chat, vòng 34. Khuyến nghị: hoãn (A).
 
 ## 6. Thiết kế đã chốt {#design}
 
