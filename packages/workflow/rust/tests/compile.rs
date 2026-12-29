@@ -481,7 +481,8 @@ fn in_the_source_checkout_deleting_a_workflow_is_a_loosening_the_owner_approves_
     let payload: PathBuf = release.path().into();
 
     let project = Root::new();
-    project.write(ONE, &held).write(TWO, "steps:\n  - id: s\n");
+    // The unit's only workflow: its deletion leaves no source, and the approval still has to be kept.
+    project.write(ONE, &held);
     compile_fixture(project.path()).unwrap();
     // The main checkout still holds the workflow, so every later compile measures the deletion again.
     let main = Root::new();
@@ -518,6 +519,7 @@ fn in_the_source_checkout_deleting_a_workflow_is_a_loosening_the_owner_approves_
     assert!(ask(None, true).unwrap().stale.is_empty());
     ask(None, false).unwrap();
     assert_eq!(project.compiled()["loosened"]["demo/one"], records);
+    assert_eq!(project.compiled()["workflows"], json!({}));
     let unit = source_units(project.path()).remove(0);
     assert!(verified_unit(project.path(), Some(&payload), true, &unit));
 

@@ -402,11 +402,7 @@ fn drafts(
             drafts.push(Draft { unit, doc: None });
             continue;
         }
-        let mut doc = Map::new();
-        doc.insert(
-            "contract".into(),
-            json!({ "id": CONTRACT_ID, "version": CONTRACT_VERSION }),
-        );
+        let mut doc = headed();
         if let Some(path) = unit.registry_path() {
             let rel = relative(root, &path);
             match fs::read_to_string(&path)
@@ -777,13 +773,32 @@ pub struct Compiled {
     pub stale: Vec<String>,
 }
 
-/// The bytes of a compiled file: its form and the loosenings recorded beside it.
-fn rendered(mut doc: Map<String, Value>, records: Map<String, Value>) -> String {
+/// The head of a compiled file: what every one holds, whatever its sources.
+fn headed() -> Map<String, Value> {
+    Map::from_iter([(
+        "contract".into(),
+        json!({ "id": CONTRACT_ID, "version": CONTRACT_VERSION }),
+    )])
+}
+
+/// The bytes of a compiled file: its form and the loosenings recorded beside it. A unit with no source left keeps a
+/// file of no definitions while it has a loosening to record, and none otherwise.
+fn rendered(doc: Option<Map<String, Value>>, records: Map<String, Value>) -> Option<String> {
+    let mut doc = match doc {
+        Some(doc) => doc,
+        None if records.is_empty() => return None,
+        None => {
+            let mut doc = headed();
+            doc.insert("workflows".into(), json!({}));
+            doc.insert("sources".into(), json!({}));
+            doc
+        }
+    };
     if !records.is_empty() {
         doc.insert("loosened".into(), Value::Object(records));
     }
     let text = serde_json::to_string_pretty(&Value::Object(doc)).unwrap_or_default();
-    format!("{text}\n")
+    Some(format!("{text}\n"))
 }
 
 /// The loosening records of `current` (the unit's own file) the new form still does.
@@ -905,7 +920,7 @@ pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
                     .filter(|(l, owed)| *owed && !recorded(&records, l))
                     .map(|(l, _)| format!("{} (no owner question is recorded)", l.describe())),
             );
-            let next = doc.map(|doc| rendered(doc, records));
+            let next = rendered(doc, records);
             if next != existing {
                 out.stale.push(match (&next, &current) {
                     (None, _) => format!("{rel} has no source left"),
@@ -961,7 +976,7 @@ pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
             }
             out.loosened.push(described);
         }
-        let next = doc.map(|doc| rendered(doc, records));
+        let next = rendered(doc, records);
         if next != existing {
             writes.push((path, rel, next));
         }
