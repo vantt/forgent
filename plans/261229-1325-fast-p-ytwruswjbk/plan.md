@@ -2,9 +2,9 @@
 contract: plan-v1
 title: "The pre-land verify reads fixture output such as `not ok 1 - alpha` as failing tests, so a trunk red is reported as introduced by the branch"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: a44d1393b745c0c6e2455bceeb1b5794b95cab12
+lead: head:lead-forgent-261229-1325-fast-p-ytwr
 host: fg-server2-jdp2bv
 source:
   - p-ytwruswjbk
