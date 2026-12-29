@@ -14,7 +14,7 @@ discussion: open
 **Kết quả cần có.** Một bộ phận `fleet-coordination` sở hữu nội dung và luật của những gì các máy của owner báo, hỏi và ra lệnh cho nhau. `message-bus` chỉ chở; bộ phận này quyết định được chở
 cái gì, ai gửi, ai nhận, và cửa nào cho một câu hỏi hay một lệnh từ máy khác đi vào.
 
-**Ràng buộc.** D1 đến D15 ở §4; các điểm owner đã đồng ý ghi ở dòng backlog `p-npjpgarwkb` (§2) không bàn lại.
+**Ràng buộc.** D1 đến D19 ở §4; các điểm owner đã đồng ý ghi ở dòng backlog `p-npjpgarwkb` (§2) không bàn lại.
 
 **Không làm.** Đường nối (`machine-link`, `p-jkyxkkojjl`); ba loại tin, người đăng ký, phát tới nhiều người nhận, trả lời, lỗi từng người nhận (`message-bus`, `p-wwrnes2bub`); kho sự kiện và thư;
 trả lời dài, huỷ được (`p-wwrnes2bub`), và chở hàng lớn.
@@ -31,6 +31,8 @@ trả lời dài, huỷ được (`p-wwrnes2bub`), và chở hàng lớn.
 
 Vòng 2 (2026-12-29). Owner trả lời ba câu: đợt đầu làm cả ba (tin báo, hỏi, lệnh; khác phương án shaper khuyên); lệnh là mở và dừng phiên; được phát lệnh gồm thư ký, giám sát, owner và người dẫn
 việc. Thiết kế đã viết lại theo đó. Còn một câu `q-k75mrrz22t`, rồi `Approve`. Chưa đưa lên main.
+
+Vòng 3 (2026-12-29). Owner nêu ca dùng đầu tiên: hỏi máy khác đang chạy bản nào, tức hỏi máy chứ không hỏi một agent. Đã thêm câu hỏi đó, cách gửi một câu hỏi cấp máy, và nói rõ nơi code chạy (D16 tới D19).
 
 ## 2. Mục tiêu & đề bài
 
@@ -57,6 +59,10 @@ kích hoạt bản mới.
 | F10 | Luật nhận kế hoạch (`maxLeads`, chỗ trống, sàn bộ nhớ và đĩa) nằm ở cửa đánh thức của giám sát, không nằm trong `session start` | `docs/platform/supervision/spec.md` |
 | F11 | Mỗi kế hoạch có một claim trên origin, một máy giữ; người giữ chuyển được sang máy khác (`backlog claim --handoff --to`) | `fgos backlog --help` |
 | F12 | Kế hoạch `261229-0955-machine-link-and-message-types` đang làm; bước 2 (ba loại tin) chưa viết tiêu chí. Trả lời dài, huỷ được thuộc `p-wwrnes2bub` theo lời owner hôm nay (người điều phối chuyển lại); dòng backlog trên main chưa ghi | `plan.md` của kế hoạch đó |
+| F13 | `message-bus` giao tin bằng cách mở `<bản đang kích hoạt của project>/bin/fgos internal message-bus deliver --channel <tên> --dir <project>` cho mỗi lượt; không cần phiên agent nào | `packages/message-bus/rust/service/src/deliver.rs` |
+| F14 | Mọi gói qua đường nối đều kèm mã project; hai máy chỉ nối được khi có ít nhất một project chung có bản ghi cầu của nhau | `channels.v1.json` (`peerFrame`); `packages/identity/rust/src/bridge.rs` (`usable_peers`) |
+| F15 | Presence không mang bản (chỉ `freeLeads`, `rooms`, `plannersAndLeads`). `fgos version` cho `packageVersion` (`0.2.0`, không phân biệt được hai lần dựng) và `gitCommit` rỗng ở bản cài. `manifest.json` của bản phát hành có `artifactDigest`, `sourceRevision`, `createdAt`; `fgosd` ghi `digest`, `sourceTime` của file `fgosd` và `message-bus` đã cài; `status.json` của tiến trình đang chạy chỉ có `version` | `packages/identity/rust/src/presence.rs`; `packages/distribution/rust/src/lib.rs`; `~/.local/state/fgos/fgosd/` |
+| F16 | `distribution.build.show` trả bản của một project (`artifact_digest`, `release_version`); đường `remote_invocation.rs` chỉ là một chủ của nó qua gateway | `packages/distribution/rust/src/lib.rs` |
 | F9 | Chưa bộ phận nào sở hữu việc này: `authority locate` chỉ trả `message-bus` theo nghĩa gần | `fgos coding authority locate` |
 
 ### Đã chọn, không cần hỏi (ghi ở §4)
@@ -103,6 +109,10 @@ Các mục dưới do shaper quyết trong khung đã duyệt, có hiệu lực 
 | D13 | Được phát lệnh sang máy khác: thư ký, giám sát, owner, và người dẫn việc (chỉ mở). Planner, shaper và mọi vai khác bị từ chối | 2 | owner, `q-jxqtlbwszs` |
 | D14 | Chống mở lan cho người dẫn việc: chỉ lệnh mở, không lệnh dừng; phía gửi lấy vai và kế hoạch từ phong bì của phiên (agent không tự khai được); một lệnh mở chưa xong mỗi kế hoạch; không quá 3 lần một kế hoạch trong 24 giờ; máy nhận áp đúng luật nhận kế hoạch đang có và luật một phiên một vai. Số 3 là phán đoán, chỉnh được trong cấu hình | 2 | `q-jxqtlbwszs` (phương án ghi "thêm chống mở lan"); F10, F11 |
 | D15 | Câu trả lời của một câu hỏi được dài và huỷ được, dùng phần `p-wwrnes2bub` cung cấp; bỏ luật từ chối `too-large` cho câu hỏi. Câu trả lời của lệnh vẫn ngắn | 2 | F12 |
+| D16 | Câu hỏi "máy đang chạy bản nào" nằm trong danh sách hỏi và là ca nghiệm thu đầu tiên. Trả lời: bản cài và trạng thái của `fgosd`, `message-bus`; với mỗi project trong danh sách của `fgosd`: mã, tên gọi, bản đang kích hoạt (`artifactDigest`, `sourceRevision`, lúc kích hoạt). Không trả đường dẫn. Là câu hỏi, không nhét thêm vào presence | 3 | owner; F15, F16 |
+| D17 | Câu hỏi cấp máy không có đường địa chỉ riêng: gửi qua một project chung bất kỳ làm phương tiện, bản đang kích hoạt của project đó ở máy nhận trả lời về cả máy. Không đổi giao thức của `message-bus`. Người hỏi chỉ nêu tên máy; cửa gửi tự chọn project, hỏng thì thử project chung kế tiếp | 3 | F13, F14 |
+| D18 | `fleet-coordination` là một component (thư viện và hợp đồng), không phải tiến trình và không nằm trong `fgosd`. Cửa nhận chạy trong chương trình `fgos` của bản đang kích hoạt, mở ra cho mỗi lượt giao rồi thoát | 3 | F13 |
+| D19 | Trả lời phải lấy từ bản ghi và trạng thái thật trên máy lúc hỏi. Nếu không biết được bản của tiến trình đang chạy (khác bản đã cài) thì ghi rõ là bản đã cài | 3 | F15 |
 
 ## 5. Q&A log
 
@@ -110,6 +120,7 @@ Các mục dưới do shaper quyết trong khung đã duyệt, có hiệu lực 
 - 2026-12-29: khi được duyệt còn cần `fgos coding authority declare` cho `fleet-coordination` (`--approved-by discussion:ds-j63lxb55ws#D1`); chưa khai claim cho thảo luận này.
 - 2026-12-29 10:44 (+07), owner: `q-6c5uiamul7` = "Cả ba: tin báo, hỏi, lệnh"; `q-zzmp2zxzef` = "Mở và dừng phiên"; `q-jxqtlbwszs` = "Thêm người dẫn việc".
 - 2026-12-29, vòng 2: viết lại §6 theo ba câu trả lời; hỏi thêm `q-k75mrrz22t`.
+- 2026-12-29, owner (người điều phối chuyển): "use case rõ là agent ở máy này có thể hỏi máy khác đang chạy version nào, khi này là hỏi máy không phải hỏi 1 tiến trình agent đang chạy"; hỏi ai giữ `fleet-coordination`: `fgosd`, hay nhúng trong `fgosd`.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -128,6 +139,27 @@ flowchart LR
   F2 --> S[(Store: sổ lệnh)]
 ```
 
+### Nó chạy ở đâu
+
+`fleet-coordination` không phải một tiến trình, không nằm trong `fgosd` (D18). Ba thứ khác nhau:
+
+| Thứ | Là gì | Việc của nó ở đây |
+|---|---|---|
+| `fgosd` | tiến trình thường trực của máy | giữ `message-bus` sống; giữ danh sách project của máy (kèm môi trường) mà `message-bus` đọc; gọi nhịp. Không xử lý câu hỏi hay lệnh nào |
+| `message-bus` (`fgos-message-bus`) | tiến trình thường trực, con của `fgosd` | nối máy, nhận gói, mở `fgos` của project để giao |
+| `fleet-coordination` | code trong chương trình `fgos` | mỗi lượt giao, `fgos` được mở, kiểm, trả lời, rồi thoát |
+
+Vì vậy phiên bản của luật và danh sách đi theo bản đang kích hoạt của project, không theo `fgosd`: hai project trên một máy có thể trả lời theo hai bản.
+
+### Hỏi máy, không hỏi agent
+
+Đường đi: agent A nêu tên máy B. Cửa gửi chọn một project mà A và B cùng có, bỏ câu hỏi vào hộp đi của project đó. `message-bus` ở B nhận và mở `fgos` của bản đang kích hoạt của project ấy (D17).
+`fgos` đọc danh sách project của `fgosd`, bản ghi kích hoạt của từng project, bản ghi cài và trạng thái của `fgosd`, `message-bus`, rồi trả lời. Không phiên agent nào tham gia; lệnh hỏi bên A đứng
+chờ câu trả lời.
+
+Cần: `fgosd` và `message-bus` ở B đang chạy, công tắc `messageBus.enabled` mở, máy đã được owner xác nhận, có ít nhất một project chung. Thiếu một thứ thì A được báo không tới được. Hai máy không
+có project chung thì không hỏi được nhau; đó là giới hạn của đường nối hôm nay, không sửa ở đây. Project của owner không chung với A vẫn được nêu trong câu trả lời, vì mọi máy đều của owner.
+
 ### Sản xuất và tiêu thụ
 
 | Cái | Loại bus | Ai sinh | Ai nhận trên máy kia | Trả lời |
@@ -135,7 +167,7 @@ flowchart LR
 | `notice`: `main-moved` | event | land | watcher, dashboard | không |
 | `notice`: `question-answered` | event | questions | watcher, dashboard | không |
 | `status`: `presence` | event | identity | identity, dashboard | không |
-| câu hỏi: phiên đang có, chỗ còn trống, kế hoạch đang dở, xem một phiếu | query | mọi vai, sau này gateway | cửa nhận, đúng một | một, được dài và huỷ được (D15) |
+| câu hỏi: bản đang chạy (D16), phiên đang có, chỗ còn trống, kế hoạch đang dở, xem một phiếu | query | mọi vai, sau này gateway | cửa nhận, đúng một | một, được dài và huỷ được (D15) |
 | lệnh: mở phiên, dừng phiên | command | vai theo D13 | cửa nhận, đúng một | một, kèm phiếu nếu lâu |
 
 ### Cửa nhận
@@ -177,16 +209,18 @@ Ghi vào Store trước, `message-bus` chỉ báo sớm. Mất tin thì không m
 
 ### Tiêu chí nghiệm thu
 
-1. `[core]` `fleet-coordination` được khai với phần sở hữu và không sở hữu như D1; `message-bus` không phụ thuộc nó, `fgos coding authority check` xanh.
-2. `[core]` Gửi một loại chưa khai bị từ chối; `main-moved`, `question-answered`, `presence` đi qua cửa gửi chung và đường gọi cũ bị xoá.
-3. `[core]` Một bên bản cũ nhận `notice`, `status` như trước.
-4. `[core]` Sự kiện không có `level` được hiểu là `info`.
-5. `[core]` Một câu hỏi trong danh sách được trả lời từ máy kia, kể cả câu trả lời dài hơn một gói; huỷ thì dừng; tên ngoài danh sách và trường sai khuôn bị từ chối, mỗi trường hợp có test.
-6. `[core]` Danh mục không chứa lệnh nào ngoài mở và dừng, không chứa lệnh ở phần "không có" hay trong `closedReads`, `cageReads`; có test canh.
-7. `[core]` Cùng một mã lệnh gửi hai lần chỉ làm một lần; công tắc tắt thì từ chối; mỗi lần nhận hay từ chối có một sự kiện trong sổ.
-8. `[core]` Đúng bảng quyền ở trên: vai không được phép không phát được lệnh, người dẫn việc không dừng được và không mở được phiên khác; agent không tự khai được vai hay kế hoạch.
-9. `[core]` Mỗi lớp chặn mở lan có một test; lệnh mở bị từ chối hay mất trả lời để lại kế hoạch với đúng một máy giữ.
-10. `[core][live-proof: supervisor]` Giữa fg-server và fg-server2 trên bản đã kích hoạt: một câu hỏi được trả lời dưới 5 giây, và một phiên được mở rồi dừng từ máy kia.
+1. `[core]` Ca đầu tiên (lời owner): agent ở máy A hỏi máy B đang chạy bản nào và nhận được, khi B không có phiên agent nào đang chạy. Trả lời nêu bản `fgosd`, `message-bus` và bản đang kích hoạt của từng
+   project trên B; hai project chung đủ để hỏi qua một; chỗ không đọc được ghi `unknown`, không đoán. Một project chung có bản cũ thì hỏi qua project chung khác; không còn cái nào thì báo "chưa hỗ trợ".
+2. `[core]` `fleet-coordination` được khai với phần sở hữu và không sở hữu như D1; `message-bus` không phụ thuộc nó, `fgos coding authority check` xanh.
+3. `[core]` Gửi một loại chưa khai bị từ chối; `main-moved`, `question-answered`, `presence` đi qua cửa gửi chung và đường gọi cũ bị xoá.
+4. `[core]` Một bên bản cũ nhận `notice`, `status` như trước.
+5. `[core]` Sự kiện không có `level` được hiểu là `info`.
+6. `[core]` Một câu hỏi trong danh sách được trả lời từ máy kia, kể cả câu trả lời dài hơn một gói; huỷ thì dừng; tên ngoài danh sách và trường sai khuôn bị từ chối, mỗi trường hợp có test.
+7. `[core]` Danh mục không chứa lệnh nào ngoài mở và dừng, không chứa lệnh ở phần "không có" hay trong `closedReads`, `cageReads`; có test canh.
+8. `[core]` Cùng một mã lệnh gửi hai lần chỉ làm một lần; công tắc tắt thì từ chối; mỗi lần nhận hay từ chối có một sự kiện trong sổ.
+9. `[core]` Đúng bảng quyền ở trên: vai không được phép không phát được lệnh, người dẫn việc không dừng được và không mở được phiên khác; agent không tự khai được vai hay kế hoạch.
+10. `[core]` Mỗi lớp chặn mở lan có một test; lệnh mở bị từ chối hay mất trả lời để lại kế hoạch với đúng một máy giữ.
+11. `[core][live-proof: supervisor]` Giữa fg-server và fg-server2 trên bản đã kích hoạt: câu hỏi về bản đang chạy được trả lời dưới 5 giây khi máy kia không có phiên agent nào, và một phiên được mở rồi dừng từ máy kia.
 
 ## 7. Danh mục tác vụ / chuỗi triển khai {#tasks}
 
@@ -194,13 +228,13 @@ Thứ tự ngoài: `p-jkyxkkojjl`, rồi `p-wwrnes2bub`, rồi cả ba phần d�
 
 ### Danh mục và cửa gửi sự kiện {#task-fleet-events}
 
-Mục tiêu: khai bộ phận; danh mục; chuyển `notice`, `status` (D1 tới D5). Tiêu chí 1 tới 4. Lệnh kiểm nháp: `fgos coding verify --base main`.
+Mục tiêu: khai bộ phận; danh mục; chuyển `notice`, `status` (D1 tới D5). Tiêu chí 2 tới 5. Lệnh kiểm nháp: `fgos coding verify --base main`.
 
 ### Cửa hỏi {#task-fleet-query}
 
-Mục tiêu: cửa nhận, danh sách câu hỏi, lệnh hỏi máy khác, trả lời dài (D6, D8, D15). Cần `query` và trả lời dài của `p-wwrnes2bub`. Tiêu chí 5, 6. Lệnh kiểm nháp: như trên.
+Mục tiêu: cửa nhận, danh sách câu hỏi, lệnh hỏi máy khác, trả lời dài (D6, D8, D15). Cần `query` và trả lời dài của `p-wwrnes2bub`. Tiêu chí 1, 6, 7; câu hỏi về bản đang chạy làm trước. Lệnh kiểm nháp: như trên.
 
 ### Cửa lệnh {#task-fleet-command}
 
-Mục tiêu: hai lệnh, công tắc, sổ, phiếu, dòng bảng quyền, giới hạn của người dẫn việc (D7, D9, D10, D12 tới D14). Cần `#task-fleet-query`, `q-k75mrrz22t`, và một người soát bảo mật độc lập. Tiêu chí 6 tới 10.
+Mục tiêu: hai lệnh, công tắc, sổ, phiếu, dòng bảng quyền, giới hạn của người dẫn việc (D7, D9, D10, D12 tới D14). Cần `#task-fleet-query`, `q-k75mrrz22t`, và một người soát bảo mật độc lập. Tiêu chí 7 tới 11.
 Planner xác minh sớm: cách lấy lại claim khi lệnh mở hỏng; dùng lại phiếu cho người gọi không phải head. Lệnh kiểm nháp: như trên.
