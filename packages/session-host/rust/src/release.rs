@@ -975,52 +975,68 @@ const MAX_TEST_NAME_CHARS: usize = 200;
 
 /// The names of the tests a check's output reports failed, in first-seen order and without repeats, at most
 /// [`MAX_FAILING_TESTS`]: `not ok <n> - <name>` lines (node TAP) and `test <name> ... FAILED` lines (cargo). A
-/// `not ok` line the runner marks `# TODO` or `# SKIP` is not a failure, and neither is one inside the output of a
-/// cargo test binary (from its `running <n> tests` line to its `test result:` line, or to the `TAP version` line of a
-/// node run that follows a binary that died): cargo names its own failures, so that line is what a test's child
-/// printed. Read line by line; an unreadable line ends the read.
+/// `not ok` line the runner marks `# TODO` or `# SKIP` is not a failure. Read line by line; an unreadable line
+/// ends the read.
+///
+/// A child process of a cargo test prints past cargo's capture, so after a `running <n> tests` line a `not ok` line
+/// may be such an echo. One without the `---` block node writes under every result is an echo. One with it is an
+/// echo only when the binary goes on to print its `test result:` line; without that line the binary died, or a node
+/// test printed the `running` line, and the name is kept: a name too many costs a look, a name too few hides a red.
 pub fn failing_tests(output: impl std::io::BufRead) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    let mut in_cargo_binary = false;
-    for line in output.split(b'\n') {
-        let Ok(line) = line else { break };
-        let line = String::from_utf8_lossy(&line);
-        let line = line.trim();
-        if starts_cargo_binary(line) {
-            in_cargo_binary = true;
-        } else if line.starts_with("test result:") || line.starts_with("TAP version ") {
-            in_cargo_binary = false;
+    // `Some` inside a cargo test binary's output: the names to keep unless its `test result:` line comes.
+    let mut undecided: Option<Vec<String>> = None;
+    let mut lines = output
+        .split(b'\n')
+        .map_while(Result::ok)
+        .map(|line| String::from_utf8_lossy(&line).trim().to_owned())
+        .peekable();
+    while let Some(line) = lines.next() {
+        if starts_cargo_binary(&line) {
+            names.extend(undecided.replace(Vec::new()).unwrap_or_default());
+        } else if line.starts_with("test result:") {
+            undecided = None;
         }
-        let name = if let Some(rest) = line.strip_prefix("not ok ") {
-            if in_cargo_binary {
-                continue;
+        if let Some(name) = failed_node_test(&line) {
+            match &mut undecided {
+                None => names.push(name),
+                Some(kept) if lines.peek().is_some_and(|next| next == "---") => kept.push(name),
+                Some(_) => {}
             }
-            let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-            rest.strip_prefix(" - ").and_then(|tail| {
-                let mut parts = tail.split(" # ");
-                let name = parts.next().unwrap_or(tail);
-                let excused = parts.any(|directive| {
-                    let directive = directive.trim_start().to_ascii_uppercase();
-                    directive.starts_with("TODO") || directive.starts_with("SKIP")
-                });
-                (!excused).then_some(name)
-            })
-        } else {
-            line.strip_prefix("test ")
-                .and_then(|rest| rest.strip_suffix(" ... FAILED"))
-        };
-        let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) else {
-            continue;
-        };
-        let name: String = name.chars().take(MAX_TEST_NAME_CHARS).collect();
-        if !names.contains(&name) {
-            names.push(name);
-            if names.len() == MAX_FAILING_TESTS {
+        } else if let Some(name) = line
+            .strip_prefix("test ")
+            .and_then(|rest| rest.strip_suffix(" ... FAILED"))
+        {
+            names.push(name.to_owned());
+        }
+    }
+    names.extend(undecided.unwrap_or_default());
+    let mut seen: Vec<String> = Vec::new();
+    for name in names {
+        let name: String = name.trim().chars().take(MAX_TEST_NAME_CHARS).collect();
+        if !name.is_empty() && !seen.contains(&name) {
+            seen.push(name);
+            if seen.len() == MAX_FAILING_TESTS {
                 break;
             }
         }
     }
-    names
+    seen
+}
+
+/// The name on a `not ok <n> - <name>` line, unless the runner excuses it with `# TODO` or `# SKIP`.
+fn failed_node_test(line: &str) -> Option<String> {
+    let rest = line.strip_prefix("not ok ")?;
+    let tail = rest
+        .trim_start_matches(|c: char| c.is_ascii_digit())
+        .strip_prefix(" - ")?;
+    let mut parts = tail.split(" # ");
+    let name = parts.next().unwrap_or(tail);
+    let excused = parts.any(|directive| {
+        let directive = directive.trim_start().to_ascii_uppercase();
+        directive.starts_with("TODO") || directive.starts_with("SKIP")
+    });
+    (!excused).then(|| name.to_owned())
 }
 
 /// Whether `line` is the `running <n> test(s)` line a cargo test binary prints first.
