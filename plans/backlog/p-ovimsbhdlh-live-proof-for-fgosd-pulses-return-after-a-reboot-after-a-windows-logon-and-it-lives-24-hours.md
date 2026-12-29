@@ -4,7 +4,7 @@ title: "Live proof for fgosd: pulses return after a reboot, after a Windows logo
 status: proposed
 area: runner
 workType: task
-notBefore: 2026-12-29T02:00:00Z
+notBefore: 2026-12-29T18:30:00Z
 waitingOn: owner:supervisor
 created: 2026-12-25
 createdBy: agent:claude-z3j3@fg-server2
@@ -22,3 +22,4 @@ Recorded: pulses come back by themselves after a reboot of fg-server2; on a real
 
 fgosd on fg-server2 was activated on 2026-12-25.
 2026-12-27 13:02 +07: not measured. The supervisor on fg-server cannot read fg-server2 or a Windows machine; the 24-hour, reboot and logon proofs must be taken there.
+Measured 2026-12-29 09:07 +07 on fg-server2 by head:supervisor-forgent, from fgosd.log and status.json. The guard (pid 2062179) has lived since 2026-12-25T03:18Z. The worker ended itself once: 2026-12-26T18:50:31Z 'worker hung, ending', exit status 95; the guard started a new one 0.1 s later. That next worker lived 30 hours (2026-12-26T18:50Z to 2026-12-28T00:56Z) and ended by a stop or replacement; its memory was not recorded. The current worker started 2026-12-28T18:27:57Z: memoryStartBytes 655360, memoryBytes 307200 after 7.6 hours, no problems, so no growth so far. Its 24 hours end 2026-12-29T18:28Z if no release replaces it. Not measured: reboot (none since 2026-12-22) and Windows logon.
