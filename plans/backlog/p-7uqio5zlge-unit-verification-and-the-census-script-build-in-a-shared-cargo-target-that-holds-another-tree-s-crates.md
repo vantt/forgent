@@ -6,6 +6,7 @@ area: execution
 workType: bug
 source:
   - discussion:ds-bdhpy2vkim
+ceiling: execute
 created: 2026-12-23
 createdBy: supervisor:fgos-tzo5@fg-server2
 ---
