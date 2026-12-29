@@ -14,10 +14,9 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 13 (2026-12-29). Đã có bản nháp thiết kế (§6) và năm việc theo thứ tự (§7), chờ owner đọc. Chưa chốt gì ngoài D1.
-Trọng tâm: mỗi thời điểm verify chỉ chạy những kiểm tra có đầu vào đã đổi kể từ lần xanh gần nhất; gom nhánh làm sau cùng.
-Harness làm bộ nối ngôn ngữ và bộ nhớ; project cấu hình mọi chi tiết. Bước đầu chỉ ghi và đo, chưa bỏ qua test nào.
-Số đo ở §3 dòng 20 và 25 đến 30. Phần còn mở ghi cuối §6.
+Vòng 14 (2026-12-29). Đã chốt D2 đến D8 (§4): một verify nhiều thời điểm, nhớ kết quả xanh, đo trước rồi mới bỏ qua.
+Đang bàn: giảm thời gian biên dịch và chạy test (§3 dòng 33 đến 35). Phát hiện chính: trên fg-server phần tốn nhất là chạy
+từng file test lần lượt, không phải biên dịch. Còn thiếu trước khi xin duyệt: tiêu chí nghiệm thu.
 
 ## 2. Mục tiêu & đề bài
 
@@ -64,6 +63,9 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 30 | Nhiều agent cùng test, cùng ghi | rõ (đo), cách làm đề xuất | Đo trên ổ thật, SQLite chế độ WAL, mỗi lượt ghi 700 mốc trong một giao dịch: 5 lượt ghi cùng lúc chờ nhiều nhất 0,1 giây; 20 lượt chờ nhiều nhất 1,3 giây, không lỗi, không mất dòng; 20 lượt ghi trùng khoá chỉ thành 700 dòng; lượt đọc cùng lúc chậm nhất 7 ms; tiến trình bị giết giữa chừng không để lại dòng dở, file còn nguyên vẹn. Cách làm: chạy test không giữ khoá, chỉ khoá lúc ghi cuối lượt; ghi không được thì bỏ mốc, không làm test đỏ. Harness ghi, không phải agent: agent bị nhốt không ghi được vào main checkout, và không được tự khai xanh; đường ghi từ trong sandbox ra chưa thiết kế. Mỗi máy một file. |
 | 31 | Có phải tool mới, và có xung đột với bộ chạy test từng ngôn ngữ không | rõ (đọc code, tài liệu), cách làm đề xuất | Không tool mới, không thay bộ chạy test: thêm vào `fgos coding test run`, đứng trước (chọn test) và sau (đọc kết quả, ghi mốc). Code đã có cổng theo ngôn ngữ (`Toolchain`, `domains/coding/rust/src/test/toolchain.rs`), mới có Rust và Node; Go, Python chưa có. Rust chạy được bằng `cargo test` hoặc nextest (báo cáo JUnit, `verify.tests.rust.results`); project này chưa khai nextest. Ngôn ngữ đã có bộ nhớ riêng thì dùng của nó: [Go](https://pkg.go.dev/cmd/go) tự nhớ gói test xanh theo binary, cờ, file và biến môi trường test đọc; Python có [pytest-testmon](https://pypi.org/project/pytest-testmon), chọn test theo code đã chạy, không tự thấy file dữ liệu. nextest có [chạy lại test đỏ](https://nexte.st/docs/features/record-replay-rerun/rerun/), còn thử nghiệm; chưa thấy nó nhớ theo nội dung. Ngôn ngữ chưa có adapter hoặc bộ chạy không báo kết quả từng test: luôn chạy đủ. Chạy thẳng `cargo test` vẫn được, chỉ là không ghi mốc. |
 | 32 | Harness làm gì, project cấu hình gì | owner nêu (vòng 13), chưa thành D-ID | Bộ nối ngôn ngữ do harness làm; mọi chi tiết do project cấu hình. Ranh giới cụ thể ở §6. |
+| 33 | Biên dịch hay chạy test tốn hơn | rõ trên fg-server; fg-server2 chưa tách được | 12 log verify và release gần đây trên fg-server: bước biên dịch dài nhất mỗi log 1 đến 9 phút, còn tổng thời gian các file test 26 đến 41 phút (có thể gồm lượt chạy lại). 105 lượt cargo dài hơn 5 phút dùng 1,5 trong 24 lõi (p50). Một log release: 228 file chạy test, tổng 33 phút, file lâu nhất 143 giây, 14 file lâu nhất chiếm 58%. Nguyên nhân: `cargo test` chạy lần lượt từng file. Con số 25 phút biên dịch trong 76 phút là của một lượt trên fg-server2. Lần đo 18/12 thấy ngược lại (chạy test chỉ 100 đến 200 giây); chưa rõ vì sao khác. |
+| 34 | Chạy nhiều file test cùng lúc (nextest) | đề xuất, đã mở `p-4kherrsc7g` | Code đã nhận nextest qua cấu hình (`1a1f98fdb0`), project chưa bật; bản bàn giao 28/12 đã đề xuất nhưng chưa ai làm. Tính lý thuyết từ 33 phút trên: 4 file cùng lúc khoảng 8 phút, 8 file khoảng 4 phút, nếu không tranh máy. nextest tự công bố nhanh 1,4 đến 3,4 lần ([số đo của họ](https://nexte.st/docs/benchmarks/)). Rủi ro: test dùng chung trạng thái hoặc có hạn giờ cứng sẽ đỏ. |
+| 35 | Giảm biên dịch | đang bàn | (a) Bộ nhớ biên dịch sccache đã có, đang tắt: thư mục mới giảm 45% CPU và thời gian; nhưng sửa rồi biên dịch lại tốn thêm 77% CPU. Hợp với verify trên thư mục mới, không hợp với worker đang sửa. Hiện chỉ là một công tắc cho cả máy, chưa chọn được theo thời điểm; p-5bfotvajc3 đo cách chỉ nhớ thư viện ngoài. (b) Mỗi worktree một thư mục build (p-7uqio5zlge) tránh nhặt nhầm, nhưng thư mục mới phải biên dịch từ đầu: 3 đến 8 phút, 14 GB mỗi thư mục (đo ở plan 261229-1159, máy tải cao). Vì vậy (a) nên đi cùng (b). (c) Mốc xanh tính từ mã nguồn, nên file test nào đã xanh hết thì không cần biên dịch file đó. Sửa ý ở vòng 13 rằng bộ nhớ không giảm biên dịch. |
 
 ### Bảng thời điểm và mức verify {#moments}
 
@@ -82,6 +84,13 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 | ID | Quyết định (owner, chat 2026-12-29) |
 |---|---|
 | D1 | Làm land queue sau, không phải ngay: trước hết hết đỏ giả (p-ytwruswjbk, p-dsitfzygc6) và mỗi worktree một thư mục build (p-7uqio5zlge). |
+| D2 | Verify là một hành động, chạy ở nhiều thời điểm với mức độ khác nhau; test là một phần của verify. Lõi verify là chung cho mọi mảng. (vòng 2 đến 14) |
+| D3 | Mọi tầng dùng một chu trình: sync cha vào con, giải xung đột ở con, verify ở con, rồi merge lên cha. Lỗi sửa trên nhánh con. (vòng 6 đến 14) |
+| D4 | Thời điểm, kiểm tra đi kèm và mức độ là cấu hình của project, theo bảng ở §3. Harness làm lõi và bộ nối ngôn ngữ. (vòng 7 đến 14) |
+| D5 | Trọng tâm là nhớ kết quả xanh theo từng kiểm tra và nội dung đầu vào của nó; đầu vào không đổi thì không chạy lại, kể cả khi cha đổi. Lượt phát hành mặc định chạy toàn bộ. (vòng 7 đến 14) |
+| D6 | Đo trước: chỉ ghi, chưa bỏ qua test nào; bật bỏ qua khi 7 ngày đo không có lần đoán sai. (vòng 10 đến 14) |
+| D7 | Bốn điều không cấu hình được: đỏ, chập chờn hoặc 0 test không thành mốc xanh; chỉ hệ thống ghi mốc; nhánh không tự đổi luật verify của mình; không chắc đầu vào thì chạy. (vòng 13, 14) |
+| D8 | Thứ tự năm việc ở §7; gom nhánh làm sau cùng và chỉ khi còn xếp hàng. (vòng 8 đến 14) |
 
 ## 5. Q&A log
 
@@ -100,6 +109,7 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 - 2026-12-29, vòng 11: owner đồng ý đo trước, chưa bỏ qua test nào; hỏi nhiều agent cùng ghi một file thì sao. Đo, ghi dòng 30.
 - 2026-12-29, vòng 12: owner hỏi có phải làm một tool harness cho mọi test, và có xung đột với nextest, Go, Python, Node không. Ghi dòng 31.
 - 2026-12-29, vòng 13: owner: bộ nối do harness làm, mọi chi tiết phải cấu hình được bởi project. Viết bản nháp §6, §7.
+- 2026-12-29, vòng 14: owner đồng ý bốn điều không cấu hình và thứ tự năm việc; ghi D2 đến D8. Bàn biên dịch: đo, ghi dòng 33 đến 35.
 
 ### Q1
 
@@ -107,7 +117,7 @@ Gom lô bằng quy trình trên công cụ đã có, hay xây hàng đợi trong
 
 ## 6. Thiết kế đã chốt {#design}
 
-**Bản nháp vòng 13, chờ owner đọc. Chưa chốt, chưa có D-ID mới.**
+**Bản nháp theo D2 đến D8. Phần biên dịch đang bàn; owner chưa duyệt lần cuối.**
 
 **Ý chính.** Verify là một hành động, chạy ở nhiều thời điểm với mức độ khác nhau. Mỗi thời điểm chỉ chạy những kiểm tra mà
 đầu vào đã đổi kể từ lần xanh gần nhất. Lỗi luôn được sửa trên nhánh con gây ra nó.
@@ -146,7 +156,7 @@ thời gian, commit, máy. Dấu nội dung lấy từ git. Lưu một file SQLi
 ghi không được thì bỏ mốc, không làm test đỏ. Mất file thì chỉ chạy lại.
 
 **Còn mở, planner hoặc vòng sau giải:** cách theo dõi file của 261 file test Rust khó theo dõi và chi phí của nó; đường ghi mốc từ
-trong sandbox; thời gian biên dịch (bộ nhớ không giảm phần này); ngưỡng đoán sai cho phép bật bỏ qua (đề xuất: 0 trong 7 ngày).
+trong sandbox; biên dịch (§3 dòng 33 đến 35); ngưỡng đoán sai cho phép bật bỏ qua (đề xuất: 0 trong 7 ngày).
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
