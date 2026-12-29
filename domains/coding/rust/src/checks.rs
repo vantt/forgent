@@ -74,22 +74,12 @@ fn defaults(languages: &[&str]) -> (Vec<VerifyCheck>, Vec<Vec<String>>) {
             checks.push(VerifyCheck {
                 name: check["name"].as_str().unwrap_or_default().to_owned(),
                 run: names(&check["run"]),
-                reads: Vec::new(),
             });
         }
         let groups = of["moments"]["land"].as_array().into_iter().flatten();
         land.extend(groups.map(names));
     }
     (checks, land)
-}
-
-/// Whether `check` is the pack's own `tests` check, whose selector says what it reads.
-pub fn is_pack_tests(check: &VerifyCheck) -> bool {
-    let (checks, _) = defaults(&["rust"]);
-    check.name == "tests"
-        && checks
-            .iter()
-            .any(|d| d.name == "tests" && d.run == check.run)
 }
 
 /// The run of one moment of the project at `root`: `declared` is its `verify.checks`.

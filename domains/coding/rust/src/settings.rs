@@ -62,8 +62,6 @@ impl TestSettings {
 pub struct VerifyCheck {
     pub name: String,
     pub run: Vec<String>,
-    /// The path globs the check reads, for `verify.reuse`; empty: everything.
-    pub reads: Vec<String>,
 }
 
 impl fgos_config::ladder::Named for VerifyCheck {
@@ -145,11 +143,6 @@ pub fn test_settings(root: &Path) -> Result<TestSettings, String> {
     Ok(settings)
 }
 
-/// Whether `verify.reuse` is on.
-pub fn reuse(root: &Path) -> Result<bool, String> {
-    Ok(effective(root, "verify.reuse")?.is_some_and(|value| value == true))
-}
-
 /// `verify.branchPoint.cacheEnv`; `None` when the project writes none.
 pub fn branch_point_cache_env(root: &Path) -> Result<Option<Vec<String>>, String> {
     let path = "verify.branchPoint.cacheEnv";
@@ -189,13 +182,6 @@ pub fn verify_checks(root: &Path) -> Result<Vec<VerifyCheck>, String> {
                     .ok_or_else(|| format!("{path}.name: missing"))?
                     .to_owned(),
                 run: words(&check["run"], &format!("{path}.run"))?,
-                reads: match &check["reads"] {
-                    Value::Null => Vec::new(),
-                    globs => words(globs, &format!("{path}.reads"))?
-                        .iter()
-                        .map(|glob| relative(glob, &format!("{path}.reads")))
-                        .collect::<Result<_, _>>()?,
-                },
             })
         })
         .collect()
@@ -301,14 +287,7 @@ pub fn tests_digest(settings: &TestSettings) -> String {
 /// The sha256 of the canonical JSON of the checks a verify runs. Groups of one each hash as the flat list: both stop
 /// at the first red check, so they are one policy.
 pub fn checks_digest(groups: &[Vec<VerifyCheck>]) -> String {
-    let check = |c: &VerifyCheck| {
-        let mut out = json!({"name": c.name, "run": c.run});
-        // Absent stays absent: a policy that declares no reads keeps the digest it always had.
-        if !c.reads.is_empty() {
-            out["reads"] = json!(c.reads);
-        }
-        out
-    };
+    let check = |c: &VerifyCheck| json!({"name": c.name, "run": c.run});
     if groups.iter().all(|g| g.len() == 1) {
         return digest(&json!(groups
             .iter()
@@ -353,11 +332,10 @@ mod tests {
         assert_eq!(test_settings(&root).unwrap(), TestSettings::default());
         assert!(verify_checks(&root).unwrap().is_empty());
         assert_eq!(branch_point_cache_env(&root).unwrap(), None);
-        assert!(!reuse(&root).unwrap());
         let _ = std::fs::remove_dir_all(&root);
 
         let root = project(
-            "# @fgos:v1\nverify:\n  branchPoint:\n    cacheEnv: [TOOL_CACHE]\n  reuse: true\n  checks:\n    - name: fmt\n      run: [cargo, fmt, --check]\n      reads: [\"src/**\"]\n  tests:\n    node:\n      run: [node, run.mjs]\n      weights: w.json\n    rust:\n      artifacts: {fgos: fgos}\n",
+            "# @fgos:v1\nverify:\n  branchPoint:\n    cacheEnv: [TOOL_CACHE]\n  checks:\n    - name: fmt\n      run: [cargo, fmt, --check]\n  tests:\n    node:\n      run: [node, run.mjs]\n      weights: w.json\n    rust:\n      artifacts: {fgos: fgos}\n",
         );
         std::fs::write(
             root.join("w.json"),
@@ -368,7 +346,6 @@ mod tests {
             branch_point_cache_env(&root).unwrap(),
             Some(vec!["TOOL_CACHE".to_owned()])
         );
-        assert!(reuse(&root).unwrap());
         let settings = test_settings(&root).unwrap();
         assert_eq!(
             settings.node_run,
@@ -381,8 +358,7 @@ mod tests {
             verify_checks(&root).unwrap(),
             [VerifyCheck {
                 name: "fmt".into(),
-                run: vec!["cargo".into(), "fmt".into(), "--check".into()],
-                reads: vec!["src/**".into()]
+                run: vec!["cargo".into(), "fmt".into(), "--check".into()]
             }]
         );
         assert_ne!(

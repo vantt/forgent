@@ -67,11 +67,6 @@ pub trait Toolchain {
         &[]
     }
 
-    /// The command that prints the version of what compiles or runs this language; none by default.
-    fn version_command(&self) -> Option<std::process::Command> {
-        None
-    }
-
     /// An advisory line when the project at `root` has no lint baseline for this language: none yet.
     fn lint_proposal(&self, _root: &Path) -> Option<String> {
         None

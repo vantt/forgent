@@ -319,12 +319,6 @@ impl Toolchain for RustToolchain {
         ID
     }
 
-    fn version_command(&self) -> Option<Command> {
-        let mut command = Command::new("rustc");
-        command.arg("--version");
-        Some(command)
-    }
-
     fn cache_env(&self) -> &'static [&'static str] {
         &[fgos_convention::CARGO_TARGET_DIR_ENV]
     }

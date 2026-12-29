@@ -1,5 +1,7 @@
 # Phase 7: Reuse a green check after the tree moved
 
+**Not delivered.** Built, then removed from the branch: the owner locked (ds-manamp7ukt, D6 and D11) that remembering green results is an upgrade of the existing test selector, not a separate store, and that skipping is measured before it is done.
+
 Capability: `code:implement`. Criterion 5 (`debt-ok`). Off by default.
 
 ## Contract

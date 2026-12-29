@@ -4,8 +4,6 @@
 verify:
   # @fgos:doc The command that regenerates derived files before a change lands, with the files it rewrites; null runs none.
   regenerate: null
-  # @fgos:doc Whether `fgos coding verify` may take a green check from an earlier evidence file instead of running it: only from a run of an ancestor commit under the same checks, test policy, machine and fgOS release, when nothing the check reads changed since (a declared check reads its `reads`, everything without one; the pack's tests check asks its test selector). It weakens the proof; any doubt runs the check. Default: false.
-  reuse: false
   # @fgos:doc The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout. An empty list runs the default checks of the project's toolchains (Rust: check, clippy, build, affected tests); no toolchain and no checks is refused. Default: [].
   checks: []
   # @fgos:doc When the checks run and in which order; the caller names the moment (`fgos coding verify --moment <name>`, default land). A moment is a list of groups of check names: every check of a group runs, its reds are reported together, and the next group starts only when the group has no new red (a red the branch point has too is trunk red). A name is one of the coding pack's default checks of the project's toolchains (Rust: check, clippy, build, tests) or of verify.checks, which overrides a default of the same name. Read whole from the trusted main checkout.

@@ -10,7 +10,6 @@ pub mod checks;
 pub mod cli;
 pub mod host;
 pub mod plan;
-pub mod reuse;
 pub mod settings;
 pub mod test;
 pub mod verify;

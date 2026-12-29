@@ -29,12 +29,6 @@ properties:
         items:
           type: string
           minLength: 1
-  reuse:
-    $comment: "justification: read from the trusted main checkout with verify.checks, so a branch never turns skipping on for its own evidence; a head cannot change it (verify is a protected config path)"
-    description: "Whether `fgos coding verify` may take a green check from an earlier evidence file instead of running it: only from a run of an ancestor commit under the same checks, test policy, machine and fgOS release, when nothing the check reads changed since (a declared check reads its `reads`, everything without one; the pack's tests check asks its test selector). It weakens the proof; any doubt runs the check."
-    type: boolean
-    x-fgos-scope: project-only
-    x-fgos-sensitivity: command
   checks:
     $comment: "justification: read from the trusted main checkout, so a branch never chooses the checks its own verify evidence records; a head cannot change it (verify is a protected config path)"
     description: "The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout. An empty list runs the default checks of the project's toolchains (Rust: check, clippy, build, affected tests); no toolchain and no checks is refused."
@@ -52,13 +46,6 @@ properties:
           pattern: "\\S"
         run:
           description: The command, a list of words run with no shell.
-          type: array
-          minItems: 1
-          items:
-            type: string
-            minLength: 1
-        reads:
-          description: "Path globs of everything the check reads, for verify.reuse; absent means everything, so the check is never reused."
           type: array
           minItems: 1
           items:
