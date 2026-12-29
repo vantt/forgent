@@ -1182,7 +1182,11 @@ fn a_case_opened_with_a_request_accepts_the_retrospectives_compound_learn() {
     let state = p.fgos(&["workflow", "start", "retro-fixture"]).data();
     let case = &state["case"];
     assert_eq!(case["milestones"]["request-received"]["state"], "achieved");
-    assert_eq!(case["eligible"], serde_json::json!(["compound-learn"]), "{case}");
+    assert_eq!(
+        case["eligible"],
+        serde_json::json!(["compound-learn"]),
+        "{case}"
+    );
 }
 
 // The wiring of a plan-scoped check: `start --plan` records the plan and the main commit on `case.opened`, and a later
