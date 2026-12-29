@@ -118,6 +118,8 @@ struct HostPorts<'a> {
     id: &'a str,
     /// The discussions this request claimed; the ticket of a land carries them to its runner.
     claimed: std::cell::RefCell<BTreeSet<String>>,
+    /// The directories the scope of this request admitted as new; the ticket of a land carries them to its runner.
+    new_dirs: std::cell::RefCell<BTreeSet<String>>,
 }
 
 impl HostPorts<'_> {
@@ -287,6 +289,9 @@ impl HostPorts<'_> {
                 scope.held.insert(child.clone());
             }
         }
+        self.new_dirs
+            .borrow_mut()
+            .extend(children.difference(&scope.held).cloned());
         let Some(row) = row else {
             return Ok(scope);
         };
@@ -706,9 +711,11 @@ impl RelayPorts for HostPorts<'_> {
             &iso_now(),
         )?;
         // The runner of a land takes these claims again: a keeper pass may give one back before it starts.
-        let claimed = self.claimed.borrow();
-        if verb == "land" && !claimed.is_empty() {
+        // It also looks again, after its refresh, at the directories admitted as new.
+        let (claimed, new_dirs) = (self.claimed.borrow(), self.new_dirs.borrow());
+        if verb == "land" && !(claimed.is_empty() && new_dirs.is_empty()) {
             ticket["claims"] = json!(*claimed);
+            ticket["newDirs"] = json!(*new_dirs);
             head_ticket::write(&file, &ticket, false).map_err(|e| {
                 refusal(
                     "verb-failed",
@@ -2111,6 +2118,7 @@ pub fn main(args: &[String]) -> i32 {
         envelope: &envelope,
         id: &id,
         claimed: Default::default(),
+        new_dirs: Default::default(),
     };
     let caller = Caller {
         persona: &envelope.persona,
@@ -2218,6 +2226,40 @@ fn land_refresh(root: &Path, folder: &str, argv: &[String]) -> Option<(String, S
     }
 }
 
+/// The relay admitted the ticket's new directories without a fetch; the refresh may have brought a newer trunk. A
+/// `Some((code, message))` when the local trunk or the fetched origin now holds one of them, or cannot be read: the
+/// land does not run.
+fn new_dir_taken(root: &Path, ticket: &Value) -> Option<(String, String)> {
+    let dirs: Vec<String> = serde_json::from_value(ticket["newDirs"].clone()).unwrap_or_default();
+    if dirs.is_empty() {
+        return None;
+    }
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
+    let taken = match open_repo(&main) {
+        Err(_) => dirs.first(),
+        Ok((driver, repo)) => {
+            let tips = [
+                trunk_tip(&driver, &repo).map(Some).map_err(drop),
+                origin_trunk_tip(&driver, &repo),
+            ];
+            dirs.iter().find(|dir| {
+                tips.iter().any(|tip| match tip {
+                    Ok(None) => false,
+                    Ok(Some(at)) => held_at(&driver, &repo, at, dir).unwrap_or(true),
+                    Err(()) => true,
+                })
+            })
+        }
+    }?;
+    Some((
+        "land-branch-not-own".to_owned(),
+        format!("nothing was landed: the trunk now holds {taken}, or cannot be read, so the branch does not make it"),
+    ))
+}
+
 /// The linked worktree of the project at `root` that has `branch` checked out.
 fn worktree_on(root: &Path, branch: &str) -> Option<PathBuf> {
     let (driver, repo) = open_repo(root).ok()?;
@@ -2270,7 +2312,8 @@ fn run_ticket(file: &Path) -> i32 {
         .env(HEAD_TICKET_PROGRESS_ENV, &progress_file);
     // Claims first, once the ticket names this live runner, so no keeper pass gives one back from here to the end.
     let refused = claim_again(&cwd, &folder, &ticket, named.is_ok() && !runner.is_null())
-        .or_else(|| land_refresh(&cwd, &folder, &argv));
+        .or_else(|| land_refresh(&cwd, &folder, &argv))
+        .or_else(|| new_dir_taken(&cwd, &ticket));
     let (exit, stdout, stderr, spawn_error) = match refused {
         Some((code, message)) => (
             Some(EXIT_ERROR),

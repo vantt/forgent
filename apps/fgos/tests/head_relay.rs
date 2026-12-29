@@ -1037,6 +1037,34 @@ fn a_shaper_on_a_row_splits_its_discussion_into_three_by_one_land_and_the_keeper
     let _ = fs::remove_dir_all(&shaper.world.root);
 }
 
+// Why no existing test proves it: the scope tests give the relay a trunk already fetched here; this is a directory
+// another clone published that only the runner's own fetch brings.
+#[test]
+fn a_new_directory_another_clone_published_before_the_lands_fetch_is_not_landed_over() {
+    let shaper = Shaper::open(World::with_row("unfetched"));
+    let second = shaper.world.clone_world("unfetched-second");
+    write_at(
+        &second.project,
+        &format!("plans/discussions/{TWO}/NOTES.md"),
+        "# Theirs\n",
+    );
+    second.publish("theirs");
+    shaper.save(&[(discussion_path(TWO), discussion_text(ROW, "mine"))]);
+    let main = head_of(&shaper.world.project);
+    let ticket = shaper.land();
+    assert_eq!(ticket["state"], "failed", "{ticket}");
+    let said = ticket.to_string();
+    assert!(said.contains("land-branch-not-own"), "{said}");
+    assert!(said.contains(TWO), "{said}");
+    assert_eq!(head_of(&shaper.world.project), main);
+    assert_eq!(
+        head_of(&shaper.world.root.join("origin.git")),
+        head_of(&second.project)
+    );
+    let _ = fs::remove_dir_all(&shaper.world.root);
+    let _ = fs::remove_dir_all(&second.root);
+}
+
 // Why no existing test proves it: what a head on a row owns is read from claims; a directory naming the row is not.
 #[test]
 fn two_lands_from_a_head_on_a_row_take_its_claimed_discussion_and_never_another_that_names_the_row()
