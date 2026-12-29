@@ -372,6 +372,16 @@ section with no ticket, or in another place than its ticket says, is refused. Gr
 move a section by leaving a link in its old place, and request admission instead of creating a document. The steps are
 the shared `doc-writer-door.md` fragment of the core skills.
 
+#### Documentation Write Door
+
+- id: `documentation-door`
+- source: `core/instructions/documentation-door.md`
+
+# Documentation Write Door
+
+Replaced on 2026-12-29 by the rule `doc-writer-door`, which keeps the same door and adds the ticket and the commit
+check. This text stays only so the label that names the old id still resolves.
+
 #### Id Minting
 
 - id: `id-minting`
