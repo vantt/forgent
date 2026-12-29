@@ -11,9 +11,12 @@ The footprint of row 3.
 ## Steps
 1. Route `deliver` of `fleet-query` to `wiring/fleet`: a body with `answer` is a reply (design choice 2), else a request.
    Refuse the fleet channels when the process carries a head or session identity.
+   Register the fleet ledger in `store_host.rs` and record every refused query (`query-refused`, D10), each refusal
+   word with a test; with no readable Store the query is still refused.
 2. Answer `distribution.running-builds` from the real files at question time (D19); where only the installed version is
    known, say installed. Project the declared fields only, never a path.
-3. `fgos fleet ask <machine> <query>` with `--arg` and `--target-project` (design choice 4): pick a project shared with
+3. `fgos fleet ask <machine> <query>` (machine id; a `replies/<id>/` older than a day is removed when a new one is
+   written) with `--arg` and `--target-project` (design choice 4): pick a project shared with
    the machine (only projects whose activation is the running release), submit, wait on `<main>/.fgos/runtime/fleet/replies/<id>/`, default 30 s, at most
    50 s from a head, cancel on give-up. Check the reply's `seq` has no gap, else `incomplete`, with a test (a failed reply
    delivery is not retried and the next parts are dropped). For the machine-wide query only, on `unknown-channel` or

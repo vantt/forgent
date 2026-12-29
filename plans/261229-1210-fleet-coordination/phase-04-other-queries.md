@@ -13,7 +13,8 @@ The footprint of row 4.
 1. `session-host.sessions`, `session-host.ticket`, `supervision.room`, `supervision.open-plans`: project the declared
    fields only; an unreadable fact is `unknown`. Each answers about the target project. `session-host.ticket` takes
    `--arg id=<call id>` and reads only the role `head:fleet-<the proven sender machine>`, never a role from the args; a
-   runner that is gone reads `unknown`.
+   runner that is gone reads `unknown`. This phase reads the ticket in the serving checkout; phase 5, which adds the
+   claim, makes it follow the claim to the checkout that took the call.
 2. An answer over one part is sent as `part` lines then a final one; the caller joins them in order.
 3. A forwarded head reply is capped near 60 000 bytes: keep the parts on disk, let `fleet ask --reply <id> --from <n>`
    read the rest, and state the cut in the output.

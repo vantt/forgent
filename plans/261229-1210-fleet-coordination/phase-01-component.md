@@ -11,7 +11,7 @@ The footprint of row 1.
 ## Steps
 1. Write the crate skeleton, the contract files and a short `docs/platform/fleet-coordination/spec.md` (ownership) first:
    `declare` checks a row against the files it names. Then `fgos coding authority declare --kind component` for
-   `fleet-coordination` (`--approved-by q-s2bwwknloh`) with owns and mustNotOwn from D1 and D23; declare the contracts of
+   `fleet-coordination` (`--approved-by discussion:ds-j63lxb55ws#D1`) with owns and mustNotOwn from D1 and D23; declare the contracts of
    the Authority map; state in the `message-bus` row that it keeps no name list (`--update`). A worker runs `declare`: a
    lead head is answered `ask`.
 2. Crate `fgos-fleet-coordination`: parse the owners' `fleet-operations.v1.json` (name, kind, meaning, args with closed
