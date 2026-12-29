@@ -17,7 +17,8 @@ discussion: open
 Vòng 1 (2026-12-29, shaper). Đã khảo sát những gì đang có. Kết luận: không cần dựng hệ thống mới. Phần lớn dữ liệu đã có
 cửa đọc; thiếu ba thứ: quyền xem màn hình phiên khác, một lần nhìn gom đủ mọi nguồn, và chế độ chờ. Thiết kế tạm ở mục 6.
 
-- Còn chờ owner: Q1, mã `q-sateqsc5jb` (quyền đọc của observer), chặn phần quyền và sandbox.
+- Owner đã trả lời Q1 (`q-sateqsc5jb`): A, đọc màn hình mọi phiên và transcript của dự án, trong sandbox. Không còn câu hỏi mở.
+- Bước kế: owner soát các điểm chọn tạm 2 tới 11, rồi shaper điền mục 7 và tiêu chí nghiệm thu để xin duyệt.
 - Các điểm khác ở mục 3 shaper đã chọn tạm, có lý do; chưa điểm nào thành quyết định.
 - Domain: coding.
 
@@ -35,7 +36,7 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 
 | # | Điểm | Trạng thái | Hiện nghĩ gì, dựa vào đâu |
 |---|---|---|---|
-| 1 | Quyền đọc: màn hình phiên khác, transcript | chờ owner, Q1 `q-sateqsc5jb` | Bảng quyền (`packages/session-host/contracts/head-permissions.v1.json`) chỉ cho supervisor và thư ký `session read`; transcript chỉ mở cho coach (owner chọn A ở `q-njdhpfyb64`). Cả hai là ranh giới tin cậy nên không tự quyết |
+| 1 | Quyền đọc: màn hình phiên khác, transcript | rõ, owner chọn A (`q-sateqsc5jb`); thành D6 | Bảng quyền (`packages/session-host/contracts/head-permissions.v1.json`) chỉ cho supervisor và thư ký `session read`; transcript chỉ mở cho coach (owner chọn A ở `q-njdhpfyb64`). Cả hai là ranh giới tin cậy nên không tự quyết |
 | 2 | Lời riêng của owner trong báo cáo | tạm chốt | Theo luật có sẵn của coach (CA-D4, `ds-abplbwphmm`): file git theo dõi chỉ ghi mã, chữ ký lỗi, đường dẫn và số dòng; nguyên văn nằm ở thư mục nháp riêng không vào git; chi tiết friction riêng tư dùng `--private-detail` |
 | 3 | Số liệu máy (đĩa `/tmp`, tải) | tạm chốt | Trong sandbox `/tmp` là bản riêng (đo: 44 % của ổ gốc, không phải `/tmp` của máy) và chỉ thấy 7 mục tiến trình. Tải máy thì đọc được. Vậy lệnh chụp phải chạy phía host và trả số về, không nới sandbox |
 | 4 | Persona mới hay chế độ của coach | tạm chốt: persona mới | Coach chạy một lượt rồi dừng, watcher tự gọi, tối đa 3 vấn đề. Observer chỉ chạy khi được gọi, ngồi lâu, ghi mọi việc. Gộp thì một vai có hai luật dừng ngược nhau. Phase thêm coach là 15 file, 540 dòng (`f271452d2b`), nhiều file là bản sinh |
@@ -58,16 +59,18 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 | D3 | Trong lúc đang được giao thì không được ngủ quên: có lệnh chờ đánh thức khi có chuyện đáng xem hoặc hết nhịp quét. |
 | D4 | Observer không gỡ tắc; nó ghi nhận và báo supervisor hoặc owner. |
 | D5 | Hạn chế viết code, không cấm; dự kiến chỉ một lệnh chụp toàn cảnh kèm chế độ chờ. |
+| D6 | Làm rõ D2: observer chạy trong sandbox, chỉ đọc màn hình mọi phiên và transcript của dự án này; số liệu máy do lệnh chụp phía host đưa vào. Không mở file đăng nhập, dự án khác, hay quyền gõ vào phiên khác. Owner trả lời A cho `q-sateqsc5jb`. |
 
 ## 5. Q&A log
 
 - 2026-12-29: owner hỏi có nên làm vai này không; chốt chỉ hoạt động khi được yêu cầu.
 - 2026-12-29 (vòng 1): shaper khảo sát coach, watcher, bảng quyền, các lệnh đọc và thử chúng từ trong sandbox. Mở Q1 về
   quyền đọc. Các điểm 2 tới 11 chọn tạm.
+- 2026-12-29 (vòng 2): owner trả lời A cho Q1 (`q-sateqsc5jb`) trong chat.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Bản tạm sau vòng 1, chưa chốt; phần quyền đọc viết theo đề xuất A của Q1.
+Bản tạm sau vòng 2. Quyền đọc đã chốt (D6); các phần còn lại dựa trên điểm chọn tạm ở mục 3.
 
 Owner (hoặc thư ký thay owner) mở observer, nêu canh cái gì và tới khi nào. Observer chụp toàn cảnh, ghi điều đáng chú ý,
 rồi bật lệnh chờ ở nền. Lệnh chờ chạy phía host, thoát khi có chuyện mới hoặc hết nhịp quét. Observer thức, đi xem tận nơi
@@ -89,4 +92,4 @@ Ba phần phải làm: persona và skill; hàng quyền cùng sandbox; mở rộ
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có; điền khi Q1 được trả lời.
+Chưa có; điền khi owner soát xong các điểm chọn tạm ở mục 3.
