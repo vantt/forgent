@@ -202,14 +202,15 @@ pub trait CheckoutPorts {
     }
 }
 
-/// What a red check adds to its result: the log it wrote to and the failing test names found in its own output
-/// (from byte `from` on). Both are empty when the ports keep no log.
-fn red_evidence(ports: &dyn CheckoutPorts, from: u64) -> (Option<PathBuf>, Vec<String>) {
+/// What a red check adds to its result: the log it wrote to, the failing test names found in its own output (from
+/// byte `from` on) and whether a part of the failure names none. All are empty when the ports keep no log.
+fn red_evidence(ports: &dyn CheckoutPorts, from: u64) -> (Option<PathBuf>, Vec<String>, bool) {
     let failing = ports
         .log_reader(from)
         .map(failing_tests)
         .unwrap_or_default();
-    (ports.log_path(), failing)
+    let unnamed = ports.log_reader(from).is_some_and(has_unnamed_failure);
+    (ports.log_path(), failing, unnamed)
 }
 
 /// The external calls of a release run.
@@ -645,7 +646,7 @@ fn check_ended(
     match ran {
         Ok(0) => None,
         Ok(exit) => {
-            let (log, failing) = red_evidence(ports, from);
+            let (log, failing, _) = red_evidence(ports, from);
             Some(Outcome::ChecksFailed {
                 argv: check.to_vec(),
                 exit,
@@ -1026,6 +1027,45 @@ pub fn failing_tests(output: impl std::io::BufRead) -> Vec<String> {
     names
 }
 
+/// A check prints a line starting with this, followed by the part's name, when a part of it failed and it can name no
+/// failing test for that part. Such a red is never compared with the branch point, so it can never read as trunk red.
+pub const UNNAMED_FAILURE_LINE: &str = "check failure without test names:";
+
+/// Whether a red check's output says that some part of the failure names no test, so that [`failing_tests`] is not
+/// the whole of it: a [`UNNAMED_FAILURE_LINE`], a cargo compile, build-script or manifest error, a process cargo reports as killed by a
+/// signal, or more failed cargo targets than failed `test result:` lines. A line a test merely echoed counts too: this errs
+/// towards a false red.
+pub fn has_unnamed_failure(output: impl std::io::BufRead) -> bool {
+    let (mut failed_targets, mut failed_results) = (0usize, 0usize);
+    for line in output.split(b'\n').map_while(Result::ok) {
+        let line = String::from_utf8_lossy(&line);
+        let line = line.trim();
+        if [
+            UNNAMED_FAILURE_LINE,
+            "error: could not compile ",
+            "error: failed to run custom build command ",
+            "error: failed to load manifest ",
+            "error: failed to parse manifest ",
+        ]
+        .iter()
+        .any(|start| line.starts_with(start))
+            || (line.starts_with("process didn't exit successfully: ")
+                && line.contains("(signal: "))
+        {
+            return true;
+        }
+        if ["error: test failed, ", "error: doctest failed, "]
+            .iter()
+            .any(|start| line.starts_with(start))
+        {
+            failed_targets += 1;
+        } else if line.starts_with("test result: FAILED") {
+            failed_results += 1;
+        }
+    }
+    failed_targets > failed_results
+}
+
 /// Whether `line` is the `running <n> test(s)` line a cargo test binary starts its output with.
 fn is_cargo_run_header(line: &str) -> bool {
     line.strip_prefix("running ")
@@ -1093,8 +1133,17 @@ pub struct CheckResult {
     pub log: Option<PathBuf>,
     /// The failing test names read from the check's own output; empty on a green check.
     pub failing: Vec<String>,
+    /// Some part of the failure names no test (see [`has_unnamed_failure`]).
+    pub unnamed: bool,
     /// Where the check's red came from; set on a red check only.
     pub origin: Option<Origin>,
+}
+
+impl CheckResult {
+    /// Whether [`CheckResult::failing`] stands for all of a red check's failure.
+    pub fn names_whole_failure(&self) -> bool {
+        !self.failing.is_empty() && !self.unnamed
+    }
 }
 
 /// What a checks-only run answers: every check with its result, green only when every one exited 0, and no new red
@@ -1207,6 +1256,7 @@ pub fn run_checks_in(
                     error: None,
                     log: None,
                     failing: Vec::new(),
+                    unnamed: false,
                     origin: None,
                 })
                 .collect(),
@@ -1312,8 +1362,8 @@ fn run_listed(
                 Ok(exit) => (Some(exit), None),
                 Err(why) => (None, Some(why)),
             };
-            let (log, failing) = if exit == Some(0) {
-                (None, Vec::new())
+            let (log, failing, unnamed) = if exit == Some(0) {
+                (None, Vec::new(), false)
             } else {
                 red_evidence(ports, from)
             };
@@ -1323,6 +1373,7 @@ fn run_listed(
                 error,
                 log,
                 failing,
+                unnamed,
                 origin: None,
             }
         })
@@ -1388,13 +1439,35 @@ pub fn mark_origins(
         set(checks, Origin::Introduced);
         return None;
     }
+    // Names that are not the whole failure prove nothing by failing on both sides: such a red counts as it is, and
+    // running it again could not change that.
+    let (red, unnamed): (Vec<usize>, Vec<usize>) = red
+        .into_iter()
+        .partition(|&i| checks[i].names_whole_failure());
+    for &i in &unnamed {
+        checks[i].origin = Some(Origin::Incomplete);
+    }
+    let unnamed_note = (!unnamed.is_empty()).then(|| {
+        "a red check names no failing test for all or part of its failure, so it was not compared with the branch point"
+            .to_string()
+    });
+    if red.is_empty() {
+        return unnamed_note;
+    }
     let checkout = match ports.make_check_checkout(&base) {
         Ok(checkout) => checkout,
         Err(why) => {
-            set(checks, Origin::Incomplete);
-            return Some(format!(
-                "the branch point {base} was not checked out: {why}"
-            ));
+            for &i in &red {
+                checks[i].origin = Some(Origin::Incomplete);
+            }
+            let why = format!("the branch point {base} was not checked out: {why}");
+            return Some(
+                unnamed_note
+                    .into_iter()
+                    .chain([why])
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            );
         }
     };
     let guard = CheckoutGuard::new(ports, checkout.clone(), &base, false);
@@ -1405,17 +1478,11 @@ pub fn mark_origins(
         .collect();
     let at_base = run_listed(ports, &argvs, guard.path(), parallel, &only);
     let removal_err = guard.finish();
-    let mut unnamed = false;
     for (&i, at_base) in red.iter().zip(at_base) {
         let check = &mut checks[i];
         check.origin = Some(match at_base.exit {
             Some(0) => Origin::Introduced,
             None => Origin::Incomplete,
-            // Red on both sides with nothing to compare: never read as the trunk's own red.
-            Some(_) if check.failing.is_empty() => {
-                unnamed = true;
-                Origin::Incomplete
-            }
             Some(_)
                 if check
                     .failing
@@ -1427,11 +1494,7 @@ pub fn mark_origins(
             Some(_) => Origin::Introduced,
         });
     }
-    let notes: Vec<String> = unnamed
-        .then(|| {
-            "a check red on the tip and on the branch point names no failing test, so the two reds were not compared"
-                .to_string()
-        })
+    let notes: Vec<String> = unnamed_note
         .into_iter()
         .chain(removal_err.map(|why| {
             format!(

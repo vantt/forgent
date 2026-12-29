@@ -492,6 +492,8 @@ test('a test file that exits after its first case fails the run, naming the file
   assert.equal(vanishedCases[0].file, 'cut.test.mjs', why);
   assert.equal(vanishedCases[0].declared, 3, why);
   assert.ok(vanishedCases[0].reported < 3, why);
+  // No failing test file stands for a guard's red, so the run says its failing names are not the whole of it.
+  assert.ok(lines.includes('check failure without test names: run-tests guard'), why);
 });
 
 test('a real run writes the verify report with the cases that ran, skipped ones left out', () => {

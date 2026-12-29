@@ -21,6 +21,7 @@ use fgos_process::facts::{MachinePressure, PressureReading};
 use fgos_run_supervisor::machine_capacity::{
     drop_run, seats_held, RunAgents, RunPressure, RunRecord,
 };
+use fgos_session_host::release::UNNAMED_FAILURE_LINE;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -1081,6 +1082,9 @@ fn run_body(
                 code = 0;
             }
         }
+        if code != 0 && read_failed(&failed_log, &ports.root, &shape.ran_files).is_empty() {
+            report_unnamed_failure(NODE_SIDE);
+        }
         node_status = Some(code);
         status = code;
         let _ = std::fs::remove_file(&record_file);
@@ -1230,6 +1234,9 @@ fn run_body(
             }
             failed
         };
+        if code != 0 && failed.is_empty() {
+            report_unnamed_failure(CARGO_SIDE);
+        }
         cargo_status = Some(code);
         cargo_failed = Some(failed);
         if status == 0 {
@@ -1320,6 +1327,12 @@ fn run_body(
         eprintln!("coding test: run not put in the capacity inbox: {error}");
     }
     status
+}
+
+/// Says that a red side named no failing test or target, so the run's other failing names are not the whole of its
+/// red (see [`UNNAMED_FAILURE_LINE`]).
+fn report_unnamed_failure(side: &str) {
+    println!("{UNNAMED_FAILURE_LINE} {side}");
 }
 
 /// A red Node run that named at most [`RERUN_LIMIT`] failing files runs those files once more, alone, with the same

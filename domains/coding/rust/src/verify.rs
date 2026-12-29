@@ -25,7 +25,8 @@ use fgos_host_runtime::verify_contract::{
 };
 use fgos_run_supervisor::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 use fgos_session_host::release::{
-    failing_tests, mark_origins, CheckPorts, CheckResult, CheckoutPorts, Origin, RunOptions,
+    failing_tests, has_unnamed_failure, mark_origins, CheckPorts, CheckResult, CheckoutPorts,
+    Origin, RunOptions,
 };
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -310,6 +311,8 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
     let mut not_started: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut passed = true;
+    // The time the comparisons with the branch point took, and the red checks they did not run again there.
+    let mut branch_point: Option<(f64, Vec<String>)> = None;
     for group in &input.ladder.groups {
         let passed_so_far = passed;
         let mut results: Vec<CheckResult> = Vec::new();
@@ -348,14 +351,19 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
             );
             let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
             ran.push(json!({"name": check.name, "argv": argv, "exit": exit, "seconds": seconds}));
-            let failing = if exit == 0 {
-                Vec::new()
-            } else {
+            let output = || {
                 use std::io::{Seek, SeekFrom};
                 std::fs::File::open(&tip_log)
                     .and_then(|mut file| file.seek(SeekFrom::Start(from)).map(|_| file))
-                    .map(|file| failing_tests(std::io::BufReader::new(file)))
-                    .unwrap_or_default()
+                    .map(std::io::BufReader::new)
+            };
+            let (failing, unnamed) = if exit == 0 {
+                (Vec::new(), false)
+            } else {
+                (
+                    output().map(failing_tests).unwrap_or_default(),
+                    output().is_ok_and(has_unnamed_failure),
+                )
             };
             results.push(CheckResult {
                 argv,
@@ -363,6 +371,7 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
                 error: None,
                 log: None,
                 failing,
+                unnamed,
                 origin: None,
             });
         }
@@ -370,6 +379,7 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
             passed &= results.iter().all(|result| result.exit == Some(0));
             continue;
         }
+        let comparing = Instant::now();
         notes.extend(mark_origins(
             &point,
             &head,
@@ -378,6 +388,17 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
             RunOptions::default(),
             false,
         ));
+        let (seconds, skipped) = branch_point.get_or_insert_with(Default::default);
+        *seconds += comparing.elapsed().as_secs_f64();
+        skipped.extend(
+            ran[first..]
+                .iter()
+                .zip(&results)
+                .filter(|(_, result)| {
+                    result.origin == Some(Origin::Incomplete) && !result.names_whole_failure()
+                })
+                .filter_map(|(entry, _)| entry["name"].as_str().map(str::to_owned)),
+        );
         for (entry, result) in ran[first..].iter_mut().zip(&results) {
             if let Some(origin) = result.origin {
                 entry["origin"] = json!(origin.as_str());
@@ -408,7 +429,7 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
         ));
     }
     let checks_digest = checks_digest(&input.ladder.groups);
-    let evidence = json!({
+    let mut evidence = json!({
         "v": 1,
         "tree": tree,
         "head": head,
@@ -421,6 +442,10 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
         "passed": passed,
         "checks": ran,
     });
+    if let Some((seconds, skipped)) = branch_point {
+        let seconds = (seconds * 1000.0).round() / 1000.0;
+        evidence["branchPoint"] = json!({"seconds": seconds, "skipped": skipped});
+    }
     let dir = input.main.join(EVIDENCE_DIR).join(&tree);
     let name = format!("{merge_base}-{}.json", &checks_digest[..12]);
     std::fs::create_dir_all(&dir).map_err(|e| {
@@ -480,6 +505,16 @@ pub fn render_text(verified: &Verified) -> String {
         let failing: Vec<&str> = failing.filter_map(Value::as_str).collect();
         if !failing.is_empty() {
             out.push_str(&format!("; failing: {}", failing.join(", ")));
+        }
+        out.push('\n');
+    }
+    let compared = &verified.evidence["branchPoint"];
+    if compared.is_object() {
+        let skipped = compared["skipped"].as_array().into_iter().flatten();
+        let skipped: Vec<&str> = skipped.filter_map(Value::as_str).collect();
+        out.push_str(&format!("branch point: {} s", compared["seconds"]));
+        if !skipped.is_empty() {
+            out.push_str(&format!("; not run again there: {}", skipped.join(", ")));
         }
         out.push('\n');
     }
