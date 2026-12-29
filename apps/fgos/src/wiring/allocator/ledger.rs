@@ -1,9 +1,14 @@
 //! The ledger port over the Store: one ledger of its own, `project:allocation`, whose kept state is the fold rule
 //! supervision hands in. A decision is appended with the conditional write, so it is taken again on whatever arrived
 //! after its read.
+//!
+//! Every event names itself by line and number: a line is this clone, in this boot, on this database file. The
+//! number is taken from the state inside the conditional write, so two processes of one clone never take one twice.
+//! Known limits: a database file put back in place within one boot, a file system rolled back, or a running virtual
+//! machine copied with its memory keeps the line and gives a number again.
 
 use std::cell::RefCell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use fgos_store_core::error::{Error, ErrorCode};
 use fgos_store_core::order::Positions;
@@ -13,6 +18,7 @@ use fgos_store_open::{open_failure, CloneLedger};
 use fgos_supervision::allocator::ports::{Ledger, PortError};
 use fgos_supervision::ledger::{Body, State, STREAM};
 use fgos_supervision::ledger_rule::{event_of, FOLD};
+use sha2::{Digest, Sha256};
 
 fn refused(detail: impl Into<String>) -> Error {
     Error::new(ErrorCode::StoreIntegrity, detail)
@@ -28,6 +34,24 @@ fn failed(detail: impl ToString) -> PortError {
 /// The allocation ledger of one clone.
 pub struct AllocationLedger {
     ledger: RefCell<CloneLedger>,
+    dir: PathBuf,
+}
+
+/// The database file the events of the clone at `dir` are kept in.
+fn database_of(dir: &Path) -> Result<PathBuf, PortError> {
+    let (_, repo) = fgos_git::GitDriver::open_at(dir)
+        .map_err(|e| failed(format!("{e:?}")))?
+        .ok_or_else(|| failed("repository-missing"))?;
+    let layout = fgos_store_open::Layout::new(repo.common_dir()).map_err(failed)?;
+    Ok(layout.database())
+}
+
+/// The line of the clone `clone` (none before its first write) on `database`, in this boot.
+fn line(clone: &str, database: &Path) -> Result<String, Error> {
+    let file = fgos_store_open::common_dir_identity_of(database)?;
+    let boot = fgos_process::facts::boot_id().unwrap_or_default();
+    let digest = Sha256::digest(format!("{clone}\n{boot}\n{file}").as_bytes());
+    Ok(digest.iter().take(8).map(|b| format!("{b:02x}")).collect())
 }
 
 impl AllocationLedger {
@@ -42,6 +66,7 @@ impl AllocationLedger {
             .map_err(|e| failed(open_failure(e)))?;
         Ok(ledger.map(|ledger| AllocationLedger {
             ledger: RefCell::new(ledger),
+            dir: dir.to_path_buf(),
         }))
     }
 
@@ -58,7 +83,7 @@ impl AllocationLedger {
         }
         let mut state = State::default();
         for row in kept.rows {
-            state.merge(&State::part(&row.key, &row.value).map_err(failed)?);
+            state.load(&row.key, &row.value).map_err(failed)?;
         }
         Ok((state, kept.covers))
     }
@@ -72,6 +97,9 @@ impl Ledger for AllocationLedger {
     fn append(&self, decide: &mut dyn FnMut(&State) -> Vec<Body>) -> Result<Vec<Body>, PortError> {
         let (mut state, covers) = self.whole()?;
         let mut appended = Vec::new();
+        let clone = self.ledger.borrow().clone_id().map_err(failed)?;
+        let clone = clone.unwrap_or_default();
+        let database = database_of(&self.dir)?;
         self.ledger
             .borrow_mut()
             .append_after(&covers, &mut |newer| {
@@ -86,14 +114,17 @@ impl Ledger for AllocationLedger {
                 }
                 let ts = fgos_identity::text::iso_utc_now();
                 let mut inputs = Vec::with_capacity(bodies.len());
+                // The database exists here: the write that holds the lock opened it.
+                let mut name = state.next_name(&line(&clone, &database)?);
                 for body in &bodies {
                     body.validate().map_err(refused)?;
                     inputs.push(EventInput {
                         event_type: body.event_type().to_owned(),
                         schema_version: 1,
-                        payload: serde_json::to_value(body).map_err(|e| refused(e.to_string()))?,
+                        payload: body.payload(&name),
                         ts: ts.clone(),
                     });
+                    name.n += 1;
                 }
                 appended = bodies;
                 Ok(Decision::Write(inputs))

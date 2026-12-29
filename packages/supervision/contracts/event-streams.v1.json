@@ -105,6 +105,13 @@
       "schemaVersion": 1,
       "scope": "project",
       "sealOnWrite": false
+    },
+    {
+      "type": "supervision.ledger-forgotten",
+      "domain": "supervision",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
     }
   ],
   "ledgers": [
@@ -178,8 +185,8 @@
     {
       "ledger": "project:allocation",
       "sync": "peers",
-      "durable": "git",
-      "keep": "forever",
+      "durable": "git-window",
+      "keep": 7,
       "state": "mergeable",
       "folds": [
         {

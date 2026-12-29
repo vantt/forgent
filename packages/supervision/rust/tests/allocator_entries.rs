@@ -29,6 +29,10 @@ impl Run {
             origin: "one".into(),
             seq: self.seq,
             at: 0,
+            name: Name {
+                line: "one".into(),
+                n: self.seq,
+            },
             body,
         });
     }
@@ -113,6 +117,28 @@ fn a_held_claim_gets_one_entry_and_the_entry_ends_with_it() {
     let again = run.settle("m1", &claims[..1], None);
     assert_eq!(told(&again), [("plan:a", "m1", Reported::Running, None)]);
     assert_ne!(again[0].entry, opened[0].entry);
+}
+
+/// An id that was forgotten is unknown to the ledger, so it carries the step and is never given again.
+#[test]
+fn a_restarted_run_under_an_old_claim_gets_a_new_entry_also_after_the_old_one_is_forgotten() {
+    let mut run = Run::default();
+    let claims = [held("plan:a", "c1", "m1")];
+    let first = run.settle("m1", &claims, None)[0].entry.clone();
+    run.settle("m1", &[], None);
+    let forgotten = run.state.forgetting(&Forgetting {
+        now: FORGET_AFTER_SECS + 1,
+        keep_secs: 0,
+        seat_epoch: 1,
+    });
+    run.write(forgotten.expect("the ended entry is old"));
+    let again = run.settle("m1", &claims, None);
+    assert_ne!(again[0].entry, first);
+    assert_eq!(
+        run.state.started().len(),
+        1,
+        "the new entry stands, the old one is gone"
+    );
 }
 
 #[test]

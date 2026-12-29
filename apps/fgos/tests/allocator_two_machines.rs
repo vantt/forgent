@@ -502,6 +502,76 @@ fn an_unreadable_history_gives_no_decision_and_leaves_the_seat_to_another_machin
     assert_eq!(world.seat_holder(), Some(world.b.id.clone()), "{report}");
 }
 
+/// The ledger's kept rows: what a clone holds, whether it came as events or as a snapshot.
+fn kept(machine: &Machine) -> Vec<(String, Value)> {
+    use fgos_store_core::ports::ledger::Ledger as _;
+    allocation_ledger::open(&machine.root, &machine.state)
+        .select(fgos_supervision::ledger_rule::FOLD, &Default::default())
+        .unwrap()
+        .rows
+        .into_iter()
+        .map(|row| (row.key, row.value))
+        .collect()
+}
+
+fn refs(at: &std::path::Path, family: &str) -> Vec<String> {
+    git(at, &["for-each-ref", "--format=%(refname)", family])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+// The allocation ledger is a window ledger: git holds it on refs of its own, and a clone that comes late takes the
+// state from a snapshot.
+#[test]
+fn two_clones_meet_through_window_refs_and_a_snapshot_and_no_event_ref_holds_an_allocation() {
+    let world = World::new("window");
+    let (a, b) = (&world.a, &world.b);
+    a.watch();
+    b.watch();
+    a.knows(b, &b.id);
+    b.knows(a, &a.id);
+    a.map_events();
+    b.map_events();
+    let row = data(&a.run(&["backlog", "set", &world.item, "--ceiling", "plan", "--json"]));
+    assert!(row.is_object(), "{row}");
+    a.keep();
+    data(&a.run(&["events", "sync", "--json"]));
+
+    // The period of `a`'s ref is long over: the next pass puts its state in a snapshot and deletes it.
+    let published = refs(&world.remote, "refs/fgos/window/");
+    let [first] = &published[..] else {
+        panic!("one ref of one machine: {published:?}");
+    };
+    let (slug, rest) = first.split_once('.').unwrap();
+    let (end, machine) = rest.split_once('.').unwrap();
+    let old = format!("{slug}.{}.{machine}", end.parse::<u64>().unwrap() - 70);
+    git(&world.remote, &["update-ref", &old, first]);
+    git(&world.remote, &["update-ref", "-d", first]);
+    data(&a.run(&["events", "sync", "--json"]));
+    let left = refs(&world.remote, "refs/fgos/window/");
+    assert_eq!(
+        left,
+        std::slice::from_ref(first),
+        "a fresh ref, the old gone"
+    );
+
+    data(&b.run(&["events", "sync", "--json"]));
+    assert!(ledger(b).is_empty(), "`b` got a snapshot and no event");
+    assert!(kept(a).iter().any(|(key, _)| key.starts_with("record/")));
+    assert_eq!(kept(b), kept(a));
+    git(&b.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    assert_eq!(
+        board_row(b, &world.item)["status"],
+        board_row(a, &world.item)["status"],
+    );
+
+    for reference in refs(&world.remote, "refs/fgos/events/") {
+        let log = git(&world.remote, &["log", "-p", &reference]);
+        assert!(!log.contains("supervision.ledger-"), "{reference}: {log}");
+    }
+}
+
 /// Writes the record of one machine to the other, as the events sync of either does.
 fn exchange(world: &World) {
     for machine in [&world.a, &world.b, &world.a] {
@@ -519,7 +589,7 @@ fn record(machine: &Machine, event_type: &str, payload: Value) {
             Ok(Decision::Write(vec![EventInput {
                 event_type: event_type.to_owned(),
                 schema_version: 1,
-                payload: payload.clone(),
+                payload: allocation_ledger::named(payload.clone()),
                 ts: fgos_identity::text::iso_utc_now(),
             }]))
         })

@@ -14,7 +14,7 @@ use fgos_supervision::allocator::ports::{
 use fgos_supervision::allocator::snapshot::{Limits, SeatState, Snapshot, VERSION};
 use fgos_supervision::allocator::trial::Answer;
 use fgos_supervision::allocator::{self, Decisions, Notice};
-use fgos_supervision::ledger::{ClaimRef, Filters, State};
+use fgos_supervision::ledger::{ClaimRef, Filters, Forgetting, State, STATE_WARN_BYTES};
 use fgos_supervision::wake::{
     LIST_STALE, NOT_LISTED, NO_SEAT_HOLDER, ORIGIN_UNREACHABLE, STORE_BEHIND,
 };
@@ -166,9 +166,7 @@ pub(super) fn take(
         .flat_map(|item| &item.claims)
         .map(|c| (c.artifact.clone(), c.claim.clone()))
         .collect();
-    let keep_hours = supervision::config_count(main, "supervisor.ledgerKeepHours")
-        .map_err(|e| failed("items", e))?;
-    let keep_secs = keep_hours as u64 * 3600;
+    let keep_secs = keep_secs_of(main)?;
     let view = recorded.view(&Filters {
         seat_epoch: seat.epoch,
         claims: &claims,
@@ -233,6 +231,49 @@ pub fn run(main: &Path) -> Result<(), PortError> {
     run.map(drop)
 }
 
+/// `supervisor.ledgerKeepHours` in seconds.
+fn keep_secs_of(main: &Path) -> Result<u64, PortError> {
+    let hours = supervision::config_count(main, "supervisor.ledgerKeepHours")
+        .map_err(|e| failed("items", e))?;
+    Ok(hours as u64 * 3600)
+}
+
+/// The seat's forgetting of what ended long ago by its own clock. Answers whether it wrote one.
+fn forget(main: &Path, ledger: &AllocationLedger, epoch: u64, now: u64) -> Result<bool, PortError> {
+    let rules = Forgetting {
+        now,
+        keep_secs: keep_secs_of(main)?,
+        seat_epoch: epoch,
+    };
+    let written = ledger.append(&mut |state| {
+        if state.highest_seat_epoch() > epoch {
+            return Vec::new();
+        }
+        state.forgetting(&rules).into_iter().collect()
+    })?;
+    Ok(!written.is_empty())
+}
+
+/// With no working seat nothing is forgotten: says so before a snapshot of the ledger can no longer be taken.
+fn warn_of_size(main: &Path, recorded: &State) {
+    let size = recorded.size();
+    if size <= STATE_WARN_BYTES {
+        return;
+    }
+    // A raise that fails is raised again by the next run: the queue keeps one per subject.
+    if let Ok(queue) = supervision::open_queue(main) {
+        let notice = fgos_supervision::pull_notice::Notice {
+            subject: "ledger:allocation".to_owned(),
+            reason: format!(
+                "The allocation ledger's state weighs {} MiB, over half of the 32 MiB a snapshot may; only a working seat makes it smaller.",
+                size >> 20
+            ),
+            key: "state-over-half".to_owned(),
+        };
+        let _ = queue.raise(vec![notice.event(&fgos_identity::text::iso_utc_now())]);
+    }
+}
+
 fn decide_once(main: &Path) -> Result<&'static str, PortError> {
     let (state, _) = fgos_holder_lock::state_root();
     let machine = supervision::machine_id().map_err(|e| failed("seat", e))?;
@@ -253,7 +294,8 @@ fn decide_once(main: &Path) -> Result<&'static str, PortError> {
         seat.give_up()?;
         return Ok(NOT_LISTED);
     }
-    let recorded = ledger.read()?;
+    let mut recorded = ledger.read()?;
+    warn_of_size(main, &recorded);
     let held = seat.hold(recorded.highest_seat_epoch())?;
     if held.holder.as_deref() != Some(machine.as_str()) {
         let takeover = supervision::config_count(main, "supervisor.claimTakeoverAfterSec")
@@ -269,6 +311,9 @@ fn decide_once(main: &Path) -> Result<&'static str, PortError> {
         });
     }
 
+    if forget(main, &ledger, held.epoch, now)? {
+        recorded = ledger.read()?;
+    }
     let phases_of = recorded.started().into_iter().map(|e| e.phase).collect();
     let adapters = Adapters::new(main, phases_of)?;
     let Taken {

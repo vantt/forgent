@@ -18,6 +18,17 @@ fn setup() -> Result<fgos_store_open::Setup, fgos_store_core::error::Error> {
     })
 }
 
+/// `payload` with a name no other record written by hand has.
+#[allow(dead_code)]
+pub fn named(mut payload: serde_json::Value) -> serde_json::Value {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    payload["line"] = "by-hand".into();
+    payload["n"] = NEXT
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        .into();
+    payload
+}
+
 /// The clone at `root` of the machine whose state root is `state`.
 pub fn open(root: &Path, state: &Path) -> fgos_store_open::CloneLedger {
     fgos_store_open::CloneLedger::open(

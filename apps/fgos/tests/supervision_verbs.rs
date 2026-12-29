@@ -5499,7 +5499,7 @@ fn ledger_write(scene: &Scene, event_type: &str, payload: Value) {
         .append(&[EventInput {
             event_type: event_type.to_owned(),
             schema_version: 1,
-            payload,
+            payload: allocation_ledger::named(payload),
             ts: fgos_identity::text::iso_utc_now(),
         }])
         .unwrap();
