@@ -2747,9 +2747,10 @@ impl HostRelease {
     /// With `dir` (a check's checkout) the argv runs there, with no inherited `FGOS_*` variable (a check that needs
     /// one sets it itself, so it never reads this machine's live state or reaches the supervisor), with `TMPDIR`
     /// at `<dir>/.fgos/runtime/tmp` (an ignored disk directory made here, so no check fills the shared `/tmp`), and
-    /// with `CARGO_TARGET_DIR` at the `release` build directory of the main checkout, one fixed target that only
-    /// release checks use (never the land door's shared target, whose builds would rewrite the rlibs a check's
-    /// doc-tests read). Without `dir` the argv runs from the project root with the inherited environment.
+    /// with `CARGO_TARGET_DIR` at `build`, else at the `release` build directory of the main checkout, one fixed target
+    /// that only release checks use (never the land door's shared target, whose builds would rewrite the rlibs a
+    /// check's doc-tests read; safe because each release check builds a checkout newer than every artifact there).
+    /// Without `dir` the argv runs from the project root with the inherited environment.
     /// That target directory is made here and returned open as the third element: the caller keeps it until the
     /// child exits, because the shared-target trim reads an open handle on the directory as "in use", and cargo
     /// holds no `.cargo-lock` while the test binaries run, so without it the trim deletes the binaries a waiting
@@ -2762,6 +2763,7 @@ impl HostRelease {
         program: &str,
         args: &[String],
         dir: Option<&Path>,
+        build: Option<&Path>,
         extra_env: &[(String, String)],
         keep_stdout: bool,
     ) -> io::Result<(Command, std::fs::File, Option<std::fs::File>)> {
@@ -2816,7 +2818,10 @@ impl HostRelease {
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| self.cfg.cwd.clone());
-            let cargo_target = main.join(&fgos_convention::build_directory("release").path);
+            let cargo_target = match build {
+                Some(build) => build.to_path_buf(),
+                None => main.join(&fgos_convention::build_directory("release").path),
+            };
             std::fs::create_dir_all(&cargo_target)?;
             target_handle = Some(std::fs::File::open(&cargo_target)?);
             cmd.envs(
@@ -3359,8 +3364,9 @@ impl HostRelease {
         })
     }
 
-    /// The one step of a ticketed pack verb: `<host> <words>` in `worktree` as a check runs (same environment and
-    /// shared build directory), with `tmp` as its `TMPDIR` and its stdout kept as the answer. Exit 0 or 1 with one
+    /// The one step of a ticketed pack verb: `<host> <words>` in `worktree` as a check runs (same environment), but
+    /// building in the worktree's own `gate-` directory: the worktree is older than what another tree left in the
+    /// release checks' one, so cargo would take that for its own. With `tmp` as its `TMPDIR` and its stdout kept as the answer. Exit 0 or 1 with one
     /// JSON envelope is an answer, whatever it says; anything else is the refusal the host printed, read from the
     /// step's stdout and its own part of the log.
     fn run_answering_step(&self, words: &[String], worktree: &Path, tmp: &Path) -> Settlement {
@@ -3373,8 +3379,17 @@ impl HostRelease {
             .into_owned();
         let env = [("TMPDIR".to_string(), tmp.to_string_lossy().into_owned())];
         let from = std::fs::metadata(&self.log_file).map_or(0, |meta| meta.len());
+        let build = match gate_build_dir(&self.cfg.cwd, worktree) {
+            Ok(build) => build,
+            Err(e) => {
+                return failed(
+                    "verb-failed",
+                    format!("build-directory-unusable: the verify was not run: {e}"),
+                )
+            }
+        };
         let (command, _log, _target) =
-            match self.recipe_command(&host, words, Some(worktree), &env, true) {
+            match self.recipe_command(&host, words, Some(worktree), Some(&build), &env, true) {
                 Ok(built) => built,
                 Err(e) => {
                     return failed("verb-failed", format!("the run log is not writable: {e}"))
@@ -4696,7 +4711,7 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
             return Err("an empty argv".to_string());
         };
         let (command, _log, _target) = self
-            .recipe_command(program, args, dir, env, false)
+            .recipe_command(program, args, dir, None, env, false)
             .map_err(|e| format!("the run log is not writable: {e}"))?;
         match run_bounded_command(command, None, RELEASE_STEP_TIMEOUT, |_| ()) {
             Ok(BoundedOutcome::Exited(output)) => Ok(output.status.code().unwrap_or(-1)),
@@ -5400,6 +5415,47 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
             })
         },
     )
+}
+
+/// The directory the pre-land verify of `worktree` builds in: the worktree's `gate-` one, below the project's worktrees
+/// directory, made through no link and marked as a cargo directory. No confined agent is given it. A directory that
+/// holds `.git` is a checkout, never a build directory.
+fn gate_build_dir(project: &Path, worktree: &Path) -> io::Result<PathBuf> {
+    let unusable = |what: String| io::Error::new(io::ErrorKind::InvalidInput, what);
+    let main = fgos_git::main_checkout_root(project)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| project.to_path_buf());
+    let main = std::fs::canonicalize(main)?;
+    let tree = std::fs::canonicalize(worktree)?;
+    let dir = fgos_git::root_dir("worktrees", &main)
+        .and_then(|worktrees| fgos_convention::worktree_build_directories(&worktrees, &tree))
+        .map(|directories| directories.gate)
+        .ok_or_else(|| unusable(format!("{} has no build directory", tree.display())))?;
+    let parent = main.parent().unwrap_or(&main);
+    let mut at = parent.to_path_buf();
+    for part in dir
+        .strip_prefix(parent)
+        .map_err(|e| unusable(e.to_string()))?
+    {
+        at.push(part);
+        match std::fs::create_dir(&at) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        if !std::fs::symlink_metadata(&at)?.is_dir() {
+            return Err(unusable(format!(
+                "{} is not a real directory",
+                at.display()
+            )));
+        }
+    }
+    if std::fs::symlink_metadata(at.join(".git")).is_ok() {
+        return Err(unusable(format!("{} holds a checkout", at.display())));
+    }
+    fgos_git::write_cachedir_tag(&at)?;
+    let _ = std::fs::File::open(&at).and_then(|d| d.set_modified(std::time::SystemTime::now()));
+    Ok(at)
 }
 
 /// A domain pack's ticket row (`Planned::Ticket`): `<host> <words>` in the named linked worktree, unconfined, holding

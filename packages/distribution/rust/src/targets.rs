@@ -21,7 +21,8 @@ pub enum TargetKind {
     Land,
     /// The one target every release check shares; kept, trimmed to its own budget.
     Release,
-    /// The one target the seat shares; kept, trimmed to its own budget. Absent until the seat creates it.
+    /// The one target every seat shared before each worktree had its own directory: nothing builds into it any more,
+    /// so it is reaped once unused and idle.
     Seat,
     /// A head's own target (`<worktrees>/targets/head-<key>`), keyed by the head's role so a rotated head finds its
     /// warm build; trimmed to its own budget, and reaped once no process uses it and nothing was built within the
@@ -32,6 +33,10 @@ pub enum TargetKind {
     Build,
     /// A lane's own target, or a `pool/<k>` leftover of the land target.
     Lane,
+    /// A worktree's own build directory below `<worktrees>/targets/` (`<name>`, and `gate-<name>` for its pre-land
+    /// verify): reaped once no process uses it and its worktree is gone, or nothing was built in it within the idle
+    /// age; trimmed to its own budget.
+    Worktree,
 }
 
 /// One cargo target directory.
@@ -51,8 +56,8 @@ pub struct Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Reaped,
-    /// Kept, with the reason: `land-target`, `release-target`, `seat-target`, `head-recent`, `build-recent`,
-    /// `lane-open` or `in-use`.
+    /// Kept, with the reason: `land-target`, `release-target`, `checkout`, `head-recent`, `build-recent`, `lane-open`
+    /// or `in-use`.
     Kept(&'static str),
     /// `cargo clean` failed; the text is its error.
     Failed(String),
@@ -127,6 +132,15 @@ pub fn head_dirs(worktrees: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The worktrees' own build directories present beside them: the directories the per-worktree budget covers.
+pub fn lane_dirs(worktrees: &Path) -> Vec<PathBuf> {
+    declared_entries(worktrees, "lane")
+        .into_iter()
+        .filter(|(_, name)| !is_head_name(name))
+        .map(|(dir, _)| dir)
+        .collect()
+}
+
 /// Every build directory outside the shared targets that a cargo build refills: the lane and head targets beside the
 /// worktrees and the build output inside each of `registered`. The floor trim takes these first.
 pub fn rebuildable_dirs(worktrees: &Path, registered: &[PathBuf]) -> Vec<PathBuf> {
@@ -193,13 +207,18 @@ pub fn list(
                 .map(|(dir, lane)| (dir, lane, false)),
         );
     for (dir, lane, under_targets) in found {
-        let kind = if under_targets && is_head_name(&lane) {
-            TargetKind::Head
-        } else {
-            TargetKind::Lane
+        let kind = match under_targets {
+            true if is_head_name(&lane) => TargetKind::Head,
+            true => TargetKind::Worktree,
+            false => TargetKind::Lane,
+        };
+        // A `gate-<name>` directory belongs to the worktree `<name>`.
+        let owner = match kind {
+            TargetKind::Worktree => lane.strip_prefix("gate-").unwrap_or(&lane),
+            _ => &lane,
         };
         targets.push(Target {
-            lane_open: lane_is_open(&lane, registered),
+            lane_open: lane_is_open(owner, registered),
             in_use: in_use(&dir),
             lane: Some(lane),
             kind,
@@ -263,10 +282,12 @@ pub fn worktree_builds(worktree: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Frees the build output a role that is over left behind: its head directory `head` (when it exists) and the build
-/// output of `worktrees`. No idle age applies; a directory a process uses is kept for the periodic reap.
+/// Frees the build output a role that is over left behind: its head directory `head` (when it exists), the build
+/// output inside `worktrees` and each one's own directories below `worktrees_dir`. No idle age applies; a directory a
+/// process uses is kept for the periodic reap.
 pub fn free_builds(
     head: Option<&Path>,
+    worktrees_dir: Option<&Path>,
     worktrees: &[PathBuf],
     in_use: &dyn Fn(&Path) -> bool,
     clean: &dyn Fn(&Path) -> Result<(), String>,
@@ -278,9 +299,25 @@ pub fn free_builds(
         .iter()
         .flat_map(|worktree| worktree_builds(worktree))
         .map(|dir| (dir, TargetKind::Build));
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let own = worktrees_dir
+        .and_then(real)
+        .into_iter()
+        .flat_map(|root| {
+            worktrees
+                .iter()
+                .filter_map(|worktree| {
+                    fgos_convention::worktree_build_directories(&root, &real(worktree)?)
+                })
+                .flat_map(|directories| [directories.workers, directories.gate])
+                .collect::<Vec<_>>()
+        })
+        .filter(|dir| std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir()))
+        .map(|dir| (dir, TargetKind::Worktree));
     let targets = head
         .into_iter()
         .chain(builds)
+        .chain(own)
         .map(|(dir, kind)| Target {
             in_use: in_use(&dir),
             dir,
@@ -343,10 +380,38 @@ fn mark_real_dir(dir: &Path) -> Result<(), String> {
         .map_err(|error| format!("{}: {error}", dir.join("CACHEDIR.TAG").display()))
 }
 
-/// Removes the target of every closed lane no process uses, through `clean` (which runs `cargo clean --target-dir`).
-/// A head's directory, and build output inside a worktree, is closed when no process uses it and nothing in it was
-/// built within `head_idle`; the marker `cargo clean` requires is written first, since a directory created by hand
-/// never got one from cargo.
+/// Whether `dir` holds nothing but the cargo marker: a directory made and never built into.
+fn holds_only_the_mark(dir: &Path) -> bool {
+    let Ok(mut entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let mark = |entry: std::io::Result<std::fs::DirEntry>| {
+        entry.is_ok_and(|entry| {
+            entry.file_name() == "CACHEDIR.TAG"
+                && entry.file_type().is_ok_and(|kind| kind.is_file())
+        })
+    };
+    !is_symlink(dir) && entries.next().is_some_and(mark) && entries.next().is_none()
+}
+
+/// Removes a build directory itself, for a project where `cargo clean` cannot run: only a real directory that carries
+/// cargo's mark. The caller passes a directory at a declared place that no process uses.
+pub fn remove_marked(dir: &Path) -> Result<(), String> {
+    let at = |error: String| format!("{}: {error}", dir.display());
+    let marked = std::fs::read(dir.join("CACHEDIR.TAG"))
+        .is_ok_and(|tag| tag.starts_with(fgos_git::CACHEDIR_TAG_SIGNATURE.as_bytes()));
+    if !std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir()) || !marked {
+        return Err(at("not a marked build directory".to_owned()));
+    }
+    std::fs::remove_dir_all(dir).map_err(|error| at(error.to_string()))
+}
+
+/// Removes the target of every closed lane no process uses, through `clean` (which runs `cargo clean --target-dir`);
+/// a directory that holds only the cargo marker goes without it, and one that holds `.git` is a checkout and stays.
+/// A head's directory, build output inside a worktree, the old shared seat directory and the directory of a worktree
+/// that still exists are closed when no process uses them and nothing in them was built within `head_idle`; the marker
+/// `cargo clean` requires is written first into those fgOS made, since a directory created by hand never got one from
+/// cargo.
 pub fn reap(
     targets: Vec<Target>,
     head_idle: std::time::Duration,
@@ -370,24 +435,31 @@ pub fn reap(
                 Outcome::Kept("land-target")
             } else if target.kind == TargetKind::Release {
                 Outcome::Kept("release-target")
-            } else if target.kind == TargetKind::Seat {
-                Outcome::Kept("seat-target")
-            } else if target.kind != TargetKind::Head && target.lane_open {
+            } else if std::fs::symlink_metadata(target.dir.join(".git")).is_ok() {
+                Outcome::Kept("checkout")
+            } else if target.kind == TargetKind::Lane && target.lane_open {
                 Outcome::Kept("lane-open")
             } else if target.in_use {
                 Outcome::Kept("in-use")
             } else if target.kind == TargetKind::Head && recent(&target.dir) {
                 Outcome::Kept("head-recent")
-            } else if target.kind == TargetKind::Build && recent(&target.dir) {
+            } else if (matches!(target.kind, TargetKind::Build | TargetKind::Seat)
+                || target.lane_open && target.kind == TargetKind::Worktree)
+                && recent(&target.dir)
+            {
                 Outcome::Kept("build-recent")
             } else {
                 let marked = match target.kind {
                     TargetKind::Head => mark_head_dir(&target.dir),
                     // A stage has no marker of its own, and `cargo clean` refuses a directory without one.
-                    TargetKind::Build => mark_real_dir(&target.dir),
+                    TargetKind::Build | TargetKind::Seat => mark_real_dir(&target.dir),
                     _ => Ok(()),
                 };
-                match marked.and_then(|()| clean(&target.dir)) {
+                let remove = || match holds_only_the_mark(&target.dir) {
+                    true => remove_marked(&target.dir),
+                    false => clean(&target.dir),
+                };
+                match marked.and_then(|()| remove()) {
                     Ok(()) => Outcome::Reaped,
                     Err(error) => Outcome::Failed(error),
                 }

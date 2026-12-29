@@ -373,7 +373,7 @@ pub fn provision(
             disposable,
         },
     )?;
-    point_cargo_at_seat_target(&driver, worktree, repo_root, state_root)?;
+    point_cargo_at_own_target(&driver, worktree, repo_root, state_root)?;
     steps
 }
 const CARGO_CONFIG: &str = ".cargo/config.toml";
@@ -384,26 +384,37 @@ fn is_tracked(driver: &GitDriver, repo: &RepoHandle, rel: &str) -> Result<bool> 
     Ok(tracked.iter().any(|p| p.as_slice() == rel.as_bytes()))
 }
 
-/// Make cargo builds in `worktree` use the one seat target of the main checkout, so no worktree grows a target of its
-/// own and a seat-run cargo and a host-run cargo in a unit worktree share one directory.
+/// Make cargo builds in `worktree` use the worktree's own build directory, so a cargo run without
+/// `CARGO_TARGET_DIR` (by hand, or by an uncaged worker) never takes another checkout's artifacts for its own.
 ///
-/// The seat target (the declared `seat` build directory) is the one the confinement resolver binds read-write into a
-/// confined seat. The land target stays out of the cage, so a confined worker's build outputs never enter the target
-/// land gates and release checks trust.
+/// The directory is the workers one Convention names below the project's worktrees directory, the one the
+/// confinement resolver binds into a confined writer. The gates' directories stay out of its reach.
 ///
 /// The carrier is the worktree's own `.cargo/config.toml` `[build] target-dir`: cargo reads it for every build
 /// started there, with no environment to hand on. A target the file already names is kept (the land door likewise
 /// keeps a caller's own). The checkout stays clean: a file the repository tracks is marked skip-worktree, and a
 /// file of our own is git-excluded and recorded as placed, so remove takes it back with the rest of provisioning.
-fn point_cargo_at_seat_target(
+fn point_cargo_at_own_target(
     driver: &GitDriver,
     worktree: &Path,
     repo_root: &Path,
     state_root: &Path,
 ) -> Result<()> {
-    let io = |e: std::io::Error| Error::io("pointing cargo at the seat target", &e).at(worktree);
+    let io =
+        |e: std::io::Error| Error::io("pointing cargo at its build directory", &e).at(worktree);
     let repo = git::open(driver, worktree, repo_root)?;
-    let target = repo_root.join(&fgos_convention::build_directory("seat").path);
+    let Some(target) =
+        fgos_git::root_dir("worktrees", Path::new(&record::realpath_or_self(repo_root)))
+            .and_then(|worktrees| {
+                fgos_convention::worktree_build_directories(
+                    &worktrees,
+                    Path::new(&record::realpath_or_self(worktree)),
+                )
+            })
+            .map(|directories| directories.workers)
+    else {
+        return Ok(());
+    };
     let line = format!(
         "target-dir = {}",
         serde_json::to_string(&target.to_string_lossy())

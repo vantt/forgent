@@ -87,7 +87,10 @@ fn reap_removes_a_closed_lane_target_refuses_one_in_use_and_keeps_the_land_targe
     assert_eq!(outcome_of(&done, "closed-lane"), &Outcome::Reaped);
     assert_eq!(outcome_of(&done, "devhost-target"), &Outcome::Reaped);
     assert_eq!(outcome_of(&done, "busy-lane"), &Outcome::Kept("in-use"));
-    assert_eq!(outcome_of(&done, "open-lane"), &Outcome::Kept("lane-open"));
+    assert_eq!(
+        outcome_of(&done, "open-lane"),
+        &Outcome::Kept("build-recent")
+    );
     assert_eq!(
         outcome_of(&done, "cargo-target"),
         &Outcome::Kept("land-target")
@@ -742,14 +745,22 @@ fn a_finished_roles_build_output_goes_at_once_and_an_idle_worktrees_only_after_t
         );
         std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
     };
+    // The worktree's own two directories go with its role, whatever their age.
+    let own = root.join("project-worktrees/targets/lane");
+    let gate = root.join("project-worktrees/targets/gate-lane");
+    for dir in [&own, &gate] {
+        tagged(dir);
+    }
     let done = fgos_distribution::targets::free_builds(
         Some(&head),
+        Some(&root.join("project-worktrees")),
         std::slice::from_ref(&worktree),
         &|dir| dir == nested,
         &clean,
     );
-    assert_eq!(done.len(), 4);
+    assert_eq!(done.len(), 6);
     assert!(!head.exists() && !target.exists() && !stage.exists());
+    assert!(!own.exists() && !gate.exists());
     assert!(nested.is_dir(), "a directory a process uses is kept");
     assert!(worktree.join("src/target").is_dir());
     std::fs::remove_dir_all(&root).unwrap();
@@ -833,4 +844,83 @@ fn a_floor_is_judged_and_trimmed_on_the_filesystem_holding_each_directory_oldest
     assert!(matches!(done.kept[1], Trim::Trimmed { .. }));
     assert_eq!(done.others.len(), 2, "{:?}", done.others);
     assert!(old_head.is_dir(), "only outputs go; the directory stays");
+}
+
+// No existing test proves this: the reap and cap rules of a worktree's own build directories, open or gone, and of
+// the shared seat directory they replaced.
+#[test]
+fn a_worktrees_own_build_directories_go_when_idle_or_gone_and_keep_what_fgos_did_not_make() {
+    let (root, worktrees, land) = layout();
+    let targets = worktrees.join("targets");
+    let week = std::time::Duration::from_secs(8 * 24 * 3600);
+    // Marked as cargo marks a directory it created.
+    let made = |dir: &Path, age: std::time::Duration| {
+        let dir = built(dir, 10, age);
+        std::fs::remove_file(dir.join("CACHEDIR.TAG")).unwrap();
+        fgos_git::write_cachedir_tag(&dir).unwrap();
+        dir
+    };
+    let idle = |name: &str| made(&targets.join(name), week);
+    let fresh = |name: &str| made(&targets.join(name), std::time::Duration::ZERO);
+    for dir in [idle("idle-one"), idle("gate-idle-one"), idle("gone")] {
+        age_tree(&dir, week);
+    }
+    fresh("working");
+    // A directory made for a worker that has built nothing yet, and one left by a removed worktree.
+    for name in ["working-new", "gone-new"] {
+        std::fs::create_dir_all(targets.join(name)).unwrap();
+        fgos_git::write_cachedir_tag(&targets.join(name)).unwrap();
+    }
+    std::fs::create_dir_all(targets.join("a-checkout/.git")).unwrap();
+    let seat = made(&root.0.join("seat-target"), week);
+    age_tree(&seat, week);
+    let registered = ["idle-one", "working", "working-new"]
+        .map(|name| worktrees.join(name))
+        .to_vec();
+    let listed: Vec<_> = list(
+        &worktrees,
+        &land,
+        &absent_release(&land),
+        &seat,
+        &registered,
+        &|_| false,
+    )
+    .into_iter()
+    .filter(|t| {
+        t.kind == TargetKind::Seat || t.kind == TargetKind::Worktree && t.dir.starts_with(&targets)
+    })
+    .collect();
+    let cleaned = RefCell::new(Vec::new());
+    let done = reap(listed, ttl(), &|dir: &Path| {
+        cleaned.borrow_mut().push(dir.to_path_buf());
+        fgos_distribution::targets::remove_marked(dir)
+    });
+
+    for name in [
+        "idle-one",
+        "gate-idle-one",
+        "gone",
+        "gone-new",
+        "seat-target",
+    ] {
+        assert_eq!(outcome_of(&done, name), &Outcome::Reaped, "{name}");
+    }
+    for name in ["working", "working-new"] {
+        assert_eq!(
+            outcome_of(&done, name),
+            &Outcome::Kept("build-recent"),
+            "{name}"
+        );
+    }
+    assert_eq!(outcome_of(&done, "a-checkout"), &Outcome::Kept("checkout"));
+    // A directory with only the marker goes without cargo.
+    assert!(!targets.join("gone-new").exists());
+    assert!(!cleaned.borrow().iter().any(|dir| dir.ends_with("gone-new")));
+    // Scratch without the marker is not removed by the fallback.
+    let scratch = targets.join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+    std::fs::write(scratch.join("notes"), "x").unwrap();
+    assert!(fgos_distribution::targets::remove_marked(&scratch).is_err());
+    assert!(scratch.join("notes").is_file());
+    assert!(fgos_distribution::targets::lane_dirs(&worktrees).contains(&scratch));
 }

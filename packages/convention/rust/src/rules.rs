@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 const PACKAGED_RULES: &str = include_str!("../../contracts/convention.rules.v1.json");
@@ -69,6 +70,48 @@ pub fn build_directory(kind: &str) -> &'static BuildDirectory {
         .iter()
         .find(|directory| directory.kind == kind)
         .unwrap_or_else(|| panic!("packaged convention rules declare no `{kind}` build directory"))
+}
+
+/// The two build directories of one worktree, both of the declared `lane` kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeBuildDirectories {
+    /// Where the worktree's workers build.
+    pub workers: PathBuf,
+    /// Where the pre-land verify of the worktree builds; no confined agent is given it.
+    pub gate: PathBuf,
+}
+
+/// The build directories of the checkout at `worktree`, below the project's linked-worktrees directory
+/// `worktrees`. Both paths are compared as given, so a caller passes canonical ones. The name is the checkout's
+/// directory name; a checkout outside `worktrees`, or one named like a head's or a gate's directory, gets a digest
+/// of its path in front, so no checkout can name another's directory. `None` when the path has no name.
+pub fn worktree_build_directories(
+    worktrees: &Path,
+    worktree: &Path,
+) -> Option<WorktreeBuildDirectories> {
+    let lane = build_directory("lane");
+    let name = worktree.file_name()?.to_string_lossy().into_owned();
+    let reserved = |prefix: &str| name.starts_with(prefix);
+    let name = if worktree.parent() != Some(worktrees) || reserved("head-") || reserved("gate-") {
+        format!("{}-{name}", path_digest(worktree))
+    } else {
+        name
+    };
+    Some(WorktreeBuildDirectories {
+        workers: worktrees.join(lane.path_for(&name)),
+        gate: worktrees.join(lane.path_for(&format!("gate-{name}"))),
+    })
+}
+
+/// FNV-1a of the path, as eight hex digits: short, and the same in every release that names these directories.
+fn path_digest(path: &Path) -> String {
+    let hash = path
+        .to_string_lossy()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("{:08x}", hash >> 32)
 }
 
 /// The file name of a definition (`wf.<name>.yaml`, `agent.<name>.yaml`): a fixed prefix and suffix
