@@ -214,9 +214,9 @@ Standing rule. The old shared directory (45 GB on fg-server2) goes by itself onc
 
 | item | question |
 |---|---|
-| Sandbox: a write seat and a lead lose write access to the directory all worktrees share and gain it to one of their own worktree, `<project>-worktrees/targets/<name>` | the approval question of this plan |
-| Narrower than the row's "the census script builds only from the crates of the tree it checks": true in a worker, a lead in its plan worktree and the gates; a person's shell with its own shared `CARGO_TARGET_DIR` stays with `p-tcoqmfrcsw` | the approval question of this plan |
-| fgOS deletes the build output of a worktree that still exists once nothing was built there for `cleanup.ttlDays` days; today a directory in that place stays as long as its worktree | the approval question of this plan |
+| Sandbox: a write seat and a lead lose write access to the directory all worktrees share and gain it to one of their own worktree, `<project>-worktrees/targets/<name>` | q-tiupiypvm3 |
+| Narrower than the row's "the census script builds only from the crates of the tree it checks": true in a worker, a lead in its plan worktree and the gates; a person's shell with its own shared `CARGO_TARGET_DIR` stays with `p-tcoqmfrcsw` | q-tiupiypvm3 |
+| fgOS deletes the build output of a worktree that still exists once nothing was built there for `cleanup.ttlDays` days; today a directory in that place stays as long as its worktree | q-tiupiypvm3 |
 
 ### Split
 
@@ -225,7 +225,7 @@ is a revert, because build output is the only state touched outside Git.
 
 ## Owner questions
 
-Only the approval question (its id is written here once asked).
+- q-tiupiypvm3: approve that each worktree gets its own Rust build directory (the approval question).
 
 ## Reality check
 
