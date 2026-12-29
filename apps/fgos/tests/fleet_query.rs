@@ -319,6 +319,8 @@ fn a_build_is_named_only_when_the_process_or_the_install_record_proves_it() {
     let lock = account.lock_root().join("fgosd.lock");
     let held = std::fs::File::create(&lock).unwrap();
     assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) }, 0);
+    assert_eq!(programs(&world)[0], build(&new, "installed"));
+    std::fs::remove_file(account.dir().join("installed.json")).unwrap();
     assert_eq!(programs(&world)[0], build("unknown", "running"));
     status.worker = Some(ProcessRef {
         pid: me.pid.0,

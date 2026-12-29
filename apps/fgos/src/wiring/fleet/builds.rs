@@ -50,14 +50,18 @@ fn held(machine: &Machine, name: &str) -> Option<bool> {
     probe(&lock).ok().map(|probe| probe == Probe::Held)
 }
 
-/// One program. While it runs, `running_build` is what the running process says about itself. While it does not,
-/// only the installed build is known, from its record: `Err` when that record cannot be read.
+/// One program. While it runs, `running_build` is what the running process says about itself. Where only the
+/// installed build is known (it is stopped, or the running build is unknown), its record answers as `installed`:
+/// `Err` when that record cannot be read.
 fn program(
     held: Option<bool>,
     running_build: Option<String>,
     installed: Result<Option<String>, ()>,
 ) -> Value {
     let (version, state) = match (held, installed) {
+        (Some(true), Ok(Some(digest))) if running_build.as_deref().is_none_or(str::is_empty) => {
+            (Some(digest), "installed")
+        }
         (Some(true), _) => (running_build, "running"),
         (Some(false), Ok(Some(digest))) => (Some(digest), "installed"),
         (Some(false), Ok(None)) => (None, "missing"),
