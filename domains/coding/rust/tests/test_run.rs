@@ -130,6 +130,7 @@ fn plan_of(root: &Path, base: &str) -> PlanOutcome {
         map_path: root.join(DEP_MAP_PATH),
         graph: &no_graph,
         toolchains: &both(),
+        named_paths: None,
     })
 }
 

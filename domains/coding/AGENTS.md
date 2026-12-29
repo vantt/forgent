@@ -43,7 +43,12 @@ Around it, on a plan branch:
    the main checkout's `.fgos/runtime/coding/verify/`. A dirty tree is refused; commit first. A confined lead adds
    `--worktree <path>`: its supervisor runs the verb outside the cage and answers with a ticket, read with
    `fgos ticket list`.
-4. Any merge of the target after step 3 means steps 2 and 3 again.
+4. After a green verify, land. A target that moved since is no reason to merge it again "to be fresh": the land door
+   itself refuses when the move matters. Merge the target and repeat steps 2 and 3 only when the land refuses
+   `land-base-overlap` or a conflict.
+
+A red check that names no failing test counts against the branch whatever the branch point says, so fix it first. To
+learn whether trunk has it too, run that one check by hand in a clean checkout of the target.
 
 Then `fgos land <branch>`; the host passes the `verify.regenerate.files` globs to the land as derived paths, so no
 flag is needed. A land refused `land-base-overlap`: merge the named target, run steps 2 and 3, land again; after

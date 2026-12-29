@@ -11,7 +11,7 @@ use std::path::Path;
 const SYMLINKED_BUILD_ARTIFACT_PATHS: [&str; 2] = ["node_modules", "target"];
 
 /// One changed path. A rename gives two: the old path (`status` `D`, `renamed_to`) and the new one
-/// (`renamed_from`). `source`: `committed`, `staged`, `unstaged`, `untracked`, `range` or `importer`.
+/// (`renamed_from`). `source`: `committed`, `staged`, `unstaged`, `untracked`, `range`, `named` or `importer`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     pub path: String,
