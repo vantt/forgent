@@ -4214,6 +4214,34 @@ fn a_reopening_claim_writes_the_status_first_and_a_stale_release_keeps_the_claim
     assert!(refused.contains("stale-base-version"), "{refused}");
     assert_eq!(talk.refs().len(), 1);
     assert_eq!(talk.show(SHORT_TALK)["claim"]["holder"], "planner");
+
+    // A replay key is unique per address only: the same one under the other form does not bring the old base back.
+    talk.release(SHORT_TALK).unwrap();
+    let keyed = |sub: &str, release: bool, key: Option<&str>, base: Option<String>| {
+        talk.call(portfolio::DoorCall {
+            sub: sub.into(),
+            positional: vec![SHORT_TALK.into()],
+            holder: Some("planner".into()),
+            status: (sub == "set").then(|| "paused".into()),
+            claim_base: Some(talk.scene.head()),
+            release,
+            key: key.map(str::to_owned),
+            base,
+            ..Default::default()
+        })
+    };
+    keyed("set", false, Some("same"), None).unwrap();
+    keyed("claim", false, Some("same"), None).unwrap();
+    let refused = keyed("claim", true, None, Some("same".into())).unwrap_err();
+    assert!(refused.contains("stale-base-version"), "{refused}");
+    assert_eq!(talk.refs().len(), 1);
+    // What `show` prints still names the present state.
+    let shown = talk.show(SHORT_TALK)["version"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    keyed("claim", true, None, Some(shown)).unwrap();
+    assert!(talk.refs().is_empty());
 }
 
 #[test]

@@ -44,7 +44,8 @@ use fgos_work_item::{
 use serde_json::{json, Value};
 
 /// The version a caller reads for `address`: the last write over every form of one artifact (a discussion has a
-/// short and a long address), so a base read under one form is stale once any form is written.
+/// short and a long address), so a base read under one form is stale once any form is written. A key is unique
+/// within one address only: one that another form recorded too is answered as `<key>@<address>`.
 pub fn version_over(log: &dyn ItemLog, view: &View, address: &str) -> Result<String, Refusal> {
     let written = |form: &String| {
         form != address && same_artifact(form, address) && !view.version(form).is_empty()
@@ -54,9 +55,21 @@ pub fn version_over(log: &dyn ItemLog, view: &View, address: &str) -> Result<Str
     }
     let last = log.read_since(0)?.into_iter().rev().find_map(|(_, event)| {
         let (target, key) = (event.target(), &event.envelope().idempotency_key);
-        (same_artifact(target, address) && view.version(target) == key).then(|| key.clone())
+        (same_artifact(target, address) && view.version(target) == key)
+            .then(|| (target.to_owned(), key.clone()))
     });
-    Ok(last.unwrap_or_default())
+    let Some((target, key)) = last else {
+        return Ok(String::new());
+    };
+    let reused = view
+        .keys
+        .iter()
+        .any(|(form, keys)| *form != target && same_artifact(form, &target) && keys.contains(&key));
+    Ok(if reused {
+        format!("{key}@{target}")
+    } else {
+        key
+    })
 }
 
 /// The relations `link` adds or removes.
