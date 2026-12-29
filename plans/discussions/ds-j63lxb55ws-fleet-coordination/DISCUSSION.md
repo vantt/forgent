@@ -1,7 +1,7 @@
 ---
 id: ds-j63lxb55ws
 title: "fleet-coordination: cửa hỏi và ra lệnh giữa các máy của owner; sự kiện do ai khai, message-bus giữ cấu trúc nào"
-status: open
+status: settled
 source:
   - p-npjpgarwkb
 created: 2026-12-29
