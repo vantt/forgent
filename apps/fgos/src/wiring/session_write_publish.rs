@@ -28,9 +28,10 @@ use fgos_git::{
     ResolveRepo, ResultCode, Submodules, Untracked,
 };
 use fgos_land::land::{catch_up, catch_up_if_behind, LandCommand, LandPorts};
-use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
+use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, SaveBy, WritePublisher};
 
 use super::backlog_checkpoint::{self, SupervisionEdit};
+use super::branch_refresh;
 
 /// The remote a land publishes to; the same one the sequence counters use.
 const REMOTE: &str = "origin";
@@ -196,26 +197,82 @@ impl From<&str> for EditRefusal {
     }
 }
 
-/// Commits exactly `paths` of the linked worktree `checkout` on its checked-out branch with `message`, as `writer`:
-/// one ScopedCommit over the literal paths. Nothing is fetched or pushed and no merge slot is taken. A commit that
-/// changes nothing is refused `save-nothing-to-commit`.
+/// A head's `session save`: commits exactly `paths` of the linked worktree `checkout`. For a session worktree it
+/// first commits the merge this role left open there, and afterwards merges the trunk when the trunk changed a path the
+/// branch also changed. Nothing is pushed and no merge slot is taken. The save stands whatever the refresh came to:
+/// `refresh` says it. A save that changes nothing and concludes no merge is refused `save-nothing-to-commit`.
+/// What can be judged without Git is refused before the merge is concluded; a commit of the named paths that fails
+/// after it is `save-paths-not-committed`, naming the merge commit.
 fn save(
     checkout: &Path,
     paths: &[String],
     message: &str,
-    writer: &str,
-) -> Result<String, PublishRefusal> {
+    by: &SaveBy<'_>,
+) -> Result<serde_json::Value, PublishRefusal> {
     let (state, _) = fgos_holder_lock::state_root();
-    save_in(&state, checkout, paths, message, writer)
+    let head = by.session_writes.map(|writes| branch_refresh::Head {
+        role: by.role,
+        commit_for: by.writer,
+        writes,
+    });
+    judge_save(paths, message)?;
+    let merged = match &head {
+        Some(head) => branch_refresh::conclude(checkout, head, paths)
+            .map_err(|why| refusal(&why.code, why.detail))?,
+        None => None,
+    };
+    let (commit, committed) = match save_in(&state, checkout, paths, message, by.writer) {
+        Ok(saved) => saved,
+        Err(why) if why.code == "save-nothing-to-commit" => match &merged {
+            Some(merged) => (merged.commit.clone(), Vec::new()),
+            None => return Err(why),
+        },
+        Err(why) => {
+            return Err(match &merged {
+                Some(merged) => refusal(
+                    "save-paths-not-committed",
+                    format!(
+                        "the merge is committed as {} ({}); the other named paths are not: {}: {}",
+                        merged.commit,
+                        merged.paths.join(", "),
+                        why.code,
+                        why.detail
+                    ),
+                ),
+                None => why,
+            })
+        }
+    };
+    let mut reply = serde_json::json!({"commit": commit, "paths": committed});
+    if let Some(merged) = merged {
+        reply["merged"] = serde_json::json!({"commit": merged.commit, "paths": merged.paths});
+    }
+    if let Some(head) = &head {
+        reply["refresh"] =
+            branch_refresh::refresh(checkout, head, branch_refresh::When::Overlap).reply();
+    }
+    Ok(reply)
 }
 
+/// The refusals of the commit that the request alone decides, by the Git door's own rules for a message and for
+/// write entries: judged first, so that none of them arrives after a merge commit was made.
+fn judge_save(paths: &[String], message: &str) -> Result<(), PublishRefusal> {
+    if message.is_empty() || message.contains('\0') || message.len() > 1024 * 1024 {
+        return Err(refusal("save-commit-refused", "invalid-commit-message"));
+    }
+    fgos_write_scope::canonicalize_all(paths)
+        .map(drop)
+        .map_err(|e| refusal("save-commit-refused", e.to_string()))
+}
+
+/// One ScopedCommit of the literal `paths` as `writer`: the commit and the files it holds.
 fn save_in(
     state: &Path,
     checkout: &Path,
     paths: &[String],
     message: &str,
     writer: &str,
-) -> Result<String, PublishRefusal> {
+) -> Result<(String, Vec<String>), PublishRefusal> {
     // `session save` commits a head's edits: an agent's commit, named by the writer id the save already carries.
     let driver = GitDriver::new(state)
         .map(|driver| driver.with_commit_for(writer))
@@ -265,7 +322,7 @@ fn save_in(
             "save-nothing-to-commit",
             format!("{} has no change to commit", paths.join(", ")),
         )),
-        (ResultCode::Committed, Some(oid)) => Ok(oid.as_str().to_owned()),
+        (ResultCode::Committed, Some(oid)) => Ok((oid.as_str().to_owned(), result.files)),
         (status, _) => Err(refusal(
             "save-commit-refused",
             format!("the commit answered {status:?}"),
@@ -823,7 +880,7 @@ mod tests {
         std::fs::write(work.join("a.md"), "a edited\n").unwrap();
         std::fs::write(work.join("b.md"), "b edited\n").unwrap();
         let paths = vec!["a.md".to_owned()];
-        let oid = save_in(&state, &work, &paths, "docs: save a", "head:x").expect("saved");
+        let (oid, _) = save_in(&state, &work, &paths, "docs: save a", "head:x").expect("saved");
 
         assert_eq!(git(&work, &["rev-parse", "head/x"]), oid);
         assert_eq!(

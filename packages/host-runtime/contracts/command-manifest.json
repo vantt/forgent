@@ -5396,7 +5396,7 @@
           "effect": "write"
         },
         "save": {
-          "description": "From inside a confined shaper: commit exactly the named paths of its own linked worktree on the branch it has checked out. The head's supervisor checks that the working checkout is a linked worktree (save-needs-linked-worktree otherwise), that every path lies inside the head's write grant (path-outside-grant) and makes one commit as the head's writer; nothing is fetched, pushed or merged. Refused save-nothing-to-commit when the paths have no change. Prints committed <sha>.",
+          "description": "From inside a confined shaper: commit exactly the named paths of its own linked worktree on the branch it has checked out. The head's supervisor checks that the working checkout is a linked worktree (save-needs-linked-worktree otherwise), that every path lies inside the head's write grant (path-outside-grant) and makes one commit as the head's writer; nothing is pushed. In a shaper's session worktree it first commits the merge of the trunk its role left open (save-conflict-open while it cannot; save-paths-not-committed when that merge is committed and the named paths are not) and afterwards merges the trunk when it changed a path the branch also changed. Refused save-nothing-to-commit when the paths have no change and no merge was committed. Prints committed <sha>.",
           "parameters": {
             "type": "object",
             "properties": {

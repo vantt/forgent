@@ -110,8 +110,13 @@ impl StartPorts for World {
             m[1].as_str().unwrap_or("box1").into(),
         ))
     }
-    fn ensure_worktree(&self, _: &Path, _: &str) -> Result<(), HeadRefusal> {
-        self.refuse("worktree")
+    fn ensure_worktree(
+        &self,
+        _: &Path,
+        _: &str,
+        _: Option<&start::Usable<'_>>,
+    ) -> Result<Vec<String>, HeadRefusal> {
+        self.refuse("worktree").map(|()| Vec::new())
     }
     fn pin(&self, _: &str) -> Result<(), HeadRefusal> {
         self.refuse("pin")
