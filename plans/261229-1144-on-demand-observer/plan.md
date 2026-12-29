@@ -31,6 +31,7 @@ source:
   - plans/discussions/ds-avdi52hegu-on-demand-observer/DISCUSSION.md
   - p-xtoff5w3za
 created: 2026-12-29
+base: e8a2c9684020e31bd7d6add8b874e0f66b2fd6ba
 ---
 
 # On-demand observer
@@ -190,12 +191,12 @@ Standing rule.
 | item | question |
 |---|---|
 | New grant: the observer sees other sessions' screens and reads this project's Claude transcripts, read-only, in its sandbox | q-sateqsc5jb |
-| The machine does not limit the screens to this project; only the skill does | pending |
-| New grant: the observer writes `plans/reports` and its private drafts directory, opens and links backlog rows, and lands only by `--paths` | pending |
-| D14 narrowed: it does not edit the prose of existing rows, because that door also lets a status change through (criterion 5) | pending |
-| D18 narrowed: an observer cannot run on `agy` (Gemini), which the mailbox cannot address | pending |
-| Criterion 9: if nothing grave happens, a harmless event named beforehand stands in for the grave matter | pending |
-| A standing job in this project's config, added by the owner's two commands: one refused or delivered mail every 15 minutes, no model by itself | pending |
+| The machine does not limit the screens to this project; only the skill does | q-5ilo3ezstr |
+| New grant: the observer writes `plans/reports` and its private drafts directory, opens and links backlog rows, and lands only by `--paths` | q-5ilo3ezstr |
+| D14 narrowed: it does not edit the prose of existing rows, because that door also lets a status change through (criterion 5) | q-5ilo3ezstr |
+| D18 narrowed: an observer cannot run on `agy` (Gemini), which the mailbox cannot address | q-5ilo3ezstr |
+| Criterion 9: if nothing grave happens, a harmless event named beforehand stands in for the grave matter | q-5ilo3ezstr |
+| A standing job in this project's config, added by the owner's two commands: one refused or delivered mail every 15 minutes, no model by itself | q-5ilo3ezstr |
 
 ### Split
 
@@ -204,7 +205,7 @@ One plan branch and one land; the config row stands apart and is harmless alone.
 ## Owner questions
 
 - `q-sateqsc5jb`: what may the observer read beyond what every session reads? Answered A on 2026-12-29 (D6).
-- Approval of this plan: to be asked after the reality check.
+- `q-5ilo3ezstr`: approve this plan, with the items of Beyond the rule and the two config commands? Open since 2026-12-29.
 
 ## Reality check
 
