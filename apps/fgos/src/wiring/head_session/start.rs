@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 
 use fgos_execution_engine::transport_round::session_attempt::{SessionLaunchError, POOL_FULL};
-use fgos_session_host::{permissions, placement, rotation::handoff};
+use fgos_session_host::{permissions, placement, rotation::handoff, rotation::handoff_writer};
 
 use super::{check_head_args, head_key, head_role, lineage_of, HeadRefusal};
 use crate::wiring::branch_refresh;
@@ -58,7 +58,8 @@ pub trait StartPorts {
     /// The domain a sure model answer names for the item `task` binds (its title and text, as data), `None` for
     /// anything else: an unsure or failed answer, or no model configured.
     fn choose_domain(&self, task: &Task) -> Option<String>;
-    /// Records the owner's intent `discuss` on the row a shaper is opened on, when the caller may write it.
+    /// Records on the row a head opens on the intent word the route table leads there by, when one word does and the
+    /// caller may write it.
     fn record_intent(&self, _persona: &str, _name: &str) -> Result<(), HeadRefusal> {
         Ok(())
     }
@@ -167,9 +168,18 @@ pub fn head_start_request(
     }
     let mut payloads = vec![json!({ "kind": "session", "name": name })];
     if let Some(task) = task {
-        // A shaper is given its discussion's whole directory, not the main file alone.
-        let path = match (persona, task.kind) {
-            ("shaper", "discussion") => task.path.trim_end_matches("/DISCUSSION.md"),
+        // A head whose worktree is its discussion's is given the whole directory, not the main file alone.
+        let worktree = permissions::head_cage(persona, None)
+            .ok()
+            .and_then(|cage| cage.worktree);
+        let path = match &worktree {
+            Some(spec)
+                if task.kind == "discussion"
+                    && spec.session
+                    && spec.branch.starts_with("discussion/") =>
+            {
+                task.path.trim_end_matches("/DISCUSSION.md")
+            }
             _ => &task.path,
         };
         let mut payload = json!({ "kind": "task", "path": path, "itemKind": task.kind });
@@ -177,11 +187,17 @@ pub fn head_start_request(
             payload["workflow"] = json!(id);
         }
         payloads.push(payload);
-        if persona == "shaper" && task.kind == "backlog" {
-            let row = &task.dir;
-            payloads.push(json!({ "kind": "assignment", "text": format!(
-                "You shape backlog row {row}. Its discussion is yours to make under plans/discussions/, naming {row} under `source`; if your branch already holds one that does, continue it."
-            ) }));
+        // Facts only; how to work is the persona's and the skill's to say.
+        if let (Some(row), Some(spec)) = (&task.row, &worktree) {
+            let (dir, branch) = spec.for_task(&task.dir);
+            let mut facts = format!(
+                "Backlog row: {row}\nBranch: {branch}\nWorktree: {}",
+                head_worktree_of(root, &dir).display()
+            );
+            if task.kind == "discussion" {
+                facts.push_str(&format!("\nDiscussion: {}", task.dir));
+            }
+            payloads.push(json!({ "kind": "assignment", "text": facts }));
         }
     }
     if let Some(path) = handoff {
@@ -616,10 +632,12 @@ pub fn place_head(
     }
     // The claim on origin comes before the worktree and the session, so a refused start leaves nothing behind.
     let claimed_kinds: &[&str] = match persona {
-        "planner" | "shaper" => &["discussion", "backlog"],
+        "planner" => &["discussion", "backlog"],
+        "shaper" => &["discussion"],
         _ => &[],
     };
-    if let Some(task) = task.as_ref().filter(|t| claimed_kinds.contains(&t.kind)) {
+    let claimed = |t: &&Task| t.row.is_some() || claimed_kinds.contains(&t.kind);
+    if let Some(task) = task.as_ref().filter(claimed) {
         match ports.claim_head(task, &role) {
             // A shaper that settled its discussion gave the claim back; its rotation and its wake still start.
             Err(refused)
@@ -662,11 +680,17 @@ pub fn place_head(
         }
     }
     // The sandbox binds only a directory that exists, and a project may hold none of the files yet: make each
-    // directory a one-level `<dir>/*` grant names, where the head runs, and the one a shaper on a row writes in.
+    // directory a one-level `<dir>/*` grant names, where the head runs, and each directory a head that opens on a row
+    // may write.
     let head_root = workdir.as_deref().unwrap_or(root);
-    let row_shaper = persona == "shaper" && task.as_ref().is_some_and(|t| t.kind == "backlog");
+    let opens_row = task.as_ref().is_some_and(|t| t.row.is_some());
     let one_level = cage.writes.iter().filter_map(|w| w.strip_suffix("/*"));
-    for dir in one_level.chain(row_shaper.then_some("plans/discussions")) {
+    let whole = cage
+        .writes
+        .iter()
+        .map(String::as_str)
+        .filter(|w| opens_row && !w.contains('*'));
+    for dir in one_level.chain(whole) {
         std::fs::create_dir_all(head_root.join(dir))
             .map_err(|e| HeadRefusal::new("grant-invalid", format!("{dir}: {e}")))?;
     }
@@ -1052,7 +1076,12 @@ impl StartPorts for HostStart<'_> {
         )
     }
     fn record_intent(&self, persona: &str, name: &str) -> Result<(), HeadRefusal> {
-        let Some(row) = head_relay::row_of_shaper(self.root, persona, name) else {
+        let Some(row) = head_relay::opened_row(self.root, persona, name) else {
+            return Ok(());
+        };
+        let Some(word) = head_relay::row_opening(self.root, persona)
+            .and_then(|opening| opening.word().map(str::to_owned))
+        else {
             return Ok(());
         };
         let refused = |r: crate::wiring::portfolio::AddRefusal| HeadRefusal::new(r.code, r.detail);
@@ -1060,10 +1089,10 @@ impl StartPorts for HostStart<'_> {
         let call = crate::wiring::portfolio::DoorCall {
             sub: "set".to_owned(),
             positional: vec![row],
-            intent: Some("discuss".to_owned()),
+            intent: Some(word),
             ..Default::default()
         };
-        // Who may write an intent is the door's rule; a caller it refuses opens the shaper and records nothing.
+        // Who may write an intent is the door's rule; a caller it refuses opens the head and records nothing.
         match crate::wiring::backlog_host::run_call(
             self.root,
             crate::active_payload_root,
@@ -1087,20 +1116,15 @@ impl StartPorts for HostStart<'_> {
                 format!("the {persona} claim did not run: {why}"),
             )
         };
-        let (status, stdout, _) = self
-            .host(
-                &[
-                    "internal",
-                    "claim-head",
-                    flag,
-                    &task.dir,
-                    "--head",
-                    role,
-                    "--json",
-                ],
-                CLAIM_HEAD_TIMEOUT,
-            )
-            .map_err(unavailable)?;
+        let mut args = vec!["internal", "claim-head", flag, &task.dir];
+        // A head bound to a discussion of the row it opened on holds the row too: both or neither.
+        if task.kind == "discussion" {
+            if let Some(row) = &task.row {
+                args.extend(["--row", row]);
+            }
+        }
+        args.extend(["--head", role, "--json"]);
+        let (status, stdout, _) = self.host(&args, CLAIM_HEAD_TIMEOUT).map_err(unavailable)?;
         let answer: Value = stdout
             .trim()
             .lines()
@@ -1120,10 +1144,23 @@ impl StartPorts for HostStart<'_> {
         } else {
             "discussion"
         };
+        let detail = answer["detail"]
+            .as_str()
+            .filter(|d| !d.is_empty())
+            .map(|d| {
+                format!(
+                    ": {}",
+                    handoff_writer::redact_text(d)
+                        .chars()
+                        .take(500)
+                        .collect::<String>()
+                )
+            })
+            .unwrap_or_default();
         Err(HeadRefusal::new(
             code,
             format!(
-                "{role} was not started: the {what} {} was not claimed ({code})",
+                "{role} was not started: the {what} {} was not claimed ({code}){detail}",
                 task.dir
             ),
         ))
@@ -1567,6 +1604,7 @@ mod tests {
             dir: dir.into(),
             path: String::new(),
             domain: None,
+            row: None,
         };
         assert_eq!(subject_of("n", Some(&task("261124-1026-harden"))), "harden");
         assert_eq!(
@@ -1616,6 +1654,7 @@ mod tests {
             dir: "d".into(),
             path: "plans/d/plan.md".into(),
             domain: Some("coding".into()),
+            row: None,
         };
 
         assert_eq!(
@@ -1660,6 +1699,7 @@ mod tests {
             dir: "d".into(),
             path: "plans/discussions/d/DISCUSSION.md".into(),
             domain: Some("coding".into()),
+            row: None,
         };
         let request = head_start_request(
             "shaper",
@@ -1688,39 +1728,40 @@ mod tests {
         );
     }
 
-    // Why no existing test proves it: what each shaper task puts in the opening is new, and no launch is needed to see it.
+    // Why no existing test proves it: what a head that opened on a row is told is new, and no launch is needed to see it.
     #[test]
-    fn a_shaper_on_a_row_is_told_the_row_and_that_the_discussion_is_its_to_make() {
-        let task = Task {
-            kind: "backlog",
-            dir: "p-aaaaaaaaaa".into(),
-            path: "plans/backlog/p-aaaaaaaaaa-x.md".into(),
-            domain: None,
-        };
-        let request = |persona: &str| {
-            let root = Path::new("/w/proj");
+    fn a_head_that_opened_on_a_row_is_told_the_row_its_branch_worktree_and_any_discussion_only() {
+        let row = "p-aaaaaaaaaa";
+        let said = |kind, dir: &str, row: Option<&str>| {
+            let task = Task {
+                kind,
+                dir: dir.into(),
+                path: "plans/x".into(),
+                domain: None,
+                row: row.map(str::to_owned),
+            };
             head_start_request(
-                persona,
+                "shaper",
                 "t-p-aaaaaaaaaa",
                 "k",
-                root,
+                Path::new("/w/proj"),
                 "claude",
                 None,
                 None,
                 Some(&task),
                 None,
-            )["payloads"]
+            )["payloads"][2]["text"]
                 .clone()
         };
-        let shaper = request("shaper");
-        assert_eq!(shaper[1]["path"], "plans/backlog/p-aaaaaaaaaa-x.md");
-        let said = shaper[2]["text"].as_str().unwrap();
-        assert!(said.contains("p-aaaaaaaaaa"), "{said}");
-        assert!(
-            said.contains("yours to make under plans/discussions/"),
-            "{said}"
+        assert_eq!(
+            said("backlog", row, Some(row)),
+            "Backlog row: p-aaaaaaaaaa\nBranch: discussion/p-aaaaaaaaaa\nWorktree: /w/proj-worktrees/p-aaaaaaaaaa"
         );
-        assert_eq!(request("planner").as_array().unwrap().len(), 2);
+        assert_eq!(
+            said("discussion", "ds-aaaaaaaaaa-d", Some(row)),
+            "Backlog row: p-aaaaaaaaaa\nBranch: discussion/ds-aaaaaaaaaa-d\nWorktree: /w/proj-worktrees/ds-aaaaaaaaaa-d\nDiscussion: ds-aaaaaaaaaa-d"
+        );
+        assert_eq!(said("discussion", "ds-aaaaaaaaaa-d", None), Value::Null);
     }
 
     #[test]

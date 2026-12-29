@@ -1926,6 +1926,9 @@ struct AdmissionRecord {
 }
 
 impl fgos_supervision::portfolio::ArtifactRecord for AdmissionRecord {
+    fn holder_on_origin(&self, _: &str) -> Result<Option<(String, String)>, String> {
+        Ok(None)
+    }
     fn artifacts(
         &self,
     ) -> Result<

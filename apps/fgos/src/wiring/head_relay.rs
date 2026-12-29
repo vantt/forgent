@@ -1377,6 +1377,8 @@ pub struct Task {
     pub path: String,
     /// The item's domain, decided at intake; none when it names none.
     pub domain: Option<String>,
+    /// The backlog row the head opens on and is named after: its start claims the row, and the discussion with it.
+    pub row: Option<String>,
 }
 
 fn domain_of(text: &str) -> Option<String> {
@@ -1385,20 +1387,21 @@ fn domain_of(text: &str) -> Option<String> {
 
 /// The task of a head (`None` for a persona that owns none). A lead's plan is read at the trunk tip; a planner's
 /// input is its discussion, else its backlog row (`<handle>-p-<id>`), else a draft plan it is shaping; a shaper's is
-/// its discussion, or for one named after a row what `shaper_row_task` answers. A refusal carries the code the Node
-/// `taskOfHead` used.
+/// its discussion. A head the workflows open on a row, named after one, gets what `opened_row_task` answers. A refusal
+/// carries the code the Node `taskOfHead` used.
 pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Task>, Refusal> {
     let plan_task = |(dir, text): (String, String)| Task {
         kind: "plan",
         path: format!("plans/{dir}/plan.md"),
         domain: domain_of(&text),
         dir,
+        row: None,
     };
     match persona {
         "lead" => plan_text_of_head(root, persona, name)
             .map(plan_task)
             .map(Some),
-        "planner" | "shaper" => {
+        _ => {
             let prefix = handle_prefix(root).map(|(_, p)| p);
             let key = prefix
                 .as_deref()
@@ -1408,8 +1411,11 @@ pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Tas
             if persona == "planner" && is_row_key(key) {
                 return backlog_row_task(root, key).map(Some);
             }
-            if persona == "shaper" && is_row_key(key) {
-                return shaper_row_task(root, name, key).map(Some);
+            if let Some(row) = opened_row(root, persona, name) {
+                return opened_row_task(root, persona, name, &row).map(Some);
+            }
+            if persona != "planner" && persona != "shaper" {
+                return Ok(None);
             }
             match discussion_of_head(root, persona, name, "") {
                 Ok(dir) => {
@@ -1430,7 +1436,6 @@ pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Tas
                 Err(e) => Err(e),
             }
         }
-        _ => Ok(None),
     }
 }
 
@@ -1440,17 +1445,27 @@ fn discussion_task(dir: String, text: &str) -> Task {
         path: format!("{DISCUSSION_ROOT}/{dir}/DISCUSSION.md"),
         domain: domain_of(text),
         dir,
+        row: None,
     }
 }
 
-/// The backlog row a shaper head is named after (`<handle>-p-<id>`), `None` for any other head.
-pub(super) fn row_of_shaper(root: &Path, persona: &str, name: &str) -> Option<String> {
+/// How the head of `persona` opens on a row in the project of `root`; `None` when the workflows say it does not.
+pub(super) fn row_opening(root: &Path, persona: &str) -> Option<super::workflow_laws::RowOpening> {
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
+    super::workflow_laws::row_opening(&main, crate::active_payload_root, persona)
+}
+
+/// The backlog row the head of `persona` is named after (`<handle>-p-<id>`) and opens on, `None` for any other head.
+pub(super) fn opened_row(root: &Path, persona: &str, name: &str) -> Option<String> {
     let prefix = handle_prefix(root).map(|(_, p)| p);
     let key = prefix
         .as_deref()
         .and_then(|p| name.strip_prefix(&format!("{p}-")))
         .unwrap_or(name);
-    (persona == "shaper" && is_row_key(key)).then(|| key.to_owned())
+    (is_row_key(key) && row_opening(root, persona).is_some()).then(|| key.to_owned())
 }
 
 /// The discussions that name `row` under `source`, with their text: those of the project checkout, then those only
@@ -1480,25 +1495,48 @@ fn discussions_naming(
     named
 }
 
-/// The task of a shaper named after backlog row `row`. The claim is asked before the discussions: a role that holds
-/// the row's claim works on the row, whatever names it by now, so a rotation, wake or restart keeps the row's
-/// worktree. A row another holds is refused. A row nobody holds goes to the discussion that names it: the one this
-/// role claimed, else the one open or paused (two are `task-ambiguous`), else a settled one, which the claim refuses.
-/// It stays the row while its worktree holds work the trunk lacks and no discussion of it is settled.
-fn shaper_row_task(root: &Path, name: &str, row: &str) -> Result<Task, Refusal> {
+/// The task of a head that opens on backlog row `row`; its start claims the row, and the discussion too when it is
+/// bound to one. The claim is asked before the discussions are: a role that holds the row's claim stays where it was
+/// bound (the claim records it: the discussion it was bound to, else the bare row), whatever names the row by now and
+/// whatever its worktrees hold. A row another holds is refused. A row nobody holds goes to the discussion that names
+/// it: the one this role claimed, else the one open or paused (two are `task-ambiguous`), else a settled one, which
+/// the claim refuses.
+fn opened_row_task(root: &Path, persona: &str, name: &str, row: &str) -> Result<Task, Refusal> {
     use super::head_claim::RowClaim;
-    let role = format!("head:shaper-{name}");
+    let role = super::head_session::head_role(persona, name);
+    let bare = || {
+        backlog_row_task(root, row).map(|task| Task {
+            row: Some(row.to_owned()),
+            ..task
+        })
+    };
+    let bound = |dir: &str, text: &str| Task {
+        row: Some(row.to_owned()),
+        ..discussion_task(dir.to_owned(), text)
+    };
     let unreadable = |why: String| {
         refusal(
             "claim-unreadable",
             format!("who holds row {row} could not be read ({why})"),
         )
     };
-    match super::head_claim::row_claim(root, row, &role).map_err(unreadable)? {
-        RowClaim::Ours => return backlog_row_task(root, row),
+    let claim = super::head_claim::row_claim(root, row, &role).map_err(unreadable)?;
+    match &claim {
+        RowClaim::Ours { .. } | RowClaim::Lapsed { .. } => {
+            return match claim.bound_discussion() {
+                Some(dir) => {
+                    let path = root.join(DISCUSSION_ROOT).join(dir).join("DISCUSSION.md");
+                    Ok(bound(
+                        dir,
+                        &std::fs::read_to_string(path).unwrap_or_default(),
+                    ))
+                }
+                None => bare(),
+            };
+        }
         RowClaim::Held(code) => {
             let message = format!("{role} was not started: row {row} is held ({code})");
-            return Err(refusal(&code, message));
+            return Err(refusal(code, message));
         }
         RowClaim::Free => {}
     }
@@ -1530,23 +1568,13 @@ fn shaper_row_task(root: &Path, name: &str, row: &str) -> Result<Task, Refusal> 
             Some(_) => {}
         };
     }
-    let worktree = super::head_session::start::head_worktree_of(root, row);
-    if own.is_empty() && settled.is_empty() && worktree.is_dir() {
-        let (dirty, ahead) = worktree_work(root, &worktree).map_err(unreadable)?;
-        if dirty || ahead {
-            return backlog_row_task(root, row);
-        }
-    }
     let chosen = [own, open, settled]
         .into_iter()
         .find(|group| !group.is_empty())
         .unwrap_or_default();
     match chosen.as_slice() {
-        [] => backlog_row_task(root, row),
-        [dir] => {
-            let text = named.remove(dir).unwrap_or_default();
-            Ok(discussion_task(dir.clone(), &text))
-        }
+        [] => bare(),
+        [dir] => Ok(bound(dir, &named.remove(dir).unwrap_or_default())),
         many => Err(refusal(
             "task-ambiguous",
             format!(
@@ -1597,6 +1625,7 @@ fn backlog_row_task(root: &Path, id: &str) -> Result<Task, Refusal> {
                 dir: id.to_owned(),
                 path,
                 domain,
+                row: None,
             })
         }
         many => Err(refusal(
@@ -1784,8 +1813,8 @@ fn discussion_of_head(
             dirs
         }
     };
-    // A shaper named after a row has no name of a discussion: its own is one that names the row.
-    if let Some(row) = row_of_shaper(root, persona, name) {
+    // A head named after a row has no name of a discussion: its own is one that names the row.
+    if let Some(row) = opened_row(root, persona, name) {
         let branch_dir = branch.strip_prefix("discussion/");
         let own: Vec<String> = discussions_naming(root, &row, Vec::new())
             .into_keys()
@@ -1834,8 +1863,8 @@ impl fgos_run_supervisor::head_request::SessionPorts for HostPorts<'_> {
             .map_err(|r| refusal(&r.code, r.message))
     }
     fn claims_item(&self, persona: &str, name: &str) -> bool {
-        // A shaper on a row claims a row too; its task is not resolved here, which would read origin.
-        row_of_shaper(self.root(), persona, name).is_some()
+        // A head that opens on a row claims it too; its task is not resolved here, which would read origin.
+        opened_row(self.root(), persona, name).is_some()
             || (persona == "planner"
                 && task_of_head(self.root(), persona, name)
                     .ok()

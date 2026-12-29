@@ -1660,6 +1660,8 @@ impl wake::Admission for HostAdmission {
 pub(super) struct DoorRecord {
     root: PathBuf,
     caller: super::portfolio::AddCaller,
+    /// The detail of the last claim the door refused: the trait answers the code alone.
+    refused_detail: RefCell<Option<String>>,
 }
 
 impl DoorRecord {
@@ -1669,7 +1671,13 @@ impl DoorRecord {
         Ok(Self {
             root: root.to_path_buf(),
             caller,
+            refused_detail: RefCell::default(),
         })
+    }
+
+    /// What the door said about the last claim it refused, taken once.
+    pub(super) fn take_refused_detail(&self) -> Option<String> {
+        self.refused_detail.take()
     }
 
     /// A reader of the record: it writes nothing, so no Identity answer is needed.
@@ -1683,6 +1691,7 @@ impl DoorRecord {
                 machine: String::new(),
                 is_agent: false,
             },
+            refused_detail: RefCell::default(),
         }
     }
 
@@ -1779,7 +1788,18 @@ impl portfolio::ArtifactRecord for DoorRecord {
             why: Some(why.to_owned()),
             ..Default::default()
         };
-        self.call(&call).map(|_| ()).map_err(Self::text)
+        self.call(&call).map(|_| ()).map_err(|refusal| {
+            self.refused_detail.replace(Some(refusal.detail.clone()));
+            Self::text(refusal)
+        })
+    }
+
+    fn holder_on_origin(&self, address: &str) -> Result<Option<(String, String)>, String> {
+        let machine = machine_id()?;
+        Ok(
+            super::head_claim::origin_holder(&self.root, &machine, address)?
+                .map(|held| (held.host, held.holder)),
+        )
     }
 
     fn set_status(&self, address: &str, status: &str) -> Result<(), String> {

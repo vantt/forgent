@@ -10,7 +10,7 @@ use fgos_workflow::definition::compile::{
     read_compiled, source_units, verified_unit, CompiledFile,
 };
 use fgos_workflow::definition::laws::{self, LandScope};
-use fgos_workflow::definition::{workflow_catalog, CatalogEntry};
+use fgos_workflow::definition::{route_table, workflow_catalog, CatalogEntry, ON_INTENT};
 
 /// Whether every unit of `main` has the compiled file its source gives.
 fn verified(main: &Path, payload: Option<&Path>) -> bool {
@@ -75,6 +75,80 @@ pub(super) fn needs_owner(
         }
         _ => true,
     }
+}
+
+/// How a backlog row leads to the head of a persona: the intent words whose workflow that persona runs.
+// The test crates that mount the backlog door include this file without the heads that ask.
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct RowOpening {
+    words: BTreeSet<String>,
+}
+
+impl RowOpening {
+    /// The one word that leads there; `None` when several do, so none can be recorded for the owner.
+    #[allow(dead_code)]
+    pub(super) fn word(&self) -> Option<&str> {
+        match self.words.len() {
+            1 => self.words.first().map(String::as_str),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the head of `persona` opens on a backlog row whose discussion it makes itself: the route table's `onIntent`
+/// sends a bare row (`item:init`) to a workflow `persona` runs, and that workflow takes an open discussion, which the
+/// row does not have yet. Any doubt answers `None`.
+#[allow(dead_code)]
+pub(super) fn row_opening(
+    main: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    persona: &str,
+) -> Option<RowOpening> {
+    let payload = payload_root().ok()?;
+    if !verified(main, Some(&payload)) {
+        return None;
+    }
+    let catalog = workflow_catalog(Some(main), &payload, None).ok()?;
+    let opens = |id: &str, domain: &str| {
+        catalog.iter().any(|entry| {
+            let workflow = &entry.workflow;
+            entry.id == id
+                && entry.refusal.is_none()
+                && entry.source.owning_domain.as_deref() == Some(domain)
+                && workflow["runner"]["kind"] == "role"
+                && workflow["runner"]["ref"] == persona
+                && workflow["input"]["artifact"] == "discussion"
+                && workflow["input"]["status"] == "open"
+        })
+    };
+    let domains: BTreeSet<&str> = catalog
+        .iter()
+        .filter_map(|entry| entry.source.owning_domain.as_deref())
+        .collect();
+    let mut words = BTreeSet::new();
+    for domain in domains {
+        let Some(dir) = [main, payload.as_path()]
+            .iter()
+            .map(|root| root.join("domains").join(domain))
+            .find(|dir| dir.join("registry.yaml").is_file())
+        else {
+            continue;
+        };
+        let routes = route_table(&dir, &catalog).ok()?;
+        for rows in routes[ON_INTENT]
+            .as_object()
+            .into_iter()
+            .flat_map(|types| types.values())
+        {
+            for (word, id) in rows["item:init"].as_object().into_iter().flatten() {
+                if id.as_str().is_some_and(|id| opens(id, domain)) {
+                    words.insert(word.clone());
+                }
+            }
+        }
+    }
+    (!words.is_empty()).then_some(RowOpening { words })
 }
 
 /// What the branch of the head of `persona` may land in the project of `main`: what the workflows in force declare,

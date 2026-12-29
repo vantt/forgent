@@ -174,26 +174,35 @@ fn discussion_project(root: &Path, published: bool) -> (PathBuf, PathBuf) {
     (project, state)
 }
 
-fn start_shaper(project: &Path, state: &Path) -> String {
-    let out = fgos(
-        project,
-        state,
-        &["session", "start", "shaper", "--name", "t-topic"],
+// The claim a start takes, asked below the start itself: a start runs only in an unconfined session.
+#[test]
+fn a_shapers_discussion_is_claimed_through_the_hosts_own_claim_door() {
+    let world = World::new("claim", true);
+    let claimed = world.ok(
+        "asker",
+        &[
+            "internal",
+            "claim-head",
+            "--discussion",
+            "ds-aaaaaaaaaa-topic",
+            "--head",
+            "head:shaper-t-topic",
+            "--json",
+        ],
     );
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    )
+    assert_eq!(claimed["claim"], "claimed");
+    assert!(world
+        .holder("ds-aaaaaaaaaa-topic")
+        .contains("head:shaper-t-topic"));
+    let _ = fs::remove_dir_all(&world.root);
 }
 
 #[test]
 fn a_shapers_branch_holds_a_discussion_that_only_just_reached_origin_and_lands_without_add_add() {
-    let root = scratch("stale");
-    let (project, state) = discussion_project(&root, true);
-    // The start goes on to launch a head, which this fixture has no release or runner for; the worktree is made
-    // before that.
-    let said = start_shaper(&project, &state);
+    let world = World::new("stale", true);
+    let (root, project) = (world.root.clone(), world.project.clone());
+    // The start goes on to launch a head, which this fixture has no runner for; the worktree is made before that.
+    let said = world.start("asker", "t-topic");
     let tree = root.join("project-worktrees/ds-aaaaaaaaaa-topic");
     assert!(tree.join(DISCUSSION).is_file(), "{said}");
 
@@ -213,9 +222,9 @@ fn a_shapers_branch_holds_a_discussion_that_only_just_reached_origin_and_lands_w
 
 #[test]
 fn a_shaper_whose_discussion_the_trunk_does_not_hold_is_refused_and_leaves_no_worktree() {
-    let root = scratch("missing");
-    let (project, state) = discussion_project(&root, false);
-    let said = start_shaper(&project, &state);
+    let world = World::new("missing", false);
+    let (root, project) = (world.root.clone(), world.project.clone());
+    let said = world.start("asker", "t-topic");
     assert!(said.contains("head-discussion-missing"), "{said}");
     assert!(said.contains(DISCUSSION), "{said}");
     assert!(
@@ -229,14 +238,14 @@ fn a_shaper_whose_discussion_the_trunk_does_not_hold_is_refused_and_leaves_no_wo
 
 #[test]
 fn a_session_start_brings_a_branch_that_lacks_the_discussion_up_to_the_trunk_first() {
-    let root = scratch("existing");
-    let (project, state) = discussion_project(&root, true);
+    let world = World::new("existing", true);
+    let (root, project) = (world.root.clone(), world.project.clone());
     // A branch cut before the discussion reached main.
     git(
         &project,
         &["branch", "discussion/ds-aaaaaaaaaa-topic", "origin/main"],
     );
-    let said = start_shaper(&project, &state);
+    let said = world.start("asker", "t-topic");
     let tree = root.join("project-worktrees/ds-aaaaaaaaaa-topic");
     assert!(tree.join(DISCUSSION).is_file(), "{said}");
     let _ = fs::remove_dir_all(&root);
@@ -511,28 +520,33 @@ fn a_heads_write_and_save_go_to_its_socket_print_the_commit_and_a_write_not_publ
 
 const ROW: &str = "p-aaaaaaaaaa";
 
-/// A project with a bare origin and one proposed row `ROW` that has no `Done when` and no discussion, landed and in
-/// the record. Its HOME holds no runner config, so a start ends at the launch with everything before it done.
-struct RowWorld {
+/// [`discussion_project`] on a machine that can claim: its own id, signing key and private store directories. Its
+/// HOME holds no runner config, so a start ends at the launch with everything before it done.
+struct World {
     root: PathBuf,
     project: PathBuf,
     state: PathBuf,
 }
 
-impl RowWorld {
-    fn new(tag: &str) -> Self {
+impl World {
+    fn new(tag: &str, published: bool) -> Self {
         let root = scratch(tag);
-        let (project, state) = discussion_project(&root, false);
-        fs::remove_dir_all(project.join("plans")).unwrap();
+        let (project, state) = discussion_project(&root, published);
         fs::create_dir_all(root.join("home")).unwrap();
         fgos_identity::machine::mint_here(&state).unwrap();
         fgos_identity::signing::mint_key(&state).unwrap();
         hold_repository(&project);
-        let world = Self {
+        Self {
             root,
             project,
             state,
-        };
+        }
+    }
+
+    /// A world with one proposed row `ROW` that has no `Done when` and no discussion, landed and in the record.
+    fn with_row(tag: &str) -> Self {
+        let world = Self::new(tag, false);
+        fs::remove_dir_all(world.project.join("plans")).unwrap();
         let row = format!("plans/backlog/{ROW}-a-row.md");
         fs::create_dir_all(world.project.join("plans/backlog")).unwrap();
         fs::write(
@@ -547,7 +561,7 @@ impl RowWorld {
 
     /// A world whose trunk holds the discussions `dirs`, each naming the row.
     fn named(tag: &str, dirs: &[&str]) -> Self {
-        let world = Self::new(tag);
+        let world = Self::with_row(tag);
         for dir in dirs {
             world.discussion(dir);
         }
@@ -644,10 +658,13 @@ impl RowWorld {
         serde_json::from_slice(&out.stdout).unwrap_or(Value::Null)
     }
 
-    /// `session start shaper` on the row, asked by `writer`.
-    fn start(&self, writer: &str) -> String {
-        let name = format!("t-{ROW}");
-        said(&self.run(writer, &["session", "start", "shaper", "--name", &name]))
+    /// `session start shaper --name <name>`, asked by `writer`.
+    fn start(&self, writer: &str, name: &str) -> String {
+        said(&self.run(writer, &["session", "start", "shaper", "--name", name]))
+    }
+
+    fn start_on_row(&self, writer: &str) -> String {
+        self.start(writer, &format!("t-{ROW}"))
     }
 
     fn tree(&self, dir: &str) -> PathBuf {
@@ -702,9 +719,9 @@ fn hold_repository(root: &Path) {
 #[test]
 fn a_shaper_opens_on_a_row_and_only_a_caller_that_speaks_for_the_owner_records_discuss() {
     for (persona, recorded) in [("supervisor", false), ("secretary", true)] {
-        let world = RowWorld::new(&format!("row-{persona}"));
+        let world = World::with_row(&format!("row-{persona}"));
         world.hold("asker", &format!("head:{persona}-miu"));
-        let said = world.start("asker");
+        let said = world.start_on_row("asker");
         let tree = world.tree(ROW);
         assert!(tree.is_dir(), "{persona}: {said}");
         assert_eq!(
@@ -731,8 +748,8 @@ fn a_shaper_opens_on_a_row_and_only_a_caller_that_speaks_for_the_owner_records_d
 #[test]
 fn a_restart_of_a_rows_shaper_keeps_its_worktree_and_unlanded_round_after_a_discussion_reaches_main(
 ) {
-    let world = RowWorld::new("row-restart");
-    let first = world.start("asker");
+    let world = World::with_row("row-restart");
+    let first = world.start_on_row("asker");
     let tree = world.tree(ROW);
     assert!(tree.is_dir(), "{first}");
     let round = tree.join("plans/discussions/ds-bbbbbbbbbb-own/DISCUSSION.md");
@@ -740,9 +757,23 @@ fn a_restart_of_a_rows_shaper_keeps_its_worktree_and_unlanded_round_after_a_disc
     fs::write(&round, "round one\n").unwrap();
     git(&tree, &["add", "plans"]);
     git(&tree, &["commit", "-qm", "round one"]);
+    // The head claims the discussion it made; it still holds the bare row's worktree.
+    world.ok(
+        "asker",
+        &[
+            "backlog",
+            "claim",
+            "discussion:ds-bbbbbbbbbb",
+            "--holder",
+            &format!("head:shaper-t-{ROW}"),
+            "--why",
+            "its own",
+            "--json",
+        ],
+    );
     world.discussion("ds-cccccccccc-landed");
 
-    let again = world.start("asker");
+    let again = world.start_on_row("asker");
     assert!(!world.tree("ds-cccccccccc-landed").exists(), "{again}");
     assert_eq!(
         git(&tree, &["branch", "--show-current"]),
@@ -760,24 +791,28 @@ fn a_restart_of_a_rows_shaper_keeps_its_worktree_and_unlanded_round_after_a_disc
 // Why no existing test proves it: which discussion a row nobody holds goes to is new.
 #[test]
 fn a_row_nobody_holds_goes_to_the_discussion_that_names_it_and_two_or_a_settled_one_are_refused() {
-    let world = RowWorld::named("row-open", &["ds-cccccccccc-one"]);
-    let said = world.start("asker");
-    assert!(world.tree("ds-cccccccccc-one").is_dir(), "{said}");
-    assert!(!world.tree(ROW).exists(), "{said}");
-    assert!(
-        world.holder("ds-cccccccccc-one").contains("head:shaper-"),
-        "{said}"
-    );
-    assert_eq!(world.holder(ROW), "", "{said}");
+    let world = World::named("row-open", &["ds-cccccccccc-one"]);
+    for _ in 0..2 {
+        // A restart stays in the discussion's worktree although it now holds the row too.
+        let said = world.start_on_row("asker");
+        assert!(world.tree("ds-cccccccccc-one").is_dir(), "{said}");
+        assert!(!world.tree(ROW).exists(), "{said}");
+        for address in ["ds-cccccccccc-one", ROW] {
+            assert!(
+                world.holder(address).contains("head:shaper-"),
+                "{address}: {said}"
+            );
+        }
+    }
     let _ = fs::remove_dir_all(&world.root);
 
-    let world = RowWorld::named("row-two", &["ds-cccccccccc-one", "ds-dddddddddd-two"]);
-    let said = world.start("asker");
+    let world = World::named("row-two", &["ds-cccccccccc-one", "ds-dddddddddd-two"]);
+    let said = world.start_on_row("asker");
     assert!(said.contains("task-ambiguous"), "{said}");
     assert!(!world.tree(ROW).exists(), "{said}");
     let _ = fs::remove_dir_all(&world.root);
 
-    let world = RowWorld::named("row-settled", &["ds-cccccccccc-one"]);
+    let world = World::named("row-settled", &["ds-cccccccccc-one"]);
     world.ok(
         "as-person",
         &[
@@ -789,8 +824,9 @@ fn a_row_nobody_holds_goes_to_the_discussion_that_names_it_and_two_or_a_settled_
             "--json",
         ],
     );
-    let said = world.start("asker");
+    let said = world.start_on_row("asker");
     assert!(said.contains("discussion-not-open"), "{said}");
     assert!(!world.tree(ROW).exists(), "{said}");
+    assert_eq!(world.holder(ROW), "", "{said}");
     let _ = fs::remove_dir_all(&world.root);
 }

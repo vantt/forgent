@@ -604,6 +604,9 @@ pub trait ArtifactRecord {
     ) -> Result<(), String>;
     /// `set <address> --status <status>`.
     fn set_status(&self, address: &str, status: &str) -> Result<(), String>;
+    /// `(host, holder)` of the claim ref origin holds of `address`, `None` when it holds none. `Err` when origin
+    /// cannot be read.
+    fn holder_on_origin(&self, address: &str) -> Result<Option<(String, String)>, String>;
 }
 
 /// A plan read from its file, with status, lead and host taken from the record, and each phase's status where the
@@ -698,27 +701,27 @@ pub const ROW_INPUT: PlannerInput = PlannerInput {
 
 pub const PLANNER_INPUTS: [PlannerInput; 2] = [DISCUSSION_INPUT, ROW_INPUT];
 
-/// A shaper's inputs: a discussion that is not settled, or a proposed backlog row, which needs no `Done when`: its
-/// discussion is the head's to make. A paused discussion is resumed by the start, so its claim is not one that a
-/// paused discussion gives back.
-pub const SHAPER_INPUTS: [PlannerInput; 2] = [
-    PlannerInput {
-        kind: "discussion",
-        ready: &["open", "paused"],
-        unrecorded_ready: true,
-        reopens: Some("paused"),
-        needs_heading: None,
-        not_ready: "discussion-not-open",
-    },
-    PlannerInput {
-        kind: "backlog",
-        ready: &["proposed"],
-        unrecorded_ready: false,
-        reopens: None,
-        needs_heading: None,
-        not_ready: "row-not-ready",
-    },
-];
+/// A shaper's one input: a discussion that is not settled. A paused one is resumed by the start, so its claim is not
+/// one that a paused discussion gives back.
+pub const SHAPER_INPUT: PlannerInput = PlannerInput {
+    kind: "discussion",
+    ready: &["open", "paused"],
+    unrecorded_ready: true,
+    reopens: Some("paused"),
+    needs_heading: None,
+    not_ready: "discussion-not-open",
+};
+
+/// The input of a head that opens on a row whose discussion it makes itself (which heads do is read from the
+/// workflows, never here): a proposed row, which needs no `Done when`.
+pub const UNSHAPED_ROW_INPUT: PlannerInput = PlannerInput {
+    kind: "backlog",
+    ready: &["proposed"],
+    unrecorded_ready: false,
+    reopens: None,
+    needs_heading: None,
+    not_ready: "row-not-ready",
+};
 
 /// The role a discovery of row `id` holds the row's claim under: the start that claims and the run it starts name the
 /// same one, so the run adopts the claim.
@@ -736,13 +739,13 @@ pub fn shaper_claim_ended(holder: &str, status: Option<&str>) -> bool {
     claim_persona(holder) == Some("shaper") && matches!(status, Some("settled" | "paused"))
 }
 
-/// Whether a shaper's claim of a backlog row has ended: the holder claimed a discussion for it, and every discussion
-/// it holds is settled or paused. `claimed` is the recorded status of each discussion the holder claims.
-pub fn shaper_row_claim_ended(holder: &str, claimed: &[Option<String>]) -> bool {
-    !claimed.is_empty()
-        && claimed
+/// Whether the claim of a backlog row held for its discussions has ended: there is one, and every one is settled or
+/// paused. `statuses` is the recorded status of each discussion the claim stands on.
+pub fn row_claim_ended(statuses: &[Option<String>]) -> bool {
+    !statuses.is_empty()
+        && statuses
             .iter()
-            .all(|status| shaper_claim_ended(holder, status.as_deref()))
+            .all(|status| matches!(status.as_deref(), Some("settled" | "paused")))
 }
 
 /// Whether a planner's claim of the discussion or row `address` has ended: some plan names it under `source`, and
@@ -813,6 +816,18 @@ pub fn claim_planner_on_record(
     machine: &str,
     input: &PlannerInput,
 ) -> Result<PlannerClaim, String> {
+    claim_head_on_record(record, address, planner, machine, input, None)
+}
+
+/// [`claim_planner_on_record`] for any head, recording `base` as what the holder's work stands on.
+pub fn claim_head_on_record(
+    record: &dyn ArtifactRecord,
+    address: &str,
+    planner: &str,
+    machine: &str,
+    input: &PlannerInput,
+    base: Option<&str>,
+) -> Result<PlannerClaim, String> {
     let artifacts = record.artifacts()?;
     // The claim may be recorded under the other address form of a discussion.
     let facts = artifacts
@@ -828,13 +843,32 @@ pub fn claim_planner_on_record(
         .unwrap_or_default();
     if let Some(host) = &facts.host {
         let held = facts.holder.clone().unwrap_or_default();
-        return Ok(if host != machine {
-            PlannerClaim::Refused(fgos_work_item::held_other_machine_text(host))
-        } else if held == planner {
-            PlannerClaim::Ours
-        } else {
-            PlannerClaim::Refused(fgos_work_item::held_claimed_text(&held))
-        });
+        if host != machine {
+            return Ok(PlannerClaim::Refused(
+                fgos_work_item::held_other_machine_text(host),
+            ));
+        }
+        if held != planner {
+            return Ok(PlannerClaim::Refused(fgos_work_item::held_claimed_text(
+                &held,
+            )));
+        }
+        // The record alone reserves nothing: a release cut off after it deleted the ref leaves the record naming a
+        // holder origin no longer does. Then the claim is taken again, and origin decides who gets it.
+        match record.holder_on_origin(address)? {
+            Some((host, _)) if host != machine => {
+                return Ok(PlannerClaim::Refused(
+                    fgos_work_item::held_other_machine_text(&host),
+                ))
+            }
+            Some((_, held)) if held != planner => {
+                return Ok(PlannerClaim::Refused(fgos_work_item::held_claimed_text(
+                    &held,
+                )))
+            }
+            Some(_) => return Ok(PlannerClaim::Ours),
+            None => {}
+        }
     }
     let status = if input.kind == "discussion" {
         discussion_status_on_record(&artifacts, address)
@@ -848,7 +882,7 @@ pub fn claim_planner_on_record(
     if !ready {
         return Err(input.not_ready.to_owned());
     }
-    match record.claim(address, planner, None, "planner-take") {
+    match record.claim(address, planner, base, "planner-take") {
         Ok(()) => {
             if status.is_some() && status.as_deref() == input.reopens {
                 record.set_status(address, "open")?;
