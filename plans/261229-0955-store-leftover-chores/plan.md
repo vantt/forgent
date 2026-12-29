@@ -47,7 +47,7 @@ Main's CI build errors are fixed, tests stop leaving large directories behind, a
 
 | New thing | Model row | Note |
 |---|---|---|
-| fixes to existing code | `observability` | no new component, door, contract or config key |
+| fixes to existing code | `observe` | no new component, door, contract or config key |
 
 ## Phases
 
