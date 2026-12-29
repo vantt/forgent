@@ -14,22 +14,23 @@ discussion: open
 **Kết quả cần có.** Một bộ phận `fleet-coordination` sở hữu nội dung và luật của những gì các máy của owner báo, hỏi và ra lệnh cho nhau. `message-bus` chỉ chở; bộ phận này quyết định được chở
 cái gì, ai gửi, ai nhận, và cửa nào cho một câu hỏi hay một lệnh từ máy khác đi vào.
 
-**Ràng buộc.** D1 đến D10 ở §4; các điểm owner đã đồng ý ghi ở dòng backlog `p-npjpgarwkb` (§2) không bàn lại.
+**Ràng buộc.** D1 đến D15 ở §4; các điểm owner đã đồng ý ghi ở dòng backlog `p-npjpgarwkb` (§2) không bàn lại.
 
 **Không làm.** Đường nối (`machine-link`, `p-jkyxkkojjl`); ba loại tin, người đăng ký, phát tới nhiều người nhận, trả lời, lỗi từng người nhận (`message-bus`, `p-wwrnes2bub`); kho sự kiện và thư;
-trả lời dài, huỷ được, và chở hàng lớn.
+trả lời dài, huỷ được (`p-wwrnes2bub`), và chở hàng lớn.
 
 **Tiêu chí nghiệm thu.** Ở cuối §6.
 
-**Còn mở.** Ba câu ở store: phạm vi đợt đầu `q-6c5uiamul7`, danh sách lệnh `q-zzmp2zxzef`, agent nào được phát lệnh `q-jxqtlbwszs`. Sau khi có ba câu trả lời mới hỏi `Approve`.
+**Còn mở.** Một câu ở store, chỉ chặn phần lệnh của người dẫn việc: người dẫn việc được mở gì ở máy kia `q-k75mrrz22t`. Sau đó còn `Approve` (cần owner cho đưa nhánh này lên main trước).
 
 **Miền.** coding.
 
-**Nguồn.** `p-npjpgarwkb`; `ds-tavwapf4xk` §3, §4.
+**Nguồn.** `p-npjpgarwkb`; `ds-tavwapf4xk` §3, §4; `q-6c5uiamul7`, `q-zzmp2zxzef`, `q-jxqtlbwszs`.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-29). Thiết kế đã viết xong tới mức làm được khi chưa có câu trả lời của owner. Còn chờ ba câu ở §3 (M1, M2, M3). Chưa hỏi `Approve`, chưa đưa lên main.
+Vòng 2 (2026-12-29). Owner trả lời ba câu: đợt đầu làm cả ba (tin báo, hỏi, lệnh; khác phương án shaper khuyên); lệnh là mở và dừng phiên; được phát lệnh gồm thư ký, giám sát, owner và người dẫn
+việc. Thiết kế đã viết lại theo đó. Còn một câu `q-k75mrrz22t`, rồi `Approve`. Chưa đưa lên main.
 
 ## 2. Mục tiêu & đề bài
 
@@ -53,6 +54,9 @@ kích hoạt bản mới.
 | F6 | Cửa của phiên head đã kiểm lại từng tham số và dựng lệnh từ trường có tên, không từ chuỗi tự do; việc lâu trả phiếu | `docs/platform/session-host/spec.md` §8.9 |
 | F7 | Bảng quyền được biên dịch vào chương trình. Vai không có dòng thì được mọi lệnh chỉ đọc; lệnh có ghi thì hỏi owner. Hai danh sách đóng `closedReads`, `cageReads` là các lệnh đọc lộ dữ liệu riêng hoặc mở file do người gọi nêu | `packages/session-host/contracts/head-permissions.v1.json` |
 | F8 | Thư sang máy khác đã đánh thức được agent đang sống (`--wake`) | `docs/platform/agent-mailbox/spec.md` |
+| F10 | Luật nhận kế hoạch (`maxLeads`, chỗ trống, sàn bộ nhớ và đĩa) nằm ở cửa đánh thức của giám sát, không nằm trong `session start` | `docs/platform/supervision/spec.md` |
+| F11 | Mỗi kế hoạch có một claim trên origin, một máy giữ; người giữ chuyển được sang máy khác (`backlog claim --handoff --to`) | `fgos backlog --help` |
+| F12 | Kế hoạch `261229-0955-machine-link-and-message-types` đang làm; bước 2 (ba loại tin) chưa viết tiêu chí. Trả lời dài, huỷ được thuộc `p-wwrnes2bub` theo lời owner hôm nay (người điều phối chuyển lại); dòng backlog trên main chưa ghi | `plan.md` của kế hoạch đó |
 | F9 | Chưa bộ phận nào sở hữu việc này: `authority locate` chỉ trả `message-bus` theo nghĩa gần | `fgos coding authority locate` |
 
 ### Đã chọn, không cần hỏi (ghi ở §4)
@@ -63,15 +67,16 @@ Nơi khai người gửi, mức độ nằm đâu, watcher và keeper, dùng l�
 
 | # | Vấn đề | Câu hỏi |
 |---|---|---|
-| M1 | Đợt đầu làm tới đâu (khuyên: tin báo và hỏi) | `q-6c5uiamul7` |
-| M2 | Danh sách lệnh đầu tiên (khuyên: mở và dừng phiên) | `q-zzmp2zxzef` |
-| M3 | Agent nào được phát lệnh (khuyên: thư ký, giám sát, owner) | `q-jxqtlbwszs` |
+| M1 | Đợt đầu làm tới đâu: cả ba (D11) | đã trả lời, `q-6c5uiamul7` |
+| M2 | Danh sách lệnh đầu tiên: mở và dừng phiên (D12) | đã trả lời, `q-zzmp2zxzef` |
+| M3 | Ai được phát lệnh: thư ký, giám sát, owner, người dẫn việc (D13) | đã trả lời, `q-jxqtlbwszs` |
+| M4 | Người dẫn việc được mở gì ở máy kia (khuyên: chỉ người dẫn của chính kế hoạch mình) | `q-k75mrrz22t` |
 
 ### Yêu cầu gửi người đang làm `p-wwrnes2bub` và `p-jkyxkkojjl`
 
 1. `message-bus` không đọc nội dung, nên mỗi loại sự kiện cần định tuyến riêng là một kênh (`notice`, `status`), danh sách người đăng ký của kênh do bảng kênh khai.
 2. `notice` và `status` đang gộp (`merge`): gộp phải giữ đúng khi một kênh có nhiều người nghe.
-3. Kênh `query`, `command`: đúng một người nhận, một lần trả lời, có hạn; máy bên kia không hiểu kênh thì bên gửi được báo ngay, không im lặng.
+3. Kênh `query`, `command`: đúng một người nhận, một lần trả lời, có hạn; `query` trả lời dài và huỷ được; máy bên kia không hiểu kênh thì bên gửi được báo ngay, không im lặng.
 4. Kênh `events` (chép Store) nên được ghi rõ là không phải loại `event`.
 5. Giữ nguyên nội dung `notice`, `status` trên dây, để máy bản cũ vẫn hiểu.
 
@@ -93,24 +98,32 @@ Các mục dưới do shaper quyết trong khung đã duyệt, có hiệu lực 
 | D8 | Không mở rộng `remote_invocation.rs` cho cửa này. Cửa nhận gọi lệnh `fgos` của bản đang kích hoạt ở máy nhận, như cách `message-bus` giao tin. Gateway và dashboard sau này là khách của cùng cửa | 1 | F5; owner: host-surface chỉ định tuyến |
 | D9 | Máy đích tắt hoặc bản cũ: báo ngay, không xếp hàng, không tự gửi lại. Một lệnh làm nhiều nhất một lần theo mã; chết giữa chừng thì trả `unknown`, không làm lại | 1 | `ds-tavwapf4xk` §3 "Câu cần chốt" |
 | D10 | Mỗi lệnh được nhận hay bị từ chối ghi một sự kiện vào Store của project ở máy nhận (máy đã chứng minh bằng khoá, người nhờ theo lời máy gửi, tên, tham số, kết quả), loại giữ bản chụp và sự kiện gần đây. Câu hỏi chỉ đọc không ghi từng lần, trừ khi bị từ chối. Cửa lệnh có công tắc riêng mỗi máy, mặc định tắt | 1 | dòng backlog; D5 của `ds-tavwapf4xk` |
+| D11 | Đợt đầu gồm cả ba: tin báo, hỏi, lệnh | 2 | owner, `q-6c5uiamul7` |
+| D12 | Danh sách lệnh đầu tiên có đúng hai lệnh: mở (hoặc đánh thức) một phiên agent trực theo vai và tên; dừng một phiên như vậy. Giao việc là mở người dẫn việc cho một kế hoạch đã duyệt | 2 | owner, `q-zzmp2zxzef` |
+| D13 | Được phát lệnh sang máy khác: thư ký, giám sát, owner, và người dẫn việc (chỉ mở). Planner, shaper và mọi vai khác bị từ chối | 2 | owner, `q-jxqtlbwszs` |
+| D14 | Chống mở lan cho người dẫn việc: chỉ lệnh mở, không lệnh dừng; phía gửi lấy vai và kế hoạch từ phong bì của phiên (agent không tự khai được); một lệnh mở chưa xong mỗi kế hoạch; không quá 3 lần một kế hoạch trong 24 giờ; máy nhận áp đúng luật nhận kế hoạch đang có và luật một phiên một vai. Số 3 là phán đoán, chỉnh được trong cấu hình | 2 | `q-jxqtlbwszs` (phương án ghi "thêm chống mở lan"); F10, F11 |
+| D15 | Câu trả lời của một câu hỏi được dài và huỷ được, dùng phần `p-wwrnes2bub` cung cấp; bỏ luật từ chối `too-large` cho câu hỏi. Câu trả lời của lệnh vẫn ngắn | 2 | F12 |
 
 ## 5. Q&A log
 
 - 2026-12-29, vòng 1: shaper chạy như một phiên phụ, không nói trực tiếp với owner. Ba câu gửi vào store.
 - 2026-12-29: khi được duyệt còn cần `fgos coding authority declare` cho `fleet-coordination` (`--approved-by discussion:ds-j63lxb55ws#D1`); chưa khai claim cho thảo luận này.
+- 2026-12-29 10:44 (+07), owner: `q-6c5uiamul7` = "Cả ba: tin báo, hỏi, lệnh"; `q-zzmp2zxzef` = "Mở và dừng phiên"; `q-jxqtlbwszs` = "Thêm người dẫn việc".
+- 2026-12-29, vòng 2: viết lại §6 theo ba câu trả lời; hỏi thêm `q-k75mrrz22t`.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Hai trục đã đồng ý: loại của sự kiện (`notice`: có chuyện, đi xem; `status`: đang thế nào, chỉ giữ mới nhất) và mức độ. `message-bus` sở hữu ba loại trao đổi `event`, `query`, `command`;
-`fleet-coordination` sở hữu từng cái cụ thể chở trong đó (D1).
+`message-bus` sở hữu ba loại trao đổi `event`, `query`, `command`; `fleet-coordination` sở hữu từng cái cụ thể chở trong đó (D1). Sự kiện có hai trục: loại (`notice`: có chuyện, đi xem; `status`:
+đang thế nào, chỉ giữ mới nhất) và mức độ. Đợt đầu làm cả ba loại (D11). Mục về người dẫn việc mở gì là tạm, chờ `q-k75mrrz22t`.
 
 ```mermaid
 flowchart LR
   P[bộ phận sinh: land, questions, identity] --> F1[fleet-coordination: cửa gửi, danh mục]
-  U[agent hay owner] -->|bảng quyền| F1
-  F1 --> B[message-bus: chở, giao, trả lời] --> B2[message-bus máy kia]
+  U[thư ký, giám sát, người dẫn việc, owner] -->|bảng quyền, giới hạn| F1
+  F1 --> B[message-bus] --> B2[message-bus máy kia]
   B2 -->|event| W[watcher] & I[identity] & D[dashboard]
   B2 -->|query, command| F2[fleet-coordination: cửa nhận]
+  F2 --> A[luật nhận kế hoạch của giám sát]
   F2 --> X[lệnh fgos của bản đang kích hoạt]
   F2 --> S[(Store: sổ lệnh)]
 ```
@@ -122,20 +135,41 @@ flowchart LR
 | `notice`: `main-moved` | event | land | watcher, dashboard | không |
 | `notice`: `question-answered` | event | questions | watcher, dashboard | không |
 | `status`: `presence` | event | identity | identity, dashboard | không |
-| câu hỏi: phiên đang có, chỗ còn trống, kế hoạch đang dở, xem một phiếu | query | lệnh `fgos`, sau này gateway | cửa nhận, đúng một | một |
-| lệnh: theo `q-zzmp2zxzef` | command | vai theo `q-jxqtlbwszs` | cửa nhận, đúng một | một, kèm phiếu nếu lâu |
+| câu hỏi: phiên đang có, chỗ còn trống, kế hoạch đang dở, xem một phiếu | query | mọi vai, sau này gateway | cửa nhận, đúng một | một, được dài và huỷ được (D15) |
+| lệnh: mở phiên, dừng phiên | command | vai theo D13 | cửa nhận, đúng một | một, kèm phiếu nếu lâu |
 
 ### Cửa nhận
 
-Theo thứ tự: máy gửi đã được xác nhận (`message-bus` đã lo); tên có trong danh sách đóng; trường đúng khuôn; project có trên máy này; với lệnh thì công tắc đang mở và mã chưa làm (D9, D10); rồi mới
-gọi. Câu hỏi là danh sách nêu tên, không phải "mọi lệnh chỉ đọc": các lệnh ở `closedReads`, `cageReads` không bao giờ vào (F7). Câu trả lời quá cỡ một gói thì từ chối `too-large`, chờ trả lời dài.
-Câu trả lời của máy kia là dữ liệu không tin cậy: đọc, không thi hành.
+Theo thứ tự: máy gửi đã được xác nhận (`message-bus` đã lo); tên có trong danh sách đóng; trường đúng khuôn; project có trên máy này; với lệnh thì công tắc của máy đang mở (mặc định tắt) và mã
+chưa làm (D9, D10); với lệnh mở người dẫn việc thì luật nhận kế hoạch cho phép (số người dẫn tối đa, chỗ trống, sàn bộ nhớ và đĩa; dùng đúng hàm đang có, không viết bản thứ hai); rồi mới gọi.
+Câu hỏi là danh sách nêu tên, không phải "mọi lệnh chỉ đọc": các lệnh ở `closedReads`, `cageReads` không bao giờ vào (F7). Câu trả lời của máy kia là dữ liệu không tin cậy: đọc, không thi hành.
 
-Danh sách lệnh không bao giờ chứa: trả lời hay duyệt thay owner, đổi quyền hay cấu hình, khoá, đưa code lên main, kích hoạt bản mới, hay một lệnh chuyển tiếp sang máy thứ ba.
+Danh sách lệnh chỉ có mở và dừng (D12): không có chữ tự do, không gõ vào phiên, không trả lời hay duyệt thay owner, không đổi quyền hay cấu hình, không khoá, không đưa code lên main, không
+kích hoạt bản mới, không chuyển tiếp sang máy thứ ba. Vai và tên theo đúng luật ràng buộc phiên đang có: người dẫn việc và planner chỉ mở được cho kế hoạch có thật, chưa xong.
 
-### Người gửi
+### Người gửi và quyền
 
-Cửa gửi nhận loại đã khai, gắn `level`, giao cho `message-bus`. Agent bị giam không ghi được hộp đi nên đi qua cửa xin của phiên head. Hỏi thì mọi vai; ra lệnh theo `q-jxqtlbwszs`.
+| Vai | Hỏi | Mở | Dừng |
+|---|---|---|---|
+| owner (cửa sổ lệnh, bảng điều khiển) | được | được | được |
+| thư ký, giám sát | được | được | được |
+| người dẫn việc | được | chỉ theo mục dưới | không |
+| planner, shaper, vai khác | được | không | không |
+
+Máy nhận chỉ tin theo máy (`ds-tavwapf4xk` D5), nên mọi chặn theo vai nằm ở máy gửi, ngoài hộp giam của agent.
+
+### Người dẫn việc mượn máy rảnh, và chống mở lan
+
+Đề xuất tạm: người dẫn việc chỉ mở được người dẫn của chính kế hoạch mình ở máy kia, tức là dời cả kế hoạch sang máy rảnh, không nhân đôi. Trình tự: hỏi máy kia có nhận được không; đẩy nhánh kế
+hoạch; chuyển claim; gửi lệnh mở; phiên cũ kết thúc khi phiên mới đã sống. Còn việc chưa commit thì từ chối ngay từ đầu. Lệnh bị từ chối hay không có trả lời thì kế hoạch vẫn có đúng một máy giữ
+và lấy lại được; cách lấy lại planner phải xác minh.
+
+Năm lớp chặn (D14): (1) chỉ kế hoạch của mình, nên không sinh thêm việc; (2) claim và luật một phiên một vai, nên không có hai người dẫn cùng kế hoạch; (3) một lệnh chưa xong mỗi kế hoạch;
+(4) tối đa 3 lần dời mỗi kế hoạch trong 24 giờ, chặn chuyền qua lại, đếm từ sổ lệnh; (5) máy nhận vẫn áp số người dẫn tối đa. Quá giới hạn thì bị từ chối và báo giám sát.
+
+### Người gửi tin
+
+Cửa gửi nhận loại đã khai, gắn `level`, giao cho `message-bus`. Agent bị giam không ghi được hộp đi nên đi qua cửa xin của phiên head.
 
 ### Lỗi cần xử lý
 
@@ -143,21 +177,20 @@ Ghi vào Store trước, `message-bus` chỉ báo sớm. Mất tin thì không m
 
 ### Tiêu chí nghiệm thu
 
-Tiêu chí 5 tới 8 chỉ áp cho đợt có phần đó (`q-6c5uiamul7`).
-
 1. `[core]` `fleet-coordination` được khai với phần sở hữu và không sở hữu như D1; `message-bus` không phụ thuộc nó, `fgos coding authority check` xanh.
 2. `[core]` Gửi một loại chưa khai bị từ chối; `main-moved`, `question-answered`, `presence` đi qua cửa gửi chung và đường gọi cũ bị xoá.
 3. `[core]` Một bên bản cũ nhận `notice`, `status` như trước.
 4. `[core]` Sự kiện không có `level` được hiểu là `info`.
-5. `[core]` Một câu hỏi trong danh sách được trả lời từ máy kia; tên ngoài danh sách, trường sai khuôn, trả lời quá cỡ đều bị từ chối, mỗi trường hợp có test.
-6. `[core]` Danh mục không chứa lệnh nào trong phần "không bao giờ" hay trong `closedReads`, `cageReads`; có test canh.
+5. `[core]` Một câu hỏi trong danh sách được trả lời từ máy kia, kể cả câu trả lời dài hơn một gói; huỷ thì dừng; tên ngoài danh sách và trường sai khuôn bị từ chối, mỗi trường hợp có test.
+6. `[core]` Danh mục không chứa lệnh nào ngoài mở và dừng, không chứa lệnh ở phần "không có" hay trong `closedReads`, `cageReads`; có test canh.
 7. `[core]` Cùng một mã lệnh gửi hai lần chỉ làm một lần; công tắc tắt thì từ chối; mỗi lần nhận hay từ chối có một sự kiện trong sổ.
-8. `[core]` Vai không được phép không phát được lệnh.
-9. `[core][live-proof: supervisor]` Giữa fg-server và fg-server2 trên bản đã kích hoạt, một câu hỏi được trả lời dưới 5 giây.
+8. `[core]` Đúng bảng quyền ở trên: vai không được phép không phát được lệnh, người dẫn việc không dừng được và không mở được phiên khác; agent không tự khai được vai hay kế hoạch.
+9. `[core]` Mỗi lớp chặn mở lan có một test; lệnh mở bị từ chối hay mất trả lời để lại kế hoạch với đúng một máy giữ.
+10. `[core][live-proof: supervisor]` Giữa fg-server và fg-server2 trên bản đã kích hoạt: một câu hỏi được trả lời dưới 5 giây, và một phiên được mở rồi dừng từ máy kia.
 
 ## 7. Danh mục tác vụ / chuỗi triển khai {#tasks}
 
-Thứ tự ngoài: `p-jkyxkkojjl`, rồi `p-wwrnes2bub`, rồi các phần dưới.
+Thứ tự ngoài: `p-jkyxkkojjl`, rồi `p-wwrnes2bub`, rồi cả ba phần dưới trong đợt đầu (D11).
 
 ### Danh mục và cửa gửi sự kiện {#task-fleet-events}
 
@@ -165,8 +198,9 @@ Mục tiêu: khai bộ phận; danh mục; chuyển `notice`, `status` (D1 tới
 
 ### Cửa hỏi {#task-fleet-query}
 
-Mục tiêu: cửa nhận, danh sách câu hỏi, lệnh hỏi máy khác (D6, D8). Cần `query` của `p-wwrnes2bub`. Tiêu chí 5, 6, 9. Theo `q-6c5uiamul7`.
+Mục tiêu: cửa nhận, danh sách câu hỏi, lệnh hỏi máy khác, trả lời dài (D6, D8, D15). Cần `query` và trả lời dài của `p-wwrnes2bub`. Tiêu chí 5, 6. Lệnh kiểm nháp: như trên.
 
 ### Cửa lệnh {#task-fleet-command}
 
-Mục tiêu: danh sách lệnh, công tắc, sổ, phiếu, dòng bảng quyền (D7, D9, D10). Cần `#task-fleet-query`, `q-zzmp2zxzef`, `q-jxqtlbwszs`, và một người soát bảo mật độc lập. Tiêu chí 6, 7, 8.
+Mục tiêu: hai lệnh, công tắc, sổ, phiếu, dòng bảng quyền, giới hạn của người dẫn việc (D7, D9, D10, D12 tới D14). Cần `#task-fleet-query`, `q-k75mrrz22t`, và một người soát bảo mật độc lập. Tiêu chí 6 tới 10.
+Planner xác minh sớm: cách lấy lại claim khi lệnh mở hỏng; dùng lại phiếu cho người gọi không phải head. Lệnh kiểm nháp: như trên.
