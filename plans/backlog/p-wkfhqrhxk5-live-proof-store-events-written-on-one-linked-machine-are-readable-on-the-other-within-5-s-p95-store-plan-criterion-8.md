@@ -4,7 +4,7 @@ title: "Live proof: Store events written on one linked machine are readable on t
 status: proposed
 area: store
 workType: task
-notBefore: 2026-12-29T06:28:00Z
+notBefore: 2026-12-30T06:30:00Z
 waitingOn: owner:supervisor
 created: 2026-12-28
 createdBy: agent:claude-xcsv@fg-server2
