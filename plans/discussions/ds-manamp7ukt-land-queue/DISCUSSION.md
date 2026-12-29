@@ -14,12 +14,12 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 7 (2026-12-29). Trọng tâm mới theo owner: cô lập đúng phần mới thay đổi, khoanh vùng ảnh hưởng của riêng phần đó, và
+Vòng 8 (2026-12-29). Owner đồng ý trọng tâm là nhớ kết quả đã xanh (§3 dòng 22, 23). Mục đích: cô lập đúng phần mới thay đổi, khoanh vùng ảnh hưởng của riêng phần đó, và
 kiểm cho nhanh. Gom lô chỉ là việc phụ sau đó.
 Owner đồng ý, chưa thành D-ID: test là một phần của verify; verify là hành động chung cho mọi mảng; bảng thời điểm và mức
 verify (dưới §3) và nó phải cấu hình được; cha đổi khi con đang verify thì chỉ chạy lại phần bị chạm tới.
 Đo được: bộ chọn test hiện có gần như không thu hẹp phần Rust, vì ba lý do ở §3 dòng 20.
-Đang bàn: hướng sửa ở §3 dòng 22 (nhớ kết quả đã xanh trước, chia nhỏ hơn crate sau).
+Đang bàn: mốc xanh ghi cho từng kiểm tra hay cho cả nhánh (§3 dòng 23). Chưa đếm: test nào không nhớ kết quả an toàn được.
 
 ## 2. Mục tiêu & đề bài
 
@@ -56,6 +56,7 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 20 | Vì sao bộ chọn test gần như vô dụng (owner nêu; đo trên fg-server, 145 lượt chọn lọc từ 20/12) | rõ | **(a) Rơi về "chạy hết" oan.** 54 lượt chọn cả 56 crate Rust. Dựng lại từ git: 27 lượt chỉ vì `Cargo.lock` đổi liên kết giữa các gói đã có, không thêm hay nâng gói nào; 14 lượt chỉ vì sửa file trong thư mục không có crate (`packages/component-authority`, `domains/council`, `domains/marketing`); 8 lượt có thêm, bớt gói; 5 lượt chưa giải thích được. **(b) Đơn vị chọn quá to.** Chọn theo crate và mọi crate phụ thuộc: sửa `fgos-process` kéo 41/56 crate, `fgos-git` 27. Lượt thu hẹp được vẫn chạy 26 crate (p50). Mô phỏng bỏ hết nguyên nhân (a) trên 47 lượt: vẫn 39/56 crate (p50), nên sửa (a) một mình gần như không đủ. **(c) Luôn tính từ gốc nhánh.** Mỗi lượt so với điểm rẽ nhánh, nên phần đã xanh ở unit, phase lại chạy lại ở tầng trên. Phần Node cũng chọn 74% số file (p50); bản đồ phụ thuộc ghi từ 11/12, chưa làm mới (p-tvljgdrmqy). |
 | 21 | Thực hành bên ngoài | rõ | Linux: nhiều tầng cây của maintainer, linux-next ghép thử trước ([kernel docs](https://docs.kernel.org/process/2.Process.html)). Trunk: lô đỏ thì chia đôi, chỉ loại PR gây lỗi, PR tốt vẫn vào; gợi ý bắt đầu lô 4, chờ 5 phút ([docs](https://docs.trunk.io/merge-queue/optimizations/batching)). GitHub: loại PR khi check đỏ hoặc xung đột, ghi lý do lên PR. Google: trước khi vào chỉ chạy test nhanh, ổn định; sau đó chạy rộng, chia lô để tìm thủ phạm, rollback; bản release chạy lớn nhất ([SWE book ch. 23](https://abseil.io/resources/swe-book/html/ch23.html)). Zuul, Uber: xem nghiên cứu ở dòng 5 (trang Zuul không mở được hôm nay). |
 | 22 | Hướng khoanh vùng | đề xuất, đang bàn | (1) Nhớ kết quả: một kiểm tra đã xanh với đúng những đầu vào nó dùng thì không chạy lại ở tầng trên; đầu vào đổi mới chạy lại. Giải cả (c) và dòng 18. (2) Chia nhỏ hơn crate: theo từng file test, dựa trên bản đồ ghi file nào test thật sự dùng, như phần Node đang làm. (3) Sửa hai chỗ "chạy hết" oan. (4) Lượt chạy toàn bộ lúc phát hành giữ nguyên để bắt phần sót và đo bộ chọn bỏ sót bao nhiêu. Chưa kiểm: test nào đọc file ngoài crate của nó, phụ thuộc máy hay mạng; các test này không nhớ kết quả an toàn được. |
+| 23 | Mốc xanh là mốc của cái gì | owner đồng ý trọng tâm "nhớ kết quả đã xanh" (vòng 8); chi tiết đang bàn | Đề xuất: mốc riêng cho từng kiểm tra (từng file test), gồm nội dung các file nó dùng, công cụ và cấu hình; không phải một mốc chung cho cả nhánh. Lý do: (1) 99 xanh 1 đỏ thì mốc chung không tiến, mốc riêng giữ được 99; (2) sau khi sync cha, một test có đầu vào giống hệt lần xanh ở con hoặc ở cha thì bỏ qua, chỉ test bị cả hai bên chạm mới chắc chắn phải chạy lại. Hôm nay bằng chứng verify ghi theo cả cây code (`.fgos/runtime/coding/verify/<tree>/`) và chưa có gì đọc lại nó (plan 261226-1243). Chỉ nhận mốc do harness ghi, không nhận lời worker. |
 
 ### Bảng thời điểm và mức verify {#moments}
 
@@ -85,6 +86,7 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 - 2026-12-29, vòng 5: owner đồng ý verify là hành động chung cho mọi mảng; nhờ giải thích Q1.
 - 2026-12-29, vòng 6: owner: nhìn rộng ra cả plan nhiều phase; chu trình sync cha vào con, giải xung đột, verify, merge lên cha; hỏi gộp kiểu gì, worker nhận lỗi của mình thế nào, thế giới làm sao; mỗi thời điểm cần mức verify khác nhau, engine cấu hình càng chi tiết càng tiết kiệm. Rút Q1, ghi §3 dòng 16 đến 21.
 - 2026-12-29, vòng 7: owner đồng ý đánh đổi ở dòng 18; yêu cầu ghi bảng mức verify theo thời điểm, cấu hình được kèm phương pháp kiểm tra; quan trọng nhất là cô lập phần mới đổi và khoanh vùng ảnh hưởng của riêng nó. Nêu thêm: đã xây bộ chọn test mà vẫn vô dụng. Shaper đo và ghi dòng 20, 22.
+- 2026-12-29, vòng 8: owner đồng ý lấy "nhớ kết quả đã xanh" làm trọng tâm, gom lô thành việc phụ; hỏi có phải chỉ đối chiếu với mốc đã xanh. Ghi dòng 23.
 
 ### Q1
 
