@@ -752,6 +752,15 @@ fn run_unit_with_recovery<H: ProposerHost>(
         {
             options.insert("briefAnswer".into(), answer.clone());
         }
+    } else if let Some(predecessor) = state
+        .get("steps")
+        .and_then(|s| s.get(step_id))
+        .and_then(|s| s.get("units"))
+        .and_then(|u| u.get(unit_id))
+        .and_then(|u| str_of(u, "unitRunId"))
+    {
+        // A new run of a unit that already ran takes its place, so a claim the old run left does not refuse it.
+        options.insert("replacesUnitRunId".into(), json!(predecessor));
     }
 
     let events = |admitted: bool| {

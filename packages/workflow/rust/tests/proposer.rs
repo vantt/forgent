@@ -11,8 +11,10 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use fgos_execution::admission::{Admission, CaseAdmission};
 use fgos_execution::run_unit_contract::RunUnitError;
 use fgos_workflow::admission::consent::{ConsentPort, ConsentRefusal};
+use fgos_workflow::admission::port::{reservation_id_of, AdmissionHost, CasePort};
 use fgos_workflow::definition::validate::{validate_workflow, Source};
 use fgos_workflow::ledger::{event_type, payload, read_events};
 use fgos_workflow::lock::acquire_advance;
@@ -557,6 +559,162 @@ fn a_step_ended_by_a_seat_that_cannot_be_kept_says_a_new_case_is_needed() {
     // Nothing the case records tells its lead to resume the run.
     let recorded = serde_json::to_string(&events).unwrap();
     assert!(!recorded.contains("--resume"), "{recorded}");
+}
+
+/// The machine the real admission port asks: no door, no dispatch above it, every directory writable.
+#[derive(Default)]
+struct Bench(std::cell::Cell<u8>);
+
+impl AdmissionHost for Bench {
+    fn consent(&self) -> &dyn ConsentPort {
+        &Consent
+    }
+    fn checkout(&self, _worktree: &Path) -> Result<(Value, Value), String> {
+        Ok((Value::Null, Value::Null))
+    }
+    fn dispatch_depth(&self) -> f64 {
+        0.0
+    }
+    fn env(&self, _key: &str) -> Option<String> {
+        None
+    }
+    fn reservation_id(&self) -> Result<String, String> {
+        self.0.set(self.0.get() + 1);
+        Ok(reservation_id_of(
+            1_700_000_000_000,
+            [0, 0, 0, self.0.get()],
+        ))
+    }
+    fn writable(&self, _dir: &Path) -> bool {
+        true
+    }
+}
+
+/// A host whose Unit runs are admitted and settled by the real case port, as the engine does it. The first run says
+/// its brief is wrong; every later one passes.
+struct Admitting {
+    root: PathBuf,
+    bench: RefCell<Option<Bench>>,
+    runs: std::cell::Cell<u8>,
+    inner: Fake,
+}
+
+impl ProposerHost for Admitting {
+    fn run_unit(
+        &self,
+        hold: &Arc<fgos_workflow::lock::AdvanceHold>,
+        options: Value,
+        events: UnitRunEvents,
+    ) -> Result<Value, RunUnitError> {
+        let run = format!("ur-{}", self.runs.get() + 1);
+        let port = CasePort::held(
+            &self.root,
+            Arc::clone(hold),
+            self.bench.borrow_mut().take().unwrap(),
+        );
+        let mut proposal = json!({
+            "caseRef": options["caseRef"], "activity": options["caseRef"]["activity"], "writes": [],
+            "worktree": options["worktree"], "blind": false, "handoffRefs": [], "seatLaunches": 1, "unitRunId": run,
+        });
+        if let Some(replaced) = options.get("replacesUnitRunId") {
+            proposal["replaces"] = replaced.clone();
+        }
+        let answer = match port.admit(&proposal).unwrap() {
+            Admission::Admitted { reservation_id, .. } => {
+                self.runs.set(self.runs.get() + 1);
+                (events.on_case_admitted)(&reservation_id);
+                (events.on_unit_run_created)(&run);
+                let wrong = self.runs.get() == 1;
+                let outcome = if wrong { "blocked" } else { "pass" };
+                let mut settle = json!({ "caseId": hold.case_id(), "outcome": outcome, "unitRunId": run,
+                    "results": [], "evaluations": [] });
+                if wrong {
+                    settle["wrongBrief"] = json!(true);
+                }
+                port.settle(&reservation_id, &settle).unwrap();
+                let mut answer = json!({ "unitRunId": run, "outcome": outcome, "results": [] });
+                if wrong {
+                    answer["wrongBrief"] =
+                        json!([{ "problem": "no such file", "evidence": ["ls"] }]);
+                }
+                Ok(answer)
+            }
+            Admission::Refused(r) => Err(RunUnitError::admission_refused(
+                &fgos_execution::admission::Refusal {
+                    code: r.code,
+                    condition: r.condition,
+                    violations: None,
+                    answer: None,
+                },
+            )),
+        };
+        drop(port);
+        *self.bench.borrow_mut() = Some(Bench(std::cell::Cell::new(self.runs.get() * 10)));
+        answer
+    }
+    fn loop_of(&self, pattern: Option<&str>) -> Option<String> {
+        self.inner.loop_of(pattern)
+    }
+    fn consent(&self) -> &dyn ConsentPort {
+        self.inner.consent()
+    }
+    fn commit(&self, dir: &Path, name: &str) -> Option<String> {
+        self.inner.commit(dir, name)
+    }
+    fn create_worktree(&self, root: &Path, branch: &str, base: &str) -> Result<PathBuf, String> {
+        self.inner.create_worktree(root, branch, base)
+    }
+    fn remove_worktree(
+        &self,
+        root: &Path,
+        worktree: &Path,
+        branch: Option<&str>,
+        delete_branch: bool,
+        delivered_to: Option<&str>,
+    ) -> Result<(), String> {
+        self.inner
+            .remove_worktree(root, worktree, branch, delete_branch, delivered_to)
+    }
+    fn delivered_to(&self, root: &Path) -> Option<String> {
+        self.inner.delivered_to(root)
+    }
+    fn is_ancestor(&self, root: &Path, a: &str, b: &str) -> Result<bool, String> {
+        self.inner.is_ancestor(root, a, b)
+    }
+    fn is_clean(&self, worktree: &Path) -> Result<bool, String> {
+        self.inner.is_clean(worktree)
+    }
+    fn persona_scope(&self, workflow_id: &str) -> Value {
+        self.inner.persona_scope(workflow_id)
+    }
+    fn log(&self, _line: &str) {}
+}
+
+#[test]
+fn an_answered_unit_whose_run_cannot_be_resumed_is_admitted_as_the_run_that_replaces_it() {
+    let wf = definition(
+        json!({ "id": "t/lost", "steps": [{ "id": "s", "dependsOn": [], "units": [unit("a")] }] }),
+    );
+    let (root, hold) = recorded(&wf, "wf-run-lost");
+    fgos_workflow::ledger::write::append_event(
+        root.path(),
+        &hold,
+        "case.opened",
+        json!({ "kind": "playbook", "requestDigest": "sha256:r", "frame": null }),
+    )
+    .unwrap();
+    let host = Admitting {
+        root: root.path().to_path_buf(),
+        bench: RefCell::new(Some(Bench::default())),
+        runs: std::cell::Cell::new(0),
+        inner: Fake::new(vec![]),
+    };
+    answered_wrong_brief(root.path(), "wf-run-lost", hold, &host);
+    // The run's record is gone, so there is nothing to resume.
+    std::fs::remove_dir_all(root.path().join(".fgos/assignments/ur-a")).unwrap();
+    let hold = Arc::new(acquire_advance(root.path(), "wf-run-lost", None).unwrap());
+    let state = advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
+    assert_eq!(state["status"], json!("completed"), "{state:#}");
 }
 
 #[test]
