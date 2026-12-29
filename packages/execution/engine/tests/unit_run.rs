@@ -3011,13 +3011,6 @@ mod run_loop {
                 .to_string();
             detail
         };
-        let mut in_playbook = options.clone();
-        in_playbook["playbookStep"] = json!(true);
-        let detail = refusal_detail(&in_playbook);
-        assert!(
-            detail.contains("a new case is needed") && !detail.contains("--resume"),
-            "{detail}"
-        );
         let detail = refusal_detail(&options);
         let id = first["unitRunId"].as_str().unwrap();
         assert!(
@@ -3053,14 +3046,27 @@ mod run_loop {
         // The port answers the id the record names, as it does for a live reservation; the resume is then refused
         // before it writes anything.
         let id = first["unitRunId"].as_str().unwrap();
-        let record = repo.main.join(".fgos/assignments").join(id).join("unit.json");
+        let record = repo
+            .main
+            .join(".fgos/assignments")
+            .join(id)
+            .join("unit.json");
         let mut unit: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
         unit["sync"] = json!({ "status": "aborted", "ref": "main" });
         fs::write(&record, unit.to_string()).unwrap();
         options.as_object_mut().unwrap().remove("unitData");
         options["resumeUnitRunId"] = json!(id);
         run_unit(&options, &host).unwrap_err();
-        let settle = host.port.as_ref().unwrap().settles.lock().unwrap().last().unwrap().clone();
+        let settle = host
+            .port
+            .as_ref()
+            .unwrap()
+            .settles
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
         assert_ne!(settle["outcome"], "not-started", "{settle:#}");
     }
 

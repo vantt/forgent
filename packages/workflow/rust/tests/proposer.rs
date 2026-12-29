@@ -515,6 +515,29 @@ fn a_resumed_unit_a_later_run_has_passed_by_fails_its_step() {
 }
 
 #[test]
+fn a_step_ended_by_a_seat_that_cannot_be_kept_says_a_new_case_is_needed() {
+    let wf = definition(
+        json!({ "id": "t/kept", "steps": [{ "id": "s", "dependsOn": [], "units": [unit("a")] }] }),
+    );
+    let (root, hold) = recorded(&wf, "wf-run-kept");
+    let host = Fake::new(vec![(
+        "a",
+        Ok(
+            json!({ "unitRunId": "ur-a", "outcome": "policy-refusal", "results": [{ "seat": "producer",
+            "refused": { "reason": "seat-continuity-unavailable", "detail": "the kept model is gone" } }] }),
+        ),
+    )]);
+    advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
+    let events = read_events(root.path(), "wf-run-kept", false).unwrap();
+    let failed = events.iter().find(|e| e["type"] == "step.fail").unwrap();
+    let reason = failed["payload"]["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("the kept model is gone") && reason.ends_with("a new case is needed"),
+        "{reason}"
+    );
+}
+
+#[test]
 fn a_recovery_run_settles_the_abandoned_reservation_and_names_the_run_it_replaces() {
     let wf = definition(
         json!({ "id": "t/recover", "steps": [{ "id": "s", "dependsOn": [], "units": [

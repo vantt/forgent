@@ -1778,22 +1778,18 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
     }
 
     /// A kept seat that cannot go on is refused with what removes the cause and, where this run can be resumed, the
-    /// command that goes on with it; a playbook step ends with the refusal, so there is none to repeat.
+    /// command that goes on with it.
     fn say_how_to_go_on(&self, binding: &mut Value) {
         if binding.pointer("/refused/reason") != Some(&json!("seat-continuity-unavailable")) {
             return;
         }
-        let next = if self.options.get("playbookStep") == Some(&json!(true)) {
-            "The playbook step ends here, so a new case is needed.".to_string()
-        } else {
-            let restore = text(binding.pointer("/refused/config"))
-                .map(|line| format!("restore the config line {line}"))
-                .unwrap_or_else(|| "restore the config".to_string());
-            format!(
-                "To go on, remove the cause (wait for the account pool, {restore}, or install the missing CLI), then run: fgos run --resume {}",
-                self.unit_run_id
-            )
-        };
+        let restore = text(binding.pointer("/refused/config"))
+            .map(|line| format!("restore the config line {line}"))
+            .unwrap_or_else(|| "restore the config".to_string());
+        let next = format!(
+            "To go on, remove the cause (wait for the account pool, {restore}, or install the missing CLI), then run: fgos run --resume {}",
+            self.unit_run_id
+        );
         let detail = text(binding.pointer("/refused/detail")).unwrap_or_default();
         binding["refused"]["detail"] = json!(format!("{detail}. {next}"));
     }

@@ -420,8 +420,14 @@ fn unit_failure_reason(
         .iter()
         .find_map(|r| r.get("refused").filter(|v| truthy(Some(v))))
     {
+        // The run could be gone on with by hand, but this step ends here and takes no resume.
+        let ended = if str_of(refused, "reason") == Some("seat-continuity-unavailable") {
+            ". The step ends with this run, so it is not resumed: a new case is needed"
+        } else {
+            ""
+        };
         return format!(
-            "{}: {}",
+            "{}: {}{ended}",
             js::text(refused.get("reason")),
             js::text(refused.get("detail"))
         );
@@ -728,7 +734,6 @@ fn run_unit_with_recovery<H: ProposerHost>(
     );
     options.insert("overrides".into(), Value::Array(overrides));
     options.insert("accountPin".into(), json!("where-served"));
-    options.insert("playbookStep".into(), json!(true));
     options.insert(
         "caseRef".into(),
         json!({ "caseId": run.case_id(), "activity": step_id, "unitId": unit_id }),
