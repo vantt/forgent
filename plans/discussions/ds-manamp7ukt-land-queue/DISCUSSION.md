@@ -39,6 +39,7 @@ lượt đỏ, có lượt 40 đến 110 phút; cửa land chỉ 0,4 giờ cho 6
 | 9 | Khi nào chốt lô, tối đa mấy nhánh | giả định tạm | Không chờ đủ lô: suất trống thì lấy các nhánh đang chờ. Bắt đầu tối đa 3 nhánh, tăng khi số đo cho phép. |
 | 10 | Nhánh plan nằm trong lô | chưa rõ | Cửa land nhận ra plan từ tên nhánh (`land_plan`) để kiểm claim, consent và nhánh anh em; nhánh lô mang tên khác nên có thể lọt các bước đó. p-gvus42yym6 ghi một ca phase land qua nhánh phụ mà sổ không biết. Cần giải trước khi gom nhánh plan. |
 | 11 | Chủ sở hữu | rõ | `fgos coding authority locate` trả `land` cho cửa land; quy trình gom là của coding-domain (SR-D7). Hướng A không cần component mới. |
+| 12 | Hành động và thời điểm bị trộn (owner nêu, 2026-12-29) | đang bàn, chưa chốt | `verify` và `land` là hai hành động; "trước khi land", "trước release", "xong một unit" là thời điểm của cùng hành động `verify`, khác nhau ở mức độ. Code mới tách một nửa: `fgos coding verify --moment <tên>` và `verify.moments` có từ D-ADR0104, nhưng chỉ có một thời điểm, đặt tên là `land` (trùng tên hành động), còn release giữ danh sách riêng (`release.checks`, `fgos release check`) và unit chạy `fgos coding test run`. D-ADR0104 cố ý chưa đưa release và CI vào moments. Hệ quả ở đây: thứ cần gom là `verify`, không phải `land`. |
 
 ## 4. Quyết định đã chốt
 
@@ -50,6 +51,7 @@ lượt đỏ, có lượt 40 đến 110 phút; cửa land chỉ 0,4 giờ cho 6
 
 - 2026-12-29: owner hỏi có nên làm merge queue; đồng ý mở dòng backlog và discussion.
 - 2026-12-29, vòng 1 (shaper): khảo sát, ghi §3. Hỏi Q1.
+- 2026-12-29, vòng 2: owner hỏi verify khác gì land, và nêu rằng cửa này nhập nhằng giữa hành động và thời điểm: khác thời điểm vẫn có thể là cùng một hành động, chỉ khác mức độ. Ghi thành §3 dòng 12.
 
 ### Q1
 
