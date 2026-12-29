@@ -3331,6 +3331,10 @@
                 "type": "string",
                 "description": "The ceiling."
               },
+              "intent": {
+                "type": "string",
+                "description": "The owner's intent on the row: discuss, investigate or plan; an empty value clears it. Only a person, or the secretary passing on the owner's word. Raises the ceiling to the word's stage when it is lower or absent, never lowers it. Not for a plan or discussion address."
+              },
               "goal-rank": {
                 "type": "number",
                 "description": "The goal rank."

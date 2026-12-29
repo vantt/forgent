@@ -556,6 +556,36 @@ fn the_head_permissions_grant_every_persona_the_backlog_door() {
 }
 
 #[test]
+fn only_the_secretary_may_pass_an_owners_intent_to_backlog_set() {
+    let may = |persona: &str, line: &str| {
+        let words = serde_json::json!(argv(line));
+        fgos_session_host::forwarder::can_i(persona, &words, std::path::Path::new("/p")).0
+    };
+    for line in [
+        "backlog set p-1 --intent discuss",
+        "backlog set p-1 --intent=plan",
+    ] {
+        for persona in ["head", "planner", "shaper", "lead", "supervisor", "coach"] {
+            assert_eq!(may(persona, line), Decision::Deny, "{persona} {line}");
+        }
+        assert_eq!(may("secretary", line), Decision::Allow, "{line}");
+    }
+}
+
+#[test]
+fn a_shaper_mints_a_discussion_id_by_itself_and_no_other_id_kind() {
+    assert_eq!(
+        decision("shaper", "identity mint discussion"),
+        Decision::Allow
+    );
+    assert_eq!(decision("shaper", "identity mint d-adr"), Decision::Ask);
+    assert_eq!(
+        decision("planner", "identity mint discussion"),
+        Decision::Ask
+    );
+}
+
+#[test]
 fn the_verbs_each_persona_held_before_are_still_allowed() {
     let holds = |persona: &str, verbs: &[&str]| {
         for verb in verbs {

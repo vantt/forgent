@@ -323,6 +323,14 @@ pub struct CeilingSet {
     pub envelope: Envelope,
 }
 
+/// What the owner wants done with an item: a word of the vocabulary's `intents` and whose word it is (`owner`). When
+/// it was said and who wrote it down are the event's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Intent {
+    pub word: String,
+    pub by: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FactsSet {
     pub id: String,
@@ -374,6 +382,13 @@ pub struct FactsSet {
         skip_serializing_if = "Option::is_none"
     )]
     pub prefer_host: Option<Option<String>>,
+    /// The owner's intent on the row: `Some(None)` clears it.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub intent: Option<Option<Intent>>,
     #[serde(flatten)]
     pub envelope: Envelope,
 }
