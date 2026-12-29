@@ -1,8 +1,8 @@
 ---
 id: p-wkfhqrhxk5
 title: "Live proof: Store events written on one linked machine are readable on the other within 5 s, p95 (Store plan criterion 8)"
-status: todo
-statusC: in-flight
+status: done
+statusC: done
 area: store
 workType: task
 notBefore: 2026-12-30T06:30:00Z

@@ -1,8 +1,8 @@
 ---
 id: p-wwrnes2bub
 title: message-bus gets event, query and command as its default message types, with subscribers and fan-out for events
-status: todo
-statusC: in-flight
+status: done
+statusC: done
 area: message-bus
 workType: task
 dependsOn:

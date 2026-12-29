@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: Split machine-link out of message-bus, then give message-bus its message types
-status: draft
+status: done
 blockedBy: []
 footprint:
   - packages/machine-link/**
