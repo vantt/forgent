@@ -109,7 +109,7 @@ answer is used. Its refusal comes later and settles the unit. The answer stays i
 | New thing | Model row | Note |
 |---|---|---|
 | Compare a kept seat's invocation only when pinned; name what differs | seat-binding | the existing rule in `rank.rs`, no new module |
-| Bind the seats an answered resume must run before recording the answer | execution | uses the existing `bind_with` of the unit run |
+| Bind the seats an answered resume must run before recording the answer | execution-core | uses the existing `bind_with` of the unit run |
 
 ## Phases
 
