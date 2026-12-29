@@ -1220,3 +1220,51 @@ fn a_late_resend_and_a_queued_call_expire_with_the_sender() {
         Frame::Reply { id, answer, .. } if id == "late" && answer == "expired"
     )));
 }
+
+#[test]
+fn a_running_call_expires_on_the_receiver_though_no_cancel_arrives() {
+    let (mut a, mut b) = pair_of_buses();
+    let short = |id: &str| Item {
+        deadline_ms: 1_000,
+        ..asked(id)
+    };
+    let mut start = |id: &str| {
+        let sent = frames(&a.offer(Path::new("/a"), short(id), 0));
+        one_run(&b.receive("a", sent[0].clone(), 0))
+    };
+    let (run, late) = (start("q"), start("r"));
+    // An answer past the deadline that beats the tick is not sent on.
+    let answered = b.answered(late.id, line("r", "done", 1), 1_000);
+    assert!(matches!(&frames(&answered)[..], [Frame::Reply { answer, .. }] if answer == "expired"));
+
+    let ticked = b.tick(1_000);
+    assert!(ticked.contains(&Action::Stop(run.id)));
+    assert!(frames(&ticked).iter().any(|frame| matches!(
+        frame,
+        Frame::Reply { id, answer, .. } if id == "q" && answer == "expired"
+    )));
+    assert!(frames(&b.answered(run.id, line("q", "done", 1), 1_500)).is_empty());
+}
+
+#[test]
+fn a_delivery_ended_at_the_deadline_is_expired_and_cools_nothing() {
+    let (mut a, mut b) = pair_of_buses();
+    let start = |a: &mut Bus, b: &mut Bus, id: &str, now_ms: u64| {
+        let short = Item {
+            deadline_ms: now_ms + 1_000,
+            ..asked(id)
+        };
+        let sent = frames(&a.offer(Path::new("/a"), short, now_ms));
+        one_run(&b.receive("a", sent[0].clone(), now_ms))
+    };
+    // The delivery's own limit can end it before the tick, and the tick can stop it before its end is heard.
+    let first = start(&mut a, &mut b, "q", 0);
+    let ended = b.ended(first.id, End::Failed, 1_000);
+    assert!(matches!(&frames(&ended)[..], [Frame::Reply { answer, .. }] if answer == "expired"));
+
+    let second = start(&mut a, &mut b, "r", 1_000);
+    b.tick(2_000);
+    b.ended(second.id, End::Failed, 2_000);
+
+    start(&mut a, &mut b, "s", 2_000);
+}

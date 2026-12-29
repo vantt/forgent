@@ -119,7 +119,8 @@ its deadline, the answer for 60 s. Neither outlives a restart of the bus that ho
 
 A sender may give a call a shorter lifetime than its channel's deadline, never a longer one. Every send of a call says
 when it was made, so the receiving bus gives it only the life left: a call resent late, or waiting behind others, expires
-when its sender's does (give or take the time on the link) and is then not started.
+when its sender's does (give or take the time on the link) and is then not started. One already running is stopped
+then and answered `expired`, whether or not the sender's cancel arrives.
 
 Guaranteed delivery is not a service here: it is the Store, which compares numbers over the link and keeps git as its
 durable place (`docs/platform/store/spec.md`, sections 10 and 11), and the mailbox on top of it.

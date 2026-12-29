@@ -235,6 +235,8 @@ struct Serving {
     /// Parts the peer has not confirmed, and when each goes again.
     unconfirmed: BTreeMap<u32, (Frame, u64)>,
     done: bool,
+    /// The call's deadline on this machine's clock.
+    deadline_ms: u64,
     until_ms: u64,
 }
 
@@ -741,6 +743,7 @@ impl Bus {
                     next: 0,
                     unconfirmed: BTreeMap::new(),
                     done: true,
+                    deadline_ms: now_ms,
                     until_ms: now_ms + ANSWER_GRACE_MS,
                 });
                 serving.done = true;
@@ -826,7 +829,11 @@ impl Bus {
         let Some(running) = self.running.remove(&run) else {
             return actions;
         };
-        if end == End::Failed && !running.stopped {
+        // A call past its deadline was ended by its own time limit: that says nothing about the directory.
+        let replies = running.channel.replies();
+        let late =
+            |job: &Job| replies && job.source == Source::Peer && job.item.deadline_ms <= now_ms;
+        if end == End::Failed && !running.stopped && !running.jobs.iter().any(late) {
             self.cooling.insert(
                 (running.dir.clone(), running.channel.name.as_str()),
                 now_ms + COOLDOWN_MS,
@@ -852,7 +859,12 @@ impl Bus {
                 }
                 continue;
             }
-            let answer = Answer::refusal(&job.item.id, Refusal::NotReady);
+            let word = if late(&job) {
+                Refusal::Expired
+            } else {
+                Refusal::NotReady
+            };
+            let answer = Answer::refusal(&job.item.id, word);
             self.settle(job, answer, now_ms, &mut actions);
         }
         self.pump(now_ms, &mut actions);
@@ -931,21 +943,30 @@ impl Bus {
             self.tell_cancel(&machine, &id, sent.project.clone(), now_ms, &mut actions);
             self.hand_reply(&machine, &id, &mut sent, Piece::word(word), now_ms);
         }
-        let cut: Vec<(String, String)> = self
+        // A running call ends here on this clock, whether or not the caller's cancel arrives. A waiting one is
+        // answered with the queue below.
+        let cut: Vec<((String, String), Refusal)> = self
             .serving
             .iter()
-            .filter(|((machine, _), serving)| !serving.done && lost.contains(machine))
-            .map(|(key, _)| key.clone())
+            .filter(|(_, serving)| !serving.done)
+            .filter_map(|(key, serving)| {
+                let (machine, id) = key;
+                let overdue = now_ms >= serving.deadline_ms
+                    && self
+                        .running
+                        .values()
+                        .flat_map(|running| &running.jobs)
+                        .any(|job| job.is_from_peer(machine, id));
+                if lost.contains(machine) {
+                    Some((key.clone(), Refusal::Unreachable))
+                } else {
+                    overdue.then(|| (key.clone(), Refusal::Expired))
+                }
+            })
             .collect();
-        for (machine, id) in cut {
+        for ((machine, id), word) in cut {
             self.stop_call(&machine, &id);
-            self.finish(
-                &machine,
-                &id,
-                Piece::word(Refusal::Unreachable),
-                &mut actions,
-                now_ms,
-            );
+            self.finish(&machine, &id, Piece::word(word), &mut actions, now_ms);
         }
         for ((machine, _), serving) in &mut self.serving {
             for (frame, at) in serving.unconfirmed.values_mut() {
@@ -1182,6 +1203,7 @@ impl Bus {
                 next: 0,
                 unconfirmed: BTreeMap::new(),
                 done: false,
+                deadline_ms: item.deadline_ms,
                 until_ms: item.deadline_ms + ANSWER_GRACE_MS,
             };
             self.serving
@@ -1521,7 +1543,10 @@ impl Bus {
             return;
         };
         let part = piece.answer == PART;
-        let refusal = if too_large {
+        // An answer that comes past the deadline, before the next tick, is not sent on.
+        let refusal = if now_ms >= serving.deadline_ms {
+            Some(Refusal::Expired)
+        } else if too_large {
             Some(Refusal::TooLarge)
         } else if part && serving.unconfirmed.len() >= row.reply_window {
             Some(Refusal::QueueFull)
@@ -1563,6 +1588,8 @@ impl Bus {
                 && running.jobs.iter().any(|job| job.is_from_peer(machine, id))
             {
                 running.jobs.clear();
+                // Stopped by the bus, so its end does not cool the directory.
+                running.stopped = true;
                 self.stops.push(*run);
             }
         }
