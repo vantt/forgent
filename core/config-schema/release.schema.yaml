@@ -67,12 +67,14 @@ properties:
     x-fgos-scope: project-only
     x-fgos-sensitivity: command
   buildDirEnv:
+    $comment: "justification: read from the trusted main checkout, so a branch never drops a name and lets the run that judges its red checks take the branch's own build directory; a head cannot change it (release is a protected config path)"
     description: "Environment variables a gate step points at build directories that only its gate seat (for the pre-land verify of a worktree, only that worktree) uses; unset (null) means CARGO_TARGET_DIR, which does nothing in a project without cargo; an empty list sets none."
     type: [array, "null"]
     items:
       type: string
       pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
     x-fgos-scope: project-only
+    x-fgos-sensitivity: command
   gate:
     description: How many release gates (release runs and release checks) the machine runs at once, and how long one waits for a seat.
     type: object

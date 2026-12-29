@@ -394,6 +394,44 @@ mod tests {
     }
 
     #[test]
+    fn the_gate_variables_come_from_the_main_checkout_never_from_the_branch() {
+        let root =
+            project("# @fgos:v1\nrelease:\n  buildDirEnv: [CARGO_TARGET_DIR, SHELL_CACHE]\n");
+        let branch = root.with_extension("branch");
+        let _ = std::fs::remove_dir_all(&branch);
+        let git = |args: &[&str]| {
+            let status = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(&root)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "base"]);
+        git(&[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            branch.to_str().unwrap(),
+        ]);
+        std::fs::write(
+            branch.join(".fgos/config.yaml"),
+            "# @fgos:v1\nrelease:\n  buildDirEnv: []\n",
+        )
+        .unwrap();
+        assert_eq!(
+            gate_build_env(&branch).unwrap(),
+            ["CARGO_TARGET_DIR", "SHELL_CACHE"]
+        );
+        let _ = std::fs::remove_dir_all(&branch);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn an_absolute_or_parent_escaping_weights_or_files_path_is_refused_without_echoing_contents() {
         for (key, value) in [
             ("weights", "/etc/secret.json"),

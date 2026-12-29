@@ -383,7 +383,10 @@ fn host_call(main: &std::path::Path, words: &[&str]) -> Result<(), String> {
 }
 
 /// The build variables the branch-point run of the project at `root` overrides.
-fn branch_point_env(root: &std::path::Path) -> Result<crate::branch_point::BuildEnv, Failure> {
+fn branch_point_env(
+    root: &std::path::Path,
+    main: &std::path::Path,
+) -> Result<crate::branch_point::BuildEnv, Failure> {
     let languages = crate::test::toolchain::project_languages(root).map_err(settings_refusal)?;
     let toolchain: Vec<&str> = crate::test::toolchain::toolchains(&languages)
         .iter()
@@ -392,7 +395,7 @@ fn branch_point_env(root: &std::path::Path) -> Result<crate::branch_point::Build
     crate::branch_point::BuildEnv::new(
         crate::settings::branch_point_cache_env(root).map_err(settings_refusal)?,
         &toolchain,
-        crate::settings::gate_build_env(root).map_err(settings_refusal)?,
+        crate::settings::gate_build_env(main).map_err(settings_refusal)?,
     )
     .map_err(|why| settings_refusal(format!("verify.branchPoint.cacheEnv: {why}")))
 }
@@ -415,7 +418,7 @@ fn verify_verb(
     let now =
         || fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
     let _caught = fgos_process::interrupt::catch();
-    let build_env = branch_point_env(root)?;
+    let build_env = branch_point_env(root, main)?;
     // Off, or a machine or release that cannot be told apart: every check runs.
     let mut identity = None;
     let (toolchains, all_tests) = if crate::settings::reuse(root).map_err(settings_refusal)? {
