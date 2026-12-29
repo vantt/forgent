@@ -816,25 +816,35 @@ vector của chúng dùng đường dẫn cố định không tồn tại nên g
 `261124-1853-confinement-to-rust` xoá chúng; cửa sống của cơ chế này là
 `packages/execution/engine/src/confinement/policy/resolver.rs`.
 
-### 9.5 Seat target — build ra đĩa dùng chung, không ra `/tmp` của lồng
+### 9.5 Build directory của worktree — build ra đĩa, không ra `/tmp` của lồng
 
 Mỗi launch bị confine có `/tmp` riêng (khi đó là tmpfs trong RAM, nay trên đĩa, §9.1); cargo của một seat
 không ghi được land target nên rơi về một target dưới `/tmp` đó (2026-12-06: 14 GB, OOM killer giết một lần
 release check).
 
-Resolver thêm resource `seat-cargo-target` cho **seat assignment có grant `workspace` ghi được**: bind
-`<fgosDir>/runtime/seat/cargo-target` (`.fgos/runtime/seat/cargo-target` của project) đọc-ghi và đặt
-`CARGO_TARGET_DIR` về đó. Biến của resource thắng biến của invocation, nên một `CARGO_TARGET_DIR` dưới
-`/tmp` bị thay; kết quả ghi giá trị bị thay ở trường `replaces`. Resource xếp cuối cùng để mask nào phía
-trên cũng không phủ được target, và bị bỏ qua nếu `.fgos` nằm trong một machine-private root. Phần còn lại
-của lồng vẫn chỉ đọc.
+Resolver thêm resource `seat-cargo-target` cho **seat assignment có grant `workspace` ghi được** mà workspace là một
+linked worktree, và cho **head có grant `build-target`** (đúng một worktree của grant `linked-worktree`): bind
+`<project>-worktrees/targets/<tên worktree>` đọc-ghi và đặt `CARGO_TARGET_DIR` về đó. Tên do Convention đặt
+(`worktree_build_directories`): worktree nằm ngoài thư mục worktrees, hoặc tên bắt đầu bằng `head-` / `gate-`, có
+thêm digest của đường dẫn ở trước, nên không worktree nào gọi được thư mục của head hay của gate. Biến của resource
+thắng biến của invocation, nên một `CARGO_TARGET_DIR` dưới `/tmp` bị thay; kết quả ghi giá trị bị thay ở trường
+`replaces`. Resource xếp cuối để mask nào phía trên cũng không phủ được target. Thư mục được tạo từng thành phần,
+không qua link, ngoài mọi root cấm, có `CACHEDIR.TAG`; không làm được thì không có resource, launch không bị từ chối.
+Không có linked worktree thì không có resource, và head quay về thư mục riêng của nó (§9.6). Phần còn lại của lồng vẫn
+chỉ đọc.
 
 - Cài đặt `runner.confinement.seatTarget` (mặc định `true`, owner chọn B' ở `q-447cqc3vz5`) tắt resource.
-- **Land target không bao giờ vào lồng.** Output build của worker bị confine không được lọt vào target mà land
-  gate và release check tin. Seat target dùng chung giữa các seat nên build được tái dùng; ngân sách và
-  dọn do `cleanup.seatTargetBudgetGb` và `cleanup.diskFreeFloorGb` giữ.
-- `point_cargo_at_seat_target` (`packages/execution/checkout/src/provision.rs`) trỏ `.cargo/config.toml`
-  của unit worktree vào cùng target, nên cargo chạy trong lồng và cargo chạy bởi host chia một thư mục.
+- **Thư mục mà gate tin không bao giờ vào lồng.** Land target, target của release check và thư mục `gate-<tên>` của
+  pre-land verify không bind cho launch nào, và cửa tạo worktree từ chối đường dẫn dưới `targets/`. Dọn do
+  `cleanup.ttlDays`, `cleanup.seatTargetBudgetGb` và `cleanup.diskFreeFloorGb` giữ.
+- Ngoài lồng: host đặt `CARGO_TARGET_DIR` này, đè lên giá trị thừa kế, cho verify của một unit và cho tool job trong
+  linked worktree (`build_target_env`, `packages/execution/engine/src/unit_run/verify.rs`), và
+  `point_cargo_at_own_target` (`packages/execution/checkout/src/provision.rs`) ghi cùng đường dẫn vào
+  `.cargo/config.toml` của worktree mới. Trong checkout chính không đặt gì.
+- **Lịch sử quyết định (2026-12-29).** Một thư mục dùng chung cho mọi worktree bị bỏ: cargo xét build theo mtime và đặt
+  cùng tên cho crate của workspace ở mọi checkout, nên check của một worktree có thể compile với crate của cây khác
+  (tái hiện được: `E0425` trên code cây đó không thiếu). Lý do có thư mục trên đĩa thì giữ: không build vào `/tmp` của
+  lồng.
 - Cùng cài đặt `seatTarget` thêm resource `seat-host-binary`: host binary (`FGOS_HOST_BIN` của host, không có thì
   executable đang chạy) bind **chỉ đọc** ở đường dẫn của nó và đặt `FGOS_HOST_BIN`, để Node test trong worktree
   nạp native door qua dev-host. Không cần đổi `bwrap.rs`. Chưa chạy live trong lồng; xem báo cáo

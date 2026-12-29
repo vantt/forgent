@@ -1183,6 +1183,101 @@ fn a_keeper_run_below_the_disk_floor_names_a_release_cache_kept_over_budget_once
     );
 }
 
+// The wiring of the per-worktree rules to the verb: the cap of those directories stays outside the other budgets, and a
+// project with no Cargo manifest, where cargo cannot clean, still gets a gone worktree's directory back.
+#[test]
+fn worktree_directories_never_shrink_the_other_budgets_and_a_gone_one_goes_without_a_cargo_project()
+{
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: worktree_directories_never_shrink_the_other_budgets: running under the fgOS gate");
+        return;
+    }
+    // A budget no disk holds: counted with the others, it would shrink them.
+    let config = format!("{WATCHER_CONFIG}cleanup:\n  seatTargetBudgetGb: 1000000000\n");
+    let scene = Scene::new("lane-budget", &config);
+    let project = scene.project();
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../project-worktrees/open",
+        ],
+    );
+    let targets = scene.root.join("project-worktrees/targets");
+    let mark = "Signature: 8a477f597d28d172789f06886806bc55\n";
+    for name in (0..30)
+        .map(|i| format!("open-{i}"))
+        .chain(["gone".to_owned()])
+    {
+        fs::create_dir_all(targets.join(&name).join("debug")).unwrap();
+        fs::write(targets.join(&name).join("CACHEDIR.TAG"), mark).unwrap();
+    }
+    let answer = scene.data(&["worktree", "targets", "--reap", "--json"]);
+    assert!(!targets.join("gone").exists(), "{answer}");
+    assert!(targets.join("open-0").exists(), "{answer}");
+    let trimmed = &answer["landTarget"];
+    assert_eq!(trimmed["clamped"], false, "{answer}");
+    assert_eq!(
+        trimmed["laneTargets"].as_array().map(Vec::len),
+        Some(30),
+        "{answer}"
+    );
+}
+
+// The wiring of the repoint verb: which worktrees it changes, which a running build keeps, and that a rerun is empty.
+// The line replacement itself is owned by the checkout door's tests.
+#[cfg(target_os = "linux")]
+#[test]
+fn repoint_moves_idle_worktrees_off_the_shared_build_directory_and_leaves_a_building_one() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: repoint_moves_idle_worktrees: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("repoint", WATCHER_CONFIG);
+    let project = fs::canonicalize(scene.project()).unwrap();
+    let shared = project.join(".fgos/runtime/seat/cargo-target");
+    let line = format!("[build]\ntarget-dir = \"{}\"\n", shared.display());
+    let trees = scene.root.join("project-worktrees");
+    for name in ["idle", "building"] {
+        let at = format!("../project-worktrees/{name}");
+        git(&project, &["worktree", "add", "-q", "--detach", &at]);
+        fs::create_dir_all(trees.join(name).join(".cargo")).unwrap();
+        fs::write(trees.join(name).join(".cargo/config.toml"), &line).unwrap();
+    }
+    // A shell under the name `cargo`, waiting on its input inside the worktree.
+    let cargo = scene.root.join("cargo");
+    fs::copy("/bin/sh", &cargo).unwrap();
+    let mut build = std::process::Command::new(&cargo)
+        .args(["-c", "read _"])
+        .current_dir(trees.join("building"))
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let answer = scene.data(&["worktree", "targets", "--repoint", "--json"]);
+    let again = scene.data(&["worktree", "targets", "--repoint", "--json"]);
+    build.kill().unwrap();
+    build.wait().unwrap();
+
+    let text =
+        |name: &str| fs::read_to_string(trees.join(name).join(".cargo/config.toml")).unwrap();
+    assert!(text("idle").contains("targets/idle"), "{answer}");
+    assert_eq!(text("building"), line, "{answer}");
+    assert_eq!(
+        answer["repointed"].as_array().map(Vec::len),
+        Some(1),
+        "{answer}"
+    );
+    assert_eq!(answer["busy"].as_array().map(Vec::len), Some(1), "{answer}");
+    assert_eq!(
+        again["repointed"].as_array().map(Vec::len),
+        Some(0),
+        "{again}"
+    );
+}
+
 /// A release-check checkout of `id` next to the project, detached at the trunk tip, and the settled `failed`
 /// ticket that names it (no `result.tip`, as a check that never ran leaves it).
 fn settled_check_checkout(scene: &Scene, id: &str) -> PathBuf {
@@ -1661,11 +1756,13 @@ exec sleep 300
         !project.join("probe.txt").exists(),
         "the main checkout was written: {seen}"
     );
+    // The lead builds in its own worktree's directory.
+    let built_in = format!("project-worktrees/targets/{PLAN}-plan");
     for line in [
         "tree=written",
         "gitfile=refused",
         "fgos=refused",
-        "seat/cargo-target",
+        built_in.as_str(),
         "save=0",
     ] {
         assert!(seen.contains(line), "{line}: {seen}");

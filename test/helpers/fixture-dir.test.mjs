@@ -12,6 +12,7 @@ function runChild(env = {}) {
   const script = `import { makeFixtureDir } from ${JSON.stringify(HELPER)};
 const dir = makeFixtureDir('fgos-fixture-helper-test-');
 await import('node:fs').then((fs) => fs.writeFileSync(dir + '/marker', 'x'));
+await import('node:fs').then((fs) => fs.mkdirSync(dir + '-worktrees/targets/w', { recursive: true }));
 console.log(dir);`;
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
     encoding: 'utf8',
@@ -27,8 +28,13 @@ test('a fixture directory is removed when the process that made it ends', () => 
   assert.equal(fs.existsSync(dir), false);
 });
 
+// New behaviour of the helper: a project's sibling worktrees directory goes with it; no case above looks beside the directory.
+test('the sibling worktrees directory of a fixture project is removed with it', () => {
+  assert.equal(fs.existsSync(`${runChild()}-worktrees`), false);
+});
+
 test('FGOS_KEEP_TEST_FIXTURES keeps the directory for debugging', (t) => {
   const dir = runChild({ FGOS_KEEP_TEST_FIXTURES: '1' });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => { for (const made of [dir, `${dir}-worktrees`]) fs.rmSync(made, { recursive: true, force: true }); });
   assert.equal(fs.existsSync(dir), true);
 });

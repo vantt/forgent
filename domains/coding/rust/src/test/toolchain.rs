@@ -62,6 +62,11 @@ pub trait Toolchain {
     /// The child that runs this side.
     fn child_spec(&self, request: ChildRequest<'_>) -> ChildSpec;
 
+    /// The variables naming the directories this language builds into, none by default.
+    fn cache_env(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// An advisory line when the project at `root` has no lint baseline for this language: none yet.
     fn lint_proposal(&self, _root: &Path) -> Option<String> {
         None

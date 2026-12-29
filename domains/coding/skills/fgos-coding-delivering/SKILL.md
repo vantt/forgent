@@ -119,7 +119,9 @@ plan branch: the land door runs no check of its own, so that verification is wha
 point is the end of the last wave. You may land earlier at the end of a wave whose combined tree passes the pre-land verify
 and leaves the target coherent (no later wave must still change what this wave left half-done); say in your report which
 you chose and why. Before a land point, sync `origin/<target>` in the plan-branch worktree and verify that
-tree. A land removes no worktree: the landed one and its branch stay, and
+tree. A target that moved after a green verify is no reason to sync and verify again: land, and sync only when the
+land refuses `land-base-overlap` or a conflict. A project that has not set up its verify, or wants it cheaper, reads
+`references/verify-setup.md`. A land removes no worktree: the landed one and its branch stay, and
 the keeper removes a delivered, clean one once it has been idle for `cleanup.ttlDays` days (a squash land's worktree
 counts as delivered by its content). Ask nobody about a worktree: the `fgos keeper run` output and
 `.fgos/runtime/keeper/cleanup-kept.json` of the main checkout name what stays, with the refusal code.
@@ -153,4 +155,5 @@ drain spares it once the plan is `done`.
 ## References
 
 - `references/land-refusals.md` — open it when `fgos land` refuses
+- `references/verify-setup.md` — open it to set up or tune what a project's verify runs
 - `references/fast-lane.md` — open it before running a `lane: fast` plan

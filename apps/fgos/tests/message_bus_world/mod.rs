@@ -17,6 +17,7 @@ use fgos_fgosd::files::{Machine as Account, ProjectEntry};
 use fgos_git::{GitDriver, ResolveRepo};
 use fgos_identity::{pins, signing};
 use fgos_message_bus_program::{run, Args};
+use fgos_process::test_support::{record_owner, remove_dead_dirs};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -32,6 +33,8 @@ const CHILD: &str = "MBUS_E2E_CHILD";
 const PUBLISH: &str = "MBUS_E2E_PUBLISH";
 const ACCOUNT_HOME: &str = "MBUS_ACCOUNT_HOME";
 pub const PROJECT_ID: &str = "0123456789abcdef0123456789abcdef";
+/// How long the world of a failed or killed test run stays for a look; a later run removes it.
+const KEEP_DEAD_WORLD: Duration = Duration::from_secs(24 * 60 * 60);
 
 const SHIM: &str = r#"
 #define _GNU_SOURCE
@@ -202,6 +205,7 @@ impl World {
     /// `b_config` is merged into the second machine's project configuration. No bus runs yet.
     pub fn new(tag: &str, b_config: Value) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
+        remove_dead_dirs(&std::env::temp_dir(), "mb-", KEEP_DEAD_WORLD);
         let root = std::env::temp_dir().join(format!(
             "mb-{tag}-{}-{}",
             std::process::id(),
@@ -210,6 +214,7 @@ impl World {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let root = fs::canonicalize(root).unwrap();
+        record_owner(&root);
         let origin = root.join("origin.git");
         git(&root, &["init", "--bare", "-q", "-b", "main", "origin.git"]);
         let a = Host::new(&root.join("a"), "alpha", &origin, true);

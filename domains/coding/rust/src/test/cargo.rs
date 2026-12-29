@@ -319,6 +319,10 @@ impl Toolchain for RustToolchain {
         ID
     }
 
+    fn cache_env(&self) -> &'static [&'static str] {
+        &[fgos_convention::CARGO_TARGET_DIR_ENV]
+    }
+
     /// Rust tests are the crates' own; no test file is discovered.
     fn discover_tests(&self, _root: &Path, _settings: &TestSettings) -> Vec<String> {
         Vec::new()

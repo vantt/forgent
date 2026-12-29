@@ -115,18 +115,33 @@ fn build_target_of(path: &Path) -> String {
     serde_json::from_str(line.split_once('=').unwrap().1.trim()).unwrap()
 }
 
-#[test]
-fn worktrees_made_through_the_door_build_into_the_one_seat_target_and_stay_clean() {
-    let f = Fixture::new();
-    let seat = f
-        .repo
-        .join(&fgos_convention::build_directory("seat").path)
+/// The workers build directory Convention names for the worktree at `path`.
+fn own_target(f: &Fixture, path: &std::path::Path) -> String {
+    let worktrees = fgos_git::root_dir("worktrees", &fs::canonicalize(&f.repo).unwrap()).unwrap();
+    fgos_convention::worktree_build_directories(&worktrees, &fs::canonicalize(path).unwrap())
+        .unwrap()
+        .workers
         .to_string_lossy()
-        .into_owned();
+        .into_owned()
+}
+
+#[test]
+fn worktrees_made_through_the_door_each_build_into_their_own_directory_and_stay_clean() {
+    let f = Fixture::new();
     let first = create(&f.request("first", Provision::Full)).unwrap();
     let second = create(&f.request("second", Provision::Full)).unwrap();
-    assert_eq!(build_target_of(&first.handle.path), seat);
-    assert_eq!(build_target_of(&second.handle.path), seat);
+    assert_eq!(
+        build_target_of(&first.handle.path),
+        own_target(&f, &first.handle.path)
+    );
+    assert_eq!(
+        build_target_of(&second.handle.path),
+        own_target(&f, &second.handle.path)
+    );
+    assert_ne!(
+        build_target_of(&first.handle.path),
+        build_target_of(&second.handle.path)
+    );
     for created in [&first, &second] {
         assert_eq!(
             git(&created.handle.path, &["status", "--porcelain"]),
@@ -141,7 +156,7 @@ fn worktrees_made_through_the_door_build_into_the_one_seat_target_and_stay_clean
 }
 
 #[test]
-fn a_unit_worktree_made_by_the_work_door_also_builds_into_the_seat_target_and_stays_clean() {
+fn a_unit_worktree_made_by_the_work_door_also_builds_into_its_own_directory_and_stays_clean() {
     let f = Fixture::new();
     let made = fgos_checkout::create_worktree(&fgos_checkout::WorkCreate {
         ctx: fgos_checkout::Context {
@@ -156,19 +171,14 @@ fn a_unit_worktree_made_by_the_work_door_also_builds_into_the_seat_target_and_st
         wait_ms: Some(0),
     })
     .unwrap();
-    assert_eq!(
-        build_target_of(&made.path),
-        f.repo
-            .join(&fgos_convention::build_directory("seat").path)
-            .to_string_lossy()
-    );
+    assert_eq!(build_target_of(&made.path), own_target(&f, &made.path));
     assert_eq!(git(&made.path, &["status", "--porcelain"]), "");
     let rec = record_of(&f, &made.path).unwrap();
     assert!(rec.placed.iter().any(|p| p.path() == ".cargo/config.toml"));
 }
 
 #[test]
-fn a_tracked_cargo_config_gains_the_seat_target_and_stays_clean() {
+fn a_tracked_cargo_config_gains_the_own_directory_and_stays_clean() {
     let f = Fixture::new();
     fs::create_dir_all(f.repo.join(".cargo")).unwrap();
     fs::write(
@@ -180,16 +190,61 @@ fn a_tracked_cargo_config_gains_the_seat_target_and_stays_clean() {
     git(&f.repo, &["commit", "-qm", "cargo config"]);
     let created = create(&f.request("tracked", Provision::Full)).unwrap();
     let path = &created.handle.path;
-    assert_eq!(
-        build_target_of(path),
-        f.repo
-            .join(&fgos_convention::build_directory("seat").path)
-            .to_string_lossy()
-    );
+    assert_eq!(build_target_of(path), own_target(&f, path));
     assert!(fs::read_to_string(path.join(".cargo/config.toml"))
         .unwrap()
         .contains("git-fetch-with-cli = true"));
     assert_eq!(git(path, &["status", "--porcelain"]), "");
+}
+
+// The case above adds a line to a file that names no directory; only this one meets a file that already names one.
+#[test]
+fn a_cargo_line_naming_the_old_shared_directory_is_replaced_and_any_other_is_kept() {
+    let f = Fixture::new();
+    let shared = fs::canonicalize(&f.repo)
+        .unwrap()
+        .join(&fgos_convention::build_directory("seat").path)
+        .to_string_lossy()
+        .into_owned();
+    fs::create_dir_all(f.repo.join(".cargo")).unwrap();
+    for (name, named) in [
+        ("old-shared", shared.clone()),
+        ("below-old-shared", format!("{shared}/mine")),
+    ] {
+        fs::write(
+            f.repo.join(".cargo/config.toml"),
+            format!("[build]\ntarget-dir = \"{named}\"\njobs = 2\n"),
+        )
+        .unwrap();
+        git(&f.repo, &["add", "."]);
+        git(&f.repo, &["commit", "-qm", name]);
+        let created = create(&f.request(name, Provision::Full)).unwrap();
+        let path = &created.handle.path;
+        let kept = if named == shared {
+            own_target(&f, path)
+        } else {
+            named
+        };
+        assert_eq!(build_target_of(path), kept, "{name}");
+        assert!(fs::read_to_string(path.join(".cargo/config.toml"))
+            .unwrap()
+            .contains("jobs = 2"));
+        assert_eq!(git(path, &["status", "--porcelain"]), "", "{name}");
+    }
+}
+
+#[test]
+fn no_door_creates_a_worktree_where_build_directories_live() {
+    let f = Fixture::new();
+    let worktrees = fgos_git::root_dir("worktrees", &fs::canonicalize(&f.repo).unwrap()).unwrap();
+    let mut request = f.request("reserved", Provision::None);
+    request.path = worktrees.join("targets/gate-x");
+    let refused = create(&request).unwrap_err();
+    assert!(
+        refused.message.contains("worktree-path-reserved"),
+        "{refused:?}"
+    );
+    assert!(!request.path.exists());
 }
 
 #[test]

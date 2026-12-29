@@ -16,6 +16,8 @@ release:
   probe: null
   # @fgos:doc The command that returns to the previous release, a list of words; required when reversible is true.
   rollback: null
+  # @fgos:doc Environment variables a gate step points at build directories that only its gate seat (for the pre-land verify of a worktree, only that worktree) uses; unset (null) means CARGO_TARGET_DIR, which does nothing in a project without cargo; an empty list sets none.
+  buildDirEnv: null
   # @fgos:doc How many release gates (release runs and release checks) the machine runs at once, and how long one waits for a seat.
   gate:
     # @fgos:doc The most release gates that hold a checkout at one time on this machine; a gate beyond it waits for a seat. Minimum: 1. Default: 1.

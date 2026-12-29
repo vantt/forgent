@@ -210,6 +210,16 @@ pub(super) fn settle_when_ran(
     assignments: PathBuf,
     changed: Vec<String>,
 ) -> std::thread::JoinHandle<Vec<PathBuf>> {
+    let claim = json!({ "status": "done", "summary": "feat(x): add b" });
+    settle_claim(assignments, changed, claim)
+}
+
+/// [`settle_when_ran`] with the agent's own claim (its status, summary and the rest).
+fn settle_claim(
+    assignments: PathBuf,
+    changed: Vec<String>,
+    claim: Value,
+) -> std::thread::JoinHandle<Vec<PathBuf>> {
     std::thread::spawn(move || {
         let mut settled = Vec::new();
         for _ in 0..600 {
@@ -235,13 +245,15 @@ pub(super) fn settle_when_ran(
                 .unwrap();
                 let run_id = run_json["runId"].as_str().unwrap().to_string();
                 let mutating = !changed.is_empty();
+                let mut claim = claim.clone();
+                claim["contract"] = json!({ "id": "agent-result-claim", "version": 2 });
                 let record = fgos_execution_engine::run_result::normalize_run_result_v3(
                     &json!({
                         "runId": run_id, "assignmentId": envelope["assignmentId"], "executorId": "stub",
                         "policy": { "executorId": "stub" }, "settledAt": "2026-11-19T00:00:01.000Z",
                         "role": "producer", "operation": "op", "isReadOnlyOperation": !mutating,
                         "runtime": { "exitCode": 0, "stdoutLog": "stdout.log", "stderrLog": "stderr.log" },
-                        "agentClaim": { "contract": { "id": "agent-result-claim", "version": 2 }, "status": "done", "summary": "feat(x): add b" },
+                        "agentClaim": claim,
                         "evidence": { "operationMutability": if mutating { "mutating" } else { "read-only" },
                             "changedFiles": changed, "attribution": [], "artifacts": [], "tests": [] },
                     }),
@@ -456,4 +468,95 @@ fn cancelled_run() {
         .expect_err("a cancelled controller runs nothing");
     assert_eq!(error.error_class, "run-cancelled");
     assert!(!main.join(".fgos/assignments").exists());
+}
+
+#[test]
+fn a_case_unit_blocked_on_its_brief_is_answered_committed_and_settled_in_its_case() {
+    hermetic(
+        module_path!(),
+        "a_case_unit_blocked_on_its_brief_is_answered_committed_and_settled_in_its_case",
+        true,
+        case_resume_run,
+    );
+}
+
+/// The engine's resume against Workflow's own case port: the answered run is admitted anew and settled in the case.
+fn case_resume_run() {
+    use crate::wiring::workflow::HostAdmission;
+    let scratch = Scratch::new("e2e-case");
+    let (main, tree) = repo(&scratch);
+    std::fs::write(main.join(".gitignore"), ".fgos/\n").unwrap();
+    git(&main, &["add", ".gitignore"]);
+    git(&main, &["commit", "-qm", "ignore"]);
+    git(&tree, &["merge", "-q", "trunk"]);
+    let fence = main.join(".fgos/locks/activation.lock");
+    std::fs::create_dir_all(&fence).unwrap();
+    std::fs::write(
+        fence.join("TOMBSTONE"),
+        r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
+    )
+    .unwrap();
+    let case = main.join(".fgos/workflow-runs/wf-c");
+    std::fs::create_dir_all(&case).unwrap();
+    let guide = json!({
+        "kind": "guide",
+        "milestones": [{ "id": "request-received" }, { "id": "built" }],
+        "activities": [{ "id": "build", "entry": ["request-received"], "produces": ["built"], "effects": "writes",
+            "unit": { "pattern": "solo", "params": { "n": 1 } } }],
+        "decisions": [], "must": [], "closure": []
+    });
+    let events = [
+        json!({ "seq": 1, "ts": "2026-01-01T00:00:00.000Z", "type": "workflow.start",
+            "payload": { "workflowRunId": "wf-c", "workflowId": "t", "workflow": { "id": "t", "steps": [], "guide": guide } } }),
+        json!({ "seq": 2, "ts": "2026-01-01T00:00:00.000Z", "type": "case.opened",
+            "payload": { "kind": "guide", "requestDigest": "sha256:r", "frame": { "dispatches": 4, "mutatingDispatches": 2 } } }),
+    ];
+    let ledger: String = events.iter().map(|e| format!("{e}\n")).collect();
+    std::fs::write(case.join("events.jsonl"), ledger).unwrap();
+
+    let (bin, host_bin) = stub_bin(&scratch);
+    let host = HostUnitRun::new(
+        Some(HostAdmission::port(&main)),
+        json!({ "pathEnv": bin, "herdrPresent": false, "postureAtLaunch": true, "headless": true }),
+        AttemptHost {
+            host_bin: host_bin.to_string_lossy().into(),
+            payload_root: super::payload_root(),
+        },
+    );
+    let session =
+        json!({ "pathEnv": bin, "herdrPresent": false, "postureAtLaunch": true, "headless": true });
+    let mut options = json!({
+        "unitData": { "id": "u4", "objective": "add b", "capability": "execute", "writes": ["b"] },
+        "caseRef": { "caseId": "wf-c", "activity": "build" },
+        "cwd": tree, "runnerConfig": runner(&bin), "session": session,
+    });
+    let settle = settle_claim(
+        main.join(".fgos/assignments"),
+        Vec::new(),
+        json!({ "status": "blocked", "summary": "stopped",
+            "wrongBrief": { "problem": "a is not there", "evidence": ["ls"] } }),
+    );
+    let blocked = host.run_unit(&options);
+    let _ = settle.join().unwrap();
+    let blocked = blocked.unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(blocked["outcome"], "blocked", "{blocked}");
+
+    std::fs::write(scratch.0.join("write-me"), "b").unwrap();
+    options.as_object_mut().unwrap().remove("unitData");
+    options["resumeUnitRunId"] = blocked["unitRunId"].clone();
+    options["briefAnswer"] = json!("write b");
+    let settle = settle_when_ran(main.join(".fgos/assignments"), vec!["b".into()]);
+    let resumed = host.run_unit(&options);
+    let _ = settle.join().unwrap();
+    let resumed = resumed.unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(resumed["outcome"], "pass", "{resumed}");
+
+    let case = fgos_workflow::projection::read_case_projection(&main, "wf-c", true).unwrap();
+    let outcomes: Vec<&Value> = case.projection["reservations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["outcome"])
+        .collect();
+    assert_eq!(outcomes, ["blocked", "pass"], "{}", case.projection);
 }

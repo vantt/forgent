@@ -5,6 +5,7 @@
 //! (`cli`) and what the pack asks the host (`host`).
 
 pub mod authority;
+pub mod branch_point;
 pub mod checks;
 pub mod cli;
 pub mod host;

@@ -480,6 +480,29 @@ export function buildTestEnv(env = process.env) {
 const STAGING_FAILURE = Symbol('stagingFailure');
 
 /**
+ * The line `fgos coding verify` reads as "this red names no test for part of its failure", so it is never taken for
+ * trunk red (`UNNAMED_FAILURE_LINE` of the session host's release check).
+ */
+export const UNNAMED_FAILURE_LINE = 'check failure without test names:';
+
+/**
+ * The process exit of a run that something other than a failing test made red. 1 says "tests failed", and only that is
+ * rerun by `fgos coding test`: a rerun of the named files cannot clear a guard.
+ */
+export const GUARD_FAILURE_EXIT = 2;
+
+/** The exit of a run `result`, with the suite report's status after it. */
+export function exitStatus({ status, guardFailed }, reportStatus = 0) {
+  return guardFailed || reportStatus ? GUARD_FAILURE_EXIT : status;
+}
+
+/** A guard of this runner failed the run: no test file stands for that failure. */
+function failByGuard(result) {
+  result.status = result.status !== 0 ? result.status : 1;
+  result.guardFailed = true;
+}
+
+/**
  * The nearest `.fgos` directory at or above the temp root the runner gives tests, or null. Test fixtures
  * live under that root and walk up for a project, so a `.fgos` above it makes the temp root itself the project.
  */
@@ -993,6 +1016,8 @@ export function runSelectedTests(files, {
   let witness = null;
   let spawned = false;
   let spawnFailed = false;
+  let killedBy = null;
+  let noCaseCounts = false;
   let gitSpawns = [];
   try {
     if (supervisor?.failure()) {
@@ -1011,6 +1036,7 @@ export function runSelectedTests(files, {
       const cpuAfter = waitedCpuSeconds();
       spawned = true;
       spawnFailed = Boolean(spawnResult.error);
+      killedBy = spawnResult.signal ?? null;
       result = {
         status: spawnResult.status ?? 1, files: relFiles, runTemp, wallSeconds: (Date.now() - started) / 1000,
         cpuSeconds: cpuBefore === null || cpuAfter === null ? null : cpuAfter - cpuBefore,
@@ -1040,6 +1066,8 @@ export function runSelectedTests(files, {
     // Read after the strays are stopped (a late write by a witnessed stray counts) and before the log's dir goes.
     if (spawned) witness = readFgosWriteWitness(witnessLog);
     if (spawned && !spawnFailed) vanished = vanishedCases(relFiles, cwd, caseCountLog, forwardedArgs);
+    // A forwarded reporter replaces the one that writes the counts.
+    noCaseCounts = spawned && !forwardedArgs.some((arg) => arg.startsWith('--test-reporter')) && !fs.existsSync(caseCountLog);
     if (spawned && !spawnFailed) reportTestsRun(caseCountLog, env[VERIFY_REPORT_ENV]);
     if (fixtureRoot) {
       try {
@@ -1072,14 +1100,19 @@ export function runSelectedTests(files, {
       log(`  ${file}: timed out after ${Math.round(elapsedMs / 1000)}s (limit ${Math.round(limitMs / 1000)}s)`);
       for (const line of refused) log(`    the kill was refused, ${line}`);
     }
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
+  }
+
+  if (killedBy || noCaseCounts) {
+    log(`run-tests: ERROR: the test runner ${killedBy ? `was killed by ${killedBy}` : 'left no case counts'}, so it did not finish its report`);
+    failByGuard(result);
   }
 
   result.vanishedCases = vanished;
   if (vanished.length) {
     log('run-tests: ERROR: test file(s) reported fewer cases than they declare (the file stopped before its cases ran):');
     for (const { file, declared, reported } of vanished) log(`  ${file}: declared ${declared}, reported ${reported}`);
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   result.tempLeftovers = tempLeftovers;
@@ -1090,7 +1123,7 @@ export function runSelectedTests(files, {
       log(`  ${name}: owner ${owner ?? '(no .owner)'}; entries ${entries.length ? entries.join(', ') : '(none)'}`);
     }
     log('  A test file must import test/helpers/process-tmp-root.mjs first; a killed file leaves its own tree.');
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   result.strayProcesses = strayProcesses;
@@ -1098,19 +1131,19 @@ export function runSelectedTests(files, {
     log('run-tests: ERROR: test suite left processes running in its temp dir (killed now):');
     for (const { pid, args } of strayProcesses) log(`  ${pid}: ${args.slice(0, 200)}`);
     log('  A test that starts a process must stop it, and wait for it, before it removes the fixture the process runs in.');
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
   result.strayRefusals = strayRefusals;
   if (strayRefusals.length) {
     log('run-tests: ERROR: a process that ran for this suite could not be stopped, and may still be running:');
     for (const line of strayRefusals) log(`  ${line}`);
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
   const limitFailure = supervisor?.failure() ?? null;
   result.limitFailure = limitFailure;
   if (limitFailure) {
     log(`run-tests: ERROR: no test was run: the per-file time limit could not start: ${limitFailure}`);
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   result.strayWorktrees = strayWorktrees;
@@ -1119,7 +1152,7 @@ export function runSelectedTests(files, {
     for (const { name, checkout, removed, reason } of strayWorktrees) log(`  ${name}: ${checkout} (${removed ? 'removed now' : `still registered: ${reason}`})`);
     if (strayWorktrees.some((w) => !w.removed)) log('  Every later worktree add here refuses until the ones still registered go: run `git worktree prune` in this checkout.');
     log('  A test that registers a checkout in the real repository must remove it.');
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   // A standalone skill's own spawns are a named class (Git spec §12): counted, not a failure.
@@ -1132,7 +1165,7 @@ export function runSelectedTests(files, {
     log('run-tests: ERROR: product code started git or a hook outside the fgos-git driver (Git spec §12, one door):');
     for (const s of gitSpawns) log(`  ${s.frame}: ${s.target} ${s.file} ${(s.args ?? []).join(' ')} (${s.count}x)`);
     log('  Route the call through the typed Git ports of fgos-git; a sandbox repository goes through scripts/lib/sandbox-git.mjs.');
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   // A run refused before any test started has no witness record to read; it has nothing to attribute.
@@ -1142,7 +1175,7 @@ export function runSelectedTests(files, {
     fgosDiff.leaked = true;
     log('run-tests: ERROR: the .fgos write witness did not load in the test processes, so no .fgos write could be attributed to this run:');
     log(`  scripts/lib/fgos-write-witness.mjs is preloaded with --import; check that it loads and that its log path (${FGOS_WRITE_WITNESS_LOG_ENV}) is writable.`);
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   if (fgosDiff.added.length || fgosDiff.modified.length || fgosDiff.deleted.length) {
@@ -1159,7 +1192,7 @@ export function runSelectedTests(files, {
       log(`  Deleted (${fgosDiff.deleted.length}):`);
       for (const f of fgosDiff.deleted) log(`    - .fgos/${f}`);
     }
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   const identityDiff = diffGitIdentity(identityBefore, snapshotGitIdentity(cwd));
@@ -1170,9 +1203,10 @@ export function runSelectedTests(files, {
     for (const line of identityDiff.removed) log(`  - ${line}`);
     for (const line of identityDiff.changed) log(`  * ${line}`);
     log('  A fixture ran `git config user.*` outside its own temporary repository; restore the keys above with `git config --local`.');
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
+  if (result.guardFailed) log(`${UNNAMED_FAILURE_LINE} run-tests guard`);
   return result;
 }
 
@@ -1347,7 +1381,8 @@ export function refusedByName(run) {
   try {
     return run();
   } catch (err) {
-    return { status: 1, files: [], message: `run-tests: ERROR: no test was run: ${err.message}` };
+    // The throw may follow recorded failures, so it is a guard: no rerun of named files may clear it.
+    return { status: 1, guardFailed: true, files: [], message: `run-tests: ERROR: no test was run: ${err.message}\n${UNNAMED_FAILURE_LINE} run-tests threw` };
   }
 }
 
@@ -1382,16 +1417,16 @@ if (isMainModule(import.meta.url)) {
     process.exit(1);
   }
   if (chosen.length > 0) {
-    const { status, message } = refusedByName(() => withRunRoot(() => runChosenTests(chosen, { forwardedArgs: argv.filter((arg) => !chosen.includes(arg)) }), { log: (msg) => console.error(msg) }));
-    if (message) console.error(message);
-    process.exit(status);
+    const result = refusedByName(() => withRunRoot(() => runChosenTests(chosen, { forwardedArgs: argv.filter((arg) => !chosen.includes(arg)) }), { log: (msg) => console.error(msg) }));
+    if (result.message) console.error(result.message);
+    process.exit(exitStatus(result));
   }
   let weights = {};
   if (shard) {
     const { readSuiteBaseline } = await import('./test-proof-inventory.mjs');
     weights = readSuiteBaseline().fileCpu;
   }
-  const { status, message, files, wallSeconds, cpuSeconds, fileCpu, shard: shardRun, allFiles } = refusedByName(() => withRunRoot(() => runTests({
+  const { status, guardFailed, message, files, wallSeconds, cpuSeconds, fileCpu, shard: shardRun, allFiles } = refusedByName(() => withRunRoot(() => runTests({
     forwardedArgs: argv,
     shard,
     weights,
@@ -1408,6 +1443,8 @@ if (isMainModule(import.meta.url)) {
     const report = suiteReport({ files, wallSeconds, cpuSeconds, fileCpu, cloneFiles: allFiles, shard: shardRun });
     for (const line of report.lines) console.error(line);
     reportStatus = report.status;
+    // The report fails a run on its own: without this line its red would pass for the named tests alone.
+    if (reportStatus) console.error(`${UNNAMED_FAILURE_LINE} run-tests suite report`);
   }
-  process.exitCode = status || reportStatus;
+  process.exitCode = exitStatus({ status, guardFailed }, reportStatus);
 }
