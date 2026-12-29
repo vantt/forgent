@@ -13,7 +13,8 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(tag: &str) -> Scratch {
-        let dir = std::env::temp_dir().join(format!("fgos-winscan-{tag}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-winscan-{tag}-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         Scratch(dir)
     }

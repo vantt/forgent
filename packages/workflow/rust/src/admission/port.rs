@@ -33,7 +33,9 @@ use crate::bindings::{
     bind_worktree, bindings_dir, ensure_bindings_sentinel, read_binding, BindingRead, Bound,
     SENTINEL_NAME,
 };
-use crate::digests::{digest_subject, digest_unit_run_reports, Subject};
+use crate::digests::digest_unit_run_reports;
+use crate::digests::plan_content_digest;
+use crate::inherit::PLAN_SCOPE;
 use crate::ledger::write::append_event;
 use crate::ledger::{self, event_type, payload, LedgerError};
 use crate::lock::{try_acquire_advance, AdvanceHold};
@@ -161,6 +163,24 @@ pub fn confined_write_refusal(
     None
 }
 
+/// The id of the workflow a case was started with; `None` for an unknown case or one that records none.
+pub fn workflow_id_of(main_root: &Path, case_id: &str) -> Result<Option<String>, PortError> {
+    if main_root.as_os_str().is_empty() || !case_paths::is_case_id(case_id) {
+        return Ok(None);
+    }
+    if !run_dir_of(main_root, case_id).is_some_and(|d| d.exists()) {
+        return Ok(None);
+    }
+    let read = read_case_projection(main_root, case_id, true)?;
+    Ok(read
+        .events
+        .iter()
+        .find(|e| e.get("type").and_then(Value::as_str) == Some("workflow.start"))
+        .and_then(|e| e.pointer("/payload/workflowId"))
+        .and_then(Value::as_str)
+        .map(str::to_string))
+}
+
 /// What a case's pinned workflow says about an activity's Unit pattern and params, read without `advance`; `None`
 /// when the case or the activity has no Unit pattern.
 pub fn activity_unit_of(
@@ -175,28 +195,93 @@ pub fn activity_unit_of(
         return Ok(None);
     }
     let read = read_case_projection(main_root, case_id, true)?;
-    let found = items(read.projection["guide"].get("activities"))
+    let activities = items(read.projection["guide"].get("activities"));
+    let Some(found) = activities
         .iter()
-        .find(|a| a.get("id").and_then(Value::as_str) == Some(activity));
-    let Some(unit) = found.and_then(|a| a.get("unit")).filter(|u| u.is_object()) else {
-        return Ok(None);
-    };
-    if unit.get("step").is_some() && unit.get("units").is_some() {
-        return Ok(None);
-    }
-    let Some(pattern) = unit
-        .get("pattern")
-        .and_then(Value::as_str)
-        .filter(|p| !js::trim(p).is_empty())
+        .find(|a| a.get("id").and_then(Value::as_str) == Some(activity))
     else {
         return Ok(None);
     };
-    let params = unit
-        .get("params")
-        .filter(|p| !p.is_null())
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-    Ok(Some(json!({ "pattern": pattern, "params": params })))
+    let unit = found.get("unit").filter(|u| u.is_object());
+    if unit.is_some_and(|u| u.get("step").is_some() && u.get("units").is_some()) {
+        return Ok(None);
+    }
+    let text_of_unit = |unit: Option<&Value>, key: &str| {
+        unit.and_then(|u| u.get(key))
+            .and_then(Value::as_str)
+            .filter(|t| !js::trim(t).is_empty())
+            .map(str::to_string)
+    };
+    let mut out = Map::new();
+    if let Some(pattern) = text_of_unit(unit, "pattern") {
+        let params = unit
+            .and_then(|u| u.get("params"))
+            .filter(|p| !p.is_null())
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        out.insert("pattern".into(), json!(pattern));
+        out.insert("params".into(), params);
+    }
+    if let Some(persona) = text_of_unit(unit, "persona") {
+        out.insert("persona".into(), json!(persona));
+    }
+    // A checker seat of any activity's run takes the stance of the guide's review activity.
+    let review = activities
+        .iter()
+        .find(|a| a.get("proof").and_then(Value::as_str) == Some(REVIEW_VERDICT));
+    if let Some(persona) = text_of_unit(review.and_then(|a| a.get("unit")), "persona") {
+        out.insert("checkerPersona".into(), json!(persona));
+    }
+    if let Some(seats) = review
+        .and_then(|a| a.pointer("/unit/seatPersonas"))
+        .filter(|s| s.is_object())
+    {
+        out.insert("seatPersonas".into(), seats.clone());
+    }
+    let pinned = read
+        .events
+        .iter()
+        .find(|e| e.get("type").and_then(Value::as_str) == Some("workflow.start"))
+        .and_then(|e| e.pointer("/payload/workflow"));
+    if let Some(workflow) = pinned {
+        if let Some(named) = instructions_of(workflow, Some(found)) {
+            out.insert("instructions".into(), named);
+        }
+        if let Some(named) = instructions_of(workflow, review) {
+            out.insert("checkerInstructions".into(), named);
+        }
+    }
+    Ok((!out.is_empty()).then_some(Value::Object(out)))
+}
+
+/// What the step operation of `activity` names for its worker: `{ domain, taskSpec, taskSpecDefaulted, skills }`.
+/// The step's own `skill` is the procedure of who conducts the step, so a worker is not told it.
+/// A task-spec named as the operation itself is what validation fills in when the file names none, so it is marked
+/// and may name no file.
+fn instructions_of(workflow: &Value, activity: Option<&Value>) -> Option<Value> {
+    let (step_id, operation_id) = activity?.get("operation")?.as_str()?.split_once('/')?;
+    let step = items(workflow.get("steps"))
+        .iter()
+        .find(|s| s.get("id").and_then(Value::as_str) == Some(step_id))?;
+    let operation = items(step.get("operations"))
+        .iter()
+        .find(|o| o.get("id").and_then(Value::as_str) == Some(operation_id))?;
+    let task_spec = operation.get("taskSpec").and_then(Value::as_str);
+    let skills = items(operation.get("skills"));
+    if task_spec.is_none() && skills.is_empty() {
+        return None;
+    }
+    let domain = workflow
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| id.split_once('/'))
+        .map_or("core", |(domain, _)| domain);
+    Some(json!({
+        "domain": domain,
+        "taskSpec": task_spec,
+        "taskSpecDefaulted": task_spec == Some(operation_id),
+        "skills": skills,
+    }))
 }
 
 /// Receipts of a Unit run's evaluations: a passing verify, and every verdict.
@@ -383,6 +468,7 @@ fn proposed_achievements(
     projection: &Value,
     reservation: &Value,
     result: &Value,
+    case_plan: Option<&str>,
 ) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
     let unit_run_id = result
         .get("unitRunId")
@@ -442,27 +528,38 @@ fn proposed_achievements(
             _ => None,
         }
     };
-    // The milestone of a validation or a plan check has the plan it judged as its subject, so an edit to the plan
-    // makes it stale (RUL-WF-44); a plan that cannot be read leaves the reports as the subject.
-    let pinned_plan = matches!(
+    // The milestone of a validation or a plan check, and of an activity scoped to the plan, has the plan's authored
+    // content as its subject, so an edit by its author makes it stale and the work-item door's writes do not
+    // (RUL-WF-44, RUL-WF-46); a plan that cannot be read leaves the reports as the subject.
+    let plan_scoped = items(guide.get("activities")).iter().any(|a| {
+        a.get("id") == reservation.get("activity")
+            && a.get("scope").and_then(Value::as_str) == Some(PLAN_SCOPE)
+    });
+    let judges_plan = matches!(
         activity_result_kind(guide, reservation),
         Some(GATE_VERDICT | PLAN_CHECK)
-    )
-    .then(|| unit_plan_file(main_root, reservation, &unit_run_id))
-    .flatten()
-    .and_then(|(relative, _)| {
-        let root = settle_root(main_root, reservation, &unit_run_id);
-        let digest = digest_subject(&Subject::Files(vec![relative.clone()]), &root)?;
-        Some((relative, root, digest))
-    });
+    );
+    let pinned_plan = (plan_scoped || judges_plan)
+        .then(|| {
+            // Only a plan-scoped check is made for the case's plan; a verdict is about the plan its Unit serves.
+            let scoped = case_plan.filter(|_| plan_scoped).map(str::to_string);
+            let dir = scoped.or_else(|| {
+                let id = unit_run_id.as_str().filter(|id| !id.is_empty())?;
+                Some(unit_plan_at(&ledger::fgos_dir(main_root), id)?.dir)
+            })?;
+            let root = settle_root(main_root, reservation, &unit_run_id);
+            let digest = plan_content_digest(&root, &dir)?;
+            Some((dir, root, digest))
+        })
+        .flatten();
     let (mut achieved, mut refused, mut receipts) = (Vec::new(), Vec::new(), Vec::new());
     for milestone in produces {
         let id = js::text(Some(&milestone));
         let delivery = is_delivery_milestone(guide, &id);
-        if let (false, Some((relative, root, digest))) = (delivery, &pinned_plan) {
+        if let (false, Some((dir, root, digest))) = (delivery, &pinned_plan) {
             achieved.push(json!({
                 "milestone": milestone, "subjectDigest": digest,
-                "subjectFiles": [relative], "subjectRoot": root.to_string_lossy(),
+                "subjectPlan": dir, "subjectRoot": root.to_string_lossy(),
             }));
             continue;
         }
@@ -986,8 +1083,16 @@ impl<H: AdmissionHost> CaseAdmission for CasePort<H> {
         let state = ledger::project_workflow_state(&events);
         let guide = guide_of_events(&events);
         let projection = project_case(&events, &CurrentDigests::new(), &state, &guide);
-        let (achieved, refused, receipts) =
-            proposed_achievements(root, &projection, &reservation, result);
+        let (achieved, refused, receipts) = proposed_achievements(
+            root,
+            &projection,
+            &reservation,
+            result,
+            events
+                .iter()
+                .find(|e| event_type(e) == "case.opened")
+                .and_then(|e| payload(e).get("plan")?.get("dir")?.as_str()),
+        );
         let mut settle = settle_record(&reservation, result, json!(achieved), json!(receipts));
         if !refused.is_empty() {
             settle["refused"] = json!(refused);

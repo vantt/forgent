@@ -1,0 +1,27 @@
+## Release
+date: 2026-12-26T07:35:24Z
+host: fg-server2
+persona: secretary
+fgos: /home/vantt/.local/bin/fgos
+release: /home/vantt/.local/state/fgos/releases/sha256:77447add2c23d84376715f2e38c75a88f8ea941a83d1e98d440610619bb10269
+source revision: 912cb2c710343bc3ba1d11ea5198b2127d5142d6
+carries 28d303d2ed4bc33384031ba88467d0fb5078169a: yes
+
+## Scratch plans, judged before the door
+ok scratch-live-proof-valid
+
+## The broken plan is refused
+$ fgos backlog set plan:scratch-live-proof-broken --status ready
+fgos: plan-contract-failed: plans/scratch-live-proof-broken fails the plan contract: blockedBy must be a list of plan directory names [plan-contract-failed]
+{"ok":false,"code":"plan-contract-failed","detail":"plan-contract-failed: plans/scratch-live-proof-broken fails the plan contract: blockedBy must be a list of plan directory names"}
+exit: 1
+
+## The valid plan goes ready
+$ fgos backlog set plan:scratch-live-proof-valid --status ready
+{"target":"plan:scratch-live-proof-valid","versions":["fgos-ryle@fg-server2-2026-12-26T07:35:26.377Z-0"]}
+exit: 0
+
+## Cleanup
+{"target":"plan:scratch-live-proof-valid","versions":["fgos-ryle@fg-server2-2026-12-26T07:35:28.296Z-0"]}
+withdrawn: plan:scratch-live-proof-valid
+RESULT: proven

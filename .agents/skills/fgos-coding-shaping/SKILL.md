@@ -17,6 +17,8 @@ description: >-
 
 # fgos-coding-shaping
 
+Before you start, load `fgos-leading` and `fgos-coding-leading`: how to lead this work.
+
 Coding overlay of `fgos-shaping`. Load the `fgos-shaping` skill and follow it for everything shared: the conversational rules,
 the seven-section `DISCUSSION.md` shape, owner questions through `fgos questions ask` (each with options carries `parts.default`: what you do, and when, if no answer comes), the `discussion:`
 marker, resumable rounds, distill mode and the settled/paused exits. Read

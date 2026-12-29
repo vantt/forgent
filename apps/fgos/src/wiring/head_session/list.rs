@@ -31,10 +31,30 @@ pub fn list(root: &Path) -> Result<Vec<Value>, String> {
     let sessions = serde_json::to_value(listed.sessions)
         .map_err(|e| format!("identity-unavailable: Identity returned no sessions list: {e}"))?;
     let lineages = lineages_dir(&root.join(".fgos"))?;
-    join(
+    let mut rows = join(
         sessions.as_array().map(Vec::as_slice).unwrap_or_default(),
         &lineages,
-    )
+    )?;
+    // What a live head's running ticket is waiting on, so a quiet head is told apart from a stopped one.
+    let now = wall_now_ms();
+    for row in &mut rows {
+        if row["state"] != "live" {
+            continue;
+        }
+        let role = row["role"].as_str().unwrap_or_default();
+        if let Some(waiting) = fgos_run_supervisor::head_ticket::waiting_line(root, role, now) {
+            row["waiting"] = json!(waiting);
+        }
+    }
+    Ok(rows)
+}
+
+fn wall_now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or_default()
 }
 
 /// The folder every lineage folder sits in, spelled by the lineage door.
@@ -169,11 +189,15 @@ pub fn text(rows: &[Value]) -> String {
     }
     rows.iter()
         .map(|row| {
-            format!(
+            let mut line = format!(
                 "{} {}",
                 row["role"].as_str().unwrap_or_default(),
                 row["state"].as_str().unwrap_or_default()
-            )
+            );
+            if let Some(waiting) = row["waiting"].as_str() {
+                line.push_str(&format!(" · {waiting}"));
+            }
+            line
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -190,7 +214,8 @@ mod tests {
     #[test]
     fn a_live_holder_wins_a_sleeping_or_retired_record_and_a_head_without_a_placement_comes_from_identity(
     ) {
-        let root = std::env::temp_dir().join(format!("fgos-head-list-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-head-list-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let run = root.join("run");
         std::fs::create_dir_all(&run).unwrap();

@@ -182,7 +182,7 @@ const S2: &str = "0b5b8a5e-1c1d-4b1e-9a7f-2f6f0c7d1a02";
 
 /// A `projects` tree as claude writes it: one session of the run inside the window, one older session.
 fn projects_tree() -> PathBuf {
-    let root = std::env::temp_dir().join(format!(
+    let root = fgos_process::test_support::temp_dir().join(format!(
         "usage-claude-{}-{:?}",
         std::process::id(),
         std::thread::current().id()

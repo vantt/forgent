@@ -109,8 +109,8 @@ fn a_native_lock_and_a_merge_in_progress_are_read_from_the_repository() {
 
 #[test]
 fn outside_a_repository_status_says_so_and_recovery_finds_nothing_and_points_nowhere() {
-    let outside =
-        std::env::temp_dir().join(format!("fgos-incidents-outside-{}", std::process::id()));
+    let outside = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-incidents-outside-{}", std::process::id()));
     fs::create_dir_all(&outside).unwrap();
     let state = outside.join("state");
     let status = serde_json::to_value(read_git_status(&state, &outside)).unwrap();

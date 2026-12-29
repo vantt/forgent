@@ -14,7 +14,29 @@ supervisor:
   goalListReviewDays: 30
   # @fgos:doc Free-memory floor in MiB (MemAvailable of the machine): below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor; the counts (maxLeads, workerSlots.ceiling) stay upper bounds. 0 sets no floor; a machine that cannot read its memory is never held. Minimum: 0. Default: 1024.
   memoryFreeFloorMb: 1024
-  # @fgos:doc Free-disk floor in GiB on the filesystem holding the project: below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held. Minimum: 0. Default: 2.
+  # @fgos:doc Free-disk floor in GiB on each filesystem a start writes to (the project, the worktrees directory, a build directory, the checkout the agent works in): below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held. Minimum: 0. Default: 2.
   diskFreeFloorGb: 2
   # @fgos:doc Seconds a machine's presence value may stand unchanged, measured on the observing machine's own clock since it first saw that value, before the machine counts as stale: a stale holder's unpinned claim is then taken over by a live machine's supervisor, a stale pinned holder raises one owner event and nothing else. Longer than a reboot; a machine whose presence was never seen is unknown, never stale. Set it very high to stop automatic takeovers. In seconds. Minimum: 300. Default: 1800.
   claimTakeoverAfterSec: 1800
+  # @fgos:doc How much of each resource the allocator lets be in use.
+  limits:
+    # @fgos:doc Most entries worked on together with the person at once, counted over every project on the allocator's machine. In entries. Minimum: 0. Default: 3.
+    personRunning: 3
+    # @fgos:doc Most results that may wait for the person: a phase whose result goes to a person is held while the queue is full, except the first item of the value order. In results. Minimum: 0. Default: 3.
+    personWaiting: 3
+    # @fgos:doc Most items that may queue in front of a phase that needs only a machine. In items. Minimum: 0. Default: 5.
+    machineWaiting: 5
+  # @fgos:doc How long an ended entry stays in the allocation ledger's view; it stays longer while an open wait names its item. The maximum keeps the view inside the ledger's 7 days of history. In hours. Minimum: 1. Maximum: 144. Default: 24.
+  ledgerKeepHours: 24
+  # @fgos:doc Which policies the allocator decides with, and what it keeps of its decisions.
+  allocator:
+    # @fgos:doc The policy that orders the items that may start. Default: value-order.
+    itemPolicy: value-order
+    # @fgos:doc The policy that picks a machine for an item no pin or hint places. Default: most-room.
+    machinePolicy: most-room
+    # @fgos:doc An item policy run beside the real one with no effect, its answer recorded apart; empty runs none. Default: .
+    shadowItemPolicy: ""
+    # @fgos:doc A machine policy run beside the real one with no effect, its answer recorded apart; empty runs none. Default: .
+    shadowMachinePolicy: ""
+    # @fgos:doc Most disk the recorded decision snapshots take on the allocating machine, oldest removed first. In MiB. Minimum: 0. Default: 50.
+    snapshotKeepMb: 50

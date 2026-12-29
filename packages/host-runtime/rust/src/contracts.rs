@@ -648,10 +648,10 @@ mod tests {
 
     #[test]
     fn an_unexpected_failure_exits_with_the_tables_unexpected_status() {
-        let refusal = CategorisedRefusal::unexpected("event-store-io: broke");
+        let refusal = CategorisedRefusal::unexpected("store-io: broke");
         assert_eq!(refusal.exit_code(), crate::exit_codes::unexpected());
         assert_eq!(refusal.category, "unexpected");
-        assert_eq!(refusal.message, "event-store-io: broke");
+        assert_eq!(refusal.message, "store-io: broke");
     }
 
     #[test]

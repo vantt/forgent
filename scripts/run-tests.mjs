@@ -14,7 +14,7 @@
 // exact same invocation works unchanged on every OS's default shell.
 
 import fs from 'node:fs';
-import { REPO_ROOT, cargoToolchainEnv, ensureGitAddon, ensureHostBin, ensureStagedOrBuiltGitAddon, gitAddonDirectory } from './lib/git-addon-stage.mjs';
+import { buildDirectoryPath, REPO_ROOT, cargoToolchainEnv, ensureGitAddon, ensureHostBin, ensureStagedOrBuiltGitAddon, gitAddonDirectory } from './lib/git-addon-stage.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as spawnAsync, spawnSync, execFileSync } from 'node:child_process';
@@ -37,7 +37,7 @@ import { readStagedManifest } from './lib/dev-host-manifest.mjs';
 export { REPO_ROOT };
 export const DEFAULT_TEST_ROOT = path.join(REPO_ROOT, 'test');
 /**
- * Builds the release-profile artifacts the release-tree tests stage from (`fgos`, `fgctl` and the
+ * Builds the release-profile artifacts the release-tree tests stage from (`fgos`, `fgctl`, `fgosd`, `fgos-message-bus` and the
  * native addon under `releaseOutputDir()`), as CI does before `npm test`. Incremental: a no-op when
  * they are current. Runs inside the full-suite queue, so worktrees sharing a cargo target never
  * rebuild under one another's run.
@@ -45,7 +45,7 @@ export const DEFAULT_TEST_ROOT = path.join(REPO_ROOT, 'test');
 export function ensureReleaseArtifacts(env = process.env, cwd = REPO_ROOT, exec = execFileSync) {
   const targetDir = path.resolve(cwd, env.CARGO_TARGET_DIR || 'target');
   // The compiler's scratch files (`cc*.o`) go to the TMPDIR the caller gives: the per-run root of `withRunRoot`.
-  exec('cargo', ['build', '--locked', '--release', '-p', 'fgos', '-p', 'fgctl', '-p', 'fgos-coding', '-p', 'fgos-node-addon'], {
+  exec('cargo', ['build', '--locked', '--release', '-p', 'fgos', '-p', 'fgctl', '-p', 'fgos-fgosd', '-p', 'fgos-message-bus-program', '-p', 'fgos-coding', '-p', 'fgos-node-addon'], {
     cwd,
     env: { ...cargoToolchainEnv(env), ...env, CARGO_TARGET_DIR: targetDir, ...ensureOrtStatic(env) },
     stdio: 'inherit',
@@ -135,12 +135,30 @@ const CASE_REPORTER_PATH = fileURLToPath(import.meta.url);
  * event on to the reporter Node would have chosen, and counts each file's reported cases (test:pass / test:fail
  * events that are not suites) into the log CASE_COUNT_LOG_ENV names, written when the run's events end.
  */
+// The cases of the log above that were skipped; no test file is named this.
+const SKIPPED_KEY = '#skipped';
+export const VERIFY_REPORT_ENV = 'FGOS_VERIFY_REPORT';
+
+/**
+ * The verify report of a run (`fgos coding test` and the verify harness name the file): how many cases ran. A log
+ * that cannot be read (a forwarded reporter replaced ours) reports nothing rather than zero.
+ */
+export function reportTestsRun(countsLog, reportFile) {
+  if (!reportFile) return;
+  let counts;
+  try { counts = JSON.parse(fs.readFileSync(countsLog, 'utf8')); } catch { return; }
+  const { [SKIPPED_KEY]: skipped = 0, ...files } = counts;
+  const testsRun = Object.values(files).reduce((sum, n) => sum + n, 0) - skipped;
+  try { fs.appendFileSync(reportFile, `${JSON.stringify({ testsRun })}\n`); } catch { /* unreported: the exit code stands */ }
+}
+
 export default async function* caseCountReporter(source) {
   const counts = {};
   const counted = (async function* tee() {
     for await (const event of source) {
       if ((event.type === 'test:pass' || event.type === 'test:fail') && event.data.details?.type !== 'suite' && event.data.file) {
         counts[event.data.file] = (counts[event.data.file] ?? 0) + 1;
+        if (event.data.skip !== undefined && event.data.skip !== false) counts[SKIPPED_KEY] = (counts[SKIPPED_KEY] ?? 0) + 1;
       }
       if (event.type === 'test:fail' && event.data.file && process.env[FAILED_FILES_ENV]) {
         try { fs.appendFileSync(process.env[FAILED_FILES_ENV], `${event.data.file}\n`); } catch { /* no record: the caller treats the run as unattributed */ }
@@ -705,10 +723,11 @@ export function describeLeftoverTemps(root) {
 }
 
 /** The dev door's own run directories: runtime state it creates and prunes itself (scripts/run-rust-dev-host.mjs). */
-const DEV_HOST_DIR = 'runtime/dev-host';
 export function isDevHostRunPath(relPath) {
+  // `relPath` is relative to `.fgos`.
+  const devHost = buildDirectoryPath('dev-host').replace(/^\.fgos\//, '');
   const norm = relPath.split(path.sep).join('/');
-  return norm === DEV_HOST_DIR || norm.startsWith(`${DEV_HOST_DIR}/`);
+  return norm === devHost || norm.startsWith(`${devHost}/`);
 }
 
 export const SENSITIVE_FGOS_FILES = new Set(['secrets.local.env', 'secrets.env']);
@@ -1021,6 +1040,7 @@ export function runSelectedTests(files, {
     // Read after the strays are stopped (a late write by a witnessed stray counts) and before the log's dir goes.
     if (spawned) witness = readFgosWriteWitness(witnessLog);
     if (spawned && !spawnFailed) vanished = vanishedCases(relFiles, cwd, caseCountLog, forwardedArgs);
+    if (spawned && !spawnFailed) reportTestsRun(caseCountLog, env[VERIFY_REPORT_ENV]);
     if (fixtureRoot) {
       try {
         fs.rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3 });

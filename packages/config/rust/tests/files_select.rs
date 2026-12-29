@@ -5,8 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn scope(name: &str, yaml: Option<&[u8]>, json: Option<&[u8]>) -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("fgos-config-select-{name}-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-config-select-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join(".fgos")).unwrap();
     if let Some(bytes) = yaml {

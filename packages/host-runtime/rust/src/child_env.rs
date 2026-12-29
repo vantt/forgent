@@ -10,6 +10,10 @@ use std::process::Command;
 /// The variable the host sets to its own binary when it starts a pack.
 pub const HOST_BIN_VAR: &str = "FGOS_HOST_BIN";
 
+/// The variable a checks-only run sets on a check it reruns at the branch point: the JSON list of the test names that
+/// failed at the tip. A test runner that reads it runs only those; one that does not runs everything, as before.
+pub const ONLY_TESTS_VAR: &str = "FGOS_TEST_ONLY_NAMES";
+
 /// Removes what the host set for its own children from `command`'s environment: exactly [`HOST_BIN_VAR`].
 pub fn scrub_host_set(command: &mut Command) {
     command.env_remove(HOST_BIN_VAR);

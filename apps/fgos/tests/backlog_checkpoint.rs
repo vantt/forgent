@@ -29,11 +29,17 @@ mod backlog_host;
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 #[allow(dead_code)]
+#[path = "../src/wiring/origin_ref.rs"]
+mod origin_ref;
+#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 #[allow(dead_code)]
 #[path = "../src/wiring/presence.rs"]
 mod presence;
+#[allow(dead_code)]
+#[path = "../src/wiring/store_host.rs"]
+mod store_host;
 
 #[allow(dead_code)]
 #[path = "../src/wiring/session_write_publish.rs"]
@@ -113,7 +119,8 @@ fn run_reparented_in_child(test_name: &str, body: impl FnOnce()) {
         body();
         return;
     }
-    let dir = std::env::temp_dir().join(format!("fgos-swp-reparent-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-swp-reparent-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let out = dir.join("stdout");
@@ -266,8 +273,8 @@ mod load {
     }
 
     fn scratch(label: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-checkpoint-{label}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-checkpoint-{label}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("plans/backlog")).unwrap();
         fs::create_dir_all(dir.join("domains/coding")).unwrap();
@@ -2230,8 +2237,8 @@ mod verb {
 
     impl RepoScene {
         pub(super) fn new(label: &str) -> Self {
-            let root =
-                std::env::temp_dir().join(format!("fgos-ckpt-int-{label}-{}", std::process::id()));
+            let root = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-ckpt-int-{label}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(root.join("home")).unwrap();
             fs::create_dir_all(root.join("state")).unwrap();
@@ -2481,6 +2488,7 @@ mod verb {
                 load_1m: None,
                 capacity: None,
                 consent: None,
+                sibling: None,
             };
             run(&ports, &driver, &repo)
         }
@@ -2884,6 +2892,48 @@ mod verb {
         );
     }
 
+    // No existing proof reaches the land door with pending bytes that equal the trunk: the others commit something.
+    #[test]
+    fn a_checkpoint_whose_files_all_equal_the_trunk_lands_nothing_and_still_settles() {
+        run_in_child(
+            "verb::a_checkpoint_whose_files_all_equal_the_trunk_lands_nothing_and_still_settles",
+            || {
+                let scene = RepoScene::new("equal-trunk");
+                // A first land generates the index, so the index equals the trunk too.
+                scene.add_row("p-cdefghijkl", "A row", "a-row");
+                scene.checkpoint().unwrap();
+                let path = "plans/demo/notes.md";
+                let bytes = b"# Notes\n".to_vec();
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(scene.project.join(path), &bytes).unwrap();
+                git(&scene.project, &["add", path]);
+                git(&scene.project, &["commit", "-qm", "notes"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+                // The checkout's copy lags, so the checkpoint writes the pending bytes and takes the path to the
+                // land door, which finds the trunk already holds them.
+                fs::write(scene.project.join(path), "# Older notes\n").unwrap();
+                PendingFileStore::under(&scene.project)
+                    .record(&PendingFile {
+                        path: path.into(),
+                        bytes,
+                    })
+                    .unwrap();
+                let tip = scene.remote_tip();
+
+                let out = scene.checkpoint().expect("nothing to commit is a success");
+                assert!(!out.answer.landed, "{:?}", out.answer);
+                assert!(out.answer.paths.is_empty(), "{:?}", out.answer);
+                assert!(out.answer.main_sha.is_none(), "{:?}", out.answer);
+                assert_eq!(scene.remote_tip(), tip);
+                assert_eq!(
+                    PendingFileStore::under(&scene.project).list().unwrap(),
+                    Vec::new(),
+                    "the record is settled"
+                );
+            },
+        );
+    }
+
     #[test]
     fn a_checkpoint_whose_land_fails_after_an_import_leaves_no_import_event() {
         run_in_child(
@@ -3080,12 +3130,14 @@ mod verb {
                     Some("head:planner-demo"),
                     None,
                 );
+                // Claimed under the short address, recorded under the directory form: one item under both.
+                let view = scene.view();
                 assert_eq!(
-                    scene.view().artifacts["discussion:ds-demo"]
-                        .claim
-                        .as_ref()
-                        .unwrap()
-                        .holder,
+                    view.claim_address("discussion:ds-demo"),
+                    Some("discussion:ds-demo-topic")
+                );
+                assert_eq!(
+                    view.claim_of("discussion:ds-demo").unwrap().holder,
                     "head:planner-demo"
                 );
                 // A later normal checkpoint must retain both facts, not strip them as stale frontmatter.
@@ -3341,6 +3393,48 @@ mod verb {
         fs::write(scene.project.join(&plan_path), text("Demo again")).unwrap();
         scene.checkpoint().unwrap();
         plan_path
+    }
+
+    // No existing proof judges a widen over a phase the record and `plan.md` disagree on.
+    #[test]
+    fn a_widen_sharing_a_path_with_a_phase_recorded_done_lands_in_the_first_checkpoint() {
+        run_in_child(
+            "verb::a_widen_sharing_a_path_with_a_phase_recorded_done_lands_in_the_first_checkpoint",
+            || {
+                let scene = RepoScene::new("widen-on-record");
+                let plan_path = "plans/demo/plan.md";
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(
+                    scene.project.join(plan_path),
+                    "---\nstatus: running\nfootprint:\n  - src/**\n---\n\n## Acceptance criteria\n\n1. One.\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | `src/a.rs` | 1 | running |\n| 2 | b | - | `src/b.rs` | 1 | running |\n",
+                )
+                .unwrap();
+                git(&scene.project, &["add", "-A", "plans"]);
+                git(&scene.project, &["commit", "-qm", "plan with two phases"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+                set_status_call(&scene, "plan:demo#phase-2", "done");
+                fgos_supervision::pending::PendingStore::under(&scene.project)
+                    .record(
+                        "demo",
+                        &fgos_supervision::portfolio::PendingWiden {
+                            phase: "1".into(),
+                            paths: vec!["src/b.rs".into()],
+                            criterion: 1,
+                        },
+                    )
+                    .unwrap();
+
+                let out = scene.checkpoint().unwrap();
+                assert_eq!(out.answer.widens, ["demo"], "{out:?}");
+                assert!(out.answer.warnings.is_empty(), "{out:?}");
+                let landed = git(
+                    &scene.project,
+                    &["show", &format!("{}:{plan_path}", out.main_sha)],
+                );
+                let phase_one = landed.lines().find(|l| l.starts_with("| 1 |")).unwrap();
+                assert!(phase_one.contains("src/b.rs"), "{landed}");
+            },
+        );
     }
 
     #[test]
@@ -3934,6 +4028,7 @@ mod verb {
                         freeze: &freeze_a,
                         pending: &pending_fn,
                         widens: &widens_fn,
+                        artifacts: &|| Ok(Default::default()),
                         done_plans: &done_a,
                         load: &load_a,
                         close_items: &close_a,
@@ -4447,6 +4542,40 @@ mod verb {
         );
     }
 
+    fn give_a_question_history_with_a_gap(project: &Path) {
+        use fgos_store_core::{
+            memory::MemoryClone,
+            order::Positions,
+            ports::ledger::{EventInput, Ledger},
+        };
+        const DECLARATIONS: &str =
+            include_str!("../../../packages/questions/contracts/question-event-streams.v1.json");
+        let peer = MemoryClone::new(&[DECLARATIONS], 11).unwrap();
+        let mut ledger = peer.ledger(fgos_questions::record::STREAM).unwrap();
+        for id in ["q-peerfirst", "q-peersecond"] {
+            ledger
+                .append(&[EventInput {
+                    event_type: "questions.cancelled".into(),
+                    schema_version: 1,
+                    payload: serde_json::json!({
+                        "id": id, "by": "peer", "reason": "closed", "at": "2026-11-29T00:00:00.000Z"
+                    }),
+                    ts: "2026-11-29T00:00:00.000Z".into(),
+                }])
+                .unwrap();
+        }
+        let events = ledger.read(&Positions::new()).unwrap().events;
+        fgos_store_open::open_for_writing(
+            project,
+            super::store_host::setup().unwrap(),
+            fgos_store_open::Writer::named("test"),
+        )
+        .unwrap()
+        .unwrap()
+        .receive(&events[1..])
+        .unwrap();
+    }
+
     #[test]
     fn a_write_refuses_when_the_question_store_is_unreadable() {
         run_in_child(
@@ -4506,9 +4635,8 @@ mod verb {
                 )
                 .unwrap();
 
-                // Make the `project:questions` stream active log unreadable so reading ordinals fails.
-                let q_stream_dir = scene.project.join(".git/fgos/events/project:questions");
-                fs::create_dir_all(q_stream_dir.join("active.jsonl")).unwrap();
+                // Another copy's second question event without its first: the questions are not all here.
+                give_a_question_history_with_a_gap(&scene.project);
 
                 let err = publish_within(&scene.project, disc_path, ROLE, "att-own", 30_000)
                     .expect_err(
@@ -4701,6 +4829,8 @@ mod driver {
         answer: &'a dyn Fn(&PlanRows) -> PlanClose,
         pending: Vec<PendingFile>,
         widens: Vec<PendingPlan>,
+        /// The artifacts the record holds.
+        artifacts: super::backlog_checkpoint::ArtifactsOnRecord,
         /// What every load answers to settle after the publish, and keeps as notes.
         after_publish: Vec<String>,
         notes: Vec<String>,
@@ -4726,6 +4856,7 @@ mod driver {
                 answer,
                 pending: Vec::new(),
                 widens: Vec::new(),
+                artifacts: Default::default(),
                 after_publish: Vec::new(),
                 notes: Vec::new(),
                 judged_render: Vec::new(),
@@ -4765,6 +4896,7 @@ mod driver {
             let hold = || Ok(Box::new(()) as Box<dyn std::any::Any>);
             let pending = || Ok(record.pending.clone());
             let widens = || Ok(record.widens.clone());
+            let artifacts = || Ok(record.artifacts.clone());
             let done_plans = |_: &Path| {
                 record.asked_done.set(record.asked_done.get() + 1);
                 Ok(record.done.clone())
@@ -4826,6 +4958,7 @@ mod driver {
                 freeze: &freeze,
                 pending: &pending,
                 widens: &widens,
+                artifacts: &artifacts,
                 done_plans: &done_plans,
                 load: &load,
                 close_items: &close,
@@ -5443,6 +5576,7 @@ mod driver {
                             freeze: &freeze,
                             pending: &none,
                             widens: &no_widens,
+                            artifacts: &|| Ok(Default::default()),
                             done_plans: &done,
                             load: &load,
                             close_items: &close,

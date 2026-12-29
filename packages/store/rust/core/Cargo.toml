@@ -1,0 +1,34 @@
+[package]
+name = "fgos-store-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Test targets are declared by hand below; `test/scripts/rust-test-targets.test.mjs` guards that no test file
+# falls outside them.
+autotests = false
+
+# The kernel of the store: no input or output, no adapter and no other component's crate. The architecture test holds
+# that line.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+fgos-canonical-json = { path = "../../../canonical-json/rust" }
+
+[build-dependencies]
+serde_json.workspace = true
+
+[dev-dependencies]
+# The declaration schema and the loader are held to the same documents.
+jsonschema.workspace = true
+# `test_support::temp_dir`: a plain directory, removed when the test process exits.
+fgos-process = { path = "../../../process/rust", features = ["test-support"] }
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+# Changes the process working directory, so it keeps a process of its own.
+[[test]]
+name = "no_project"

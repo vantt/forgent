@@ -41,7 +41,7 @@ fn vectors(name: &str) -> Value {
 fn scratch(tag: &str) -> PathBuf {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-transport-round-{tag}-{}-{}",
         std::process::id(),
         N.fetch_add(1, Ordering::SeqCst)
@@ -297,6 +297,8 @@ fn a_heads_requirement_names_each_grant_it_has_and_the_posture_it_starts_from() 
             mailbox: case["in"]["mailbox"].as_bool().unwrap(),
             peers: case["in"]["peers"].as_bool().unwrap(),
             transcripts: case["in"]["transcripts"].as_str().map(str::to_owned),
+            worktree: None,
+            build_target: false,
         };
         assert_eq!(requirement_of(&grant), case["out"], "{case}");
     }
@@ -323,6 +325,8 @@ fn a_coordinator_head_grant_resolves_through_the_launch_resolver_port_in_the_mai
             mailbox: true,
             peers: true,
             transcripts: None,
+            worktree: None,
+            build_target: false,
         };
         let requirement = requirement_of(&grant);
         let text = |p: &std::path::Path| p.to_string_lossy().into_owned();
@@ -634,6 +638,8 @@ fn a_session_attempt_runs_its_steps_in_order_and_closes_the_attempt_when_it_is_b
         mailbox: true,
         peers: false,
         transcripts: None,
+        worktree: None,
+        build_target: false,
     };
     let env = BTreeMap::from([
         ("FGOS_HEAD_PERSONA".to_string(), "planner".to_string()),

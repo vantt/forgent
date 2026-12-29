@@ -1,0 +1,2 @@
+- Changed: `fgos workflow compile` refuses an operation no activity names, `seatPersonas` outside the review activity, a persona on an integrate activity and a closure milestone nothing can reach.
+- Fixed: `coding/deliver` could not reach its closure milestone `merged`; it now declares the `land` activity that produces it.

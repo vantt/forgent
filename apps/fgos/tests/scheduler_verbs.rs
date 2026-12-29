@@ -35,7 +35,7 @@ struct Scene {
 impl Scene {
     fn new(tag: &str) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-scheduler-verbs-{tag}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),

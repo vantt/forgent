@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: supervision
 workType: task
+source:
+  - discussion:ds-67wbywrx4h
 created: 2026-12-21
 createdBy: supervisor:fgos-qso3@fg-server2
 ---

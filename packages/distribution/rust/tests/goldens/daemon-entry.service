@@ -1,0 +1,15 @@
+# fgos-managed: fgosd
+[Unit]
+Description=fgOS machine daemon (pulses the scheduler of every project)
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart="/home/u/.local/bin/fgosd" guard
+Restart=always
+RestartSec=3
+KillMode=process
+OOMPolicy=continue
+TasksMax=infinity
+
+[Install]
+WantedBy=default.target

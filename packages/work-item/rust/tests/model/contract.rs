@@ -94,6 +94,8 @@ fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_li
         check_base_version(&view, "p-aaaaaaaa", "").unwrap_err(),
         check_idempotency(&view, "p-aaaaaaaa", "k1").unwrap_err(),
         check_artifact_status(&view, "plan:a", "parked", None, None).unwrap_err(),
+        check_artifact_status(&view, "plan:a#phase-1", "parked", Some("why"), Some("lead"))
+            .unwrap_err(),
         check_item_exists(&view, "p-gone").unwrap_err(),
         layer.check_layer_c("feature", "x", "todo").unwrap_err(),
         derive_stage(&[StageDecl::new("execute", &["go"])], &stage_input).unwrap_err(),
@@ -170,7 +172,8 @@ fn every_event_kind_of_the_events_contract_has_a_variant_that_round_trips() {
         json!({"kind": "work-item.facts-set", "id": "p-aaaaaaaa", "title": "t2", "notBefore": null}),
         json!({"kind": "work-item.imported", "target": "p-aaaaaaaa", "source": "reverse-load", "fields": {"title": "x"}}),
         json!({"kind": "work-item.artifact-status-set", "ref": "plan:a", "status": "ready"}),
-        json!({"kind": "work-item.artifact-claim-set", "ref": "plan:a", "holder": "lead", "host": "box-1"}),
+        json!({"kind": "work-item.artifact-claim-set", "ref": "plan:a", "holder": "lead", "host": "box-1",
+               "epoch": 1, "claimId": "0123456789012345678901234567890123456789"}),
         json!({"kind": "work-item.artifact-claim-released", "ref": "plan:a", "holder": "lead", "host": "box-1"}),
         json!({"kind": "work-item.artifact-host-set", "ref": "plan:a", "host": "box-1", "preferHost": null}),
     ];

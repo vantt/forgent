@@ -30,7 +30,7 @@ struct Project(PathBuf);
 
 impl Project {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-dispatch-subs-{tag}-{}-{}",
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -886,7 +886,7 @@ fn a_harness_probe_that_does_not_record_leaves_no_assignment_and_its_failed_leg_
 
 #[cfg(target_os = "linux")]
 fn a_harness_probe_that_does_not_record_body() {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-probe-no-record-{}-{}",
         std::process::id(),
         SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -951,7 +951,7 @@ fn a_leg_reason_is_the_failure_code_then_the_matched_rule_then_the_cause_never_t
 /// A scratch directory of attention definitions holding a copy of the shipped `head-gone` definition, and a store
 /// root beside it.
 fn definitions_scratch(tag: &str) -> (PathBuf, PathBuf) {
-    let base = std::env::temp_dir().join(format!(
+    let base = fgos_process::test_support::temp_dir().join(format!(
         "fgos-dispatch-subs-defs-{tag}-{}-{}",
         std::process::id(),
         SERIAL.fetch_add(1, Ordering::Relaxed)

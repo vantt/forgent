@@ -1,0 +1,22 @@
+{
+  "request": "Deliver plans/261225-2026-event-store-refusals-name-the-way-out/plan.md: the event store's fetch-mapping refusals say how to get out, from one place, and doctor reuses the texts.",
+  "slices": [
+    {
+      "id": "refusals-name-the-way-out",
+      "objective": "Implement phase 1 of plans/261225-2026-event-store-refusals-name-the-way-out/plan.md exactly as phase-01-refusals-name-the-way-out.md says, all six steps, meeting criteria 1 to 4. See each new assertion fail first in the order the phase gives and report that output. Never let any path approve a changed remote URL, never print a URL, remove or loosen no existing assertion, and change no error code, check order or repair decision.",
+      "writes": [
+        "packages/event-store/rust/src/refspec.rs",
+        "packages/event-store/rust/tests/offline_sync.rs",
+        "apps/fgos/src/wiring/doctor/git.rs",
+        "docs/platform/event-store/spec.md",
+        "changelog.d/261225-2026-event-store-refusals-name-the-way-out.md"
+      ],
+      "verify": "cargo test -p fgos-event-store offline_sync && cargo test -p fgos --bin fgos doctor::git",
+      "inputs": [
+        "plans/261225-2026-event-store-refusals-name-the-way-out/plan.md",
+        "plans/261225-2026-event-store-refusals-name-the-way-out/phase-01-refusals-name-the-way-out.md",
+        "plans/discussions/ds-vtd7ibasfm-discover-p-32aibvgmma/DISCUSSION.md"
+      ]
+    }
+  ]
+}

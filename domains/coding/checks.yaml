@@ -1,0 +1,19 @@
+# The default checks of the coding pack, per project language, and the order each moment runs them in.
+# `fgos coding verify` reads the `land` moment. A project overrides a check by name in `verify.checks` and writes a
+# moment's whole order in `verify.moments`; what it does not write follows this file.
+# A moment is a list of groups of check names: every check of a group runs, and the next group starts only when the
+# whole group is green. The word `{base}` becomes the merge base of the branch and the base.
+languages:
+  # The ladder CI runs for Rust: check, clippy as CI runs it, build, then the affected tests.
+  rust:
+    checks:
+      - name: check
+        run: [cargo, check, --locked, --workspace, --all-targets]
+      - name: clippy
+        run: [cargo, clippy, --locked, --workspace, --all-targets, --, -D, warnings]
+      - name: build
+        run: [cargo, build, --locked, --workspace]
+      - name: tests
+        run: [fgos, coding, test, run, --base, "{base}"]
+    moments:
+      land: [[check], [clippy], [build], [tests]]

@@ -1,6 +1,7 @@
 //! Non-event branch mutations. One rank-40 hold covers membership, CAS and read-back.
 use crate::{
     driver::Policy,
+    scoped_commit::{raw_records, GITLINK_MODE},
     wal::{self, Begin, Intent, OperationKind, Outcome, Phase, Tip, Wal},
     *,
 };
@@ -524,6 +525,70 @@ pub(crate) fn standing_in_the_way<'a>(root: &Path, path: &'a [u8]) -> Result<Opt
     }
     Ok(None)
 }
+/// The first entry below the directory `dir` of `root` that `wanted` accepts, given its name and whether
+/// it is a directory. The walk stops there and follows no symlink; an unreadable directory is an error.
+fn first_below(
+    root: &Path,
+    dir: &[u8],
+    wanted: impl Fn(&[u8], bool) -> bool,
+) -> Result<Option<Vec<u8>>> {
+    let mut pending = vec![dir.to_vec()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(root.join(byte_path(&dir)?)).map_err(failure)? {
+            let entry = entry.map_err(failure)?;
+            let name = entry.file_name();
+            let is_dir = entry.file_type().map_err(failure)?.is_dir();
+            let path = [&dir[..], b"/", name.as_encoded_bytes()].concat();
+            if wanted(name.as_encoded_bytes(), is_dir) {
+                return Ok(Some(path));
+            }
+            if is_dir {
+                pending.push(path);
+            }
+        }
+    }
+    Ok(None)
+}
+/// What a move loses in a submodule it turns into something else, seen from one written path: `hit` is what
+/// stands in that path's way, and the deeper of it and the submodule is examined. Anything but empty
+/// directories is lost, except in a directory where the written path is a submodule, which Git leaves alone.
+fn replaced_submodule_content(
+    root: &Path,
+    replaced: &std::collections::BTreeSet<&[u8]>,
+    hit: &[u8],
+    writes_submodule: bool,
+) -> Result<Option<Vec<u8>>> {
+    let above_or_at = hit
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| **b == b'/')
+        .map(|(end, _)| &hit[..end])
+        .chain([hit])
+        .any(|part| replaced.contains(part));
+    let below = [hit, b"/"].concat();
+    let deeper = above_or_at.then_some(hit).into_iter().chain(
+        replaced
+            .range(below.as_slice()..)
+            .take_while(|path| path.starts_with(&below))
+            .copied(),
+    );
+    for path in deeper {
+        // Anything else means nothing stands at `path` itself, or only behind a file or a symlink.
+        if standing_in_the_way(root, path)? != Some(path) {
+            continue;
+        }
+        let meta = fs::symlink_metadata(root.join(byte_path(path)?)).map_err(failure)?;
+        if !meta.is_dir() {
+            return Ok(Some(path.to_vec()));
+        }
+        if !writes_submodule {
+            if let Some(found) = first_below(root, path, |_, is_dir| !is_dir)? {
+                return Ok(Some(found));
+            }
+        }
+    }
+    Ok(None)
+}
 /// A byte-bounded glob: valid text is literal, and each invalid UTF-8 byte matches one byte.
 fn byte_glob(mut path: &[u8]) -> String {
     let mut glob = String::new();
@@ -585,6 +650,48 @@ pub(crate) fn install_pin(
     fgos_durable_file::sync_directory(&objects).map_err(failure)?;
     Ok(())
 }
+/// Drops the pin that holds a Sync's stored lists, before the operation's own
+/// pin is released. A record that names the blob allows only that object; with
+/// none (a stop between the pin and its record) the pin goes at the value read.
+pub(crate) fn release_state_pin(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    admin: &fgos_holder_lock::Handle,
+    chain: &wal::Chain,
+) -> Result<()> {
+    let pin = RefName::parse(&format!(
+        "refs/fgos/git-operations/{}/state/candidate",
+        chain.last().operation_id
+    ))
+    .map_err(failure)?;
+    let ExpectedTip::Oid(held) = direct(driver, repo, &pin)? else {
+        return Ok(());
+    };
+    if chain
+        .stored_sync_blob()
+        .is_some_and(|blob| blob != held.as_str())
+    {
+        return Err(recovery("pin-release-recovery-required"));
+    }
+    let out = driver.publication_call(
+        repo,
+        admin,
+        &durable_args(&[
+            "update-ref",
+            "--no-deref",
+            "-d",
+            pin.as_str(),
+            held.as_str(),
+        ]),
+        &[],
+        false,
+        Duration::from_secs(30),
+    )?;
+    if !out.success || direct(driver, repo, &pin)? != ExpectedTip::Absent {
+        return Err(recovery("pin-release-recovery-required"));
+    }
+    sync_refs(repo, &pin)
+}
 pub(crate) fn release_pin<F: wal::FileSystem>(
     driver: &GitDriver,
     repo: &RepoHandle,
@@ -638,11 +745,13 @@ pub(crate) fn release_pin<F: wal::FileSystem>(
     Ok(())
 }
 impl GitDriver {
-    /// The ignored files the move from `old` to `next` would overwrite. A two-tree `read-tree -m -u`
-    /// writes only paths that differ between the trees, so only those are looked up on disk, and Git is
-    /// asked about a path only when something stands in its way: the cost follows the move, never the
-    /// amount of ignored content in the checkout. A submodule is such a path even when its history is
-    /// ignored, because the move still writes a directory where the gitlink stands.
+    /// What the move from `old` to `next` would delete without Git objecting: ignored files it overwrites,
+    /// content of a submodule it turns into something else, and a repository inside a directory it
+    /// replaces. A two-tree `read-tree -m -u` writes only paths that differ between the trees, so only
+    /// those are looked up on disk, and Git is asked, or a directory walked, only when something stands in
+    /// a path's way: the cost follows the move, never the amount of untracked content in the checkout.
+    /// A submodule is a written path even when its history is ignored, because the move still writes a
+    /// directory where the gitlink stands.
     pub(crate) fn ignored_checkout_collisions(
         &self,
         repo: &RepoHandle,
@@ -652,28 +761,42 @@ impl GitDriver {
         let root = repo
             .work_tree()
             .ok_or_else(|| failure("checkout-work-tree-required"))?;
-        let written = self.checked(
+        // Deletions are read too: a submodule that becomes a directory is reported as deleted.
+        let changed = self.checked(
             repo,
             &[
                 "diff",
                 "--ignore-submodules=none",
-                "--name-only",
+                "--raw",
+                "--no-abbrev",
                 "--no-renames",
                 "--no-relative",
-                "--diff-filter=d",
                 "-z",
                 old,
                 next,
             ],
             Policy::Inspect,
         )?;
+        let mut replaced = std::collections::BTreeSet::new();
+        let mut written = Vec::new();
+        for record in raw_records(&changed) {
+            let record = record?;
+            if record.old_mode == GITLINK_MODE && record.new_mode != GITLINK_MODE {
+                replaced.insert(record.path);
+            }
+            if record.new_mode != 0 {
+                written.push((record.path, record.new_mode == GITLINK_MODE));
+            }
+        }
         let mut hits = std::collections::BTreeSet::new();
         let mut pathspecs = std::collections::BTreeSet::new();
-        for path in written.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+        let mut standing = std::collections::BTreeSet::new();
+        for (path, writes_submodule) in written {
             let Some(hit) = standing_in_the_way(root, path)? else {
                 continue;
             };
             hits.insert(hit.to_vec());
+            standing.insert((hit, writes_submodule));
             match std::str::from_utf8(hit) {
                 Ok(literal) => {
                     pathspecs.insert(format!(":(top,literal){literal}"));
@@ -727,6 +850,28 @@ impl GitDriver {
                     })
                     .map(<[u8]>::to_vec),
             );
+        }
+        // Git lists nothing inside a submodule, and never a `.git`: judge the hits it left clean.
+        for (hit, writes_submodule) in standing {
+            let below = [hit, b"/"].concat();
+            if collisions.contains(hit)
+                || collisions
+                    .range(below.clone()..)
+                    .next()
+                    .is_some_and(|c| c.starts_with(&below))
+            {
+                continue;
+            }
+            if let Some(found) = replaced_submodule_content(root, &replaced, hit, writes_submodule)?
+            {
+                collisions.insert(found);
+            } else if !writes_submodule
+                && fs::symlink_metadata(root.join(byte_path(hit)?))
+                    .map_err(failure)?
+                    .is_dir()
+            {
+                collisions.extend(first_below(root, hit, |name, _| name == b".git")?);
+            }
         }
         Ok(collisions.into_iter().collect())
     }
@@ -1104,7 +1249,7 @@ impl GitDriver {
             // against the paths the move writes, including file/directory collisions.
             let collision =
                 match self.ignored_checkout_collisions(target, old.as_str(), next.as_str()) {
-                    Ok(collisions) => !collisions.is_empty(),
+                    Ok(collisions) => collisions.into_iter().next(),
                     // A check that cannot answer is refused exactly as a collision is: the operation is
                     // abandoned with its pin released, so the branch stays usable, and the check's own
                     // error is what the caller sees.
@@ -1115,11 +1260,17 @@ impl GitDriver {
                         return Err(e);
                     }
                 };
-            if collision {
+            if let Some(path) = collision {
                 let terminal =
                     wal.append(&chain, Phase::Outcome(Outcome::AbandonedBeforeAttempt))?;
                 release_pin(self, repo, admin, &wal, &terminal)?;
-                return Err(failure("checkout-preflight-failed"));
+                return Err(
+                    failure("checkout-preflight-failed").with_diagnostic(format!(
+                        "the move would delete {}; move that content elsewhere (a submodule's \
+                         directory stays, empty) and run again",
+                        String::from_utf8_lossy(&path)
+                    )),
+                );
             }
             for args in [
                 durable_args(&["update-index", "--refresh"]),
@@ -1649,7 +1800,8 @@ mod custody_key_tests {
     /// `dispatch-cwd` path filled with the one-door key, under the trusted main root's `.fgos`.
     #[test]
     fn custody_lock_path_is_the_dispatch_cwd_registry_path_of_the_directory() {
-        let root = std::env::temp_dir().join(format!("fgos-custody-key-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-custody-key-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         // The driver trusts only a directory no group or other user can write, whatever the umask.
         #[cfg(unix)]

@@ -377,7 +377,8 @@ mod tests {
 
     #[test]
     fn test_lock_exclusive_and_release() {
-        let temp_dir = std::env::temp_dir().join(format!("fgos_test_lock_{}", std::process::id()));
+        let temp_dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos_test_lock_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp_dir);
 
         {

@@ -398,6 +398,7 @@ pub fn verified_json(verified: &Verified) -> Value {
         "tail": verified.tail,
         "durationMs": verified.duration_ms,
         "outputDigest": verified.output_digest,
+        "testsRun": verified.tests_run,
     });
     match &verified.verdict {
         Verdict::Pass => out["verdict"] = json!("pass"),
@@ -719,7 +720,8 @@ mod lease_state_op_tests {
 
     #[test]
     fn the_lease_state_paths_and_a_quarantine_written_through_the_route_name_the_same_state_file() {
-        let dir = std::env::temp_dir().join(format!("fgos-lease-ops-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-lease-ops-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let runtime_dir = dir.to_string_lossy().into_owned();
 
@@ -758,20 +760,23 @@ mod prepare_confinement_op_tests {
 
     #[test]
     fn the_prepare_op_returns_the_drivers_argv_over_the_resolved_resources_and_starts_nothing() {
-        let dir = std::env::temp_dir().join(format!("fgos-prepare-op-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-prepare-op-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let ws = fgos_process::path::plain_path(&std::fs::canonicalize(&dir).unwrap())
             .to_string_lossy()
             .into_owned();
+        // The launch's private /tmp lands in this test's own directory, not in the user's cache.
+        let private = format!("{ws}/private-tmp");
         let asked = json!({
             "resolve": {
                 "dispatchId": "d-op",
                 "context": { "cwd": ws, "repoRoot": ws },
                 "grants": [{ "resource": "workspace", "access": "write" }],
-                "backendConfig": {},
+                "backendConfig": { "tempRoot": private },
             },
             "request": { "dispatchId": "d-op", "invocation": { "command": "agent-cli", "args": ["--x"], "env": {} } },
-            "backend": { "config": { "executable": "/opt/bwrap" } },
+            "backend": { "config": { "executable": "/opt/bwrap", "tempRoot": private } },
         });
         let answer = prepare_confinement(&asked).unwrap();
         assert_eq!(answer["invocation"]["command"], "/opt/bwrap");
@@ -785,6 +790,10 @@ mod prepare_confinement_op_tests {
             args.windows(3)
                 .any(|w| w == ["--bind", ws.as_str(), ws.as_str()]),
             "{args:?}"
+        );
+        assert!(
+            args.iter().any(|a| a.starts_with(private.as_str())),
+            "the private /tmp is under this test's directory: {args:?}"
         );
         assert_eq!(args[args.len() - 2], "agent-cli");
         assert!(answer["bwrapPrefix"].is_null(), "no attempt, no prefix");

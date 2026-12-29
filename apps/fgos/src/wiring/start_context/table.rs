@@ -164,6 +164,7 @@ fn build(root: &Path) -> Result<Value, String> {
             &NoRecord,
             adapters.as_ref(),
             false,
+            None,
         )
         .map_err(|failure| match failure {
             Failure::Refused(refusal) => refusal.to_string(),
@@ -200,6 +201,7 @@ fn build(root: &Path) -> Result<Value, String> {
         project: root.to_path_buf(),
         install: crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf()),
         domain: None,
+        pinned: None,
     };
     // The personas of the agent-definition tiers (`core/agents/` first among them), as the host lists them.
     for persona in live.values("persona").unwrap_or_default() {

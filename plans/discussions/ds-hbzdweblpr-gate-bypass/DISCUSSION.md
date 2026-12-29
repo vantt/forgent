@@ -1,7 +1,7 @@
 ---
 id: ds-hbzdweblpr
 title: "gate-bypass — design discussion"
-status: open
+status: settled
 source: []
 created: 2026-08-06
 ---

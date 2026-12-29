@@ -139,7 +139,8 @@ fn import_spellings_without_spaces_with_comments_or_a_query_string_are_still_edg
 
 #[test]
 fn an_absolute_path_and_a_file_url_are_edges_in_a_tree_that_knows_where_it_lives() {
-    let root = std::env::temp_dir().join(format!("fgos-check-edges-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-check-edges-{}", std::process::id()));
     fs::create_dir_all(root.join("src/runner")).unwrap();
     fs::write(
         root.join("src/runner/work-dispatch.mjs"),

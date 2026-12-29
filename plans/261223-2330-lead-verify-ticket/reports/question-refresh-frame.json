@@ -1,0 +1,34 @@
+{
+  "stage": "execute",
+  "ref": "plan:261223-2330-lead-verify-ticket",
+  "headline": "Duyệt thêm tối đa 8 lượt chạy agent để đưa kế hoạch 261223-2330 (đã xong code) lên main?",
+  "blocks": "Bước cuối của kế hoạch 261223-2330 (việc p-mody4fx3wq): đưa nhánh đã xong lên main. Không việc nào khác phải chờ.",
+  "parts": {
+    "what": "Code đã xong và đạt toàn bộ kiểm tra đóng lúc 11:29 ngày 24/12. Lệnh đưa lên main bị từ chối ngay sau đó vì trong lúc kiểm tra, main cũng đổi một file tự sinh (bản thống kê các chỗ gọi Git). Cần một lượt viết để gộp main vào nhánh và sinh lại file đó, nhưng ba lượt viết anh duyệt lần trước đã dùng hết.",
+    "cause": "Ba lượt viết đã dùng cho: viết code, sửa lỗi do người duyệt mã nêu, sửa lỗi do kiểm tra đóng tìm ra. File tự sinh này đổi 105 lần trong 3 ngày qua, còn một lần kiểm tra đóng mất gần một giờ, nên nhánh có thể bị vướng lại. Vấn đề chung này đã có việc riêng là p-mvzxcjqlj2. Đã kiểm: đây là file duy nhất cả hai bên cùng sửa.",
+    "options": [
+      {
+        "label": "Approve",
+        "recommended": true,
+        "does": "Em mở một hồ sơ chạy mới, tối đa 8 lượt (3 lượt được viết): gộp main, sinh lại file, kiểm tra đóng lại, rồi đưa lên main. Nếu bị vướng lần nữa, em nhờ supervisor giúp sắp lượt đưa lên main.",
+        "gain": "Kế hoạch có thể xong sau một lượt viết và một lần kiểm tra khoảng một giờ; còn hai lượt dự phòng.",
+        "harm": "Xấu nhất là main đổi liên tục và hết cả 3 lượt viết mà chưa lên được; khi đó em dừng và hỏi lại.",
+        "cost": "Tối đa 8 lượt chạy, 3 lượt được viết, mỗi lượt tối đa 12 lần khởi động agent; không thêm tính năng nào."
+      },
+      {
+        "label": "Chưa chạy",
+        "does": "Em không mở hồ sơ mới; nhánh đã xong nằm chờ trên máy fg-server2.",
+        "gain": "Không tốn thêm lượt nào.",
+        "harm": "Lead vẫn chưa tự chạy được kiểm tra trước khi đưa code lên main; để càng lâu nhánh càng lệch xa main.",
+        "cost": "0 lượt chạy bây giờ; sau này vẫn cần duyệt."
+      }
+    ],
+    "recommendation": "Approve: phần khó đã xong và đã đạt kiểm tra, chỉ còn gộp main và sinh lại một file.",
+    "default": "Nếu đến 07:00 ngày 26/12/2026 (giờ Việt Nam) chưa có trả lời, em không mở hồ sơ chạy và giữ nhánh chờ.",
+    "scope": {
+      "allows": "Mở một hồ sơ chạy trong số lượt trên, gộp main, sửa trong đúng các file kế hoạch đã nêu nếu việc gộp đòi hỏi, và đưa lên main khi kiểm tra đạt.",
+      "forbids": "Vượt số lượt, sửa file ngoài kế hoạch, bỏ kiểm tra đóng, thêm tính năng, hay kích hoạt bản phát hành."
+    }
+  },
+  "deadline": "2026-12-26T00:00:00Z"
+}

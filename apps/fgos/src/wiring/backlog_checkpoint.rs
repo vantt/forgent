@@ -30,6 +30,7 @@
 #![allow(clippy::result_large_err)]
 
 use std::any::Any;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use fgos_git::{Inspect, ObjectType, Oid, ReadObject};
@@ -44,7 +45,7 @@ use fgos_supervision::portfolio::{
 };
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::transition::TransitionCtx;
-use fgos_work_item::model::view::View;
+use fgos_work_item::model::view::{same_artifact, View};
 use fgos_work_item::render::{
     archive_moves, artifact_fields, artifact_fields_of_text, blob_sha, classify, diff, item_fields,
     item_fields_of_text, patch_front, render_artifact_keeping, render_index, render_item_over,
@@ -68,6 +69,8 @@ const INDEX_FEEDERS: [&str; 5] = [
     "plans/discussions/*/DISCUSSION.md",
     BACKLOG_INDEX,
 ];
+/// The directory every rendered file is under.
+const RENDERED_ROOT: &str = "plans";
 /// How long the checkpoint waits for the trunk's merge slot and the main checkout.
 const WAIT_MS: u64 = 30_000;
 /// Largest object read from the trunk tip.
@@ -220,6 +223,27 @@ pub type SettleFn<'a> = dyn Fn(&Settlement<'_>) -> Result<(), String> + 'a;
 /// does not hold every row (until the initial load, the generator stays the index's author).
 pub type BacklogIndexFn<'a> = dyn Fn(&Path, &[String]) -> Result<String, IndexError> + 'a;
 
+/// One artifact of the record as the facts `plan_on_record` lays over a plan file: the one mapping the widen door and
+/// the checkpoint share.
+pub fn artifact_facts(artifact: fgos_work_item::model::item::Artifact) -> plans::ArtifactFacts {
+    let claim = artifact.claim;
+    let parked = artifact.lifts.map(|lifts| plans::Parked {
+        reason: artifact.reason.unwrap_or_default(),
+        lifts,
+    });
+    plans::ArtifactFacts {
+        status: artifact.status,
+        holder: claim.as_ref().map(|c| c.holder.clone()),
+        host: claim.as_ref().map(|c| c.host.clone()),
+        pin: artifact.host,
+        prefer: artifact.prefer_host,
+        parked,
+    }
+}
+
+/// The record's facts by artifact address, as `plan_on_record` reads them.
+pub type ArtifactsOnRecord = BTreeMap<String, plans::ArtifactFacts>;
+
 /// Everything the driver reaches the record through, supplied by the composition root ([`with_record_port`]).
 pub struct CheckpointPort<'a> {
     /// The resolved caller of this checkpoint (`load`, `close_items`, `settle`).
@@ -233,6 +257,8 @@ pub struct CheckpointPort<'a> {
     pub pending: &'a dyn Fn() -> Result<Vec<PendingFile>, CheckpointRefusal>,
     /// Every pending footprint widen, per plan.
     pub widens: &'a dyn Fn() -> Result<Vec<PendingPlan>, CheckpointRefusal>,
+    /// The record's artifacts: the plan and phase facts a widen is judged by.
+    pub artifacts: &'a dyn Fn() -> Result<ArtifactsOnRecord, CheckpointRefusal>,
     pub done_plans: &'a DonePlansFn<'a>,
     pub load: &'a CheckpointFn<'a>,
     pub close_items: &'a CloseItemsFn<'a>,
@@ -426,6 +452,7 @@ struct TipFiles<'p> {
     ports: &'p LandPorts<'p>,
     tip: Oid,
     blobs: std::cell::RefCell<std::collections::BTreeMap<String, Option<Vec<u8>>>>,
+    creations: std::cell::OnceCell<std::collections::BTreeMap<Vec<u8>, Oid>>,
 }
 
 impl<'p> TipFiles<'p> {
@@ -434,6 +461,7 @@ impl<'p> TipFiles<'p> {
             ports,
             tip,
             blobs: Default::default(),
+            creations: Default::default(),
         }
     }
 
@@ -498,6 +526,7 @@ impl<'p> TipFiles<'p> {
 
     /// The text of `path` in the commit that created it: a commit that holds the file while none of its parents
     /// does (the oldest such one when history has several). `None` when no commit of the tip's history holds it.
+    /// The history is read once, for every rendered file.
     fn created_text(&self, path: &str) -> Result<Option<String>, CheckpointRefusal> {
         let unreadable = |cause: String| {
             refusal(
@@ -505,61 +534,37 @@ impl<'p> TipFiles<'p> {
                 format!("{path} history at {}: {cause}", self.tip.as_str()),
             )
         };
-        let mut walked: Vec<fgos_git::WalkCommit> = Vec::new();
-        let mut cursor = None;
-        loop {
-            let page = self
-                .ports
-                .git
-                .walk_commits(
-                    self.ports.repo,
-                    std::slice::from_ref(&self.tip),
-                    &[],
-                    cursor,
-                    fgos_git::WalkBounds {
-                        max_commits: 256,
-                        max_bytes: 4 * 1024 * 1024,
-                    },
-                )
-                .map_err(|e| unreadable(e.cause))?;
-            walked.extend(page.commits);
-            match page.next_cursor {
-                Some(next) if !page.complete => cursor = Some(next),
-                _ => break,
+        let creations = match self.creations.get() {
+            Some(read) => read,
+            None => {
+                let read = self
+                    .ports
+                    .git
+                    .creating_commits(self.ports.repo, &self.tip, RENDERED_ROOT)
+                    .map_err(|e| unreadable(e.cause))?;
+                self.creations.get_or_init(|| read)
             }
+        };
+        let Some(commit) = creations.get(path.as_bytes()) else {
+            return Ok(None);
+        };
+        let mut read = self
+            .ports
+            .git
+            .read_paths_at(
+                self.ports.repo,
+                commit,
+                &[path.as_bytes().to_vec()],
+                OBJECT_LIMIT,
+            )
+            .map_err(|e| unreadable(e.cause))?;
+        match read.pop().map(|r| r.value) {
+            Some(fgos_git::PathValue::Blob(bytes)) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|e| unreadable(format!("not UTF-8: {e}"))),
+            Some(fgos_git::PathValue::Error(e)) => Err(unreadable(e.cause)),
+            _ => Ok(None),
         }
-        let reads: Vec<(Oid, Vec<Vec<u8>>)> = walked
-            .iter()
-            .map(|c| (c.oid.clone(), vec![path.as_bytes().to_vec()]))
-            .collect();
-        let mut holds: std::collections::BTreeMap<String, Option<Vec<u8>>> = Default::default();
-        for (chunk, commits) in reads.chunks(256).zip(walked.chunks(256)) {
-            let read = self
-                .ports
-                .git
-                .read_paths_at_many(self.ports.repo, chunk, OBJECT_LIMIT)
-                .map_err(|e| unreadable(e.cause))?;
-            for (commit, mut one) in commits.iter().zip(read) {
-                let bytes = match one.pop().map(|r| r.value) {
-                    Some(fgos_git::PathValue::Blob(bytes)) => Some(bytes),
-                    Some(fgos_git::PathValue::Error(e)) => return Err(unreadable(e.cause)),
-                    _ => None,
-                };
-                holds.insert(commit.oid.as_str().to_owned(), bytes);
-            }
-        }
-        let created = walked.iter().rfind(|c| {
-            holds.get(c.oid.as_str()).is_some_and(Option::is_some)
-                && c.parents
-                    .iter()
-                    .all(|p| holds.get(p.as_str()).is_none_or(Option::is_none))
-        });
-        created
-            .and_then(|c| holds.remove(c.oid.as_str()).flatten())
-            .map(|bytes| {
-                String::from_utf8(bytes).map_err(|e| unreadable(format!("not UTF-8: {e}")))
-            })
-            .transpose()
     }
 
     fn says_done(&self, file: &str) -> Result<bool, CheckpointRefusal> {
@@ -699,6 +704,8 @@ fn render(
     let mut widens: Vec<PendingPlan> = Vec::new();
     let mut widened: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
+    // Judged as the widen door judges: the recorded plan and phase statuses, not the ones `plan.md` still shows.
+    let record = (port.artifacts)()?;
     for plan in (port.widens)()? {
         let file = format!("plans/{}/plan.md", plan.dir);
         let Ok(text) = std::fs::read_to_string(root.join(&file)) else {
@@ -722,7 +729,13 @@ fn render(
                 read_plan(&plan.dir, &current),
                 read_plan(&plan.dir, &one.text),
             ) {
-                (Ok(before), Ok(after)) => widen_refusal(root, &before, &after, &one.text).err(),
+                (Ok(before), Ok(after)) => widen_refusal(
+                    root,
+                    &plans::plan_on_record(before, &record),
+                    &plans::plan_on_record(after, &record),
+                    &one.text,
+                )
+                .err(),
                 _ => None,
             };
             if let Some(why) = broken {
@@ -984,12 +997,12 @@ fn land_and_settle(
             ..LandCommand::default()
         };
         match land_paths_held(&command, ports, held) {
+            // Every rendered byte is already on the trunk: nothing to commit, and the settle still runs.
+            Ok(landed) if landed.nothing_to_land => answer.paths.clear(),
             Ok(landed) => {
                 answer.landed = true;
                 answer.main_sha = Some(landed.main_sha);
             }
-            // Every rendered byte is already on the trunk: nothing to commit, and the settle still runs.
-            Err(why) if why.code == "land-paths-empty" => answer.paths.clear(),
             Err(why) => return Err(door.restore_into(from_land(why))),
         }
     }
@@ -1518,6 +1531,18 @@ pub fn with_record_port<T>(
     };
     let pending = || taken().map(|f| f.pending);
     let widens = || taken().map(|f| f.widens);
+    let artifacts = || {
+        let read = taken()?.read;
+        Ok(read
+            .view
+            .artifacts
+            .iter()
+            .map(|(address, artifact)| {
+                let facts = artifact_facts(artifact.clone());
+                (address.clone(), facts)
+            })
+            .collect())
+    };
     let load = |request: &CheckpointRequest<'_>| {
         let read = taken()?.read;
         let log = SnapshotLog {
@@ -1566,6 +1591,7 @@ pub fn with_record_port<T>(
         freeze: &freeze,
         pending: &pending,
         widens: &widens,
+        artifacts: &artifacts,
         done_plans: &done_plans,
         load: &load,
         close_items: &close,
@@ -2079,6 +2105,7 @@ impl ClaimRef for PublishedClaim {
             epoch: 0,
             base: self.base.clone(),
             claim_ref: self.claim_ref.clone(),
+            id: String::new(),
         })
     }
     fn advance(
@@ -2358,10 +2385,7 @@ pub fn checkpoint_load(
                 // On an artifact the store holds no claim on, a claim field landed on the tip after this machine's
                 // last render (an ordinary commit that rewrote `base`, say) is the tip's, not this land's: read the
                 // tip's claim fields so the filter below drops it. A held claim stays checked against the tip.
-                let unclaimed = view
-                    .artifacts
-                    .get(&target)
-                    .is_none_or(|artifact| artifact.claim.is_none());
+                let unclaimed = view.claim_of(&target).is_none();
                 let claim_tip = match scope {
                     Scope::Plan | Scope::Discussion if unclaimed => base_cached(&path)?
                         .and_then(|tip_text| fields_of_text(scope, &tip_text).ok()),
@@ -3265,9 +3289,7 @@ impl Deferred {
         match self {
             Self::SupervisionClaim(claim) => {
                 let held = |view: &View| {
-                    view.artifacts
-                        .get(&claim.address)
-                        .and_then(|a| a.claim.as_ref())
+                    view.claim_of(&claim.address)
                         .map(|c| (c.holder.clone(), c.host.clone(), c.epoch))
                 };
                 held(before) != held(now)
@@ -3368,8 +3390,8 @@ fn ask_owner(env: &CheckpointEnv<'_>, key: String, question: &OwnerQuestion) -> 
 /// True when the record never set or released a claim for `address`: it does not own the file's claim lines yet.
 fn never_claimed(events: &[(u64, Event)], address: &str) -> bool {
     !events.iter().any(|(_, e)| match e {
-        Event::ArtifactClaimSet(c) => c.artifact == address,
-        Event::ArtifactClaimReleased(c) => c.artifact == address,
+        Event::ArtifactClaimSet(c) => same_artifact(&c.artifact, address),
+        Event::ArtifactClaimReleased(c) => same_artifact(&c.artifact, address),
         _ => false,
     })
 }

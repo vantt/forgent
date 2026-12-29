@@ -131,10 +131,13 @@ pub fn project_cli_invocation(
                 args, root,
             )?),
         ),
-        crate::wiring::events::SYNC_OPERATION_ID
-        | crate::wiring::events::STATUS_OPERATION_ID
-        | crate::wiring::events::SEAL_OPERATION_ID
-        | crate::wiring::events::EXPORT_OPERATION_ID => (
+        crate::wiring::store::SYNC_OPERATION_ID
+        | crate::wiring::store::STATUS_OPERATION_ID
+        | crate::wiring::store::SEAL_OPERATION_ID
+        | crate::wiring::store::EXPORT_OPERATION_ID
+        | crate::wiring::store::DECLARE_LOST_OPERATION_ID
+        | crate::wiring::store::REVERT_OPERATION_ID
+        | crate::wiring::store::REBUILD_OPERATION_ID => (
             ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
             Box::new(project_events_request(args, root?)?),
         ),
@@ -166,8 +169,8 @@ pub fn project_cli_invocation(
             )?),
         ),
         crate::wiring::head_relay::OPERATION_ID => (
-            ContractRef::from_static("run-supervisor.request-result.request", "1.0.0"),
-            Box::new(crate::wiring::head_relay::project_request_result(args)?),
+            ContractRef::from_static("run-supervisor.ticket.request", "1.0.0"),
+            Box::new(crate::wiring::head_relay::project_ticket(args)?),
         ),
         crate::wiring::lock_status::OPERATION_ID => (
             ContractRef::from_static("holder-lock.status.request", "1.0.0"),
@@ -178,6 +181,10 @@ pub fn project_cli_invocation(
         crate::wiring::choose::OPERATION_ID => (
             ContractRef::from_static("choose.run.request", "1.0.0"),
             Box::new(crate::wiring::choose::project_choose_request(args)),
+        ),
+        crate::wiring::daemon::STATUS_OPERATION_ID | crate::wiring::daemon::RUN_OPERATION_ID => (
+            ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
+            Box::new(crate::wiring::daemon::project_request(args)?),
         ),
         crate::wiring::scheduler::OPERATION_ID => (
             ContractRef::from_static("scheduler.run.request", "1.0.0"),
@@ -266,6 +273,14 @@ pub fn project_cli_invocation(
         crate::wiring::doc_locate::LOCATE_OPERATION_ID => (
             ContractRef::from_static("doc.locate.request", "1.0.0"),
             Box::new(crate::wiring::doc_locate::project_request(args, root?)?),
+        ),
+        crate::wiring::doc_check::OPERATION_ID => (
+            ContractRef::from_static("doc.check.request", "1.0.0"),
+            Box::new(crate::wiring::doc_check::project_request(args, root?)?),
+        ),
+        crate::wiring::doc_ticket::OPERATION_ID => (
+            ContractRef::from_static("doc.ticket.request", "1.0.0"),
+            Box::new(crate::wiring::doc_ticket::project_request(args, root?)?),
         ),
         crate::wiring::knowledge::OPERATION_ID
         | crate::wiring::knowledge::READ_OPERATION_ID
@@ -370,7 +385,11 @@ pub fn native_operation_id(
             crate::wiring::gateway_control::project_gateway_request(args, Err(String::new()))?;
         return Ok(request.sub.operation_id().to_string());
     }
-    if route_operation == crate::wiring::events::STATUS_OPERATION_ID {
+    if route_operation == crate::wiring::daemon::STATUS_OPERATION_ID {
+        let request = crate::wiring::daemon::project_request(args)?;
+        return Ok(request.verb.operation_id().to_string());
+    }
+    if route_operation == crate::wiring::store::STATUS_OPERATION_ID {
         let request = project_events_request(args, std::path::PathBuf::new())?;
         return Ok(request.operation_id().to_string());
     }
@@ -399,6 +418,16 @@ pub fn native_operation_id(
             std::path::PathBuf::new(),
         )?;
         return Ok(request.operation_id().to_string());
+    }
+    if route_operation == crate::wiring::doc_locate::LOCATE_OPERATION_ID
+        && crate::routing::Call::new(args).sub_word() == Some("check")
+    {
+        return Ok(crate::wiring::doc_check::OPERATION_ID.to_string());
+    }
+    if route_operation == crate::wiring::doc_locate::LOCATE_OPERATION_ID
+        && crate::routing::Call::new(args).sub_word() == Some("ticket")
+    {
+        return Ok(crate::wiring::doc_ticket::OPERATION_ID.to_string());
     }
     if route_operation == crate::wiring::doc_locate::LOCATE_OPERATION_ID
         && crate::routing::Call::new(args)
@@ -524,16 +553,16 @@ fn project_questions_request(
     })
 }
 
-/// `fgos events sync [--remote <name>] [--no-push] [--opportunistic]`, `status [--remote <name>]`, `seal --stream
-/// <name> [--history <file>]`, `export --out <dir> [--stream <name>] [--since <cursor json>]`, read only through the
-/// shared parser. A flag that takes a value and a flag that takes none are each refused when given the other
+/// `fgos store sync [--remote <name>] [--no-push] [--opportunistic]`, `status [--remote <name>]`, `seal --stream
+/// <name> [--history <file>]`, `export --out <dir> (--stream <name> | --since <cursor json>)`, `declare-lost
+/// <clone-id> --from <number> --reason <text>`, `revert-conversion [--release-hold]`, `rebuild`, read only through the shared parser. A flag that takes a value and a flag that takes none are each refused when given the other
 /// way: the Node CLI hands the wrong shape to the store and fails there. Whether the call is a seal or publish
 /// child is the registry's declaration, the same one the invocation doors read.
 fn project_events_request(
     args: &[OsString],
     root: std::path::PathBuf,
-) -> Result<crate::wiring::events::EventsRequest, ProjectError> {
-    use crate::wiring::events::{EventsRequest, Verb};
+) -> Result<crate::wiring::store::StoreRequest, ProjectError> {
+    use crate::wiring::store::{StoreRequest, Verb};
     use fgos_host_runtime::cli_args::{FlagScalar, FlagValue, ParsedArgs};
     let call = crate::routing::Call::new(args);
     let parsed: &ParsedArgs = call.parsed();
@@ -549,14 +578,14 @@ fn project_events_request(
         match flag(name) {
             None => Ok(None),
             Some(FlagValue::One(FlagScalar::Str(text))) => Ok(Some(text.clone())),
-            Some(_) => Err(refuse(format!("events {sub} {name} needs a value"))),
+            Some(_) => Err(refuse(format!("store {sub} {name} needs a value"))),
         }
     };
     let switch = |name: &str| -> Result<bool, ProjectError> {
         match flag(name) {
             None => Ok(false),
             Some(FlagValue::One(FlagScalar::Bool)) => Ok(true),
-            Some(_) => Err(refuse(format!("events {sub} {name} takes no value"))),
+            Some(_) => Err(refuse(format!("store {sub} {name} takes no value"))),
         }
     };
     let verb = match sub {
@@ -582,17 +611,26 @@ fn project_events_request(
             stream: value("--stream")?,
             since: value("--since")?,
         },
+        "declare-lost" => Verb::DeclareLost {
+            clone: parsed.positional.get(1).cloned(),
+            from: value("--from")?,
+            reason: value("--reason")?,
+        },
+        "revert-conversion" => Verb::RevertConversion {
+            release_hold: switch("--release-hold")?,
+        },
+        "rebuild" => Verb::Rebuild,
         other => {
             return Err(refuse(format!(
-                "unknown events subcommand \"{other}\". Available: {}",
-                crate::wiring::events::AVAILABLE_SUBCOMMANDS.join(", ")
+                "unknown store subcommand \"{other}\". Available: {}",
+                crate::wiring::store::AVAILABLE_SUBCOMMANDS.join(", ")
             )))
         }
     };
     let detached = crate::routing::command_routes()
-        .get("events")
-        .is_some_and(|route| crate::routing::declared(&route.event_store_child, &call));
-    Ok(EventsRequest {
+        .get("store")
+        .is_some_and(|route| crate::routing::declared(&route.store_child, &call));
+    Ok(StoreRequest {
         root,
         verb,
         detached,
@@ -1454,8 +1492,8 @@ mod tests {
         assert!(config(&["config", "unset", "a", "--global", "--finish"]).is_err());
     }
 
-    fn events(args: &[&str]) -> Result<crate::wiring::events::EventsRequest, ProjectError> {
-        let mut all = vec!["events"];
+    fn events(args: &[&str]) -> Result<crate::wiring::store::StoreRequest, ProjectError> {
+        let mut all = vec!["store"];
         all.extend_from_slice(args);
         let all: Vec<OsString> = all.iter().map(OsString::from).collect();
         project_events_request(&all, std::path::PathBuf::from("/repo"))
@@ -1463,7 +1501,7 @@ mod tests {
 
     #[test]
     fn events_arguments_map_to_their_verb_and_pick_the_operation_that_matches_their_effect() {
-        use crate::wiring::events::Verb;
+        use crate::wiring::store::Verb;
         let sync = events(&["sync", "--no-push", "--remote", "backup"]).unwrap();
         assert_eq!(
             sync.verb,
@@ -1500,14 +1538,20 @@ mod tests {
             }
         );
         for (args, operation) in [
-            (&["events", "sync"][..], "event-store.sync"),
-            (&["events", "status"], "event-store.status"),
-            (&["events", "seal", "--stream", "p"], "event-store.seal"),
-            (&["events", "export", "--out", "o"], "event-store.export"),
+            (&["store", "sync"][..], "store.sync"),
+            (&["store", "status"], "store.status"),
+            (&["store", "seal", "--stream", "p"], "store.seal"),
+            (&["store", "export", "--out", "o"], "store.export"),
+            (&["store", "revert-conversion"], "store.revert-conversion"),
+            (
+                &["store", "declare-lost", "c1", "--from", "2"],
+                "store.declare-lost",
+            ),
+            (&["store", "rebuild"], "store.rebuild"),
         ] {
             let args: Vec<OsString> = args.iter().map(OsString::from).collect();
             assert_eq!(
-                native_operation_id("event-store.status", &args).unwrap(),
+                native_operation_id("store.status", &args).unwrap(),
                 operation
             );
         }

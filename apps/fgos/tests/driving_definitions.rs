@@ -49,7 +49,8 @@ impl RecordEnvironment for DrivingEnvironment {
 
 /// A project root holding the fixture unit summaries and the fixture plan status records.
 fn project() -> PathBuf {
-    let root = std::env::temp_dir().join(format!("fgos-driving-{}", std::process::id()));
+    let root =
+        fgos_process::test_support::temp_dir().join(format!("fgos-driving-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let fixtures = repo().join("test/fixtures/observe/driving");
     for entry in std::fs::read_dir(fixtures.join("units")).unwrap() {
@@ -423,7 +424,8 @@ fn the_real_binary_measures_lead_time_from_the_last_ready_in_git_plan_history() 
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
 
-    let base = std::env::temp_dir().join(format!("fgos_driving_git_{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_driving_git_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let root = base.join("root");
     for dir in [&root, &base.join("state"), &base.join("home")] {

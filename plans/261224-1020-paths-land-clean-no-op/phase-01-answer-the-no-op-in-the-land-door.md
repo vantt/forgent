@@ -1,5 +1,12 @@
 # Phase 1: Answer the no-op in the land door
 
+Run frame: approved by the owner in `q-ovvdv5kpbi` (one case of 8 dispatches, 3 of them writing; a second case of the
+same size only when the first is used up and a fix is still needed, or a change on main must be merged in).
+
+Changed on main after this plan was written: `packages/git/contracts/mutation-census.v1.json` is no longer a tracked
+file (the scan runs when it is checked), so it is not recreated; `LandOutcome` and `LandPorts` lost their worktree
+removal fields. Every function named below still exists. The slice of this phase is `slices-p01.json`.
+
 Capability: `code:implement`. Row: `p-v7p5np5gsa`. Acceptance criteria 1 to 6.
 
 ## Inputs

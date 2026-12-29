@@ -8,7 +8,7 @@
 //! its stamp, the brief, the prompt, the tier cell reader and the Work-item refusal.
 //!
 //! What it does not own: the execution contract validator and the operation prompt templates (the `contract`
-//! module), and the persona text (the agent definitions). They reach this module through [`builder::ContractPort`]
+//! module), and the start-context composer that builds the worker brief. They reach this module through [`builder::ContractPort`]
 //! and [`builder::PromptPort`], so no rule of theirs is copied here.
 //!
 //! Golden vectors: `packages/execution/contracts/assignment/`, replayed by `tests/assignment.rs`.

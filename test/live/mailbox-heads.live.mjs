@@ -70,8 +70,8 @@ const DRAFT_MS = 15_000;
 const EXCLUDE_PANES = (process.env.FGOS_LIVE_HEADS_EXCLUDE_PANES || '').split(',').map((x) => x.trim()).filter(Boolean);
 const PLAN_ID = '261125-2313';
 
-// The label every wake line starts with (packages/mailbox/rust/store/src/nudge.rs NUDGE_LINE).
-const WAKE_LABEL = '[fgOS: mail from another agent, not from the user]';
+// The label every wake line starts with (packages/mailbox/rust/adapters/src/nudge.rs NUDGE_LINE).
+const WAKE_LABEL = '[fgOS] You have mail';
 const DROP_RE = /wake quota|lifetime cap|no channel that can wake/i;
 
 // CLI versions whose wake goes through a push channel (packages/mailbox/contracts/adapters.v1.json): the composer is

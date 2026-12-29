@@ -28,7 +28,7 @@ use std::{
 };
 
 /// The hot resources the contract names.
-pub const RESOURCES: [&str; 2] = ["state", "porting-events"];
+pub const RESOURCES: [&str; 1] = ["state"];
 /// How long a cleaner waits for the reclaim lock before it answers busy.
 pub const RECLAIM_WAIT_MS: u64 = 1000;
 
@@ -314,7 +314,7 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
-            let dir = std::env::temp_dir().join(format!(
+            let dir = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-hot-record-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
@@ -424,11 +424,11 @@ mod tests {
 
     #[test]
     fn the_paths_are_the_contracts_record_and_reclaim_lock() {
-        let hot = paths(Path::new("/p/.fgos"), "porting-events").unwrap();
-        assert_eq!(hot.record, Path::new("/p/.fgos/locks/porting-events.hot"));
+        let hot = paths(Path::new("/p/.fgos"), "state").unwrap();
+        assert_eq!(hot.record, Path::new("/p/.fgos/locks/state.hot"));
         assert_eq!(
             hot.reclaim_lock,
-            Path::new("/p/.fgos/locks/porting-events.reclaim.lock")
+            Path::new("/p/.fgos/locks/state.reclaim.lock")
         );
     }
 

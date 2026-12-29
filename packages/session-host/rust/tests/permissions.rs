@@ -120,6 +120,8 @@ fn the_most_specific_prefix_wins() {
     // `questions` reads and is allowed; `questions answer` is a longer prefix and is denied to a planner.
     assert_eq!(decision("planner", "questions --all"), Decision::Allow);
     assert_eq!(decision("planner", "questions answer q1"), Decision::Deny);
+    // Forwarding the owner's click on its own question is every persona's; it opens no `questions answer`.
+    assert_eq!(decision("planner", "questions click"), Decision::Allow);
 }
 
 #[test]
@@ -354,15 +356,39 @@ fn the_policy_verbs_are_node_rows_and_the_supervisors_own_are_native() {
 }
 
 #[test]
-fn only_the_shaper_holds_session_save() {
-    let shaper_verdict = decide("shaper", &argv("session save")).expect("known persona");
-    assert_eq!(shaper_verdict.decision, Decision::Allow);
-    assert_eq!(shaper_verdict.rule.unwrap().policy, Policy::Native);
+fn only_the_shaper_and_the_lead_hold_session_save() {
+    for persona in ["shaper", "lead"] {
+        let verdict = decide(persona, &argv("session save")).expect("known persona");
+        assert_eq!(verdict.decision, Decision::Allow, "{persona}");
+        assert_eq!(verdict.rule.unwrap().policy, Policy::Native, "{persona}");
+    }
 
-    for persona in ["head", "lead", "planner", "supervisor", "secretary"] {
+    for persona in ["head", "planner", "supervisor", "secretary"] {
         assert_ne!(
             decision(persona, "session save"),
             Decision::Allow,
+            "{persona}"
+        );
+    }
+}
+
+/// The table declares the worktree a lead writes (its plan branch) and the one a shaper works in; nobody else has one.
+#[test]
+fn the_lead_and_the_shaper_declare_their_task_worktree() {
+    let lead = head_cage("lead", Some("261122-0118-test")).unwrap();
+    let spec = lead.worktree.expect("a lead declares a worktree");
+    assert_eq!(
+        spec.for_task("261122-0118-test"),
+        ("261122-0118-test-plan".to_owned(), "test/plan".to_owned())
+    );
+    assert!(!spec.session && lead.build_target);
+    let shaper = head_cage("shaper", None).unwrap().worktree.unwrap();
+    assert!(shaper.session);
+    assert_eq!(shaper.for_task("ds-a-b").1, "discussion/ds-a-b");
+    for persona in ["planner", "supervisor", "secretary"] {
+        assert_eq!(
+            head_cage(persona, None).unwrap().worktree,
+            None,
             "{persona}"
         );
     }
@@ -436,7 +462,14 @@ fn the_cage_sizes_are_the_grants_the_personas_held_before() {
             cage("shaper").mailbox,
             cage("shaper").peers
         ),
-        (vec!["plans/discussions".to_string()], true, false)
+        (
+            vec![
+                "plans/discussions".to_string(),
+                "plans/backlog/*".to_string()
+            ],
+            true,
+            false
+        )
     );
     assert_eq!(
         (
@@ -444,13 +477,21 @@ fn the_cage_sizes_are_the_grants_the_personas_held_before() {
             cage("planner").mailbox,
             cage("planner").peers
         ),
-        (vec!["plans".to_string()], false, false)
+        (
+            vec!["plans".to_string(), "plans/backlog/*".to_string()],
+            false,
+            false
+        )
     );
-    // A lead's writes are its plan directory, which the launch fills in.
+    // A lead writes its plan directory, which the launch fills in, and the row files.
     let lead = head_cage("lead", Some("d")).unwrap();
     assert_eq!(
         (lead.writes, lead.mailbox, lead.peers),
-        (vec!["plans/d".to_owned()], false, false)
+        (
+            vec!["plans/d".to_owned(), "plans/backlog/*".to_owned()],
+            false,
+            false
+        )
     );
 }
 
@@ -499,11 +540,11 @@ fn the_head_permissions_grant_every_persona_the_backlog_door() {
             assert_eq!(decision(persona, line), Decision::Ask, "{persona} {line}");
         }
     }
-    // `checkpoint` lands portfolio-wide renders, so only the two coordinators run it (a forward row); every other
-    // persona, the lead included, sets facts and is asked before it could land the renders.
+    // Whoever does a piece of work closes it: the coordinators and the shaper, planner and lead run `checkpoint`
+    // (a forward row), which renders and lands the facts they set; every other head is asked first.
     for persona in personas {
         let verdict = decide(persona, &argv("backlog checkpoint --json")).unwrap();
-        if persona == "supervisor" || persona == "secretary" {
+        if ["supervisor", "secretary", "shaper", "planner", "lead"].contains(&persona) {
             assert_eq!(verdict.decision, Decision::Allow, "{persona} checkpoint");
             let rule = verdict.rule.unwrap();
             assert_eq!(rule.policy, Policy::Forward, "{persona} checkpoint");
@@ -533,8 +574,8 @@ fn the_verbs_each_persona_held_before_are_still_allowed() {
         "questions cancel",
     ];
     holds("planner", &head);
-    holds("planner", &["land", "request result"]);
-    holds("shaper", &["land", "request result"]);
+    holds("planner", &["land", "ticket"]);
+    holds("shaper", &["land", "ticket"]);
     // Every persona holds the help channel, inherited from the base head.
     for persona in [
         "head",
@@ -554,7 +595,7 @@ fn the_verbs_each_persona_held_before_are_still_allowed() {
             "land",
             "worktree create",
             "supervisor widen",
-            "request result",
+            "ticket",
         ],
     );
     holds("lead", &head);
@@ -563,7 +604,7 @@ fn the_verbs_each_persona_held_before_are_still_allowed() {
         "session stop",
         "session write",
         "land",
-        "request result",
+        "ticket",
         "supervisor plans",
         "supervisor queue",
         "slots",
@@ -832,11 +873,18 @@ fn only_the_coachs_cage_reads_the_project_transcripts_and_it_may_explain_its_con
 }
 
 #[test]
-fn a_lead_writes_exactly_its_plan_directory_and_without_one_it_is_refused_plan_not_found() {
-    // The launch's cage: the table gives a lead no writes because the table reads no files; the plan directory the
-    // start resolved is its whole write cage. Every other persona keeps its table cage, and a stranger holds nothing.
+fn a_lead_writes_its_plan_directory_and_row_files_and_without_a_plan_it_is_refused_plan_not_found()
+{
+    // The launch's cage: the plan directory the start resolved, plus the row files the table grants every lead. Every
+    // other persona keeps its table cage, and a stranger holds nothing.
     let lead = head_cage("lead", Some("261122-0118-test")).unwrap();
-    assert_eq!(lead.writes, vec!["plans/261122-0118-test".to_owned()]);
+    assert_eq!(
+        lead.writes,
+        vec![
+            "plans/261122-0118-test".to_owned(),
+            "plans/backlog/*".to_owned()
+        ]
+    );
     assert!(
         !lead.mailbox && !lead.peers,
         "a lead keeps the table's mailbox and peers"
@@ -924,5 +972,38 @@ fn a_planner_and_a_shaper_may_finish_their_own_session_and_still_may_not_stop_on
             Decision::Allow,
             "{persona}"
         );
+    }
+}
+
+/// Whoever does a piece of work keeps its row right: the shaper, planner and lead may `session write` a row file.
+#[test]
+fn the_heads_that_do_the_work_may_session_write_a_row_file() {
+    for (persona, plan) in [("shaper", None), ("planner", None), ("lead", Some("d"))] {
+        let writes = head_cage(persona, plan).unwrap().writes;
+        assert!(
+            writes.iter().any(|w| w == "plans/backlog/*"),
+            "{persona} is not granted the row files: {writes:?}"
+        );
+        let verdict = decide(persona, &argv("session write plans/backlog/p-x.md")).unwrap();
+        assert_eq!(verdict.decision, Decision::Allow, "{persona} session write");
+    }
+}
+
+/// Which personas talk with a person is configuration, so every head's row allows the hold; the host refuses a persona
+/// outside `watcher.conversationPersonas`.
+#[test]
+fn every_head_may_hold_and_release_its_own_session() {
+    for persona in [
+        "secretary",
+        "shaper",
+        "planner",
+        "lead",
+        "supervisor",
+        "coach",
+    ] {
+        for call in ["session hold", "session hold --release"] {
+            let verdict = decide(persona, &argv(call)).expect("known persona");
+            assert_eq!(verdict.decision, Decision::Allow, "{persona} {call}");
+        }
     }
 }

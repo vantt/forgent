@@ -1,0 +1,11 @@
+{
+  "request": "Prepare the clean verification worktree of plans/261226-1648-fast-p-elpp5kv3nx: run the project's regenerate chain on the reviewed commit and prove it changes nothing.",
+  "slices": [
+    {
+      "id": "regenerate",
+      "objective": "Run the project's verify.regenerate.run chain (cargo fmt --all, npm run build:skills, node scripts/git-one-door-scan.mjs --root ., fgos coding authority render) in this worktree on the committed fix of phase 1 of plans/261226-1648-fast-p-elpp5kv3nx/plan.md (acceptance criterion 2). The fix is written and reviewed: do not change its behaviour. Expect no change; report each command's exit code and any file it rewrote.",
+      "writes": ["apps/fgos/src/wiring/head_relay.rs"],
+      "verify": "cargo fmt --all -- --check"
+    }
+  ]
+}

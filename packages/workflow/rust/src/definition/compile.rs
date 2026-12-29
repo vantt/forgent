@@ -184,7 +184,213 @@ struct Draft {
 }
 
 /// Checks every source under `root` and builds each unit's new form, or names every bad file. Nothing is written.
-fn drafts(root: &Path, payload: Option<&Path>) -> Result<Vec<Draft>, Vec<String>> {
+/// What a workflow file names that the engine loads for a worker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NamedKind {
+    TaskSpec,
+    Skill,
+    Persona,
+}
+
+/// One name a workflow file gives, with what its lookup needs.
+pub struct Named<'a> {
+    pub kind: NamedKind,
+    pub name: &'a str,
+    pub domain: Option<&'a str>,
+    pub workflow_dir: Option<&'a Path>,
+}
+
+fn add<'a>(
+    out: &mut Vec<(NamedKind, &'static str, &'a str)>,
+    kind: NamedKind,
+    value: &'a Value,
+    key: &'static str,
+) {
+    if let Some(name) = value.get(key).and_then(Value::as_str) {
+        out.push((kind, key, name));
+    }
+}
+
+/// Every name the file itself writes (a task-spec that validation fills in from an operation's id is not one),
+/// with where in the file it stands.
+fn named_of(raw: &Value) -> Vec<(NamedKind, &'static str, &str)> {
+    let mut out = Vec::new();
+    for step in rows(raw, "steps") {
+        add(&mut out, NamedKind::Skill, step, "skill");
+        for operation in rows(step, "operations") {
+            add(&mut out, NamedKind::TaskSpec, operation, "taskSpec");
+            for name in rows(operation, "skills").iter().filter_map(Value::as_str) {
+                out.push((NamedKind::Skill, "skills", name));
+            }
+        }
+        for unit in rows(step, "units") {
+            let template = &unit["template"];
+            add(&mut out, NamedKind::TaskSpec, template, "taskSpec");
+            add(&mut out, NamedKind::Persona, template, "persona");
+            for seat in rows(template, "seats") {
+                add(&mut out, NamedKind::Persona, seat, "persona");
+            }
+        }
+    }
+    let head = raw.get("guide").filter(|g| g.is_object()).unwrap_or(raw);
+    for activity in rows(head, "activities") {
+        add(&mut out, NamedKind::Persona, &activity["unit"], "persona");
+        for name in seat_personas(activity).filter_map(|(_, name)| name.as_str()) {
+            out.push((NamedKind::Persona, "seatPersonas", name));
+        }
+    }
+    if raw["runner"]["kind"] == "role" {
+        add(&mut out, NamedKind::Persona, &raw["runner"], "ref");
+    }
+    out
+}
+
+/// The `unit.seatPersonas` of an activity: checker seat to persona.
+fn seat_personas(activity: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    activity["unit"]["seatPersonas"]
+        .as_object()
+        .into_iter()
+        .flatten()
+}
+
+const OPERATION_KEYS: [&str; 8] = [
+    "id", "primary", "taskSpec", "role", "reason", "dispatch", "skills", "policy",
+];
+const ACTIVITY_KEYS: [&str; 9] = [
+    "id",
+    "entry",
+    "produces",
+    "effects",
+    "proof",
+    "operation",
+    "unit",
+    "verify",
+    "scope",
+];
+const ACTIVITY_UNIT_KEYS: [&str; 10] = [
+    "pattern",
+    "params",
+    "persona",
+    "capability",
+    "kind",
+    "step",
+    "units",
+    "seats",
+    "roleTasks",
+    "seatPersonas",
+];
+
+/// The keys of an operation, an activity or an activity's `unit` that nothing reads: a misspelt key would
+/// silently declare nothing. Judged at compile only, so a compiled file already in force still loads.
+fn unread_keys(raw: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut check = |value: &Value, keys: &[&str], at: String| {
+        for key in value.as_object().into_iter().flat_map(|m| m.keys()) {
+            if !keys.contains(&key.as_str()) {
+                out.push(format!(
+                    "{at} has a key nothing reads: \"{key}\" (allowed: {})",
+                    keys.join(", ")
+                ));
+            }
+        }
+    };
+    for step in rows(raw, "steps") {
+        for operation in rows(step, "operations") {
+            let at = format!(
+                "operation \"{}/{}\"",
+                text(step, "id"),
+                text(operation, "id")
+            );
+            check(operation, &OPERATION_KEYS, at);
+        }
+    }
+    let head = raw.get("guide").filter(|g| g.is_object()).unwrap_or(raw);
+    for activity in rows(head, "activities") {
+        let id = text(activity, "id");
+        check(activity, &ACTIVITY_KEYS, format!("activity \"{id}\""));
+        if let Some(unit) = activity.get("unit") {
+            check(unit, &ACTIVITY_UNIT_KEYS, format!("activity \"{id}\" unit"));
+        }
+    }
+    out
+}
+
+/// The strings of a list.
+fn names(value: &Value) -> impl Iterator<Item = &str> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+}
+
+/// What a guide declares that nothing can ever use, and a closure it can never reach. A file without activities
+/// has neither.
+fn dead_declarations(raw: &Value) -> Vec<String> {
+    let head = raw.get("guide").filter(|g| g.is_object()).unwrap_or(raw);
+    let activities = rows(head, "activities");
+    if activities.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for step in rows(raw, "steps") {
+        for operation in rows(step, "operations") {
+            let name = format!("{}/{}", text(step, "id"), text(operation, "id"));
+            if !activities.iter().any(|a| text(a, "operation") == name) {
+                out.push(format!(
+                    "operation \"{name}\" is named by no activity, so its task-spec and skills are never used"
+                ));
+            }
+        }
+    }
+    for activity in activities {
+        let (id, unit) = (text(activity, "id"), &activity["unit"]);
+        if seat_personas(activity).next().is_some() && proof(activity) != Some("review-verdict") {
+            out.push(format!(
+                "activity \"{id}\" declares seatPersonas, which are read only on the review activity (proof: review-verdict)"
+            ));
+        }
+        if unit.get("persona").is_some() && text(unit, "kind") == "integrate" {
+            out.push(format!(
+                "activity \"{id}\" declares a persona, and an integrate activity runs no worker"
+            ));
+        }
+    }
+    // The first milestone is what the case is started with; every other one needs a producer that can be entered.
+    let milestones = rows(head, "milestones");
+    let mut reached: BTreeSet<&str> = milestones.iter().take(1).map(|m| text(m, "id")).collect();
+    reached.extend(
+        milestones
+            .iter()
+            .filter(|m| m.get("settledBy").is_some())
+            .map(|m| text(m, "id")),
+    );
+    loop {
+        let before = reached.len();
+        for activity in activities {
+            if names(&activity["entry"]).all(|m| reached.contains(m)) {
+                reached.extend(names(&activity["produces"]));
+            }
+        }
+        if reached.len() == before {
+            break;
+        }
+    }
+    for milestone in names(&head["closure"]) {
+        if !reached.contains(milestone) {
+            out.push(format!(
+                "closure milestone \"{milestone}\" is unreachable: no activity that can be entered produces it"
+            ));
+        }
+    }
+    out
+}
+
+fn drafts(
+    root: &Path,
+    payload: Option<&Path>,
+    resolves: &dyn Fn(&Named) -> Result<(), String>,
+) -> Result<Vec<Draft>, Vec<String>> {
     let mut problems = Vec::new();
     let mut drafts = Vec::new();
     // Every id of the root with the file that first defined it, and its domain.
@@ -250,6 +456,28 @@ fn drafts(root: &Path, payload: Option<&Path>) -> Result<Vec<Draft>, Vec<String>
                     continue;
                 }
             };
+            let mut unread = unread_keys(&raw);
+            unread.extend(dead_declarations(&raw));
+            if !unread.is_empty() {
+                problems.extend(unread.into_iter().map(|why| format!("{rel}: {why}")));
+                continue;
+            }
+            let mut unresolved = false;
+            for (kind, key, name) in named_of(&raw) {
+                let named = Named {
+                    kind,
+                    name,
+                    domain: unit.domain.as_deref(),
+                    workflow_dir: file.workflow_dir.as_deref(),
+                };
+                if let Err(why) = resolves(&named) {
+                    problems.push(format!("{rel}: {key} \"{name}\" does not resolve: {why}"));
+                    unresolved = true;
+                }
+            }
+            if unresolved {
+                continue;
+            }
             if let Some((other, _)) = ids.get(&id) {
                 problems.push(format!(
                     "{rel}: workflow \"{id}\" is defined twice, here and in {other}; keep one"
@@ -483,6 +711,8 @@ pub struct Compile<'a> {
     pub loosened_by: Option<&'a str>,
     /// Whether that question is the owner's `Approve` about a plan or the named workflow.
     pub approve: &'a dyn Fn(&str, &str) -> Result<(), String>,
+    /// Whether a task-spec, skill or persona a source names can be loaded; the reason when it cannot.
+    pub resolves: &'a dyn Fn(&Named) -> Result<(), String>,
     /// Compile only these units (by [`Unit::rel`]); the others are still checked.
     pub only: Option<&'a BTreeSet<String>>,
 }
@@ -556,7 +786,7 @@ fn changes(old: &BTreeMap<String, Value>, new: &BTreeMap<String, Value>, out: &m
 /// Checks every source under the root and writes each unit's compiled file, only when all pass: a failure names
 /// every bad file, or every loosening with no approval, and writes nothing.
 pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
-    let drafts = drafts(ask.root, ask.payload)?;
+    let drafts = drafts(ask.root, ask.payload, ask.resolves)?;
     let mut out = Compiled::default();
     let mut refused = Vec::new();
     let mut writes: Vec<(PathBuf, String, Option<String>)> = Vec::new();
@@ -696,6 +926,7 @@ pub fn compile_fixture(root: &Path) -> Result<Compiled, Vec<String>> {
         check: false,
         loosened_by: None,
         approve: &|_, _| Ok(()),
+        resolves: &|_| Ok(()),
         only: None,
     })
 }

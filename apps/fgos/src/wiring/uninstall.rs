@@ -18,6 +18,7 @@ use fgos_distribution::agent_config::{
     CLAUDE_PLUGIN_MARKETPLACE_NAME, CLAUDE_PLUGIN_REF, WIRE_AGENTS_COMMAND,
 };
 use fgos_distribution::agent_hooks::{uninstall_agent_hooks, UninstallResult, UninstallState};
+use fgos_distribution::daemon_install::InstallEnv;
 use fgos_distribution::rc_lines::{checkout_integration_script, rc_files_sourcing};
 use fgos_distribution::skill_stamp::{
     cut_frontmatter, first_symlink_under, generated_skill_dirs, owned_skill_names, Foreign,
@@ -111,6 +112,8 @@ pub struct Machine<'a> {
     pub git_state_root: &'a Path,
     /// The scheduler front ends; `None` when no home directory is known.
     pub timers: Option<&'a TimerEnv<'a>>,
+    /// The machine daemon's install door; `None` when no home directory is known.
+    pub daemon: Option<&'a InstallEnv<'a>>,
     /// The time part of a backup's name: the ISO instant without `-`, `:` and `.`.
     pub stamp: &'a str,
 }
@@ -764,6 +767,14 @@ pub fn uninstall_project(root: &Path, apply: bool, machine: &Machine) -> Reversa
         }
     }
 
+    let daemon_messages = match machine.daemon {
+        Some(env) => leave_daemon(env, root, apply).unwrap_or_else(|error| {
+            failed.push(failed_step("fgosd", error));
+            Vec::new()
+        }),
+        None => Vec::new(),
+    };
+
     let script = machine
         .payload
         .as_ref()
@@ -812,6 +823,7 @@ pub fn uninstall_project(root: &Path, apply: bool, machine: &Machine) -> Reversa
         );
     }
     changes.extend(timer_messages);
+    changes.extend(daemon_messages);
 
     let mut keeps: Vec<String> = KEPT_PATHS
         .iter()
@@ -888,6 +900,32 @@ pub fn uninstall_project(root: &Path, apply: bool, machine: &Machine) -> Reversa
     Reversal { data, notes }
 }
 
+/// Takes the project off the machine daemon's list through the install door, which removes `fgosd` with its
+/// last project; answers what was or would be done.
+fn leave_daemon(env: &InstallEnv, root: &Path, apply: bool) -> Result<Vec<String>, String> {
+    if env.entry.skip_reason(None).is_some() {
+        return Ok(Vec::new());
+    }
+    let listed = env.entry.projects().0.into_iter().any(|entry| {
+        std::fs::canonicalize(&entry.directory).ok() == std::fs::canonicalize(root).ok()
+    });
+    if !listed {
+        return Ok(Vec::new());
+    }
+    if !apply {
+        return Ok(vec![
+            "fgosd: take this project off the machine daemon's list".to_owned(),
+        ]);
+    }
+    let removal = env.remove_project(root)?;
+    let mut said = vec!["fgosd: took this project off the machine daemon's list".to_owned()];
+    if removal.removed {
+        said.push("fgosd: removed the machine daemon with its last project".to_owned());
+    }
+    said.extend(removal.lines());
+    Ok(said)
+}
+
 fn no_skills() -> Skills {
     Skills {
         removed: Vec::new(),
@@ -914,7 +952,7 @@ fn run(
     let home = fgos_config::machine::home_dir(|key| std::env::var(key).ok());
     super::broad_root::refuse_broad_root("uninstall", &request.root, home.as_deref())?;
     let (state_root, _) = fgos_holder_lock::state_root::state_root();
-    let timers = crate::wiring::scheduler::timer_env();
+    let timers = TimerEnv::system();
     let stamp: String =
         fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now())
             .chars()
@@ -929,6 +967,7 @@ fn run(
             platform: if cfg!(windows) { "win32" } else { "linux" },
             git_state_root: &state_root,
             timers: timers.as_ref(),
+            daemon: crate::wiring::daemon::install_env().as_ref(),
             stamp: &stamp,
         },
     ))
@@ -1012,7 +1051,7 @@ mod tests {
     const GIT_DIR: &str = ".git";
 
     /// A world of its own: a project directory (a repository only where a test makes it one), a HOME, a payload that owns the skill
-    /// `distill` (version 0.1) and a state root for Git's driver that does not exist unless a test makes it.
+    /// `handoff` (version 0.1) and a state root for Git's driver that does not exist unless a test makes it.
     struct World {
         base: PathBuf,
         project: PathBuf,
@@ -1040,12 +1079,12 @@ mod tests {
                 std::fs::create_dir_all(dir).unwrap();
             }
             world.put(
-                &world.payload.join("core/skills/distill/SKILL.md"),
-                "---\nname: distill\n---\nbody\n",
+                &world.payload.join("core/skills/handoff/SKILL.md"),
+                "---\nname: handoff\n---\nbody\n",
             );
             world.put(
-                &world.payload.join(".agents/skills/distill/SKILL.md"),
-                "---\nname: distill\nmetadata:\n  version: \"0.1\"\n---\nbody\n",
+                &world.payload.join(".agents/skills/handoff/SKILL.md"),
+                "---\nname: handoff\nmetadata:\n  version: \"0.1\"\n---\nbody\n",
             );
             world
         }
@@ -1113,6 +1152,7 @@ mod tests {
                 platform: "linux",
                 git_state_root: &self.state,
                 timers,
+                daemon: None,
                 stamp: "20261115T000000000Z",
             }
         }
@@ -1120,8 +1160,6 @@ mod tests {
         /// One run against this world with timers that touch only the world's own HOME.
         fn run(&self, apply: bool) -> Reversal {
             let run = |_: &str, _: &[String]| -> Result<(), String> { Ok(()) };
-            let jobs_enabled = |_: &Path| Ok(false);
-            let host_bin = |_: &Path| None;
             let env = TimerEnv {
                 host: Host {
                     platform: "linux".into(),
@@ -1133,8 +1171,6 @@ mod tests {
                     scratch_roots: Vec::new(),
                     herdr_env: Vec::new(),
                 },
-                jobs_enabled: &jobs_enabled,
-                host_bin: &host_bin,
                 run: &run,
             };
             uninstall_project(&self.project, apply, &self.machine(Some(&env)))
@@ -1237,7 +1273,7 @@ mod tests {
     fn a_plan_lists_changes_and_keeps_and_changes_nothing() {
         let world = World::new("plan");
         world.hooks();
-        world.stamped_skill("distill", "", "x\n");
+        world.stamped_skill("handoff", "", "x\n");
         let before = world.tree();
         let reversal = world.run(false);
         assert_eq!(world.tree(), before);
@@ -1253,7 +1289,7 @@ mod tests {
             changes
                 .iter()
                 .any(|c| c
-                    .starts_with(".claude/skills: remove 1 generated skill directory (distill)")),
+                    .starts_with(".claude/skills: remove 1 generated skill directory (handoff)")),
             "{changes:?}"
         );
         let keeps = strings(&data["keeps"]);
@@ -1267,7 +1303,7 @@ mod tests {
     fn an_apply_removes_every_fgos_hook_and_generated_skill_and_keeps_what_is_the_persons() {
         let world = World::new("apply");
         world.hooks();
-        world.stamped_skill("distill", "", "x\n");
+        world.stamped_skill("handoff", "", "x\n");
         world.in_project(
             ".claude/skills/mine/SKILL.md",
             "---\nname: mine\n---\nmine\n",
@@ -1284,7 +1320,7 @@ mod tests {
         let reversal = world.run(true);
         let data = &reversal.data;
         assert_eq!(data["failed"], serde_json::json!([]), "{data}");
-        assert!(!world.project.join(".claude/skills/distill").exists());
+        assert!(!world.project.join(".claude/skills/handoff").exists());
         assert!(
             world.project.join(".claude/skills/mine/SKILL.md").exists(),
             "not an fgOS name"
@@ -1425,8 +1461,8 @@ mod tests {
         let outside = world.base.join("outside");
         world.put(&outside.join("hooks/settings.json"), "{}\n");
         world.put(
-            &outside.join("skills/distill/SKILL.md"),
-            &format!("---\nname: distill\n---\n{WRAPPER_STAMP}\n"),
+            &outside.join("skills/handoff/SKILL.md"),
+            &format!("---\nname: handoff\n---\n{WRAPPER_STAMP}\n"),
         );
         // A linked agent directory and a linked skills root.
         std::os::unix::fs::symlink(outside.join("hooks"), world.project.join(".claude")).unwrap();
@@ -1435,7 +1471,7 @@ mod tests {
             .unwrap();
         let outside_before: BTreeMap<_, _> = [
             outside.join("hooks/settings.json"),
-            outside.join("skills/distill/SKILL.md"),
+            outside.join("skills/handoff/SKILL.md"),
         ]
         .into_iter()
         .map(|f| (f.clone(), std::fs::read(f).unwrap()))
@@ -1464,21 +1500,21 @@ mod tests {
 
         // A link inside a generated directory stays and keeps the directory.
         let world = World::new("inner-link");
-        world.stamped_skill("distill", "", "x\n");
+        world.stamped_skill("handoff", "", "x\n");
         std::os::unix::fs::symlink(
             "/etc/hostname",
-            world.project.join(".claude/skills/distill/link.md"),
+            world.project.join(".claude/skills/handoff/link.md"),
         )
         .unwrap();
         let data = world.run(true).data;
         assert!(world
             .project
-            .join(".claude/skills/distill/link.md")
+            .join(".claude/skills/handoff/link.md")
             .is_symlink());
         assert!(
             !world
                 .project
-                .join(".claude/skills/distill/SKILL.md")
+                .join(".claude/skills/handoff/SKILL.md")
                 .exists(),
             "the file beside the link goes"
         );
@@ -1489,7 +1525,7 @@ mod tests {
     #[test]
     fn an_emptied_skills_root_is_removed_and_the_source_checkout_keeps_its_surfaces() {
         let world = World::new("emptied");
-        world.stamped_skill("distill", "", "x\n");
+        world.stamped_skill("handoff", "", "x\n");
         world.run(true);
         assert!(
             !world.project.join(".claude/skills").exists(),
@@ -1498,7 +1534,7 @@ mod tests {
         assert!(world.project.join(".claude").exists());
 
         let world = World::new("source");
-        world.stamped_skill("distill", "", "x\n");
+        world.stamped_skill("handoff", "", "x\n");
         let machine = Machine {
             payload: Ok(&world.project),
             ..world.machine(None)
@@ -1508,7 +1544,7 @@ mod tests {
         assert!(strings(&reversal.data["keeps"])
             .iter()
             .any(|k| k == &format!("skills: {SOURCE_CHECKOUT_SKIPPED}")));
-        assert!(world.project.join(".claude/skills/distill").exists());
+        assert!(world.project.join(".claude/skills/handoff").exists());
     }
 
     #[test]
@@ -1626,34 +1662,101 @@ mod tests {
         assert_eq!(ids, vec!["scheduler-timer"]);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn an_uninstall_takes_the_project_off_the_daemons_list_and_keeps_the_others() {
+        use fgos_distribution::daemon_entry::{EntryEnv, WindowsFacts};
+
+        let world = World::new("daemon");
+        let other = world.base.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        let call = |_: &str, _: &[String]| Ok(String::new());
+        let jobs = |_: &Path| Ok(true);
+        let detach = |_: &[OsString]| Ok(0);
+        let env = InstallEnv {
+            entry: EntryEnv {
+                host: Host {
+                    platform: "linux".into(),
+                    home: world.home.clone(),
+                    uid: 501,
+                    xdg_config_home: None,
+                    state_root: world.home.join(".local").join("state").join("fgos"),
+                    tool_dirs: Vec::new(),
+                    herdr_env: Vec::new(),
+                    scratch_roots: Vec::new(),
+                },
+                account_home: Some(world.home.clone()),
+                windows: WindowsFacts::default(),
+                call: &call,
+            },
+            install_dir: world.home.join("bin"),
+            store_root: world.state.clone(),
+            jobs_enabled: &jobs,
+            replacer: Vec::new(),
+            mover: Vec::new(),
+            detach: &detach,
+            move_within: std::time::Duration::ZERO,
+            up_within: std::time::Duration::ZERO,
+            back_within: std::time::Duration::ZERO,
+            step: &|_| {},
+        };
+        env.entry.write_project(&world.project).unwrap();
+        env.entry.write_project(&other).unwrap();
+        let machine = Machine {
+            daemon: Some(&env),
+            ..world.machine(None)
+        };
+        let planned = uninstall_project(&world.project, false, &machine).data;
+        assert!(strings(&planned["changes"])
+            .iter()
+            .any(|c| c.starts_with("fgosd: take")));
+        assert_eq!(env.entry.projects().0.len(), 2);
+
+        let data = uninstall_project(&world.project, true, &machine).data;
+        assert!(
+            strings(&data["changes"])
+                .iter()
+                .any(|c| c.starts_with("fgosd: took")),
+            "{data}"
+        );
+        let left: Vec<PathBuf> = env
+            .entry
+            .projects()
+            .0
+            .into_iter()
+            .map(|e| e.directory)
+            .collect();
+        assert_eq!(left, [other]);
+    }
+
     // ----- the version rule and the Git rule of the skill guard -----
 
     #[test]
     fn a_skill_whose_version_is_newer_than_the_releases_is_kept_and_an_unreadable_version_is_named()
     {
         let world = World::new("version");
-        world.stamped_skill("distill", "metadata:\n  version: \"0.10\"\n", "newer\n");
+        world.stamped_skill("handoff", "metadata:\n  version: \"0.10\"\n", "newer\n");
         let data = world.run(true).data;
         assert!(world
             .project
-            .join(".claude/skills/distill/SKILL.md")
+            .join(".claude/skills/handoff/SKILL.md")
             .exists());
         assert_eq!(data["skills"]["removed"], serde_json::json!([]));
         assert_eq!(data["skills"]["kept"][0]["why"], KEPT_BY_YOU);
 
         let world = World::new("version-equal");
-        world.stamped_skill("distill", "metadata:\n  version: \"0.1\"\n", "same\n");
+        world.stamped_skill("handoff", "metadata:\n  version: \"0.1\"\n", "same\n");
         world.run(true);
         assert!(
-            !world.project.join(".claude/skills/distill").exists(),
+            !world.project.join(".claude/skills/handoff").exists(),
             "the same version is the release's own"
         );
 
         let world = World::new("version-unquoted");
-        world.stamped_skill("distill", "metadata:\n  version: 9.9\n", "x\n");
+        world.stamped_skill("handoff", "metadata:\n  version: 9.9\n", "x\n");
         let reversal = world.run(true);
         assert!(
-            !world.project.join(".claude/skills/distill").exists(),
+            !world.project.join(".claude/skills/handoff").exists(),
             "an unreadable version counts as none"
         );
         assert_eq!(reversal.notes.len(), 1);
@@ -1725,16 +1828,16 @@ mod tests {
     fn a_tracked_skill_file_with_uncommitted_edits_is_kept_and_a_clean_one_goes() {
         let world = World::new("dirty");
         real_repository(&world);
-        world.stamped_skill("distill", "", "x\n");
-        world.in_project(".claude/skills/distill/references/a.md", "ref\n");
+        world.stamped_skill("handoff", "", "x\n");
+        world.in_project(".claude/skills/handoff/references/a.md", "ref\n");
         git(&world.project, &["add", "-f", ".claude"]);
         git(&world.project, &["commit", "-qm", "skills"]);
         std::fs::write(
-            world.project.join(".claude/skills/distill/references/a.md"),
+            world.project.join(".claude/skills/handoff/references/a.md"),
             "ref\nedited\n",
         )
         .unwrap();
-        world.in_project(".claude/skills/distill/untracked.md", "not tracked\n");
+        world.in_project(".claude/skills/handoff/untracked.md", "not tracked\n");
         let data = world.run(true).data;
         assert_eq!(data["failed"], serde_json::json!([]), "{data}");
         let kept: Vec<&str> = data["skills"]["kept"]
@@ -1747,25 +1850,25 @@ mod tests {
             kept,
             vec![world
                 .project
-                .join(".claude/skills/distill/references/a.md")
+                .join(".claude/skills/handoff/references/a.md")
                 .to_str()
                 .unwrap()]
         );
         assert!(world
             .project
-            .join(".claude/skills/distill/references/a.md")
+            .join(".claude/skills/handoff/references/a.md")
             .exists());
         assert!(
             !world
                 .project
-                .join(".claude/skills/distill/SKILL.md")
+                .join(".claude/skills/handoff/SKILL.md")
                 .exists(),
             "a clean tracked file goes"
         );
         assert!(
             !world
                 .project
-                .join(".claude/skills/distill/untracked.md")
+                .join(".claude/skills/handoff/untracked.md")
                 .exists(),
             "an untracked file is not a tracked edit"
         );

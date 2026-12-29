@@ -30,7 +30,7 @@ use fgos_execution::outcome::{
     NOT_STARTED_OUTCOME,
 };
 use fgos_execution::run_result::attribution::PRE_EXISTING_DIRT_UNRECORDED;
-use fgos_execution::seat_resolver::{SeatLedger, VERIFY_SEAT};
+use fgos_execution::seat_resolver::{SeatLedger, CHECKER_SEATS, VERIFY_SEAT};
 use fgos_git::{CommitBaseline, CommitRequest};
 use fgos_holder_lock::Handle;
 use fgos_run_supervisor::controller::cwd_lock::record_custody_handoff;
@@ -55,12 +55,69 @@ use super::start::{
 };
 use super::sync::{
     effective_write_scope, owes_sync_only_pass, refused_sync_outcome, sync_brief, sync_only_pass,
-    sync_summary,
+    sync_spent_no_worker, sync_summary,
 };
 use super::syntax_check::{unparsable_write, UNCHECKED};
 use super::verify::{answer_of_verify, tested_tree_digest, Verdict};
 use crate::accounts::rotation::{credential_fault_pools, failed_accounts_of, kept_binding_of};
 use crate::planning::bind_facade::{ask_for, AskOptions, SeatRequest};
+
+/// The claims of a wrong brief in a unit record that the lead has not answered.
+fn unanswered_wrong_briefs(record: &Value) -> Vec<Value> {
+    record["wrongBriefs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|w| w["answer"].is_null())
+        .cloned()
+        .collect()
+}
+
+/// The answered claims as facts for the seats of a resumed run.
+fn answered_brief(record: &Value) -> String {
+    record["wrongBriefs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| {
+            Some(format!(
+                "\n\nA worker said the brief was wrong: {}\nThe lead answered: {}",
+                w["problem"].as_str()?,
+                w["answer"].as_str()?
+            ))
+        })
+        .collect()
+}
+
+/// A resume goes on past a claim of a wrong brief only with the lead's answer, which this records on it.
+fn answer_wrong_briefs(record: &mut Value, answer: Option<&str>, id: &str) -> Res<()> {
+    if unanswered_wrong_briefs(record).is_empty() {
+        // An answer to nothing is refused, not dropped; a resume after a crash repeats an answer already kept.
+        if answer.is_some() && record["wrongBriefs"].is_null() {
+            return Err(RunUnitError::other(
+                "no-wrong-brief",
+                format!(
+                    "--reason on a resume answers a wrong brief, and unit run \"{id}\" has none"
+                ),
+            ));
+        }
+        return Ok(());
+    }
+    let Some(answer) = answer.filter(|a| !a.trim().is_empty()) else {
+        return Err(RunUnitError::other(
+            "wrong-brief-unanswered",
+            format!(
+                "cannot resume unit run \"{id}\": a worker said its brief or a premise is wrong (unit.json wrongBriefs); answer it: fgos run --resume {id} --reason \"<answer>\""
+            ),
+        ));
+    };
+    for wrong in record["wrongBriefs"].as_array_mut().into_iter().flatten() {
+        if wrong["answer"].is_null() {
+            wrong["answer"] = json!(answer);
+        }
+    }
+    Ok(())
+}
 
 /// The error class of a cancelled run: never settled, the resume carries on.
 pub const RUN_CANCELLED: &str = "run-cancelled";
@@ -369,11 +426,23 @@ fn settle_admission<H: UnitRunHost>(
     let unit = result
         .cloned()
         .unwrap_or_else(|| failed_unit_facts(scope, &held));
-    let settle = unit_run_settle(
+    let mut settle = unit_run_settle(
         &held.case_id,
         Some(&held.unit_run_id),
         &unit_facts_of(&unit),
     );
+    // A sync that needed no worker gives its reservation back: the ledger reads `not-started`, which spends nothing
+    // of the frame and lets a resume that does start a worker settle the same reservation again.
+    if scope
+        .unit_record
+        .as_ref()
+        .is_some_and(|r| sync_spent_no_worker(r, seat_launches_used(r)))
+    {
+        settle["outcome"] = json!(NOT_STARTED_OUTCOME);
+    }
+    if unit.get("wrongBrief").is_some() {
+        settle["wrongBrief"] = json!(true);
+    }
     match port.settle(&held.reservation_id, &settle) {
         Ok(()) => scope.settled_case = Some(true),
         Err(error) => {
@@ -529,12 +598,92 @@ fn run_unit_body<H: UnitRunHost + Sync>(
     } else {
         admit_fresh_unit(host, &base, scope)?
     };
+    if options.get("abortSync") == Some(&json!(true)) {
+        return abort_open_sync(host, &base, scope, started);
+    }
+    let mut started = started;
+    if resuming {
+        let answered = answer_wrong_briefs(
+            &mut started.unit_record,
+            text(options.get("briefAnswer")),
+            &started.unit_run_id,
+        );
+        if answered.is_err() {
+            // Nothing ran: the case keeps the settle that waits for the answer.
+            scope.admission = None;
+        }
+        answered?;
+    }
     // The custody of a writing run is held here, outside the run's shared state, so seats that run together
     // borrow it while the record is locked by one of them at a time.
     let custody = scope.custody.take();
     let outcome = run_started(host, &base, scope, started, resuming, custody.as_ref());
     scope.custody = custody;
     outcome
+}
+
+/// `--resume <id> --abort-sync`: takes the merge the run left open off its worktree, conflicted files restored to
+/// the branch's own, and records it `aborted`. No seat is bound and the case is not settled again.
+fn abort_open_sync<H: UnitRunHost>(
+    host: &H,
+    base: &StartBase<'_>,
+    scope: &mut RunScope,
+    started: Started,
+) -> Res<Value> {
+    scope.admission = None;
+    let id = started.unit_run_id;
+    let mut record = started.unit_record;
+    let refused = |why: &str| {
+        config(format!(
+            "cannot abort the merge of unit run \"{id}\": {why}"
+        ))
+    };
+    let worktree = PathBuf::from(text(record.get("worktree")).unwrap_or_default());
+    // A caller that names a worktree may only touch that one.
+    if base.options.get("worktree").is_some_and(|w| !w.is_null())
+        && std::fs::canonicalize(&base.worktree).ok() != std::fs::canonicalize(&worktree).ok()
+    {
+        return Err(refused(&format!(
+            "it ran in {}, not in the --worktree named",
+            worktree.display()
+        )));
+    }
+    let sync = record.get("sync").cloned().unwrap_or(Value::Null);
+    let operation = text(sync.get("operationId"))
+        .filter(|_| {
+            matches!(
+                text(sync.get("status")),
+                Some("pending" | "conflicted" | "failed")
+            )
+        })
+        .ok_or_else(|| refused("it left no merge open"))?
+        .to_string();
+    let (driver, repo) = host
+        .git(&worktree, &base.main_root)
+        .map_err(|e| RunUnitError::other("git-error", e))?;
+    let writer = text(record.get("gitWriter"))
+        .map(str::to_string)
+        .unwrap_or_else(|| host.git_writer());
+    let git = UnitGit {
+        driver: &driver,
+        repo: &repo,
+        custody: scope.custody.as_ref(),
+        writer: &writer,
+    };
+    let state = git
+        .abort_open_merge(&operation)
+        .map_err(|e| git_error(e.cause))?;
+    // `done`: the merge was already committed, so there is nothing to take off.
+    let status = if state == "done" { "merged" } else { "aborted" };
+    record["sync"]["status"] = json!(status);
+    publish_unit_record(&base.assignments_dir.join(&id), &record)
+        .map_err(|e| RunUnitError::other("unit-record-not-written", e))?;
+    Ok(json!({
+        "unitRunId": id,
+        // The abort itself succeeded; what happened to the merge is `sync.status`.
+        "outcome": "pass",
+        "sync": sync_summary(record.get("sync")),
+    }))
 }
 
 /// What the seats of one run share: the run's record and its scope, one holder at a time.
@@ -894,6 +1043,12 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                     )));
                 }
             }
+        }
+        if status == Some("aborted") {
+            return Err(config(format!(
+                "cannot resume unit run \"{id}\": its merge of {} was aborted; start a new run",
+                text(sync.get("ref")).unwrap_or_default()
+            )));
         }
         if status != Some("conflicted") {
             return Ok(());
@@ -1343,6 +1498,10 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         if let Some(message) = hook_message {
             out.insert("message".into(), json!(message));
         }
+        let unanswered = unanswered_wrong_briefs(&self.record);
+        if !unanswered.is_empty() {
+            out.insert("wrongBrief".into(), json!(unanswered));
+        }
         out.insert("outOfScope".into(), json!(out_of_scope));
         out.insert("outOfScopeOnBranch".into(), json!(out_of_scope_on_branch));
         if let Some(widened) = self_widened {
@@ -1557,7 +1716,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         if unverified {
             rest.insert(
                 "verify".into(),
-                json!({ "ran": false, "reason": "no verify command: set unit.verify, pass --verify, or declare capabilities.<capability>.verify" }),
+                json!({ "ran": false, "reason": "no verify command: set unit.verify, pass --verify, or declare capabilities.<capability>.unitVerify or .verify" }),
             );
         }
         self.finish_unit(
@@ -1715,6 +1874,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         } else {
             call.unit.clone()
         };
+        let unit = with_activity_persona(unit, &call.seat, &self.record);
         let options = self.options.get("session");
         let session_text = |k: &str| {
             options
@@ -2194,7 +2354,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             String::new()
         };
         let objective = format!(
-            "{}{}{}",
+            "{}{}{}{}",
             text(role.unit.get("objective")).unwrap_or_default(),
             if role.read_only {
                 String::new()
@@ -2202,6 +2362,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 sync_brief(self.record.get("sync"))
             },
             prior_hook_feedback,
+            answered_brief(&self.record),
         );
         // Recorded before the dispatch: a controller that dies from here on is resumed from this id.
         let admission = self.admission_identity(&self.attempts(&role.key)[n], &assignment_id)?;
@@ -2365,9 +2526,32 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 attempt["leaseConflict"] = json!(true);
             }
         }
+        if let Some(wrong) = run_result
+            .pointer("/agentClaim/wrongBrief")
+            .filter(|w| w.is_object() && outcome == "blocked")
+        {
+            self.note_wrong_brief(role, wrong);
+        }
         self.persist(scope)?;
         self.host.drop_assignment_record(&assignment_id);
         Ok(Value::Object(result))
+    }
+
+    /// Keeps a worker's claim that the brief or a premise is wrong: the run waits on the lead's answer to it.
+    fn note_wrong_brief(&mut self, role: &Role, wrong: &Value) {
+        let entry = json!({
+            "seat": role.seat_id,
+            "round": role.round,
+            "problem": wrong.get("problem"),
+            "evidence": wrong.get("evidence"),
+            "answer": Value::Null,
+        });
+        if !self.record["wrongBriefs"].is_array() {
+            self.record["wrongBriefs"] = json!([]);
+        }
+        if let Some(all) = self.record["wrongBriefs"].as_array_mut() {
+            all.push(entry);
+        }
     }
 
     /// The agent already did this round's work and only the runner commit failed: commit again, never spawn the
@@ -2849,6 +3033,32 @@ struct DispatchInput<'c> {
     write_scope: Vec<Value>,
 }
 
+/// The unit a seat is bound from, carrying the persona its activity declared for the seat's side: the producer's
+/// own, or the review activity's for a checker (the one it names for that seat first). Read from the record, so a
+/// resume binds the same. A seat with a locked persona keeps it.
+fn with_activity_persona(mut unit: Value, seat: &Value, record: &Value) -> Value {
+    let slot = match text(seat.get("role")) {
+        Some("producer") => "producer",
+        Some(role) if CHECKER_SEATS.iter().any(|(name, _, _)| *name == role) => "checker",
+        _ => return unit,
+    };
+    if seat.get("lockedPersona").is_some_and(truthy) {
+        return unit;
+    }
+    let named = |key: &str| {
+        record
+            .pointer(&format!("/activityPersona/{key}/name"))
+            .filter(|n| truthy(n))
+    };
+    let own = text(seat.get("role")).filter(|_| slot == "checker");
+    if let Some(name) = own.and_then(named).or_else(|| named(slot)) {
+        if let Some(unit) = unit.as_object_mut() {
+            unit.insert("persona".into(), name.clone());
+        }
+    }
+    unit
+}
+
 fn seat_resolution(error: impl std::fmt::Display) -> RunUnitError {
     RunUnitError::other("error", error.to_string()).with("name", json!("SeatResolutionError"))
 }
@@ -3135,6 +3345,8 @@ fn verify_unit<H: UnitRunHost + Sync>(shared: &Shared<'_, '_, H>, host: &H) -> R
         "durationMs": verified.duration_ms,
         "how": verified.how,
         "outputDigest": verified.output_digest,
+        "testsRun": verified.tests_run,
+        "tail": verified.tail,
         "testedDigest": tested_digest,
     }));
     Ok(answer_of_verify(

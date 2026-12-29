@@ -14,7 +14,6 @@ skills:
   - fgos-clarifying
   - fgos-lock-fence
   - fgos-indexing
-  - distill
 ---
 
 # Projection pipeline placeholder

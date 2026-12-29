@@ -7,11 +7,6 @@
       "record": "<fgosDir>/locks/state.hot",
       "reclaimLock": "<fgosDir>/locks/state.reclaim.lock",
       "note": "<fgosDir> is the .fgos of the checkout that owns the log"
-    },
-    "porting-events": {
-      "registryLock": "porting-events",
-      "record": "<fgosDir>/locks/porting-events.hot",
-      "reclaimLock": "<fgosDir>/locks/porting-events.reclaim.lock"
     }
   },
   "record": {

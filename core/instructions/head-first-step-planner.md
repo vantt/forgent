@@ -16,4 +16,4 @@ when:
     - planner
 ---
 
-Read the discussion or the backlog row you are bound to, write plans/<dir>/plan.md and its phase files per the plan contract, run fgos coding plan check plans/<dir>, and land via `fgos land --paths "plans/<dir>/**"`.
+Read the discussion or the backlog row you are bound to, write plan.md and its phase files per the plan contract into one directory of this plan's own under plans/, run `fgos coding plan check` on that directory, and land it with `fgos land --paths`, naming everything under that directory.

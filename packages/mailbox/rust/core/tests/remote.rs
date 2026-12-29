@@ -579,3 +579,44 @@ fn a_remote_watch_on_a_mail_its_machine_refused_is_dropped_without_a_notice_and_
         vec![NoticeReason::AckNotOffered]
     );
 }
+
+#[test]
+fn a_taken_id_outlives_the_counter_bound_and_is_forgotten_only_past_the_age_window() {
+    let mut pair = Pair::new(t(0));
+    pair.limits.counters.max_keys = 1;
+    let (from, to) = (key("session-1"), key("b"));
+    for id in ["m1", "m2", "m3"] {
+        ingest(&mut pair, &mail(&from, id, &to, "hi"), 1).unwrap();
+    }
+    let young = 1 + 86_400 + 300;
+    pair.state.sweep(t(young), &pair.limits, &mut pair.ids);
+    assert_eq!(
+        ingest(&mut pair, &mail(&from, "m1", &to, "hi"), young).unwrap(),
+        Ingested::Duplicate
+    );
+    let late = t(1 + pair.limits.header_horizon_sec() + 86_400);
+    assert_eq!(
+        pair.state
+            .taken_ids(late, &pair.limits)
+            .held_by("peer-machine"),
+        0
+    );
+}
+
+#[test]
+fn each_machine_has_its_own_id_allowance_and_a_known_id_is_always_admitted() {
+    let mut pair = Pair::new(t(0));
+    let (from, to) = (key("session-1"), key("b"));
+    ingest(&mut pair, &mail(&from, "m1", &to, "hi"), 1).unwrap();
+    let mut taken = pair.state.taken_ids(t(2), &pair.limits);
+    assert!(!taken.admit("peer-machine", "m2", 1));
+    assert!(taken.admit("peer-machine", "m1", 1));
+    assert!(taken.admit("other-machine", "m2", 1));
+    assert_eq!(
+        (
+            taken.held_by("peer-machine"),
+            taken.held_by("other-machine")
+        ),
+        (1, 1)
+    );
+}

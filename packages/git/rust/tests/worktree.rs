@@ -53,7 +53,7 @@ mod wal_backed {
     }
     impl Fixture {
         fn new() -> Self {
-            let root = std::env::temp_dir().join(format!(
+            let root = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-worktree-crash-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
@@ -1239,8 +1239,12 @@ mod wal_backed {
         add_worktree(&f, "live");
         let wal = Wal::open(&f.repo).unwrap();
         // The finished backlog, written through the journal as `ensure_branch` leaves each chain.
-        for n in 0..FINISHED {
-            let next = Tip::Oid(f.tip.as_str().into());
+        // Each chain has its own id, so they are written side by side: the records are fsynced, and concurrent
+        // syncs share a journal commit, which one chain after another cannot.
+        const SEEDERS: usize = 32;
+        let (tip, object_format) = (f.tip.as_str(), f.repo.object_format());
+        let seed = |n: usize| {
+            let next = Tip::Oid(tip.into());
             let intent = Intent {
                 kind: OperationKind::RefUpdate { worktree: None },
                 request_digest: wal::canonical_digest(&n).unwrap(),
@@ -1248,7 +1252,7 @@ mod wal_backed {
                 resource_set: vec![format!("refs/heads/seed-{n}")],
                 authority_binding: "fixture".into(),
                 writer_identity: "fixture".into(),
-                object_format: f.repo.object_format(),
+                object_format,
                 expected: Tip::Absent,
                 next: next.clone(),
             };
@@ -1287,7 +1291,13 @@ mod wal_backed {
                 )
                 .unwrap();
             wal.append(&chain, Phase::PinReleased).unwrap();
-        }
+        };
+        std::thread::scope(|threads| {
+            for first in 0..SEEDERS {
+                let seed = &seed;
+                threads.spawn(move || (first..FINISHED).step_by(SEEDERS).for_each(seed));
+            }
+        });
         let real = RefName::parse("refs/heads/real").unwrap();
         let first = f
             .driver
@@ -1408,7 +1418,7 @@ mod topology {
 
     /// A main checkout `<root>/repo` with one commit and a linked worktree `<root>/linked`.
     fn repo_with_linked_worktree() -> (PathBuf, PathBuf, PathBuf) {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-worktree-topology-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

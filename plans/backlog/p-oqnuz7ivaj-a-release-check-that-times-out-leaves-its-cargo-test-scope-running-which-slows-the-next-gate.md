@@ -19,3 +19,5 @@ When a release check times out or is cancelled, every process of its gate scope 
 # Notes
 
 Evidence: cargo pid 3143131 and test pid 147287 were both in that scope after the ticket ended. The ticket note also says its check checkout was not removed; whether the live processes caused that was not established. The slow test itself is row p-wqhrcfrpbq.
+
+`fgos coding verify` uses the same step runner, so a verify that times out can leave its tests running too; this row covers it (source: closing report of plan 261223-2330-lead-verify-ticket).

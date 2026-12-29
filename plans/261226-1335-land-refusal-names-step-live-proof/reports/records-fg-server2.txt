@@ -1,0 +1,46 @@
+machine: fg-server2
+read at: 2026-12-26T06:44:27+00:00
+commit:  8cbcd567ea 2026-12-18T13:48:45+00:00
+
+activations here: 114; the last before the commit and every one after it:
+  2026-12-18T10:22:10+00:00 sha256:a664b01babab old refusal
+  2026-12-18T20:44:56+00:00 sha256:90760d011475 names step and command
+  2026-12-19T16:20:03+00:00 sha256:8d2a5092e4dc names step and command
+  2026-12-21T07:40:54+00:00 sha256:3271769ea638 names step and command
+  2026-12-22T04:41:04+00:00 sha256:e532a4e99d4e names step and command
+  2026-12-22T09:32:24+00:00 sha256:8f76c99e47b6 names step and command
+  2026-12-22T18:03:48+00:00 sha256:bcb901fbfa21 names step and command
+  2026-12-22T19:33:52+00:00 sha256:2c226af7d697 names step and command
+  2026-12-22T23:47:20+00:00 sha256:f6970957dd03 names step and command
+  2026-12-23T05:47:31+00:00 sha256:49fc47be9ff7 names step and command
+  2026-12-23T19:54:03+00:00 sha256:90d880478278 names step and command
+  2026-12-24T00:44:15+00:00 sha256:1ac73e721b5b names step and command
+  2026-12-24T02:04:23+00:00 sha256:c98d4c6feea7 names step and command
+  2026-12-24T02:40:35+00:00 sha256:cccf0bd4478a names step and command
+  2026-12-24T12:18:33+00:00 sha256:af1243eee745 names step and command
+  2026-12-25T03:19:44+00:00 sha256:2cea9ba2f991 names step and command
+  2026-12-25T10:10:54+00:00 sha256:3d54dbc583ad names step and command
+  2026-12-25T12:00:43+00:00 sha256:bf009c608a18 names step and command
+  2026-12-25T12:19:18+00:00 sha256:bf009c608a18 names step and command
+  2026-12-25T14:02:47+00:00 sha256:a80e9282873e names step and command
+  2026-12-25T18:21:17+00:00 sha256:ba1c1ef72f88 names step and command
+  2026-12-25T19:20:46+00:00 sha256:e0fd26a10878 names step and command
+  2026-12-25T21:45:13+00:00 sha256:36f25a4daad9 names step and command
+  2026-12-26T03:32:09+00:00 sha256:0078fbe95355 names step and command
+  2026-12-26T05:27:10+00:00 sha256:77447add2c23 names step and command
+covered: 7.4 days since 2026-12-18T20:44:56+00:00; other activations since then: 0
+
+record files: 1273; land records kept: 2070; unreadable lines: 0
+land records from 2026-12-10T15:50:03+00:00 to 2026-12-26T06:40:11+00:00
+first refusal in the new form (any code): 2026-12-20T09:35:48+00:00
+
+time-limit frictions of a land since the commit: 0
+
+time-limit metrics of a land since the commit: 0
+
+checkpoint-git-timeout-leaves-pending-chain records since the commit: 0
+
+land attempts since the commit: 473
+time-limit frictions before the commit: 4
+time-limit frictions since: 0 name a step and a Git command, 0 do not
+pending-chain records since: 0

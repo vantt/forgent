@@ -23,7 +23,7 @@
     },
     "verify": {
       "payload": { "command": "string", "cwd": "string", "timeoutMs": "number?" },
-      "result": { "verified": "{ verdict: pass|findings } or { infrastructure: timeout|not-run }, with status, how, tail, durationMs, outputDigest (runVerify)" }
+      "result": { "verified": "{ verdict: pass|findings } or { infrastructure: timeout|not-run }, with status, how, tail, durationMs, outputDigest, testsRun (null when the command reported no count) (runVerify)" }
     },
     "sweep-attempts": {
       "payload": { "assignmentsRoot": "string" },

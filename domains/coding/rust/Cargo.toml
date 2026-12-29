@@ -22,7 +22,10 @@ path = "src/main.rs"
 fgos-canonical-json = { path = "../../../packages/canonical-json/rust" }
 fgos-config = { path = "../../../packages/config/rust", features = ["host-provider"] }
 fgos-durable-file = { path = "../../../packages/durable-file/rust" }
-fgos-event-store = { path = "../../../packages/event-store/rust" }
+# Where the machine's message bus says it takes items, which a store write goes over.
+fgos-fgosd = { path = "../../../packages/fgosd/rust" }
+fgos-store-core = { path = "../../../packages/store/rust/core" }
+fgos-store-open = { path = "../../../packages/store/rust/open" }
 fgos-git = { path = "../../../packages/git/rust" }
 fgos-holder-lock = { path = "../../../packages/holder-lock/rust" }
 fgos-host-runtime = { path = "../../../packages/host-runtime/rust" }
@@ -31,6 +34,8 @@ fgos-process = { path = "../../../packages/process/rust" }
 # The capacity inbox a test run is handed to and the count of held seats; no supervisor code.
 fgos-run-supervisor = { path = "../../../packages/run-supervisor/rust", default-features = false }
 fgos-semantic-search = { path = "../../../packages/semantic-search/rust", features = ["index"] }
+# The one comparison of a red check with the branch point, and the check checkout it runs in.
+fgos-session-host = { path = "../../../packages/session-host/rust" }
 fgos-write-scope = { path = "../../../packages/write-scope" }
 fgos-yaml-doc = { path = "../../../packages/yaml-doc/rust" }
 # The import-specifier pattern of the Node adapter (src/test/node.rs); already in the workspace lock.

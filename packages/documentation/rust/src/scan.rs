@@ -60,6 +60,21 @@ impl MentionScanner for FsMentionScanner {
     }
 }
 
+/// How many Markdown files of the corpus under `docs_root` (the folders the profile excludes left out) were
+/// modified after `since`: the documents an index last written at `since` does not hold yet.
+pub fn changed_since(docs_root: &Path, since: std::time::SystemTime) -> io::Result<usize> {
+    let mut files = Vec::new();
+    collect(docs_root, docs_root, 0, &mut files)?;
+    Ok(files
+        .iter()
+        .filter(|file| {
+            fs::metadata(docs_root.join(file))
+                .and_then(|meta| meta.modified())
+                .is_ok_and(|modified| modified > since)
+        })
+        .count())
+}
+
 fn slashed(path: &Path) -> String {
     path.components()
         .map(|c| c.as_os_str().to_string_lossy())

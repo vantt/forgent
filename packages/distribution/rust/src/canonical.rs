@@ -128,6 +128,8 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                fgosd: None,
+                message_bus: None,
                 packs: Default::default(),
             },
             components: crate::manifest::ComponentsInfo {

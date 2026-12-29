@@ -1,48 +1,84 @@
-//! The Event Store behind Identity's shared directory: the adapter of the
+//! The Store behind Identity's shared directory: the adapter of the
 //! `EntryLog` port for stream `project:identity` of the clone a verb runs in.
-//! The host links the store directly (Identity cannot: the store depends on
-//! Identity) and registers the stream through the store's consumer manifest,
-//! which the store embeds at build time.
+//! The host opens the store (Identity cannot: the store depends on Identity) and hands it the declarations in
+//! [`super::store_host`].
 
-use fgos_event_store::{
-    append::{append, AppendRequest, EventInput},
-    checkpoint::Checkpoint,
-    errors::{Error as StoreError, ErrorCode},
-    identity::StoreIdentity,
-    layout::{Layout, StreamId},
-    legacy_import::write_readiness,
-    read::{read_checkpointed, ReadRequest},
-    registry::Registry,
-    sync::sync_status,
-};
-use fgos_git::GitDriver;
 use fgos_identity::shared::{self, EntryLog, LogDoor, RawEvent};
 use fgos_identity::text::{iso_utc, iso_utc_now};
 use fgos_identity::Refusal;
+use fgos_store_core::{
+    envelope::Envelope,
+    error::{Error as StoreError, ErrorCode},
+    order::Positions,
+    ports::ledger::{Decision, EventInput, Ledger, State, Written},
+    state::{Query, Row},
+};
+use fgos_store_open::{CloneLedger, SyncRequest};
 use serde_json::Value;
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-fn store_fault(reason: &'static str, error: impl std::fmt::Debug) -> Refusal {
+use super::store_host;
+
+fn store_fault(reason: &'static str, error: impl std::fmt::Display) -> Refusal {
     Refusal {
         reason,
-        detail: format!("{error:?}"),
+        detail: error.to_string(),
         candidates: Vec::new(),
     }
+}
+
+/// The reason of a failed store call: a clone that is not converted and a lock that was not obtained keep their own,
+/// so a caller can tell the step that finishes, or wait and retry.
+fn reason_of(error: &StoreError, other: &'static str) -> &'static str {
+    match error.code {
+        ErrorCode::StoreNotConverted => "store-not-converted",
+        ErrorCode::StoreLockTimeout => "store-lock-timeout",
+        _ => other,
+    }
+}
+
+/// The remote the clone `dir` is in syncs its events with (`store.remote`).
+pub fn events_remote(dir: &Path) -> Result<String, Refusal> {
+    match fgos_config::provider::effective_value(dir, "store.remote")? {
+        Some(value) => value
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| store_fault("store-config", "store.remote is not text")),
+        None => Ok("origin".to_owned()),
+    }
+}
+
+/// One Store sync of the clone `dir` is in. An `opportunistic` one gives up when another process holds the
+/// publication lock, else it waits for it. Whether it ran to its end: false for a directory in no repository and for
+/// one given up.
+pub fn sync_events(
+    dir: &Path,
+    remote: &str,
+    no_push: bool,
+    opportunistic: bool,
+) -> Result<bool, String> {
+    let Some(mut store) = store_host::open_for_writing(dir, "fgos").map_err(|e| e.to_string())?
+    else {
+        return Ok(false);
+    };
+    store
+        .sync(SyncRequest {
+            remote,
+            no_push,
+            opportunistic,
+        })
+        .map(|synced| !synced.busy)
+        .map_err(|e| e.to_string())
 }
 
 #[derive(Debug)]
 pub struct StoreLogDoor;
 
-/// One stream of a clone's Event Store, opened for appends and reads.
+/// One ledger of a clone's Store, opened for appends and reads.
 pub struct StoreLog {
-    driver: GitDriver,
-    repo: fgos_git::RepoHandle,
-    layout: Layout,
-    registry: Registry,
-    stream: StreamId,
-    machine: String,
-    writer: String,
-    /// Where the log was opened: the project whose `eventStore.remote` the write admission asks about.
+    ledger: RefCell<CloneLedger>,
+    /// Where the log was opened: the project whose `store.remote` the write admission asks about.
     dir: PathBuf,
 }
 
@@ -53,8 +89,8 @@ impl LogDoor for StoreLogDoor {
 }
 
 impl StoreLogDoor {
-    /// The log of `stream` (a registered stream id) of the clone `dir` is in, written as `writer`:
-    /// the same admission, cursor and ordering Identity's directory uses, for another stream.
+    /// The log of `stream` (a declared ledger id) of the clone `dir` is in, written as `writer`:
+    /// the same admission and ordering Identity's directory uses, for another ledger.
     pub fn open_stream(
         &self,
         dir: &Path,
@@ -74,184 +110,169 @@ impl StoreLogDoor {
         writer: &str,
         stream: &str,
     ) -> Result<Option<StoreLog>, Refusal> {
-        let fault = |e: &dyn std::fmt::Debug| store_fault("event-store-unavailable", e);
-        let clone = match fgos_event_store::clone::open(dir) {
-            Ok(Some(clone)) => clone,
-            Ok(None) => return Ok(None),
-            Err(failure) => {
-                return Err(Refusal {
-                    reason: failure.reason,
-                    detail: failure.detail,
-                    candidates: Vec::new(),
-                })
-            }
-        };
-        let stream = StreamId::parse(stream).map_err(|e| fault(&e))?;
-        let fgos_event_store::clone::EventStoreClone {
-            driver,
-            repo,
-            layout,
-            registry,
-            machine,
-        } = clone;
-        Ok(Some(StoreLog {
-            driver,
-            repo,
-            layout,
-            registry,
-            stream,
-            machine,
-            writer: writer.to_owned(),
+        let ledger = store_host::ledger(dir, stream, writer)
+            .map_err(|e| store_fault(reason_of(&e, "store-open-failed"), e))?;
+        Ok(ledger.map(|ledger| StoreLog {
+            ledger: RefCell::new(ledger),
             dir: dir.to_owned(),
         }))
     }
 }
 
 impl StoreLog {
-    /// Every envelope of this stream the clone holds, in the store's order, and this store's own
-    /// origin id (empty while the clone has no store yet).
-    pub fn envelopes(
-        &self,
-    ) -> Result<(Vec<fgos_event_store::envelope::Envelope>, String), Refusal> {
-        let (result, origin) = self.read_stream()?;
-        let stream = self.stream.as_str();
-        Ok((
-            result
-                .sequence
-                .into_iter()
-                .filter(|event| event.stream == stream)
-                .collect(),
-            origin,
-        ))
+    /// Every envelope of this ledger the clone holds, in the store's order, and this store's own
+    /// origin id (empty while the clone has no store yet). An incomplete history is refused.
+    pub fn envelopes(&self) -> Result<(Vec<Envelope>, String), Refusal> {
+        let fault = |e: StoreError| store_fault(reason_of(&e, "store-read-failed"), e);
+        let ledger = self.ledger.borrow();
+        let reading = ledger.read(&Positions::new()).map_err(fault)?;
+        if !reading.deferred.is_empty() || !reading.missing.is_empty() {
+            return Err(store_fault(
+                "store-incomplete-history",
+                "run `fgos store sync` and retry",
+            ));
+        }
+        let origin = ledger.clone_id().map_err(fault)?.unwrap_or_default();
+        Ok((reading.events, origin))
     }
 
-    /// The write admission every writer of the Event Store passes before it appends: a clone whose
-    /// pinned legacy ref or fetch mapping is missing is refused.
-    fn admit_write(&self) -> Result<(), Refusal> {
-        let remote = fgos_config::provider::effective_value(&self.dir, "eventStore.remote")?;
-        let remote = match &remote {
-            Some(value) => value.as_str().ok_or_else(|| {
-                store_fault("event-store-config", "eventStore.remote is not text")
-            })?,
-            None => "origin",
+    /// The kept rows of `fold` that answer `query`; `None` when a newer rule wrote them, so the caller folds the
+    /// events itself. An incomplete history is refused, as [`Self::envelopes`] refuses it.
+    pub fn kept(&self, fold: &str, query: &Query) -> Result<Option<State>, Refusal> {
+        let state = self
+            .ledger
+            .borrow_mut()
+            .select(fold, query)
+            .map_err(|e| store_fault(reason_of(&e, "store-read-failed"), e))?;
+        if state.incomplete {
+            return Err(store_fault(
+                "store-incomplete-history",
+                "run `fgos store sync` and retry",
+            ));
+        }
+        Ok((!state.behind).then_some(state))
+    }
+
+    /// The events of this ledger the consumer `name` has not taken yet, whatever order they arrived in and whether
+    /// or not the history is whole, with whether it ever took one.
+    pub fn untaken(&self, name: &str) -> Result<(Vec<Envelope>, bool), Refusal> {
+        self.ledger
+            .borrow()
+            .untaken(name)
+            .map_err(|e| store_fault(reason_of(&e, "store-read-failed"), e))
+    }
+
+    /// Records that the consumer `name` took `events`, after their effect is on disk.
+    pub fn take(&self, name: &str, events: &[Envelope]) -> Result<(), Refusal> {
+        self.ledger
+            .borrow_mut()
+            .take(name, events)
+            .map_err(|e| store_fault(reason_of(&e, "store-append-failed"), e))
+    }
+
+    /// This store's own origin id; empty while the clone has no store yet.
+    pub fn own_origin(&self) -> Result<String, Refusal> {
+        Ok(self
+            .ledger
+            .borrow()
+            .clone_id()
+            .map_err(|e| store_fault(reason_of(&e, "store-read-failed"), e))?
+            .unwrap_or_default())
+    }
+
+    /// The kept row of `fold` under `key`, of a fold that [`Self::kept`] found current.
+    pub fn kept_row(&self, fold: &str, key: &str) -> Result<Option<Row>, Refusal> {
+        self.ledger
+            .borrow_mut()
+            .get(fold, key)
+            .map_err(|e| store_fault(reason_of(&e, "store-read-failed"), e))
+    }
+
+    /// How far [`Self::envelopes`] read, per writer: what a conditional write starts from.
+    pub fn read_to(&self) -> Result<Positions, Refusal> {
+        self.ledger
+            .borrow()
+            .read(&Positions::new())
+            .map(|reading| reading.positions)
+            .map_err(|e| store_fault(reason_of(&e, "store-read-failed"), e))
+    }
+
+    /// One event written only if `check`, handed what arrived after `read_to`, says so. Under the store's lock
+    /// nothing else is read. `None` when the condition no longer held.
+    pub fn append_after(
+        &self,
+        read_to: &Positions,
+        event_type: &str,
+        payload: Value,
+        check: &mut dyn FnMut(&[Envelope]) -> bool,
+    ) -> Result<Option<(String, u64)>, Refusal> {
+        self.admit_write()?;
+        let input = EventInput {
+            event_type: event_type.to_owned(),
+            schema_version: 1,
+            payload,
+            ts: iso_utc_now(),
         };
-        write_readiness(&self.driver, &self.repo, remote).map_err(|e| Refusal {
-            reason: "event-store-write-refused",
-            detail: e.to_string(),
-            candidates: Vec::new(),
+        let written = self
+            .ledger
+            .borrow_mut()
+            .append_after(read_to, &mut |newer| {
+                Ok(if check(newer) {
+                    Decision::Write(vec![input.clone()])
+                } else {
+                    Decision::Changed("the record changed".to_owned())
+                })
+            })
+            .map_err(|e| store_fault(reason_of(&e, "store-append-failed"), e))?;
+        Ok(match written {
+            Written::Appended(ack) => {
+                Some((format!("{}:{}", ack.origin, ack.stream), ack.last_seq))
+            }
+            Written::Changed(_) => None,
         })
     }
 
-    /// The rebuildable checkpoint of this stream's read, kept in machine state so reads leave project
-    /// state untouched. Worktrees share the common directory; unrelated clones must not share a file.
-    fn checkpoint(&self) -> Checkpoint {
-        use sha2::{Digest, Sha256};
-        let key = format!(
-            "{:x}",
-            Sha256::digest(self.repo.common_dir().as_os_str().as_encoded_bytes())
-        );
-        let name = self.stream.as_str();
-        let name = name.split_once(':').map_or(name, |(_, rest)| rest);
-        Checkpoint {
-            path: fgos_holder_lock::state_root()
-                .0
-                .join("cache")
-                .join(name)
-                .join(format!("{key}.json")),
-            reuse: true,
-        }
-    }
-
-    /// The stream as the store orders it, and this store's own origin id: empty while the clone has
-    /// no store yet, as the store's own status reads it, so only other machines' entries are read.
-    pub(super) fn read_stream(
-        &self,
-    ) -> Result<(fgos_event_store::read::ReadResult, String), Refusal> {
-        let fault = |e: &dyn std::fmt::Debug| store_fault("event-store-read-failed", e);
-        let origin = match std::fs::symlink_metadata(self.layout.store()) {
-            Ok(_) => {
-                StoreIdentity::open(&self.layout, &self.machine)
-                    .map_err(|e| fault(&e))?
-                    .store_id
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(fault(&e)),
-        };
-        let result = read_checkpointed(
-            &self.driver,
-            &self.repo,
-            ReadRequest {
-                machine: &self.machine,
-                layout: &self.layout,
-                origin: &origin,
-                streams: std::slice::from_ref(&self.stream),
-                cursor: &Default::default(),
-                folded: &[],
-                project: true,
-            },
-            None,
-            &self.checkpoint(),
-            None,
-        )
-        .map_err(|e| fault(&e))?;
-        if !result.deferred.is_empty() || !result.missing.is_empty() {
-            return Err(store_fault(
-                "event-store-incomplete-history",
-                "run `fgos events sync` and retry",
-            ));
-        }
-        Ok((result, origin))
+    /// The write admission every writer of the Store passes before it appends: a clone whose
+    /// pinned legacy ref or fetch mapping is missing is refused.
+    fn admit_write(&self) -> Result<(), Refusal> {
+        let remote = events_remote(&self.dir)?;
+        fgos_store_open::admit_write(&self.dir, None, &remote)
+            .map_err(|e| store_fault("store-write-refused", e))
     }
 }
 
 impl EntryLog for StoreLog {
     /// A lock not obtained in time is refused under the store's own code rather than as a generic append
-    /// failure, before anything is appended, so a caller may wait and retry.
+    /// failure, before anything is appended, so a caller may wait and retry. The event says it was written after
+    /// everything this clone holds of the ledger, so a later take orders after the entries it replaces.
     fn append(&self, event_type: &str, payload: Value) -> Result<(), Refusal> {
         self.admit_write()?;
-        // The event says it was written after everything this clone has folded (its `seen`),
-        // so a later take on this machine orders after the entries it replaces.
-        let (read, origin) = self.read_stream()?;
-        let mut cursor = read.cursor.cover;
-        // The own position is the store's stale check; a concurrent append is not a reason to refuse this one.
-        cursor.remove(&format!("{origin}:{}", self.stream.as_str()));
-        append(
-            &self.layout,
-            &self.registry,
-            AppendRequest {
-                stream: &self.stream,
-                events: &[EventInput {
-                    event_type: event_type.to_owned(),
-                    schema_version: 1,
-                    payload,
-                    ts: iso_utc_now(),
-                }],
-                cursor: &cursor,
-                writer: &self.writer,
-                machine: &self.machine,
-                held_ranks: &[],
-            },
-        )
-        .map(|_| ())
-        .map_err(|e: StoreError| match e.code {
-            ErrorCode::EventStoreLockTimeout => store_fault("event-store-lock-timeout", e),
-            _ => store_fault("event-store-append-failed", e),
-        })
+        self.ledger
+            .borrow_mut()
+            .append(&[EventInput {
+                event_type: event_type.to_owned(),
+                schema_version: 1,
+                payload,
+                ts: iso_utc_now(),
+            }])
+            .map(drop)
+            .map_err(|e| store_fault(reason_of(&e, "store-append-failed"), e))
     }
 
     fn read(&self) -> Result<(Vec<RawEvent>, Option<String>), Refusal> {
-        let (result, _) = self.read_stream()?;
-        let events = result
-            .sequence
+        let (envelopes, _) = self.envelopes()?;
+        let events = envelopes
             .into_iter()
-            .filter(|event| event.stream == self.stream.as_str())
             .map(|event| RawEvent {
                 event_type: event.event_type,
                 payload: event.payload,
             })
             .collect();
-        let fetched_at = sync_status(&self.layout)
-            .map_err(|e| store_fault("event-store-read-failed", e))?
+        let fetched_at = self
+            .ledger
+            .borrow()
+            .sync_record()
+            .map_err(|e| store_fault("store-read-failed", e))?
             .last_fetch
             .filter(|fetch| fetch.error.is_none())
             .map(|fetch| iso_utc(fetch.time, 0));

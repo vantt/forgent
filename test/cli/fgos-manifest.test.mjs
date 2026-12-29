@@ -64,11 +64,11 @@ test('every leaf of the manifest, a sub-command or a command without them, says 
   }
 });
 
-const STORE_FIELDS = ['mutates_store', 'event_store_child'];
+const STORE_FIELDS = ['mutates_store', 'store_child'];
 const SHAPE = /^[a-z][a-z0-9-]*( --[a-z][a-z0-9-]*(=true)?)?$/;
 const VECTORS = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../rust-host/fixtures/store-declaration-vectors.json'), 'utf8')).rows;
 
-test('mutates_store and event_store_child are true or a list of invocation shapes, and sit only on a verb that touches state', () => {
+test('mutates_store and store_child are true or a list of invocation shapes, and sit only on a verb that touches state', () => {
   // Why no existing test proves it: the key-set test above only checks which keys exist, not their shape.
   for (const { command: entry, route } of COMMANDS) {
     for (const key of STORE_FIELDS) {
@@ -101,7 +101,7 @@ function firstPositional(argv) {
 test('every shape list has vector rows on its true and its false side', () => {
   // The rows themselves are resolved by the host (apps/fgos/src/routing.rs); this guards that they cover both sides.
   const rowsOf = (verb) => VECTORS.filter((row) => row.verb === verb);
-  const column = { mutates_store: 'mutates', event_store_child: 'eventStoreChild' };
+  const column = { mutates_store: 'mutates', store_child: 'storeChild' };
   for (const { command: entry, route } of COMMANDS) {
     for (const key of STORE_FIELDS) {
       if (!Array.isArray(route[key])) continue;
@@ -115,7 +115,7 @@ test('every shape list has vector rows on its true and its false side', () => {
   }
 });
 
-test('docs-index manifest flags reflect what the verb actually does (tsk-1wn D2/D4)', () => {
+test('docs-index manifest flags reflect what the verb actually does', () => {
   const entry = manifestEntry('docs-index');
   // externalEffect: true -- it writes docs/enduser-docs-index.json, a real
   // file outside .fgos/.

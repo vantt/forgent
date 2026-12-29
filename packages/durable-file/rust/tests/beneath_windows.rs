@@ -11,7 +11,8 @@ use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::path::{Path, PathBuf};
 
 fn tree(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("fgos-beneath-win-{name}-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-beneath-win-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("root/.fgos/sub")).unwrap();
     fs::create_dir_all(root.join("outside")).unwrap();

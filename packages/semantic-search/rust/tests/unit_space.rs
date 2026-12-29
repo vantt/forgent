@@ -15,8 +15,8 @@ const COMPONENTS: &str = "# The harbour master keeps the tide tables and the ber
 - id: durable-file
   canonical: durable-file
   meaning: \"Writes a file atomically to disk: a temporary name beside the target, a sync, then a rename over it.\"
-- id: event-store
-  canonical: event-store
+- id: store
+  canonical: store
   meaning: \"Appends every event of a project to an append-only log and replays the log to rebuild each view.\"
 - id: holder-lock
   canonical: holder-lock
@@ -59,13 +59,13 @@ fn a_query_on_a_unit_space_answers_one_hit_per_list_entry_with_its_id_and_marks_
     let mut units: Vec<&str> = hits.iter().filter_map(|hit| hit.unit.as_deref()).collect();
     assert_eq!(
         units.first(),
-        Some(&"event-store"),
+        Some(&"store"),
         "the entry that says it is the best unit: {hits:?}"
     );
     units.sort_unstable();
     assert_eq!(
         units,
-        ["durable-file", "event-store", "holder-lock"],
+        ["durable-file", "holder-lock", "store"],
         "one hit per entry, each with the entry's id: {hits:?}"
     );
 

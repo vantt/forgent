@@ -366,6 +366,9 @@ pub struct Unit {
     pub timeout_ms: Option<Value>,
     pub verify: Option<String>,
     pub skills: Option<Vec<String>>,
+    /// The task-spec and the guidance skill a workflow step named for this unit's worker.
+    pub task_spec: Option<String>,
+    pub skill: Option<String>,
     pub plan: Option<PlanRef>,
     pub sync_base: Option<String>,
     pub sync_only: bool,
@@ -413,6 +416,12 @@ impl Unit {
         }
         if let Some(skills) = &self.skills {
             out.insert("skills".into(), strings(skills));
+        }
+        if let Some(task_spec) = &self.task_spec {
+            out.insert("taskSpec".into(), json!(task_spec));
+        }
+        if let Some(skill) = &self.skill {
+            out.insert("skill".into(), json!(skill));
         }
         if let Some(plan) = &self.plan {
             out.insert("plan".into(), plan.to_json());
@@ -664,6 +673,19 @@ pub fn validate_unit(raw: &Value, host: &dyn UnitHost) -> Result<Unit, Refusal> 
 
     let plan = normalize_plan_ref(raw.get("plan"))?;
 
+    // Names of instruction files, joined into a path later: a plain file name only.
+    let instruction_name = |key: &str| match raw.get(key) {
+        None => Ok(None),
+        Some(value) => nonblank(Some(value))
+            .filter(|n| !n.starts_with('.') && !n.contains(['/', '\\']))
+            .map(Some)
+            .ok_or_else(|| {
+                Refusal::config(format!("unit.{key} must be a plain name when present."))
+            }),
+    };
+    let task_spec = instruction_name("taskSpec")?;
+    let skill = instruction_name("skill")?;
+
     let skills = match raw.get("skills") {
         None => None,
         Some(value) => {
@@ -718,6 +740,8 @@ pub fn validate_unit(raw: &Value, host: &dyn UnitHost) -> Result<Unit, Refusal> 
         timeout_ms,
         verify,
         skills,
+        task_spec,
+        skill,
         plan,
         sync_base,
         sync_only,

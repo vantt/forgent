@@ -6,8 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn tree(name: &str) -> PathBuf {
-    let base =
-        std::env::temp_dir().join(format!("fgos-config-files-{name}-{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-config-files-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     fs::create_dir_all(base.join("root/.fgos")).unwrap();
     fs::create_dir_all(base.join("outside")).unwrap();

@@ -135,6 +135,28 @@ fn another_good_binary(account: &Account) -> PathBuf {
 }
 
 #[test]
+fn a_stopped_guard_becomes_a_replaced_file_without_starting_a_worker() {
+    let mut account = Account::new("stopped");
+    account.project("one", 'a');
+    account.start_guard();
+    let worker = account.worker(0);
+    let old = account.status().unwrap().digest;
+    let next = another_good_binary(&account);
+    account.want(Wish::Stop);
+    wait_for("the worker to end", WITHIN, || {
+        alive(worker).is_none().then_some(())
+    });
+
+    put(&account.binary, &account.previous());
+    put(&next, &account.binary);
+    wait_for("the guard to become the new file", WITHIN, || {
+        let view = account.machine.read_guard().ok().flatten();
+        view.filter(|view| view.digest != old)
+    });
+    assert_eq!(account.status().unwrap().worker.unwrap().pid, worker);
+}
+
+#[test]
 fn a_replaced_file_is_taken_over_once_its_worker_is_up() {
     let (mut account, project) = with_session("good");
     let guard = account.start_guard();

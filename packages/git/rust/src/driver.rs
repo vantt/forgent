@@ -395,6 +395,9 @@ impl BorrowedSpawn for fgos_holder_lock::Handle {
     }
 }
 
+/// The variable a commit hook reads to learn that the commit is an agent's, and which one.
+pub const COMMIT_FOR_ENV: &str = "FGOS_COMMIT_FOR";
+
 struct Scrubbed(BTreeMap<String, String>);
 impl Scrubbed {
     fn new() -> Self {
@@ -419,8 +422,39 @@ pub struct GitDriver {
     /// process's own executable, resolved when a borrowed child is spawned; a caller whose own executable serves no
     /// helper role (a test harness) names the binary that does.
     helper: Option<fgos_holder_lock::HelperExe>,
+    /// The ref families whose refs this driver's Remote port may carry; empty, it carries none of ours.
+    ref_families: &'static [crate::RefFamily],
+    /// The longest one Remote transfer command runs.
+    transfer_timeout: Duration,
+    /// The agent this driver commits for (the documentation door's `FGOS_COMMIT_FOR`); `None` for a person's commit.
+    commit_for: Option<String>,
 }
 impl GitDriver {
+    pub(crate) fn ref_families(&self) -> &'static [crate::RefFamily] {
+        self.ref_families
+    }
+    pub(crate) fn transfer_timeout(&self) -> Duration {
+        self.transfer_timeout
+    }
+    /// The Remote port of this driver carries the refs of `families`.
+    pub fn with_ref_families(mut self, families: &'static [crate::RefFamily]) -> Self {
+        self.ref_families = families;
+        self
+    }
+    /// The commits of this driver are an agent's, named `agent`: every commit hook it runs (a refused hook run again
+    /// for its diagnosis included) sees the name in `FGOS_COMMIT_FOR`, which is how a hook tells an agent's commit
+    /// from a person's. Identity has no answer "person", and a runner started from a shell carries no session id,
+    /// so the one that commits says it. A blank name names no one.
+    pub fn with_commit_for(mut self, agent: &str) -> Self {
+        let agent = agent.trim();
+        self.commit_for = (!agent.is_empty()).then(|| agent.to_owned());
+        self
+    }
+    /// The budget of one Remote transfer command.
+    pub fn with_transfer_timeout(mut self, timeout: Duration) -> Self {
+        self.transfer_timeout = timeout;
+        self
+    }
     pub(crate) fn state_root(&self) -> &Path {
         &self.state_root
     }
@@ -485,6 +519,9 @@ impl GitDriver {
             containment: containment::select(&Default::default())
                 .map_err(|e| failure("git-containment-unavailable").with_diagnostic(e))?,
             helper: None,
+            ref_families: &[],
+            transfer_timeout: Duration::from_secs(120),
+            commit_for: None,
         })
     }
     /// This driver's borrowed children keep their job through `helper`, an executable that serves the holder-lock
@@ -861,6 +898,20 @@ impl GitDriver {
         input: &[u8],
         hooks: bool,
     ) -> Result<Output> {
+        self.checkout_call_borrowed_within(repo, h, args, input, hooks, PATH_LIMIT)
+    }
+
+    /// [`Self::checkout_call_borrowed`] for a read whose size the caller knows:
+    /// `limit` is how many bytes of stdout it accepts.
+    pub(crate) fn checkout_call_borrowed_within(
+        &self,
+        repo: &RepoHandle,
+        h: &fgos_holder_lock::Handle,
+        args: &[&str],
+        input: &[u8],
+        hooks: bool,
+        limit: usize,
+    ) -> Result<Output> {
         self.preflight(repo)?;
         let root = repo
             .work_tree
@@ -889,7 +940,7 @@ impl GitDriver {
             },
             Some(h),
             true,
-            PATH_LIMIT,
+            limit,
             TREE_WALK_DEADLINE,
             input,
         );
@@ -1558,7 +1609,12 @@ impl GitDriver {
             env.0.insert("GIT_NO_LAZY_FETCH".into(), "1".into());
         }
         env.0.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
+        // Only this driver says whose commit a hook judges: a value the process inherited never reaches the hook.
+        env.0.remove(COMMIT_FOR_ENV);
         if policy == Policy::HookContext {
+            if let Some(agent) = &self.commit_for {
+                env.0.insert(COMMIT_FOR_ENV.into(), agent.clone());
+            }
             for key in [
                 "GIT_AUTHOR_NAME",
                 "GIT_AUTHOR_EMAIL",
@@ -2638,10 +2694,7 @@ impl Inspect for GitDriver {
             &repo.common_dir(),
         ))?;
         let mut c: CommitCursor = match cursor {
-            Some(c) if c.0.len() <= 64 * 1024 * 1024 => {
-                serde_json::from_slice(&c.0).map_err(|_| failure("invalid-walk-cursor"))?
-            }
-            Some(_) => return Err(failure("walk-cursor-overflow")),
+            Some(c) => c.0,
             None => CommitCursor {
                 binding: binding.clone(),
                 pending: tips.iter().map(|o| o.as_str().into()).collect(),
@@ -2674,7 +2727,7 @@ impl Inspect for GitDriver {
                 let mut seeds = vec![o.clone()];
                 let count = bounds.max_commits - commits.len();
                 seeds.extend(c.pending.iter().take(count.min(256) - 1).cloned());
-                cached = self.commit_batch(repo, &seeds, &stop, count, bounds.max_bytes - total)?;
+                cached = self.commit_batch(repo, &seeds, count, bounds.max_bytes - total)?;
             }
             let Some(bytes) = cached.remove(&o) else {
                 if commits.is_empty() {
@@ -2743,15 +2796,7 @@ impl Inspect for GitDriver {
         // Remove duplicate queued entries before declaring completion.
         c.pending.retain(|o| !c.visited.contains(o));
         let complete = c.pending.is_empty();
-        let next_cursor = if complete {
-            None
-        } else {
-            let bytes = serde_json::to_vec(&c).map_err(|_| failure("invalid-walk-cursor"))?;
-            if bytes.len() > 64 * 1024 * 1024 {
-                return Err(failure("walk-cursor-overflow"));
-            }
-            Some(WalkCursor(bytes))
-        };
+        let next_cursor = (!complete).then_some(WalkCursor(c));
         Ok(WalkPage {
             commits,
             next_cursor,
@@ -3671,6 +3716,72 @@ mod tests {
         let error = driver.probe_floor().unwrap_err();
         assert_eq!(error.cause, "git-floor-probe-io");
         assert!(!state.join(FLOOR_RECORD).exists(), "no verdict stored");
+    }
+    /// A walk whose stop is ahead of its tip never meets the stop, so it reads the whole history: still a page of
+    /// commits per listing, never one listing per commit.
+    #[cfg(unix)]
+    #[test]
+    fn a_walk_toward_a_stop_it_never_meets_lists_commits_in_batches() {
+        let t = temp();
+        let root = t.0.join("repo");
+        let real = String::from_utf8(
+            std::process::Command::new("sh")
+                .args(["-c", "command -v git"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        let script = format!(
+            "set -e\ngit init -q '{0}'\ncd '{0}'\ngit config user.name t\ngit config user.email t@t\n\
+             for n in $(seq 40); do git commit -q --allow-empty -m $n; done\n\
+             git rev-parse HEAD~20 HEAD\n",
+            root.display()
+        );
+        let out = Command::new("sh").args(["-c", &script]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let ids = String::from_utf8(out.stdout).unwrap();
+        let mut ids = ids.lines();
+        let log = t.0.join("calls");
+        let wrapper = t.0.join("git-wrapper");
+        fgos_process::test_support::install_script(
+            &wrapper,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> '{}'\nexec {} \"$@\"\n",
+                log.display(),
+                real.trim()
+            )
+            .as_bytes(),
+        );
+        let driver = GitDriver::new(&t.0.join("state"))
+            .unwrap()
+            .with_git_program(&wrapper)
+            .unwrap();
+        let ResolveRepo::Repository(repo) = Inspect::resolve_repo(&driver, &root).unwrap() else {
+            panic!("not a repository");
+        };
+        let mut oid = || Oid::parse(ids.next().unwrap(), repo.object_format()).unwrap();
+        let (tip, stop) = (oid(), oid());
+        let page = Inspect::walk_commits(
+            &driver,
+            &repo,
+            &[tip],
+            &[stop],
+            None,
+            WalkBounds {
+                max_commits: 100,
+                max_bytes: 1024 * 1024,
+            },
+        )
+        .unwrap();
+        assert!(page.complete);
+        assert_eq!(page.commits.len(), 20);
+        let listings = fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .filter(|line| line.contains(" rev-list "))
+            .count();
+        assert_eq!(listings, 1);
     }
     #[test]
     fn storage_errors_are_never_a_persistent_verdict() {
@@ -4723,9 +4834,19 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let reference = RefName::parse("refs/fgos/events/machine").unwrap();
-        let authority =
-            crate::HolderAuthority::new(&repo, &mut handle, &lock, reference, "test-writer")
-                .unwrap();
+        let authority = crate::HolderAuthority::new(
+            &repo,
+            &mut handle,
+            &lock,
+            {
+                const EVENTS: &[crate::RefFamily] =
+                    &[crate::RefFamily::local("refs/fgos/events/", "event-seal")];
+                EVENTS
+            },
+            reference,
+            "test-writer",
+        )
+        .unwrap();
         let port = crate::PublicationPort::new(&driver, authority);
         let children = || fs::read_to_string(&log).unwrap_or_default().lines().count();
         let blob = port.write_blob(&repo, b"e").unwrap();
@@ -4741,7 +4862,7 @@ mod tests {
             .unwrap();
         let commit = |parents: Vec<Oid>, message: &str| {
             let identity = || Identity {
-                name: "Event Store".into(),
+                name: "Store".into(),
                 email: "store@fgos.invalid".into(),
             };
             port.write_commit(
@@ -5393,12 +5514,34 @@ mod tests {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CommitCursor {
+pub(crate) struct CommitCursor {
     binding: String,
     pending: VecDeque<String>,
     visited: BTreeSet<String>,
+}
+
+/// The most bytes a cursor may have where it is sent as bytes.
+const CURSOR_BYTES: usize = 64 * 1024 * 1024;
+
+impl WalkCursor {
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        let bytes = serde_json::to_vec(&self.0).map_err(|_| failure("invalid-walk-cursor"))?;
+        if bytes.len() > CURSOR_BYTES {
+            return Err(failure("walk-cursor-overflow"));
+        }
+        Ok(bytes)
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() > CURSOR_BYTES {
+            return Err(failure("walk-cursor-overflow"));
+        }
+        serde_json::from_slice(bytes)
+            .map(Self)
+            .map_err(|_| failure("invalid-walk-cursor"))
+    }
 }
 
 impl GitDriver {
@@ -5448,17 +5591,13 @@ impl GitDriver {
         &self,
         repo: &RepoHandle,
         seeds: &[String],
-        stop: &BTreeSet<&str>,
         count: usize,
         byte_budget: usize,
     ) -> Result<BTreeMap<String, Vec<u8>>> {
+        // The listing only reads ahead; the walk itself prunes at its stops. Excluding them here would drop
+        // every seed behind a stop, and the walk would then list once per commit of the whole history.
         let mut revisions = seeds.join("\n");
         revisions.push('\n');
-        for oid in stop {
-            revisions.push('^');
-            revisions.push_str(oid);
-            revisions.push('\n');
-        }
         let limit = format!("--max-count={}", count.min(256));
         let revisions = self.inspect_input(
             repo,
@@ -5470,18 +5609,11 @@ impl GitDriver {
             .lines()
             .map(|l| l.split(' ').collect())
             .collect();
-        // A stop the listed commits name as parent is read in this batch too:
-        // the walk returns it, and `^stop` keeps it out of the listing.
-        let reached = listed
-            .iter()
-            .flat_map(|l| l.iter().skip(1))
-            .filter(|p| stop.contains(*p));
         let mut seen = BTreeSet::new();
         let ids: Vec<String> = seeds
             .iter()
             .map(String::as_str)
             .chain(listed.iter().filter_map(|l| l.first().copied()))
-            .chain(reached.copied())
             .map(str::to_owned)
             .filter(|id| seen.insert(id.clone()))
             .collect();

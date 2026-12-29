@@ -45,7 +45,7 @@ impl Drop for Scratch {
 /// A fresh scratch directory (its real path) named `fgos-{prefix}-{label}-{pid}-{n}`; two calls never share one.
 pub fn scratch(prefix: &str, label: &str) -> Scratch {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-{prefix}-{label}-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)

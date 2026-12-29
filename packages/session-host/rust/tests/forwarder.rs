@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 fn stage_path() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    std::env::temp_dir().join(format!(
+    fgos_process::test_support::temp_dir().join(format!(
         "fgos-forwarder-stage-{}-{}.yaml",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
@@ -20,7 +20,8 @@ fn run(persona: &str, argv: Value, root: &Path) -> Result<Planned, String> {
 }
 
 fn scratch(name: &str, patch: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("fgos-forwarder-{name}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-forwarder-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("patch.yaml"), patch).unwrap();
     dir
@@ -115,6 +116,36 @@ fn can_i_answers_from_the_same_check_plan_runs() {
     let read = |lines: &str| json!(["session", "read", "s1", "--lines", lines]);
     assert_eq!(ask("supervisor", read("99999")), Decision::Deny);
     assert_eq!(ask("supervisor", read("50")), Decision::Allow);
+}
+
+#[test]
+fn only_the_supervisor_may_declare_a_writer_lost() {
+    use fgos_session_host::forwarder::can_i;
+    use fgos_session_host::permissions::Decision;
+    let argv = json!([
+        "store",
+        "declare-lost",
+        "c1",
+        "--from",
+        "2",
+        "--reason",
+        "gone"
+    ]);
+    for (persona, expected) in [
+        ("supervisor", Decision::Allow),
+        ("secretary", Decision::Deny),
+        ("lead", Decision::Deny),
+        ("planner", Decision::Deny),
+        ("shaper", Decision::Deny),
+        ("coach", Decision::Deny),
+        ("head", Decision::Deny),
+    ] {
+        assert_eq!(
+            can_i(persona, &argv, Path::new("/p")).0,
+            expected,
+            "{persona}"
+        );
+    }
 }
 
 #[test]
@@ -281,6 +312,7 @@ fn a_config_patch_touching_a_grant_confinement_or_release_key_is_refused() {
         "runner",
         "runner.capabilities",
         "runner.capabilities.code.confinement.mode",
+        "runner.capabilities.code.unitVerify",
         "runner.capabilities.code",
         "runner.executors.claude.invocation",
         "runner.confinementPolicies.mine",
@@ -352,8 +384,8 @@ fn a_harmless_config_patch_runs_project_only_and_the_scope_flags_are_the_hosts()
     // The host gets the private copy of the checked bytes, never the caller's path.
     assert_eq!(
         planned,
-        Planned::Run(
-            [
+        Planned::Staged {
+            words: [
                 "config",
                 "patch",
                 stage.to_str().unwrap(),
@@ -363,8 +395,9 @@ fn a_harmless_config_patch_runs_project_only_and_the_scope_flags_are_the_hosts()
                 "--json"
             ]
             .map(String::from)
-            .to_vec()
-        )
+            .to_vec(),
+            staged: vec![stage.clone()],
+        }
     );
     assert_eq!(
         std::fs::read_to_string(&stage).unwrap(),
@@ -689,14 +722,14 @@ fn a_policy_verb_is_not_run_as_an_argv() {
 fn a_failure_document_listing_refusals_answers_with_the_first_code_and_every_entry() {
     let doc = json!({"ok": false, "data": {"refusals": [
         {"code": "write-overlap", "slice": "a", "detail": "shares a file"},
-        {"code": "test-scan-too-wide", "slice": "b", "detail": "too many terms"},
+        {"code": "write-scope-empty", "slice": "b", "detail": "names no file"},
         {"code": "no-slice", "detail": "bare"}
     ]}});
     assert_eq!(
         read_answer(false, &doc.to_string(), "", Some(1)).unwrap_err(),
         (
             "write-overlap".to_string(),
-            "write-overlap (a): shares a file; test-scan-too-wide (b): too many terms; no-slice: bare".to_string()
+            "write-overlap (a): shares a file; write-scope-empty (b): names no file; no-slice: bare".to_string()
         )
     );
 }
@@ -717,15 +750,12 @@ fn the_hosts_answer_is_its_data_or_its_own_refusal() {
     );
     let line = read_answer(
         false,
-        "{\"code\": \"event-store-no-repository\", \"message\": \"no\"}",
+        "{\"code\": \"store-no-repository\", \"message\": \"no\"}",
         "",
         Some(70),
     )
     .unwrap_err();
-    assert_eq!(
-        line,
-        ("event-store-no-repository".to_string(), "no".to_string())
-    );
+    assert_eq!(line, ("store-no-repository".to_string(), "no".to_string()));
     let printed =
         read_answer(false, "", "fgos: nothing to do [nothing-to-do]\n", Some(1)).unwrap_err();
     assert_eq!(
@@ -911,4 +941,113 @@ fgos: invocation fault recorded in the log\n";
     assert_eq!(plain.code(), None);
     assert_eq!(plain.message(), "Run Failed With Words");
     assert!(read_refusal("nothing here\n").is_none());
+}
+
+fn knowledge_root() -> std::path::PathBuf {
+    let root = scratch("knowledge", "x");
+    std::fs::write(root.join("locate.json"), "{\"query\":\"q\"}").unwrap();
+    std::fs::write(root.join("material.md"), "paragraph").unwrap();
+    root
+}
+
+// The lead's knowledge verbs open files, so the window owns them as it owns a config patch file; the owning proof of
+// the file check is the config patch cases above, this one proves the second and third caller of the same check.
+#[test]
+fn a_handoff_runs_on_private_copies_of_both_files_it_names() {
+    let root = knowledge_root();
+    let stage = stage_path();
+    let planned = plan(
+        "lead",
+        &json!([
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "c",
+            "--request",
+            "r",
+            "--locate-file",
+            "locate.json",
+            "--material-file",
+            "material.md"
+        ]),
+        &root,
+        &stage,
+    )
+    .unwrap();
+    let second = std::path::PathBuf::from(format!("{}.1", stage.display()));
+    let Planned::Staged { words, staged } = planned else {
+        panic!("a handoff stages its files");
+    };
+    assert_eq!(staged, vec![stage.clone(), second.clone()]);
+    let at = |flag: &str| words.iter().position(|w| w == flag).unwrap() + 1;
+    assert_eq!(words[at("--locate-file")], stage.to_str().unwrap());
+    assert_eq!(words[at("--material-file")], second.to_str().unwrap());
+    assert_eq!(
+        std::fs::read_to_string(&stage).unwrap(),
+        "{\"query\":\"q\"}"
+    );
+    assert_eq!(std::fs::read_to_string(&second).unwrap(), "paragraph");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_knowledge_file_flag_that_is_not_a_plain_checked_file_is_refused() {
+    let root = knowledge_root();
+    std::os::unix::fs::symlink("locate.json", root.join("link.json")).unwrap();
+    std::fs::create_dir_all(root.join(".fgos")).unwrap();
+    std::fs::write(root.join(".fgos/locate.json"), "{}").unwrap();
+    let handoff = |locate: &[&str], material: &[&str]| {
+        let mut argv = vec!["knowledge", "handoff", "--capture-id", "c"];
+        argv.extend_from_slice(locate);
+        argv.extend_from_slice(material);
+        run("lead", json!(argv), &root)
+    };
+    let ok_material = ["--material-file", "material.md"];
+    for locate in [
+        ["--locate-file", "/etc/passwd"],
+        ["--locate-file", "../locate.json"],
+        ["--locate-file", ".fgos/locate.json"],
+        ["--locate-file", "link.json"],
+        ["--locate-file", "missing.json"],
+        ["--locate-file=locate.json", "--x"],
+    ] {
+        assert!(handoff(&locate, &ok_material).is_err(), "{locate:?}");
+    }
+    // A repeated flag could carry an unchecked path: the verbs take the last one.
+    assert!(handoff(
+        &[
+            "--locate-file",
+            "locate.json",
+            "--locate-file",
+            "/etc/passwd"
+        ],
+        &ok_material
+    )
+    .is_err());
+    assert!(handoff(
+        &["--locate-file", "locate.json"],
+        &[
+            "--material-file",
+            "material.md",
+            "--material-file",
+            "/etc/passwd"
+        ]
+    )
+    .is_err());
+    // A handoff needs both files; an attest may go without a locate file.
+    assert!(handoff(&["--locate-file", "locate.json"], &[]).is_err());
+    assert!(matches!(
+        run(
+            "lead",
+            json!(["knowledge", "attest", "--doc-path", "a.md"]),
+            &root
+        ),
+        Ok(Planned::Run(_))
+    ));
+    assert!(run(
+        "lead",
+        json!(["knowledge", "attest", "--locate-file", "/etc/passwd"]),
+        &root
+    )
+    .is_err());
 }

@@ -405,7 +405,8 @@ pub struct DryBindOptions<'a> {
 /// so independence holds both ways as in the run. `effective` is the unit's resolved collaboration (the
 /// `{ loop, params, seats }` the run drives); resolving it is the unit run's door. Nothing is started or written.
 ///
-/// A loop that asks for a deterministic verify is refused (`TypeError`): a dry bind has no verify hook.
+/// A dry bind runs no command: a loop's deterministic verify is answered as passed, so the seats bind as in a run
+/// whose check passes.
 pub fn simulate_unit_bindings(
     unit: &Value,
     runner_config: &Value,
@@ -454,11 +455,8 @@ pub fn simulate_unit_bindings(
         let mut replies = Vec::new();
         for command in commands {
             let Command::Role(call) = command else {
-                return Err(BindError {
-                    name: "TypeError".into(),
-                    code: None,
-                    message: "verify hook is required when verification is configured".into(),
-                });
+                replies.push(json!({ "pass": true }));
+                continue;
             };
             let independent = string_list(call.independent_of.as_deref());
             let prefer = string_list(call.prefer_independent_of.as_deref());

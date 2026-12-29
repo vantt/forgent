@@ -17,6 +17,8 @@
 // boxing the refusal or removing the entry points here would change callers outside this file.
 #![allow(clippy::result_large_err, clippy::large_enum_variant, dead_code)]
 
+use fgos_supervision::kept::CHECKS_LEDGER;
+use fgos_supervision::release_check::{CheckGreen, ReleaseChecks};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -68,32 +70,31 @@ pub fn publisher_waiting(catch_up_slot_wait_ms: u64) -> WritePublisher {
     }
 }
 
-/// The green `release check` records of this project, kept in its Event Store so a peer machine that synced it
+/// The green `release check` records of this project, kept in its Store so a peer machine that synced it
 /// finds them. A store that cannot be opened or read answers no record, so the check simply runs.
 struct StoreCheckRecords;
 
 impl StoreCheckRecords {
-    fn queue(root: &Path) -> Option<(fgos_supervision::queue::Queue, String)> {
-        let clone = fgos_event_store::clone::open(root).ok()??;
+    fn open(root: &Path) -> Option<(ReleaseChecks, String)> {
         let writer = fgos_identity::resolve::resolve_current().id.to_string();
-        let queue =
-            fgos_supervision::queue::Queue::open(&clone.layout, &clone.machine, &writer).ok()?;
-        Some((queue, clone.machine))
+        let ledger = super::store_host::split_ledger(root, CHECKS_LEDGER, &writer).ok()??;
+        let machine = super::store_host::clone_at(root).ok()??.machine;
+        Some((ReleaseChecks::new(Box::new(ledger)), machine))
     }
 }
 
 impl fgos_run_supervisor::route::CheckRecords for StoreCheckRecords {
     fn find(&self, root: &Path, tip: &str, checks: &str, env: &str) -> Option<(String, String)> {
-        let (queue, _) = Self::queue(root)?;
-        let green = queue.check_green(tip, checks, env).ok()??;
+        let (records, _) = Self::open(root)?;
+        let green = records.find(tip, checks, env).ok()??;
         Some((green.machine, green.at))
     }
 
     fn record(&self, root: &Path, tip: &str, checks: &str, env: &str) {
-        let Some((queue, machine)) = Self::queue(root) else {
+        let Some((records, machine)) = Self::open(root) else {
             return;
         };
-        let _ = queue.record_check_green(&fgos_supervision::queue::CheckGreen {
+        let _ = records.record(&CheckGreen {
             tip: tip.to_owned(),
             checks: checks.to_owned(),
             env: env.to_owned(),
@@ -215,7 +216,10 @@ fn save_in(
     message: &str,
     writer: &str,
 ) -> Result<String, PublishRefusal> {
-    let driver = GitDriver::new(state).map_err(|e| refusal("save-git-unavailable", e.cause))?;
+    // `session save` commits a head's edits: an agent's commit, named by the writer id the save already carries.
+    let driver = GitDriver::new(state)
+        .map(|driver| driver.with_commit_for(writer))
+        .map_err(|e| refusal("save-git-unavailable", e.cause))?;
     let repo = match driver
         .resolve_repo(checkout, checkout)
         .map_err(|e| refusal("save-git-unavailable", e.cause))?
@@ -565,6 +569,7 @@ pub(super) fn with_land_ports<T>(
         load_1m: None,
         capacity: None,
         consent: None,
+        sibling: None,
     };
     Ok(run(&ports))
 }
@@ -736,7 +741,8 @@ mod tests {
     )]
     #[test]
     fn without_a_tracking_ref_only_a_tip_origin_holds_counts_as_nothing_to_push() {
-        let root = std::env::temp_dir().join(format!("fgos-push-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-push-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (main, state) = (root.join("main"), root.join("state"));
         std::fs::create_dir_all(&main).unwrap();
@@ -776,7 +782,8 @@ mod tests {
     )]
     #[test]
     fn save_commits_only_the_requested_changed_paths_on_the_worktree_branch_and_never_moves_main() {
-        let root = std::env::temp_dir().join(format!("fgos-save-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-save-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let main = root.join("main");
         let work = root.join("work");
@@ -841,6 +848,69 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    // Why no existing test proves it: the hook of a commit can tell an agent's from a person's only when the commit
+    // door names the agent, and `session save` is one of the two routes that must (the runner is the other).
+    #[cfg(unix)]
+    #[test]
+    fn save_names_the_writer_it_commits_for_to_the_commit_hook() {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-save-for-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (main, work, state) = (root.join("main"), root.join("work"), root.join("state"));
+        std::fs::create_dir_all(&main).unwrap();
+        fgos_holder_lock::state_root::create_state_root(&state).unwrap();
+        let fence = main.join(".fgos/locks/activation.lock");
+        std::fs::create_dir_all(&fence).unwrap();
+        std::fs::write(
+            fence.join("TOMBSTONE"),
+            r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
+        )
+        .unwrap();
+        git(&main, &["init", "-q", "-b", "main"]);
+        git(&main, &["config", "user.name", "t"]);
+        git(&main, &["config", "user.email", "t@example.test"]);
+        std::fs::write(main.join("a.md"), "a\n").unwrap();
+        git(&main, &["add", "."]);
+        git(&main, &["commit", "-q", "-m", "base"]);
+        let log = root.join("hook-for.log");
+        std::fs::create_dir(main.join("hooks")).unwrap();
+        fgos_process::test_support::install_script(
+            &main.join("hooks/pre-commit"),
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"${{FGOS_COMMIT_FOR-unset}}\" >> '{}'\n",
+                log.display()
+            )
+            .as_bytes(),
+        );
+        git(&main, &["config", "core.hooksPath", "hooks"]);
+        git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "head/x",
+                work.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(work.join("a.md"), "a edited\n").unwrap();
+        save_in(
+            &state,
+            &work,
+            &["a.md".to_owned()],
+            "docs: save a",
+            "head:x",
+        )
+        .expect("saved");
+        let logged = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            logged.lines().count() >= 1 && logged.lines().all(|line| line == "head:x"),
+            "the hook of the save names the writer it commits for: {logged:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[cfg_attr(
         windows,
         ignore = "the borrow helper role is served by the fgos binary, which the unit-test binary is not"
@@ -848,7 +918,8 @@ mod tests {
     #[test]
     fn save_commits_a_new_discussion_file_each_round_so_the_discussion_branch_is_clean_and_lands_as_is(
     ) {
-        let root = std::env::temp_dir().join(format!("fgos-save-disc-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-save-disc-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let main = root.join("main");
         let work = root.join("work");
@@ -956,6 +1027,7 @@ mod tests {
             load_1m: None,
             capacity: None,
             consent: None,
+            sibling: None,
         };
         let command = LandCommand {
             branch: Some("discussion/topic".to_owned()),

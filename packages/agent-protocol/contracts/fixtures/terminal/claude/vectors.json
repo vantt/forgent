@@ -138,6 +138,43 @@
       }
     },
     {
+      "name": "working-region-that-echoes-the-submitted-line-is-not-a-draft",
+      "step": "deliver-brief",
+      "source": "reduced from claude 2.1.358 with the terminal title off: herdr's working rule reports a screen region, echo included, as the prompt text; a permission dialog follows",
+      "script": {
+        "frames": [
+          {
+            "at": 0,
+            "file": "ready"
+          },
+          {
+            "at": 200,
+            "screen": "❯ [fgOS] You have mail, read it with: fgos mailbox inbox --claim\n\n✻ Osmosing…\n\n────────────────────────────────────────\n❯\n────────────────────────────────────────\n  esc to interrupt\n",
+            "inspection": {
+              "state": "working",
+              "visibleIdle": false,
+              "visibleWorking": true,
+              "matchedRule": true,
+              "promptText": "❯ [fgOS] You have mail, read it with: fgos mailbox inbox --claim\n\n✻ Osmosing…\n\n────────────────────────────────────────\n❯\n────────────────────────────────────────\n  esc to interrupt\n"
+            }
+          },
+          {
+            "at": 1000,
+            "inspection": {
+              "state": "blocked",
+              "visibleWorking": false,
+              "visibleBlocker": true
+            }
+          }
+        ]
+      },
+      "expect": {
+        "outcome": "delivered",
+        "sentTexts": 1
+      },
+      "message": "[fgOS] You have mail, read it with: fgos mailbox inbox --claim"
+    },
+    {
       "name": "paste-chip-left-in-composer-gets-enter-not-a-second-paste",
       "step": "deliver-brief",
       "script": {

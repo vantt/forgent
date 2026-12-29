@@ -15,7 +15,8 @@ use fgos_distribution::shim::project_shim_path;
 use fgos_run_supervisor::head_client::{
     request_head_waiting, ClientError, RotationWait, REPLY_TIMEOUT,
 };
-use fgos_session_host::rotation::decide::{decide, AtRest, RotationConfig};
+use fgos_session_host::rotation::conversation::{talk_of, HoldFacts, RECORD_REASON};
+use fgos_session_host::rotation::decide::{decide, AtRest, Level, RotationConfig};
 use fgos_session_host::rotation::handoff::{
     awaits_answer, lineage_dir, read_latest, rotation_id_of,
 };
@@ -89,6 +90,15 @@ struct Ports<'a> {
     config: &'a dyn Fn() -> Result<RotationConfig, String>,
     now_ms: u64,
     wait: Duration,
+    /// The open-or-unrecorded talk facts of a conversation head.
+    talk: &'a dyn Fn(Option<&Path>) -> TalkNow,
+}
+
+/// What the hook knows of the talk with a person: the default is a head that talks with none.
+#[derive(Debug, Clone, Copy, Default)]
+struct TalkNow {
+    open: bool,
+    unrecorded: bool,
 }
 
 /// `text` cut to at most `MAX_TEXT` UTF-16 units, the bound the verbs state.
@@ -206,8 +216,10 @@ fn stop_inner(
         },
         ports.wait,
     );
+    let talk = (ports.talk)(transcript.as_deref());
     let rest = AtRest {
         pending_question: false,
+        conversation_open: talk.open,
         background_tasks: count(payload, "background_tasks"),
         session_crons: count(payload, "session_crons"),
     };
@@ -221,14 +233,28 @@ fn stop_inner(
         rest,
         weekly_used,
     );
+    // A rotation that cannot wait has the talk recorded first: this stop is refused once, the next one rotates.
+    let record_first = decision.rotate == Level::Hard
+        && talk.unrecorded
+        && payload["stop_hook_active"] != json!(true);
     // Every stop asks, so the host sees and records each decision; below soft the host starts nothing.
-    let reason = decision.rotate.reason().unwrap_or(NO_ROTATION_REASON);
+    let reason = if record_first {
+        NO_ROTATION_REASON
+    } else {
+        decision.rotate.reason().unwrap_or(NO_ROTATION_REASON)
+    };
     let measure = json!({
         "fraction": measured.as_ref().map(|m| m.fraction),
         "source": measured.as_ref().map(|m| match m.source { Source::Sidecar => "sidecar", Source::Transcript => "transcript" }),
         "stale": measured.as_ref().is_some_and(|m| m.stale),
-        "decision": decision.reason,
+        "decision": if record_first { "record-before-rotation" } else { decision.reason },
     });
+    if record_first {
+        println!(
+            "{}",
+            json!({ "decision": "block", "reason": RECORD_REASON })
+        );
+    }
     if reason == NO_ROTATION_REASON {
         return (ports.ask)(
             "session rotate",
@@ -306,6 +332,43 @@ fn stop_inner(
     (ports.ask)("session rotate", &args)
         .map(|_| ())
         .map_err(|e| StopError::from_client(e, "session rotate"))
+}
+
+/// The talk facts of this stop's own transcript, for a persona in `watcher.conversationPersonas`.
+fn talk_now(fgos_dir: &Path, head: &Head, transcript: Option<&Path>, now_ms: u64) -> TalkNow {
+    let (Ok(config), Some(root)) = (effective_config(fgos_dir), fgos_dir.parent()) else {
+        return TalkNow::default();
+    };
+    if !super::conversation::talks(&config, &head.persona) {
+        return TalkNow::default();
+    }
+    let talk = transcript.and_then(talk_of);
+    let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+    let millis = |key: &str| {
+        config["watcher"][key]
+            .as_i64()
+            .map_or(0, |secs| secs.saturating_mul(1000))
+    };
+    let facts = HoldFacts {
+        held: super::conversation::held_since(
+            root,
+            &head.persona,
+            &head.name,
+            now,
+            millis("conversationHoldMaxSec"),
+        )
+        .is_some(),
+        pending_question: super::conversation::pending_question(
+            root,
+            &format!("head:{}-{}", head.persona, head.name),
+        ),
+        unrecorded: talk.as_ref().is_some_and(|t| t.unrecorded),
+        owner_at_ms: talk.as_ref().map(|t| t.at_ms),
+    };
+    TalkNow {
+        open: facts.open(now, millis("conversationQuietSec")),
+        unrecorded: facts.unrecorded,
+    }
 }
 
 /// The successor's first answer: its session id, the rotation id read from its own handoff, and its first message.
@@ -716,6 +779,18 @@ fn status_line(head_role: Option<&str>, payload: &Value) -> Option<String> {
     ))
 }
 
+/// What this head's running ticket is doing, so a pane that sits idle says what it sits for.
+fn waiting_of(role: &str) -> Option<String> {
+    let cwd = std::env::current_dir().ok()?;
+    let fgos_dir = fgos_dir_of(
+        std::env::var_os("FGOS_HEAD_PROJECT_ROOT").as_deref(),
+        std::env::var_os("CLAUDE_PROJECT_DIR").as_deref(),
+        &cwd,
+    )?;
+    let now = i64::try_from(now_ms()).ok()?;
+    fgos_run_supervisor::head_ticket::waiting_line(fgos_dir.parent()?, role, now)
+}
+
 fn handle_status_line(head_role: Option<&str>, stdin: impl Read) -> Option<String> {
     let mut text = String::new();
     let _ = stdin.take(MAX_STDIN).read_to_string(&mut text);
@@ -727,7 +802,10 @@ fn run(args: &[OsString]) {
     let Some(event) = parse(args) else { return };
     if event == Event::StatusLine {
         let head_role = std::env::var("FGOS_HEAD_ROLE").ok();
-        if let Some(line) = handle_status_line(head_role.as_deref(), std::io::stdin()) {
+        if let Some(mut line) = handle_status_line(head_role.as_deref(), std::io::stdin()) {
+            if let Some(waiting) = head_role.as_deref().and_then(waiting_of) {
+                line.push_str(&format!("  \u{23F3} {waiting}"));
+            }
             println!("{line}");
         }
         return;
@@ -794,7 +872,9 @@ fn run(args: &[OsString]) {
                 )
                 .map_err(|e| e.to_string())
             };
+            let talk = |transcript: Option<&Path>| talk_now(&fgos_dir, &head, transcript, now_ms());
             let ports = Ports {
+                talk: &talk,
                 ask: &ask,
                 session_id: &session_id,
                 config: &config,
@@ -856,7 +936,8 @@ mod tests {
     }
 
     fn fgos(tag: &str) -> (FgosDir, PathBuf) {
-        let root = std::env::temp_dir().join(format!("srh-{}-{tag}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("srh-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let fgos_dir = FgosDir {
             path: root.join(".fgos"),
@@ -900,6 +981,16 @@ mod tests {
         payload: Value,
         reply: Result<Value, ClientError>,
     ) -> (Vec<(String, Value)>, Result<(), String>) {
+        run_stop_talking(head, fgos_dir, payload, reply, TalkNow::default())
+    }
+
+    fn run_stop_talking(
+        head: &Head,
+        fgos_dir: &Path,
+        payload: Value,
+        reply: Result<Value, ClientError>,
+        talk: TalkNow,
+    ) -> (Vec<(String, Value)>, Result<(), String>) {
         let calls = RefCell::new(Vec::new());
         let ask = |verb: &str, args: &Value| {
             calls.borrow_mut().push((verb.to_string(), args.clone()));
@@ -907,6 +998,7 @@ mod tests {
         };
         let session_id = || Some("m1/claude-x".to_string());
         let ports = Ports {
+            talk: &|_| talk,
             ask: &ask,
             session_id: &session_id,
             config: &config,
@@ -915,6 +1007,50 @@ mod tests {
         };
         let result = stop(head, fgos_dir, &payload, &ports);
         (calls.into_inner(), result)
+    }
+
+    #[test]
+    fn a_heads_own_hold_keeps_the_talk_open_for_the_stop_hook() {
+        let (fgos_dir, lineage) = fgos("hold");
+        let head = Head {
+            persona: "secretary".to_owned(),
+            ..head(None)
+        };
+        let now = 1_000_000;
+        assert!(!talk_now(&fgos_dir, &head, None, now).open);
+        fgos_session_host::rotation::conversation::take_hold(&lineage, 1_000_000).unwrap();
+        assert!(talk_now(&fgos_dir, &head, None, now).open);
+    }
+
+    #[test]
+    fn an_unrecorded_talk_is_recorded_before_a_hard_rotation_and_holds_a_soft_one() {
+        let (fgos_dir, _) = fgos("talk");
+        let talk = TalkNow {
+            open: true,
+            unrecorded: true,
+        };
+        let root = fgos_dir.parent().unwrap().to_path_buf();
+        let asked = |tokens, active: bool| {
+            let t = transcript(&root, tokens);
+            let payload =
+                json!({ "session_id": "s", "transcript_path": t, "stop_hook_active": active });
+            let reply = Ok(json!({ "started": true }));
+            let (calls, result) = run_stop_talking(&head(None), &fgos_dir, payload, reply, talk);
+            result.unwrap();
+            (
+                calls[0].1["reason"].clone(),
+                calls[0].1["measure"]["decision"].clone(),
+            )
+        };
+        assert_eq!(
+            asked(900, false),
+            (json!("none"), json!("record-before-rotation"))
+        );
+        assert_eq!(asked(900, true).0, json!("hard"));
+        assert_eq!(
+            asked(500, false),
+            (json!("none"), json!("conversation-open"))
+        );
     }
 
     #[test]

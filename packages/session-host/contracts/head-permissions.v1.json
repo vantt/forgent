@@ -1,14 +1,14 @@
 {
   "contract": { "id": "session-host-head-permissions", "version": 1 },
-  "description": "What a head session's persona may ask of the host, as data: one row per persona and `fgos` verb prefix, decided allow | ask | deny. Compiled into the crate `packages/session-host/rust` (`permissions.rs`) and read only there; it is not a config key, so `config patch` can never widen it, and it changes only through a landed code change. The run supervisor resolves the caller's persona from the digest-protected envelope (`session.persona`, else the persona of `session.role`) and asks `permissions::decide`; the sandbox cannot change the answer. A persona's cage is its `writes`, `mailbox`, `peers` and `transcripts`; `transcripts: true` (absent is false, and the base `head` never sets it) also binds this project's Claude transcript directories read-only and the drafts directory `.fgos/observe/private/<persona>/` writable at launch (grant `project-transcripts`, Agent Confinement spec section 9.9).",
+  "description": "What a head session's persona may ask of the host, as data: one row per persona and `fgos` verb prefix, decided allow | ask | deny. Compiled into the crate `packages/session-host/rust` (`permissions.rs`) and read only there; it is not a config key, so `config patch` can never widen it, and it changes only through a landed code change. The run supervisor resolves the caller's persona from the digest-protected envelope (`session.persona`, else the persona of `session.role`) and asks `permissions::decide`; the sandbox cannot change the answer. A persona's cage is its `writes`, `mailbox`, `peers` and `transcripts`; `transcripts: true` (absent is false, and the base `head` never sets it) also binds this project's Claude transcript directories read-only and the drafts directory `.fgos/observe/private/<persona>/` writable at launch (grant `project-transcripts`, Agent Confinement spec section 9.9). `worktree` `{dir, branch, session}` is a linked worktree of the project, `<project>-worktrees/<dir>`, made on `<branch>` before the head starts (`{dir}` is the bound task's directory, `{slug}` the same without its date). With `session: true` the head runs inside it and its `writes` are relative to it; without, the head stays in the project and the whole worktree is writable to it except its `.git` file and `.fgos`, and `session save` commits there. `buildTarget: true` binds the seat's shared build target writable.",
   "decision": {
     "allow": "the verb runs: a `forward` row is exec'd by the run supervisor from Rust (host `fgos` of the envelope, argv plus --json, project root, no shell, no Node hop); a `node` row is the policy branch of `fgos internal head-request`; a `native` row is answered by the supervisor itself",
     "ask": "one five-part owner question carrying the exact argv is filed and the reply is `asked` with the question id",
     "deny": "refused with `argv-not-allowed` (or `verb-not-granted` for a policy verb the persona lacks)"
   },
-  "matching": "Rows are { prefix, decision, policy?, read?, args?, append?, refuseFlags? }; `prefix` is the verb words (`session read`). A row matches an argv whose leading words equal the prefix. The longest matching prefix wins; on a tie the strictest decision wins (deny over ask over allow). When the persona has no matching row, in this order: an argv of `closedReads` is refused (`deny`, reason `read-not-granted`) and no owner question is filed; any other leaf marked `effect: read` in the command manifest or in a domain pack is allowed, also when only another persona has a row for it (a rule marked `read`, carrying the `policy` of the row the argv is routed by, else `forward`); everything else is `ask`. So `closedReads` is the only thing that closes a read, a persona's own row always wins (a `deny` included), and a flag before a verb word stays denied. A read of `cageReads` opens a file its caller names: a persona that has its own row for it reaches the host, any other persona is allowed it in its own cage only, and the host window refuses it (`argv-not-allowed`, no owner question) if it arrives there; the same holds for a read no persona has a row for. A persona inherits the rows and the cage of its `inherits` persona; a row with the same prefix in the child replaces the inherited one. `policy` is `forward` (default), `node` or `native`. `read: true` marks a verb a rotation successor may use before it holds the role (it changes no store and no file). `append` is argv the forwarder adds after the caller's own; `refuseFlags` are flags the caller may not pass. `args` maps a flag to the values it may take (an allowed value ending in `*` matches any value with that prefix, an exact value only itself; a `--to` outside its values is refused `recipient-not-allowed`, any other flag `argv-not-allowed`; the lead and planner `mailbox send` row limits `--to`, the one flag the host's `mailbox send` reads for the recipient, to `head:secretary-*` and `head:supervisor-*`); `limits` maps a flag to the largest whole number it may take; `targetAt` is the argv index of a session target (a role, handle or slot key) the forwarder checks. `config patch` takes exactly `<file> [--reason <text>]`: the window reads the file (a plain project-relative path outside `.fgos`, no symlink), refuses it when an edit lies on one branch with a `protectedConfigPaths` path (`*` is any one key), and gives the host a private copy of the bytes it checked.",
+  "matching": "Rows are { prefix, decision, policy?, read?, args?, append?, refuseFlags? }; `prefix` is the verb words (`session read`). A row a domain pack adds may also carry `ticket: {flags: [<name>...]}`, only with `allow` (no row of this table does): the verb outlives the bound of a forwarded verb, so the run supervisor runs it as a ticket in a linked worktree the caller names, and the caller may pass the prefix, `--worktree <path>` (required) and the listed flags, each at most once with a value, and nothing else (`--json` is ignored). A row matches an argv whose leading words equal the prefix. The longest matching prefix wins; on a tie the strictest decision wins (deny over ask over allow). When the persona has no matching row, in this order: an argv of `closedReads` is refused (`deny`, reason `read-not-granted`) and no owner question is filed; any other leaf marked `effect: read` in the command manifest or in a domain pack is allowed, also when only another persona has a row for it (a rule marked `read`, carrying the `policy` of the row the argv is routed by, else `forward`); everything else is `ask`. So `closedReads` is the only thing that closes a read, a persona's own row always wins (a `deny` included), and a flag before a verb word stays denied. A read of `cageReads` opens a file its caller names: a persona that has its own row for it reaches the host, any other persona is allowed it in its own cage only, and the host window refuses it (`argv-not-allowed`, no owner question) if it arrives there; the same holds for a read no persona has a row for. A persona inherits the rows and the cage of its `inherits` persona; a row with the same prefix in the child replaces the inherited one. `policy` is `forward` (default), `node` or `native`. `read: true` marks a verb a rotation successor may use before it holds the role (it changes no store and no file). `append` is argv the forwarder adds after the caller's own; `refuseFlags` are flags the caller may not pass. `args` maps a flag to the values it may take (an allowed value ending in `*` matches any value with that prefix, an exact value only itself; a `--to` outside its values is refused `recipient-not-allowed`, any other flag `argv-not-allowed`; the lead and planner `mailbox send` row limits `--to`, the one flag the host's `mailbox send` reads for the recipient, to `head:secretary-*` and `head:supervisor-*`); `limits` maps a flag to the largest whole number it may take; `targetAt` is the argv index of a session target (a role, handle or slot key) the forwarder checks. `config patch` takes exactly `<file> [--reason <text>]`: the window reads the file (a plain project-relative path outside `.fgos`, no symlink), refuses it when an edit lies on one branch with a `protectedConfigPaths` path (`*` is any one key), and gives the host a private copy of the bytes it checked. `knowledge attest` and `knowledge handoff` open the files named by `--locate-file` (attest: optional) and `--material-file` (handoff: required, with `--locate-file`), so the window treats each as it treats the file of `config patch`: a plain project-relative path outside `.fgos`, no symlink, a size limit, the host given a private copy of the bytes checked; each file flag appears once, as `--flag <file>` (`--flag=<file>` and a repeat are refused).",
   "refusedFlags": ["-C", "--cwd", "--root", "--project", "--env", "--dir", "--repo-root"],
-  "protectedConfigPaths": ["runner.confinement", "runner.confinementPolicies", "runner.capabilities.*.confinement", "runner.capabilities.*.verify", "runner.executor", "runner.executors", "invariantChecks", "worktreeSetup", "gateBypass", "secretary.run", "verify", "release"],
+  "protectedConfigPaths": ["runner.confinement", "runner.confinementPolicies", "runner.capabilities.*.confinement", "runner.capabilities.*.verify", "runner.capabilities.*.unitVerify", "runner.executor", "runner.executors", "invariantChecks", "worktreeSetup", "gateBypass", "secretary.run", "verify", "release", "docWriterDoor"],
   "closedReads": [
     { "prefix": "session read", "reason": "shows another session's screen" },
     { "prefix": "friction show", "reason": "returns the private detail text of a friction" }
@@ -26,17 +26,20 @@
         { "prefix": "session bind session", "decision": "allow", "policy": "native" },
         { "prefix": "session rotate", "decision": "allow", "policy": "node" },
         { "prefix": "session list", "decision": "allow", "read": true },
+        { "prefix": "session hold", "decision": "allow", "policy": "node" },
         { "prefix": "session answered", "decision": "allow", "policy": "node" },
         { "prefix": "session restore role", "decision": "allow", "policy": "node" },
         { "prefix": "friction record", "decision": "allow" },
         { "prefix": "mailbox inbox", "decision": "allow" },
-        { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help"] } },
+        { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "release-requested"] } },
         { "prefix": "questions", "decision": "allow", "read": true },
         { "prefix": "questions ask", "decision": "allow", "policy": "node" },
         { "prefix": "questions ack", "decision": "allow", "policy": "node" },
         { "prefix": "questions cancel", "decision": "allow", "policy": "node" },
         { "prefix": "questions answer", "decision": "deny", "policy": "node" },
+        { "prefix": "questions click", "decision": "allow", "policy": "node" },
         { "prefix": "land --catch-up", "decision": "deny" },
+        { "prefix": "store declare-lost", "decision": "deny" },
         { "prefix": "supervisor fast-lane", "decision": "deny" },
         { "prefix": "backlog add", "decision": "allow" },
         { "prefix": "backlog set", "decision": "allow" },
@@ -54,11 +57,16 @@
     },
     "lead": {
       "inherits": "head",
-      "writes": [],
+      "writes": ["plans/backlog/*"],
       "mailbox": false,
       "peers": false,
+      "worktree": { "dir": "{dir}-plan", "branch": "{slug}/plan" },
+      "buildTarget": true,
       "rules": [
-        { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "coordination-handoff", "coordination-chore"] } },
+        { "prefix": "session write", "decision": "allow", "policy": "native" },
+        { "prefix": "backlog checkpoint", "decision": "allow" },
+        { "prefix": "session save", "decision": "allow", "policy": "native" },
+        { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "coordination-handoff", "coordination-chore", "release-requested"] } },
         { "prefix": "mailbox send", "decision": "allow", "args": { "--to": ["head:secretary-*", "head:supervisor-*"] } },
         { "prefix": "run", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
@@ -67,37 +75,44 @@
         { "prefix": "plan-branch-push", "decision": "allow" },
         { "prefix": "supervisor widen", "decision": "allow", "policy": "node" },
         { "prefix": "release check", "decision": "allow", "policy": "native" },
-        { "prefix": "request result", "decision": "allow", "policy": "node" },
+        { "prefix": "ticket", "decision": "allow", "policy": "node" },
         { "prefix": "workflow propose", "decision": "allow", "read": true },
         { "prefix": "workflow status", "decision": "allow", "read": true },
         { "prefix": "workflow start", "decision": "allow", "policy": "node" },
-        { "prefix": "workflow gate", "decision": "allow", "policy": "node" }
+        { "prefix": "workflow gate", "decision": "allow", "policy": "node" },
+        { "prefix": "knowledge attest", "decision": "allow" },
+        { "prefix": "knowledge handoff", "decision": "allow" }
       ]
     },
     "planner": {
       "inherits": "head",
-      "writes": ["plans"],
+      "writes": ["plans", "plans/backlog/*"],
       "mailbox": false,
       "peers": false,
       "rules": [
+        { "prefix": "session write", "decision": "allow", "policy": "native" },
+        { "prefix": "backlog checkpoint", "decision": "allow" },
         { "prefix": "mailbox send", "decision": "allow", "args": { "--to": ["head:secretary-*", "head:supervisor-*"] } },
         { "prefix": "session finish", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
-        { "prefix": "request result", "decision": "allow", "policy": "node" }
+        { "prefix": "ticket", "decision": "allow", "policy": "node" }
       ]
     },
     "shaper": {
       "inherits": "head",
-      "writes": ["plans/discussions"],
+      "writes": ["plans/discussions", "plans/backlog/*"],
+      "worktree": { "dir": "{dir}", "branch": "discussion/{dir}", "session": true },
       "mailbox": true,
       "peers": false,
       "rules": [
+        { "prefix": "session write", "decision": "allow", "policy": "native" },
+        { "prefix": "backlog checkpoint", "decision": "allow" },
         { "prefix": "mailbox send", "decision": "allow" },
         { "prefix": "session save", "decision": "allow", "policy": "native" },
         { "prefix": "session finish", "decision": "allow", "policy": "node" },
         { "prefix": "questions answer", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
-        { "prefix": "request result", "decision": "allow", "policy": "node" }
+        { "prefix": "ticket", "decision": "allow", "policy": "node" }
       ]
     },
     "coach": {
@@ -128,7 +143,8 @@
         { "prefix": "session write", "decision": "allow", "policy": "native" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
         { "prefix": "land --catch-up", "decision": "allow", "refuseFlags": ["--branch", "--paths", "--message", "--footprint", "--target", "--squash"] },
-        { "prefix": "request result", "decision": "allow", "policy": "node" },
+        { "prefix": "ticket", "decision": "allow", "policy": "node" },
+        { "prefix": "store declare-lost", "decision": "allow" },
         { "prefix": "backlog checkpoint", "decision": "allow" },
         { "prefix": "release run", "decision": "allow", "policy": "native" },
         { "prefix": "supervisor plans", "decision": "allow", "read": true },
@@ -137,7 +153,7 @@
         { "prefix": "supervisor handled", "decision": "allow" },
         { "prefix": "supervisor done", "decision": "allow", "policy": "node" },
         { "prefix": "supervisor widen", "decision": "allow", "policy": "node" },
-        { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "coordination-handoff", "coordination-chore"] } },
+        { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "coordination-handoff", "coordination-chore", "release-requested"] } },
         { "prefix": "supervisor wake", "decision": "allow" },
         { "prefix": "supervisor fast-lane", "decision": "allow" },
         { "prefix": "session read", "decision": "allow", "read": true, "targetAt": 2, "limits": { "--lines": 1000 } },
@@ -164,7 +180,8 @@
         { "prefix": "choose", "decision": "allow" },
         { "prefix": "choose settle", "decision": "allow" },
         { "prefix": "land --catch-up", "decision": "deny" },
-        { "prefix": "supervisor done", "decision": "deny", "policy": "node" }
+        { "prefix": "supervisor done", "decision": "deny", "policy": "node" },
+        { "prefix": "store declare-lost", "decision": "deny" }
       ]
     }
   }

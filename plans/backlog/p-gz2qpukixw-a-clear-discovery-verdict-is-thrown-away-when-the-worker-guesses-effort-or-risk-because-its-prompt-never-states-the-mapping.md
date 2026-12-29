@@ -19,3 +19,5 @@ A clear discovery verdict with a valid size and rigor is never refused over effo
 # Notes
 
 Evidence: the last two lines of .fgos/runtime/keeper/runs.log on fg-server; cases wf-run-1798071878567-d1811875 and wf-run-1798071888486-a9aa8273. The host already computes effort and risk with mapped(size, rigor), so the values in the line add nothing; deriving them removes a check. Separate cause, not covered here: a dispatched worker cannot read the task spec and skill at the release paths its assignment names.
+
+Seen again 2026-12-24 on fg-server: p-vu3bl6xbfu, cases wf-run-1798145984524-0db0c8d5 and wf-run-1798148700126-ddb360dd (effort=S risk=low against size light, rigor standard), then round-cap (event a0e6714eacff6c98) although the verdict was clear.

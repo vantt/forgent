@@ -7,6 +7,8 @@
 //! vectors: `packages/identity/contracts/`.
 
 pub mod attempt;
+#[cfg(feature = "directory")]
+pub mod bridge;
 pub mod cli_dirs;
 #[cfg(feature = "directory")]
 pub mod current;
@@ -14,6 +16,8 @@ pub mod current;
 pub mod directory;
 pub mod errors;
 pub mod launcher;
+#[cfg(feature = "directory")]
+pub mod live;
 pub mod machine;
 pub mod mint;
 #[cfg(feature = "directory")]

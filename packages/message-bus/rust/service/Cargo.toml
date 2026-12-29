@@ -1,0 +1,18 @@
+[package]
+name = "fgos-message-bus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+# The services, the item and the outbox. No network code: `fgos` links this crate and only this one of message-bus.
+[dependencies]
+fgos-holder-lock = { path = "../../../holder-lock/rust" }
+fgos-durable-file = { path = "../../../durable-file/rust" }
+# The active release of a project, and the child a delivery runs in.
+fgos-host-runtime = { path = "../../../host-runtime/rust" }
+fgos-process = { path = "../../../process/rust" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+fgos-process = { path = "../../../process/rust", features = ["test-support"] }

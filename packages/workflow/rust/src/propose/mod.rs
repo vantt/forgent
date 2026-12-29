@@ -19,12 +19,16 @@ use std::fmt;
 
 use fgos_execution::run_request::slug_of;
 use fgos_execution::run_result::evidence::REVIEW_VERDICT;
+use std::path::Path;
+
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::definition::guide::RIGOR_ORDER;
 use crate::definition::route_for;
 use crate::definition::steps::dependency_order;
+use crate::gate::{declared_command, integrate_activity, GATE_ACTIVITY};
+use crate::projection::is_delivery_milestone;
 use classify::{classify_slice, SliceTable};
 use frame::{propose_frame, PatternCatalog};
 use validate::{validate_proposal, RepoReads, Stat};
@@ -160,6 +164,16 @@ pub trait ProposePorts {
         request: &str,
         base_commit: Option<&str>,
     ) -> Option<Value>;
+    /// The plan-scoped milestones an earlier case of the plan `plans/<dir>` reached that still hold in `worktree`
+    /// (the checkout itself when it does not exist yet).
+    fn find_plan_inherit(
+        &self,
+        _guide: &Value,
+        _dir: &str,
+        _worktree: Option<&str>,
+    ) -> Option<Value> {
+        None
+    }
     fn slice_table(&self, domain: &str) -> Result<SliceTable, Refused>;
     fn unserved(&self, capability: &str) -> bool;
     /// The contract verdict on `plan`, a file of the checkout.
@@ -487,6 +501,37 @@ struct Roles {
     review: String,
 }
 
+/// The capability `activity_id` declares for the run that launches it (`unit.capability`). Which seat does a read is
+/// the pack's choice, so an activity propose launches without a slice naming one must declare it.
+fn activity_capability_of<'a>(guide: &'a Value, activity_id: &str) -> Option<&'a str> {
+    guide
+        .get("activities")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|a| str_of(a, "id") == Some(activity_id))?
+        .pointer("/unit/capability")
+        .and_then(Value::as_str)
+        .filter(|c| has_text(c))
+}
+
+/// Whether the guide demands a verify receipt for a milestone `activity_id` produces.
+fn receipt_demanded(guide: &Value, activity_id: &str) -> bool {
+    produced_by(guide, activity_id)
+        .iter()
+        .any(|milestone| is_delivery_milestone(guide, milestone))
+}
+
+/// Whether a writing slice must carry its own narrow `verify`: the guide demands a receipt for what the slice
+/// produces and no head role runs it (a head's units are checked by what the project declares).
+fn slices_need_verify(guide: &Value) -> bool {
+    !run_by_role(guide)
+        && activity_roles_of(guide)
+            .iter()
+            .filter(|(role, _)| *role == "implement")
+            .flat_map(|(_, ids)| ids)
+            .any(|id| receipt_demanded(guide, id))
+}
+
 /// The task-spec and role of the operation `activity_id` names. An operation the definition does not describe is
 /// known by its own name, and a reviewed activity by the reviewer's role.
 fn operation_of(guide: &Value, steps: &Value, activity_id: &str) -> (String, String) {
@@ -531,6 +576,16 @@ fn read_objective(task_spec: &str, plan: &str) -> (String, String) {
             format!("Do the task-spec {other} for the plan at {plan}: give what it asks for."),
         ),
     }
+}
+
+/// The name of the plan of `plan` (`plans/<name>/plan.md`) when the guide scopes a check to the plan.
+fn scoped_plan_dir(guide: &Value, plan: Option<&str>) -> Option<String> {
+    if crate::inherit::plan_scoped_milestones(guide).is_empty() {
+        return None;
+    }
+    let dir = Path::new(plan?).parent()?;
+    (dir.parent()?.file_name()? == "plans")
+        .then(|| dir.file_name()?.to_str().map(str::to_string))?
 }
 
 fn commands_for(
@@ -585,7 +640,12 @@ fn commands_for(
         "--frame",
         &frame_flag,
     ]);
-    if let Some(found) = inherit {
+    let plan_dir = scoped_plan_dir(guide, plan);
+    if let Some(dir) = &plan_dir {
+        start.extend(args(&["--plan", &format!("plans/{dir}")]));
+    }
+    // A take-over found by plan is made by `start --plan` itself.
+    if let Some(found) = inherit.filter(|f| f.get("plan").is_none()) {
         start.extend(args(&[
             "--inherit",
             str_of(found, "fromCase").unwrap_or_default(),
@@ -614,12 +674,8 @@ fn commands_for(
     if inherit.is_none() {
         for (command_id, activity) in [("judge", &roles.judge), ("validate", &roles.validate)] {
             let Some(activity) = activity else { continue };
-            let (task_spec, role) = operation_of(guide, steps, activity);
-            let capability = if role == "reviewer" {
-                "review"
-            } else {
-                "advise"
-            };
+            let (task_spec, _) = operation_of(guide, steps, activity);
+            let capability = activity_capability_of(guide, activity).unwrap_or_default();
             let pattern = activity_pattern_of(guide, activity)
                 .flatten()
                 .unwrap_or_default();
@@ -639,6 +695,7 @@ fn commands_for(
         }
     }
     let implement_pattern = activity_pattern_of(guide, &roles.implement);
+    let review_capability = activity_capability_of(guide, &roles.review).unwrap_or_default();
     for slice in &slices {
         let id = str_of(slice, "id").unwrap_or_default();
         let text = |key: &str| str_of(slice, key).unwrap_or_default().to_string();
@@ -654,7 +711,6 @@ fn commands_for(
             args(&["--input", &inputs.join(",")])
         };
         let writes = strings(slice.get("writes"));
-        let final_writes = strings(slice.get("finalWrites"));
         let read_only = writes.is_empty();
         let (kind, rigor, pattern) = (text("kind"), text("rigor"), text("pattern"));
         if read_only {
@@ -713,12 +769,13 @@ fn commands_for(
             }
             flags.extend(args(&[
                 "--writes",
-                &final_writes.join(","),
+                &writes.join(","),
                 "--worktree",
                 &worktree,
-                "--verify",
-                &text("verify"),
             ]));
+            if !run_by_role(guide) {
+                flags.extend(args(&["--verify", &text("verify")]));
+            }
             flags.extend(input_flag.clone());
             run(
                 &format!("slice-{id}"),
@@ -730,7 +787,7 @@ fn commands_for(
         let subject = if read_only {
             format!("the findings of read-only slice \"{id}\"")
         } else {
-            format!("the change of slice \"{id}\" ({})", final_writes.join(", "))
+            format!("the change of slice \"{id}\" ({})", writes.join(", "))
         };
         let them = if read_only { "them" } else { "it" };
         let mut review = |rid: String, capability: &str, pattern: &str, why: String| {
@@ -760,7 +817,7 @@ fn commands_for(
         if slice.get("earlyReview") == Some(&Value::Bool(true)) {
             review(
                 format!("early-review-{id}"),
-                "review",
+                review_capability,
                 "solo",
                 format!("an early read of slice \"{id}\" before the rest is built on it"),
             );
@@ -784,19 +841,22 @@ fn commands_for(
         .iter()
         .filter(|s| !strings(s.get("writes")).is_empty())
     {
-        for path in strings(slice.get("finalWrites")) {
+        for path in strings(slice.get("writes")) {
             if !tested.contains(&path) {
                 tested.push(path);
             }
         }
     }
-    if slices.iter().any(|s| !strings(s.get("writes")).is_empty()) {
+    let integrate = integrate_activity(guide).unwrap_or(GATE_ACTIVITY);
+    if declared_command(guide, integrate).is_some()
+        && slices.iter().any(|s| !strings(s.get("writes")).is_empty())
+    {
         let mut extra = Map::new();
         extra.insert("caseSlots".into(), json!([2]));
         commands.push(command(
             "gate",
             "the runner, not a seat, runs the whole-worktree check and settles the integrated receipt",
-            args(&["workflow", "gate", CASE_PLACEHOLDER, "--worktree", &worktree, "--writes", &tested.join(","), "--capability", "code:implement", "--json"]),
+            args(&["workflow", "gate", CASE_PLACEHOLDER, "--worktree", &worktree, "--writes", &tested.join(","), "--json"]),
             extra,
         ));
     }
@@ -818,29 +878,6 @@ fn question(
         .map(|(label, cost)| json!({ "label": label, "cost": cost }))
         .collect();
     json!({ "id": id, "what": what, "cause": cause, "options": options, "recommendation": recommendation, "scope": scope })
-}
-
-/// The slice and the test count of each expansion that is a wide scan.
-fn wide_scans(expansions: &Value) -> impl Iterator<Item = (&str, i64)> {
-    expansions
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|e| e["wide"] == Value::Bool(true))
-        .map(|e| {
-            (
-                str_of(e, "slice").unwrap_or_default(),
-                e["count"].as_i64().unwrap_or_default(),
-            )
-        })
-}
-
-/// What the owner is told about the tests of a wide scan.
-fn wide_note(count: i64) -> String {
-    format!(
-        "{count} file test gọi tới: quá {} file nên em không ghi chúng vào phạm vi; các test đó được chạy, không được sửa",
-        validate::TEST_ADD_MAX
-    )
 }
 
 fn questions_for(proposal: &Map<String, Value>) -> Vec<Value> {
@@ -974,22 +1011,6 @@ fn questions_for(proposal: &Map<String, Value>) -> Vec<Value> {
         if !raised.is_empty() {
             notes.push(format!("Mảnh được nâng rigor: {}.", raised.join("; ")));
         }
-        let added: Vec<String> = proposal["expansions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .flat_map(|e| strings(e.get("add")))
-            .collect();
-        if !added.is_empty() {
-            notes.push(format!(
-                "Em thêm {} file test vào phạm vi ghi vì chúng gọi tới code các mảnh đổi: {}.",
-                added.len(),
-                added.join(", ")
-            ));
-        }
-        for (slice, count) in wide_scans(&proposal["expansions"]) {
-            notes.push(format!("Mảnh {slice} đổi code mà {}.", wide_note(count)));
-        }
         if let Some(from) = proposal["inherit"].get("fromCase").and_then(Value::as_str) {
             notes.push(format!("Case này nối tiếp {from} (cùng kế hoạch, cùng commit gốc): bỏ lượt khoá quyết định và validate, vì case đó đã làm."));
         }
@@ -1104,7 +1125,7 @@ pub fn render_proposal_text(proposal: &Value) -> String {
 fn empty_proposal() -> Map<String, Value> {
     let Value::Object(map) = json!({
         "ok": false, "kind": "case", "plan": null, "guide": null, "request": null, "frame": null, "breakdown": null,
-        "inherit": null, "slices": [], "order": [], "ownerFirst": [], "parked": [], "expansions": [], "refusals": [],
+        "inherit": null, "slices": [], "order": [], "ownerFirst": [], "parked": [], "refusals": [],
         "questions": [], "commands": [], "worktree": null, "branch": null, "summary": "",
     }) else {
         unreachable!()
@@ -1178,7 +1199,17 @@ fn finish(mut proposal: Map<String, Value>) -> Value {
 
 /// The slice list as the agent wrote it, checked: the refusals and the slices, each with `writes`, `dependsOn` and
 /// `inputs` as lists.
-fn check_manifest(manifest: &Value, repo: &dyn RepoReads) -> (Vec<Value>, Vec<Value>) {
+/// Whether the guide is run by a head role. A head passes no shell command to its workers (the host would run it
+/// outside the head's cage), so each unit is checked by the command the project declares for its capability.
+fn run_by_role(guide: &Value) -> bool {
+    guide.pointer("/runner/kind").and_then(Value::as_str) == Some("role")
+}
+
+fn check_manifest(
+    manifest: &Value,
+    repo: &dyn RepoReads,
+    needs_verify: bool,
+) -> (Vec<Value>, Vec<Value>) {
     let mut refusals = Vec::new();
     let Some(map) = manifest.as_object() else {
         refusals.push(refusal(
@@ -1296,7 +1327,8 @@ fn check_manifest(manifest: &Value, repo: &dyn RepoReads) -> (Vec<Value>, Vec<Va
                 &id,
             );
         }
-        if writes_list.is_some_and(|w| !w.is_empty()) && !is_text(raw.get("verify")) {
+        if needs_verify && writes_list.is_some_and(|w| !w.is_empty()) && !is_text(raw.get("verify"))
+        {
             refuse("slice-verify-missing", "a writing slice needs a narrow pass/fail \"verify\" command: a reviewed run without one verifies nothing".into(), &id);
         }
         if obj.contains_key("dependsOn")
@@ -1501,7 +1533,8 @@ pub fn propose_from_slices(
             }
         }
     }
-    let (manifest_refusals, checked) = check_manifest(ask.manifest, repo);
+    let (manifest_refusals, checked) =
+        check_manifest(ask.manifest, repo, slices_need_verify(guide));
     refusals.extend(manifest_refusals);
     let mut roles: Vec<Option<String>> = Vec::new();
     for (role, activities) in activity_roles_of(guide) {
@@ -1521,6 +1554,21 @@ pub fn propose_from_slices(
                 format!("guide \"{guide_id}\" declares more than one {role} activity ({}), so the commands cannot tell which to launch", activities.join(", ")),
                 None,
             ));
+        }
+    }
+    for (i, id) in roles.iter().enumerate() {
+        // judge, validate, review; the implement activity takes its capability from the slice table.
+        if i == 2 {
+            continue;
+        }
+        if let Some(id) = id {
+            if activity_capability_of(guide, id).is_none() {
+                refusals.push(refusal(
+                    "guide-capability-missing",
+                    format!("guide \"{guide_id}\" activity \"{id}\" declares no unit.capability, which its run needs"),
+                    None,
+                ));
+            }
         }
     }
     let owned_table;
@@ -1594,7 +1642,13 @@ pub fn propose_from_slices(
         if writes.is_empty() {
             out.insert("kind".into(), json!("read-only"));
             out.insert("ruleId".into(), Value::Null);
-            out.insert("capability".into(), or("capability", "review"));
+            out.insert(
+                "capability".into(),
+                or(
+                    "capability",
+                    activity_capability_of(guide, &roles.review).unwrap_or_default(),
+                ),
+            );
             out.insert("pattern".into(), or("pattern", "solo"));
             out.insert("rigor".into(), or("rigor", "standard"));
             out.insert("tableRigor".into(), or("rigor", "standard"));
@@ -1646,10 +1700,6 @@ pub fn propose_from_slices(
             .collect();
         proposal.insert("slices".into(), Value::Array(slices));
         return Ok(finish(proposal));
-    }
-    for slice in &mut classified {
-        let writes = slice["writes"].clone();
-        slice.insert("finalWrites".into(), writes);
     }
     let id = |s: &Map<String, Value>| {
         s.get("id")
@@ -1709,7 +1759,11 @@ pub fn propose_from_slices(
         .filter(|s| s.get("dispatch") == Some(&Value::Bool(true)))
         .collect();
     let base_commit = ports.head_commit();
-    let found = ports.find_inherit(guide, &request, base_commit.as_deref());
+    let plan_dir = scoped_plan_dir(guide, ask.plan);
+    let by_plan = plan_dir
+        .as_deref()
+        .and_then(|dir| ports.find_plan_inherit(guide, dir, ask.worktree));
+    let found = by_plan.or_else(|| ports.find_inherit(guide, &request, base_commit.as_deref()));
     // The read-only activities are dropped together, so a case is continued only when it reached what all of
     // them produce, and there is something to drop.
     let read_passes: Vec<&str> = [&roles.judge, &roles.validate]
@@ -1812,33 +1866,10 @@ pub fn propose_from_slices(
         &mut proposal,
         verdict["refusals"].as_array().cloned().unwrap_or_default(),
     );
-    proposal.insert("expansions".into(), verdict["expansions"].clone());
-    for slice in &mut classified {
-        let sid = id(slice);
-        if let Some(grown) = verdict["expansions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|e| str_of(e, "slice") == Some(sid.as_str()))
-        {
-            let mut writes = strings(slice.get("writes"));
-            writes.extend(strings(grown.get("add")));
-            slice.insert("finalWrites".into(), json!(writes));
-        }
-    }
-    let gate = fgos_execution::seat_resolver::capability_verify_of(
-        catalog.runner_config,
-        Some("code:implement"),
-    );
-    let declared = gate.is_some_and(|v| match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::String(s) => !s.is_empty(),
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        _ => true,
-    });
-    if writing && !declared {
-        add_refusals(&mut proposal, [refusal("gate-command-missing", "the whole-worktree gate runs the command declared as capabilities.code:implement.verify: declare it".into(), None)]);
+    let integrate = integrate_activity(guide).unwrap_or(GATE_ACTIVITY);
+    if writing && declared_command(guide, integrate).is_none() && receipt_demanded(guide, integrate)
+    {
+        add_refusals(&mut proposal, [refusal("gate-command-missing", format!("guide \"{guide_id}\" demands a verify receipt for its integrated tree, so its activity \"{integrate}\" must declare the gate command in verify"), None)]);
     }
     let slug = match ask.plan {
         Some(plan) => plan_case_slug(plan),
@@ -1888,6 +1919,7 @@ pub fn propose_from_request(
     request: &str,
     writes: &[String],
     verify: Option<&str>,
+    guide: Option<&Value>,
     worktree: Option<&str>,
     table: &SliceTable,
     ports: &dyn ProposePorts,
@@ -1964,7 +1996,6 @@ pub fn propose_from_request(
         &mut proposal,
         verdict["refusals"].as_array().cloned().unwrap_or_default(),
     );
-    proposal.insert("expansions".into(), verdict["expansions"].clone());
     if refusal_count(&proposal) > 0 {
         return Ok(finish(proposal));
     }
@@ -2003,21 +2034,17 @@ pub fn propose_from_request(
         );
         return answered(proposal, q);
     }
-    let Some(verify) = verify.filter(|v| has_text(v) && argument_safe(v)) else {
+    // With no guide to read, nothing says the run needs no check of its own.
+    let role_run = guide.is_some_and(run_by_role);
+    let needs_verify = guide.is_none_or(slices_need_verify);
+    let verify = verify.filter(|v| !role_run && has_text(v) && argument_safe(v));
+    if needs_verify && verify.is_none() {
         return refused(
             proposal,
             "slice-verify-missing",
             "a single run that writes needs a narrow pass/fail --verify command",
         );
-    };
-    let added: Vec<String> = verdict["expansions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|e| strings(e.get("add")))
-        .collect();
-    let mut final_writes = writes.to_vec();
-    final_writes.extend(added.iter().cloned());
+    }
     let slug = slug_of(request, "case");
     let worktree = worktree.map_or_else(|| format!("../{slug}-worktree"), str::to_string);
     let branch = format!("case/{slug}");
@@ -2025,13 +2052,35 @@ pub fn propose_from_request(
     proposal.insert("kind".into(), json!("single-run"));
     proposal.insert("worktree".into(), json!(worktree));
     proposal.insert("branch".into(), json!(branch));
-    proposal.insert(
-        "slices".into(),
-        json!([{
-            "id": "request", "objective": request, "writes": writes, "finalWrites": final_writes, "verify": verify, "kind": kind,
-            "ruleId": judged["ruleId"], "capability": judged["capability"], "pattern": judged["pattern"], "rigor": rigor, "dispatch": true,
-        }]),
-    );
+    let mut slice = json!({
+        "id": "request", "objective": request, "writes": writes, "kind": kind,
+        "ruleId": judged["ruleId"], "capability": judged["capability"], "pattern": judged["pattern"], "rigor": rigor, "dispatch": true,
+    });
+    let mut run_argv = args(&[
+        "run",
+        request,
+        "--capability",
+        &capability,
+        "--rigor",
+        &rigor,
+        "--pattern",
+        &pattern,
+        "--writes",
+        &writes.join(","),
+        "--worktree",
+        &worktree,
+    ]);
+    if let Some(verify) = verify {
+        slice["verify"] = json!(verify);
+        run_argv.extend(args(&["--verify", verify]));
+    }
+    run_argv.push("--json".into());
+    let checked_by = if role_run {
+        "lệnh kiểm dự án khai cho capability này (unitVerify, không có thì verify)"
+    } else {
+        "lệnh anh đưa"
+    };
+    proposal.insert("slices".into(), json!([slice]));
     proposal.insert(
         "commands".into(),
         json!([
@@ -2043,24 +2092,12 @@ pub fn propose_from_request(
             ),
             command(
                 "run",
-                "one reviewed run, verified by the command given",
-                args(&[
-                    "run",
-                    request,
-                    "--capability",
-                    &capability,
-                    "--rigor",
-                    &rigor,
-                    "--pattern",
-                    &pattern,
-                    "--writes",
-                    &final_writes.join(","),
-                    "--worktree",
-                    &worktree,
-                    "--verify",
-                    verify,
-                    "--json"
-                ]),
+                if role_run {
+                    "one reviewed run, checked by the command the project declares"
+                } else {
+                    "one reviewed run, verified by the command given"
+                },
+                run_argv,
                 Map::new(),
             ),
         ]),
@@ -2069,18 +2106,10 @@ pub fn propose_from_request(
         "summary".into(),
         json!("Việc nhỏ: một lượt `fgos run` là đủ."),
     );
-    let mut added_note = if added.is_empty() {
-        String::new()
-    } else {
-        format!("em thêm {} file test gọi tới code đổi; ", added.len())
-    };
-    for (_, count) in wide_scans(&verdict["expansions"]) {
-        added_note.push_str(&format!("code đổi mà {}; ", wide_note(count)));
-    }
     let q = question(
         "size",
         format!("Yêu cầu nêu {} đường ({kind}, rigor {rigor}), nhỏ đủ để chạy bằng một lượt `fgos run` mà không cần mở case.", writes.len()),
-        format!("Bảng loại mảnh cho phép một lượt chạy đơn tới {max_paths} đường và rigor tới {max_rigor}; {added_note}lượt chạy được kiểm bằng lệnh anh đưa."),
+        format!("Bảng loại mảnh cho phép một lượt chạy đơn tới {max_paths} đường và rigor tới {max_rigor}; lượt chạy được kiểm bằng {checked_by}."),
         &[
             ("Chạy một lượt đơn như dưới đây", format!("1 lượt ghi với {pattern}, rigor {rigor}; không có khung case nên không có lượt dự phòng")),
             ("Mở case đầy đủ", "khung có lượt dự phòng và gate, nhưng tốn thêm lượt đọc".into()),

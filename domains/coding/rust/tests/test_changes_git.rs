@@ -35,7 +35,7 @@ fn write(repo: &Path, file: &str, text: &str) {
 
 /// A repository on `main` with three files, and a branch `work` checked out from it.
 fn repo() -> PathBuf {
-    let repo = std::env::temp_dir().join(format!(
+    let repo = fgos_process::test_support::temp_dir().join(format!(
         "fgos-coding-changes-{}-{}",
         std::process::id(),
         REPOS.fetch_add(1, Ordering::SeqCst)

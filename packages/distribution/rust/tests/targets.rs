@@ -1,7 +1,8 @@
 use fgos_distribution::targets::{
-    effective_budgets, head_dirs, list, reap, trim_shared_to_budget_and_floor, trim_to_budget,
-    trim_to_budget_and_floor, Outcome, Reaped, TargetKind, Trim,
+    effective_budgets, head_dirs, list, reap, trim_by_filesystem, trim_shared_to_budget_and_floor,
+    trim_to_budget, trim_to_budget_and_floor, KeptCache, Outcome, Reaped, TargetKind, Trim,
 };
+use fgos_process::facts::{DiskSpace, Volume};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
@@ -17,7 +18,7 @@ impl Scratch {
             .unwrap()
             .as_nanos();
         let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
+        let path = fgos_process::test_support::temp_dir().join(format!(
             "fgos-targets-{}-{nanos}-{serial}",
             std::process::id()
         ));
@@ -694,7 +695,8 @@ mod running_processes {
 // Why no existing test proves it: the other cases list cargo targets beside the worktrees, never inside one.
 #[test]
 fn a_finished_roles_build_output_goes_at_once_and_an_idle_worktrees_only_after_the_idle_age() {
-    let root = std::env::temp_dir().join(format!("fgos-worktree-builds-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-worktree-builds-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let worktree = root.join("project-worktrees/lane");
     let tagged = |dir: &std::path::Path| {
@@ -751,4 +753,84 @@ fn a_finished_roles_build_output_goes_at_once_and_an_idle_worktrees_only_after_t
     assert!(nested.is_dir(), "a directory a process uses is kept");
     assert!(worktree.join("src/target").is_dir());
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A marked cache holding one build output of `size` bytes, last built `age` ago.
+fn built(dir: &Path, size: usize, age: std::time::Duration) -> PathBuf {
+    let output = dir.join("debug/deps/unit");
+    std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+    std::fs::write(&output, vec![0u8; size]).unwrap();
+    std::fs::write(dir.join("CACHEDIR.TAG"), "Signature").unwrap();
+    let at = std::time::SystemTime::now() - age;
+    for path in [
+        output,
+        dir.join("CACHEDIR.TAG"),
+        dir.join("debug/deps"),
+        dir.join("debug"),
+        dir.to_path_buf(),
+    ] {
+        fgos_process::test_support::set_modified(&path, at);
+    }
+    dir.to_path_buf()
+}
+
+#[test]
+fn a_floor_is_judged_and_trimmed_on_the_filesystem_holding_each_directory_oldest_idle_first() {
+    let root = Scratch::new();
+    let main = root.0.join("main");
+    let other = root.0.join("worktrees");
+    let day = std::time::Duration::from_secs(24 * 3600);
+    let land = built(&main.join("land"), 100, 9 * day);
+    let old_head = built(&other.join("targets/head-old"), 100, 3 * day);
+    let new_head = built(&other.join("targets/head-new"), 100, day);
+    let lane = built(&other.join("targets/lane"), 100, 2 * day);
+    let busy = built(&other.join("targets/busy"), 100, 4 * day);
+    let kept: Vec<KeptCache> = [&land, &old_head, &new_head]
+        .into_iter()
+        .map(|dir| KeptCache {
+            dir: dir.clone(),
+            budget: None,
+        })
+        .collect();
+    // The main checkout's filesystem has room; the worktrees' one is 150 bytes short of the floor.
+    let probe = |dir: &Path| {
+        let (id, free_bytes) = if dir.starts_with(&other) {
+            (2, 850)
+        } else {
+            (1, 5000)
+        };
+        Some(Volume {
+            id,
+            space: DiskSpace {
+                total_bytes: 10_000,
+                free_bytes,
+            },
+        })
+    };
+    let idle = || {
+        vec![
+            new_head.clone(),
+            lane.clone(),
+            busy.clone(),
+            old_head.clone(),
+        ]
+    };
+
+    let done = trim_by_filesystem(&kept, &idle, 1000, &probe, &|dir| dir == busy);
+
+    let output = |dir: &Path| dir.join("debug/deps/unit").exists();
+    assert!(output(&land), "the filesystem with room is left alone");
+    assert!(
+        !output(&old_head),
+        "the longest unbuilt idle cache goes first"
+    );
+    assert!(!output(&lane), "then the next, until the floor is covered");
+    assert!(
+        output(&new_head),
+        "the newest stays once the floor is covered"
+    );
+    assert!(output(&busy), "a cache in use is kept whole");
+    assert!(matches!(done.kept[1], Trim::Trimmed { .. }));
+    assert_eq!(done.others.len(), 2, "{:?}", done.others);
+    assert!(old_head.is_dir(), "only outputs go; the directory stays");
 }

@@ -34,7 +34,7 @@ impl Drop for Root {
 }
 
 fn state_root() -> Root {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-identity-signing-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)

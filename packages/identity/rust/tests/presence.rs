@@ -2,7 +2,7 @@
 //! on temporary state roots; never touches the real state root.
 
 use fgos_identity::presence::{
-    judge, observe, survey, Found, PresenceDoor, PresenceRecord, Verdict,
+    judge, observe, survey, Found, Offer, PresenceDoor, PresenceRecord, Verdict,
 };
 use fgos_identity::{signing, Refusal};
 use std::fs;
@@ -29,7 +29,7 @@ impl Drop for Root {
 }
 
 fn state_root() -> Root {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-identity-presence-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
@@ -48,6 +48,13 @@ fn machine(machine_id: &str) -> Root {
 
 const T: u64 = 1800;
 
+fn leads(free: u32) -> Offer {
+    Offer {
+        free_leads: Some(free),
+        ..Offer::default()
+    }
+}
+
 /// `record` as a reader gets it from the ref named for `expected`.
 fn received(
     observer: &Path,
@@ -62,7 +69,7 @@ fn received(
 fn two_observers_with_clocks_hours_apart_reach_the_same_verdict_and_a_new_value_restarts_the_age() {
     let m1 = machine("m1");
     let (a, b) = (state_root(), state_root());
-    let first = PresenceRecord::heartbeat(&m1, "box", 1, None).unwrap();
+    let first = PresenceRecord::heartbeat(&m1, "box", 1, Offer::default()).unwrap();
     // Observer b's clock runs five hours ahead of observer a's; each only ever compares its own readings.
     let skew = 5 * 3600;
     for (root, base) in [(&a, 1_000u64), (&b, 1_000 + skew)] {
@@ -78,7 +85,7 @@ fn two_observers_with_clocks_hours_apart_reach_the_same_verdict_and_a_new_value_
             "an unchanged value past T is stale on either clock"
         );
         // The machine publishes again: a new value, so the age starts over at the observer's own time.
-        let second = PresenceRecord::heartbeat(&m1, "box", 2, None).unwrap();
+        let second = PresenceRecord::heartbeat(&m1, "box", 2, Offer::default()).unwrap();
         let seen = observe(root, "origin", &second, base + T + 10).unwrap();
         assert_eq!(
             judge(Some(&second), Some(&seen), base + T + 20, T),
@@ -115,7 +122,7 @@ fn a_retired_machine_is_judged_retired_at_once_and_a_machine_cannot_retire_itsel
 #[test]
 fn a_record_signed_by_another_machine_or_changed_after_signing_is_refused() {
     let (m1, m2, observer) = (machine("m1"), machine("m2"), state_root());
-    let ok = PresenceRecord::heartbeat(&m1, "box", 1, None).unwrap();
+    let ok = PresenceRecord::heartbeat(&m1, "box", 1, Offer::default()).unwrap();
     received(&observer, &ok, "m1").unwrap();
     // The ref is named for another machine than the record's.
     assert_eq!(
@@ -123,7 +130,7 @@ fn a_record_signed_by_another_machine_or_changed_after_signing_is_refused() {
         "presence-invalid"
     );
     // A heartbeat of m1 signed by m2.
-    let mut forged = PresenceRecord::heartbeat(&m2, "box", 1, None).unwrap();
+    let mut forged = PresenceRecord::heartbeat(&m2, "box", 1, Offer::default()).unwrap();
     forged.machine = "m1".into();
     assert_eq!(
         received(&observer, &forged, "m1").unwrap_err().reason,
@@ -139,33 +146,36 @@ fn a_record_signed_by_another_machine_or_changed_after_signing_is_refused() {
 }
 
 #[test]
-fn the_free_lead_number_travels_under_the_signature_and_a_record_without_it_reads_as_missing() {
+fn what_a_machine_offers_travels_under_the_signature_and_a_record_without_it_reads_as_missing() {
     let (me, observer) = (machine("m1"), state_root());
-    let record = PresenceRecord::heartbeat(&me, "box", 1, Some(3)).unwrap();
-    assert_eq!(
-        received(&observer, &record, "m1").unwrap().free_leads,
-        Some(3)
-    );
+    let offer = Offer {
+        rooms: Some([("fast-lead".to_owned(), 1), ("worker".to_owned(), 4)].into()),
+        planners_and_leads: Some(2),
+        ..leads(3)
+    };
+    let record = PresenceRecord::heartbeat(&me, "box", 1, offer.clone()).unwrap();
+    assert_eq!(received(&observer, &record, "m1").unwrap().offer, offer);
     let mut changed = record.clone();
-    changed.free_leads = Some(9);
+    changed.offer.rooms = Some([("worker".to_owned(), 9)].into());
     assert_eq!(
         received(&observer, &changed, "m1").unwrap_err().reason,
         "bad-signature"
     );
     let door = Door(Mutex::new(vec![Found::Record(record)]), "origin");
+    let line = &survey(&me, &door, 100, T).unwrap()[0];
     assert_eq!(
-        survey(&me, &door, 100, T).unwrap()[0].free_leads,
-        Some(3),
-        "the survey answers the number with the verdict"
+        (&line.offer, line.handle.as_deref()),
+        (&offer, Some("box")),
+        "the survey answers the offer with the verdict"
     );
-    let silent = PresenceRecord::heartbeat(&me, "box", 2, None).unwrap();
-    assert!(serde_json::to_value(&silent)
-        .unwrap()
-        .get("freeLeads")
-        .is_none());
+    let silent = PresenceRecord::heartbeat(&me, "box", 2, Offer::default()).unwrap();
+    let written = serde_json::to_value(&silent).unwrap();
+    for key in ["freeLeads", "rooms", "plannersAndLeads"] {
+        assert!(written.get(key).is_none(), "{key}");
+    }
     assert_eq!(
-        received(&observer, &silent, "m1").unwrap().free_leads,
-        None,
+        received(&observer, &silent, "m1").unwrap().offer,
+        Offer::default(),
         "missing, not zero"
     );
 }
@@ -209,7 +219,7 @@ impl PresenceDoor for Door {
 #[test]
 fn a_survey_lists_each_known_machine_with_its_verdict_on_the_observers_clock() {
     let me = machine("m1");
-    let record = PresenceRecord::heartbeat(&me, "box", 1, None).unwrap();
+    let record = PresenceRecord::heartbeat(&me, "box", 1, Offer::default()).unwrap();
     let door = Door(Mutex::new(vec![Found::Record(record)]), "origin");
     let lines = survey(&me, &door, 100, T).unwrap();
     assert_eq!(lines.len(), 1);
@@ -227,7 +237,7 @@ fn a_dead_machine_read_from_two_origins_in_turn_turns_stale_in_both() {
     let me = machine("m1");
     // Each origin holds its own last value of the dead machine.
     let doors = [("a", 1), ("b", 2)].map(|(origin, seq)| {
-        let record = PresenceRecord::heartbeat(&me, "box", seq, None).unwrap();
+        let record = PresenceRecord::heartbeat(&me, "box", seq, Offer::default()).unwrap();
         Door(Mutex::new(vec![Found::Record(record)]), origin)
     });
     for now in [100, 100 + T / 2] {

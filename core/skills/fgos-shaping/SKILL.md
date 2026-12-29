@@ -8,7 +8,7 @@ description: >-
   Socratically round by round. Domain-free: the domain's own doctrine is read
   from domains/<domain>/AGENTS.md. Use when a request needs real back-and-forth
   exploration before anything should be locked, or when an existing design
-  document needs distilling into the same shape. Examples: "let's think this
+  document needs turning into the same shape. Examples: "let's think this
   through before locking anything", "resume yesterday's discussion", "park the
   open questions and carry on".
 ---
@@ -22,37 +22,53 @@ the material a planner consumes. A domain overlay (for coding:
 `fgos-coding-shaping`) adds the parts that only that domain has: where the domain's `shape` workflow names one, load it
 before the first round. Everything below is shared and lives only here.
 
+Before the first round, also load `fgos-leading`: you lead this stage of the work. **Leading the discussion** is how to
+do that well in a conversation; **Operating rules** is what you file, save and land.
+
+## Domain
+
+- Read the domain's doctrine before the first round (Rule: domain-doctrine-read, in AGENTS.md; set in .fgos/instructions/effective/rules.json), with the
+  lead skill that doctrine names and the overlay its `shape` workflow names, where it has them. When the domain is
+  unknown, ask the person one line; never assume one.
+- The domain the work arrived with is the first judgment, not a fixed one. When the discussion shows another registered
+  domain (a `domains/<domain>/` directory of the fgOS payload), say so to the person in one line and load that domain's
+  doctrine, lead skill and overlay.
+- A topic that touches two domains loads both. Each §4 decision then names the domain it belongs to (both, when it
+  binds both); decisions minted before the second domain appeared belong to the first. §1 names the current domains.
+
 ## Where things live
 
-- Domain doctrine: Rule: domain-doctrine-read (in AGENTS.md; set in .fgos/instructions/effective/rules.json). Read it before the first round. When the domain is unknown, ask the person one
-  line; never assume one.
 - Discussion path: `fgos convention path --kind discussion --slug <feature>`
   answers the directory (`plans/discussions/<feature>/`). `<feature>` is a
   descriptive kebab-case name. Rule: convention-paths (in AGENTS.md; set in .fgos/instructions/effective/rules.json).
 
-## Hard rules
+## Leading the discussion
 
-- Questions use self-contained citations (`../_shared/citation-format.md`) and
-  the decision question of the communication standard (`../_shared/owner-communication.md#decision-question`); early
-  steps need only its shared parts (what is happening, cause, scope of the
-  answer), later steps all five.
-- Never lock a point into a D-ID from a single answer. A D-ID is minted only
-  once a point has held stable across more than one round without revision.
-  Changing one's mind mid-discussion is expected here.
-- In the live conversation, one question per turn: a question with real choices uses the five-part form;
-  never stack several questions in one message. A formal owner question is different: it goes to the
-  question store, batched with the others (Rule: product-priority-order, in AGENTS.md; set in .fgos/instructions/effective/rules.json, priority 2; below).
-- "Not sure" (`chưa chắc`): offer a default with its reversal trigger and
-  record it as provisional in §3, never as settled.
-- Never force convergence with a structured-choice tool. Ask in open
-  conversational prose; forcing an answer into pre-made options only surfaces
-  what the session already imagined.
+- Hold the conversation as open prose: propose framings, name trade-offs, disagree when the evidence warrants it, let
+  the person revise.
 - Scout before asking, every round a genuinely new question comes up, and pass each question through three filters:
   **material** (the answer changes scope, behavior, data shape or acceptance criteria), **grounded** (it cites what the
   scout found or a concrete uncertainty) and **answerable** (the person can pick, approve a default or point at a
   reference; an open answer counts). A question that fails one is not asked: pin it as a labeled assumption, or leave it
   to the planner when only the builder cares.
 - Present analysis in visible text before asking a decision question.
+- In the live conversation, one question per turn: a question with real choices uses the five-part form;
+  never stack several questions in one message. A formal owner question is different: it goes to the
+  question store, batched with the others (Rule: product-priority-order, in AGENTS.md; set in .fgos/instructions/effective/rules.json, priority 2; below).
+- Never force convergence with a structured-choice tool. Forcing an answer into pre-made options only surfaces what the
+  session already imagined.
+- Never lock a point into a D-ID from a single answer. A D-ID is minted only once a point has held stable across more
+  than one round without revision; a point still in flux stays in §3/§5. Changing one's mind mid-discussion is expected
+  here.
+- "Not sure" (`chưa chắc`): offer a default with its reversal trigger and record it as provisional in §3, never as
+  settled.
+
+## Operating rules
+
+- Questions use self-contained citations (`../_shared/citation-format.md`) and
+  the decision question of the communication standard (`../_shared/owner-communication.md#decision-question`); early
+  steps need only its shared parts (what is happening, cause, scope of the
+  answer), later steps all five.
 - One `DISCUSSION.md` per feature, never one file per task. Per-task scoping
   uses in-file anchors (`#task-<slug>`).
 - §6 is regenerated in full whenever a decision changes the design's shape; a
@@ -65,6 +81,9 @@ before the first round. Everything below is shared and lives only here.
   A round that ends waiting for the owner saves and stops. When the discussion is ready to settle or pause, run
   `fgos land --branch discussion/<dir>` (`references/exits.md`); a shaper lands only its own discussion branch. A `lock-busy` or
   `lock-unavailable` refusal: `../_shared/head-doors.md`.
+- Only you know whether the exchange is still going. When the owner is talking with you, run `fgos session hold`, so no
+  soft or release rotation and no idle sleep cuts it; when the exchange is over and saved, run
+  `fgos session hold --release`. A recorded talk that goes on still needs the hold.
 - A door that refuses you is never a reason to wait or to retry in a loop, and a gap the discussion exposes (real, and
   not this design) becomes a backlog row you open yourself: open [`references/doors-and-rows.md`](references/doors-and-rows.md)
   when either happens.
@@ -82,7 +101,7 @@ the hand-off block are required.
    discussion stands, what just settled, what is open.
 2. **Mục tiêu & đề bài** — one continuous paragraph, the whole picture.
 3. **Vấn đề rõ / chưa rõ** — a living table edited in place, never append-only.
-4. **Quyết định đã chốt** — an append-only D-ID table. Ids: Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
+4. **Quyết định đã chốt** — an append-only D-ID table (with a domain column once the topic touches two, see Domain). Ids: Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
 5. **Q&A log** — append-only, timestamped, never edited afterwards.
 6. **Thiết kế đã chốt** `{#design}` — regenerated in full: a coherent synthesis
    as if for a stranger, plus a Mermaid diagram when there is real structure.
@@ -97,7 +116,7 @@ CLI goes through the request socket, which carries `questions ask`, `questions a
 head; `questions answer` is the secretary's, and yours for a question of your own discussion only. Every question with
 options carries `parts.default` in the input file: what you do, and when, if no answer comes. You never decide an answer;
 the owner does, in your chat, through the secretary or S04. When the owner says it to you, record it with
-`fgos questions answer <id> --option <letter>` (or `--text`): the owner's word, written down; any other discussion's
+`fgos questions answer <id> --option <letter>` (or `--text`): the owner's word, written down (when you ask the owner yourself with `AskUserQuestion`, the click records itself and counts for gates, except a land's merge consent from a confined session, which the owner answers on the dashboard or at a terminal; do not record it again, a shaper record does not); any other discussion's
 question is refused.
 
 - Write the `q-` id into the origin (the §1 open list and the §3 row it belongs to), then keep shaping whatever the
@@ -109,15 +128,13 @@ question is refused.
 
 ## Flow
 
-1. **Locate or create.** Read the domain doctrine, then locate or create
+1. **Locate or create.** Read the domain doctrine (see Domain), then locate or create
    `DISCUSSION.md` (all seven headers present, even if empty) and
    the owner question store. If `DISCUSSION.md` exists, read §1 first and `fgos questions` for its open ids.
 2. **Name the source row** of a new discussion before its first round: use the row you are bound to or were sent, else open one with
    `fgos backlog add --input -`, then `fgos backlog link <id> --source discussion:<ds-id>`.
 3. **Scout, then discuss.** Scout product source, docs and related work and
-   cite it. Hold the conversation as open prose: propose framings, name
-   trade-offs, disagree when the evidence warrants it, let the person revise.
-   Update §1/§3/§5 after every exchange that changes them.
+   cite it, and lead the conversation as above. Update §1/§3/§5 after every exchange that changes them.
    When the discussion names a component, contract or door
    (or a spec creates one), run `fgos coding authority locate "<one sentence>"` first and
    use the name of the row that owns it; when no row owns it, record in
@@ -125,8 +142,7 @@ question is refused.
    needs the owner's answered question) and run it once the shape
    is settled. Where the project has no model, `locate` answers
    `authority: inactive`: note `authority: inactive` in the discussion and go on.
-4. **Mint a D-ID only once a point is stable** (held across more than one
-   round). A point still in flux stays in §3/§5.
+4. **Mint a D-ID only once a point is stable** (Leading the discussion).
 5. **Regenerate §6** after a shape-changing decision.
 6. **Fill §7** once the shape is concrete. A single-piece design gets a single
    entry; never force a split.
@@ -134,7 +150,9 @@ question is refused.
 
 ## Other situations
 
-- A design document to distil instead of a live discussion: open [`references/distill-mode.md`](references/distill-mode.md).
+- Opened after a rotation, sleep or stop with a `Where the talk stood` section: your first reply says where the
+  discussion stood and what is open; if it says the talk was not recorded, record it in DISCUSSION.md first.
+- A design document to turn into a discussion instead of a live one: open [`references/document-to-discussion-mode.md`](references/document-to-discussion-mode.md).
 - The discussion is ready to settle or pause: open [`references/exits.md`](references/exits.md) before you write
   the hand-off block. A shaper asks the owner to `Approve` and ends with `fgos session finish`; this skill invokes no
   planning or implementation skill.

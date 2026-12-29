@@ -8,11 +8,10 @@ use crate::{
 };
 use fgos_holder_lock::{BorrowedHandle, LockScope, Wait};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::PathBuf};
-
-/// The Cargo target every land and release check command builds into, under the main checkout: it outlives each
-/// candidate or check checkout.
-pub const LAND_CARGO_TARGET: &str = ".fgos/runtime/land/cargo-target";
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+};
 
 /// The 43-byte signature every cargo target directory carries in `CACHEDIR.TAG`.
 pub const CACHEDIR_TAG_SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55";
@@ -80,9 +79,19 @@ pub fn write_cachedir_tag(dir: &std::path::Path) -> std::io::Result<()> {
     }
 }
 
-/// The Cargo target a confined write seat and the unit worktrees it builds share, under the main checkout. The land
-/// target stays separate so a seat never writes where a land builds.
-pub const SEAT_CARGO_TARGET: &str = ".fgos/runtime/seat/cargo-target";
+/// The directory a root name stands for: `checkout` is the main checkout `main`, `worktrees` is the
+/// `<project>-worktrees` directory beside it, which holds its linked worktrees. `None` for any other name, and for
+/// `worktrees` when `main` has no name or parent.
+pub fn root_dir(root: &str, main: &std::path::Path) -> Option<PathBuf> {
+    match root {
+        "checkout" => Some(main.to_path_buf()),
+        "worktrees" => {
+            let name = main.file_name()?.to_str()?;
+            Some(main.parent()?.join(format!("{name}-worktrees")))
+        }
+        _ => None,
+    }
+}
 
 /// Take lock `name`; a holder still there after `wait_ms` (Held or Timeout) is `busy_code`
 /// (Busy, retryable), any other lock error stays a refusal.
@@ -108,6 +117,75 @@ fn acquire_or_busy(
     }
 }
 
+/// How many paths one Git child takes, to keep its argument list under the system limit.
+const PATH_GROUP: usize = 256;
+
+/// A dirty main-checkout path that already holds the incoming content, with the index entry the move gives it.
+struct Held {
+    path: String,
+    mode: String,
+    oid: String,
+}
+
+/// The `-z` records of `ls-files --stage` and `ls-tree`: the fields before the tab, and the path after it.
+fn records_by_path(bytes: &[u8]) -> Result<Vec<(&str, String)>> {
+    bytes
+        .split(|b| *b == 0)
+        .filter(|record| !record.is_empty())
+        .map(|record| {
+            let tab = record
+                .iter()
+                .position(|b| *b == b'\t')
+                .ok_or_else(|| failure("land-index-entry-invalid"))?;
+            let info = std::str::from_utf8(&record[..tab]).map_err(failure)?;
+            let path = fgos_write_scope::path_text(&record[tab + 1..]).map_err(failure)?;
+            Ok((info, path.to_owned()))
+        })
+        .collect()
+}
+
+/// Whether `path` under `root` is a readable regular file, reached through real directories, whose executable
+/// bit is that of the Git `mode`. Follows no symlink.
+fn regular_file_like(root: &std::path::Path, path: &str, mode: &str) -> Result<bool> {
+    let mut at = root.to_path_buf();
+    let mut parts = path.split('/').peekable();
+    while let Some(part) = parts.next() {
+        at.push(part);
+        let meta = match std::fs::symlink_metadata(&at) {
+            Ok(meta) => meta,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                return Ok(false)
+            }
+            Err(e) => return Err(failure(e)),
+        };
+        if parts.peek().is_some() {
+            if !meta.is_dir() {
+                return Ok(false);
+            }
+            continue;
+        }
+        if !meta.is_file() {
+            return Ok(false);
+        }
+        // Windows holds no such bit on disk; Git keeps the index mode there.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if (meta.permissions().mode() & 0o100 != 0) != (mode == "100755") {
+                return Ok(false);
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
+    }
+    Ok(std::fs::File::open(&at).is_ok())
+}
+
 /// The one refusal for a dirty main-checkout path the land would write.
 fn dirty_overlap(path: &str) -> OperationError {
     failure("main-checkout-dirty-overlap")
@@ -128,111 +206,6 @@ pub struct LandRequest {
     /// Extra paths counted as dirty-main-checkout scope on top of the commit diff; absent and empty both mean the commit diff alone.
     pub footprint: Option<Vec<String>>,
     pub subtree: Option<String>,
-    #[serde(default)]
-    pub files: Vec<LandFile>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LandFile {
-    pub path: String,
-    pub bytes: Option<Vec<u8>>,
-}
-/// Consumer-declared paths are literal, relative and outside `.git`; `kind`
-/// names the refusal (`invalid-land-file`, `invalid-sync-file`).
-pub(crate) fn validate_declared_files(files: &[LandFile], kind: &str) -> Result<()> {
-    if files.iter().all(|f| declared_path_valid(&f.path)) {
-        Ok(())
-    } else {
-        Err(failure(format!("invalid-{kind}-file")))
-    }
-}
-pub(crate) fn declared_path_valid(raw: &str) -> bool {
-    let path = std::path::Path::new(raw);
-    !raw.is_empty()
-        && !path.is_absolute()
-        && path
-            .components()
-            .all(|c| matches!(c, std::path::Component::Normal(_)))
-        && !raw.split('/').any(|s| s == ".git")
-}
-impl GitDriver {
-    /// The intent form of declared files: each path with the blob OID of its
-    /// bytes, hashed without writing the object. Land and Sync record only this.
-    pub(crate) fn intent_files(
-        &self,
-        repo: &RepoHandle,
-        files: &[LandFile],
-    ) -> Result<Vec<wal::IntentFile>> {
-        files
-            .iter()
-            .map(|f| Ok(wal::IntentFile::Blob(self.declared_blob(repo, f)?)))
-            .collect()
-    }
-    /// Recorded declared files as path and blob OID, whichever shape wrote them.
-    pub(crate) fn declared_blobs(
-        &self,
-        repo: &RepoHandle,
-        files: &[wal::IntentFile],
-    ) -> Result<Vec<wal::DeclaredBlob>> {
-        files
-            .iter()
-            .map(|file| match file {
-                wal::IntentFile::Blob(b) => Ok(b.clone()),
-                wal::IntentFile::Bytes(f) => self.declared_blob(repo, f),
-            })
-            .collect()
-    }
-    fn declared_blob(&self, repo: &RepoHandle, file: &LandFile) -> Result<wal::DeclaredBlob> {
-        let blob = match &file.bytes {
-            Some(bytes) => Some(
-                self.hash_object(repo, ObjectType::Blob, bytes)?
-                    .as_str()
-                    .into(),
-            ),
-            None => None,
-        };
-        Ok(wal::DeclaredBlob {
-            path: file.path.clone(),
-            blob,
-        })
-    }
-}
-/// Write one declared file's literal bytes under `root`, or remove it when it
-/// declares an absence. Git never interprets them. Symlink ancestors and
-/// targets are refused rather than written through.
-pub(crate) fn check_declared_file(
-    root: &std::path::Path,
-    file: &LandFile,
-    kind: &str,
-) -> Result<()> {
-    let mut at = root.to_path_buf();
-    for part in std::path::Path::new(&file.path).components() {
-        at.push(part);
-        if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(failure(format!("{kind}-file-symlink")));
-        }
-    }
-    Ok(())
-}
-pub(crate) fn write_declared_file(
-    root: &std::path::Path,
-    file: &LandFile,
-    kind: &str,
-) -> Result<()> {
-    check_declared_file(root, file, kind)?;
-    let full = root.join(&file.path);
-    if let Some(bytes) = &file.bytes {
-        if let Some(p) = full.parent() {
-            std::fs::create_dir_all(p).map_err(failure)?;
-        }
-        std::fs::write(full, bytes).map_err(failure)
-    } else {
-        match std::fs::remove_file(full) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(failure(e)),
-        }
-    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -368,17 +341,23 @@ fn validate_land_request(
     if let Some(p) = &req.footprint {
         fgos_write_scope::canonicalize_all(p).map_err(failure)?;
     }
-    validate_declared_files(&req.files, "land")?;
     Ok((destination, source))
 }
-/// Parameters for writing declared files and committing a candidate tree onto `expected_head`.
+/// The request digest a Land id is bound to. It hashes the recorded form, whose `files` list is
+/// empty, so a retry gives the value earlier releases recorded for the same request.
+fn land_request_digest(req: &LandRequest, writer: &str) -> Result<String> {
+    Ok(wal::canonical_digest(&(
+        wal::LandIntentRequest::of(req),
+        writer,
+    ))?)
+}
+/// Parameters for committing a candidate tree onto `expected_head`.
 struct CandidateCommitSpec<'a> {
     target: &'a str,
     source: &'a str,
     squash: bool,
     message: &'a str,
     expected_head: &'a str,
-    files: &'a [LandFile],
 }
 /// A built candidate: the merged tree and commit, checked out in its detached worktree.
 struct BuiltCandidate {
@@ -408,21 +387,37 @@ impl GitDriver {
     /// dirty before the move from `old`: the refresh named one modified in the work tree, or the
     /// index differs from `old` (a staged change). Untracked bytes never count: the two-tree
     /// `read-tree -m -u` leaves them, and the index it writes does not hold them. Both reads are the
-    /// ones the move needs anyway or read the index alone, never the untracked tree.
-    fn refresh_index(&self, repo: &RepoHandle, scope: &LockScope<'_>, old: &str) -> Result<bool> {
+    /// ones the move needs anyway or read the index alone, never the untracked tree. A held path, whose
+    /// index entry is already the incoming one, does not count as staged.
+    fn refresh_index(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        old: &str,
+        held: &[Held],
+    ) -> Result<bool> {
         let refreshed = self.land_call(
             repo,
             scope,
             &durable_args(&["update-index", "--refresh"]),
             &[],
         )?;
-        let staged = self.land_call(
-            repo,
-            scope,
-            &["diff-index", "--cached", "--quiet", old, "--"],
-            &[],
-        )?;
-        Ok(!refreshed.success || !staged.success)
+        let staged = if held.is_empty() {
+            !self
+                .land_call(
+                    repo,
+                    scope,
+                    &["diff-index", "--cached", "--quiet", old, "--"],
+                    &[],
+                )?
+                .success
+        } else {
+            let held: BTreeSet<&str> = held.iter().map(|h| h.path.as_str()).collect();
+            self.staged_paths(repo, scope, old)?
+                .iter()
+                .any(|p| !held.contains(p.as_str()))
+        };
+        Ok(!refreshed.success || staged)
     }
     fn land_text(
         &self,
@@ -485,15 +480,33 @@ impl GitDriver {
         }
         Ok(())
     }
-    /// The first dirty main-checkout path that overlaps any path in `paths`, ignoring untracked
-    /// `.fgos/` store bytes. Read-only: takes no merge slot and writes nothing.
+    /// The first dirty main-checkout path that overlaps any path in `paths` and that a move to `incoming`
+    /// could not leave as it is ([`Self::paths_holding_incoming`]), ignoring untracked `.fgos/` store bytes.
+    /// With `incoming` the checked-out commit, every dirty path counts. Read-only: takes no merge slot and
+    /// writes nothing.
     pub fn main_checkout_overlap(
         &self,
         repo: &RepoHandle,
         paths: &[String],
         footprint: Option<&[String]>,
         subtree: Option<&str>,
+        incoming: &str,
     ) -> Result<Option<String>> {
+        Ok(self
+            .judge_main_checkout(repo, paths, footprint, subtree, None, incoming)?
+            .err())
+    }
+    /// The dirty paths of the main checkout that overlap the move from `old` (absent: the checked-out
+    /// commit) to `incoming`: the held ones, or the first that refuses it.
+    fn judge_main_checkout(
+        &self,
+        repo: &RepoHandle,
+        paths: &[String],
+        footprint: Option<&[String]>,
+        subtree: Option<&str>,
+        old: Option<&str>,
+        incoming: &str,
+    ) -> Result<std::result::Result<Vec<Held>, String>> {
         let owned;
         let main = if repo.work_tree.as_deref() == Some(repo.trusted_main_root()) {
             repo
@@ -507,7 +520,246 @@ impl GitDriver {
             }
         };
         self.preflight(main)?;
-        self.scan_main_checkout_overlap(main, paths, footprint, subtree)
+        let dirty = self.scan_main_checkout_overlap(main, paths, footprint, subtree)?;
+        if dirty.is_empty() {
+            return Ok(Ok(Vec::new()));
+        }
+        let head;
+        let old = match old {
+            Some(old) => old,
+            None => {
+                let out = self.checked(
+                    main,
+                    &["rev-parse", "--verify", "HEAD^{commit}"],
+                    Policy::Inspect,
+                )?;
+                head = String::from_utf8(out).map_err(failure)?.trim().to_owned();
+                &head
+            }
+        };
+        let answers = self.paths_holding_incoming(main, &dirty, old, incoming)?;
+        let mut held = Vec::with_capacity(dirty.len());
+        for (path, answer) in dirty.into_iter().zip(answers) {
+            match answer {
+                Some(h) => held.push(h),
+                None => return Ok(Err(path)),
+            }
+        }
+        Ok(Ok(held))
+    }
+    /// For each of `paths`, the entry `incoming` has there when the main checkout already holds it, so the move
+    /// from `old` can keep it without writing the file: `incoming` holds a regular file, the working file is a
+    /// regular file with the same executable bit reached through real directories, it is that blob byte for
+    /// byte or as Git would store it, and the index entry is the old or the incoming one (absent only where
+    /// `old` has no such path). `old == incoming` moves nothing, so no path is held.
+    fn paths_holding_incoming(
+        &self,
+        repo: &RepoHandle,
+        paths: &[String],
+        old: &str,
+        incoming: &str,
+    ) -> Result<Vec<Option<Held>>> {
+        let mut answers: Vec<Option<Held>> = paths.iter().map(|_| None).collect();
+        if old == incoming || paths.is_empty() {
+            return Ok(answers);
+        }
+        let root = repo
+            .work_tree()
+            .ok_or_else(|| failure("checkout-work-tree-required"))?;
+        let next = self.tree_entries(repo, incoming, paths)?;
+        let before = self.tree_entries(repo, old, paths)?;
+        for (group, answers) in paths.chunks(PATH_GROUP).zip(answers.chunks_mut(PATH_GROUP)) {
+            let mut args = vec!["--literal-pathspecs", "ls-files", "--stage", "-z", "--"];
+            args.extend(group.iter().map(String::as_str));
+            let mut index = BTreeMap::new();
+            for (info, path) in records_by_path(&self.checked(repo, &args, Policy::Inspect)?)? {
+                let mut fields = info.split(' ');
+                let (Some(mode), Some(oid), Some(stage)) =
+                    (fields.next(), fields.next(), fields.next())
+                else {
+                    return Err(failure("land-index-entry-invalid"));
+                };
+                // A conflicted path has no entry that equals a committed one.
+                let oid = if stage == "0" { oid } else { "" };
+                index.insert(path, (mode.to_owned(), oid.to_owned()));
+            }
+            let mut candidates = Vec::new();
+            for (at, path) in group.iter().enumerate() {
+                let Some(entry) = next.get(path) else {
+                    continue;
+                };
+                if !matches!(entry.0.as_str(), "100644" | "100755") {
+                    continue;
+                }
+                let index_allows = match index.get(path) {
+                    Some(staged) => staged == entry || Some(staged) == before.get(path),
+                    // Entries below the path would be dropped by writing a file entry over them.
+                    None => {
+                        let below = format!("{path}/");
+                        !before.contains_key(path) && !index.keys().any(|k| k.starts_with(&below))
+                    }
+                };
+                if index_allows && regular_file_like(root, path, &entry.0)? {
+                    candidates.push((at, path, entry));
+                }
+            }
+            // Raw bytes first (a CRLF blob under `text=auto`), then as Git would store the file (one Git
+            // wrote through a conversion).
+            for filters in [&["--no-filters"][..], &[]] {
+                candidates.retain(|(at, ..)| answers[*at].is_none());
+                if candidates.is_empty() {
+                    break;
+                }
+                let mut args = vec!["hash-object"];
+                args.extend_from_slice(filters);
+                args.push("--");
+                args.extend(candidates.iter().map(|(_, path, _)| path.as_str()));
+                let out = self.checked(repo, &args, Policy::Inspect)?;
+                let oids: Vec<&[u8]> = out
+                    .split(|b| *b == b'\n')
+                    .filter(|line| !line.is_empty())
+                    .collect();
+                if oids.len() != candidates.len() {
+                    return Err(failure("land-hash-object-invalid"));
+                }
+                for ((at, path, (mode, oid)), found) in candidates.iter().zip(oids) {
+                    if found == oid.as_bytes() {
+                        answers[*at] = Some(Held {
+                            path: (*path).clone(),
+                            mode: mode.clone(),
+                            oid: oid.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(answers)
+    }
+    /// What `commit` has at exactly these paths, as mode and object id; a directory is its tree.
+    fn tree_entries(
+        &self,
+        repo: &RepoHandle,
+        commit: &str,
+        paths: &[String],
+    ) -> Result<BTreeMap<String, (String, String)>> {
+        let mut entries = BTreeMap::new();
+        for group in paths.chunks(PATH_GROUP) {
+            let mut args = vec!["--literal-pathspecs", "ls-tree", "-z", commit, "--"];
+            args.extend(group.iter().map(String::as_str));
+            for (info, path) in records_by_path(&self.checked(repo, &args, Policy::Inspect)?)? {
+                let mut fields = info.split(' ');
+                let (Some(mode), Some(_), Some(oid)) =
+                    (fields.next(), fields.next(), fields.next())
+                else {
+                    return Err(failure("land-tree-entry-invalid"));
+                };
+                entries.insert(path, (mode.to_owned(), oid.to_owned()));
+            }
+        }
+        Ok(entries)
+    }
+    /// Gives the index the incoming entries of the held paths, so the two-tree move keeps them and leaves
+    /// their files alone. No working file is written.
+    fn write_held(&self, repo: &RepoHandle, scope: &LockScope<'_>, held: &[Held]) -> Result<()> {
+        if held.is_empty() {
+            return Ok(());
+        }
+        let input: String = held
+            .iter()
+            .map(|h| format!("{} {}\t{}\0", h.mode, h.oid, h.path))
+            .collect();
+        let out = self.land_call(
+            repo,
+            scope,
+            &durable_args(&["update-index", "-z", "--index-info"]),
+            input.as_bytes(),
+        )?;
+        if !out.success {
+            return Err(out.error("land-index-write-failed"));
+        }
+        Ok(())
+    }
+    /// After a move from `old` to `next` stopped before its tree update: finds again the paths among `moved`
+    /// that already hold the incoming content and gives the index their entries. The overlap scan cannot serve
+    /// here, since its status compares with `HEAD`, which has moved; only a path that differs from `old`, in
+    /// the index or on disk, is judged. A path not held is left to `read-tree`.
+    fn write_held_again(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        moved: &[Vec<u8>],
+        old: &str,
+        next: &str,
+    ) -> Result<()> {
+        // A failure here only says some file is modified.
+        self.land_call(
+            repo,
+            scope,
+            &durable_args(&["update-index", "--refresh"]),
+            &[],
+        )?;
+        let out = self.land_call(
+            repo,
+            scope,
+            &["diff-index", "--name-only", "--no-renames", "-z", old, "--"],
+            &[],
+        )?;
+        if !out.success {
+            return Err(out.error("land-diff-failed"));
+        }
+        let differs: BTreeSet<String> = paths(&out.stdout)?.into_iter().collect();
+        let moved = moved
+            .iter()
+            .map(|p| {
+                fgos_write_scope::path_text(p)
+                    .map(str::to_owned)
+                    .map_err(failure)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let before = self.tree_entries(repo, old, &moved)?;
+        let root = repo
+            .work_tree()
+            .ok_or_else(|| failure("checkout-work-tree-required"))?;
+        // A path `old` lacks is untracked until the index names it, so the diff does not see it.
+        let arrived: Vec<String> = moved
+            .into_iter()
+            .filter(|p| {
+                differs.contains(p)
+                    || (!before.contains_key(p) && root.join(p).symlink_metadata().is_ok())
+            })
+            .collect();
+        let held: Vec<Held> = self
+            .paths_holding_incoming(repo, &arrived, old, next)?
+            .into_iter()
+            .flatten()
+            .collect();
+        self.write_held(repo, scope, &held)
+    }
+    /// The paths whose index entry differs from `commit`.
+    fn staged_paths(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        commit: &str,
+    ) -> Result<BTreeSet<String>> {
+        let out = self.land_call(
+            repo,
+            scope,
+            &[
+                "diff-index",
+                "--cached",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                commit,
+                "--",
+            ],
+            &[],
+        )?;
+        if !out.success {
+            return Err(out.error("land-diff-failed"));
+        }
+        Ok(paths(&out.stdout)?.into_iter().collect())
     }
     /// The status the overlap is judged on follows the move: the paths it writes, and whatever stands in their way
     /// on disk (a file where the move needs a directory). Only a declared footprint, globs over the whole checkout,
@@ -518,7 +770,7 @@ impl GitDriver {
         own: &[String],
         footprint: Option<&[String]>,
         subtree: Option<&str>,
-    ) -> Result<Option<String>> {
+    ) -> Result<Vec<String>> {
         let matcher =
             fgos_write_scope::canonicalize_all(footprint.unwrap_or(&[])).map_err(failure)?;
         let groups: Vec<Vec<String>> = if matcher.is_empty() {
@@ -535,10 +787,15 @@ impl GitDriver {
             }
             let pathspecs: Vec<String> = pathspecs.into_iter().collect();
             // Bounded groups keep the argument list under the system limit.
-            pathspecs.chunks(256).map(<[String]>::to_vec).collect()
+            pathspecs
+                .chunks(PATH_GROUP)
+                .map(<[String]>::to_vec)
+                .collect()
         } else {
             vec![vec![]]
         };
+        let mut dirty = Vec::new();
+        let mut seen = BTreeSet::new();
         for group in groups {
             let group: Vec<&str> = group.iter().map(String::as_str).collect();
             let (entries, _) = self.status_read(
@@ -556,19 +813,24 @@ impl GitDriver {
                 if subtree.is_some_and(|s| p != s && !p.starts_with(&format!("{s}/"))) {
                     continue;
                 }
-                if own.iter().any(|s| fgos_write_scope::overlaps(s, p))
-                    || fgos_write_scope::matches(p.as_bytes(), &matcher).map_err(failure)?
+                if (own.iter().any(|s| fgos_write_scope::overlaps(s, p))
+                    || fgos_write_scope::matches(p.as_bytes(), &matcher).map_err(failure)?)
+                    && seen.insert(p.to_owned())
                 {
-                    return Ok(Some(p.to_string()));
+                    dirty.push(p.to_owned());
                 }
             }
         }
-        Ok(None)
+        Ok(dirty)
     }
     /// Refuses only a dirty main-checkout path the land would write: a path that
     /// differs between the target tip and the candidate, or one in the declared
     /// footprint. Every other dirty path stays untouched through the two-tree
-    /// `read-tree -m -u`. Land and catch-up share this one rule.
+    /// `read-tree -m -u`, and a dirty path that already holds the incoming content
+    /// is left alone too. Land and catch-up share this one rule.
+    ///
+    /// Answers whether an ignored store file stands in the move's way, and the
+    /// held paths.
     ///
     /// Store paths are skipped only while they are untracked bytes. A tracked
     /// `.fgos/` file its move changes is a path like any other: judging it here is
@@ -580,7 +842,7 @@ impl GitDriver {
         scope: &LockScope<'_>,
         req: &LandRequest,
         candidate: &str,
-    ) -> Result<bool> {
+    ) -> Result<(bool, Vec<Held>)> {
         let out = self.land_call(
             repo,
             scope,
@@ -599,14 +861,16 @@ impl GitDriver {
             return Err(out.error("land-diff-failed"));
         }
         let own = paths(&out.stdout)?;
-        if let Some(path) = self.main_checkout_overlap(
-            repo,
-            &own,
-            req.footprint.as_deref(),
-            req.subtree.as_deref(),
-        )? {
-            return Err(dirty_overlap(&path));
-        }
+        let held = self
+            .judge_main_checkout(
+                repo,
+                &own,
+                req.footprint.as_deref(),
+                req.subtree.as_deref(),
+                Some(&req.target),
+                candidate,
+            )?
+            .map_err(|path| dirty_overlap(&path))?;
         let mut store_collision = false;
         for p in self.ignored_checkout_collisions(repo, &req.target, candidate)? {
             let path = fgos_write_scope::path_text(&p).map_err(failure)?;
@@ -616,7 +880,7 @@ impl GitDriver {
                 return Err(dirty_overlap(path));
             }
         }
-        Ok(store_collision)
+        Ok((store_collision, held))
     }
     /// `filesystem` is the seam of the WAL and of every Land effect boundary.
     /// `wait_ms` bounds only resource acquisition; candidate construction and
@@ -651,7 +915,7 @@ impl GitDriver {
         let operation_repo = self.checkout_repository(repo)?;
         let repo = &operation_repo;
         let wal = Wal::open_with(repo, filesystem)?;
-        let request_digest = wal::canonical_digest(&(req, writer))?;
+        let request_digest = land_request_digest(req, writer)?;
         let mut session = LandSession {
             slot,
             slot_taken: None,
@@ -774,9 +1038,8 @@ impl GitDriver {
             &land_binding,
         )?;
         drop(slot_held);
-        if self.land_target_checkout(repo, &session.slot, &destination)? {
-            self.land_gate(repo, &session.slot, req, &req.source)?;
-        }
+        // Asked before anything is built: a foreign Git state in the main checkout refuses here.
+        let main = self.land_target_checkout(repo, &session.slot, &destination)?;
         let parent = repo
             .trusted_main_root()
             .join(".fgos/runtime/git-candidates");
@@ -806,6 +1069,11 @@ impl GitDriver {
                 req,
                 filesystem,
             )?;
+            // The dirty rule judges the built candidate, which is exactly what the land writes: its
+            // diff from the target, before any chain or push.
+            if main {
+                self.land_gate(repo, &session.slot, req, &candidate)?;
+            }
             let view = LandCandidate {
                 worktree: worktree.path,
                 source: req.source.clone(),
@@ -831,7 +1099,7 @@ impl GitDriver {
             )?;
             drop(slot_held);
             let kind = OperationKind::Land(Box::new(wal::LandIntent {
-                request: wal::LandIntentRequest::of(req, self.intent_files(repo, &req.files)?),
+                request: wal::LandIntentRequest::of(req),
                 candidate: view.clone(),
             }));
             let binding =
@@ -948,7 +1216,7 @@ impl GitDriver {
     }
     /// The one candidate construction of Land and of the unslotted gate candidate: materialize the
     /// target's committed state in the detached worktree at `worktree`, merge the source with
-    /// `--no-commit --no-ff`, apply declared `files` to conflicted paths, write the tree and the
+    /// `--no-commit --no-ff` (a failed merge refuses), write the tree and the
     /// candidate commit, and check it out. `scope` holds the lock named `authority` (the slot
     /// under a Land, worktree-admin under a gate candidate).
     fn build_candidate<F: wal::FileSystem>(
@@ -989,47 +1257,48 @@ impl GitDriver {
         self.refresh_checkout_facts(&candidate_repo)?;
         let merged = merged?;
         if !merged.success {
-            let has_merge = candidate_repo.git_dir().join("MERGE_HEAD").exists();
-            let unresolved = self.land_call(
-                &candidate_repo,
-                scope,
-                &[
-                    "diff",
-                    "--name-only",
-                    "--no-relative",
-                    "--diff-filter=U",
-                    "-z",
-                ],
-                &[],
-            )?;
-            // Only exact consumer-declared bytes may resolve a conflicted path.
-            // Git does not interpret decision rows, event files or either side.
-            let covered = has_merge
-                && unresolved.success
-                && !unresolved.stdout.is_empty()
-                && unresolved
-                    .stdout
-                    .split(|b| *b == 0)
-                    .filter(|p| !p.is_empty())
-                    .all(|p| req.files.iter().any(|f| f.path.as_bytes() == p));
-            if !covered {
-                if has_merge {
-                    self.land_text(&candidate_repo, scope, &["merge", "--abort"], &[])?;
-                }
-                return Err(merged.error("land-conflict-aborted"));
+            let mut unresolved = None;
+            if candidate_repo.git_dir().join("MERGE_HEAD").exists() {
+                // The names only go in the detail: a listing that fails must not hide the refusal.
+                unresolved = self
+                    .land_call(
+                        &candidate_repo,
+                        scope,
+                        &[
+                            "diff",
+                            "--name-only",
+                            "--no-relative",
+                            "--diff-filter=U",
+                            "-z",
+                        ],
+                        &[],
+                    )
+                    .ok()
+                    .filter(|out| out.success);
+                self.land_text(&candidate_repo, scope, &["merge", "--abort"], &[])?;
             }
+            let names: Vec<_> = unresolved
+                .iter()
+                .flat_map(|out| out.stdout.split(|b| *b == 0))
+                .filter(|p| !p.is_empty())
+                .map(String::from_utf8_lossy)
+                .collect();
+            let refusal = merged.error("land-conflict-aborted");
+            return Err(if names.is_empty() {
+                refusal
+            } else {
+                refusal.with_diagnostic(format!("conflicted paths: {}", names.join(", ")))
+            });
         }
-        let (tree, candidate) = self.commit_candidate_files(
+        let (tree, candidate) = self.commit_candidate(
             &candidate_repo,
             scope,
-            worktree,
             CandidateCommitSpec {
                 target: &req.target,
                 source: &req.source,
                 squash: req.squash,
                 message: &req.message,
                 expected_head: &req.target,
-                files: &req.files,
             },
             filesystem,
         )?;
@@ -1039,42 +1308,15 @@ impl GitDriver {
             candidate,
         })
     }
-    /// Writes and stages `spec.files` into `worktree`, writes the candidate tree and commit, and
-    /// moves `HEAD` from `spec.expected_head` to that commit.
-    fn commit_candidate_files<F: wal::FileSystem>(
+    /// Writes the candidate tree and commit from the merged index, and moves `HEAD` from
+    /// `spec.expected_head` to that commit.
+    fn commit_candidate<F: wal::FileSystem>(
         &self,
         candidate_repo: &RepoHandle,
         scope: &LockScope<'_>,
-        worktree: &std::path::Path,
         spec: CandidateCommitSpec<'_>,
         filesystem: &F,
     ) -> Result<(String, String)> {
-        // Consumer transformations are literal bytes; no business-state interpretation.
-        for file in spec.files {
-            write_declared_file(worktree, file, "land")?;
-            if file.bytes.is_none() {
-                // A declared removal of a path git never tracked has nothing to stage.
-                let tracked = self.land_text(
-                    candidate_repo,
-                    scope,
-                    &["--literal-pathspecs", "ls-files", "--", &file.path],
-                    &[],
-                )?;
-                if tracked.trim().is_empty() {
-                    continue;
-                }
-            }
-            let input = format!("{}\0", file.path);
-            let stage_args: &[&str] = &[
-                "--literal-pathspecs",
-                "add",
-                "-f",
-                "-A",
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ];
-            self.land_text(candidate_repo, scope, stage_args, input.as_bytes())?;
-        }
         let tree = self.land_text(candidate_repo, scope, &["write-tree"], &[])?;
         let mut args = vec!["commit-tree", &tree, "-p", spec.target];
         if !spec.squash {
@@ -1290,14 +1532,18 @@ impl GitDriver {
             return Err(stale("land-target-changed"));
         }
         let main = self.land_target_checkout(repo, &scope, &destination)?;
-        let store_collision = main && self.land_gate(repo, &scope, req, &c.candidate)?;
+        let (store_collision, held_paths) = if main {
+            self.land_gate(repo, &scope, req, &c.candidate)?
+        } else {
+            (false, Vec::new())
+        };
         // Persist the opaque consumer evidence before the one-shot barrier.
         let chain = wal.append(
             &chain,
             Phase::LandVerified {
                 evidence: evidence.clone(),
                 checkout: if main && !store_collision {
-                    Some(self.land_checkout_proof(repo, &candidate_repo, &scope, c)?)
+                    Some(self.land_checkout_proof(repo, &candidate_repo, &scope, c, &held_paths)?)
                 } else if store_collision {
                     Some(r#"{"storeCollision":true}"#.into())
                 } else {
@@ -1370,7 +1616,13 @@ impl GitDriver {
             filesystem
                 .checkpoint("land-before-read-tree")
                 .map_err(failure)?;
-            let dirty = self.refresh_index(repo, &scope, &c.target)?;
+            if !held_paths.is_empty() {
+                self.write_held(repo, &scope, &held_paths)?;
+                filesystem
+                    .checkpoint("land-after-accepted-index")
+                    .map_err(failure)?;
+            }
+            let dirty = self.refresh_index(repo, &scope, &c.target, &held_paths)?;
             let out = self.land_call(
                 repo,
                 &scope,
@@ -1949,7 +2201,7 @@ impl GitDriver {
         };
         // Every refusal before the pin is a record-only abandonment: no target effect happened.
         // The one listing of the checkouts here is also the CAS's `before`: worktree-admin is held from here on.
-        let checked = (|| -> Result<crate::refs::Checkouts> {
+        let checked = (|| -> Result<(crate::refs::Checkouts, Vec<Held>)> {
             if crate::refs::direct(self, repo, target)? != old {
                 return Err(stale("compare-and-swap-stale"));
             }
@@ -1978,14 +2230,15 @@ impl GitDriver {
                 squash: false,
                 footprint: Some(vec![]),
                 subtree: None,
-                files: vec![],
             };
-            if self.land_gate(repo, &scope, &req, next.as_str())? {
+            let (store_collision, held_paths) =
+                self.land_gate(repo, &scope, &req, next.as_str())?;
+            if store_collision {
                 return Err(refused("store-collision"));
             }
-            Ok(checkouts)
+            Ok((checkouts, held_paths))
         })();
-        let before = match checked {
+        let (before, held_paths) = match checked {
             Ok(checked) => checked,
             Err(error) => {
                 let _ = wal.append(&chain, Phase::Outcome(Outcome::AbandonedBeforeAttempt));
@@ -2042,7 +2295,13 @@ impl GitDriver {
             filesystem
                 .checkpoint("catch-up-before-read-tree")
                 .map_err(failure)?;
-            let dirty = self.refresh_index(repo, &scope, expected_old.as_str())?;
+            if !held_paths.is_empty() {
+                self.write_held(repo, &scope, &held_paths)?;
+                filesystem
+                    .checkpoint("catch-up-after-accepted-index")
+                    .map_err(failure)?;
+            }
+            let dirty = self.refresh_index(repo, &scope, expected_old.as_str(), &held_paths)?;
             let out = self.land_call(
                 repo,
                 &scope,
@@ -2116,7 +2375,8 @@ impl GitDriver {
     /// Settle an interrupted main-checkout catch-up under its own authority: worktree-admin 40,
     /// the main-checkout lock and the recovery leaf. Never repeats the CAS. A ref still at the
     /// old tip records a loss (the CAS never ran; a retry uses a new id). A ref at the new tip
-    /// finishes the tree update only from an index still exactly at the old tree, the same
+    /// finishes the tree update only from an index whose every entry that differs from the old tree
+    /// already equals the next one (an undo chain: exactly at the old tree), with the same
     /// `read-tree -m -u` the door runs, and reads the result back. Anything else stays pending.
     pub(crate) fn recover_main_checkout_catch_up<'a>(
         &self,
@@ -2209,13 +2469,20 @@ impl GitDriver {
                 let next_tree = tree(next)?;
                 let index = self.land_text(repo, &scope, &["write-tree"], &[])?;
                 if index != next_tree {
-                    if index != tree(old)? {
-                        return Err(recovery("ref-checkout-recovery-required"));
-                    }
                     // A backward chain returns the index to the parent's tree; worktree bytes stay.
                     let out = if backward {
+                        if index != tree(old)? {
+                            return Err(recovery("ref-checkout-recovery-required"));
+                        }
                         self.land_call(repo, &scope, &["read-tree", next], &[])?
                     } else {
+                        let off_old = self.staged_paths(repo, &scope, old)?;
+                        let off_next = self.staged_paths(repo, &scope, next)?;
+                        if !off_old.is_disjoint(&off_next) {
+                            return Err(recovery("ref-checkout-recovery-required"));
+                        }
+                        let moved = self.land_changed_paths(repo, &scope, old, next)?;
+                        self.write_held_again(repo, &scope, &moved, old, next)?;
                         self.land_call(repo, &scope, &["read-tree", "-m", "-u", old, next], &[])?
                     };
                     if !out.success {
@@ -2361,9 +2628,32 @@ fn land_outcome_receipt(
     )
 }
 
+/// What a land's recovery needs to know about the main checkout, at a size
+/// that does not grow with the number of changed paths.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CheckoutProof {
+    changed: usize,
+    /// One digest over the changed paths and their fingerprints before the
+    /// land, and one after it; `None` when that side could not be proven.
+    old: Option<String>,
+    next: Option<String>,
+    old_index_tree: String,
+    #[serde(default)]
+    next_index_digest: Option<String>,
+    #[serde(default)]
+    old_index: Option<PathFingerprint>,
+    #[serde(default)]
+    old_index_digest: Option<String>,
+    /// The index before the land with the entries of the [`Held`] paths in it, which a land stopped between
+    /// writing them and its tree move leaves. Written only when a path was held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    held_index_digest: Option<String>,
+}
+/// The proof earlier records hold, listing every path and fingerprint.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListedProof {
     paths: Vec<Vec<u8>>,
     old: Vec<PathFingerprint>,
     next: Vec<PathFingerprint>,
@@ -2375,24 +2665,67 @@ struct CheckoutProof {
     #[serde(default)]
     old_index_digest: Option<String>,
 }
-fn fingerprints(root: &std::path::Path, paths: &[Vec<u8>]) -> Result<Vec<PathFingerprint>> {
-    if paths.len() > 4096 {
-        return Err(recovery("land-fingerprint-bound"));
-    }
-    let mut remaining = 64 * 1024 * 1024;
-    paths
-        .iter()
-        .map(|p| {
-            if p.is_empty()
-                || p.contains(&0)
-                || p.split(|b| *b == b'/')
-                    .any(|p| p.is_empty() || p == b"." || p == b".." || p == b".git")
-            {
-                return Err(recovery("land-fingerprint-path"));
-            }
-            crate::inspect::fingerprint(root, p, &mut remaining)
+impl CheckoutProof {
+    /// Reads either recorded form into the digest form.
+    fn read(record: &str) -> Result<Self> {
+        let value: serde_json::Value = serde_json::from_str(record).map_err(failure)?;
+        if value.get("paths").is_none() {
+            return serde_json::from_value(value).map_err(failure);
+        }
+        let listed: ListedProof = serde_json::from_value(value).map_err(failure)?;
+        if listed.paths.len() != listed.old.len() || listed.paths.len() != listed.next.len() {
+            return Err(recovery("land-checkout-fingerprints-invalid"));
+        }
+        Ok(Self {
+            changed: listed.paths.len(),
+            old: side_digest(&listed.paths, &listed.old)?,
+            next: side_digest(&listed.paths, &listed.next)?,
+            old_index_tree: listed.old_index_tree,
+            next_index_digest: listed.next_index_digest,
+            old_index: listed.old_index,
+            old_index_digest: listed.old_index_digest,
+            held_index_digest: None,
         })
-        .collect()
+    }
+}
+/// One digest over the sorted pairs of path and fingerprint; `None` when an
+/// entry is unreadable or of an unsupported type.
+fn side_digest(paths: &[Vec<u8>], prints: &[PathFingerprint]) -> Result<Option<String>> {
+    if prints.iter().any(|p| {
+        matches!(
+            p,
+            PathFingerprint::Type { .. } | PathFingerprint::Unreadable { .. }
+        )
+    }) {
+        return Ok(None);
+    }
+    let mut pairs: Vec<_> = paths.iter().zip(prints).collect();
+    pairs.sort_by(|a, b| a.0.cmp(b.0));
+    Ok(Some(wal::canonical_digest(&pairs)?))
+}
+/// [`side_digest`] of what each path's `root` holds now. Content past the read limit
+/// leaves the side unproven instead of failing.
+fn checkout_digest<'a>(
+    paths: &[Vec<u8>],
+    root: impl Fn(&[u8]) -> &'a std::path::Path,
+) -> Result<Option<String>> {
+    let mut remaining = 64 * 1024 * 1024;
+    let mut prints = Vec::with_capacity(paths.len());
+    for p in paths {
+        if p.is_empty()
+            || p.contains(&0)
+            || p.split(|b| *b == b'/')
+                .any(|p| p.is_empty() || p == b"." || p == b".." || p == b".git")
+        {
+            return Err(recovery("land-fingerprint-path"));
+        }
+        match crate::inspect::fingerprint(root(p), p, &mut remaining) {
+            Ok(print) => prints.push(print),
+            Err(error) if error.cause == "snapshot-byte-limit" => return Ok(None),
+            Err(error) => return Err(error),
+        }
+    }
+    side_digest(paths, &prints)
 }
 fn compact_land_intent<F: wal::FileSystem>(
     wal: &Wal<F>,
@@ -2441,13 +2774,14 @@ fn compact_land_intent<F: wal::FileSystem>(
     Ok(intent)
 }
 impl GitDriver {
-    fn land_checkout_proof(
+    /// The paths a move changes, as Git lists them between the two commits.
+    fn land_changed_paths(
         &self,
         repo: &RepoHandle,
-        candidate: &RepoHandle,
         scope: &LockScope<'_>,
-        c: &LandCandidate,
-    ) -> Result<String> {
+        old: &str,
+        next: &str,
+    ) -> Result<Vec<Vec<u8>>> {
         let out = self.land_call(
             repo,
             scope,
@@ -2457,20 +2791,30 @@ impl GitDriver {
                 "--no-renames",
                 "--no-relative",
                 "-z",
-                &c.target,
-                &c.candidate,
+                old,
+                next,
             ],
             &[],
         )?;
         if !out.success {
             return Err(out.error("land-fingerprint-diff"));
         }
-        let paths: Vec<Vec<u8>> = out
+        Ok(out
             .stdout
             .split(|b| *b == 0)
             .filter(|p| !p.is_empty())
             .map(|p| p.to_vec())
-            .collect();
+            .collect())
+    }
+    fn land_checkout_proof(
+        &self,
+        repo: &RepoHandle,
+        candidate: &RepoHandle,
+        scope: &LockScope<'_>,
+        c: &LandCandidate,
+        held: &[Held],
+    ) -> Result<String> {
+        let paths = self.land_changed_paths(repo, scope, &c.target, &c.candidate)?;
         let old_index_tree = self.land_text(repo, scope, &["write-tree"], &[])?;
         // Two-tree read-tree retains staged entries outside the changed paths.
         // Capture that expected index explicitly, rather than assuming candidate tree equality.
@@ -2497,33 +2841,52 @@ impl GitDriver {
             return Err(candidate_entries.error("land-index-entries-failed"));
         }
         let mut next_entries = entries(&old_entries.stdout)?;
-        next_entries.retain(|path, _| !paths.iter().any(|changed| path == changed));
+        let changed: BTreeSet<&[u8]> = paths.iter().map(Vec::as_slice).collect();
+        next_entries.retain(|path, _| !changed.contains(path.as_slice()));
         for (path, entry) in entries(&candidate_entries.stdout)? {
-            if paths.contains(&path) {
+            if changed.contains(path.as_slice()) {
                 next_entries.insert(path, entry);
             }
         }
-        let next_entries: Vec<u8> = next_entries
-            .into_values()
-            .flat_map(|mut e| {
-                e.push(0);
-                e
-            })
-            .collect();
+        // One digest of an index listing, as `ls-files --stage -z` prints it.
+        let listing = |entries: BTreeMap<Vec<u8>, Vec<u8>>| {
+            let bytes: Vec<u8> = entries
+                .into_values()
+                .flat_map(|mut e| {
+                    e.push(0);
+                    e
+                })
+                .collect();
+            wal::canonical_digest(&bytes)
+        };
+        let held_index_digest = if held.is_empty() {
+            None
+        } else {
+            let mut with_held = entries(&old_entries.stdout)?;
+            for h in held {
+                with_held.insert(
+                    h.path.clone().into_bytes(),
+                    format!("{} {} 0\t{}", h.mode, h.oid, h.path).into_bytes(),
+                );
+            }
+            Some(listing(with_held)?)
+        };
+        let main = repo.trusted_main_root();
+        let built = candidate
+            .work_tree
+            .as_deref()
+            .ok_or_else(|| recovery("land-candidate-missing"))?;
+        let kept: BTreeSet<&[u8]> = held.iter().map(|h| h.path.as_bytes()).collect();
         let proof = CheckoutProof {
-            next_index_digest: Some(wal::canonical_digest(&next_entries)?),
+            next_index_digest: Some(listing(next_entries)?),
             old_index: None,
             old_index_digest: Some(wal::canonical_digest(&old_entries.stdout)?),
-            old: fingerprints(repo.trusted_main_root(), &paths)?,
-            next: fingerprints(
-                candidate
-                    .work_tree
-                    .as_ref()
-                    .ok_or_else(|| recovery("land-candidate-missing"))?,
-                &paths,
-            )?,
+            held_index_digest,
+            changed: paths.len(),
+            old: checkout_digest(&paths, |_| main)?,
+            // The move leaves a held file as it is, whatever bytes a checkout of the candidate would write.
+            next: checkout_digest(&paths, |p| if kept.contains(p) { main } else { built })?,
             old_index_tree,
-            paths,
         };
         serde_json::to_string(&proof).map_err(failure)
     }
@@ -2822,19 +3185,16 @@ impl GitDriver {
             let Some(proof) = proof else {
                 return Err(recovery("land-checkout-fingerprints-missing"));
             };
-            let proof: CheckoutProof = serde_json::from_str(proof).map_err(failure)?;
-            if proof.paths.len() != proof.old.len()
-                || proof.paths.len() != proof.next.len()
-                || proof.old.iter().chain(&proof.next).any(|p| {
-                    matches!(
-                        p,
-                        PathFingerprint::Type { .. } | PathFingerprint::Unreadable { .. }
-                    )
-                })
-            {
+            let proof = CheckoutProof::read(proof)?;
+            if proof.old.is_none() || proof.next.is_none() {
                 return Err(recovery("land-checkout-fingerprints-invalid"));
             }
-            let actual = fingerprints(repo.trusted_main_root(), &proof.paths)?;
+            let paths = self.land_changed_paths(repo, &scope, &c.target, &c.candidate)?;
+            if paths.len() != proof.changed {
+                return Err(recovery("land-checkout-fingerprints-invalid"));
+            }
+            let main_root = repo.trusted_main_root();
+            let actual = checkout_digest(&paths, |_| main_root)?;
             let next_index_matches = |driver: &GitDriver| -> Result<bool> {
                 if let Some(expected) = &proof.next_index_digest {
                     let out =
@@ -2851,13 +3211,19 @@ impl GitDriver {
             if !old_entries.success {
                 return Err(old_entries.error("land-index-entries-failed"));
             }
-            let old_index_matches = proof.old_index_digest.as_ref()
-                == Some(&wal::canonical_digest(&old_entries.stdout)?);
+            let present = wal::canonical_digest(&old_entries.stdout)?;
+            let old_index_matches = proof.old_index_digest.as_ref() == Some(&present);
+            let held_index_matches = proof.held_index_digest.as_ref() == Some(&present);
             if next_index_matches(self)? && actual == proof.next {
                 "reconciled"
-            } else if index == proof.old_index_tree && actual == proof.old && old_index_matches {
+            } else if actual == proof.old
+                && ((index == proof.old_index_tree && old_index_matches) || held_index_matches)
+            {
                 // Finish only an exactly captured old checkout. A native lock,
                 // mixed files or user edits never reach this command.
+                if proof.held_index_digest.is_some() {
+                    self.write_held_again(repo, &scope, &paths, &c.target, &c.candidate)?;
+                }
                 let out = self.land_call(
                     repo,
                     &scope,
@@ -2866,7 +3232,7 @@ impl GitDriver {
                 )?;
                 if !out.success
                     || !next_index_matches(self)?
-                    || fingerprints(repo.trusted_main_root(), &proof.paths)? != proof.next
+                    || checkout_digest(&paths, |_| main_root)? != proof.next
                 {
                     return Err(recovery("land-checkout-recovery-required"));
                 }
@@ -3203,5 +3569,26 @@ impl GitDriver {
             .err()
             .map(|e| vec![format!("land-compaction-deferred: {}", e.cause)])
             .unwrap_or_default())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use crate::LandRequest;
+
+    #[test]
+    fn request_digest_is_the_value_earlier_releases_recorded() {
+        let request = LandRequest {
+            source: "a".repeat(40),
+            target: "b".repeat(40),
+            destination: "refs/heads/trunk".into(),
+            message: "land".into(),
+            squash: false,
+            footprint: Some(vec!["src".into()]),
+            subtree: None,
+        };
+        assert_eq!(
+            super::land_request_digest(&request, "writer").unwrap(),
+            "3301180c9ba432fb3ed122ebe9d81f22cdfcfec57db1dffbbc4e1a4488b7f95d"
+        );
     }
 }

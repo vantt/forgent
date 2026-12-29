@@ -1,0 +1,19 @@
+{
+  "request": "Deliver plans/261225-1225-mailbox-delivery-latency-and-loss (row p-whvn2fgyep). This case carries phase 4.",
+  "slices": [
+    {
+      "id": "idle-nudge-result",
+      "objective": "Phase 4: follow phase-04-idle-nudge-result.md step by step and the Approach and Non-goals of plan.md. Acceptance criteria 6 and 7. Show the failing test red before the fix. Do not land and do not edit files under plans/. Put what was replayed for step 3, and what each early exit did, in your result summary.",
+      "writes": [
+        "apps/fgos/src/wiring/supervision.rs",
+        "apps/fgos/tests/supervision_verbs.rs",
+        "docs/platform/supervision/spec.md"
+      ],
+      "verify": "cargo test -p fgos --test supervision_verbs",
+      "inputs": [
+        "plans/261225-1225-mailbox-delivery-latency-and-loss/plan.md",
+        "plans/261225-1225-mailbox-delivery-latency-and-loss/phase-04-idle-nudge-result.md"
+      ]
+    }
+  ]
+}

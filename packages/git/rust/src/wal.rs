@@ -1,5 +1,5 @@
 //! Publication WAL. Evidence ordering is not resource authority. Callers must
-//! hold the stream's event-seal and borrow it into every effecting Git child.
+//! hold the lock of the ref's family and borrow it into every effecting Git child.
 //! No method here executes, retries, rolls back or deletes a Git ref.
 use crate::{common_dir_identity, ObjectFormat, Oid, RefName, RepoHandle};
 use fgos_durable_file::{install_ordered, is_own_temporary, Installed};
@@ -727,37 +727,52 @@ pub struct SyncIntent {
     pub head: String,
     pub target: String,
     pub message: String,
-    /// Consumer-declared files applied after the merge (prepare only).
+    /// Declared files an earlier release recorded; new records leave it empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<IntentFile>,
 }
-/// One consumer-declared file as an intent records it: its path and the blob
-/// OID of its declared bytes, `None` declaring an absence. The bytes live only
-/// in the caller's request and the tree built from it, never in the WAL.
+/// One declared file in the blob form an earlier release recorded: its path and
+/// the blob OID of its bytes, `None` declaring an absence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeclaredBlob {
     pub path: String,
     pub blob: Option<String>,
 }
-/// The one reader of a recorded declared file. Records written before the
-/// blob form carry the bytes themselves; they stay verbatim so their record
-/// digest still verifies, and are only ever read as their blob OID.
+/// One declared file in the older content form, with the bytes themselves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredBytes {
+    pub path: String,
+    pub bytes: Option<Vec<u8>>,
+}
+/// The one reader of a recorded declared file. Both forms stay verbatim so
+/// their record digest still verifies; no operation uses the content.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum IntentFile {
     Blob(DeclaredBlob),
-    Bytes(crate::LandFile),
+    Bytes(DeclaredBytes),
+}
+/// A recorded path is literal, relative and outside `.git`.
+fn declared_path_valid(raw: &str) -> bool {
+    let path = std::path::Path::new(raw);
+    !raw.is_empty()
+        && !path.is_absolute()
+        && path
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        && !raw.split('/').any(|s| s == ".git")
 }
 fn intent_files_valid(files: &[IntentFile], format: ObjectFormat) -> bool {
     files.iter().all(|file| match file {
         IntentFile::Blob(b) => {
-            crate::land::declared_path_valid(&b.path)
+            declared_path_valid(&b.path)
                 && b.blob
                     .as_ref()
                     .is_none_or(|o| Oid::parse(o, format).is_ok())
         }
-        IntentFile::Bytes(f) => crate::land::declared_path_valid(&f.path),
+        IntentFile::Bytes(f) => declared_path_valid(&f.path),
     })
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -766,8 +781,9 @@ pub struct LandIntent {
     pub request: LandIntentRequest,
     pub candidate: crate::LandCandidate,
 }
-/// The Land request as its intent records it: the caller's `LandRequest`
-/// with each declared file as its blob OID.
+/// The Land request as its intent records it: the caller's `LandRequest`,
+/// plus the `files` list an earlier release recorded. It is written even when
+/// empty, so an earlier release still reads new records.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LandIntentRequest {
@@ -784,7 +800,7 @@ pub struct LandIntentRequest {
     pub files: Vec<IntentFile>,
 }
 impl LandIntentRequest {
-    pub fn of(req: &crate::LandRequest, files: Vec<IntentFile>) -> Self {
+    pub fn of(req: &crate::LandRequest) -> Self {
         Self {
             source: req.source.clone(),
             target: req.target.clone(),
@@ -793,7 +809,7 @@ impl LandIntentRequest {
             squash: req.squash,
             footprint: req.footprint.clone(),
             subtree: req.subtree.clone(),
-            files,
+            files: vec![],
         }
     }
 }
@@ -955,12 +971,12 @@ pub enum Phase {
     },
     Intent(Intent),
     Prepared,
-    SyncState {
-        conflicts: Vec<String>,
-        staged: Vec<String>,
+    SyncState(SyncLists),
+    /// [`Phase::SyncState`] whose lists do not fit one record: they are a Git
+    /// blob, held by the operation's `state` pin.
+    SyncStateStored {
+        blob: String,
         index_digest: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        clean_modes: Vec<(String, u32)>,
     },
     /// Durable one-shot barrier before Sync invokes its ref-moving commit.
     SyncCommitAttempt {
@@ -978,6 +994,39 @@ pub enum Phase {
         next: Tip,
     },
     PinReleased,
+}
+impl Phase {
+    /// Either step that records what a Sync's merge staged.
+    pub fn is_sync_state(&self) -> bool {
+        matches!(self, Self::SyncState(_) | Self::SyncStateStored { .. })
+    }
+}
+/// What a Sync's merge left: the paths it may resolve or restore.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SyncLists {
+    pub conflicts: Vec<String>,
+    pub staged: Vec<String>,
+    pub index_digest: String,
+    /// Permission bits of staged paths, which Git cannot restore.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clean_modes: Vec<(String, u32)>,
+}
+impl SyncLists {
+    pub fn is_valid(&self) -> bool {
+        digest_valid(&self.index_digest)
+            && self.clean_modes.iter().all(|(p, mode)| {
+                self.staged.contains(p) && !self.conflicts.contains(p) && *mode <= 0o177777
+            })
+            && self
+                .conflicts
+                .iter()
+                .all(|p| crate::fgos_scope_literal(p).is_ok())
+            && self
+                .staged
+                .iter()
+                .all(|p| crate::literal_repo_path(p).is_ok())
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -1370,11 +1419,11 @@ impl Intent {
                 RefName::parse(name).map_err(|_| corrupt("remote target"))?;
                 validate_tip(old, self.object_format)?;
                 validate_tip(next, self.object_format)?;
-                // Only a claim release may delete through Remote. Bind the sole
-                // destination, exact deletion refspec and caller-checked old tip to this intent.
+                // Only a release of one of our own refs may delete through Remote; Remote allows it for the
+                // families declared deletable. Bind the sole destination, exact deletion refspec and caller-checked old tip to this intent.
                 // Remote uses that old tip as the deletion's exact compare-and-delete lease.
                 let claim_release = !fetch
-                    && name.starts_with("refs/fgos/claims/")
+                    && name.starts_with("refs/fgos/")
                     && self.resource_set == [name.clone()]
                     && targets.len() == 1
                     && refspecs == &[format!(":{name}")]
@@ -1476,6 +1525,13 @@ impl Chain {
             Phase::Intent(i) => i,
             _ => unreachable!("validated chain"),
         }
+    }
+    /// The blob a stored Sync state names, which the operation's `state` pin holds.
+    pub(crate) fn stored_sync_blob(&self) -> Option<&str> {
+        self.records.iter().find_map(|r| match &r.phase {
+            Phase::SyncStateStored { blob, .. } => Some(blob.as_str()),
+            _ => None,
+        })
     }
     pub fn outcome(&self) -> Option<&Outcome> {
         self.records.iter().find_map(|r| {
@@ -1589,7 +1645,10 @@ fn validate_transition(records: &[Record], phase: &Phase) -> WalResult<()> {
                 )
         }
         (
-            Phase::TargetAttempt { .. } | Phase::SyncState { .. } | Phase::SyncCommitAttempt { .. },
+            Phase::TargetAttempt { .. }
+            | Phase::SyncState(_)
+            | Phase::SyncStateStored { .. }
+            | Phase::SyncCommitAttempt { .. },
             Phase::Outcome(Outcome::CommitRejected { cause }),
         ) if cause == "foreign-checkout-effect-unknown" => matches!(
             i.kind,
@@ -1628,31 +1687,22 @@ fn validate_transition(records: &[Record], phase: &Phase) -> WalResult<()> {
         ) => {
             !matches!(i.kind, OperationKind::Land(_)) && expected == &i.expected && next == &i.next
         }
-        (
-            Phase::TargetAttempt { .. },
-            Phase::SyncState {
-                conflicts,
-                staged,
-                index_digest,
-                clean_modes,
-            },
-        ) => {
+        (Phase::TargetAttempt { .. }, Phase::SyncState(lists)) => {
+            matches!(i.kind, OperationKind::Sync(_)) && lists.is_valid()
+        }
+        (Phase::TargetAttempt { .. }, Phase::SyncStateStored { blob, index_digest }) => {
             matches!(i.kind, OperationKind::Sync(_))
+                && Oid::parse(blob, i.object_format).is_ok()
                 && digest_valid(index_digest)
-                && clean_modes.iter().all(|(p, mode)| {
-                    staged.contains(p) && !conflicts.contains(p) && *mode <= 0o177777
-                })
-                && conflicts
-                    .iter()
-                    .all(|p| crate::fgos_scope_literal(p).is_ok())
-                && staged.iter().all(|p| crate::literal_repo_path(p).is_ok())
         }
-        (Phase::SyncState { .. }, Phase::SyncCommitAttempt { tree }) => {
-            matches!(i.kind, OperationKind::Sync(_)) && Oid::parse(tree, i.object_format).is_ok()
-        }
+        (
+            Phase::SyncState(_) | Phase::SyncStateStored { .. },
+            Phase::SyncCommitAttempt { tree },
+        ) => matches!(i.kind, OperationKind::Sync(_)) && Oid::parse(tree, i.object_format).is_ok(),
         (
             Phase::TargetAttempt { .. }
-            | Phase::SyncState { .. }
+            | Phase::SyncState(_)
+            | Phase::SyncStateStored { .. }
             | Phase::SyncCommitAttempt { .. }
             | Phase::RestoreApplied { .. },
             Phase::Outcome(o),
@@ -2270,6 +2320,10 @@ impl<F: FileSystem> Wal<F> {
     pub fn repository_identity(&self) -> &str {
         &self.identity
     }
+    /// Whether a record carrying `name` is this repository's: the journal's name or an earlier one of it.
+    pub(crate) fn accepts(&self, name: &str) -> bool {
+        self.accepted.iter().any(|known| known == name)
+    }
     fn operation(&self, id: &str, create: bool) -> WalResult<Directory> {
         if !valid_id(id) {
             return Err(corrupt("operation id"));
@@ -2509,10 +2563,9 @@ impl<F: FileSystem> Wal<F> {
                 return Err(WalError::RecoveryRequired);
             }
             let id = entry?.file_name().to_string_lossy().into_owned();
-            if self.compacted(&id)?.is_some() || !self.has_intent(&self.operation(&id, false)?)? {
+            let Some(chain) = self.observe(&id, || self.read_chain(&id))? else {
                 continue;
-            }
-            let chain = self.read_chain(&id)?;
+            };
             chains.push(ChainName {
                 name: chain.intent().repo_identity.clone(),
                 unfinished: chain.outcome().is_none(),
@@ -2521,6 +2574,29 @@ impl<F: FileSystem> Wal<F> {
             });
         }
         Ok(chains)
+    }
+    /// The chain `id` for a reader of the whole journal, which holds no lock of the chain's writer: `None` when
+    /// there is no intent yet or the chain is compacted. Compaction installs the ledger entry before it removes a
+    /// record, so the ledger is read again after a failed observation.
+    fn observe(
+        &self,
+        id: &str,
+        read: impl FnOnce() -> WalResult<Chain>,
+    ) -> WalResult<Option<Chain>> {
+        if self.compacted(id)?.is_some() {
+            return Ok(None);
+        }
+        let seen = self.operation(id, false).and_then(|dir| {
+            if self.has_intent(&dir)? {
+                read().map(Some)
+            } else {
+                Ok(None)
+            }
+        });
+        match seen {
+            Err(_) if self.compacted(id)?.is_some() => Ok(None),
+            seen => seen,
+        }
     }
     /// The chain `id` as its records say, without judging whose it is.
     fn read_chain(&self, id: &str) -> WalResult<Chain> {
@@ -2836,6 +2912,22 @@ pub(crate) fn journal_names(common: &Path) -> WalResult<JournalNames> {
 /// measures it, so a caller can split work before any record exists.
 pub fn intent_fits(id: &str, intent: &Intent) -> WalResult<bool> {
     match check_record_bound(&make_record(id, 0, None, Phase::Intent(intent.clone()))?) {
+        Ok(()) => Ok(true),
+        Err(WalError::RecordTooLarge) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+/// Whether `phase` fits one record as the next of `chain`, measured exactly as
+/// `append` measures it.
+pub(crate) fn phase_fits(chain: &Chain, phase: &Phase) -> WalResult<bool> {
+    let last = chain.last();
+    let record = make_record(
+        &last.operation_id,
+        chain.records().len(),
+        Some(last.digest.clone()),
+        phase.clone(),
+    )?;
+    match check_record_bound(&record) {
         Ok(()) => Ok(true),
         Err(WalError::RecordTooLarge) => Ok(false),
         Err(e) => Err(e),
@@ -3906,6 +3998,10 @@ impl<F: FileSystem> Wal<F> {
         for entry in fs::read_dir(dir.path())? {
             let name = entry?.file_name().to_string_lossy().into_owned();
             if !is_own_temporary(&name) {
+                // A writer may have installed the intent since it was looked for above.
+                if dir.path().join(record_name(0)).try_exists()? {
+                    return Ok(true);
+                }
                 return Err(corrupt("unknown pre-intent artifact"));
             }
         }
@@ -3952,15 +4048,7 @@ impl<F: FileSystem> Wal<F> {
                 return Err(WalError::RecoveryRequired);
             }
             let id = entry?.file_name().to_string_lossy().into_owned();
-            if self.compacted(&id)?.is_some() {
-                continue;
-            }
-            let dir = self.operation(&id, false)?;
-            if !self.has_intent(&dir)? {
-                continue;
-            }
-            let chain = self.inspect(&id)?;
-            chains.push(chain);
+            chains.extend(self.observe(&id, || self.inspect(&id))?);
         }
         Ok(chains)
     }
@@ -4298,9 +4386,11 @@ mod tests {
                 3 => targets.push(targets[0].clone()),
                 4 => invalid.expected = old.clone(),
                 5 => targets[0].1 = Tip::Absent,
+                // Which of our own families may be deleted is Remote's rule over the handed table
+                // (`only_a_deletable_family_is_released_on_the_remote`); a record refuses everything else.
                 6 | 7 => {
                     let other = if case == 6 {
-                        "refs/fgos/events/machine"
+                        "refs/tags/release"
                     } else {
                         "refs/heads/trunk"
                     };
@@ -5022,21 +5112,44 @@ mod tests {
     }
 
     #[test]
-    fn intent_recorded_with_declared_bytes_by_an_earlier_release_reads_and_compacts() {
-        let declared = || {
-            [
-                (".fgos/events/s.jsonl", Some(b"1\n2\n".to_vec())),
-                ("gone", None),
-            ]
-            .map(|(path, bytes)| {
-                IntentFile::Bytes(crate::LandFile {
-                    path: path.into(),
-                    bytes,
-                })
+    fn intent_recorded_with_declared_files_by_an_earlier_release_reads_and_compacts() {
+        let content = [
+            (".fgos/events/s.jsonl", Some(b"1\n2\n".to_vec())),
+            ("gone", None),
+        ]
+        .map(|(path, bytes)| {
+            IntentFile::Bytes(DeclaredBytes {
+                path: path.into(),
+                bytes,
             })
-            .to_vec()
-        };
-        for land in [false, true] {
+        })
+        .to_vec();
+        let blob = [
+            (".fgos/events/s.jsonl", Some("e".repeat(40))),
+            ("gone", None),
+        ]
+        .map(|(path, blob)| {
+            IntentFile::Blob(DeclaredBlob {
+                path: path.into(),
+                blob,
+            })
+        })
+        .to_vec();
+        // What each form looks like on disk, spelled out so the reader cannot drift with the test.
+        let forms = [
+            (content, [r#""bytes":[49,10,50,10]"#, r#""bytes":null"#]),
+            (
+                blob,
+                [
+                    r#""blob":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee""#,
+                    r#""blob":null"#,
+                ],
+            ),
+        ];
+        for (land, (declared, written_as)) in [false, true]
+            .into_iter()
+            .flat_map(|land| forms.iter().map(move |form| (land, form)))
+        {
             let t = Temp::new();
             let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
             let worktree = t.0.join("tree").to_string_lossy().into_owned();
@@ -5057,7 +5170,7 @@ mod tests {
                         squash: false,
                         footprint: None,
                         subtree: None,
-                        files: declared(),
+                        files: declared.clone(),
                     },
                     candidate: crate::LandCandidate {
                         worktree: PathBuf::from(&worktree),
@@ -5075,16 +5188,16 @@ mod tests {
                     head: "a".repeat(40),
                     target: "b".repeat(40),
                     message: "sync".into(),
-                    files: declared(),
+                    files: declared.clone(),
                 }))
             };
             let Begin::Created(written) = w.begin("legacy", i, &Authority).unwrap() else {
                 panic!()
             };
-            // The record carries the bytes exactly as earlier releases wrote them.
+            // The record carries the files exactly as earlier releases wrote them.
             let raw =
                 fs::read_to_string(w.root.path().join("legacy").join(record_name(0))).unwrap();
-            assert!(raw.contains(r#""bytes":[49,10,50,10]"#) && !raw.contains("blob"));
+            assert!(written_as.iter().all(|s| raw.contains(s)), "{raw}");
             let read = w.inspect("legacy").unwrap();
             assert_eq!(read.intent(), written.intent());
             let c = w
@@ -5152,6 +5265,30 @@ mod tests {
         let mut r = reader(c.intent());
         r.pin = ObservedRef::Direct(Tip::Absent);
         w.compact(&c, &r, &Authority).unwrap();
+    }
+    /// A door reads the unfinished chains holding no lock another family's writer holds, so chains appear and are
+    /// compacted under the reader; neither is an unreadable journal.
+    #[test]
+    fn reading_the_active_chains_survives_chains_being_created_and_compacted_beside_it() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let t = Temp::new();
+        let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
+        let reader_wal = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let reads = scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    reader_wal.active(WAL_SCAN_BOUND).unwrap();
+                }
+            });
+            for n in 0..200 {
+                compacted_chain(&w, &format!("op-{n}"));
+                if reads.is_finished() {
+                    break;
+                }
+            }
+            done.store(true, Ordering::Relaxed);
+        });
     }
     #[test]
     fn a_counting_scan_reads_no_ledger_entry_while_the_verifying_scan_still_reports_a_damaged_one()

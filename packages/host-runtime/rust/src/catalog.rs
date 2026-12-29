@@ -256,13 +256,13 @@ pub const CATALOG: &[OperationDescriptor] = &[
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
-        operation_id: OperationId::from_static("event-store.sync"),
-        owning_component_id: Cow::Borrowed("event-store"),
-        request_contract: ContractRef::from_static("event-store.sync.request", "1.0.0"),
-        outcome_contract: ContractRef::from_static("event-store.sync.outcome", "1.0.0"),
+        operation_id: OperationId::from_static("store.sync"),
+        owning_component_id: Cow::Borrowed("store"),
+        request_contract: ContractRef::from_static("store.sync.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("store.sync.outcome", "1.0.0"),
         effect: OperationEffect::Write,
         idempotency: OperationIdempotency::None,
-        authority_policy_id: Cow::Borrowed("event-store.write"),
+        authority_policy_id: Cow::Borrowed("store.write"),
         allowed_host_kinds: &["cli"],
         streaming_mode: StreamingMode::None,
     },
@@ -311,35 +311,57 @@ pub const CATALOG: &[OperationDescriptor] = &[
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
-        operation_id: OperationId::from_static("event-store.status"),
-        owning_component_id: Cow::Borrowed("event-store"),
-        request_contract: ContractRef::from_static("event-store.status.request", "1.0.0"),
-        outcome_contract: ContractRef::from_static("event-store.status.outcome", "1.0.0"),
+        operation_id: OperationId::from_static("store.status"),
+        owning_component_id: Cow::Borrowed("store"),
+        request_contract: ContractRef::from_static("store.status.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("store.status.outcome", "1.0.0"),
         effect: OperationEffect::Read,
         idempotency: OperationIdempotency::Safe,
-        authority_policy_id: Cow::Borrowed("event-store.read"),
+        authority_policy_id: Cow::Borrowed("store.read"),
         allowed_host_kinds: &["cli"],
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
-        operation_id: OperationId::from_static("event-store.seal"),
-        owning_component_id: Cow::Borrowed("event-store"),
-        request_contract: ContractRef::from_static("event-store.seal.request", "1.0.0"),
-        outcome_contract: ContractRef::from_static("event-store.seal.outcome", "1.0.0"),
+        operation_id: OperationId::from_static("store.seal"),
+        owning_component_id: Cow::Borrowed("store"),
+        request_contract: ContractRef::from_static("store.seal.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("store.seal.outcome", "1.0.0"),
         effect: OperationEffect::Write,
         idempotency: OperationIdempotency::None,
-        authority_policy_id: Cow::Borrowed("event-store.write"),
+        authority_policy_id: Cow::Borrowed("store.write"),
         allowed_host_kinds: &["cli"],
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
-        operation_id: OperationId::from_static("event-store.export"),
-        owning_component_id: Cow::Borrowed("event-store"),
-        request_contract: ContractRef::from_static("event-store.export.request", "1.0.0"),
-        outcome_contract: ContractRef::from_static("event-store.export.outcome", "1.0.0"),
+        operation_id: OperationId::from_static("store.export"),
+        owning_component_id: Cow::Borrowed("store"),
+        request_contract: ContractRef::from_static("store.export.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("store.export.outcome", "1.0.0"),
         effect: OperationEffect::Read,
         idempotency: OperationIdempotency::Safe,
-        authority_policy_id: Cow::Borrowed("event-store.read"),
+        authority_policy_id: Cow::Borrowed("store.read"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    OperationDescriptor {
+        operation_id: OperationId::from_static("store.revert-conversion"),
+        owning_component_id: Cow::Borrowed("store"),
+        request_contract: ContractRef::from_static("store.revert-conversion.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("store.revert-conversion.outcome", "1.0.0"),
+        effect: OperationEffect::Write,
+        idempotency: OperationIdempotency::None,
+        authority_policy_id: Cow::Borrowed("store.write"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    OperationDescriptor {
+        operation_id: OperationId::from_static("store.rebuild"),
+        owning_component_id: Cow::Borrowed("store"),
+        request_contract: ContractRef::from_static("store.rebuild.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("store.rebuild.outcome", "1.0.0"),
+        effect: OperationEffect::Write,
+        idempotency: OperationIdempotency::None,
+        authority_policy_id: Cow::Borrowed("store.write"),
         allowed_host_kinds: &["cli"],
         streaming_mode: StreamingMode::None,
     },
@@ -465,16 +487,10 @@ pub const CATALOG: &[OperationDescriptor] = &[
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
-        operation_id: OperationId::from_static("run-supervisor.request-result"),
+        operation_id: OperationId::from_static("run-supervisor.ticket"),
         owning_component_id: Cow::Borrowed("run-supervisor"),
-        request_contract: ContractRef::from_static(
-            "run-supervisor.request-result.request",
-            "1.0.0",
-        ),
-        outcome_contract: ContractRef::from_static(
-            "run-supervisor.request-result.outcome",
-            "1.0.0",
-        ),
+        request_contract: ContractRef::from_static("run-supervisor.ticket.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("run-supervisor.ticket.outcome", "1.0.0"),
         effect: OperationEffect::Read,
         idempotency: OperationIdempotency::Safe,
         authority_policy_id: Cow::Borrowed("run-supervisor.read"),
@@ -658,6 +674,28 @@ pub const CATALOG: &[OperationDescriptor] = &[
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
+        operation_id: OperationId::from_static("daemon.status"),
+        owning_component_id: Cow::Borrowed("fgosd"),
+        request_contract: ContractRef::from_static("daemon.status.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("daemon.status.outcome", "1.0.0"),
+        effect: OperationEffect::Read,
+        idempotency: OperationIdempotency::Safe,
+        authority_policy_id: Cow::Borrowed("fgosd.read"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    OperationDescriptor {
+        operation_id: OperationId::from_static("daemon.run"),
+        owning_component_id: Cow::Borrowed("fgosd"),
+        request_contract: ContractRef::from_static("daemon.run.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("daemon.run.outcome", "1.0.0"),
+        effect: OperationEffect::External,
+        idempotency: OperationIdempotency::None,
+        authority_policy_id: Cow::Borrowed("fgosd.write"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    OperationDescriptor {
         operation_id: OperationId::from_static("supervisor.read"),
         owning_component_id: Cow::Borrowed("supervision"),
         request_contract: ContractRef::from_static("supervisor.read.request", "1.0.0"),
@@ -723,6 +761,31 @@ pub const CATALOG: &[OperationDescriptor] = &[
         effect: OperationEffect::Read,
         idempotency: OperationIdempotency::Safe,
         authority_policy_id: Cow::Borrowed("documentation.read"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    // `doc check` runs the documentation rules over the working tree, the index changes or a commit's documents; it writes nothing.
+    OperationDescriptor {
+        operation_id: OperationId::from_static("doc.check"),
+        owning_component_id: Cow::Borrowed("documentation"),
+        request_contract: ContractRef::from_static("doc.check.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("doc.check.outcome", "1.0.0"),
+        effect: OperationEffect::Read,
+        idempotency: OperationIdempotency::Safe,
+        authority_policy_id: Cow::Borrowed("documentation.read"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    // `doc ticket` judges a writer's ticket with the checks of the `write` moment and saves it in the checkout's
+    // ignored `.fgos-doc/tickets/`; it writes no prose and nothing else.
+    OperationDescriptor {
+        operation_id: OperationId::from_static("doc.ticket"),
+        owning_component_id: Cow::Borrowed("documentation"),
+        request_contract: ContractRef::from_static("doc.ticket.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("doc.ticket.outcome", "1.0.0"),
+        effect: OperationEffect::Write,
+        idempotency: OperationIdempotency::Safe,
+        authority_policy_id: Cow::Borrowed("documentation.write"),
         allowed_host_kinds: &["cli"],
         streaming_mode: StreamingMode::None,
     },
@@ -819,8 +882,8 @@ mod tests {
     #[test]
     fn catalog_contains_required_operations() {
         // Eleven operations, plus the gate door's read and write, the mailbox's send, inbox, inbox claim, list
-        // and status, the gateway start, stop and status, the git status, recover and compact, the main-checkout reset, the plan-branch push, the lock status, the lock fence, the doctor run, the wire-agents run, the uninstall run, the init run, the migrate portfolio run, the plan lint, the dispatch decide and explain, the dispatch Run show, watch and recover, the dispatch runtime inspect and reconcile, the dispatch account and session probes, the unit run, the agents list, the supervision tick, supervisor read and write, land and slots, the resource-check run, the doc locate and index, the knowledge write, read and index, the workflow read, the backlog read and write, the request result, the choose run, and the scheduler run.
-        assert_eq!(CATALOG.len(), 71);
+        // and status, the gateway start, stop and status, the git status, recover and compact, the main-checkout reset, the plan-branch push, the lock status, the lock fence, the doctor run, the wire-agents run, the uninstall run, the init run, the migrate portfolio run, the plan lint, the dispatch decide and explain, the dispatch Run show, watch and recover, the dispatch runtime inspect and reconcile, the dispatch account and session probes, the unit run, the agents list, the supervision tick, supervisor read and write, land and slots, the resource-check run, the doc locate and index, the doc check, the doc ticket, the knowledge write, read and index, the workflow read, the backlog read and write, the request result, the choose run, the scheduler run, the daemon status and run, and the store revert-conversion and rebuild.
+        assert_eq!(CATALOG.len(), 77);
         let ids: Vec<&str> = CATALOG.iter().map(|op| op.operation_id.as_str()).collect();
         assert!(ids.contains(&"distribution.build.show"));
         assert!(ids.contains(&"gate.level.show"));
@@ -841,7 +904,7 @@ mod tests {
         assert!(ids.contains(&"config.read"));
         assert!(ids.contains(&"config.write"));
         for op in ["sync", "status", "seal", "export"] {
-            assert!(ids.contains(&format!("event-store.{op}").as_str()));
+            assert!(ids.contains(&format!("store.{op}").as_str()));
         }
         assert!(ids.contains(&"gateway.start"));
         assert!(ids.contains(&"gateway.stop"));
@@ -858,7 +921,9 @@ mod tests {
         assert!(ids.contains(&"holder-lock.status"));
         assert!(ids.contains(&"choose.run"));
         assert!(ids.contains(&"scheduler.run"));
-        assert!(ids.contains(&"run-supervisor.request-result"));
+        assert!(ids.contains(&"daemon.status"));
+        assert!(ids.contains(&"daemon.run"));
+        assert!(ids.contains(&"run-supervisor.ticket"));
         assert!(ids.contains(&"holder-lock.fence"));
         assert!(ids.contains(&"doctor.run"));
         assert!(ids.contains(&"wire-agents.run"));

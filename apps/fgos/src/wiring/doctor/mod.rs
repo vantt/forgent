@@ -5,17 +5,19 @@
 pub mod choice;
 pub mod config;
 pub mod confinement;
-pub mod event_store;
+pub mod daemon;
 pub mod execution;
 pub mod git;
 pub mod holder_lock;
 pub mod identity;
 pub mod mailbox;
+pub mod message_bus;
 pub mod observe;
 pub mod packaging;
 pub mod run_supervisor;
 pub mod semantic_search;
 pub mod session_host;
+pub mod store;
 pub mod supervision;
 pub mod terminal;
 pub mod workflow;
@@ -169,7 +171,7 @@ pub struct Run<'a> {
     pub root: &'a Path,
     pub state_root: PathBuf,
     pub(crate) git: git::Cache,
-    pub(crate) event_store: OnceCell<Result<event_store::Context, String>>,
+    pub(crate) store: OnceCell<Result<store::Context, String>>,
 }
 
 impl<'a> Run<'a> {
@@ -182,7 +184,7 @@ impl<'a> Run<'a> {
             root,
             state_root,
             git: OnceCell::new(),
-            event_store: OnceCell::new(),
+            store: OnceCell::new(),
         }
     }
 }
@@ -207,12 +209,12 @@ pub(crate) fn config_snapshot_text(error: fgos_config::snapshot::SnapshotError) 
 }
 
 /// The refusals of a config read as one sentence (`; ` between them), or the text of any other failure.
-pub(crate) fn config_read_text(error: fgos_config::event_store::ReadError) -> String {
-    use fgos_config::event_store::ReadError;
+pub(crate) fn config_read_text(error: fgos_config::store::ReadError) -> String {
     use fgos_config::snapshot::SnapshotError;
+    use fgos_config::store::ReadError;
     match error {
         ReadError::Snapshot(refused @ SnapshotError::Refused(_)) => config_snapshot_text(refused),
-        other => crate::wiring::events::config_message(other),
+        other => crate::wiring::store::config_message(other),
     }
 }
 
@@ -246,12 +248,14 @@ const GROUPS: &[&Rows] = &[
     &choice::GROUP,
     &config::GROUP,
     &confinement::GROUP,
+    &daemon::GROUP,
     &git::GROUP,
-    &event_store::GROUP,
+    &store::GROUP,
     &execution::GROUP,
     &holder_lock::GROUP,
     &identity::GROUP,
     &mailbox::GROUP,
+    &message_bus::GROUP,
     &observe::GROUP,
     &packaging::GROUP,
     &run_supervisor::GROUP,
@@ -520,7 +524,8 @@ mod tests {
 
     /// A project directory holding a hand-written Claude settings file, and a snapshot of every file under it.
     fn hook_project(tag: &str, settings: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("fgos-doctor-{tag}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doctor-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join(".claude")).unwrap();
         std::fs::write(root.join(".claude").join("settings.json"), settings).unwrap();
@@ -618,8 +623,29 @@ mod tests {
     #[test]
     fn the_registry_the_host_embeds_parses_and_lists_exactly_the_adapters_the_host_has() {
         let registry = registry().unwrap();
-        assert_eq!(registry.rows.len(), 122);
-        assert_eq!(registry.fixes.len(), 33);
+        assert_eq!(registry.rows.len(), 127);
+        assert_eq!(registry.fixes.len(), 35);
+    }
+
+    #[test]
+    fn the_row_an_init_is_proven_to_stop_on_is_a_release_row() {
+        let registry = registry().unwrap();
+        let row = registry
+            .rows
+            .iter()
+            .find(|r| r.id == "main-checkout-hook-wired")
+            .expect(
+                "test/rust-host/closing-block.test.mjs fails the row main-checkout-hook-wired to prove \
+                 that init stops; if it is renamed or removed, move that case and this test to another \
+                 release row",
+            );
+        assert_eq!(
+            row.scope,
+            fgos_distribution::doctor::Scope::Release,
+            "test/rust-host/closing-block.test.mjs fails the row {} to prove that init stops; if its scope \
+             changes, move that case and this test to another release row",
+            row.id
+        );
     }
 
     #[test]
@@ -667,7 +693,7 @@ mod tests {
 }
 
 /// Real repositories for the row adapters' tests: a repository with its own machine id, a private state root, the
-/// controller's activation fence and the Event Store's locks directory, the way a project `fgctl init` prepared it.
+/// controller's activation fence and the Store's locks directory, the way a project `fgctl init` prepared it.
 #[cfg(test)]
 pub(crate) mod testkit {
     use super::Run;
@@ -705,7 +731,7 @@ pub(crate) mod testkit {
 
     impl Fixture {
         pub fn new(name: &str) -> Self {
-            let temp = std::env::temp_dir().join(format!(
+            let temp = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-doctor-{name}-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()

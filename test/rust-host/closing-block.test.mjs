@@ -86,7 +86,7 @@ const transactionStatus = (state) => {
 const doctorRuns = (records) => (fs.existsSync(records) ? fs.readFileSync(records, 'utf8').trim().split('\n') : [])
   .filter((line) => line && JSON.parse(line).operation_id === 'doctor.run').length;
 
-test('init ends on Ready and one runnable next step, exits 0 and completes the transaction when doctor is ok; a clean doctor ends the tail after init and one doctor run, and a rerun of the active release says nothing to do', { skip: macosGap('git-wal', 'event-store') || windowsGap('hook-shim-probe') }, () => {
+test('init ends on Ready and one runnable next step, exits 0 and completes the transaction when doctor is ok; a clean doctor ends the tail after init and one doctor run, and a rerun of the active release says nothing to do', { skip: macosGap('git-wal', 'store') || windowsGap('hook-shim-probe') }, () => {
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
     const log = path.join(home, 'records.jsonl');
@@ -118,7 +118,7 @@ test('init ends on Ready and one runnable next step, exits 0 and completes the t
   });
 });
 
-test('a doctor that still names a fix runs doctor --fix and a second doctor before the closing block', { skip: macosGap('git-wal', 'event-store') || windowsGap('hook-shim-probe') }, () => {
+test('a doctor that still names a fix runs doctor --fix and a second doctor before the closing block', { skip: macosGap('git-wal', 'store') || windowsGap('hook-shim-probe') }, () => {
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
     const log = path.join(home, 'records.jsonl');
@@ -137,10 +137,11 @@ test('a doctor that still names a fix runs doctor --fix and a second doctor befo
   });
 });
 
-test('init lists each failing check with its fix, exits 2 (precondition) and marks the transaction degraded when doctor is not ok', { skip: macosGap('git-wal', 'event-store') || windowsGap('hook-shim-probe') }, () => {
+test('init lists each failing check with its fix, exits 2 (precondition) and marks the transaction degraded when doctor is not ok', { skip: macosGap('git-wal', 'store') || windowsGap('hook-shim-probe') }, () => {
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
     // A project that ships fgOS's own pre-commit guard with core.hooksPath unwired fails a release row no fix repairs.
+    // The row must be a release row, or init does not stop; a test in apps/fgos/src/wiring/doctor/mod.rs checks that.
     fs.mkdirSync(path.join(proj, '.githooks'));
     fs.writeFileSync(path.join(proj, '.githooks', 'pre-commit'), '#!/bin/sh\n# str65-worktree-isolation-enforcement\nexit 0\n', { mode: 0o755 });
     const env = { ...machineEnv(home), PATH };

@@ -3,7 +3,8 @@
 fn caller_mode_preserves_umask_for_install_and_replace() {
     use fgos_durable_file::{install_once, install_once_with_mode, replace_durably_with_mode};
     use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("fgos-durable-modes-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-durable-modes-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("ordinary"), b"reference").unwrap();
     let ordinary_mode = std::fs::metadata(dir.join("ordinary"))

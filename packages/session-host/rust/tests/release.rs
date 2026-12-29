@@ -4,9 +4,9 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use fgos_session_host::release::{
-    envelope_data, failing_tests, merge_slot_hold, regenerate_files, release_subtree, run,
-    run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Origin, Outcome, Recipe,
-    ReleasePorts, Reused, RunOptions,
+    envelope_data, failing_tests, merge_slot_hold, order, regenerate_files, release_subtree, run,
+    run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Order, Origin, Outcome,
+    Recipe, ReleasePorts, Reused, RunOptions, STAGED_CHECK_ENV,
 };
 use serde_json::{json, Value};
 
@@ -786,6 +786,8 @@ struct CheckFixture {
     base_unrunnable: Vec<&'static str>,
     /// The text an argv line writes to the shared log when it runs at the branch point.
     base_writes: Vec<(&'static str, &'static str)>,
+    /// Every run that was narrowed to test names: argv, directory, names.
+    narrowed: RefCell<Vec<(String, PathBuf, Vec<String>)>>,
 }
 
 impl CheckFixture {
@@ -808,6 +810,7 @@ impl CheckFixture {
             base_failing: vec![],
             base_unrunnable: vec![],
             base_writes: vec![],
+            narrowed: RefCell::new(vec![]),
         }
     }
 
@@ -866,8 +869,13 @@ impl CheckPorts for CheckFixture {
     fn recipe(&self) -> Result<Value, String> {
         Ok(self.recipe.clone())
     }
-    fn run(&self, argv: &[String], dir: &Path) -> Result<i32, String> {
+    fn run(&self, argv: &[String], dir: &Path, only_tests: &[String]) -> Result<i32, String> {
         let line = argv.join(" ");
+        if !only_tests.is_empty() {
+            self.narrowed
+                .borrow_mut()
+                .push((line.clone(), dir.to_path_buf(), only_tests.to_vec()));
+        }
         self.ran
             .borrow_mut()
             .push((line.clone(), dir.to_path_buf()));
@@ -890,11 +898,19 @@ impl CheckPorts for CheckFixture {
         }
         Ok(i32::from(failing.contains(&line.as_str())))
     }
-    fn run_side_by_side(&self, checks: &[Vec<String>], dir: &Path) -> Vec<Result<i32, String>> {
+    fn run_side_by_side(
+        &self,
+        checks: &[Vec<String>],
+        dir: &Path,
+        only_tests: &[String],
+    ) -> Vec<Result<i32, String>> {
         self.events
             .borrow_mut()
             .push(format!("side by side {}", checks.len()));
-        checks.iter().map(|argv| self.run(argv, dir)).collect()
+        checks
+            .iter()
+            .map(|argv| self.run(argv, dir, only_tests))
+            .collect()
     }
     fn environment(&self) -> Option<String> {
         self.env.clone()
@@ -1084,6 +1100,15 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
         "the tip's own names"
     );
     assert_eq!(
+        *fixture.narrowed.borrow(),
+        [(
+            "check one".to_string(),
+            PathBuf::from(BASE_CHECKOUT),
+            vec!["parses a frame".to_string()]
+        )],
+        "only the branch point's run is narrowed, to the tip's failing names"
+    );
+    assert_eq!(
         *fixture.events.borrow(),
         [
             "tip of /work/wt".to_string(),
@@ -1114,6 +1139,32 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     );
     assert_eq!(at_base(&fixture), ["check one", "check two"]);
     assert_eq!(report.to_value()["noNewRed"], false);
+
+    // No name, or a list that reached the cap and so may be cut short: the branch point runs everything. With no
+    // name at all two reds are not compared, so the red is never the trunk's.
+    let mut fixture = CheckFixture::with(three());
+    fixture.base = Some(BASE);
+    fixture.failing = vec!["check one"];
+    fixture.base_failing = vec!["check one"];
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert!(!report.no_new_red);
+    assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
+    assert!(fixture.narrowed.borrow().is_empty());
+    assert!(report.note.unwrap().contains("names no failing test"));
+
+    let many: &'static str = (0..20)
+        .map(|i| format!("not ok {i} - case {i}\n"))
+        .collect::<String>()
+        .leak();
+    let mut fixture = CheckFixture::with(three());
+    fixture.base = Some(BASE);
+    fixture.failing = vec!["check one"];
+    fixture.writes = vec![("check one", many)];
+    fixture.base_failing = vec!["check one"];
+    fixture.base_writes = vec![("check one", many)];
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert_eq!(origins(&report), [Some(Origin::Inherited), None, None]);
+    assert!(fixture.narrowed.borrow().is_empty());
 
     // Environment: a check that cannot run on the tip is not rerun, and it is never no-new-red.
     let mut fixture = CheckFixture::with(three());
@@ -1464,4 +1515,47 @@ fn keep_checkout_keeps_the_check_checkout_and_records_its_path_in_the_report() {
         run_checks_in(&CheckFixture::with(no_checks), Path::new("/work/wt"), keep).unwrap();
     assert_eq!(empty_report.checkout, None);
     assert!(empty_report.to_value().get("checkout").is_none());
+}
+
+#[test]
+fn a_requested_release_starts_only_for_a_new_commit_that_has_not_failed_and_no_land_holds() {
+    let start = || Order::Start {
+        tip: TIP.to_string(),
+    };
+    let fixture = Fixture::with(reversible());
+    assert_eq!(order(&fixture, None), start());
+    assert_eq!(order(&fixture, Some("another")), start());
+    assert_eq!(order(&fixture, Some(TIP)), Order::Later("commit-failed"));
+    *fixture.released.borrow_mut() = Some(TIP.to_string());
+    assert_eq!(order(&fixture, Some(TIP)), Order::NothingNew);
+    assert_eq!(order(&Fixture::with(Value::Null), None), Order::NothingNew);
+
+    let mut held = Fixture::with(reversible());
+    held.land = Some("a land holds the merge slot");
+    assert_eq!(order(&held, None), Order::Later("land-in-progress"));
+
+    let irreversible = Fixture::with(json!({"apply": ["a"]}));
+    assert!(matches!(
+        order(&irreversible, None),
+        Order::Unrunnable {
+            code: "recipe-irreversible",
+            ..
+        }
+    ));
+    assert!(fixture.ran.borrow().is_empty());
+}
+
+#[test]
+fn apply_probe_and_rollback_tell_the_readiness_checks_to_judge_the_staged_commit() {
+    let mut fixture = Fixture::with(reversible());
+    fixture.failing = vec!["probe"];
+    run(&fixture, RunOptions::default());
+    for line in ["fixture-fgctl upgrade", "probe", "fixture-fgctl repair"] {
+        let envs = fixture.envs.borrow();
+        let env = &envs.iter().find(|(l, _)| l == line).unwrap().1;
+        assert!(
+            env.iter().any(|(name, _)| name == STAGED_CHECK_ENV),
+            "{line}: {env:?}"
+        );
+    }
 }

@@ -153,8 +153,8 @@ mod tests {
 
     #[test]
     fn a_checkout_the_git_door_refuses_is_the_callers_usage_error_with_no_report() {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-lock-status-door-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-lock-status-door-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(".git"), "not a gitdir pointer\n").unwrap();
         let outcome = answer(&LockStatusRequest {

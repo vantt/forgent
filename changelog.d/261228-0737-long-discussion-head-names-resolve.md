@@ -1,0 +1,1 @@
+- Fixed: a planner or shaper starts for a discussion whose directory name is too long to stand whole in its head name; the shortened, tagged name now resolves back to that discussion instead of being refused `discussion-not-found`.

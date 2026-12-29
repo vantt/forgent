@@ -1,9 +1,12 @@
 //! The grown `fgos backlog` door (`wiring/backlog_door.rs`, compiled here from its source): the view folded from the
 //! work-item stream, the writes that make no commit, and the cross-machine claim ref. The stream is the crate's
-//! `ItemLog` port; the Event Store adapter of that port and Identity's answer for a process are proved where they
+//! `ItemLog` port; the Store adapter of that port and Identity's answer for a process are proved where they
 //! live. What the door does with them is proved here.
 #![cfg(target_os = "linux")]
 
+#[allow(dead_code)]
+#[path = "../src/wiring/allocator_seat.rs"]
+mod allocator_seat;
 #[allow(dead_code)]
 #[path = "../src/wiring/backlog_door.rs"]
 mod backlog_door;
@@ -14,11 +17,17 @@ mod backlog_host;
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 #[allow(dead_code)]
+#[path = "../src/wiring/origin_ref.rs"]
+mod origin_ref;
+#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 #[allow(dead_code)]
 #[path = "../src/wiring/presence.rs"]
 mod presence;
+#[allow(dead_code)]
+#[path = "../src/wiring/store_host.rs"]
+mod store_host;
 
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;
@@ -105,6 +114,7 @@ impl ClaimRef for MemoryClaims {
             epoch: 1,
             base: base.into(),
             claim_ref: format!("refs/fgos/claims/{artifact}"),
+            id: String::new(),
         };
         held.insert(artifact.into(), claim.clone());
         Ok(claim)
@@ -175,8 +185,8 @@ fn machine_state(base: &Path, machine: &str) -> PathBuf {
 }
 
 fn scratch(label: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("fgos-backlog-door-{label}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-backlog-door-{label}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -286,7 +296,7 @@ impl Scene {
         git(&self.project, &["rev-parse", "HEAD"])
     }
 
-    /// A scene whose clone can open its Event Store and take a write: this process's machine state root and HOME are
+    /// A scene whose clone can open its Store and take a write: this process's machine state root and HOME are
     /// pinned under the scene (a child process, so the tests beside it keep theirs), an identity is minted there, and
     /// the store's lock directory exists.
     fn with_store(label: &str) -> Self {
@@ -713,7 +723,7 @@ impl ItemLog for FailingLog {
         match *armed {
             Some(0) => {
                 *armed = None;
-                return Err(Refusal::new("event-store-unavailable"));
+                return Err(Refusal::new("store-open-failed"));
             }
             Some(n) => *armed = Some(n - 1),
             None => {}
@@ -1785,9 +1795,22 @@ fn a_signed_claim_ref_carries_handle_and_epoch_and_a_forged_or_legacy_ref_is_jud
     // Another machine reads it: the signature holds and names the host.
     let read = m2.read_holder(PLAN).unwrap().unwrap();
     assert_eq!((read.host.as_str(), read.epoch), ("m1", 1));
-    // An advance by the same machine keeps the epoch.
+    // The claim's id is the commit that made it.
+    assert_eq!(made.id, git(&scene.remote, &["rev-parse", reference]));
+    assert_eq!(read.id, made.id);
+    // An advance by the same machine keeps the epoch and the claim.
     let next = m1.advance(PLAN, "successor", "base-2").unwrap();
-    assert_eq!(next.epoch, 1);
+    assert_eq!((next.epoch, next.id.as_str()), (1, made.id.as_str()));
+    assert_ne!(git(&scene.remote, &["rev-parse", reference]), made.id);
+    let moved = m1.handoff(PLAN, "successor", "m2").unwrap();
+    assert_eq!((moved.epoch, moved.id.as_str()), (2, made.id.as_str()));
+    let back = m2.handoff(PLAN, "successor", "m1").unwrap();
+    assert_eq!(back.id, made.id);
+    // Claimed again after a release, the epoch starts over and the id does not repeat.
+    m1.delete(PLAN, "successor").unwrap();
+    let again = m1.create(PLAN, "lead", "m1", "base").unwrap();
+    assert_eq!(again.epoch, 1);
+    assert_ne!(again.id, made.id);
 
     // Publish a ref commit by hand, forced over the claim: `message` is its whole text.
     let publish = |message: &str| {
@@ -2054,20 +2077,8 @@ fn a_claim_that_is_publishing_its_ref_leaves_other_writes_the_record_lock() {
         claim_base: Some(scene.head()),
         ..Default::default()
     };
-    // Holding the event seal stops the claim inside its ref publication, which needs it.
-    let layout =
-        fgos_event_store::layout::Layout::from_common_dir(Some(&scene.project.join(".git")))
-            .unwrap();
-    fgos_event_store::locks::prepare_directories(&layout.root).unwrap();
-    let seal = layout.seal_lock();
-    let fgos_holder_lock::Acquire::Acquired(stall) = fgos_holder_lock::acquire(
-        &fgos_holder_lock::Resource::new("event-seal", &seal),
-        fgos_holder_lock::Mode::Ex,
-        fgos_holder_lock::Wait::Try,
-        2000,
-    ) else {
-        panic!("the fixture's seal is free");
-    };
+    // Holding the claim refs' lock stops the claim inside its ref publication, which needs it.
+    let stall = hold_ref_lock(&scene.project, "claim-ref");
     let holder = scene.project.join(format!(
         ".fgos/locks/work-item-effect--{}.lock.holder.json",
         PLAN.replace(':', "-")
@@ -2083,7 +2094,7 @@ fn a_claim_that_is_publishing_its_ref_leaves_other_writes_the_record_lock() {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
-        assert!(!claim.is_finished(), "the claim is stopped at the seal");
+        assert!(!claim.is_finished(), "the claim is stopped at the ref lock");
         let asked = std::time::Instant::now();
         drop(backlog_host::hold_write(&scene.project).expect("the record lock is free"));
         assert!(
@@ -2099,7 +2110,7 @@ fn a_claim_that_is_publishing_its_ref_leaves_other_writes_the_record_lock() {
 #[test]
 fn host_claim_publication_and_release_obey_the_record_lock_order() {
     // Direct adapter proofs do not hold the host's record mutex. This wiring
-    // proof carries that real mutex through seal and Remote admission to the origin.
+    // proof carries that real mutex through ref lock and Remote admission to the origin.
     let scene = Scene::new("host-claim-locks");
     let state = machine_state(&scene.base, "m1");
     git(&scene.project, &["config", "fgos.machineid", "m1"]);
@@ -2192,6 +2203,19 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
     assert!(
         claims.read_holder(PLAN).unwrap().is_none(),
         "the released ref is gone"
+    );
+    door.claim(PLAN, "planner", None, None, &WriteOpts::default())
+        .unwrap();
+    // A ref that is already gone does not leave the claim in the record for ever.
+    claims.delete(PLAN, "planner").unwrap();
+    door.release(PLAN, "planner", None, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(
+        door.release(PLAN, "planner", None, &WriteOpts::default())
+            .unwrap_err()
+            .code,
+        "claim-not-held",
+        "the release was recorded"
     );
     door.claim(PLAN, "planner", None, None, &WriteOpts::default())
         .unwrap();
@@ -2350,10 +2374,8 @@ fn a_read_verb_folds_the_stream_once_so_show_starts_no_more_git_children_than_qu
     children(&query);
     let (queried, shown) = (children(&query), children(&show));
     let all = fs::read_to_string(&log).unwrap_or_default();
-    assert!(
-        queried > 0,
-        "the read starts the Event Store's git children:\n{all}"
-    );
+    // The store is a database, so a warm read may start none at all; the log still proves git is observed.
+    assert!(!all.is_empty(), "no git child was observed");
     assert_eq!(
         shown, queried,
         "show reads the stream once, as query does:\n{all}"
@@ -2680,7 +2702,7 @@ fn the_first_status_of_a_plan_a_discussion_and_a_phase_is_the_fact_its_file_name
     assert_eq!(refused.code, "claim-not-held", "{refused:?}");
 }
 
-/// The door's `set --status` as a head of `persona` calls it, over the scene's Event Store.
+/// The door's `set --status` as a head of `persona` calls it, over the scene's Store.
 fn set_status(
     scene: &Scene,
     persona: &str,
@@ -2708,9 +2730,14 @@ struct Approval<'a> {
     id: &'a str,
     reference: &'a str,
     asked_at: &'a str,
+    /// The question's `scope.allows`: what `Approve` allows.
+    allows: &'a str,
     /// (option label, free text, route)
     answer: Option<(Option<&'a str>, Option<&'a str>, Option<&'a str>)>,
 }
+
+/// What an approval of a plan allows: the frame line the door and the footprint read.
+const FRAMED: &str = "ready. Run frame: dispatches=6, mutatingDispatches=2, rigorFloor=standard.";
 
 /// Appends the question (and its answer) to the clone's owner-question stream, as the questions verbs would.
 fn ask(scene: &Scene, question: Approval<'_>) {
@@ -2757,7 +2784,7 @@ fn ask(scene: &Scene, question: Approval<'_>) {
             recommendation: "Approve".into(),
             default: Some("nothing happens".into()),
             scope: Scope {
-                allows: "a".into(),
+                allows: question.allows.into(),
                 forbids: "f".into(),
             },
         },
@@ -2835,6 +2862,7 @@ fn a_planner_sets_a_plan_ready_only_on_the_owners_newest_approve_asked_since_it_
                 id,
                 reference,
                 asked_at,
+                allows: FRAMED,
                 answer,
             },
         )
@@ -2890,6 +2918,84 @@ fn a_planner_sets_a_plan_ready_only_on_the_owners_newest_approve_asked_since_it_
     set_status(&scene, "supervisor", PLAN, "ready").unwrap();
 }
 
+// The plan approval is the frame approval. The test above proves who may approve; none of it reads what was approved.
+#[test]
+fn a_plan_goes_ready_only_on_an_approve_that_states_its_run_frame_and_only_the_owners_approve_raises_it(
+) {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_APPROVED_FRAME";
+    if in_child_process(
+        "a_plan_goes_ready_only_on_an_approve_that_states_its_run_frame_and_only_the_owners_approve_raises_it",
+        CHILD,
+    ) {
+        return;
+    }
+    std::env::remove_var("FGOS_HEAD_ROLE");
+    let scene = Scene::with_store("approve-frame");
+    let dir = PLAN.strip_prefix("plan:").unwrap();
+    set_status(&scene, "lead", PLAN, "draft").unwrap();
+    let approve = Some((Some("Approve"), None, None));
+    let question = |id, asked_at, allows, answer| {
+        ask(
+            &scene,
+            Approval {
+                id,
+                reference: PLAN,
+                asked_at,
+                allows,
+                answer,
+            },
+        )
+    };
+    let frame = || backlog_host::approved_frame(&scene.project, dir, "m1/sam").unwrap();
+
+    for (id, asked_at, allows) in [
+        ("q-none", "2100-01-01T00:00:00Z", "ready"),
+        (
+            "q-partial",
+            "2100-01-02T00:00:00Z",
+            "Run frame: dispatches=6, rigorFloor=standard",
+        ),
+        (
+            "q-twice",
+            "2100-01-03T00:00:00Z",
+            "Run frame: dispatches=6, mutatingDispatches=2, rigorFloor=standard. Run frame: dispatches=60, mutatingDispatches=20, rigorFloor=light",
+        ),
+    ] {
+        question(id, asked_at, allows, approve);
+        let detail = refused_unapproved(&scene, "planner", PLAN, "ready");
+        assert!(detail.contains("Run frame:"), "{id}: {detail}");
+        assert_eq!(frame(), None, "{id}");
+    }
+
+    question("q-frame", "2100-01-04T00:00:00Z", FRAMED, approve);
+    set_status(&scene, "planner", PLAN, "ready").unwrap();
+    let approved = |id: &str, dispatches, floors: &[&str]| {
+        Some((
+            id.to_owned(),
+            backlog_host::RunFrame {
+                dispatches,
+                mutating_dispatches: 2,
+                rigor_floors: floors.iter().map(|f| (*f).to_owned()).collect(),
+            },
+        ))
+    };
+    let first = approved("q-frame", 6, &["standard", "high", "critical"]);
+    assert_eq!(frame(), first);
+
+    // A head asking for more holds nothing until the owner approves in person.
+    let more = "Run frame: dispatches=40, mutatingDispatches=2, rigorFloor=high";
+    question("q-more-open", "2100-01-05T00:00:00Z", more, None);
+    question(
+        "q-more-agent",
+        "2100-01-06T00:00:00Z",
+        more,
+        Some((Some("Approve"), None, Some("agent"))),
+    );
+    assert_eq!(frame(), first);
+    question("q-more", "2100-01-07T00:00:00Z", more, approve);
+    assert_eq!(frame(), approved("q-more", 40, &["high", "critical"]));
+}
+
 #[test]
 fn a_shaper_settles_a_discussion_only_after_an_approve_asked_by_its_topic_or_directory() {
     const CHILD: &str = "FGOS_TEST_BACKLOG_APPROVE_DISCUSSION";
@@ -2921,6 +3027,7 @@ fn a_shaper_settles_a_discussion_only_after_an_approve_asked_by_its_topic_or_dir
                 id,
                 reference,
                 asked_at: "2100-01-01T00:00:00Z",
+                allows: "settled",
                 answer: Some((Some("Approve"), None, Some("hook:claude"))),
             },
         );
@@ -3746,4 +3853,659 @@ fn the_staleness_threshold_is_the_config_key_and_a_retired_machine_judges_retire
     two.publish(&PresenceRecord::retirement(&s2, "m1", seen.seq + 1, "gone").unwrap())
         .unwrap();
     assert!(matches!(verdict(&s2, &root("m2")), Verdict::Retired { .. }));
+}
+
+/// Takes a ref family's lock of `project`'s clone, as another writer of those refs would hold it.
+fn hold_ref_lock(project: &Path, lock: &str) -> fgos_holder_lock::Handle {
+    use std::os::unix::fs::DirBuilderExt;
+    let locks = project.join(".git/fgos/git/locks");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&locks)
+        .unwrap();
+    match fgos_holder_lock::acquire(
+        &fgos_holder_lock::Resource::new(lock, locks.join(format!("{lock}.lock"))),
+        fgos_holder_lock::Mode::Ex,
+        fgos_holder_lock::Wait::Try,
+        2000,
+    ) {
+        fgos_holder_lock::Acquire::Acquired(handle) => handle,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_sync_stalled_on_a_silent_remote_does_not_delay_a_claim() {
+    let scene = Scene::new("silent-remote");
+    let state = machine_state(&scene.base, "m1");
+    // A remote that takes the connection and never answers.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}/silent.git", listener.local_addr().unwrap());
+    git(&scene.project, &["remote", "add", "silent", &url]);
+    let driver = fgos_git::GitDriver::new(&state).unwrap();
+    let fgos_git::ResolveRepo::Repository(repo) =
+        driver.resolve_repo(&scene.project, &scene.project).unwrap()
+    else {
+        panic!("a repository");
+    };
+    fgos_git::RepositoryConfig::ensure_fetch_mapping(
+        &driver,
+        &repo,
+        "silent",
+        &fgos_git::publication_fetch_mappings("silent").unwrap(),
+        "approve-silent",
+    )
+    .unwrap();
+    let layout = fgos_store_open::Layout::new(repo.common_dir()).unwrap();
+    fgos_store_open::prepare_directories(&layout).unwrap();
+    let claims = GitClaims::open(&scene.project, &state, "m1", "writer").unwrap();
+    std::thread::scope(|threads| {
+        let sync = threads.spawn(|| {
+            let given = fgos_store_open::Setup {
+                state_root: Some(state.clone()),
+                ..store_host::setup().unwrap()
+            };
+            let writer = fgos_store_open::Writer::named("writer");
+            let mut store = fgos_store_open::open_for_writing(&scene.project, given, writer)
+                .unwrap()
+                .unwrap();
+            store
+                .sync(fgos_store_open::SyncRequest {
+                    remote: "silent",
+                    no_push: false,
+                    opportunistic: false,
+                })
+                .map(drop)
+        });
+        let (connection, _) = listener.accept().unwrap();
+        assert!(
+            matches!(
+                fgos_holder_lock::probe(&fgos_store_open::publication_lock(&layout.common_dir)),
+                Ok(fgos_holder_lock::Probe::Held)
+            ),
+            "the stalled sync holds the event seal"
+        );
+        let asked = std::time::Instant::now();
+        claims.create(PLAN, "lead", "m1", &scene.head()).unwrap();
+        let held = claims.read_holder(PLAN).unwrap().unwrap();
+        assert_eq!(held.holder, "lead");
+        claims.advance(PLAN, "successor", &scene.head()).unwrap();
+        assert!(
+            !sync.is_finished(),
+            "the sync is still waiting on its remote"
+        );
+        assert!(
+            asked.elapsed().as_secs() < 8,
+            "the claim waited {:?}",
+            asked.elapsed()
+        );
+        drop(connection);
+        drop(listener);
+        let _ = sync.join().unwrap();
+    });
+}
+
+/// An earlier release published claim refs holding `event-seal` and could leave its record behind.
+#[test]
+fn a_claim_record_left_under_event_seal_does_not_stop_the_next_claim_write() {
+    use fgos_git::{ExpectedTip, Publication};
+    let scene = Scene::new("earlier-claim-record");
+    let state = machine_state(&scene.base, "m1");
+    let claims = GitClaims::open(&scene.project, &state, "m1", "writer").unwrap();
+    claims.create(PLAN, "lead", "m1", &scene.head()).unwrap();
+    const EARLIER: &[fgos_git::RefFamily] = &[fgos_git::RefFamily {
+        remote: true,
+        ..fgos_git::RefFamily::local("refs/fgos/claims/plan/", "event-seal")
+    }];
+    let driver = fgos_git::GitDriver::new(&state).unwrap();
+    let fgos_git::ResolveRepo::Repository(repo) =
+        driver.resolve_repo(&scene.project, &scene.project).unwrap()
+    else {
+        panic!("a repository");
+    };
+    let layout = fgos_store_open::Layout::new(repo.common_dir()).unwrap();
+    fgos_store_open::prepare_directories(&layout).unwrap();
+    let reference = fgos_git::RefName::parse("refs/fgos/claims/plan/261201-0000-example").unwrap();
+    {
+        let seal = fgos_store_open::publication_lock(&layout.common_dir).path;
+        let fgos_holder_lock::Acquire::Acquired(mut handle) = fgos_holder_lock::acquire(
+            &fgos_holder_lock::Resource::new("event-seal", &seal),
+            fgos_holder_lock::Mode::Ex,
+            fgos_holder_lock::Wait::Try,
+            2000,
+        ) else {
+            panic!("the seal is free");
+        };
+        let authority = fgos_git::HolderAuthority::new(
+            &repo,
+            &mut handle,
+            &seal,
+            EARLIER,
+            reference.clone(),
+            "earlier-session",
+        )
+        .unwrap();
+        let port = fgos_git::PublicationPort::new(&driver, authority);
+        let ExpectedTip::Oid(tip) = driver
+            .resolve_commit_ref(&repo, reference.as_str())
+            .unwrap()
+            .map_or(ExpectedTip::Absent, ExpectedTip::Oid)
+        else {
+            panic!("the claim ref is there");
+        };
+        // A finished record: the earlier release died before compacting it.
+        port.compare_and_swap(
+            &repo,
+            &reference,
+            &ExpectedTip::Oid(tip.clone()),
+            &ExpectedTip::Oid(tip),
+            "earlier-record",
+        )
+        .unwrap();
+        fgos_holder_lock::release(handle);
+    }
+    claims.advance(PLAN, "successor", &scene.head()).unwrap();
+    assert_eq!(
+        claims.read_holder(PLAN).unwrap().unwrap().holder,
+        "successor"
+    );
+}
+
+#[test]
+fn drain_ref_chains_leaves_no_record_of_a_claim_publication() {
+    use fgos_git::{ExpectedTip, Publication};
+    let scene = Scene::new("drain-verb");
+    let state = machine_state(&scene.base, "m1");
+    GitClaims::open(&scene.project, &state, "m1", "writer")
+        .unwrap()
+        .create(PLAN, "lead", "m1", &scene.head())
+        .unwrap();
+    let driver = fgos_git::GitDriver::new(&state).unwrap();
+    let fgos_git::ResolveRepo::Repository(repo) =
+        driver.resolve_repo(&scene.project, &scene.project).unwrap()
+    else {
+        panic!("a repository");
+    };
+    let reference = fgos_git::RefName::parse("refs/fgos/claims/plan/261201-0000-example").unwrap();
+    // A record kept under this release's lock, which a release that binds `event-seal` would be refused by.
+    {
+        let resource = fgos_git::ref_lock(&repo, &[backlog_door::PLAN_CLAIMS], &reference).unwrap();
+        let mut handle = hold_ref_lock(&scene.project, "claim-ref");
+        let authority = fgos_git::HolderAuthority::new(
+            &repo,
+            &mut handle,
+            &resource.path,
+            &[backlog_door::PLAN_CLAIMS],
+            reference.clone(),
+            "writer",
+        )
+        .unwrap();
+        let tip = ExpectedTip::Oid(
+            driver
+                .resolve_commit_ref(&repo, reference.as_str())
+                .unwrap()
+                .unwrap(),
+        );
+        fgos_git::PublicationPort::new(&driver, authority)
+            .compare_and_swap(&repo, &reference, &tip, &tip, "kept-record")
+            .unwrap();
+        fgos_holder_lock::release(handle);
+    }
+    let mut drain_verb = Command::new(env!("CARGO_BIN_EXE_fgos"));
+    drain_verb
+        .args(["internal", "git", "drain-ref-chains"])
+        .current_dir(&scene.project);
+    drain_verb.env("FGOS_STATE_HOME", &state);
+    let out = drain_verb.output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let drain: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(drain["left"], serde_json::json!([]), "{text}");
+    assert!(
+        drain["compacted"].to_string().contains("kept-record"),
+        "{text}"
+    );
+}
+
+const SHORT_TALK: &str = "discussion:ds-aaaaaaaaaa";
+const LONG_TALK: &str = "discussion:ds-aaaaaaaaaa-topic";
+const SHORT_REF: &str = "refs/fgos/claims/discussion/ds-aaaaaaaaaa";
+const LONG_REF: &str = "refs/fgos/claims/discussion/ds-aaaaaaaaaa-topic";
+
+/// A scene whose checkout holds the discussion's directory, and the host's door as machine `m1`.
+struct Talk {
+    scene: Scene,
+    state: PathBuf,
+}
+
+impl Talk {
+    fn new(label: &str) -> Self {
+        let scene = Scene::new(label);
+        fs::create_dir_all(scene.project.join("plans/discussions/ds-aaaaaaaaaa-topic")).unwrap();
+        let state = machine_state(&scene.base, "m1");
+        git(&scene.project, &["config", "fgos.machineid", "m1"]);
+        // A read before the first write finds the Store's directories.
+        let common = scene
+            .project
+            .join(git(&scene.project, &["rev-parse", "--git-common-dir"]));
+        let layout = fgos_store_open::Layout::new(&common).unwrap();
+        fgos_store_open::prepare_directories(&layout).unwrap();
+        Self { scene, state }
+    }
+
+    /// The claims of another machine, or of an earlier release, which publishes the address it is given.
+    fn raw(&self, machine: &str) -> GitClaims<'static> {
+        GitClaims::open(
+            &self.scene.project,
+            &machine_state(&self.scene.base, machine),
+            machine,
+            machine,
+        )
+        .unwrap()
+    }
+
+    fn call(&self, call: portfolio::DoorCall) -> Result<Value, String> {
+        let caller = portfolio::AddCaller {
+            persona: "planner".into(),
+            handle: "sam".into(),
+            writer: "host-writer".into(),
+            machine: "m1".into(),
+            is_agent: false,
+        };
+        let payload = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+        backlog_host::run_call_with_state_root(
+            &self.scene.project,
+            payload,
+            &call,
+            &caller,
+            &self.state,
+        )
+        .map_err(|refusal| refusal.detail)
+    }
+
+    fn claim(&self, address: &str) -> Result<Value, String> {
+        self.call(portfolio::DoorCall {
+            sub: "claim".into(),
+            positional: vec![address.into()],
+            holder: Some("planner".into()),
+            claim_base: Some(self.scene.head()),
+            ..Default::default()
+        })
+    }
+
+    fn release(&self, address: &str) -> Result<Value, String> {
+        self.call(portfolio::DoorCall {
+            sub: "claim".into(),
+            positional: vec![address.into()],
+            holder: Some("planner".into()),
+            release: true,
+            ..Default::default()
+        })
+    }
+
+    fn show(&self, address: &str) -> Value {
+        self.call(portfolio::DoorCall {
+            sub: "show".into(),
+            positional: vec![address.into()],
+            ..Default::default()
+        })
+        .unwrap()
+    }
+
+    fn status(&self, address: &str, status: &str) {
+        self.call(portfolio::DoorCall {
+            sub: "set".into(),
+            positional: vec![address.into()],
+            status: Some(status.into()),
+            ..Default::default()
+        })
+        .unwrap();
+    }
+
+    fn refs(&self) -> Vec<String> {
+        git(
+            &self.scene.remote,
+            &["for-each-ref", "--format=%(refname)", "refs/fgos/claims"],
+        )
+        .lines()
+        .map(str::to_owned)
+        .collect()
+    }
+}
+
+#[test]
+fn an_earlier_releases_planner_claim_excludes_a_claim_under_the_short_address() {
+    let talk = Talk::new("old-claims-first");
+    talk.raw("m2")
+        .create(LONG_TALK, "planner", "m2", "base")
+        .unwrap();
+    for address in [SHORT_TALK, LONG_TALK] {
+        assert_eq!(
+            talk.claim(address).unwrap_err(),
+            "held-other-machine:m2",
+            "{address}"
+        );
+    }
+    assert_eq!(talk.refs(), [LONG_REF]);
+}
+
+#[test]
+fn a_claim_under_the_short_address_excludes_an_earlier_releases_planner_claim() {
+    let talk = Talk::new("new-claims-first");
+    talk.claim(SHORT_TALK).unwrap();
+    // The ref keeps the directory form, the one an earlier release writes.
+    assert_eq!(talk.refs(), [LONG_REF]);
+    let lost = talk
+        .raw("m2")
+        .create(LONG_TALK, "planner", "m2", "base")
+        .unwrap_err();
+    assert_eq!(backlog_door::refusal_text(&lost), "held-other-machine:m1");
+    // One claim, read and released under either form; its id is recorded with its epoch.
+    let made = git(&talk.scene.remote, &["rev-parse", LONG_REF]);
+    for address in [SHORT_TALK, LONG_TALK] {
+        let shown = talk.show(address);
+        assert_eq!(shown["claim"]["id"], made.as_str(), "{address}");
+        assert_eq!(shown["claim"]["epoch"], 1, "{address}");
+    }
+    assert_eq!(talk.claim(LONG_TALK).unwrap_err(), "held-claimed:planner");
+    talk.release(SHORT_TALK).unwrap();
+    assert!(talk.refs().is_empty());
+    assert_eq!(talk.show(LONG_TALK)["claim"], Value::Null);
+}
+
+#[test]
+fn a_claim_left_under_the_short_ref_is_honoured_and_released_under_its_own_name() {
+    let talk = Talk::new("short-ref");
+    talk.raw("m2")
+        .create(SHORT_TALK, "planner", "m2", "base")
+        .unwrap();
+    for address in [SHORT_TALK, LONG_TALK] {
+        assert_eq!(
+            talk.claim(address).unwrap_err(),
+            "held-other-machine:m2",
+            "{address}"
+        );
+    }
+    assert_eq!(talk.refs(), [SHORT_REF]);
+    // Its holder, asked under the directory form, moves and releases that same ref.
+    let holder = talk.raw("m2");
+    assert_eq!(
+        holder.read_holder(LONG_TALK).unwrap().unwrap().claim_ref,
+        SHORT_REF
+    );
+    holder.advance(LONG_TALK, "planner", "next").unwrap();
+    assert_eq!(talk.refs(), [SHORT_REF]);
+    holder.delete(LONG_TALK, "planner").unwrap();
+    assert!(talk.refs().is_empty());
+}
+
+#[test]
+fn the_latest_status_of_a_discussion_reads_under_both_address_forms() {
+    let talk = Talk::new("latest-status");
+    talk.status(SHORT_TALK, "open");
+    assert_eq!(talk.show(LONG_TALK)["status"], "open");
+    talk.status(LONG_TALK, "paused");
+    assert_eq!(talk.show(SHORT_TALK)["status"], "paused");
+    talk.status(SHORT_TALK, "open");
+    assert_eq!(talk.show(LONG_TALK)["status"], "open");
+}
+
+/// The seat as one machine reaches it from its own clone at `now`.
+fn seat_of(scene: &Scene, machine: &str, now: u64) -> allocator_seat::OriginSeat {
+    let clone = scene.base.join(format!("clone-{machine}"));
+    if !clone.exists() {
+        git(
+            &scene.base,
+            &[
+                "clone",
+                "-q",
+                scene.remote.to_str().unwrap(),
+                clone.to_str().unwrap(),
+            ],
+        );
+        fixture_fence(&clone);
+    }
+    let state = machine_state(&scene.base, machine);
+    allocator_seat::OriginSeat::new(&clone, &state, machine, machine, now)
+}
+
+const SEAT_REF: &str = "refs/fgos/allocator/seat";
+/// The default of `supervisor.claimTakeoverAfterSec`.
+const TAKEOVER: u64 = 1800;
+
+fn seat_tip(scene: &Scene) -> String {
+    git(&scene.remote, &["rev-parse", SEAT_REF])
+}
+
+fn holder(seat: &fgos_supervision::allocator::snapshot::SeatState) -> (&str, u64) {
+    (seat.holder.as_deref().unwrap_or(""), seat.epoch)
+}
+
+#[test]
+fn two_machines_racing_for_an_absent_seat_leave_one_holder_above_the_ledger() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-race");
+    let seats = [seat_of(&scene, "m1", 100), seat_of(&scene, "m2", 100)];
+    let barrier = std::sync::Barrier::new(2);
+    let held: Vec<_> = std::thread::scope(|threads| {
+        let running: Vec<_> = seats
+            .iter()
+            .map(|seat| {
+                let barrier = &barrier;
+                threads.spawn(move || {
+                    barrier.wait();
+                    seat.hold(7).unwrap()
+                })
+            })
+            .collect();
+        running.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    assert_eq!(holder(&held[0]), holder(&held[1]), "{held:?}");
+    assert_eq!(held[0].epoch, 8);
+    let doc: Value = serde_json::from_str(&git(
+        &scene.remote,
+        &["show", "-s", "--format=%B", SEAT_REF],
+    ))
+    .unwrap();
+    assert_eq!(doc["host"], holder(&held[0]).0);
+    assert_eq!(doc["sig"]["machineId"], doc["host"]);
+}
+
+#[test]
+fn a_seat_that_stands_past_the_limit_is_taken_once_even_from_a_present_holder() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-stale");
+    let first = seat_of(&scene, "m1", 100).hold(0).unwrap();
+    assert_eq!(holder(&first), ("m1", 1));
+    // The holder is alive (its presence is fresh), its runs just never succeed.
+    presence::OriginPresence::at(
+        scene.base.join("clone-m1"),
+        machine_state(&scene.base, "m1"),
+    )
+    .heartbeat("one", None)
+    .unwrap();
+    // The other machine counts on its own clock, from when it first saw the value.
+    for now in [50_000, 50_000 + TAKEOVER] {
+        assert_eq!(
+            holder(&seat_of(&scene, "m2", now).hold(0).unwrap()),
+            ("m1", 1),
+            "{now}"
+        );
+    }
+    let taken = seat_of(&scene, "m2", 50_001 + TAKEOVER).hold(0).unwrap();
+    assert_eq!(holder(&taken), ("m2", 2));
+    let tip = seat_tip(&scene);
+    // The old holder sees the new one, can no longer renew, and does not take the seat straight back.
+    let late = seat_of(&scene, "m1", 50_002 + TAKEOVER);
+    assert_eq!(holder(&late.hold(0).unwrap()), ("m2", 2));
+    assert!(late.succeeded(&first).is_err());
+    assert_eq!(seat_tip(&scene), tip);
+}
+
+#[test]
+fn a_successful_run_renews_the_seat_at_most_every_sixth_of_the_limit_and_keeps_it() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-renew");
+    let seat = seat_of(&scene, "m1", 100).hold(0).unwrap();
+    seat_of(&scene, "m1", 100).succeeded(&seat).unwrap();
+    let renewed = seat_tip(&scene);
+    assert_eq!(
+        seat_of(&scene, "m2", 100).hold(0).unwrap().succeeded_at,
+        Some(100)
+    );
+    seat_of(&scene, "m1", 99 + TAKEOVER / 6)
+        .succeeded(&seat)
+        .unwrap();
+    assert_eq!(seat_tip(&scene), renewed, "too soon to write again");
+    seat_of(&scene, "m1", 100 + TAKEOVER / 6)
+        .succeeded(&seat)
+        .unwrap();
+    assert_ne!(seat_tip(&scene), renewed);
+    // The other machine saw the older value long ago; the renewed one starts its count again.
+    let other = seat_of(&scene, "m2", 101 + TAKEOVER).hold(0).unwrap();
+    assert_eq!(holder(&other), ("m1", 1));
+}
+
+#[test]
+fn a_given_up_seat_is_kept_without_a_holder_and_taken_at_once_above_both_epochs() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-given-up");
+    seat_of(&scene, "m1", 100).hold(3).unwrap();
+    // Only the holder gives it up.
+    let tip = seat_tip(&scene);
+    seat_of(&scene, "m2", 100).give_up().unwrap();
+    assert_eq!(seat_tip(&scene), tip);
+    seat_of(&scene, "m1", 101).give_up().unwrap();
+    assert_ne!(seat_tip(&scene), tip, "the ref stays, rewritten");
+    let taken = seat_of(&scene, "m2", 102).hold(2).unwrap();
+    assert_eq!(holder(&taken), ("m2", 5));
+}
+
+#[test]
+fn a_busy_seat_lock_skips_the_run_instead_of_finding_no_holder() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-busy");
+    seat_of(&scene, "m1", 100).hold(0).unwrap();
+    let tip = seat_tip(&scene);
+    let other = seat_of(&scene, "m2", 100);
+    let clone = scene.base.join("clone-m2");
+    // The claim refs' lock is another family's: it does not stop the seat.
+    let claims = hold_ref_lock(&clone, "claim-ref");
+    assert_eq!(holder(&other.hold(0).unwrap()), ("m1", 1));
+    fgos_holder_lock::release(claims);
+    let busy = hold_ref_lock(&clone, "allocator-seat-ref");
+    let asked = std::time::Instant::now();
+    let refused = other.hold(0).unwrap_err();
+    assert!(refused.detail.starts_with("lock-busy"), "{refused}");
+    assert!(asked.elapsed().as_secs() < 8, "{:?}", asked.elapsed());
+    fgos_holder_lock::release(busy);
+    assert_eq!(seat_tip(&scene), tip);
+}
+
+#[test]
+fn claims_of_origin_are_read_in_as_many_remote_calls_for_six_as_for_one() {
+    let scene = Scene::new("claims-batch");
+    let writer_state = machine_state(&scene.base, "m2");
+    let writer = GitClaims::open(&scene.project, &writer_state, "m2", "writer").unwrap();
+    let real = String::from_utf8(
+        Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let (log, wrapper) = (scene.base.join("git.log"), scene.base.join("git-logged"));
+    fgos_process::test_support::install_script(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+            log.display(),
+            real.trim()
+        )
+        .as_bytes(),
+    );
+    let driver = fgos_git::GitDriver::new(&scene.base)
+        .unwrap()
+        .with_git_program(&wrapper)
+        .unwrap();
+    let reader = GitClaims::open_with_driver(
+        &scene.project,
+        driver,
+        &machine_state(&scene.base, "m1"),
+        "m1",
+        "reader",
+    )
+    .unwrap();
+    let read = |wanted: &dyn Fn(&str) -> bool| {
+        fs::write(&log, "").unwrap();
+        let mut found: Vec<String> = reader
+            .claims_on_origin(wanted)
+            .unwrap()
+            .into_iter()
+            .map(|(address, held)| format!("{address} {} {}", held.holder, held.host))
+            .collect();
+        found.sort();
+        let remote = fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .filter(|l| l.contains(" ls-remote ") || l.contains(" fetch "))
+            .count();
+        (found, remote)
+    };
+    let claim = |id: &str| {
+        writer
+            .create(&format!("discussion:{id}"), "lead", "m2", "base")
+            .unwrap();
+    };
+    claim("ds-0");
+    let (found, one) = read(&|_| true);
+    assert_eq!(found, ["discussion:ds-0 lead m2"]);
+    for n in 1..6 {
+        claim(&format!("ds-{n}"));
+    }
+    // A ref whose document no longer matches its signature answers for itself alone.
+    let signed = "refs/fgos/claims/discussion/ds-0";
+    let commit = git(&scene.remote, &["cat-file", "commit", signed]);
+    let forged = commit
+        .split_once("\n\n")
+        .unwrap()
+        .1
+        .replace("\"lead\"", "\"reviewer\"");
+    let tree = format!("{signed}^{{tree}}");
+    let forged = git(
+        &scene.remote,
+        &[
+            "-c",
+            "user.name=x",
+            "-c",
+            "user.email=x@x",
+            "commit-tree",
+            &tree,
+            "-m",
+            &forged,
+        ],
+    );
+    git(
+        &scene.remote,
+        &["update-ref", "refs/fgos/claims/discussion/forged", &forged],
+    );
+    let (found, six) = read(&|_| true);
+    assert_eq!(
+        found,
+        (0..6)
+            .map(|n| format!("discussion:ds-{n} lead m2"))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!((one, six), (2, 2), "one listing and one fetch");
+    let (found, _) = read(&|address| address == "discussion:ds-3");
+    assert_eq!(found, ["discussion:ds-3 lead m2"]);
+    assert_eq!(
+        read(&|_| false),
+        (vec![], 1),
+        "nothing wanted is not fetched"
+    );
+    let refused = reader.read_holder("discussion:forged").unwrap_err();
+    assert_eq!(refused.code, "claim-signature-invalid", "{refused:?}");
 }

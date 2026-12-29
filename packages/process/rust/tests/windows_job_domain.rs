@@ -191,7 +191,8 @@ fn wait_ready(ready: &Path, child: &Child) -> String {
 }
 
 fn ready_file(tag: &str, i: usize) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fgos-wj-{}", std::process::id()));
+    let dir =
+        fgos_process::test_support::temp_dir().join(format!("fgos-wj-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     dir.join(format!("{tag}-{i}"))
 }

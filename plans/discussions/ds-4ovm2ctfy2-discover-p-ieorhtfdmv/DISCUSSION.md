@@ -6,6 +6,8 @@ source:
   - p-ieorhtfdmv
 created: 2026-12-24
 case: wf-run-1798080387677-45b2ca13
+planner: head:planner-ds-4ovm2ctfy2
+host: fg-server2-jdp2bv
 ---
 
 # Discovery: Live proof: merge consent by plan footprint, re-measure over 80 non-merge commits

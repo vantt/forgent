@@ -82,8 +82,8 @@ pub fn refs(files: &[(String, Vec<u8>)]) -> Vec<(&str, &[u8])> {
 
 /// A fresh empty directory for one case of a runner.
 pub fn temp(prefix: &str, id: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("fgos-config-{prefix}-{id}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-config-{prefix}-{id}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

@@ -80,6 +80,19 @@
       }
     },
     {
+      "name": "blocked-usage-limit-codex-error-event",
+      "cli": "pi",
+      "exitCode": 0,
+      "captureTail": "",
+      "stdoutTail": "{\"type\":\"agent_end\",\"messages\":[{\"role\":\"assistant\",\"content\":[],\"api\":\"openai-codex-responses\",\"provider\":\"openai-codex\",\"model\":\"gpt-6.1-sol\",\"stopReason\":\"error\",\"errorMessage\":\"Codex error: The usage limit has been reached\"}],\"willRetry\":false}\n{\"type\":\"agent_settled\",\"aborted\":false}\n",
+      "resultFile": null,
+      "expect": {
+        "kind": "blocked",
+        "reason": "usage-limit"
+      },
+      "source": "recorded stdout.log tail from unit-run-1797995471780-a3b6194f (pi on openai-codex, exit 0; usage and timestamps trimmed)"
+    },
+    {
       "name": "agent-prose-about-a-rate-limit-is-not-a-block",
       "cli": "pi",
       "exitCode": 1,

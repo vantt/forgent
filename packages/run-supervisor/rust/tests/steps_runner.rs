@@ -16,7 +16,8 @@ use serde_json::{json, Value};
 use support::supervisor::shell_step;
 
 fn attempt(name: &str, steps: Vec<Value>) -> (std::path::PathBuf, Value) {
-    let dir = std::env::temp_dir().join(format!("fgos-steps-{name}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-steps-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     (
@@ -307,7 +308,8 @@ fn attempt_step(step: &str, dir: &Path) -> (i32, Value) {
 
 #[test]
 fn the_attempt_step_route_hands_only_a_step_of_a_verified_envelope_to_the_step_runner() {
-    let root = std::env::temp_dir().join(format!("fgos-steps-route-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-steps-route-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     let fixture = support::adopt_fixture::attempt_in(&root, "route", &["settle-attempt"]);

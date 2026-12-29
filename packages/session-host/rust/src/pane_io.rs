@@ -121,7 +121,7 @@ impl PaneIo<'_> {
                 Err(cause) => return TypedWake::refused(cause),
             };
             let Ok(screen) = self.panes.read(self.key, Some("visible")) else {
-                return TypedWake::refused("unknown");
+                return TypedWake::refused("unknown-screen");
             };
             if inspection.visible_blocker || protocol.classify_blocked(&screen).is_some() {
                 return TypedWake::refused("dialog-open");
@@ -130,7 +130,7 @@ impl PaneIo<'_> {
                 Some("idle") if !inspection.visible_working => {}
                 Some("busy" | "working") => return TypedWake::refused("busy"),
                 _ if inspection.visible_working => return TypedWake::refused("busy"),
-                _ => return TypedWake::refused("unknown"),
+                _ => return TypedWake::refused("unknown-agent-state"),
             }
             match protocol.composer_state(&screen, &inspection) {
                 ComposerState::Empty => {}
@@ -142,7 +142,7 @@ impl PaneIo<'_> {
                         draft,
                     };
                 }
-                ComposerState::Unknown => return TypedWake::refused("unknown"),
+                ComposerState::Unknown => return TypedWake::refused("unknown-composer"),
             }
         }
         match self.panes.send(self.key, Some(line), None, false) {
@@ -150,7 +150,7 @@ impl PaneIo<'_> {
             Ok(SendOutcome::ForegroundNotAgent { .. }) => {
                 return TypedWake::refused("foreground-not-agent")
             }
-            Err(_) => return TypedWake::refused("unknown"),
+            Err(_) => return TypedWake::refused("unknown-send"),
         }
         // Let the CLI finish its paste before Enter, without routing through agent prompt.
         self.wait(protocol.enter_gap_ms());
@@ -261,7 +261,7 @@ impl PaneIo<'_> {
         let activity = match (seen.pane, seen.activity) {
             (PaneState::Live, Some(activity)) => activity,
             (PaneState::Gone, _) => return Err("no-pane"),
-            _ => return Err("unknown"),
+            _ => return Err("unknown-pane"),
         };
         Ok(match activity.detail {
             Some(detail) => Inspection {

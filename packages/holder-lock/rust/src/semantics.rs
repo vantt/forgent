@@ -193,8 +193,8 @@ mod tests {
 
     #[test]
     fn a_live_child_holds_the_lock_and_its_death_frees_it() {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-semantics-probe-test-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-semantics-probe-test-{}", std::process::id()));
         let elapsed = two_process_probe(&dir.join("locks"), &HelperExe::current().unwrap())
             .expect("probe passes on a local tmp mount");
         assert!(elapsed < 1000.0, "probe took {elapsed} ms");
@@ -208,8 +208,8 @@ mod tests {
 
     #[test]
     fn a_probe_file_another_process_holds_is_refused() {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-semantics-held-test-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-semantics-held-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let held = fs::OpenOptions::new()
             .read(true)

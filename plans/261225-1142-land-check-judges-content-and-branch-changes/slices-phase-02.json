@@ -1,0 +1,26 @@
+{
+  "request": "Deliver plans/261225-1142-land-check-judges-content-and-branch-changes (rows p-gfclyktgb4, p-zud52bjkug, p-6gir6iutxi): a land stops refusing over a main-checkout file it would not change or that already holds the incoming content. This case carries phase 2, a file already at the incoming content does not refuse.",
+  "slices": [
+    {
+      "id": "equal-content-goes-through",
+      "objective": "Phase 2: follow phase-02-equal-content-does-not-refuse.md steps 1 to 8 (the lead does the refresh, the pre-land verification and the closing gate of step 8) and the Design section 'An equal file is left alone' of plan.md. Acceptance criteria 1, 2, 5, 6 and 7. The working file is never written. Recovery never uses the status scan, because HEAD has already moved. Write the tests first, run them on the unchanged code and quote the failures. No existing refusal assertion is removed or weakened. No plan id, phase number, row id or finding label in code comments, test names or the summary line. Do not land and do not edit files under plans/.",
+      "writes": [
+        "packages/git/rust/src/land.rs",
+        "packages/git/rust/tests/land.rs",
+        "packages/git/rust/tests/land_push_catch_up.rs",
+        "packages/git/rust/tests/land_crash_matrix.rs",
+        "packages/land/rust/src/land.rs",
+        "packages/land/rust/tests/land.rs",
+        "docs/platform/git/spec.md",
+        "docs/platform/land/spec.md",
+        "changelog.d/261225-1142-land-check-judges-content-and-branch-changes.md"
+      ],
+      "verify": "cargo test -p fgos-git -p fgos-land",
+      "inputs": [
+        "plans/261225-1142-land-check-judges-content-and-branch-changes/plan.md",
+        "plans/261225-1142-land-check-judges-content-and-branch-changes/phase-02-equal-content-does-not-refuse.md",
+        "plans/261223-0541-fast-p-gfclyktgb4/dispositions.md"
+      ]
+    }
+  ]
+}

@@ -1,32 +1,15 @@
 //! Explicit non-event transfers. Remote transport is never enabled by another port.
 use crate::{
     driver::{Output, Policy},
+    ref_family_of,
     refs::{direct, pending, receipt, sync_refs, tip, zero_oid, Authority},
     wal::{self, Begin, Intent, OperationKind, Outcome, Phase, Tip, Wal},
-    *,
+    RefFamily, *,
 };
 use fgos_holder_lock::{BorrowedHandle, LockScope};
 use serde::Serialize;
 use std::time::Duration;
 
-/// Only the approved plan/discussion claim family is reachable through Remote.
-pub(crate) fn claim_ref(name: &str) -> bool {
-    ["refs/fgos/claims/plan/", "refs/fgos/claims/discussion/"]
-        .iter()
-        .any(|prefix| {
-            name.strip_prefix(prefix)
-                .is_some_and(|id| !id.is_empty() && !id.contains('/'))
-        })
-}
-/// A machine's presence ref: `refs/fgos/presence/<machine-id>`, one ref per machine.
-pub(crate) fn presence_ref(name: &str) -> bool {
-    name.strip_prefix("refs/fgos/presence/")
-        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
-}
-/// Every own ref Remote may send, advertise or fetch: a claim or a presence. Only a claim may be deleted.
-pub(crate) fn transfer_ref(name: &str) -> bool {
-    claim_ref(name) || presence_ref(name)
-}
 /// An exact expected-tip lease on the one destination of a push.
 #[derive(Clone, Copy)]
 enum Lease<'a> {
@@ -34,6 +17,8 @@ enum Lease<'a> {
     Delete(&'a Oid),
     /// Force-with-lease of a branch update.
     Update(&'a Oid),
+    /// Force-with-lease of a ref of a family its owner resets; none means the ref must still be absent.
+    Replace(Option<&'a Oid>),
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct RefMapping {
@@ -73,6 +58,11 @@ pub(crate) fn transfer_argv(scheme: &str, args: &[String]) -> Vec<String> {
     .to_vec();
     argv.extend_from_slice(args);
     argv
+}
+/// One `ls-remote` line: the object id and the ref name.
+fn advertisement_line(line: &str) -> Result<(&str, &str)> {
+    line.split_once('\t')
+        .ok_or_else(|| failure("invalid-remote-advertisement"))
 }
 impl GitDriver {
     /// The one remote door: read the configured URL raw, refuse what must
@@ -128,7 +118,7 @@ impl GitDriver {
             loan.map(|h| h as &dyn crate::driver::BorrowedSpawn),
             true,
             16 * 1024 * 1024,
-            Duration::from_secs(120),
+            self.transfer_timeout(),
         )
     }
     fn remote_scope<'a>(&self, held: Vec<BorrowedHandle<'a>>) -> Result<LockScope<'a>> {
@@ -153,27 +143,144 @@ impl GitDriver {
     ) -> Result<Vec<RemoteRef>> {
         if names.is_empty()
             || names.len() > 256
-            || names
-                .iter()
-                .any(|n| n.as_str().starts_with("refs/fgos/") && !transfer_ref(n.as_str()))
+            || names.iter().any(|n| {
+                n.as_str().starts_with("refs/fgos/") && self.remote_family(n.as_str()).is_none()
+            })
         {
             return Err(failure("invalid-explicit-remote-refs"));
         }
-        let mut args = vec!["ls-remote".into(), "--refs".into(), "--".into(), url.into()];
-        args.extend(names.iter().map(|n| n.as_str().into()));
-        let out = self.transfer_call(repo, scope, scheme, &args)?;
-        if !out.success {
-            return Err(out.error("remote-advertisement-failed"));
-        }
+        let patterns: Vec<&str> = names.iter().map(RefName::as_str).collect();
+        let out = self.ls_remote(repo, scope, url, scheme, &[], &patterns)?;
         let mut result = vec![];
-        for line in std::str::from_utf8(&out.stdout).map_err(failure)?.lines() {
-            let (oid, name) = line
-                .split_once('\t')
-                .ok_or_else(|| failure("invalid-remote-advertisement"))?;
+        for line in std::str::from_utf8(&out).map_err(failure)?.lines() {
+            let (oid, name) = advertisement_line(line)?;
             let name = RefName::parse(name).map_err(failure)?;
             if !names.contains(&name) {
                 return Err(failure("unexpected-remote-ref"));
             }
+            result.push(RemoteRef {
+                name,
+                oid: Oid::parse(oid, repo.object_format()).map_err(failure)?,
+            });
+        }
+        Ok(result)
+    }
+    /// The one `ls-remote` call: `flags` go before the URL, `patterns` after it.
+    fn ls_remote(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        url: &str,
+        scheme: &str,
+        flags: &[&str],
+        patterns: &[&str],
+    ) -> Result<Vec<u8>> {
+        let mut args: Vec<String> = vec!["ls-remote".into(), "--refs".into()];
+        args.extend(flags.iter().map(|f| (*f).into()));
+        args.extend(["--".into(), url.into()]);
+        args.extend(patterns.iter().map(|p| (*p).into()));
+        let out = self.transfer_call(repo, scope, scheme, &args)?;
+        if !out.success {
+            return Err(out.error("remote-advertisement-failed"));
+        }
+        Ok(out.stdout)
+    }
+    /// The names the remote holds under `family`, a listing only: nothing is fetched or written.
+    pub fn list_remote_family(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        grant: &RemoteGrant,
+        family: &RefFamily,
+    ) -> Result<Vec<RefName>> {
+        let listed = self.list_remote_families(repo, held, grant, &[family])?;
+        Ok(listed.into_iter().map(|r| r.name).collect())
+    }
+    /// Every ref the remote holds under any of `families`, with its tip, in one remote call.
+    pub fn list_remote_families(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        grant: &RemoteGrant,
+        families: &[&RefFamily],
+    ) -> Result<Vec<RemoteRef>> {
+        if families.is_empty()
+            || families
+                .iter()
+                .any(|f| !f.remote || !f.prefix.ends_with('/'))
+        {
+            return Err(failure("invalid-remote-mappings"));
+        }
+        let scope = self.remote_scope(held)?;
+        let (url, scheme) = self.remote_target(repo, grant)?;
+        let patterns: Vec<String> = families.iter().map(|f| format!("{}*", f.prefix)).collect();
+        let patterns: Vec<&str> = patterns.iter().map(String::as_str).collect();
+        let out = self.ls_remote(repo, &scope, &url, scheme, &[], &patterns)?;
+        let mut listed = vec![];
+        for line in std::str::from_utf8(&out).map_err(failure)?.lines() {
+            let (oid, name) = advertisement_line(line)?;
+            if families.iter().any(|f| f.holds(name)) {
+                listed.push(RemoteRef {
+                    name: RefName::parse(name).map_err(failure)?,
+                    oid: Oid::parse(oid, repo.object_format()).map_err(failure)?,
+                });
+            }
+        }
+        Ok(listed)
+    }
+    /// Downloads the objects of the remote's `names`, all in one fetch that writes no ref, no `FETCH_HEAD` and no
+    /// journal chain. `false` when git could not fetch them all, as when one of the names is gone.
+    pub fn fetch_objects(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        grant: &RemoteGrant,
+        names: &[RefName],
+    ) -> Result<bool> {
+        if names.is_empty()
+            || names.len() > 4096
+            || names
+                .iter()
+                .any(|n| self.remote_family(n.as_str()).is_none())
+        {
+            return Err(failure("invalid-explicit-remote-refs"));
+        }
+        let scope = self.remote_scope(held)?;
+        let (url, scheme) = self.remote_target(repo, grant)?;
+        let mut args: Vec<String> = [
+            "fetch",
+            "--no-write-fetch-head",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-auto-maintenance",
+            "--",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        args.push(url);
+        args.extend(names.iter().map(|n| n.as_str().to_owned()));
+        Ok(self.transfer_call(repo, &scope, scheme, &args)?.success)
+    }
+    /// Every branch the remote holds (`refs/heads/`), with its tip. Read-only. A branch whose name [`RefName`] cannot
+    /// parse is left out, so one oddly named branch does not fail the whole list.
+    pub fn list_remote_branches(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        grant: &RemoteGrant,
+    ) -> Result<Vec<RemoteRef>> {
+        let scope = self.remote_scope(held)?;
+        let (url, scheme) = self.remote_target(repo, grant)?;
+        let out = self.ls_remote(repo, &scope, &url, scheme, &["--heads"], &[])?;
+        let mut result = vec![];
+        for line in out.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
+            let Ok(line) = std::str::from_utf8(line) else {
+                continue;
+            };
+            let (oid, name) = advertisement_line(line)?;
+            let Ok(name) = RefName::parse(name) else {
+                continue;
+            };
             result.push(RemoteRef {
                 name,
                 oid: Oid::parse(oid, repo.object_format()).map_err(failure)?,
@@ -232,9 +339,104 @@ impl GitDriver {
             &wal::OsFileSystem,
         )
     }
-    /// Compare-and-delete one claim ref: the lease must still match the tip the caller checked.
+    /// The handed family of `name` this port may carry.
+    fn remote_family(&self, name: &str) -> Option<&'static RefFamily> {
+        ref_family_of(self.ref_families(), name).filter(|family| family.remote)
+    }
+    /// Mirrors every ref of `family` the remote advertises. `Ok(false)` when a mirror could not be installed because
+    /// it moved while the objects were fetched; asking again settles it.
     #[allow(clippy::too_many_arguments)]
-    pub fn delete_claim_ref(
+    pub fn fetch_family(
+        &self,
+        repo: &RepoHandle,
+        grant: &RemoteGrant,
+        family: &RefFamily,
+        writer: &str,
+        id: &str,
+    ) -> Result<bool> {
+        if !family.remote || !family.prefix.ends_with('/') {
+            return Err(failure("invalid-remote-mappings"));
+        }
+        let (url, scheme) = self.remote_target(repo, grant)?;
+        let scope = self.remote_scope(vec![])?;
+        let pattern = format!("{}*", family.prefix);
+        let out = self.ls_remote(repo, &scope, &url, scheme, &[], &[&pattern])?;
+        let mut mappings = vec![];
+        for line in std::str::from_utf8(&out).map_err(failure)?.lines() {
+            let (_, name) = advertisement_line(line)?;
+            if !family.holds(name) {
+                continue;
+            }
+            let destination = crate::families::mirror_of(&grant.name, name)
+                .ok_or_else(|| failure("invalid-mirror-ref"))?;
+            mappings.push(RefMapping {
+                source: RefName::parse(name).map_err(failure)?,
+                destination: RefName::parse(&destination).map_err(failure)?,
+            });
+        }
+        // Each chunk's recorded operation stays well inside one journal record.
+        for (chunk, mappings) in mappings.chunks(128).enumerate() {
+            let receipt = self.fetch_refs(
+                repo,
+                vec![],
+                grant,
+                mappings,
+                writer,
+                &format!("{id}-{chunk}"),
+            )?;
+            if !matches!(receipt.remote, Remote::Acknowledged) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    /// Pushes `reference` over the remote's ref of a family its owner resets, only while the remote still holds
+    /// `expected`, or nothing when `expected` is none. The finished chain is compacted at once, so it never stands in
+    /// the way of a later publication of the ref.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_replacing(
+        &self,
+        repo: &RepoHandle,
+        grant: &RemoteGrant,
+        reference: &RefName,
+        expected: Option<&Oid>,
+        writer: &str,
+        id: &str,
+    ) -> Result<Receipt> {
+        if !self
+            .remote_family(reference.as_str())
+            .is_some_and(|family| family.remote_replace)
+        {
+            return Err(failure("invalid-remote-mappings"));
+        }
+        let receipt = self.transfer_refs_inner(
+            repo,
+            vec![],
+            grant,
+            &[RefMapping {
+                source: reference.clone(),
+                destination: reference.clone(),
+            }],
+            writer,
+            id,
+            true,
+            &wal::OsFileSystem,
+            None,
+            Some(Lease::Replace(expected)),
+        )?;
+        // A compaction that cannot finish is left to housekeeping; an unknown outcome keeps its evidence.
+        let reader = crate::driver::WalReader { driver: self, repo };
+        let _ = Wal::open(repo)?.compact_finished(
+            &reader,
+            &|chain| chain.last().operation_id != id,
+            &wal::PassBound::UNBOUNDED,
+        );
+        Ok(receipt)
+    }
+    /// Deletes one ref of a family that may be deleted remotely, under a lease: it must still hold the tip the caller
+    /// checked.
+    #[allow(clippy::too_many_arguments)]
+    pub fn delete_leased_ref(
         &self,
         repo: &RepoHandle,
         held: Vec<BorrowedHandle<'_>>,
@@ -244,7 +446,10 @@ impl GitDriver {
         writer: &str,
         id: &str,
     ) -> Result<Receipt> {
-        if !claim_ref(reference.as_str()) {
+        if !self
+            .remote_family(reference.as_str())
+            .is_some_and(|family| family.remote_delete)
+        {
             return Err(failure("invalid-remote-mappings"));
         }
         self.transfer_refs_inner(
@@ -344,7 +549,7 @@ impl GitDriver {
         }
         let mut destinations = std::collections::BTreeSet::new();
         for m in mappings {
-            let claim = transfer_ref(m.source.as_str())
+            let claim = self.remote_family(m.source.as_str()).is_some()
                 && if push {
                     m.source == m.destination
                 } else {
@@ -363,7 +568,11 @@ impl GitDriver {
                     m.destination.as_str().starts_with("refs/remotes/")
                 };
             if (!claim && !ordinary)
-                || (deleting && (!push || !claim_ref(m.source.as_str())))
+                || (deleting
+                    && (!push
+                        || !self
+                            .remote_family(m.source.as_str())
+                            .is_some_and(|family| family.remote_delete)))
                 || !destinations.insert(m.destination.as_str())
             {
                 return Err(failure("invalid-remote-mappings"));
@@ -408,8 +617,9 @@ impl GitDriver {
         }
         let digest = if let Some(lease) = lease {
             let (kind, oid) = match lease {
-                Lease::Delete(oid) => ("delete-claim", oid),
-                Lease::Update(oid) => ("update-lease", oid),
+                Lease::Delete(oid) => ("delete-claim", Some(oid)),
+                Lease::Update(oid) => ("update-lease", Some(oid)),
+                Lease::Replace(oid) => ("replace-lease", oid),
             };
             wal::canonical_digest(&(push, &url, mappings, writer, kind, oid))?
         } else {
@@ -627,12 +837,16 @@ impl GitDriver {
             .into_iter()
             .map(str::to_owned)
             .collect();
-            if let Some(Lease::Delete(expected) | Lease::Update(expected)) = lease {
-                // An exact lease is compare-and-swap, not permission to overwrite a moved ref.
+            if let Some(lease) = lease {
+                // An exact lease is compare-and-swap, not permission to overwrite a moved ref. An empty value means
+                // the ref must still be absent.
+                let held = match lease {
+                    Lease::Delete(oid) | Lease::Update(oid) => oid.as_str(),
+                    Lease::Replace(oid) => oid.map_or("", Oid::as_str),
+                };
                 args.push(format!(
-                    "--force-with-lease={}:{}",
-                    mappings[0].destination.as_str(),
-                    expected.as_str()
+                    "--force-with-lease={}:{held}",
+                    mappings[0].destination.as_str()
                 ));
             }
             if push {
@@ -847,8 +1061,12 @@ impl GitDriver {
 
 // Git syncs object bytes with core.fsync=all; persist pack/fanout names before
 // installing fetched refs. Refuse links instead of following an object escape.
+// Every object directory is synced, whatever the fetch wrote: plain Git commands write here without
+// syncing, and this is what makes their names durable. The syncs of one batch run together, so the
+// filesystem can serve them with few commits.
 fn sync_downloaded_objects(repo: &RepoHandle) -> Result<()> {
     let objects = repo.common_dir().join("objects");
+    let mut dirs = Vec::new();
     for entry in std::fs::read_dir(&objects).map_err(failure)? {
         let entry = entry.map_err(failure)?;
         let meta = entry.file_type().map_err(failure)?;
@@ -856,8 +1074,12 @@ fn sync_downloaded_objects(repo: &RepoHandle) -> Result<()> {
             return Err(failure("untrusted-object-directory"));
         }
         if meta.is_dir() {
-            fgos_durable_file::sync_directory(&entry.path()).map_err(failure)?;
+            dirs.push(entry.path());
         }
+    }
+    for batch in dirs.chunks(32) {
+        let batch: Vec<&std::path::Path> = batch.iter().map(std::path::PathBuf::as_path).collect();
+        fgos_durable_file::sync_directories(&batch).map_err(failure)?;
     }
     fgos_durable_file::sync_directory(&objects).map_err(failure)
 }
@@ -962,9 +1184,8 @@ impl GitDriver {
         ) {
             return Err(failure("not-remote-transfer-operation"));
         }
-        if chain.intent().writer_identity != writer
-            || chain.intent().repo_identity != wal.repository_identity()
-        {
+        // `inspect` already refused a record of another repository; one of an earlier name is this one's.
+        if chain.intent().writer_identity != writer {
             return Err(failure("remote-authority-mismatch"));
         }
         if let Some(o) = chain.outcome() {

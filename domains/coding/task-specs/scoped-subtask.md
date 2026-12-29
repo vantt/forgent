@@ -17,10 +17,3 @@ domain: coding | role: helper | reason: assist | requires-skill: fgos-coding-imp
 ## Verify-template
 - Whatever the caller specified for this scoped piece; if none was given,
   the caller's own `verify` command re-run over the combined result.
-
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| A named library/pattern surfaces that cannot be resolved from context in hand | consult (sync) | researcher | consult | finding |
-| No trigger matches | — do the scoped work and hand it back — | | | |

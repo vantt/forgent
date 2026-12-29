@@ -2,6 +2,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 // Reuse Land/SafeRestore's real repository fixture. The syscall crash harness
 // follows land_crash_matrix/worktree: no production fault flag or synthetic WAL.
+use crate::families;
 include!("support/child.rs");
 include!("support/land.rs");
 use fgos_holder_lock::{acquire, Acquire, BorrowedHandle, Handle, Mode, Resource, Wait};
@@ -65,6 +66,7 @@ fn publication<'a>(
             repo,
             h,
             &path,
+            families::FAMILIES,
             RefName::parse("refs/fgos/events/machine").unwrap(),
             WRITER,
         )
@@ -279,6 +281,7 @@ fn interrupt(f: &Fixture, kind: &str) {
 // other tests in this binary are waiting on.
 fn interrupt_at(f: &Fixture, kind: &str, boundary: &str) {
     let mut controller = Command::new(std::env::current_exe().unwrap())
+        .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
         .args([
             "--exact",
             &child_name("recovery_trace_controller"),
@@ -308,6 +311,7 @@ fn recovery_trace_controller() {
     let (target, source) = (v["target"].as_str().unwrap(), v["source"].as_str().unwrap());
     let temp = PathBuf::from(v["temp"].as_str().unwrap());
     let mut command = Command::new(std::env::current_exe().unwrap());
+    command.envs([("TMPDIR", fgos_process::test_support::temp_dir())]);
     command
         .args([
             "--exact",

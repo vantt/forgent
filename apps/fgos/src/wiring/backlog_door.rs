@@ -1,16 +1,18 @@
 //! The grown `fgos backlog` door: `add`, `set`, `link`, `show`, `query`, `import` and `claim` over the work-item
-//! record. The pure rules live in `fgos-work-item`; this file wires its ports (the Event Store stream, Identity,
+//! record. The pure rules live in `fgos-work-item`; this file wires its ports (the Store stream, Identity,
 //! the clock, the domain registry, the claim ref) and keeps the per-machine view at `.fgos/cache/work-items.json`.
 //! A write appends events and renders nothing: frontmatter and `plans/backlog.md` reach the trunk with the next
 //! `fgos backlog checkpoint` (`backlog_checkpoint.rs`), and a new row's file waits in the pending-file store until then.
 //!
 //! This file compiles standalone (test binaries include it by path), so it names only external crates.
 
+use fgos_git::RefFamily;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::origin_ref::OriginRef;
 use fgos_supervision::pending::{PendingFile, PendingFileStore};
 use fgos_work_item::model::artifact::{
     check_artifact_status, check_claim_fact_path, kind_of, WritePath,
@@ -203,7 +205,7 @@ impl Door<'_> {
     /// stream is kept between reads: the store orders events across machines, so an event fetched later can sort
     /// before events already read.
     pub fn view(&self) -> Result<View, Refusal> {
-        Ok(View::fold_converging(self.log.read_since(0)?))
+        self.log.view()
     }
 
     // ---- the envelope ---------------------------------------------------------------------------------------
@@ -305,16 +307,10 @@ impl Door<'_> {
                     .split('#')
                     .next()
                     .unwrap_or(&status.artifact);
-                status.envelope.claim_epoch = view
-                    .artifacts
-                    .get(base)
-                    .and_then(|a| a.claim.as_ref())
-                    .map(|claim| claim.epoch);
+                status.envelope.claim_epoch = view.claim_of(base).map(|claim| claim.epoch);
             }
             let key = event.envelope().idempotency_key.clone();
-            self.log.append(&event)?;
-            view = self.view()?;
-            if !view.key_seen(target, &key) {
+            if !self.log.append_onto(&mut view, &event)? {
                 return Err(Refusal::new(code::STALE_BASE_VERSION)
                     .with("expected", event.envelope().base_version.clone())
                     .with("actual", view.version(target)));
@@ -747,9 +743,8 @@ impl Door<'_> {
         if hosts.host.is_some() {
             if let Some(artifact) = view.artifacts.get(address) {
                 let running = artifact.status.as_deref() == Some("running");
-                if let Some(claim) = artifact
-                    .claim
-                    .as_ref()
+                if let Some(claim) = view
+                    .claim_of(address)
                     .filter(|c| running && c.host != who.machine)
                 {
                     return Err(Refusal::new("host-change-refused")
@@ -848,23 +843,43 @@ impl Door<'_> {
                 envelope,
             })
         }));
-        // A plan handed to `ready` by the holder of its claim, and a plan or discussion that goes `done` or
-        // `withdrawn`, ends its claim in the same write, so admission can take a fresh one. The ref goes first: a
-        // refusal there writes no status. A closing claim whose ref is already gone is still released in the
-        // record; a door with no claim refs (a checkpoint's dry run) leaves a closing claim alone.
+        // A plan handed to `ready` by the holder of its claim, a plan or discussion that goes `done` or
+        // `withdrawn`, and a shaper's discussion that goes `settled` or `paused`, ends its claim in the same write,
+        // so admission can take a fresh one. The ref goes first: a refusal there writes no status. A closing claim
+        // whose ref is already gone is still released in the record; a door with no claim refs (a checkpoint's dry
+        // run) leaves a closing claim alone. A shaper's release that origin cannot take now is left to the keeper.
         let who = self.writer()?;
+        let claimed = view.claim_address(address).unwrap_or(address).to_owned();
+        let mut released_apart = None;
         if let Some((held, reason)) = ends_claim(&view, address, status, &who) {
+            let shaper = fgos_supervision::portfolio::shaper_claim_ended(&held, Some(status));
             let closing = reason != "handed-to-ready";
-            match self.claims.delete(address, &held) {
-                Err(e) if closing && e.code == "claims-unavailable" => {}
-                Err(e) if closing && e.code == "claim-not-held" => {
-                    parts.push(claim_released(address, held, &who.machine, reason))
-                }
+            let released = match self.claims.delete(&claimed, &held) {
+                Err(e) if closing && e.code == "claims-unavailable" => false,
+                Err(e) if closing && e.code == "claim-not-held" => true,
+                Err(_) if shaper => false,
                 Err(e) => return Err(e),
-                Ok(()) => parts.push(claim_released(address, held, &who.machine, reason)),
+                Ok(()) => true,
+            };
+            if released {
+                let release = claim_released(&claimed, held, &who.machine, reason);
+                if claimed == address {
+                    parts.push(release);
+                } else {
+                    released_apart = Some(release);
+                }
             }
         }
-        self.append_all(address, opts, parts)
+        let answer = self.append_all(address, opts, parts)?;
+        // A release is an event of the address that holds the claim, with that address's own version chain.
+        if let Some(release) = released_apart {
+            let part = WriteOpts {
+                base: None,
+                key: opts.key.as_ref().map(|k| format!("{k}@release")),
+            };
+            self.append_all(&claimed, &part, vec![release])?;
+        }
+        Ok(answer)
     }
 
     /// `claim`: take the cross-machine claim ref first, then record the claim fact. A refusal of the ref (held by
@@ -899,11 +914,20 @@ impl Door<'_> {
             .create(address, holder, &who.machine, base.unwrap_or(""))
         {
             Ok(held) => held,
-            Err(lost) if lost.code == CLAIM_EXISTS => {
-                return Err(match self.claims.read_holder(address)? {
-                    Some(held) => refuse_held(&held, &who.machine),
-                    None => lost,
-                });
+            // The push of a ref origin already holds answers who holds it; this machine's own role reads as held.
+            Err(lost) if lost.code == CLAIM_EXISTS || lost.code == "held-claimed" => {
+                return match self.claims.read_holder(address)? {
+                    // A write cut off between the ref and the record: this machine's own role records it.
+                    Some(held)
+                        if held.host == who.machine
+                            && held.holder == holder
+                            && view.claim_of(address).is_none() =>
+                    {
+                        self.record_claim(address, held, deviation, opts)
+                    }
+                    Some(held) => Err(refuse_held(&held, &who.machine)),
+                    None => Err(lost),
+                };
             }
             Err(other) => return Err(other),
         };
@@ -1024,6 +1048,7 @@ impl Door<'_> {
                     base: Some(h.base).filter(|b| !b.is_empty()),
                     claim_ref: Some(h.claim_ref),
                     epoch: Some(h.epoch),
+                    claim_id: Some(h.id).filter(|id| !id.is_empty()),
                     deviation,
                     envelope,
                 })
@@ -1132,7 +1157,12 @@ impl Door<'_> {
         view.check_claim_release(address, holder)?;
         self.envelope(&view, &who, address, opts, 0)?;
         self.check_claim_kept(&view, address, &who.machine)?;
-        self.claims.delete(address, holder)?;
+        match self.claims.delete(address, holder) {
+            // The ref is already gone and the record still names this holder: the release is still to be written.
+            Err(e) if e.code == "claim-not-held" && self.claims.read_holder(address)?.is_none() => {
+            }
+            other => other?,
+        }
         let (a, h, host, r) = (
             address.to_owned(),
             holder.to_owned(),
@@ -1333,8 +1363,11 @@ impl Door<'_> {
             }
             return Ok(out);
         }
-        if let Some(artifact) = view.artifacts.get(id) {
+        if let Some(artifact) = view.artifact(id) {
             let mut out = serde_json::to_value(artifact).unwrap_or(Value::Null);
+            // One discussion, one item: the asked address answers with the claim held under either form.
+            out["address"] = json!(id);
+            out["claim"] = json!(view.claim_of(id));
             out["version"] = json!(view.version(id));
             // The facts the fold held out as written under an older claim epoch: review entries, not state.
             let held_out: Vec<_> = view
@@ -1537,7 +1570,7 @@ fn pair_digest(view: &View, from: &str, to: &str) -> String {
             .to_owned()
     };
     let text = format!("{from}\n{}\n{to}\n{}", title(from), title(to));
-    fgos_event_store::envelope::sha256(text.as_bytes())
+    fgos_store_core::envelope::sha256(text.as_bytes())
 }
 
 /// Marks each proposed edge of `item` in the shown facts `stale` when either row's text moved since it was written.
@@ -1557,7 +1590,8 @@ fn mark_stale_proposals(view: &View, item: &fgos_work_item::model::item::Item, o
 /// The claim of `address` this status write ends, with the reason its release records. A plan handed to `ready`
 /// by the writer holding its claim ends it (`handed-to-ready`; a holder is a role whole, `lead:S6A` or
 /// `head:lead-<handle>-<plan>`, so the writer's role is its leading word). A plan or discussion that goes `done`
-/// or `withdrawn` ends the claim this machine holds, whoever writes the status.
+/// or `withdrawn` ends the claim this machine holds, whoever writes the status, and so does a discussion that goes
+/// `settled` or `paused` for a shaper's claim.
 fn ends_claim(
     view: &View,
     address: &str,
@@ -1566,8 +1600,20 @@ fn ends_claim(
 ) -> Option<(String, &'static str)> {
     use fgos_work_item::model::artifact::ArtifactKind;
     let kind = kind_of(address)?;
-    let claim = view.artifacts.get(address)?.claim.as_ref()?;
+    let claim = view.claim_of(address)?;
     match status {
+        "settled" | "paused" if kind == ArtifactKind::Discussion => (claim.host == who.machine
+            && fgos_supervision::portfolio::shaper_claim_ended(&claim.holder, Some(status)))
+        .then(|| {
+            (
+                claim.holder.clone(),
+                if status == "settled" {
+                    "settled"
+                } else {
+                    "paused"
+                },
+            )
+        }),
         "done" | "withdrawn" if matches!(kind, ArtifactKind::Plan | ArtifactKind::Discussion) => {
             (claim.host == who.machine).then(|| {
                 (
@@ -1722,24 +1768,29 @@ impl Clock for SystemClock {
     }
 }
 
-/// Claim refs over Git's typed Publication (objects/local CAS) and Remote (explicit non-force transfers) ports.
-/// The remote ref excludes machines; its commit message carries only the exclusion's holder, not item facts.
+/// The claim adapter of [`ClaimRef`]: one signed ref per plan or discussion, read and written through [`OriginRef`].
 pub struct GitClaims<'a> {
-    held: Option<&'a fgos_holder_lock::Handle>,
-    driver: fgos_git::GitDriver,
-    repo: fgos_git::RepoHandle,
-    grant: fgos_git::RemoteGrant,
+    origin: OriginRef<'a>,
     machine: String,
-    writer: String,
-    /// The machine state root: its key signs every ref this adapter writes and checks every ref it reads.
-    state: PathBuf,
     /// The calling session's Identity handle, as the door resolved it; written into the ref.
     handle: String,
-    lock_wait_ms: u64,
 }
 
-/// How long a ref read or write waits for the seal lock unless its caller asks for less.
-const CLAIM_LOCK_WAIT_MS: u64 = 10_000;
+/// The claim refs' own families: a claim is one ref per plan or discussion, published and released on origin. Local
+/// writes of it are made holding `claim-ref`; earlier releases made them holding `event-seal`.
+const fn claim_family(prefix: &'static str) -> RefFamily {
+    RefFamily {
+        retired_lock: Some("event-seal"),
+        remote: true,
+        remote_delete: true,
+        ..RefFamily::local(prefix, "claim-ref")
+    }
+}
+pub const PLAN_CLAIMS: RefFamily = claim_family("refs/fgos/claims/plan/");
+pub const DISCUSSION_CLAIMS: RefFamily = claim_family("refs/fgos/claims/discussion/");
+
+/// The families this adapter publishes.
+const CLAIM_FAMILIES: &[RefFamily] = &[PLAN_CLAIMS, DISCUSSION_CLAIMS];
 
 /// The signature domain of a claim ref: a claim signature is never a valid signature of anything else.
 const CLAIM_DOMAIN: &str = "fgos-claim/1\n";
@@ -1752,22 +1803,27 @@ struct Next<'a> {
     handed_by: Option<&'a str>,
     base: &'a str,
     epoch: u64,
+    /// The claim this value continues; none makes a new claim, named by the commit that makes it.
+    claim: Option<&'a str>,
 }
 
-/// The bytes a claim ref's signature covers: its canonical JSON without `sig`, under [`CLAIM_DOMAIN`].
-fn claim_bytes(unsigned: &Value) -> Result<Vec<u8>, String> {
-    let canonical = fgos_canonical_json::canonical_json(unsigned).map_err(|e| e.to_string())?;
-    Ok(format!("{CLAIM_DOMAIN}{canonical}").into_bytes())
+/// The claim a ref holds now: who, the ref's tip to publish over, and the ref's own name.
+struct Held {
+    holder: ClaimHolder,
+    tip: fgos_git::Oid,
+    reference: fgos_git::RefName,
 }
 
-fn claim_git_error(e: fgos_git::OperationError) -> Refusal {
-    Refusal::new("claim-git-unavailable").with("detail", e.cause)
+/// The short address `discussion:ds-<id>` of a discussion claimed by its directory address, when that is another one.
+fn short_form(artifact: &str) -> Option<String> {
+    let short = fgos_work_item::model::view::short_address(artifact)?;
+    (short != artifact).then_some(short)
 }
 
 impl<'a> GitClaims<'a> {
     /// Carry the host's work-item mutex into every Git admission and seal acquisition.
     pub fn with_held_lock(mut self, held: &'a fgos_holder_lock::Handle) -> Self {
-        self.held = Some(held);
+        self.origin = self.origin.with_held_lock(held);
         self
     }
 
@@ -1777,22 +1833,16 @@ impl<'a> GitClaims<'a> {
         self
     }
 
-    fn held(&self) -> Result<Vec<fgos_holder_lock::BorrowedHandle<'_>>, Refusal> {
-        self.held
-            .map(fgos_holder_lock::BorrowedHandle::new)
-            .transpose()
-            .map(|held| held.into_iter().collect())
-            .map_err(|e| Refusal::new("lock-busy").with("detail", e.to_string()))
-    }
-
     pub fn open(
         root: &std::path::Path,
         state: &std::path::Path,
         machine: &str,
         writer: &str,
     ) -> Result<Self, Refusal> {
-        let driver = fgos_git::GitDriver::new(state).map_err(claim_git_error)?;
-        Self::open_with_driver(root, driver, state, machine, writer)
+        Ok(Self::over(
+            OriginRef::open(root, state, writer, CLAIM_FAMILIES)?,
+            machine,
+        ))
     }
 
     /// Uses the supplied Git spawn door, including its trusted program and state root.
@@ -1803,35 +1853,18 @@ impl<'a> GitClaims<'a> {
         machine: &str,
         writer: &str,
     ) -> Result<Self, Refusal> {
-        use fgos_git::Inspect;
-        let repo = match driver.resolve_repo(root, root).map_err(claim_git_error)? {
-            fgos_git::ResolveRepo::Repository(repo) => repo,
-            _ => {
-                return Err(Refusal::new("claim-git-unavailable").with("detail", "not a repository"))
-            }
-        };
-        let grant = fgos_git::RemoteGrant {
-            name: "origin".into(),
-            pinned_url: driver
-                .remote_url(&repo, "origin")
-                .map_err(claim_git_error)?,
-        };
-        Ok(Self {
-            held: None,
-            driver,
-            repo,
-            grant,
-            machine: machine.into(),
-            writer: writer.into(),
-            state: state.to_path_buf(),
-            handle: String::new(),
-            lock_wait_ms: CLAIM_LOCK_WAIT_MS,
-        })
+        Ok(Self::over(
+            OriginRef::open_with_driver(root, driver, state, writer, CLAIM_FAMILIES)?,
+            machine,
+        ))
     }
 
-    pub(crate) fn with_lock_wait(mut self, wait_ms: u64) -> Self {
-        self.lock_wait_ms = wait_ms;
-        self
+    fn over(origin: OriginRef<'a>, machine: &str) -> Self {
+        Self {
+            origin,
+            machine: machine.into(),
+            handle: String::new(),
+        }
     }
 
     fn reference(artifact: &str) -> Result<fgos_git::RefName, Refusal> {
@@ -1845,134 +1878,20 @@ impl<'a> GitClaims<'a> {
             .map_err(|_| Refusal::new("unknown-item").with("id", artifact))
     }
 
-    fn operation(&self) -> String {
-        format!(
-            "claim-{}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos(),
-            KEYS.fetch_add(1, Ordering::Relaxed)
-        )
-    }
-
-    fn on_ref<T>(
-        &self,
-        reference: &fgos_git::RefName,
-        serve: impl FnOnce(&fgos_git::PublicationPort<'_>) -> Result<T, Refusal>,
-    ) -> Result<T, Refusal> {
-        let layout =
-            fgos_event_store::layout::Layout::from_common_dir(Some(self.repo.common_dir()))
-                .map_err(|e| Refusal::new("claim-git-unavailable").with("detail", e.to_string()))?;
-        fgos_event_store::locks::prepare_directories(&layout.root)
-            .map_err(|e| Refusal::new("claim-git-unavailable").with("detail", e.to_string()))?;
-        let seal = layout.seal_lock();
-        let scope = fgos_holder_lock::LockScope::seeded(self.held()?)
-            .map_err(|e| Refusal::new("lock-busy").with("detail", e.to_string()))?;
-        scope
-            .assert_can_acquire("event-seal")
-            .map_err(|e| Refusal::new("lock-busy").with("detail", e.to_string()))?;
-        let mut handle = match fgos_holder_lock::acquire(
-            &fgos_holder_lock::Resource::new("event-seal", &seal),
-            fgos_holder_lock::Mode::Ex,
-            fgos_holder_lock::Wait::Ms(self.lock_wait_ms),
-            2000,
-        ) {
-            fgos_holder_lock::Acquire::Acquired(handle) => handle,
-            other => return Err(Refusal::new("lock-busy").with("detail", format!("{other:?}"))),
-        };
-        let result = (|| {
-            let authority = fgos_git::HolderAuthority::new(
-                &self.repo,
-                &mut handle,
-                &seal,
-                reference.clone(),
-                &self.writer,
-            )
-            .map_err(claim_git_error)?;
-            serve(&fgos_git::PublicationPort::new(&self.driver, authority))
-        })();
-        match (result, fgos_holder_lock::release(handle)) {
-            (Err(e), _) => Err(e),
-            (Ok(value), fgos_holder_lock::Release::Released { .. }) => Ok(value),
-            (Ok(_), other) => Err(Refusal::new("claim-git-unavailable")
-                .with("detail", format!("seal release: {other:?}"))),
+    /// The claim one ref holds, its signature judged.
+    fn holder_at(&self, reference: fgos_git::RefName) -> Result<Option<Held>, Refusal> {
+        match self.origin.read_signed(&reference, CLAIM_DOMAIN)? {
+            Some((doc, tip)) => Self::held_from(doc, tip, reference).map(Some),
+            None => Ok(None),
         }
     }
 
-    /// Fetch exactly this ref into its mirror, never into our own ref. Read the object advertised by the fetch: its
-    /// commit message is one JSON document. `None` when origin holds no such ref. The one reader of an origin ref
-    /// of ours (`refs/fgos/claims/`, `refs/fgos/presence/`).
-    pub(crate) fn read_doc(
-        &self,
-        reference: &fgos_git::RefName,
-    ) -> Result<Option<(Value, fgos_git::Oid)>, Refusal> {
-        use fgos_git::Publication;
-        let advertised = self
-            .driver
-            .inspect_remote(
-                &self.repo,
-                self.held()?,
-                &self.grant,
-                std::slice::from_ref(reference),
-            )
-            .map_err(claim_git_error)?;
-        if advertised.is_empty() {
-            return Ok(None);
-        }
-        let mirror = fgos_git::RefName::parse(&format!(
-            "refs/fgos/remotes/origin/{}",
-            &reference.as_str()["refs/fgos/".len()..]
-        ))
-        .unwrap();
-        let receipt = self
-            .driver
-            .fetch_refs(
-                &self.repo,
-                self.held()?,
-                &self.grant,
-                &[fgos_git::RefMapping {
-                    source: reference.clone(),
-                    destination: mirror.clone(),
-                }],
-                &self.writer,
-                &self.operation(),
-            )
-            .map_err(claim_git_error)?;
-        if !matches!(receipt.remote, fgos_git::Remote::Acknowledged) {
-            return Err(Refusal::new("claim-fetch-rejected"));
-        }
-        self.on_ref(reference, |port| {
-            let fgos_git::RefValue::Direct(oid) = port
-                .read_ref(&self.repo, &mirror)
-                .map_err(claim_git_error)?
-            else {
-                return Err(Refusal::new("claim-unreadable"));
-            };
-            let fgos_git::ReadObject::Present { bytes, .. } = port
-                .read_object(&self.repo, &oid, fgos_git::ObjectType::Commit)
-                .map_err(claim_git_error)?
-            else {
-                return Err(Refusal::new("claim-unreadable"));
-            };
-            let doc: Value = bytes
-                .windows(2)
-                .position(|w| w == b"\n\n")
-                .and_then(|at| serde_json::from_slice(&bytes[at + 2..]).ok())
-                .ok_or_else(|| Refusal::new("claim-unreadable"))?;
-            Ok(Some((doc, oid)))
-        })
-    }
-
-    /// The holder a claim ref names, its signature judged.
-    fn remote_holder(
-        &self,
-        reference: &fgos_git::RefName,
-    ) -> Result<Option<(ClaimHolder, fgos_git::Oid)>, Refusal> {
-        let Some((doc, oid)) = self.read_doc(reference)? else {
-            return Ok(None);
-        };
+    /// The claim a document of a claim ref states.
+    fn held_from(
+        doc: Value,
+        tip: fgos_git::Oid,
+        reference: fgos_git::RefName,
+    ) -> Result<Held, Refusal> {
         let field = |key: &str| {
             doc[key]
                 .as_str()
@@ -1980,45 +1899,58 @@ impl<'a> GitClaims<'a> {
                 .map(str::to_owned)
                 .ok_or_else(|| Refusal::new("claim-unreadable"))
         };
-        let host = field("host")?;
-        self.check_signature(&doc, &host)?;
-        Ok(Some((
-            ClaimHolder {
+        Ok(Held {
+            holder: ClaimHolder {
                 holder: field("holder")?,
-                host,
+                host: field("host")?,
                 handle: doc["handle"].as_str().unwrap_or_default().into(),
                 epoch: doc["epoch"].as_u64().unwrap_or(0),
                 base: doc["base"].as_str().unwrap_or_default().into(),
                 claim_ref: reference.as_str().into(),
+                id: doc["claim"].as_str().unwrap_or(tip.as_str()).into(),
             },
-            oid,
-        )))
+            tip,
+            reference,
+        })
     }
 
-    /// A ref with a `sig` must hold for its canonical bytes and be made by the key of the machine it names as host;
-    /// a ref written before signatures has none and is read as legacy.
-    fn check_signature(&self, doc: &Value, host: &str) -> Result<(), Refusal> {
-        let invalid =
-            |detail: String| Refusal::new("claim-signature-invalid").with("detail", detail);
-        let mut unsigned = doc.clone();
-        let Some(sig) = unsigned.as_object_mut().and_then(|o| o.remove("sig")) else {
-            return Ok(());
+    /// The claims origin holds of the addresses `wanted` picks, read together. A ref that cannot be judged (a forged
+    /// or foreign one) is left out: it is no claim to act on.
+    pub fn claims_on_origin(
+        &self,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<Vec<(String, ClaimHolder)>, Refusal> {
+        let address = |name: &str| {
+            let (kind, id) = name.strip_prefix("refs/fgos/claims/")?.split_once('/')?;
+            Some(format!("{kind}:{id}"))
         };
-        let signature: fgos_identity::signing::Signature =
-            serde_json::from_value(sig).map_err(|e| invalid(e.to_string()))?;
-        // A handoff names the machine that gave the claim away (`from`) and is signed by it; every other ref is
-        // signed by its own host.
-        let handed_by = unsigned["from"].as_str().filter(|from| !from.is_empty());
-        if signature.machine_id != host && handed_by != Some(signature.machine_id.as_str()) {
-            return Err(invalid(format!(
-                "signed by {}, not by the host {host}",
-                signature.machine_id
-            )));
+        let families: Vec<&RefFamily> = CLAIM_FAMILIES.iter().collect();
+        let found = self
+            .origin
+            .read_listed_signed(&families, CLAIM_DOMAIN, |name| {
+                address(name).is_some_and(|address| wanted(&address))
+            })?;
+        Ok(found
+            .into_iter()
+            .filter_map(|(reference, found)| {
+                let found_at = address(reference.as_str())?;
+                let (doc, tip) = found.ok()?;
+                let held = Self::held_from(doc, tip, reference).ok()?;
+                Some((found_at, held.holder))
+            })
+            .collect())
+    }
+
+    /// The claim of `artifact`: under its own ref, else, for a discussion, under the short-address ref, which is
+    /// honoured and released under its own name.
+    fn standing(&self, artifact: &str) -> Result<Option<Held>, Refusal> {
+        if let Some(held) = self.holder_at(Self::reference(artifact)?)? {
+            return Ok(Some(held));
         }
-        let bytes = claim_bytes(&unsigned).map_err(invalid)?;
-        fgos_identity::signing::verify(&self.state, &bytes, &signature)
-            .map(|_| ())
-            .map_err(|r| invalid(format!("{}: {}", r.reason, r.detail)))
+        match short_form(artifact) {
+            Some(short) => self.holder_at(Self::reference(&short)?),
+            None => Ok(None),
+        }
     }
 
     fn publish(
@@ -2031,16 +1963,17 @@ impl<'a> GitClaims<'a> {
             return Err(Refusal::new("claim-not-held"));
         }
         let mut doc = json!({"holder": next.holder, "host": next.host, "handle": self.handle, "epoch": next.epoch,
-                   "base": next.base, "at": SystemClock.now(), "nonce": self.operation()});
+                   "base": next.base, "at": SystemClock.now(), "nonce": self.origin.operation()});
         if let Some(from) = next.handed_by {
             doc["from"] = from.into();
         }
-        let sign_failed = |detail: String| Refusal::new("claim-sign-failed").with("detail", detail);
-        let signature =
-            fgos_identity::signing::sign(&self.state, &claim_bytes(&doc).map_err(sign_failed)?)
-                .map_err(|r| sign_failed(format!("{}: {}", r.reason, r.detail)))?;
-        doc["sig"] = serde_json::to_value(signature).expect("Signature always serializes");
-        match self.publish_doc(reference, &doc, parent)? {
+        if let Some(claim) = next.claim {
+            doc["claim"] = claim.into();
+        }
+        let (remote, commit) = self
+            .origin
+            .publish_signed(reference, CLAIM_DOMAIN, doc, parent)?;
+        match remote {
             fgos_git::Remote::Acknowledged => Ok(ClaimHolder {
                 holder: next.holder.into(),
                 host: next.host.into(),
@@ -2048,87 +1981,14 @@ impl<'a> GitClaims<'a> {
                 epoch: next.epoch,
                 base: next.base.into(),
                 claim_ref: reference.as_str().into(),
+                id: next.claim.unwrap_or(commit.as_str()).into(),
             }),
-            fgos_git::Remote::Rejected => Err(match self.remote_holder(reference)? {
-                Some((held, _)) => refuse_held(&held, &self.machine),
+            fgos_git::Remote::Rejected => Err(match self.holder_at(reference.clone())? {
+                Some(held) => refuse_held(&held.holder, &self.machine),
                 None => Refusal::new("claim-push-rejected"),
             }),
             _ => Err(Refusal::new("claim-outcome-unknown")),
         }
-    }
-
-    /// Commits `doc` as the one JSON message of a commit on top of `parent`, moves the local `reference` to it
-    /// (compare-and-swap) and pushes it to origin without force: what origin answered. The one writer of an origin
-    /// ref of ours.
-    pub(crate) fn publish_doc(
-        &self,
-        reference: &fgos_git::RefName,
-        doc: &Value,
-        parent: Option<fgos_git::Oid>,
-    ) -> Result<fgos_git::Remote, Refusal> {
-        use fgos_git::Publication;
-        self.on_ref(reference, |port| {
-            let tree = port.write_tree(&self.repo, &[]).map_err(claim_git_error)?;
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default();
-            let date = format!("{} +0000", now.as_secs());
-            let identity = || fgos_git::Identity {
-                name: "fgOS claim".into(),
-                email: "claim@fgos.invalid".into(),
-            };
-            let commit = port
-                .write_commit(
-                    &self.repo,
-                    &fgos_git::CommitInput {
-                        tree,
-                        parents: parent.into_iter().collect(),
-                        author: identity(),
-                        committer: identity(),
-                        author_date: date.clone(),
-                        committer_date: date,
-                        message: serde_json::to_vec(doc).unwrap(),
-                    },
-                )
-                .map_err(claim_git_error)?;
-            let old = match port
-                .read_ref(&self.repo, reference)
-                .map_err(claim_git_error)?
-            {
-                fgos_git::RefValue::Absent => fgos_git::ExpectedTip::Absent,
-                fgos_git::RefValue::Direct(oid) => fgos_git::ExpectedTip::Oid(oid),
-                _ => return Err(Refusal::new("claim-unreadable")),
-            };
-            let operation = self.operation();
-            port.compare_and_swap(
-                &self.repo,
-                reference,
-                &old,
-                &fgos_git::ExpectedTip::Oid(commit),
-                &operation,
-            )
-            .map_err(claim_git_error)?;
-            // A successor is a different writer. Settle this local publication while its borrow is alive;
-            // the local ref keeps the commit reachable and Remote keeps its own transfer evidence.
-            port.release_pin_and_compact(&self.repo, &operation)
-                .map_err(claim_git_error)?;
-            Ok(())
-        })?;
-        let receipt = self
-            .driver
-            .push_refs(
-                &self.repo,
-                self.held()?,
-                &self.grant,
-                &[fgos_git::RefMapping {
-                    source: reference.clone(),
-                    destination: reference.clone(),
-                }],
-                &self.writer,
-                &self.operation(),
-            )
-            .map_err(claim_git_error)?;
-        Ok(receipt.remote)
     }
 }
 
@@ -2143,6 +2003,12 @@ impl ClaimRef for GitClaims<'_> {
         if host != self.machine {
             return Err(Refusal::new("claim-machine-mismatch"));
         }
+        // The new ref's own compare-and-swap excludes its own name only.
+        if let Some(short) = short_form(artifact) {
+            if let Some(held) = self.holder_at(Self::reference(&short)?)? {
+                return Err(refuse_held(&held.holder, &self.machine));
+            }
+        }
         self.publish(
             &Self::reference(artifact)?,
             Next {
@@ -2151,43 +2017,44 @@ impl ClaimRef for GitClaims<'_> {
                 handed_by: None,
                 base,
                 epoch: 1,
+                claim: None,
             },
             None,
         )
     }
     fn advance(&self, artifact: &str, holder: &str, base: &str) -> Result<ClaimHolder, Refusal> {
-        let reference = Self::reference(artifact)?;
-        let (held, parent) = self
-            .remote_holder(&reference)?
+        let held = self
+            .standing(artifact)?
             .ok_or_else(|| Refusal::new("claim-not-held"))?;
-        if held.host != self.machine {
-            return Err(refuse_held(&held, &self.machine));
+        if held.holder.host != self.machine {
+            return Err(refuse_held(&held.holder, &self.machine));
         }
         let next = Next {
             holder,
             host: &self.machine,
             handed_by: None,
             base,
-            epoch: held.epoch,
+            epoch: held.holder.epoch,
+            claim: Some(&held.holder.id),
         };
-        self.publish(&reference, next, Some(parent))
+        self.publish(&held.reference, next, Some(held.tip))
     }
     fn handoff(&self, artifact: &str, holder: &str, to: &str) -> Result<ClaimHolder, Refusal> {
-        let reference = Self::reference(artifact)?;
-        let (held, parent) = self
-            .remote_holder(&reference)?
+        let held = self
+            .standing(artifact)?
             .ok_or_else(|| Refusal::new("claim-not-held"))?;
-        if held.host != self.machine || held.holder != holder {
-            return Err(refuse_held(&held, &self.machine));
+        if held.holder.host != self.machine || held.holder.holder != holder {
+            return Err(refuse_held(&held.holder, &self.machine));
         }
         let next = Next {
             holder,
             host: to,
             handed_by: Some(&self.machine),
-            base: &held.base,
-            epoch: held.epoch + 1,
+            base: &held.holder.base,
+            epoch: held.holder.epoch + 1,
+            claim: Some(&held.holder.id),
         };
-        self.publish(&reference, next, Some(parent))
+        self.publish(&held.reference, next, Some(held.tip))
     }
     fn take_over(
         &self,
@@ -2195,52 +2062,40 @@ impl ClaimRef for GitClaims<'_> {
         holder: &str,
         from: &ClaimHolder,
     ) -> Result<ClaimHolder, Refusal> {
-        let reference = Self::reference(artifact)?;
-        let (held, parent) = self
-            .remote_holder(&reference)?
+        let held = self
+            .standing(artifact)?
             .ok_or_else(|| Refusal::new("claim-not-held"))?;
         // The tip the caller judged must still be the tip: a claim that moved since was taken by someone else.
-        if held.host != from.host || held.epoch != from.epoch || held.holder != from.holder {
-            return Err(refuse_held(&held, &self.machine));
+        if held.holder.host != from.host
+            || held.holder.epoch != from.epoch
+            || held.holder.holder != from.holder
+        {
+            return Err(refuse_held(&held.holder, &self.machine));
         }
         let next = Next {
             holder,
             host: &self.machine,
             handed_by: None,
-            base: &held.base,
-            epoch: held.epoch + 1,
+            base: &held.holder.base,
+            epoch: held.holder.epoch + 1,
+            claim: Some(&held.holder.id),
         };
-        self.publish(&reference, next, Some(parent))
+        self.publish(&held.reference, next, Some(held.tip))
     }
     fn read_holder(&self, artifact: &str) -> Result<Option<ClaimHolder>, Refusal> {
-        Ok(self
-            .remote_holder(&Self::reference(artifact)?)?
-            .map(|(holder, _)| holder))
+        Ok(self.standing(artifact)?.map(|held| held.holder))
     }
     fn delete(&self, artifact: &str, holder: &str) -> Result<(), Refusal> {
-        let reference = Self::reference(artifact)?;
-        let (held, checked_tip) = self
-            .remote_holder(&reference)?
+        let held = self
+            .standing(artifact)?
             .ok_or_else(|| Refusal::new("claim-not-held"))?;
-        if held.host != self.machine || held.holder != holder {
-            return Err(refuse_held(&held, &self.machine));
+        if held.holder.host != self.machine || held.holder.holder != holder {
+            return Err(refuse_held(&held.holder, &self.machine));
         }
-        let receipt = self
-            .driver
-            .delete_claim_ref(
-                &self.repo,
-                self.held()?,
-                &self.grant,
-                &reference,
-                &checked_tip,
-                &self.writer,
-                &self.operation(),
-            )
-            .map_err(claim_git_error)?;
-        match receipt.remote {
+        match self.origin.delete(&held.reference, &held.tip)? {
             fgos_git::Remote::Acknowledged => Ok(()),
-            fgos_git::Remote::Rejected => Err(match self.remote_holder(&reference)? {
-                Some((held, _)) => refuse_held(&held, &self.machine),
+            fgos_git::Remote::Rejected => Err(match self.holder_at(held.reference)? {
+                Some(now) => refuse_held(&now.holder, &self.machine),
                 None => Refusal::new("claim-not-held"),
             }),
             _ => Err(Refusal::new("claim-outcome-unknown")),

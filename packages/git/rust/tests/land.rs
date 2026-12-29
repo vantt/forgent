@@ -216,6 +216,123 @@ fn dirty_own_paths_block_before_cas() {
     }
 }
 #[test]
+fn prepare_judges_only_the_paths_the_candidate_writes() {
+    let f = Fixture::new();
+    // The target alone changes `b` after the source forked; the checkout holds an edit of it.
+    fs::write(f.main.join("b"), "target only\n").unwrap();
+    git(&f.main, &["commit", "-qam", "target only"]);
+    let mut request = f.request.clone();
+    request.target = git(&f.main, &["rev-parse", "HEAD"]);
+    fs::write(f.main.join("b"), "keep local\n").unwrap();
+    let s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "moved",
+            &wal::OsFileSystem,
+            0,
+        )
+        .expect("a path only the target changed is not written by the land");
+    drop(s);
+    // A path the source changed still refuses.
+    fs::write(f.main.join("a"), "keep local\n").unwrap();
+    let refusal = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "own",
+            &wal::OsFileSystem,
+            0,
+        )
+        .err()
+        .expect("a dirty path the source changed refuses the prepare");
+    assert_eq!(refusal.cause, "main-checkout-dirty-overlap");
+    assert!(serde_json::to_string(&refusal.detail)
+        .unwrap()
+        .contains("dirty path a "));
+    assert_eq!(
+        fs::read_to_string(f.main.join("b")).unwrap(),
+        "keep local\n"
+    );
+}
+#[test]
+fn prepare_refuses_a_dirty_path_only_the_candidate_writes_and_leaves_nothing_behind() {
+    let f = Fixture::new();
+    let mut request = f.request.clone();
+    // Neither tip changes `renamed`: the target renames `b`, the source edits `b`, and only the
+    // merge puts that edit under the new name.
+    git(&f.main, &["mv", "b", "renamed"]);
+    git(&f.main, &["commit", "-qm", "rename b"]);
+    request.target = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "source"]);
+    fs::write(f.main.join("b"), "edited\n").unwrap();
+    git(&f.main, &["commit", "-qam", "edit b"]);
+    request.source = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+    fs::write(f.main.join("renamed"), "keep local\n").unwrap();
+    let refusal = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "renamed",
+            &wal::OsFileSystem,
+            0,
+        )
+        .err()
+        .expect("a dirty path the candidate writes refuses the prepare");
+    assert_eq!(refusal.cause, "main-checkout-dirty-overlap");
+    assert!(serde_json::to_string(&refusal.detail)
+        .unwrap()
+        .contains("dirty path renamed "));
+    let left = fs::read_dir(f.main.join(".fgos/runtime/git-candidates"))
+        .unwrap()
+        .collect::<std::io::Result<Vec<_>>>()
+        .unwrap()
+        .len();
+    assert_eq!(left, 0, "no candidate directory is left");
+    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+    assert_eq!(
+        git(&f.main, &["for-each-ref", "refs/fgos/git-operations/"]),
+        "",
+        "no pin is left"
+    );
+    assert!(
+        wal::Wal::open(&f.repo)
+            .unwrap()
+            .active(wal::WAL_SCAN_BOUND)
+            .unwrap()
+            .is_empty(),
+        "no chain stays open"
+    );
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), request.target);
+    assert_eq!(
+        fs::read_to_string(f.main.join("renamed")).unwrap(),
+        "keep local\n"
+    );
+    // Once the file is clean the same request prepares.
+    git(&f.main, &["checkout", "-q", "--", "renamed"]);
+    f.driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "renamed-again",
+            &wal::OsFileSystem,
+            0,
+        )
+        .expect("a clean file lets the second prepare through");
+}
+#[test]
 fn slot_excludes_same_destination_through_verification() {
     let f = Fixture::new();
     let s = f
@@ -595,32 +712,6 @@ fn cas_failure_uses_shared_refs_classification_and_loss_replays_as_error() {
             );
         }
     }
-}
-#[test]
-fn invalid_file_is_rejected_before_candidate_allocation() {
-    let f = Fixture::new();
-    let mut req = f.request.clone();
-    req.files.push(LandFile {
-        path: "../escape".into(),
-        bytes: Some(vec![1]),
-    });
-    assert_eq!(
-        f.driver
-            .prepare_land(
-                &f.repo,
-                vec![],
-                &req,
-                "fixture",
-                "invalid",
-                &wal::OsFileSystem,
-                0
-            )
-            .err()
-            .unwrap()
-            .cause,
-        "invalid-land-file"
-    );
-    assert!(!f.main.join(".fgos/runtime/git-candidates").exists());
 }
 #[test]
 fn failed_cas_at_candidate_and_checkout_switch_require_recovery() {
@@ -1060,7 +1151,6 @@ fn a_prepare_that_fails_after_the_candidate_exists_removes_it_and_names_the_refu
     git(&f.main, &["commit", "-qam", "target disagreement"]);
     let mut request = f.request.clone();
     request.target = git(&f.main, &["rev-parse", "HEAD"]);
-    request.files = vec![];
     let error = f
         .driver
         .prepare_land(
@@ -1068,7 +1158,7 @@ fn a_prepare_that_fails_after_the_candidate_exists_removes_it_and_names_the_refu
             vec![],
             &request,
             "fixture",
-            "undeclared",
+            "conflict",
             &wal::OsFileSystem,
             0,
         )
@@ -1080,6 +1170,38 @@ fn a_prepare_that_fails_after_the_candidate_exists_removes_it_and_names_the_refu
         .unwrap_or(0);
     assert_eq!(left, 0, "the failed candidate is removed");
     assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+
+    // The same bytes added on both sides, executable on one only: the mode alone conflicts.
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    for (branch, mode) in [("source", 0o755), ("trunk", 0o644)] {
+        git(&f.main, &["checkout", "-q", branch]);
+        let tool = f.main.join("added-tool");
+        fs::write(&tool, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(mode)).unwrap();
+        git(&f.main, &["add", "added-tool"]);
+        git(&f.main, &["commit", "-qm", "add the tool"]);
+    }
+    let mut request = f.request.clone();
+    request.source = git(&f.main, &["rev-parse", "source"]);
+    request.target = git(&f.main, &["rev-parse", "trunk"]);
+    let error = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "mode-conflict",
+            &wal::OsFileSystem,
+            0,
+        )
+        .err()
+        .expect("a mode conflict refuses the prepare");
+    assert_eq!(error.cause, "land-conflict-aborted");
+    let detail = serde_json::to_string(&error.detail).unwrap();
+    assert!(detail.contains("added-tool"), "{detail}");
+    assert_eq!(git(&f.main, &["rev-parse", "trunk"]), request.target);
 }
 
 struct FailAt(&'static str);
@@ -1337,96 +1459,6 @@ fn settling_an_abandoned_land_waits_for_a_held_merge_slot_and_answers_busy_at_on
     assert!(!candidate.exists());
     assert!(pins().is_empty());
     assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
-}
-
-#[test]
-fn declared_resolution_bytes_are_frozen_before_consumer_verification() {
-    let f = Fixture::new();
-    fs::write(f.main.join("a"), "target disagrees\n").unwrap();
-    git(&f.main, &["commit", "-qam", "target disagreement"]);
-    let mut request = f.request.clone();
-    request.target = git(&f.main, &["rev-parse", "HEAD"]);
-    // A declared file far above the 64 KiB WAL record bound: the intent
-    // records its blob OID, never its bytes.
-    let large = "large resolution\n".repeat(80 * 1024);
-    request.files = vec![
-        LandFile {
-            path: "a".into(),
-            bytes: Some(b"consumer resolution\n".to_vec()),
-        },
-        LandFile {
-            path: "large".into(),
-            bytes: Some(large.clone().into_bytes()),
-        },
-    ];
-    assert!(large.len() > 1024 * 1024);
-    let mut session = f
-        .driver
-        .prepare_land(
-            &f.repo,
-            vec![],
-            &request,
-            "fixture",
-            "resolved",
-            &wal::OsFileSystem,
-            0,
-        )
-        .unwrap();
-    let chain = wal::Wal::open(&f.repo)
-        .unwrap()
-        .inspect("resolved")
-        .unwrap();
-    let wal::OperationKind::Land(payload) = &chain.intent().kind else {
-        panic!("not a land intent")
-    };
-    assert!(serde_json::to_vec(&chain.records()[0]).unwrap().len() < 64 * 1024);
-    let candidate = session.candidate().unwrap();
-    let declared = |path: &str| {
-        wal::IntentFile::Blob(wal::DeclaredBlob {
-            path: path.into(),
-            blob: Some(git(
-                &candidate.worktree,
-                &["hash-object", "--no-filters", "--", path],
-            )),
-        })
-    };
-    assert_eq!(
-        payload.request.files,
-        vec![declared("a"), declared("large")]
-    );
-    assert_eq!(
-        fs::read_to_string(candidate.worktree.join("a")).unwrap(),
-        "consumer resolution\n"
-    );
-    assert_eq!(
-        git(
-            &candidate.worktree,
-            &["diff", "--name-only", "--diff-filter=U"]
-        ),
-        ""
-    );
-    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), request.target);
-    assert!(
-        !f.main.join(".git/MERGE_HEAD").exists(),
-        "the conflict never reaches the main checkout"
-    );
-    assert_eq!(git(&f.main, &["rev-parse", "source"]), request.source);
-    let published = candidate.candidate.clone();
-    let verification = evidence(&session);
-    let receipt = f
-        .driver
-        .publish_land(&f.repo, &mut session, &verification, &wal::OsFileSystem, 0)
-        .unwrap();
-    assert_eq!(
-        git(&f.main, &["rev-parse", "HEAD"]),
-        published,
-        "{receipt:?}"
-    );
-    assert_eq!(
-        fs::read_to_string(f.main.join("a")).unwrap(),
-        "consumer resolution\n"
-    );
-    assert_eq!(fs::read_to_string(f.main.join("large")).unwrap(), large);
 }
 
 #[test]
@@ -1782,38 +1814,31 @@ fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
     let dest = fgos_git::RefName::parse(&f.request.destination).unwrap();
     let slot = f.driver.acquire_merge_slot(&f.repo, &dest, 0).unwrap();
 
-    assert_eq!(
+    let overlap = |path: &str| {
         f.driver
-            .main_checkout_overlap(&f.repo, &["a".into()], None, None)
-            .unwrap(),
-        None,
-        "clean checkout has no overlap"
-    );
+            .main_checkout_overlap(&f.repo, &[path.into()], None, None, &f.request.source)
+            .unwrap()
+    };
+    assert_eq!(overlap("a"), None, "clean checkout has no overlap");
 
     fs::create_dir_all(f.main.join(".fgos/runtime")).unwrap();
     fs::write(f.main.join(".fgos/runtime/tmp.txt"), "store\n").unwrap();
     assert_eq!(
-        f.driver
-            .main_checkout_overlap(&f.repo, &[".fgos/runtime/tmp.txt".into()], None, None)
-            .unwrap(),
+        overlap(".fgos/runtime/tmp.txt"),
         None,
         "untracked .fgos/ store bytes are ignored"
     );
 
     fs::write(f.main.join("b"), "unrelated dirty\n").unwrap();
     assert_eq!(
-        f.driver
-            .main_checkout_overlap(&f.repo, &["a".into()], None, None)
-            .unwrap(),
+        overlap("a"),
         None,
         "dirty path outside land paths does not overlap"
     );
 
     fs::write(f.main.join("a"), "overlapping dirty\n").unwrap();
     assert_eq!(
-        f.driver
-            .main_checkout_overlap(&f.repo, &["a".into()], None, None)
-            .unwrap(),
+        overlap("a"),
         Some("a".into()),
         "dirty path inside land paths is named while slot is held"
     );
@@ -1836,7 +1861,8 @@ fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
 #[test]
 fn write_cachedir_tag_completes_a_partial_marker_and_leaves_anything_else_alone() {
     use std::os::unix::fs::symlink;
-    let root = std::env::temp_dir().join(format!("fgos-cachedir-tag-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-cachedir-tag-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let dir_named = |name: &str| {
         let dir = root.join(name);
@@ -1887,4 +1913,201 @@ fn write_cachedir_tag_completes_a_partial_marker_and_leaves_anything_else_alone(
     );
 
     fs::remove_dir_all(&root).unwrap();
+}
+/// Commits `files` on the source branch and makes that commit the request's source.
+fn grow_source(f: &mut Fixture, files: impl Iterator<Item = (String, Vec<u8>)>) {
+    git(&f.main, &["checkout", "-q", "source"]);
+    fs::create_dir(f.main.join("many")).unwrap();
+    for (name, bytes) in files {
+        fs::write(f.main.join("many").join(name), bytes).unwrap();
+    }
+    git(&f.main, &["add", "many"]);
+    git(&f.main, &["commit", "-qm", "many files"]);
+    f.request.source = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+}
+/// Lands the request and answers the size of its `land-verified` record.
+fn land_and_measure_proof(f: &Fixture, id: &str) -> usize {
+    let mut s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            "fixture",
+            id,
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    let e = evidence(&s);
+    let receipt = f
+        .driver
+        .publish_land(&f.repo, &mut s, &e, &wal::OsFileSystem, 0)
+        .unwrap();
+    assert!(matches!(receipt.checkout, Checkout::Reconciled));
+    let chain = wal::Wal::open(&f.repo).unwrap().inspect(id).unwrap();
+    let record = chain
+        .records()
+        .iter()
+        .find(|r| matches!(r.phase, wal::Phase::LandVerified { .. }))
+        .unwrap();
+    serde_json::to_vec(record).unwrap().len()
+}
+#[test]
+fn a_land_of_1500_changed_paths_publishes_with_a_bounded_record() {
+    let mut f = Fixture::new();
+    grow_source(
+        &mut f,
+        (0..1499).map(|n| (format!("changed-file-{n:05}.txt"), b"x\n".to_vec())),
+    );
+    assert!(land_and_measure_proof(&f, "large") < 4096);
+    assert_eq!(
+        fs::read(f.main.join("many/changed-file-01498.txt")).unwrap(),
+        b"x\n"
+    );
+}
+#[test]
+fn a_land_past_the_fingerprint_limits_publishes() {
+    for (id, count, size) in [("many", 4200, 2), ("heavy", 1, 65 * 1024 * 1024)] {
+        let mut f = Fixture::new();
+        grow_source(
+            &mut f,
+            (0..count).map(|n| (format!("file-{n:05}"), vec![b'x'; size])),
+        );
+        assert!(land_and_measure_proof(&f, id) < 4096);
+        assert_eq!(git(&f.main, &["rev-parse", "HEAD^2"]), f.request.source);
+    }
+}
+
+/// Trunk holds a submodule at `sub` and a tracked `n/f`; the source commit turns `path` into a file.
+/// Answers the trunk tip and the source.
+fn replacing_source(f: &Fixture, path: &str) -> (String, String) {
+    fs::create_dir(f.main.join("n")).unwrap();
+    fs::write(f.main.join("n/f"), "tracked\n").unwrap();
+    git(&f.main, &["add", "n/f"]);
+    let module = f.request.target.clone();
+    git(
+        &f.main,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000",
+            &module,
+            "sub",
+        ],
+    );
+    fs::create_dir(f.main.join("sub")).unwrap();
+    git(&f.main, &["commit", "-qm", "submodule and directory"]);
+    let target = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-qb", "replacing"]);
+    git(&f.main, &["rm", "-rfq", "--cached", "--", path]);
+    fs::remove_dir_all(f.main.join(path)).unwrap();
+    fs::write(f.main.join(path), "incoming\n").unwrap();
+    git(&f.main, &["add", path]);
+    git(&f.main, &["commit", "-qm", "replace"]);
+    let source = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+    fs::create_dir_all(f.main.join("sub")).unwrap();
+    (target, source)
+}
+
+// The dirty-overlap proofs cover only paths Git status reports; these two hold content it does not.
+#[test]
+fn land_refuses_to_replace_submodule_or_nested_repository_content() {
+    let mut lost = Vec::new();
+    for (path, kept, after_prepare) in [
+        ("sub", "sub/keep", false),
+        ("sub", "sub/keep", true),
+        ("n", "n/.git/HEAD", false),
+        ("n", "n/.git/HEAD", true),
+    ] {
+        let f = Fixture::new();
+        let mut request = f.request.clone();
+        (request.target, request.source) = replacing_source(&f, path);
+        let place = || {
+            if path == "sub" {
+                fs::write(f.main.join(kept), "precious\n").unwrap();
+            } else {
+                git(&f.main.join("n"), &["init", "-q"]);
+            }
+        };
+        if !after_prepare {
+            place();
+        }
+        let prepared = f.driver.prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "replace",
+            &wal::OsFileSystem,
+            0,
+        );
+        let result = prepared.and_then(|mut s| {
+            if after_prepare {
+                place();
+            }
+            let e = evidence(&s);
+            f.driver
+                .publish_land(&f.repo, &mut s, &e, &wal::OsFileSystem, 0)
+        });
+        let label = format!("{path}, after prepare={after_prepare}");
+        let refusal = match result {
+            Err(refusal) if refusal.cause == "main-checkout-dirty-overlap" => refusal,
+            other => {
+                lost.push(format!(
+                    "{label}: answered {}; {kept} exists: {}",
+                    other.map_or_else(|e| e.cause, |_| "success".into()),
+                    f.main.join(kept).exists()
+                ));
+                continue;
+            }
+        };
+        let detail = serde_json::to_string(&refusal.detail).unwrap();
+        let named = if path == "sub" {
+            "dirty path sub/keep "
+        } else {
+            "dirty path n/.git "
+        };
+        assert!(detail.contains(named), "{label}: {detail}");
+        assert_eq!(
+            git(&f.main, &["rev-parse", "HEAD"]),
+            request.target,
+            "{label}"
+        );
+        assert!(f.main.join(kept).exists(), "{label}");
+    }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
+}
+
+// Nothing untracked is in the way, so the replacement is a plain landed change in both directions of the walk.
+#[test]
+fn a_land_that_replaces_a_tracked_directory_with_a_file_publishes_and_updates_the_main_checkout() {
+    let f = Fixture::new();
+    let mut request = f.request.clone();
+    (request.target, request.source) = replacing_source(&f, "n");
+    let mut s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &request,
+            "fixture",
+            "replace",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    let e = evidence(&s);
+    let candidate = s.candidate().unwrap().candidate.clone();
+    let r = f
+        .driver
+        .publish_land(&f.repo, &mut s, &e, &wal::OsFileSystem, 0)
+        .unwrap();
+    assert!(matches!(r.checkout, Checkout::Reconciled));
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), candidate);
+    assert_eq!(fs::read_to_string(f.main.join("n")).unwrap(), "incoming\n");
+    assert_eq!(git(&f.main, &["status", "--porcelain", "--", "n"]), "");
 }

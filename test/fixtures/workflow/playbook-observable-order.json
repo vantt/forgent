@@ -586,6 +586,25 @@
         "outcome": "pass"
       },
       {
+        "step": "brand-check",
+        "units": [
+          {
+            "unit": "check-brand",
+            "pattern": "solo",
+            "blind": false,
+            "roles": [
+              [
+                "producer"
+              ]
+            ],
+            "outcome": "pass",
+            "seats": 0
+          }
+        ],
+        "gate": null,
+        "outcome": "pass"
+      },
+      {
         "step": "approval",
         "units": [],
         "gate": "approved",

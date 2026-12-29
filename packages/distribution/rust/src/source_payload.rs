@@ -230,13 +230,41 @@ pub fn list_source_files(repo_root: &Path) -> Result<Vec<String>, SourcePayloadE
     Ok(files)
 }
 
+/// The HEAD commit of the checkout whose top level is `root`: its full id and committer time in seconds. `None` when
+/// `root` is not the top of a Git checkout or HEAD names no commit.
+fn head_commit(root: &Path) -> Result<Option<(String, i64)>, SourcePayloadError> {
+    let git =
+        |e: fgos_git::OperationError| SourcePayloadError::Git(format!("{:?}: {}", e.code, e.cause));
+    let top = GitDriver::topology_at(root)
+        .map_err(git)?
+        .and_then(|repo| repo.work_tree().map(Path::to_path_buf));
+    let Some(top) = top else {
+        return Ok(None);
+    };
+    if std::fs::canonicalize(&top).map_err(io_err(&top))?
+        != std::fs::canonicalize(root).map_err(io_err(root))?
+    {
+        return Ok(None);
+    }
+    let Some(id) = GitDriver::head_commit_at(root).map_err(git)? else {
+        return Ok(None);
+    };
+    let Some((driver, repo)) = GitDriver::open_at(root).map_err(git)? else {
+        return Ok(None);
+    };
+    let oid = fgos_git::Oid::parse(&id, repo.object_format())
+        .map_err(|_| SourcePayloadError::Git(format!("HEAD names no object id: {id}")))?;
+    let time = driver.commit_time(&repo, &oid).map_err(git)?;
+    Ok(Some((id, time)))
+}
+
 pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_VERSION_MISMATCH: i32 = 3;
 pub const EXIT_FAILED: i32 = 1;
 const PROTOCOL: u64 = 1;
 
 /// `fgos internal source-payload <root> --protocol 1`: the release builder's door to the one source-payload rule.
-/// One JSON line on stdout, `{v, protocol, op, result: "ok", files}` or `{..., result: "error", code, message}`.
+/// One JSON line on stdout, `{v, protocol, op, result: "ok", files, head}` or `{..., result: "error", code, message}`.
 pub fn route_main(args: &[String]) -> i32 {
     let (code, line) = route(args);
     println!("{line}");
@@ -271,11 +299,17 @@ pub fn route(args: &[String]) -> (i32, Value) {
     let Some(root) = root else {
         return error("usage", "needs the checkout root", EXIT_USAGE);
     };
-    match list_source_files(Path::new(root)) {
-        Ok(files) => (
-            0,
-            json!({ "v": 1, "protocol": PROTOCOL, "op": "source-payload", "result": "ok", "files": files }),
-        ),
+    let root = Path::new(root);
+    match list_source_files(root).and_then(|files| Ok((files, head_commit(root)?))) {
+        Ok((files, head)) => {
+            let head = head.map(
+                |(revision, committed_at)| json!({ "revision": revision, "committedAt": committed_at }),
+            );
+            (
+                0,
+                json!({ "v": 1, "protocol": PROTOCOL, "op": "source-payload", "result": "ok", "files": files, "head": head }),
+            )
+        }
         Err(err) => error("source-payload-refused", &err.to_string(), EXIT_FAILED),
     }
 }

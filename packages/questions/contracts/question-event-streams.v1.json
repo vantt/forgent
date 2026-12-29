@@ -43,5 +43,34 @@
       "scope": "project",
       "sealOnWrite": true
     }
+  ],
+  "ledgers": [
+    {
+      "ledger": "project:questions",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "ordered",
+      "folds": [
+        {
+          "name": "questions",
+          "ruleVersion": 1,
+          "fields": [
+            {
+              "name": "state",
+              "type": "text"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            },
+            {
+              "name": "order",
+              "type": "integer"
+            }
+          ]
+        }
+      ]
+    }
   ]
 }

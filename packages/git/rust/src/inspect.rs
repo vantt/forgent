@@ -1003,7 +1003,13 @@ pub(crate) fn fingerprint(
                 )
             };
             if fd < 0 {
-                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::NotFound {
+                let error = std::io::Error::last_os_error();
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    return Ok(PathFingerprint::Missing);
+                }
+                // Nothing exists below a plain file. A symlink parent answers the same errno
+                // (`O_DIRECTORY | O_NOFOLLOW`), so the entry itself decides.
+                if error.raw_os_error() == Some(libc::ENOTDIR) && plain_file(&dir, &name) {
                     return Ok(PathFingerprint::Missing);
                 }
                 return Err(failure("snapshot-parent-unreadable"));
@@ -1106,6 +1112,23 @@ pub(crate) fn fingerprint(
     }
     Err(failure("invalid-literal-path"))
 }
+/// Whether `name` in `dir` is a regular file, without following a link.
+#[cfg(unix)]
+#[allow(clippy::unnecessary_cast)] // libc mode widths differ across Unix targets.
+fn plain_file(dir: &std::fs::File, name: &std::ffi::CStr) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: `name` is a C string and `stat` is read only after the call filled it.
+    unsafe {
+        libc::fstatat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            stat.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        ) == 0
+            && stat.assume_init().st_mode as u32 & libc::S_IFMT as u32 == libc::S_IFREG as u32
+    }
+}
 /// The Windows answer: no descriptor-relative open exists, so every parent is checked to be a plain
 /// directory (a symlink or junction refuses, as `O_NOFOLLOW` does on Unix) and the file's identity,
 /// length and write time must agree before and after the read. The mode is the one a regular file
@@ -1138,6 +1161,10 @@ pub(crate) fn fingerprint(
             Err(_) => return Err(failure("snapshot-path-unreadable")),
         };
         if parts.peek().is_some() {
+            // Nothing exists below a plain file.
+            if metadata.is_file() && metadata.file_attributes() & REPARSE == 0 {
+                return Ok(PathFingerprint::Missing);
+            }
             if !metadata.is_dir() || metadata.file_attributes() & REPARSE != 0 {
                 return Err(failure("snapshot-parent-unreadable"));
             }
@@ -1609,21 +1636,30 @@ impl GitDriver {
         )?)
     }
     /// How many non-merge commits of `head` have no patch-equivalent commit
-    /// on `upstream` (`rev-list --cherry-pick --right-only --no-merges`).
+    /// on `upstream`: the length of [`Self::unmatched_commits`].
     pub fn unmatched_commit_count(
         &self,
         repo: &RepoHandle,
         upstream: &Oid,
         head: &Oid,
     ) -> Result<u64> {
+        Ok(self.unmatched_commits(repo, upstream, head)?.len() as u64)
+    }
+    /// The non-merge commits of `head` with no patch-equivalent commit on
+    /// `upstream` (`rev-list --cherry-pick --right-only --no-merges`).
+    pub fn unmatched_commits(
+        &self,
+        repo: &RepoHandle,
+        upstream: &Oid,
+        head: &Oid,
+    ) -> Result<Vec<Oid>> {
         self.require_commit(repo, upstream)?;
         self.require_commit(repo, head)?;
         let range = format!("{}...{}", upstream.as_str(), head.as_str());
-        count(&self.checked(
+        let out = self.checked(
             repo,
             &[
                 "rev-list",
-                "--count",
                 "--cherry-pick",
                 "--right-only",
                 "--no-merges",
@@ -1631,7 +1667,12 @@ impl GitDriver {
                 "--",
             ],
             Policy::Inspect,
-        )?)
+        )?;
+        std::str::from_utf8(&out)
+            .map_err(|_| failure("git-protocol-invalid-utf8"))?
+            .lines()
+            .map(|line| Oid::parse(line, repo.object_format()).map_err(failure))
+            .collect()
     }
     /// The paths the index tracks, repository-relative bytes in index order, one page at a time.
     pub fn tracked_paths(
@@ -1642,6 +1683,82 @@ impl GitDriver {
     ) -> Result<InspectPage<Vec<u8>>> {
         let (entries, bytes) = self.ls_files_cached(repo)?;
         page(entries, &bytes, cursor, max)
+    }
+    /// The blob id `commit` holds at each of exactly these repository-relative paths; a path it lacks, or holds as
+    /// something other than a file, has no entry.
+    pub fn blob_ids(
+        &self,
+        repo: &RepoHandle,
+        commit: &Oid,
+        paths: &[String],
+    ) -> Result<std::collections::BTreeMap<String, Oid>> {
+        self.require_commit(repo, commit)?;
+        let mut ids = std::collections::BTreeMap::new();
+        for group in paths.chunks(256) {
+            let mut args = vec![
+                "--literal-pathspecs",
+                "ls-tree",
+                "-z",
+                "--full-tree",
+                commit.as_str(),
+                "--",
+            ];
+            args.extend(group.iter().map(String::as_str));
+            for record in records(&self.checked(repo, &args, Policy::Inspect)?)? {
+                let text =
+                    std::str::from_utf8(record).map_err(|_| failure("invalid-tree-entry"))?;
+                let (info, path) = text
+                    .split_once('\t')
+                    .ok_or_else(|| failure("invalid-tree-entry"))?;
+                let mut fields = info.split(' ');
+                if let (Some(_), Some("blob"), Some(id)) =
+                    (fields.next(), fields.next(), fields.next())
+                {
+                    let id = Oid::parse(id, repo.object_format())
+                        .map_err(|_| failure("invalid-tree-entry"))?;
+                    ids.insert(path.to_owned(), id);
+                }
+            }
+        }
+        Ok(ids)
+    }
+    /// The blob id the index holds at each of exactly these repository-relative paths (what a commit made now would
+    /// record); a path the index lacks, holds as something other than a regular file, or holds in conflict (a stage
+    /// above 0), has no entry. The bytes of an id are read with `read_objects`, as for a commit's blob.
+    pub fn index_blob_ids(
+        &self,
+        repo: &RepoHandle,
+        paths: &[String],
+    ) -> Result<std::collections::BTreeMap<String, Oid>> {
+        literal_paths(paths)?;
+        let mut ids = std::collections::BTreeMap::new();
+        for group in paths.chunks(256) {
+            let mut args = vec![
+                "--literal-pathspecs",
+                "ls-files",
+                "-z",
+                "--stage",
+                "--full-name",
+                "--",
+            ];
+            args.extend(group.iter().map(String::as_str));
+            for record in records(&self.checked(repo, &args, Policy::Inspect)?)? {
+                let text =
+                    std::str::from_utf8(record).map_err(|_| failure("invalid-index-entry"))?;
+                let (info, path) = text
+                    .split_once('\t')
+                    .ok_or_else(|| failure("invalid-index-entry"))?;
+                let mut fields = info.split(' ');
+                if let (Some("100644" | "100755"), Some(id), Some("0")) =
+                    (fields.next(), fields.next(), fields.next())
+                {
+                    let id = Oid::parse(id, repo.object_format())
+                        .map_err(|_| failure("invalid-index-entry"))?;
+                    ids.insert(path.to_owned(), id);
+                }
+            }
+        }
+        Ok(ids)
     }
     /// Every path the index tracks, repository-relative bytes in index order, from one read.
     pub fn all_tracked_paths(&self, repo: &RepoHandle) -> Result<Vec<Vec<u8>>> {

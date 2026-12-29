@@ -175,8 +175,9 @@ pub fn forget(state_root: &Path, machine_id: &str) -> Result<Pin, Refusal> {
 }
 
 /// Takes the registered `identity-pins` lock (`<state root>/locks/identity-pins.lock`) through
-/// holder-lock; it is released when the scope drops.
-fn lock(state_root: &Path) -> Result<LockScope<'static>, Refusal> {
+/// holder-lock; it is released when the scope drops. It also serialises the writes of the other trust files kept
+/// beside the pins (bridge peers, live register).
+pub(crate) fn lock(state_root: &Path) -> Result<LockScope<'static>, Refusal> {
     let failed = |e: ScopeError| {
         refuse(
             "pin-write-failed",

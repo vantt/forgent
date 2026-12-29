@@ -3,7 +3,7 @@
 //! The route table (`command-routes.json`) is hand-edited data host-runtime owns, beside the verb manifest
 //! (`command-manifest.json`): the operation each verb runs (`hook` runs its kinds before the composition root),
 //! the flags a verb accepts, and the store declarations (`store`,
-//! `mutates_store`, `event_store_child`) as shape lists. The tests below prove the two files agree. A call is read once, with the argument parser of the Node CLI
+//! `mutates_store`, `store_child`) as shape lists. The tests below prove the two files agree. A call is read once, with the argument parser of the Node CLI
 //! (`fgos_host_runtime::cli_args`), over the tokens after the verb; the rows of
 //! `test/rust-host/fixtures/store-declaration-vectors.json` are the contract both readers of a declaration
 //! answer.
@@ -55,9 +55,14 @@ pub struct CommandRouteDescriptor {
     /// Which invocations write the shared store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mutates_store: Option<Declaration>,
-    /// Which invocations are themselves a seal or publish child of the Event Store.
+    /// Which invocations are themselves a seal or publish child of the Store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub event_store_child: Option<Declaration>,
+    pub store_child: Option<Declaration>,
+    /// Which invocations open no store at all, whatever `store` says for the verb (`doc locate`, `check`, `ticket`
+    /// resolve the main checkout themselves): they take no store admission, so they run from a linked worktree
+    /// that carries no `.fgos/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storeless: Option<Declaration>,
     /// The verb judges or forwards the words after its first positional as an argv of its own (`can-i`): flags
     /// count only before that word, so the judged argv keeps its own flags.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -92,7 +97,7 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("mailbox", wiring::mailbox_verbs::AVAILABLE_SUBCOMMANDS),
     ("config", fgos_config::provider::AVAILABLE_SUBCOMMANDS),
     ("gateway", wiring::gateway_control::AVAILABLE_SUBCOMMANDS),
-    ("events", wiring::events::AVAILABLE_SUBCOMMANDS),
+    ("store", wiring::store::AVAILABLE_SUBCOMMANDS),
     ("git", wiring::git_incidents::AVAILABLE_SUBCOMMANDS),
     ("lock", wiring::lock_fence::AVAILABLE_SUBCOMMANDS),
     ("dispatch", wiring::dispatch_subs::AVAILABLE_SUBCOMMANDS),
@@ -104,6 +109,7 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("keeper", wiring::supervision::KEEPER_SUBCOMMANDS),
     ("presence", wiring::supervision::PRESENCE_SUBCOMMANDS),
     ("scheduler", wiring::scheduler::SUBCOMMANDS),
+    ("daemon", wiring::daemon::SUBCOMMANDS),
     ("supervisor", wiring::supervision::SUPERVISOR_SUBCOMMANDS),
     ("session", wiring::supervision::SESSION_SUBCOMMANDS),
     ("migrate", wiring::migrate::AVAILABLE_SUBCOMMANDS),
@@ -113,18 +119,22 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("workflow", wiring::workflow::SUBCOMMANDS),
     ("search-space", wiring::search_space::SUBCOMMANDS),
     ("backlog", wiring::portfolio::BACKLOG_SUBCOMMANDS),
-    ("request", wiring::head_relay::REQUEST_SUBCOMMANDS),
+    ("ticket", wiring::head_relay::TICKET_SUBCOMMANDS),
 ];
 
-/// The `doc` sub-commands the host serves: `locate` reads the corpus (`doc_locate`), the rest write the knowledge
-/// registry (`knowledge`). The index lifecycle is `fgos search-space`'s.
+/// The `doc` sub-commands the host serves: `locate` reads the corpus (`doc_locate`), `check` runs the documentation
+/// check (`doc_check`), `ticket` judges and saves a writer's ticket (`doc_ticket`), the rest write the knowledge
+/// registry (`knowledge`). The index lifecycle is
+/// `fgos search-space`'s.
 const DOC_SUBCOMMANDS: &[&str] = &[
+    "check",
     "locate",
     "promote",
     "register",
     "reserve",
     "retire",
     "supersede",
+    "ticket",
 ];
 
 /// The sub-command a verb runs when the call names none, by selector.
@@ -650,11 +660,12 @@ const BUILT_FRAMES: &[&str] = &[
     "worktree create",
     "workflow start",
     "workflow gate",
-    "request result",
+    "ticket",
     "session start",
     "session rotate",
     "session stop",
     "session finish",
+    "session hold",
     "session write",
     "session save",
     "release run",
@@ -674,6 +685,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
             "branch",
             "paths",
             "message",
+            "note",
             "footprint",
             "target",
             "squash",
@@ -684,6 +696,8 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
             "worktree",
             "writes",
             "sync",
+            "resume",
+            "abort-sync",
             "plan",
             "phase",
             "timeout",
@@ -697,14 +711,15 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
             "input",
         ],
         "worktree create" => &["branch", "base"],
-        "workflow start" => &["request", "frame", "inherit", "worktree"],
-        "workflow gate" => &["worktree", "writes", "capability"],
-        "request result" => &["wait"],
+        "workflow start" => &["request", "frame", "inherit", "plan", "worktree"],
+        "workflow gate" => &["worktree", "writes"],
+        "ticket" => &["timeout"],
         "session start" => &["name", "for-question"],
         "session rotate" => &["name", "reason"],
         "session stop" => &["name", "reason", "wake-at", "plan", "phase"],
         "session write" => &["base", "line", "at"],
         "session save" => &["message"],
+        "session hold" => &["release"],
         "release run" => &["rollback", "keep-checkout"],
         "release check" => &["worktree", "keep-checkout", "no-reuse"],
         "supervisor widen" => &["phase", "path", "criterion", "withdraw"],
@@ -747,7 +762,7 @@ fn worker_door(selector: &str, sub: Option<&str>) -> Option<WorkerDoor> {
         ("questions", None | Some("list")) => WorkerDoor::Window,
         ("land", _) => WorkerDoor::Frame("land"),
         ("worktree", Some("create")) => WorkerDoor::Frame("worktree create"),
-        ("request", Some("result")) => WorkerDoor::Frame("request result"),
+        ("ticket", _) => WorkerDoor::Frame("ticket"),
         ("session", Some("stop")) => WorkerDoor::Frame("session stop"),
         ("supervisor", Some("done")) => WorkerDoor::Frame("supervisor done"),
         _ => return None,
@@ -957,18 +972,30 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 if let Some(message) = call.value("message")? {
                     args.insert("message".to_owned(), json!(message));
                 }
+                if let Some(note) = call.value("note")? {
+                    args.insert("note".to_owned(), json!(note));
+                }
                 return Ok(Value::Object(args));
             }
             "run" => {
-                let [prompt] = words.as_slice() else {
-                    return Err("bad-args: run takes one prompt".to_owned());
-                };
-                args.insert("prompt".to_owned(), json!(prompt));
+                let aborting = call.flags().flag("abort-sync").is_some();
+                match words.as_slice() {
+                    [prompt] => {
+                        args.insert("prompt".to_owned(), json!(prompt));
+                    }
+                    // A sync-only run and an abort of a merge carry no prompt.
+                    [] if aborting || call.flags().flag("sync").is_some() => {}
+                    _ => return Err("bad-args: run takes one prompt".to_owned()),
+                }
+                if aborting {
+                    args.insert("abortSync".to_owned(), json!(true));
+                }
                 for flag in [
                     "provider",
                     "capability",
                     "worktree",
                     "sync",
+                    "resume",
                     "plan",
                     "phase",
                     "timeout",
@@ -1001,7 +1028,7 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     return Err("bad-args: workflow start takes one guide".to_owned());
                 };
                 args.insert("guide".to_owned(), json!(guide));
-                for flag in ["request", "frame", "inherit", "worktree"] {
+                for flag in ["request", "frame", "inherit", "plan", "worktree"] {
                     text(&mut args, flag, flag)?;
                 }
             }
@@ -1011,24 +1038,27 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 };
                 args.insert("case".to_owned(), json!(case));
                 text(&mut args, "worktree", "worktree")?;
-                text(&mut args, "capability", "capability")?;
                 if let Some(writes) = list("writes")? {
                     args.insert("writes".to_owned(), json!(writes));
                 }
             }
-            "request result" => {
-                match words.as_slice() {
-                    [] => {}
-                    [id] => {
+            "ticket" => {
+                match (call.sub_word(), words.as_slice()) {
+                    (Some("list"), []) => {}
+                    (Some("wait"), [id]) => {
                         args.insert("id".to_owned(), json!(id));
+                        let seconds = match call.value("timeout")? {
+                            None => fgos_run_supervisor::head_ticket::RESULT_WAIT_MAX_S,
+                            Some(text) => text.parse().map_err(|_| {
+                                format!("bad-args: --timeout needs a number of seconds, got {text}")
+                            })?,
+                        };
+                        args.insert("wait".to_owned(), json!(seconds));
                     }
-                    _ => return Err("bad-args: request result takes at most one id".to_owned()),
-                }
-                if let Some(wait) = call.value("wait")? {
-                    let seconds: f64 = wait
-                        .parse()
-                        .map_err(|_| format!("bad-args: --wait needs a number, got {wait}"))?;
-                    args.insert("wait".to_owned(), json!(seconds));
+                    _ => return Err(
+                        "bad-args: fgos ticket wait <id> [--timeout <seconds>] | fgos ticket list"
+                            .to_owned(),
+                    ),
                 }
             }
             "session start" => {
@@ -1110,6 +1140,16 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
             "session finish" => {
                 if !words.is_empty() {
                     return Err("bad-args: session finish takes no argument".to_owned());
+                }
+            }
+            "session hold" => {
+                if !words.is_empty() {
+                    return Err(
+                        "bad-args: session hold takes no argument besides --release".to_owned()
+                    );
+                }
+                if call.switch("release")? {
+                    args.insert("release".to_owned(), json!(true));
                 }
             }
             "session stop" => {
@@ -1246,9 +1286,9 @@ mod tests {
                 "mutates: {label}"
             );
             assert_eq!(
-                declared(&route.event_store_child, &call),
-                row["eventStoreChild"],
-                "eventStoreChild: {label}"
+                declared(&route.store_child, &call),
+                row["storeChild"],
+                "storeChild: {label}"
             );
         }
     }
@@ -1378,7 +1418,7 @@ mod tests {
                 !route.compatibility_tests.is_empty(),
                 "{name} compatibility_tests"
             );
-            for declaration in [&route.mutates_store, &route.event_store_child] {
+            for declaration in [&route.mutates_store, &route.store_child, &route.storeless] {
                 match declaration {
                     None | Some(Declaration::All(true)) => {}
                     Some(Declaration::Shapes(shapes)) => assert!(
@@ -1402,7 +1442,8 @@ mod tests {
                         && route.accepted_flags.is_none()
                         && route.subcommand_flags.is_none()
                         && route.mutates_store.is_none()
-                        && route.event_store_child.is_none(),
+                        && route.store_child.is_none()
+                        && route.storeless.is_none(),
                     "{name}: a pack's route declares none of the pack's own surface"
                 );
                 let entry = commands.iter().find(|c| c["name"] == name).unwrap();
@@ -1890,6 +1931,7 @@ mod confined_tests {
         "questions ack",
         "questions cancel",
         "questions answer",
+        "questions click",
     ];
 
     /// A prefix as an argv a caller could type: a flag word of the prefix gets a value, and the frames this client
@@ -1903,6 +1945,7 @@ mod confined_tests {
             }
         }
         let extra: &[&str] = match prefix.join(" ").as_str() {
+            "ticket" => &["wait", "t1"],
             "run" => &["p"],
             "worktree create" => &["../w"],
             "workflow start" => &["coding/deliver"],
@@ -1936,7 +1979,8 @@ mod confined_tests {
         assert_eq!(call.args["argv"], json!(["backlog", "add", "--input", "-"]));
         assert_eq!(call.args["stdin"], "{\"title\":\"from stdin\"}");
 
-        let file = std::env::temp_dir().join(format!("backlog-input-{}.json", std::process::id()));
+        let file = fgos_process::test_support::temp_dir()
+            .join(format!("backlog-input-{}.json", std::process::id()));
         std::fs::write(&file, "{\"title\":\"from a file\"}").unwrap();
         let named = file.to_str().unwrap();
         let call = confined_head_call_with_reader(
@@ -2019,10 +2063,39 @@ mod confined_tests {
     }
 
     #[test]
+    fn a_heads_run_needs_a_prompt_unless_it_only_syncs_or_aborts_a_merge() {
+        let synced = built(&["run", "--sync", "main", "--writes", "a"]);
+        assert_eq!(
+            synced.args,
+            serde_json::json!({ "sync": "main", "writes": ["a"] })
+        );
+        let aborted = built(&[
+            "run",
+            "--resume",
+            "unit-run-1",
+            "--abort-sync",
+            "--worktree",
+            "/w",
+        ]);
+        assert_eq!(
+            aborted.args,
+            serde_json::json!({ "resume": "unit-run-1", "abortSync": true, "worktree": "/w" })
+        );
+        let neither = confined(&["run", "--writes", "a"]).expect("a framed verb");
+        assert!(neither.is_err(), "{:?}", neither.map(|c| c.args));
+    }
+
+    #[test]
     fn every_flag_the_host_run_and_session_stop_verbs_accept_is_in_the_frame_or_refused_by_name() {
         // The flags a host verb accepts, read from the data that registers it, never typed here: the native route
         // table, or the command manifest for a verb with no flag list of its own.
         fn host_flags(frame: &str) -> Vec<String> {
+            // The `ticket` frame carries the flags of its waiting sub-command.
+            let frame = if frame == "ticket" {
+                "ticket wait"
+            } else {
+                frame
+            };
             let words: Vec<&str> = frame.split(' ').collect();
             let routes = command_routes();
             if let Some(route) = routes.get(words[0]).filter(|r| r.selector != RAW_KIND_VERB) {
@@ -2154,6 +2227,25 @@ mod confined_tests {
     }
 
     #[test]
+    fn a_hold_call_names_no_session_and_carries_only_the_release_switch() {
+        for (argv, args) in [
+            (&["session", "hold"][..], json!({})),
+            (
+                &["session", "hold", "--release"][..],
+                json!({"release": true}),
+            ),
+        ] {
+            assert_eq!(
+                built(argv),
+                ConfinedCall {
+                    verb: "session hold",
+                    args
+                }
+            );
+        }
+    }
+
+    #[test]
     fn a_withdraw_widen_call_carries_the_switch_and_no_criterion() {
         assert_eq!(
             built(&[
@@ -2210,6 +2302,10 @@ mod confined_tests {
                 verb: "land",
                 args: json!({"branch": "feature"})
             }
+        );
+        assert_eq!(
+            built(&["land", "feature", "--note", "- why: a\nrejected: b"]).args,
+            json!({"branch": "feature", "note": "- why: a\nrejected: b"})
         );
         let refused = confined(&["land", "feature", "--test", "a.test"])
             .unwrap()
@@ -2314,14 +2410,14 @@ mod confined_tests {
             json!({"prompt": "do it", "sync": "main", "plan": "plans/p", "phase": "2", "timeout": "30m", "effort": "high"})
         );
         assert_eq!(
-            built(&["request", "result", "t1", "--wait", "30"]).args,
+            built(&["ticket", "wait", "t1", "--timeout", "30"]).args,
             json!({"id": "t1", "wait": 30.0})
         );
         assert_eq!(
-            built(&["request", "result", "--wait", "50", "t1", "--json"]).args,
+            built(&["ticket", "wait", "--timeout", "50", "t1", "--json"]).args,
             json!({"id": "t1", "wait": 50.0})
         );
-        assert_eq!(built(&["request", "result"]).args, json!({}));
+        assert_eq!(built(&["ticket", "list"]).args, json!({}));
         assert_eq!(
             built(&["worktree", "create", "../w", "--branch", "b"]).args,
             json!({"path": "../w", "branch": "b"})
@@ -2682,7 +2778,8 @@ mod confined_tests {
 
     #[test]
     fn the_hosts_own_dir_of_this_project_leaves_a_window_argv_and_any_other_dir_stays() {
-        let base = std::env::temp_dir().join(format!("fgos-window-dir-{}", std::process::id()));
+        let base = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-window-dir-{}", std::process::id()));
         let project = base.join("project");
         let sub = project.join("sub");
         let other = base.join("other");

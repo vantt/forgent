@@ -39,14 +39,15 @@ pub struct Fixture {
 impl Fixture {
     pub fn new() -> Self {
         let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-checkout-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&root).unwrap();
         let root = fs::canonicalize(&root).unwrap();
-        let home = std::env::temp_dir().join(format!("fgos-checkout-home-{}", std::process::id()));
+        let home = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-checkout-home-{}", std::process::id()));
         fs::create_dir_all(&home).unwrap();
         HOME.call_once(|| {
             std::env::set_var("HOME", &home);

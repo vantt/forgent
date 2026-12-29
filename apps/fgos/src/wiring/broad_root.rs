@@ -30,7 +30,7 @@ mod tests {
     #[test]
     fn a_root_that_is_the_filesystem_root_home_or_a_directory_holding_home_is_refused_naming_the_verb(
     ) {
-        let outer = std::env::temp_dir().join("fgos-broad-root-outer");
+        let outer = fgos_process::test_support::temp_dir().join("fgos-broad-root-outer");
         let home = outer.join("people/me");
         let project = home.join("work/project");
         let filesystem_root = Path::new(std::path::MAIN_SEPARATOR_STR);

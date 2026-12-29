@@ -137,7 +137,7 @@ without the owner's decision.
    - For an action that question 1 has grounded and question 2 has found within the approved goal, act now when a real
      reverse path exists; otherwise establish that path first. Reversibility never authorizes a goal, acceptance,
      standing-boundary or owner-order deviation. Without one, make it first (seal the current state, including state
-     outside the worktree such as the event store, config, release activation or a remote), never "just do it".
+     outside the worktree such as the store, config, release activation or a remote), never "just do it".
    - Splitting work into the smallest pieces that can run in parallel is always right. Splitting it into many
      releases that each keep the system stable and compatible is a human-speed habit; an agent that finishes in a
      few hours may take one big step, untidy inside, once its reverse path is worked out. Use this lens when the

@@ -1,6 +1,7 @@
 //! Which answers are a human's. An approving answer grants only when it came through a human channel: a terminal
 //! with no agent CLI among its process ancestors (the questions owner check passed, no route), the dashboard
-//! (`gateway:<caller>`), or the Claude Code hook on the real `AskUserQuestion` result (`hook:claude`). An answer
+//! (`gateway:<caller>`), or the Claude Code hook on the real `AskUserQuestion` result (`hook:claude`, or forwarded to the host by a confined
+//! head: `hook:claude-forwarded[-unchecked]`). An answer
 //! relayed by the secretary or a shaper, or one an external channel attested (`answerer`), is recorded by the
 //! questions door but never grants.
 
@@ -10,6 +11,9 @@ pub const CHANNEL_ENV: &str = "FGOS_CALLER_CHANNEL";
 pub const MCP: &str = "mcp";
 /// The route the Claude Code `AskUserQuestion` hook records.
 pub const HOOK_CLAUDE: &str = "hook:claude";
+/// The routes of that hook's result when a confined head forwarded it to the host.
+pub const HOOK_CLAUDE_FORWARDED: [&str; 2] =
+    ["hook:claude-forwarded", "hook:claude-forwarded-unchecked"];
 /// The route prefix of a dashboard answer.
 pub const GATEWAY_PREFIX: &str = "gateway:";
 
@@ -32,6 +36,10 @@ pub fn is_human_route(via: Option<&str>, external: bool) -> bool {
     }
     match via {
         None => true,
-        Some(route) => route == HOOK_CLAUDE || route.starts_with(GATEWAY_PREFIX),
+        Some(route) => {
+            route == HOOK_CLAUDE
+                || HOOK_CLAUDE_FORWARDED.contains(&route)
+                || route.starts_with(GATEWAY_PREFIX)
+        }
     }
 }

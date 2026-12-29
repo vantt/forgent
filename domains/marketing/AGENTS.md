@@ -1,6 +1,12 @@
 # Marketing domain: go-to-market pack
 
-Draft personas for sales, marketing and content questions of a small operator. No domain expert has signed them; treat their output as input to your own judgment, never as professional advice.
+Draft personas, one lead skill and one content workflow for sales, marketing and content work of a small operator. The market is Vietnam. No domain expert has signed them; treat their output as input to your own judgment, never as professional advice.
+
+## Leading marketing work
+
+Before running or leading marketing work, load the `fgos-marketing-leading` skill. `marketing/content-publish` drafts,
+brand-checks, gets a person's approval and records the piece under `content/published/`; its task-specs are in
+`task-specs/`.
 
 ## Personas (`agents/`)
 
@@ -10,6 +16,7 @@ Draft personas for sales, marketing and content questions of a small operator. N
 | `offer-pricing-critic` | Packaging, price, entry offer, guarantee risk |
 | `buyer-channel-skeptic` | Real buyer pain, first niche, first channel |
 | `solo-capacity-checker` | One person's load: sell, deliver, maintain, make content |
+| `brand-guardian` | Whether copy stays inside the written brand record (used by `content-publish`) |
 
 List what is installed with `fgos agents list`. Use them on a panel seat as `--seats "@value-chain-strategist|@offer-pricing-critic|@buyer-channel-skeptic"`. Names are copied from the file names; a persona carries posture and a decision boundary, never facts, so pair seats with `--context-ref` documents.
 

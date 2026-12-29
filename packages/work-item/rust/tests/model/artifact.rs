@@ -5,6 +5,7 @@ use fgos_work_item::model::artifact::{
 };
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::view::View;
+use fgos_work_item::Event;
 
 use crate::model::support::*;
 
@@ -42,7 +43,7 @@ fn any_move_between_statuses_the_kind_declares_is_allowed() {
                     artifact_status(address, &from, "a"),
                     claim(address, "b"),
                 ]);
-                check_artifact_status(&v, address, &to, Some("r"), Some("l"))
+                check_artifact_status(&v, address, &to, Some("r"), Some("q-l"))
                     .unwrap_or_else(|e| panic!("{address} {from} -> {to}: {e}"));
             }
         }
@@ -59,7 +60,7 @@ fn a_status_the_kind_does_not_declare_is_refused() {
         (DISCUSSION, "nonsense"),
     ] {
         let v = view(vec![artifact_status(address, "draft", "a")]);
-        let refusal = check_artifact_status(&v, address, to, Some("r"), Some("l"))
+        let refusal = check_artifact_status(&v, address, to, Some("r"), Some("q-l"))
             .expect_err(&format!("{address} -> {to}"));
         assert_eq!(
             refusal.code,
@@ -96,12 +97,27 @@ fn plan_goes_running_only_with_a_claim_fact() {
 #[test]
 fn phase_parks_only_with_reason_and_lifter() {
     let v = view(vec![artifact_status(PHASE, "ready", "a")]);
-    for (reason, lifts) in [(None, None), (Some("why"), None), (None, Some("lead"))] {
+    for (reason, lifts) in [(None, None), (Some("why"), None), (None, Some("q-lead"))] {
         let refusal = check_artifact_status(&v, PHASE, "parked", reason, lifts).unwrap_err();
         assert_eq!(refusal.code, code::TRANSITION_NOT_ALLOWED);
         assert_eq!(refusal.carries["condition"], "reason-required");
     }
-    check_artifact_status(&v, PHASE, "parked", Some("waits on p-x"), Some("secretary")).unwrap();
+    check_artifact_status(&v, PHASE, "parked", Some("waits on p-x"), Some("p-x")).unwrap();
+}
+
+#[test]
+fn a_lifter_nothing_can_check_is_refused_and_told_the_accepted_forms() {
+    // A phase the record already holds, and one it does not: both are refused.
+    for v in [
+        view(vec![artifact_status(PHASE, "ready", "a")]),
+        view(Vec::new()),
+    ] {
+        let refusal = check_artifact_status(&v, PHASE, "parked", Some("why"), Some("supervisor"))
+            .unwrap_err();
+        assert_eq!(refusal.code, code::LIFTS_NOT_CHECKABLE);
+        assert_eq!(refusal.carries["lifts"], "supervisor");
+        assert!(refusal.to_string().contains("fgos questions ask"));
+    }
 }
 
 #[test]
@@ -112,7 +128,7 @@ fn parked_phase_returns_to_draft_or_ready_or_is_withdrawn_and_a_plan_cannot_park
             .unwrap_or_else(|e| panic!("parked -> {to}: {e}"));
     }
     let plan = view(vec![artifact_status(PLAN, "ready", "a")]);
-    assert!(check_artifact_status(&plan, PLAN, "parked", Some("r"), Some("l")).is_err());
+    assert!(check_artifact_status(&plan, PLAN, "parked", Some("r"), Some("q-l")).is_err());
 }
 
 #[test]
@@ -146,7 +162,7 @@ fn an_artifact_enters_the_store_at_any_status_its_kind_declares() {
     check_artifact_status(&empty, PLAN, "running", None, None).unwrap();
     check_artifact_status(&empty, PHASE, "parked", None, None).unwrap();
     assert!(check_artifact_status(&empty, DISCUSSION, "done", None, None).is_err());
-    assert!(check_artifact_status(&empty, PLAN, "parked", Some("r"), Some("l")).is_err());
+    assert!(check_artifact_status(&empty, PLAN, "parked", Some("r"), Some("q-l")).is_err());
 }
 
 #[test]
@@ -194,4 +210,54 @@ fn a_claim_that_carries_a_deviation_is_listed_and_one_without_is_not() {
         ),
         ("plan:other", "p-1", "p-2", "owner asked")
     );
+}
+
+#[test]
+fn a_discussion_answers_its_latest_status_and_one_claim_under_both_address_forms() {
+    const SHORT: &str = "discussion:ds-x";
+    const LONG: &str = "discussion:ds-x-a-topic";
+    let status = |v: &View, at: &str| v.artifact(at).and_then(|a| a.status.clone());
+    for (first, second) in [(SHORT, LONG), (LONG, SHORT)] {
+        let v = view(vec![
+            artifact_status(first, "settled", "a"),
+            artifact_status(second, "open", "b"),
+        ]);
+        for at in [SHORT, LONG] {
+            assert_eq!(
+                status(&v, at).as_deref(),
+                Some("open"),
+                "{first} then {second}: {at}"
+            );
+        }
+        // The short entry is what the wake view reads.
+        assert_eq!(v.artifacts[SHORT].status.as_deref(), Some("open"));
+    }
+    // A form that enters the view through its claim starts with the status the discussion holds, and the claim is
+    // found from either form.
+    let v = view(vec![
+        artifact_status(SHORT, "settled", "a"),
+        claim(LONG, "b"),
+    ]);
+    assert_eq!(v.artifacts[LONG].status.as_deref(), Some("settled"));
+    assert_eq!(v.claim_address(SHORT), Some(LONG));
+    assert_eq!(v.claim_address(LONG), Some(LONG));
+    // The claim's epoch holds against a status written under the other form by a machine that lost it.
+    let Event::ArtifactClaimSet(mut taken) = claim(LONG, "c") else {
+        unreachable!()
+    };
+    taken.epoch = Some(2);
+    let Event::ArtifactStatusSet(mut late) = artifact_status(SHORT, "open", "d") else {
+        unreachable!()
+    };
+    late.envelope.claim_epoch = Some(1);
+    let held = view(vec![
+        artifact_status(SHORT, "settled", "a"),
+        Event::ArtifactClaimSet(taken),
+        Event::ArtifactStatusSet(late),
+    ]);
+    assert_eq!(status(&held, LONG).as_deref(), Some("settled"));
+    assert_eq!(held.stale_epoch_events.len(), 1);
+    // Another discussion is another item.
+    assert_eq!(v.claim_address("discussion:ds-y"), None);
+    assert_eq!(status(&v, "discussion:ds-y-a-topic"), None);
 }

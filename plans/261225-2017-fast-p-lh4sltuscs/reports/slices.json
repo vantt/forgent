@@ -1,0 +1,12 @@
+{
+  "request": "plan:261225-2017-fast-p-lh4sltuscs - the cleanup.ttlDays doc line in the bundled standard config is again the render of its schema node, so the config registry test passes",
+  "slices": [
+    {
+      "id": "restore-default-sentence",
+      "objective": "Phase 1, criterion 1. In core/config-standard/cleanup.yaml the '# @fgos:doc' line above 'ttlDays: 7' ends with '0 removes and reports nothing.' and lacks the closing sentence the schema render adds. Append ' Default: 7.' to that one line and change nothing else (no 'Minimum:' sentence: the schema node has no minimum). See the test red before the edit and green after it. Do not edit any test or the schema.",
+      "writes": ["core/config-standard/cleanup.yaml"],
+      "verify": "cargo test -p fgos-config --test registry_defaults",
+      "inputs": ["plans/261225-2017-fast-p-lh4sltuscs/plan.md", "plans/261225-2017-fast-p-lh4sltuscs/phase-01-fast-lane.md"]
+    }
+  ]
+}

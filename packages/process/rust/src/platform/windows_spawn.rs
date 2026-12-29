@@ -530,7 +530,8 @@ mod tests {
 
     #[test]
     fn a_batch_file_is_refused() {
-        let dir = std::env::temp_dir().join(format!("fgos-spawn-bat-{}", std::process::id()));
+        let dir =
+            crate::test_support::temp_dir().join(format!("fgos-spawn-bat-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("tool.cmd"), "@echo off\r\n").unwrap();
         let err = resolve_program(dir.join("tool.cmd").as_os_str(), None).unwrap_err();

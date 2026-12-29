@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 
 use fgos_supervision::portfolio::{
     admission_hold, admission_verdict, body_has_heading, claim_planner_on_record, collisions,
-    head_name, name_tag, plan_on_record, plan_overlaps, read_plan, supervisor_name, widened_text,
-    ArtifactFacts, ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT,
+    head_name, name_tag, plan_on_record, plan_overlaps, planner_claim_ended, read_plan,
+    shaper_claim_ended, supervisor_name, widened_text, widened_text_on_record, ArtifactFacts,
+    ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT, SHAPER_INPUT,
 };
 use fgos_supervision::portfolio_verdict::{evaluate_units, plan_policy, units_of_phases};
 
@@ -18,6 +19,7 @@ struct Record {
     rows: BTreeMap<String, String>,
     refuse_claim: Option<String>,
     claims: RefCell<Vec<(String, String)>>,
+    statuses: RefCell<Vec<(String, String)>>,
 }
 
 impl ArtifactRecord for Record {
@@ -36,7 +38,10 @@ impl ArtifactRecord for Record {
             .push((address.to_owned(), holder.to_owned()));
         Ok(())
     }
-    fn set_status(&self, _: &str, _: &str) -> Result<(), String> {
+    fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
+        self.statuses
+            .borrow_mut()
+            .push((address.to_owned(), status.to_owned()));
         Ok(())
     }
 }
@@ -166,6 +171,39 @@ fn a_claim_of_a_discussion_that_is_not_settled_in_the_record_is_refused() {
         ),
         Err("discussion-not-settled".to_owned())
     );
+}
+
+#[test]
+fn the_latest_status_and_the_claim_of_a_discussion_are_read_under_either_address_form() {
+    const SHORT: &str = "discussion:ds-aaaaaaaaaa";
+    const LONG: &str = "discussion:ds-aaaaaaaaaa-topic";
+    let facts = |status: &str| ArtifactFacts {
+        status: Some(status.to_owned()),
+        ..ArtifactFacts::default()
+    };
+    let claim = |record: &Record, given: &str| {
+        claim_planner_on_record(record, given, "head:planner-d", "m1", &DISCUSSION_INPUT)
+    };
+    // The short address holds the latest status: an older `settled` left under the directory form does not count.
+    let mut reopened = Record::default();
+    reopened.artifacts.insert(SHORT.to_owned(), facts("open"));
+    reopened.artifacts.insert(LONG.to_owned(), facts("settled"));
+    for given in [SHORT, LONG] {
+        assert_eq!(
+            claim(&reopened, given),
+            Err("discussion-not-settled".to_owned()),
+            "{given}"
+        );
+    }
+    // A claim recorded under one form is the same claim asked under the other.
+    let mut held = Record::default();
+    held.artifacts.insert(SHORT.to_owned(), facts("settled"));
+    let mut claimed = facts("settled");
+    claimed.holder = Some("head:planner-d".to_owned());
+    claimed.host = Some("m1".to_owned());
+    held.artifacts.insert(LONG.to_owned(), claimed);
+    assert_eq!(claim(&held, SHORT), Ok(PlannerClaim::Ours));
+    assert!(held.claims.borrow().is_empty());
 }
 
 #[test]
@@ -477,7 +515,8 @@ fn every_contract_plan_of_this_repo_reads() {
             .and_then(|n| n.to_str())
             .expect("dir name");
         let plan = read_plan(dir, &text).unwrap_or_else(|e| panic!("{dir}: {e}"));
-        if plan.status != "draft" {
+        // A plan dropped before it was written has no phase table either.
+        if plan.status != "draft" && plan.status != "withdrawn" {
             assert!(!plan.phases.is_empty(), "{dir}: phase table read");
         }
         read += 1;
@@ -1087,32 +1126,21 @@ fn widened_text_refuses_invalid_footprint_entries() {
     }
 }
 
-#[test]
-fn the_park_line_accepts_the_spacing_the_plan_contract_check_accepts() {
-    use fgos_supervision::portfolio::read_parked;
-    let p = read_parked("# P\n\nParked: x;lifts: q-1\n").unwrap();
-    assert_eq!((p.reason.as_str(), p.lifts.as_str()), ("x", "q-1"));
-    let p = read_parked("# P\n\nParked:x ;  lifts:q-2\n").unwrap();
-    assert_eq!((p.reason.as_str(), p.lifts.as_str()), ("x", "q-2"));
-    assert!(read_parked("# P\n\nParked: x lifts: q-1\n").is_none());
-}
-
 fn parked_plan(second_status: &str) -> Plan {
     let text = format!(
         "---\ntitle: t\nstatus: running\npriority: P2\ncreated: 2026-11-01\nlead: head:lead-project-parked\nhost: m1\nfootprint:\n  - x/\n---\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | [a](phase-01.md) | - | `x/` | 1 | done |\n| 2 | [b](phase-02.md) | - | `y/` | 2 | parked |\n| 3 | [c](phase-03.md) | - | `z/` | 2 | {second_status} |\n"
     );
     let mut plan = read_plan("parked", &text).unwrap();
-    fgos_supervision::portfolio::attach_parked(&mut plan, &|file| {
-        Some(match file {
-            "phase-02.md" => {
-                "# Phase 2\n\nParked: waits on the owner; lifts: q-abc123\n\nbody\n".to_string()
-            }
-            "phase-03.md" => {
-                "# Phase 3\n\nParked: another plan lands first; lifts: plan-two\n".to_string()
-            }
-            _ => String::new(),
+    let park = |reason: &str, lifts: &str| {
+        Some(fgos_supervision::portfolio::Parked {
+            reason: reason.to_string(),
+            lifts: lifts.to_string(),
         })
-    });
+    };
+    plan.phases[1].parked = park("waits on the owner", "q-abc123");
+    if second_status == "parked" {
+        plan.phases[2].parked = park("another plan lands first", "plan-two");
+    }
     plan
 }
 
@@ -1171,6 +1199,11 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
     let mixed = view(parked_plan("ready"));
     assert_eq!(mixed.rows[0].lead_live, Some(false));
     assert!(mixed.rows[0].parked.is_none());
+    assert_eq!(
+        mixed.to_json()["plans"][0]["parkedSome"][0]["lifts"],
+        "q-abc123",
+        "a park beside other work is still shown"
+    );
 }
 
 #[test]
@@ -1279,4 +1312,113 @@ fn admission_waits_for_a_preferred_machine_and_a_hint_needs_a_fresh_one_with_roo
     assert!(!takes_a_lead(true, Some(0)), "full, held or switched off");
     assert!(!takes_a_lead(true, None), "no number: an older release");
     assert!(!takes_a_lead(false, Some(3)), "not fresh: unknown or stale");
+}
+
+#[test]
+fn a_widen_is_judged_by_the_recorded_status_when_the_file_still_says_draft() {
+    let body = format!(
+        "## Acceptance criteria\n\n1. Item one.\n\n{HEAD}| 1 | a | - | `src/**` | 1 | ready |\n"
+    );
+    let text = format!("---\ntitle: t\nstatus: draft\npriority: P1\ncreated: 2026-11-01\nfootprint:\n  - src/**\n---\n\n{body}");
+    let widened = widened_text_on_record(&text, "1", &["lib/new.rs"], 1, Some("running")).unwrap();
+    assert_eq!(widened.added, ["lib/new.rs"]);
+    let err = widened_text_on_record(&text, "1", &["lib/new.rs"], 1, Some("done")).unwrap_err();
+    assert_eq!(err.code(), "plan-not-widenable");
+}
+
+#[test]
+fn a_lead_counts_as_parked_only_when_none_of_its_running_plans_has_work_left() {
+    use fgos_supervision::portfolio::parked_leads;
+    let led = |status: &str, lead: &str| {
+        let mut plan = parked_plan(status);
+        plan.lead = Some(lead.to_owned());
+        plan
+    };
+    let parked = parked_leads(&[
+        led("parked", "head:lead-stopped"),
+        led("todo", "head:lead-working"),
+        led("parked", "head:lead-both"),
+        led("todo", "head:lead-both"),
+    ]);
+    assert_eq!(
+        parked.into_iter().collect::<Vec<_>>(),
+        ["head:lead-stopped"]
+    );
+}
+
+// Why no existing test proves it: only a shaper starts on an unsettled discussion, and resumes a paused one.
+#[test]
+fn a_shaper_claims_an_unsettled_discussion_and_a_paused_one_is_open_again_once_claimed() {
+    let take = |record: &Record| {
+        claim_planner_on_record(
+            record,
+            "discussion:ds-aaaaaaaaaa",
+            "head:shaper-d",
+            "m1",
+            &SHAPER_INPUT,
+        )
+    };
+    for (status, reopened) in [("open", false), ("paused", true)] {
+        let record = discussion_record(status);
+        assert_eq!(take(&record), Ok(PlannerClaim::Claim), "{status}");
+        assert_eq!(!record.statuses.borrow().is_empty(), reopened, "{status}");
+    }
+    assert_eq!(take(&Record::default()), Ok(PlannerClaim::Claim));
+    assert_eq!(
+        take(&discussion_record("settled")),
+        Err("discussion-not-open".to_owned())
+    );
+}
+
+// Why no existing test proves it: which recorded facts end a claim is new, and each persona ends on its own.
+#[test]
+fn a_shaper_claim_ends_with_its_discussion_and_a_planner_claim_with_its_plans() {
+    for (holder, status, ended) in [
+        ("head:shaper-d", "settled", true),
+        ("head:shaper-d", "paused", true),
+        ("head:shaper-d", "open", false),
+        ("head:planner-d", "settled", false),
+        ("discover:p-aaaaaaaaaa", "paused", false),
+    ] {
+        assert_eq!(
+            shaper_claim_ended(holder, Some(status)),
+            ended,
+            "{holder} {status}"
+        );
+    }
+    let named = ["plans/discussions/ds-aaaaaaaaaa-topic/DISCUSSION.md".to_owned()];
+    let row = ["p-bbbbbbbbbb".to_owned()];
+    let other = ["p-cccccccccc".to_owned()];
+    let ends = |address: &str, holder: &str, statuses: &[(&[String], &str)]| {
+        planner_claim_ended(address, holder, statuses)
+    };
+    for status in ["ready", "running", "done", "withdrawn"] {
+        assert!(ends(
+            "discussion:ds-aaaaaaaaaa-topic",
+            "head:planner-d",
+            &[(&named, status)]
+        ));
+        assert!(ends(
+            "discussion:p-bbbbbbbbbb",
+            "head:planner-d",
+            &[(&row, status)]
+        ));
+    }
+    let planning = [(&row[..], "ready"), (&row[..], "draft")];
+    assert!(!ends(
+        "discussion:p-bbbbbbbbbb",
+        "head:planner-d",
+        &planning
+    ));
+    let elsewhere = [(&other[..], "done")];
+    assert!(!ends(
+        "discussion:p-bbbbbbbbbb",
+        "head:planner-d",
+        &elsewhere
+    ));
+    assert!(!ends(
+        "discussion:p-bbbbbbbbbb",
+        "head:shaper-d",
+        &[(&row, "done")]
+    ));
 }

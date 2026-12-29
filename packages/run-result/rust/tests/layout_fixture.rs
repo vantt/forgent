@@ -76,7 +76,7 @@ struct FixtureRoot(PathBuf);
 
 impl FixtureRoot {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
+        let path = fgos_process::test_support::temp_dir().join(format!(
             "fgos-run-layout-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

@@ -1,0 +1,2 @@
+- Fixed: a watcher tick peaks about 125 MB lower (530 to 405 MB on a copy of this project's records). Its definitions are now answered one after another instead of all at once, so their working sets no longer stack on the shared records; a tick can take longer on a loaded machine.
+- Fixed: `fgos` builds on Windows again.

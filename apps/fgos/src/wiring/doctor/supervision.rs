@@ -181,8 +181,8 @@ mod tests {
 
     /// A project and a machine (global) directory of their own; the machine file holds `ceiling` when given.
     fn verdict(tag: &str, ceiling: Option<&str>) -> (bool, String) {
-        let base: PathBuf =
-            std::env::temp_dir().join(format!("fgos-doctor-slots-{tag}-{}", std::process::id()));
+        let base: PathBuf = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doctor-slots-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let project = base.join("project");
         let global = base.join("home").join(".fgos");

@@ -516,7 +516,7 @@ mod tests {
                     cwd: &root,
                     verb: Some("list"),
                     sub: None,
-                    fault_class: "event-store-end-trigger",
+                    fault_class: "store-end-trigger",
                     message,
                     argv: &[],
                 },

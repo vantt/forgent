@@ -5,6 +5,14 @@
 //! repository with a bare remote and a private state root.
 #![cfg(target_os = "linux")]
 
+#[allow(dead_code)]
+#[path = "../src/wiring/identity_log.rs"]
+mod identity_log;
+
+#[path = "support/store_fixture.rs"]
+mod store_fixture;
+use store_fixture::host as store_host;
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -138,8 +146,10 @@ impl Scene {
 
     fn build(tag: &str, config: &str, remote: Option<PathBuf>) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "fgos-supervision-verbs-{tag}-{}-{}",
+        // Short: unix sockets are bound under it. The pid stays: the scene's name also names its directory under
+        // `CARGO_TARGET_TMPDIR`, which every process of this binary shares.
+        let root = fgos_process::test_support::temp_dir().join(format!(
+            "sv-{tag}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed),
         ));
@@ -622,6 +632,54 @@ fn a_tick_raises_a_detected_row_once_and_a_second_full_tick_finds_it_a_duplicate
     assert_eq!(spans["rows"][0]["count"], 2, "{spans}");
 }
 
+/// What the message-bus process runs for one delivered notice: the answer words, in order.
+fn deliver_notice(scene: &Scene) -> Vec<String> {
+    let project = scene.project();
+    let mut child = scene
+        .command(&[
+            "internal",
+            "message-bus",
+            "deliver",
+            "--channel",
+            "broadcast",
+        ])
+        .args(["--dir", project.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let item =
+        r#"{"v":1,"id":"n1","channel":"broadcast","createdAtMs":1,"deadlineMs":2,"body":{}}"#;
+    writeln!(child.stdin.take().unwrap(), "{item}").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter_map(|line| line["answer"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn a_delivered_notice_runs_the_watcher_tick_only_where_the_watcher_is_on_and_sends_nothing() {
+    let scene = Scene::new("notice", WATCHER_CONFIG);
+    assert_eq!(deliver_notice(&scene), ["done"]);
+    scene.set_global(WATCHER_ON);
+    assert_eq!(deliver_notice(&scene), ["began", "done"]);
+    // The tick the notice ran already raised the settled discussion.
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    let next = scene.data(&["watcher", "tick", "--json"]);
+    assert_eq!(next["duplicate"], 1, "{next}");
+    // Only the store's own writes may be on their way, where this host has a bus that accepts them.
+    let outbox = scene.project().join(".fgos/runtime/message-bus/outbox");
+    for entry in std::fs::read_dir(outbox).into_iter().flatten() {
+        let item = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        let item: Value = serde_json::from_str(&item).unwrap();
+        assert_eq!(item["channel"], "store-sync", "{item}");
+    }
+}
+
 /// Asks one decision question in `scene` with its own `deadline`; returns its id.
 fn ask_with_deadline(scene: &Scene, deadline: &str) -> String {
     let question = serde_json::json!({
@@ -668,29 +726,15 @@ fn question_state(scene: &Scene, id: &str) -> Value {
     scene.data(&["questions", "show", id, "--json"])["question"]["state"].clone()
 }
 
-/// How many `event_type` events the project's event store files hold, read as bytes under `.git/fgos/events`.
+/// How many `event_type` events the project's store files hold, read as bytes under `.git/fgos/events`.
 fn git_events(scene: &Scene, event_type: &str) -> usize {
-    fn count(dir: &Path, needle: &str) -> usize {
-        let Ok(entries) = fs::read_dir(dir) else {
-            return 0;
-        };
-        entries
-            .map(|e| e.unwrap().path())
-            .map(|path| {
-                if path.is_dir() {
-                    count(&path, needle)
-                } else {
-                    fs::read(&path)
-                        .map(|bytes| String::from_utf8_lossy(&bytes).matches(needle).count())
-                        .unwrap_or(0)
-                }
-            })
-            .sum()
-    }
-    count(
-        &scene.project().join(".git/fgos/events"),
-        &format!("\"{event_type}\""),
-    )
+    ["project", "project:questions"]
+        .iter()
+        .flat_map(|ledger| {
+            store_fixture::events(&scene.root.join("state"), &scene.project(), ledger)
+        })
+        .filter(|event| event.event_type == event_type)
+        .count()
 }
 
 // No other test proves the tick applies due defaults: the step is new (plan 261213-0816-fast-lane-and-unblocking,
@@ -707,18 +751,28 @@ fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
             "  defaultAction: none\n  questionDefaultAfterMinutes: 0\nsupervisor:",
         ),
     );
+    let started = std::time::Instant::now();
     let on = Scene::new("defaults-on", WATCHER_CONFIG);
+    // The ask refuses a deadline that has passed by the time it reads it, and how long an ask takes to get there
+    // follows the machine's load. Building a scene runs many more processes than one ask, so the time it just
+    // took bounds that; on an idle machine the deadline stays a few seconds ahead.
+    let ahead = started.elapsed().as_secs().max(5);
     let now = || {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs()
     };
-    // A deadline a few seconds ahead: the ask takes it, and the tick runs once it has passed.
-    let due_at = now() + 5;
-    let deadline = fgos_identity::text::iso_utc(due_at, 0);
-    let quiet = ask_with_deadline(&off, &deadline);
-    let due = ask_with_deadline(&on, &deadline);
+    // Each question's deadline is counted from its own ask, and the tick runs once the later one has passed.
+    let ask_due = |scene: &Scene| {
+        let at = now() + ahead;
+        (
+            ask_with_deadline(scene, &fgos_identity::text::iso_utc(at, 0)),
+            at,
+        )
+    };
+    let (quiet, _) = ask_due(&off);
+    let (due, due_at) = ask_due(&on);
     while now() <= due_at {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
@@ -845,6 +899,39 @@ fn the_queue_lists_the_raised_event_and_done_refuses_until_it_is_handled() {
     assert_eq!(handled["handled"], 1, "{handled}");
     let done = scene.data(&["supervisor", "done", "--json"]);
     assert_eq!(done["done"], true, "{done}");
+}
+
+/// The wiring of release on request: the event a caller raises is served by `keeper release` alone.
+#[test]
+fn a_release_request_is_served_by_the_release_job_and_never_shown_to_the_supervisor() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!(
+            "skip: a_release_request_is_served_by_the_release_job: running under the fgOS gate"
+        );
+        return;
+    }
+    let scene = Scene::new("release-request", WATCHER_CONFIG);
+    let idle = scene.data(&["keeper", "release", "--json"]);
+    assert_eq!(idle["outcome"], "not-requested", "{idle}");
+    scene.data(&[
+        "supervisor",
+        "raise",
+        "--kind",
+        "release-requested",
+        "--ref",
+        "release",
+        "--reason",
+        "why",
+        "--json",
+    ]);
+    let queue = scene.data(&["supervisor", "queue", "--json"]);
+    assert!(queue["events"].as_array().unwrap().is_empty(), "{queue}");
+    // The scene declares no release recipe, so there is nothing new to release.
+    let served = scene.data(&["keeper", "release", "--json"]);
+    assert_eq!(served["outcome"], "nothing-new", "{served}");
+    assert_eq!(served["served"], 1, "{served}");
+    let after = scene.data(&["keeper", "release", "--json"]);
+    assert_eq!(after["outcome"], "not-requested", "{after}");
 }
 
 /// Sets the modification time of `path` (a directory or a file) `days` days back; a missing path is skipped.
@@ -990,6 +1077,17 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
         !kinds.contains("needs-judgement"),
         "no step failed: {queue}"
     );
+    // With a digest recipient the findings are the digest's, not the supervisor's.
+    let config_file = project.join(".fgos/config.yaml");
+    let config = fs::read_to_string(&config_file).unwrap();
+    let digested = config.replace("watcher:\n", "watcher:\n  notifyTo: someone\n");
+    fs::write(&config_file, digested).unwrap();
+    let hidden = queue_text(&scene);
+    assert!(
+        !hidden.contains("worktree-") && !hidden.contains("branch-"),
+        "{hidden}"
+    );
+    fs::write(&config_file, config).unwrap();
     let branch_there = |name: &str| {
         git(&project, &["branch", "--format=%(refname:short)"])
             .lines()
@@ -1515,6 +1613,70 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
     );
 }
 
+// The one wiring proof of what a lead's cage opens: the confined head really started, its stand-in agent trying each
+// write from inside the sandbox.
+#[test]
+fn a_started_lead_writes_and_saves_its_plan_worktree_and_nothing_else() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_started_lead_writes_and_saves_its_plan_worktree_and_nothing_else: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("lead-cage", WATCHER_CONFIG);
+    let _heads = scene.serve_heads();
+    let project = scene.project();
+    git(&project, &["add", "-f", "fgos"]);
+    git(&project, &["commit", "-q", "-m", "agents"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let probe = r#"#!/bin/sh
+tree=$(echo "$PWD"-worktrees/*-plan)
+log="$tree/probe.log"
+say() { if ( echo x > "$2" ) 2>/dev/null; then echo "$1=written"; else echo "$1=refused"; fi >> "$log"; }
+say tree "$tree/probe.txt"
+say main "$PWD/probe.txt"
+say gitfile "$tree/.git"
+say fgos "$tree/.fgos/probe.txt"
+echo "target=$CARGO_TARGET_DIR" >> "$log"
+cd "$tree" && "$FGOS_HOST_BIN" session save probe.txt --message "probe: save" >> "$log" 2>&1
+echo "save=$?" >> "$log"
+exec sleep 300
+"#;
+    let bin = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(scene.root.file_name().expect("scene root has a name"))
+        .join("bin/claude");
+    fgos_process::test_support::install_script(&bin, probe.as_bytes());
+    let name = format!("demo-{PLAN}");
+    let started = scene.data(&["session", "start", "lead", "--name", &name, "--json"]);
+    let tree = scene.root.join(format!("project-worktrees/{PLAN}-plan"));
+    let log = tree.join("probe.log");
+    for _ in 0..600 {
+        if fs::read_to_string(&log).is_ok_and(|text| text.contains("save=")) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let seen = fs::read_to_string(&log).unwrap_or_else(|e| panic!("{e}: {started}"));
+    // The scene lies under /tmp, which the cage replaces with its own: a write to the main checkout can land in that
+    // private copy, so the host's file is what is judged.
+    assert!(
+        !project.join("probe.txt").exists(),
+        "the main checkout was written: {seen}"
+    );
+    for line in [
+        "tree=written",
+        "gitfile=refused",
+        "fgos=refused",
+        "seat/cargo-target",
+        "save=0",
+    ] {
+        assert!(seen.contains(line), "{line}: {seen}");
+    }
+    assert_eq!(
+        git(&tree, &["log", "-1", "--format=%s"]).trim(),
+        "probe: save",
+        "{seen}"
+    );
+}
+
 // The rules are the supervision crate's and the coding pack's; this proves the wiring: intake refuses a row that
 // needs a live head, or whose named files the pack's smallness rule refuses, by name before any plan is written or
 // any lead is started (rows p-eo4ez32zuz, p-k3mcmjeobn).
@@ -1630,19 +1792,19 @@ fn two_concurrent_fast_lane_calls_for_one_row_leave_one_plan_and_refuse_the_seco
     assert_eq!(scene.head_starts().len(), 1, "one lead");
 }
 
-/// What `fgos internal claim-planner --row <id>` answered: its exit success and its one JSON line.
+/// What `fgos internal claim-head --row <id>` answered: its exit success and its one JSON line.
 fn claim_row(scene: &Scene, id: &str) -> (bool, Value) {
     let out = scene.run(&[
         "internal",
-        "claim-planner",
+        "claim-head",
         "--row",
         id,
-        "--planner",
+        "--head",
         "head:planner-demo",
         "--json",
     ]);
     let line: Value = serde_json::from_slice(&out.stdout)
-        .unwrap_or_else(|e| panic!("claim-planner {id}: {e}: {}", text(&out)));
+        .unwrap_or_else(|e| panic!("claim-head {id}: {e}: {}", text(&out)));
     (out.status.success(), line)
 }
 
@@ -1750,7 +1912,7 @@ fn idle_herdr_slots(scene: &Scene, keys: &[&str], agent_running: bool) -> IdleHe
         .join("../../packages/run-supervisor/rust/tests/fixtures/fake-herdr-pane.py");
     let dir = scene.root.join("herdr");
     fs::create_dir_all(&dir).unwrap();
-    let socket = scene.root.join("herdr.sock");
+    let socket = dir.join("herdr.sock");
     let server = UnixListener::bind(&socket).unwrap();
     fs::write(
         dir.join("explain.json"),
@@ -2195,10 +2357,20 @@ fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
     fs::write(project.join("src.txt"), "topic\n").unwrap();
     git(&project, &["commit", "-qam", "topic"]);
     git(&project, &["checkout", "-q", "main"]);
-    let landed = scene.data(&["land", "topic", "--json"]);
+    // The note is the landing commit's body, byte for byte: also for a branch the trunk could fast-forward to,
+    // and nothing in it is read by a shell or dropped as a comment.
+    let note = "- why: `$(x)`\n\n# doubt: none";
+    let landed = scene.data(&["land", "topic", "--note", note, "--json"]);
     let remote_tip = git(
         &scene.root.join("remote.git"),
         &["rev-parse", "refs/heads/main"],
+    );
+    assert_eq!(
+        git(
+            &project,
+            &["log", "-1", "--first-parent", "--format=%B", "main"]
+        ),
+        format!("land topic\n\n{note}")
     );
     assert_eq!(landed["mainSha"], remote_tip, "{landed}");
     assert_eq!(landed["landedPaths"], serde_json::json!(["src.txt"]));
@@ -2232,7 +2404,11 @@ fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
     fs::write(project.join("src.txt"), "topic\n").unwrap();
     git(&project, &["commit", "-qam", "topic"]);
     git(&project, &["checkout", "-q", "main"]);
-    let kept = squashed.data(&["land", "topic", "--squash", "--json"]);
+    let kept = squashed.data(&["land", "topic", "--squash", "--note", note, "--json"]);
+    assert_eq!(
+        git(&project, &["log", "-1", "--format=%B", "main"]),
+        format!("land topic\n\n{note}")
+    );
     assert!(kept.get("branchDeleted").is_none(), "{kept}");
     assert!(
         kept["branchKept"]
@@ -2257,6 +2433,61 @@ fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
         ),
         "{landed}"
     );
+}
+
+// The wiring proof of the no-op answer of a paths land (when it is given is owned by
+// `packages/land/rust/tests/land.rs`): no other test reads what the host answers and records for it.
+#[test]
+fn a_paths_land_of_unchanged_files_exits_0_and_records_no_refusal() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_paths_land_of_unchanged_files_exits_0_and_records_no_refusal: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("land-noop", WATCHER_CONFIG);
+    let project = scene.project();
+    let tip = git(&project, &["rev-parse", "refs/heads/main"]);
+    let argv = ["land", "--paths", "src.txt", "--message", "unchanged"];
+    let answer = scene.data(&[argv.as_slice(), &["--json"]].concat());
+    assert_eq!(answer["landed"], false, "{answer}");
+    assert_eq!(answer["landedPaths"], serde_json::json!([]), "{answer}");
+    assert_eq!(answer["mainSha"], tip, "{answer}");
+    let rows = |kind: &str| {
+        scene.data(&[
+            "metrics",
+            "query",
+            "--kind",
+            kind,
+            "--by",
+            "fgos.land.outcome",
+            "--json",
+        ])["rows"]
+            .clone()
+    };
+    let attempts = rows("fgos.land.attempt");
+    assert_eq!(attempts.as_array().unwrap().len(), 1, "{attempts}");
+    assert_eq!(
+        attempts[0]["group"]["fgos.land.outcome"], "nothing-to-land",
+        "{attempts}"
+    );
+    assert_eq!(attempts[0]["count"], 1, "{attempts}");
+    let refusals = scene.data(&["metrics", "query", "--kind", "fgos.land.refusal", "--json"]);
+    assert_eq!(refusals["rows"], serde_json::json!([]), "{refusals}");
+    let friction = scene.data(&["friction", "classes", "--json"]);
+    assert!(!friction.to_string().contains("land-"), "{friction}");
+    let said = scene.run(&argv);
+    assert!(said.status.success(), "{}", text(&said));
+    assert!(
+        text(&said).contains(&format!(
+            "nothing to land: main {tip} already holds the named paths"
+        )),
+        "{}",
+        text(&said)
+    );
+
+    fs::write(project.join("src.txt"), "edited\n").unwrap();
+    let landed = scene.data(&[argv.as_slice(), &["--json"]].concat());
+    assert_eq!(landed["landed"], true, "{landed}");
+    assert_eq!(landed["landedPaths"], serde_json::json!(["src.txt"]));
 }
 
 #[test]
@@ -2393,6 +2624,60 @@ fn a_land_onto_the_trunk_asks_the_human_gate_door_through_the_real_host_and_no_i
         serde_json::json!([format!("approved-scope:plan:{PLAN}@{base}")]),
         "{shown}"
     );
+}
+
+#[test]
+fn a_plan_branch_land_names_the_other_origin_branch_of_its_plan() {
+    // Owns: the host ties branch names to a plan with `land_plan` and hands that to the land's sibling port. What
+    // counts as unlanded is owned by `packages/land/rust/tests/land.rs`; no other test lands beside a second branch.
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_plan_branch_land_names_the_other_origin_branch_of_its_plan: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("land-sibling", WATCHER_CONFIG);
+    let project = scene.project();
+    fs::create_dir_all(project.join(format!("plans/{PLAN}"))).unwrap();
+    commit_plan(&scene, &two_phase_plan("running"));
+    scene.data(&[
+        "backlog",
+        "set",
+        &format!("plan:{PLAN}"),
+        "--status",
+        "running",
+    ]);
+    for branch in ["demo/plan", "demo/plan-2", "scratch/x"] {
+        let path = format!("src/{}.txt", branch.replace('/', "-"));
+        git(&project, &["checkout", "-q", "-b", branch, "main"]);
+        fs::create_dir_all(project.join("src")).unwrap();
+        fs::write(project.join(&path), "topic\n").unwrap();
+        git(&project, &["add", "-f", &path]);
+        git(&project, &["commit", "-qm", branch]);
+        git(&project, &["checkout", "-q", "main"]);
+    }
+    git(
+        &project,
+        &["push", "-q", "origin", "demo/plan-2", "scratch/x"],
+    );
+    let remote_tip = || {
+        git(
+            &scene.root.join("remote.git"),
+            &["rev-parse", "refs/heads/main"],
+        )
+    };
+    let before = remote_tip();
+
+    let refused = scene.run(&["land", "demo/plan", "--json"]);
+    let out = text(&refused);
+    assert!(!refused.status.success(), "{out}");
+    assert!(out.contains("[land-sibling-unlanded]"), "{out}");
+    assert!(out.contains("`demo/plan-2` at "), "{out}");
+    assert!(!out.contains("scratch/x"), "{out}");
+    assert_eq!(remote_tip(), before, "a refused land pushed");
+
+    // The branch of other work alone does not hold the plan's land.
+    git(&project, &["push", "-q", "origin", ":demo/plan-2"]);
+    let landed = scene.data(&["land", "demo/plan", "--json"]);
+    assert_eq!(landed["mainSha"], remote_tip(), "{landed}");
 }
 
 #[test]
@@ -2708,8 +2993,19 @@ lead: lead:S6A\n\
     let closed = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
     assert_eq!(closed["footprint"], footprint["footprint"], "{closed}");
 
-    // A normal plan answers no frame ceiling; a fast one answers the lane's, under the key the head relay reads.
+    // A normal plan answers the run frame the owner approved with it, a fast one the lane's, under the key the head
+    // relay reads. With no approval on record there is none.
     assert!(footprint.get("frameCeiling").is_none(), "{footprint}");
+    owner_approves_frame(&project, PLAN);
+    let approved = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    assert_eq!(
+        approved["frameCeiling"],
+        serde_json::json!({
+            "dispatches": 6, "mutatingDispatches": 2,
+            "rigorFloors": ["high", "critical"], "question": "q-framed",
+        }),
+        "{approved}"
+    );
     fs::write(
         &plan_path,
         content.replace("status: running", "status: running\nlane: fast"),
@@ -2724,6 +3020,43 @@ lead: lead:S6A\n\
         serde_json::json!({ "dispatches": 12, "mutatingDispatches": 3 }),
         "{fast}"
     );
+}
+
+/// Appends the owner's in-person `Approve` of `plan` with a run frame to the question stream, as the owner's own
+/// terminal would (a test process under an agent CLI can only record an agent's answer).
+fn owner_approves_frame(project: &Path, plan: &str) {
+    use fgos_identity::shared::EntryLog;
+    let log = identity_log::StoreLogDoor
+        .open_stream(project, "m1/sam", fgos_questions::record::STREAM)
+        .unwrap()
+        .unwrap();
+    let option =
+        serde_json::json!({"label": "Approve", "does": "d", "gain": "g", "harm": "h", "cost": "c"});
+    let at = "2100-01-01T00:00:00Z";
+    EntryLog::append(
+        log.as_ref(),
+        fgos_questions::record::ASKED,
+        serde_json::json!({
+            "id": "q-framed", "askedAt": at, "stage": "approve-end-state",
+            "asker": {"sessionId": "m1/sam", "handle": "sam", "roles": [], "machine": "m1"},
+            "ref": {"value": format!("plan:{plan}"), "branch": "main", "commit": "0".repeat(40)},
+            "headline": "h", "blocks": "b", "migrated": false,
+            "parts": {
+                "what": "w", "cause": "c", "options": [option], "recommendation": "Approve",
+                "scope": {
+                    "allows": "Run frame: dispatches=6, mutatingDispatches=2, rigorFloor=high",
+                    "forbids": "f",
+                },
+            },
+        }),
+    )
+    .unwrap();
+    EntryLog::append(
+        log.as_ref(),
+        fgos_questions::record::ANSWERED,
+        serde_json::json!({"id": "q-framed", "option": "Approve", "by": "owner", "answeredAt": at}),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -3626,7 +3959,7 @@ fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refuse
     // With an event naming the session the gate opens; the session has no CLI version to judge, so nothing is typed.
     let typed = scene.run(&args);
     assert!(!typed.status.success(), "{}", text(&typed));
-    assert!(text(&typed).contains("[unknown]"), "{}", text(&typed));
+    assert!(text(&typed).contains("[unknown-pane]"), "{}", text(&typed));
     assert!(
         !text(&typed).contains("target-not-stuck"),
         "{}",
@@ -3752,6 +4085,529 @@ fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refuse
     assert!(answer["data"].get("typed").is_none(), "{answer}");
     let _ = foreground.kill();
     let _ = foreground.wait();
+}
+
+/// Old, unwoken mail for a live planner whose placed pane is idle. Identity deliberately has no
+/// routable terminal key (only a stale pane id), so the typed wake refuses with `unknown`.
+fn old_idle_mail(scene: &Scene) -> (IdleHerdr, fgos_mailbox::record::Record, i64) {
+    use fgos_mailbox::record::{Reported, Wait};
+    use fgos_mailbox_core::{Cli, Recipient, RegisterRequest, SendRequest, Timestamp, WriterKey};
+    let herdr = idle_herdr(scene, "idle-mail-slot");
+    scene.vars.borrow_mut().extend(herdr.env.iter().cloned());
+    register_session_at(
+        scene,
+        "head:planner-old-mail",
+        "old-mail",
+        None,
+        true,
+        None,
+        Some(("planner", "old-mail")),
+    );
+    let placement = scene
+        .project()
+        .join(".fgos/runtime/session-rotation/planner-old-mail");
+    fs::create_dir_all(&placement).unwrap();
+    fs::write(
+        placement.join("placement.json"),
+        serde_json::json!({
+            "placement": {"host": "terminal", "key": "idle-mail-slot"},
+            "runDir": scene.project(),
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let old = Timestamp::from_millis((now - 120) as u64 * 1000);
+    let limits = fgos_mailbox::limits::load(None).unwrap().limits;
+    let record = fgos_mailbox::record::Record::open(scene.project().join(".fgos")).unwrap();
+    let name = record
+        .hold(Wait::Try, old, &limits, |state, ids| {
+            Reported::changing(
+                state
+                    .register(
+                        RegisterRequest {
+                            key: WriterKey::new("old-mail").unwrap(),
+                            cli: Cli::new("claude").unwrap(),
+                            project: "demo".into(),
+                            own_suffix: None,
+                            head: fgos_mailbox::head::head_text(
+                                &fgos_identity::current::os_record(std::process::id()).unwrap(),
+                            ),
+                        },
+                        None,
+                        old,
+                        &limits,
+                        ids,
+                    )
+                    .unwrap(),
+            )
+        })
+        .unwrap()
+        .value
+        .value;
+    let name = match name {
+        fgos_mailbox_core::Registered::Created { name, .. }
+        | fgos_mailbox_core::Registered::Refreshed { name, .. }
+        | fgos_mailbox_core::Registered::Replaced { name, .. } => name,
+    };
+    record
+        .send(
+            SendRequest {
+                from: WriterKey::new("sender").unwrap(),
+                to: Recipient::Name(name.as_str().into()),
+                body: "old mail without a wake",
+                wake: false,
+                reply_to: None,
+                need_ack: None,
+                from_role: None,
+                dead_keys: Default::default(),
+                stop_drains: Default::default(),
+                nudge_clis: Default::default(),
+            },
+            Wait::Try,
+            old,
+            &limits,
+        )
+        .unwrap();
+    (herdr, record, now)
+}
+
+fn idle_nudge_history(scene: &Scene) -> PathBuf {
+    scene
+        .project()
+        .join(".fgos/runtime/keeper/idle-nudges.json")
+}
+
+// The existing nudge event test starts after escalation and never runs the old-mail tending path.
+#[test]
+fn an_idle_nudge_logs_its_refusal_preserves_it_through_escalation_and_clears_history_after_mail_is_read(
+) {
+    let config = WATCHER_CONFIG.replace(
+        "  idleIntervalSec: 1",
+        "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
+    );
+    let scene = Scene::new("idle-mail-result", &config);
+    let (_herdr, record, now) = old_idle_mail(&scene);
+    let first = scene.run(&["keeper", "run", "--json"]);
+    assert!(first.status.success(), "{}", text(&first));
+    let path = idle_nudge_history(&scene);
+    let mut history: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let role = "head:planner-old-mail";
+    assert_eq!(history[role]["tries"], 1, "{history}");
+    assert_eq!(
+        history[role]["result"],
+        serde_json::json!({"status":"refused","reason":"unknown-pane"}),
+        "{history}"
+    );
+    let log = String::from_utf8(first.stderr).unwrap();
+    assert!(
+        log.lines().any(|line| line.contains(role)
+            && line.contains("unknown-pane")
+            && line.contains("refused")
+            && line.contains("at=")),
+        "{log}"
+    );
+    // The old reader extracts only tries and last, ignoring the additive result field.
+    let legacy = |entry: &Value| fgos_supervision::watcher::IdleNudge {
+        tries: entry["tries"].as_u64().unwrap() as u32,
+        last: entry["last"].as_i64().unwrap(),
+    };
+    assert_eq!(legacy(&history[role]).tries, 1);
+    // A tick before the next attempt rewrites no result away.
+    keep(&scene);
+    let unchanged: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(unchanged[role], history[role]);
+    history[role]["last"] = serde_json::json!(now - 61);
+    fs::write(&path, history.to_string()).unwrap();
+    keep(&scene);
+    history = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(history[role]["tries"], 2, "{history}");
+    assert_eq!(
+        history[role]["result"]["reason"], "unknown-pane",
+        "{history}"
+    );
+    history[role]["last"] = serde_json::json!(now - 61);
+    fs::write(&path, history.to_string()).unwrap();
+    keep(&scene);
+    let raised: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(raised[role]["tries"], 3, "{raised}");
+    assert_eq!(raised[role]["result"], history[role]["result"], "{raised}");
+    let queue = scene.data(&["supervisor", "queue", "--json"]);
+    assert!(
+        queue["events"].as_array().unwrap().iter().any(|e| e["ref"]
+            .as_str()
+            .is_some_and(|s| s.contains(role))
+            && e["reason"]
+                .as_str()
+                .is_some_and(|s| s.contains("unknown-pane"))),
+        "{queue}"
+    );
+    let limits = fgos_mailbox::limits::load(None).unwrap().limits;
+    let key = fgos_mailbox_core::WriterKey::new("old-mail").unwrap();
+    let stamp = fgos_mailbox_core::Timestamp::from_millis(now as u64 * 1000);
+    let mut mail = Vec::new();
+    fgos_mailbox::verbs::inbox_claim(
+        &record,
+        &key,
+        fgos_mailbox::record::Wait::Try,
+        &|| stamp,
+        &limits,
+        &|_, _, _| None,
+        &mut mail,
+    )
+    .unwrap();
+    assert!(String::from_utf8(mail)
+        .unwrap()
+        .contains("old mail without a wake"));
+    keep(&scene);
+    let cleared: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(cleared.get(role).is_none(), "{cleared}");
+}
+
+/// Makes the kept history of `role` claim its last nudge was at `last`, so a later keeper run finds it due.
+fn set_idle_nudge_last(path: &Path, role: &str, last: i64) -> Value {
+    let mut history: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    history[role]["last"] = serde_json::json!(last);
+    fs::write(path, history.to_string()).unwrap();
+    history
+}
+
+/// Edits the one Identity record of the scene's head in place.
+fn edit_head_identity(scene: &Scene, edit: impl Fn(&mut Value)) {
+    let identity = fgos_identity::directory::directory(&scene.root.join("state"));
+    let mut edited = 0;
+    for entry in fs::read_dir(identity).unwrap().flatten() {
+        if entry.path().extension().is_some_and(|e| e == "json") {
+            let mut record: Value =
+                serde_json::from_slice(&fs::read(entry.path()).unwrap()).unwrap();
+            edit(&mut record);
+            fs::write(entry.path(), record.to_string()).unwrap();
+            edited += 1;
+        }
+    }
+    assert_eq!(edited, 1, "one registered holder");
+}
+
+// The test above stops at the raise; no other test runs the keeper after it while no wake ever arrived.
+#[test]
+fn a_head_whose_wakes_were_refused_is_nudged_again_once_per_limit_after_the_raise_until_one_arrives(
+) {
+    let config = WATCHER_CONFIG.replace(
+        "  idleIntervalSec: 1",
+        "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
+    );
+    let scene = Scene::new("idle-mail-recovers", &config);
+    let (herdr, _record, now) = old_idle_mail(&scene);
+    let role = "head:planner-old-mail";
+    let path = idle_nudge_history(&scene);
+    let run = || {
+        let out = scene.run(&["keeper", "run", "--json"]);
+        assert!(out.status.success(), "{}", text(&out));
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let due = || set_idle_nudge_last(&path, role, now - 61);
+    let nudged = |log: &str| log.contains("idle-nudge at=");
+    let events = || {
+        scene.data(&["supervisor", "queue", "--json"])["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["ref"].as_str().is_some_and(|s| s.contains(role)))
+            .count()
+    };
+    run();
+    for _ in 0..2 {
+        due();
+        run();
+    }
+    assert_eq!(events(), 1);
+
+    assert!(!nudged(&run()), "not before a full limit has passed");
+    due();
+    assert!(nudged(&run()), "a refused wake is asked again");
+    assert!(!nudged(&run()), "once per limit");
+    for status in ["working", "unknown"] {
+        fs::write(herdr.dir.join("agent-status"), status).unwrap();
+        due();
+        assert!(!nudged(&run()), "{status}: never typed into");
+    }
+    fs::write(herdr.dir.join("agent-status"), "idle").unwrap();
+
+    // The cause of the refusal goes away: the pane becomes routable, shows an empty composer with an agent in
+    // its foreground, and the head runs a CLI version on record.
+    // The fake pane never redraws, so the submitted line is already in the transcript above the composer.
+    let earlier: String = (1..=8).map(|n| format!("tool output line {n}\n")).collect();
+    let line = fgos_mailbox::nudge::NUDGE_LINE;
+    fs::write(
+        herdr.dir.join("screen.txt"),
+        format!("> {line}\n{earlier}❯\n──────\n"),
+    )
+    .unwrap();
+    let exe = scene.root.join("claude-exe/versions/99.0.1");
+    fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    // `install` writes the executed copy in its own process, so no forked child holds it open (ETXTBSY).
+    assert!(std::process::Command::new("install")
+        .args(["-m", "700"])
+        .arg(std::fs::canonicalize("/bin/sh").unwrap())
+        .arg(&exe)
+        .status()
+        .unwrap()
+        .success());
+    let mut foreground = std::process::Command::new(&exe)
+        .args(["-c", "read line"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    fs::write(
+        herdr.dir.join("foreground.pid"),
+        foreground.id().to_string(),
+    )
+    .unwrap();
+    edit_head_identity(&scene, |record| {
+        record["ids"]["terminal"]["key"] = serde_json::json!("idle-mail-slot");
+    });
+    let claude = scene.root.join("claude-config");
+    fs::create_dir_all(claude.join("sessions")).unwrap();
+    let pid = std::process::id();
+    fs::write(
+        claude.join(format!("sessions/{pid}.json")),
+        serde_json::json!({"pid": pid, "sessionId": "old-mail", "version": "99.0.1"}).to_string(),
+    )
+    .unwrap();
+    scene.vars.borrow_mut().push((
+        "CLAUDE_CONFIG_DIR".into(),
+        claude.to_string_lossy().into_owned(),
+    ));
+    fs::write(
+        scene.root.join("state/typed-wake-versions.json"),
+        r#"{"claude":["99.0.1"]}"#,
+    )
+    .unwrap();
+    due();
+    let log = run();
+    assert!(log.contains(r#"result={"status":"typed"}"#), "{log}");
+    due();
+    assert!(!nudged(&run()), "a delivered wake ends the retries");
+    assert_eq!(events(), 1, "no second event");
+    let _ = foreground.kill();
+    let _ = foreground.wait();
+}
+
+// Every other typed wake reaches a slot fgOS allocated; none has a pane Identity names only by pane id.
+#[test]
+fn mail_wakes_and_session_type_reach_a_hand_opened_pane_only_while_the_cli_runs_in_it() {
+    let config = WATCHER_CONFIG.replace(
+        "  idleIntervalSec: 1",
+        "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
+    );
+    let scene = Scene::new("hand-opened-wake", &config);
+    let (herdr, _record, now) = old_idle_mail(&scene);
+    // This process is the head, its parent the shell of the pane a person opened.
+    let me = fgos_process::facts::self_identity().unwrap();
+    let pid = std::process::id();
+    let line = fgos_mailbox::nudge::NUDGE_LINE;
+    let earlier: String = (1..=8).map(|n| format!("tool output line {n}\n")).collect();
+    fs::write(
+        herdr.dir.join("screen.txt"),
+        format!("> {line}\n{earlier}❯\n──────\n"),
+    )
+    .unwrap();
+    let claude = scene.root.join("claude-config");
+    fs::create_dir_all(claude.join("sessions")).unwrap();
+    fs::write(
+        claude.join(format!("sessions/{pid}.json")),
+        serde_json::json!({"pid": pid, "sessionId": "old-mail", "version": "99.0.1"}).to_string(),
+    )
+    .unwrap();
+    scene.vars.borrow_mut().push((
+        "CLAUDE_CONFIG_DIR".into(),
+        claude.to_string_lossy().into_owned(),
+    ));
+    fs::write(
+        scene.root.join("state/typed-wake-versions.json"),
+        r#"{"claude":["99.0.1"]}"#,
+    )
+    .unwrap();
+    edit_head_identity(&scene, |record| {
+        record["ids"]["cliSession"]["pid"] = serde_json::json!(pid);
+        record["ids"]["cliSession"]["startTime"] = serde_json::json!(me.start_time);
+    });
+    let role = "head:planner-old-mail";
+    let path = idle_nudge_history(&scene);
+    let wake = |shell: u32| {
+        fs::write(herdr.dir.join("shell.pid"), shell.to_string()).unwrap();
+        fs::write(herdr.dir.join("foreground.pid"), pid.to_string()).unwrap();
+        if path.exists() {
+            set_idle_nudge_last(&path, role, now - 61);
+        }
+        let out = scene.run(&["keeper", "run", "--json"]);
+        assert!(out.status.success(), "{}", text(&out));
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let type_held = || {
+        scene.run(&[
+            "session",
+            "type",
+            role,
+            "--text",
+            "continue",
+            "--no-enter",
+            "--json",
+        ])
+    };
+    let sent = scene.root.join("herdr/sent.jsonl");
+
+    // A pane whose shell is not an ancestor of the head takes nothing.
+    let mut elsewhere = std::process::Command::new("sh")
+        .args(["-c", "read line"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let log = wake(elsewhere.id());
+    assert!(log.contains("unknown-pane"), "{log}");
+    scene.data(&[
+        "supervisor",
+        "raise",
+        "--kind",
+        "coordination-help",
+        "--ref",
+        "old-mail",
+        "--reason",
+        "stuck",
+        "--json",
+    ]);
+    let refused = type_held();
+    assert!(!refused.status.success(), "{}", text(&refused));
+    assert!(
+        text(&refused).contains("pane-not-owned"),
+        "{}",
+        text(&refused)
+    );
+    assert!(!sent.exists(), "nothing typed into an unproven pane");
+
+    let log = wake(std::os::unix::process::parent_id());
+    assert!(log.contains(r#"result={"status":"typed"}"#), "{log}");
+    assert!(fs::read_to_string(&sent).unwrap().contains(line));
+    let held = type_held();
+    assert!(held.status.success(), "{}", text(&held));
+    let _ = elsewhere.kill();
+    let _ = elsewhere.wait();
+}
+
+// Every other history test keeps the same mail pending; none has newer mail than the kept nudge.
+#[test]
+fn mail_that_arrived_after_the_last_nudge_does_not_inherit_the_spent_tries() {
+    let config = WATCHER_CONFIG.replace(
+        "  idleIntervalSec: 1",
+        "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
+    );
+    let scene = Scene::new("idle-mail-new", &config);
+    let (_herdr, _record, now) = old_idle_mail(&scene);
+    let role = "head:planner-old-mail";
+    let path = idle_nudge_history(&scene);
+    keep(&scene);
+    // The history an earlier, since read, mail left: spent before the pending mail (120 s old) was recorded.
+    let mut history = set_idle_nudge_last(&path, role, now - 300);
+    history[role]["tries"] = serde_json::json!(3);
+    history[role]["result"] = serde_json::json!({"status": "sent"});
+    fs::write(&path, history.to_string()).unwrap();
+    keep(&scene);
+    let fresh: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(fresh[role]["tries"], 1, "{fresh}");
+}
+
+// No other test replays old unread mail through the keeper's identity, lock and activity skips.
+// These are conservative skips, not evidence that one caused the historical planner's missed wake.
+#[test]
+fn old_mail_survives_a_missing_holder_a_busy_record_and_unknown_activity_and_is_retried_next_run() {
+    use fgos_mailbox::record::{Paths, Wait};
+    let config = WATCHER_CONFIG.replace(
+        "  idleIntervalSec: 1",
+        "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
+    );
+    for case in [
+        "unlisted-head",
+        "holder-without-cli-session",
+        "record-busy",
+        "activity-unknown",
+    ] {
+        let scene = Scene::new(case, &config);
+        let (herdr, record, now) = old_idle_mail(&scene);
+        let identity = fgos_identity::directory::directory(&scene.root.join("state"));
+        let mut removed = Vec::new();
+        if case == "unlisted-head" {
+            for entry in fs::read_dir(&identity).unwrap().flatten() {
+                if entry.path().extension().is_some_and(|e| e == "json") {
+                    removed.push((entry.path(), fs::read(entry.path()).unwrap()));
+                    fs::remove_file(entry.path()).unwrap();
+                }
+            }
+            assert!(!removed.is_empty(), "the registered holder was removed");
+        }
+        // Identity still lists the head as running, so the keeper reaches its holder and finds no CLI session.
+        if case == "holder-without-cli-session" {
+            for entry in fs::read_dir(&identity).unwrap().flatten() {
+                if entry.path().extension().is_some_and(|e| e == "json") {
+                    removed.push((entry.path(), fs::read(entry.path()).unwrap()));
+                }
+            }
+            edit_head_identity(&scene, |record| {
+                record["ids"].as_object_mut().unwrap().remove("cliSession");
+            });
+            let listed = scene.data(&["session", "list", "--json"]).to_string();
+            assert!(listed.contains("head:planner-old-mail"), "{listed}");
+        }
+        if case == "activity-unknown" {
+            fs::write(herdr.dir.join("agent-status"), "unknown").unwrap();
+        }
+        let mut lock = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
+        if case == "record-busy" {
+            lock.acquire(
+                Paths::lock_name(),
+                &record.paths().lock_params().unwrap(),
+                Wait::Try,
+            )
+            .unwrap();
+        }
+        let out = scene.run(&["keeper", "run", "--json"]);
+        assert!(out.status.success(), "{case}: {}", text(&out));
+        assert!(
+            !idle_nudge_history(&scene).exists(),
+            "{case}: no try consumed"
+        );
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("idle-nudge at="),
+            "{case}: no wake attempted"
+        );
+        drop(lock);
+        let limits = fgos_mailbox::limits::load(None).unwrap().limits;
+        let key = fgos_mailbox_core::WriterKey::new("old-mail").unwrap();
+        let stamp = fgos_mailbox_core::Timestamp::from_millis(now as u64 * 1000);
+        assert_eq!(
+            fgos_mailbox::verbs::pending_age_secs(&record, &key, Wait::Try, stamp, &limits)
+                .unwrap(),
+            Some(120),
+            "{case}: mail remains pending"
+        );
+        for (path, bytes) in removed {
+            fs::write(path, bytes).unwrap();
+        }
+        fs::write(herdr.dir.join("agent-status"), "idle").unwrap();
+        keep(&scene);
+        let retried: Value =
+            serde_json::from_slice(&fs::read(idle_nudge_history(&scene)).unwrap()).unwrap();
+        assert_eq!(
+            retried["head:planner-old-mail"]["tries"], 1,
+            "{case}: {retried}"
+        );
+        assert_eq!(
+            retried["head:planner-old-mail"]["result"]["status"], "refused",
+            "{case}: {retried}"
+        );
+    }
 }
 
 #[test]
@@ -5511,6 +6367,26 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         }
         drop(seat);
         write_level(&scene, 4);
+        // Another machine discovers the first row in pull order: it takes no place, and the places go to those behind.
+        let elsewhere = limit.is_none().then(|| {
+            let tag = format!("discoveries-{started}-other");
+            let other = Scene::clone_of(&scene, &tag, WATCHER_CONFIG);
+            other.data(&[
+                "backlog",
+                "claim",
+                &format!("discussion:{}", rows[0]),
+                "--holder",
+                &format!("discover:{}", rows[0]),
+                "--why",
+                "discovery on the other machine",
+                "--json",
+            ]);
+            let host = fgos_identity::machine::mint_here(&other.root.join("state"))
+                .unwrap()
+                .1;
+            format!("held-other-machine:{host}")
+        });
+        let taken = usize::from(elsewhere.is_some());
         let (found, records) = wake();
         let bug = records["records"]
             .as_array()
@@ -5524,10 +6400,10 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         let listed: Vec<&String> = found.iter().map(|f| &f.0).collect();
         assert_eq!(listed, rows.iter().collect::<Vec<_>>(), "{records}");
         for (i, (item, action, reason)) in found.iter().enumerate() {
-            let expected = if i < started {
-                ("start", "actionable")
-            } else {
-                ("hold", "discover-cap")
+            let expected = match &elsewhere {
+                Some(held) if i == 0 => ("hold", held.as_str()),
+                _ if i < started + taken => ("start", "actionable"),
+                _ => ("hold", "discover-cap"),
             };
             assert_eq!(
                 (action.as_str(), reason.as_str()),
@@ -5538,7 +6414,7 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         assert_eq!(git_events(&scene, "supervision.keeper-raise"), 0);
         // A started discovery is the Workflow's own start on its item, not a case activity: it opens the item's case.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        for item in rows.iter().take(started) {
+        for item in rows.iter().skip(taken).take(started) {
             let named = format!("\"work:{item}\"");
             loop {
                 let cases: String = fs::read_dir(scene.project().join(".fgos/workflow-runs"))

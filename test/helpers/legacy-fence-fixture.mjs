@@ -1,6 +1,6 @@
 // An earlier release's migration, as a fixture: the tracked `.fgos/events.jsonl` published as a sealed
 // legacy commit at `refs/fgos/legacy` and retired from HEAD behind the tracked fence that names it.
-// Plain Git plumbing builds the objects; the seal line is the canonical form the Event Store reads
+// Plain Git plumbing builds the objects; the seal line is the canonical form the Store reads
 // (keys in order, one final newline) and the fence carries its sha256.
 import crypto from 'node:crypto';
 import fs from 'node:fs';

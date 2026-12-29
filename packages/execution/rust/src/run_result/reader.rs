@@ -1011,7 +1011,8 @@ mod read_cap_tests {
 
     #[test]
     fn a_run_record_over_the_read_cap_is_refused_by_name() {
-        let dir = std::env::temp_dir().join(format!("fgos-run-result-cap-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-run-result-cap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("result.json");
         std::fs::write(

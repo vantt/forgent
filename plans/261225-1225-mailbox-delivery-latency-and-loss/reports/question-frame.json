@@ -1,0 +1,41 @@
+{
+ "stage": "execute",
+ "ref": "plan:261225-1225-mailbox-delivery-latency-and-loss",
+ "headline": "Duyệt tối đa 48 lượt chạy agent để sửa thư giữa các máy và đo độ trễ mailbox (kế hoạch 261225-1225)?",
+ "blocks": "Việc viết mã của kế hoạch 261225-1225 (việc p-whvn2fgyep). Không việc nào khác phải chờ.",
+ "parts": {
+  "what": "Anh đã duyệt mục tiêu của kế hoạch này hôm nay (q-rsd7j6kqfa), nhưng câu đó không nói tới số lượt chạy agent. Quy trình bắt buộc duyệt số lượt một lần trước khi agent đầu tiên viết mã. Nhánh và thư mục làm việc đã tạo xong; chưa có dòng mã nào được viết.",
+  "cause": "Lệnh fgos workflow propose tính 8 lượt cho mỗi phần trong bốn phần làm song song (đồng bộ thư, từ chối phiên không còn chạy, kết quả nhắc phiên rảnh, dòng báo có thư), và 9 lượt cho nhánh chung (bản đo theo đường, tài liệu). Em cộng thêm 7 lượt cho nhánh chung: 4 lượt ghép bốn phần, 3 lượt ghép thay đổi mới của main. Chưa kiểm tra: chưa build, chưa chạy test.",
+  "options": [
+   {
+    "label": "Approve",
+    "does": "Em mở năm hồ sơ chạy: bốn hồ sơ tối đa 8 lượt (3 lượt được viết) và một hồ sơ nhánh chung tối đa 16 lượt (11 lượt được viết, gồm 7 lượt ghép). Mỗi lượt tối đa 12 lần khởi động agent.",
+    "gain": "Bốn phần chạy song song và làm một mạch tới khi lên main, không phải hỏi lại khi main đổi.",
+    "harm": "Xấu nhất là tốn hết 48 lượt mà chưa xong; khi đó em dừng và hỏi lại.",
+    "cost": "Tối đa 48 lượt chạy, 23 lượt được viết; chỉ sửa các file kế hoạch đã nêu.",
+    "recommended": true
+   },
+   {
+    "label": "Chỉ 41 lượt",
+    "does": "Em mở năm hồ sơ như trên nhưng nhánh chung chỉ có 9 lượt, 4 lượt được viết, không có lượt riêng để ghép.",
+    "gain": "Trần thấp hơn 7 lượt.",
+    "harm": "Bốn lần ghép dùng hết số lượt viết của nhánh chung, nên gần như chắc chắn em phải dừng và hỏi thêm.",
+    "cost": "Tối đa 41 lượt chạy, 16 lượt được viết."
+   },
+   {
+    "label": "Chưa chạy",
+    "does": "Em không mở hồ sơ chạy; kế hoạch nằm chờ.",
+    "gain": "Không tốn lượt nào.",
+    "harm": "Việc đồng bộ thư mỗi phút giữa các máy vẫn không làm gì, và người gửi vẫn không biết khi người nhận không còn chạy.",
+    "cost": "0 lượt chạy."
+   }
+  ],
+  "recommendation": "Approve: 48 là mức trần; nếu các phần đạt ngay lần viết đầu thì em dùng khoảng một nửa.",
+  "default": "Nếu đến 14:00 ngày 27/12/2026 (giờ Việt Nam) chưa có trả lời, em không mở hồ sơ chạy và giữ kế hoạch chờ.",
+  "scope": {
+   "allows": "Mở hồ sơ chạy trong đúng số lượt của phương án được chọn, chỉ sửa các file kế hoạch đã khai, rồi đưa lên main khi kiểm tra đạt.",
+   "forbids": "Vượt số lượt, sửa file ngoài kế hoạch, hay đổi kết quả và tiêu chí đã được duyệt."
+  }
+ },
+ "deadline": "2026-12-27T07:00:00Z"
+}

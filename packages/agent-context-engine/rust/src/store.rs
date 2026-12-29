@@ -77,6 +77,7 @@ impl StoreHome {
             model_dir: &self.model_dir,
             embedder: self.embedder,
             launcher: None,
+            read_lock: None,
         }
     }
 }
@@ -459,7 +460,19 @@ pub fn check_repository(
     let in_force = index.in_force(as_of, &corpus).map_err(store_refusal)?;
     let mut refusals = check::check(&corpus, &in_force.ids, owners, live);
     // The held outside units and their labels: the store verifies, every current label passes the door's checks.
-    refusals.extend(outside::check(home.outside_root(), &in_force.ids, live));
+    let successors: BTreeMap<String, String> = corpus
+        .iter()
+        .filter_map(|f| {
+            let next = f.unit.superseded_by.as_ref()?;
+            Some((f.unit.id.clone(), next.clone()))
+        })
+        .collect();
+    refusals.extend(outside::check(
+        home.outside_root(),
+        &in_force.ids,
+        &successors,
+        live,
+    ));
     // A finding of the index the unit check already made is not repeated.
     let known: BTreeSet<(RefusalCode, Vec<String>)> =
         refusals.iter().map(|r| (r.code, r.ids.clone())).collect();

@@ -1,5 +1,5 @@
 //! `fgos backlog add`: the one door a head opens its own backlog row through, run over a real repository with its
-//! own Event Store and the host's recorder (`wiring/backlog_host.rs`, compiled here from its source). The caller is
+//! own Store and the host's recorder (`wiring/backlog_host.rs`, compiled here from its source). The caller is
 //! the door's own input here (the verb takes it from Identity); what Identity answers for a process is owned by the
 //! identity crate, and the socket a confined head reaches the verb through by
 //! `packages/run-supervisor/rust/tests/head_request.rs`. This file owns what the verb does with a row: the caps and
@@ -21,11 +21,17 @@ mod discovered_work;
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 #[allow(dead_code)]
+#[path = "../src/wiring/origin_ref.rs"]
+mod origin_ref;
+#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 #[allow(dead_code)]
 #[path = "../src/wiring/presence.rs"]
 mod presence;
+#[allow(dead_code)]
+#[path = "../src/wiring/store_host.rs"]
+mod store_host;
 
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;
@@ -64,7 +70,8 @@ fn git(dir: &Path, args: &[&str]) -> String {
 fn shared_root() -> &'static Path {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
-        let root = std::env::temp_dir().join(format!("fgos-backlog-add-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-backlog-add-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("home")).unwrap();
         fs::create_dir_all(root.join("state")).unwrap();
@@ -129,7 +136,7 @@ impl Scene {
         )
         .unwrap();
         fs::set_permissions(project.join(".git"), fs::Permissions::from_mode(0o700)).unwrap();
-        // The Event Store's lock directory, as `fgos doctor --fix` (event-store-lock-dirs) leaves a clone.
+        // The Store's lock directory, as `fgos doctor --fix` (store-lock-dirs) leaves a clone.
         let locks = project.join(".git/fgos/events/locks");
         fs::create_dir_all(&locks).unwrap();
         for dir in [".git/fgos", ".git/fgos/events", ".git/fgos/events/locks"] {
@@ -440,7 +447,8 @@ fn a_created_by_in_the_input_is_ignored_and_the_callers_role_and_handle_are_writ
 #[test]
 fn shell_metacharacters_in_the_title_reach_the_file_as_text() {
     let scene = Scene::new("metacharacters");
-    let marker = scene.project.parent().unwrap().join("pwned");
+    // Named twice in the title, which has a length cap, so its path does not depend on the length of `TMPDIR`.
+    let marker = fgos_process::test_support::short_temp_dir().join("pwned");
     let title = format!(
         "$(touch {}); `touch {}` | \"quoted\" 'single' & done",
         marker.display(),

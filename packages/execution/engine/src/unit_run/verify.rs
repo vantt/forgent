@@ -5,11 +5,16 @@
 
 use std::time::{Duration, Instant};
 
+use fgos_host_runtime::verify_contract::{self, Report};
+#[cfg(windows)]
+use fgos_process::spawn::run_bounded_command;
 use fgos_process::spawn::{run_bounded, Outcome};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 const TAIL_LINES: usize = 20;
+/// Byte bound of one stream's tail: it is stored in `unit-summary.json`, which readers refuse over 1 MiB.
+const TAIL_BYTES: usize = 4096;
 
 /// How a verify run ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +34,8 @@ pub struct Verified {
     pub tail: String,
     pub duration_ms: u64,
     pub output_digest: String,
+    /// The number of tests the command reported; `None` when it reported none.
+    pub tests_run: Option<u64>,
 }
 
 /// The raw end of a command, whoever ran it (the custody borrow is the caller's wiring).
@@ -37,7 +44,23 @@ pub struct Ran {
     pub passed: bool,
     pub status: Option<i32>,
     pub timed_out: bool,
-    pub output: String,
+    pub stdout: String,
+    /// What the command wrote to stderr, or why it did not run.
+    pub stderr: String,
+}
+
+/// The last lines of one stream, at most [`TAIL_BYTES`] of them.
+fn tail_of(stream: &str) -> &str {
+    let text = stream.trim();
+    let from_line = text
+        .rmatch_indices('\n')
+        .nth(TAIL_LINES - 1)
+        .map_or(0, |(at, _)| at + 1);
+    let mut from = from_line.max(text.len().saturating_sub(TAIL_BYTES));
+    while !text.is_char_boundary(from) {
+        from += 1;
+    }
+    &text[from..]
 }
 
 /// Classify a finished command.
@@ -49,9 +72,17 @@ pub fn classify(ran: &Ran, timeout_ms: Option<u64>, duration_ms: u64) -> Verifie
     } else {
         "could not run".to_string()
     };
-    let lines: Vec<&str> = ran.output.trim().split('\n').collect();
-    let tail = lines[lines.len().saturating_sub(TAIL_LINES)..].join("\n");
-    let digest = Sha256::digest(ran.output.as_bytes());
+    // Each stream keeps its own tail: a test runner names its failures at the end of stdout, which a long
+    // stderr would otherwise push out.
+    let tail = [tail_of(&ran.stdout), tail_of(&ran.stderr)]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let digest = Sha256::new()
+        .chain_update(ran.stdout.as_bytes())
+        .chain_update(ran.stderr.as_bytes())
+        .finalize();
     let verdict = if ran.passed {
         Verdict::Pass
     } else if ran.timed_out {
@@ -67,6 +98,7 @@ pub fn classify(ran: &Ran, timeout_ms: Option<u64>, duration_ms: u64) -> Verifie
         how,
         tail,
         duration_ms,
+        tests_run: None,
         output_digest: format!(
             "sha256:{}",
             digest
@@ -84,7 +116,17 @@ fn run_shell(
     cwd: &std::path::Path,
     timeout: Duration,
 ) -> std::io::Result<Outcome> {
-    run_bounded("cmd", ["/C", command], env, Some(cwd), None, timeout)
+    use std::os::windows::process::CommandExt;
+    // `cmd` does not read the `\"` escaping that an ordinary argument gets, so the line is appended raw; `/S`
+    // strips exactly the outer quotes and leaves the command's own as written.
+    let mut shell = std::process::Command::new("cmd");
+    shell
+        .args(["/S", "/C"])
+        .raw_arg(format!("\"{command}\""))
+        .env_clear()
+        .envs(env.iter().map(|(name, value)| (name, value)))
+        .current_dir(cwd);
+    run_bounded_command(shell, None, timeout, |_| ())
 }
 
 #[cfg(not(windows))]
@@ -99,41 +141,40 @@ fn run_shell(
 
 /// The whole environment, but not the parent ticket's progress path: a nested `fgos` verb the child runs must not
 /// write the progress of the ticket that started this run.
-fn child_env() -> Vec<(String, String)> {
+fn child_env(contract: &[(String, String)]) -> Vec<(String, String)> {
     std::env::vars()
         .filter(|(name, _)| {
             name != fgos_run_supervisor::head_request_names::HEAD_TICKET_PROGRESS_ENV
+                && !verify_contract::ENV_NAMES.contains(&name.as_str())
         })
+        .chain(contract.iter().cloned())
         .collect()
 }
 
 /// A bounded run's end, classified; `started` is when the child was asked for.
 fn classified(started: Instant, outcome: std::io::Result<Outcome>, timeout: Duration) -> Verified {
-    let text = |stdout: &[u8], stderr: &[u8]| {
-        format!(
-            "{}{}",
-            String::from_utf8_lossy(stdout),
-            String::from_utf8_lossy(stderr)
-        )
-    };
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     let ran = match outcome {
         Ok(Outcome::Exited(out)) => Ran {
             passed: out.status.success(),
             status: out.status.code(),
             timed_out: false,
-            output: text(&out.stdout, &out.stderr),
+            stdout: text(&out.stdout),
+            stderr: text(&out.stderr),
         },
         Ok(Outcome::TimedOut { stdout, stderr }) => Ran {
             passed: false,
             status: None,
             timed_out: true,
-            output: text(&stdout, &stderr),
+            stdout: text(&stdout),
+            stderr: text(&stderr),
         },
         Err(error) => Ran {
             passed: false,
             status: None,
             timed_out: false,
-            output: error.to_string(),
+            stdout: String::new(),
+            stderr: error.to_string(),
         },
     };
     classify(
@@ -143,13 +184,37 @@ fn classified(started: Instant, outcome: std::io::Result<Outcome>, timeout: Dura
     )
 }
 
-/// Run `command` in `cwd` through the platform shell, bounded by `timeout`, and classify it. Never fails: a
-/// command that cannot start is `not-run`.
-pub fn run_verify(command: &str, cwd: &std::path::Path, timeout: Duration) -> Verified {
+/// What the command's report adds to its exit code: the count of tests that ran. A pass that reports zero tests,
+/// or a report that cannot be read, is a finding; a command that reports nothing keeps its exit code's verdict.
+pub fn with_report(mut verified: Verified, report: Report) -> Verified {
+    let refused = match report {
+        Report::Unreported => None,
+        Report::Ran(count) => {
+            verified.tests_run = Some(count);
+            (count == 0).then(|| "0 tests ran, which proves nothing".to_owned())
+        }
+        Report::Invalid(line) => Some(format!("its test report is unreadable: {line}")),
+    };
+    if let Some(why) = refused.filter(|_| verified.verdict == Verdict::Pass) {
+        verified.verdict = Verdict::Findings;
+        verified.how = format!("{} but {why}", verified.how);
+    }
+    verified
+}
+
+/// Run `command` in `cwd` through the platform shell with the `contract` variables of
+/// [`fgos_host_runtime::verify_contract`], bounded by `timeout`, and classify it. Never fails: a command that
+/// cannot start is `not-run`.
+pub fn run_verify(
+    command: &str,
+    contract: &[(String, String)],
+    cwd: &std::path::Path,
+    timeout: Duration,
+) -> Verified {
     let started = Instant::now();
     classified(
         started,
-        run_shell(command, &child_env(), cwd, timeout),
+        run_shell(command, &child_env(contract), cwd, timeout),
         timeout,
     )
 }
@@ -160,7 +225,9 @@ pub fn run_verify(command: &str, cwd: &std::path::Path, timeout: Duration) -> Ve
 pub fn run_argv(argv: &[String], cwd: &std::path::Path, timeout: Duration) -> Verified {
     let started = Instant::now();
     let outcome = match argv.split_first() {
-        Some((program, args)) => run_bounded(program, args, &child_env(), Some(cwd), None, timeout),
+        Some((program, args)) => {
+            run_bounded(program, args, &child_env(&[]), Some(cwd), None, timeout)
+        }
         None => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "the job names no program",

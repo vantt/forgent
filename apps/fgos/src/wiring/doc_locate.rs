@@ -5,24 +5,26 @@
 //! `doc-locate` search space (`search_space.rs`).
 
 use super::agents::PayloadRoot;
-use super::search_space::{self, completed, HostLauncher};
+use super::search_space::{self, completed, HostLauncher, HostReadLock};
 use crate::routing::Call;
 use fgos_documentation::locate::locate;
 use fgos_documentation::port::{Answer, IndexKind, LocateError, Query, TERMS_MAX};
 use fgos_documentation::profile;
 use fgos_documentation::scan::FsMentionScanner;
 use fgos_documentation::space::{EmbedderChoice, EvalError, LocateHome, SpaceLocator};
+use fgos_documentation::writer_door::ticket::Intended;
+use fgos_execution_engine::confinement::driver::bwrap::CONFINED_MARKER_ENV;
 use fgos_host_runtime::cli_args::{parse_args_repeating, FlagScalar, FlagValue, ParsedArgs};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
     ProviderOutcome, VerbAnswer,
 };
-use fgos_observe::record::store::RecordDoor;
+use fgos_observe::record::store::{new_record_id, RecordDoor, WriteOutcome};
 use fgos_observe::record::types::{
     AttrValue, Basis, Origin, Record, Redaction, SubjectRef, DETAIL_MAX_BYTES, RECORD_VERSION,
 };
-use fgos_semantic_search::DOC_LOCATE;
+use fgos_semantic_search::{status, IndexHome, IndexState, DOC_LOCATE};
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -34,6 +36,14 @@ use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 pub const LOCATE_OPERATION_ID: &str = "doc.locate";
+
+/// Set on the call main's installed `fgos` makes to build an index that never existed: its record says so, and the
+/// count of real calls leaves it out.
+pub const REFRESH_ENV: &str = "FGOS_DOC_LOCATE_REFRESH";
+
+/// The environment variable that names the outbox of the attempt this call runs in, where a call that cannot write
+/// main's store leaves its records for the host to collect when the attempt ends.
+pub const OUTBOX_ENV: &str = fgos_execution_engine::settlement::ATTEMPT_OUTBOX_ENV;
 
 /// The record kind of one locate call.
 pub const LOCATE_KIND: &str = "fgos.doc.locate";
@@ -70,13 +80,12 @@ pub struct DocRequest {
 pub enum DocVerb {
     Locate {
         query: Query,
+        /// `--intend`: the place the writer meant to write before it searched; the ticket copies it from the answer.
+        intend: Option<Intended>,
         json: bool,
     },
     /// `doc locate --eval <gold>`: the gold set's text (YAML `cases:`) with repository paths.
-    LocateEval {
-        gold: String,
-        json: bool,
-    },
+    LocateEval { gold: String, json: bool },
 }
 
 fn validation(message: impl Into<String>) -> CategorisedRefusal {
@@ -134,6 +143,12 @@ pub fn project_request(args: &[OsString], root: PathBuf) -> Result<DocRequest, C
                     question: values(&repeated, "question", "locate")?,
                     exact: values(&repeated, "exact", "locate")?,
                 },
+                intend: call
+                    .value("intend")
+                    .map_err(validation)?
+                    .map(|text| Intended::parse(&text))
+                    .transpose()
+                    .map_err(validation)?,
                 json,
             }
         }
@@ -148,7 +163,7 @@ pub fn project_request(args: &[OsString], root: PathBuf) -> Result<DocRequest, C
 }
 
 /// A file the caller named, relative to the working directory; an unreadable one is the caller's error.
-fn read_caller_file(file: &str, flag: &str) -> Result<String, CategorisedRefusal> {
+pub(super) fn read_caller_file(file: &str, flag: &str) -> Result<String, CategorisedRefusal> {
     let path = if Path::new(file).is_absolute() {
         PathBuf::from(file)
     } else {
@@ -173,38 +188,165 @@ fn docs_root(root: &Path, purpose: &str) -> Result<PathBuf, CategorisedRefusal> 
     ))
 }
 
-/// Opens the locator of the project at `root` over `docs`, starting the index worker when none runs.
-fn open_locator(root: &Path, docs: &Path) -> Result<SpaceLocator, LocateError> {
-    SpaceLocator::open(&LocateHome {
-        project_root: root,
-        docs_root: docs,
-        model_dir: &search_space::model_dir(),
-        embedder: EmbedderChoice::Model,
-        launcher: Some(&HostLauncher),
-    })
+/// The linked worktree the call stands in and the main checkout it belongs to; `None` in the main checkout itself
+/// or outside git. The project root the doors resolved is main's whenever the caller passed `--dir <main>`, which a
+/// worktree without its own `.fgos/` must, so the worktree is read from the working directory. A checkout git does
+/// not vouch for (`untrusted-worktree`, an unreadable main repository) is refused, never read as the main checkout:
+/// the rule that main's copy of the config and scripts is used would be void.
+pub(super) fn linked_checkout() -> Result<Option<(PathBuf, PathBuf)>, CategorisedRefusal> {
+    let Some(cwd) = std::env::current_dir()
+        .ok()
+        .and_then(|dir| std::fs::canonicalize(dir).ok())
+    else {
+        return Ok(None);
+    };
+    let main = match fgos_git::main_checkout_root(&cwd) {
+        Ok(Some(main)) => main,
+        Ok(None) => return Ok(None),
+        Err(e) => {
+            return Err(CategorisedRefusal::new(
+                "precondition",
+                format!(
+                    "the checkout at {} cannot be vouched for as main or as a linked worktree of it: {} \
+                     [untrusted-worktree]",
+                    cwd.display(),
+                    e.cause
+                ),
+            ))
+        }
+    };
+    let Some(top) = cwd.ancestors().find(|dir| dir.join(".git").exists()) else {
+        return Ok(None);
+    };
+    Ok((top != main).then(|| (top.to_path_buf(), main)))
 }
 
-/// The locate answer, or the caller's refusal.
-fn answer_locate(root: &Path, query: &Query) -> Result<Answer, CategorisedRefusal> {
-    let docs = docs_root(root, "locate in")?;
+/// Opens the locator of the project at `root` over `docs`, starting the index worker when none runs. From a linked
+/// worktree (`main` is its main checkout) it reads main's index over main's `docs/` and writes nothing: the index
+/// records the directory it was built for, and opening it for another one would delete it.
+fn open_locator(
+    root: &Path,
+    docs: &Path,
+    main: Option<&Path>,
+) -> Result<SpaceLocator, LocateError> {
+    let model_dir = search_space::model_dir();
+    match main {
+        None => SpaceLocator::open(&LocateHome {
+            project_root: root,
+            docs_root: docs,
+            model_dir: &model_dir,
+            embedder: EmbedderChoice::Model,
+            launcher: Some(&HostLauncher),
+            read_lock: None,
+            reader: false,
+        }),
+        Some(main) => SpaceLocator::open(&LocateHome {
+            project_root: main,
+            docs_root: &docs_root(main, "locate in").map_err(|e| LocateError::Failed(e.message))?,
+            model_dir: &model_dir,
+            embedder: EmbedderChoice::Model,
+            launcher: None,
+            read_lock: Some(&HostReadLock),
+            reader: true,
+        }),
+    }
+}
+
+/// The locate answer, or the caller's refusal. From a linked worktree the mention scan reads the worktree, the
+/// index is main's, and a candidate whose file is gone from the worktree is dropped.
+pub(super) fn answer_locate(root: &Path, query: &Query) -> Result<Answer, CategorisedRefusal> {
+    let linked = linked_checkout()?;
+    let here = linked.as_ref().map_or(root, |(worktree, _)| worktree);
+    let main = linked.as_ref().map(|(_, main)| main.clone());
+    let docs = docs_root(here, "locate in")?;
     profile::check_region(&docs, &query.area, &query.question).map_err(validation)?;
-    locate(
-        || open_locator(root, &docs),
+    let mut answer = locate(
+        || open_locator(root, &docs, main.as_deref()),
         &FsMentionScanner::new(&docs),
         query,
     )
     .map_err(|e| match e {
         LocateError::Invalid(message) => validation(message),
         LocateError::Failed(message) => CategorisedRefusal::unexpected(message),
-    })
+    })?;
+    if let Some(main) = &main {
+        drop_missing(&mut answer, here);
+        if std::env::var_os(CONFINED_MARKER_ENV).is_none() {
+            refresh_main_index(main, query);
+        }
+    }
+    Ok(answer)
 }
+
+/// Leaves out the candidates whose file is not in the worktree (main's index may hold a document this branch
+/// removed or has not got yet), and numbers the rest again.
+fn drop_missing(answer: &mut Answer, worktree: &Path) {
+    for part in &mut answer.parts {
+        part.candidates.retain(|c| worktree.join(&c.path).is_file());
+        for (n, candidate) in part.candidates.iter_mut().enumerate() {
+            candidate.rank = n + 1;
+        }
+    }
+}
+
+/// Asks main's installed `fgos` to bring its index up to date, detached, so only the active release ever writes
+/// that index. Only when someone asks (no timer), and nothing starts while a worker holds the index. A space never
+/// built on this machine is not built by `search-space status`: there the installed `fgos doc locate` runs in main
+/// with the same draft, once, marked as a refresh so it is not counted.
+fn refresh_main_index(main: &Path, query: &Query) {
+    let installed = fgos_host_runtime::activation::workspace_shim_path(main);
+    if !installed.is_file() {
+        return;
+    }
+    let model_dir = search_space::model_dir();
+    let home = IndexHome {
+        project_root: main,
+        model_dir: &model_dir,
+        embedder: EmbedderChoice::Model,
+    };
+    let space = fgos_documentation::space::space();
+    let seen = status(&space, &home, None);
+    let (argv, env): (Vec<OsString>, Vec<(OsString, OsString)>) = match seen.state {
+        _ if seen.worker_running => return,
+        IndexState::Absent => {
+            let mut argv: Vec<OsString> =
+                vec![installed.into_os_string(), "doc".into(), "locate".into()];
+            for part in query.parts.iter().filter(|p| !p.trim().is_empty()) {
+                argv.extend(["--draft".into(), part.into()]);
+            }
+            (argv, vec![(REFRESH_ENV.into(), "1".into())])
+        }
+        _ => (
+            vec![
+                installed.into_os_string(),
+                "search-space".into(),
+                "status".into(),
+                "--space".into(),
+                DOC_LOCATE.into(),
+                "--wait".into(),
+                "1".into(),
+            ],
+            Vec::new(),
+        ),
+    };
+    start_detached(&argv, main, &env);
+}
+
+#[cfg(unix)]
+fn start_detached(argv: &[OsString], cwd: &Path, env: &[(OsString, OsString)]) {
+    // A refresh that cannot start leaves the answer as it is; the next call asks again.
+    let _ = fgos_process::mapped::spawn_detached(argv, cwd, env, &[], None);
+}
+
+#[cfg(not(unix))]
+fn start_detached(_argv: &[OsString], _cwd: &Path, _env: &[(OsString, OsString)]) {}
 
 /// The locate measurement over a gold set, only on a ready index: a partial index would measure the text branch
 /// alone. Opening the locator starts the worker when none runs, so a later call finds the index ready.
 fn answer_eval(root: &Path, gold: &str) -> Result<serde_json::Value, CategorisedRefusal> {
     let docs = docs_root(root, "measure")?;
-    let locator =
-        open_locator(root, &docs).map_err(|e| CategorisedRefusal::unexpected(e.to_string()))?;
+    let locator = open_locator(root, &docs, None)
+        .map_err(|e| CategorisedRefusal::unexpected(e.to_string()))?;
     locator.eval(gold).map_err(|e| match e {
         EvalError::NotReady {
             state,
@@ -253,6 +395,13 @@ fn human(answer: &Answer) -> String {
         if let Some(action) = &answer.action {
             let _ = writeln!(out, "  {action}");
         }
+    }
+    if let Some(stale) = answer.stale_documents.filter(|n| *n > 0) {
+        let _ = writeln!(
+            out,
+            "the index is behind: {stale} document{} of the corpus changed since it was last written",
+            if stale == 1 { "" } else { "s" }
+        );
     }
     for (n, part) in answer.parts.iter().enumerate() {
         if answer.parts.len() > 1 {
@@ -341,8 +490,30 @@ fn mention_counts(answer: &Answer) -> (usize, Vec<&str>) {
     (total, missed)
 }
 
-/// One `fgos.doc.locate` record: what was asked (only digests of the drafts, never their text) and what came back.
-fn locate_record(query: &Query, answer: &Answer, took: Duration) -> Record {
+/// The `fgos.doc.locate.state` of a call that failed before it had an answer.
+const FAILED_STATE: &str = "failed";
+
+/// One `fgos.doc.locate` record: what was asked (only digests of the drafts, never their text) and what came back,
+/// or `None` for a call that failed. Its id is minted here, so a record that travels through an attempt's outbox and
+/// is collected twice is written once.
+fn locate_record(
+    query: &Query,
+    answer: Option<&Answer>,
+    took: Duration,
+    refresh: bool,
+    intend: Option<&Intended>,
+) -> Record {
+    let none = Answer {
+        partial: true,
+        state: IndexKind::Broken,
+        action: None,
+        parts: Vec::new(),
+        group: None,
+        index_updated_ms: None,
+        stale_documents: None,
+    };
+    let answered = answer.is_some();
+    let answer = answer.unwrap_or(&none);
     let mut detail = String::new();
     for part in &query.parts {
         let _ = writeln!(
@@ -365,13 +536,26 @@ fn locate_record(query: &Query, answer: &Answer, took: Duration) -> Record {
         cut -= 1;
     }
     detail.truncate(cut);
-    let state = kind_name(answer.state);
+    let state = if answered {
+        kind_name(answer.state)
+    } else {
+        FAILED_STATE.to_owned()
+    };
     let mut attrs = BTreeMap::new();
+    if refresh {
+        attrs.insert("fgos.doc.locate.refresh".to_owned(), AttrValue::Bool(true));
+    }
     attrs.insert(
         "fgos.doc.locate.partial".to_owned(),
         AttrValue::Bool(answer.partial),
     );
     attrs.insert("fgos.doc.locate.state".to_owned(), AttrValue::Str(state));
+    if let Some(intend) = intend {
+        attrs.insert(
+            "fgos.doc.locate.intended".to_owned(),
+            AttrValue::Str(intend.label()),
+        );
+    }
     if !query.area.is_empty() {
         attrs.insert(
             "fgos.doc.locate.area".to_owned(),
@@ -397,7 +581,7 @@ fn locate_record(query: &Query, answer: &Answer, took: Duration) -> Record {
     ];
     Record {
         v: RECORD_VERSION,
-        id: String::new(),
+        id: new_record_id(),
         kind: LOCATE_KIND.to_owned(),
         ts: fgos_observe::time::now_iso(),
         end_ts: None,
@@ -425,23 +609,83 @@ fn locate_record(query: &Query, answer: &Answer, took: Duration) -> Record {
     }
 }
 
+/// Writes the record of one call to main's store. Where that cannot be written (a cage whose store is read-only),
+/// appends it to `records.jsonl` in the attempt's outbox, which the host collects when the attempt ends. A lost
+/// record never changes the answer.
+pub(super) fn write_record(
+    store_root: &Path,
+    payload_root: PayloadRoot,
+    outbox: Option<&Path>,
+    record: Record,
+) {
+    let door = RecordDoor::new(
+        store_root.to_path_buf(),
+        super::observe_declarations::embedded_declarations(),
+        payload_root().ok(),
+    );
+    if let WriteOutcome::Failed(_) = door.write(record.clone()) {
+        if let Some(outbox) = outbox {
+            append_to_outbox(outbox, &record);
+        }
+    }
+}
+
+/// One line of `records.jsonl` in the outbox.
+fn append_to_outbox(outbox: &Path, record: &Record) {
+    use std::io::Write as _;
+    let Ok(line) = serde_json::to_string(record) else {
+        return;
+    };
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(outbox.join(fgos_execution_engine::settlement::OUTBOX_RECORDS_FILE))
+        .and_then(|mut file| writeln!(file, "{line}"));
+}
+
 fn answer(
     request: &DocRequest,
     payload_root: PayloadRoot,
 ) -> Result<VerbAnswer, CategorisedRefusal> {
     match &request.verb {
-        DocVerb::Locate { query, json } => {
+        DocVerb::Locate {
+            query,
+            intend,
+            json,
+        } => {
             let started = Instant::now();
-            let answer = answer_locate(&request.root, query)?;
-            // The write door counts its own failures; a lost record never changes the answer.
-            let _ = RecordDoor::new(
-                request.root.clone(),
-                super::observe_declarations::embedded_declarations(),
-                payload_root().ok(),
-            )
-            .write(locate_record(query, &answer, started.elapsed()));
-            let data = serde_json::to_value(&answer)
+            let result = answer_locate(&request.root, query);
+            // Every call counts: a refused or failed one leaves a record too.
+            // A refused checkout already refused the answer above; the record then goes to the resolved root.
+            let store_root = linked_checkout()
+                .ok()
+                .flatten()
+                .map_or_else(|| request.root.clone(), |(_, main)| main);
+            let outbox = std::env::var_os(OUTBOX_ENV).map(PathBuf::from);
+            write_record(
+                &store_root,
+                payload_root,
+                outbox.as_deref(),
+                locate_record(
+                    query,
+                    result.as_ref().ok(),
+                    started.elapsed(),
+                    std::env::var_os(REFRESH_ENV).is_some(),
+                    intend.as_ref(),
+                ),
+            );
+            let answer = result?;
+            let mut data = serde_json::to_value(&answer)
                 .map_err(|e| CategorisedRefusal::unexpected(e.to_string()))?;
+            if let Some(updated) = answer
+                .index_updated_ms
+                .and_then(|ms| fgos_host_runtime::civil_time::format_unix_millis_rfc3339(ms, 0))
+            {
+                data["indexUpdatedAt"] = serde_json::Value::String(updated);
+            }
+            if let Some(intend) = intend {
+                data["intended"] = intend.to_value();
+            }
             Ok(VerbAnswer {
                 text: (!json).then(|| human(&answer)),
                 data,
@@ -515,8 +759,8 @@ mod tests {
 
     #[test]
     fn a_locate_call_reads_repeated_drafts_draft_files_and_the_guessed_region() {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-doc-locate-projector-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doc-locate-projector-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("draft.md");
         std::fs::write(&file, "from a file").unwrap();
@@ -545,7 +789,7 @@ mod tests {
         .unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         match &request.verb {
-            DocVerb::Locate { query, json } => {
+            DocVerb::Locate { query, json, .. } => {
                 assert_eq!(query.parts, vec!["one", "two", "from a file"]);
                 assert_eq!(query.area, vec!["git"]);
                 assert_eq!(query.question, vec!["choice"]);
@@ -608,11 +852,13 @@ mod tests {
                 ..Part::default()
             }],
             group: None,
+            index_updated_ms: None,
+            stale_documents: None,
         };
         let mut answer = answer;
         let second_part = answer.parts[0].clone();
         answer.parts.push(second_part);
-        let record = locate_record(&query, &answer, Duration::from_millis(1));
+        let record = locate_record(&query, Some(&answer), Duration::from_millis(1), false, None);
         let detail = record.detail.clone().unwrap();
         assert!(!detail.contains("topsecretterm"), "{detail}");
         assert!(detail.contains("top 1: docs/found.md"), "{detail}");
@@ -651,8 +897,10 @@ mod tests {
             action: None,
             parts: Vec::new(),
             group: None,
+            index_updated_ms: None,
+            stale_documents: None,
         };
-        let record = locate_record(&query, &answer, Duration::from_millis(7));
+        let record = locate_record(&query, Some(&answer), Duration::from_millis(7), false, None);
         let detail = record.detail.clone().unwrap();
         assert!(!detail.contains("secret"), "{detail}");
         assert!(detail.starts_with("draft sha256:"), "{detail}");
@@ -665,15 +913,159 @@ mod tests {
             super::super::observe_declarations::embedded_declarations(),
             None,
         );
-        // The door mints the id when it writes; asking it ahead needs one.
-        let minted = Record {
-            id: fgos_observe::record::store::new_record_id(),
-            ..record
-        };
+        assert!(!record.id.is_empty(), "the caller mints the id");
         assert_eq!(
-            door.admits(&minted),
+            door.admits(&record),
             Ok(()),
             "the declared kind admits the record"
         );
+    }
+
+    #[test]
+    fn a_failed_call_leaves_a_record_with_the_failed_state_and_a_refresh_call_says_so() {
+        let query = Query {
+            parts: vec!["a draft that never got an answer".into()],
+            ..Query::default()
+        };
+        let failed = locate_record(&query, None, Duration::from_millis(3), false, None);
+        assert_eq!(
+            failed.attrs["fgos.doc.locate.state"],
+            AttrValue::Str("failed".into())
+        );
+        assert_eq!(
+            failed.measures["fgos.doc.locate.candidates"].as_u64(),
+            Some(0)
+        );
+        assert!(!failed.attrs.contains_key("fgos.doc.locate.refresh"));
+        let refresh = locate_record(&query, None, Duration::ZERO, true, None);
+        assert_eq!(
+            refresh.attrs["fgos.doc.locate.refresh"],
+            AttrValue::Bool(true)
+        );
+        assert_ne!(failed.id, refresh.id, "every record has an id of its own");
+        let door = RecordDoor::new(
+            std::env::temp_dir(),
+            super::super::observe_declarations::embedded_declarations(),
+            None,
+        );
+        assert_eq!(
+            door.admits(&failed),
+            Ok(()),
+            "the declared kind admits a failed call"
+        );
+        assert_eq!(door.admits(&refresh), Ok(()));
+    }
+
+    #[test]
+    fn the_place_meant_before_the_search_is_read_from_intend_and_named_in_the_record_not_in_a_call_without_it(
+    ) {
+        let call = |extra: &[&str]| {
+            let mut args = vec!["doc", "locate", "--draft", "a draft"];
+            args.extend(extra);
+            project_request(&os(&args), PathBuf::new())
+        };
+        let intended = |request: Result<DocRequest, CategorisedRefusal>| match request.unwrap().verb
+        {
+            DocVerb::Locate { intend, .. } => intend,
+            other => panic!("expected locate, got {other:?}"),
+        };
+        assert_eq!(intended(call(&[])), None);
+        assert_eq!(intended(call(&["--intend", "none"])), Some(Intended::None));
+        let meant = intended(call(&["--intend", "docs/a.md#Rules"])).unwrap();
+        assert_eq!(meant.label(), "docs/a.md#Rules");
+        assert_eq!(
+            call(&["--intend", "../a.md"]).unwrap_err().category,
+            "validation"
+        );
+        let query = Query {
+            parts: vec!["a draft".into()],
+            ..Query::default()
+        };
+        let with = locate_record(&query, None, Duration::ZERO, false, Some(&meant));
+        assert_eq!(
+            with.attrs["fgos.doc.locate.intended"],
+            AttrValue::Str("docs/a.md#Rules".into())
+        );
+        let without = locate_record(&query, None, Duration::ZERO, false, None);
+        assert!(!without.attrs.contains_key("fgos.doc.locate.intended"));
+        let door = RecordDoor::new(
+            std::env::temp_dir(),
+            super::super::observe_declarations::embedded_declarations(),
+            None,
+        );
+        assert_eq!(
+            door.admits(&with),
+            Ok(()),
+            "the kind declares the attribute"
+        );
+    }
+
+    #[test]
+    fn a_record_the_store_cannot_take_goes_to_the_outbox_and_a_stored_one_does_not() {
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doc-locate-outbox-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let outbox = dir.join("outbox");
+        std::fs::create_dir_all(&outbox).unwrap();
+        // A store root that is a plain file cannot hold a store.
+        let blocked = dir.join("not-a-directory");
+        std::fs::write(&blocked, "x").unwrap();
+        let query = Query {
+            parts: vec!["draft".into()],
+            ..Query::default()
+        };
+        let record = locate_record(&query, None, Duration::ZERO, false, None);
+        write_record(
+            &blocked,
+            || Err("no payload".into()),
+            Some(&outbox),
+            record.clone(),
+        );
+        let text = std::fs::read_to_string(outbox.join("records.jsonl")).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 1, "{text}");
+        let back: Record = serde_json::from_str(lines[0]).unwrap();
+        assert_eq!(
+            back.id, record.id,
+            "the line is the record, with its minted id"
+        );
+        assert_eq!(back.kind, LOCATE_KIND);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_candidate_whose_file_is_gone_from_the_worktree_is_dropped_and_the_rest_are_numbered_again()
+    {
+        use fgos_documentation::port::{Candidate, Part};
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doc-locate-drop-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        std::fs::write(dir.join("docs/here.md"), "# Here\n").unwrap();
+        let candidate = |rank, path: &str| Candidate {
+            rank,
+            path: path.into(),
+            title: String::new(),
+            section: Vec::new(),
+            excerpt: None,
+            axes: BTreeMap::new(),
+            outside_region: false,
+        };
+        let mut answer = Answer {
+            partial: false,
+            state: IndexKind::Ready,
+            action: None,
+            parts: vec![Part {
+                candidates: vec![candidate(1, "docs/gone.md"), candidate(2, "docs/here.md")],
+                ..Part::default()
+            }],
+            group: None,
+            index_updated_ms: None,
+            stale_documents: None,
+        };
+        drop_missing(&mut answer, &dir);
+        let kept = &answer.parts[0].candidates;
+        assert_eq!(kept.len(), 1);
+        assert_eq!((kept[0].rank, kept[0].path.as_str()), (1, "docs/here.md"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -134,7 +134,8 @@ pub trait CaseAdmission {
     ) -> Result<Recheck, Self::Error>;
     /// The one settle of a reservation (see [`unit_run_settle`]).
     fn settle(&self, reservation_id: &str, settle: &Value) -> Result<(), Self::Error>;
-    /// `{ pattern, params }` of an activity's Unit, or `None` when the case or activity has none.
+    /// `{ pattern, params, persona, checkerPersona }` of an activity's Unit, each key only when declared (the
+    /// checker's persona is the one of the guide's review activity), or `None` when nothing is declared.
     fn activity_unit_of(
         &self,
         main_root: &str,

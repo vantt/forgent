@@ -32,6 +32,7 @@ use fgos_host_runtime::VerbAnswer;
 use fgos_semantic_search::{
     packs, Ask, Corpus, EmbedderChoice, MirrorFile, Pack, SpaceId, SpaceInputs, AUTHORITY,
 };
+use fgos_store_core::ports::ledger::Ledger;
 use serde_json::json;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -80,7 +81,7 @@ pub enum Action {
     Check {
         run: CheckRun,
         json: bool,
-        /// `--all --record`: append the score to the project's event store.
+        /// `--all --record`: append the score to the project's store.
         record: bool,
     },
 }
@@ -369,6 +370,7 @@ fn components_by_meaning(
             model_dir: &search.model_dir,
             embedder: search.embedder,
             launcher: None,
+            read_lock: None,
         },
     )
     .map_err(|error| error.to_string())?;
@@ -498,9 +500,8 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
             }
             Ok(answer)
         }
-        Action::Check { run, record, .. } => {
-            check_answer(request, run, true, *record).map(|verb| verb.data)
-        }
+        // Keeping the score takes a ledger, which only [`run`] is handed.
+        Action::Check { run, .. } => check_answer(request, run, true, None).map(|verb| verb.data),
         Action::Model => {
             let dir = model_dir(&request.tree)?;
             match Model::load_dir_if_present(&dir).map_err(|error| error.to_string())? {
@@ -638,13 +639,17 @@ fn judge_diff(
     }
 }
 
+/// Opens the `project` ledger of the clone a directory is in, where the score is kept. The program's entry hands it
+/// in; only a recording check calls it.
+pub type OpenLedger = dyn Fn(&Path) -> Result<Box<dyn Ledger>, String>;
+
 /// `check`: the report as the envelope data and the exit status, with its text unless `--json`. A project with
 /// no model has no rules to judge, so the answer is `inactive` and passes.
 fn check_answer(
     request: &AuthorityRequest,
     run: &CheckRun,
     json: bool,
-    record: bool,
+    record: Option<&OpenLedger>,
 ) -> Result<VerbAnswer, String> {
     let dir = model_dir(&request.tree)?;
     let Some(model) = Model::load_dir_if_present(&dir).map_err(|error| error.to_string())? else {
@@ -682,26 +687,33 @@ fn check_answer(
     data["root"] = json!(request.tree);
     // A recorded run answers for the score: it fails only when the scan or the write could not run, never on
     // the counts, so a release check that records stays green while the violations are being paid down.
-    let recorded = if record {
-        let writer = fgos_identity::resolve::resolve_current().id.to_string();
-        Some(super::score::record(
-            &request.root,
-            &model,
-            &report,
-            &writer,
-        )?)
-    } else {
-        None
-    };
     let mut text = (!json).then(|| report.text());
-    if let Some(recorded) = recorded {
-        data["score"] = recorded.data;
+    // The verdict of the scan is answered whether or not its score could be kept.
+    let mut kept = true;
+    if let Some(open) = record {
+        let score = open(&request.root)
+            .and_then(|mut ledger| super::score::record(ledger.as_mut(), &model, &report));
+        let line = match score {
+            Ok(recorded) => {
+                data["score"] = recorded.data;
+                recorded.text
+            }
+            Err(why) => {
+                kept = false;
+                data["score"] = json!({ "error": why });
+                format!("authority score: not recorded: {why}\n")
+            }
+        };
         if let Some(text) = text.as_mut() {
-            text.push_str(&recorded.text);
+            text.push_str(&line);
         }
     }
+    let passed = match record {
+        Some(_) => kept,
+        None => report.ok,
+    };
     Ok(VerbAnswer {
-        exit: if report.ok || record { 0 } else { 1 },
+        exit: if passed { 0 } else { 1 },
         text,
         data,
     })
@@ -759,9 +771,9 @@ fn render(
 
 /// Runs one projected call: `check` answers with its own text and exit status, every other sub-command with its data
 /// (printed as the `fgos.v1` envelope) and exit 0. `Err` is a failure of the call.
-pub fn run(request: &AuthorityRequest) -> Result<VerbAnswer, String> {
+pub fn run(request: &AuthorityRequest, project_ledger: &OpenLedger) -> Result<VerbAnswer, String> {
     if let Action::Check { run, json, record } = &request.action {
-        return check_answer(request, run, *json, *record);
+        return check_answer(request, run, *json, record.then_some(project_ledger));
     }
     Ok(VerbAnswer {
         exit: 0,
@@ -888,8 +900,8 @@ mod tests {
     fn the_model_directory_is_the_configured_one_under_dot_fgos_by_default_and_in_the_tree_when_configured(
     ) {
         let scratch = |name: &str| {
-            let dir =
-                std::env::temp_dir().join(format!("fgos-model-dir-{name}-{}", std::process::id()));
+            let dir = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-model-dir-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join(".fgos")).unwrap();
             dir
@@ -1006,7 +1018,7 @@ mod tests {
     /// A temporary repository holding the real model and every generated view document of this checkout.
     fn seeded_repository(name: &str) -> PathBuf {
         let checkout = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-wiring-authority-{name}-{}",
             std::process::id()
         ));
@@ -1183,7 +1195,7 @@ mod tests {
 
     #[test]
     fn source_tree_returns_the_worktree_when_root_is_main_and_returns_root_otherwise() {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-authority-source-tree-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

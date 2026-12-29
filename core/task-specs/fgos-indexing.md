@@ -17,10 +17,3 @@ domain: core | role: indexer | scope: enduser-docs | requires-skill: fgos-indexi
 
 ## Verify-template
 - Verification: `node scripts/run-tests.mjs test/scripts/doc-health.test.mjs` (the committed end-user docs index covers every end-user doc).
-
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| End-user doc added or modified by compounding | index-refresh (sync) | fgos-indexing | regenerate | updated `docs/enduser-docs-index.json` |
-| No trigger matches | — regenerate index from disk — | | | |

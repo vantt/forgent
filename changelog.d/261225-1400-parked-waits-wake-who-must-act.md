@@ -1,0 +1,1 @@
+- Added: the keeper raises `park-lifted` once every question, plan and backlog row a parked phase's `lifts` names is over; the plan's live lead is mailed and woken, and only without one is the supervisor woken. `supervisor plans` shows the parked phases of a partly parked plan as `parkedSome`.

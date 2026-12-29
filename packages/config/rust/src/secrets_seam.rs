@@ -199,7 +199,8 @@ mod tests {
     }
     impl Machine {
         fn new(tag: &str) -> Self {
-            let base = std::env::temp_dir().join(format!("fgos-seam-{tag}-{}", std::process::id()));
+            let base = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-seam-{tag}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&base);
             fs::create_dir_all(base.join("home/.fgos")).unwrap();
             fs::create_dir_all(base.join("project/.fgos")).unwrap();

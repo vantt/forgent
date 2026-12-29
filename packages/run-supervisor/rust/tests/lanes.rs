@@ -21,7 +21,8 @@ use serde_json::{json, Value};
 
 /// A state root of its own; the supervisor and this test both resolve the lane directory under it.
 fn state_root(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("fgos-lanes-{name}-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-lanes-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     root
@@ -1009,7 +1010,7 @@ fn completed_pi_events_with_real_content_still_count_and_stop_the_run() {
         ),
     ];
     for (name, counted) in cases {
-        let sample = std::env::temp_dir().join(format!(
+        let sample = fgos_process::test_support::temp_dir().join(format!(
             "fgos-pi-sample-{}-{name}.jsonl",
             std::process::id()
         ));

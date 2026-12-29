@@ -2,6 +2,41 @@
   "schema": "git-one-door-declarations.v1",
   "declarations": [
     {
+      "path": "domains/coding/rust/src/test/cargo.rs",
+      "siteId": "child_spec:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
+      "class": "configured-binary",
+      "reason": "the Rust test runner: cargo test, or the command the project's verify.tests.rust.run names; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
+      "path": "packages/fgosd/rust/src/keeper.rs",
+      "siteId": "start:6b2c37ee4d4cb13f290338af5cf20dd3cc22f22e53c65a538ddbca34118b6d35",
+      "class": "configured-binary",
+      "reason": "a part of fgOS compiled into fgosd's part list, started from the file beside fgosd; the list names no git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
+      "path": "packages/message-bus/rust/program/src/tailscale.rs",
+      "siteId": "status:5bbbb553e1108bd2bf9b894a7dae7e3cf24633eaddb511fd2a2617c3a0c5b42c",
+      "class": "configured-binary",
+      "reason": "the tailscale program, by name or as the file of that name on a project entry's PATH, asked for its status; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
+      "path": "packages/distribution/rust/src/store_form.rs",
+      "siteId": "convert:caa33101d0416a702bd0b6f6ba71892088afe20fa0a6b1d4c5f8dd565709cc0d",
+      "class": "configured-binary",
+      "reason": "the fgos host of the release being activated, at bin/fgos of its staged directory, asked to convert the store; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
+      "path": "packages/distribution/rust/src/daemon_install.rs",
+      "siteId": "runs:11c906f5dca00ce4ff954836b32c2b0ae39d284cadb1691a2a88cd6a679dab07",
+      "class": "configured-binary",
+      "reason": "the fgosd a release ships, whose bytes were checked against the release manifest and written beside the install path, asked for its version before it is put in place; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
       "path": "apps/fgos/src/wiring/doctor/execution.rs",
       "siteId": "models_served_row:75aee0d61535e6e320bdf55e091a34c4285f72f6b619c03e6b071a7cc8c9fda5",
       "class": "configured-binary",
@@ -44,6 +79,13 @@
       "retireWhen": "p-7aqs6rhb2k"
     },
     {
+      "path": "packages/run-supervisor/rust/src/head_request.rs",
+      "siteId": "run_answering_step:380b9ef5b9ccf8ce9fdf5cce17ec91777e8ed70fb577784382aa1d0107fbab50",
+      "class": "configured-binary",
+      "reason": "the host binary named by the project's activation record (the one run_verb resolves, through request_host), run as the one step of a ticketed pack verb through recipe_command: in the named worktree, with the check environment and the shared build directory, not as a route child of the project root",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
       "path": "packages/run-supervisor/rust/src/controller/launch.rs",
       "siteId": "spawn_supervisor:52fb060d959cd6976b9b1e1dfc540f2344054ffc5cb23901936bca9028155887",
       "class": "configured-binary",
@@ -70,6 +112,13 @@
       "class": "configured-binary",
       "reason": "the domain pack binary the verified release manifest names in entries.packs, run for a read-only verb whose JSON the host reads (coding authority model, the plan check verb of the pack whose declared plan model covers the plan file); it is never git",
       "retireWhen": "the scanner's Rust path resolves a binary read from the release manifest's entries.packs"
+    },
+    {
+      "path": "domains/coding/rust/src/cli.rs",
+      "siteId": "host_call:3a9c3d9c67b71b8019c45c2d82474c81bbfcdf98ba52d39d76e51a30d8172c33",
+      "class": "configured-binary",
+      "reason": "the project's activated host, asked `worktree create` and `worktree remove` for the branch-point checkout of fgos coding verify through the pack's one host door (`ask`); it is never git itself",
+      "retireWhen": "the scanner's Rust path resolves a host binary read from the activation record or FGOS_HOST_BIN"
     },
     {
       "path": "domains/coding/rust/src/host.rs",
@@ -101,14 +150,21 @@
     },
     {
       "path": "domains/coding/rust/src/verify.rs",
-      "siteId": "verify:040167155969efaa6c28224508b2a32f22ab6452cb66002aece3c06c086321d9",
+      "siteId": "verify:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
       "class": "configured-binary",
-      "reason": "a check of verify.checks from the main checkout's config, run by fgos coding verify as its declared argv with no shell; it is never git",
+      "reason": "a check of verify.checks from the main checkout's config, run by fgos coding verify as its declared argv with no shell, in the worktree and, when red, in a checkout of the merge base; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
+    },
+    {
+      "path": "apps/fgos/src/wiring/doc_check.rs",
+      "siteId": "project_check:bfc9b1e590e3c30c968e6fe1911389289da19e0a3dd6639f300df76a70d4f556",
+      "class": "configured-binary",
+      "reason": "a doc-check command of the project's configuration (the run argv of a commit-moment check), run bounded through the process door's run_bounded in the trusted main checkout with the tickets and changes files named in its environment; it is never git",
       "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
     },
     {
       "path": "packages/execution/engine/src/unit_run/verify.rs",
-      "siteId": "run_argv:78809718db54df85c1f566f0dca018c56575a4b33bd89d3639e5e3cb729f815a",
+      "siteId": "run_argv:33ac7338d0f94b996d74fbda59f710eb4d76cd74d7689b613f07e3638cdeff24",
       "class": "configured-binary",
       "reason": "the argv of a tool's job, read from the runner config's job invocation (global-only command), run bounded in the unit's worktree as the seat; the unit run, not the job, commits its writes through the Git door",
       "retireWhen": "the scanner's Rust path resolves a binary read from a job invocation's argv in the runner config to configured-binary"
@@ -119,6 +175,20 @@
       "class": "configured-binary",
       "reason": "the executable that plays the holder-lock helper roles (HelperExe::current: the process's own executable or the host named once per process), which the lock semantics probe starts with its probe-holder role; it is the fgos host, never git",
       "retireWhen": "the scanner follows a helper executable handed through HelperExe to the spawn that starts it"
+    },
+    {
+      "path": "apps/fgos/src/wiring/allocator/person.rs",
+      "siteId": "load:4f600cf241cf74b4eed0f1a4fc27fa1e5b47f8b930dc8e4afb712d841eed6243",
+      "class": "configured-binary",
+      "reason": "the fgos host another project of this machine activated, named by its activation record, asked for its open questions; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
+      "path": "apps/fgos/src/wiring/allocator/person.rs",
+      "siteId": "load:cbd4f81af191c8e155393a91a5bffaed73b0bcd893c472872598ddd30845a520",
+      "class": "configured-binary",
+      "reason": "the fgos host another project of this machine activated, named by its activation record, asked for its board; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
     }
   ]
 }

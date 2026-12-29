@@ -227,7 +227,8 @@ mod tests {
 
     #[test]
     fn last_message_answers_from_the_session_folder_and_names_a_missing_one() {
-        let dir = std::env::temp_dir().join(format!("sh-route-last-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("sh-route-last-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let slug = dir.join("-p");
         std::fs::create_dir_all(&slug).unwrap();

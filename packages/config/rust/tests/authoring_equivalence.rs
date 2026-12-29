@@ -99,8 +99,8 @@ fn split_layers(source: &Value, differences: &[Path]) -> (Value, Value) {
 }
 
 fn temp(id: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("fgos-config-authoring-{id}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-config-authoring-{id}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     dir
 }

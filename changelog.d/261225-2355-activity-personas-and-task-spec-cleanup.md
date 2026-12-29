@@ -1,0 +1,2 @@
+- Added: every worker activity of the coding workflows declares a persona, and a review activity may name a persona for one checker seat (`unit.seatPersonas`); new personas `investigator` and `red-team`.
+- Removed: the unused task-spec `approve-merge` and the collaboration tables of every task-spec; who calls whom is the workflow's to say.

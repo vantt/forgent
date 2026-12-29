@@ -1,15 +1,18 @@
-//! Verification command resolution for collaboration loops: a unit's own `verify`, else its capability's.
-//! Nothing else supplies one, so a unit without either is not verified, and says so.
+//! Verification command resolution for collaboration loops: a unit's own `verify`, else its capability's
+//! `unitVerify`, else its capability's `verify`. Nothing else supplies one, so a unit without either is not verified, and says so.
 
 use crate::seat_resolver::value::truthy;
-use crate::seat_resolver::{capability_verify_of, VERIFY_SEAT};
+use crate::seat_resolver::{capability_unit_verify_of, capability_verify_of, VERIFY_SEAT};
 use serde_json::{json, Value};
 
-/// The verify command of a unit: its own `verify`, else its capability's; `None` unless a non-blank string.
+/// The verify command of a unit: its own `verify`, else its capability's `unitVerify`, else its capability's
+/// `verify` (which also is the gate's command); `None` unless a non-blank string.
 pub fn verify_command_of(unit: &Value, cfg: &Value) -> Option<String> {
     let own = unit.get("verify").filter(|v| truthy(v));
     let capability = unit.get("capability").and_then(Value::as_str);
-    let command = own.or_else(|| capability_verify_of(cfg, capability));
+    let command = own
+        .or_else(|| capability_unit_verify_of(cfg, capability).filter(|v| truthy(v)))
+        .or_else(|| capability_verify_of(cfg, capability));
     command
         .and_then(Value::as_str)
         .filter(|c| !c.trim().is_empty())

@@ -12,7 +12,8 @@ use fgos_execution_engine::settlement::{
     classify_evidence_to_outcome_facts, compute_changed_files, declare_report,
     is_substantive_report_text, settle_refused_lease, settle_run_outcome, AccountsFaultSink,
     DiscoveredWorkSink, DiscoverySource, EvidenceInput, FaultRecordInput, FrictionSink, GitDoor,
-    LeaseRefusal, ProviderFaultSink, RefusedLease, SettleInput, SettlementGit, SettlementPorts,
+    LeaseRefusal, ProviderFaultSink, RecordSink, RefusedLease, SettleInput, SettlementGit,
+    SettlementPorts,
 };
 use fgos_execution_engine::steps::{
     cleanup_trust, finalize_home, find_worker_claim, provider_stop_of,
@@ -113,6 +114,19 @@ struct NoFaults;
 impl ProviderFaultSink for NoFaults {
     fn record(&self, _: &FaultRecordInput<'_>, _: Option<&Path>) -> Option<Value> {
         None
+    }
+}
+/// Every record handed to the door, with the project root it was written for.
+#[derive(Default)]
+struct Records(std::sync::Mutex<Vec<(PathBuf, fgos_observe::record::types::Record)>>);
+impl RecordSink for Records {
+    fn write(
+        &self,
+        root: &Path,
+        record: fgos_observe::record::types::Record,
+    ) -> Result<(), String> {
+        self.0.lock().unwrap().push((root.to_path_buf(), record));
+        Ok(())
     }
 }
 #[derive(Default)]
@@ -428,6 +442,36 @@ fn an_unclaimed_provider_stop_beats_an_inferred_pass_on_exit_zero() {
         claimed.policy,
         Some(json!({"disposition": "allow", "code": Value::Null}))
     );
+}
+
+#[test]
+fn an_unchanged_round_passes_only_on_a_runner_sync_merge_with_a_report() {
+    let claim = json!({"status": "done"});
+    let report = vec!["run/outbox/report-1.md".to_string()];
+    let classify = |assignment: &Value, artifacts: &[String]| {
+        let facts = classify_evidence_to_outcome_facts(&EvidenceInput {
+            exit_code: Some(0),
+            signal: None,
+            is_timeout: false,
+            agent_claim: Some(&claim),
+            claim_invalid: false,
+            worker_artifacts: artifacts,
+            changed_files: &[],
+            edited_sync_conflicts: &[],
+            is_read_only: false,
+            attribution_refusal_code: None,
+            role: Some("producer"),
+            assignment,
+            adapter_outcome: None,
+        });
+        (facts.confidence_level, facts.verdict)
+    };
+    let merged = json!({"role": "producer", "syncMerge": "3ae9093786"});
+    let plain = json!({"role": "producer"});
+
+    assert_eq!(classify(&merged, &report), ("reported", "pass"));
+    assert_eq!(classify(&merged, &[]), ("no-evidence", "inconclusive"));
+    assert_eq!(classify(&plain, &report), ("no-evidence", "inconclusive"));
 }
 
 // ---- settlement ----------------------------------------------------------------------------------------------
@@ -813,6 +857,7 @@ fn step_json(result: Result<StepOutcome, StepError>) -> Value {
 fn settle_attempt_settles_once_and_finds_its_receipt_on_a_second_run() {
     let friction = Frictions::default();
     let ports = StepPorts {
+        records: &Records::default(),
         git: &NoGit,
         faults: &NoFaults,
         friction: &friction,
@@ -864,6 +909,7 @@ fn settle_attempt_takes_its_run_control_token_from_the_side_file_else_only_from_
     use fgos_run_supervisor::controller::lease::{control_dirs, list_generations};
     let friction = Frictions::default();
     let ports = StepPorts {
+        records: &Records::default(),
         git: &NoGit,
         faults: &NoFaults,
         friction: &friction,
@@ -936,6 +982,7 @@ fn settle_attempt_takes_its_run_control_token_from_the_side_file_else_only_from_
 fn a_worker_friction_is_recorded_after_the_outcome_and_never_moves_it() {
     let friction = Frictions::default();
     let ports = StepPorts {
+        records: &Records::default(),
         git: &NoGit,
         faults: &NoFaults,
         friction: &friction,
@@ -964,6 +1011,7 @@ fn discovered_blocks_go_to_the_port_once_after_the_outcome_and_never_move_it() {
     let discoveries = Discoveries::default();
     let friction = Frictions::default();
     let ports = StepPorts {
+        records: &Records::default(),
         git: &NoGit,
         faults: &NoFaults,
         friction: &friction,
@@ -998,6 +1046,7 @@ fn discovered_blocks_go_to_the_port_once_after_the_outcome_and_never_move_it() {
 fn the_entry_answers_one_line_and_the_exit_code_the_host_route_expects() {
     let friction = Frictions::default();
     let ports = StepPorts {
+        records: &Records::default(),
         git: &NoGit,
         faults: &NoFaults,
         friction: &friction,
@@ -1755,16 +1804,17 @@ fn finalize_home_retries_a_kept_home_and_removes_the_side_file_only_once_the_hom
         let side = run_dir.join("side.json");
         std::fs::write(&side, "{}").unwrap();
         let envelope = json!({"runDir": *run_dir, "attemptId": "attempt-1", "sideFile": side});
-        let first = step_json(finalize_home(&envelope, &Homes(state)));
+        let first = step_json(finalize_home(&envelope, &Homes(state), &Records::default()));
         assert_eq!(first, want, "{name}");
         assert_eq!(side.exists(), side_stays, "{name}: side file");
         // Run again after a crash: a removed side file is no error.
-        let again = step_json(finalize_home(&envelope, &Homes(state)));
+        let again = step_json(finalize_home(&envelope, &Homes(state), &Records::default()));
         assert_eq!(again, want, "{name}: second run");
     }
     let refused = finalize_home(
         &json!({"attemptId": "attempt-1"}),
         &Homes(Ok(HomeState::Cleaned)),
+        &Records::default(),
     );
     assert_eq!(refused.unwrap_err().code, "envelope-invalid");
 }
@@ -1846,7 +1896,7 @@ fn finalize_home_stages_a_renewed_login_keeps_the_session_and_removes_a_real_att
 
     // The renewed login goes back beside the account's store, the session is kept, the home and side file go.
     let h = real_home("real-home-staged", "attempt-1");
-    let done = step_json(finalize_home(&envelope(&h), &homes));
+    let done = step_json(finalize_home(&envelope(&h), &homes, &Records::default()));
     assert_eq!(done["result"], "done", "{done}");
     assert_eq!(done["detail"]["homes"], 1);
     assert_eq!(done["detail"]["transcriptPath"], "protected/session");
@@ -1871,7 +1921,7 @@ fn finalize_home_stages_a_renewed_login_keeps_the_session_and_removes_a_real_att
     assert_eq!(descriptor["cleanupState"], "cleaned");
     // Run again after a crash: nothing left to finalize, still done.
     assert_eq!(
-        step_json(finalize_home(&envelope(&h), &homes))["result"],
+        step_json(finalize_home(&envelope(&h), &homes, &Records::default()))["result"],
         "done"
     );
 
@@ -1879,7 +1929,7 @@ fn finalize_home_stages_a_renewed_login_keeps_the_session_and_removes_a_real_att
     let h = real_home("real-home-kept", "attempt-1");
     std::fs::create_dir_all(h.pending.parent().unwrap()).unwrap();
     std::fs::write(&h.pending, "not a directory").unwrap();
-    let kept = step_json(finalize_home(&envelope(&h), &homes));
+    let kept = step_json(finalize_home(&envelope(&h), &homes, &Records::default()));
     assert_eq!(
         kept,
         json!({"result": "retry", "reason": "credential-home-kept"})
@@ -1893,7 +1943,7 @@ fn finalize_home_stages_a_renewed_login_keeps_the_session_and_removes_a_real_att
 
     // A home of another attempt is refused before anything is removed.
     let h = real_home("real-home-other", "attempt-2");
-    let refused = step_json(finalize_home(&envelope(&h), &homes));
+    let refused = step_json(finalize_home(&envelope(&h), &homes, &Records::default()));
     assert_eq!(refused["error"]["code"], "internal");
     assert!(refused["error"]["message"]
         .as_str()
@@ -1906,6 +1956,7 @@ fn finalize_home_stages_a_renewed_login_keeps_the_session_and_removes_a_real_att
 fn an_output_limit_stop_settles_with_the_limit_named_as_its_cause() {
     let friction = Frictions::default();
     let ports = StepPorts {
+        records: &Records::default(),
         git: &NoGit,
         faults: &NoFaults,
         friction: &friction,
@@ -1944,4 +1995,212 @@ fn an_output_limit_stop_settles_with_the_limit_named_as_its_cause() {
         Some(&json!("infra")),
         "{result}"
     );
+}
+
+/// One `fgos.doc.locate` record as a caged agent writes it: the id minted by the caller, no refs yet.
+fn outbox_record(id: &str, kind: &str) -> fgos_observe::record::types::Record {
+    use fgos_observe::record::types::{Basis, Origin, Record, SubjectRef, RECORD_VERSION};
+    Record {
+        v: RECORD_VERSION,
+        id: id.to_owned(),
+        kind: kind.to_owned(),
+        ts: "2026-12-27T10:00:00.000Z".to_owned(),
+        end_ts: None,
+        subject: SubjectRef {
+            kind: "session".to_owned(),
+            id: "s-1".to_owned(),
+        },
+        refs: Vec::new(),
+        attrs: BTreeMap::new(),
+        measures: BTreeMap::new(),
+        basis: Basis::Observed,
+        origin: Origin::default(),
+        redaction: None,
+        detail: None,
+    }
+}
+
+fn run_ref(id: &str) -> fgos_observe::record::types::SubjectRef {
+    fgos_observe::record::types::SubjectRef {
+        kind: "run".to_owned(),
+        id: id.to_owned(),
+    }
+}
+
+fn append_lines(outbox: &Path, lines: &[String]) {
+    std::fs::create_dir_all(outbox).unwrap();
+    let mut text = lines.join("\n");
+    text.push('\n');
+    std::fs::write(outbox.join("records.jsonl"), text).unwrap();
+}
+
+#[test]
+fn the_outbox_records_of_a_caged_agent_reach_the_record_door_with_the_run_as_a_ref_and_a_bad_line_costs_only_itself(
+) {
+    use fgos_execution_engine::settlement::collect_outbox_records;
+    let tree = scratch("outbox-records");
+    let outbox = tree.join("outbox");
+    let line = |r: &fgos_observe::record::types::Record| serde_json::to_string(r).unwrap();
+    append_lines(
+        &outbox,
+        &[
+            line(&outbox_record("r-1", "fgos.doc.locate")),
+            "{not json".to_owned(),
+            line(&outbox_record("r-2", "fgos.friction")),
+            String::new(),
+            line(&outbox_record("r-3", "fgos.doc.locate")),
+            line(&outbox_record("r-5", "fgos.doc.write-check")),
+        ],
+    );
+    let sink = Records::default();
+    let written = collect_outbox_records(&sink, &tree, &outbox, &[run_ref("run-9")]);
+    let got = sink.0.lock().unwrap();
+    let ids: Vec<&str> = got.iter().map(|(_, r)| r.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["r-1", "r-3"],
+        "only the locate kind (not write-check, not friction); the bad line is skipped"
+    );
+    assert_eq!(written, 2);
+    assert!(got
+        .iter()
+        .all(|(root, r)| root == &*tree && r.refs == [run_ref("run-9")]));
+    // The worker's line names no subject and no origin: both are the run's and the host's.
+    assert!(got.iter().all(|(_, r)| r.subject == run_ref("run-9")
+        && r.origin.source == "documentation"
+        && r.origin.component.as_deref() == Some("host")));
+    drop(got);
+
+    // With no run to attribute to, nothing is collected.
+    assert_eq!(collect_outbox_records(&sink, &tree, &outbox, &[]), 0);
+
+    // No file, and a file that is a link, collect nothing: the agent can write the outbox.
+    let empty = scratch("outbox-none");
+    assert_eq!(
+        collect_outbox_records(&sink, &empty, &empty.join("outbox"), &[]),
+        0
+    );
+    #[cfg(unix)]
+    {
+        let linked = scratch("outbox-link");
+        let target = linked.join("elsewhere.jsonl");
+        std::fs::write(
+            &target,
+            format!("{}\n", line(&outbox_record("r-4", "fgos.doc.locate"))),
+        )
+        .unwrap();
+        std::fs::create_dir_all(linked.join("outbox")).unwrap();
+        std::os::unix::fs::symlink(&target, linked.join("outbox/records.jsonl")).unwrap();
+        assert_eq!(
+            collect_outbox_records(&sink, &linked, &linked.join("outbox"), &[]),
+            0
+        );
+    }
+}
+
+#[test]
+fn outbox_lines_past_one_mebibyte_are_counted_into_one_last_record_so_the_number_of_calls_stays_right(
+) {
+    use fgos_execution_engine::settlement::{collect_outbox_records, OUTBOX_RECORDS_MAX_BYTES};
+    let tree = scratch("outbox-cap");
+    let outbox = tree.join("outbox");
+    let mut record = outbox_record("r-0", "fgos.doc.locate");
+    record.detail = Some("x".repeat(900));
+    let one = serde_json::to_string(&record).unwrap().len() as u64 + 1;
+    let total = OUTBOX_RECORDS_MAX_BYTES / one + 50;
+    let lines: Vec<String> = (0..total)
+        .map(|n| {
+            let mut r = record.clone();
+            r.id = format!("r-{n:05}");
+            serde_json::to_string(&r).unwrap()
+        })
+        .collect();
+    append_lines(&outbox, &lines);
+    assert!(
+        std::fs::metadata(outbox.join("records.jsonl"))
+            .unwrap()
+            .len()
+            > OUTBOX_RECORDS_MAX_BYTES
+    );
+    let sink = Records::default();
+    collect_outbox_records(&sink, &tree, &outbox, &[run_ref("run-1")]);
+    let got = sink.0.lock().unwrap();
+    let (last_root, stand_in) = got.last().unwrap();
+    assert_eq!(last_root, &*tree);
+    let counted = got.len() as u64 - 1;
+    let dropped = stand_in.measures["fgos.doc.locate.dropped"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(
+        counted + dropped,
+        total,
+        "every call is a record or is counted"
+    );
+    assert!(
+        dropped >= 1 && stand_in.id.ends_with(":dropped"),
+        "{stand_in:?}"
+    );
+    assert!(
+        counted * one <= OUTBOX_RECORDS_MAX_BYTES,
+        "no more is read than the cap"
+    );
+}
+
+#[test]
+fn a_settled_run_collects_its_outbox_records_without_moving_its_result_and_a_head_attempt_collects_at_finalize_home(
+) {
+    let case = vector("steps.json")["settleAttempt"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["first"].get("error").is_none())
+        .unwrap()
+        .clone();
+    let (run_dir, envelope, token) = attempt_fixture(&case);
+    let outbox = PathBuf::from(envelope["launch"]["outboxDir"].as_str().unwrap());
+    let line = |id: &str| serde_json::to_string(&outbox_record(id, "fgos.doc.locate")).unwrap();
+    append_lines(&outbox, &[line("w-1"), "garbage".to_owned(), line("w-2")]);
+    let records = Records::default();
+    let friction = Frictions::default();
+    let ports = StepPorts {
+        records: &records,
+        git: &NoGit,
+        faults: &NoFaults,
+        friction: &friction,
+        discovered: &Discoveries::default(),
+        pane: &NoPane,
+        finalizer: &NoHomes,
+    };
+    let first = step_json(settle_attempt(&run_dir, &envelope, &ports));
+    assert_eq!(
+        token_free(&first.to_string(), &token),
+        case["first"].to_string()
+    );
+    let run_id = case["runMeta"]["runId"].as_str().unwrap();
+    let got = records.0.lock().unwrap().clone();
+    let ids: Vec<&str> = got.iter().map(|(_, r)| r.id.as_str()).collect();
+    assert_eq!(ids, ["w-1", "w-2"]);
+    assert!(got.iter().all(|(_, r)| r.refs == [run_ref(run_id)]));
+
+    // finalize-home leaves a worker's records to its settle step, and takes a head's, which has none.
+    let homes = Homes(Ok(HomeState::Cleaned));
+    let sweep = Records::default();
+    let mut worker = envelope.clone();
+    worker["runDir"] = json!(run_dir.to_string_lossy());
+    finalize_home(&worker, &homes, &sweep).unwrap();
+    assert!(
+        sweep.0.lock().unwrap().is_empty(),
+        "a worker's run collects once, at settlement"
+    );
+    let mut head = worker.clone();
+    head["steps"] = json!([{"stepId": "finalize-home"}]);
+    finalize_home(&head, &homes, &sweep).unwrap();
+    let swept: Vec<String> = sweep
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, r)| r.id.clone())
+        .collect();
+    assert_eq!(swept, ["w-1", "w-2"]);
 }

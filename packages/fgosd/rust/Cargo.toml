@@ -18,8 +18,16 @@ name = "fixture-fgosd-stand-in"
 path = "tests/fixtures/stand_in.rs"
 
 [[test]]
+name = "budget"
+path = "tests/budget.rs"
+
+[[test]]
 name = "lifecycle"
 path = "tests/lifecycle.rs"
+
+[[test]]
+name = "parts"
+path = "tests/parts.rs"
 
 [[test]]
 name = "pulse"

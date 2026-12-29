@@ -180,6 +180,15 @@ test('R1, R2, R3, R6: A -> B upgrade then repair round-trips reported digest wit
   assert.equal(statusJsonB.previousArtifactDigest, digestA);
   assert.ok(!statusJsonB.quarantined, 'quarantined marker should not be set when healthy');
 
+  // The machine daemon's fix ran in the upgrade's tail. Under a HOME that is not the account's own it made no
+  // OS call: the row says why and nothing was written under that HOME.
+  const daemonRes = runFgos(['doctor', '--fix', '--only', 'machine-daemon', '--json'], { cwd: projDir, stateHome });
+  assert.equal(daemonRes.status, 0, `doctor: ${daemonRes.stderr}`);
+  assert.match(daemonRes.stdout, /not needed here: HOME /);
+  for (const entry of ['.config/systemd/user/fgosd.service', 'Library/LaunchAgents/dev.fgos.fgosd.plist', '.local/state/fgos/fgosd']) {
+    assert.ok(!fs.existsSync(path.join(os.homedir(), entry)), `${entry} must not be written`);
+  }
+
   // Old release directory under releases/ is retained (Retention decision)
   const storeRoot = stateHome;
   const oldReleaseDir = path.join(storeRoot, 'releases', releaseDirName(digestA));

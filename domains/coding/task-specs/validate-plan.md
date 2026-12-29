@@ -41,15 +41,6 @@ domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-v
 ## Verify-template
 - Every phase's own `verify` is proven runnable, never designed fresh here.
 
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| A precondition the reality gate needs cannot be resolved from context in hand | consult (sync) | researcher | consult | finding |
-| No trigger matches | — write verdict artifacts (`result-1.json` & `report-1.md`) to the claim path — | | | |
-
-**No `advise` call from this task.** A failed check returns the plan; it does not ask the owner.
-`role: reviewer` is the roleGraph reviewer role for this operation in stage `planning`, dispatched via Assignment.
-When dispatched as a reviewer Assignment, the reviewer MUST ONLY write verdict artifacts (`result-1.json` and
-`report-1.md`) at the claim path the prompt names; its caller (the plan's lead or the Workflow run) acts on the
-verdict.
+A failed check returns the plan; it does not ask the owner. A dispatched reviewer writes only the verdict
+artifacts (`result-1.json` and `report-1.md`) at the claim path the prompt names; its caller (the plan's lead or
+the Workflow run) acts on the verdict.

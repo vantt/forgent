@@ -29,12 +29,8 @@ case worktree (`../<slug>-worktree`, `case/<slug>`).
 A slice's kind, capability, pattern and rigor come from its write paths
 (`domains/coding/slice-kinds.yaml`): the highest rigor among its paths wins. A
 contract, locked law, Rust crate, lock file, identity or write door is never below
-`high`. `propose` also adds, visibly, the test files that exercise the code a slice
-changes (`expansions`); do not add them by hand. Each expansion is `{slice, add,
-coveredElsewhere, terms}`. When there are more than 30 tests to add, it is instead
-`{slice, wide: true, count, trees: [{path, count}], terms}`: none of them joins the
-write scope, the overlap check or the commands. Those tests are run, not written; a
-slice that must change one names it in `writes`.
+`high`. `propose` adds no path: name in `writes` every test the slice will edit. The
+tests that exercise the change are run by the project's verify, not written.
 
 ## A request with no plan
 
@@ -48,7 +44,7 @@ combine with `--slices`, `--plan` or `--guide`.
 
 Text output prints the owner's question first (five parts, in Vietnamese) and then the
 commands. With `--json` the same proposal is under `data`: `ok`, `frame`, `breakdown`,
-`slices`, `ownerFirst`, `parked`, `expansions`, `refusals`, `questions`, `commands`,
+`slices`, `ownerFirst`, `parked`, `refusals`, `questions`, `commands`,
 and, for a plan its pack's check passed, `intent: { outcome, nonGoals }` (the text of
 the plan's Outcome and Non-goals sections), which the owner's question also shows.
 Exit code 0 when `ok`; 1 when the proposal itself carries refusals (read
@@ -78,10 +74,10 @@ everything is the owner's own decision, not a proposal.
 | `manifest-invalid`, `slice-invalid`, `slice-verify-missing`, `slice-cycle`, `input-missing`, `plan-missing`, `option-invalid`, `request-invalid` | The list or an option does not match this table. Fix the named field and propose again. |
 | `unresolved-scope`, `write-path-invalid`, `slice-write-invalid`, `write-path-forbidden`, `write-path-missing`, `write-scope-empty` | A write path cannot be judged or is not allowed (outside the repository, a symlink, `.git`, `node_modules`, run state, the whole repository, a new file whose directory is absent, a glob naming nothing). Name real files or directories. |
 | `plan-contract-broken` | The plan named by `--plan` fails the plan check of the pack that covers it (for a coding plan, `fgos coding plan check`), or that check could not judge it. The detail names each broken rule as the check reported it: fix the plan, check it again, then propose again. A plan no shipped pack covers is not checked. |
-| `write-overlap` | Two slices write the same path, including a test added to both. Merge them or make their paths disjoint. |
-| `test-scan-too-wide` | The slice changes code worth more than 40 search terms (many files), so its tests cannot be searched. Split it. A slice whose code has many tests is not refused: past 30, `expansions` reports them as a `wide` count and its trees. |
+| `write-overlap` | Two slices write the same path. Merge them or make their paths disjoint. |
 | `capability-tool-unserved` | A slice names a tool ability (a capability a `kind: tool` executor lists in `for`) whose tool is not present. Install the tool, or pick another capability from `../../_shared/capability-catalog.md`. |
 | `rigor-below-floor`, `slice-rigor-below-table`, `slice-raise-invalid`, `slice-raise-needs-reason` | A rigor may only be raised, with a reason, to a value of `low`, `standard`, `high`, `critical`. |
-| `gate-command-missing` | Declare `capabilities.code:implement.verify` in the runner config; the final gate runs only that command. |
+| `gate-command-missing` | The guide demands a verify receipt for the integrated tree but its integrate activity declares no `verify`: declare it on that activity of the workflow. |
+| `guide-capability-missing` | A read activity of the guide declares no `unit.capability`: declare it in the workflow. |
 | `guide-activity-missing` | The guide lacks an activity the commands need; use `coding/deliver` or ask. |
 | `code-slice-below-standard`, `pattern-unresolved`, `launch-bound-unknown`, `frame-defaults-missing`, `slice-writes-missing`, `slice-table-invalid` | The catalog, the table or the guide is inconsistent with the proposal. This is a blocker for the owner, not something to patch around. |

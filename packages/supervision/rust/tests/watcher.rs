@@ -621,7 +621,7 @@ fn an_edge_between_an_idle_tick_and_the_next_full_tick_is_raised_with_no_lookbac
 fn an_idle_head_with_old_unread_mail_is_nudged_once_then_once_more_then_raised_and_a_busy_or_unknown_one_is_left(
 ) {
     use fgos_supervision::wake::Activity;
-    use fgos_supervision::watcher::{arrived, idle_nudge_step, IdleNudge, IdleNudgeStep};
+    use fgos_supervision::watcher::{idle_nudge_step, IdleNudge, IdleNudgeStep};
     const LIMIT: i64 = 900;
     // Mail that is not old enough, or no mail at all, is left; no mail forgets the history.
     assert_eq!(
@@ -1066,4 +1066,14 @@ fn a_cleanup_finding_becomes_one_event_per_tip_and_a_moved_tip_is_a_new_one() {
     *w.now.borrow_mut() = 2400;
     assert_eq!(run(&w, &settings()).raised, 1);
     assert_eq!(w.raised.borrow().len(), 2);
+}
+
+#[test]
+fn an_idle_lead_is_mailed_once_per_idle_period_and_not_before_the_period_is_old_enough() {
+    use fgos_supervision::watcher::lead_wake_due;
+    assert!(!lead_wake_due(100, 999, 900, None));
+    assert!(lead_wake_due(100, 1000, 900, None));
+    assert!(!lead_wake_due(100, 2000, 900, Some(100)));
+    assert!(lead_wake_due(1500, 2500, 900, Some(100)));
+    assert!(!lead_wake_due(100, 9000, 0, None));
 }

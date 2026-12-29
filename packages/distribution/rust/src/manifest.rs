@@ -169,6 +169,34 @@ impl ReleaseManifest {
         .map(Some)
     }
 
+    /// The `files[]` entry of the shipped `fgosd`, which carries its digest, or
+    /// `None` when the release ships none. Same path rules as `fgctl`.
+    pub fn fgosd_file(&self) -> Result<Option<&ManifestFileEntry>, &'static str> {
+        let Some(path) = &self.entries.fgosd else {
+            return Ok(None);
+        };
+        self.binary_file(
+            path,
+            "entries.fgosd must be a canonical relative path",
+            "entries.fgosd must have a matching files entry",
+        )
+        .map(Some)
+    }
+
+    /// The `files[]` entry of the shipped `fgos-message-bus`, the part `fgosd` keeps, or `None` when the release
+    /// ships none. Same path rules as `fgctl`.
+    pub fn message_bus_file(&self) -> Result<Option<&ManifestFileEntry>, &'static str> {
+        let Some(path) = &self.entries.message_bus else {
+            return Ok(None);
+        };
+        self.binary_file(
+            path,
+            "entries.messageBus must be a canonical relative path",
+            "entries.messageBus must have a matching files entry",
+        )
+        .map(Some)
+    }
+
     /// The `files[]` entry of domain pack `name`'s binary, or `None` when the release ships no such pack.
     pub fn pack_file(&self, name: &str) -> Result<Option<&ManifestFileEntry>, &'static str> {
         let Some(path) = self.entries.packs.get(name) else {
@@ -233,6 +261,8 @@ impl ReleaseManifest {
         }
         self.validate_payload_invariant()?;
         self.fgctl_file()?;
+        self.fgosd_file()?;
+        self.message_bus_file()?;
         self.pack_files()?;
         if self
             .state_schemas
@@ -294,6 +324,15 @@ pub struct EntriesInfo {
     /// `fgctl` with it. Absent in releases built before `fgctl` shipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fgctl: Option<String>,
+    /// The `fgosd` machine daemon this release ships, release-relative. Its
+    /// digest is the matching `files[]` entry. Absent in releases built before
+    /// `fgosd` shipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fgosd: Option<String>,
+    /// The `fgos-message-bus` program this release ships, a part `fgosd` keeps. Its digest is the matching
+    /// `files[]` entry. Absent in releases built before it shipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_bus: Option<String>,
     /// The domain pack binaries this release ships, by pack name (`coding` → `bin/fgos-coding`), release-relative.
     /// Each digest is the matching `files[]` entry; the host runs one for every `fgos <pack> ...` call. Absent in
     /// releases built before packs shipped.

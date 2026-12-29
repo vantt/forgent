@@ -1466,6 +1466,8 @@ mod end_to_end {
         suffix: Box<dyn Fn() -> String>,
         depth: f64,
         terminal: bool,
+        /// The start-context composer refuses the brief.
+        refuses_brief: bool,
         abandoned: std::rc::Rc<RefCell<Vec<String>>>,
     }
 
@@ -1592,6 +1594,12 @@ mod end_to_end {
                 .run_dir
                 .as_deref()
                 .is_some_and(|d| d.ends_with("/runs/01")));
+            if self.refuses_brief {
+                return Err(RunnerConfigError::coded(
+                    "the worker is not started",
+                    "start-rule-set-invalid",
+                ));
+            }
             Ok("do the thing".into())
         }
         fn attempt_host(&self) -> Result<AttemptHost, RunnerConfigError> {
@@ -1669,6 +1677,7 @@ mod end_to_end {
             suffix: Box::new(|| "abcd1234".into()),
             depth,
             terminal,
+            refuses_brief: false,
             abandoned: Default::default(),
         };
         let run_dir = root.join(".fgos/assignments/a1/runs/01");
@@ -1817,6 +1826,11 @@ mod end_to_end {
             serde_json::from_str(&std::fs::read_to_string(run_dir.join("envelope.json")).unwrap())
                 .unwrap();
         assert_eq!(envelope["launch"]["command"], json!(ports.agent));
+        // The agent is told where its outbox is, so a call that cannot write the stores leaves its records there.
+        assert_eq!(
+            envelope["launch"]["env"]["FGOS_ATTEMPT_OUTBOX"], envelope["launch"]["outboxDir"],
+            "the agent's environment names the outbox the supervisor watches"
+        );
         assert_eq!(
             envelope["lanes"],
             json!({
@@ -1870,6 +1884,22 @@ mod end_to_end {
             !run_dir.join("agent-ran").exists(),
             "a resume never starts the agent again"
         );
+    }
+
+    #[test]
+    fn a_brief_that_cannot_be_composed_starts_no_worker() {
+        let (mut ports, root, run_dir) = rig("no-brief", 0.0);
+        ports.refuses_brief = true;
+        let error = execute_assignment(
+            &declared("read-only"),
+            &options(&root),
+            &ports,
+            &mut |_, _| {},
+        )
+        .expect_err("refused");
+        assert!(error.to_string().contains("not started"), "{error}");
+        assert!(!run_dir.join("envelope.json").exists());
+        assert!(!run_dir.join("agent-ran").exists());
     }
 
     #[test]

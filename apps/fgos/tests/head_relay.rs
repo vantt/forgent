@@ -1,5 +1,5 @@
 //! `fgos internal head-relay` and `fgos internal head-ticket` as processes: the host routes a confined head's relay
-//! verbs (`land`, `run`, `request result`, ...) run on. The argument rules are owned by the vectors of
+//! verbs (`land`, `run`, `ticket`, ...) run on. The argument rules are owned by the vectors of
 //! `packages/run-supervisor/contracts/head-request-refusals.v1.json` (`packages/run-supervisor/rust/tests/head_relay.rs`)
 //! and the ticket rules by `head_ticket`'s own tests; this file proves the routes between the socket and those rules:
 //! the caller comes from a verified envelope only, and a ticket runner runs only a head's own granted ticket.
@@ -16,7 +16,8 @@ fn fgos_bin() -> PathBuf {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fgos-head-relay-{tag}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-relay-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::canonicalize(dir).unwrap()
@@ -105,7 +106,7 @@ fn the_relay_route_reads_its_caller_from_a_sealed_envelope_only_and_answers_its_
     let (out, line) = relay(
         &run_dir,
         &root,
-        &json!({"id": "r1", "verb": "request result", "args": {"id": "t1"}}),
+        &json!({"id": "r1", "verb": "ticket", "args": {"id": "t1"}}),
     );
     assert_eq!(
         out.status.code(),
@@ -122,7 +123,7 @@ fn the_relay_route_reads_its_caller_from_a_sealed_envelope_only_and_answers_its_
     let (out, line) = relay(
         &run_dir,
         &root,
-        &json!({"id": "r2", "verb": "request result", "args": {"id": "nope"}}),
+        &json!({"id": "r2", "verb": "ticket", "args": {"id": "nope"}}),
     );
     assert_eq!(
         (out.status.code(), line["code"].as_str()),
@@ -139,7 +140,7 @@ fn the_relay_route_reads_its_caller_from_a_sealed_envelope_only_and_answers_its_
     let (out, line) = relay(
         &run_dir,
         &root,
-        &json!({"id": "r3", "verb": "request result", "args": {}}),
+        &json!({"id": "r3", "verb": "ticket", "args": {}}),
     );
     assert_eq!(
         (out.status.code(), line["code"].as_str()),
@@ -234,16 +235,16 @@ fn a_ticket_runner_settles_a_heads_own_granted_ticket_and_refuses_any_other_file
     let _ = fs::remove_dir_all(&root);
 }
 
-/// `fgos request result` outside a sandbox, through the host's own CLI arm: `role` is FGOS_HEAD_ROLE (`None` unsets
+/// `fgos ticket list` outside a sandbox, through the host's own CLI arm: `role` is FGOS_HEAD_ROLE (`None` unsets
 /// it); the reply is the exit code, stdout and stderr.
-fn request_result(
+fn ticket_cli(
     project: &Path,
     root: &Path,
     role: Option<&str>,
     args: &[&str],
 ) -> (Option<i32>, String, String) {
     let mut cmd = Command::new(fgos_bin());
-    cmd.args(["request", "result"])
+    cmd.arg("ticket")
         .args(args)
         .current_dir(project)
         .env("HOME", root.join("home"))
@@ -262,11 +263,12 @@ fn request_result(
     )
 }
 
-/// The CLI wiring of `request result` (moved from test/cli/session-verb.test.mjs when the verb went native): it reads
+/// The CLI wiring of `ticket wait` and `ticket list` (moved from test/cli/session-verb.test.mjs when the verb went native): it reads
 /// the tickets of the role FGOS_HEAD_ROLE names, refuses a missing role or an unknown ticket as precondition, and
-/// takes its wait as the separate-token form `--wait 50`, refusing a wait that is no number as validation.
+/// takes `--timeout 50` as a separate token, refusing one that is no number as validation; `request result` answers
+/// with the new name.
 #[test]
-fn request_result_reads_the_tickets_of_the_head_role_and_takes_its_wait_as_a_separate_token() {
+fn ticket_reads_the_tickets_of_the_head_role_and_refuses_the_old_name() {
     let root = scratch("cli");
     let project = root.join("project");
     fs::create_dir_all(&project).unwrap();
@@ -278,27 +280,45 @@ fn request_result_reads_the_tickets_of_the_head_role_and_takes_its_wait_as_a_sep
     assert!(init.success());
     let role = Some("head:lead-demo");
 
-    let (code, _, err) = request_result(&project, &root, None, &[]);
+    let (code, _, err) = ticket_cli(&project, &root, None, &["list"]);
     assert_eq!(code, Some(2), "{err}");
     assert!(err.contains("no-head-role"), "{err}");
 
-    let (code, out, err) = request_result(&project, &root, role, &["--json"]);
+    let (code, out, err) = ticket_cli(&project, &root, role, &["list", "--json"]);
     assert_eq!(code, Some(0), "{err}");
     let listed: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
     let data = listed.get("data").unwrap_or(&listed);
     assert_eq!(data["tickets"], json!([]), "{out}");
 
     for args in [
-        &["nope1", "--json"][..],
-        &["nope1", "--wait", "50", "--json"][..],
+        &["wait", "nope1", "--json"][..],
+        &["wait", "nope1", "--timeout", "50", "--json"][..],
     ] {
-        let (code, _, err) = request_result(&project, &root, role, args);
+        let (code, _, err) = ticket_cli(&project, &root, role, args);
         assert_eq!(code, Some(2), "{args:?}: {err}");
         assert!(err.contains("ticket-unknown"), "{args:?}: {err}");
     }
-    let (code, _, err) = request_result(&project, &root, role, &["nope1", "--wait", "soon"]);
+    let (code, _, err) = ticket_cli(
+        &project,
+        &root,
+        role,
+        &["wait", "nope1", "--timeout", "soon"],
+    );
     assert_eq!(code, Some(4), "{err}");
     assert!(err.contains("seconds"), "{err}");
+    let old = Command::new(fgos_bin())
+        .args(["request", "result"])
+        .current_dir(&project)
+        .env_remove("FGOS_CONFINED")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&old.stderr);
+    assert_eq!(old.status.code(), Some(4), "{said}");
+    assert!(
+        said.starts_with("fgos: `request result` is now: fgos ticket wait"),
+        "{said}"
+    );
+    assert!(!said.contains("unknown verb"), "{said}");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -544,4 +564,31 @@ fn a_finish_is_refused_naming_what_is_outstanding_and_otherwise_stops_the_head_a
         ],
     );
     let _ = fs::remove_dir_all(&root);
+}
+
+/// The host half of `session hold`: the caller's own lineage, and only for a persona that talks with a person.
+#[cfg(unix)]
+#[test]
+fn a_hold_is_written_on_the_callers_own_lineage_and_a_persona_that_talks_with_nobody_is_refused() {
+    let root = scratch("hold");
+    let (project, state) = finishing_project(&root);
+    let vars = [("FGOS_STATE_ROOT", state.clone())];
+    let ask = |persona: &str, args: Value| {
+        let run_dir = head_attempt(&root, &project, &project, persona, "topic");
+        let request = json!({"id": "h1", "verb": "session hold", "args": args});
+        relay_from(&run_dir, &project, &request, &vars).1
+    };
+    let file = project.join(".fgos/runtime/session-rotation/shaper-topic/hold.json");
+    let held = ask("shaper", json!({}));
+    assert_eq!(held["data"]["held"], true, "{held}");
+    assert!(file.exists());
+    let released = ask("shaper", json!({"release": true}));
+    assert_eq!(released["data"]["held"], false, "{released}");
+    assert!(!file.exists());
+    let refused = ask("lead", json!({}));
+    assert!(
+        refused.to_string().contains("hold-not-conversation"),
+        "{refused}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }

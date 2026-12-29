@@ -1,0 +1,26 @@
+# Phase 17: Rehearse, land, close
+
+Capability: `code:test`. Criteria: all on the landed tree; 8 is followed up live.
+
+## Inputs
+- The plan branch after phase 16, `passed`; `release-rehearsal.md`; `plan.md`, Host steps.
+
+## Files
+`plans/261226-1826-allocator-ledger-and-board/**`. A defect found by a stage is fixed in the files of phase 16.
+
+## Steps
+1. For each of stages 1, 2 and 3: ask the owner with `fgos questions ask` to open the session that runs it, naming the section of
+   `release-rehearsal.md`, then park this phase on that question. A parked phase holds no lead awake.
+2. When the answer says the stage was run, read its measures yourself, from the files the session wrote, against the stage's pass
+   and stop conditions, and put them in `reports/`. A stop condition ends the rehearsal: fix on the branch, start again at stage 0.
+3. Before stage 3, ask the supervisor for the two tiny plans and the pins (`plan.md`, Host steps).
+4. After stage 3 passes, merge main once more, read what main changed in `tend_on_keep`, verify, and land the branch once.
+5. Closing report: name the follow-up of criterion 8, owner `supervisor`, due 24 hours after the release that carries this is
+   active on both machines, and stage 4, which starts with that release. Ask the secretary for both rows.
+
+## Verify
+`fgos coding verify --base main --worktree <plan-branch worktree>` right before the land. Pass: `passed` is true and the reports of
+stages 1 to 3 say pass.
+
+## Rollback
+During stage 3: `release-rehearsal.md`, Switching it off and going back. After the land: `plan.md`, Risks and rollback.

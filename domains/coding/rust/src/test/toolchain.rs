@@ -8,7 +8,7 @@ use super::cargo::{RustToolchain, ID as RUST};
 use super::node::{NodeToolchain, ID as NODE};
 use super::plan::{Graph, PlanOutcome};
 use super::run::{ChildSpec, RunArgs};
-use crate::settings::{TestSettings, VerifyCheck};
+use crate::settings::TestSettings;
 use std::path::{Path, PathBuf};
 
 /// The production crate-graph reader (`cargo metadata`), the `Graph` seam's default.
@@ -57,15 +57,10 @@ pub trait Toolchain {
     fn runs(&self, plan: &PlanOutcome, args: &RunArgs, root: &Path) -> bool;
 
     /// The arguments this side's child gets for `plan`.
-    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs) -> Vec<String>;
+    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs, root: &Path) -> Vec<String>;
 
     /// The child that runs this side.
     fn child_spec(&self, request: ChildRequest<'_>) -> ChildSpec;
-
-    /// The checks a project with no `verify.checks` gets for this language: none yet.
-    fn default_checks(&self) -> Vec<VerifyCheck> {
-        Vec::new()
-    }
 
     /// An advisory line when the project at `root` has no lint baseline for this language: none yet.
     fn lint_proposal(&self, _root: &Path) -> Option<String> {
@@ -171,7 +166,8 @@ mod tests {
 
     #[test]
     fn a_project_without_languages_declared_reads_them_from_its_markers() {
-        let dir = std::env::temp_dir().join(format!("fgos-coding-langs-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-langs-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("Cargo.toml"), "[workspace]\n").unwrap();
         assert_eq!(project_languages(&dir).unwrap(), ["rust"]);

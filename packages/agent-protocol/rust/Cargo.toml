@@ -12,6 +12,8 @@ fgos-durable-file = { path = "../../durable-file/rust" }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
 serde_json = { workspace = true }
 
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary

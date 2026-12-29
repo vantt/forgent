@@ -16,7 +16,8 @@ const OLD_DISCUSSIONS: &str = concat!("docs/", "discussions");
 const OLD_BACKLOG: &str = concat!("docs/", "backlog.md");
 
 fn fixture(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fgos-migrate-{name}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-migrate-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir

@@ -360,7 +360,8 @@ fn documentation_placement_admits_constitution_shapes_and_refuses_unplaced_paths
     // all walks nested rule scopes, not only initial report/journal globs, and never the
     // repository root: root rules have no scope, so a linked worktree's `.git` file and a
     // local untracked root file are judged only as explicit (staged) paths.
-    let root = std::env::temp_dir().join(format!("fgos-doc-placement-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-doc-placement-{}", std::process::id()));
     std::fs::create_dir_all(root.join("docs/platform/sample/contracts")).unwrap();
     std::fs::write(root.join(".git"), "gitdir: elsewhere").unwrap();
     std::fs::write(root.join("notes.txt"), "local").unwrap();
@@ -388,7 +389,7 @@ fn documentation_placement_admits_constitution_shapes_and_refuses_unplaced_paths
 fn check_all_does_not_follow_a_scoped_directory_symlink() {
     use std::os::unix::fs::symlink;
 
-    let root = std::env::temp_dir().join(format!(
+    let root = fgos_process::test_support::temp_dir().join(format!(
         "fgos-convention-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
@@ -496,5 +497,24 @@ fn definition_file_cases_are_the_behavior_source() {
         let file_name = case["fileName"].as_str().unwrap();
         let got = rule.name_of(file_name, &rules.identifiers);
         assert_eq!(got, case["expectedName"].as_str(), "{file_name:?}");
+    }
+}
+
+#[test]
+fn build_directories_answer_strings_and_refuse_a_path_outside_their_root() {
+    let head = fgos_convention::build_directory("head");
+    assert_eq!(head.path_for("lead"), "targets/head-lead");
+    assert_eq!(head.entry_pattern(), Some(("targets", "head-", "")));
+    assert_eq!(head.fixed_path(), "targets");
+    for bad in ["/abs/dir", "a/../b", "{x}/dir"] {
+        let mut value: Value =
+            serde_json::from_str(include_str!("../../contracts/convention.rules.v1.json")).unwrap();
+        value["buildDirectories"][0]["path"] = Value::String(bad.into());
+        let error = parse_rules(&serde_json::to_string(&value).unwrap()).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "invalid-rule: build directory 'land' has invalid fields",
+            "{bad}"
+        );
     }
 }

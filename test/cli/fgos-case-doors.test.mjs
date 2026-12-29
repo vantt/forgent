@@ -11,7 +11,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawn, execFileSync } from 'node:child_process';
 
-import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { appendAll, conductorDefinition, emptyTreeDigest, eventsOf, openCase, settle, verifyReceipt } from '../helpers/workflow-case-fixture.mjs';
 import { fgosProcess, spawnFgos } from '../helpers/cli-entry.mjs';
 import { compileWorkflows } from '../helpers/compile-workflows.mjs';
@@ -109,12 +108,14 @@ function builtCase(tmp) {
 // The command runs through the platform shell. `cmd /C` does not read a quoted program path or a nested quote the way
 // `sh -c` does, so on Windows the command names `node` bare and takes a script with no quote or parenthesis in it.
 const nodeExit = (code) => (process.platform === 'win32' ? `node -e process.exitCode=${code}` : `"${process.execPath}" -e "process.exit(${code})"`);
-const gateArgs = (id) => ['workflow', 'gate', id, '--worktree', '.', '--writes', 'README.md', '--capability', 'code:implement'];
-/** The project declares the command its gate runs; the gate has no flag to name another. */
+const gateArgs = (id) => ['workflow', 'gate', id, '--worktree', '.', '--writes', 'README.md'];
+/** The registered workflow declares the command its gate runs; the gate has no flag to name another. */
 function declareGate(tmp, command) {
-  const cfg = readProjectConfig(tmp);
-  cfg.runner = { ...cfg.runner, capabilities: { ...cfg.runner?.capabilities, 'code:implement': { verify: command } } };
-  writeProjectConfig(tmp, cfg);
+  const definition = conductorDefinition();
+  definition.activities.find((a) => a.id === 'integrate').verify = command;
+  fs.mkdirSync(path.join(tmp, 'core', 'workflows'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'core', 'workflows', 'case-fixture.json'), JSON.stringify(definition));
+  compileWorkflows(tmp);
 }
 
 // The settle events, the frame and the refusals by name are proved in the Workflow crate's gate; what only the CLI can show is that the verb reaches it and prints the answer. A failed gate is a settled answer that still exits with the canonical code of its outcome (14 for findings), like `fgos run`, so a script can branch on it.

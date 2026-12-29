@@ -1,18 +1,8 @@
-//! A grant crosses machines: two clones of one bare remote, each with its own real Event Store. The door asks on A
-//! through a real owner-question store, the owner answers on B, and after one sync `require` on A passes; before
-//! that sync A refuses `consent-missing` naming the pending question. Test-only adapters wire the door's ports and
-//! the questions door's ports to the store, as the host does.
-#![cfg(target_os = "linux")]
+//! A grant crosses machines: two clones, each with its own store. The door asks on A through the owner-question
+//! door, the owner answers on B, and after one exchange `require` on A passes; before it A refuses
+//! `consent-missing` naming the pending question. Test-only adapters wire the door's ports and the questions door's
+//! ports to the ledger each clone holds, as the host does.
 
-use fgos_event_store::{
-    append::{append, AppendRequest, EventInput},
-    identity::StoreIdentity,
-    layout::{Layout, StreamId},
-    read::{read, ReadRequest},
-    registry::Registry,
-    sync::{sync, SyncRequest},
-};
-use fgos_git::{GitDriver, RepoHandle, ResolveRepo};
 use fgos_human_gate::log::{GateLog, LoggedEvent, AUTO, STREAM};
 use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Door, LevelPolicy};
 use fgos_human_gate::project::AskState;
@@ -22,124 +12,47 @@ use fgos_questions::caller::{Caller, CallerSource};
 use fgos_questions::facts::Facts;
 use fgos_questions::store::{fold, QuestionLog, State};
 use fgos_questions::usecase::Questions;
+use fgos_store_core::{
+    memory::MemoryClone,
+    order::Positions,
+    ports::ledger::{EventInput, Ledger},
+};
 use serde_json::{json, Value};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
+
+const DECLARATIONS: &[&str] = &[
+    include_str!("../../contracts/human-gate-event-streams.v1.json"),
+    include_str!("../../../questions/contracts/question-event-streams.v1.json"),
+];
 
 const NOW: &str = "2026-12-14T10:00:00.000Z";
 
-fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
 static NEXT: AtomicU32 = AtomicU32::new(0);
-static STATE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-
-/// The Git driver's state root, private to this test process and pinned once (tests run on parallel threads).
-fn pin_state_root() -> &'static Path {
-    STATE.get_or_init(|| {
-        let state =
-            std::env::temp_dir().join(format!("fgos-human-gate-state-{}", std::process::id()));
-        std::fs::create_dir_all(&state).unwrap();
-        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
-        std::env::set_var("FGOS_STATE_ROOT", &state);
-        state
-    })
-}
 
 struct World {
     root: PathBuf,
-    remote: PathBuf,
 }
 
 impl World {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-human-gate-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         ));
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
-        pin_state_root();
-        let remote = root.join("remote.git");
-        git(
-            &root,
-            &[
-                "init",
-                "--bare",
-                "-q",
-                "-b",
-                "main",
-                remote.to_str().unwrap(),
-            ],
-        );
-        // One commit, with the workflow run the case ref names.
-        let seed = root.join("seed");
-        git(&root, &["init", "-q", "-b", "main", seed.to_str().unwrap()]);
-        std::fs::create_dir_all(seed.join(".fgos/workflow-runs/run-1")).unwrap();
-        std::fs::write(seed.join(".fgos/workflow-runs/run-1/run.json"), "{}\n").unwrap();
-        git(&seed, &["add", "-f", "."]);
-        git(&seed, &["commit", "-q", "-m", "init"]);
-        git(&seed, &["push", "-q", remote.to_str().unwrap(), "main"]);
-        Self { root, remote }
+        Self { root }
     }
 
-    fn clone(&self, name: &str, machine: &str) -> Store {
+    /// A clone with a checkout of its own, holding the workflow run the case ref names.
+    fn clone(&self, name: &str, seed: u64) -> Store {
         let root = self.root.join(name);
-        git(
-            &self.root,
-            &[
-                "clone",
-                "-q",
-                self.remote.to_str().unwrap(),
-                root.to_str().unwrap(),
-            ],
-        );
-        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let driver = GitDriver::new(pin_state_root()).unwrap();
-        let ResolveRepo::Repository(repo) = driver.resolve_repo(&root, &root).unwrap() else {
-            panic!("not a repository");
-        };
-        let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-        let fence = root.join(".fgos/locks/activation.lock");
-        std::fs::create_dir_all(&fence).unwrap();
-        std::fs::write(
-            fence.join("TOMBSTONE"),
-            "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
-        )
-        .unwrap();
-        std::fs::create_dir_all(layout.root.join("locks")).unwrap();
-        for p in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
-            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        fgos_git::RepositoryConfig::ensure_fetch_mapping(
-            &driver,
-            &repo,
-            "origin",
-            &fgos_git::publication_fetch_mappings("origin").unwrap(),
-            &format!("human-gate-test-{name}"),
-        )
-        .unwrap();
+        std::fs::create_dir_all(root.join(".fgos/workflow-runs/run-1")).unwrap();
+        std::fs::write(root.join(".fgos/workflow-runs/run-1/run.json"), "{}\n").unwrap();
         Store {
             root,
-            driver,
-            repo,
-            layout,
-            registry: Registry::shipped().unwrap(),
-            machine: machine.into(),
+            clone: MemoryClone::new(DECLARATIONS, seed).unwrap(),
         }
     }
 }
@@ -152,54 +65,15 @@ impl Drop for World {
 
 struct Store {
     root: PathBuf,
-    driver: GitDriver,
-    repo: RepoHandle,
-    layout: Layout,
-    registry: Registry,
-    machine: String,
+    clone: MemoryClone,
 }
 
-fn fault(e: impl std::fmt::Debug) -> Refusal {
-    Refusal::new("event-store-io", format!("{e:?}"))
+fn fault(e: impl std::fmt::Display) -> Refusal {
+    Refusal::new("store-io", e.to_string())
 }
 
 impl Store {
-    fn origin(&self) -> String {
-        match std::fs::symlink_metadata(self.layout.store()) {
-            Ok(_) => {
-                StoreIdentity::open(&self.layout, &self.machine)
-                    .unwrap()
-                    .store_id
-            }
-            Err(_) => String::new(),
-        }
-    }
-
-    fn read_stream(
-        &self,
-        stream: &StreamId,
-    ) -> Result<fgos_event_store::read::ReadResult, Refusal> {
-        let origin = self.origin();
-        read(
-            &self.driver,
-            &self.repo,
-            ReadRequest {
-                machine: &self.machine,
-                layout: &self.layout,
-                origin: &origin,
-                streams: std::slice::from_ref(stream),
-                cursor: &Default::default(),
-                folded: &[],
-                project: true,
-            },
-        )
-        .map_err(fault)
-    }
-
     fn append_all(&self, stream: &str, events: Vec<(String, Value)>) -> Result<(), Refusal> {
-        let stream = StreamId::parse(stream).unwrap();
-        let mut cursor = self.read_stream(&stream)?.cursor.cover;
-        cursor.remove(&format!("{}:{}", self.origin(), stream.as_str()));
         let inputs: Vec<EventInput> = events
             .into_iter()
             .map(|(event_type, payload)| EventInput {
@@ -209,37 +83,23 @@ impl Store {
                 ts: NOW.into(),
             })
             .collect();
-        append(
-            &self.layout,
-            &self.registry,
-            AppendRequest {
-                stream: &stream,
-                events: &inputs,
-                cursor: &cursor,
-                writer: "human-gate-test",
-                machine: &self.machine,
-                held_ranks: &[],
-            },
-        )
-        .map(|_| ())
-        .map_err(fault)
+        self.clone
+            .ledger(stream)
+            .and_then(|mut ledger| ledger.append(&inputs))
+            .map(drop)
+            .map_err(fault)
     }
 
-    fn sync(&self) {
-        sync(
-            &self.driver,
-            &self.repo,
-            SyncRequest {
-                layout: &self.layout,
-                machine: &self.machine,
-                remote: "origin",
-                no_push: false,
-                opportunistic: false,
-                held_ranks: &[],
-                hot_lock_depth: 0,
-            },
-        )
-        .unwrap();
+    fn events(&self, stream: &str) -> Result<Vec<fgos_store_core::envelope::Envelope>, Refusal> {
+        self.clone
+            .ledger(stream)
+            .and_then(|ledger| ledger.read(&Positions::new()))
+            .map(|reading| reading.events)
+            .map_err(fault)
+    }
+
+    fn exchange(&self, other: &Store) {
+        self.clone.exchange(&other.clone).unwrap();
     }
 }
 
@@ -250,12 +110,9 @@ impl GateLog for Store {
     }
 
     fn read(&self) -> Result<Vec<LoggedEvent>, Refusal> {
-        let stream = StreamId::parse(STREAM).unwrap();
         Ok(self
-            .read_stream(&stream)?
-            .sequence
+            .events(STREAM)?
             .into_iter()
-            .filter(|e| e.stream == STREAM)
             .map(|e| LoggedEvent {
                 event_type: e.event_type,
                 payload: e.payload,
@@ -280,14 +137,11 @@ impl QuestionLog for QuestionStream<'_> {
     }
 
     fn read(&self) -> Result<Vec<fgos_questions::store::LoggedEvent>, fgos_questions::Refusal> {
-        let stream = StreamId::parse(fgos_questions::record::STREAM).unwrap();
         Ok(self
             .0
-            .read_stream(&stream)
+            .events(fgos_questions::record::STREAM)
             .map_err(|r| fgos_questions::Refusal::new(r.code, r.detail))?
-            .sequence
             .into_iter()
-            .filter(|e| e.stream == stream.as_str())
             .map(|e| fgos_questions::store::LoggedEvent {
                 event_type: e.event_type,
                 payload: e.payload,
@@ -438,10 +292,10 @@ fn question() -> Value {
 }
 
 #[test]
-fn a_grant_answered_on_store_b_is_honoured_by_require_on_store_a_after_one_sync() {
+fn a_grant_answered_on_store_b_is_honoured_by_require_on_store_a_after_one_exchange() {
     let world = World::new();
-    let a = world.clone("a", "machine-aa");
-    let b = world.clone("b", "machine-bb");
+    let a = world.clone("a", 1);
+    let b = world.clone("b", 2);
     let policy = LevelPolicy {
         level: "off".into(),
         classes: Vec::new(),
@@ -459,8 +313,7 @@ fn a_grant_answered_on_store_b_is_honoured_by_require_on_store_a_after_one_sync(
         channel: None,
     };
     let id = on_a.ask(&step(), &question()).unwrap();
-    a.sync();
-    b.sync();
+    a.exchange(&b);
 
     // The owner answers at a terminal on B.
     let owner_b = RealAsker {
@@ -476,16 +329,15 @@ fn a_grant_answered_on_store_b_is_honoured_by_require_on_store_a_after_one_sync(
     };
     on_b.grant(&step(), None).unwrap();
     on_b.require(&step()).unwrap();
-    b.sync();
 
-    // A has not synced since: the answer is not there, and require names the pending question.
+    // Nothing was exchanged since: the answer is not there, and require names the pending question.
     let refusal = on_a.require(&step()).unwrap_err();
     assert_eq!(
         (refusal.code.as_str(), refusal.pending.as_deref()),
         ("consent-missing", Some(id.as_str()))
     );
 
-    a.sync();
+    a.exchange(&b);
     let grant = on_a.require(&step()).unwrap();
     assert_eq!(grant.ask_id.as_deref(), Some(id.as_str()));
     // A grant for another digest of the same step does not carry over.
@@ -498,7 +350,7 @@ fn a_grant_answered_on_store_b_is_honoured_by_require_on_store_a_after_one_sync(
 #[test]
 fn require_folds_a_stream_of_a_thousand_events() {
     let world = World::new();
-    let a = world.clone("a", "machine-aa");
+    let a = world.clone("a", 1);
     let policy = LevelPolicy {
         level: "off".into(),
         classes: Vec::new(),

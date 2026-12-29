@@ -35,11 +35,11 @@ fn scratch(label: &str) -> common::Scratch {
     common::scratch("cd", label)
 }
 
+/// The runner's environment as the driver reads it; a home that holds nothing unless a pair names another.
 fn env_of(pairs: &[(&str, &str)]) -> EnvFn {
-    let map: HashMap<String, String> = pairs
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
+    let mut map: HashMap<String, String> =
+        HashMap::from([("HOME".to_string(), "/nonexistent/fgos-home".to_string())]);
+    map.extend(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())));
     Arc::new(move |key| map.get(key).cloned())
 }
 
@@ -1719,4 +1719,132 @@ fn project_transcripts_probe() {
         "DRAFT"
     );
     assert!(!transcripts.join("new.jsonl").exists());
+}
+
+#[test]
+fn a_launch_masks_every_login_store_of_the_machine_and_keeps_only_its_leased_copy() {
+    use fgos_execution_engine::confinement::cleanup::probes::PolicyResolver;
+    let usable = std::process::Command::new("bwrap")
+        .args([
+            "--unshare-pid",
+            "--as-pid-1",
+            "--ro-bind",
+            "/",
+            "/",
+            "--proc",
+            "/proc",
+            "true",
+        ])
+        .status()
+        .is_ok_and(|s| s.success());
+    if !usable {
+        eprintln!("skipped: login store masks: bwrap with a pid namespace is not usable here");
+        return;
+    }
+    // Not under /tmp: the launch's private /tmp would hide the stand-in home without any mask.
+    let dir =
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("logins-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let text = |p: &Path| p.to_string_lossy().into_owned();
+    let (home, project, runtime) = (dir.join("home"), dir.join("proj"), dir.join("runtime"));
+    // Each CLI's default home, a per-account home no config names, the account parents, and a declared store.
+    let stores = [
+        ".claude",
+        ".codex",
+        ".codex-unlisted",
+        ".pi/agent",
+        ".pi/accounts/a",
+        ".omp/agent",
+        ".omp/profiles/p/agent",
+        ".agy-homes/a",
+        "declared-store",
+    ];
+    let planted: Vec<PathBuf> = stores
+        .iter()
+        .map(|store| home.join(store).join("marker"))
+        .chain([runtime.join("marker")])
+        .collect();
+    for file in &planted {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "STAND-IN").unwrap();
+    }
+    let inventory = home.join(".fgos").join("private");
+    std::fs::create_dir_all(&inventory).unwrap();
+    std::fs::write(
+        inventory.join("accounts.yaml"),
+        "runner:\n  llmAccounts:\n    codex:\n      a:\n        credentialStore:\n          codex: ${HOME}/declared-store\n",
+    )
+    .unwrap();
+    let fgos_dir = project.join(".fgos");
+    std::fs::create_dir_all(&fgos_dir).unwrap();
+    let env = env_of(&[
+        ("HOME", &text(&home)),
+        ("XDG_RUNTIME_DIR", &text(&runtime)),
+        ("FGOS_CONFINEMENT_ATTESTATION_STORE_PATH", "/srv/state/att"),
+    ]);
+    let driver = BwrapDriver::new(
+        Arc::new(PolicyResolver),
+        Arc::new(RecordingHomes::default()),
+        Arc::new(FakeCredentials::default()),
+        env,
+        fgos_execution_engine::confinement::cleanup::current_uid().unwrap(),
+    );
+    let script = "for f in \"$@\" \"$LEASED_HOME/marker\"; do \
+        if [ -r \"$f\" ]; then echo readable; else echo hidden; fi; done";
+    let mut args = vec!["-c".to_string(), script.to_string(), "sh".to_string()];
+    args.extend(planted.iter().map(|f| text(f)));
+    let request = json!({
+        "dispatchId": "d-logins",
+        "requirement": { "mode": "required", "policyId": "host-write-denied", "policy": {
+            "controls": { "hostWrite": "deny", "hostRead": "allow", "networkEgress": "allow", "process": "host", "home": "host", "session": "shared", "workspace": "shared" },
+            "grants": [{ "resource": "private-home", "access": "read-write" }] } },
+        "context": { "cwd": text(&project), "repoRoot": text(&project), "fgosDir": text(&fgos_dir) },
+        "invocation": { "command": "sh", "args": args, "env": {},
+            "credentialStore": { "use": "codex", "homeEnv": "LEASED_HOME" } },
+        "providerCapacity": { "accountId": "a", "credentialCli": "codex",
+            "credentialSource": { "kind": "home-files", "home": text(&home.join("declared-store")), "files": ["marker"] } },
+        "resourceNeeds": [],
+    });
+    let backend = json!({ "config": { "type": "bwrap", "executable": "bwrap", "tempRoot": text(&dir.join("homes")) } });
+    let assessment = driver.assess(&request, &backend).unwrap();
+    assert!(
+        assessment.mismatches.is_empty(),
+        "{:?}",
+        assessment.mismatches
+    );
+    let prepared = driver
+        .prepare(
+            &json!({ "resources": assessment.resources }),
+            &request,
+            &backend,
+        )
+        .unwrap();
+    let invocation = &prepared.invocation;
+    let out = std::process::Command::new(invocation["command"].as_str().unwrap())
+        .args(
+            invocation["args"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|a| a.as_str().unwrap()),
+        )
+        .envs(
+            invocation["env"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| (k, v.as_str().unwrap_or_default())),
+        )
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let mut want = vec!["hidden"; planted.len()];
+    want.push("readable");
+    assert_eq!(
+        stdout.lines().collect::<Vec<_>>(),
+        want,
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

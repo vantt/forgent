@@ -497,13 +497,17 @@
           "effect": "write"
         },
         "prune": {
-          "description": "Remove the records of kinds declared prunable that are older than their retention, or whose subject a settled finding names. Dry run by default: it reports what it would remove; --apply rewrites the shards under the observe lock. Records of every other kind are never touched.",
+          "description": "Remove the records of kinds declared prunable that are older than their retention, or whose subject a settled finding names. Dry run by default: it reports what it would remove; --apply rewrites the shards under the observe lock. Records of every other kind are never touched. --compact instead folds quiet per-process shards into one shard per day and drops nothing but byte-identical lines.",
           "parameters": {
             "type": "object",
             "properties": {
               "apply": {
                 "type": "boolean",
                 "description": "Remove the eligible records; without it nothing changes."
+              },
+              "compact": {
+                "type": "boolean",
+                "description": "Fold shards unchanged for 24 hours into day shards; a dry run without --apply. Takes no --settled."
               },
               "settled": {
                 "type": "string",
@@ -514,6 +518,7 @@
           },
           "examples": [
             "fgos metrics prune",
+            "fgos metrics prune --compact",
             "fgos metrics prune --settled session:abc123 --apply"
           ],
           "effect": "write"
@@ -1082,7 +1087,7 @@
     {
       "name": "init",
       "invoke": "fgos init",
-      "description": "Initialize the .fgos/ store in the current directory (machine id, Event Store directories, config files, coexistence manifest).",
+      "description": "Initialize the .fgos/ store in the current directory (machine id, Store directories, config files, coexistence manifest).",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -1092,7 +1097,7 @@
         "fgos init"
       ],
       "guide": {
-        "changes": "Creates .fgos/ in the current directory: the Event Store's lock directories, the header-only config files and the coexistence manifest, and mints the machine id when it is missing. Safe to repeat.",
+        "changes": "Creates .fgos/ in the current directory: the Store's lock directories, the header-only config files and the coexistence manifest, and mints the machine id when it is missing. Safe to repeat.",
         "prerequisites": "A git repository, run in its main checkout (a linked worktree is refused). Normally `fgctl init` runs this for you.",
         "exitCodes": [
           "0 the store is ready",
@@ -1110,7 +1115,7 @@
     {
       "name": "hook",
       "invoke": "fgos hook <kind>",
-      "description": "Execute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi). Bypasses CLI envelope and store admission to preserve hook exit codes and stdio protocols. `dispatch-decide` is the PreToolUse guard of Agent/Task calls, also served natively by the Rust host: it asks `fgos dispatch decide` for the call's subagent type and blocks (exit 2, or a deny answer with `--format=agy`) unless the answer is `in-process`; a payload that does not parse, a failed decision and any other error allow the call, an unusable config blocks it. `mailbox` is the agent mailbox's checkpoint (docs/platform/agent-mailbox/spec.md §6.1), served natively by the Rust host: it registers the calling head, prints pending mail in the shape the CLI injects, and always exits 0, printing nothing on any failure. `session-rotation --event stop|session-start` is a head session's rotation hook (docs/platform/session-host/spec.md section 8.8), also native: it does nothing outside a head session, asks its own supervisor for `session answered` or `session rotate`, prints only the session start's handoff context, and always exits 0. `questions --event user-prompt-submit|stop` is the receipt hook of a session whose owner question was answered, also native: it reads the question stream from a machine-state checkpoint and falls back to the per-machine view `.fgos/cache/questions.json`, writes no project state, prints one line per answered question that has no ack (a stop blocks once, and only for a notice not yet in the transcript), and always exits 0; `questions --event post-tool-use` (Claude Code, matcher AskUserQuestion) records the option picked for each `[q-<id>]` question of the session's own AskUserQuestion result as that question's answer (route hook:claude) and prints one context line per answer recorded. `main-checkout-delete-guard`, also native, refuses a shell command that would mass-delete inside the main checkout of a fgOS project (git clean -x/-X, xargs rm, rm -r of the checkout or a top-level runtime directory, find -delete): exit 2 and the reason on stderr, or a deny answer with `--format=agy`; `--cli=codex` adds the zsh word-splitting trap check; an unreadable payload or an internal error allows the call. `decision-question`, also native, is the PreToolUse guard of question tool calls (AskUserQuestion, ask, ask_question): it refuses a question whose text and options, with the analysis written in this turn (the last 256 KiB of the standard payload's transcript), lack a part of the decision-question template (core/skills/_shared/owner-communication.md#decision-question): exit 2 and the reason on stderr, or a deny answer with `--format=agy`; an unreadable payload or an internal error allows the call. `owner-reaction --event user-prompt-submit` (Claude Code), also native, is one friction producer: a reaction signal of packages/observe/contracts/owner-signals.v1.json in the owner's prompt records one friction per signature (kind awkward, layer owner-communication, subject the session) through `fgos friction record --private-detail`, so the owner's words and the agent message they answer go only to the private detail store; it prints nothing and always exits 0.",
+      "description": "Execute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi). Bypasses CLI envelope and store admission to preserve hook exit codes and stdio protocols. `dispatch-decide` is the PreToolUse guard of Agent/Task calls, also served natively by the Rust host: it asks `fgos dispatch decide` for the call's subagent type and blocks (exit 2, or a deny answer with `--format=agy`) unless the answer is `in-process`; a payload that does not parse, a failed decision and any other error allow the call, an unusable config blocks it. `mailbox` is the agent mailbox's checkpoint (docs/platform/agent-mailbox/spec.md §6.1), served natively by the Rust host: it registers the calling head, prints pending mail in the shape the CLI injects, and always exits 0, printing nothing on any failure. `session-rotation --event stop|session-start` is a head session's rotation hook (docs/platform/session-host/spec.md section 8.8), also native: it does nothing outside a head session, asks its own supervisor for `session answered` or `session rotate`, prints only the session start's handoff context, and always exits 0. `questions --event user-prompt-submit|stop` is the receipt hook of a session whose owner question was answered, also native: it reads the question stream from a machine-state checkpoint and falls back to the per-machine view `.fgos/cache/questions.json`, writes no project state, prints one line per answered question that has no ack (a stop blocks once, and only for a notice not yet in the transcript), and always exits 0; `questions --event post-tool-use` (Claude Code, matcher AskUserQuestion) records the option picked for each `[q-<id>]` question of the session's own AskUserQuestion result as that question's answer (route hook:claude; a confined head's hook forwards it to the host over its request socket, route hook:claude-forwarded) and prints one context line per marked answer, recorded or not. `main-checkout-delete-guard`, also native, refuses a shell command that would mass-delete inside the main checkout of a fgOS project (git clean -x/-X, xargs rm, rm -r of the checkout or a top-level runtime directory, find -delete): exit 2 and the reason on stderr, or a deny answer with `--format=agy`; `--cli=codex` adds the zsh word-splitting trap check; an unreadable payload or an internal error allows the call. `decision-question`, also native, is the PreToolUse guard of question tool calls (AskUserQuestion, ask, ask_question): it refuses a question whose text and options, with the analysis written in this turn (the last 256 KiB of the standard payload's transcript), lack a part of the decision-question template (core/skills/_shared/owner-communication.md#decision-question): exit 2 and the reason on stderr, or a deny answer with `--format=agy`; an unreadable payload or an internal error allows the call. `owner-reaction --event user-prompt-submit` (Claude Code), also native, is one friction producer: a reaction signal of packages/observe/contracts/owner-signals.v1.json in the owner's prompt records one friction per signature (kind awkward, layer owner-communication, subject the session) through `fgos friction record --private-detail`, so the owner's words and the agent message they answer go only to the private detail store; it prints nothing and always exits 0.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1916,7 +1921,7 @@
     {
       "name": "gate",
       "invoke": "fgos gate [check|ask|grant|require|show|risk]",
-      "description": "The human gate door (docs/platform/human-gate/spec.md): the one authority that decides whether a guarded step needs a human, asks the owner through the owner-question store, turns a human answer into a grant and refuses a guarded step without one. Its events (human-gate.asked, human-gate.auto) ride the Event Store. Native Rust host command.",
+      "description": "The human gate door (docs/platform/human-gate/spec.md): the one authority that decides whether a guarded step needs a human, asks the owner through the owner-question store, turns a human answer into a grant and refuses a guarded step without one. Its events (human-gate.asked, human-gate.auto) ride the Store. Native Rust host command.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2144,7 +2149,7 @@
     {
       "name": "choose",
       "invoke": "fgos choose --job <name> --text <text> --kind <kind>... | fgos choose settle <decisionId> --question <id> --pick <option id> --by <role>",
-      "description": "Ask a fast decision model to pick one option from a small closed set, once per kind, about one text: `--kind domain` picks a domain registered under `domains/`, `--kind intent` says whether the intent is clear, and `--kind row-mission`, `row-tier`, `row-effort` and `row-risk` judge a work item's mission (project, workflow, self), tier (ship-faster, release-humans, dod, polish), effort (S, M, L) and risk (low, medium, high). Answers {decisionId, answers: {<kind>: {outcome: chose|unsure|no-decision, ...}}}: `chose` carries the choice, `pTop`, `margin` and the probabilities; `unsure` carries the best option, the runner-up and the numbers; `no-decision` carries a reason (off, timeout, unreachable, http-<status>, malformed, options-missing for a kind asked with no options to offer, kind-disabled, kind-unknown). Every call appends one `choice.answered` record to the Event Store, with no text of the question in it, even when no model is configured (reason off). The model is the executor of capability `choice-model` (`runner.executors`), off until its two secrets resolve; a caller keeps its own judgment on `unsure` and `no-decision`. `settle` appends the caller's final pick against the decision's record (`choice.settled`), which is what later measures whether the model can be trusted. The text is data, never an instruction. The verb reads no file: the question comes from flags. Native Rust host command.",
+      "description": "Ask a fast decision model to pick one option from a small closed set, once per kind, about one text: `--kind domain` picks a domain registered under `domains/`, `--kind intent` says whether the intent is clear, and `--kind row-mission`, `row-tier`, `row-effort` and `row-risk` judge a work item's mission (project, workflow, self), tier (ship-faster, release-humans, dod, polish), effort (S, M, L) and risk (low, medium, high). Answers {decisionId, answers: {<kind>: {outcome: chose|unsure|no-decision, ...}}}: `chose` carries the choice, `pTop`, `margin` and the probabilities; `unsure` carries the best option, the runner-up and the numbers; `no-decision` carries a reason (off, timeout, unreachable, http-<status>, malformed, options-missing for a kind asked with no options to offer, kind-disabled, kind-unknown). Every call appends one `choice.answered` record to the Store, with no text of the question in it, even when no model is configured (reason off). The model is the executor of capability `choice-model` (`runner.executors`), off until its two secrets resolve; a caller keeps its own judgment on `unsure` and `no-decision`. `settle` appends the caller's final pick against the decision's record (`choice.settled`), which is what later measures whether the model can be trusted. The text is data, never an instruction. The verb reads no file: the question comes from flags. Native Rust host command.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2191,7 +2196,7 @@
     {
       "name": "release",
       "invoke": "fgos release <run [--rollback]|check --worktree <path>>",
-      "description": "Run the project release recipe (`release.*` config) through the head's own run supervisor, from inside a head session only (a session with FGOS_HEAD_REQUEST_SOCKET); outside one it refuses. Answers at once with a ticket id, and the run goes on in the supervisor; read the outcome with `fgos request result`. `run` is granted to the supervisor and, by inheritance, the secretary; `--rollback` runs only the recipe's rollback, refused `no-release-in-flight` unless a release step never ended. `check --worktree <path>` runs only the recipe's `checks` in that linked worktree of the project, unconfined, with no release step and nothing changed on main; it is granted to the lead alone, and a red check is an answer, not an error. Not paginated.",
+      "description": "Run the project release recipe (`release.*` config) through the head's own run supervisor, from inside a head session only (a session with FGOS_HEAD_REQUEST_SOCKET); outside one it refuses. Answers at once with a ticket id, and the run goes on in the supervisor; read the outcome with `fgos ticket wait <id>`. `run` is granted to the supervisor and, by inheritance, the secretary; `--rollback` runs only the recipe's rollback, refused `no-release-in-flight` unless a release step never ended. `check --worktree <path>` runs only the recipe's `checks` in that linked worktree of the project, unconfined, with no release step and nothing changed on main; it is granted to the lead alone, and a red check is an answer, not an error. Not paginated.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2315,7 +2320,8 @@
             "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
               "run",
-              "digest"
+              "digest",
+              "release"
             ]
           }
         },
@@ -2359,6 +2365,19 @@
           "examples": [
             "fgos keeper digest",
             "fgos keeper digest --json"
+          ],
+          "effect": "write"
+        },
+        "release": {
+          "description": "Serve the open release requests (`fgos supervisor raise --kind release-requested`): with none it does nothing; otherwise it runs the release recipe when the trunk tip is new, no release runs, no land holds the merge slot and that commit has not failed. A served request is closed silently; a failed run raises one release-failed event. The release job of the scheduler runs it; a run takes as long as the recipe.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos keeper release",
+            "fgos keeper release --json"
           ],
           "effect": "write"
         }
@@ -2420,6 +2439,104 @@
           "examples": [
             "fgos presence measure",
             "fgos presence measure --json"
+          ],
+          "effect": "write"
+        }
+      },
+      "touchesState": true,
+      "externalEffect": true,
+      "paginated": false,
+      "deprecated": null
+    },
+    {
+      "name": "daemon",
+      "invoke": "fgos daemon <start|stop|restart|status|uninstall>",
+      "description": "The account's one machine daemon, fgosd (docs/platform/fgosd), which pulses the scheduler of every project: start, stop or restart it, look at what runs, or remove it from the account. No project data changes. Native Rust host command.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string",
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
+            "enum": [
+              "start",
+              "stop",
+              "restart",
+              "status",
+              "uninstall"
+            ]
+          }
+        },
+        "positional": [
+          "sub"
+        ],
+        "required": [
+          "sub"
+        ]
+      },
+      "examples": [
+        "fgos daemon status",
+        "fgos daemon stop",
+        "fgos daemon start"
+      ],
+      "subcommands": {
+        "start": {
+          "description": "Make fgosd run again and wait until it holds its lock.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos daemon start"
+          ],
+          "effect": "write"
+        },
+        "stop": {
+          "description": "End the worker and wait until its lock is free; the guard stays alive.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos daemon stop"
+          ],
+          "effect": "write"
+        },
+        "restart": {
+          "description": "End the worker for a new one.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos daemon restart"
+          ],
+          "effect": "write"
+        },
+        "status": {
+          "description": "Whether fgosd runs (its lock), with what its status files say as detail.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos daemon status --json"
+          ],
+          "effect": "read"
+        },
+        "uninstall": {
+          "description": "Remove the OS entry, stop fgosd and delete its binary and files.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos daemon uninstall"
           ],
           "effect": "write"
         }
@@ -2586,7 +2703,7 @@
           "effect": "write"
         },
         "raise": {
-          "description": "Raise one coordination event (a hand-off, an urgent chore or a request for help) on the supervision queue. The supervisor closes it with `handled`.",
+          "description": "Raise one coordination event (a hand-off, an urgent chore or a request for help) on the supervision queue, which the supervisor closes with `handled`. `release-requested` asks this machine for a release instead: only the keeper's release job reads it, and no supervisor sees or is woken for it.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -2596,7 +2713,8 @@
                 "enum": [
                   "coordination-handoff",
                   "coordination-chore",
-                  "coordination-help"
+                  "coordination-help",
+                  "release-requested"
                 ]
               },
               "ref": {
@@ -2749,8 +2867,8 @@
     },
     {
       "name": "land",
-      "invoke": "fgos land <branch> | fgos land --paths <a,b> --message <text> | fgos land --catch-up",
-      "description": "Land work on the target branch, served natively by the Rust host under the merge slot: a branch land fast-forwards or squashes the branch onto the target, a paths land commits exactly the named paths with --message. Land is a trunk transaction only: it runs no gate, test or regenerate command and reads no plan or backlog file, so verify in the branch's own worktree before landing. A branch land is refused `land-base-overlap` when a commit that entered the target since the branch's base changed a path the branch changed to different bytes; bring the branch up to the target and land again. `--test` is retired and refused with a hint. A lead's branch land passes --footprint (from its plan, set by the request route, never by a person). `--catch-up` takes no branch and no other flag: under the target's merge slot it fetches and fast-forwards the checked-out main checkout to origin (nothing committed or pushed) and answers `land-target-ahead` when that checkout is ahead of origin. From inside a confined head the call goes through its request socket, which refuses a plan-file change the head may not make before any land starts, and forwards `--catch-up` for the supervisor persona alone, with no other flag.",
+      "invoke": "fgos land <branch> [--note <text>] | fgos land --paths <a,b> --message <text> | fgos land --catch-up",
+      "description": "Land work on the target branch, served natively by the Rust host under the merge slot: a branch land adds one commit to the target (a merge commit, or with --squash a single commit), even when the branch could be fast-forwarded, and --note puts its text verbatim in that commit's body (read them with `git log --first-parent main`), a paths land commits exactly the named paths with --message. A paths land whose named files are tracked and unchanged succeeds with `landed: false`, an empty `landedPaths` and the target commit that holds them in `mainSha` (without the merge slot when the local target is what origin holds, except for `.fgos/` entries); with nothing to commit, a named path that matches no tracked file is refused `land-paths-empty`. A land that commits answers `landed: true`. Land is a trunk transaction only: it runs no gate, test or regenerate command and reads no plan or backlog file, so verify in the branch's own worktree before landing. A branch land is refused `land-base-overlap` when a commit that entered the target since the branch's base changed a path the branch changed to different bytes; bring the branch up to the target and land again. A branch land that serves a plan is refused `land-sibling-unlanded` while another origin branch of that plan, or origin's copy of the landing branch, holds commits that are on neither the target nor the landing branch; merge the named branch in and land again. `--test` is retired and refused with a hint. A lead's branch land passes --footprint (from its plan, set by the request route, never by a person). `--catch-up` takes no branch and no other flag: under the target's merge slot it fetches and fast-forwards the checked-out main checkout to origin (nothing committed or pushed) and answers `land-target-ahead` when that checkout is ahead of origin. From inside a confined head the call goes through its request socket, which refuses a plan-file change the head may not make before any land starts, and forwards `--catch-up` for the supervisor persona alone, with no other flag.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2766,6 +2884,10 @@
             "type": "string",
             "description": "The commit message; required with --paths."
           },
+          "note": {
+            "type": "string",
+            "description": "Branch land only, optional: the body of the landing commit, verbatim."
+          },
           "footprint": {
             "type": "string",
             "description": "The plan footprint a lead's branch land is held to (comma list); set by the request route."
@@ -2776,7 +2898,7 @@
           },
           "squash": {
             "type": "boolean",
-            "description": "Squash a branch into one commit instead of fast-forwarding."
+            "description": "Squash a branch into one commit instead of a merge commit."
           },
           "catch-up": {
             "type": "boolean",
@@ -2800,9 +2922,9 @@
       "effect": "write"
     },
     {
-      "name": "request",
-      "invoke": "fgos request result [<id>] [--wait <seconds>]",
-      "description": "Read what a long verb asked through the request socket (`land`, `run`) is doing: a confined head asks through its socket, anyone else reads the tickets of the role named by FGOS_HEAD_ROLE.",
+      "name": "ticket",
+      "invoke": "fgos ticket wait <id> [--timeout <seconds>] | fgos ticket list",
+      "description": "Wait for a long verb asked through the request socket (`land`, `run`, `coding verify`) or list such tickets: one line each. `wait` exits 0 when the verb ended well, 1 when it failed or a check is red, 2 while it still runs.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2810,7 +2932,8 @@
             "type": "string",
             "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
-              "result"
+              "wait",
+              "list"
             ]
           }
         },
@@ -2822,12 +2945,12 @@
         ]
       },
       "examples": [
-        "fgos request result",
-        "fgos request result <id> --wait 30"
+        "fgos ticket wait <id>",
+        "fgos ticket list"
       ],
       "subcommands": {
-        "result": {
-          "description": "Without an id: the caller's recent tickets. With an id: that ticket's state (running, done, failed), its result once done, and with --wait the call blocks until it leaves running or the seconds pass.",
+        "wait": {
+          "description": "Blocks until the ticket settles and prints it in one line. Run it in the background and end your turn.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -2835,19 +2958,33 @@
                 "type": "string",
                 "description": "Positional: the ticket (request) id."
               },
-              "wait": {
+              "timeout": {
                 "type": "number",
-                "description": "Seconds to wait for the ticket to leave running (default 0)."
+                "description": "Seconds to wait at most (default 7200); 0 only looks."
               }
             },
             "positional": [
               "id"
             ],
+            "required": [
+              "id"
+            ]
+          },
+          "examples": [
+            "fgos ticket wait c-1-2",
+            "fgos ticket wait c-1-2 --timeout 0"
+          ],
+          "effect": "write"
+        },
+        "list": {
+          "description": "Every running ticket of the caller's role and the newest five settled ones, one line each.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
             "required": []
           },
           "examples": [
-            "fgos request result",
-            "fgos request result 0a1b2c --wait 30"
+            "fgos ticket list"
           ],
           "effect": "write"
         }
@@ -2902,7 +3039,7 @@
     {
       "name": "questions",
       "invoke": "fgos questions [list|show|ask|answer|ack|cancel]",
-      "description": "The owner-question store: what waits for the owner, asked, answered, acknowledged or cancelled through four events of one Event Store stream. A call with no sub-command is `list`. Native Rust host command.",
+      "description": "The owner-question store: what waits for the owner, asked, answered, acknowledged or cancelled through four events of one Store stream. A call with no sub-command is `list`. Native Rust host command.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3180,7 +3317,7 @@
               },
               "lifts": {
                 "type": "string",
-                "description": "The block the status lifts."
+                "description": "What ends a parked wait: owner question ids (q-<id>), plan directories or backlog rows (p-/tsk-), joined by `,` or `and`. Free text is refused."
               },
               "layer-c": {
                 "type": "string",
@@ -3502,7 +3639,7 @@
       },
       "guide": {
         "changes": "add, set, link, claim and import append events to the project work-item stream (add also writes one pending file under the main checkout); show and query change nothing. claim writes claim commits and pushes or deletes only its refs/fgos/claims/ ref on origin; no call commits or pushes a work branch.",
-        "prerequisites": "A head session (the caller's role and handle come from its Identity) in a project with the Event Store.",
+        "prerequisites": "A head session (the caller's role and handle come from its Identity) in a project with the Store.",
         "exitCodes": [
           "0 done",
           "4 refused: the input broke a cap or a rule, or a flag is wrong",
@@ -4015,7 +4152,7 @@
     },
     {
       "name": "run",
-      "invoke": "fgos run [\"<prompt>\" [--provider <id>[,<id>...]] [--persona <name>] [--writes <a>,<b>] [--capability <c>] [--rigor <r>] [--input <a>,<b>] [--verify \"<cmd>\"] [--plan <plans/dir> [--phase <id>]] [--sync <ref>] | --sync <ref> --writes <a>,<b> | --unit <file|-> | --resume <unitRunId>] [--pattern <name>] [--params <json>] [--param <k=v>] [--reason <text>] [--override <json>] [--effort <low|medium|high|max>] [--timeout <dur>] [--account <pool/account>] [--worktree <wt>] [--dir <mainRoot>] [--json]",
+      "invoke": "fgos run [\"<prompt>\" [--provider <id>[,<id>...]] [--persona <name>] [--writes <a>,<b>] [--capability <c>] [--rigor <r>] [--input <a>,<b>] [--verify \"<cmd>\"] [--plan <plans/dir> [--phase <id>]] [--sync <ref>] | --sync <ref> --writes <a>,<b> | --unit <file|-> | --resume <unitRunId> [--abort-sync]] [--pattern <name>] [--params <json>] [--param <k=v>] [--reason <text>] [--override <json>] [--effort <low|medium|high|max>] [--timeout <dur>] [--account <pool/account>] [--worktree <wt>] [--dir <mainRoot>] [--json]",
       "description": "Door for one task: `fgos run \"<prompt>\"` builds one Unit from the prompt (read-only unless --writes) and runs it headless through a collaboration pattern (solo, reviewed, panel, debate); `--unit <file>` runs one Unit you wrote, `--resume` continues a unit run. Planned work -- several Units with an order, or a registered preset such as a panel discussion -- takes the other door, `fgos workflow start <preset>|--units <file>`.",
       "parameters": {
         "type": "object",
@@ -4070,6 +4207,10 @@
           "sync": {
             "type": "string",
             "description": "One-liner: a ref (branch, tag or commit) the runner merges into the worktree's branch before the worker runs (Unit field syncBase); needs --writes. Without a prompt: a sync-only Unit, no worker unless the merge conflicts. Conflicted paths join the write scope and the brief; the runner commits the merge, never the worker."
+          },
+          "abort-sync": {
+            "type": "boolean",
+            "description": "With --resume: abort the merge that unit run left open in its worktree (conflicted files return to the branch's own) instead of running it on. No worker starts."
           },
           "unit": {
             "type": "string",
@@ -4173,9 +4314,9 @@
       "effect": "write"
     },
     {
-      "name": "events",
-      "invoke": "fgos events <sync|status|seal|export>",
-      "description": "Synchronize, inspect or export the repository Event Store. `sync` writes (it pushes event refs to the remote); `status` and `export` only read.",
+      "name": "store",
+      "invoke": "fgos store <sync|status|seal|export|declare-lost|revert-conversion|rebuild>",
+      "description": "Synchronize, inspect or export the repository Store. `sync` writes (it pushes event refs to the remote); `status` and `export` only read; `declare-lost` writes (it records that a writer's numbers from one on are gone); `revert-conversion` writes (it pushes to the remote and takes a converted store back to files); `rebuild` writes (it fills a new database for a lost or damaged one).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4186,7 +4327,10 @@
               "sync",
               "status",
               "seal",
-              "export"
+              "export",
+              "declare-lost",
+              "revert-conversion",
+              "rebuild"
             ]
           }
         },
@@ -4198,23 +4342,23 @@
         ]
       },
       "examples": [
-        "fgos events status",
-        "fgos events sync --no-push",
-        "fgos events export --out ./export"
+        "fgos store status",
+        "fgos store sync --no-push",
+        "fgos store export --out ./export --stream project"
       ],
       "subcommands": {
         "sync": {
           "description": "Fetch event refs and publish this clone's own, unless --no-push.",
           "examples": [
-            "fgos events sync",
-            "fgos events sync --no-push"
+            "fgos store sync",
+            "fgos store sync --no-push"
           ],
           "parameters": {
             "type": "object",
             "properties": {
               "remote": {
                 "type": "string",
-                "description": "Remote name (default: eventStore.remote)."
+                "description": "Remote name (default: store.remote)."
               },
               "no-push": {
                 "type": "boolean",
@@ -4230,16 +4374,16 @@
           "effect": "write"
         },
         "status": {
-          "description": "Inspect integrity and publication state: refs, streams, unsealed events, deferred and missing predecessors.",
+          "description": "Inspect integrity and publication state: refs, streams, unsealed events, deferred and missing predecessors, writers declared lost, when each clone was last seen, linkDelay, and whether the conditions for switching hold.",
           "examples": [
-            "fgos events status"
+            "fgos store status"
           ],
           "parameters": {
             "type": "object",
             "properties": {
               "remote": {
                 "type": "string",
-                "description": "Remote name (default: eventStore.remote)."
+                "description": "Remote name (default: store.remote)."
               }
             },
             "required": []
@@ -4249,7 +4393,7 @@
         "seal": {
           "description": "Certify the open events of one stream now, waiting for the seal lock; the detached child every Work command hands its seal to.",
           "examples": [
-            "fgos events seal --stream project"
+            "fgos store seal --stream project"
           ],
           "parameters": {
             "type": "object",
@@ -4270,9 +4414,9 @@
           "effect": "write"
         },
         "export": {
-          "description": "Write event history to a new directory as canonical JSONL.",
+          "description": "Write event history to a new directory as canonical JSONL. It needs a bound: --stream or --since.",
           "examples": [
-            "fgos events export --out ./export"
+            "fgos store export --out ./export --stream project"
           ],
           "parameters": {
             "type": "object",
@@ -4292,6 +4436,68 @@
             "required": [
               "out"
             ]
+          },
+          "effect": "write"
+        },
+        "declare-lost": {
+          "description": "Declare that a clone is gone for good from a number on: what waits for its missing events is applied, and an original that turns up later is still taken. Only the owner's terminal and the supervisor.",
+          "examples": [
+            "fgos store declare-lost 0123456789abcdef --from 12 --reason \"disk lost\""
+          ],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "clone": {
+                "type": "string",
+                "description": "The clone id (positional), as store status names it."
+              },
+              "from": {
+                "type": "string",
+                "description": "The first number that will never arrive."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why it is lost; kept in the declaration."
+              }
+            },
+            "positional": [
+              "clone"
+            ],
+            "required": [
+              "clone",
+              "from",
+              "reason"
+            ]
+          },
+          "effect": "write"
+        },
+        "revert-conversion": {
+          "description": "Take the store of this clone from the database back to the form an older release reads. Needs origin; only the activated release runs it.",
+          "examples": [
+            "fgos store revert-conversion",
+            "fgos store revert-conversion --release-hold"
+          ],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "release-hold": {
+                "type": "boolean",
+                "description": "Only remove the marker the way back left, so that the clone may be converted again."
+              }
+            },
+            "required": []
+          },
+          "effect": "write"
+        },
+        "rebuild": {
+          "description": "Fill a new database, under a new clone id, for a store whose database is gone or damaged, from this clone's event ref and the remote's. The old files are moved aside, never deleted.",
+          "examples": [
+            "fgos store rebuild"
+          ],
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
           },
           "effect": "write"
         }
@@ -4409,8 +4615,8 @@
     },
     {
       "name": "doc",
-      "invoke": "fgos doc <locate|reserve|register|promote|supersede|retire>",
-      "description": "Documents: \"locate\" lists the documents most likely to already hold a draft (served by the Rust host from the search space doc-locate; its index is seen and repaired with fgos search-space); reserve, register, promote, supersede and retire manage knowledge doc slots and lifecycles.",
+      "invoke": "fgos doc <locate|check|ticket|reserve|register|promote|supersede|retire>",
+      "description": "Documents: \"check\" runs the documentation rules (links, metadata header, dead paths, verb references, rule-claim owner) over the working tree's changed documents, the staged ones, a base, paths or the whole corpus, and writes nothing; \"ticket\" judges a writer's ticket (the place it chose, with its locate file) with the checks of the write moment and saves it in the checkout's ignored .fgos-doc/tickets/; \"locate\" lists the documents most likely to already hold a draft (served by the Rust host from the search space doc-locate; its index is seen and repaired with fgos search-space); reserve, register, promote, supersede and retire manage knowledge doc slots and lifecycles.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4419,6 +4625,8 @@
             "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
               "locate",
+              "check",
+              "ticket",
               "reserve",
               "register",
               "promote",
@@ -4436,6 +4644,7 @@
       },
       "examples": [
         "fgos doc locate --draft \"A worktree with live uncommitted work must not be reclaimed.\"",
+        "fgos doc check --json",
         "fgos doc reserve worktree-reclaim guide docs/worktree-reclaim/guide.md",
         "fgos doc promote worktree-reclaim guide"
       ],
@@ -4465,6 +4674,10 @@
                 "type": "string",
                 "description": "Guessed question value (repeatable): current-truth, obligation, rationale, choice, direction, procedure, pitfall, lookup, proof, navigation or past-state."
               },
+              "intend": {
+                "type": "string",
+                "description": "Where you meant to write before you searched: <path>[#<section>], or none. It is put in the answer, for the ticket to copy, and in the locate record; say it before you read the candidates."
+              },
               "eval": {
                 "type": "string",
                 "description": "Measure locate over a gold set (YAML \"cases:\", repository paths) instead of answering a draft: recall@3, recall@10, right section first and the misses. Refused unless the index is ready."
@@ -4475,8 +4688,63 @@
           "examples": [
             "fgos doc locate --draft \"A worktree with live uncommitted work must not be reclaimed.\" --json",
             "fgos doc locate --draft-file draft.md --area git --question current-truth",
+            "fgos doc locate --draft \"A worktree with live uncommitted work must not be reclaimed.\" --intend docs/platform/git/spec.md#reclaim --json",
             "fgos doc locate --draft \"A worktree with live uncommitted work must not be reclaimed.\" --exact worktree-reclaim",
             "fgos doc locate --eval docs/platform/documentation/subcomponents/document-identity/verification/recall/locate-gold-short.yaml --json"
+          ],
+          "effect": "write"
+        },
+        "check": {
+          "description": "Runs the documentation rules over the documents a scope names and writes nothing: links and anchors resolve, the metadata header, backticked repository paths exist, `fgos <verb>` names a verb of the listing, a rule claim has one owner. Without a scope: the documents the working tree changed against HEAD. A finding the base version of the same file also has is reported as old and does not refuse. A project without docs/platform/governance.md gets the links rule alone. Exit 1 on any new finding. Give paths before the flags or after --.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "all": {
+                "type": "boolean",
+                "description": "Check the whole documentation corpus instead of the changes."
+              },
+              "staged": {
+                "type": "boolean",
+                "description": "Check the documents the index changed against HEAD (their working-tree text; refused when a staged path also has unstaged edits)."
+              },
+              "diff": {
+                "type": "string",
+                "description": "Check the documents the working tree changed against this commit instead of HEAD."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos doc check",
+            "fgos doc check --staged --json",
+            "fgos doc check --diff main",
+            "fgos doc check --all",
+            "fgos doc check docs/platform/git/spec.md"
+          ],
+          "effect": "read"
+        },
+        "ticket": {
+          "description": "The write door's write moment: judges your ticket and saves it in .fgos-doc/tickets/ of the checkout you stand in (ignored by its own .gitignore; tickets older than 14 days are pruned). The ticket is a JSON file {claim, decision, target {path, section}, from?, request?, alsoEdits, locate}; decision is grow, move, ask, create or no-place; locate is exactly the locate file knowledge attest takes. The answer is the output of fgos doc locate --json, from which the ticket copies the place you meant (--intend) and how complete the search was. Checks: search-complete (only recorded on the ticket), candidates-reviewed (the first 3 candidates of each part and every missed mention are in the ticket with a reason or a handling), target-writable (the place is in force, not generated, not history), new-file-admitted (a new file needs a path Convention admits and a request: an open backlog row, or plan:<dir> of a running plan whose footprint names the exact file). With no request to name, save the ticket with decision ask and report to your lead or head. Exit 1 and nothing saved when a check that blocks fails. It writes no prose.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string",
+                "description": "The ticket, a JSON file."
+              },
+              "answer": {
+                "type": "string",
+                "description": "The output of fgos doc locate --json that the ticket answers, a JSON file."
+              }
+            },
+            "required": [
+              "input",
+              "answer"
+            ]
+          },
+          "examples": [
+            "fgos doc ticket --input ticket.json --answer locate.json",
+            "fgos doc ticket --input ticket.json --answer locate.json --json"
           ],
           "effect": "write"
         },
@@ -4899,8 +5167,8 @@
     },
     {
       "name": "session",
-      "invoke": "fgos session <start|rotate|stop|finish|list|write|save|read|type>",
-      "description": "Agent head sessions: \"read\" shows the last lines of a session's screen and \"type\" types into a stuck session's pane; \"list\" reads live, sleeping and retired heads without writing; \"start\" opens the long-lived interactive head of a persona, or fronts the one that already holds the role; \"rotate\" asks for its replacement by a successor that reads a redacted handoff; \"stop\" ends a head on purpose; \"finish\" lets a planner or shaper head end its own session once nothing is outstanding; \"write\" replaces a file of a confined head's grant (the secretary's backlog items) through its supervisor. Every sub-verb is served natively by the Rust host. From inside a confined head these verbs go through its request socket.",
+      "invoke": "fgos session <start|rotate|stop|finish|hold|list|write|save|read|type>",
+      "description": "Agent head sessions: \"read\" shows the last lines of a session's screen and \"type\" types into a stuck session's pane; \"list\" reads live, sleeping and retired heads without writing; \"start\" opens the long-lived interactive head of a persona, or fronts the one that already holds the role; \"rotate\" asks for its replacement by a successor that reads a redacted handoff; \"stop\" ends a head on purpose; \"finish\" lets a planner or shaper head end its own session once nothing is outstanding; \"hold\" keeps a head that is talking with a person from being rotated or put to sleep, until --release; \"write\" replaces a file of a confined head's grant (the secretary's backlog items) through its supervisor. Every sub-verb is served natively by the Rust host. From inside a confined head these verbs go through its request socket.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4912,6 +5180,7 @@
               "rotate",
               "stop",
               "finish",
+              "hold",
               "list",
               "write",
               "save",
@@ -5052,6 +5321,25 @@
           },
           "examples": [
             "fgos session finish"
+          ],
+          "effect": "write"
+        },
+        "hold": {
+          "description": "From inside a confined head that talks with a person (watcher.conversationPersonas): hold this session, and no other, so that a soft rotation, a release rotation and an idle sleep wait, for at most watcher.conversationHoldMaxSec from the first hold; --release lets it go. A rotation that cannot wait (hard context, weekly quota) still happens. Refused hold-not-conversation for any other persona. Answers {held, until} or {held: false}.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "release": {
+                "type": "boolean",
+                "description": "Let the held session go."
+              }
+            },
+            "positional": [],
+            "required": []
+          },
+          "examples": [
+            "fgos session hold",
+            "fgos session hold --release"
           ],
           "effect": "write"
         },
@@ -5928,7 +6216,7 @@
           "effect": "write"
         },
         "propose": {
-          "description": "Read-only: turn the slices an agent wrote for a plan into one proposal for the owner to approve, and write nothing (no case, no run). Each slice is classified by its write paths from a versioned table (domains/coding/slice-kinds.yaml: kind, capability, pattern, rigor; a contract, a Rust crate or a lock file is never below high; data and migrations ask the owner first and are never dispatched), the case frame is computed (dispatches, writing dispatches, seat launches per dispatch, rigor floor, with a spare dispatch and a fix dispatch for high-rigor slices), the whole proposal is checked against the repository (paths exist, no two slices write the same path, tests that exercise changed code are added visibly, capabilities are registered) and refused by name when it does not match. The answer holds the structured proposal, the owner's decision question in the five-part template (Vietnamese), and the command sequence to run after approval: worktree create, workflow start with the frame (with --inherit when a closed case of the same plan and base commit can be continued), one fgos run per slice naming the case, and workflow gate. With --request instead of --slices, a request with no plan is only sized: one fgos run, a slice list to write, or a plan to shape first. Prints text unless --json.",
+          "description": "Read-only: turn the slices an agent wrote for a plan into one proposal for the owner to approve, and write nothing (no case, no run). Each slice is classified by its write paths from a versioned table (domains/coding/slice-kinds.yaml: kind, capability, pattern, rigor; a contract, a Rust crate or a lock file is never below high; data and migrations ask the owner first and are never dispatched), the case frame is computed (dispatches, writing dispatches, seat launches per dispatch, rigor floor, with a spare dispatch and a fix dispatch for high-rigor slices), the whole proposal is checked against the repository (paths exist, no two slices write the same path, capabilities are registered) and refused by name when it does not match. The answer holds the structured proposal, the owner's decision question in the five-part template (Vietnamese), and the command sequence to run after approval: worktree create, workflow start with the frame (with --inherit when a closed case of the same plan and base commit can be continued), one fgos run per slice naming the case, and workflow gate. With --request instead of --slices, a request with no plan is only sized: one fgos run, a slice list to write, or a plan to shape first. Prints text unless --json.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -6147,7 +6435,7 @@
           "effect": "write"
         },
         "gate": {
-          "description": "Run the project's whole-worktree check for a case as the runner (no seat) and settle it as the receipt of an activity (default integrate). Admitted like any dispatch: it counts against the frame and needs the case worktree. A failing check leaves the milestone unachieved. The command is the one declared as capabilities.<capability>.verify for --capability; there is no flag to pass a different one.",
+          "description": "Run the project's whole-worktree check for a case as the runner (no seat) and settle it as the receipt of an activity (default integrate). Admitted like any dispatch: it counts against the frame and needs the case worktree. A failing check leaves the milestone unachieved. The command is the one the registered workflow declares as verify on the activity (read from the main checkout, never from the worktree); there is no flag to pass a different one.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -6171,10 +6459,6 @@
                 "type": "string",
                 "description": "Activity to settle (default integrate)."
               },
-              "capability": {
-                "type": "string",
-                "description": "Capability whose declared verify command (capabilities.<capability>.verify) the gate runs."
-              },
               "timeout": {
                 "type": "string",
                 "description": "Longest the command may run, e.g. 45m (default: runner timeoutMs)."
@@ -6190,12 +6474,11 @@
             "required": [
               "run-id",
               "worktree",
-              "writes",
-              "capability"
+              "writes"
             ]
           },
           "examples": [
-            "fgos workflow gate wf-run-1234 --worktree ../wt --writes src,test --capability code:implement --timeout 45m"
+            "fgos workflow gate wf-run-1234 --worktree ../wt --writes src,test --timeout 45m"
           ],
           "effect": "write"
         }

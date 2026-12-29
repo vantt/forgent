@@ -32,7 +32,7 @@ impl QuestionLog for MemLog {
         Ok(self.events.borrow().clone())
     }
 
-    /// Stands for the Event Store's own platform list, so the unsupported-platform proof stays reachable.
+    /// Stands for the Store's own platform list, so the unsupported-platform proof stays reachable.
     fn platform_supported(&self) -> bool {
         cfg!(any(
             target_os = "linux",
@@ -76,7 +76,7 @@ static STATE: Once = Once::new();
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
 fn scratch(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-questions-{label}-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::SeqCst)

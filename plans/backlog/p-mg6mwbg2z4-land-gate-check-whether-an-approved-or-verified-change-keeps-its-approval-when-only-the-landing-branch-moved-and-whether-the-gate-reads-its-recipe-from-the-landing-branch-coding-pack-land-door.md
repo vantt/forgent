@@ -19,3 +19,15 @@ Archon's landgate (archon-software-factory landgate.yaml, read 2026-12-24) separ
 # Notes
 
 Order position 6 of 7 by value, chosen by the owner on 2026-12-24 (see plans/reports/research-261224-1305-six-structural-differences-archon-vs-fgos.md and the later reading of landgate.yaml). Do not copy: Archon's land policy is prose read by an agent (fgOS prefers machine checks and digest guards); do not copy 'only the repair lands while the branch is red' (fgOS lands when there is no new red against the branch point, D-ADR0086 (done means others can rely on it), Ship Faster). Archon evidence is in the factory pack: landgate/landgate.yaml nodes onto, unchecked, sizes, ruling, policy, gate; policy/land.md; the gate stays in shadow mode (asks every time, records what the policy would have done) until the setting land_gate is policy. Unverified on the fgOS side: everything in doneWhen 1. Related rows: p-ch3ylgdvwj (trunk red detected and owned after the land), p-xq3shspjlt (checkpoint).
+
+# Distillery evidence (added 2026-12-25)
+
+Pinned at archon-software-factory@97958297ad02; the lessons are in `docs/distillery/lessons/` (source `archon-software-factory`, status candidate, none decided).
+
+- `landgate-approval-survives-landing-branch-moves`: landgate/scripts/ruling.ts#L5-L25 and #L90-L111 (a ruling covers a head only when the own diff is unchanged or only clean merges of the landing branch came in; void on rewrite; carried once per head), .shared/own-diff.ts#L1-L57 (same change = the lines added and removed against the landing branch are equal), catchup/catchup.yaml#L2-L9 (short path back to land when the own lines are unchanged).
+- `land-policy-read-from-landing-branch-not-the-change`: .shared/scripts/policy.ts#L1-L12 states that a change can otherwise be judged by its own edit of the policy; land/land.yaml#L106-L111. Verified by reading these lines on 2026-12-25. This is the evidence for unknown (b) of this row.
+- `land-gate-shadow-before-policy`: .shared/scripts/landing.ts#L26-L42 and .pack/pack.yaml#L80-L90 (shadow by default, policy mode opt-in, no policy named means ask).
+- `combined-tree-check-in-throwaway-worktree-before-merge` and `merge-only-onto-the-base-that-was-checked`: .shared/scripts/combined.ts#L1-L24, land/scripts/merge.ts#L1-L8 and #L38-L51. Related to the row's question about which tree is judged, but a separate mechanism; decide it in this row's plan or open it apart.
+- `hold-landing-while-branch-red-only-repair-lands`: land/scripts/hold.ts#L1-L8. Not copied (see Notes): listed only so the plan can say why.
+
+Not independently confirmed: the agents that inventoried these areas reported the behaviour; only the policy-read, hold, merge-retry and combined-tree lines above were re-read by hand.

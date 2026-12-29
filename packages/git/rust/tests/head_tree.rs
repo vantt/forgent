@@ -15,7 +15,7 @@ fn git(p: &Path, args: &[&str]) -> String {
 fn head_and_literal_tree_pages_all_formats_and_backends() {
     for format in ["sha1", "sha256"] {
         for backend in ["files", "reftable"] {
-            let root = std::env::temp_dir().join(format!(
+            let root = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-head-tree-{}-{format}-{backend}",
                 std::process::id()
             ));

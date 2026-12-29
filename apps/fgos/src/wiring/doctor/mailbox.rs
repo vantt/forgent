@@ -1,21 +1,18 @@
-//! The mailbox doctor rows and the managed-timer row and fixes beside them. `mailbox-hook` is a pointer row:
+//! The mailbox doctor rows and the stranded timer units beside them. `mailbox-hook` is a pointer row:
 //! it reads the project's opt-in through the packaging layer's one reader and, when the project opted in, the
-//! same record verdict `fgos mailbox status` answers (`mailbox_verbs::status_for_root`), in process. The timer
-//! rows and fixes call `fgos_distribution::timer`, which owns the unit bytes and the scheduler calls.
+//! same record verdict `fgos mailbox status` answers (`mailbox_verbs::status_for_root`), in process. The
+//! stranded row and fix call `fgos_distribution::timer`, which reads and removes the units.
 
 use super::{judged, project_root_refusal, Rows};
 use crate::wiring::mailbox_verbs;
 use fgos_distribution::agent_hooks::{mailbox_opt_in, refused_config_name, MailboxOptIn};
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome};
-use fgos_distribution::timer::{
-    check_managed_timer, fix_managed_timer, remove_stranded_units, stranded_units, Check, Fix,
-    Schedule, StrandedUnit, TimerEnv,
-};
+use fgos_distribution::timer::{remove_stranded_units, stranded_units, StrandedUnit, TimerEnv};
 use serde_json::Value;
 use std::path::Path;
 
-pub const ROWS: &[&str] = &["mailbox-hook", "scheduler-timer", "stranded-timer-units"];
-pub const FIXES: &[&str] = &["scheduler-timer", "stranded-timer-units"];
+pub const ROWS: &[&str] = &["mailbox-hook", "stranded-timer-units"];
+pub const FIXES: &[&str] = &["stranded-timer-units"];
 
 pub const GROUP: Rows = Rows {
     rows: ROWS,
@@ -29,8 +26,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
         .map(|id| {
             timed(|| match *id {
                 "mailbox-hook" => mailbox_hook(root),
-                "scheduler-timer" => timer_row(Schedule::SchedulerPulse, root),
-                "stranded-timer-units" => match crate::wiring::scheduler::timer_env() {
+                "stranded-timer-units" => match TimerEnv::system() {
                     Some(env) => stranded_row(&env),
                     None => judged(
                         false,
@@ -44,11 +40,10 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
         .collect()
 }
 
-fn fix(root: &Path, ids: &[&str]) -> Vec<FixResult> {
+fn fix(_root: &Path, ids: &[&str]) -> Vec<FixResult> {
     ids.iter()
         .map(|id| match *id {
-            "scheduler-timer" => timer_fix(id, Schedule::SchedulerPulse, root),
-            "stranded-timer-units" => match crate::wiring::scheduler::timer_env() {
+            "stranded-timer-units" => match TimerEnv::system() {
                 Some(env) => stranded_fix(id, &env),
                 None => FixResult::done(
                     id,
@@ -61,49 +56,10 @@ fn fix(root: &Path, ids: &[&str]) -> Vec<FixResult> {
         .collect()
 }
 
-// The timer rows and fixes ---------------------------------------------------------------------------------
-
-fn timer_row(schedule: Schedule, root: &Path) -> RowOutcome {
-    if let Some(refusal) = project_root_refusal(root) {
-        return judged(false, refusal.to_owned());
-    }
-    let Some(env) = crate::wiring::scheduler::timer_env() else {
-        return judged(
-            false,
-            "no home directory is known, so the managed timers cannot be read".to_owned(),
-        );
-    };
-    match check_managed_timer(schedule, root, &env) {
-        Ok(Check { passed, message }) => judged(passed, message),
-        // The config door failed: the row fails with the cause, as it always did.
-        Err(failure) => judged(false, failure),
-    }
-}
-
-/// A timer fix answers `{ fixed, message }` and says nothing about `changed`, as its report entry always did.
-fn timer_fix(id: &str, schedule: Schedule, root: &Path) -> FixResult {
-    if let Some(refusal) = project_root_refusal(root) {
-        return FixResult::done(id, false, refusal);
-    }
-    let Some(env) = crate::wiring::scheduler::timer_env() else {
-        return FixResult::done(
-            id,
-            false,
-            "no home directory is known, so the managed timers cannot be written",
-        );
-    };
-    match fix_managed_timer(schedule, root, &env) {
-        Ok(Fix { message, .. }) => FixResult {
-            id: id.to_owned(),
-            changed: None,
-            message: Some(message),
-        },
-        Err(failure) => FixResult::done(id, false, failure),
-    }
-}
+// The stranded-unit row and fix ---------------------------------------------------------------------------------
 
 /// Owned timer units whose project directory or binary is gone: the row warns naming them, the fix removes
-/// them through the same sweep every timer fix runs.
+/// them through the same sweep every timer removal runs.
 fn stranded_row(env: &TimerEnv) -> RowOutcome {
     let stranded = stranded_units(env);
     if stranded.is_empty() {
@@ -426,10 +382,10 @@ mod tests {
     #[test]
     fn an_owned_timer_unit_whose_project_directory_is_gone_is_reported_as_a_warning_and_removed_by_the_fix(
     ) {
-        use fgos_distribution::timer::{fix_with, Found, Host};
+        use fgos_distribution::timer::{unit_stem, Host, Schedule};
         use std::path::PathBuf;
-        let home =
-            std::env::temp_dir().join(format!("fgos-doctor-stranded-{}", std::process::id()));
+        let home = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doctor-stranded-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         let host = Host {
             platform: "linux".to_owned(),
@@ -442,17 +398,21 @@ mod tests {
             state_root: home.join(".local").join("state").join("fgos"),
         };
         let run = |_: &str, _: &[String]| -> Result<(), String> { Ok(()) };
-        let bin = |_: &Path| Some(PathBuf::from("/opt/fgos/bin/fgos"));
-        let jobs_enabled = |_: &Path| Ok(false);
-        let env = TimerEnv {
-            host,
-            jobs_enabled: &jobs_enabled,
-            host_bin: &bin,
-            run: &run,
-        };
+        let env = TimerEnv { host, run: &run };
+        // The unit an older release wrote for a project that is gone since.
         let gone = PathBuf::from("/fgos-test-no-such-project/doctor");
-        let found = Some(Found { interval_sec: 60 });
-        assert!(fix_with(Schedule::SchedulerPulse, &gone, found, &env).fixed);
+        let units = home.join("cfg").join("systemd").join("user");
+        std::fs::create_dir_all(&units).unwrap();
+        let schedule = Schedule::SchedulerPulse;
+        std::fs::write(
+            units.join(format!("{}.service", unit_stem(&gone, schedule))),
+            format!(
+                "# {}\n[Service]\nExecStart=\"/opt/fgos/bin/fgos\" scheduler pulse --dir \"{}\"\n",
+                schedule.marker(),
+                gone.display()
+            ),
+        )
+        .unwrap();
 
         let RowOutcome::Judged(row) = stranded_row(&env) else {
             panic!("the stranded row is judged in process");
@@ -476,7 +436,8 @@ mod tests {
 
     #[test]
     fn a_project_the_mailbox_cannot_find_a_record_directory_for_is_not_checked_and_still_passes() {
-        let dir = std::env::temp_dir().join(format!("fgos-doctor-mailbox-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doctor-mailbox-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let answer = mailbox_verbs::status_for_root(&dir);
         let (passed, text) = record_verdict(&answer.data);
@@ -489,8 +450,7 @@ mod tests {
     fn the_group_names_exactly_the_rows_and_fixes_the_registry_gives_to_the_mailbox_and_its_timers()
     {
         let registry = crate::wiring::doctor::registry().unwrap();
-        let mine =
-            |id: &str| ["mailbox-hook", "scheduler-timer", "stranded-timer-units"].contains(&id);
+        let mine = |id: &str| ["mailbox-hook", "stranded-timer-units"].contains(&id);
         let mut rows: Vec<&str> = registry
             .rows
             .iter()

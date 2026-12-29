@@ -708,25 +708,13 @@ fn drift(dir: &Path, env: &ReleaseEnv) -> Result<RowResult, String> {
         release_sources.insert(relative.to_owned(), digest.to_owned());
     }
 
-    let (mut changed, mut missing, mut extra) = (0usize, 0usize, 0usize);
-    let mut examples: Vec<String> = Vec::new();
-    let mut example = |kind: &str, relative: &str| {
-        if examples.len() < 5 {
-            examples.push(format!("{kind}: {relative}"));
-        }
-    };
+    let mut differences: Vec<(&str, String)> = Vec::new();
     for relative in &source_files {
         let path = drift_path(&checkout, relative, false)?.expect("not optional");
         let digest = hash_file(&path)?;
         match release_sources.get(relative) {
-            None => {
-                missing += 1;
-                example("missing", relative);
-            }
-            Some(staged) if *staged != digest => {
-                changed += 1;
-                example("changed", relative);
-            }
+            None => differences.push(("missing", relative.clone())),
+            Some(staged) if *staged != digest => differences.push(("changed", relative.clone())),
             Some(_) => {}
         }
     }
@@ -734,11 +722,33 @@ fn drift(dir: &Path, env: &ReleaseEnv) -> Result<RowResult, String> {
     extras.sort_by(|a, b| js_order(a, b));
     for relative in extras {
         if !source_set.contains(relative.as_str()) {
-            extra += 1;
-            example("extra", relative);
+            differences.push(("extra", relative.clone()));
         }
     }
-    let passed = changed + missing + extra == 0;
+    // Inside a release run the trunk may have moved past the commit the payload was staged from: a difference that
+    // commit explains is not drift.
+    let mut against = "working tree".to_owned();
+    if (env.get)(STAGED_CHECK_ENV).is_some_and(|v| !v.is_empty()) && !differences.is_empty() {
+        let staged = manifest.get("sourceRevision").and_then(Value::as_str);
+        if let Some(staged) = staged {
+            if drop_staged_differences(&checkout, staged, &release_sources, &mut differences)? {
+                against = format!("staged commit {staged}");
+            }
+        }
+    }
+    let (mut changed, mut missing, mut extra) = (0usize, 0usize, 0usize);
+    let mut examples: Vec<String> = Vec::new();
+    for (kind, relative) in &differences {
+        match *kind {
+            "changed" => changed += 1,
+            "missing" => missing += 1,
+            _ => extra += 1,
+        }
+        if examples.len() < 5 {
+            examples.push(format!("{kind}: {relative}"));
+        }
+    }
+    let passed = differences.is_empty();
     let artifact = manifest
         .get("artifactDigest")
         .and_then(Value::as_str)
@@ -756,10 +766,53 @@ fn drift(dir: &Path, env: &ReleaseEnv) -> Result<RowResult, String> {
     Ok(judged(
         passed,
         format!(
-            "Payload versus working tree: changed={changed}, missing in release={missing}, extra in release={extra}; artifactDigest={artifact}, activatedAt={activated_at}{tail}. Rust host/source freshness is not checked.{}",
+            "Payload versus {against}: changed={changed}, missing in release={missing}, extra in release={extra}; artifactDigest={artifact}, activatedAt={activated_at}{tail}. Rust host/source freshness is not checked.{}",
             if passed { String::new() } else { format!(" {GUIDANCE}") }
         ),
     ))
+}
+
+/// Set by a release run on its apply, probe and rollback (the release rule names it too).
+const STAGED_CHECK_ENV: &str = "FGOS_RELEASE_STAGED_CHECK";
+
+/// Removes each difference the commit `staged` explains: the release holds exactly what that commit holds at the path,
+/// a file or nothing. `false` (nothing removed) unless `staged` is a commit the checkout's `HEAD` contains.
+fn drop_staged_differences(
+    checkout: &Path,
+    staged: &str,
+    release: &BTreeMap<String, String>,
+    differences: &mut Vec<(&str, String)>,
+) -> Result<bool, String> {
+    let git =
+        |e: fgos_git::OperationError| format!("git could not read the staged commit: {}", e.cause);
+    let Some((driver, repo)) = fgos_git::GitDriver::open_at(checkout).map_err(git)? else {
+        return Ok(false);
+    };
+    let (Some(staged), Some(head)) = (
+        driver.resolve_commit_ref(&repo, staged).map_err(git)?,
+        driver.resolve_commit_ref(&repo, "HEAD").map_err(git)?,
+    ) else {
+        return Ok(false);
+    };
+    if !driver.ancestry(&repo, &staged, &head).map_err(git)? {
+        return Ok(false);
+    }
+    // The fgOS source checkout is its repository's top level.
+    let paths: Vec<String> = differences.iter().map(|(_, path)| path.clone()).collect();
+    let ids = driver.blob_ids(&repo, &staged, &paths).map_err(git)?;
+    let wanted: Vec<_> = ids.values().cloned().collect();
+    let objects = driver
+        .read_objects(&repo, &wanted, 32 * 1024 * 1024)
+        .map_err(git)?;
+    let mut held: BTreeMap<&str, String> = BTreeMap::new();
+    for ((path, _), object) in ids.iter().zip(objects) {
+        let fgos_git::ReadObject::Present { bytes, .. } = object else {
+            return Err(format!("the staged commit's {path} is not readable"));
+        };
+        held.insert(path.as_str(), format!("sha256:{:x}", Sha256::digest(bytes)));
+    }
+    differences.retain(|(_, path)| held.get(path.as_str()) != release.get(path.as_str()));
+    Ok(true)
 }
 
 // -- activation-matches-pin --------------------------------------------------------------------------------------
@@ -1399,6 +1452,55 @@ mod tests {
         let row = f.run_in(&linked, &no_env);
         assert!(!row.passed, "{}", message(&row));
         counts(&row, 1, 0, 0);
+    }
+
+    #[test]
+    fn inside_a_release_run_a_checkout_that_moved_on_is_not_drift_but_a_payload_unlike_its_staged_commit_is(
+    ) {
+        let mut f = Fixture::new();
+        let git = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.test",
+                    "-c",
+                    "core.autocrlf=false",
+                ])
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        git(&f.source, &["init", "-q", "-b", "main"]);
+        git(&f.source, &["add", "apps", "bin", "src", "package.json"]);
+        git(&f.source, &["commit", "-qm", "staged"]);
+        f.manifest["sourceRevision"] = json!(git(&f.source, &["rev-parse", "HEAD"]));
+        f.write_manifest();
+        put(&f.source, "src/one.mjs", "landed during the run");
+        put(&f.source, "src/landed.mjs", "also landed");
+        git(&f.source, &["add", "src"]);
+        git(&f.source, &["commit", "-qm", "moved on"]);
+
+        let staged_check = |k: &str| (k == STAGED_CHECK_ENV).then(|| "1".to_owned());
+        let plain = f.run_in(&f.source, &no_env);
+        counts(&plain, 1, 1, 0);
+        let in_run = f.run_in(&f.source, &staged_check);
+        assert!(in_run.passed, "{}", message(&in_run));
+
+        // The release no longer holds what its staged commit holds.
+        for entry in f.manifest["files"].as_array_mut().unwrap() {
+            if entry["path"].as_str().unwrap().ends_with("src/one.mjs") {
+                entry["digest"] = json!(format!("sha256:{}", "0".repeat(64)));
+            }
+        }
+        f.write_manifest();
+        let tampered = f.run_in(&f.source, &staged_check);
+        assert!(!tampered.passed, "{}", message(&tampered));
+        counts(&tampered, 1, 0, 0);
     }
 
     #[test]

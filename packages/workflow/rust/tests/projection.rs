@@ -194,7 +194,7 @@ fn records_list_each_open_activity_and_name_a_closed_case_once() {
     assert_eq!(
         workflow_records(&p.root, None).unwrap(),
         json!({
-            "records": [{ "item": "wf-open", "step": "left", "needs": { "kind": "capability", "ref": "review", "maxRounds": 4 } }],
+            "records": [{ "item": "wf-open", "step": "left", "hold": "case-driver:conductor" }],
             "closedItems": ["wf-closed"],
         })
     );
@@ -227,7 +227,7 @@ fn records_of(events: &[Value]) -> Value {
 
 // No existing proof: the conductor ledger of the other records test has only a step that binds a capability.
 #[test]
-fn a_conductor_step_that_binds_no_capability_is_held_for_its_conductor() {
+fn a_conductor_step_is_held_for_its_conductor_whether_or_not_it_binds_a_capability() {
     let mut events = conductor("wf-r");
     events[0]["payload"]["workflow"]["guide"]["activities"]
         .as_array_mut()
@@ -236,7 +236,7 @@ fn a_conductor_step_that_binds_no_capability_is_held_for_its_conductor() {
     assert_eq!(
         records_of(&events),
         json!([
-            { "item": "wf-r", "step": "left", "needs": { "kind": "capability", "ref": "review", "maxRounds": 4 } },
+            { "item": "wf-r", "step": "left", "hold": "case-driver:conductor" },
             { "item": "wf-r", "step": "bare", "hold": "case-driver:conductor" },
         ])
     );
@@ -704,6 +704,73 @@ mod seam {
             json!("sample/plan")
         );
     }
+
+    #[test]
+    fn the_phase_read_answers_each_phase_of_two_unlike_chains_with_its_person_its_distance_and_what_follows(
+    ) {
+        use fgos_workflow::records::{phase_of, Person};
+        let (catalog, routes) = sample();
+        type Seen<'a> = (Option<&'a str>, Option<Person>, usize, &'a [&'a str], bool);
+        let check = |work_type: &str, at: &str, ceiling: Option<&str>, want: Seen| {
+            let (artifact, status) = at.split_once(':').unwrap();
+            let read = phase_of(
+                &facts(work_type, artifact, status, ceiling),
+                &routes,
+                &catalog,
+            );
+            let next: Vec<&str> = read.next.iter().map(String::as_str).collect();
+            assert_eq!(
+                (
+                    read.phase.as_deref(),
+                    read.person,
+                    read.hops,
+                    next.as_slice(),
+                    read.to_person
+                ),
+                want,
+                "{work_type} at {at}"
+            );
+            assert_eq!(read.runner.is_some(), read.phase.is_some(), "{at}");
+        };
+        let during = Some(Person::During);
+        let after = Some(Person::After);
+        #[rustfmt::skip]
+        let rows: &[(&str, &str, Seen)] = &[
+            // The first chain. No workflow of it says it needs a person.
+            ("feature", "item:init", (Some("sample/discover"), None, 5, &["sample/plan", "sample/shape"], false)),
+            ("feature", "discussion:open", (Some("sample/shape"), None, 4, &["sample/plan"], false)),
+            ("feature", "discussion:settled", (Some("sample/plan"), None, 3, &["sample/deliver"], false)),
+            ("feature", "plan:ready", (Some("sample/deliver"), None, 2, &["sample/retro", "sample/cleanup"], false)),
+            // The second, five phases long.
+            ("feature", "request:new", (Some("sample/brief"), during, 5, &["sample/draft"], false)),
+            ("feature", "brief:agreed", (Some("sample/draft"), None, 4, &["sample/check"], false)),
+            ("feature", "copy:drafted", (Some("sample/check"), None, 3, &["sample/edit"], true)),
+            ("feature", "copy:checked", (Some("sample/edit"), during, 2, &["sample/publish"], false)),
+            ("feature", "copy:final", (Some("sample/publish"), after, 1, &[], true)),
+            // A work type's own row skips a phase, so the draft before it is nearer the end and goes to a person.
+            ("notice", "brief:agreed", (Some("sample/draft"), None, 3, &["sample/edit"], true)),
+            ("notice", "copy:drafted", (Some("sample/edit"), during, 2, &["sample/publish"], false)),
+            // Left to judgement: no phase, and the listed routes are what it may be sent into.
+            ("feature", "plan:done", (None, None, 0, &["sample/retro", "sample/cleanup"], false)),
+            // Inside a phase there is nothing to read.
+            ("feature", "plan:running", (None, None, 0, &[], false)),
+        ];
+        for (work_type, at, want) in rows {
+            check(work_type, at, None, *want);
+        }
+        check(
+            "feature",
+            "discussion:settled",
+            Some("shape"),
+            (None, None, 0, &[], false),
+        );
+        check(
+            "feature",
+            "discussion:settled",
+            Some("plan"),
+            (Some("sample/plan"), None, 1, &[], false),
+        );
+    }
 }
 
 // Owns the work-type variant of a decision: which activity the engine says is next for a case of that work type.
@@ -740,5 +807,43 @@ fn a_case_of_a_work_type_reads_the_variant_of_a_decision_and_any_other_case_the_
     assert_eq!(
         next(Some("survey")),
         (json!(["measure"]), json!(["draft"]), json!("numbers first"))
+    );
+}
+
+/// The lead's answer to a worker's wrong brief is not a gate answer: it consents to nothing and reaches no
+/// milestone, while the next answer of the step's own gate still does.
+#[test]
+fn an_answer_to_a_wrong_brief_reaches_no_milestone() {
+    let guide = json!({ "milestones": [{ "id": "built" }],
+        "activities": [{ "id": "s", "produces": ["built"] }] });
+    let reached = |park: serde_json::Value| {
+        let events = [
+            json!({ "seq": 1, "type": "gate.park", "payload": park }),
+            json!({ "seq": 2, "type": "gate.answer",
+                "payload": { "stepId": "s", "answer": "a", "approved": false, "mode": "input" } }),
+        ];
+        let read = project_case(&events, &Default::default(), &json!({}), &guide);
+        read["milestones"]["built"]["state"].clone()
+    };
+    assert_eq!(
+        reached(json!({ "stepId": "s", "reason": "wrong-brief", "mode": "input" })),
+        "unreached"
+    );
+    assert_eq!(reached(json!({ "stepId": "s" })), "achieved");
+
+    // Nor does it take back the approval the step's own gate already has.
+    let workflow = json!({ "steps": [{ "id": "s", "gate": { "kind": "human" } }] });
+    let park = json!({ "stepId": "s", "reason": "wrong-brief", "mode": "input" });
+    let events = [
+        json!({ "type": "workflow.start", "payload": { "workflow": workflow } }),
+        json!({ "type": "gate.park", "payload": { "stepId": "s" } }),
+        json!({ "type": "gate.answer", "payload": { "stepId": "s", "answer": "yes", "approved": true } }),
+        json!({ "type": "gate.park", "payload": park }),
+        json!({ "type": "gate.answer", "payload": { "stepId": "s", "answer": "a", "approved": false } }),
+    ];
+    let step = project_workflow_state(&events)["steps"]["s"].clone();
+    assert_eq!(
+        (step["status"].clone(), step["approved"].clone()),
+        (json!("answered"), json!(true))
     );
 }

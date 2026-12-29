@@ -26,12 +26,6 @@ allowed:
   - path: packages/git/rust/src/repository_config.rs
     count: 2
     reason: Git's own repository config file, behind the Git door
-  - path: packages/event-store/rust/src/rotate.rs
-    count: 1
-    reason: renames an existing segment; Durable File has no move primitive, and the directory sync goes through the door
-  - path: packages/event-store/rust/src/fsio.rs
-    count: 1
-    reason: the trait default of sync_file fsyncs an appended segment through an injectable seam; the door installs whole files
   - path: packages/holder-lock/rust/src/tombstone.rs
     count: 4
     reason: syncs the directories its exchange_paths swap touched; holder-lock is not a Durable File client and the door has no exchange

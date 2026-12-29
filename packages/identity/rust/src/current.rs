@@ -295,7 +295,8 @@ mod tests {
     #[test]
     fn an_attempt_whose_supervisor_bound_its_agent_session_is_that_session_and_an_unbound_one_stays_itself(
     ) {
-        let root = std::env::temp_dir().join(format!("fgos-identity-bound-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-identity-bound-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         crate::machine::mint(&root, "testhost").unwrap();

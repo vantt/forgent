@@ -5,7 +5,7 @@
   "file": "authoring-source.config.json",
   "copied-from": ".fgos/config.json at ef4a056d7, reshaped at 9758cb1bf (taste moved to runner.roles; seat and marketing blocks removed; council, business and marketing rows removed with the standard's, coding:implement left with its prefer only; the retired Iron Law section removed)",
   "commit": "ef4a056d7",
-  "sha256": "1bd700a1c4afdc89c157706a3c5c3378324e5a7e8f9519f79594f99c438b345d"
+  "sha256": "84806c342ee76cf472c8a0a7d889fcf29be4af9a37c2692927a4e44129853bed"
  },
  "exclusions": [
   {
@@ -520,14 +520,25 @@
    "dispatch"
   ],
   [
+   "docWriterDoor"
+  ],
+  [
    "semanticSearch"
   ],
   [
-   "eventStore",
+   "store",
+   "ledgers"
+  ],
+  [
+   "store",
    "seal"
   ],
   [
-   "eventStore",
+   "store",
+   "splitLedgers"
+  ],
+  [
+   "store",
    "sync"
   ],
   [
@@ -602,6 +613,9 @@
   ],
   [
    "coach"
+  ],
+  [
+   "messageBus"
   ],
   [
    "scheduler"

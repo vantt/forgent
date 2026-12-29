@@ -3,23 +3,28 @@
 //! sync child after its fetch. Never in the hook: verification runs
 //! `ssh-keygen`.
 //!
-//! The stream is read whole and filtered by a cursor kept in the record, one
-//! position per store origin. The first ingest takes a baseline: of what the
-//! stream holds then, only mail still inside the age window is delivered, so an old log never
-//! replays into a fresh record. Each later mail is verified in the contract's order
-//! (shape, the sender's session owned by its signer, signature, pin, age) and
-//! only then given to the core, which applies the same caps the same-machine
-//! mailbox has to each verified sender, takes it once by `(machine, id)` and
-//! binds it to the recipient's current generation. A mail that fails
-//! verification is dropped and counted; it never stops the others.
+//! The Store says what is new: every event of the stream that this consumer has not taken, in whatever order it
+//! arrived, a gap in another writer's events holding nothing back. The record keeps no position of its own, only
+//! which mail it held back and why (`remote-held.json`). An event is marked taken after the record holds what was
+//! made of it, so a failure in between judges it again, which the core's once-per-`(machine, id)` rule makes
+//! harmless, and no dropped mail is ever left without its refusal.
 //!
-//! A version 3 mail whose body cannot be judged yet is held, not settled: its origin's cursor
-//! stops before it and the next ingest reads it again. A body is judged absent (expired) only after
-//! a body fetch that followed this sync's event fetch; a clone without the mail-body fetch mapping,
-//! a failed body fetch and a failed Git read all leave the mail held. Later mail of that origin
-//! is still taken now and read again later, which the core's once-per-`(machine, id)` rule makes
-//! harmless; what is only counted or refused is left for that later read, so nothing is counted
-//! twice. A hold ends when the mail is delivered or goes stale under the age rule below.
+//! The first ingest takes a baseline: of what the stream holds then, only mail still inside the age window is
+//! delivered, so an old log never replays into a fresh record. A record that still holds the positions an older
+//! release kept passes over what is below them, once. Each later mail is verified in the contract's order (shape,
+//! the sender's session owned by its signer, signature, pin, age) and only then given to the core, which applies
+//! the same caps the same-machine mailbox has to each verified sender, takes it once by `(machine, id)` and binds
+//! it to the recipient's current generation. A mail that fails verification is dropped and counted; it never
+//! stops the others.
+//!
+//! A version 3 mail whose body cannot be judged yet is held, not settled: it is not marked taken, so the next
+//! ingest is given it again. A body is judged absent (expired) only after a body fetch that followed this sync's
+//! event fetch; a clone without the mail-body fetch mapping, a failed body fetch and a failed Git read all leave
+//! the mail held. A hold ends when the mail is delivered or goes stale under the age rule below.
+//!
+//! The direct link (`message_bus::mail`) may have taken a mail first. Its id is then remembered,
+//! so this read passes it over: nothing about it is counted, refused or settled a second time. A
+//! new mail of a machine that already holds `IDS_PER_MACHINE` ids is held the same way a body is.
 use super::identity_log::StoreLogDoor;
 use super::mailbox_body::{BodyFetch, BodyMirror, Resolved};
 use super::mailbox_config::CrossMachine;
@@ -33,16 +38,21 @@ use fgos_identity::pins::PinState;
 use fgos_identity::shared::{self, EntryLog};
 use fgos_identity::text::iso_utc_secs;
 use fgos_identity::{signing, Signature};
-use fgos_mailbox::adapters::TestedClis;
+use fgos_mailbox::cli::TestedClis;
 use fgos_mailbox::record::{IngestBatch, Record, Reported, Wait};
 use fgos_mailbox::verbs;
 use fgos_mailbox_core::{
-    CounterReason, Ingested, Limits, NudgeReport, RemoteDrop, RemoteMail, RemoteWake, Settlement,
-    Timestamp, WriterKey,
+    Cli, CounterReason, Ingested, Limits, NudgeReport, RemoteDrop, RemoteMail, RemoteWake,
+    Settlement, Timestamp, WriterKey, IDS_PER_MACHINE,
 };
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
+
+/// The name under which the Store keeps what this ingest has taken of the mail stream.
+const CONSUMER: &str = "mailbox";
+/// The file beside the record that lists the mail held back and why.
+const HELD_FILE: &str = "remote-held.json";
 
 /// `mailbox.remote.maxAgeSec` and `mailbox.remote.clockSkewSec` of the wire contract.
 pub(super) const MAX_AGE_SEC: u64 = 86_400;
@@ -65,8 +75,7 @@ pub struct Report {
     pub dropped: usize,
     /// Whether this run only took the baseline.
     pub baseline: bool,
-    /// Verified version 3 mails held back, by local mail id and the reason; their origins'
-    /// cursors stop before them.
+    /// Verified mails held back, by the sender's mail id and the reason; the next ingest is given them again.
     pub held: Vec<(String, String)>,
     /// The machines those held mails came from.
     pub held_machines: BTreeSet<String>,
@@ -79,19 +88,19 @@ pub struct Report {
 /// What a verified mail says its body is: the text itself (versions 1 and 2), or the hash and
 /// length of the blob that holds it in the sender's mail-body ref (version 3).
 #[derive(Debug, PartialEq, Eq)]
-enum Body {
+pub(super) enum Body {
     Inline(String),
     Held { hash: String, bytes: u64 },
 }
 
 /// A mail that passed verification, owned so the record can borrow it.
-struct Verified {
-    machine: String,
-    id: String,
+pub(super) struct Verified {
+    pub(super) machine: String,
+    pub(super) id: String,
     from: WriterKey,
-    from_id: String,
-    to_id: String,
-    body: Body,
+    pub(super) from_id: String,
+    pub(super) to_id: String,
+    pub(super) body: Body,
     /// The signed event asked for a wake and its machine's key is confirmed here.
     wake: bool,
     /// The signed request for an acknowledgement within this many seconds.
@@ -105,7 +114,7 @@ fn text<'a>(object: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 /// Checks one `mailbox.message-sent` payload in the contract's order.
-fn verify(
+pub(super) fn verify(
     root: &Path,
     payload: &Value,
     ts: &str,
@@ -195,13 +204,14 @@ fn verify(
         .as_object_mut()
         .and_then(|object| object.remove("sig"))
         .and_then(|sig| serde_json::from_value(sig).ok());
+    // Checked before the signature: verifying pins an unknown machine id.
     let verified = signature
         .as_ref()
+        .filter(|signature| signature.machine_id == machine)
         .and_then(|signature| {
             let bytes = signed_bytes(domain, &unsigned).ok()?;
             signing::verify(root, &bytes, signature).ok()
-        })
-        .filter(|verified| verified.machine_id == machine);
+        });
     let Some(verified) = verified else {
         return Err((CounterReason::RemoteSignature, machine));
     };
@@ -230,12 +240,55 @@ fn verify(
 }
 
 /// The Identity handle the shared directory publishes for the session `full_id`.
-fn handle_of(main: &Path, root: &Path, writer: &str, full_id: &str) -> Option<String> {
+pub(super) fn handle_of(main: &Path, root: &Path, writer: &str, full_id: &str) -> Option<String> {
     let log = StoreLogDoor
         .open_stream(main, writer, shared::STREAM)
         .ok()??;
     let view = shared::read_view(root, main, log.as_ref()).ok()?;
     view.resolve(full_id).ok().map(|listed| listed.handle)
+}
+
+/// Each head of this record under the session id Identity publishes for it, which is what a
+/// sender names.
+pub(super) fn published_heads(
+    fgos_dir: &Path,
+    root: &Path,
+    limits: &Limits,
+) -> Result<Vec<(String, WriterKey)>, String> {
+    Ok(verbs::heads(fgos_dir, limits)?
+        .iter()
+        .filter_map(|head| {
+            Some((
+                session_of(root, &head.key, &head.cli, Some(&head.head))?.id,
+                head.key.clone(),
+            ))
+        })
+        .collect())
+}
+
+/// What the core is asked to take for one verified mail.
+pub(super) fn remote_mail<'a>(
+    mail: &'a Verified,
+    body: &'a str,
+    handle: Option<&'a str>,
+    to: &'a WriterKey,
+    stop_drains: &'a BTreeSet<Cli>,
+    nudge_clis: &'a BTreeSet<Cli>,
+) -> RemoteMail<'a> {
+    RemoteMail {
+        machine: &mail.machine,
+        id: &mail.id,
+        from: &mail.from,
+        handle,
+        to,
+        body,
+        max_body_bytes: WIRE_MAX_BODY_BYTES,
+        wake: mail.wake,
+        ack_within_sec: mail.ack_within_sec,
+        reply_to: mail.reply_to.as_deref(),
+        stop_drains,
+        nudge_clis,
+    }
 }
 
 /// Takes the new verified mail from the shared log into the record. `Ok` with an empty report when
@@ -268,16 +321,21 @@ pub fn ingest(
     else {
         return Ok(report);
     };
-    let (envelopes, own_origin) = log.envelopes().map_err(refusal)?;
+    let (envelopes, took_before) = log.untaken(CONSUMER).map_err(refusal)?;
+    let own_origin = log.own_origin().map_err(refusal)?;
     let held = record
         .hold(wait, now, limits, |state, _| {
-            Reported::unchanged((state.remote_baselined(), state.remote_cursor().clone()))
+            Reported::unchanged((
+                state.remote_baselined(),
+                state.remote_cursor().clone(),
+                state.taken_ids(now, limits),
+            ))
         })
         .map_err(|e| e.to_string())?;
-    let (baselined, cursor) = held.value.value;
+    let (baselined, cursor, mut taken) = held.value.value;
 
-    // The positions this read reaches, and the mail past the cursor that is for this machine.
-    let mut reached: BTreeMap<String, u64> = BTreeMap::new();
+    // What this run has judged, to be marked taken once the record holds the outcome.
+    let mut judged = Vec::new();
     let mut verified = Vec::new();
     let mut drops: Vec<(CounterReason, String)> = Vec::new();
     // What the receiver tells a sender at once: a mail that passed verification and was refused,
@@ -286,35 +344,36 @@ pub fn ingest(
     let mut refusals: Vec<(String, &'static str)> = Vec::new();
     let now_secs = now.as_millis() / 1000;
     let mut bodies = BodyMirror::new(main, &cross.remote);
-    // The first held sequence of each origin; each origin's events come in ascending sequence.
-    let mut held_at: BTreeMap<String, u64> = BTreeMap::new();
     for event in &envelopes {
-        let top = reached.entry(event.origin.clone()).or_insert(0);
-        *top = (*top).max(event.seq);
-        if event.origin == own_origin || event.event_type != MAIL_SENT {
+        // The position an older release kept in the record.
+        let already = !took_before && event.seq <= cursor.get(&event.origin).copied().unwrap_or(0);
+        // A record with no baseline reads the stream from its start: mail still inside the age
+        // window takes the normal path below, older mail is passed over without a count, so an
+        // old log is never replayed into a fresh record.
+        let too_old = !baselined && !within_age_window(&event.ts, now_secs);
+        if event.origin == own_origin
+            || event.event_type != MAIL_SENT
+            || already
+            || too_old
+            || event.payload["to"]["machine"].as_str() != Some(machine.id.as_str())
+        {
+            judged.push(event.clone());
             continue;
         }
-        if !baselined {
-            // A record with no baseline reads the stream from its start: mail still inside the age
-            // window takes the normal path below, older mail is passed over without a count, so an
-            // old log is never replayed into a fresh record.
-            if !within_age_window(&event.ts, now_secs) {
-                continue;
-            }
-        }
-        if event.seq <= cursor.get(&event.origin).copied().unwrap_or(0) {
-            continue;
-        }
-        if event.payload["to"]["machine"].as_str() != Some(machine.id.as_str()) {
-            continue;
-        }
-        // What this event adds to the counts and refusals; kept back while an earlier mail of
-        // its origin is held, because the next ingest reads this event again.
-        let again = held_at.get(&event.origin).is_some_and(|at| event.seq > *at);
-        let mut event_drops: Vec<(CounterReason, String)> = Vec::new();
-        let mut event_refusals: Vec<(String, &'static str)> = Vec::new();
         match verify(&root, &event.payload, &event.ts, now_secs, cross) {
             Ok(mut mail) => {
+                if taken.knows(&mail.machine, &mail.id) {
+                    judged.push(event.clone());
+                    continue;
+                }
+                if !taken.admit(&mail.machine, &mail.id, IDS_PER_MACHINE) {
+                    report.held.push((
+                        mail.id.clone(),
+                        format!("this record holds {IDS_PER_MACHINE} ids of that machine"),
+                    ));
+                    report.held_machines.insert(mail.machine.clone());
+                    continue;
+                }
                 // A version 3 body is read from the sender's mirror only after its header verified.
                 if let Body::Held { hash, bytes } = &mail.body {
                     // Absence is a verdict only after a body fetch; a failed read is never one.
@@ -325,23 +384,18 @@ pub fn ingest(
                     };
                     match verdict {
                         Err(why) => {
-                            if !again {
-                                held_at.insert(event.origin.clone(), event.seq);
-                                report.held.push((mail.id.clone(), why));
-                                report.held_machines.insert(mail.machine.clone());
-                            }
+                            report.held.push((mail.id.clone(), why));
+                            report.held_machines.insert(mail.machine.clone());
                             continue;
                         }
                         Ok(Resolved::Body(text)) => mail.body = Body::Inline(text),
                         Ok(Resolved::Expired) => {
-                            event_refusals
+                            refusals
                                 .push((mail.id.clone(), CounterReason::RemoteBodyExpired.code()));
-                            event_drops
-                                .push((CounterReason::RemoteBodyExpired, mail.machine.clone()));
+                            drops.push((CounterReason::RemoteBodyExpired, mail.machine.clone()));
                         }
                         Ok(Resolved::Malformed) => {
-                            event_drops
-                                .push((CounterReason::RemoteMalformed, mail.machine.clone()));
+                            drops.push((CounterReason::RemoteMalformed, mail.machine.clone()));
                         }
                     }
                 }
@@ -352,38 +406,19 @@ pub fn ingest(
             Err(drop) => {
                 if drop.0 == CounterReason::RemoteUnconfirmed {
                     if let Some(id) = event.payload["id"].as_str() {
-                        event_refusals
-                            .push((id.to_owned(), CounterReason::RemoteUnconfirmed.code()));
+                        refusals.push((id.to_owned(), CounterReason::RemoteUnconfirmed.code()));
                     }
                 }
-                event_drops.push(drop);
+                drops.push(drop);
             }
         }
-        if !again {
-            drops.extend(event_drops);
-            refusals.extend(event_refusals);
-        }
-    }
-    // A held mail keeps its origin's cursor just before it.
-    for (origin, at) in &held_at {
-        if let Some(top) = reached.get_mut(origin) {
-            *top = (*top).min(at.saturating_sub(1));
-        }
+        judged.push(event.clone());
     }
     report.baseline = !baselined;
     report.dropped = drops.len();
 
     // The recipient is the head whose published session id the sender named.
-    let heads = verbs::heads(fgos_dir, limits)?;
-    let owners: Vec<(String, WriterKey)> = heads
-        .iter()
-        .filter_map(|head| {
-            Some((
-                session_of(&root, &head.key, &head.cli, Some(&head.head))?.id,
-                head.key.clone(),
-            ))
-        })
-        .collect();
+    let owners = published_heads(fgos_dir, &root, limits)?;
     let (stop_drains, nudge_clis) = (
         TestedClis::embedded().stop_drains(),
         TestedClis::embedded().nudge_clis(),
@@ -407,20 +442,14 @@ pub fn ingest(
             report.dropped += 1;
             continue;
         };
-        mails.push(RemoteMail {
-            machine: &mail.machine,
-            id: &mail.id,
-            from: &mail.from,
-            handle: handle.as_deref(),
-            to,
+        mails.push(remote_mail(
+            mail,
             body,
-            max_body_bytes: WIRE_MAX_BODY_BYTES,
-            wake: mail.wake,
-            ack_within_sec: mail.ack_within_sec,
-            reply_to: mail.reply_to.as_deref(),
-            stop_drains: &stop_drains,
-            nudge_clis: &nudge_clis,
-        });
+            handle.as_deref(),
+            to,
+            &stop_drains,
+            &nudge_clis,
+        ));
         ids.push(mail.id.clone());
     }
     let counted: Vec<RemoteDrop<'_>> = drops
@@ -430,14 +459,14 @@ pub fn ingest(
             machine,
         })
         .collect();
-    if !(baselined && mails.is_empty() && counted.is_empty() && reached == cursor) {
+    if !(baselined && mails.is_empty() && counted.is_empty() && refusals.is_empty()) {
         let held = record
             .ingest(
                 &IngestBatch {
                     mails: &mails,
                     drops: &counted,
                     refusals: &refusals,
-                    cursor: &reached,
+                    cursor: &cursor,
                 },
                 wait,
                 now,
@@ -457,8 +486,33 @@ pub fn ingest(
             }
         }
     }
+    note_held(record, &report.held)?;
+    if !judged.is_empty() {
+        log.take(CONSUMER, &judged).map_err(refusal)?;
+    }
     report.settled = settle(&log, &root, &machine.id, hold).map_err(|e| format!("settle: {e}"))?;
     Ok(report)
+}
+
+/// Keeps which mail is held back and why, beside the record; no file while nothing is held.
+fn note_held(record: &Record, held: &[(String, String)]) -> Result<(), String> {
+    let dir = record.paths().mailbox_dir();
+    let file = dir.join(HELD_FILE);
+    let failed = |why: std::io::Error| format!("{}: {why}", file.display());
+    if held.is_empty() {
+        return match std::fs::remove_file(&file) {
+            Err(why) if why.kind() != std::io::ErrorKind::NotFound => Err(failed(why)),
+            _ => Ok(()),
+        };
+    }
+    let rows: Vec<Value> = held
+        .iter()
+        .map(|(id, why)| serde_json::json!({"id": id, "why": why}))
+        .collect();
+    std::fs::create_dir_all(&dir).map_err(failed)?;
+    fgos_durable_file::replace_unsynced(&dir, HELD_FILE, Value::from(rows).to_string().as_bytes())
+        .map(|_| ())
+        .map_err(|e| failed(e.source))
 }
 
 /// What one hold of the record is asked with.
@@ -549,7 +603,8 @@ mod tests {
 
     fn state_root(tag: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("fgos-ingest-{tag}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-ingest-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();

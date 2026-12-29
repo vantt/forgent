@@ -26,6 +26,8 @@ struct World {
     opened: RefCell<Vec<Value>>,
     /// The launch requests, in order.
     launched: RefCell<Vec<Value>>,
+    /// The rigor each seat was asked at, in order.
+    bound: RefCell<Vec<String>>,
 }
 
 impl World {
@@ -87,7 +89,7 @@ impl StartPorts for World {
     fn choose_domain(&self, _: &Task) -> Option<String> {
         self.text("chooseDomain").map(str::to_owned)
     }
-    fn claim_planner(&self, _: &Task, _: &str) -> Result<(), HeadRefusal> {
+    fn claim_head(&self, _: &Task, _: &str) -> Result<(), HeadRefusal> {
         self.refuse("claim")
     }
     fn origin_claim(&self, _: &str) -> Result<Option<start::OriginClaim>, String> {
@@ -120,7 +122,11 @@ impl StartPorts for World {
     fn runner_config(&self) -> Result<Value, HeadRefusal> {
         Ok(self.w.get("runner").cloned().unwrap_or_else(|| json!({})))
     }
-    fn bind(&self, _: &str, _: &str, _: &Value) -> Result<Value, HeadRefusal> {
+    fn persona_rigor(&self, _: &str) -> Option<String> {
+        self.text("personaRigor").map(str::to_owned)
+    }
+    fn bind(&self, _: &str, _: &str, rigor: &str, _: &Value) -> Result<Value, HeadRefusal> {
+        self.bound.borrow_mut().push(rigor.to_owned());
         self.refuse("bind")
             .map(|()| json!({ "executor": "claude", "cli": "claude" }))
     }
@@ -291,13 +297,40 @@ fn text(args: &Value, key: &str) -> Option<String> {
     args[key].as_str().map(str::to_owned)
 }
 
+// No vector can say it: only a successor is given a generation, and only it may start on a settled discussion.
+#[test]
+fn a_shapers_successor_starts_although_its_settled_discussion_takes_no_claim() {
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("head-session-successor-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let world = World {
+        w: json!({ "claim": "discussion-not-open", "task": { "kind": "discussion", "dir": "ds-aaaaaaaaaa-d",
+            "path": "plans/discussions/ds-aaaaaaaaaa-d/DISCUSSION.md" } }),
+        ends: Default::default(),
+        opened: Default::default(),
+        launched: Default::default(),
+        bound: Default::default(),
+    };
+    let args = start::StartArgs {
+        persona: "shaper".into(),
+        name: "t-d".into(),
+        for_question: None,
+        beside: None,
+    };
+    let place = |gen| start::place_head(&root, &args, gen, None, false, &world);
+    assert_eq!(place(None).unwrap_err().code, "discussion-not-open");
+    place(Some(2)).expect("the successor is placed");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn every_recorded_refusal_of_session_start_stop_rotate_and_answered_is_given_under_its_code() {
     let file: Value = serde_json::from_str(VECTORS).unwrap();
     let mut codes = std::collections::BTreeSet::new();
     for (i, v) in file["vectors"].as_array().unwrap().iter().enumerate() {
-        let root =
-            std::env::temp_dir().join(format!("head-session-vec-{}-{i}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("head-session-vec-{}-{i}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let world = World {
@@ -305,6 +338,7 @@ fn every_recorded_refusal_of_session_start_stop_rotate_and_answered_is_given_und
             ends: RefCell::new(v["world"]["end"].as_array().cloned().unwrap_or_default()),
             opened: RefCell::new(Vec::new()),
             launched: RefCell::new(Vec::new()),
+            bound: RefCell::new(Vec::new()),
         };
         let a = &v["args"];
         let answered = match v["verb"].as_str().unwrap() {
@@ -404,7 +438,8 @@ fn every_recorded_refusal_of_session_start_stop_rotate_and_answered_is_given_und
 
 #[test]
 fn a_waking_head_refused_a_seat_launches_once_and_the_next_start_still_resumes() {
-    let root = std::env::temp_dir().join(format!("head-session-pool-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("head-session-pool-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let store = json!({ "use": "anthropic", "resumeArgs": ["--resume", "{sessionId}"] });
@@ -430,6 +465,7 @@ fn a_waking_head_refused_a_seat_launches_once_and_the_next_start_still_resumes()
         ends: RefCell::new(Vec::new()),
         opened: RefCell::new(Vec::new()),
         launched: RefCell::new(Vec::new()),
+        bound: RefCell::new(Vec::new()),
     };
     let full = world(w.clone());
     let refused = start::start(&root, &args, &full).unwrap_err();
@@ -469,7 +505,7 @@ fn an_argument_code_is_validation_a_rotation_conflict_and_any_other_refusal_prec
 
 /// What the start request carries as the domain fact when the model port answers `answer` for an item with no domain.
 fn domain_fact_for(answer: Option<&str>) -> Value {
-    let root = std::env::temp_dir().join(format!(
+    let root = fgos_process::test_support::temp_dir().join(format!(
         "head-session-domain-{}-{}",
         std::process::id(),
         answer.unwrap_or("none")
@@ -485,6 +521,7 @@ fn domain_fact_for(answer: Option<&str>) -> Value {
         ends: RefCell::new(Vec::new()),
         opened: RefCell::new(Vec::new()),
         launched: RefCell::new(Vec::new()),
+        bound: RefCell::new(Vec::new()),
     };
     let args = StartArgs {
         persona: "lead".into(),

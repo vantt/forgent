@@ -16,10 +16,12 @@ use fgos_fgosd::files::{
 };
 use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::facts::{self, ProcTuple};
+use fgos_process::interrupt;
 use fgos_process::supervised::{spawn_supervised, wait_any, SupervisedChild, SupervisedSpawn};
 use fgos_process::ProcId;
 
 use crate::image::{self, log, now_ms, now_text, Watched};
+use crate::keeper::{Keeper, STARTING_LOOK};
 use crate::{pulse, Context, EXIT_LOCK_HELD};
 
 /// How long the worker waits for its lock: an old worker may still be ending.
@@ -135,6 +137,9 @@ pub fn run(context: &Context) -> u8 {
     let mut own_file = Watched::new(path);
     let mut entries = Entries::default();
     let mut writer = StatusWriter::default();
+    let mut parts = Keeper::restore(context, &boot_id);
+    // Asked to stop, the worker stops its parts before it ends.
+    let _caught = interrupt::catch();
     let memory = || facts::private_bytes(ProcId(std::process::id()));
     let memory_start = memory();
     let (mut memory_now, mut sampled) = (memory_start, now_ms());
@@ -146,6 +151,11 @@ pub fn run(context: &Context) -> u8 {
     loop {
         let now = now_ms();
         worker.reap();
+        if interrupt::take().is_some() {
+            log(machine, "worker ends: asked to stop");
+            parts.stop_all();
+            return 0;
+        }
         if looked.is_none_or(|at| now >= at + LOOK_MS) {
             let wanted = machine.read_wanted().0;
             // A worker whose guard is gone ends by itself on a stop, a restart or a replaced file.
@@ -154,6 +164,7 @@ pub fn run(context: &Context) -> u8 {
                 || own_file.digest().is_some_and(|now| now != digest)
             {
                 log(machine, "worker ends: stopped, restarted or replaced");
+                parts.stop_all();
                 return 0;
             }
             entries.refresh(context);
@@ -177,6 +188,9 @@ pub fn run(context: &Context) -> u8 {
             worker.projects.entry(stem).or_default().note = Some("last pulse still running".into());
         }
 
+        // Never waits, so a part cannot delay a pulse or another part.
+        let parts_wake = parts.turn(context, now);
+
         if now >= sampled + MEMORY_SAMPLE_MS {
             (memory_now, sampled) = (memory(), now);
         }
@@ -196,17 +210,22 @@ pub fn run(context: &Context) -> u8 {
             memory_bytes: memory_now,
             projects: worker.projects.clone(),
             running: worker.running_view(),
+            parts: parts.view(),
             problems: entries.problems.clone(),
         };
         // A failed write (a full disk) is made again by the next turn.
         let _ = writer.write(machine, &status);
         beats.fetch_add(1, Ordering::Relaxed);
 
-        let sleep = Duration::from_millis(decision.wake_in.clamp(1, LOOK_MS));
+        let mut sleep = Duration::from_millis(decision.wake_in.min(parts_wake).clamp(1, LOOK_MS));
+        if parts.starting() {
+            sleep = sleep.min(STARTING_LOOK);
+        }
         let mut children: Vec<&mut SupervisedChild> = worker
             .running
             .values_mut()
             .filter_map(|pulse| pulse.child.as_mut())
+            .chain(parts.children())
             .collect();
         if wait_any(&mut children, sleep).is_err() {
             std::thread::sleep(sleep);
@@ -284,6 +303,7 @@ impl<'a> Worker<'a> {
                     cwd: dir.clone(),
                     env: environment(entry),
                     output: Some(&output),
+                    input: false,
                 })
             });
         let row = self.projects.entry(entry.stem.clone()).or_default();

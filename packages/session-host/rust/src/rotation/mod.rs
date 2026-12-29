@@ -7,6 +7,7 @@
 //! Contract of the files read: `packages/session-host/contracts/rotation-files.v1.json`.
 
 pub mod contributor;
+pub mod conversation;
 pub mod decide;
 pub mod handoff;
 pub mod handoff_writer;
@@ -21,7 +22,8 @@ pub(crate) struct TestDir(std::path::PathBuf);
 #[cfg(test)]
 impl TestDir {
     pub(crate) fn new(prefix: &str, tag: &str) -> Self {
-        let d = std::env::temp_dir().join(format!("{prefix}-{}-{tag}", std::process::id()));
+        let d = fgos_process::test_support::temp_dir()
+            .join(format!("{prefix}-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         Self(d)

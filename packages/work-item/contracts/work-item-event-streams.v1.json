@@ -99,5 +99,38 @@
       "scope": "project",
       "sealOnWrite": true
     }
+  ],
+  "ledgers": [
+    {
+      "ledger": "project:work-item",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "ordered",
+      "folds": [
+        {
+          "name": "view",
+          "ruleVersion": 2,
+          "fields": [
+            {
+              "name": "kind",
+              "type": "text"
+            },
+            {
+              "name": "status",
+              "type": "text"
+            },
+            {
+              "name": "area",
+              "type": "text"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        }
+      ]
+    }
   ]
 }

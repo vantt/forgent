@@ -91,7 +91,7 @@ impl Scene {
 
     /// As `new`, with `pack_yaml` as the release's coding pack manifest.
     pub(crate) fn with_pack(ships_pack: bool, pack_yaml: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-pack-release-{}-{}",
             std::process::id(),
             SCENES.fetch_add(1, Ordering::SeqCst)
@@ -185,6 +185,7 @@ impl Scene {
             .env_remove("FGOS_CONFINED")
             .env_remove("FGOS_HEAD_REQUEST_SOCKET")
             .env_remove("FGOS_HEAD_PERSONA")
+            .env_remove("FGOS_HEAD_ROLE")
             .envs(self.release_vars())
             .env("FGOS_STATE_ROOT", self.root.join("state"))
             .env("PACK_STUB_OUT", self.root.join("out"))

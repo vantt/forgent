@@ -1,0 +1,12 @@
+{
+  "request": "Finish phase 3 of plans/261224-0813-large-land-and-sync-fit-the-journal (row p-jratddrj7p): merge main into the reviewed plan branch once more, so it can be checked and landed.",
+  "slices": [
+    {
+      "id": "sync-main-again",
+      "objective": "The runner merges origin/main into the plan branch. Resolve section 20 of docs/platform/git/spec.md keeping every decision entry of both sides whole and exactly once, then run verify.regenerate.run of .fgos/config.yaml and the verification of phase-03-integrate.md. Do not land and do not edit files under plans/.",
+      "writes": ["docs/platform/git/spec.md"],
+      "verify": "cargo test -p fgos-git -p fgos-land",
+      "inputs": ["plans/261224-0813-large-land-and-sync-fit-the-journal/plan.md", "plans/261224-0813-large-land-and-sync-fit-the-journal/phase-03-integrate.md"]
+    }
+  ]
+}

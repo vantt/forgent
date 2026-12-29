@@ -445,6 +445,14 @@
     ],
     "subcommands": true,
     "subcommand_flags": {
+      "check": [
+        "dir",
+        "json",
+        "help",
+        "all",
+        "staged",
+        "diff"
+      ],
       "locate": [
         "dir",
         "json",
@@ -454,6 +462,7 @@
         "exact",
         "area",
         "question",
+        "intend",
         "eval"
       ],
       "promote": [
@@ -505,6 +514,13 @@
         "topic-id",
         "doc-id",
         "superseded-by"
+      ],
+      "ticket": [
+        "dir",
+        "json",
+        "help",
+        "input",
+        "answer"
       ]
     },
     "store": "require",
@@ -514,6 +530,11 @@
       "promote",
       "supersede",
       "retire"
+    ],
+    "storeless": [
+      "locate",
+      "check",
+      "ticket"
     ]
   },
   "docs-index": {
@@ -548,55 +569,6 @@
       "only"
     ],
     "store": "none"
-  },
-  "events": {
-    "selector": "events",
-    "operation_id": "event-store.status",
-    "owner_path": "packages/event-store/rust",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "subcommands": true,
-    "subcommand_flags": {
-      "export": [
-        "dir",
-        "json",
-        "help",
-        "out",
-        "stream",
-        "since"
-      ],
-      "seal": [
-        "dir",
-        "json",
-        "help",
-        "stream",
-        "history"
-      ],
-      "status": [
-        "dir",
-        "json",
-        "help",
-        "remote"
-      ],
-      "sync": [
-        "dir",
-        "json",
-        "help",
-        "remote",
-        "no-push",
-        "opportunistic"
-      ]
-    },
-    "store": "open",
-    "mutates_store": [
-      "sync",
-      "seal"
-    ],
-    "event_store_child": [
-      "seal",
-      "sync --opportunistic=true"
-    ]
   },
   "friction": {
     "selector": "friction",
@@ -967,6 +939,7 @@
       "branch",
       "paths",
       "message",
+      "note",
       "footprint",
       "target",
       "squash",
@@ -1168,6 +1141,7 @@
         "json",
         "help",
         "apply",
+        "compact",
         "settled"
       ],
       "query": [
@@ -1331,21 +1305,95 @@
     ],
     "store": "none"
   },
-  "request": {
-    "selector": "request",
-    "operation_id": "run-supervisor.request-result",
+  "store": {
+    "selector": "store",
+    "operation_id": "store.status",
+    "owner_path": "packages/store/rust/open",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "export": [
+        "dir",
+        "json",
+        "help",
+        "out",
+        "stream",
+        "since"
+      ],
+      "declare-lost": [
+        "dir",
+        "json",
+        "help",
+        "clone",
+        "from",
+        "reason"
+      ],
+      "rebuild": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "revert-conversion": [
+        "dir",
+        "json",
+        "help",
+        "release-hold"
+      ],
+      "seal": [
+        "dir",
+        "json",
+        "help",
+        "stream",
+        "history"
+      ],
+      "status": [
+        "dir",
+        "json",
+        "help",
+        "remote"
+      ],
+      "sync": [
+        "dir",
+        "json",
+        "help",
+        "remote",
+        "no-push",
+        "opportunistic"
+      ]
+    },
+    "store": "open",
+    "mutates_store": [
+      "sync",
+      "seal",
+      "declare-lost"
+    ],
+    "store_child": [
+      "seal",
+      "sync --opportunistic=true"
+    ]
+  },
+  "ticket": {
+    "selector": "ticket",
+    "operation_id": "run-supervisor.ticket",
     "owner_path": "packages/run-supervisor/rust",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
     "subcommands": true,
     "subcommand_flags": {
-      "result": [
+      "wait": [
         "dir",
         "json",
         "help",
         "id",
-        "wait"
+        "timeout"
+      ],
+      "list": [
+        "dir",
+        "json",
+        "help"
       ]
     },
     "store": "none"
@@ -1407,6 +1455,7 @@
       "plan",
       "phase",
       "sync",
+      "abort-sync",
       "unit",
       "pattern",
       "params",
@@ -1460,7 +1509,7 @@
       ]
     },
     "store": "require",
-    "event_store_child": [
+    "store_child": [
       "run"
     ]
   },
@@ -1477,6 +1526,12 @@
         "dir",
         "json",
         "help"
+      ],
+      "hold": [
+        "dir",
+        "json",
+        "help",
+        "release"
       ],
       "list": [
         "dir",
@@ -1748,6 +1803,11 @@
         "json",
         "help"
       ],
+      "release": [
+        "dir",
+        "json",
+        "help"
+      ],
       "run": [
         "dir",
         "json",
@@ -1780,6 +1840,49 @@
     },
     "store": "open",
     "mutates_store": true
+  },
+  "daemon": {
+    "selector": "daemon",
+    "operation_id": "daemon.status",
+    "owner_path": "apps/fgos",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "start": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "stop": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "restart": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "status": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "uninstall": [
+        "dir",
+        "json",
+        "help"
+      ]
+    },
+    "store": "none",
+    "mutates_store": [
+      "start",
+      "stop",
+      "restart",
+      "uninstall"
+    ]
   },
   "scheduler": {
     "selector": "scheduler",
@@ -1863,7 +1966,6 @@
         "worktree",
         "writes",
         "activity",
-        "capability",
         "timeout",
         "reason"
       ],

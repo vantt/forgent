@@ -175,7 +175,8 @@ mod tests {
 
     #[test]
     fn the_stamp_holds_a_young_pass_back_and_makes_an_old_missing_or_unfinished_one_overdue() {
-        let dir = std::env::temp_dir().join(format!("fgos-housekeeping-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-housekeeping-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let stamp = dir.join("stamp");
         let minute = Duration::from_secs(60);

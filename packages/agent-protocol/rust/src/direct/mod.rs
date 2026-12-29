@@ -201,6 +201,7 @@ pub(crate) fn is_quota_limit(line: &str) -> bool {
     let rest = strip_label(strip_marker(&line), &["error"]);
     rest.starts_with("you've hit your usage limit")
         || rest.starts_with("usage limit has been reached")
+        || rest.starts_with("codex error: the usage limit has been reached")
         || rest.starts_with("individual quota reached")
         || out_of_credits(rest)
         || api_error_status(rest) == Some(429)
@@ -266,7 +267,10 @@ fn last_event_stop(stdout_tail: &str) -> Option<BlockedReason> {
         Some(402 | 429) => Some(BlockedReason::UsageLimit),
         _ if quota_in_message => Some(BlockedReason::UsageLimit),
         Some(400..=599) => Some(BlockedReason::ProviderError),
-        _ => None,
+        // No status at all: the request broke before the provider answered one (a dropped transfer), and the
+        // turn ended on that error, so the agent did no work even when the CLI exits 0.
+        None => Some(BlockedReason::ProviderError),
+        Some(_) => None,
     }
 }
 

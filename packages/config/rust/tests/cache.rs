@@ -21,8 +21,8 @@ struct Bed {
 
 impl Bed {
     fn new(name: &str) -> Bed {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-config-cache-{name}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-config-cache-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("project/.fgos")).unwrap();
         let schema = json!({"s": ["type: object", "properties:", "  a: {type: integer}", "  e: {type: string, x-fgos-absent: detected}"],

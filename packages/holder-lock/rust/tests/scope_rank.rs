@@ -251,7 +251,7 @@ fn busy_predecessor_domain_is_compact_json_not_rust_debug() {
         waited_ms: 7,
         resource: Resource::new(
             "main-checkout",
-            std::env::temp_dir().join("absent-domain-diagnostic.lock"),
+            fgos_process::test_support::temp_dir().join("absent-domain-diagnostic.lock"),
         ),
     };
     assert_eq!(error.to_string(), format!(

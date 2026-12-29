@@ -505,7 +505,8 @@ mod tests {
 
     #[test]
     fn a_program_is_found_on_the_given_path_or_by_its_executable_bit() {
-        let dir = std::env::temp_dir().join(format!("fgos-seat-binding-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-seat-binding-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let tool = dir.join("agent-tool");
         std::fs::write(&tool, "#!/bin/sh\n").unwrap();
@@ -537,7 +538,8 @@ mod tests {
 
     #[test]
     fn a_scan_target_of_dot_is_the_root_and_a_dot_prefixed_path_is_beneath_it() {
-        let root = std::env::temp_dir().join(format!("fgos-scan-target-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-scan-target-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".index")).unwrap();
         std::fs::write(root.join("meta.json"), r#"{"lastCommit":"abc"}"#).unwrap();
         std::fs::write(root.join(".index/meta.json"), r#"{"lastCommit":"def"}"#).unwrap();

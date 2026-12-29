@@ -1,0 +1,1774 @@
+# Lessons whose primary domain is "routing". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: hive-first-skill-router
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 3 (skill-routing): bee-hive là entry router — bảng "Request type → First skill"
+      (vague/new → exploring, research clear-scope → planning/xia, review tường minh →
+      reviewing, document → scribing, cleanup → grooming...); mỗi skill kết thúc bằng
+      handoff sentence cố định gọi tên skill kế ("Invoke bee-X skill"), tạo chain khép kín
+      ...swarming → scribing → compounding → hive; `.bee/HANDOFF.json` hiện diện → surface
+      và chờ, never auto-resume.
+    notable: |-
+      router hai nửa: bảng chọn cửa vào + câu handoff cuối mỗi skill; hook chain-nudge (SubagentStop) đọc phase và nhắc lại bước kế — chain được harness đẩy đi, không sống bằng trí nhớ agent. Mặt cơ chế của staged-chain-with-gates (workflow).
+
+      Update @aa8f54301c6d: Could not confirm at head: grep for 'First skill' in skills/bee-hive/SKILL.md returns nothing (the table may be worded differently); path checks for bee-hive/SKILL.md, references/routing-and-contracts.md and hooks/bee-chain-nudge.mjs exist. Mechanism not re-read; flag low-confidence.
+
+      Update @485fd4062be1: Its repository-harness where entries (orchestration contract, interface.rs) are gone; the beehive evidence is untouched. Evidence from this source should no longer count.
+
+      Update @ec0bf319dd83: CHANGED in placement: the 'Request type -> First skill' table is no longer in skills/bee-hive/SKILL.md; it lives in skills/bee-hive/references/routing-and-contracts.md#L24-L40, and SKILL.md now opens with 'Triage first' (lane decided from the request alone before a second skill loads, docs/tiny/small skip bee-planning). Router prose cut 35,815 -> 29,115 bytes (805bf2b). Lesson still true; update the where and mention triage-first-early-exit.
+    where:
+      - beehive@e70602a:skills/bee-hive/SKILL.md
+      - beehive@e70602a:skills/bee-hive/references/routing-and-contracts.md
+      - beehive@e70602a:hooks/bee-chain-nudge.mjs
+      - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
+      - repository-harness@9cc306d:crates/harness-cli/src/interface.rs
+      - compound-engineering-plugin@32fae6c:skills/ce-resolve-pr-feedback/SKILL.md
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-resolve-pr-feedback/references/evaluation-rubric.md
+    contrast: extends
+    host: core/skills/fgos-routing
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - c
+      impact: 3
+      evidence: 3
+      effort: 1
+      why: >-
+        a: wrong first skill/lost chain means agent lacks needed context; b: host routing
+        skill has no fixed request-type->first-skill table with closing handoff sentence; c:
+        several independent sources converge.
+    final_score: 27
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row routing-model-per-interface (beehive:hive-first-skill-router +
+        repository-harness:protocol-next-action-table +
+        compound-engineering-plugin:orchestrator-judges-fans-out-fixes): Từ deep-dive
+        `routing` (tổng hợp, không phải port 1 mechanism): prose-handoff cho interface
+        agent↔agent trong chain, data/exit-code cho interface chạm consumer
+        không-chắc-là-agent; chọn theo audience của từng interface. **E2→E3 sau scan CE
+        2026-07-17**: CE hội tụ độc lập về "judge centrally, fan out only fixes"
+        (ce-resolve-pr-feedback) — cùng luật beehive critical-rule-13 (fan-out-keep-decide)
+        từ hướng PR-review, "being invoked is NOT authorization" (authority không tự nới).
+        Ba nguồn cùng khung routing-theo-audience + decide-altitude-không-delegate
+
+  - key: mechanical-mode-gate
+    domains:
+      - routing
+    layer: enforcement
+    what: >-
+      A request is classified into a lane
+      (`docs`/`tiny`/`spike`/`small`/`standard`/`high-risk`) by mechanically counting
+      concrete risk flags (auth, data loss, external provider, DB migration, etc.) rather
+      than by a subjective size guess — the same counting logic runs identically in bee-hive
+      and bee-planning.
+    notable: >-
+      Making the classifier mechanical (flag-count, not vibes) keeps lane assignment
+      reproducible across sessions and prevents an agent from talking itself into a lighter
+      lane for a hard-gate change.
+    where: []
+    legacy_where: >-
+      beehive@1.3.9:.claude/skills/bee-hive/SKILL.md;
+      beehive@1.3.9:.claude/skills/bee-planning/SKILL.md
+    contrast: new
+    host: core/instructions/product-priority-order.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: subjective size guess lets agent pick a lighter lane for risky change (unattended
+        exceed frame); b: no flag-count classifier in host; d: counting is a script; e:
+        silent downgrade; two uses in bee-hive and bee-planning.
+    final_score: 24
+    keywords:
+      - mode gate
+      - risk flags
+      - lane classification
+    decision: {state: candidate}
+    legacy: true
+
+  - key: cell-status-lifecycle
+    domains:
+      - routing
+    layer: enforcement
+    what: >-
+      Tầng 1 (state-routing, mức task): cell status open → claimed → capped / blocked /
+      dropped (capped, dropped terminal); `claimCell` đòi execution gate approved + mọi deps
+      đã capped; `capCell` đòi verify pass được ghi nhận (+ red-failure evidence khi
+      behavior_change); `readyCells()` suy ra tập cell chạy được từ deps-capped.
+    notable: |-
+      "việc kế tiếp" là truy vấn dẫn xuất từ trạng thái, không phải danh sách tay — hội tụ độc lập với runnable predicate của harness (repository-harness:runnable-derived-dispatch).
+
+      Update @485fd4062be1: Source path crates/harness-cli/src/infrastructure.rs and contract gone at head; beehive@ evidence remains valid. Drop repository-harness where from ranking evidence or mark that part removed.
+    where:
+      - beehive@e70602a:skills/bee-hive/templates/lib/cells.mjs
+      - repository-harness@9cc306d:crates/harness-cli/src/infrastructure.rs
+      - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
+    contrast: extends
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - c
+        - d
+      impact: 4
+      evidence: 3
+      effort: 2
+      why: >-
+        a: next work as hand list lets blocked/unverified items start; b: host row lifecycle
+        lacks capped-needs-verify evidence rule; c: three independent sources converge; d:
+        claim/cap preconditions are code checks.
+    final_score: 18
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row next-work-derived-from-state (beehive:cell-status-lifecycle +
+        repository-harness:runnable-derived-dispatch): **E3 hội tụ độc lập**: readyCells ↔
+        runnable predicate — "việc kế tiếp" là derived query từ deps+status, không phải list
+        tay; đi cặp với verify-enforced-close (cùng task unit)
+
+  - key: ready-work-ten-dep-types
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 1-2: `bd ready` = derived query (issue `open` + không blocker nào còn open) trên
+      đồ thị 10 loại dependency — 4 blocking (`blocks`, `parent-child`,
+      `conditional-blocks`, `waits-for`) + 6 non-blocking (`related`, `discovered-from`,
+      `caused-by`, `validates`, `supersedes`, `duplicates`); claim atomic; lease TTL +
+      heartbeat cho worker giữ việc (changelog unreleased); blocked/stale detection. Status:
+      open/in_progress/blocked/closed/deferred; priority 0–4. Từ 777d24b: (a)
+      **ready-ordering giờ là hợp đồng tường minh** — `(priority ASC, created_at ASC, id
+      ASC)` = FIFO trong cùng priority-tier, pin trong protocol test `r2Less`, cùng thứ tự
+      cho cả query-path lẫn claim-path (trước đây arbitrary); (b) **cycle detection mở rộng
+      ra đồ thị hợp nhất** blocks + parent-child + conditional — chu trình xuyên phân cấp
+      (con chặn cha qua ông) trước đây vô hình nay bắt được, giữ nguyên message chỉ báo
+      blocks-only, parity 3 backend (Dolt/embedded/SQLite), `BulkAddDepsOpts` giữ semantics
+      chu trình khi apply hàng loạt. **Chỉnh @777d24b (verbatim types.go, deep-dive schema
+      2026-07-15):** enum `DependencyType` trong code thực tế có **19 hằng** — 4
+      workflow-blocking như docs, cộng 15 loại
+      association/graph-link/entity/reference/delegation (`replies-to`, `relates-to`,
+      `authored-by`, `assigned-to`, `approved-by`, `attests`, `tracks`, `until`,
+      `delegated-from`…, Decision 004 "Edge Schema Consolidation" dồn cả quan-hệ-thực-thể
+      vào bảng edge); "10 loại" là hình trong docs, không phải hình trong code
+      (`internal/types/types.go:781-818`).
+    notable: |-
+      hội tụ thứ **5** của "next-work = derived query" (readyCells ↔ runnable ↔ board-precedence ↔ signal-consume ↔ bd ready) — và taxonomy dependency giàu nhất: phân biệt blocking/non-blocking cho phép đồ thị mang cả tri thức (caused-by, validates) lẫn điều phối mà không nghẹt ready-set. Đợt 777d24b siết đúng hai chỗ đồ thị-việc dễ hỏng ngầm: thứ-tự-lấy-việc thành hợp đồng test-được (FIFO công bằng, không đói việc cũ) và phát-hiện-chu-trình phủ toàn đồ thị hợp nhất chứ không riêng blocks — bài học cho bất kỳ hệ ready-queue nào của forgent.
+
+      Update @d021f43ba033: Vẫn đúng: comparator r2Less còn ở cmd/bd/protocol/ready_front_test.go#L233-L240; enum DependencyType vẫn 19 hằng nhưng dòng đã dời thành internal/types/types.go#L1505-L1535 (lesson ghi L781-L818 — cập nhật pin). Lease TTL+heartbeat không còn 'unreleased' mà là cơ chế đủ (xem lesson mới lease-ttl-heartbeat-reclaim-grace). Mới: `bd ready --claim` và `--ttl`.
+    where:
+      - beads@777d24b:README.md
+      - beads@777d24b:CHANGELOG.md
+      - beads@777d24b:cmd/bd/dep.go
+      - beads@777d24b:cmd/bd/protocol/ready_front_test.go
+      - beads@777d24b:internal/storage/issueops/cycles.go
+    legacy_where: beads@777d24b:docs/core-concepts
+    contrast: extends
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - c
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: runnable work derived from too few edge kinds starts blocked work; b: host
+        backlog link has fewer relation types than blocking/non-blocking taxonomy; c: fifth
+        convergence of derived next-work.
+    final_score: 18
+    keywords:
+      - bd ready
+      - blocking deps
+      - lease
+      - heartbeat
+      - atomic claim
+      - FIFO within priority
+      - combined-graph cycles
+      - hierarchy shadow
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row two-layer-edge-taxonomy (beads:ready-work-ten-dep-types (enum 19
+        loại @HEAD, chưng 2 lớp)): **Từ deep-dive work-item-schema 2026-07-15**: luật chưng
+        từ bd — lớp blocking ĐÓNG-và-BÉ (blocks/parent-child/waits-for) là lớp duy nhất
+        ready-predicate nhìn; lớp semantic MỞ (discovered-from/caused-by/supersedes/…) chở
+        tri thức, thêm loại mới KHÔNG BAO GIỜ đổi điều phối. E2: bd production (19 loại,
+        Decision 004 dồn cả entity-quan-hệ vào edge) + hn tách bảng dependency cùng tinh
+        thần; F1 convention + enum
+    legacy: true
+
+  - key: two-layer-skill-discovery
+    domains:
+      - routing
+    layer: content
+    what: >-
+      `find-skills` splits skill discovery into two distinct layers: "which
+      already-installed local skill handles this" (loads `references/domain-routing.md`,
+      this host's own local skill registry) vs. "is there an external skill in the open
+      ecosystem worth installing" (shells out to the `npx skills` CLI / skills.sh, with an
+      explicit find → user-review → install-if-approved flow).
+    notable: >-
+      keeps "route within what I already have" and "go find something new" as two separate
+      decisions with different trust levels (internal routing is unconditional; external
+      install always needs user review before `npx skills add`) rather than one blended
+      search.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/find-skills/SKILL.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/find-skills/references/domain-routing.md
+    contrast: extends
+    host: core/skills/fgos-routing
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: external skill install treated like internal routing is untrusted-input risk; b:
+        host routing does not separate installed-skill routing from external discovery; d:
+        install needs review gate; one source.
+    final_score: 9
+    keywords:
+      - local vs external routing
+      - npx skills CLI
+      - install-review gate
+    decision: {state: candidate}
+
+  - key: detection-rule-priority-and-reason-coding
+    domains:
+      - routing
+    layer: content
+    what: >-
+      When multiple manifest rules match the same screen snapshot,
+      `evaluate_loaded_manifest` picks the highest-`priority` match (first-seen wins exact
+      ties), then encodes *why* into machine-readable strings: `skipped_update_reason =
+      "matched_rule:<rule_id>"` when the winning rule sets `skip_state_update`, or a
+      `fallback_reason` (`"unknown_agent"` for unrecognized agents, a
+      `DEFAULT_KNOWN_AGENT_IDLE_FALLBACK` constant when a known agent has no matching rule)
+      when nothing matches at all.
+    notable: >-
+      This is the concrete implementation behind `herdr agent explain`'s reason fields — the
+      routing decision is required to justify itself with a string an operator or agent can
+      read, not just return a bare enum state.
+    where:
+      - herdr@a0678a3:src/detect/manifest.rs
+    legacy_where: >-
+      `src/detect/manifest.rs` — `evaluate_loaded_manifest` (L414), skip-reason assembly
+      (L460), `fallback_explain` (L497)
+    contrast: extends
+    host: core/instructions/dispatch-decide-door.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: routing decisions that cannot justify themselves leave owner asking why; b:
+        dispatch decide lacks priority tie-break+reason code spec; d: reason strings are
+        machine-checkable; one source.
+    final_score: 9
+    keywords:
+      - rule priority
+      - skipped_update_reason
+      - fallback_reason
+      - matched_rule
+      - agent explain
+    decision: {state: candidate}
+    legacy: true
+
+  - key: triage-first-early-exit
+    domains:
+      - routing
+    layer: content
+    what: >-
+      bee-hive decides the lane from request text alone, before loading `bee-planning`,
+      using two counts (risk flags tripped, product files touched) — explicitly stated to
+      save nothing on bee-hive's own context ("skills load whole") but to skip loading the
+      ~21KB planning skill for `docs`/`tiny`/`small` requests. Multilingual: the routing
+      table's `bee-scribing` trigger includes the literal Vietnamese phrase "ghi lại rule
+      này" alongside English triggers.
+    notable: >-
+      The router decides the work lane from request text alone using two counts (risk flags
+      tripped, product files touched) before loading the large planning skill, so
+      docs/tiny/small requests skip a ~21KB load. The trade-off is that a wrong early triage
+      under-plans risky work. For forgent it is a cheap mechanical lane decision that serves
+      ship-faster and fits fast-lane routing.
+    where: []
+    legacy_where: '`bee-hive/SKILL.md` §Triage first.; beehive@1.18.3:bee-hive/SKILL.md'
+    contrast: extends
+    host: core/instructions/product-priority-order.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: loading a 21KB planning skill for a docs/tiny change bloats context; b: host
+        planning does not decide lane before loading; d: two counts mechanical; one source.
+    final_score: 9
+    keywords:
+      - triage-first
+      - token accounting
+      - multilingual routing
+    decision: {state: candidate}
+    legacy: true
+
+  - key: catalog-owned-routing-with-subset-doctor
+    domains:
+      - routing
+      - integration-contract
+    layer: enforcement
+    what: >-
+      Which signals the router owns was hardcoded in three places (router frozenset,
+      `signal_dispatch.py` mirror, Go `defaultAllowlist`); the Python mirror was already
+      stale (missing `spawn.completed` and `sub-flow.run.failed`). Ownership now lives once,
+      as `routed_by: orchestrator` in the signal catalog; both Python modules read it at
+      load and the stale mirror was deleted. Go keeps a literal and a doctor check (SO1)
+      asserts it is a SUBSET of the catalog's owned set. The router's `route_signal` also
+      lost its silent fall-through: an unowned signal now returns the existing 'business
+      no-op' false.
+    notable: >-
+      Three transferable ideas: (1) one source with every consumer reading it; (2) where a
+      consumer cannot read the source (Go without a YAML dependency), keep its literal and
+      let a doctor check assert the relation, here subset not equality, because the daemon's
+      allowlist is deliberately narrower policy; (3) an if/elif dispatch chain with no final
+      `else` turns every unknown name into success. The commit message records the
+      investigation of every caller before changing the return contract. Fits the host where
+      Node and Rust consumers share routing tables.
+    where:
+      - marketing-cockpit@6d232cfd33c7
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/doctor_signal_ownership.py#L1-L34
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/orchestrator-signal-router.py#L184-L201
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - c
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        a: a stale routing mirror drops signals, the 'two mechanisms drift apart' failure;
+        c: three copies, one already stale; d: SO1 is a doctor check; e: the stale copy and
+        the silent fall-through both went unnoticed. Evidence 2: a commit that fixed a
+        measured drift. Effort 2: a catalog field plus one check. peripheral: the pass agent
+        scored it 2, a refinement of a mechanism the host already has, not a new capability
+        for the core domain.
+    final_score: 8
+    keywords:
+      - routed_by
+      - subset check
+      - fall-through
+      - HANDLED_SIGNALS
+    decision: {state: candidate}
+
+  - key: use-a-different-provider-for-checks-and-a-stronger-tier-for-the-gate
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Review, test and product checks run on a different provider from the builder so they
+      do not share its blind spots; roles were assigned from a replayed bench with recorded
+      counts. Short frequent judgments run on a cheap tier, but the land gate was moved off
+      the cheap tier because a wrong call breaks the branch everyone builds on. A
+      single-provider variant states the loss.
+    notable: >-
+      Tier follows the cost of a wrong decision, not the frequency of the call, and the
+      choice is backed by a bench.
+    where:
+      - archon-software-factory@97958297ad02:.pack/models/recommended.yaml#L12-L20
+      - archon-software-factory@97958297ad02:.pack/models/recommended.yaml#L26-L33
+      - archon-software-factory@97958297ad02:.pack/models/claude-only.yaml#L1-L16
+    contrast: extends
+    host: core/instructions/rul104-better-not-bigger.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a checker that shares the builder's model misses what it misses; b: the host
+        routes by rigor but states no rule that reviewers use another provider. One source.
+    final_score: 6
+    keywords:
+      - provider
+      - tier
+      - bench
+    decision: {state: candidate}
+
+  - key: model-per-role-assignment
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Agents pin a specific model per role by cost/latency fit rather than one model for
+      every subagent: `opus` for judgment-heavy work (planner, code-simplifier), `haiku` for
+      mechanical work (git-manager, journal-writer, docs-manager, tester, researcher,
+      project-manager), `sonnet` for debugger/fullstack-developer, `inherit` for
+      ui-ux-designer.
+    notable: >-
+      the model choice is treated as part of the role's design, not a global default applied
+      uniformly.
+    where: []
+    legacy_where: '`claude/agents/*.md` frontmatter (`model:` field)'
+    contrast: extends
+    host: core/instructions/capability-routing-rules.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: one model for every role wastes cost/latency on mechanical work (ship faster); b:
+        host capability routing does not pin model tier per role; source has no where
+        entries so one weak source.
+    final_score: 6
+    keywords:
+      - per-role model pinning
+    decision: {state: candidate}
+    legacy: true
+
+  - key: required-sub-skill-cross-reference
+    domains:
+      - routing
+    layer: craft
+    what: >-
+      A specific cross-reference convention (`REQUIRED SUB-SKILL`) used throughout for
+      routing between skills (e.g. `writing-plans` →
+      `subagent-driven-development`/`executing-plans`), using `superpowers:<skill-name>`
+      naming, explicitly NOT `@`-links — "those force-load files immediately, consuming
+      200k+ context before you need them."
+    notable: >-
+      A deliberate lazy-load design: cross-references are named but not force-loaded,
+      keeping context cost proportional to skills actually invoked.
+    where:
+      - superpowers@3dcbd5c:skills/writing-skills/SKILL.md
+    legacy_where: >-
+      `skills/writing-skills/SKILL.md` ("Cross-Referencing Other Skills" section), used
+      throughout skill bodies.
+    contrast: new
+    host: core/skills/fgos-routing
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: @-links force-load files and bloat context (instructions too large); b: host has
+        no stated cross-reference convention for skills; one source.
+    final_score: 6
+    keywords:
+      - REQUIRED SUB-SKILL
+      - lazy cross-reference
+      - 'superpowers: namespace'
+    decision: {state: candidate}
+    legacy: true
+
+  - key: judge-and-route-are-separate-steps-with-a-fixed-verb-set
+    domains:
+      - routing
+      - workflow
+    layer: enforcement
+    what: >-
+      Triage runs a judge that changes nothing and returns two or three realistic options
+      (verb, effect, cost) plus a recommendation from a fixed vocabulary of 11 verbs, then a
+      script decides routing. build, narrow and split hand on; every other verdict becomes
+      an ask with context, options and a recommendation. Before judging it looks for what
+      already decides the thing the item touches, and a PRD is held to the policy's bar
+      (hypothesis and signal).
+    notable: >-
+      Judgement stays with the model, routing stays in code, and the closed verb set makes
+      bindings keyed on option ids possible. Converges with the no-DSL design (a closed
+      catalog, not expressions).
+    where:
+      - archon-software-factory@97958297ad02:triage/triage.yaml#L21-L26
+      - archon-software-factory@97958297ad02:triage/triage.yaml#L84-L124
+      - archon-software-factory@97958297ad02:judge/judge.yaml#L41-L56
+      - archon-software-factory@97958297ad02:judge/commands/judge.md#L31-L36
+      - archon-software-factory@97958297ad02:policy/triage.md#L5-L13
+    contrast: extends
+    host: docs/platform/workflow/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: routing decided inside a model's free text drifts; b: host workflows are
+        closed-catalog but have no judge-then-script triage; d: an enum and a script. One
+        source.
+    final_score: 4.5
+    keywords:
+      - judge
+      - verdict
+      - closed vocabulary
+    decision: {state: candidate}
+
+  - key: discovery-before-mutation-client
+    domains:
+      - routing
+    layer: enforcement
+    what: >-
+      Tầng 3 (cross-system routing): MỌI thao tác chạm harness (run prep, sync, selector,
+      web mutation) mở đầu bằng `preflight()` — discover contract (read-only, chấp nhận DB
+      missing) rồi validate protocol version, schema range, database_state, capabilities,
+      HARNESS_DB_PATH env declaration; fail TRƯỚC mọi mutation. Exit code 0/2/3/4/5 map sang
+      error code, "branch on code not message"; mutation timeout = unknown outcome →
+      rediscover + query status trước retry; unknown code 2..=5 tolerated (additive).
+    notable: >-
+      bên GỌI thật của repository-harness:protocol-next-action-table — decision table giờ có
+      consumer thực thi đúng từng rule; discovery-before-mutation là invariant enforce bằng
+      code, không chỉ khuyến nghị trong contract.
+    where:
+      - symphony@2f0b257:crates/harness-symphony/src/harness_protocol.rs
+      - symphony@2f0b257:docs/contracts/harness-runtime-v1.md
+    contrast: extends
+    host: core/instructions/impact-analysis-capability-gate.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a mutation run against a missing/incompatible contract damages state; b: host
+        capability gate is prose for agents, not a code preflight before every mutation; d:
+        version/schema/capability check fail-before-mutate; one source.
+    final_score: 4.5
+    keywords:
+      - preflight
+      - discovery-before-mutation
+      - exit code
+    decision: {state: candidate}
+
+  - key: cross-project-routing
+    domains:
+      - routing
+    layer: content
+    what: >-
+      ID với prefix lạ (`api-123`) tự dispatch sang workspace `.beads/` khác qua bảng
+      `.beads/routes.jsonl` (prefix→path), acquiring lock của workspace ĐÍCH. Ranh giới an
+      toàn tường minh: "Routing never runs git, copies repositories, or performs network
+      sync… Routes are a local dispatch table for explicit cross-workspace operations" —
+      KHÔNG phải multi-repo sync.
+    notable: >-
+      thêm địa-chỉ-hóa xuyên-repo mà KHÔNG vi phạm ràng buộc non-invasive/no-network — đối
+      lập federation-topologies của beads (SyncOrchestrator, Dolt remotes, sync thật). Là
+      "địa chỉ, không đồng bộ": cùng nhu cầu multi-repo nhưng cắt xuống local dispatch
+      table. Hợp forgent nếu quản việc xuyên nhiều project mà muốn giữ mỗi repo tự chủ.
+    where:
+      - beads-rust@ab0288cb:docs/CLI_REFERENCE.md
+      - beads-rust@ab0288cb:README.md
+      - beads-rust@ab0288cb:docs/ARCHITECTURE.md
+    contrast: new
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: handoff across workspaces without an explicit address table risks
+        collision/untrusted dispatch (routing-handoff trust boundary); b: no
+        prefix->workspace table; d: explicit no-git/no-network boundary is checkable; one
+        source.
+    final_score: 4.5
+    keywords:
+      - routesjsonl
+      - prefix routing
+      - local dispatch table
+      - no network sync
+      - cross-workspace
+    decision: {state: candidate}
+
+  - key: status-token-wave-dispatch
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 2 (task-routing): vòng dispatch của orchestrator swarming — wave analysis (deps
+      capped + không chung file → cùng wave), 1 cell/worker; parse token trả về: [DONE] →
+      goal-check tự re-run verify (fail → re-dispatch cùng tier kèm output lỗi), [BLOCKED] →
+      rescue ladder 3 nấc (more context → stronger tier → escalate user), wave sạch → wave
+      kế; hết slice → quay bee-planning (slice sau) hoặc bee-scribing (slice cuối).
+    notable: >-
+      routing hậu-worker máy móc hoàn toàn trên status token (cặp status-token-protocol,
+      ux); rescue ladder là escalation routing có budget thay vì retry mù.
+    where:
+      - beehive@e70602a:skills/bee-swarming/SKILL.md
+      - beehive@e70602a:skills/bee-swarming/references/swarming-reference.md
+    contrast: extends
+    host: docs/platform/supervision
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a worker reporting DONE without re-verified goal lets a run be called done too
+        early (L9); b: host lead does not have a parsed status-token plus 3-rung rescue
+        ladder; d: tokens parseable; one source.
+    final_score: 4.5
+    keywords:
+      - wave
+      - rescue ladder
+      - goal-check
+    decision: {state: candidate}
+
+  - key: three-level-intent-routing
+    domains:
+      - routing
+    layer: content
+    what: >-
+      `routing.yaml` route intent 3 tầng: L1 intent — pattern-match cụm từ user, score = số
+      token khớp (`specificity_first`), tie-break priority-then-order; L2 skill — map
+      skill→candidate agents, tie-break `fewer_active_tasks`; L3 dynamic (reserved v2);
+      fallback campaign-manager (orchestrator mặc định). Có test case ("plan social calendar
+      for Q3" → social-batch-production score 2 vs editorial 0).
+    notable: >-
+      routing tầng 2 (chọn agent) bằng token-scoring cơ học + load-balancing
+      (fewer-active-tasks) — tất định, có test; khác skill-chain của beehive (chain cố định)
+      và request-class của harness (nhị phân) — đây là dispatch nhiều-agent theo intent
+      scoring.
+    where:
+      - marketing-cockpit@588d800:.fgOS/orchestration/routing.yaml
+    contrast: extends
+    host: core/instructions/capability-routing-rules.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: agent chosen by guess not rule; b: host capability routing lacks token-score
+        specificity-first with load-balance tie-break; d: routing.yaml with tests is
+        checkable; one source.
+    final_score: 4.5
+    keywords:
+      - intent routing
+      - specificity-first
+      - fewer-active-tasks
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row intent-scoring-agent-dispatch
+        (marketing-cockpit:three-level-intent-routing): Từ re-dive `routing`: dispatch
+        nhiều-agent qua token-scoring (specificity_first) + fewer-active-tasks load-balance,
+        tất định + có test case. **Điều kiện đã resolve 2026-07-13: forgent CHỐT tiến tới
+        multi-agent** → không còn "maybe", là hướng đã định; port khi tầng multi-agent thực
+        sự dựng (vẫn chain tuyến tính hôm nay nên chưa ngay). E1: một nguồn, chưa outcome
+
+  - key: run-and-queue-state-machine
+    domains:
+      - routing
+    layer: enforcement
+    what: >-
+      Tầng 1 (state-routing): run lifecycle `prepared/running →
+      completed|blocked|needs_intake|partial|failed|cancelled` (terminal); single-active-run
+      lock — `add_run()` từ chối nếu còn run active (ActiveRunExists), giải phóng khi vào
+      terminal. Auto-queue riêng: `queued → running (attempts++) → completed | (retry)
+      queued | failed (attempts≥max)`. Migration fence RAII guard (BEGIN IMMEDIATE, rollback
+      nếu drop chưa commit) chặn ghi trong lúc migration. Tất cả trong `.symphony/state.db`
+      do symphony sở hữu.
+    notable: >-
+      hai state machine song song (run + queue) + fence — mọi transition có precondition
+      enforce trong SQLite transaction; hội tụ với
+      repository-harness:story-status-single-door (CAS) và beehive:phase-machine-cli-owned
+      về "transition là API có precondition".
+    where:
+      - symphony@2f0b257:crates/harness-symphony/src/state.rs
+    contrast: extends
+    host: docs/platform/supervision
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - c
+        - d
+      impact: 4
+      evidence: 1
+      effort: 3
+      why: >-
+        a: two active runs or lost retry state in one checkout; b: host lacks
+        single-active-run lock with queue state machine in transaction; c: converges within
+        source with story-status CAS; d: transaction-enforced precondition; one source.
+    final_score: 4
+    keywords:
+      - single-active-run
+      - migration fence
+      - auto-queue
+    decision: {state: candidate}
+
+  - key: lane-routes-chain-shape
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 2 (task-routing): lane từ mode gate (đếm flag cơ học — xem risk-lanes-mechanical)
+      quyết định lối đi trong chain: docs → exit planning ngay; tiny/small → merged Gate 2+3
+      rồi thẳng bee-swarming solo, bee-validating không invoke riêng mà fold inline thành
+      reality check 2 phút trong planning; standard → bee-validating đầy đủ; high-risk →
+      validating scale plan-checker thành persona panel.
+    notable: >-
+      đường tắt không bỏ bước mà "gấp bước vào trong" — mọi lane vẫn đi qua cùng invariants,
+      chỉ đổi hình thức; handoff cuối planning rẽ nhánh theo lane (swarming vs validating).
+    where:
+      - beehive@e70602a:skills/bee-planning/SKILL.md
+      - beehive@e70602a:skills/bee-validating/SKILL.md
+    contrast: extends
+    host: core/instructions/product-priority-order.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: every task running the full chain wastes owner waiting (ship faster); b: host has
+        fast lane but no folding of validation into planning per lane; one source.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: board-state-precedence-derivation
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 2 (task-routing): board state của mỗi story suy ra bằng precedence order cố định:
+      implemented→Done → changed→NeedsAttention → cycle→Blocked → có run active→InProgress →
+      run terminal (failed/blocked→NeedsAttention, completed+synced→Done,
+      completed+PR→Review, completed thiếu PR artifact→NeedsAttention) → incomplete
+      blockers→Blocked → planned/in_progress→Ready → retired→Done. Work classification
+      riêng: runnable yes/warn/no + reason ("proof command missing", "changed story needs
+      human review"...).
+    notable: >-
+      "trạng thái hiển thị + việc kế tiếp" là hàm precedence thuần từ story status + run
+      state + deps — không phán đoán; cùng họ derived-dispatch với
+      repository-harness:runnable-derived-dispatch nhưng phong phú hơn (6 board state, có
+      recovery routing).
+    where:
+      - symphony@2f0b257:crates/harness-symphony/src/work.rs
+    contrast: new
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: owner/lead see ad-hoc state, no pure precedence function from status+run+deps; b:
+        no host derived board-state; one source (symphony).
+    final_score: 3
+    keywords:
+      - board state
+      - precedence
+      - runnable classification
+    decision: {state: candidate}
+
+  - key: hook-vs-screen-timestamp-arbitration
+    domains:
+      - routing
+    layer: content
+    what: >-
+      The actual pane-status arbitration logic (not just the doc-level "authority table"):
+      `effective_agent_label()`/`effective_known_agent()` prefer `hook_authority` over
+      `detected_agent` (screen manifest), but `recompute_effective_state()` can still let a
+      screen-detected visible blocker override a non-full-lifecycle hook's reported state
+      via `visible_blocker_overrides_hook()`, gated by a timestamp freshness check
+      (`fallback_not_older_than_hook()` / `hook_authority_not_newer_than()`) so a stale
+      screen read can never clobber a fresher hook report.
+    notable: >-
+      The override is conditional, not absolute: a visible blocker only overrides the hook
+      when the hook is *not* full-lifecycle-authoritative, the hook's own state isn't
+      already `Blocked`, the hook-reported agent matches the screen-detected agent, and the
+      screen read isn't older than the hook's last report. A genuine tie-break rule with
+      staleness protection, one layer below the "one authority per pane" summary already in
+      this index.
+    where:
+      - herdr@a0678a3:src/terminal/state.rs
+    legacy_where: >-
+      `src/terminal/state.rs` — `recompute_effective_state` (L1352),
+      `visible_blocker_overrides_hook` (L1277), `hook_authority_not_newer_than` (L511),
+      `fallback_not_older_than_hook` (L517),
+      `should_ignore_detected_state_under_full_lifecycle_hook` (L534)
+    contrast: new
+    host: docs/platform/terminal-control
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: pane status goes wrong when hook and screen reports disagree, misleading
+        stuck-agent supervision; b: terminal-control spec has no arbitration rule with a
+        freshness check so a stale screen read cannot clobber a newer hook report.
+    final_score: 3
+    keywords:
+      - effective_agent_label
+      - hook_authority
+      - visible_blocker_overrides_hook
+      - timestamp staleness
+      - tie-break rule
+    decision: {state: candidate}
+    legacy: true
+
+  - key: signal-driven-chaining
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 3 (cross-workflow routing): workflow nối nhau qua signal (catalog 14+:
+      content/review/brand/visual/strategy/persona/editorial; mỗi cái
+      emitter/consumers/ttl/payload). Auto-dispatch (ADR 0032): signal có
+      `auto_dispatch_to[]` + debounce 60s + max_retries 3; **dispatch loop detection**
+      `dispatch_chain[]` max depth 5 (từ chối nếu workflow đã có trong chain). Rule cứng:
+      consumer phải pending→consumed trước khi đọc payload, consumed→resolved trước khi run
+      completed.
+    notable: |-
+      event-driven workflow chaining với loop-guard + ttl/starvation — routing qua pub-sub signal thay vì gọi trực tiếp; mô hình khác hẳn chain tuyến tính của beehive, cho phép fan-out/reactive.
+
+      Update @b8ab3db2ea9a: Signal ownership is now catalog-driven (`routed_by: orchestrator`, 6d232cfd) with a Go subset check (SO1); the hardcoded router frozensets are gone. artifacts.yaml and triggers.yaml still exist at head.
+    where:
+      - marketing-cockpit@588d800:.fgOS/runtime/artifacts.yaml
+      - marketing-cockpit@588d800:.fgOS/runtime/triggers.yaml
+    contrast: new
+    host: docs/platform/agent-coordination
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 3
+      why: >-
+        a: chaining via pub-sub without a loop guard can loop endlessly and exceed an
+        unattended frame; b: no signal/auto-dispatch with depth guard in host; d: depth and
+        debounce limits are mechanical checks. Serves routing/orchestration.
+    final_score: 3
+    keywords:
+      - signal chaining
+      - auto-dispatch
+      - loop detection
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row signal-driven-chaining (marketing-cockpit:signal-driven-chaining):
+        Từ re-dive `routing`: pub-sub signal chaining (catalog 14+, ttl/debounce) +
+        loop-detection dispatch_chain max-depth 5. **Điều kiện đã resolve 2026-07-13:
+        forgent CHỐT tiến tới reactive fan-out** → hướng đã định; port khi dựng tầng
+        reactive (F3 subsystem, chưa ngay). E1: một nguồn
+
+  - key: bundle-description-says-when-to-use
+    domains:
+      - routing
+      - docs-style
+    layer: content
+    what: >-
+      The bundle-root `index.md` frontmatter carries `okf_version`, `title`, `description`
+      (one sentence on the scope and when to use the bundle) and `license`; an agent with
+      several bundles reads the description to pick one. The consumer skill's first step
+      reads it, the generator writes it and the validator warns when the root index lacks it
+      (W125).
+    notable: >-
+      It applies the skill-description idea to knowledge: a short 'use when' sentence at the
+      entry point drives selection before any content loads. A producer that regenerates the
+      index must keep this frontmatter. fgOS equivalent would be area specs carrying a
+      one-line 'use this when'.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L459-L479
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L28-L31
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L91-L91
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L300-L310
+    contrast: extends
+    host: docs/reading-map.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: this selects a knowledge bundle, not an agent, model or skill, so it is
+        adjacent to routing; the reading map already routes docs. a: without it selection
+        among many bundles is guesswork; d: W125 enforces it. One source.
+    final_score: 2
+    decision: {state: candidate}
+
+  - key: gate-beads-event-driven
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 3: `gate` là một ISSUE TYPE — workflow pause được vật hóa thành bead trong đồ
+      thị, với gate types: `gh:pr` (PR merged?), `gh:run` (CI xong?), `timer`, `bead` (issue
+      khác đóng?), `human`. Molecule dừng ở gate; sự kiện ngoài thỏa → gate mở → downstream
+      ready. Issue types mở rộng cả `message`, `event`, `role` — giao tiếp agent cũng là
+      bead.
+    notable: >-
+      async-gate của fgOS (signal + pause_reason) làm bằng pub-sub file; beads làm cùng bài
+      toán bằng **node đồ thị** — gate/message/event đều query được, cùng lifecycle với
+      task. "Mọi thứ là bead" đẩy đến cùng.
+    where: []
+    legacy_where: beads@303e263:docs/core-concepts; beads@303e263:docs/workflows
+    contrast: new
+    host: docs/platform/supervision
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 3
+      why: >-
+        a: owner-blocking questions can stall unrelated work, gates as graph nodes would
+        make waits queryable; b: no gate-as-node model in host; restructures async layer,
+        one source.
+    final_score: 2
+    keywords:
+      - gate
+      - gh:pr
+      - timer
+      - human gate
+      - message bead
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row gate-beads-event-driven (beads:gate-beads-event-driven):
+        Gate/message/event vật hóa thành node đồ thị (gh:pr/gh:run/timer/bead/human) — cùng
+        bài toán async-gate với fgOS signal nhưng bằng graph node query được; E1: một nguồn,
+        dogfood nội bộ
+    legacy: true
+
+  - key: lane-scoped-pipelines
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Từ 55cf3a4 (fsh): một feature có thể khởi động như **lane riêng**, mỗi lane mang
+      phase/mode/gates của chính nó (cô lập khỏi record mặc định). `state.mjs` thêm lane
+      store (`readLanes`/`writeLane`/`deleteLane`/`resolvePipeline`);
+      `bindSessionLane`/`unbindSessionLane` (claims.mjs) buộc phiên đang làm vào một lane.
+      Thứ tự giải: lane phiên đã bind (nếu có) → record mặc định (fail-safe). Lane-start tạo
+      pipeline record của feature đó và reset **chỉ 4 gate của nó** trong một atomic write;
+      precondition lane-scoped (unit dở chỉ chặn nếu thuộc feature này; pause snapshot chỉ
+      chặn nếu nêu feature này).
+    notable: >-
+      cho phép nhiều feature chạy song song cùng checkout, mỗi cái có gate/phase độc lập —
+      nền cho multi-session không giẫm chân. **Zero-lane byte-parity**: repo không lane thấy
+      đúng hành vi tiền-lane từng byte (thêm mà không đổi). Đây là nâng phase-machine từ
+      đơn-pipeline lên đa-pipeline — trực tiếp cho forgent chạy nhiều luồng việc song song.
+    where:
+      - beehive@55cf3a4:.bee/bin/lib/state.mjs
+      - beehive@55cf3a4:docs/specs/workflow-state.md
+    legacy_where: >-
+      `.bee/bin/lib/state.mjs` (lane store + resolvePipeline; runtime ghi ra .bee/lanes/ —
+      gitignored), `docs/specs/workflow-state.md` B12-B13
+    contrast: extends
+    host: docs/platform/holder-lock
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 3
+      why: >-
+        peripheral: host plans already carry per-plan claims; a per-lane pipeline store is a
+        state restructure with no failure shown in the host.
+    final_score: 1.33
+    keywords:
+      - lanes
+      - per-feature pipeline
+      - lane binding
+      - resolvePipeline
+      - zero-lane byte-parity
+    decision: {state: candidate}
+    legacy: true
+
+  - key: task-signal-state-machines
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 1 (state-routing): TaskState/WorkflowState 7 trạng thái (`pending → in_progress →
+      paused|completed|failed → resume|cancelled`), transition gated bởi initiator
+      (agent/human/system) + condition. Checkpoint atomic (save on stage-complete,
+      restore/rollback, prune >5). Signal FSM riêng (`pending → consumed →
+      consumed_dispatched → resolved` | `expired`/`abandoned`) với **claim protocol** ADR
+      0032: atomic filesystem rename làm CAS-lock, `state:` field là nguồn chân lý (reader
+      tin state không tin filename).
+    notable: |-
+      ba state machine (task/workflow/signal) declarative, adapter implement; rename-CAS claim cho signal hội tụ độc lập với symphony:changeset-content-sha-immutability (atomic rename lock) và story-status CAS của harness.
+
+      Update @b8ab3db2ea9a: state.yaml unchanged; artifacts.yaml changed only in manifest_schema (see four-zone-storage-separation).
+    where:
+      - marketing-cockpit@588d800:.fgOS/runtime/state.yaml
+      - marketing-cockpit@588d800:.fgOS/runtime/artifacts.yaml
+    contrast: extends
+    host: docs/platform/supervision
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 3
+      why: >-
+        peripheral: host already has a rename-based claim; a declarative initiator-gated
+        task FSM is a larger structure from one source with no named host failure.
+    final_score: 1.33
+    keywords:
+      - state machine
+      - checkpoint
+      - signal FSM
+      - rename-CAS
+    decision: {state: candidate}
+
+  - key: config-value-resolution-syntax
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Every credential/header value across `models.json`, `auth.json`, and
+      `pi.registerProvider()` shares one small resolution grammar: `!command` (leading bang)
+      executes the whole value as a shell command and uses stdout (cached for process
+      lifetime for auth.json, resolved at request time for models.json);
+      `$ENV_VAR`/`${ENV_VAR}` interpolates; `$$` escapes a literal `$`; `$!` escapes a
+      literal `!`; anything else is a literal.
+    notable: >-
+      The doc explicitly flags that pi does NOT apply TTL/caching/failure-recovery to
+      `!command` in models.json ("pi cannot infer the right one") — callers needing that
+      must wrap their own script, a deliberate anti-magic stance.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/models.md
+      - pi@e5dde9a:packages/coding-agent/docs/providers.md
+      - pi@e5dde9a:packages/coding-agent/src/core/resolve-config-value.ts
+    legacy_where: >-
+      `docs/models.md` § Value Resolution, `docs/providers.md` § Key Resolution,
+      `src/core/resolve-config-value.ts` (`resolveConfigValue`, `clearConfigValueCache`)
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: pi's credential/header resolution grammar is model-provider config, not
+        routing of work; no failure from the goal named.
+    final_score: 0
+    keywords:
+      - '!command'
+      - $ENV_VAR
+      - credential resolution
+      - op read
+      - security find-generic-password
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: model-cycling-and-scoped-models
+    domains:
+      - routing
+    layer: content
+    what: >-
+      `--models "pattern,pattern"` / `enabledModels` setting define a minimatch-filtered
+      subset of the full model catalogue for Ctrl+P cycling (`scopedModels`). Empty means
+      "everything usable." Each scoped entry can pin a thinking level via pattern suffix
+      (`anthropic/*:high`).
+    notable: >-
+      A glob-filtered subset of the model catalogue defines what interactive Ctrl+P cycling
+      visits, and each entry can pin a thinking level via a pattern suffix; empty means all
+      usable models. It trades a config surface for faster manual switching; fgOS routes
+      models by policy rather than keystroke cycling, so it is peripheral.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+      - pi@e5dde9a:packages/coding-agent/docs/usage.md
+    legacy_where: '`docs/extensions.md` § ctx.scopedModels, `docs/usage.md` § Model Options'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: interactive model-cycling UX of one agent CLI; fgOS routes models but
+        not per-keystroke cycling.
+    final_score: 0
+    keywords:
+      - scoped models
+      - '--models flag'
+      - enabledModels
+      - Ctrl+P cycling
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: provider-composition-layering
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Model/provider configuration composes in layers: built-in catalog → extension
+      `pi.registerProvider()` (queued during extension load, applied immediately after) →
+      `models.json` overrides on top. `modelOverrides` patches individual built-in or
+      extension-registered models without replacing the provider's whole list; providing
+      `models` at provider level REPLACES the provider's whole model list (upsert-by-id
+      merge only when merging into an already-built-in provider).
+    notable: >-
+      Two different merge semantics live side by side and are easy to confuse:
+      provider-level `models` REPLACES the list; `modelOverrides` PATCHES individual
+      entries. The doc calls this out explicitly with worked examples for both.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/models.md
+      - pi@e5dde9a:packages/coding-agent/docs/custom-provider.md
+    legacy_where: >-
+      `docs/models.md` § Overriding Built-in Providers, § Per-model Overrides,
+      `docs/custom-provider.md` § Quick Reference
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: pi model provider config merge semantics; no goal failure.'
+    final_score: 0
+    keywords:
+      - registerProvider
+      - modelOverrides
+      - provider composition
+      - modelsjson layering
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: thinking-level-map-per-model
+    domains:
+      - routing
+    layer: content
+    what: >-
+      `thinkingLevelMap` on a model config maps pi's abstract 7-level thinking scale
+      (`off`/`minimal`/`low`/`medium`/`high`/`xhigh`/`max`) to provider-specific values,
+      with `null` explicitly hiding a level the model doesn't support (maps may contain
+      holes, e.g. supporting `high`+`max` but not `xhigh`). Omitted entirely = standard
+      levels through `high` use the provider default mapping, and `xhigh`/`max` are
+      unsupported.
+    notable: >-
+      Tri-state semantics (omitted / string / `null`) let a provider config precisely
+      describe partial reasoning-level support rather than forcing an all-or-nothing flag.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/models.md
+      - pi@e5dde9a:packages/coding-agent/docs/custom-provider.md
+    legacy_where: '`docs/models.md` § Thinking Level Map, `docs/custom-provider.md`'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: per-provider reasoning-level mapping of one CLI; fgOS routes models but
+        not thinking tiers.
+    final_score: 0
+    keywords:
+      - thinkingLevelMap
+      - reasoning levels
+      - null-hides-level
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: domain-weight-seat
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Trước mọi phân tích, chỉ định MỘT ghế có trọng số 1.5× (thành viên có chuyên môn sát
+      miền câu hỏi nhất) và ghi vào checkpoint.
+    notable: Quyết định trọng số trước khi thấy nội dung (không chọn sau theo kết quả).
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+    contrast: new
+    host: core/skills/fgos-routing
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: weighting a council seat is an advisory-panel detail, no failure of the
+        goal named.
+    final_score: 0
+    also_fits:
+      - skill:fgos-group-thinking
+    decision: {state: candidate}
+
+  - key: platform-adaptation-routing
+    domains:
+      - routing
+    layer: content
+    what: >-
+      `using-superpowers/SKILL.md`'s Platform Adaptation section routes to harness-specific
+      reference files "if your harness appears here" — Codex/Pi/Antigravity named
+      explicitly; Gemini's reference exists but is reached via a different skill's note
+      rather than this list.
+    notable: >-
+      An inconsistency observed directly: the routing list omits Gemini even though
+      `skills/using-superpowers/references/gemini-tools.md` is a fully worked-out reference
+      — reachable in practice via `writing-skills/SKILL.md`'s personal-skills-directory note
+      instead.
+    where:
+      - superpowers@3dcbd5c:skills/using-superpowers/SKILL.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: superpowers' per-harness reference list, with an observed omission; no
+        goal failure named.
+    final_score: 0
+    keywords:
+      - platform adaptation
+      - harness reference routing
+      - gemini routing gap
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: request-to-skill-routing-table
+    domains:
+      - routing
+    layer: content
+    what: >-
+      bee-hive holds an explicit routing table mapping recognizable request shapes to the
+      next skill to invoke, so "which skill handles this" is a lookup rather than an
+      inference each session.
+    notable: >-
+      An explicit table maps recognizable request shapes to the next skill, so choosing a
+      skill is a lookup rather than inference each session. The trade-off is that the table
+      must be maintained as skills change. For forgent it confirms the routing skill's
+      approach and duplicates an existing lesson, so it adds little new.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-hive/SKILL.md
+    contrast: extends
+    host: core/skills/fgos-routing
+    score:
+      relevance: 3
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        a absent: table lookup instead of inference is a mechanism already in
+        hive-first-skill-router; duplicate of it, one source. (no concrete failure, so facts
+        empty)
+    final_score: 0
+    keywords:
+      - routing table
+      - next-skill lookup
+    decision: {state: candidate}
+    legacy: true
+
+  - key: polarity-pairs-provider-separation
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Mỗi persona khai `polarity_pairs` (cặp đối cực, ví dụ Socrates↔Feynman/Watts); bộ định
+      tuyến rải ghế qua các provider và TÁCH cặp đối cực sang provider khác nhau khi có thể,
+      để một họ model không đóng cả hai phía của một bất đồng.
+    notable: >-
+      `--dry-route` xem bảng member → provider → model → exec_method mà không chạy; lỗi
+      provider được báo trước khi ghế fallback về native host.
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+      - council-of-high-intelligence@fd9f4e5:scripts/detect-providers.sh
+      - council-of-high-intelligence@fd9f4e5:configs/auto-route-defaults.yaml
+    contrast: new
+    host: core/skills/fgos-routing
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: spreads opposed council personas across model providers; panel-quality
+        detail, not a goal failure.
+    final_score: 0
+    keywords:
+      - dry-route
+      - provider affinity
+    also_fits:
+      - skill:fgos-group-thinking
+    decision: {state: candidate}
+
+  - key: preset-weighted-hybrid-search
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tìm kiếm hai chế độ (Text | Hybrid). Hybrid trộn 6 thành phần (text, pagerank, status,
+      impact, priority, recency) theo **preset gắn ngữ cảnh việc**: bug-hunting (nặng
+      priority+text), sprint-planning (nặng status), impact-first (nặng pagerank),
+      text-only. `normalize()` đảm bảo tổng trọng số = 1.0. Song song có `recipe`: 7 preset
+      filter+sort đặt-tên (default/actionable/blocked/review/in_progress/closed) compose
+      bằng AND.
+    notable: >-
+      Mẫu "route theo ngữ cảnh việc → nạp preset → normalize" — chọn TRỌNG SỐ chứ không chọn
+      nhánh code. Đáng chú ý: preset scorer được MIRROR ở cả Rust (server) và JS
+      (`hybrid_scorer.js`, client) với cùng công thức — một hợp đồng thuật toán hai-runtime.
+    where:
+      - beads-viewer-rust@7f96da4:src/analysis/search.rs
+      - beads-viewer-rust@7f96da4:src/analysis/recipe.rs
+      - beads-viewer-rust@7f96da4:viewer_assets/hybrid_scorer.js
+    contrast: new
+    host: docs/platform/semantic-search
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: weight presets for search ranking in a graph viewer; adjacent to
+        semantic search, not agent routing.
+    final_score: 0
+    keywords:
+      - hybrid search
+      - preset weights
+      - normalize
+      - recipe filter
+      - context-driven routing
+    also_fits:
+      - skill:skillstation
+    decision: {state: candidate}
+
+  - key: shared-dispatch-prompt-template-genre
+    domains:
+      - routing
+    layer: craft
+    what: >-
+      `code-reviewer.md`, `implementer-prompt.md`, `re-review-prompt.md`,
+      `task-reviewer-prompt.md`, `spec-document-reviewer-prompt.md`, and
+      `plan-document-reviewer-prompt.md` are all the same artifact genre (a dispatch-prompt
+      template with a placeholder list and defined output format), distributed
+      one-per-skill-directory rather than centralized.
+    notable: >-
+      `code-reviewer.md` specifically is reused across two different skills
+      (`requesting-code-review` direct, `subagent-driven-development` final whole-branch
+      review) rather than duplicated — the one case of intentional sharing in an otherwise
+      per-directory convention.
+    where:
+      - superpowers@3dcbd5c:skills/requesting-code-review/code-reviewer.md
+      - superpowers@3dcbd5c:skills/subagent-driven-development/implementer-prompt.md
+    legacy_where: >-
+      one file per skill directory, e.g. `skills/requesting-code-review/code-reviewer.md`,
+      `skills/subagent-driven-development/implementer-prompt.md`.
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: a style point about distributing reviewer prompt templates; no concrete
+        failure.
+    final_score: 0
+    keywords:
+      - dispatch-prompt template
+      - per-skill-directory distribution
+      - cross-skill reuse
+    decision: {state: candidate}
+    legacy: true
+
+  - key: mode-tables-trigger-dispatch
+    domains:
+      - routing
+    layer: craft
+    what: >-
+      Tầng 2 (task-routing): skill đa mode chuẩn hóa dispatch thành bảng Mode | Trigger |
+      Does — bee-scribing 5 mode (sync/capture/flush/harvest/bootstrap; trigger là sự kiện
+      quan sát được: chain default, settlement signal, queue non-empty tại flush point, user
+      ask, thiếu map file), bee-briefing 4 mode (render/refresh/walkthrough/on-demand); mode
+      chọn bằng match trigger, không bằng phán đoán tự do.
+    notable: >-
+      "routing table trong văn xuôi" lặp nhất quán khắp suite — bằng chứng tầng 2 được làm
+      tường minh ở mọi skill đa mode, không chỉ trong code.
+    where:
+      - beehive@e70602a:skills/bee-scribing/SKILL.md
+      - beehive@e70602a:skills/bee-briefing/SKILL.md
+    contrast: already-covered
+    host: core/skills/fgos-routing
+    score:
+      relevance: 3
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: host skills already carry mode tables; recorded as convergence, nothing
+        new.
+    decision: {state: candidate}
+
+  - key: mutates-state-command-gate
+    domains:
+      - routing
+    layer: enforcement
+    what: >-
+      Tầng 2 (task-routing): mọi lệnh CLI phân loại tập trung bởi `Cli::mutates_state()` —
+      per-variant lẫn per-flag (audit chỉ mutate khi record-evidence; propose khi
+      --commit/--accept/--reject; db khi apply/rebuild, snapshot/status thì không). Phân
+      loại này cấp phát epoch-fence guard: lệnh mutate bị chặn khi journal chưa terminal
+      (complete/compensated), read-only được phép ở fenced/switched_pending_validation;
+      journal hỏng/thiếu SHA → fail-closed.
+    notable: |-
+      "được chạy hay không" gắn vào danh tính lệnh, không vào lời hứa caller — một classifier nuôi cả fence, SQL read-only (sql-read-only-enforcement) lẫn machine protocol.
+
+      Update @485fd4062be1: Removed: crates/harness-cli deleted (0027). status: removed.
+    where:
+      - repository-harness@9cc306d:crates/harness-cli/src/interface.rs
+      - repository-harness@9cc306d:crates/harness-cli/src/epoch_fence.rs
+    contrast: extends
+    host: packages/session-host/contracts/head-permissions.v1.json
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a command run during a fence/migration or by wrong head damages state; b: host
+        head-permissions are per persona, not a central per-command/per-flag mutates
+        classifier; d: classifier drives guard code; one source.
+    status: removed
+    decision: {state: candidate}
+
+  - key: phase-machine-cli-owned
+    domains:
+      - routing
+    layer: enforcement
+    what: >-
+      Tầng 1 (state-routing, mức workflow): phase enum trong `.bee/state.json` (idle →
+      exploring → planning → validating → swarming → scribing → compounding, alias terminal
+      compounding-complete; `KNOWN_PHASES`), transition chỉ qua bee_state.mjs — write-guard
+      deny hand-edit. `startFeature()` là transition có tiền điều kiện: chỉ từ
+      idle/compounding-complete, chặn khi còn cell nonterminal, worker đăng ký, reservation
+      active hoặc HANDOFF; một atomic write set feature/mode/phase và reset cả 4 gates về
+      false.
+    notable: >-
+      chuyển phase là API có precondition chứ không phải câu văn; reset gates nằm trong cùng
+      transition nên không có đường quên; phase lạ → agent-drift warning thay vì crash. Từ
+      55cf3a4: resolvePipeline giờ giải phase/mode/gates qua **lane của phiên** trước, mới
+      về record mặc định — xem `lane-scoped-pipelines`.
+    where:
+      - beehive@55cf3a4:skills/bee-hive/templates/lib/state.mjs
+      - beehive@55cf3a4:hooks/bee-write-guard.mjs
+    contrast: already-covered
+    host: docs/platform/workflow
+    score:
+      relevance: 3
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: host workflow stages already advance only through the door with
+        preconditions; recorded as convergence.
+    decision: {state: candidate}
+
+  - key: plugin-link-handler-routing
+    domains:
+      - routing
+    layer: content
+    what: >-
+      `find_plugin_link_handler` decides which installed plugin's `[[link_handlers]]` regex
+      owns a clicked URL: it filters to enabled plugins with an available manifest, sorts
+      plugins deterministically by `plugin_id`, then walks each plugin's handlers in
+      manifest declaration order, skipping any handler whose platform isn't supported or
+      whose declared `action` doesn't exist in that plugin.
+    notable: >-
+      Skill/component-routing at the plugin layer — "which extension handles this event" —
+      with an explicit, testable ordering contract
+      (`plugin_link_handlers_keep_manifest_order_for_overlapping_patterns` test) rather than
+      "first plugin found" being incidental.
+    where:
+      - herdr@a0678a3:src/app/api/plugins/mod.rs
+    legacy_where: >-
+      `src/app/api/plugins/mod.rs` — `find_plugin_link_handler` (L530),
+      `invoke_plugin_link_handler_for_url` (L227)
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: URL click-handler ordering of a terminal multiplexer plugin; not agent
+        routing.
+    keywords:
+      - link_handlers
+      - plugin_id ordering
+      - first-match routing
+      - overlapping patterns
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: protocol-next-action-table
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 3 (cross-system routing): contract v1 khai báo next-action của external
+      orchestrator thành bảng quyết định dữ liệu: `database_state` (missing → init tường
+      minh, current → proceed, needs_migration → migrate rồi rediscover, unsupported →
+      terminal); exit code 0/2/3/4/5 với "branch on error code, never on message"; mutation
+      timeout = unknown outcome → rediscover + query status (vd `db changeset status`) trước
+      khi retry.
+    notable: |-
+      routing tầng 3 ở dạng decision table trong contract chứ không phải router code — mọi bên gọi route giống nhau, upgrade CLI không đổi hành vi route; mặt routing của orchestration-protocol-v1 (integration-contract).
+
+      Update @485fd4062be1: Removed with the v1 contract (0027). status: removed.
+    where:
+      - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
+      - repository-harness@9cc306d:crates/harness-cli/src/interface.rs
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: external orchestrator branching on error messages breaks on upgrade; b:
+        routing-handoff lacks a data decision table of state->next action with exit codes;
+        d: contract table is testable; one source.
+    keywords:
+      - database_state
+      - exit codes
+      - rediscover
+    status: removed
+    decision: {state: candidate}
+
+  - key: request-class-loop-dispatch
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 2 (task-routing): quyết định đầu tiên của MỌI request — phân class read-only
+      (answer/explain/review/diagnose/plan/status) vs change; class chọn cả vòng đời:
+      read-only = inspect-only, cấm bootstrap/intake/trace/mutation; change = bootstrap →
+      intake → query matrix → context theo lane → implement+validate → harness-delta → trace
+      → backlog. CONTEXT_RULES mang bảng authority: class → mutation được phép + context mặc
+      định.
+    notable: |-
+      routing đứng TRƯỚC mọi thao tác và chọn loop, không chỉ chặn quyền — mặt cơ chế của request-authority-model (harness).
+
+      Update @485fd4062be1: Superseded: AGENTS.md at 485fd4062be1 has no request class loop; docs/CONTEXT_RULES.md gone. See no-default-task-routing-consumer-owns-workflow.
+    where:
+      - repository-harness@9cc306d:AGENTS.md
+      - repository-harness@9cc306d:docs/HARNESS.md
+      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
+    contrast: extends
+    host: core/skills/fgos-routing
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: read-only request triggering mutation/bootstrap harms state; b: host routing has
+        no explicit read-only vs change class choosing lifecycle; d: class gate can be a
+        check; three whereentries one source. Evidence lowered to 2: one independent source.
+    keywords:
+      - request class
+      - read-only exemption
+    status: superseded-by:no-default-task-routing-consumer-owns-workflow
+    decision: {state: candidate}
+
+  - key: runnable-derived-dispatch
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 2 (task-routing): "việc chạy được kế tiếp" là predicate SQL dẫn xuất — runnable =
+      status planned AND verify_command non-empty AND mọi dependency blocker đã implemented;
+      cycle bị chặn từ lúc insert dep/hierarchy (DFS); contract cấm consumer tự suy lại
+      ("Consumers use this field and must not reproduce the SQL rules"); `query work-graph`
+      trả stories + edges trong 1 transaction kèm revision hash.
+    notable: |-
+      next-work do store tính và cam kết như contract — chống drift khi nhiều consumer; hội tụ độc lập với readyCells của beehive (beehive:cell-status-lifecycle).
+
+      Update @485fd4062be1: Removed with crates/harness-cli (decision 0027, ea7902d). status: removed.
+    where:
+      - repository-harness@9cc306d:crates/harness-cli/src/infrastructure.rs
+      - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
+    contrast: extends
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: consumers re-deriving runnable work drift apart (two mechanisms, same job); b:
+        backlog query ready exists but contract does not forbid re-derivation; d: cycle
+        check at insert; two independent sources converge.
+    keywords:
+      - runnable
+      - work-graph
+    status: removed
+    decision: {state: candidate}
+
+  - key: story-status-single-door
+    domains:
+      - routing
+    layer: enforcement
+    what: >-
+      Tầng 1 (state-routing): story lifecycle planned → in_progress/changed →
+      implemented/retired enforce trong code: `implemented` chỉ vào được qua `story
+      complete` — `reject_ordinary_story_implementation()` từ chối mọi update thường nhắm
+      status đó; update là compare-and-set `--expected-status` (+ `--require-runnable`) so
+      trạng thái trong cùng write transaction, lệch → CONFLICT exit 3, không ghi gì.
+    notable: |-
+      CAS biến state-routing thành an toàn đa-orchestrator — story bị process khác đổi trạng thái thì lệnh sau conflict thay vì retire nhầm stale work; mặt transition của story-complete-atomic (quality-gates).
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
+    where:
+      - repository-harness@9cc306d:crates/harness-cli/src/infrastructure.rs
+      - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
+    contrast: already-covered
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 3
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        peripheral: host work-item door already refuses hand status writes with --base
+        compare-and-set; recorded convergence.
+    keywords:
+      - compare-and-set
+      - CAS
+      - expected-status
+    status: removed
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row cas-expected-status-transitions
+        (repository-harness:story-status-single-door): Từ deep-dive `routing`: CAS chống
+        lost-update; chưa cấp bách (single-writer hôm nay) nhưng rẻ để cài ngay khi dựng
+        state layer, tránh retrofit sau khi có 2nd writer

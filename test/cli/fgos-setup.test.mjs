@@ -24,11 +24,11 @@ test('init creates .fgos/ with no tracked event file and no Work view, exit 0', 
   const cwd = tmpCwd();
   const result = run(cwd, ['init']);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(fs.existsSync(path.join(cwd, '.fgos', 'events.jsonl')), false, 'events live in the Event Store, not a tracked file');
+  assert.equal(fs.existsSync(path.join(cwd, '.fgos', 'events.jsonl')), false, 'events live in the Store, not a tracked file');
   assert.equal(fs.existsSync(path.join(cwd, '.fgos', 'cache', 'state.json')), false, 'no Work view is folded: the Work store core is gone');
 });
 
-test('init on a repository that setup never touched creates the machine id and the store locks directory itself', { skip: macosGap('event-store') }, () => {
+test('init on a repository that setup never touched creates the machine id and the store locks directory itself', { skip: macosGap('store') }, () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-init-fresh-'));
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd });
   const stateRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-init-fresh-state-'));

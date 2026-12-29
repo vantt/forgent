@@ -29,8 +29,11 @@ pub struct SupervisedSpawn<'a> {
     pub cwd: PathBuf,
     /// The child's whole environment: nothing of the caller's is added.
     pub env: Vec<(OsString, OsString)>,
-    /// Where standard output and standard error go; `None` is nowhere. Standard input is always empty.
+    /// Where standard output and standard error go; `None` is nowhere.
     pub output: Option<&'a File>,
+    /// `true` gives the child a standard input the caller holds open until [`SupervisedChild::close_input`], or
+    /// until the caller is gone; `false` gives it an empty one.
+    pub input: bool,
 }
 
 /// A child started by [`spawn_supervised`].
@@ -56,7 +59,15 @@ pub fn spawn_supervised(request: &SupervisedSpawn) -> io::Result<SupervisedChild
                 clear_env: true,
                 cwd: Some(request.cwd.clone()),
                 lead: MappedLead::Session,
-                stdio: [MappedStdio::Null, sink, sink],
+                stdio: [
+                    if request.input {
+                        MappedStdio::Piped
+                    } else {
+                        MappedStdio::Null
+                    },
+                    sink,
+                    sink,
+                ],
             },
             &[],
         )?;
@@ -84,7 +95,11 @@ pub fn spawn_supervised(request: &SupervisedSpawn) -> io::Result<SupervisedChild
             cwd: Some(request.cwd.clone()),
             env: Some(request.env.clone()),
             creation_flags: CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
-            stdin: ChildStdio::Null,
+            stdin: if request.input {
+                ChildStdio::Piped
+            } else {
+                ChildStdio::Null
+            },
             stdout: sink()?,
             stderr: sink()?,
         })?;
@@ -96,6 +111,12 @@ impl SupervisedChild {
     /// The child's pid.
     pub fn id(&self) -> u32 {
         self.child.id()
+    }
+
+    /// Close the child's standard input, which a child started with [`SupervisedSpawn::input`] reads as being
+    /// asked to stop. Without one there is nothing to close.
+    pub fn close_input(&mut self) {
+        self.child.stdin = None;
     }
 
     /// The exit status once the child has exited (reaping it), else `None`.

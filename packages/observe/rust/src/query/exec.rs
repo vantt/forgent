@@ -16,9 +16,10 @@ use super::time::{
 use crate::contract::{RecordSource, Window};
 use crate::record::registry::Registry;
 use crate::record::types::Record;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::Arc;
 
 /// A window bound: an instant as `parse_instant` reads it, optionally floored to a clock unit by an `@hour`, `@day`
 /// or `@week` suffix (`-1h@hour` is the start of the previous hour, `@hour` the start of the current one).
@@ -315,11 +316,11 @@ type ReadKey = (usize, Option<String>, Option<String>);
 
 #[derive(Default)]
 pub(crate) struct SourceReads {
-    held: Mutex<HashMap<ReadKey, Arc<SourceRead>>>,
+    held: RefCell<HashMap<ReadKey, SourceRead>>,
 }
 
-/// One read, filled by the first query that asks; a query asking while it runs waits for it.
-type SourceRead = OnceLock<Result<Vec<Record>, String>>;
+/// One read, filled by the first query that asks.
+type SourceRead = Result<Arc<Vec<Record>>, String>;
 
 impl SourceReads {
     fn read(
@@ -328,22 +329,17 @@ impl SourceReads {
         source: &dyn RecordSource,
         root: &Path,
         window: &Window,
-    ) -> Result<Vec<Record>, String> {
+    ) -> SourceRead {
         let key = (at, window.since.clone(), window.until.clone());
-        let read = Arc::clone(
-            self.held
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .entry(key)
-                .or_default(),
-        );
-        // Outside the map's lock: reads of different sources run at the same time.
-        read.get_or_init(|| {
-            source
-                .records(root, window)
-                .map_err(|e| format!("{}: {e}", source.source_id()))
-        })
-        .clone()
+        self.held
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| {
+                source
+                    .shared_records(root, window)
+                    .map_err(|e| format!("{}: {e}", source.source_id()))
+            })
+            .clone()
     }
 }
 
@@ -480,18 +476,22 @@ pub(crate) fn run_with(
     } else {
         Window::default()
     };
-    let mut records: Vec<Record> = Vec::new();
+    let mut held = Vec::new();
     for (at, source) in ctx.sources.iter().enumerate() {
         if !source.kinds().iter().any(|k| needed.contains(k)) {
             continue;
         }
         match reads.read(at, *source, ctx.root, &window) {
-            Ok(found) => records.extend(found),
+            Ok(found) => held.push(found),
             Err(e) => return Ok(unmeasured(format!("source-failed: {e}"))),
         }
     }
     let mut seen = HashSet::new();
-    records.retain(|r| needed.contains(r.kind.as_str()) && seen.insert(r.id.clone()));
+    let records: Vec<&Record> = held
+        .iter()
+        .flat_map(|read| read.iter())
+        .filter(|r| needed.contains(r.kind.as_str()) && seen.insert(r.id.as_str()))
+        .collect();
 
     let mut skipped = 0;
     let mut parsed: Vec<Option<(i64, i64)>> = Vec::with_capacity(records.len());
@@ -510,6 +510,7 @@ pub(crate) fn run_with(
     let items_of = |kinds: &BTreeSet<&str>| -> Vec<Item> {
         records
             .iter()
+            .copied()
             .zip(&parsed)
             .filter_map(|(rec, p)| {
                 let (ts, end) = (*p)?;

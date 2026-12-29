@@ -2,10 +2,12 @@
 //! Work items). The vocabulary comes from `contracts/plan-vocabulary.v1.json`, the one source the
 //! plan-contract script and the Node resolver read too.
 
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use crate::portfolio_verdict::{portfolio_verdict, EvalRefusal};
 
+use fgos_work_item::model::view::{same_artifact, short_address};
 use fgos_yaml_doc::{parse, CommentLoss, Profile, Refusal, Segment, Value};
 use serde::{Deserialize, Serialize};
 
@@ -230,46 +232,15 @@ pub struct Phase {
     pub status: String,
     /// The phase file named by a link in the title cell, relative to the plan directory.
     pub file: Option<String>,
-    /// Why and by whom a `parked` phase is lifted, read from its phase file (see [`attach_parked`]).
+    /// Why and by whom a `parked` phase is lifted, as the work-item record holds it.
     pub parked: Option<Parked>,
 }
 
-/// The `Parked: <reason>; lifts: <q-id | plan dir | persona>` line under a phase file's H1.
+/// The reason and the lifter (`<q-id | plan dir | row id>`) of a park.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parked {
     pub reason: String,
     pub lifts: String,
-}
-
-/// Reads the park line: the first non-blank line after the H1 must be `Parked: <reason>; lifts: <who>`.
-pub fn read_parked(phase_text: &str) -> Option<Parked> {
-    let mut lines = phase_text.lines();
-    lines.find(|l| l.starts_with("# "))?;
-    let line = lines.find(|l| !l.trim().is_empty())?;
-    let rest = line.trim().strip_prefix("Parked:")?;
-    // Same grammar as the plan contract check: `;`, optional spaces, then `lifts:`.
-    let (reason, lifts) = rest.rmatch_indices("lifts:").find_map(|(i, _)| {
-        let head = rest[..i].trim_end();
-        head.strip_suffix(';')
-            .map(|r| (r, &rest[i + "lifts:".len()..]))
-    })?;
-    let (reason, lifts) = (reason.trim(), lifts.trim());
-    (!reason.is_empty() && !lifts.is_empty()).then(|| Parked {
-        reason: reason.to_string(),
-        lifts: lifts.to_string(),
-    })
-}
-
-/// Fills `parked` on every `parked` phase whose file `read` can return (given the path relative to the
-/// plan directory). A phase without a readable park line keeps `None`.
-pub fn attach_parked(plan: &mut Plan, read: &dyn Fn(&str) -> Option<String>) {
-    for phase in plan.phases.iter_mut().filter(|p| p.status == "parked") {
-        phase.parked = phase
-            .file
-            .as_deref()
-            .and_then(read)
-            .and_then(|t| read_parked(&t));
-    }
 }
 
 /// A plan whose phases not `done`/`withdrawn` are all `parked`: nothing to run until a lifter acts.
@@ -280,6 +251,24 @@ pub fn all_parked(plan: &Plan) -> bool {
         .filter(|p| !is_ended(&p.status))
         .peekable();
     left.peek().is_some() && left.all(|p| p.status == "parked")
+}
+
+/// The leads whose every running plan is all parked: they were stopped or wait on someone, so nothing restarts them.
+pub fn parked_leads(plans: &[Plan]) -> BTreeSet<String> {
+    let running = |p: &&Plan| p.status == "running";
+    let working: BTreeSet<&str> = plans
+        .iter()
+        .filter(running)
+        .filter(|p| !all_parked(p))
+        .filter_map(|p| p.lead.as_deref())
+        .collect();
+    plans
+        .iter()
+        .filter(running)
+        .filter_map(|p| p.lead.as_deref())
+        .filter(|lead| !working.contains(lead))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// A plan as the supervisor sees it.
@@ -443,16 +432,6 @@ pub fn split_frontmatter(text: &str) -> Option<(&str, &str)> {
     None
 }
 
-/// The plan as `plan.md` alone states it: parked phases carry no park line. The same view on both sides of a
-/// compare means only a real change to `plan.md` differs.
-pub fn without_parked(plan: &Plan) -> Plan {
-    let mut bare = plan.clone();
-    for phase in &mut bare.phases {
-        phase.parked = None;
-    }
-    bare
-}
-
 /// The portfolio verdict admission reads: one referee answer over every plan, or the refusal to compute it.
 pub type Verdict = Result<serde_json::Value, EvalRefusal>;
 
@@ -601,6 +580,8 @@ pub struct ArtifactFacts {
     /// The record's pin (`host`, hard) and preference (`preferHost`, soft) of the plan, or of the row under that id.
     pub pin: Option<String>,
     pub prefer: Option<String>,
+    /// The park the record holds of a parked phase (`set --status parked --reason --lifts`).
+    pub parked: Option<Parked>,
 }
 
 /// The port to the one work-item door: every supervision reader of a plan's or discussion's status and claim, and
@@ -657,12 +638,12 @@ pub fn plan_on_record(
         plan.host = facts.host.clone();
     }
     for phase in &mut plan.phases {
-        let status = artifacts
-            .get(&format!("plan:{}#phase-{}", plan.dir, phase.id))
-            .and_then(|f| f.status.as_ref());
-        if let Some(status) = status {
+        let facts = artifacts.get(&format!("plan:{}#phase-{}", plan.dir, phase.id));
+        if let Some(status) = facts.and_then(|f| f.status.as_ref()) {
             phase.status = status.clone();
         }
+        // A park is an event of the record, never a line of a file.
+        phase.parked = facts.and_then(|f| f.parked.clone());
     }
     plan
 }
@@ -684,30 +665,87 @@ pub enum PlannerClaim {
     Refused(String),
 }
 
-/// One artifact a planner may start on: the status it must be in, a heading it must carry, and the refusal codes.
-/// The single declaration of a planner's source; no other code checks a planner input's readiness.
+/// One artifact a head may start on: the statuses it may be in, a heading it must carry, and the refusal code.
+/// The single declaration of a head's claim input; no other code checks its readiness.
 pub struct PlannerInput {
     pub kind: &'static str,
-    pub ready_status: &'static str,
+    pub ready: &'static [&'static str],
+    /// Whether an artifact the record holds no status of is ready too.
+    pub unrecorded_ready: bool,
+    /// The status a start takes the artifact out of: the claim is followed by `open`.
+    pub reopens: Option<&'static str>,
     pub needs_heading: Option<&'static str>,
     pub not_ready: &'static str,
 }
 
 pub const DISCUSSION_INPUT: PlannerInput = PlannerInput {
     kind: "discussion",
-    ready_status: "settled",
+    ready: &["settled"],
+    unrecorded_ready: false,
+    reopens: None,
     needs_heading: None,
     not_ready: "discussion-not-settled",
 };
 
 pub const ROW_INPUT: PlannerInput = PlannerInput {
     kind: "backlog",
-    ready_status: "proposed",
+    ready: &["proposed"],
+    unrecorded_ready: false,
+    reopens: None,
     needs_heading: Some("Done when"),
     not_ready: "row-not-ready",
 };
 
 pub const PLANNER_INPUTS: [PlannerInput; 2] = [DISCUSSION_INPUT, ROW_INPUT];
+
+/// A shaper's one input: a discussion that is not settled. A paused one is resumed by the start, so its claim is not
+/// one that a paused discussion gives back.
+pub const SHAPER_INPUT: PlannerInput = PlannerInput {
+    kind: "discussion",
+    ready: &["open", "paused"],
+    unrecorded_ready: true,
+    reopens: Some("paused"),
+    needs_heading: None,
+    not_ready: "discussion-not-open",
+};
+
+/// The role a discovery of row `id` holds the row's claim under: the start that claims and the run it starts name the
+/// same one, so the run adopts the claim.
+pub fn discovery_holder(id: &str) -> String {
+    format!("discover:{id}")
+}
+
+/// The persona of the head a claim holder names (`head:<persona>-<name>`).
+pub fn claim_persona(holder: &str) -> Option<&str> {
+    crate::keeper::head_persona(holder)
+}
+
+/// Whether a discussion's recorded status gives back a shaper's claim of it.
+pub fn shaper_claim_ended(holder: &str, status: Option<&str>) -> bool {
+    claim_persona(holder) == Some("shaper") && matches!(status, Some("settled" | "paused"))
+}
+
+/// Whether a planner's claim of the discussion or row `address` has ended: some plan names it under `source`, and
+/// every plan that does has left the planner's hands. `plans` is each plan's `source` list and recorded status.
+pub fn planner_claim_ended(address: &str, holder: &str, plans: &[(&[String], &str)]) -> bool {
+    if claim_persona(holder) != Some("planner") {
+        return false;
+    }
+    let name = address.strip_prefix("discussion:").unwrap_or(address);
+    let names = |entry: &String| {
+        entry == name
+            || same_artifact(entry, address)
+            || crate::discussion_source::discussion_dir(entry)
+                .is_some_and(|dir| same_artifact(&format!("discussion:{dir}"), address))
+            || discussion_id(name).as_deref() == Some(entry.as_str())
+    };
+    let mut naming = plans
+        .iter()
+        .filter(|(source, _)| source.iter().any(names))
+        .peekable();
+    naming.peek().is_some()
+        && naming.all(|(_, status)| matches!(*status, "ready" | "running" | "done" | "withdrawn"))
+}
 
 /// True when the body carries an ATX heading (1 to 6 `#`, a space, then `text`, trailing whitespace ignored)
 /// outside fenced code blocks (opened by three backticks or three tildes).
@@ -756,7 +794,18 @@ pub fn claim_planner_on_record(
     input: &PlannerInput,
 ) -> Result<PlannerClaim, String> {
     let artifacts = record.artifacts()?;
-    let facts = artifacts.get(address).cloned().unwrap_or_default();
+    // The claim may be recorded under the other address form of a discussion.
+    let facts = artifacts
+        .get(address)
+        .filter(|f| f.host.is_some())
+        .or_else(|| {
+            artifacts
+                .iter()
+                .find(|(key, f)| f.host.is_some() && same_artifact(key, address))
+                .map(|(_, f)| f)
+        })
+        .cloned()
+        .unwrap_or_default();
     if let Some(host) = &facts.host {
         let held = facts.holder.clone().unwrap_or_default();
         return Ok(if host != machine {
@@ -768,51 +817,48 @@ pub fn claim_planner_on_record(
         });
     }
     let status = if input.kind == "discussion" {
-        discussion_status_on_record(&artifacts, address, input.ready_status)
+        discussion_status_on_record(&artifacts, address)
     } else {
         record.item_status(address.strip_prefix("discussion:").unwrap_or(address))?
     };
-    if status.as_deref() != Some(input.ready_status) {
+    let ready = match status.as_deref() {
+        Some(status) => input.ready.contains(&status),
+        None => input.unrecorded_ready,
+    };
+    if !ready {
         return Err(input.not_ready.to_owned());
     }
     match record.claim(address, planner, None, "planner-take") {
-        Ok(()) => Ok(PlannerClaim::Claim),
+        Ok(()) => {
+            if status.is_some() && status.as_deref() == input.reopens {
+                record.set_status(address, "open")?;
+            }
+            Ok(PlannerClaim::Claim)
+        }
         Err(text) if text.starts_with("held-") => Ok(PlannerClaim::Refused(text)),
         Err(other) => Err(other),
     }
 }
 
-/// `ds-<id>` of a discussion directory name `ds-<id>-<slug>` or of a short id `ds-<id>`; `None` without one.
-pub fn discussion_id(dir: &str) -> Option<String> {
-    let mut parts = dir.splitn(3, '-');
-    let (ds, id) = (parts.next()?, parts.next()?);
-    (ds == "ds" && !id.is_empty()).then(|| format!("ds-{id}"))
-}
+pub use fgos_work_item::model::view::discussion_id;
 
-/// The status of a discussion, read under every address the record may hold it by: the given address, the short
-/// `discussion:ds-<id>` and every `discussion:<dir>` of the same id. The ready status under any of them wins;
-/// otherwise the status under the given address.
-fn discussion_status_on_record(
+/// The status of a discussion. Its two address forms are one item: the record holds the latest status, under
+/// whichever form it was written, on the short address. A record with no short entry answers with the given
+/// address's status, else any form's.
+pub fn discussion_status_on_record(
     artifacts: &std::collections::BTreeMap<String, ArtifactFacts>,
     address: &str,
-    ready_status: &str,
 ) -> Option<String> {
-    let given = artifacts.get(address).and_then(|f| f.status.clone());
-    let Some(id) = address.strip_prefix("discussion:").and_then(discussion_id) else {
-        return given;
-    };
-    let settled = artifacts.iter().any(|(key, facts)| {
-        key.strip_prefix("discussion:")
-            .and_then(discussion_id)
-            .as_deref()
-            == Some(id.as_str())
-            && facts.status.as_deref() == Some(ready_status)
-    });
-    if settled {
-        Some(ready_status.to_owned())
-    } else {
-        given
-    }
+    let status = |key: &str| artifacts.get(key).and_then(|f| f.status.clone());
+    short_address(address)
+        .and_then(|short| status(&short))
+        .or_else(|| status(address))
+        .or_else(|| {
+            artifacts
+                .iter()
+                .filter(|(key, _)| same_artifact(key, address))
+                .find_map(|(_, facts)| facts.status.clone())
+        })
 }
 
 /// Widens a plan's footprint by one or more paths for a numbered acceptance criterion.
@@ -824,7 +870,19 @@ pub fn widened_text<S: AsRef<str>>(
     paths: &[S],
     criterion: u32,
 ) -> Result<Widened, WidenRefusal> {
-    widen_text(text, phase_id, paths, criterion, true)
+    widen_text(text, phase_id, paths, criterion, true, None)
+}
+
+/// [`widened_text`] judged by the plan status the work-item record holds, when it holds one: the record is the
+/// authority, and `plan.md` says `draft` until a checkpoint renders the status a plan was set running with.
+pub fn widened_text_on_record<S: AsRef<str>>(
+    text: &str,
+    phase_id: &str,
+    paths: &[S],
+    criterion: u32,
+    recorded_status: Option<&str>,
+) -> Result<Widened, WidenRefusal> {
+    widen_text(text, phase_id, paths, criterion, true, recorded_status)
 }
 
 /// The edit of [`widened_text`]. With `recheck` false the widen is one already recorded: it passed the plan
@@ -836,6 +894,7 @@ fn widen_text<S: AsRef<str>>(
     paths: &[S],
     criterion: u32,
     recheck: bool,
+    recorded_status: Option<&str>,
 ) -> Result<Widened, WidenRefusal> {
     let (front, body) = split_frontmatter(text)
         .ok_or_else(|| WidenRefusal::FrontmatterMissing("no frontmatter block".to_owned()))?;
@@ -847,9 +906,9 @@ fn widen_text<S: AsRef<str>>(
         ));
     };
     let get = |key: &str| entries.iter().find(|(k, _)| k == key).map(|(_, v)| v);
-    let status = match get("status") {
+    let status = match recorded_status.map_or_else(|| get("status"), |_| None) {
         Some(Value::Str(s)) => s.as_str(),
-        _ => "",
+        _ => recorded_status.unwrap_or_default(),
     };
     if recheck && status != "ready" && status != "running" {
         return Err(WidenRefusal::NotWidenable(status.to_owned()));
@@ -1052,7 +1111,14 @@ pub fn text_with_pending(text: &str, pending: &[PendingWiden]) -> PendingApplied
     let mut applied = Vec::new();
     let mut dropped = Vec::new();
     for widen in pending {
-        match widen_text(&current, &widen.phase, &widen.paths, widen.criterion, false) {
+        match widen_text(
+            &current,
+            &widen.phase,
+            &widen.paths,
+            widen.criterion,
+            false,
+            None,
+        ) {
             Ok(widened) => {
                 if let Some(next) = widened.text {
                     current = next;

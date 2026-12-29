@@ -49,6 +49,131 @@
       "schemaVersion": 1,
       "scope": "project",
       "sealOnWrite": false
+    },
+    {
+      "type": "supervision.ledger-assigned",
+      "domain": "supervision",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
+    },
+    {
+      "type": "supervision.ledger-directed",
+      "domain": "supervision",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
+    },
+    {
+      "type": "supervision.ledger-entry",
+      "domain": "supervision",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
+    },
+    {
+      "type": "supervision.ledger-wait",
+      "domain": "supervision",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
+    },
+    {
+      "type": "supervision.ledger-wait-ended",
+      "domain": "supervision",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
+    },
+    {
+      "type": "supervision.ledger-hold",
+      "domain": "supervision",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
+    },
+    {
+      "type": "supervision.ledger-hold-ended",
+      "domain": "supervision",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
+    },
+    {
+      "type": "supervision.ledger-place-requested",
+      "domain": "supervision",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
+    }
+  ],
+  "ledgers": [
+    {
+      "ledger": "project",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "ordered",
+      "folds": [
+        {
+          "name": "queue",
+          "ruleVersion": 1,
+          "fields": [
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "keeper",
+          "ruleVersion": 1,
+          "fields": []
+        },
+        {
+          "name": "release-checks",
+          "ruleVersion": 1,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "ledger": "project:supervision",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "mergeable",
+      "folds": [
+        {
+          "name": "queue",
+          "ruleVersion": 1,
+          "fields": [
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "keeper",
+          "ruleVersion": 1,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "ledger": "project:release-check",
+      "sync": "peers",
+      "durable": "git",
+      "keep": "forever",
+      "state": "mergeable",
+      "folds": [
+        {
+          "name": "release-checks",
+          "ruleVersion": 1,
+          "fields": []
+        }
+      ]
     }
   ]
 }

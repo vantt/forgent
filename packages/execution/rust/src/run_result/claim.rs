@@ -11,6 +11,8 @@ pub const ALLOWED_AGENT_CLAIM_STATUSES: [&str; 4] = ["done", "blocked", "failed"
 /// Bounds on the worker's friction list: the entries recorded per claim, and the length of kind, layer and errorClass.
 pub const CLAIM_FRICTIONS_MAX: usize = 5;
 pub const CLAIM_FRICTION_FIELD_MAX: usize = 80;
+/// The claim field by which a worker says the brief or a premise of it is wrong.
+pub const WRONG_BRIEF_FIELD: &str = "wrongBrief";
 /// The field `assessment.verdict` of a claim, named in its instructions and its refusals.
 pub const ASSESSMENT_VERDICT_PATH: &str = "assessment.verdict";
 
@@ -29,6 +31,7 @@ pub fn claim_field_rules() -> Vec<ClaimFieldRule> {
         rule("blocker", "a non-empty string when status is \"blocked\"".to_string()),
         rule("error", "a non-empty string or object when status is \"failed\"".to_string()),
         rule("evidenceRefs", "an array of non-empty strings if provided".to_string()),
+        rule(WRONG_BRIEF_FIELD, "{\"problem\": a non-empty string, \"evidence\": a non-empty array of non-empty strings} if provided, and only with status \"blocked\"".to_string()),
         // A request, not a write: files outside the declared write scope the worker needed and left alone.
         // Never checked, so a claim that carries it is exactly as valid as one that does not.
         rule("needsWrites", "an array of repo-relative paths if provided: files outside your write scope you needed to write and did not".to_string()),
@@ -252,6 +255,19 @@ pub fn validate_agent_result_claim_contract(
             return refuse(format!(
                 "agent-result.json evidenceRefs must be {}",
                 description("evidenceRefs")
+            ));
+        }
+    }
+    if let Some(wrong) = claim.get(WRONG_BRIEF_FIELD).filter(|w| !w.is_null()) {
+        let shaped = non_empty_string(wrong.get("problem"))
+            && wrong
+                .get("evidence")
+                .and_then(Value::as_array)
+                .is_some_and(|e| !e.is_empty() && e.iter().all(|r| non_empty_string(Some(r))));
+        if status != Some("blocked") || !shaped {
+            return refuse(format!(
+                "agent-result.json {WRONG_BRIEF_FIELD} must be {}",
+                description(WRONG_BRIEF_FIELD)
             ));
         }
     }

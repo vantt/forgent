@@ -76,12 +76,16 @@ queued: it sees it at its next tool call. This CLI takes no mail when its turn e
 path: local-pushed (the local push channel accepted the wake).
 [report.path.local-typed]
 path: local-typed (the labelled wake was typed into the idle session).
+[report.path.local-typed-unconfirmed]
+path: local-typed-unconfirmed (the labelled wake was typed into its pane; the pane did not confirm the CLI took it).
 [report.path.local-next-tool-call]
 path: local-next-tool-call (no new wake was sent; mail waits for its next tool call).
 [report.path.remote-recorded]
 path: remote-recorded (recorded for another machine; no local wake was sent).
 [report.nudge.sent]
 Its idle session was nudged to read it now.
+[report.nudge.unconfirmed]
+The nudge may not have reached it; if not, it sees this at its next tool call.
 [report.nudge.pending]
 An earlier nudge to it is still unread, so none was added.
 [report.nudge.refused]

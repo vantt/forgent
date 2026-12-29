@@ -13,6 +13,7 @@
     "56": { "kinds": ["mutex"], "note": "work-item-effect--<key>: one verb whose slow part runs outside work-item-record" },
     "57": { "kinds": ["mutex"], "note": "work-item-record: serialises the checks and the append of one work-item write before event-seal; never held across git, network or a merge slot" },
     "58": { "kinds": ["mutex"], "note": "event-seal" },
+    "59": { "kinds": ["mutex"], "note": "claim-ref, presence-ref, mail-body-ref, allocator-seat-ref: local writes of one ref family outside the Store, never held across git transport; taken after event-seal only to finish records made under it, and never two of them" },
     "60": { "kinds": ["hot-mutex"], "note": "hot state (events + claims)" },
     "70": { "kinds": ["mutex"], "note": "event-append" },
     "75": { "kinds": ["mutex"], "note": "lane-door: the machine's seat decision, taken before a seat" },
@@ -212,6 +213,24 @@
       "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, so one account has one fgosd (packages/fgosd/rust/src/files.rs Machine::lock_root); serialises installing, replacing and removing the fgosd binary and its OS entry; no process domain is ever declared on it"
     },
     {
+      "name": "message-bus",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/message-bus.lock",
+      "owner": "message-bus",
+      "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, as for fgosd; held by the fgos-message-bus process for its whole life, so a second one exits; no process domain is ever declared on it"
+    },
+    {
+      "name": "message-bus-open",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/message-bus-open.lock",
+      "owner": "message-bus",
+      "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, as for fgosd; held by fgos-message-bus only while it accepts items; a sender probes it and writes nothing while it is free (packages/message-bus/rust/service/src/outbox.rs)"
+    },
+    {
       "name": "identity-pins",
       "kind": "mutex",
       "scope": "machine",
@@ -266,15 +285,6 @@
       "note": "events and claims merge into one hot mutex; v3Path is the kernel lock that serialises cleanup of a dead holder, the hot record itself is <fgosDir>/locks/state.hot (contracts/hot-lock.v1.json). No writer takes it since harden 5m deleted the Node Work store; the row stays so a record an older release left is still judged and cleaned"
     },
     {
-      "name": "porting-events",
-      "kind": "hot-mutex",
-      "scope": "repo",
-      "rank": 60,
-      "v3Path": "<fgosDir>/locks/porting-events.reclaim.lock",
-      "owner": "4.3",
-      "note": "v3Path is the kernel lock that serialises cleanup of a dead holder, the hot record itself is <fgosDir>/locks/porting-events.hot (contracts/hot-lock.v1.json). No writer takes it since the porting log moved to the distill skill (e12649b6f1); the row stays so a record an older release left is still judged and cleaned"
-    },
-    {
       "name": "worktree-admin",
       "kind": "mutex",
       "scope": "repo",
@@ -325,7 +335,43 @@
       "scope": "repo",
       "rank": 58,
       "v3Path": "<eventOpenRoot>/locks/event-seal.lock",
-      "owner": "event-store"
+      "owner": "store"
+    },
+    {
+      "name": "claim-ref",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 59,
+      "v3Path": "<common>/fgos/git/locks/claim-ref.lock",
+      "owner": "work-item",
+      "note": "local writes of the claim refs (apps/fgos/src/wiring/backlog_door.rs)"
+    },
+    {
+      "name": "presence-ref",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 59,
+      "v3Path": "<common>/fgos/git/locks/presence-ref.lock",
+      "owner": "identity",
+      "note": "local writes of the presence refs (apps/fgos/src/wiring/presence.rs)"
+    },
+    {
+      "name": "mail-body-ref",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 59,
+      "v3Path": "<common>/fgos/git/locks/mail-body-ref.lock",
+      "owner": "mailbox",
+      "note": "local writes of the mail-body ref (apps/fgos/src/wiring/mailbox_body.rs)"
+    },
+    {
+      "name": "allocator-seat-ref",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 59,
+      "v3Path": "<common>/fgos/git/locks/allocator-seat-ref.lock",
+      "owner": "supervision",
+      "note": "local writes of the allocator's seat ref (apps/fgos/src/wiring/allocator_seat.rs)"
     },
     {
       "name": "event-append",
@@ -333,7 +379,7 @@
       "scope": "repo",
       "rank": 70,
       "v3Path": "<eventOpenRoot>/locks/event-append.lock",
-      "owner": "event-store"
+      "owner": "store"
     },
     {
       "name": "repo-config",

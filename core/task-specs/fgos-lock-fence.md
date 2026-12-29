@@ -18,11 +18,3 @@ domain: core | role: recovery | trigger: exit-7-lock-error | requires-skill: fgo
 
 ## Verify-template
 - N/A — CLI lock recovery procedure, produces no code artifact.
-
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| Holder survives SIGKILL or cannot be listed | escalate (async) | human | lock-blocked | manual intervention / holder stop |
-| Lock free after fence | retry (sync) | caller | lock-retry | result of the original command |
-| No trigger matches | — run fgos lock-status and report — | | | |

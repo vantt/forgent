@@ -1,0 +1,6 @@
+# @fgos:v1
+# see: fgos config standard
+# @fgos:doc message-bus: the direct link between this machine and the owner's other machines.
+messageBus:
+  # @fgos:doc Whether message-bus links this machine to the owner's other confirmed machines; when off, mail and notices travel through git only. Default: true.
+  enabled: true

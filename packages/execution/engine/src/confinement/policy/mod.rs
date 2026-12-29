@@ -31,7 +31,7 @@ pub use regenerate::{
     regenerate_chain_command,
 };
 pub use resolver::{
-    head_cargo_target_name, resolve_confinement_resources, resolve_workspace_git_metadata, Grant,
+    head_cargo_target_path, resolve_confinement_resources, resolve_workspace_git_metadata, Grant,
     ResolveContext, ResolveInput, ResolvedResource,
 };
 pub use roots::{
@@ -47,8 +47,9 @@ pub use shape::{
     GRANT_ACCESS_LEVELS,
 };
 pub use workspace_paths::{
-    validate_workspace_paths, MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE,
-    PROJECT_TRANSCRIPTS_RESOURCE, WORKSPACE_PATHS_RESOURCE,
+    validate_workspace_paths, BUILD_TARGET_RESOURCE, LINKED_WORKTREE_RESOURCE,
+    MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE, PROJECT_TRANSCRIPTS_RESOURCE,
+    WORKSPACE_PATHS_RESOURCE,
 };
 
 /// How long a seat may run when its request names no timeout.

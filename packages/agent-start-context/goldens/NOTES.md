@@ -16,6 +16,9 @@ Worker prompts are not here. Their persona block is owned by the host's `section
 (`apps/fgos/src/wiring/unit_run_host/persona.rs`, the seven cases that owned the Node renderer), and the rest of a
 worker prompt and brief by the execution vectors (`packages/execution/engine/tests/assignment.rs`).
 
+- The `lead` openings and agent file were changed by hand on 2026-12-25 with `core/agents/lead.yaml`: a lead writes
+  its own plan branch, and does the work of a plan whose workflow gives it to the lead.
+
 ## The three changes the composer is allowed to make
 
 Phase 5 must reproduce every golden byte for byte, except:
@@ -29,6 +32,14 @@ Any other difference is a regression. A golden regenerated for one of these thre
 
 ## Recaptured
 
+- 2026-12-28: the `lead`, `shaper` and `supervisor` agent files and openings, because their personas now say that a lead and
+  a shaper keep backlog rows through the work-item door and that the supervisor restarts only a gone lead.
+- 2026-12-25: the `researcher` agent file, because `core/agents/researcher.yaml` lists `fgos-coding-investigating` again
+  (the `investigate-cause` task-spec requires an agent type that provides it).
+- 2026-12-25: the `lead` agent file and openings, because `core/agents/lead.yaml` gained the small-fix bound.
+- 2026-12-25: the `researcher` and `lead` agent files and the `lead` openings, because `core/agents/researcher.yaml` no
+  longer lists coding skills (the coding workflows name them) and `core/agents/lead.yaml` no longer speaks of git
+  worktrees.
 - 2026-12-23: the `code-reviewer` and `researcher` agent files, because their definitions name the skills the coding
   workflows name (`fgos-quality-check`, `fgos-coding-investigating`).
 - 2026-11-27: the four `lead` openings, because `core/agents/lead.yaml`'s `on_wake` changed in `ecc52ee39` (a park is
@@ -61,3 +72,7 @@ Any other difference is a regression. A golden regenerated for one of these thre
 - 2026-12-23: the lead agent file and its four openings (5 goldens), because the lead skill was retired:
   `core/agents/lead.yaml` loads the workflow doctrine, `on_wake` keeps only the obligation not to end a turn idle, and the
   lead's first step (`head-first-step-lead`) says to find the workflow of the bound plan and follow it.
+- 2026-12-25: the lead agent file and its four openings (5 goldens), because `core/agents/lead.yaml` also loads the
+  `fgos-leading` lead skill. Only the skill list differs.
+- 2026-12-25: the `shaper` and `planner` agent files and openings, because `core/agents/{shaper,planner}.yaml` also
+  load the `fgos-leading` lead skill. Only the skill list differs.

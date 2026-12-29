@@ -20,11 +20,3 @@ domain: core | lifecycle: Init | role: classifier | requires-skill: fgos-clarify
 
 ## Verify-template
 - N/A — Init submission intake, produces no code artifact.
-
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| Submission intent is genuinely missing or ununderstandable | clarify-ask (sync) | user | submit-question | raw intent answer |
-| Intent clear & domain classified | row opened (sync) | intake caller | verdict | `{id, domain}` or the door's refusal |
-| No trigger matches | — return verdict directly — | | | |

@@ -29,8 +29,8 @@ struct Project {
 
 impl Project {
     fn new(name: &str) -> Self {
-        let base =
-            std::env::temp_dir().join(format!("fgos_attention_{name}_{}", std::process::id()));
+        let base = fgos_process::test_support::temp_dir()
+            .join(format!("fgos_attention_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("root");
         for dir in [&root, &base.join("state"), &base.join("home")] {

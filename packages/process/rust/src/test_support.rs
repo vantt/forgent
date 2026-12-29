@@ -4,7 +4,8 @@
 //! moment, and exec of it then fails with "text file busy" (ETXTBSY) until that child execs. Two doors:
 //! [`install_executable`] writes the executed copy in a process of its own, so no fork here ever holds it
 //! open and no retry is needed; [`retry_on_busy`] bounds a retry for a test that cannot write its own file
-//! (production code wrote it). A third, [`Scratch`], is the one door for a test's scratch directory.
+//! (production code wrote it). A third, [`Scratch`], is the one door for a test's scratch directory, and
+//! [`temp_dir`] is what a test names its own fixture paths under.
 
 use std::io;
 #[cfg(unix)]
@@ -12,7 +13,7 @@ use std::path::Path;
 use std::time::Duration;
 
 /// A scratch directory under the temp dir that a test owns: its name starts with `prefix`, its path is
-/// canonical, and the directory is removed when the value is dropped, so it also leaves when the test fails
+/// canonical in the plain spelling ([`canonical`]), and the directory is removed when the value is dropped, so it also leaves when the test fails
 /// (a panic unwinds through the drop). A test that needs it past a call keeps the value alive.
 pub struct Scratch {
     _dir: tempfile::TempDir,
@@ -30,7 +31,7 @@ impl Scratch {
             .prefix(prefix)
             .tempdir_in(parent)
             .unwrap();
-        let path = std::fs::canonicalize(dir.path()).unwrap();
+        let path = canonical(dir.path());
         Scratch { _dir: dir, path }
     }
 }
@@ -51,6 +52,91 @@ impl AsRef<std::path::Path> for Scratch {
 impl AsRef<std::ffi::OsStr> for Scratch {
     fn as_ref(&self) -> &std::ffi::OsStr {
         self.path.as_os_str()
+    }
+}
+
+/// The real path of a directory just made, written so that Git, a shell and a `file:` URL take it: Windows
+/// canonicalizes to the verbatim `\\?\` form, which all of them refuse.
+fn canonical(path: &std::path::Path) -> std::path::PathBuf {
+    crate::path::plain_path(&std::fs::canonicalize(path).unwrap())
+}
+
+/// The temp directory of this test process: what a test joins its fixture names to instead of
+/// `std::env::temp_dir()`. Everything under it leaves when the process exits, after passing and after failing
+/// tests alike, so no test has to remember a cleanup. A process killed by a signal leaves it behind, and so
+/// does a failing test run on Windows, where `std::process::exit` runs no exit handler.
+pub fn temp_dir() -> std::path::PathBuf {
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| process_dir(&std::env::temp_dir()))
+        .clone()
+}
+
+/// [`temp_dir`] under `/tmp`, for a unix socket: `sun_path` holds about 107 bytes, which a long `TMPDIR`
+/// alone can fill.
+#[cfg(unix)]
+pub fn short_temp_dir() -> std::path::PathBuf {
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| process_dir(std::path::Path::new("/tmp")))
+        .clone()
+}
+
+/// A directory under `parent`, registered for removal at process exit. The name is short, for socket paths.
+fn process_dir(parent: &std::path::Path) -> std::path::PathBuf {
+    static OWNED: std::sync::Mutex<Vec<(u32, std::path::PathBuf)>> =
+        std::sync::Mutex::new(Vec::new());
+    let dir = tempfile::Builder::new()
+        .prefix("t")
+        .tempdir_in(parent)
+        .unwrap();
+    let path = canonical(&dir.keep());
+    let mut owned = OWNED.lock().unwrap();
+    #[cfg(any(unix, windows))]
+    if owned.is_empty() {
+        extern "C" fn remove_owned() {
+            // A fork that exits must not remove the directory its parent is still using.
+            if let Ok(owned) = OWNED.try_lock() {
+                for (_, path) in owned.iter().filter(|(pid, _)| *pid == std::process::id()) {
+                    remove_tree(path);
+                }
+            }
+        }
+        // SAFETY: registers a plain function that takes no arguments and unwinds nowhere.
+        unsafe { libc::atexit(remove_owned) };
+    }
+    owned.push((std::process::id(), path.clone()));
+    path
+}
+
+/// Removes `path`, including directories a test made read-only.
+#[cfg(any(unix, windows))]
+fn remove_tree(path: &std::path::Path) {
+    if std::fs::remove_dir_all(path).is_ok() {
+        return;
+    }
+    fn open_up(dir: &std::path::Path) {
+        make_writable(dir);
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                open_up(&entry.path());
+            }
+        }
+    }
+    open_up(path);
+    let _ = std::fs::remove_dir_all(path);
+}
+
+#[cfg(unix)]
+fn make_writable(dir: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+}
+
+#[cfg(windows)]
+fn make_writable(dir: &std::path::Path) {
+    if let Ok(metadata) = std::fs::metadata(dir) {
+        let mut permissions = metadata.permissions();
+        permissions.set_readonly(false);
+        let _ = std::fs::set_permissions(dir, permissions);
     }
 }
 

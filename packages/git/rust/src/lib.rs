@@ -11,10 +11,14 @@ mod land;
 /// The merge slot of one target, held across a client's own work and a paths land (`fgos_land::land::with_target_slot`).
 pub use land::MergeSlot;
 pub use land::{
-    write_cachedir_tag, LandCandidate, LandEvidence, LandFile, LandRequest, LandSession,
-    CACHEDIR_TAG_SIGNATURE, LAND_CARGO_TARGET, SEAT_CARGO_TARGET,
+    root_dir, write_cachedir_tag, LandCandidate, LandEvidence, LandRequest, LandSession,
+    CACHEDIR_TAG_SIGNATURE,
 };
 pub mod delete_guard;
+mod families;
+pub use families::{ref_family_of, RefFamily};
+mod ref_drain;
+pub use ref_drain::{drain_ref_chains, has_retired_chains, ref_lock, RefDrain};
 pub mod incidents;
 mod inspect;
 pub mod invocation_root;
@@ -44,7 +48,7 @@ pub use repository_config::{
 };
 pub mod wal;
 use driver::WalReader;
-pub use driver::{main_checkout_root, plain_path, GitDriver};
+pub use driver::{main_checkout_root, plain_path, GitDriver, COMMIT_FOR_ENV};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -395,8 +399,10 @@ pub struct WalkBounds {
     pub max_commits: usize,
     pub max_bytes: usize,
 }
+/// Where an unfinished walk stands. It carries what the walk has seen, so handing it back costs nothing; a caller
+/// that must send it elsewhere takes its bytes, which grow with the walk and are bounded.
 #[derive(Debug)]
-pub struct WalkCursor(pub Vec<u8>);
+pub struct WalkCursor(pub(crate) driver::CommitCursor);
 #[derive(Debug)]
 pub struct WalkCommit {
     pub oid: Oid,

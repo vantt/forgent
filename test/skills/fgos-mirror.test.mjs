@@ -239,7 +239,7 @@ test('.claude/skills has no _shared directory of its own (retired, tsk-1qi — e
 // skills (the ones a human actually types) are NOT in this repo's
 // `.claude/skills`/`.agents/skills` at all -- they live only under
 // `plugins/fgOS/skills/` -- so this check only ever needs to prove the
-// dev-skills carry the field and `distill` (the one non-fgos-* entry
+// dev-skills carry the field and `handoff` (a non-fgos-* entry
 // mirrored here) does not.
 
 test('every fgos-* dev-skill source in .agents/skills carries user-invocable: false', () => {
@@ -267,9 +267,9 @@ test('every fgos-* dev-skill mirrored into plugins/fgOS/skills also carries user
   }
 });
 
-test('distill (the one non-fgos-* skill mirrored in .agents/skills and .claude/skills) does NOT carry user-invocable: false — only the 14 dev-skills are in scope for D6', () => {
-  const distillSource = fs.readFileSync(path.join(AGENTS_SKILLS_ROOT, 'distill', 'SKILL.md'), 'utf8');
-  assert.doesNotMatch(readFrontmatter(distillSource).block, /user-invocable/);
+test('handoff (a non-fgos-* skill mirrored in .agents/skills and .claude/skills) does NOT carry user-invocable: false — only the 14 dev-skills are in scope of that rule', () => {
+  const handoffSource = fs.readFileSync(path.join(AGENTS_SKILLS_ROOT, 'handoff', 'SKILL.md'), 'utf8');
+  assert.doesNotMatch(readFrontmatter(handoffSource).block, /user-invocable/);
 });
 
 // `.gitignore` cannot compute the owned set, so its per-name allowlist is

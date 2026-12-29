@@ -793,7 +793,8 @@ mod tests {
 
     #[test]
     fn a_linked_worktree_of_a_repository_whose_main_checkout_is_home_is_refused() {
-        let base = std::env::temp_dir().join(format!("fgos-root-home-main-{}", std::process::id()));
+        let base = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-root-home-main-{}", std::process::id()));
         let home = base.join("home");
         let wt = base.join("wt");
         std::fs::create_dir_all(home.join(".fgos")).unwrap();

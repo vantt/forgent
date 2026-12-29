@@ -4,6 +4,21 @@
 //!
 //! Module names are the file names, so `cargo test -p fgos-supervision <file name>` still selects one file's tests.
 
+#[path = "allocator.rs"]
+mod allocator;
+
+#[path = "allocator_holds.rs"]
+mod allocator_holds;
+
+#[path = "allocator_limits.rs"]
+mod allocator_limits;
+
+#[path = "allocator_policy.rs"]
+mod allocator_policy;
+
+#[path = "allocator_waits.rs"]
+mod allocator_waits;
+
 #[path = "definitions.rs"]
 mod definitions;
 
@@ -16,8 +31,23 @@ mod fast_lane;
 #[path = "keeper.rs"]
 mod keeper;
 
+#[path = "keeper_history.rs"]
+mod keeper_history;
+
+#[path = "ledger.rs"]
+mod ledger;
+
 #[path = "machine_level.rs"]
 mod machine_level;
+
+#[path = "support/memory_clone.rs"]
+mod memory_clone;
+
+#[path = "moot.rs"]
+mod moot;
+
+#[path = "park.rs"]
+mod park;
 
 #[path = "plan_guard.rs"]
 mod plan_guard;

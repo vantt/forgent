@@ -1,10 +1,7 @@
 ---
 contract: plan-v1
 title: "A confined lead runs fgos coding verify through the supervisor, so pre-land verification records evidence"
-status: running
-lead: head:lead-forgent-261223-2330-lead-v-9a60c
-host: fg-server2-jdp2bv
-base: c150c7d43871e7a97a30e0b645efefb7116ebc04
+status: done
 blockedBy: []
 footprint:
   - domains/coding/pack.yaml
@@ -159,7 +156,7 @@ personas its rows use (`head`, `lead`), and so must the three tests that parse t
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The coding pack grants the lead a ticketed verify](phase-01-ticketed-pack-verb.md) | - | domains/coding/pack.yaml, domains/coding/AGENTS.md, domains/coding/rust/src/cli.rs, domains/coding/rust/src/verify.rs, domains/coding/rust/src/test/run.rs, domains/coding/rust/src/test/node.rs, domains/coding/rust/src/test/cargo.rs, domains/coding/rust/tests/**, apps/fgos/src/help.rs, apps/fgos/src/wiring/head_relay.rs, apps/fgos/src/wiring/supervision.rs, packages/host-runtime/contracts/domain-pack.v1.json, packages/host-runtime/rust/src/packs.rs, packages/host-runtime/rust/tests/packs.rs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/permissions_packs.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/run-supervisor/rust/Cargo.toml, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/src/head_request_unsupported.rs, packages/run-supervisor/rust/src/head_ticket.rs, packages/run-supervisor/rust/tests/**, packages/git/contracts/mutation-census.v1.json, docs/platform/run-supervisor/spec.md, docs/platform/session-host/spec.md, changelog.d/261223-2330-lead-verify-ticket.md, plans/261223-2330-lead-verify-ticket/**, `scripts/lib/git-one-door-declarations.v1.json` | 1 | running |
+| 1 | [The coding pack grants the lead a ticketed verify](phase-01-ticketed-pack-verb.md) | - | domains/coding/pack.yaml, domains/coding/AGENTS.md, domains/coding/rust/src/cli.rs, domains/coding/rust/src/verify.rs, domains/coding/rust/src/test/run.rs, domains/coding/rust/src/test/node.rs, domains/coding/rust/src/test/cargo.rs, domains/coding/rust/tests/**, apps/fgos/src/help.rs, apps/fgos/src/wiring/head_relay.rs, apps/fgos/src/wiring/supervision.rs, packages/host-runtime/contracts/domain-pack.v1.json, packages/host-runtime/rust/src/packs.rs, packages/host-runtime/rust/tests/packs.rs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/permissions_packs.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/run-supervisor/rust/Cargo.toml, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/src/head_request_unsupported.rs, packages/run-supervisor/rust/src/head_ticket.rs, packages/run-supervisor/rust/tests/**, packages/git/contracts/mutation-census.v1.json, docs/platform/run-supervisor/spec.md, docs/platform/session-host/spec.md, changelog.d/261223-2330-lead-verify-ticket.md, plans/261223-2330-lead-verify-ticket/**, `scripts/lib/git-one-door-declarations.v1.json` | 1 | done |
 
 ## Unattended run
 

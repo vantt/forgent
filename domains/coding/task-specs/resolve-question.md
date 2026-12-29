@@ -18,9 +18,3 @@ domain: coding | role: researcher | reason: consult | requires-skill: fgos-resea
 
 ## Verify-template
 - N/A.
-
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| No trigger — this task never calls out; escalation of an unresolved question is the CALLER's job, not this one's | — | | | |

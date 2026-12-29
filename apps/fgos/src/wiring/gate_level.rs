@@ -170,7 +170,7 @@ mod tests {
 
     /// A project at `<dir>/project` and an empty home at `<dir>/home`; `files` are written under `project/.fgos`.
     fn level(tag: &str, files: &[(&str, &str)], home: bool) -> String {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-human-gate-level-{tag}-{}",
             std::process::id()
         ));
@@ -238,8 +238,8 @@ mod tests {
 
     #[test]
     fn test_level_is_read_from_the_project_a_subdirectory_belongs_to() {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-human-gate-level-sub-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-human-gate-level-sub-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (project, deeper) = (dir.join("project"), dir.join("project").join("a").join("b"));
         std::fs::create_dir_all(project.join(".fgos")).unwrap();

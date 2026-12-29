@@ -1,0 +1,1 @@
+- Changed: a reviewed unit of a `code` capability no longer seats a red-team checker by its capability name. The red-team comes from `checkersByRigor` (`high`, `critical`) or from a `minCheckers` entry; a project that wants it at `standard` declares `minCheckers: [red-team]` for that capability.

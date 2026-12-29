@@ -19,15 +19,15 @@ use super::mailbox_config::{is_config_reason, project_mailbox, CrossMachine};
 use super::mailbox_identity::{
     claim_through, ensure_registered, refresh_registered, session_of, state_root,
 };
-use fgos_event_store::layout::Layout;
-use fgos_mailbox::adapters::TestedClis;
 use fgos_mailbox::ancestry::ancestry_of;
+use fgos_mailbox::cli::TestedClis;
 use fgos_mailbox::hook::outcome_log;
 use fgos_mailbox::hook::resolve::{resolver_for, HookEnv, HEAD_REQUEST_SOCKET_ENV};
 use fgos_mailbox::hook::shell::{self, BoundHead, ClaimAt, GateState, ShellInput, WriteGate};
 use fgos_mailbox::hook::{Adapter, HookEvent};
 use fgos_mailbox::record::Paths;
 use fgos_mailbox_core::{Cli, Timestamp, WriterKey};
+use fgos_store_open::Layout;
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -293,7 +293,7 @@ const IDENT_PREFIX: &str = "ident:";
 /// Starts the one detached `hook mailbox-sync` child when mail may cross
 /// machines and the last child that took mail started longer ago than the
 /// interval (or for another remote, or never). The due test reads only the
-/// child's own stamp, with no Git process, so a plain `fgos events sync`, which
+/// child's own stamp, with no Git process, so a plain `fgos store sync`, which
 /// fetches but takes no mail, cannot postpone the child; a rare second child
 /// finds the seal lock busy and ends. A call that cannot start the child loses nothing: the next call
 /// tries again. Nothing is printed.
@@ -313,12 +313,12 @@ fn start_sync(fgos_dir: &Path, paths: &Paths, cross: &CrossMachine) {
     if !std::fs::symlink_metadata(&git_dir).is_ok_and(|meta| meta.is_dir()) {
         return;
     }
-    let Ok(layout) = Layout::from_common_dir(Some(&git_dir)) else {
+    let Ok(layout) = Layout::new(&git_dir) else {
         return;
     };
     let fenced =
         std::fs::symlink_metadata(main.join(".fgos/events")).is_ok_and(|meta| meta.is_file());
-    if !fenced && std::fs::symlink_metadata(layout.store()).is_err() {
+    if !fenced && std::fs::symlink_metadata(layout.record()).is_err() {
         return;
     }
     let taken = paths.take_stamp();

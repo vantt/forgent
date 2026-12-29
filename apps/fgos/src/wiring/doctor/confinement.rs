@@ -1494,7 +1494,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-doctor-confinement-{name}-{}-{}",
             std::process::id(),
             random_hex().unwrap()

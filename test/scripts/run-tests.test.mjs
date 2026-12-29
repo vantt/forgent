@@ -494,6 +494,15 @@ test('a test file that exits after its first case fails the run, naming the file
   assert.ok(vanishedCases[0].reported < 3, why);
 });
 
+test('a real run writes the verify report with the cases that ran, skipped ones left out', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-report-'));
+  fs.writeFileSync(path.join(root, 'two.test.mjs'), "import { test } from 'node:test';\ntest('a', () => {});\ntest('b', () => {});\ntest.skip('c', () => {});\n");
+  const report = path.join(root, 'report');
+  const { status } = runTestsRaw({ root, cwd: root, stdio: 'ignore', log: () => {}, env: { ...process.env, FGOS_VERIFY_REPORT: report } });
+  assert.equal(status, 0);
+  assert.equal(fs.readFileSync(report, 'utf8'), '{"testsRun":2}\n');
+});
+
 test('declaredTestCases counts statement-level and describe-level cases and calls a generated one dynamic', () => {
   const head = "import { test, it, describe } from 'node:test';\n";
   assert.deepEqual(declaredTestCases(`${head}test('a', () => {});\ntest.skip('b', () => {});\n// test('c', () => {});\nconst s = "test('d')";\n`), { declared: 2, dynamic: false });
@@ -1043,13 +1052,13 @@ test('a test process waits at exit for a detached seal child that names its priv
   const base = tempBase();
   const fixture = fs.mkdtempSync(path.join(base, 'fixture-'));
   const marker = (name) => path.join(base, name);
-  // The parent ends at once; each child is a real process whose command line names a directory and ` events seal `,
+  // The parent ends at once; each child is a real process whose command line names a directory and ` store seal `,
   // and which writes its marker only after the parent's exit hook has had to wait for it (the watched one outlives the other, so it cannot be covered by waiting for the first).
   const script = `import { PROCESS_TEMP_ROOT, watchSealChildrenOf } from ${JSON.stringify(helper)};
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 watchSealChildrenOf(${JSON.stringify(fixture)});
-const child = (named, file, ms) => spawn(process.execPath, ['-e', 'setTimeout(() => require("node:fs").writeFileSync(process.argv[1], "done"), ' + ms + ')', file, 'events', 'seal', path.join(named, 'repo')], { detached: true, stdio: 'ignore' }).unref();
+const child = (named, file, ms) => spawn(process.execPath, ['-e', 'setTimeout(() => require("node:fs").writeFileSync(process.argv[1], "done"), ' + ms + ')', file, 'store', 'seal', path.join(named, 'repo')], { detached: true, stdio: 'ignore' }).unref();
 child(PROCESS_TEMP_ROOT, ${JSON.stringify(marker('own'))}, 100);
 child(${JSON.stringify(fixture)}, ${JSON.stringify(marker('watched'))}, 1200);`;
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: { ...process.env, TMPDIR: base, FGOS_KEEP_TEST_FIXTURES: '' } });

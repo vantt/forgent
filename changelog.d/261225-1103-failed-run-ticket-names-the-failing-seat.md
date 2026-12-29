@@ -1,0 +1,1 @@
+- Fixed: a failed run ticket takes its reason from the first seat that did not pass, so it no longer reads `execution-failure:completed-pass`.

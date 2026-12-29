@@ -1,6 +1,7 @@
 // Linux only: it kills children at exact syscalls with ptrace and forks fixture processes, and its children run through a borrowed lock that a library test harness cannot serve on Windows.
 #![cfg(target_os = "linux")]
 include!("support/child.rs");
+include!("support/in_parallel.rs");
 include!("support/land.rs");
 include!("support/ignored_tree.rs");
 use std::io::{Read, Write};
@@ -24,14 +25,30 @@ impl wal::FileSystem for Barrier {
         Ok(())
     }
 }
+/// The files the move writes that the checkout already holds, in the matrix's second run.
+const EQUAL: [(&str, &str); 2] = [("b", "incoming b\n"), ("arrived", "incoming arrived\n")];
 #[test]
 #[ignore = "invoked as a child with stdin configuration by the crash matrix"]
 fn crash_child() {
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input).unwrap();
-    let config: (usize, bool) = serde_json::from_str(&input).unwrap();
-    let (stop, cleanup) = config;
-    let f = Fixture::new();
+    let config: (usize, bool, bool) = serde_json::from_str(&input).unwrap();
+    let (stop, cleanup, equal) = config;
+    let mut f = Fixture::new();
+    if equal {
+        // Beside `a`, the move changes `b` and adds `arrived` and `new`; the checkout holds `b` and `arrived`.
+        git(&f.main, &["checkout", "-q", "source"]);
+        for (path, bytes) in EQUAL.iter().chain([&("new", "incoming new\n")]) {
+            fs::write(f.main.join(path), bytes).unwrap();
+            git(&f.main, &["add", path]);
+        }
+        git(&f.main, &["commit", "-qm", "equal"]);
+        f.request.source = git(&f.main, &["rev-parse", "HEAD"]);
+        git(&f.main, &["checkout", "-q", "trunk"]);
+        for (path, bytes) in EQUAL {
+            fs::write(f.main.join(path), bytes).unwrap();
+        }
+    }
     if !cleanup {
         fs::write(f.main.join("c"), "staged dirt\n").unwrap();
         fs::write(f.main.join("addition"), "staged addition\n").unwrap();
@@ -90,9 +107,11 @@ fn crash_child() {
 fn child(
     stop: usize,
     cleanup: bool,
+    equal: bool,
 ) -> (PathBuf, LandRequest, Vec<String>, std::process::ExitStatus) {
     use std::process::Stdio;
     let mut c = Command::new(std::env::current_exe().unwrap())
+        .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
         .args([
             "--exact",
             &child_name("crash_child"),
@@ -104,7 +123,7 @@ fn child(
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    write!(c.stdin.take().unwrap(), "[{stop},{cleanup}]").unwrap();
+    write!(c.stdin.take().unwrap(), "[{stop},{cleanup},{equal}]").unwrap();
     let output = c.wait_with_output().unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
     let fixture: serde_json::Value = serde_json::from_str(
@@ -128,8 +147,19 @@ fn child(
 }
 #[test]
 fn sigkill_at_every_acknowledged_wal_pin_cas_checkout_and_receipt_boundary() {
-    let (_, _, boundaries, status) = child(usize::MAX, false);
+    for equal in [false, true] {
+        kill_at_every_land_boundary(equal);
+    }
+}
+fn kill_at_every_land_boundary(equal: bool) {
+    let (_, _, boundaries, status) = child(usize::MAX, false, equal);
     assert!(status.success());
+    assert_eq!(
+        boundaries
+            .iter()
+            .any(|s| s.ends_with("land-after-accepted-index")),
+        equal
+    );
     assert!(boundaries.iter().any(|s| s.ends_with("land-after-cas")));
     assert!(boundaries
         .iter()
@@ -138,9 +168,10 @@ fn sigkill_at_every_acknowledged_wal_pin_cas_checkout_and_receipt_boundary() {
         "Land crash matrix: {} deterministic SIGKILL points",
         boundaries.len()
     );
-    let mut closed_by_successor = 0;
-    for stop in 1..=boundaries.len() {
-        let (temp, mut req, reached, status) = child(stop, false);
+    let closed_by_successor = std::sync::atomic::AtomicUsize::new(0);
+    in_parallel(boundaries.len(), |at| {
+        let stop = at + 1;
+        let (temp, mut req, reached, status) = child(stop, false, equal);
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(
             status.signal(),
@@ -191,7 +222,7 @@ fn sigkill_at_every_acknowledged_wal_pin_cas_checkout_and_receipt_boundary() {
                     boundaries[stop - 1],
                     closed.outcome()
                 );
-                closed_by_successor += 1;
+                closed_by_successor.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             } else {
                 let refused = successor.err().unwrap();
                 assert_eq!(refused.cause, "land-abandoned-writer-mismatch");
@@ -224,6 +255,22 @@ fn sigkill_at_every_acknowledged_wal_pin_cas_checkout_and_receipt_boundary() {
                 terminal_before
             );
             assert_eq!(fs::read_to_string(main.join("a")).unwrap(), "incoming\n");
+            if equal {
+                assert_eq!(
+                    fs::read_to_string(main.join("new")).unwrap(),
+                    "incoming new\n"
+                );
+            }
+        }
+        if equal {
+            for (path, bytes) in EQUAL {
+                assert_eq!(
+                    fs::read_to_string(main.join(path)).unwrap(),
+                    bytes,
+                    "{}",
+                    boundaries[stop - 1]
+                );
+            }
         }
         assert_eq!(fs::read(main.join("c")).unwrap(), b"staged dirt\n");
         assert_eq!(
@@ -262,9 +309,9 @@ fn sigkill_at_every_acknowledged_wal_pin_cas_checkout_and_receipt_boundary() {
             .unwrap();
         drop(s);
         fs::remove_dir_all(temp).unwrap();
-    }
+    });
     assert!(
-        closed_by_successor > 0,
+        closed_by_successor.into_inner() > 0,
         "no boundary proved the dead writer's chain closed by a successor"
     );
 }
@@ -343,6 +390,246 @@ fn attempted(f: &Fixture, id: &str) -> LandCandidate {
         .publish_land(&f.repo, &mut s, &e, &StopAt("land-before-cas"), 0)
         .is_err());
     c
+}
+/// [`attempted`] with the proof in the listed form earlier records hold, for the fixture's one changed file `a`.
+fn attempted_listed(f: &Fixture, id: &str) -> LandCandidate {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::MetadataExt;
+    let s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            "fixture",
+            id,
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    let c = s.candidate().unwrap().clone();
+    let print = |root: &Path| PathFingerprint::File {
+        sha256: format!("{:x}", Sha256::digest(fs::read(root.join("a")).unwrap())),
+        mode: fs::metadata(root.join("a")).unwrap().mode(),
+    };
+    let index = Command::new("git")
+        .arg("-C")
+        .arg(&f.main)
+        .args(["ls-files", "--stage", "-z"])
+        .output()
+        .unwrap()
+        .stdout;
+    let proof = serde_json::json!({
+        "paths": [b"a".to_vec()],
+        "old": [print(&f.main)],
+        "next": [print(&c.worktree)],
+        "old_index_tree": git(&f.main, &["write-tree"]),
+        "old_index_digest": wal::canonical_digest(&index).unwrap(),
+    });
+    let journal = wal::Wal::open(&f.repo).unwrap();
+    let chain = journal
+        .append(
+            &journal.inspect(id).unwrap(),
+            wal::Phase::LandVerified {
+                evidence: evidence(&s),
+                checkout: Some(proof.to_string()),
+            },
+        )
+        .unwrap();
+    journal
+        .append(
+            &chain,
+            wal::Phase::TargetAttempt {
+                prior_target_attempt: None,
+                expected: chain.intent().expected.clone(),
+                next: chain.intent().next.clone(),
+            },
+        )
+        .unwrap();
+    c
+}
+/// Rewrites the journal of the open land `id` so its intent carries `declared`, the shape an earlier
+/// release recorded; every later record is written again on top of it.
+fn record_declared_files(f: &Fixture, id: &str, declared: wal::IntentFile) {
+    struct Seed;
+    impl wal::PublicationAuthority for Seed {
+        fn validate_publication_borrow(&self, _: &wal::Intent) -> wal::WalResult<()> {
+            Ok(())
+        }
+    }
+    let journal = wal::Wal::open(&f.repo).unwrap();
+    let written = journal.inspect(id).unwrap();
+    let mut intent = written.intent().clone();
+    let wal::OperationKind::Land(ref mut payload) = intent.kind else {
+        panic!("not a land intent")
+    };
+    payload.request.files = vec![declared];
+    fs::remove_dir_all(f.main.join(".git/fgos/git/operations").join(id)).unwrap();
+    let wal::Begin::Created(mut chain) = journal.begin(id, intent, &Seed).unwrap() else {
+        panic!()
+    };
+    for record in &written.records()[1..] {
+        chain = journal.append(&chain, record.phase.clone()).unwrap();
+    }
+}
+#[test]
+fn recovery_of_a_land_record_with_declared_files_reconciles_both_recorded_forms() {
+    for (id, declared) in [
+        (
+            "content",
+            wal::IntentFile::Bytes(wal::DeclaredBytes {
+                path: "a".into(),
+                bytes: Some(b"declared\n".to_vec()),
+            }),
+        ),
+        (
+            "blob",
+            wal::IntentFile::Blob(wal::DeclaredBlob {
+                path: "a".into(),
+                blob: Some("e".repeat(40)),
+            }),
+        ),
+    ] {
+        let f = Fixture::new();
+        let c = attempted(&f, id);
+        record_declared_files(&f, id, declared);
+        git(
+            &f.main,
+            &[
+                "update-ref",
+                &f.request.destination,
+                &c.candidate,
+                &c.target,
+            ],
+        );
+        let recovered = f.driver.recover_land(&f.repo, vec![], "fixture", id);
+        assert!(
+            matches!(recovered.unwrap().checkout, Checkout::Reconciled),
+            "{id}"
+        );
+        assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), c.candidate);
+        assert_eq!(git(&f.main, &["rev-parse", "source"]), c.source);
+        assert_eq!(git(&f.main, &["diff", "--cached", "--name-only"]), "");
+        assert_eq!(git(&f.main, &["diff", "--name-only"]), "");
+        assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+    }
+}
+#[test]
+fn recovery_of_a_land_reads_the_digest_record_and_the_listed_record_alike() {
+    for listed in [false, true] {
+        for state in ["untouched", "finished", "edited"] {
+            let mut f = Fixture::new();
+            let c = if listed {
+                attempted_listed(&f, state)
+            } else {
+                git(&f.main, &["checkout", "-q", "source"]);
+                fs::create_dir(f.main.join("many")).unwrap();
+                for n in 0..1500 {
+                    fs::write(f.main.join(format!("many/{n:05}")), "x\n").unwrap();
+                }
+                git(&f.main, &["add", "many"]);
+                git(&f.main, &["commit", "-qm", "many files"]);
+                f.request.source = git(&f.main, &["rev-parse", "HEAD"]);
+                git(&f.main, &["checkout", "-q", "trunk"]);
+                attempted(&f, state)
+            };
+            git(
+                &f.main,
+                &[
+                    "update-ref",
+                    &f.request.destination,
+                    &c.candidate,
+                    &c.target,
+                ],
+            );
+            if state == "finished" {
+                git(&f.main, &["read-tree", "-m", "-u", &c.target, &c.candidate]);
+            }
+            if state == "edited" {
+                fs::write(f.main.join("a"), "valuable edit\n").unwrap();
+            }
+            let recovered = f.driver.recover_land(&f.repo, vec![], "fixture", state);
+            let content = fs::read_to_string(f.main.join("a")).unwrap();
+            if state == "edited" {
+                assert_eq!(
+                    recovered.unwrap_err().cause,
+                    "land-checkout-recovery-required",
+                    "listed={listed}"
+                );
+                assert_eq!(content, "valuable edit\n");
+                assert!(!f.main.join("many").exists());
+            } else {
+                assert!(
+                    matches!(recovered.unwrap().checkout, Checkout::Reconciled),
+                    "listed={listed} {state}"
+                );
+                assert_eq!(content, "incoming\n");
+                assert_eq!(f.main.join("many/01499").exists(), !listed);
+            }
+        }
+    }
+}
+#[test]
+fn recovery_of_a_land_record_without_a_digest_for_one_side_refuses_and_changes_nothing() {
+    for side in ["old", "next"] {
+        let f = Fixture::new();
+        let c = attempted(&f, side);
+        let journal = wal::Wal::open(&f.repo).unwrap();
+        let chain = journal.inspect(side).unwrap();
+        let records = chain.records();
+        let at = records
+            .iter()
+            .position(|r| matches!(r.phase, wal::Phase::LandVerified { .. }))
+            .unwrap();
+        let wal::Phase::LandVerified {
+            evidence,
+            checkout: Some(proof),
+        } = records[at].phase.clone()
+        else {
+            panic!("a land of the main checkout records its proof")
+        };
+        let mut proof: serde_json::Value = serde_json::from_str(&proof).unwrap();
+        proof[side] = serde_json::Value::Null;
+        // Records are chained by digest: drop the proof and what follows, then append them again.
+        for record in &records[at..] {
+            let name = format!(
+                ".git/fgos/git/operations/{side}/{:08}.json",
+                record.sequence
+            );
+            fs::remove_file(f.main.join(name)).unwrap();
+        }
+        let mut chain = journal
+            .append(
+                &journal.inspect(side).unwrap(),
+                wal::Phase::LandVerified {
+                    evidence,
+                    checkout: Some(proof.to_string()),
+                },
+            )
+            .unwrap();
+        for record in &records[at + 1..] {
+            chain = journal.append(&chain, record.phase.clone()).unwrap();
+        }
+        git(
+            &f.main,
+            &[
+                "update-ref",
+                &f.request.destination,
+                &c.candidate,
+                &c.target,
+            ],
+        );
+        let index = fs::read(f.main.join(".git/index")).unwrap();
+        let a = fs::read(f.main.join("a")).unwrap();
+        let error = f
+            .driver
+            .recover_land(&f.repo, vec![], "fixture", side)
+            .unwrap_err();
+        assert_eq!(error.cause, "land-checkout-fingerprints-invalid", "{side}");
+        assert_eq!(error.code, ResultCode::RecoveryRequired);
+        assert_eq!(fs::read(f.main.join(".git/index")).unwrap(), index);
+        assert_eq!(fs::read(f.main.join("a")).unwrap(), a);
+    }
 }
 #[test]
 fn recovery_table_exact_old_checkout_finishes_and_never_attributes_the_cas() {
@@ -521,7 +808,7 @@ fn recovery_table_corrupt_chain_and_missing_object_fail_closed() {
 
 #[test]
 fn sigkill_at_every_cleanup_pin_and_compaction_boundary_preserves_replay() {
-    let (_, _, boundaries, status) = child(usize::MAX, true);
+    let (_, _, boundaries, status) = child(usize::MAX, true, false);
     assert!(status.success());
     println!(
         "Land cleanup crash matrix: {} deterministic SIGKILL points",
@@ -531,8 +818,9 @@ fn sigkill_at_every_cleanup_pin_and_compaction_boundary_preserves_replay() {
         .iter()
         .any(|s| s.ends_with("land-cleanup-candidate")));
     assert!(boundaries.iter().any(|s| s.ends_with("remove-operation")));
-    for stop in 1..=boundaries.len() {
-        let (temp, mut request, _, status) = child(stop, true);
+    in_parallel(boundaries.len(), |at| {
+        let stop = at + 1;
+        let (temp, mut request, _, status) = child(stop, true, false);
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(status.signal(), Some(libc::SIGKILL));
         let main = temp.join("repo");
@@ -595,7 +883,7 @@ fn sigkill_at_every_cleanup_pin_and_compaction_boundary_preserves_replay() {
             .unwrap();
         drop(session);
         fs::remove_dir_all(temp).unwrap();
-    }
+    });
 }
 
 // Trace only this test's descendants. These are real native Git syscall
@@ -608,6 +896,7 @@ fn native_trace_controller() {
     let mut boundary = String::new();
     std::io::stdin().read_to_string(&mut boundary).unwrap();
     let mut command = Command::new(std::env::current_exe().unwrap());
+    command.envs([("TMPDIR", fgos_process::test_support::temp_dir())]);
     command
         .args([
             "--exact",
@@ -627,7 +916,7 @@ fn native_trace_controller() {
         });
     }
     let mut child = command.spawn().unwrap();
-    write!(child.stdin.take().unwrap(), "[{},false]", usize::MAX).unwrap();
+    write!(child.stdin.take().unwrap(), "[{},false,false]", usize::MAX).unwrap();
     let mut status = 0;
     let root = child.id() as libc::pid_t;
     assert_eq!(
@@ -878,6 +1167,7 @@ fn native_read_tree_syscall_crashes() {
     ] {
         use std::process::Stdio;
         let mut child = Command::new(std::env::current_exe().unwrap())
+            .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
             .args([
                 "--exact",
                 &child_name("native_trace_controller"),

@@ -6,7 +6,7 @@ use crate::{
         Placement, Plan,
     },
     pull_order::admissible,
-    queue::{QueueError, RaisedEvent},
+    queue::{for_supervisor, QueueError, RaisedEvent},
     wake::{Drain, Holder},
 };
 
@@ -32,8 +32,10 @@ pub struct PlanRow {
     /// A `running` plan with no `host` whose named lead is not live here: held, never restarted.
     pub host_unnamed: bool,
     /// A `running` plan whose remaining phases are all `parked`: each phase with its reason and
-    /// lifter (empty strings when the phase file carries no park line). Never restarted.
+    /// lifter (empty strings when the record holds no park). Never restarted.
     pub parked: Option<Vec<ParkedPhase>>,
+    /// The parked phases of a running plan that still has other work, so no park is invisible.
+    pub parked_some: Vec<ParkedPhase>,
 }
 
 /// One parked phase of an all-parked plan.
@@ -161,25 +163,29 @@ pub fn plans(
             };
             // No `host` and the named lead is not live here: held, not restarted.
             let host_unnamed = running && place == Placement::Unnamed && lead_live == Some(false);
-            let parked = (running && !elsewhere && all_parked(p)).then(|| {
-                p.phases
-                    .iter()
-                    .filter(|ph| ph.status == "parked")
-                    .map(|ph| {
-                        let (reason, lifts) = ph
-                            .parked
-                            .as_ref()
-                            .map_or((String::new(), String::new()), |k| {
-                                (k.reason.clone(), k.lifts.clone())
-                            });
-                        ParkedPhase {
-                            phase: ph.id.clone(),
-                            reason,
-                            lifts,
-                        }
-                    })
-                    .collect()
-            });
+            let phases: Vec<ParkedPhase> = p
+                .phases
+                .iter()
+                .filter(|ph| running && !elsewhere && ph.status == "parked")
+                .map(|ph| {
+                    let (reason, lifts) = ph
+                        .parked
+                        .as_ref()
+                        .map_or((String::new(), String::new()), |k| {
+                            (k.reason.clone(), k.lifts.clone())
+                        });
+                    ParkedPhase {
+                        phase: ph.id.clone(),
+                        reason,
+                        lifts,
+                    }
+                })
+                .collect();
+            let (parked, parked_some) = if running && !elsewhere && all_parked(p) {
+                (Some(phases), Vec::new())
+            } else {
+                (None, phases)
+            };
             // An all-parked plan keeps `leadLive` (who lifts the park depends on it); the
             // `parked` field, not a hidden `leadLive`, keeps it out of restart.
             let lead_live = lead_live.filter(|_| !host_unnamed);
@@ -200,6 +206,7 @@ pub fn plans(
                 running_elsewhere: elsewhere,
                 host_unnamed,
                 parked,
+                parked_some,
             }
         })
         .collect();
@@ -270,8 +277,7 @@ pub struct QueuedEvent {
 }
 
 pub fn queue(queue: &dyn Drain, askers: &dyn Askers) -> Result<Vec<QueuedEvent>, QueueError> {
-    Ok(queue
-        .unhandled()?
+    Ok(for_supervisor(queue.unhandled()?, queue.cleanup_digested())
         .into_iter()
         .map(|event| QueuedEvent {
             successor: successor(askers, &event),
@@ -288,7 +294,7 @@ pub fn handled(queue: &dyn Drain, ids: &[String], by: &str) -> Result<usize, Que
 /// `Ok` when the queue is empty (the request route then stops the caller); refuses
 /// `events-unhandled` with the count otherwise.
 pub fn done(queue: &dyn Drain) -> Result<(), QueueError> {
-    let left = queue.unhandled()?.len();
+    let left = for_supervisor(queue.unhandled()?, queue.cleanup_digested()).len();
     if left > 0 {
         return Err(QueueError {
             code: "events-unhandled",
@@ -347,13 +353,18 @@ impl PlansView {
                 if r.host_unnamed {
                     v["hostUnnamed"] = true.into();
                 }
-                if let Some(parked) = &r.parked {
-                    v["parked"] = parked
-                        .iter()
+                let phases = |list: &[ParkedPhase]| {
+                    list.iter()
                         .map(|k| {
                             serde_json::json!({"phase": k.phase, "reason": k.reason, "lifts": k.lifts})
                         })
-                        .collect();
+                        .collect()
+                };
+                if let Some(parked) = &r.parked {
+                    v["parked"] = phases(parked);
+                }
+                if !r.parked_some.is_empty() {
+                    v["parkedSome"] = phases(&r.parked_some);
                 }
                 v
             })

@@ -1,0 +1,2 @@
+- Changed: a worker's brief is composed by the start-context composer: the matching rules, its persona, then the assignment block. Worker conduct (write scope and no commit, read-only, no lifecycle verbs) is now rule units, every worker start leaves a `fgos.start.context` record, and a brief that cannot be composed starts no worker.
+- Added: the release carries fgOS's core rules; a project's agents get them with or without a compiled rule set of its own.

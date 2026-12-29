@@ -16,6 +16,13 @@ pub const MAILBOX_RECORD_RESOURCE: &str = "mailbox-record";
 /// and Claude Code's session socket directory and session registry are bound back read-write.
 pub const PEER_SESSIONS_RESOURCE: &str = "peer-sessions";
 
+/// The grant that binds one linked worktree of the project writable, its `.git` file and `.fgos` excepted: `paths` is
+/// that one absolute path.
+pub const LINKED_WORKTREE_RESOURCE: &str = "linked-worktree";
+
+/// The grant that binds the seat's shared build target writable for a head.
+pub const BUILD_TARGET_RESOURCE: &str = "build-target";
+
 /// The grant that lets a head read this project's Claude transcript directories (and the `memory/` in them),
 /// read-only, in every Claude config directory of the machine, and write one private drafts directory, named by the
 /// grant's `drafts`, under `.fgos/observe/private/`. Nothing else of a login store is bound.

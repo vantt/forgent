@@ -17,11 +17,14 @@ use std::time::Duration;
 const FRICTION_WINDOW: Duration = Duration::from_secs(30 * 60);
 
 /// A refusal the land names by code: `<detail> [<code>]`, the exit category the code carries. A base overlap is a
-/// conflict with the trunk, a lost claim a conflict with the machine that took it over; a retired flag or a malformed call is the caller's; any other code is unexpected.
+/// conflict with the trunk, a lost claim a conflict with the machine that took it over, an unlanded sibling a conflict
+/// with the branch that holds it; a retired flag or a malformed call is the caller's; any other code is unexpected.
 pub(super) fn refused(code: &str, detail: impl std::fmt::Display) -> CategorisedRefusal {
     let message = format!("{detail} [{code}]");
     match code {
-        "land-base-overlap" | "claim-lost" => CategorisedRefusal::new("conflict", message),
+        "land-base-overlap" | "claim-lost" | "land-sibling-unlanded" => {
+            CategorisedRefusal::new("conflict", message)
+        }
         "flag-retired" | "bad-args" => CategorisedRefusal::new("validation", message),
         _ => CategorisedRefusal::unexpected(message),
     }
@@ -135,8 +138,8 @@ mod tests {
     }
 
     fn scratch(tag: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-land-refusal-{tag}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-land-refusal-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -182,7 +185,7 @@ mod tests {
             &root,
             no_payload,
             &command,
-            &refused_land("land-paths-empty"),
+            &refused_land("land-target-ahead"),
             ms,
             None,
         );
@@ -208,7 +211,7 @@ mod tests {
             .collect();
         assert_eq!(
             classes,
-            vec![("land-paths-empty", 1), ("merge-slot-busy", 1)],
+            vec![("land-target-ahead", 1), ("merge-slot-busy", 1)],
             "a repeat of one code inside the window adds no friction; another code does"
         );
         let _ = std::fs::remove_dir_all(&root);

@@ -82,7 +82,8 @@ impl Drop for TempDir {
 }
 
 fn scratch(label: &str) -> TempDir {
-    let dir = std::env::temp_dir().join(format!("fgos-portfolio-{label}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-portfolio-{label}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();

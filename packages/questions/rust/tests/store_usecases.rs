@@ -4,7 +4,7 @@
 mod store_support;
 use fgos_questions::record::Boundary;
 use fgos_questions::store::{LoggedEvent, State};
-use fgos_questions::usecase::{apply_due_defaults, shown_label, shown_options, Which};
+use fgos_questions::usecase::{apply_due_defaults, shown_label, shown_options, ClickRoute, Which};
 use serde_json::{json, Value};
 use store_support::*;
 
@@ -680,20 +680,23 @@ fn the_tool_result_route_records_via_hook_claude_and_refuses_a_non_asker() {
             .filter(|e| e.event_type == "questions.answered")
             .count()
     };
+    let other = Fixed(Ok(head("m-1/other", "head:coder-y")));
     assert_eq!(
-        refused(q.answer_from_tool_result(&id, "A", "m-1/other")).code,
+        refused(wired(&log, &other, &checkout).answer_from_tool_result(&id, "A", ClickRoute::Hook))
+            .code,
         "not-asker"
     );
     assert_eq!(
-        refused(q.answer_from_tool_result(&id, "something typed", "m-1/a")).code,
+        refused(q.answer_from_tool_result(&id, "something typed", ClickRoute::Hook)).code,
         "question-unclear"
     );
     assert_eq!(
-        refused(q.answer_from_tool_result("q-nope", "A", "m-1/a")).code,
+        refused(q.answer_from_tool_result("q-nope", "A", ClickRoute::Hook)).code,
         "question-unknown"
     );
     assert_eq!(written(), 0, "a refused tool result writes nothing");
-    q.answer_from_tool_result(&id, "B", "m-1/a").unwrap();
+    q.answer_from_tool_result(&id, "B", ClickRoute::Hook)
+        .unwrap();
     let answered = log.events.borrow().last().unwrap().payload.clone();
     assert_eq!(
         (
@@ -704,10 +707,27 @@ fn the_tool_result_route_records_via_hook_claude_and_refuses_a_non_asker() {
         (Some("B"), Some("owner"), Some("hook:claude"))
     );
     assert_eq!(
-        refused(q.answer_from_tool_result(&id, "A", "m-1/a")).code,
+        refused(q.answer_from_tool_result(&id, "A", ClickRoute::Hook)).code,
         "question-not-open"
     );
     assert_eq!(written(), 1);
+
+    // A rotation successor holds the asker's head role; its forwarded click is kept as such, with its sender.
+    let id = ask_as(
+        &log,
+        head("m-1/a", "head:coder-x"),
+        &checkout,
+        &input("plan:p"),
+    );
+    let successor = Fixed(Ok(head("m-1/b", "head:coder-x")));
+    wired(&log, &successor, &checkout)
+        .answer_from_tool_result(&id, "A", ClickRoute::Forwarded { checked: true })
+        .unwrap();
+    let answered = log.events.borrow().last().unwrap().payload.clone();
+    assert_eq!(
+        (answered["via"].as_str(), answered["writer"].as_str()),
+        (Some("hook:claude-forwarded"), Some("m-1/b"))
+    );
 }
 
 #[test]
@@ -729,11 +749,17 @@ fn a_shaper_records_the_answer_to_a_question_of_its_own_discussion_and_no_other(
             .answer(id, Some("A"), None, Some("shaper"), None)
             .map(|d| d.value)
     };
+    // A third discussion with the same topic as the branch's own, under another id.
+    let namesake = checkout.root.join("plans/discussions/ds-cccccccccc-d");
+    std::fs::create_dir_all(namesake).unwrap();
     let own = ask("discussion:d#Q1");
+    let own_by_dir = ask("discussion:ds-aaaaaaaaaa-d#Q1");
     let foreign_topic = ask("discussion:other#Q1");
+    let foreign_dir = ask("discussion:ds-bbbbbbbbbb-other#Q1");
+    let same_topic_other_id = ask("discussion:ds-cccccccccc-d#Q1");
     let plan = ask("plan:p");
     // The question of another discussion, even one of this checkout's files, and a plan's question are not its own.
-    for id in [&foreign_topic, &plan] {
+    for id in [&foreign_topic, &foreign_dir, &same_topic_other_id, &plan] {
         assert_eq!(
             answer(shaper.clone(), id).unwrap_err().code,
             "answer-not-owner"
@@ -744,7 +770,7 @@ fn a_shaper_records_the_answer_to_a_question_of_its_own_discussion_and_no_other(
     other.persona = Some("planner".into());
     assert_eq!(answer(other, &own).unwrap_err().code, "answer-not-owner");
     // Checked on another branch (a discussion of the same topic that is not its own) refuses too.
-    let elsewhere = OnBranch("discussion/ds-bbbbbbbbbb-other");
+    let elsewhere = OnBranch("discussion/ds-cccccccccc-d");
     let who = Fixed(Ok(shaper.clone()));
     assert_eq!(
         wired_on(&log, &who, &checkout, &elsewhere)
@@ -754,6 +780,7 @@ fn a_shaper_records_the_answer_to_a_question_of_its_own_discussion_and_no_other(
         "answer-not-owner"
     );
     assert!(answer(shaper.clone(), &own).is_ok());
+    assert!(answer(shaper.clone(), &own_by_dir).is_ok());
     let recorded = log.events.borrow().last().unwrap().payload.clone();
     assert_eq!(
         (recorded["by"].as_str(), recorded["via"].as_str()),
@@ -1146,7 +1173,7 @@ fn the_events_carry_the_ids_and_authors_the_contract_names() {
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 #[test]
-fn every_verb_refuses_on_a_platform_the_event_store_does_not_run_on() {
+fn every_verb_refuses_on_a_platform_the_store_does_not_run_on() {
     let (log, checkout) = (MemLog::default(), checkout());
     let who = Fixed(Ok(head("m-1/a", "head:coder-x")));
     let q = wired(&log, &who, &checkout);
@@ -1156,7 +1183,7 @@ fn every_verb_refuses_on_a_platform_the_event_store_does_not_run_on() {
         refused(q.show("q-x")).code,
         refused(q.ack("q-x")).code,
     ] {
-        assert_eq!(code, "event-store-unsupported-platform");
+        assert_eq!(code, "store-unsupported-platform");
     }
     assert!(log.events.borrow().is_empty());
 }
@@ -1171,20 +1198,14 @@ struct Faulty {
 impl fgos_questions::store::QuestionLog for Faulty {
     fn append(&self, event_type: &str, payload: Value) -> Result<(), fgos_questions::Refusal> {
         if event_type == self.refuse_type {
-            return Err(fgos_questions::Refusal::new(
-                "event-store-io",
-                "append refused",
-            ));
+            return Err(fgos_questions::Refusal::new("store-io", "append refused"));
         }
         self.inner.append(event_type, payload)
     }
 
     fn read(&self) -> Result<Vec<fgos_questions::store::LoggedEvent>, fgos_questions::Refusal> {
         match self.reads_ok.get() {
-            0 => Err(fgos_questions::Refusal::new(
-                "event-store-io",
-                "read refused",
-            )),
+            0 => Err(fgos_questions::Refusal::new("store-io", "read refused")),
             n => {
                 self.reads_ok.set(n - 1);
                 self.inner.read()

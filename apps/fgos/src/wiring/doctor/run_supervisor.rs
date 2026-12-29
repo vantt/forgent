@@ -969,14 +969,14 @@ mod tests {
     }
 
     fn temp(name: &str) -> PathBuf {
-        temp_under(std::env::temp_dir(), name)
+        temp_under(fgos_process::test_support::temp_dir(), name)
     }
 
     /// A directory short enough to hold a unix socket path: macOS's own temp directory alone nearly fills the
     /// 104 bytes of `sun_path`.
     #[cfg(unix)]
     fn short_temp(name: &str) -> PathBuf {
-        temp_under(PathBuf::from("/tmp"), name)
+        temp_under(fgos_process::test_support::short_temp_dir(), name)
     }
 
     fn temp_under(root: PathBuf, name: &str) -> PathBuf {

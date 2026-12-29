@@ -172,17 +172,12 @@ impl Jobs for ConfigJobs<'_> {
     }
 }
 
-/// Whether any job of the project's table is enabled: the one fact the OS timer's pulse unit is installed
-/// for (`fgos doctor`'s `scheduler-timer` row). A table that cannot be read turns no pulse on.
+/// Whether any job of the project's table is enabled: exactly then `fgosd` lists the project (`fgos doctor`'s
+/// `machine-daemon` row). A table that cannot be read turns no pulse on.
 pub fn jobs_enabled(root: &Path) -> Result<bool, String> {
     Ok(ConfigJobs { root }
         .list()
         .is_ok_and(|jobs| jobs.iter().any(|job| job.enabled)))
-}
-
-/// The real machine's timer environment, reading each project's job table through [`jobs_enabled`].
-pub fn timer_env() -> Option<fgos_distribution::timer::TimerEnv<'static>> {
-    fgos_distribution::timer::TimerEnv::system(&jobs_enabled)
 }
 
 /// Starts the job's argv detached with the host binary for `fgos`, output to the job's log.
@@ -460,7 +455,7 @@ mod tests {
 
     fn project(config: Option<&str>) -> PathBuf {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-pulse-on-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -503,6 +498,23 @@ mod tests {
         assert_eq!(jobs_enabled(&clash), Ok(false));
         for dir in [bare, with_own, clash] {
             let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn the_mail_sync_job_keeps_the_interval_a_project_sets_under_either_name_of_the_section() {
+        for config in [
+            "store:\n  sync:\n    intervalSec: 60\n",
+            "eventStore:\n  sync:\n    intervalSec: 60\n",
+            "eventStore:\n  sync:\n    intervalSec: 60\nscheduler:\n  jobs:\n    - name: own\n      argv: [fgos, x]\n      intervalKey: eventStore.sync.intervalSec\n",
+        ] {
+            let root = project(Some(config));
+            let jobs = ConfigJobs { root: &root }.list().unwrap();
+            for job in jobs.iter().filter(|job| ["mailbox-sync", "own"].contains(&job.name.as_str())) {
+                assert_eq!(job.interval_sec, 60, "{} in {config}", job.name);
+            }
+            assert!(jobs.iter().any(|job| job.name == "mailbox-sync"));
+            let _ = std::fs::remove_dir_all(root);
         }
     }
 }

@@ -1,7 +1,8 @@
-//! The host's adapters of the work-item crate's ports onto the Event Store stream `project:work-item`, and the
+//! The host's adapters of the work-item crate's ports onto the Store stream `project:work-item`, and the
 //! recorder `fgos backlog add` calls: one `created` event plus a pending portfolio file, no commit and no merge-slot
 //! wait. The caller is the one Identity resolved for the verb (`AddCaller`), written as the event's writer.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -11,12 +12,16 @@ use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use fgos_identity::shared::EntryLog;
 use fgos_questions::store::{Fold, LoggedEvent, Question, State};
 use fgos_questions::usecase::{shown_label, shown_options};
+use fgos_store_core::{order::Positions, state::Query};
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
+use fgos_work_item::model::kept::view_from_rows;
+use fgos_work_item::model::view::short_address;
 use fgos_work_item::model::view::View;
 use fgos_work_item::{
     Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry,
 };
+use fgos_workflow::definition::guide::RIGOR_ORDER;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -29,12 +34,13 @@ use super::portfolio::{
     citing_of, model_search, AddCaller, AddRefusal, BacklogAddEnv, DoorCall, NewBacklogRow,
     RowSearch,
 };
+use super::store_host::kept_rules::{work_item_event, WORK_ITEM_FOLD};
 use super::strategic_themes;
 use fgos_work_item::model::event::Deviation;
 use fgos_work_item::render::index::closing_plan;
 use fgos_work_item::render::{render_item_over, DEFAULT_DOMAIN};
 
-/// The registered Event Store stream of the work-item record.
+/// The registered Store stream of the work-item record.
 pub const STREAM: &str = "project:work-item";
 /// Rows opened through `backlog add` belong to the default domain's `task` work type until the row names its own.
 const ADD_WORK_TYPE: &str = "task";
@@ -43,11 +49,13 @@ fn passed(refusal: fgos_identity::Refusal) -> Refusal {
     Refusal::new(refusal.reason).with("detail", refusal.detail)
 }
 
-/// The crate's log port over the clone's Event Store stream. The position of an envelope in the store's order is
-/// only the order the door folds in: the store orders events across machines, so a position is no identity and
-/// moves when another machine's event is fetched. The door folds the whole stream on every read.
+/// The crate's log port over the clone's Store stream. A read is the view the store keeps folded; a write is
+/// conditional on nothing having changed the target since. The position of an envelope in the store's order is only
+/// the order a fold applies in: the store orders events across machines, so it is no identity.
 pub struct StoreItemLog {
     log: StoreLog,
+    /// The last view read, with how far it read.
+    seen: RefCell<Option<(Positions, View)>>,
 }
 
 impl StoreItemLog {
@@ -56,14 +64,16 @@ impl StoreItemLog {
         Ok(StoreLogDoor
             .open_store(dir, writer, STREAM)
             .map_err(passed)?
-            .map(|log| Self { log }))
+            .map(|log| Self {
+                log,
+                seen: RefCell::new(None),
+            }))
     }
 
     /// Opens the stream of the clone `dir` is in, written as `writer`.
     pub fn open(dir: &Path, writer: &str) -> Result<Self, Refusal> {
-        Self::open_if_present(dir, writer)?.ok_or_else(|| {
-            Refusal::new("event-store-unavailable").with("detail", "not in a repository")
-        })
+        Self::open_if_present(dir, writer)?
+            .ok_or_else(|| Refusal::new("store-open-failed").with("detail", "not in a repository"))
     }
 
     fn events(&self) -> Result<Vec<(u64, Event)>, Refusal> {
@@ -72,11 +82,7 @@ impl StoreItemLog {
             .into_iter()
             .enumerate()
             .map(|(at, envelope)| {
-                let mut payload = envelope.payload;
-                if let Value::Object(map) = &mut payload {
-                    map.insert("kind".to_owned(), Value::String(envelope.event_type));
-                }
-                serde_json::from_value::<Event>(payload)
+                work_item_event(&envelope.event_type, envelope.payload)
                     .map(|event| (at as u64 + 1, event))
                     .map_err(|e| {
                         Refusal::new("work-item-event-unreadable").with("detail", e.to_string())
@@ -84,20 +90,48 @@ impl StoreItemLog {
             })
             .collect()
     }
+
+    /// The kept view and how far it read; the events themselves are folded only when a newer rule wrote the kept
+    /// one.
+    fn current(&self) -> Result<(Positions, View), Refusal> {
+        let none = Query {
+            limit: Some(0),
+            ..Query::default()
+        };
+        let kept = self.log.kept(WORK_ITEM_FOLD, &none).map_err(passed)?;
+        if let Some(state) = &kept {
+            if let Some(seen) = self.seen.borrow().as_ref() {
+                if seen.0 == state.covers {
+                    return Ok(seen.clone());
+                }
+            }
+        }
+        let all = match kept {
+            Some(_) => self
+                .log
+                .kept(WORK_ITEM_FOLD, &Query::default())
+                .map_err(passed)?,
+            None => None,
+        };
+        let read = match all {
+            Some(state) => (
+                state.covers,
+                view_from_rows(state.rows.into_iter().map(|row| (row.key, row.value)))?,
+            ),
+            None => {
+                let read_to = self.log.read_to().map_err(passed)?;
+                (read_to, View::fold_converging(self.events()?))
+            }
+        };
+        *self.seen.borrow_mut() = Some(read.clone());
+        Ok(read)
+    }
 }
 
 impl ItemLog for StoreItemLog {
     fn append(&self, event: &Event) -> Result<(), Refusal> {
-        let mut payload = serde_json::to_value(event).map_err(|e| {
-            Refusal::new("work-item-event-unwritable").with("detail", e.to_string())
-        })?;
-        let kind = payload
-            .as_object_mut()
-            .and_then(|map| map.remove("kind"))
-            .and_then(|kind| kind.as_str().map(str::to_owned))
-            .ok_or_else(|| Refusal::new("work-item-event-unwritable").with("detail", "no kind"))?;
-        EntryLog::append(&self.log, &kind, payload).map_err(passed)?;
-        Ok(())
+        let (kind, payload) = written(event)?;
+        EntryLog::append(&self.log, &kind, payload).map_err(passed)
     }
 
     fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
@@ -107,6 +141,51 @@ impl ItemLog for StoreItemLog {
             .filter(|(at, _)| *at > sequence)
             .collect())
     }
+
+    fn view(&self) -> Result<View, Refusal> {
+        Ok(self.current()?.1)
+    }
+
+    fn append_onto(&self, view: &mut View, event: &Event) -> Result<bool, Refusal> {
+        let (mut read_to, current) = self.current()?;
+        *view = current;
+        let target = event.target();
+        let envelope = event.envelope();
+        let (kind, payload) = written(event)?;
+        // Under the store's lock only what arrived since the view was read is looked at.
+        let appended = self
+            .log
+            .append_after(&read_to, &kind, payload, &mut |newer| {
+                for arrived in newer {
+                    if let Ok(e) = work_item_event(&arrived.event_type, arrived.payload.clone()) {
+                        view.apply_converging(view.sequence + 1, &e);
+                    }
+                }
+                view.version(target) == envelope.base_version
+                    && !view.key_seen(target, &envelope.idempotency_key)
+            })
+            .map_err(passed)?;
+        let Some((writer, last)) = appended else {
+            return Ok(false);
+        };
+        let applied = view.apply_converging(view.sequence + 1, event);
+        read_to.insert(writer, last);
+        *self.seen.borrow_mut() = Some((read_to, view.clone()));
+        Ok(applied)
+    }
+}
+
+/// The type and payload an event is stored as.
+fn written(event: &Event) -> Result<(String, Value), Refusal> {
+    let unwritable =
+        |detail: String| Refusal::new("work-item-event-unwritable").with("detail", detail);
+    let mut payload = serde_json::to_value(event).map_err(|e| unwritable(e.to_string()))?;
+    let kind = payload
+        .as_object_mut()
+        .and_then(|map| map.remove("kind"))
+        .and_then(|kind| kind.as_str().map(str::to_owned))
+        .ok_or_else(|| unwritable("no kind".to_owned()))?;
+    Ok((kind, payload))
 }
 
 /// The caller Identity resolved for the verb.
@@ -327,15 +406,36 @@ pub fn needs_approval(address: &str, status: &str) -> bool {
             || (address.starts_with("discussion:") && status == "settled"))
 }
 
-/// Whether two addresses name one artifact: the same text, or two forms (`ds-<id>`, `ds-<id>-<topic>`) of one
-/// discussion.
-pub fn same_artifact(a: &str, b: &str) -> bool {
-    let id = |address: &str| {
-        address
-            .strip_prefix("discussion:")
-            .and_then(fgos_supervision::portfolio::discussion_id)
+pub use fgos_work_item::model::view::same_artifact;
+
+/// The address a `claim` of a discussion acts on: the form the record holds the claim under, else the
+/// directory form, `discussion:ds-<id>-<topic>`, when the record or a discussion directory names exactly one.
+/// Any other address is itself.
+fn resolved_address(root: &Path, caller: &AddCaller, address: &str) -> String {
+    let Some(short) = short_address(address) else {
+        return address.to_owned();
     };
-    a == b || id(a).is_some_and(|found| id(b) == Some(found))
+    let view = view(root, &caller.writer).unwrap_or_default();
+    if let Some(claimed) = view.claim_address(address) {
+        return claimed.to_owned();
+    }
+    let listed = [main_root(root), root.to_path_buf()]
+        .into_iter()
+        .filter_map(|at| std::fs::read_dir(at.join("plans/discussions")).ok())
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
+        .map(|dir| format!("discussion:{dir}"));
+    let forms: BTreeSet<String> = view
+        .artifacts
+        .keys()
+        .cloned()
+        .chain(listed)
+        .filter(|form| *form != short && same_artifact(form, &short))
+        .collect();
+    match forms.first() {
+        Some(form) if forms.len() == 1 => form.clone(),
+        _ => address.to_owned(),
+    }
 }
 
 /// Whether this caller must hold the owner's approval: a planner or a shaper, and a call a head made whose persona
@@ -439,9 +539,136 @@ pub(super) fn approves(question: &Question) -> bool {
             })
 }
 
+/// The case frame the owner approves with a plan: the most each case of the plan may be opened with, and the lowest
+/// rigor floor it may be opened at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct RunFrame {
+    pub dispatches: u64,
+    pub mutating_dispatches: u64,
+    /// The rigor floors a case may name: the approved one and every higher one.
+    pub rigor_floors: Vec<String>,
+}
+
+/// The words that open the frame line of an approval question's `scope.allows`.
+const FRAME_MARKER: &str = "Run frame:";
+
+/// The frame line as the door reads it, with the rigor words it accepts.
+fn frame_shape() -> String {
+    format!(
+        "{FRAME_MARKER} dispatches=<n>, mutatingDispatches=<n>, rigorFloor=<{}>",
+        RIGOR_ORDER.join("|")
+    )
+}
+
+/// Why the `Run frame:` line in the `scope.allows` of a question at `stage` about `reference` would be refused when
+/// the approved plan is set `ready`; `None` for a line that reads, for no line, and for a question that approves no
+/// plan.
+pub(super) fn frame_line_problem(stage: &str, reference: &str, allows: &str) -> Option<String> {
+    let read =
+        stage == APPROVAL_STAGE && reference.starts_with("plan:") && allows.contains(FRAME_MARKER);
+    (read && stated_frame(allows).is_none()).then(|| {
+        format!(
+            "a plan's approval states its run frame in exactly one `{}` line",
+            frame_shape()
+        )
+    })
+}
+
+/// The frame a question's `scope.allows` asks the owner to allow: exactly one `Run frame:` line, naming the two
+/// counts and the rigor floor once each and nothing else, ended by the line or by a `.` or `;`.
+fn stated_frame(allows: &str) -> Option<RunFrame> {
+    let mut parts = allows.split(FRAME_MARKER);
+    let (_, rest, None) = (parts.next()?, parts.next()?, parts.next()) else {
+        return None;
+    };
+    let line = rest.split(['\n', '.', ';']).next()?;
+    let (mut dispatches, mut mutating, mut floor) = (None, None, None);
+    for pair in line.split(',') {
+        let (key, value) = pair.split_once('=')?;
+        let (slot, value) = match (key.trim(), value.trim()) {
+            ("dispatches", v) => (&mut dispatches, v),
+            ("mutatingDispatches", v) => (&mut mutating, v),
+            ("rigorFloor", v) => (&mut floor, v),
+            _ => return None,
+        };
+        if slot.replace(value).is_some() {
+            return None;
+        }
+    }
+    let count = |v: &str| {
+        v.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| v.parse::<u64>().ok())
+            .flatten()
+    };
+    let lowest = RIGOR_ORDER.iter().position(|r| Some(*r) == floor)?;
+    Some(RunFrame {
+        dispatches: count(dispatches?)?,
+        mutating_dispatches: count(mutating?)?,
+        rigor_floors: RIGOR_ORDER[lowest..]
+            .iter()
+            .map(|r| (*r).to_owned())
+            .collect(),
+    })
+}
+
+/// The approval questions about `address` that are not cancelled, newest first.
+fn approval_questions<'a>(fold: &'a Fold, address: &str, names: &[String]) -> Vec<&'a Question> {
+    let (kind, _) = address.split_once(':').unwrap_or_default();
+    let mut found: Vec<&Question> = fold
+        .questions()
+        .filter(|q| q.asked.stage == APPROVAL_STAGE && q.state != State::Cancelled)
+        .filter(|q| {
+            let about = q.asked.origin.value.split('#').next().unwrap_or_default();
+            about
+                .split_once(':')
+                .is_some_and(|(k, name)| k == kind && names.iter().any(|n| n == name))
+        })
+        .collect();
+    found.sort_by_key(|q| std::cmp::Reverse(parse_rfc3339_millis(&q.asked.asked_at)));
+    found
+}
+
+/// When `address` was last reopened, read from the record.
+fn reopened_at(main: &Path, address: &str, writer: &str) -> Result<Option<i64>, String> {
+    let events = StoreItemLog::open_if_present(main, writer)
+        .and_then(|log| log.map_or_else(|| Ok(Vec::new()), |log| log.read_since(0)))
+        .map_err(|why| format!("{address}: {}", refusal_text(&why)))?;
+    Ok(left_end_state_at(events, address))
+}
+
+/// Whether an approval asked at `asked_at` is older than the last reopening.
+fn spent(asked_at: &str, reopened: Option<i64>) -> bool {
+    let asked = parse_rfc3339_millis(asked_at);
+    reopened.is_some_and(|left| asked.is_none_or(|at| at <= left))
+}
+
+/// The case frame the owner last approved for the plan `dir`, with the question that carries it: the newest approval
+/// question the owner answered `Approve` that states a frame, asked since the plan was last reopened. A question still
+/// open, answered otherwise or recorded by an agent changes nothing, so asking for more never widens by itself.
+pub(super) fn approved_frame(
+    main: &Path,
+    dir: &str,
+    writer: &str,
+) -> Result<Option<(String, RunFrame)>, String> {
+    let address = format!("plan:{dir}");
+    let fold = owner_questions(main)?;
+    let reopened = reopened_at(main, &address, writer)?;
+    Ok(approval_questions(&fold, &address, &[dir.to_owned()])
+        .into_iter()
+        .filter(|q| approves(q) && !spent(&q.asked.asked_at, reopened))
+        .find_map(|q| {
+            Some((
+                q.asked.id.clone(),
+                stated_frame(&q.asked.parts.scope.allows)?,
+            ))
+        }))
+}
+
 /// Passes when the newest approval question about `address` that is not cancelled was asked after the artifact last
-/// left an end state and the owner approved it; else says what to ask.
-fn check_approval(main: &Path, address: &str, writer: &str) -> Result<(), String> {
+/// left an end state and the owner approved it, and, with `frame`, that question states the case frame; else says
+/// what to ask.
+fn check_approval(main: &Path, address: &str, writer: &str, frame: bool) -> Result<(), String> {
     let (reference, names) = match address.strip_prefix("plan:") {
         Some(dir) => (address.to_owned(), vec![dir.to_owned()]),
         None => {
@@ -455,19 +682,11 @@ fn check_approval(main: &Path, address: &str, writer: &str) -> Result<(), String
     );
     let fold = owner_questions(main)
         .map_err(|why| format!("{address}: the question store cannot be read ({why}); {ask}"))?;
-    let (kind, _) = address.split_once(':').unwrap_or_default();
-    let newest = fold
-        .questions()
-        .filter(|q| q.asked.stage == APPROVAL_STAGE && q.state != State::Cancelled)
-        .filter(|q| {
-            let about = q.asked.origin.value.split('#').next().unwrap_or_default();
-            about
-                .split_once(':')
-                .is_some_and(|(k, name)| k == kind && names.iter().any(|n| n == name))
-        })
-        .max_by_key(|q| parse_rfc3339_millis(&q.asked.asked_at));
     let unapproved = |why: &str| Err(format!("{address}: {why}; {ask}"));
-    let Some(question) = newest else {
+    let Some(question) = approval_questions(&fold, address, &names)
+        .into_iter()
+        .next()
+    else {
         return unapproved("no approval question asks about it");
     };
     let id = &question.asked.id;
@@ -476,20 +695,34 @@ fn check_approval(main: &Path, address: &str, writer: &str) -> Result<(), String
             "the newest approval question, {id}, is not answered `{APPROVE}` by the owner"
         ));
     }
-    let events = StoreItemLog::open_if_present(main, writer)
-        .and_then(|log| log.map_or_else(|| Ok(Vec::new()), |log| log.read_since(0)))
-        .map_err(|why| format!("{address}: {}", refusal_text(&why)))?;
-    let asked = parse_rfc3339_millis(&question.asked.asked_at);
-    if left_end_state_at(events, address).is_some_and(|left| asked.is_none_or(|at| at <= left)) {
+    if spent(
+        &question.asked.asked_at,
+        reopened_at(main, address, writer)?,
+    ) {
         return unapproved(&format!(
             "{id} approved an earlier state, and the artifact was reopened since"
+        ));
+    }
+    if frame && stated_frame(&question.asked.parts.scope.allows).is_none() {
+        return unapproved(&format!(
+            "{id} approves no run frame: its scope.allows needs exactly one `{}` line",
+            frame_shape()
         ));
     }
     Ok(())
 }
 
+/// Whether the plan file of the main checkout is a `lane: fast` plan, whose frame its admission approves.
+fn fast_plan(main: &Path, dir: &str) -> bool {
+    std::fs::read_to_string(main.join("plans").join(dir).join("plan.md"))
+        .ok()
+        .and_then(|text| fgos_supervision::portfolio::read_plan(dir, &text).ok())
+        .is_some_and(|plan| plan.is_fast())
+}
+
 /// The checks a `set` into an end state passes before the write lock opens, so a refused one writes nothing. First
-/// the owner's approval (`end-state-not-approved`, for a planner or a shaper). Then, for `set plan:<dir> --status
+/// the owner's approval (`end-state-not-approved`, for a planner or a shaper; for a plan that is not `lane: fast`
+/// the approval states the run frame). Then, for `set plan:<dir> --status
 /// ready`, the coding pack judges the main checkout's plan as `ready` (the record holds the status, so its file may
 /// still say `draft`): a plan that fails, or a pack that cannot answer, is refused `plan-contract-failed`. Any other
 /// call, a phase address (`plan:<dir>#phase-<id>`) included, asks nothing (`None`).
@@ -509,7 +742,10 @@ fn check_ready(
     }
     let main = main_root(root);
     if needs_owner(caller) {
-        check_approval(&main, first, &caller.writer).map_err(|detail| AddRefusal {
+        let frame = first
+            .strip_prefix("plan:")
+            .is_some_and(|dir| !fast_plan(&main, dir));
+        check_approval(&main, first, &caller.writer, frame).map_err(|detail| AddRefusal {
             code: "end-state-not-approved".to_owned(),
             detail,
         })?;
@@ -595,7 +831,7 @@ pub fn add_env(payload_root: fn() -> Result<PathBuf, String>) -> BacklogAddEnv {
 /// refuses; the bound stays under what a head's client waits for.
 const WRITE_WAIT_MS: u64 = 30_000;
 
-/// The clone's main checkout: the root its pending files, its Event Store and its lock directory belong to.
+/// The clone's main checkout: the root its pending files, its Store and its lock directory belong to.
 fn main_root(root: &Path) -> PathBuf {
     fgos_git::main_checkout_root(root)
         .ok()
@@ -1101,14 +1337,56 @@ pub fn run_call_with_state_root(
     serve_call(root, payload_root, call, caller, state, file)
 }
 
-/// A plan set `ready`, `done` or `withdrawn` (or a discussion closed so) may end its claim, so only an artifact the
-/// record shows claimed opens the claim refs; one with no claim (or a record that cannot be read) needs none.
+/// A plan set `ready`, `done` or `withdrawn`, or a discussion set `settled` or `paused`, may end its claim, so only
+/// an artifact the record shows claimed, under any form of its address, opens the claim refs; one with no claim (or
+/// a record that cannot be read) needs none.
 fn may_end_claim(root: &Path, caller: &AddCaller, call: &DoorCall, first: &str) -> bool {
     call.sub == "set"
         && (first.starts_with("plan:") || first.starts_with("discussion:"))
-        && matches!(call.status.as_deref(), Some("ready" | "done" | "withdrawn"))
-        && view(root, &caller.writer)
-            .is_ok_and(|v| v.artifacts.get(first).is_some_and(|a| a.claim.is_some()))
+        && matches!(
+            call.status.as_deref(),
+            Some("ready" | "done" | "withdrawn" | "settled" | "paused")
+        )
+        && view(root, &caller.writer).is_ok_and(|v| v.claim_of(first).is_some())
+}
+
+/// The pin in force of an address: its own, else that of the row it names, else that of a row its source names.
+/// Every door that refuses, takes over or reports a pinned artifact asks here.
+pub struct Pins {
+    discussions: Vec<fgos_work_item::render::CitingDiscussion>,
+    plans: Vec<fgos_work_item::render::CitingPlan>,
+}
+
+impl Pins {
+    pub fn read(root: &Path) -> Self {
+        let (discussions, plans) = citing_of(&main_root(root));
+        Self { discussions, plans }
+    }
+
+    pub fn of(&self, view: &fgos_work_item::model::view::View, address: &str) -> Option<String> {
+        if let Some(pin) = view.artifact(address).and_then(|a| a.host.clone()) {
+            return Some(pin);
+        }
+        let named = address.split_once(':').map_or(address, |(_, rest)| rest);
+        let cited = super::value_signals::resolve(view, &self.plans, &self.discussions, address);
+        std::iter::once(named.to_owned())
+            .chain(cited)
+            .find_map(|row| view.items.get(&row).and_then(|item| item.host.clone()))
+    }
+}
+
+/// Refuses a claim of `address` by another machine than the one its pin in force names.
+fn check_pin(
+    root: &Path,
+    door: &Door<'_>,
+    address: &str,
+    machine: &str,
+    refusal: fn(String) -> Refusal,
+) -> Result<(), Refusal> {
+    match Pins::read(root).of(&door.view()?, address) {
+        Some(pin) if pin != machine => Err(refusal(pin)),
+        _ => Ok(()),
+    }
 }
 
 /// How `machine`'s presence stands on this machine's clock: what a takeover is judged by.
@@ -1140,15 +1418,30 @@ fn serve_call(
     state: &Path,
     file: Option<String>,
 ) -> Result<Value, AddRefusal> {
-    let opts = WriteOpts {
+    let mut opts = WriteOpts {
         base: call.base.clone(),
         key: call.key.clone(),
     };
-    let first = call
+    let given = call
         .positional
         .first()
         .map(String::as_str)
         .unwrap_or_default();
+    // A status is written where the caller names it (the fold reads it under every form); a claim goes to one form.
+    let resolved = if call.sub == "claim" {
+        resolved_address(root, caller, given)
+    } else {
+        given.to_owned()
+    };
+    let first = resolved.as_str();
+    // The base a caller read under the given form stands for the same version of the resolved one.
+    if first != given && opts.base.is_some() {
+        if let Ok(view) = view(root, &caller.writer) {
+            if opts.base.as_deref() == Some(view.version(given)) {
+                opts.base = Some(view.version(first).to_owned());
+            }
+        }
+    }
     let write = !matches!(call.sub.as_str(), "show" | "query");
     let checked = check_ready(root, call, caller)?;
     let mut answer = with_door(
@@ -1240,6 +1533,9 @@ fn serve_call(
                         door.release(first, holder, call.reason.as_deref(), &opts)
                     } else if call.handoff {
                         let to = call.to.as_deref().unwrap_or_default();
+                        check_pin(root, door, first, to, |pin| {
+                            Refusal::new("item-pinned").with("host", pin)
+                        })?;
                         door.handoff(first, holder, to, call.reason.as_deref(), &opts)
                     } else if call.take_over {
                         let standing_of = |machine: &str| {
@@ -1247,6 +1543,9 @@ fn serve_call(
                                 .expect("a claim call holds the record")
                                 .released(|| standing_of(root, state, machine))
                         };
+                        if let Some(pin) = Pins::read(root).of(&door.view()?, first) {
+                            return Err(Refusal::new("item-pinned").with("host", pin));
+                        }
                         door.take_over(first, holder, call.reason.as_deref(), &standing_of, &opts)
                     } else if call.advance {
                         door.advance(
@@ -1256,6 +1555,9 @@ fn serve_call(
                             &opts,
                         )
                     } else {
+                        check_pin(root, door, first, &caller.machine, |pin| {
+                            Refusal::new("held-other-machine").with("host", pin)
+                        })?;
                         let deviation = claim_deviation(root, door, first, call.why.as_deref())?;
                         door.claim(first, holder, call.claim_base.as_deref(), deviation, &opts)
                     }

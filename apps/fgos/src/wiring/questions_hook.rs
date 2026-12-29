@@ -3,7 +3,7 @@
 //!
 //! It tells a session that the owner answered its question. On its receipt events it writes no project state
 //! except one best-effort, deduplicated friction row (through the friction door, at most one per cause per 10
-//! minutes) when its Event Store read is slower than 1 s or misses the deadline: it reads the questions crate's stream fold and,
+//! minutes) when its Store read is slower than 1 s or misses the deadline: it reads the questions crate's stream fold and,
 //! on a stop, the session's transcript. Outside a repository or when the stream cannot be read it can read the bounded per-machine view
 //! `.fgos/cache/questions.json`. A question belongs to
 //! this session when the asker is this session or holds one of the `head:` roles of this session, which covers a
@@ -19,16 +19,21 @@
 //! - `post-tool-use` (Claude Code, matcher `AskUserQuestion`): the one event that writes. Each answer of the tool's
 //!   result whose question text carries a `[q-<id>]` marker becomes the answer of that question through the
 //!   questions door's tool-result route (`answer_from_tool_result`, `via` `hook:claude`), which takes only an open
-//!   question the payload's own session asked and only one of its options. A subagent's event, a payload that names
-//!   another session than this process's writer, another tool, free text or an unknown shape write nothing. One
-//!   context line per recorded answer.
+//!   question the payload's own session asked and only one of its options. The payload names its session by the
+//!   CLI's bare id; this process's caller is `<machine>/<id>`, and either form matches. One context line per marked
+//!   answer: recorded, or `NOT recorded (<code>)` with what to do (a subagent's event, another session's payload, a
+//!   refusal, a store this process cannot write, or no confirmation within `RECORD_DEADLINE`). A result with no
+//!   marker or another tool writes and prints nothing. A confined head cannot write the store, so its hook forwards
+//!   each answer to the host over the head's request socket (`questions click`, `wiring::head_questions`).
 use super::portfolio::question_ports::{IdentityCaller, PayloadKeyCaller};
 use fgos_mailbox::hook::{Adapter, HookEvent};
 use fgos_observe::friction::{record_unless_recent, FrictionInput};
 use fgos_observe::record::types::SubjectRef;
 use fgos_questions::caller::{Caller, CallerSource};
 use fgos_questions::store::LogOpener;
-use fgos_questions::usecase::{Questions, VIEW_FILE};
+use fgos_questions::usecase::{ClickRoute, Questions, VIEW_FILE};
+use fgos_run_supervisor::head_client::{request_head_waiting, RotationWait};
+use fgos_run_supervisor::head_request_names::{CLICK_VERB, MAX_ID_LEN};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom};
@@ -247,33 +252,30 @@ const FRICTION_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// What the stream read did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {
-    /// The read finished; the flag says it certified and saved a new checkpoint.
-    Read { checkpoint_written: bool },
+    /// The read finished.
+    Read,
     /// The read gave no stream (not a repository, a store fault, or a worker that died).
     NoStream,
     /// The read did not finish within the deadline.
     TimedOut,
 }
 
-/// A stream reader: the project directory in, the view and whether a checkpoint was written out.
-type Reader = fn(&Path) -> Option<(Value, bool)>;
+/// A stream reader: the project directory in, the view out.
+type Reader = fn(&Path) -> Option<Value>;
 
 /// The production reader: the authoritative fold of the stream.
-fn read_stream(project: &Path) -> Option<(Value, bool)> {
+fn read_stream(project: &Path) -> Option<Value> {
     // Disk-only discovery avoids initializing machine Git state outside a repository.
     fgos_git::GitDriver::topology_at(project).ok()??;
-    let (folded, written) = super::questions::receipt_fold(project)?;
-    Some((
-        serde_json::json!({ "v": 1, "questions": folded.questions().collect::<Vec<_>>() }),
-        written,
-    ))
+    let folded = super::questions::receipt_fold(project)?;
+    Some(serde_json::json!({ "v": 1, "questions": folded.questions().collect::<Vec<_>>() }))
 }
 
 /// Read the authoritative fold whenever a repository is available, on a worker thread under `deadline`. No cache
 /// watermark describes the stream's causal contents, so even a newer local view cannot certify it contains a
 /// remote answer. Outside a repository, on a stream-read failure, a dead worker or past the deadline, retain the
 /// bounded, possibly stale view fallback. A worker past the deadline is not joined: the process ends first, and
-/// its checkpoint write is atomic.
+/// it writes nothing.
 fn receipt_view(path: &Path, deadline: Duration, reader: Reader) -> (Option<Value>, Outcome) {
     let project = path
         .parent()
@@ -288,9 +290,7 @@ fn receipt_view(path: &Path, deadline: Duration, reader: Reader) -> (Option<Valu
                 let _ = tx.send(reader(&project));
             });
             match rx.recv_timeout(deadline) {
-                Ok(Some((view, checkpoint_written))) => {
-                    (Some(view), Outcome::Read { checkpoint_written })
-                }
+                Ok(Some(view)) => (Some(view), Outcome::Read),
                 Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => (None, Outcome::NoStream),
                 Err(mpsc::RecvTimeoutError::Timeout) => (None, Outcome::TimedOut),
             }
@@ -312,12 +312,6 @@ fn friction_for(
     let (class, cause) = match outcome {
         Outcome::TimedOut => ("questions-hook-timed-out", "the stream read timed out"),
         _ if elapsed <= SLOW_READ => return None,
-        Outcome::Read {
-            checkpoint_written: true,
-        } => (
-            "questions-hook-checkpoint-written",
-            "the stream read was slow and wrote a new checkpoint",
-        ),
         _ => ("questions-hook-slow-read", "the stream read was slow"),
     };
     let subject = match session {
@@ -380,6 +374,9 @@ fn caller_of(adapter: Adapter, session: Option<String>) -> Option<Caller> {
 
 /// The tool whose result answers a question.
 const ASK_TOOL: &str = "AskUserQuestion";
+/// How long recording may take before the hook says it is not confirmed: under the hook table's 10 s timeout, past
+/// which the CLI kills the hook and the agent is told nothing.
+const RECORD_DEADLINE: Duration = Duration::from_secs(8);
 
 /// The question id a `[q-<id>]` marker in `text` names: `q-` and lower-case letters, digits or `-`.
 fn marker(text: &str) -> Option<&str> {
@@ -395,7 +392,8 @@ fn marker(text: &str) -> Option<&str> {
 }
 
 /// The `(question id, selected text)` pairs of an `AskUserQuestion` result: `tool_response.answers` maps each
-/// question's text to the label the owner picked (or the text typed). Other tools and other shapes give none.
+/// question's text to the label the owner picked (or the text typed; another value is kept as its JSON text, which
+/// no option matches). Other tools and other shapes give none.
 fn marked_answers(doc: &Value) -> Vec<(String, String)> {
     if text(doc, &["tool_name"]) != Some(ASK_TOOL) {
         return Vec::new();
@@ -406,20 +404,42 @@ fn marked_answers(doc: &Value) -> Vec<(String, String)> {
         .into_iter()
         .flatten()
         .filter_map(|(question, selected)| {
-            Some((marker(question)?.to_owned(), selected.as_str()?.to_owned()))
+            let selected = selected
+                .as_str()
+                .map_or_else(|| selected.to_string(), str::to_owned);
+            Some((marker(question)?.to_owned(), selected))
         })
         .collect()
 }
 
-/// `post-tool-use`: records the marked answers of this session's own `AskUserQuestion` result and returns one
-/// line per answer recorded.
-fn answer_tool_result(adapter: Adapter, input: &[u8], project: &Path) -> Vec<String> {
-    let Ok(payload) = adapter.parse(HookEvent::PostToolUse, input) else {
-        return Vec::new();
+/// The context line of a marked answer that was not recorded: the id, the refusal code, why, and what to do.
+fn not_recorded(id: &str, code: &str, detail: &str) -> String {
+    let again =
+        format!("ask the owner again with AskUserQuestion, keeping [{id}] in the question text");
+    let next = match code {
+        "question-not-open" => {
+            format!("`fgos questions show {id}` has its outcome; do not ask the owner again.")
+        }
+        "question-unclear" => format!("Then {again} and the option labels copied exactly."),
+        // The detail names the dashboard and the exact terminal command.
+        "click-cannot-grant-merge" => "Tell the owner to answer it there; do not ask again with AskUserQuestion.".to_owned(),
+        "not-asker" | "session-mismatch" | "subagent-event" => "A click counts only in the session that asked: ask your own question with `fgos questions ask`, then ask the owner with AskUserQuestion carrying its [q-id]. Do not hand the owner a command to type.".to_owned(),
+        _ => format!(
+            "Then {again}. If it is still not recorded, report this code to the secretary; do not hand the owner a command to type."
+        ),
     };
-    if payload.subordinate {
-        return Vec::new();
-    }
+    format!("{id} NOT recorded ({code}): {detail}. {next}")
+}
+
+/// Whether the payload's session is the caller: the caller's `<machine>/<id>`, or its bare id (the form a CLI
+/// payload carries). A confined or unconfined head is the CLI session Identity bound it to.
+fn is_caller_session(payload: &str, caller: &str) -> bool {
+    payload == caller || caller.split_once('/').is_some_and(|(_, id)| payload == id)
+}
+
+/// `post-tool-use`: records the marked answers of this session's own `AskUserQuestion` result and returns one
+/// line per marked answer, recorded or not. A result with no marked answer gives none.
+fn answer_tool_result(adapter: Adapter, input: &[u8], project: &Path) -> Vec<String> {
     let Ok(doc) = serde_json::from_slice::<Value>(input) else {
         return Vec::new();
     };
@@ -427,18 +447,83 @@ fn answer_tool_result(adapter: Adapter, input: &[u8], project: &Path) -> Vec<Str
     if answers.is_empty() {
         return Vec::new();
     }
-    // The payload must name the session this process writes as, the rule the mailbox's drain applies.
-    let writer = fgos_identity::resolve::resolve_current().id.to_string();
-    if payload.session.as_deref() != Some(writer.as_str()) {
-        return Vec::new();
-    }
-    let Some(caller) = caller_of(adapter, None) else {
-        return Vec::new();
+    let ids: Vec<String> = answers.iter().map(|(id, _)| id.clone()).collect();
+    let (input, project) = (input.to_vec(), project.to_path_buf());
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(record_answers(adapter, &input, &project, answers));
+    });
+    rx.recv_timeout(RECORD_DEADLINE).unwrap_or_else(|_| {
+        ids.iter()
+            .map(|id| {
+                not_recorded(
+                    id,
+                    "record-unconfirmed",
+                    "the record did not finish in time",
+                )
+            })
+            .collect()
+    })
+}
+
+fn record_answers(
+    adapter: Adapter,
+    input: &[u8],
+    project: &Path,
+    answers: Vec<(String, String)>,
+) -> Vec<String> {
+    let none = |code: &str, detail: &str| -> Vec<String> {
+        answers
+            .iter()
+            .map(|(id, _)| not_recorded(id, code, detail))
+            .collect()
     };
-    let Ok(Some(log)) =
-        super::questions::HostLogOpener::new(caller.session_id.clone()).open(project)
-    else {
-        return Vec::new();
+    let payload = match adapter.parse(HookEvent::PostToolUse, input) {
+        Ok(payload) => payload,
+        Err(_) => return none("payload-unreadable", "the hook payload could not be read"),
+    };
+    if payload.subordinate {
+        return none(
+            "subagent-event",
+            "a subagent's prompt is not the asker's own",
+        );
+    }
+    // A confined head cannot write the store: its supervisor's request socket takes the click to the host, which
+    // names the asker itself (no session field is sent).
+    if super::supervision::is_confined() {
+        if let Some(socket) = super::supervision::head_socket() {
+            return forward_answers(&socket, &answers);
+        }
+    }
+    let caller = match (IdentityCaller {
+        state_root: fgos_holder_lock::state_root().0,
+        pid: std::process::id(),
+        pane: None,
+    })
+    .caller()
+    {
+        Ok(caller) => caller,
+        Err(refusal) => return none(&refusal.code, &refusal.detail),
+    };
+    if !payload
+        .session
+        .as_deref()
+        .is_some_and(|session| is_caller_session(session, &caller.session_id))
+    {
+        return none(
+            "session-mismatch",
+            "the payload names another session than this hook process",
+        );
+    }
+    let log = match super::questions::HostLogOpener::new(caller.session_id.clone()).open(project) {
+        Ok(Some(log)) => log,
+        Ok(None) => {
+            return none(
+                "question-stream-missing",
+                "this directory has no question stream",
+            )
+        }
+        Err(refusal) => return none(&refusal.code, &refusal.detail),
     };
     let cache_dir = project.join(".fgos").join("cache");
     let fixed = FixedCaller(caller.clone());
@@ -450,12 +535,57 @@ fn answer_tool_result(adapter: Adapter, input: &[u8], project: &Path) -> Vec<Str
         cache_dir: &cache_dir,
     };
     answers
-        .into_iter()
-        .filter_map(|(id, selected)| {
-            questions
-                .answer_from_tool_result(&id, &selected, &caller.session_id)
-                .ok()
-                .map(|_| format!("{id} answered: {selected}"))
+        .iter()
+        .map(|(id, selected)| {
+            match questions.answer_from_tool_result(id, selected, ClickRoute::Hook) {
+                Ok(_) => format!("{id} answered: {selected}"),
+                Err(refusal) => not_recorded(id, &refusal.code, &refusal.detail),
+            }
+        })
+        .collect()
+}
+
+/// The most a forwarded click may take, retries of a busy socket included: under [`RECORD_DEADLINE`].
+const FORWARD_BUDGET: Duration = Duration::from_secs(7);
+const BUSY_PAUSE: Duration = Duration::from_millis(300);
+
+/// Sends each marked answer to the host as a [`CLICK_VERB`] request, one connection each.
+fn forward_answers(socket: &Path, answers: &[(String, String)]) -> Vec<String> {
+    let until = Instant::now() + FORWARD_BUDGET;
+    answers
+        .iter()
+        .map(|(id, selected)| {
+            let args = serde_json::json!({ "id": id, "selected": selected });
+            let mut request_id = format!("click-{}-{id}", std::process::id());
+            request_id.truncate(MAX_ID_LEN);
+            loop {
+                let left = until.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return not_recorded(
+                        id,
+                        "record-unconfirmed",
+                        "the record did not finish in time",
+                    );
+                }
+                match request_head_waiting(
+                    socket,
+                    CLICK_VERB,
+                    &args,
+                    &request_id,
+                    left,
+                    RotationWait::NONE,
+                ) {
+                    // The store lock was held: the supervisor keeps retrying under a ticket.
+                    Ok(data) if data["state"] == "running" => {
+                        return format!(
+                            "{id} not confirmed yet (lock-busy): the host is still recording it; check `fgos questions show {id}` before asking again."
+                        )
+                    }
+                    Ok(_) => return format!("{id} answered: {selected}"),
+                    Err(e) if e.code == "busy" => std::thread::sleep(BUSY_PAUSE.min(left)),
+                    Err(e) => return not_recorded(id, &e.code, &e.explanation()),
+                }
+            }
         })
         .collect()
 }
@@ -553,13 +683,14 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn sleeping(_: &Path) -> Option<(Value, bool)> {
+    fn sleeping(_: &Path) -> Option<Value> {
         std::thread::sleep(Duration::from_secs(3));
         None
     }
 
     fn scratch_view(tag: &str, cached: Option<&Value>) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("fgos-qhook-{tag}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-qhook-{tag}-{}", std::process::id()));
         let cache = root.join(".fgos").join("cache");
         std::fs::create_dir_all(&cache).unwrap();
         let path = cache.join(VIEW_FILE);
@@ -587,31 +718,20 @@ mod tests {
         let path = scratch_view("dead", None);
         let (view, outcome) = receipt_view(&path, STREAM_DEADLINE, |_| panic!("worker dies"));
         assert_eq!((view, outcome), (None, Outcome::NoStream));
-        let (view, outcome) =
-            receipt_view(&path, STREAM_DEADLINE, |_| Some((json!({ "v": 1 }), true)));
-        assert_eq!(
-            (view, outcome),
-            (
-                Some(json!({ "v": 1 })),
-                Outcome::Read {
-                    checkpoint_written: true
-                }
-            )
-        );
+        let (view, outcome) = receipt_view(&path, STREAM_DEADLINE, |_| Some(json!({ "v": 1 })));
+        assert_eq!((view, outcome), (Some(json!({ "v": 1 })), Outcome::Read));
     }
 
     #[test]
     fn a_slow_or_timed_out_read_names_its_cause_in_a_valid_friction_and_a_fast_read_records_none() {
         let slow = SLOW_READ + Duration::from_millis(1);
-        let read = |checkpoint_written| Outcome::Read { checkpoint_written };
         let cases = [
             (
                 Outcome::TimedOut,
                 STREAM_DEADLINE,
                 "questions-hook-timed-out",
             ),
-            (read(true), slow, "questions-hook-checkpoint-written"),
-            (read(false), slow, "questions-hook-slow-read"),
+            (Outcome::Read, slow, "questions-hook-slow-read"),
             (Outcome::NoStream, slow, "questions-hook-slow-read"),
         ];
         for (outcome, elapsed, class) in cases {
@@ -621,7 +741,7 @@ mod tests {
                 fgos_observe::friction::validate_record_input(&input).unwrap();
             }
         }
-        assert!(friction_for(read(true), SLOW_READ, Some("s-1")).is_none());
+        assert!(friction_for(Outcome::Read, SLOW_READ, Some("s-1")).is_none());
         assert!(friction_for(Outcome::NoStream, Duration::ZERO, None).is_none());
     }
 
@@ -689,8 +809,8 @@ mod tests {
 
     #[test]
     fn a_transcript_is_searched_from_its_end_and_only_a_view_with_an_answer_needs_a_caller() {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-questions-hook-unit-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-questions-hook-unit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("transcript.jsonl");
         let mut bytes = vec![b'x'; 100];

@@ -2,7 +2,7 @@
 //! (served before the composition root, a kind the host does not name refused) and
 //! the `mailbox send|inbox [--claim]` verbs. One wiring proof per path; the
 //! behaviours behind them are owned by the store's tests
-//! (`packages/mailbox/rust/store/tests/`).
+//! (`packages/mailbox/rust/adapters/tests/`).
 #![cfg(unix)]
 
 use std::fs;
@@ -57,7 +57,7 @@ fn facts_here_env() -> (&'static str, &'static Path) {
         fs::write(&path, contract.to_string()).unwrap();
         path
     });
-    (fgos_mailbox::adapters::ADAPTERS_CONTRACT_PATH_ENV, path)
+    (fgos_mailbox::cli::ADAPTERS_CONTRACT_PATH_ENV, path)
 }
 
 /// The writer key the recorded Claude Code payloads name.
@@ -84,14 +84,10 @@ struct Scene {
 impl Scene {
     fn new(tag: &str) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "fgos-mailbox-routes-{tag}-{}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+        // Short: unix sockets are bound under it, and the process's temp directory is already its own.
+        let root = fgos_process::test_support::temp_dir().join(format!(
+            "mbr-{tag}-{}",
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         fs::create_dir_all(root.join("outside")).unwrap();
         fs::create_dir_all(root.join("home/.claude/sessions")).unwrap();
@@ -1232,7 +1228,13 @@ fn a_send_with_wake_to_a_codex_head_with_no_pane_at_an_untested_version_says_it_
         text.contains("queued: it sees it at its next tool call."),
         "{text}"
     );
-    assert!(text.contains("It could not be nudged (no-pane)"), "{text}");
+    // The typed channel, the only one left at an untested version, exists on Linux alone.
+    let refusal = if cfg!(target_os = "linux") {
+        "It could not be nudged (no-pane)"
+    } else {
+        "It could not be nudged (version-not-tested)"
+    };
+    assert!(text.contains(refusal), "{text}");
     assert!(!text.contains("or when its turn ends."), "{text}");
 }
 
@@ -2181,11 +2183,11 @@ fn a_send_racing_a_hook_that_holds_the_lock_longer_than_the_hooks_skip_budget_wa
 
 /// The hook starts its detached sync child only when the project turned
 /// cross-machine mail on and the last child that took mail started longer ago
-/// than the interval; a recent plain Event Store sync does not count. The child's own start
+/// than the interval; a recent plain Store sync does not count. The child's own start
 /// leaves its log file beside the record.
 #[test]
 fn the_hook_starts_the_detached_sync_child_only_when_cross_machine_is_on_and_a_sync_is_due() {
-    use fgos_event_store::layout::Layout;
+    use fgos_store_open::Layout;
     let scene = Scene::new("sync-child");
     fs::create_dir_all(scene.mailbox_dir()).unwrap();
     let log = scene.mailbox_dir().join("sync.log");
@@ -2216,7 +2218,7 @@ fn the_hook_starts_the_detached_sync_child_only_when_cross_machine_is_on_and_a_s
         r#"{"mailbox":{"crossMachine":{"enabled":true}}}"#,
     )
     .unwrap();
-    let layout = Layout::from_common_dir(Some(&scene.main().join(".git"))).unwrap();
+    let layout = Layout::new(&scene.main().join(".git")).unwrap();
     let recent = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -2250,8 +2252,8 @@ fn the_hook_starts_the_detached_sync_child_only_when_cross_machine_is_on_and_a_s
 }
 
 /// The main checkout of `scene` as a clone of a migrated project with a
-/// remote: what the Event Store needs before anything is appended there.
-fn migrate_main(scene: &Scene, state: &Path, project_id: &str) -> fgos_event_store::layout::Layout {
+/// remote: what the Store needs before anything is appended there.
+fn migrate_main(scene: &Scene, state: &Path, project_id: &str) -> fgos_store_open::Layout {
     let remote = scene.root.join("remote.git");
     git(
         &scene.root,
@@ -2266,9 +2268,9 @@ fn migrate_main_to(
     state: &Path,
     project_id: &str,
     remote: &Path,
-) -> fgos_event_store::layout::Layout {
-    use fgos_event_store::layout::Layout;
+) -> fgos_store_open::Layout {
     use fgos_git::{GitDriver, ResolveRepo};
+    use fgos_store_open::Layout;
     use std::os::unix::fs::PermissionsExt;
     let main = scene.main();
     git(
@@ -2295,7 +2297,7 @@ fn migrate_main_to(
         ResolveRepo::Repository(repo) => repo,
         _ => panic!("the main checkout is a repository"),
     };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+    let layout = Layout::new(repo.common_dir()).unwrap();
     fs::create_dir_all(layout.root.join("locks")).unwrap();
     for dir in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -2317,11 +2319,10 @@ fn migrate_main_to(
 /// `identity.session-published`, and a second child appends nothing.
 #[test]
 fn the_sync_child_publishes_a_registered_head_into_the_shared_directory_once() {
-    use fgos_event_store::layout::StreamId;
     let scene = Scene::new("publish-head");
     let root = identity_root(&scene);
     fgos_identity::signing::mint_key(&root).unwrap();
-    let layout = migrate_main(&scene, &root, "0123456789abcdef0123456789abcdef");
+    migrate_main(&scene, &root, "0123456789abcdef0123456789abcdef");
     let out = scene.claude_hook("post-tool-use", &post_tool_use());
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     let own = identity_of(&root, "CLAUDE_CODE_SESSION_ID", WRITER);
@@ -2344,14 +2345,11 @@ fn the_sync_child_publishes_a_registered_head_into_the_shared_directory_once() {
     )
     .unwrap();
 
-    // The child's sync seals the stream, so the events are the sealed ones plus those still open.
-    let stream = layout.stream(&StreamId::parse("project:identity").unwrap());
     let published = || {
-        let sealed = fgos_event_store::receipt::Receipt::read(&stream.sealed())
-            .map_or(0, |receipt| receipt.last_seq as usize);
-        let open = fs::read_to_string(stream.active())
-            .map_or(0, |text| text.matches("identity.session-published").count());
-        sealed + open
+        crate::store_fixture::events(&root, &scene.main(), "project:identity")
+            .iter()
+            .filter(|e| e.event_type == "identity.session-published")
+            .count()
     };
     let child = || {
         let main = scene.main();
@@ -2616,6 +2614,11 @@ fn a_send_to_a_session_on_another_machine_appends_one_signed_event_and_reports_r
         (&"hello from alpha".into(), &"none".into()),
         "the send is listed with its body and no answer: {waiting}"
     );
+    assert_eq!(
+        waiting["receiptLatencyMs"],
+        serde_json::json!({ "n": 0 }),
+        "no receipt yet: {waiting}"
+    );
     sync(&beta);
     sync(&alpha);
     let folded = status();
@@ -2631,6 +2634,25 @@ fn a_send_to_a_session_on_another_machine_appends_one_signed_event_and_reports_r
     assert_eq!(
         folded["recent"][0]["answer"]["state"], "offered",
         "the listed send carries beta's signed answer: {folded}"
+    );
+    // The delay is from the send's signed time to beta's signed answer, in whole seconds.
+    let sent_at = fgos_identity::text::iso_utc_secs(
+        sent_events(&alpha_root, &alpha.main())[0]["sentAt"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let delay = (folded["recent"][0]["answer"]["at"].as_u64().unwrap() - sent_at) * 1000;
+    assert_eq!(
+        folded["receiptLatencyMs"],
+        serde_json::json!({ "n": 1, "p50": delay, "p95": delay, "max": delay }),
+        "{folded}"
+    );
+    let text = alpha.run(&alpha.main(), Some("sender-a"), &["mailbox", "status"], b"");
+    let text = String::from_utf8_lossy(&text.stdout).into_owned();
+    assert!(
+        text.contains("send to receipt (ms): n=1") && text.contains("includes clock skew"),
+        "{text}"
     );
 
     let over = send(&"x".repeat(2049));
@@ -2930,37 +2952,7 @@ fn a_record_with_no_baseline_delivers_young_mail_addressed_to_it_once() {
 
 /// The payloads of every `mailbox.message-sent` event the clone at `main` holds, sealed or still open.
 fn sent_events(state: &Path, main: &Path) -> Vec<serde_json::Value> {
-    use fgos_event_store::{
-        identity::StoreIdentity,
-        layout::{Layout, StreamId},
-        read::{read, ReadRequest},
-    };
-    use fgos_git::{GitDriver, ResolveRepo};
-    let driver = GitDriver::new(state).unwrap();
-    let repo = match driver.resolve_repo(main, main).unwrap() {
-        ResolveRepo::Repository(repo) => repo,
-        _ => panic!("the main checkout is a repository"),
-    };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    let machine = fgos_identity::machine::read(state).unwrap();
-    let origin = StoreIdentity::open(&layout, &machine).unwrap().store_id;
-    let stream = StreamId::parse("project:mailbox").unwrap();
-    let result = read(
-        &driver,
-        &repo,
-        ReadRequest {
-            machine: &machine,
-            layout: &layout,
-            origin: &origin,
-            streams: std::slice::from_ref(&stream),
-            cursor: &Default::default(),
-            folded: &[],
-            project: true,
-        },
-    )
-    .unwrap();
-    result
-        .sequence
+    crate::store_fixture::events(state, main, "project:mailbox")
         .into_iter()
         .filter(|event| event.event_type == "mailbox.message-sent")
         .map(|event| event.payload)
@@ -3080,15 +3072,22 @@ fn append_mail_at(cross: &Cross, id: &str, mail: &Mail<'_>, sent_at: &str) {
 
 /// [`append_mail_at`] signed with the key under `signer` instead of alpha's own.
 fn append_mail_signed_by(cross: &Cross, id: &str, mail: &Mail<'_>, sent_at: &str, signer: &Path) {
-    use fgos_event_store::{
-        append::{append, AppendRequest, EventInput},
-        layout::{Layout, StreamId},
-        registry::Registry,
-    };
-    use fgos_git::{GitDriver, ResolveRepo};
+    let from = identity_of(&cross.alpha_root, "CLAUDE_CODE_SESSION_ID", WRITER).id;
+    let payload = signed_mail(cross, id, &from, mail, sent_at, signer);
+    append_payload(cross, payload);
+}
+
+/// The signed payload of one mail of `from` on alpha for beta's head.
+fn signed_mail(
+    cross: &Cross,
+    id: &str,
+    from: &str,
+    mail: &Mail<'_>,
+    sent_at: &str,
+    signer: &Path,
+) -> serde_json::Value {
     let alpha_machine = fgos_identity::machine::read(&cross.alpha_root).unwrap();
     let beta_machine = fgos_identity::machine::read(&cross.beta_root).unwrap();
-    let from = identity_of(&cross.alpha_root, "CLAUDE_CODE_SESSION_ID", WRITER).id;
     let mut payload = serde_json::json!({
         "id": id,
         "from": { "id": from, "machine": alpha_machine },
@@ -3113,31 +3112,18 @@ fn append_mail_signed_by(cross: &Cross, id: &str, mail: &Mail<'_>, sent_at: &str
     let signature =
         fgos_identity::signing::sign(signer, format!("{domain}{canonical}").as_bytes()).unwrap();
     payload["sig"] = serde_json::to_value(signature).unwrap();
-    let main = cross.alpha.main();
-    let driver = GitDriver::new(&cross.alpha_root).unwrap();
-    let repo = match driver.resolve_repo(&main, &main).unwrap() {
-        ResolveRepo::Repository(repo) => repo,
-        _ => panic!("the main checkout is a repository"),
-    };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    append(
-        &layout,
-        &Registry::shipped().unwrap(),
-        AppendRequest {
-            stream: &StreamId::parse("project:mailbox").unwrap(),
-            events: &[EventInput {
-                event_type: "mailbox.message-sent".to_owned(),
-                schema_version: 1,
-                payload,
-                ts: fgos_identity::text::iso_utc_now(),
-            }],
-            cursor: &Default::default(),
-            writer: "test",
-            machine: &alpha_machine,
-            held_ranks: &[],
-        },
-    )
-    .unwrap();
+    payload
+}
+
+/// Appends `payload` to alpha's mailbox stream as one `mailbox.message-sent`.
+fn append_payload(cross: &Cross, payload: serde_json::Value) {
+    crate::store_fixture::append(
+        &cross.alpha_root,
+        &cross.alpha.main(),
+        "project:mailbox",
+        "test",
+        vec![("mailbox.message-sent", payload)],
+    );
 }
 
 /// `git` with `args` in `dir`, `stdin` given to it; what it printed.
@@ -3222,26 +3208,26 @@ fn install_body_mapping(cross: &Cross) {
     .unwrap();
 }
 
-/// How far beta's ingest cursor has read alpha's store origin (0: nothing).
-fn cursor_on_alpha(cross: &Cross) -> u64 {
-    use fgos_event_store::{identity::StoreIdentity, layout::Layout};
-    use fgos_git::{GitDriver, ResolveRepo};
-    let main = cross.alpha.main();
-    let driver = GitDriver::new(&cross.alpha_root).unwrap();
-    let repo = match driver.resolve_repo(&main, &main).unwrap() {
-        ResolveRepo::Repository(repo) => repo,
-        _ => panic!("the main checkout is a repository"),
-    };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    let machine = fgos_identity::machine::read(&cross.alpha_root).unwrap();
-    let origin = StoreIdentity::open(&layout, &machine).unwrap().store_id;
-    let snapshot: serde_json::Value = serde_json::from_slice(
-        &fs::read(cross.beta.mailbox_dir().join("record/snapshot.json")).unwrap(),
+/// How many of alpha's events beta's mail ingest has not taken yet.
+fn untaken_from_alpha(cross: &Cross) -> usize {
+    let origin = crate::store_fixture::clone_id(&cross.alpha_root, &cross.alpha.main());
+    crate::store_fixture::taken(
+        &cross.beta_root,
+        &cross.beta.main(),
+        "project:mailbox",
+        "mailbox",
     )
-    .unwrap();
-    snapshot["remote"]["cursor"][origin.as_str()]
-        .as_u64()
-        .unwrap_or(0)
+    .0
+    .iter()
+    .filter(|event| event.origin == origin)
+    .count()
+}
+
+/// The mail beta's record lists as held back.
+fn held_on_beta(cross: &Cross) -> serde_json::Value {
+    fs::read(cross.beta.mailbox_dir().join("remote-held.json"))
+        .map(|bytes| serde_json::from_slice(&bytes).unwrap())
+        .unwrap_or_else(|_| serde_json::json!([]))
 }
 
 /// What alpha's status counts as refused by a receiver, by code.
@@ -3411,28 +3397,24 @@ fn a_body_push_the_remote_refuses_leaves_the_send_unrecorded_and_no_header_publi
     assert_eq!(cross.beta.mail_states().len(), 1);
 }
 
-/// A sync of the same clone holds the event seal for as long as its fetch and push take, which on a
-/// loaded machine is longer than an append waits. A send that lands on it waits for the seal instead
-/// of refusing: the body is on the remote and the event is recorded once the seal is free.
+/// Local work on the body ref waits its turn: a send that finds the ref's lock held waits for it
+/// instead of refusing, so the body is on the remote and the event is recorded once the lock is free.
 #[test]
-fn a_send_with_the_body_ref_on_waits_out_a_seal_held_longer_than_an_append_waits() {
-    use fgos_event_store::layout::Layout;
+fn a_send_with_the_body_ref_on_waits_out_a_held_body_ref_lock() {
     use fgos_holder_lock::{acquire, release, Acquire, Mode, Resource, Wait};
+    use std::os::unix::fs::DirBuilderExt;
     let cross = two_machines();
     confirm_alpha_on_beta(&cross);
     install_body_mapping(&cross);
     turn_on_body_ref(&cross);
-    let layout = Layout::from_common_dir(Some(&cross.alpha.main().join(".git"))).unwrap();
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(layout.seal_lock().parent().unwrap())
-            .unwrap();
-    }
+    let locks = cross.alpha.main().join(".git").join("fgos/git/locks");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&locks)
+        .unwrap();
     let holder = match acquire(
-        &Resource::new("event-seal", layout.seal_lock()),
+        &Resource::new("mail-body-ref", locks.join("mail-body-ref.lock")),
         Mode::Ex,
         Wait::Try,
         2_000,
@@ -3445,14 +3427,14 @@ fn a_send_with_the_body_ref_on_waits_out_a_seal_held_longer_than_an_append_waits
         std::thread::sleep(std::time::Duration::from_secs(8));
         let _ = release(holder);
     });
-    let body = "body sent while a sync holds the seal";
+    let body = "body sent while another writer holds the body ref";
     let out = alpha_send(&cross, &[body]);
     freed.join().unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert_eq!(out.status.code(), Some(0), "{text} {out:?}");
     assert!(
         held.elapsed() >= std::time::Duration::from_secs(8),
-        "the send ended before the seal was free"
+        "the send ended before the lock was free"
     );
     assert_eq!(
         remote_body(&cross, &sha256_hex(body)).as_deref(),
@@ -3462,7 +3444,7 @@ fn a_send_with_the_body_ref_on_waits_out_a_seal_held_longer_than_an_append_waits
 }
 
 /// A clone without the mail-body fetch mapping cannot tell a gone body from one it never fetched, so
-/// the header is held: the origin's cursor stays before it, nothing is refused to the sender, and the
+/// the header is held: it is not taken, nothing is refused to the sender, and the
 /// mail after it is still taken, once, however often it is read again. When the mapping is installed
 /// the next sync delivers the held mail.
 #[test]
@@ -3479,16 +3461,12 @@ fn a_clone_without_the_body_mapping_holds_the_header_and_delivers_it_once_the_ma
         &Mail::Inline("plain mail after the held one"),
     );
     sync_child(&cross.alpha);
-    let before = cursor_on_alpha(&cross);
 
     let said = sync_child_said(&cross.beta);
     assert!(said.contains("mailbox-sync: held "), "{said}");
     assert_eq!(cross.beta.mail_states().len(), 1, "only the plain mail");
-    assert_eq!(
-        cursor_on_alpha(&cross),
-        before,
-        "the cursor stays before the held header"
-    );
+    assert_eq!(untaken_from_alpha(&cross), 1, "only the held one is left");
+    assert_eq!(held_on_beta(&cross)[0]["id"], "v3-held");
 
     sync_child_said(&cross.beta);
     assert_eq!(
@@ -3506,7 +3484,8 @@ fn a_clone_without_the_body_mapping_holds_the_header_and_delivers_it_once_the_ma
     install_body_mapping(&cross);
     sync_child(&cross.beta);
     assert_eq!(cross.beta.mail_states().len(), 2, "the held mail arrived");
-    assert_ne!(cursor_on_alpha(&cross), before, "the cursor moved past it");
+    assert_eq!(untaken_from_alpha(&cross), 0);
+    assert_eq!(held_on_beta(&cross), serde_json::json!([]));
     sync_child(&cross.beta);
     assert_eq!(cross.beta.mail_states().len(), 2);
 }
@@ -3525,13 +3504,12 @@ fn a_header_whose_blob_is_absent_after_a_successful_body_fetch_is_expired_and_th
         &Mail::BodyRef("a body the ref no longer holds"),
     );
     sync_child(&cross.alpha);
-    let before = cursor_on_alpha(&cross);
     let said = sync_child_said(&cross.beta);
     assert!(!said.contains("held"), "{said}");
     assert_eq!(cross.beta.mail_states().len(), 0);
-    assert_ne!(
-        cursor_on_alpha(&cross),
-        before,
+    assert_eq!(
+        untaken_from_alpha(&cross),
+        0,
         "an expired header is settled, not held"
     );
     sync_child(&cross.alpha);
@@ -3556,12 +3534,11 @@ fn a_failed_body_fetch_holds_the_header_instead_of_expiring_it() {
         .root
         .join("remote.git/refs/fgos/mail-bodies/zz-broken-aaaaaa");
     fs::write(&broken, "1234567890123456789012345678901234567890\n").unwrap();
-    let before = cursor_on_alpha(&cross);
 
     let said = sync_child_said(&cross.beta);
     assert!(said.contains("mailbox-sync: held "), "{said}");
     assert_eq!(cross.beta.mail_states().len(), 0);
-    assert_eq!(cursor_on_alpha(&cross), before);
+    assert_eq!(untaken_from_alpha(&cross), 1);
     sync_child(&cross.alpha);
     assert_eq!(alpha_refusals(&cross), serde_json::json!({}));
 
@@ -3572,6 +3549,38 @@ fn a_failed_body_fetch_holds_the_header_instead_of_expiring_it() {
         1,
         "delivered once the fetch worked"
     );
+}
+
+/// A record an older release wrote holds how far it had read each writer: the first ingest that asks the Store
+/// what is new passes over what is below, once.
+#[test]
+fn mail_below_an_older_releases_position_is_not_taken_again() {
+    let cross = two_machines();
+    confirm_alpha_on_beta(&cross);
+    append_mail(&cross, "read-before", &Mail::Inline("old"));
+    append_mail(&cross, "unread", &Mail::Inline("new"));
+    sync_child(&cross.alpha);
+    let origin = crate::store_fixture::clone_id(&cross.alpha_root, &cross.alpha.main());
+    let read_to =
+        crate::store_fixture::events(&cross.alpha_root, &cross.alpha.main(), "project:mailbox")
+            .iter()
+            .find(|event| event.payload["id"] == "read-before")
+            .unwrap()
+            .seq;
+    let mut snapshot = snapshot_of(&cross.beta);
+    snapshot["remote"]["cursor"] = serde_json::json!({ origin: read_to });
+    fs::write(
+        cross.beta.mailbox_dir().join("record/snapshot.json"),
+        serde_json::to_vec(&snapshot).unwrap(),
+    )
+    .unwrap();
+    sync_child(&cross.beta);
+    assert_eq!(
+        mail_count(&cross.beta),
+        1,
+        "only the mail above the position"
+    );
+    assert_eq!(untaken_from_alpha(&cross), 0);
 }
 
 /// A second full clone of alpha's machine: same state root (so the same machine id and key), its own
@@ -3956,7 +3965,12 @@ impl MailHost {
             atomic::{AtomicBool, Ordering},
             Arc,
         };
-        let socket = scene.root.join(format!("{writer}.sock"));
+        // Under /tmp: the scene's own directory is too long for a socket path on macOS.
+        static SOCKETS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let socket = fgos_process::test_support::short_temp_dir().join(format!(
+            "mail-{}.sock",
+            SOCKETS.fetch_add(1, Ordering::Relaxed)
+        ));
         let envelope = serde_json::json!({
             "cwd": scene.main(), "hostBin": fgos_bin(), "identity": {"writerId": writer},
             "session": {"role": role, "persona": persona, "requestSocketPath": socket},
@@ -4153,6 +4167,249 @@ fn a_confined_head_the_hook_could_not_register_is_registered_by_the_host_so_a_ro
     assert_eq!(held.ids.unwrap().mailbox.unwrap().name, name);
 }
 
+/// A session this test process ran before a switch: Identity still holds it with its roles, bound to this process.
+const LEFT: &str = "00000000-0000-4000-8000-0000000000aa";
+
+fn register_session_of_this_process(root: &Path, key: &str, roles: &[&str]) {
+    register_identity(root, "CLAUDE_CODE_SESSION_ID", key, roles);
+    let info = identity_of(root, "CLAUDE_CODE_SESSION_ID", key);
+    let own = fgos_process::facts::self_identity().unwrap();
+    let ids = fgos_identity::directory::Ids {
+        cli_session: Some(fgos_identity::directory::CliSessionIds {
+            source: "CLAUDE_CODE_SESSION_ID".into(),
+            id: key.into(),
+            name: None,
+            name_source: None,
+            socket: None,
+            pid: Some(std::process::id()),
+            start_time: Some(own.start_time),
+        }),
+        ..Default::default()
+    };
+    fgos_identity::directory::refresh_ids(root, &info.id, &info.handle, &ids).unwrap();
+}
+
+fn bindings(scene: &Scene) -> serde_json::Value {
+    let snapshot: serde_json::Value = serde_json::from_slice(
+        &fs::read(scene.mailbox_dir().join("record/snapshot.json")).unwrap(),
+    )
+    .unwrap();
+    snapshot["bindings"].clone()
+}
+
+fn assert_recipient_not_running(out: &Output) {
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "Refused: recipient-session-not-running.\n"
+    );
+}
+
+#[test]
+fn a_role_send_to_a_session_its_process_has_left_is_refused_and_the_running_session_keeps_its_binding(
+) {
+    // The hook binds the running session and writes the session file that names it.
+    let (scene, root) = scene_with_head("left-session");
+    let running = name_of_key(&scene, WRITER);
+    assert_eq!(send_to(&scene, &running, false).status.code(), Some(0));
+    register_session_of_this_process(&root, LEFT, &["lead:MAIL"]);
+    let before = bindings(&scene)[WRITER].clone();
+
+    let out = send_to(&scene, "lead:MAIL", false);
+
+    assert_recipient_not_running(&out);
+    assert_eq!(scene.mail_states(), vec!["recorded".to_string()]);
+    let after = bindings(&scene);
+    assert_eq!(after[WRITER], before, "{after}");
+    assert!(after.get(LEFT).is_none(), "{after}");
+}
+
+#[test]
+fn a_role_send_to_a_left_session_is_not_held_for_the_role_an_ended_head_once_held() {
+    const ROLE: &str = "head:supervisor-left";
+    const HOLDER: &str = "00000000-0000-4000-8000-0000000000cd";
+    let (scene, root) = scene_with_head("left-held");
+    let receiver = name_of_key(&scene, WRITER);
+    let holder = CodexHead::start(&scene, HOLDER);
+    let info = identity_of(&root, "CODEX_THREAD_ID", HOLDER);
+    let entry = fgos_identity::directory::Entry::new(
+        info.id,
+        info.handle,
+        "codex".to_string(),
+        None,
+        None,
+        vec![ROLE.to_string()],
+        fgos_identity::current::os_record(holder.pid()),
+    );
+    fgos_identity::directory::register(&root, entry, true, &fgos_process::facts::judge_here)
+        .unwrap();
+    // The holder's own mail stamps the role on the record, so a send after it ended is held.
+    let sent = scene.run(
+        &scene.main(),
+        Some(HOLDER),
+        &["mailbox", "send", "--to", &receiver, "wake"],
+        b"",
+    );
+    assert_eq!(sent.status.code(), Some(0), "{sent:?}");
+    drop(holder);
+    let held = send_to(&scene, ROLE, false);
+    assert_eq!(held.status.code(), Some(0), "{held:?}");
+    register_session_of_this_process(&root, LEFT, &[ROLE]);
+
+    let out = send_to(&scene, ROLE, false);
+
+    assert_recipient_not_running(&out);
+    assert_eq!(scene.mail_states().len(), 2);
+}
+
+#[test]
+fn a_role_send_to_a_left_session_does_not_go_to_a_holder_of_the_role_on_another_machine() {
+    const ROLE: &str = "lead:MAIL";
+    let Cross {
+        alpha,
+        beta,
+        alpha_root,
+        beta_root,
+        ..
+    } = two_machines();
+    // Beta's head takes the role through the door that keeps its project, so the shared directory carries it.
+    let own = fgos_process::facts::self_identity().unwrap();
+    fgos_identity::directory::register_writer(
+        &beta_root,
+        Some(&beta.main()),
+        &fgos_identity::resolve::WriterKey {
+            source: "CLAUDE_CODE_SESSION_ID",
+            value: WRITER,
+        },
+        &fgos_identity::resolve::HeadRef {
+            pid: std::process::id(),
+            start_time: own.start_time,
+        },
+        &[ROLE.to_string()],
+        false,
+        None,
+    )
+    .unwrap_or_else(|r| panic!("register: {} {}", r.reason, r.detail));
+    sync_child(&beta);
+    sync_child(&alpha);
+    let remote = send_to(&alpha, ROLE, false);
+    assert!(
+        String::from_utf8_lossy(&remote.stdout).contains("path: remote-recorded"),
+        "{remote:?}"
+    );
+    await_detached_syncs(&alpha);
+    let events = sent_events(&alpha_root, &alpha.main()).len();
+    register_session_of_this_process(&alpha_root, LEFT, &[ROLE]);
+
+    let out = send_to(&alpha, ROLE, false);
+
+    assert_recipient_not_running(&out);
+    assert_eq!(sent_events(&alpha_root, &alpha.main()).len(), events);
+}
+
+/// A herdr whose one tab, `t9`, carries `label`.
+fn herdr_with_tab(scene: &Scene, label: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = scene.home().join("herdr");
+    let tabs = serde_json::json!({ "result": { "tabs": [{ "tab_id": "t9", "label": label }] } });
+    fs::write(&bin, format!("#!/bin/sh\necho '{tabs}'\n")).unwrap();
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+    bin
+}
+
+/// A name with `@` is a handle: a local tab labelled with it neither judges nor registers that tab's session, whose own
+/// handle differs, so a send to a session on another machine still goes there.
+#[test]
+fn a_local_tab_labelled_with_a_remote_handle_neither_refuses_nor_registers_for_a_send_to_it() {
+    let Cross {
+        alpha,
+        alpha_root,
+        beta,
+        beta_root,
+        ..
+    } = two_machines();
+    // A session only beta has: the two machines' hook heads share a key, so they derive one handle.
+    const REMOTE: &str = "00000000-0000-4000-8000-0000000000bb";
+    let _head = CodexHead::start(&beta, REMOTE);
+    sync_child(&beta);
+    sync_child(&alpha);
+    let remote = identity_of(&beta_root, "CODEX_THREAD_ID", REMOTE).handle;
+    register_session_of_this_process(&alpha_root, LEFT, &[]);
+    let local = identity_of(&alpha_root, "CLAUDE_CODE_SESSION_ID", LEFT);
+    let ids = fgos_identity::directory::Ids {
+        terminal: Some(fgos_identity::directory::TerminalIds {
+            driver: "herdr".into(),
+            key: None,
+            pane_id: "p9".into(),
+            tab_id: Some("t9".into()),
+            workspace_id: None,
+        }),
+        ..Default::default()
+    };
+    fgos_identity::directory::refresh_ids(&alpha_root, &local.id, &local.handle, &ids).unwrap();
+    let herdr = herdr_with_tab(&alpha, &remote);
+    let send = || {
+        let out = alpha.run_env(
+            &alpha.main(),
+            Some("sender-a"),
+            &["mailbox", "send", "--to", &remote, "hi"],
+            b"",
+            &[("FGOS_HERDR_BIN", &herdr)],
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("path: remote-recorded"),
+            "{out:?}"
+        );
+        await_detached_syncs(&alpha);
+    };
+
+    // The tab's session is one this process has left: the session file names the hook's session.
+    send();
+
+    // With no session file nothing says it was left; it is still not the handle's holder.
+    let file = format!(".claude/sessions/{}.json", std::process::id());
+    fs::remove_file(alpha.home().join(file)).unwrap();
+    send();
+    let after = bindings(&alpha);
+    assert!(after.get(LEFT).is_none(), "{after}");
+}
+
+/// The file alone never refuses: between `/clear` and the next hook the record still binds the process to the old
+/// session, a caged head shows no readable file, and a file written for an earlier process of the pid says nothing.
+#[test]
+fn a_role_send_is_delivered_unless_the_session_file_and_the_record_both_name_another_session() {
+    let own = fgos_process::facts::self_identity().unwrap();
+    let pid = std::process::id();
+    let file = |scene: &Scene| scene.home().join(format!(".claude/sessions/{pid}.json"));
+    let write = |scene: &Scene, session: &str, start: &str| {
+        let text = serde_json::json!({ "pid": pid, "sessionId": session, "procStart": start });
+        fs::write(file(scene), text.to_string()).unwrap();
+    };
+    let delivered = |scene: &Scene| {
+        let out = send_to(scene, "lead:MAIL", false);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert_eq!(scene.mail_states(), vec!["recorded".to_string()]);
+    };
+
+    // An uncaged head after `/clear`: the file names the new session, the record the old one.
+    let (cleared, root) = scene_with_head("after-clear");
+    register_session_of_this_process(&root, WRITER, &["lead:MAIL"]);
+    write(&cleared, LEFT, &own.start_time);
+    delivered(&cleared);
+
+    // A caged head after `/clear`: no file to read.
+    let (caged, root) = scene_with_head("after-clear-caged");
+    register_session_of_this_process(&root, WRITER, &["lead:MAIL"]);
+    fs::remove_file(file(&caged)).unwrap();
+    delivered(&caged);
+
+    // A file of an earlier process of this pid, naming the session the record binds.
+    let (stale, root) = scene_with_head("stale-file");
+    register_session_of_this_process(&root, LEFT, &["lead:MAIL"]);
+    write(&stale, WRITER, "1");
+    delivered(&stale);
+}
+
 const LEAD_SUPERVISOR: &str = "00000000-0000-4000-8000-0000000000cc";
 const LEAD_ROLE: &str = "head:lead-mail-test";
 
@@ -4173,7 +4430,7 @@ impl Lead {
         use std::os::unix::fs::PermissionsExt;
         let scene = Scene::new(tag);
         let root = identity_root(&scene);
-        // The event store the parked step goes to: an initialised project (activation fence, private directories,
+        // The store the parked step goes to: an initialised project (activation fence, private directories,
         // a machine id), and a state directory others cannot write.
         let main = scene.main();
         let fence = main.join(".fgos/locks/activation.lock");
@@ -4487,4 +4744,627 @@ fn a_lead_stop_through_the_socket_shows_quote_heavy_wakes_over_consecutive_stops
         "{:?}",
         lead.scene.mail_states()
     );
+}
+
+/// One mail as the link hands it to beta: the item message-bus gives `deliver`.
+fn link_item(payload: &serde_json::Value, from: &str, body: Option<&str>) -> serde_json::Value {
+    let mut item = serde_json::json!({ "payload": payload, "ts": payload["sentAt"] });
+    if let Some(body) = body {
+        item["body"] = body.into();
+    }
+    serde_json::json!({
+        "v": 1, "id": format!("i-{}", payload["id"].as_str().unwrap()), "channel": "mail",
+        "from": from, "createdAtMs": 1, "deadlineMs": 2, "body": item,
+    })
+}
+
+/// `deliver --channel mail` on `scene`'s project; each answer's word and code, in order.
+fn deliver_mail(scene: &Scene, items: &[serde_json::Value]) -> Vec<(String, Option<String>)> {
+    let main = scene.main();
+    let input: String = items.iter().map(|item| format!("{item}\n")).collect();
+    let out = scene.run(
+        &main,
+        None,
+        &[
+            "internal",
+            "message-bus",
+            "deliver",
+            "--channel",
+            "mail",
+            "--dir",
+            main.to_str().unwrap(),
+        ],
+        input.as_bytes(),
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|line| {
+            let answer: serde_json::Value = serde_json::from_str(line).unwrap();
+            (
+                answer["answer"].as_str().unwrap().to_owned(),
+                answer["code"].as_str().map(str::to_owned),
+            )
+        })
+        .collect()
+}
+
+fn word(answer: &str) -> (String, Option<String>) {
+    (answer.to_owned(), None)
+}
+
+fn refused(code: &str) -> (String, Option<String>) {
+    ("refused".to_owned(), Some(code.to_owned()))
+}
+
+fn snapshot_of(scene: &Scene) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(scene.mailbox_dir().join("record/snapshot.json")).unwrap())
+        .unwrap()
+}
+
+/// Where the read of the shared log stands, which only that read may move: whether it has a baseline, and how
+/// many events of the log it has taken.
+fn read_position(cross: &Cross) -> (serde_json::Value, usize) {
+    let (_, taken) = crate::store_fixture::taken(
+        &cross.beta_root,
+        &cross.beta.main(),
+        "project:mailbox",
+        "mailbox",
+    );
+    (
+        snapshot_of(&cross.beta)["remote"]["baselined"].clone(),
+        taken,
+    )
+}
+
+fn mail_count(scene: &Scene) -> usize {
+    snapshot_of(scene)["messages"].as_array().unwrap().len()
+}
+
+fn configure(scene: &Scene, config: &str) {
+    fs::write(scene.main().join(".fgos/config.json"), config).unwrap();
+}
+
+/// A hundred mails from ten senders taken over the link stay one each when Git brings the same
+/// events: the ids outlive `counters.maxKeys`, and the link moves neither the position in the log nor the baseline.
+#[test]
+fn a_hundred_mails_taken_over_the_link_are_not_taken_again_from_git_and_take_nothing_from_the_log()
+{
+    let cross = two_machines();
+    confirm_alpha_on_beta(&cross);
+    configure(
+        &cross.beta,
+        r#"{"mailbox":{"crossMachine":{"enabled":true},"counters":{"maxKeys":1},"queue":{"cap":200}}}"#,
+    );
+    let alpha = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let now = fgos_identity::text::iso_utc_now();
+    let items: Vec<serde_json::Value> = (0..100)
+        .map(|n| {
+            let from = format!("{alpha}/s{}", n % 10);
+            let payload = signed_mail(
+                &cross,
+                &format!("m{n}"),
+                &from,
+                &Mail::Inline("hi"),
+                &now,
+                &cross.alpha_root,
+            );
+            append_payload(&cross, payload.clone());
+            link_item(&payload, &alpha, None)
+        })
+        .collect();
+
+    let before = read_position(&cross);
+    let answers = deliver_mail(&cross.beta, &items);
+    assert_eq!(answers, vec![word("received"); 100]);
+    assert_eq!(mail_count(&cross.beta), 100);
+    assert_eq!(read_position(&cross), before);
+
+    sync_child(&cross.alpha);
+    sync_child(&cross.beta);
+    assert_eq!(mail_count(&cross.beta), 100);
+    assert_ne!(read_position(&cross), before, "Git read them");
+    assert!(snapshot_of(&cross.beta)["remote"]
+        .get("refusals")
+        .is_none_or(|r| r == &serde_json::json!([])));
+    // Git first, then the link: the record holds it, so the sender hears it arrived.
+    assert_eq!(
+        deliver_mail(&cross.beta, &items[..3]),
+        vec![word("received"); 3]
+    );
+    assert_eq!(mail_count(&cross.beta), 100);
+}
+
+#[test]
+fn a_mail_arriving_by_link_and_by_git_at_once_is_recorded_once() {
+    let cross = two_machines();
+    confirm_alpha_on_beta(&cross);
+    let alpha = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let payload = signed_mail(
+        &cross,
+        "both",
+        &format!("{alpha}/s1"),
+        &Mail::Inline("hi"),
+        &fgos_identity::text::iso_utc_now(),
+        &cross.alpha_root,
+    );
+    append_payload(&cross, payload.clone());
+    sync_child(&cross.alpha);
+    let item = [link_item(&payload, &alpha, None)];
+    std::thread::scope(|scope| {
+        let links: Vec<_> = (0..3)
+            .map(|_| scope.spawn(|| deliver_mail(&cross.beta, &item)))
+            .collect();
+        sync_child(&cross.beta);
+        for link in links {
+            let answers = link.join().unwrap();
+            assert!(
+                answers == [word("received")] || answers == [word("not-ready")],
+                "{answers:?}"
+            );
+        }
+    });
+    assert_eq!(mail_count(&cross.beta), 1);
+}
+
+/// What the link cannot judge records nothing, so the Git copy is judged as without a link; what
+/// it refuses before the record records nothing either; a refusal by the record is remembered.
+#[test]
+fn a_link_mail_that_cannot_or_must_not_be_taken_leaves_the_record_as_it_was() {
+    let cross = two_machines();
+    let alpha = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let from = format!("{alpha}/s1");
+    let now = fgos_identity::text::iso_utc_now();
+    let at = |offset: i64| {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        fgos_identity::text::iso_utc(secs.saturating_add_signed(offset), 0)
+    };
+    let mail = |id: &str, mail: &Mail<'_>, sent_at: &str| {
+        signed_mail(&cross, id, &from, mail, sent_at, &cross.alpha_root)
+    };
+    let plain = mail("plain", &Mail::Inline("hi"), &now);
+    let item = link_item(&plain, &alpha, None);
+    let remote = || snapshot_of(&cross.beta)["remote"].clone();
+    let untouched = remote();
+    let one = |item: serde_json::Value| deliver_mail(&cross.beta, &[item]).remove(0);
+
+    assert_eq!(one(item.clone()), refused("remote-unconfirmed"));
+    confirm_alpha_on_beta(&cross);
+
+    assert_eq!(
+        one(link_item(&plain, "another-machine", None)),
+        refused("remote-signature")
+    );
+    let mut elsewhere = plain.clone();
+    elsewhere["to"]["machine"] = "another-machine".into();
+    assert_eq!(
+        one(link_item(&elsewhere, &alpha, None)),
+        refused("remote-signature"),
+        "the addressee is signed"
+    );
+    let stale = mail("stale", &Mail::Inline("hi"), &at(-90_000));
+    assert_eq!(
+        one(link_item(&stale, &alpha, None)),
+        refused("remote-stale")
+    );
+    let ahead = mail("ahead", &Mail::Inline("hi"), &at(900));
+    assert_eq!(one(link_item(&ahead, &alpha, None)), word("not-ready"));
+    let held = mail("held", &Mail::BodyRef("kept beside"), &now);
+    assert_eq!(
+        one(link_item(&held, &alpha, Some("kept Beside"))),
+        refused("remote-malformed")
+    );
+    assert_eq!(
+        one(link_item(&held, &alpha, None)),
+        refused("remote-malformed")
+    );
+
+    configure(
+        &cross.beta,
+        r#"{"mailbox":{"crossMachine":{"enabled":false}}}"#,
+    );
+    assert_eq!(one(item.clone()), word("not-ready"));
+    configure(
+        &cross.beta,
+        r#"{"mailbox":{"crossMachine":{"enabled":true}}}"#,
+    );
+    assert_eq!(remote(), untouched);
+    assert_eq!(mail_count(&cross.beta), 0);
+
+    let snapshot_path = cross.beta.mailbox_dir().join("record/snapshot.json");
+    let mut fresh = snapshot_of(&cross.beta);
+    fresh["remote"]["baselined"] = false.into();
+    fs::write(&snapshot_path, serde_json::to_vec(&fresh).unwrap()).unwrap();
+    assert_eq!(one(item.clone()), word("not-ready"));
+    assert_eq!(snapshot_of(&cross.beta)["remote"]["baselined"], false);
+    fresh["remote"]["baselined"] = true.into();
+    fs::write(&snapshot_path, serde_json::to_vec(&fresh).unwrap()).unwrap();
+
+    assert_eq!(
+        one(link_item(&held, &alpha, Some("kept beside"))),
+        word("received")
+    );
+    // The record's own refusal: said once, then the id is known and holds nothing.
+    let big = mail("big", &Mail::Inline(&"x".repeat(2049)), &now);
+    let big = link_item(&big, &alpha, None);
+    assert_eq!(one(big.clone()), refused("too-large"));
+    assert_eq!(one(big), word("already-judged"));
+    assert_eq!(mail_count(&cross.beta), 1);
+}
+
+#[test]
+fn a_link_mail_naming_a_machine_that_did_not_send_it_pins_no_machine() {
+    let cross = two_machines();
+    let alpha = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let from = format!("{alpha}/s1");
+    let now = fgos_identity::text::iso_utc_now();
+    let signed = signed_mail(
+        &cross,
+        "made-up",
+        &from,
+        &Mail::Inline("hi"),
+        &now,
+        &cross.alpha_root,
+    );
+    let pins = || {
+        fgos_identity::pins::list(&cross.beta_root)
+            .unwrap()
+            .into_iter()
+            .map(|pin| pin.machine_id)
+            .collect::<Vec<_>>()
+    };
+    let before = pins();
+
+    // The made-up id in the sender and the signature, then in the signature alone.
+    let mut both = signed.clone();
+    both["from"]["machine"] = "made-up-machine".into();
+    both["from"]["id"] = "made-up-machine/s1".into();
+    both["sig"]["machineId"] = "made-up-machine".into();
+    let mut signature_only = signed.clone();
+    signature_only["sig"]["machineId"] = "made-up-machine".into();
+    for payload in [both, signature_only] {
+        let item = link_item(&payload, &alpha, None);
+        assert_eq!(
+            deliver_mail(&cross.beta, &[item]),
+            [refused("remote-signature")]
+        );
+    }
+    assert_eq!(pins(), before);
+}
+
+/// A machine that holds 1,024 ids is left to Git by the link; at 4,096 its Git mail waits in the
+/// log, not taken. Another machine's ids never count against it.
+#[test]
+fn a_machine_at_its_id_limit_waits_and_no_other_machine_does() {
+    let cross = two_machines();
+    confirm_alpha_on_beta(&cross);
+    let alpha = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let snapshot_path = cross.beta.mailbox_dir().join("record/snapshot.json");
+    let hold_ids = |machine: &str, count: usize| {
+        let mut snapshot = snapshot_of(&cross.beta);
+        let at = snapshot["last_now"].clone();
+        let seen = snapshot["remote"]["seen"]
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        let mut seen: serde_json::Map<_, _> = seen
+            .into_iter()
+            .filter(|(key, _)| !key.starts_with(&format!("{machine}\n")))
+            .collect();
+        for n in 0..count {
+            seen.insert(format!("{machine}\nold{n}"), at.clone());
+        }
+        snapshot["remote"]["seen"] = seen.into();
+        fs::write(&snapshot_path, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+    };
+    let payload = |id: &str| {
+        signed_mail(
+            &cross,
+            id,
+            &format!("{alpha}/s1"),
+            &Mail::Inline("hi"),
+            &fgos_identity::text::iso_utc_now(),
+            &cross.alpha_root,
+        )
+    };
+
+    hold_ids("other-machine", 4096);
+    hold_ids(&alpha, 1023);
+    let first = link_item(&payload("first"), &alpha, None);
+    assert_eq!(deliver_mail(&cross.beta, &[first]), [word("received")]);
+    let second = payload("second");
+    assert_eq!(
+        deliver_mail(&cross.beta, &[link_item(&second, &alpha, None)]),
+        [word("not-ready")]
+    );
+    append_payload(&cross, second);
+    sync_child(&cross.alpha);
+    sync_child(&cross.beta);
+    assert_eq!(mail_count(&cross.beta), 2, "Git still takes it");
+
+    hold_ids(&alpha, 4096);
+    append_payload(&cross, payload("third"));
+    sync_child(&cross.alpha);
+    let before = read_position(&cross);
+    let said = sync_child_said(&cross.beta);
+    assert!(said.contains("holds 4096 ids"), "{said}");
+    assert_eq!(mail_count(&cross.beta), 2);
+    assert_eq!(read_position(&cross), before);
+    hold_ids(&alpha, 0);
+    sync_child(&cross.beta);
+    assert_eq!(mail_count(&cross.beta), 3);
+}
+
+/// Over the link a wake takes effect only for a confirmed machine.
+#[test]
+fn a_wake_over_the_link_needs_a_confirmed_machine() {
+    let cross = two_machines();
+    configure(
+        &cross.beta,
+        r#"{"mailbox":{"crossMachine":{"enabled":true},"remote":{"requireConfirmed":false}}}"#,
+    );
+    let alpha = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let beta = fgos_identity::machine::read(&cross.beta_root).unwrap();
+    let wake = |id: &str| {
+        let from = format!("{alpha}/s1");
+        let mut payload = serde_json::json!({
+            "v": 2, "id": id, "from": { "id": from, "machine": alpha },
+            "to": { "id": cross.target, "machine": beta }, "kind": "message", "body": "hi",
+            "sentAt": fgos_identity::text::iso_utc_now(), "wake": true,
+        });
+        let canonical = fgos_canonical_json::canonical_json(&payload).unwrap();
+        let signature = fgos_identity::signing::sign(
+            &cross.alpha_root,
+            format!("fgos-mailbox-message/2\n{canonical}").as_bytes(),
+        )
+        .unwrap();
+        payload["sig"] = serde_json::to_value(signature).unwrap();
+        link_item(&payload, &alpha, None)
+    };
+    assert_eq!(
+        deliver_mail(&cross.beta, &[wake("seen")]),
+        [word("received")]
+    );
+    confirm_alpha_on_beta(&cross);
+    assert_eq!(
+        deliver_mail(&cross.beta, &[wake("confirmed")]),
+        [word("received")]
+    );
+    assert_eq!(
+        recorded_wakes(&cross.beta),
+        vec![(false, false), (true, true)]
+    );
+}
+
+/// The sender shows a mail the other machine answered `received` as received until a settlement
+/// says more, and only an answer from the machine it went to counts.
+#[test]
+fn an_answer_over_the_link_shows_a_send_as_received_until_its_settlement() {
+    let cross = two_machines();
+    confirm_alpha_on_beta(&cross);
+    let out = alpha_send(&cross, &["over the link"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let sent = sent_events(&cross.alpha_root, &cross.alpha.main()).remove(0);
+    let beta = fgos_identity::machine::read(&cross.beta_root).unwrap();
+    // No message-bus runs here, so the receipt the send would have written is written for it.
+    let sent_at = fgos_identity::text::iso_utc_secs(sent["sentAt"].as_str().unwrap()).unwrap();
+    fs::write(
+        cross.alpha.mailbox_dir().join("link-receipts.json"),
+        serde_json::json!([{
+            "id": sent["id"], "item": "i-1", "machine": beta, "sentAtMs": sent_at * 1000,
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    let status = || {
+        let out = cross.alpha.run(
+            &cross.alpha.main(),
+            Some("sender-a"),
+            &["mailbox", "status", "--json"],
+            b"",
+        );
+        let status: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        (
+            status["data"]["crossMachine"]["recent"][0]["answer"]["state"].clone(),
+            status["data"]["linkReceipts"]["answered"].clone(),
+        )
+    };
+    let answer = |from: &str| {
+        serde_json::json!({
+            "v": 1, "id": "a-1", "channel": "mail", "from": from, "createdAtMs": 1,
+            "deadlineMs": 2, "body": { "id": "i-1", "answer": "received" },
+        })
+    };
+    assert_eq!(
+        deliver_mail(&cross.alpha, &[answer("another-machine")]),
+        [word("done")]
+    );
+    assert_eq!(status(), ("none".into(), 0.into()));
+    assert_eq!(deliver_mail(&cross.alpha, &[answer(&beta)]), [word("done")]);
+    assert_eq!(status(), ("received".into(), 1.into()));
+
+    sync_child(&cross.alpha);
+    sync_child(&cross.beta);
+    let frame = cross.beta.claude_hook("post-tool-use", &post_tool_use());
+    assert_eq!(frame.status.code(), Some(0), "{frame:?}");
+    sync_child(&cross.beta);
+    sync_child(&cross.alpha);
+    assert_eq!(status(), ("offered".into(), 1.into()));
+}
+
+/// Alpha's clone gets an activated release whose host is this build, which may then convert the store and take it
+/// back.
+fn activate_this_build(cross: &Cross) -> PathBuf {
+    let digest = "a".repeat(64);
+    let bin = cross
+        .alpha_root
+        .join(format!("releases/sha256-{digest}/bin"));
+    fs::create_dir_all(&bin).unwrap();
+    let host = bin.join("fgos");
+    fs::copy(fgos_bin(), &host).unwrap();
+    let installation = cross.alpha.main().join(".fgos/installation");
+    fs::create_dir_all(&installation).unwrap();
+    fs::write(
+        installation.join("activation.json"),
+        format!(r#"{{"status":"ready","artifactDigest":"sha256:{digest}"}}"#),
+    )
+    .unwrap();
+    host
+}
+
+/// `program` in alpha's checkout with the environment of alpha's own commands; whether it succeeded and all it
+/// printed.
+fn alpha_runs(cross: &Cross, program: &Path, args: &[&str], stdin: &[u8]) -> (bool, String) {
+    await_detached_syncs(&cross.alpha);
+    let like = cross.alpha.command(&cross.alpha.main(), Some("sender-a"));
+    let mut run = Command::new(program);
+    run.env_clear()
+        .current_dir(cross.alpha.main())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (name, value) in like.get_envs() {
+        if let Some(value) = value {
+            run.env(name, value);
+        }
+    }
+    let mut child = run.spawn().unwrap();
+    let _ = child.stdin.take().unwrap().write_all(stdin);
+    let out = child.wait_with_output().unwrap();
+    (
+        out.status.success(),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
+}
+
+fn alpha_ok(cross: &Cross, program: &Path, args: &[&str], stdin: &[u8]) -> String {
+    let (ok, said) = alpha_runs(cross, program, args, stdin);
+    assert!(ok, "{args:?}: {said}");
+    said
+}
+
+fn claim_as(cross: &Cross, program: &Path, id: &str) {
+    let topic = cross.alpha.main().join("plans/discussions").join(id);
+    fs::create_dir_all(&topic).unwrap();
+    fs::write(topic.join("DISCUSSION.md"), "x\n").unwrap();
+    let target = format!("discussion:{id}");
+    alpha_ok(
+        cross,
+        program,
+        &["backlog", "claim", &target, "--holder", "shaper"],
+        b"",
+    );
+}
+
+/// The way back run by this build's own verb, with this program's ref families, leaves claims, mail bodies and the
+/// store usable by the previous release's program. Needs an installed release:
+/// `FGOS_PREVIOUS_RELEASE=<release dir> cargo test -p fgos --test all previous_release -- --ignored`.
+/// Everything runs in scratch repositories with a home and state of their own.
+#[test]
+#[ignore = "needs FGOS_PREVIOUS_RELEASE, the directory of the previous release"]
+fn the_previous_release_claims_and_sends_mail_bodies_again_after_the_way_back() {
+    let previous = PathBuf::from(
+        std::env::var_os("FGOS_PREVIOUS_RELEASE").expect("FGOS_PREVIOUS_RELEASE names the release"),
+    )
+    .join("bin/fgos");
+    let cross = two_machines();
+    turn_on_body_ref(&cross);
+    let this = fgos_bin();
+    let send = |program: &Path, body: &str| {
+        alpha_runs(
+            &cross,
+            program,
+            &["mailbox", "send", "--to", &cross.target, body],
+            b"",
+        )
+    };
+    let on_remote = |body: &str| remote_body(&cross, &sha256_hex(body)).as_deref() == Some(body);
+
+    // This build's claim and mail body leave records under its own locks.
+    claim_as(&cross, &this, "ds-before");
+    let (ok, said) = send(&this, "sent before the conversion");
+    assert!(ok, "{said}");
+    assert!(on_remote("sent before the conversion"));
+
+    let host = activate_this_build(&cross);
+    let converted = alpha_ok(&cross, &host, &["internal", "store", "convert"], b"");
+    assert!(converted.contains(r#""result":"converted""#), "{converted}");
+    let (ok, said) = send(&previous, "refused while converted");
+    assert!(!ok, "{said}");
+    assert!(!on_remote("refused while converted"), "{said}");
+    println!("converted, previous send: {}", said.trim());
+
+    let back = alpha_ok(
+        &cross,
+        &host,
+        &["store", "revert-conversion", "--json"],
+        b"",
+    );
+    println!("way back: {}", back.trim());
+    let answered: serde_json::Value = serde_json::from_str(&back).unwrap();
+    assert_eq!(
+        answered["data"]["leftChains"],
+        serde_json::json!([]),
+        "{back}"
+    );
+    fs::remove_file(
+        cross
+            .alpha
+            .main()
+            .join(".fgos/installation/activation.json"),
+    )
+    .unwrap();
+
+    let (ok, said) = send(&previous, "sent after the way back");
+    assert!(ok, "{said}");
+    assert!(on_remote("sent after the way back"), "{said}");
+    assert!(on_remote("sent before the conversion"));
+    claim_as(&cross, &previous, "ds-after");
+    // The claim made before the conversion still holds for the previous release.
+    let (ok, said) = alpha_runs(
+        &cross,
+        &previous,
+        &[
+            "backlog",
+            "claim",
+            "discussion:ds-before",
+            "--holder",
+            "shaper",
+        ],
+        b"",
+    );
+    assert!(!ok && said.contains("held-claimed"), "{said}");
+    let row = r#"{"title":"added by the previous release","why":"w","doneWhen":"d","notes":"n","area":"a"}"#;
+    alpha_ok(
+        &cross,
+        &previous,
+        &["backlog", "add", "--input", "-"],
+        row.as_bytes(),
+    );
+    alpha_ok(&cross, &previous, &["events", "sync"], b"");
+    alpha_ok(&cross, &previous, &["doctor", "--fix"], b"");
+    let out = cross.alpha.root.join("export");
+    alpha_ok(
+        &cross,
+        &previous,
+        &[
+            "events",
+            "export",
+            "--out",
+            out.to_str().unwrap(),
+            "--stream",
+            "project:mailbox",
+        ],
+        b"",
+    );
+    let events = fs::read_to_string(out.join("events.jsonl")).unwrap();
+    assert!(events.contains("added by the previous release"));
 }

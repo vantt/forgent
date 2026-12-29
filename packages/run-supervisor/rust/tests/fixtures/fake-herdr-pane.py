@@ -20,6 +20,8 @@ that a test edits while it runs:
   gone           when present, every pane command says pane_not_found
   closed.<pane>  written when that pane is closed; its commands then say pane_not_found
   unreadable     when present, `pane read`, `agent get` and `agent explain` fail as an unreachable server does
+  shell.pid      when present, the live pid `pane process-info` answers as the pane's shell, for a pane no
+                 `pane run` started
   foreground.pid when present, `pane process-info` lists that live pid as the pane's foreground process
   no-process     when present, `pane process-info` reports only the pane's shell
   shell-stuck    when present, the pane's shell never runs a typed command line: a probe prints nothing
@@ -115,6 +117,9 @@ def shell_pid():
 def pane_shell():
     """The pane's shell: the `sh -c <line>` that `script` runs. Like a real pane it stays the parent of
     whatever the typed line starts; the foreground processes are its descendants."""
+    forced = read("shell.pid").strip()
+    if forced:
+        return int(forced)
     script = shell_pid()
     kids = children(script) if script else []
     return kids[0] if kids else script

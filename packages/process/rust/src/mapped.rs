@@ -1196,7 +1196,8 @@ mod tests {
     }
 
     fn closes_leaks_and_gaps_body() {
-        let dir = std::env::temp_dir().join(format!("fgos-with-cmd-{}", std::process::id()));
+        let dir =
+            crate::test_support::temp_dir().join(format!("fgos-with-cmd-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mapped = File::create(dir.join("mapped")).unwrap();
         let leaky = File::create(dir.join("leaky")).unwrap();
@@ -1279,7 +1280,8 @@ mod tests {
 
     fn slot_closes_after_free_check_body() {
         use std::os::fd::{FromRawFd, OwnedFd};
-        let dir = std::env::temp_dir().join(format!("fgos-with-cmd-race-{}", std::process::id()));
+        let dir = crate::test_support::temp_dir()
+            .join(format!("fgos-with-cmd-race-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = File::create(dir.join("mapped")).unwrap();
         // A lower hole and the slot just above it: once both close after the
@@ -1367,7 +1369,8 @@ mod tests {
     }
 
     fn fallback_marks_leaked_body() {
-        let dir = std::env::temp_dir().join(format!("fgos-with-cmd-fb-{}", std::process::id()));
+        let dir = crate::test_support::temp_dir()
+            .join(format!("fgos-with-cmd-fb-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mapped = File::create(dir.join("mapped")).unwrap();
         let leaky = File::create(dir.join("leaky")).unwrap();

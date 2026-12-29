@@ -19,7 +19,7 @@
   ],
   "mustNotOwn": [
     "any job's work (watcher detects, keeper keeps)",
-    "the OS timer unit (managed-timer door)",
+    "the sender of the pulse (fgosd) and its OS entry (managed-timer door)",
     "lock semantics (holder-lock)"
   ],
   "spec": "docs/platform/scheduler/spec.md",

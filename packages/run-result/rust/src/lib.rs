@@ -806,7 +806,8 @@ mod tests {
 
     #[test]
     fn test_run_result_source() {
-        let temp_dir = std::env::temp_dir().join(format!("test_run_result_{}", std::process::id()));
+        let temp_dir = fgos_process::test_support::temp_dir()
+            .join(format!("test_run_result_{}", std::process::id()));
         let _ = fs::remove_dir_all(&temp_dir);
         let asgn_dir = temp_dir.join(".fgos").join("assignments").join("asgn_001");
         let run_dir = asgn_dir.join("runs").join("01");
@@ -851,8 +852,8 @@ mod tests {
 
     #[test]
     fn test_run_result_source_without_classification_and_corrupt_files() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("test_run_result_corrupt_{}", std::process::id()));
+        let temp_dir = fgos_process::test_support::temp_dir()
+            .join(format!("test_run_result_corrupt_{}", std::process::id()));
         let _ = fs::remove_dir_all(&temp_dir);
         let asgn_dir = temp_dir.join(".fgos").join("assignments").join("asgn_002");
         let run_dir = asgn_dir.join("runs").join("01");

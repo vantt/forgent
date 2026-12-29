@@ -128,7 +128,8 @@ fn path_escaping_manifest_absolute_path_fails_closed() {
 #[test]
 fn path_escaping_manifest_symlink_escape_fails_closed() {
     // Create a temporary sandbox directory
-    let temp_dir = std::env::temp_dir().join(format!("fgos-test-symlink-{}", std::process::id()));
+    let temp_dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-test-symlink-{}", std::process::id()));
     let _ = fs::remove_dir_all(&temp_dir);
     fs::create_dir_all(&temp_dir).unwrap();
 
@@ -197,7 +198,8 @@ fn unsupported_runtime_kind_fails_closed() {
 
 #[test]
 fn discovery_never_executes_provider_executable() {
-    let temp_dir = std::env::temp_dir().join(format!("fgos-test-no-exec-{}", std::process::id()));
+    let temp_dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-test-no-exec-{}", std::process::id()));
     let _ = fs::remove_dir_all(&temp_dir);
     fs::create_dir_all(&temp_dir).unwrap();
 

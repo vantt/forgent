@@ -25,7 +25,8 @@ fn probe_child() {
 
 #[test]
 fn file_adapter_never_reads_stdin() {
-    let dir = std::env::temp_dir().join(format!("fgos-secrets-stdin-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-secrets-stdin-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("secrets.env");
     for (mode, tag) in [(0o600, "healthy"), (0o644, "unhealthy")] {

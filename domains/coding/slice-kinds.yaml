@@ -5,6 +5,9 @@
 # a rule that starts with ** (any directory) is repeated under the trees that hold such files (apps, packages,
 # tools, herdr-dashboard) so a glob over one of those trees reaches them.
 # An agent may raise a slice's rigor with a reason; nothing lowers it below this table.
+# Rigor also decides the checker seats of a reviewed slice (runner.loops.reviewed.checkersByRigor): one reviewer up
+# to standard, a red-team beside it from high, which is where contracts, locks, git and permission code sit.
+#
 # `ask-owner-first` kinds are never dispatched: the owner is asked before any seat is launched.
 #
 # `request` sizes a free-form request that comes without a plan, from the paths it names: nothing named means

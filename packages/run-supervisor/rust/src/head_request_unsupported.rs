@@ -5,9 +5,12 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-pub use crate::head_request_names::{
-    restart_required, HEAD_CWD_ENV, HEAD_ROLE_ENV, MAX_ID_LEN, RELEASE_CARGO_TARGET,
-};
+pub use crate::head_request_names::{restart_required, HEAD_CWD_ENV, HEAD_ROLE_ENV, MAX_ID_LEN};
+
+/// Who is at the release gate: there is no gate here.
+pub fn gate_queue(_lock_root: &Path) -> Vec<String> {
+    Vec::new()
+}
 
 /// What one pass of [`reap_release_checkouts`] removed, settled and left alone: always nothing here.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
@@ -29,15 +32,6 @@ pub fn reap_release_checkouts(
     _remove: &dyn Fn(&Path, &str) -> Result<(), String>,
 ) -> ReapReport {
     ReapReport::default()
-}
-
-/// Refused: a check checkout is only made by a release run, which needs the unix request socket.
-pub fn remove_check_checkout(
-    _run_host: &dyn Fn(&[&str]) -> Result<(), String>,
-    _path: &Path,
-    _tip: &str,
-) -> Result<(), String> {
-    Err("release check checkouts exist only where the head request socket runs (unix)".to_owned())
 }
 
 /// The roots a ticket would be looked for under: the head's cwd and the project root, each once.
@@ -64,9 +58,54 @@ pub fn is_ticket_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
+/// What [`settle_dead_runner`] did with a ticket.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Settled {
+    /// The ticket was stored `failed`/`runner-gone`; no runner has processes to stop here.
+    Stored(Option<String>),
+    /// The stored ticket is no longer the `running` one with the runner the caller judged dead.
+    Changed,
+}
+
+/// Stores the dead runner's ticket as `close_runner_gone` writes it, when it is still `running` with that runner.
+pub fn settle_dead_runner(file: &Path, seen: &Value) -> std::io::Result<Settled> {
+    let fresh = crate::head_ticket::read_file(file)
+        .filter(|t| t["state"] == "running" && t.get("runner") == seen.get("runner"));
+    let Some(fresh) = fresh else {
+        return Ok(Settled::Changed);
+    };
+    let ended_at =
+        fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
+    let closed = crate::head_ticket::close_runner_gone(&fresh, &ended_at);
+    crate::head_ticket::write(file, &closed, false)?;
+    Ok(Settled::Stored(None))
+}
+
 /// No runner is started through the socket here, so it has no session members.
 pub fn runner_session_members(_runner: &Value) -> Vec<fgos_process::facts::ProcTuple> {
     Vec::new()
+}
+
+/// What a release job runs with.
+pub struct Unattended {
+    pub root: PathBuf,
+    pub host_bin: String,
+    pub environment: std::collections::BTreeMap<String, String>,
+    pub lock_root: PathBuf,
+    pub log: Box<dyn Fn(&str) + Send + Sync>,
+}
+
+/// How a request was served.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Served {
+    Done { outcome: &'static str },
+    Later { why: &'static str },
+    Failed { subject: String, reason: String },
+}
+
+/// A release runs only where the release gate and lock exist.
+pub fn release_on_request(_input: Unattended) -> Result<Served, String> {
+    Err("an unattended release is not served on this platform".to_string())
 }
 
 /// No release run is tracked here, so no ticket is running.

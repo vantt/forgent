@@ -10,9 +10,6 @@ patterns:
 allowed:
   - path: scripts/lib/yaml.mjs
     reason: readFrontmatter, the repository tooling's YAML door (D-R10); it loads no payload module
-  - path: core/skills/distill/scripts/distill.mjs
-    count: 6
-    reason: standalone shipped skill script; runs in user projects without the fgOS addon
   - path: core/skills/instruction-audit/scripts/instruction-audit.mjs
     count: 1
     reason: standalone shipped skill script; runs in user projects without the fgOS addon

@@ -13,8 +13,8 @@ use fgos_run_supervisor::steps::{run_steps, StepsOutcome};
 use serde_json::{json, Value};
 
 fn attempt(name: &str) -> (std::path::PathBuf, Value) {
-    let dir =
-        std::env::temp_dir().join(format!("fgos-steps-portable-{name}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-steps-portable-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     (

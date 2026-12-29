@@ -198,7 +198,7 @@ mod tests {
 
     impl Scratch {
         fn new(name: &str) -> Scratch {
-            let dir = std::env::temp_dir().join(format!(
+            let dir = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-doctor-semantic-search-{name}-{}",
                 std::process::id()
             ));

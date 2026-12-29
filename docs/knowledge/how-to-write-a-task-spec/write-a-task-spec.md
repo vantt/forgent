@@ -41,12 +41,8 @@ yes.
    boundary) or soft (re-crossable, reason recorded).
 4. `## Verify-template` — the shape of proof this task's output must
    carry, or `N/A` when the task produces no code artifact.
-5. `## Collaboration` (D9, mandatory) — a trigger-prose table: *when* to
-   call, *which* reason (`advise`/`assist`/`review`/`consult`), *to which*
-   position, *what the returning ball carries*. This is what lets a soul
-   know when to hand off instead of guessing — never invent a trigger
-   that has no real precedent; migrate it from wherever the behavior
-   already lives (a skill's own prose, an existing filter/rule).
+Who calls whom, and when, is not written here: it is the workflow's (its
+activities and decisions), or the skill's where no workflow runs the task.
 
 ## Position header
 
@@ -54,7 +50,7 @@ Every spec names, right under the title, one line of `|`-separated fields: the
 domain; either `stage:` (a task a workflow stage owns) or `role:` and `reason:`
 (a task reached by a call); and `requires-skill:`. A spec may also carry
 `authority: <name>` when only some agent-types/roles may exercise it (e.g.
-`hard-gate` for `approve-merge`).
+`product-decisions` for `answer-question`).
 
 ## Registering a new one
 

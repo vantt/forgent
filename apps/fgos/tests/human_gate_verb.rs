@@ -1,4 +1,4 @@
-//! `fgos gate` as a process over a real Event Store in a temporary repository: `ask` prints the `fgos questions answer`
+//! `fgos gate` as a process over a real Store in a temporary repository: `ask` prints the `fgos questions answer`
 //! command that approves it, then `show --pending`; that answer from under an agent CLI refuses `answer-not-owner` and
 //! writes nothing; from a plain process it grants and `require` passes; `risk` reads the project's `riskPaths` classes. The rules are owned by the crate's tests
 //! (`packages/human-gate/rust/tests/`); this file proves the binary wires them. Callers are real processes: the
@@ -47,7 +47,7 @@ struct Scene {
 impl Scene {
     fn new(tag: &str) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-gate-verb-{tag}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),

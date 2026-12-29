@@ -16,8 +16,8 @@ struct Scene {
 
 impl Scene {
     fn new(name: &str) -> Self {
-        let root =
-            std::env::temp_dir().join(format!("fgos-plan-lint-{name}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-plan-lint-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         for dir in ["project/.fgos", "home/.fgos"] {
             fs::create_dir_all(root.join(dir)).unwrap();

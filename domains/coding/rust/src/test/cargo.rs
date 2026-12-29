@@ -8,7 +8,7 @@
 use super::plan::PlanOutcome;
 use super::run::{ChildSpec, RunArgs};
 use super::toolchain::{ChildRequest, ReachRequest, Reached, Toolchain};
-use crate::settings::{TestSettings, VerifyCheck};
+use crate::settings::TestSettings;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -286,6 +286,28 @@ pub fn rust_reach(
     }
 }
 
+/// How many tests the `test result:` lines of a `cargo test` run say ran (passed and failed; ignored and filtered
+/// out did not); `None` without such a line.
+pub fn cargo_tests_ran(stdout: &str) -> Option<u64> {
+    let mut total = None;
+    for line in stdout.lines() {
+        let Some(result) = line.strip_prefix("test result:") else {
+            continue;
+        };
+        let ran: u64 = result
+            .split([';', '.'])
+            .filter_map(|part| {
+                let part = part.trim();
+                part.strip_suffix(" passed")
+                    .or_else(|| part.strip_suffix(" failed"))
+                    .and_then(|n| n.trim().parse::<u64>().ok())
+            })
+            .sum();
+        total = Some(total.unwrap_or(0) + ran);
+    }
+    total
+}
+
 /// The Rust side of the toolchain port: the workspace's crates, the crates a change reaches, `cargo test`.
 pub struct RustToolchain;
 
@@ -318,47 +340,20 @@ impl Toolchain for RustToolchain {
     }
 
     /// `-p <crate>` for each crate with tests the plan reached, else `--workspace`.
-    fn job_args(&self, plan: &PlanOutcome, _args: &RunArgs) -> Vec<String> {
-        match (&plan.crates, plan.full || plan.crates.is_none()) {
+    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs, _root: &Path) -> Vec<String> {
+        let mut out: Vec<String> = match (&plan.crates, plan.full || plan.crates.is_none()) {
             (Some(crates), false) => crates
                 .tests
                 .iter()
                 .flat_map(|name| ["-p".to_owned(), name.clone()])
                 .collect(),
             _ => vec!["--workspace".to_owned()],
-        }
-    }
-
-    /// The ladder CI runs for Rust: check, clippy as CI runs it, build, then the affected tests.
-    fn default_checks(&self) -> Vec<VerifyCheck> {
-        let step = |name: &str, run: &[&str]| VerifyCheck {
-            name: name.to_owned(),
-            run: run.iter().map(|w| (*w).to_owned()).collect(),
         };
-        vec![
-            step(
-                "check",
-                &["cargo", "check", "--locked", "--workspace", "--all-targets"],
-            ),
-            step(
-                "clippy",
-                &[
-                    "cargo",
-                    "clippy",
-                    "--locked",
-                    "--workspace",
-                    "--all-targets",
-                    "--",
-                    "-D",
-                    "warnings",
-                ],
-            ),
-            step("build", &["cargo", "build", "--locked", "--workspace"]),
-            step(
-                "tests",
-                &["fgos", "coding", "test", "run", "--base", "{base}"],
-            ),
-        ]
+        if !args.only_tests.is_empty() {
+            out.extend(["--".to_owned(), "--exact".to_owned()]);
+            out.extend(args.only_tests.iter().map(|name| libtest_name(name)));
+        }
+        out
     }
 
     /// Advisory only: a root with no clippy config and no `[lints]`/`[workspace.lints]` table has no lint baseline.
@@ -379,18 +374,32 @@ impl Toolchain for RustToolchain {
 
     /// Every selected test binary runs even after a red one, so one red run names every red binary.
     fn child_spec(&self, request: ChildRequest<'_>) -> ChildSpec {
+        let base: Vec<String> = match &request.settings.rust_junit {
+            Some(runner) => runner.run.clone(),
+            None => ["cargo", "test", "--no-fail-fast"]
+                .map(str::to_owned)
+                .to_vec(),
+        };
         ChildSpec {
-            program: "cargo".to_owned(),
-            args: ["test".to_owned(), "--no-fail-fast".to_owned()]
-                .into_iter()
-                .chain(request.args)
-                .collect(),
+            program: base[0].clone(),
+            args: base.into_iter().skip(1).chain(request.args).collect(),
             env: request.env,
             cwd: request.root.to_path_buf(),
             scrub: true,
+            stdout_copy: None,
             stderr_copy: request.stderr_copy,
+            stdout_to_stderr: false,
         }
     }
+}
+
+/// The name libtest filters on, out of the name its result line prints.
+fn libtest_name(printed: &str) -> String {
+    [" - should panic", " - compile fail", " - compile"]
+        .iter()
+        .find_map(|suffix| printed.strip_suffix(suffix))
+        .unwrap_or(printed)
+        .to_owned()
 }
 
 #[cfg(test)]
@@ -539,7 +548,8 @@ mod tests {
 
     #[test]
     fn a_project_without_a_workspace_reaches_no_crate_and_never_reads_the_graph() {
-        let dir = std::env::temp_dir().join(format!("fgos-coding-no-ws-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-no-ws-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let reach = rust_reach(&paths(&["Cargo.toml"]), &dir, &|_| {
             panic!("the graph was read without a workspace")

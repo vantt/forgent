@@ -47,7 +47,7 @@ pub enum Raised {
     Duplicate,
 }
 
-/// The caller that hands the scheduler `now`: the OS timer's verb in production, a fake in a test.
+/// The caller that hands the scheduler `now`: the `scheduler pulse` verb `fgosd` starts in production, a fake in a test.
 pub trait Pulse {
     fn beat(&self) -> Secs;
 }

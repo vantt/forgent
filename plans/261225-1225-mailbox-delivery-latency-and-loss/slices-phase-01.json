@@ -1,0 +1,19 @@
+{
+  "request": "Deliver plans/261225-1225-mailbox-delivery-latency-and-loss (row p-whvn2fgyep). This case carries phase 1.",
+  "slices": [
+    {
+      "id": "scheduled-sync",
+      "objective": "Phase 1: follow phase-01-scheduled-sync.md step by step and the Approach and Non-goals of plan.md. Acceptance criteria 1 and 2. Show the failing test red before the fix. Do not land and do not edit files under plans/.",
+      "writes": [
+        "apps/fgos/src/wiring/mailbox_sync.rs",
+        "apps/fgos/tests/mailbox_sync_child.rs",
+        "docs/platform/scheduler/spec.md"
+      ],
+      "verify": "cargo test -p fgos --test all mailbox_sync_child",
+      "inputs": [
+        "plans/261225-1225-mailbox-delivery-latency-and-loss/plan.md",
+        "plans/261225-1225-mailbox-delivery-latency-and-loss/phase-01-scheduled-sync.md"
+      ]
+    }
+  ]
+}

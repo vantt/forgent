@@ -999,7 +999,9 @@ impl GitDriver {
             },
         )?;
         let result = (|| {
-            let mut args = vec!["worktree", "add", "--quiet"];
+            // The checkout writes the same files and modes with several workers, sooner. It is
+            // most of what a land candidate costs.
+            let mut args = vec!["-c", "checkout.workers=8", "worktree", "add", "--quiet"];
             let branch;
             let mut checkout = input.base.as_str();
             if let Some(reference) = &input.branch {
@@ -2468,7 +2470,8 @@ mod strip_tests {
     use std::{os::unix::fs::PermissionsExt, process::Command};
     #[test]
     fn failed_strip_keeps_original_error_and_nonforce_rollback_preserves_bytes() {
-        let root = std::env::temp_dir().join(format!("fgos-strip-review-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-strip-review-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
         let git = |args: &[&str]| {

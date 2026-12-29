@@ -13,10 +13,13 @@
 //! also holds identity, locks and machine facts that are not release data, so it is never removed
 //! as a whole. A symbolic link is never followed or removed.
 
+use crate::daemon_entry::EntryEnv;
 use crate::init::format_iso8601_utc;
+use crate::machine_binary;
 use crate::shim::tail_shim_path;
 use crate::store::{is_store_entry_name, InstallLockGuard, LockError, StoreEntryKind};
 use crate::workspace::{workspace_root_of, WorkspaceError};
+use fgos_fgosd::files::Machine;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -429,9 +432,15 @@ fn megabytes(bytes: u64) -> String {
 
 /// What stays on the machine because fgOS keeps no ownership mark on it: the fgctl binary and the
 /// `fgos` launcher beside it.
-fn left_binaries() -> Vec<String> {
+fn left_binaries(daemon: Option<PathBuf>) -> Vec<String> {
+    let daemon = daemon.map(|path| {
+        format!(
+            "fgosd: {} (no project is listed for it; remove it with `fgos daemon uninstall`)",
+            path.display()
+        )
+    });
     let Ok(exe) = std::env::current_exe() else {
-        return Vec::new();
+        return daemon.into_iter().collect();
     };
     let mut lines = vec![format!(
         "fgctl: {} (remove it with `rm {}`)",
@@ -450,7 +459,29 @@ fn left_binaries() -> Vec<String> {
             }
         }
     }
+    lines.extend(daemon);
     lines
+}
+
+/// What the machine daemon has to do with this run: the projects it pulses, and its binary when no project
+/// is listed for it any more. Nothing is looked at where the environment is not the account's own.
+fn daemon_view(env: &EntryEnv, install_dir: Option<PathBuf>) -> (Vec<PathBuf>, Option<PathBuf>) {
+    let Some(home) = env.account_home.as_deref() else {
+        return Default::default();
+    };
+    if env.skip_reason(None).is_some() {
+        return Default::default();
+    }
+    let projects: Vec<PathBuf> = env.projects().0.into_iter().map(|e| e.directory).collect();
+    let recorded = Machine::of_home(home)
+        .read_installed()
+        .ok()
+        .flatten()
+        .and_then(|record| record.path);
+    let binary =
+        recorded.or_else(|| install_dir.map(|dir| dir.join(crate::daemon_install::BINARY)));
+    let left = binary.filter(|b| projects.is_empty() && b.is_file());
+    (projects, left)
 }
 
 fn confirmed() -> bool {
@@ -498,6 +529,14 @@ pub fn run_uninstall(
         None
     };
 
+    let (daemon_projects, daemon_left) = match EntryEnv::system() {
+        Some(env) => daemon_view(
+            &env,
+            machine_binary::installers_bin_dir(|name| std::env::var_os(name)),
+        ),
+        None => Default::default(),
+    };
+
     println!("fgctl uninstall: {}", workspace_root.display());
     if let Some(reversal) = &reversal {
         print_section("Will change in the project:", &reversal.changes);
@@ -519,6 +558,13 @@ pub fn run_uninstall(
         for path in scan.foreign() {
             println!("  kept, not a fgOS store entry: {}", path.display());
         }
+        print_section(
+            "Projects fgosd pulses whose releases this deletes (their recurring jobs stop):",
+            &daemon_projects
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>(),
+        );
     }
     if let Some(reversal) = &reversal {
         print_section("Keeps:", &reversal.keeps);
@@ -529,7 +575,7 @@ pub fn run_uninstall(
         .as_ref()
         .map(|r| r.left_to_you.clone())
         .unwrap_or_default();
-    left.extend(left_binaries());
+    left.extend(left_binaries(daemon_left));
     print_section("Left to you (fgOS does not remove these):", &left);
 
     let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
@@ -636,8 +682,8 @@ mod tests {
     const HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("fgctl-uninstall-{name}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgctl-uninstall-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -786,6 +832,42 @@ mod tests {
         assert!(refused(r"C:\USERS"), "an ancestor of home in another case");
         assert!(refused(r"C:\Users\Someone\.local\..\..\other"));
         assert!(!refused(r"C:\Users\Someone\AppData\Local\fgos"));
+    }
+
+    #[test]
+    fn the_daemon_is_named_with_its_projects_and_as_left_over_without_any() {
+        let home = scratch("daemon-view");
+        let bin = home.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join(crate::daemon_install::BINARY), "x").unwrap();
+        let call = |_: &str, _: &[String]| Ok(String::new());
+        let mut env = EntryEnv {
+            host: crate::timer::Host {
+                platform: "linux".into(),
+                home: home.clone(),
+                uid: 501,
+                xdg_config_home: None,
+                state_root: home.join(".local").join("state").join("fgos"),
+                tool_dirs: Vec::new(),
+                herdr_env: Vec::new(),
+                scratch_roots: Vec::new(),
+            },
+            account_home: Some(home.clone()),
+            windows: Default::default(),
+            call: &call,
+        };
+        let (projects, left) = daemon_view(&env, Some(bin.clone()));
+        assert!(projects.is_empty());
+        assert_eq!(left, Some(bin.join(crate::daemon_install::BINARY)));
+        assert!(left_binaries(left).last().unwrap().starts_with("fgosd: "));
+
+        env.write_project(&home.join("work")).unwrap();
+        let (projects, left) = daemon_view(&env, Some(bin.clone()));
+        assert_eq!((projects, left), (vec![home.join("work")], None));
+        // A run whose HOME is not the account's looks at nothing.
+        env.account_home = Some(home.join("other"));
+        assert_eq!(daemon_view(&env, Some(bin)), Default::default());
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

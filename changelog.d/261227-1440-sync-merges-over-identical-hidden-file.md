@@ -1,0 +1,1 @@
+- A sync no longer refuses to merge over a hidden (skip-worktree) file that was rewritten with the same bytes.

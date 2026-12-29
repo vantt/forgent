@@ -1,0 +1,13 @@
+job: Store maintain policy
+kind: door
+severity: low
+patterns:
+  - \bsyncDue\b
+  - 'pub fn sync_due\(timers: &Timers, last_attempt: Option<\(u64, &str\)>, now_sec: f64\) -> bool'
+  - fn maintain\(
+allowed:
+  - path: apps/fgos/src/wiring/store_triggers.rs
+    count: 2
+debt: []
+retiredBy: "lasting: the host decides seal and publish from the store's facts"
+reason: "whether a trigger seals and a publish is due is decided once, in the host (apps/fgos/src/wiring/store_triggers.rs), from the `store` section fgos-config reads. The host mailbox hook keeps its own stamp schedule (apps/fgos/src/wiring/mailbox_hook.rs): it decides when to take mail, a different job from publishing events, and shares only the interval and remote reads."

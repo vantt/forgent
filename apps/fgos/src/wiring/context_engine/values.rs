@@ -136,7 +136,14 @@ impl LiveValues {
         persona.sort();
         let domain = names_in(&root.join("domains"), true);
         let (workflow, stage) = workflows_of(root, &domain)?;
-        let (work_type, role) = registries_of(root, &domain)?;
+        let (work_type, mut role) = registries_of(root, &domain)?;
+        // The engine seats a unit run binds are roles too, in every project.
+        for (seat, _, _) in fgos_execution::seat_resolver::CHECKER_SEATS {
+            role.push(seat.to_string());
+        }
+        role.push("producer".to_string());
+        role.sort();
+        role.dedup();
         Ok(LiveValues {
             agent_cli,
             work_type,
@@ -176,8 +183,8 @@ mod tests {
         "id: alpha/flow\ntitle: Flow\nsteps:\n  - id: draft\n    title: Draft\n  - id: polish\n    title: Polish\n";
 
     fn project(name: &str) -> std::path::PathBuf {
-        let root =
-            std::env::temp_dir().join(format!("fgos-live-values-{}-{name}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-live-values-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("domains/alpha/workflows")).unwrap();
         std::fs::create_dir_all(root.join("domains/alpha/agents")).unwrap();
@@ -215,7 +222,11 @@ mod tests {
         );
         assert_eq!(
             values.values("role"),
-            Some(vec!["producer".to_string(), "reviewer".to_string()])
+            Some(
+                ["producer", "red-team", "reviewer", "tester"]
+                    .map(str::to_string)
+                    .to_vec()
+            )
         );
         let cli = values.values("agentCli").expect("agentCli has a list");
         assert!(cli.contains(&"claude".to_string()), "{cli:?}");

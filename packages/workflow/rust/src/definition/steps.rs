@@ -80,7 +80,7 @@ pub fn unit_fields_of_template(template: &Value) -> Map<String, Value> {
             out.insert(key.into(), template[key].clone());
         }
     }
-    for key in ["tier", "timeoutMs", "verify", "skills", "plan"] {
+    for key in ["tier", "timeoutMs", "verify", "skills", "taskSpec", "plan"] {
         if let Some(value) = template.get(key) {
             out.insert(key.into(), value.clone());
         }

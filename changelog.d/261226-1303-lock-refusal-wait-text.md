@@ -1,0 +1,1 @@
+- Fixed: the shared text on lock refusals says which tickets mail a head when they settle (`land`) and which do not and must be waited on with `fgos ticket wait` (a busy `session write` or `questions answer`).

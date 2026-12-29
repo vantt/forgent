@@ -1,0 +1,2056 @@
+# Lessons whose primary domain is "hooks". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: a-state-derived-reminder-can-itself-drive-the-loop-it-should-prevent
+    domains:
+      - hooks
+      - workflow
+    layer: history
+    what: >-
+      Three mechanical loop generators in the per-turn reminder: the hook dropped the
+      sessionId so a lane-bound session read the default idle record and was pulled back to
+      the router; the always-unapproved on-demand review gate printed as 'pending' every
+      turn (a false unfinished-workflow signal); and the idle-to-exploring entry step wrote
+      its own next_action ('Invoke bee-hive') into state, which the reminder replayed next
+      turn, so the loop closed one step later. Found by an external advisor who disputed
+      'closed completely'; the author verified each claim mechanically and admitted the
+      first fixes were half-done. Dedup keys also became per-session.
+    notable: >-
+      Advisory text derived from state is an instruction the agent will obey next turn, so
+      any string a verb writes into state must be safe to replay, and a surface that lists
+      'pending' gates must exclude gates that are user-invoked by design (and the same fact
+      must be fixed in every surface: the reminder AND the startup preamble). A repo-global
+      dedup key lets two sessions invalidate each other's throttle. The coverage gap that
+      let one survive was a session-threading test that covered two hooks but not the third.
+      The process lesson (verify a reviewer's claim by measurement and say 'I was
+      half-right') matches the four-of-seven-reports triage rule. For fgOS: next-step hints
+      written by one door and replayed by another need the same replay-safety review.
+    where:
+      - beehive@d31ca780139f
+      - beehive@1bc61a87c2d5
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/inject.mjs#L530-L540
+    contrast: new
+    host: core/skills/fgos-routing/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a hook or reminder pulls an agent back into the router or reports phantom pending
+        work indefinitely; b: no host rule reviews replay-safety of hint text written to
+        state; c: three loop generators plus a half-fixed repeat; e: invisible until a long
+        session. One source; the second commit is the evidence the first fix was incomplete.
+    final_score: 16
+    decision: {state: candidate}
+
+  - key: mid-turn-wake-filter
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      The hook asks the daemon for pending mail with `event`; mid-turn (`tool`) only
+      messages flagged `wake` are returned, at a pause (`stop`, `prompt`, `start`, `poll`)
+      all are. `--fyi` clears `wake`, so an FYI waits for the next natural pause even when
+      the recipient is busy.
+    notable: |-
+      This is the steer-vs-queue distinction implemented as one boolean on the message plus the event type, without any interrupt level. `tests/e2e/hooks.py` asserts that an FYI is not injected at `post-tool-use` but arrives at `stop`.
+
+      Update @cd9c7cd4bcb9: Mechanism holds (steer vs followUp: extensions.md#L1639-L1646 at cd9c7cd4bcb9) but two of its pinned evidence files changed shape: usage.md lost 266 lines (no steer/followUp text left at HEAD) and rpc.md was split into rpc-commands.md. Pins at e5dde9a remain true; a re-pin to extensions.md would be more durable.
+    where:
+      - reason-network@19b1fbf:src/daemon/sessions.rs
+      - reason-network@19b1fbf:src/daemon/mail.rs
+      - pi@e5dde9a:packages/coding-agent/docs/usage.md
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+      - pi@e5dde9a:packages/coding-agent/docs/rpc.md
+    contrast: extends
+    host: docs/platform/agent-mailbox/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 3
+      effort: 1
+      why: >-
+        a: every mid-turn message interrupts a busy head, wasting its context; b: host spec
+        has no wake flag vs natural-pause split. Two independent sources (reason-network,
+        pi).
+    final_score: 12
+    keywords:
+      - wake flag
+      - fyi
+      - steer
+      - queue
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row wake-flag-two-beats (reason-network:mid-turn-wake-filter +
+        pi:message-queue-steer-vs-followup): **Từ deep-dive `agent-mailbox-delivery`
+        2026-10-19.** Một cờ `wake` trên tin cộng loại sự kiện: giữa step chỉ xả tin `wake`,
+        ở chỗ nghỉ xả tất cả; `--fyi` bỏ cờ. pi thêm chiều gom `one-at-a-time` mặc định hay
+        `all`. E3: hai nguồn trong distillery tự đến cùng thiết kế, cộng Codex theo báo cáo
+        mailbox. Không có mức interrupt và không có luật hoãn khi đã có câu trả lời cuối —
+        hai chỗ báo cáo gốc đề nghị bổ sung.
+
+  - key: large-read-denied-with-measured-threshold-and-named-escapes
+    domains:
+      - hooks
+      - context-memory
+    layer: enforcement
+    what: >-
+      The existing write-guard Read branch denies an unbounded Read (no offset or limit) of
+      a file at or above guards.max_read_lines, default 800 and configurable, and the denial
+      names the file, its line count, the threshold and both escapes: pass `limit`, or
+      dispatch an extract worker. Fail-open on every error path (non-file, oversized,
+      binary, unreadable).
+    notable: >-
+      Born from a 5m52s no-progress turn: ~50-60k tokens of instruction prose plus a
+      1,601-line file read inline on the session model after a gather worker had already
+      run. The threshold is a recorded measurement (800 trips 7.3% of 2,092 tracked files)
+      rather than a preference, the guard extends an existing branch so no new hook or
+      projection is needed, and it records two honest corrections: the harness already
+      truncates a Read at 25k tokens, so the value is the 800-1,100 line band plus turning a
+      silent partial read into an explicit worker route; and the guard cannot be dogfooded
+      from the session that wrote it. For fgOS: the same cheap deny-with-fix guard can keep
+      heads from pulling whole large files into their own context.
+    where:
+      - beehive@ec0bf319dd83:hooks/bee-write-guard.mjs#L298-L325
+      - beehive@ec0bf319dd83:docs/history/router-cost/CONTEXT.md#L42-L72
+      - beehive@b236e7043687
+    contrast: new
+    host: core/instructions/driver-discipline.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a head reads a multi-thousand-line file inline and burns its context (oversized
+        context is in failures_it_prevents); b: no host guard bounds a read; d: a hook deny
+        with a config threshold; e: threshold measured over 2,092 files. One source.
+    final_score: 8
+    decision: {state: candidate}
+
+  - key: write-guard-four-checks
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      PreToolUse guard 4 lớp tuần tự: gate guard → reservation guard → privacy/scout guard →
+      CLI-shape validation (validate flags bee_*.mjs theo JSON-Schema). Xử lý cả
+      `apply_patch` envelope; target không chứng minh được → deny cả batch. Từ af4840c:
+      intake gate test TẬP terminal states (`idle` VÀ `compounding-complete`), vá lỗ "guard
+      test một state khi state model có N state tương đương" — post-feature edits từng lọt
+      qua vì chỉ check idle.
+    notable: |-
+      batch write guard per-target; "one denied target denies the request". Bài học kèm: "a guard that tests one state is a law with a hole" — và hook's silence is never permission (luật là AGENTS.md, hook chỉ bắt cái bạn quên). Từ 94b4a31: thêm 2 nhánh guard — (dhg) deny code-file (`.sh/.mjs/.py`...) vào `docs/history/` (tầng tri-thức tech-agnostic chỉ `.md`; hướng code về scripts/`.bee/spikes/`), và `checkAskUserQuestion` pre-validate schema (1-4 câu, header ≤12, 2-4 option, label/description bắt buộc) → biến lỗi harness "Invalid tool parameters" mờ thành phản hồi sửa-được, fail-open.
+      Where thêm: `.bee/bin/lib/guards.mjs` (docsHistoryCodeDeny L35-51, checkAskUserQuestion L293-353), `.bee/bin/hooks/bee-write-guard.mjs` (AskUserQuestion pre-validate L378-383)
+    where:
+      - beehive@94b4a31:hooks/bee-write-guard.mjs
+      - beehive@94b4a31:docs/history/learnings/critical-patterns.md
+    contrast: extends
+    host: packages/write-scope
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 2
+      effort: 2
+      why: >-
+        a: a guard testing one state of N equivalent states lets post-feature edits through;
+        d: sequential PreToolUse checks, deny whole batch; e: af4840c fixed a hole that
+        passed silently.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: additive-guard-check-cannot-clobber-prior-denial
+    domains:
+      - hooks
+      - quality-gates
+    layer: enforcement
+    what: >-
+      A 4th check (CLI-shape validation) was added to the write-guard with its own
+      try/catch, assigned only when `!denial`, so a bug in the new parsing can neither erase
+      a denial from checks (a)-(c) nor make all four fail open through the shared catch. A
+      forced-throw test (registry whose `parameters` getter throws) proves a prior denial
+      survives and the crash is still logged.
+    notable: >-
+      In a gate composed of ordered checks sharing one fail-open catch, extending the gate
+      is risky in a way the new check's own tests never show: the shared catch discards
+      already-computed denials. bee's answer is structural (separate catch, first-hit-wins
+      assignment) plus a test that forces the new check to throw. The learnings file keeps
+      it as 'notable but not promoted' (specific to one file), but the shape recurs in any
+      multi-check guard, e.g. the pre-commit root-file and data-loss guards.
+    where:
+      - beehive@aa8f54301c6d:hooks/bee-write-guard.mjs#L319-L343
+      - >-
+        beehive@aa8f54301c6d:skills/bee-hive/templates/tests/test_bee_write_guard_hook.mjs#L307-L345
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L41-L41
+    contrast: extends
+    host: .githooks/pre-commit; packages/write-scope
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: by design a new check inside a shared fail-open path can silently drop an earlier
+        refusal (guards in writes-to-main / scratch-artifacts compose several checks); d:
+        forced-throw test is a mechanical gate; e: invisible, a denied write simply goes
+        through. Extends the already-recorded fail-open-crash-wrappers lesson, which does
+        not state the no-clobber rule.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: verdict-vocabulary-per-hook-event-advisory-never-steers
+    domains:
+      - hooks
+      - integration-contract
+    layer: enforcement
+    what: >-
+      Each hook event has its own verdict vocabulary. PreToolUse can only deny (exit 2,
+      stderr fed back) or allow, so a 'warn' is not available and a guard that matters must
+      deny with the fix named. The advisory encoding (systemMessage, never a block decision)
+      is reserved for PreCompact, SubagentStop and Stop because a plain decision:block there
+      would continue or loop a turn; PreCompact output is therefore structurally forbidden
+      from carrying a turn-control verdict.
+    notable: >-
+      A design rule learned from a measured turn: a soft nudge (rule 13) failed under
+      context pressure, and the only enforcement channel on PreToolUse is deny, so the
+      denial message must teach the fix. The mirror image is that compaction-time hooks may
+      only advise. Writing the event-to-verdict table down prevents both the toothless guard
+      and the hook that accidentally steers a turn. For fgOS, which registers hooks across
+      several agent CLIs (check-hook-registrations-guarded), this is a compact contract to
+      hold per event.
+    where:
+      - beehive@ec0bf319dd83:docs/history/router-cost/CONTEXT.md#L31-L40
+      - beehive@ec0bf319dd83:hooks/bee-session-close.mjs#L225-L240
+      - beehive@ec0bf319dd83:docs/history/compaction-hardening/CONTEXT.md#L38-L38
+    contrast: extends
+    host: scripts/check-hook-registrations-guarded.mjs
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a nudge on an event that cannot warn is ignored under pressure, and a block on an
+        advisory event loops the turn; b: the host registers hooks but states no per-event
+        verdict table; d: encodable as an adapter that refuses a block on advisory events.
+        One source.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: agent-before-settle-actionable-boundary
+    domains:
+      - hooks
+      - workflow
+    layer: content
+    what: >-
+      `agent_end` is not final: Pi may still retry, compact or run queued follow-ups.
+      `agent_before_settle` is the single actionable boundary (an extension may append
+      entries and ask for one continuation), `agent_settled` is final, notification-only and
+      non-reentrant, and an abort during the handlers commits the entries but suppresses the
+      continuation. The loop mirrors it: `finishTurn` runs after tool results, before
+      `turn_end`, and may return `end` or `continue`; error and aborted turns stay hard
+      exits.
+    notable: >-
+      The cleanest part is the split between the one place a hook may change what happens
+      next and the place that only notifies, plus the guarantee that a continue request adds
+      exactly one request and no extra if a queued message already causes one.
+      `shouldStopAfterTurn` was removed in favour of `finishTurn` (breaking change, 0.87.0),
+      the same hook now also seeing error and abort turns with its decision ignored there.
+    where:
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/extensions.md#L663-L695
+      - pi@cd9c7cd4bcb9:packages/agent/src/agent-loop.ts#L295-L304
+      - pi@cd9c7cd4bcb9:packages/agent/src/types.ts#L146-L158
+      - pi@cd9c7cd4bcb9:packages/agent/CHANGELOG.md#L117-L130
+    contrast: extends
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 2
+      why: >-
+        a: a Stop-style hook that acts at agent_end can fire while a retry or follow-up is
+        still pending and double-continue; b: needs a check against the fgOS hook set before
+        claiming a gap; d: becomes a typed return value. Relevance 2: hook design, not the
+        host's own hooks. Evidence 2: breaking-change migration in a shipped changelog.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: injection-dedup
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      Prompt-context hook chỉ inject reminder khi state đổi hoặc >30 phút, qua
+      `.bee/.inject-cache.json`.
+    notable: trị đúng bệnh context bloat do hook lặp.
+    where:
+      - beehive@e70602a:hooks/bee-prompt-context.mjs
+      - beehive@e70602a:skills/bee-hive/templates/lib/inject.mjs
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: repeated hook injection bloats context (failure 1); b: no host dedup of repeated
+        reminders found; e: bloat is silent. One source.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: hook-fix-proven-on-live-wired-copy
+    domains:
+      - hooks
+      - config-packaging
+    layer: validation
+    what: >-
+      A write-guard check passed its own suite (which spawns the source file) but was inert
+      in the live session for a whole feature, because the session's PreToolUse hook is
+      wired to a vendored copy that bare `onboard --apply` never refreshes (it needs
+      `--repo-hooks`). Fix: a hook change is proven only against the path the settings file
+      actually wires, and a fixed template counts as shipped only when the committed
+      vendored copy matches the recorded hash.
+    notable: >-
+      The failure is silent: tests green, enforcement off. bee records three rules from it:
+      re-vendor with the hook flag, check the wired path in settings/hooks.json, and compare
+      `git show HEAD:<vendored>|sha256sum` with the onboarding record before capping. For
+      fgOS the same shape is 'source edited, activated release still runs old bytes';
+      doctor's `active-release-matches-checkout` compares payloads, but no plan step makes a
+      hook/guard change prove its new rule fires through the activated door. Cheap form: the
+      plan's proof step for any guard change must trigger the rule through the live-wired
+      entry, not the source file.
+    where:
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L19-L19
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L21-L21
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L32-L33
+      - beehive@aa8f54301c6d:docs/history/harness-integration/walkthrough.md#L46-L46
+    contrast: extends
+    host: >-
+      core/instructions/legacy-node-cli-boundary.md;
+      packages/distribution/contracts/doctor-registry.v1.json
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a guard change verified on source bytes while the activated release (plain
+        `fgos`) runs older bytes leaves the rule off (L5 'green must come from real
+        behavior'); b: doctor compares content payload but nothing requires a guard-change
+        proof to go through the live door; e: silent, found only by accident in bee. One
+        source, small plan-contract line.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: model-guard-tier-transport
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      PreToolUse trên Agent/Task deny dispatch không khai model tier tường minh (model param
+      hoặc marker `[bee-tier: x]` anchored đầu prompt — giữa chừng bị coi là giả mạo); audit
+      từng dispatch vào `.bee/logs/dispatch.jsonl`.
+    notable: >-
+      ép kỷ luật chi phí model bằng hook + audit log, không bằng lời dặn. Từ 05a131f: quyết
+      định gom về MỘT hàm thuần `evaluateDispatch` mà cả hook lẫn `dispatch prepare` cùng
+      gọi, với 5 nhánh theo thứ tự: (0) có marker tier nhưng
+      `subagent_type:"general-purpose"` → deny (xem `pinned-tier-agent-types`); (1) marker +
+      tham số model lệch nhau → deny; (2) chỉ có tham số model → kiểm tư cách theo
+      `configuredModelSet` (config LÀ nguồn thẩm quyền duy nhất, không allowlist cứng); (3)
+      chỉ có marker → resolve tier, tier dạng cli bị deny cho cell; (4) dispatch trần → deny
+      kèm gợi ý FIX tính sẵn. Regex marker phải NEO đầu prompt (marker giữa chừng không
+      tính). Nhánh Codex tách riêng (`spawn_agent` + `message`), regex nhánh Claude giữ
+      nguyên từng byte. Lý do gốc chép nguyên: "dispatch trần âm thầm thừa hưởng model đắt
+      nhất của phiên".
+    where:
+      - beehive@05a131f:hooks/bee-model-guard.mjs
+      - beehive@05a131f:skills/bee-hive/templates/lib/dispatch-guard.mjs
+    contrast: extends
+    host: core/instructions/dispatch-decide-door.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 2
+      why: >-
+        a: hook and CLI each judging dispatch drift apart (one-door); d: one pure
+        evaluateDispatch shared by both plus an audit log. Refactor shows it used in
+        practice.
+    final_score: 4
+    keywords:
+      - evaluateDispatch
+      - anchored tier marker
+      - bare-denied
+      - param-tier-mismatch
+      - configuredModelSet
+      - codex-spawn-unmarked
+    decision: {state: candidate}
+
+  - key: confirm-after-print-delivery
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      The daemon never marks hook-delivered mail read itself. It marks the ids "in flight"
+      for 90 seconds, the hook prints the text and only then calls `Delivered`; unconfirmed
+      messages reappear in the inbox and hooks after the TTL.
+    notable: >-
+      At-least-once with a delivery confirmation tied to the successful write to stdout,
+      plus in-flight suppression so two concurrent hooks (opencode 2.x can run two plugin
+      instances) do not both get the same message. "Read" still means "handed to the agent",
+      not "handled by the agent"; nothing re-surfaces a delivered message after context
+      compaction.
+    where:
+      - reason-network@19b1fbf:src/hook.rs
+      - reason-network@19b1fbf:src/daemon/mail.rs
+      - reason-network@19b1fbf:src/daemon/sessions.rs
+    contrast: extends
+    host: docs/platform/agent-mailbox/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: mail marked read before it is printed is a lost handoff; b: host mailbox spec has
+        no in-flight TTL plus confirm-after-write step I could verify. One source.
+    final_score: 4
+    keywords:
+      - in-flight
+      - at-least-once
+      - Delivered
+      - IN_FLIGHT_TTL
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row confirm-after-print-delivery
+        (reason-network:confirm-after-print-delivery): **Từ full scan reason-network
+        2026-10-19.** Daemon không tự đánh dấu đã đọc: tin "đang bay" 90 giây (TTL), hook in
+        ra stdout thành công mới gọi `Delivered`, không xác nhận thì hiện lại; chặn hai hook
+        đồng thời giao đôi. Lưu ý đúng giới hạn: "đã đọc" = đã đưa cho agent, không phải đã
+        xử lý, và không có gì đưa lại tin sau compact.
+
+  - key: model-guard-hook
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      A hook (`bee-model-guard`) denies dispatching a subagent that carries a `[bee-tier:
+      generation|extraction|review]` marker with `subagent_type: "general-purpose"`, reason
+      `generic-type-denied` — "precisely so this rule cannot be skipped by habit." A bare
+      dispatch with neither a `model` param nor an anchored tier marker is also denied.
+    notable: >-
+      Structural enforcement replacing a prompt instruction — the whole point being that
+      "never pair generic type with a tier marker" can't be forgotten mid-dispatch if the
+      hook throws.
+    where: []
+    legacy_where: >-
+      `bee-swarming/SKILL.md` (Tier-matched pinned agent types), `bee-validating/SKILL.md`.;
+      beehive@1.18.3:bee-swarming/SKILL.md; beehive@1.18.3:bee-validating/SKILL.md
+    contrast: extends
+    host: core/instructions/dispatch-decide-door.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a model-tier rule held only in prompt gets skipped by habit; d: deny hook makes
+        it a gate. Host routes via dispatch decide but I found no hook denying a bare
+        dispatch.
+    final_score: 4
+    keywords:
+      - model-guard
+      - generic-type-denied
+      - tier marker
+    decision: {state: candidate}
+    legacy: true
+
+  - key: session-start-context-injection
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      `SessionStart`/`sessionStart` hook fires on `startup|clear|compact`, reads
+      `using-superpowers/SKILL.md`, and emits a **different JSON shape per detected
+      harness** because "Claude Code reads BOTH `additional_context` and
+      `hookSpecificOutput` without deduplication" — Cursor gets flat `additional_context`,
+      Claude Code gets nested `hookSpecificOutput.additionalContext`, Copilot CLI/unknown
+      gets flat `additionalContext`.
+    notable: >-
+      `run-hook.cmd` is a **polyglot file** — a `: << 'CMDBLOCK' ... CMDBLOCK` heredoc that
+      Windows `cmd.exe` reads as batch (finds Git-Bash at 2 hardcoded paths or PATH, else
+      exits 0 silently — degrade, never break) while Unix shells skip it as a no-op. Hook
+      scripts are deliberately extensionless (`session-start`, not `.sh`) because Claude
+      Code's Windows handling auto-prepends `bash` to any command containing `.sh`,
+      double-invoking it. JSON is hand-escaped (`${s//old/new}` parameter expansion) rather
+      than shelling to `jq`, for a dependency-free plugin. This is a pure context-injection
+      hook family — no PreToolUse/PostToolUse gating exists anywhere in the repo's `hooks/`.
+    where:
+      - superpowers@3dcbd5c:hooks/hooks.json
+      - superpowers@3dcbd5c:hooks/hooks-cursor.json
+      - superpowers@3dcbd5c:hooks/run-hook.cmd
+      - superpowers@3dcbd5c:hooks/session-start
+    contrast: extends
+    host: packages/agent-start-context
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: Claude Code reads both additional_context fields so one text lands twice; b: host
+        start-context has no per-harness shape rule I could verify.
+    final_score: 4
+    keywords:
+      - polyglot script
+      - extensionless hook
+      - hookSpecificOutput
+      - CLAUDE_PLUGIN_ROOT/CURSOR_PLUGIN_ROOT/COPILOT_CLI detection
+      - injection-only (no gating)
+    decision: {state: candidate}
+
+  - key: injection-scope-dedup
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      Before injecting development-rules/plan context on `UserPromptSubmit`, reserves an
+      injection scope keyed by CWD (supports subdirectory/monorepo sessions) so the same
+      content isn't re-injected on every prompt within one session/directory scope. Rolls
+      back the reservation on error so a later prompt can retry.
+    notable: >-
+      the dedup key is CWD-scoped, not session-global — a monorepo session working across
+      multiple subdirectories gets the reminder once per directory, not once total or once
+      per prompt.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/dev-rules-reminder.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/lib/context-builder.cjs
+    legacy_where: >-
+      `claude/hooks/dev-rules-reminder.cjs`, shared logic in
+      `claude/hooks/lib/context-builder.cjs`
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: re-injecting the same rules every prompt bloats context; b: no host CWD-scoped
+        reservation. Same idea as injection-dedup from a second source line.
+    final_score: 4
+    keywords:
+      - injection scope reservation
+      - per-CWD dedup
+    decision: {state: candidate}
+    legacy: true
+
+  - key: hook-handler-kinds-and-fail-closed-gates
+    domains:
+      - hooks
+      - safety
+    layer: content
+    what: >-
+      Pi's extension docs name six handler kinds with fixed composition: notification
+      (return ignored), in-place mutation, chained transformation, gate (a handled input,
+      blocked call or cancelled operation stops the fallback), actionable boundary (each
+      handler sees the entries so far) and last-override. They add a rule: notification
+      handlers must not do slow work on a streaming event, transform handlers preserve
+      fields they do not own, and gate handlers fail closed when the safety decision cannot
+      be made.
+    notable: >-
+      One table decides what a hook's return value means per event, so an author cannot
+      guess wrong. The explicit 'gate handlers fail closed' sentence is the opposite of the
+      fail-open wrapper posture another source recorded (fail-open-crash-wrappers): a hook
+      that only records can fail open, a hook that decides cannot.
+    where:
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/extensions.md#L411-L423
+    contrast: extends
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a safety gate that errors and is skipped lets the action through; b: the existing
+        extension-event-lifecycle lesson lists events but not the per-kind return semantics
+        or the fail-closed rule. Doc rule only, no enforcement shown.
+    final_score: 4
+    decision: {state: candidate}
+
+  - key: hook-equivalent-guardrails
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      On runtimes without native hooks (e.g. Codex), the same guardrails are honored by the
+      agent itself reading AGENTS.md: scout exclusions (`node_modules/`, `dist/`, `build/`,
+      `vendor/`, `.git/objects`, …) and an "intake gate" that blocks source edits whenever
+      the phase is `idle` or `compounding-complete`.
+    notable: >-
+      The intake gate keys off *phase*, not gate-approval flags — a finished feature keeps
+      its gates marked approved forever, so only the phase value tells you the door is
+      actually shut; this is exactly the distinction the prior guard-hole incident (decision
+      c2c46488) turned on.
+    where: []
+    legacy_where: beehive@1.3.9:AGENTS.md
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: an intake gate keyed on approval flags stays open after a feature finishes, so
+        the phase value must be the key; b: no host rule states this. One source.
+    final_score: 4
+    keywords:
+      - hook-equivalent rules
+      - intake gate
+      - phase vs gates
+    decision: {state: candidate}
+    legacy: true
+
+  - key: guard-fixes-what-is-fixable-and-denies-only-the-rest
+    domains:
+      - hooks
+      - ux
+    layer: enforcement
+    what: >-
+      checkAskUserQuestion no longer denies an over-long header: it rewrites it on a cloned
+      input (first 11 chars plus an ellipsis), allows the call through the PreToolUse
+      updatedInput contract and prints what changed; violations that cannot be repaired
+      mechanically (question count, option count, missing label or description) still deny
+      verbatim, and deny wins over fix. A dead dogfood repo is also skipped silently inside
+      hooks while plain CLI runs keep the warning.
+    notable: >-
+      A guard that denies a trivially repairable call costs a whole model turn per violation
+      and teaches the agent nothing the guard could not have done itself; a guard that
+      repairs everything hides real intent errors. The split (repair the cosmetic, refuse
+      the semantic, never repair silently) cuts wasted turns without weakening the gate, and
+      the visible note keeps the change auditable. For fgOS this is a template for any door
+      that currently refuses on form alone.
+    where:
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/guards.mjs#L752-L790
+      - beehive@52dad26bab0b
+      - beehive@a7b87459668e
+    contrast: new
+    host: apps/fgos/src/invocation_doors.rs
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: each cosmetic refusal burns an agent turn and a retry, against the human-release
+        priority; b: no autofix tier is evident in host doors (not verified door by door);
+        d: encoded as a verdict tier. One source; narrow scope. Relevance: adjacent: reduces
+        wasted turns, not a core purpose
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: pretooluse-directory-gate
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      Blocks Bash/Glob/Grep/Read/Edit/Write into heavy directories (`node_modules`, `.git`,
+      `dist`, `build`, `__pycache__`) via gitignore-spec matching against `.ckignore`, with
+      an explicit build-command allowlist (`npm build`, `cargo build`, `docker`, `kubectl`,
+      `terraform`) so legitimate build invocations referencing those dirs aren't
+      false-positived, plus separate detection of overly-broad glob patterns (`**` at root)
+      that would flood context even outside blocked dirs.
+    notable: >-
+      two distinct failure modes handled by one hook — reading garbage directories, and
+      reading too broadly even in valid ones — with a maintained allowlist so the gate
+      doesn't fight normal build tooling.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/scout-block.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/scout-block/pattern-matcher.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/scout-block/path-extractor.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/scout-block/broad-pattern-detector.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/scout-block/error-formatter.cjs
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: agents reading node_modules/dist and over-broad globs bloat context; b: no host
+        hook blocks heavy directories; d: a gitignore-spec deny plus build allowlist is a
+        gate.
+    final_score: 3
+    keywords:
+      - ckignore
+      - broad-glob detection
+      - build-command allowlist
+    decision: {state: candidate}
+
+  - key: workflow-artifact-gate-bundle
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      A 5-file structured artifact schema (`context-snippets.json`, `risk-gate.json`,
+      `verification.json`, `review-decision.json`, `adversarial-validation.json`) that
+      `ck:fix`/`ck:cook` must produce and that a hook validates before a ship-like action
+      proceeds. Hard/soft stage detection from prompt or Bash-command text; the artifact
+      directory is located via a 24h-recency pointer file rather than re-scanning the
+      filesystem each time.
+    notable: >-
+      functions as a typed inter-skill handoff contract — `DECISIONS` enum
+      (`PASS|PASS_WITH_RISK|BLOCKED`) and `CONTRACT_STATUSES` enum
+      (`OK|CHANGED|BROKEN|UNKNOWN`) are shared vocabulary both the producing skill and the
+      gating hook validate against. Ships fully built but is opt-in (not in
+      `managed-hooks.json`).
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/workflow-artifact-gate.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/workflow-artifact-gate/artifact-schema.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/workflow-artifact-gate/stage-detector.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/workflow-artifact-gate/artifact-locator.cjs
+    contrast: extends
+    host: docs/reference/coding-worker-contract-shape.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: ship called before proof exists (L5/L9); b: host worker contract has no typed
+        5-artifact gate with PASS/BLOCKED enums; d: hook validates before ship. One source.
+    final_score: 3
+    keywords:
+      - 5-file artifact bundle
+      - hard/soft stage detection
+      - pointer-file location
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row workflow-artifact-typed-handoff
+        (claudekit-engineer:workflow-artifact-gate-bundle +
+        claudekit-engineer:structured-review-artifact-schema): **From claudekit-engineer
+        full-repo distill scan (2026-08-25, ed8a1fa7).** A 5-file JSON schema
+        (context-snippets/risk-gate/verification/review-decision/adversarial-validation)
+        with shared enums (`DECISIONS: PASS
+
+  - key: codex-postcompact-marker-then-refresh
+    domains:
+      - hooks
+      - context-memory
+    layer: enforcement
+    what: >-
+      Hook vòng đời cho Codex: SessionStart nạp `bd prime`; PreCompact chạy kiểm tra
+      memories-only và báo lỗi bằng systemMessage; PostCompact chỉ đặt file marker theo
+      (session, cwd); UserPromptSubmit kế tiếp thấy marker thì nạp lại prime làm
+      additionalContext rồi xoá marker. Hook timeout 30s, lỗi prime không chặn agent.
+    notable: >-
+      Giải pháp cho giới hạn 'hook sau compaction không tiêm được context': tách thành
+      đánh-dấu (rẻ, chắc chắn) rồi làm-lười ở sự kiện kế tiếp có quyền tiêm, marker khoá
+      theo session+cwd, chỉ xoá khi nạp thành công (nên lần sau thử lại). Là cách giữ cho
+      trí nhớ/rule không mất sau compaction mà không phình context mỗi lượt. Đánh đổi: một
+      lượt prompt trễ sau compaction và một file trạng thái ngoài phiên. Với fgOS: bài toán
+      'rule đến được agent và vẫn đúng sau compaction' nằm trong goal; cơ chế này là mẫu cụ
+      thể cho hook thực thi. (Lý do 'PostCompact không tiêm được' là suy luận từ cấu trúc
+      code, không có câu nói trực tiếp trong nguồn.)
+    where:
+      - beads@d021f43ba033:cmd/bd/codex_hook.go#L65-L124
+    contrast: new
+    host: docs/platform/agent-start-context/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (skills/instructions reach the agent). a: sau compaction agent mất
+        context/rule đã nạp lúc start; b: chưa thấy cơ chế nạp-lại theo marker; d: thành
+        hook. Một nguồn; effort 2 (hook mới + marker).
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: metadata-vs-lifecycle-authority-separation
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      Two distinct report verbs exist on purpose: `pane.report_agent` (or CLI `herdr pane
+      report-agent`) sets semantic lifecycle state that drives waits/notifications/rollups,
+      while `pane.report_metadata` (`herdr pane report-metadata`) only changes presentation
+      (title, display name, per-state labels, arbitrary `$token` values) and cannot override
+      lifecycle authority. Metadata calls carry an optional `--agent`/`--applies-to-source`
+      guard so a user hook can't accidentally clobber an official integration's
+      presentation.
+    notable: >-
+      "Metadata reports are display-only... `working`, `blocked`, `idle`, waits,
+      notifications, and rollups still come from semantic state." Token reports separately
+      support `--seq` sequence numbers so stale out-of-order reports from the same source
+      are silently ignored rather than corrupting display state.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/socket-api.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/integrations.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
+    contrast: extends
+    host: packages/herdr-fgos-common
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: presentation reports that can override lifecycle state create two authorities for
+        one fact; b: host herdr common has no stated display-only vs lifecycle verb split.
+        One source (herdr).
+    final_score: 3
+    keywords:
+      - report-agent vs report-metadata
+      - semantic state vs presentation
+      - source guard
+      - seq ordering
+    decision: {state: candidate}
+
+  - key: per-cli-hook-output-adapter
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      One `reason-network hook <agent> <event>` command serves Codex, Cursor, Gemini,
+      Copilot, Grok, opencode and pi; `format_for` turns the same text into each CLI's
+      required shape: `hookSpecificOutput.additionalContext` (Codex/Gemini/Grok),
+      `{"decision":"block","reason":…}` at stop (Codex/Gemini/Copilot/Grok),
+      `followup_message` at Cursor stop, `additional_context` / `additionalContext` for
+      Cursor/Copilot, plain text for opencode and pi.
+    notable: >-
+      `takes_mail` encodes per-CLI holes: prompt-submit cannot add context in
+      Cursor/Copilot/Grok, Grok drops SessionStart output, grok runs a subagent's hooks
+      under the subagent's own session id so `grok_ignores` drops them and the extra
+      post-shutdown Stop. Cursor, Copilot and Devin also load Claude Code's hooks, so the
+      handler must detect the real caller from `clientInfo.name` over environment. On
+      Windows the JSON is forced to ASCII because PowerShell can re-encode it.
+    where:
+      - reason-network@19b1fbf:src/hook.rs
+      - reason-network@19b1fbf:src/setup.rs
+    contrast: extends
+    host: apps/fgos/src/wiring/mailbox_hook.rs
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a wrong output shape per CLI silently drops the delivered context; b: host hook
+        has no per-CLI shape table I could verify; e: silent drop. One source.
+    final_score: 3
+    keywords:
+      - additionalContext
+      - decision block
+      - followup_message
+      - grok quirks
+    decision: {state: candidate}
+
+  - key: per-agent-integration-hooks
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      14 separate official integrations (Pi, OMP, Claude Code, Codex, Copilot, Devin, Droid,
+      Kimi, OpenCode, Kilo, Hermes, Qoder, Cursor, MastraCode), each installed/uninstalled
+      via `herdr integration install/uninstall <agent>`, writing an agent-specific
+      hook/plugin file into that agent's own config directory (e.g.
+      `~/.claude/hooks/herdr-agent-state.sh` + `settings.json` patch, `~/.codex/hooks.json`
+      + `config.toml` feature flag) and reporting back over the same local socket API.
+    notable: >-
+      Each integration's install/uninstall is scoped and reversible per-agent — e.g. Codex
+      install "ensures `[features] hooks = true`... also removes the deprecated top-level
+      `codex_hooks` flag," while uninstall "leaves `config.toml` unchanged." The docs table
+      (`docs/next/website/src/content/docs/integrations.mdx`) cleanly separates which agents
+      are "lifecycle authority" vs "session identity" integrations.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/integrations.mdx
+      - herdr@a0678a3:src/integration/mod.rs
+      - herdr@a0678a3:src/integration/config_edit.rs
+      - herdr@a0678a3:src/integration/assets/codex/herdr-agent-state.sh
+      - herdr@a0678a3:src/integration/assets/pi/herdr-agent-state.ts
+    legacy_where: >-
+      `docs/next/website/src/content/docs/integrations.mdx`, `src/integration/mod.rs`,
+      `src/integration/config_edit.rs`, `src/integration/assets/` (per-agent subdirs, e.g.
+      `src/integration/assets/codex/herdr-agent-state.sh`,
+      `src/integration/assets/pi/herdr-agent-state.ts`);
+      herdr@a0678a3:src/integration/assets
+    contrast: extends
+    host: test/setup/agent-hooks.test.mjs
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: hook install that cannot be uninstalled per agent leaves state with no reverse
+        path; d: scoped reversible install/uninstall. Host already tests agent-hooks setup,
+        so only the per-agent reversal detail is new.
+    final_score: 2
+    keywords:
+      - integration install/uninstall
+      - per-agent hook file
+      - configtoml/settingsjson patching
+    decision: {state: candidate}
+    legacy: true
+
+  - key: hook-catalog-projection
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      Một catalog logic duy nhất (`catalog.mjs`) render ra projection theo runtime
+      (claude/codex) × target (plugin/repo); khác biệt phải khai báo trong
+      `ALLOWED_DIFFERENCES`; test so byte-drift giữa các projection.
+    notable: '"two projections, one truth" — chống hand-divergence giữa 2 runtime.'
+    where:
+      - beehive@e70602a:hooks/catalog.mjs
+      - beehive@e70602a:hooks/test_hook_contracts.mjs
+    contrast: extends
+    host: scripts/check-hook-registrations-guarded.mjs
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: per-runtime hook files drift apart by hand (L10 add-alongside); d: a byte-drift
+        test plus ALLOWED_DIFFERENCES list is a check. Host checks registrations but I found
+        no single-catalog projection.
+    final_score: 2
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row hook-catalog-projection (beehive:hook-catalog-projection): Chỉ đáng
+        khi chốt mục tiêu multi-runtime; đi cặp parity tests
+
+  - key: chain-nudge-subagent-stop
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      SubagentStop hook nhắc orchestrator bước kế tiếp của chain (collect status token, cap
+      cell, release reservation); advisory-only (systemMessage, không block).
+    notable: '"workflow chain advanced by the harness, not by memory".'
+    where:
+      - beehive@e70602a:hooks/bee-chain-nudge.mjs
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 1
+      why: >-
+        a: an orchestrator can forget the next chain step by design when advancement lives
+        only in memory; advisory-only so not enforceable and no host SubagentStop hook
+        exists.
+    final_score: 2
+    decision: {state: candidate}
+
+  - key: claude-session-socket-push
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      To push into Claude Code the daemon (or the session's own MCP child) connects to the
+      session's messaging socket and writes one line
+      `{"type":"user","message":{"role":"user","content":…}}`, optionally preceded by an
+      auth frame with a token (Windows). The path comes from `CLAUDE_CODE_MESSAGING_SOCKET`
+      or the `messagingSocketPath` field of `~/.claude/sessions/<pid>.json`.
+    notable: >-
+      Passive discovery of every live Claude session (name, cwd, busy/idle, socket) from
+      that registry file, so sessions without reason-network loaded are still reachable, as
+      a "stranger". `held_note` reads the last `permissionMode` from the transcript tail and
+      `crossSessionInbound` from user settings to tell the sender when Claude Code will hold
+      the message for its user (`bypassPermissions` and setting not `accept`).
+    where:
+      - reason-network@19b1fbf:src/agent.rs
+      - reason-network@19b1fbf:src/claude.rs
+      - reason-network@19b1fbf:src/daemon/mail.rs
+    contrast: extends
+    host: packages/mailbox/contracts/adapters.v1.json
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a mailbox handoff cannot reach an idle Claude session without a push path; b:
+        host adapters list no messaging-socket push for Claude. One source.
+    final_score: 2
+    keywords:
+      - cc messaging socket
+      - cc-socks
+      - crossSessionInbound
+      - held by Claude Code
+    decision: {state: candidate}
+
+  - key: idle-wake-by-plugin-poll
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      For CLIs with a plugin API (opencode, pi) a 5-second timer asks `hook <agent> poll`
+      for each idle session and injects the framed text through the CLI's own prompt API:
+      `client.session.promptAsync` / `ctx.session.prompt` (opencode), `pi.sendUserMessage`
+      with `deliverAs: "steer"` while busy and a new turn when idle (pi).
+    notable: >-
+      The bound on idle latency is the poll interval (5 s), explicit in code. Busy/idle
+      comes from the CLI's own events (`session.status`, `session.execution.*`,
+      `agent_start`/`agent_settled`), subagent sessions are skipped, and a `delivering` set
+      prevents overlapping polls. `pi` registers its MCP server as `exposure: "deferred"` so
+      the tools stay out of the model context until looked up.
+    where:
+      - reason-network@19b1fbf:src/opencode-plugin.ts
+      - reason-network@19b1fbf:src/pi-extension.ts
+      - reason-network@19b1fbf:src/hook.rs
+    contrast: extends
+    host: docs/platform/agent-mailbox/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: an idle head never sees mail without a wake path; b: host spec has no timer-poll
+        injection through plugin prompt APIs I could verify. One source.
+    final_score: 2
+    keywords:
+      - promptAsync
+      - steer
+      - idle poll
+      - deferred tool exposure
+    decision: {state: candidate}
+
+  - key: stop-hook-continues-turn
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      For turn-tier CLIs the `stop` event is a delivery point: if mail is waiting, the hook
+      returns a "block" (or `followup_message`) carrying the framed message, which makes the
+      agent continue instead of ending its turn.
+    notable: >-
+      Verified only to the output shape: `hooks.py` pipes synthetic payloads into the binary
+      and asserts `"decision":"block"` (Gemini) and `followup_message` (Cursor) text.
+      Nothing in the repo runs a real Codex/Gemini/Copilot/Grok/Cursor and observes that the
+      stop is actually blocked; that behaviour is each CLI's documented hook contract.
+      Registration sets a 10 s timeout on every hook (Grok defaults `Stop`/`PostToolUse` to
+      10 minutes, others to 5 s, per a comment in `setup.rs`), so a stuck daemon cannot hold
+      a stop for long.
+    where:
+      - reason-network@19b1fbf:src/hook.rs
+      - reason-network@19b1fbf:src/setup.rs
+      - reason-network@19b1fbf:tests/e2e/hooks.py
+    contrast: extends
+    host: docs/platform/agent-mailbox/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a head ends its turn with mail waiting; b: host spec lacks a stop-event block
+        that continues the turn. Verified only to output shape.
+    final_score: 2
+    keywords:
+      - stop gate
+      - continuation
+      - O3/O4
+    decision: {state: candidate}
+
+  - key: approval-gate-parks-with-expiry
+    domains:
+      - hooks
+      - safety
+    layer: content
+    what: >-
+      A `beforeTool` hook can return `{sleep:{signals,until}}` to park a call until a person
+      approves it. Each wake reruns every gate from the top; the gate reads its signal key,
+      memoizes one deadline per question, and blocks when the deadline passes with no
+      answer. The doc warns that an approval binds to the arguments it saw, so a later hook
+      that rewrites them can run unapproved arguments.
+    notable: >-
+      Approval as a parked gate with an expiry that turns silence into a block (one day in
+      the example) rather than a hang. fgOS's human-gate already binds a grant to a digest
+      (`consent-stale`), which is the same argument-binding rule, so that part is already
+      covered; what the host spec does not state is a deadline that expires an unanswered
+      gate into a refusal.
+    where:
+      - pi@cd9c7cd4bcb9:packages/durable/README.md#L793-L825
+    contrast: extends
+    host: docs/platform/human-gate/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: an unanswered approval hangs a run forever, or a rewritten argument runs
+        unapproved; b: the human-gate spec binds digests but states no per-question deadline
+        that expires into a block (grep of the spec found no deadline/expiry rule). Digest
+        binding is already covered, so only the expiry is new.
+    final_score: 2
+    decision: {state: candidate}
+
+  - key: extension-event-lifecycle
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      A large, precisely-ordered event bus covering the whole session lifecycle: startup
+      (`project_trust`, `session_start`, `resources_discover`), input processing (`input` →
+      skill/template expansion → `before_agent_start` → `agent_start`), per-turn
+      (`turn_start`, `context`, `before_provider_headers`, `before_provider_request`,
+      `after_provider_response`, tool lifecycle, `turn_end`), completion (`agent_end`,
+      `agent_settled`), and session-management events
+      (`session_before_switch`/`fork`/`compact`/`tree`, each paired with a completion or
+      failure event). The doc includes a full ASCII lifecycle diagram as the canonical
+      ordering reference.
+    notable: >-
+      `agent_end` vs `agent_settled` is a deliberately separated pair — `agent_end` fires
+      per low-level run but Pi may still auto-retry/auto-compact-and-retry/continue with
+      queued follow-ups, so status integrations that need "truly done" must use
+      `agent_settled` instead, checked via `ctx.isIdle()`.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+    legacy_where: >-
+      `docs/extensions.md` § Events § Lifecycle Overview (full event catalog follows, ~800
+      lines)
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: agent_end vs agent_settled shows a run looks finished while the CLI still
+        retries, which maps to done-before-durable status; b: host has no equivalent settled
+        signal documented.
+    final_score: 2
+    keywords:
+      - extension events
+      - pion
+      - lifecycle diagram
+      - agent_settled vs agent_end
+    decision: {state: candidate}
+    legacy: true
+
+  - key: privacy-marker-gate
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      Secret-shaped file reads (`.env*`, `*.pem`, `*.key`, `id_rsa*`, `*.p12`,
+      `credentials*`, `secrets.*`) require explicit user approval; a `@@BEE_PRIVACY@@ …
+      @@END@@` marker in tool output must be routed through a user question, never worked
+      around.
+    notable: >-
+      Stays a stop condition even under the most permissive `full` gate-bypass level — only
+      the top `total` level lifts it, and that is treated as a deliberate, explicit choice
+      by the human rather than a default.
+    where: []
+    legacy_where: beehive@1.3.9:AGENTS.md
+    contrast: new
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: secret-shaped file read needs approval even under bypass; same idea as
+        privacy-approval-handoff.
+    final_score: 1
+    keywords:
+      - privacy marker
+      - secret-shaped files
+      - bypass floor
+    decision: {state: candidate}
+    legacy: true
+
+  - key: multiplatform-lifecycle-hooks
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      7 lifecycle event + `hooks-manifest.yaml` (14 canonical hook wired vào event,
+      per-executor matcher, mode_skip, guard clause); `hook-patterns.yaml` liệt kê event +
+      use case + available data + implementation status. Hook capture telemetry
+      (`post-tool-capture-event.py`: stdin/env contract, emit spawn/usage event;
+      `post-tool-error-capture.py`: error detection regex + error.jsonl + circuit-breaker
+      integration). Fail-soft exit 0. Hook là optional capability của adapter — nền thiếu
+      thì degrade.
+    notable: |-
+      hook manifest declarative + per-executor matcher = cùng hook logic projected sang nhiều nền (giống beehive:hook-catalog-projection nhưng cross-platform); fail-soft + error-capture→circuit-breaker nối observability với reliability.
+
+      Update @b8ab3db2ea9a: hooks-manifest.yaml gained `kind: domain` (commit 37e3b67b): a registration/categorization tag for domain-pack hooks, with no core logic keyed on it; doctor PC3 validates the kind enum {framework, adapter-advisory, domain}. Two marketing hooks were retagged. Small extension of the lesson, not a new mechanism.
+    where:
+      - marketing-cockpit@588d800:.fgOS/hooks/hooks-manifest.yaml
+      - marketing-cockpit@588d800:.fgOS/hooks/hook-patterns.yaml
+      - marketing-cockpit@588d800:.fgOS/hooks/post-tool-capture-event.py
+    contrast: extends
+    host: scripts/check-hook-registrations-guarded.mjs
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: same projection idea as hook-catalog-projection plus error-capture to
+        circuit-breaker; a: repeated errors go unrecorded.
+    final_score: 0.5
+    keywords:
+      - hooks manifest
+      - telemetry capture
+      - per-executor matcher
+    decision: {state: candidate}
+
+  - key: privacy-approval-handoff
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      Blocks Read access to privacy-sensitive paths (`.env`, credentials, keys) unless the
+      LLM re-requests with an `APPROVED:` path prefix after emitting a structured
+      `@@PRIVACY_PROMPT_START/END@@` JSON marker instructing it to call `AskUserQuestion`.
+      The same sensitive path referenced via Bash is warned, not blocked — deliberately
+      allowing a "user says yes → `bash cat`" flow to complete without a second round-trip
+      through the block.
+    notable: >-
+      the hook designs its own recovery protocol (structured marker → tool call → retry
+      prefix) rather than just refusing; the Bash exemption is a deliberate asymmetry to
+      keep the approved-path 2 turns instead of 4.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/privacy-block.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/lib/privacy-checker.cjs
+    contrast: new
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: secret reads via a structured recovery protocol; a: unattended run
+        reading secrets lacks a frame, but host secrets package may cover it.
+    final_score: 0.5
+    keywords:
+      - 'APPROVED: prefix'
+      - '@@PRIVACY_PROMPT@@ marker'
+      - AskUserQuestion handoff
+    also_fits:
+      - skill:ak-security
+    decision: {state: candidate}
+
+  - key: ship-verb-gate-with-diff-signal
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      Detects ship/commit intent in the user's prompt via a hard-verb list
+      (`ship|merge|pr|deploy|publish`) vs soft-verb list (`commit|finalize|release`), with
+      negation detection (`don't ship`) and an idiom exception (`ship on`). Only on a hard
+      match does it compute a live `git diff --numstat` + untracked-line-count signal
+      against configurable thresholds (LOC delta, file count, single-file LOC) before
+      deciding to actually block.
+    notable: >-
+      the expensive check (live diff computation) only runs after a cheap regex gate passes
+      — and the gate ships wired but disabled by default (see
+      `gate-shipped-disabled-by-default` below), so "installed" and "enforcing" are
+      separately controlled.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/simplify-gate.cjs
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: ship-intent regex gate with diff-size thresholds; no goal failure beyond
+        existing release check.
+    final_score: 0
+    keywords:
+      - ship-verb regex
+      - LOC/file-count thresholds
+      - negation detection
+    also_fits:
+      - skill:ak-ship
+    decision: {state: candidate}
+
+  - key: opt-in-vs-managed-hooks
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      Clear separation between "managed" hooks (registered in `claude/settings.json`, listed
+      in `managed-hooks.json`, self-healed by the CLI on drift) and fully-built-but-dormant
+      hooks (`team-context-inject`, `usage-context-awareness`, `workflow-artifact-gate`, the
+      whole `notifications/` subsystem) that ship in the tree but require the consuming
+      project to wire them into its own `settings.json`.
+    notable: >-
+      capability can exist in a distributed package without forcing a behavior change on
+      every installer — opt-in hooks are shipped, tested, and documented, but genuinely
+      inert until a project chooses them.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/managed-hooks.json
+      - claudekit-engineer@ed8a1fa7:claude/settings.json
+      - claudekit-engineer@ed8a1fa7:claude/hooks/docs/README.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: shipping dormant hooks is a packaging choice; no named failure.'
+    final_score: 0
+    keywords:
+      - managed-hooksjson
+      - opt-in wiring
+    decision: {state: candidate}
+
+  - key: plugin-event-hooks
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      A plugin manifest can declare `[[events]] on = "<herdr-event-name>"` blocks that run
+      an argv command whenever Herdr emits that lifecycle event (e.g. `worktree.created`);
+      unknown event names are accepted but flagged with a link-time warning rather than
+      rejected.
+    notable: >-
+      "An unrecognised name is not an error — the link still succeeds — but the returned
+      plugin info includes a warning (e.g. `\"unknown event 'worktree.craeted'\"`)" — the
+      example warning literally shows a caught typo, illustrating the intended UX.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/plugins.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/socket-api.mdx
+      - herdr@a0678a3:src/app/api/plugins/mod.rs
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: herdr plugin event subscription; caught-typo warning is minor.'
+    final_score: 0
+    keywords:
+      - plugin event hooks
+      - '[[events]]'
+      - event-name validation
+      - non-fatal warnings
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: message-end-can-replace-message
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      `message_end` handlers can return `{ message }` to replace the finalized message (role
+      must be preserved) — used e.g. to overwrite reported cost/usage, or to normalize a
+      provider's overflow error message so pi's context-overflow auto-recovery recognizes it
+      (see custom-provider docs).
+    notable: >-
+      A message_end handler may return a replacement message (role preserved) to overwrite
+      usage/cost or to normalize a provider's overflow error. The trade-off is that handlers
+      can silently rewrite the record of what the model said. It is a pi-specific hook
+      return value with no failure forgent has named.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+      - pi@e5dde9a:packages/coding-agent/docs/custom-provider.md
+    legacy_where: >-
+      `docs/extensions.md` § message_start/update/end, `docs/custom-provider.md` § Context
+      Overflow Errors
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: pi-specific handler return value; no named failure.'
+    final_score: 0
+    keywords:
+      - message_end
+      - message replacement
+      - overflow error normalization
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: gate-shipped-disabled-by-default
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      `simplify-gate.cjs` is unconditionally wired to `UserPromptSubmit` in the managed set
+      (so it always runs its cheap regex check), but its own `DEFAULTS.gate.enabled` is
+      `false` — the actual block behavior only activates once a project's config turns
+      `simplify.gate.enabled:true` on.
+    notable: >-
+      decouples "hook is installed and running" from "hook is allowed to block the user" — a
+      project adopts the framework without inheriting an opinionated gate turned on by
+      surprise.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/simplify-gate.cjs
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: installed-but-disabled gate is an adoption nicety; no listed failure
+        named.
+    final_score: 0
+    keywords:
+      - disabled-by-default gate
+      - DEFAULTSgateenabled
+    decision: {state: candidate}
+
+  - key: hook-lifecycle-14-events
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      Schema hook phủ 14 event (PreToolUse, PostToolUse, PostToolUseFailure,
+      PermissionRequest, UserPromptSubmit, Notification, SessionStart, SessionEnd, Stop,
+      PreCompact, Setup, SubagentStart, SubagentStop) — mỗi entry có `matcher` (tool name /
+      `a|b` alternation / `*`) và action typed: `command` (+optional timeout), `prompt`
+      (hiện message), `agent` (dispatch subagent tên). Plugin KHÔNG ship hook mặc định nào —
+      chỉ framework + hỗ trợ convert hook user-định-nghĩa sang từng platform.
+    notable: >-
+      catalog event RỘNG HƠN beehive:lifecycle-coverage (7 hook/7 event) — CE thêm
+      PostToolUseFailure, PermissionRequest, SubagentStart/Stop. Action type `agent` (hook
+      dispatch một subagent) là thứ beehive hook chưa có. Quan trọng khi forgent map hook
+      đa-runtime: đây là bề mặt event đầy đủ để chống drift.
+    where:
+      - compound-engineering-plugin@32fae6c:tests/fixtures/sample-plugin/hooks/hooks.json
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: a wider event catalog and an agent-dispatch action type; no concrete
+        failure.
+    final_score: 0
+    keywords:
+      - 14 events
+      - matcher alternation
+      - command/prompt/agent actions
+      - SubagentStart/Stop
+      - no-default-hooks
+    decision: {state: candidate}
+
+  - key: input-event-processing-order
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      Fixed pipeline for every user submission: (1) extension slash commands checked first —
+      if matched, `input` event is skipped entirely; (2) `input` event fires and can
+      `transform`/`handled`/`continue`; (3) if not handled, `/skill:name` expands; (4) if
+      not handled, `/template` expands; (5) `before_agent_start` etc. begin. `event.source`
+      distinguishes `"interactive"`/`"rpc"`/`"extension"` origin, and
+      `event.streamingBehavior` tells the handler whether this is a mid-stream
+      steer/followUp or an idle submission.
+    notable: >-
+      Every user submission passes a fixed pipeline: extension slash commands first, then an
+      input event that can transform or handle it, then skill expansion, then template
+      expansion, then agent start; events carry source and streaming-behavior tags. The
+      fixed order makes interception predictable at the cost of an extension being able to
+      swallow input; it is pi's own hook ordering and peripheral to forgent's goals.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+    legacy_where: '`docs/extensions.md` § input'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: pi-internal ordering of slash/input/skill expansion; no goal failure.'
+    final_score: 0
+    keywords:
+      - input event
+      - transform/handled/continue
+      - processing order
+    decision: {state: candidate}
+    legacy: true
+
+  - key: tool-call-mutation-and-blocking
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      The `tool_call` event fires after preflight, before execution, and can mutate
+      `event.input` in place (later handlers see earlier mutations, no re-validation after
+      mutation) or block execution via `{ block: true, reason?, terminate? }`. `terminate`
+      only takes effect when every finalized result in the same tool-call batch is also
+      terminating (parallel-tool-safe).
+    notable: >-
+      In default parallel-tool-execution mode, sibling tool calls from the same assistant
+      message are preflighted sequentially then executed concurrently — `tool_call` is
+      explicitly NOT guaranteed to see sibling tool results from the same message, a
+      documented ordering gotcha for extension authors.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+    legacy_where: '`docs/extensions.md` § tool_call, `isToolCallEventType` helper'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: pi tool_call mutate/block semantics; not tied to a goal failure.'
+    final_score: 0
+    keywords:
+      - tool_call
+      - block
+      - terminate
+      - parallel tool execution
+      - isToolCallEventType
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: tool-result-middleware-chain
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      `tool_result` fires after execution, before `tool_execution_end`/final message events.
+      Handlers chain like middleware in extension load order, each seeing the previous
+      handler's patched result, and can return partial patches
+      (`content`/`details`/`isError`/`usage`) — omitted fields keep current values.
+    notable: >-
+      The tool_result event chains like middleware in extension load order, each handler
+      seeing the previous handler's patched result and returning partial patches (content,
+      details, isError, usage) with omitted fields kept. The trade-off is that result
+      depends on load order, so extensions can interfere. For forgent it is a pattern for
+      hook composition, but the text names no failure it prevents.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+    legacy_where: '`docs/extensions.md` § tool_result'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: pi extension middleware chain; text too thin on a failure.'
+    final_score: 0
+    keywords:
+      - tool_result
+      - middleware chain
+      - partial patch
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: pull-notice-and-long-poll-inbox
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      For agents without a push channel every MCP tool result gets a one-line notice "N
+      unread message(s) from X. Call check_inbox to read." appended; push agents are not
+      shown it. `check_inbox(wait_secs ≤ 600)` blocks until mail arrives and returns it.
+    notable: >-
+      A cancelled wait (`notifications/cancelled`, e.g. the user pressed Esc) bumps
+      `stop_gen` so the dead wait cannot swallow a later message, and pushes skipped while
+      it waited are re-attempted (`stop_waiting`). The test asserts the next `check_inbox`
+      still returns the message.
+    where:
+      - reason-network@19b1fbf:src/mcp.rs
+      - reason-network@19b1fbf:src/render.rs
+      - reason-network@19b1fbf:src/daemon/mail.rs
+      - reason-network@19b1fbf:tests/e2e/hooks.py
+    contrast: extends
+    host: docs/platform/agent-mailbox/spec.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: unread notice on tool results and long-poll check_inbox for pull-only
+        agents; host mailbox already delivers via hooks.
+    final_score: 0
+    keywords:
+      - unread notice
+      - long-poll
+      - stop_gen
+      - Polling guard
+    decision: {state: candidate}
+
+  - key: export-hooks-lifecycle
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      Export markdown chạy **pre/post-export hook** khai báo YAML: `{name, command, timeout
+      (chuỗi "30s" hoặc int), env, on_error: fail|continue}`. Timeout mặc định 30s;
+      `on_error: continue` cho phép chạy tiếp khi hook lỗi. Export KHÔNG có side-effect git.
+    notable: >-
+      Hook lifecycle nhẹ, khai-báo, có chiến lược lỗi tường minh (fail vs continue) — mẫu để
+      mở rộng điểm-nối agent quanh một artifact mà không nhét logic vào core.
+    where:
+      - beads-viewer-rust@7f96da4:src/export_md.rs
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: declarative pre/post export hooks around an artifact; no goal failure
+        named.
+    final_score: 0
+    keywords:
+      - export hooks
+      - pre/post
+      - on_error
+      - declarative timeout
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: docs-lane-write-guard-allowlist
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      The `docs` lane's write-guard only allows `.bee/`, `docs/`, `plans/`, `AGENTS.md` as
+      targets; a write outside it is blocked by the hook — the documented recovery is to
+      fall back to the tiny fast path "instead of fighting the guard," not to force the
+      write.
+    notable: >-
+      A lane-specific write-guard hook allows only a fixed set of targets (.bee/, docs/,
+      plans/, AGENTS.md) and tells the agent to fall back to the fast path rather than fight
+      a blocked write. It trades flexibility for a hard footprint boundary enforced by a
+      hook, not prose; forgent's write-scope already bounds writes, so this only confirms
+      that footprint-by-lane is checkable.
+    where: []
+    legacy_where: >-
+      `bee-hive/SKILL.md` §Modes and Lanes (Docs lane full procedure).;
+      beehive@1.18.3:bee-hive/SKILL.md
+    contrast: already-covered
+    host: packages/write-scope
+    score:
+      relevance: 2
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a lane writing outside its footprint collides on shared files; host write-scope
+        already bounds writes, so recorded not ranked.
+    keywords:
+      - write guard
+      - docs lane
+      - allowlist
+    decision: {state: candidate}
+    legacy: true
+
+  - key: fail-open-crash-wrappers
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      Mọi hook bọc toàn thân trong try/catch, log crash vào `.bee/logs/hooks.jsonl`, exit 0.
+      Crash không bao giờ lật allow/deny; hook exit 0 im lặng nếu repo chưa onboard.
+    notable: '"a broken hook never breaks a session" + coverage gap được log thấy được.'
+    where:
+      - beehive@e70602a:hooks/adapter.mjs
+    legacy_where: '`hooks/adapter.mjs`, mọi `hooks/bee-*.mjs`'
+    contrast: already-covered
+    host: apps/fgos/src/wiring/mailbox_hook.rs
+    score:
+      relevance: 2
+      facts:
+        - a
+      impact: 1
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a crashing hook must never flip allow/deny or break a session; host hooks already
+        catch_unwind and exit 0, so recorded not ranked.
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row fail-open-crash-wrappers (beehive:fail-open-crash-wrappers): Adapter
+        pattern (stdin normalize, root discovery, crash log); E2: beehive kế thừa claudekit,
+        đã dogfood
+    legacy: true
+
+  - key: hook-never-breaks-the-agent
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      The hook swallows every failure: stdin read is capped at 3 s, the whole call at 8 s,
+      the `Delivered` confirm at 3 s, and a failed daemon call prints nothing and exits 0.
+    notable: >-
+      A test points `REASON_NETWORK_HOME` at a path that cannot exist and asserts exit code
+      0 with empty stdout, so a broken mailbox is invisible to the agent instead of failing
+      a tool call.
+    where:
+      - reason-network@19b1fbf:src/hook.rs
+      - reason-network@19b1fbf:tests/e2e/hooks.py
+    contrast: already-covered
+    host: apps/fgos/src/wiring/mailbox_hook.rs
+    score:
+      relevance: 2
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 1
+      why: >-
+        a: broken mailbox must be invisible to the agent via capped timeouts and exit 0;
+        host mailbox_hook already exits 0 on every path, so recorded not ranked.
+    keywords:
+      - fail-silent hook
+      - timeouts
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row fail-silent-hook-with-hard-timeouts
+        (reason-network:hook-never-breaks-the-agent): **Từ full scan reason-network
+        2026-10-19.** Đọc stdin tối đa 3 s, cả cuộc gọi 8 s, lỗi nào cũng exit 0 và không in
+        gì; test dùng thư mục home không tồn tại và khẳng định exit 0, stdout rỗng. Kiểm tra
+        hook hiện có của fgOS đã đủ chưa trước khi làm.
+
+  - key: markdown-transformer-chain
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      `pi.registerMarkdownTransformer()` registers a synchronous, display-only Markdown
+      rewrite pipeline applied to user/assistant/thinking text before pi's built-in renderer
+      runs. Transformers chain in load order, each receiving the previous one's output plus
+      `{messageType, isStreaming, availableWidth}`. A throwing transformer is skipped (Pi
+      keeps prior output and continues the chain) rather than failing the render.
+    notable: >-
+      Explicitly display-only — the transformed text never touches the session file or the
+      model context, only what's rendered in the TUI.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+    legacy_where: '`docs/extensions.md` § pi.registerMarkdownTransformer'
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'outside the goal: display-only TUI rendering of pi.'
+    keywords:
+      - registerMarkdownTransformer
+      - display-only transform
+      - streaming-safe
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: post-tool-design-hook
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      PostToolUse hook (Edit|Write|apply_patch) chạy design check của impeccable, timeout
+      5s, có statusMessage.
+    notable: |-
+      hook làm quality feedback tức thời sau mỗi edit UI; mảng hooks mỏng hơn beehive nhiều.
+      Status (v1): removed @9cc306d (đi cùng impeccable; repo hiện không còn hook nào)
+    where:
+      - repository-harness@14e6f10:.codex/hooks.json
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: removed upstream and tied to a UI design checker outside the goal.
+    status: removed
+    decision: {state: candidate}
+
+  - key: pre-commit-evals-lint-gate
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      `.pre-commit-config.yaml` defines 3 `repo: local` hooks (ruff check, ruff format
+      --check, ty check) scoped to `^evals/.*\.py$`, run via `uv --project evals`/`uv
+      --directory evals`, `language: system` (no isolated env).
+    notable: >-
+      Ordinary commit-time lint gate for the separate Python `evals/` eval harness —
+      unrelated to the runtime SessionStart mechanism above. The `evals/` directory itself
+      isn't present in this clone (git submodule/subtree lifted per `docs/testing.md`, not
+      vendored here).
+    where:
+      - superpowers@3dcbd5c:.pre-commit-config.yaml
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: ordinary lint gate for a separate eval harness; outside the goal.
+    keywords:
+      - pre-commit
+      - ruff
+      - ty check
+      - evals-only scope
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: precommit-doctor-gate
+    domains:
+      - hooks
+    layer: enforcement
+    what: >-
+      `.githooks/pre-commit` opt-in (bật per-clone bằng `git config core.hooksPath
+      .githooks`, KHÔNG auto-install — khớp invariant non-invasive). Fail-open: `.beads/`
+      không có → exit 0; `br` không trên PATH → exit 0 + note. Ngược lại chạy `br doctor
+      --quick --json` (fast path <1s, chỉ detector rẻ); exit non-zero → **chặn commit** với
+      summary 1 dòng (rút `workspace_health` qua jq) + bước kế đề xuất. Hook TỰ NÓ không bao
+      giờ gọi `--repair` — repair để cho lệnh operator tường minh, audit riêng. Bypass:
+      `BR_DOCTOR_SKIP_PRECOMMIT=1`.
+    notable: >-
+      hook chỉ CHẨN ĐOÁN, không tự sửa — tách "phát hiện" (rẻ, tại commit) khỏi "sửa" (đắt,
+      audit riêng, operator chủ động). Cùng triết lý fail-open của
+      beehive:fail-open-crash-wrappers (hook hỏng/thiếu binary không chặn commit). Bài học:
+      gate pre-commit nên fast + diagnose-only + bypass tường minh, không giấu hành động
+      destructive vào hook.
+    where:
+      - beads-rust@ab0288cb:.githooks/pre-commit
+      - beads-rust@ab0288cb:docs/reliability/HEALTH_CONTRACT.md
+    contrast: already-covered
+    host: .githooks/pre-commit
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: opt-in fail-open diagnose-only pre-commit; host pre-commit already asks
+        the Convention host and fgos doctor checks wiring.
+    keywords:
+      - pre-commit
+      - br doctor --quick
+      - opt-in hooksPath
+      - fail-open
+      - diagnose-not-repair
+      - BR_DOCTOR_SKIP_PRECOMMIT
+    decision: {state: candidate}
+
+  - key: provider-request-response-hooks
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      Three hooks give extensions raw access to the HTTP layer around each provider call:
+      `before_provider_headers` (mutate outgoing headers in place, string=set/`null`=delete,
+      runs once per request even across retries), `before_provider_request` (inspect or
+      fully replace the built-in provider-specific payload right before send),
+      `after_provider_response` (status + normalized headers, before the stream body is
+      consumed).
+    notable: >-
+      `before_provider_request` payload rewrites (e.g. stripping/rewriting provider-level
+      system instructions) are explicitly NOT reflected by `ctx.getSystemPrompt()`, which
+      only reports pi's own system-prompt string — a documented gap between "pi's system
+      prompt" and "what actually left the wire."
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+    legacy_where: '`docs/extensions.md` § before_provider_headers/request, § after_provider_response'
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'outside the goal: provider HTTP-layer hooks of pi.'
+    keywords:
+      - before_provider_headers
+      - before_provider_request
+      - after_provider_response
+      - gateway tracing
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: user-bash-interception
+    domains:
+      - hooks
+    layer: content
+    what: >-
+      `user_bash` fires on `!`/`!!` user shell commands and can fully replace execution:
+      provide alternate `operations` (e.g. route through SSH), wrap the built-in local
+      backend via `createLocalBashOperations()`, or return a `result` directly and skip
+      execution entirely.
+    notable: >-
+      A user_bash event fires on user shell commands and lets an extension replace execution
+      via alternate operations (e.g. SSH), wrap the local backend, or return a result and
+      skip execution. The trade-off is that a hook can fully replace what actually runs. It
+      is a pi-specific interactive feature outside forgent's goal.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+    legacy_where: '`docs/extensions.md` § user_bash'
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'outside the goal: replaces user bang-shell execution in pi.'
+    keywords:
+      - user_bash
+      - createLocalBashOperations
+      - remote bash routing
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true

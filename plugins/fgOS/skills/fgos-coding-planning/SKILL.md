@@ -13,6 +13,8 @@ description: >-
 
 # fgos-coding-planning
 
+Before you start, load `fgos-leading` and `fgos-coding-leading`: how to lead this work.
+
 Turns the decisions of a settled discussion, or a bound backlog row, into `plans/<dir>/plan.md` and its phase files,
 which a stranger could pick up cold. Shaping the plan and proving it are two steps: a fresh reader who did not write
 it does the proof (`fgos-coding-validating`).
@@ -23,6 +25,8 @@ question asked, or on the `FINISHED` line of `fgos session finish`.
 ## Hard rules
 
 - A refused `fgos` command is reported with its refusal code (`fgos-workflow`, Refusals).
+- While the owner is talking with you, hold your session (`fgos session hold`) so no soft or release rotation and no
+  idle sleep cuts the talk; let it go when the exchange is over (`fgos session hold --release`).
 - Do your own planning in this session, never as an ad hoc Agent/Task sub-dispatch: inline is the default (Rule:
   capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json). The one exception is the
   reality check, whose reader must not be you.
@@ -32,6 +36,9 @@ question asked, or on the `FINISHED` line of `fgos session finish`.
 - An item's `title`/`description`: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
 
 ## Flow
+
+If your start carries a `Where the talk stood` section, your first reply says where it stood and what is open
+(record it first when the section says it was not recorded).
 
 1. **Read** the settled discussion (`plans/discussions/<dir>/`) or the bound backlog row (`plans/backlog/<id>-*.md`),
    or the shaping report its marker names. When bound to a row, list the row id in the plan's `source:`.
@@ -67,7 +74,8 @@ question asked, or on the `FINISHED` line of `fgos session finish`.
 9. **When the answer comes** (in this session, or as the successor started for that question):
    - `Approve`: run `fgos questions ack <q-id>`. Where the plan has Beyond-the-rule items, write `<q-id>` beside each
      and under Owner questions, and land the plan again. Set the plan ready through the work-item door,
-     `fgos backlog set plan:<dir> --status ready`, then run `fgos session finish`. `ready` is a fact of the artifact,
+     `fgos backlog set plan:<dir> --status ready`, run `fgos backlog checkpoint` once (refused or cut off never blocks
+     finishing), then run `fgos session finish`. `ready` is a fact of the artifact,
      not a second land of `plan.md`; it wakes the supervisor, so it comes after the files are on `main`. The plan's
      frontmatter and phase table are renders that the next `fgos backlog checkpoint` writes and lands.
    - Anything else (another option or free text): ack it, revise the plan, land it, and ask again.
@@ -88,6 +96,11 @@ One question per artifact, in the five-part form (`../_shared/owner-communicatio
 - The first option is labelled exactly `Approve`; only the owner choosing it approves. The door refuses the end state
   otherwise (`end-state-not-approved`).
 - `parts.default`: "The plan stays draft." No `deadline`.
+- For a plan (not a discussion), `parts.scope.allows` states the run frame in one line, exactly
+  `Run frame: dispatches=<n>, mutatingDispatches=<n>, rigorFloor=<low|standard|high|critical>`: the most any one phase
+  case may be opened with and the lowest rigor floor, enough for the largest phase. `Approve` also approves the frame,
+  so the lead asks nothing after `ready`; without the line the door refuses `ready` (`end-state-not-approved`),
+  and `questions ask` refuses a line it cannot read (`question-unclear`).
 - The text states the worst case and what was not checked, and carries every Beyond-the-rule item of the plan.
 - Changing the outcome, a criterion or the footprint after approval means asking again.
 
