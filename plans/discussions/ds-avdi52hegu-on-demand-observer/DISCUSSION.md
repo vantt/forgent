@@ -16,7 +16,7 @@ discussion: open
 dùng, không đụng vào việc đang canh, không ngủ quên trong hạn, và tự biến mất khi xong.
 
 **Ràng buộc.** Chỉ chạy khi được gọi (D1). Trong sandbox, quyền đọc theo D6. Chỉ ghi nhận (D7). Keeper giữ giờ (D13).
-Dùng lại cửa có sẵn (D12). Không lời riêng của owner trong file git theo dõi.
+Dùng lại cửa có sẵn (D12). Thuộc core, chạy cho mọi domain (D15). Không lời riêng của owner trong file git theo dõi.
 
 **Không làm.** Không sửa, không gỡ tắc, không gõ vào phiên khác, không đề nghị cách sửa. Không chạy thường trực. Không
 xem dự án khác. Không báo ra điện thoại ở đợt này. Không sửa các vấn đề đêm 28 và 29/12.
@@ -37,7 +37,7 @@ xem dự án khác. Không báo ra điện thoại ở đợt này. Không sửa
 11. [debt-ok] Báo cáo ghi số token và số lượt thức của lần canh.
 
 **Còn mở, không chặn.** Màn hình worker có đọc được bằng `session read` không (điểm 13); máy owner đã bật thông báo nổi của
-herdr chưa (điểm 18). Domain: coding. Nguồn: `p-xtoff5w3za`.
+herdr chưa (điểm 18). Domain: coding là loại việc; sản phẩm nằm ở core (D15). Nguồn: `p-xtoff5w3za`.
 
 # Observer theo yêu cầu
 
@@ -45,10 +45,10 @@ herdr chưa (điểm 18). Domain: coding. Nguồn: `p-xtoff5w3za`.
 
 Sau 6 vòng ngày 2026-12-29, thảo luận đã đủ để duyệt. Không cần dựng hệ thống mới: phần lớn là nối và mở rộng cửa sẵn có.
 
-- **Đã chốt:** D1 tới D14 (mục 4). Quyền đọc do owner chọn ở `q-sateqsc5jb`.
+- **Đã chốt:** D1 tới D15 (mục 4). Quyền đọc do owner chọn ở `q-sateqsc5jb`.
 - **Đang chờ:** owner duyệt kết quả và tiêu chí nghiệm thu ở phần Hand-off.
 - **Còn mở, không chặn:** điểm 13 và 18 ở mục 3.
-- **Domain:** coding.
+- **Domain:** `coding` ở đầu file là loại việc (sửa code fgOS). Sản phẩm là năng lực của core (D15).
 
 ## 2. Mục tiêu & đề bài
 
@@ -105,6 +105,7 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 | D12 | Mở rộng cái nhìn `dispatch inspect --attention` sẵn có thay vì dựng cái nhìn thứ hai; số liệu máy do phía host đưa vào (điểm 3, 5; giữ từ vòng 1). |
 | D13 | Việc canh là một bản ghi ngoài phiên; keeper giữ giờ, gọi dậy và mở lại phiên (điểm 6, 7; giữ từ vòng 3). |
 | D14 | Backlog: mở dòng, nối liên kết, sửa lời văn; không đổi trạng thái, không nhận việc. Dòng mở lúc viết báo cáo cuối (điểm 10 từ vòng 1, điểm 16 từ vòng 4). |
+| D15 | Observer thuộc core, không thuộc coding pack: persona ở `core/agents`, skill ở `core/skills`, chạy cho mọi domain. Kiến thức riêng của một nghề (ví dụ verify đỏ có phải do main đã đỏ sẵn) do pack của domain đó đóng góp dạng định nghĩa truy vấn, core không gọi tên domain nào. (Owner nêu, shaper đồng ý, chat 2026-12-29; cùng cách coach đang làm.) |
 
 ## 5. Q&A log
 
@@ -117,6 +118,7 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 - 2026-12-29 (vòng 5): owner: báo thì báo trên màn hình trước. Owner hỏi lại: làm sao để giữ observer sống.
 - 2026-12-29 (vòng 6): owner: không để mất chi tiết, nhưng khi vấn đề đã rõ thì phải ghi vào báo cáo chỉnh chu; ghi tùm lum là khó dùng.
 - 2026-12-29 (vòng 7): owner hỏi khi nào keeper biết mà gọi, bằng cơ chế nào. Shaper đọc code và trả lời ở điểm 21, 22; tiêu chí nghiệm thu không đổi.
+- 2026-12-29 (vòng 8): owner: đây là kỹ năng của core, không phải của coding pack, shaper có thể debate. Shaper đồng ý, thêm một ranh giới: phần riêng của nghề do pack đóng góp (D15).
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -174,9 +176,10 @@ Thêm phiên, ticket, câu hỏi mở, thư chưa đọc và số liệu máy v�
 Kiểm nháp: `fgos dispatch inspect --attention --since <giờ>` từ trong sandbox của observer.
 
 ### Persona, quyền và sandbox {#task-persona-and-grant}
-Persona, hàng quyền, dùng lại grant `project-transcripts`, spec và doctor. D2, D6, D7, D11, D14.
+Persona ở `core/agents`, hàng quyền, dùng lại grant `project-transcripts`, spec và doctor. D2, D6, D7, D11, D14.
 Kiểm nháp: `cargo test -p fgos-session-host --test permissions`.
 
 ### Skill, sổ và báo cáo {#task-skill-and-report}
-Quy trình một lượt thức, khuôn sổ và báo cáo, thế nào là nghiêm trọng. D7, D8, D10.
+Đặt ở `core/skills`, không nhắc tên domain. Quy trình một lượt thức, khuôn sổ và báo cáo, thế nào là nghiêm trọng.
+D7, D8, D10, D15.
 Kiểm nháp: một lần canh thật, đọc báo cáo.
