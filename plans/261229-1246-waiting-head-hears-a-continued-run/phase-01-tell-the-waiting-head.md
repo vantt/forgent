@@ -22,15 +22,15 @@ The footprint of phase 1 in `plan.md`. `.agents/skills` and `plugins/fgOS/skills
 1. In `record_facts.rs` add the read of a run's newest drive: generation number, acquisition instant, over or not. A `settled` generation is not a
    drive, and an unreadable ledger answers nothing. Test: one generation, a second one held, released, and with a dead holder.
 2. In `questions` add the keeper's close beside `apply_due_defaults`: ids with their reasons, `by` `keeper`. It takes open and defaulted questions only,
-   and skips one with a `boundary` or at stage `gate` or `approve-end-state`. The rule on what may be closed lives here, not in the caller. Append on
-   the condition the log offers, if it can carry one. In `Fold::apply` a close by `keeper` yields to an answer in either order; raise the fold's `ruleVersion` and prove
-   that the kept state is rebuilt. One function says whether a question is over; step 5 uses it.
+   and skips one with a `boundary` or at stage `gate` or `approve-end-state`. The rule on what may be closed lives here, not in the caller. In `Fold::apply` a close by `keeper` yields to an answer in either order; raise the fold's version in the contract and in `kept_rules.rs`
+   in one commit (the store refuses to open when they differ) and prove that the kept state is rebuilt. In `question-answered.query.json` the `cancelled` anti-join leaves out
+   records whose `fgos.question.by` is `keeper`; test that such an answer raises its event. `question-defaulted` stays as it is. One function says whether a question is over; step 5 uses it.
 3. In `supervision/src/continued.rs` write the pure rule over plain values and ports: the runs an option's `does` asks for (strict `unit-run-<digits>-<hex>`, never a
    path), which questions are done, who is told, the text. The text holds ids, outcome and reason codes only; a value that is not a lowercase slug is
    left out, since a worker can author the summary. It names the summary file, and the question with its state: closed, or still open because the resume did nothing.
 4. Wire it in `tend_on_keep` just before `rule_park_lifted`, with its own lap `runs-continued`: close the questions, then raise and mail. Open the
    question log without the `questionDefaultAfterMinutes` gate, and only when a run in the 24-hour window was continued. Send with `--json` from the project root
-   and judge the `path`. A failure raises one tending failure, and the next rule still runs.
+   and judge the `path`, else the pane's raw state; add a case for `blocked`. A failure raises one tending failure, and the next rule still runs.
 5. Use the one "over" function in `HostLiftFacts` and in `answered`.
 6. Real-host tests in `supervision_verbs.rs`, each with `continued` in its name, first seen red: a running plan, a lead with an idle pane and a running ticket, an open question
    naming the run, a run directory with two generations and the incident's outcome. One keeper run closes the question, types one wake and leaves no
