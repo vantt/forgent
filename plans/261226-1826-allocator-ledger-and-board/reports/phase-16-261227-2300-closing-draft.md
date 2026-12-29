@@ -48,7 +48,7 @@ for 7, a review.
    branch) were prepared. A repository hook refused the command that would make the clone's Store usable, because it wrote
    inside the clone's Git directory; it was not routed around. So no board, no first decisions, and no comparison with the
    held counts of `plan.md`. Seen before the stop: a mirror clone answers no item until it holds the activation fence and
-   `events sync` has run; the test fixture `hold_repository` shows what is needed.
+   `store sync` has run; the test fixture `hold_repository` shows what is needed.
 
 ## Ledger pruning, later
 
