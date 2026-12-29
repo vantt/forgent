@@ -36,10 +36,9 @@ Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn 
 - **fg-server2** (`claude-i7q6@fg-server2`): đã đẩy `0b02fab5cf`, sửa cả năm lỗi, đang verify, sẽ báo khi land. [Soát lần hai](review-fg-server2-batch.md): R1, R2, R3 và
   test `job.rs` đạt, không chặn land. Còn N1 (xanh giả có từ trước: lượt chạy lại xoá đỏ của guard, `run.rs` sau `rerun_failed`), N2 (70 worktree cũ trên fg-server vẫn trỏ thư
   mục build chung), N3 (build đầy đủ 21 GB, trần 20 GB), plan 1159 còn nợ tiêu chí 6, plan 1515 còn `draft`. Đã nhờ owner dán đoạn này; chưa biết đã dán chưa.
-- **Thư sang fg-server2**: ba thư của shaper đã được ghi nhận, đang xếp hàng, bên kia chưa nhận (mã 6ebc1f903801a9ba, 8c6f59056ad2022, 690d26ab612f5c77): **không gửi lại**.
-  `mailbox.remote.bodyRef` vẫn `true`; supervisor đã hỏi owner ở `q-uxivshaw74`, đừng hỏi lại. Chỉ gửi thư mới sau khi khoá đã tắt; nếu vẫn bị từ chối thì raise
-  `coordination-help` kèm dòng lỗi. Bật lại khoá sau khi đợt này land; ghi chú cũ: "owner 2026-11-08: bật thường trực trên cả ba máy, dọn tay khi tắt; fg-server2, fg-server,
-  design-lap đều chạy bản có 2d43cdf23".
+- **Thư sang fg-server2**: owner đã tắt `mailbox.remote.bodyRef` (kiểm lại: `false`). Đã gửi thư `ff1cef1b9c1fd672` tới `claude-i7q6@fg-server2`, thay mọi thư trước, xin trả lời trong 2 giờ;
+  đã ghi, chưa có xác nhận bên kia nhận. Ba thư cũ (6ebc1f903801a9ba, 8c6f59056ad2022, 690d26ab612f5c77) quá hạn, coi như không tới. Nhắc owner bật lại khoá sau khi đợt này land;
+  ghi chú cũ của khoá: "owner 2026-11-08: on for all three machines; was off on 2026-12-29 for p-xetrmaxtj4".
 - **Cố vấn Fable**: đã trả lời, xem [bảng xử lý](#advisor). Owner cần chọn thứ tự việc (Q3).
 - Địa chỉ liên hệ đã đưa cho bên kia: `head:shaper-ds-manamp7ukt`. Chưa thử gửi từ fg-server2 bằng tên này.
 
