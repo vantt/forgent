@@ -130,6 +130,8 @@ The overlay's location and filename are intentionally undecided (Q13). Plan B mu
 
 The section holds no size, no free space and no list of directories that exist: those are asked of the operating system by the component that owns the data. A value that must differ per project is configuration, not convention. Directories an agent invents are not declared. Rust callers use `build_directory` and `packaged_rules().build_directories`; the loader refuses a malformed entry with `invalid-rule`. The one exception to the one-door rule of section 7 is the scripts that build the host (`buildDirectoryPath` in `scripts/lib/git-addon-stage.mjs`): they run before a host exists and read this section of the contract file.
 
+The `lane` kind is a worktree's build directories: `worktree_build_directories` answers the two names (`<name>` and `gate-<name>`) of a checkout under the project's worktrees directory, putting a digest of the path in front for a checkout outside it or one named like a `head-` or `gate-` directory. The `seat` kind remains only so cleanup can find the shared directory it replaced.
+
 ## 4. Operations
 
 All path output uses `/`, is relative to the caller-provided `--dir`, and rejects absolute paths or `..` traversal.
@@ -320,6 +322,10 @@ Review deterministic id formatting only after evidence of drift between owners o
 | Q13 project overlay location | **Open and reserved only.** Plan B does not build overlay discovery/loading. | Owner instruction 2026-10-10; setup/doctor registration cannot be designed until location/config form is chosen. |
 
 ## 13. Decision history
+
+### 2026-12-29 — A worktree's build directories are named by Convention
+
+One function names them so the cage, the provisioning step, the host, the verify and cleanup cannot drift apart; the shared `seat` directory lost its budget and is nothing anything builds in.
 
 ### 2026-10-06 — One Rust authority for executable conventions
 
