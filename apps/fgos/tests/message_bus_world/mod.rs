@@ -147,15 +147,9 @@ fn install_release(root: &Path, release: &Path) {
     use sha2::{Digest, Sha256};
     let digest = |bytes: &[u8]| format!("sha256:{:x}", Sha256::digest(bytes));
     fs::create_dir_all(release.join("bin")).unwrap();
-    let real = release.join("bin/fgos-real");
-    if fs::hard_link(env!("CARGO_BIN_EXE_fgos"), &real).is_err() {
-        assert!(Command::new("cp")
-            .arg(env!("CARGO_BIN_EXE_fgos"))
-            .arg(&real)
-            .status()
-            .unwrap()
-            .success());
-    }
+    // A link, never a copy: the temporary directory is often another file system, and a debug `fgos` is hundreds of
+    // megabytes, which a world kept after a failed or killed test would hold on to.
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_fgos"), release.join("bin/fgos-real")).unwrap();
     let launcher = r#"#!/bin/sh
 dir='@ROOT@'
 real="$(dirname "$0")/fgos-real"
