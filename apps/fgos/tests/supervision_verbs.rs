@@ -5475,8 +5475,66 @@ fn an_idle_live_lead_with_a_ready_phase_and_no_ticket_raises_one_lead_turn_ended
     let after_failure = mailed().unwrap();
     assert!(after_failure > after_wait);
 
-    // A ledger nobody can read: a lead that would be mailed is not.
+    // A wait opened again by a writer that had not seen its forgotten end stands open, and the machine that holds its
+    // item ends it as any wait whose condition is met.
     scene.data(&end);
+    let finished = seed_plan(&scene, "260102-0000-finished", "other/**");
+    scene.data(&[
+        "backlog",
+        "set",
+        "plan:260102-0000-finished",
+        "--status",
+        "done",
+    ]);
+    let file = scene.project().join("plans/260102-0000-finished/plan.md");
+    let body = fs::read_to_string(&file).unwrap();
+    let done = format!("status: done\nsource:\n  - {finished}");
+    // Copied from the seed plan, which runs by now.
+    fs::write(&file, body.replace("status: running", &done)).unwrap();
+    git(&scene.project(), &["commit", "-qam", "finished plan done"]);
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    scene.data(&["backlog", "set", &finished, "--status", "done"]);
+    let written = || allocation_ledger::events(&scene.project(), &scene.root.join("state"));
+    let id = written()
+        .into_iter()
+        .find_map(|e| match e.body {
+            fgos_supervision::ledger::Body::Wait(w) => Some(w.wait.wait),
+            _ => None,
+        })
+        .expect("a wait was opened");
+    let of_wait = |body: &fgos_supervision::ledger::Body| match body {
+        fgos_supervision::ledger::Body::Wait(w) => w.wait.wait == id,
+        fgos_supervision::ledger::Body::WaitEnded(w) => w.wait == id,
+        _ => false,
+    };
+    let records: Vec<_> = written()
+        .into_iter()
+        .filter(|e| of_wait(&e.body))
+        .map(|e| e.name)
+        .collect();
+    ledger_write(
+        &scene,
+        fgos_supervision::ledger::FORGOTTEN,
+        serde_json::json!({"step": 103, "records": records}),
+    );
+    ledger_write(
+        &scene,
+        fgos_supervision::ledger::WAIT,
+        serde_json::json!({"step": 104, "wait": id, "item": item, "on": finished,
+            "condition": "on-main"}),
+    );
+    let ended_by_the_machine = || {
+        written()
+            .into_iter()
+            .filter(|e| e.name.line != "by-hand" && of_wait(&e.body))
+            .filter(|e| matches!(e.body, fgos_supervision::ledger::Body::WaitEnded(_)))
+            .count()
+    };
+    let before = ended_by_the_machine();
+    keep(&scene);
+    assert_eq!(ended_by_the_machine(), before + 1);
+
+    // A ledger nobody can read: a lead that would be mailed is not.
     fs::remove_file(scene.project().join(".fgos/runtime/keeper/lead-wakes.json")).unwrap();
     spoil_the_ledger(&scene);
     idle_past_the_interval();

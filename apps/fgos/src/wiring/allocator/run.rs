@@ -286,6 +286,9 @@ fn decide_once(main: &Path) -> Result<&'static str, PortError> {
     // A wait is closed by the machine that holds its item, seat or no seat.
     super::pause::close_met_waits(main, &machine)?;
 
+    // Before anything that stops a machine from holding the seat: the state grows while no seat works.
+    warn_of_size(main, &ledger.read()?);
+
     let now = u64::try_from(supervision::now_secs()).unwrap_or(0);
     let seat = OriginSeat::new(main, &state, &machine, &writer, now);
     // A machine whose watcher starts nothing knows it cannot run the allocator.
@@ -295,7 +298,6 @@ fn decide_once(main: &Path) -> Result<&'static str, PortError> {
         return Ok(NOT_LISTED);
     }
     let mut recorded = ledger.read()?;
-    warn_of_size(main, &recorded);
     let held = seat.hold(recorded.highest_seat_epoch())?;
     if held.holder.as_deref() != Some(machine.as_str()) {
         let takeover = supervision::config_count(main, "supervisor.claimTakeoverAfterSec")

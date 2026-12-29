@@ -1058,6 +1058,31 @@ fn two_different_records_of_one_name_leave_the_same_one_everywhere() {
     assert_eq!(both, kept(rule, [&other, &one]));
 }
 
+/// A repeated line can give a record's name to an event that leaves no record: the record stays, whichever is folded
+/// first. The two-records case above does not reach this, since there both events leave a record.
+#[test]
+fn an_event_that_leaves_no_record_never_displaces_the_record_of_its_name() {
+    let rule = rule();
+    let rule = rule.as_ref();
+    let held = event("a", 1, NOW, hold(1, "h", None));
+    let nothing = Body::Forgotten(Forgotten {
+        step: 2,
+        records: vec![Name {
+            line: "z".into(),
+            n: 1,
+        }],
+    });
+    for other in [placed(2, "2026-12-01T00:00:00Z"), nothing] {
+        let other = event("a", 1, NOW, other);
+        let union = kept(rule, [&held, &other]);
+        assert_eq!(union, kept(rule, [&other, &held]));
+        let (left, right) = (kept(rule, [&held]), kept(rule, [&other]));
+        assert_eq!(merged(rule, &left, &right), union);
+        assert_eq!(merged(rule, &right, &left), union);
+        assert_eq!(view(&state_of(&union)).holds.len(), 1);
+    }
+}
+
 #[test]
 fn the_head_and_the_request_for_a_place_merge_to_the_later() {
     let rule = rule();
@@ -1185,6 +1210,14 @@ fn the_ledger_contract_and_the_decoder_agree_and_every_type_is_registered() {
         .collect();
     assert_eq!(seen, listed);
     assert_eq!(seen, registered);
+    let streams = contract("event-streams.v1.json");
+    let declared = streams["ledgers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["ledger"] == STREAM)
+        .unwrap();
+    assert_eq!(declared["folds"][0]["ruleVersion"], rule().rule_version());
     assert_eq!(
         Body::decode("supervision.keeper-start", &json!({})),
         Ok(None)

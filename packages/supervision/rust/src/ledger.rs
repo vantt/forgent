@@ -724,8 +724,10 @@ impl Record {
     }
 }
 
-/// What was folded of one line: the highest number, the numbers that have a record, and the numbers below `upto`
-/// that never came. A number a forgetting names counts as folded even if it never came.
+/// What was folded of one line: the highest number, the numbers that have a record, and the numbers up to `upto`
+/// that no record or forgetting has taken: not come, or come with an event that leaves no record (a request for a
+/// place, a forgetting). Such an event does not count its number, so a record that gave itself the same name is kept
+/// whichever of the two is folded first. A number a forgetting names counts as folded even if it never came.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Counted {
     upto: u64,
@@ -738,13 +740,17 @@ impl Counted {
         n <= self.upto && !self.missing.contains(&n)
     }
 
-    fn count(&mut self, n: u64) {
+    /// The line has given numbers up to `n`; those not counted stay so.
+    fn reach(&mut self, n: u64) {
         if n > self.upto {
-            self.missing.extend(self.upto + 1..n);
+            self.missing.extend(self.upto + 1..=n);
             self.upto = n;
-        } else {
-            self.missing.remove(&n);
         }
+    }
+
+    fn count(&mut self, n: u64) {
+        self.reach(n);
+        self.missing.remove(&n);
     }
 
     /// A number stays live when each side either has it live or has not counted it.
@@ -879,14 +885,18 @@ impl State {
         });
         let name = &event.name;
         let counted = self.counted.entry(name.line.clone()).or_default();
-        if !counted.has(name.n) {
-            counted.count(name.n);
-            if let Some(record) = record {
+        match record {
+            None => counted.reach(name.n),
+            Some(record) if !counted.has(name.n) => {
+                counted.count(name.n);
                 counted.live.insert(name.n);
                 self.records.insert(name.clone(), record);
             }
-        } else if let (Some(held), Some(record)) = (self.records.get_mut(name), record) {
-            held.keep_one(&record);
+            Some(record) => {
+                if let Some(held) = self.records.get_mut(name) {
+                    held.keep_one(&record);
+                }
+            }
         }
         if let Body::Forgotten(forgotten) = body {
             for name in &forgotten.records {

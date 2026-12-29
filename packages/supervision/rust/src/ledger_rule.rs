@@ -52,8 +52,9 @@ impl FoldRule for AllocationRule {
     fn name(&self) -> &str {
         FOLD
     }
+    /// 2: the rows are one per record and one count per line. Rows kept under 1 are folded again from the events.
     fn rule_version(&self) -> u32 {
-        1
+        2
     }
 
     /// Folds one event over the parts it touches, by [`State::apply`].

@@ -191,7 +191,7 @@
       "folds": [
         {
           "name": "allocation",
-          "ruleVersion": 1,
+          "ruleVersion": 2,
           "fields": []
         }
       ]
