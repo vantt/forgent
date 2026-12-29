@@ -2,7 +2,7 @@
 //! proof, so every doubt runs the check.
 //!
 //! A check is reused only from the newest run of it that really ran, on an ancestor of this HEAD, under the same
-//! moment, check and test policy, machine fingerprint and fgOS release, when that run was green and nothing the check
+//! moment, check and test policy, machine fingerprint and fgOS release, when that run's merge base is this one or an ancestor of it, when it was green and nothing the check
 //! reads changed since. A check reads its `reads` globs, everything when it declares none. The pack's `tests` check
 //! asks its selector instead: what the branch selects now was selected then, what changed since selects none of it,
 //! and every changed path the selector cannot place is outside the check's `reads`.
@@ -11,7 +11,7 @@
 //! runs again.
 
 use crate::settings::VerifyCheck;
-use crate::test::changes::{collect_range, head_and_merge_base, Change};
+use crate::test::changes::{collect_range, is_ancestor, Change};
 use crate::test::depmap::{self, DepMap};
 use crate::test::plan::{plan, select_for, Graph, PlanInput};
 use crate::test::select::DEFER_OVER_SECONDS;
@@ -93,6 +93,10 @@ pub(crate) fn standing(
         return None;
     }
     let from = evidence["head"].as_str()?;
+    // A check reads its base too: an earlier run that started later than this one does saw less of the branch.
+    if !is_ancestor(root, evidence["mergeBase"].as_str()?, policy.merge_base) {
+        return None;
+    }
     let changes = collect_range(root, from, policy.head).ok()?;
     let read = |path: &str| reads(&check.reads, path);
     let stands = if tests {
@@ -159,9 +163,9 @@ fn newest_run(
         .collect();
     found.sort_by(|a, b| b.1["at"].as_str().cmp(&a.1["at"].as_str()));
     found.into_iter().find(|(_, evidence, _)| {
-        evidence["head"].as_str().is_some_and(|head| {
-            head_and_merge_base(root, head).is_ok_and(|(_, common)| common == head)
-        })
+        evidence["head"]
+            .as_str()
+            .is_some_and(|head| is_ancestor(root, head, "HEAD"))
     })
 }
 

@@ -4,7 +4,9 @@
 //! checkout: the checkout is newer than every artifact there, so a toolchain rebuilds the project's own sources and
 //! keeps its dependencies. Off, busy or unusable, the run is cold: a checkout of its own with its directories inside.
 
+use crate::test::changes::is_ancestor;
 use fgos_convention::{branch_point_cache_directory, build_directory};
+use fgos_git::Inspect;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -99,14 +101,40 @@ fn hold(main: &Path, names: &[String]) -> Result<Held, String> {
     })
 }
 
-/// Removes a checkout that a run which died left at the fixed path.
-fn remove_stale(path: &Path, remove: &Checkout<'_>) -> Result<(), String> {
+/// Removes a checkout that a run which died left at the fixed path. Only what a verify makes is taken for one: a
+/// detached checkout at a commit of the trunk, the merge base `tip` or the main checkout's own history.
+fn remove_stale(main: &Path, path: &Path, tip: &str, remove: &Checkout<'_>) -> Result<(), String> {
     if !path.exists() {
         return Ok(());
     }
+    let kept = |why: String| {
+        format!(
+            "{why}; move what you need out of it, then run `fgos worktree remove {}`",
+            path.display()
+        )
+    };
+    let (driver, repo) = fgos_git::GitDriver::open_at(path)
+        .ok()
+        .flatten()
+        .ok_or_else(|| kept(format!("{} is no checkout", path.display())))?;
+    let head = match driver.resolve_head(&repo) {
+        Ok(fgos_git::HeadFact::Detached { commit }) => commit.as_str().to_owned(),
+        _ => {
+            return Err(kept(format!(
+                "{} is not a detached checkout, so no verify left it",
+                path.display()
+            )))
+        }
+    };
+    // Asked of the main checkout, whose `HEAD` is the trunk.
+    if !is_ancestor(main, &head, tip) && !is_ancestor(main, &head, "HEAD") {
+        return Err(kept(format!(
+            "{} is at a commit the trunk does not hold, so no verify left it",
+            path.display()
+        )));
+    }
     // The removal is told the commit the checkout is at.
-    let (head, _) = crate::test::changes::commit_and_tree(path, "HEAD")?;
-    remove(path, &head)
+    remove(path, &head).map_err(kept)
 }
 
 /// Makes the checkout of `tip` for the branch-point run of the project whose main checkout is `main`.
@@ -123,7 +151,7 @@ pub(crate) fn open(
     if !names.warm.is_empty() {
         let path = worktrees.join(&build_directory("branch-point-checkout").path);
         let made = hold(main, &names.warm).and_then(|held| {
-            remove_stale(&path, remove)?;
+            remove_stale(main, &path, tip, remove)?;
             make(&path, tip)?;
             Ok(held)
         });

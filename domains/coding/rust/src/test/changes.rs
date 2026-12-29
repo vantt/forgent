@@ -177,6 +177,17 @@ pub fn head_and_merge_base(root: &Path, base: &str) -> Result<(String, String), 
     Ok((head.as_str().to_owned(), merge_base.as_str().to_owned()))
 }
 
+/// Whether the commit `ancestor` names is in the history of the one `of` names (or is it); false when unreadable.
+pub fn is_ancestor(root: &Path, ancestor: &str, of: &str) -> bool {
+    let read = || -> Result<bool, String> {
+        let checkout = open(root)?;
+        let ancestor = checkout.resolve(ancestor)?;
+        let of = checkout.resolve(of)?;
+        Ok(checkout.merge_base(&ancestor, &of)? == ancestor)
+    };
+    read().unwrap_or(false)
+}
+
 /// The checkout's dirty paths: changed tracked paths and untracked files that are not ignored (the symlinked
 /// dependency entries left out). Empty: the working tree is exactly its HEAD.
 pub fn status_clean(root: &Path) -> Result<Vec<String>, String> {

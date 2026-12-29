@@ -794,6 +794,29 @@ fn the_branch_point_run_keeps_its_declared_directories_and_is_cold_when_it_canno
     assert_eq!(second[2], "seen");
     assert!(!fixed.exists());
 
+    // What no verify left there stays: a checkout on a branch, or at a commit that is in no trunk. The run is cold and
+    // says which path to clear.
+    let outside = git(
+        &repo,
+        &["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "mine"],
+    );
+    for on in [&["-b", "kept"][..], &["--detach"][..]] {
+        let at = if on[0] == "-b" { "HEAD" } else { &outside };
+        let mut args = vec!["worktree", "add"];
+        args.extend_from_slice(on);
+        args.extend([fixed.to_str().unwrap(), at]);
+        git(&repo, &args);
+        let (cold, warm, notes) = probed(&repo, &log, &tool_cache());
+        assert!(!warm && inside(&cold[0]), "{cold:?}");
+        assert!(fixed.exists(), "{on:?}");
+        let remedy = format!("fgos worktree remove {}", fixed.display());
+        assert!(notes.iter().any(|n| n.contains(&remedy)), "{notes:?}");
+        git(
+            &repo,
+            &["worktree", "remove", "--force", fixed.to_str().unwrap()],
+        );
+    }
+
     // Held by another verify: cold, with a directory of its own inside its own checkout.
     let lock = fgos_holder_lock::Resource::new(
         "branch-point",
@@ -1119,4 +1142,31 @@ fn the_tests_check_is_reused_only_when_the_change_since_selects_none_of_what_the
         commit(&repo, "b.txt");
         assert!(!verify_tests(reads), "{reads:?}");
     }
+}
+
+#[test]
+fn a_green_from_a_later_merge_base_is_not_reused_for_an_earlier_one() {
+    let (_scratch, repo, log) = repo();
+    commit(&repo, "c.txt");
+    let checks = [reading("src", &log, &["src/**"])];
+    let against = |base: &str| {
+        let ladder = Ladder {
+            groups: vec![checks.to_vec()],
+            ..Ladder::default()
+        };
+        let ports = ReusePorts {
+            environment: "m".to_owned(),
+            release: "r".to_owned(),
+            branch: &|_| None,
+            delta: &|_| None,
+        };
+        let none = BuildEnv::default();
+        reused(&run_reusing(&repo, base, &ladder, false, &none, Some(&ports)).unwrap())
+    };
+    // Checked over the last commit only, so it says nothing about the whole branch.
+    assert_eq!(against("HEAD~1"), [false]);
+    assert_eq!(against("main"), [false]);
+    // The other way round the earlier run covered more.
+    commit(&repo, "docs/a.md");
+    assert_eq!(against("HEAD~1"), [true]);
 }
