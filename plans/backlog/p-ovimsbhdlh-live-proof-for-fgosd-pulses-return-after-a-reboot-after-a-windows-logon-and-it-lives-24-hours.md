@@ -4,7 +4,7 @@ title: "Live proof for fgosd: pulses return after a reboot, after a Windows logo
 status: proposed
 area: runner
 workType: task
-notBefore: 2026-12-29T18:30:00Z
+notBefore: 2026-12-30T14:05:00Z
 waitingOn: owner:supervisor
 created: 2026-12-25
 createdBy: agent:claude-z3j3@fg-server2
