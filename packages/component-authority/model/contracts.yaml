@@ -626,7 +626,7 @@
 - id: documentation/doc-checks-vectors.v1
   canonical: documentation/doc-checks-vectors.v1
   aliases: []
-  meaning: Recorded cases of the documentation check (packages/documentation/rust/src/doc_checks/), taken from scripts/doc-health.mjs before the check moved to the host; the crate's doc-checks tests and the host's doc check test replay them.
+  meaning: Recorded cases of the documentation check (packages/documentation/rust/src/doc_checks/), taken from the Node script doc-health (deleted 2026-12-29) before the check moved to the host; the crate's doc-checks tests and the host's doc check test replay them.
   provider: document-identity
   consumers: []
   path: packages/documentation/contracts/doc-checks-vectors.v1.json

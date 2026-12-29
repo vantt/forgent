@@ -5,7 +5,7 @@ Document type: BA-grade subcomponent specification
 Audience: Human reviewer, maintainer, implementation agent, documentation agent
 Purpose: Define the one door through which any agent writes, changes, moves or retires maintained documentation, and the steps it follows
 Design status: Signed by the owner on 2026-11-12. A change is recorded as a new entry in section 15, decision history.
-Implementation: Partial. The retrospective writer (6.4) is implemented in the `fgos-coding-knowledge` skill. The ticket and the checks of the write moment (6.5) are built as `fgos doc ticket`; the checks of the commit moment that need a ticket (6.6) are built into `fgos doc check`, and nothing calls them from the commit hook yet. The doors it calls exist (Convention, the knowledge registry, doc-health, the decision index); the pointer line exists as the rule unit `core/instructions/documentation-door.md`; the dedicated documentation skill and the live templates do not
+Implementation: Partial. The door is on: the pre-commit hook calls `fgos doc check --staged` and refuses an agent's commit that adds a file or a section no ticket names (2026-12-29). The retrospective writer (6.4) is implemented in the `fgos-coding-knowledge` skill. The ticket and the checks of the write moment (6.5) are built as `fgos doc ticket`; the checks of the commit moment (6.6) are built into `fgos doc check`. The doors it calls exist (Convention, the knowledge registry, `fgos doc check`, the decision index); the pointer line is the rule unit `core/instructions/doc-writer-door.md`; the dedicated documentation skill and the live templates do not
 Canonical: Yes
 Provenance: Sections 3, 4, 6.1, 7 and the template concept of the documentation area spec as of 2026-11-07, moved here when the owner split the area into subcomponents on 2026-11-12
 Writer type: Agent draft writer
@@ -26,9 +26,9 @@ Read with: [documentation area spec](../../spec.md) (the map), [document identit
 
 ## 1. Current Summary
 
-Today an agent that writes documentation picks a file by itself. Nothing makes it look for the document that already holds what it wants to say, so it usually creates a new one.
+An agent that writes documentation used to pick a file by itself, and nothing made it look for the document that already holds what it wants to say, so it usually created a new one. The door now stands at both ends of a write: before it, the writer locates, says where it meant to write and saves a ticket for the place it chose (`fgos doc locate`, `fgos doc ticket`); at the commit, the pre-commit hook asks the host (`fgos doc check --staged`) whether every new file or section is the one a ticket names, and refuses the commit when it is not. The writing in between is free, with ordinary tools.
 
-The write door is one skill that every agent reaches through one always-loaded pointer line. It does not decide where content belongs, what is checked, or who may create: it calls the subcomponents that do. Its own job is the order of the steps and the default: **grow an existing section; create only when locate found no owner and admission passed.**
+The write door is one procedure that every agent reaches through one always-loaded pointer line, the rule `doc-writer-door`. It does not decide where content belongs, what is checked, or who may create: it calls the subcomponents that do. Its own job is the order of the steps and the default: **grow an existing section; move one section by leaving a link; create only when locate found no owner and admission passed.**
 
 ## 2. Scope
 
@@ -59,7 +59,8 @@ The write door is one skill that every agent reaches through one always-loaded p
 
 | Actor | May | May not |
 |---|---|---|
-| Documentation skill (agent) | Call locate; read candidates, governance, Convention classify, the registry and decisions; write prose; call `fgos convention`, `fgos doc reserve/register/promote` and the check command; request admission | Choose a path by hand; skip locate or the check; edit a generated file; promote a user document to `active` without a person; change areas, kinds or registers to get past a refusal |
+| Documentation skill (agent) | Call locate with its intent and save a ticket; read candidates, governance, Convention classify, the registry and decisions; write prose; move one section to another place of the same area when the old place links to the new one (6.2); call `fgos convention`, `fgos doc reserve/register/promote` and `fgos doc check`; request admission | Choose a path by hand; skip locate, the ticket or the check; edit a generated file; move a whole file or a section into another area; promote a user document to `active` without a person; change areas, kinds or registers to get past a refusal |
+| Pre-commit hook | Call `fgos doc check --staged` once for the staged documents and refuse the commit on a finding, a host error, a host that does not know the verb or a timeout | Judge anything itself; skip the check on a host error in an activated workspace |
 
 ## 5. Concepts
 
@@ -79,8 +80,9 @@ Afterwards / side effects: generated projections are regenerated through their e
 ```
 
 1. **State what the change asserts**, and choose `area` and `question` for it from their closed lists ([document identity 5.4 and 5.7](../document-identity/spec.md#5-core-model)).
-2. **Locate** ([document identity 8.1](../document-identity/spec.md#81-locate-before-every-write)) and read the candidates, opening one to three. Say where you meant to write before you read them (`fgos doc locate --intend <path>[#<section>]`, or `--intend none`): the door cannot tell later whether it changed your mind unless you said so first. Locate gives no verdict; the writer decides, and the decision is logged and saved as a ticket (6.5):
+2. **Locate** ([document identity 8.1](../document-identity/spec.md#81-locate-before-every-write)) and read the candidates, opening one to three. Say where you meant to write before you read them (`fgos doc locate --intend <path>[#<section>]`, or `--intend none`): the door cannot tell later whether it changed your mind unless you said so first. Locate gives no verdict; the writer decides, and the decision is logged and saved as a ticket (6.5) before a new file or section is written:
    - `grow`: a candidate section carries the claim; grow it.
+   - `move`: one section goes to another place of the same area in this commit (6.2).
    - `ask`: two candidates fit; ask with the decision-question template.
    - `create`: no candidate carries the claim; a creation may be requested from admission, with the locate result and one sentence on why no candidate carries it. Locate never grants it.
    - `no-place`: no value of the closed `area` list fits; the writer never opens a value, and the request goes to admission the same way.
@@ -88,7 +90,7 @@ Afterwards / side effects: generated projections are regenerated through their e
 4. **Get the path** from Convention for a platform document, or from `fgos doc reserve` for a user document. Never construct a path by hand.
 5. **Copy the live template** when creating (6.3).
 6. **Edit.** When growing a section, name the identifiers the change introduces, so the indexer picks them up.
-7. **Run the check command** ([doc-checks 6.1](../doc-checks/spec.md#61-the-check-command)) on the changed paths.
+7. **Run `fgos doc check`** ([doc-checks 6.1](../doc-checks/spec.md#61-the-check-command)) on the changed paths before reporting done; it runs the checks the commit will run (6.6).
 8. **Regenerate projections**, and preview when required. A surface for another audience links to the owner, or is regenerated from it.
 9. **Report** the disposition, the writer's locate decision and the check output.
 
@@ -97,12 +99,13 @@ Afterwards / side effects: generated projections are regenerated through their e
 | Disposition | When | Door |
 |---|---|---|
 | Grow | locate found the owner, or the writer grows the best-ranked section for new behavior | edit + check |
+| Move | one section goes to another place of the same area, in one commit (WD-D7) | ticket with `decision: move` and `from`; the new section, a link in the old place, the links that pointed at it corrected; check |
 | Create | the writer found no candidate that carries the claim (`create` or `no-place`) and admission passed | admission, then `fgos doc reserve` or Convention path, template, edit, check |
 | Promote | a person accepts a provisional user document | `fgos doc promote` |
 | Supersede | a new document replaces one; the successor must already be `active` | registry `doc supersede` |
 | Retire | the content no longer holds | registry retire, with successor or reason |
 
-Moves and merges of existing documents are not dispositions of a writer. They come from the observer of [document identity 8.5](../document-identity/spec.md#85-self-improvement), through admission.
+A writer moves one section and nothing larger. Moving a whole file, moving a section into another area (the folder under `docs/platform/`) and merging documents are not dispositions of a writer: they come from the observer of [document identity 8.5](../document-identity/spec.md#85-self-improvement) or from a request, through admission, and the commit refuses them with the command that opens the request (6.6). This replaces the rule of the 2026-11-12 signature that no writer moves (section 15).
 
 ### 6.3. Live templates
 
@@ -146,7 +149,7 @@ A plan is read from the trusted main checkout, so a worker's edit of its own foo
 ### 6.6. The checks of the commit moment
 
 ```txt
-Runs when: `fgos doc check` reads a commit's changes (no scope, `--diff <base>` or `--staged`); the pre-commit hook will call it with `--staged`.
+Runs when: `fgos doc check` reads a commit's changes (no scope, `--diff <base>` or `--staged`); the pre-commit hook calls it with `--staged` (since 2026-12-29).
 Blocked when: an agent's commit has a change no ticket covers, or a promised edit is missing (a person's commit only records them).
 What changes: nothing on disk.
 Afterwards / side effects: the answer carries the changes found, each check's findings and, when one refuses, a message of at most 20 lines and 2,000 characters that holds the exact `fgos doc locate`, `fgos doc ticket` and `fgos doc check` lines.
@@ -174,6 +177,10 @@ Afterwards / side effects: the answer carries the changes found, each check's fi
 
 **A move.** The new section stands at `target`, and the old place holds a link to it. A whole file moved, or a section moved to another area (the folder under `docs/platform/`), is refused with the command that opens the request (`fgos backlog add --input <file>`), unless the ticket's `request` is a running plan whose footprint names both the old and the new path. A file moved by `git mv` alone is a new file here, and needs its ticket.
 
+**What the hook does with the answer.** The hook calls the host once, `fgos doc check --staged --json`, when a commit stages a path under `docs/` or a report or journal directly under `plans/`, within the 20 s the hook gives a host call (the call's own budget is 12 s). It prints the warnings, then every finding and every failing check of the commit moment, and refuses the commit when there is one. A host that fails, times out, does not know the verb (an older release was activated again) or answers in another shape refuses a commit that touches documents and names the fix; a warning there would leave documents unchecked. Without any host binary the workspace is not activated and the hook warns and continues. The hook runs from the checkout, so reverting the hook commit stops the refusal with no release.
+
+**Known limits of the refusal** (approved with the plan, 2026-12-27). It does not see text added by a merge, cherry-pick, `rebase --continue` or revert, because git runs no hook there or the parts were written before; `git commit --no-verify`, which any agent that commits by itself can type; an agent program that names no session, which counts as a person; further sections of a new file until it is on the default branch; and headings below a heading that has a ticket. A person's commit is refused for a dead link or a broken header, and the new ticket checks only record for a person.
+
 **Whose commit it is.** The Git driver is told the name of the agent it commits for and passes it to the hook as `FGOS_COMMIT_FOR`, also when a refused hook is run again for its diagnosis; the runner gives its writer id and `session save` the writer id it already has. The check treats a commit as an agent's when that name is set, or when Identity answers a session from the environment. Everything else is a person's: the checks that need a ticket are recorded, not refused, and the link and header rules refuse a person too. **A merge** (`MERGE_HEAD`) runs the link rules and none of the checks that need a ticket. Known limit: a ticket is read from the checkout's `.fgos-doc/tickets/` for 14 days, so a stale ticket whose target place changes again is judged again.
 
 ## 7. Rules And Invariants
@@ -188,7 +195,9 @@ Afterwards / side effects: the answer carries the changes found, each check's fi
 ## 8. Contracts Owned
 
 - The skill's step order and the disposition table (6.1, 6.2).
-- The pointer line's wording.
+- The pointer line's wording, the rule `doc-writer-door` (the rule `documentation-door` is replaced and only keeps old labels resolving).
+- The ticket (6.5) and the checks of the commit moment (6.6), served by `fgos doc ticket` and `fgos doc check`.
+- What the hook does with the answer of `fgos doc check --staged` (6.6).
 - The template set.
 
 ## 9. Contracts Consumed
@@ -196,7 +205,7 @@ Afterwards / side effects: the answer carries the changes found, each check's fi
 | Contract | Owner | Use |
 |---|---|---|
 | Locate | [document identity](../document-identity/spec.md) | owner finding |
-| The check command | [doc-checks](../doc-checks/spec.md) | step 7 |
+| The check command | [doc-checks](../doc-checks/spec.md) | step 7 and the commit hook |
 | Admission | [admission](../admission/spec.md) | creations |
 | `fgos convention classify` / `path` | [Convention](../../../convention/spec.md) | paths and kinds |
 | `fgos doc` lifecycle, `fgos knowledge attest` | [knowledge-registry contract](../../../work-state/contracts/knowledge-registry.md) | user-document slots and lifecycle |
@@ -210,16 +219,16 @@ Afterwards / side effects: the answer carries the changes found, each check's fi
 
 ## 11. Open Questions
 
-1. **Where the pointer line lives.** *Decided 2026-11-12:* one new instruction seed, a file named documentation-door.md under core/instructions, holding one sentence; it was to be rendered by the existing instruction registry into every agent CLI's always-loaded file, with `fgos setup` (retired in 12f8a187a) carrying it to every project that uses fgOS. *Amended 2026-11-27:* the pointer line is a context-engine rule unit, `core/instructions/documentation-door.md`, written and checked through the [Agent Context Engine](../../../agent-context-engine/spec.md)'s door and compiled into its effective set; there is no separate instruction registry step and no `fgos setup` delivery. No new mechanism (section 15).
+1. **Where the pointer line lives.** *Decided 2026-11-12:* one new instruction seed, a file named documentation-door.md under core/instructions, holding one sentence; it was to be rendered by the existing instruction registry into every agent CLI's always-loaded file, with `fgos setup` (retired in 12f8a187a) carrying it to every project that uses fgOS. *Amended 2026-11-27:* the pointer line is a context-engine rule unit, `core/instructions/documentation-door.md` (renamed `doc-writer-door` on 2026-12-29, section 15), written and checked through the [Agent Context Engine](../../../agent-context-engine/spec.md)'s door and compiled into its effective set; there is no separate instruction registry step and no `fgos setup` delivery. No new mechanism (section 15).
 2. **The material-only completion path for item `p-ixrbglli5o`.** *Decided 2026-11-12:* the material goes into the admission request, and the cleanup gate accepts that request as evidence (section 6.4). Rejected: loosening the gate to accept a closing report (the gate excludes engine reports on purpose), and attesting the nearest section without growing it (false evidence).
 
 ## 12. Implementation Alignment
 
 | Behavior | Status | Next action |
 |---|---|---|
-| Pointer line | built: the rule unit `core/instructions/documentation-door.md`, compiled into the effective instructions | none |
+| Pointer line | built: the rule unit `core/instructions/doc-writer-door.md`, compiled into the effective instructions; `documentation-door` stays as a replaced rule so an old label resolves | none |
 | Ticket and write-moment checks (6.5) | built: `fgos doc ticket`, `fgos doc locate --intend` | none |
-| Commit-moment checks (6.6) | built: `fgos doc check` (`target-matches`, `promised-edits`, the move rule, `search-again`, `near-copy`, the project's own commands, the record per change, agent or person, merges); the hook does not call it yet | the hook, and `return` thresholds once the record has real numbers (the plan's criterion 25) |
+| Commit-moment checks (6.6) | built: `fgos doc check` (`target-matches`, `promised-edits`, the move rule, `search-again`, `near-copy`, the project's own commands, the record per change, agent or person, merges); the pre-commit hook calls it with `--staged` and refuses on findings, a failed moment or a host that cannot answer | `return` thresholds once the record has real numbers (the plan's criterion 25) |
 | Dedicated documentation skill | planned | write-door phase |
 | Live templates | planned | move and fix headers |
 | Locate step | planned | after document identity's view and verb |
@@ -229,7 +238,7 @@ Afterwards / side effects: the answer carries the changes found, each check's fi
 
 | Behavior | Owning proof |
 |---|---|
-| Template headers are real | a case in `test/scripts/doc-health.test.mjs` over the template folder |
+| Template headers are real | planned with the live templates (the case moves to the host's `fgos doc check` rules) |
 | The retrospective writer grows by default | a case in the owning test of `fgos-coding-knowledge`'s cleanup path |
 | The cleanup gate accepts a material handoff to an admission request, and still refuses an engine report | cases in `test/state/cleanup-harness.test.mjs`, the gate's owning test (removed in `ff458fddbb`) |
 | The ticket reads the locate file attest takes; each write-moment check passes and fails; tickets are kept and pruned | `packages/documentation/rust/tests/writer_door.rs` |
@@ -238,6 +247,7 @@ Afterwards / side effects: the answer carries the changes found, each check's fi
 | What a change is, which ticket judges which change, the promised edits, a move, a merge, a person's commit, and the length of the refusal | `packages/documentation/rust/tests/writer_door.rs` (module `commit_moment`) |
 | The searches pass, return, settle by a ticket, run out of time or fail without refusing; a project's command runs first and follows its `onFail`; each change is recorded | `packages/documentation/rust/tests/writer_door.rs` (module `commit_moment`) |
 | The binary refuses an agent's commit and records a person's, reads the index, skips a merge's ticket checks, runs the project's command from main's copy within its limit, and leaves one record per judged change | `apps/fgos/tests/doc_check.rs` |
+| The hook hands the staged documents to the host once, prints its findings, and refuses a commit when the host cannot answer; with the built host a new section needs its ticket, a short edit passes unrecorded, an edit of 40 words or more passes and is recorded, and a moved section needs its link | `test/e2e/root-file-guard-hook.test.mjs` |
 | The commit hook names the agent it commits for, on both routes | `packages/git/rust/tests/scoped_commit_sync.rs` (the driver and the replay), `apps/fgos/src/wiring/session_write_publish.rs` (`session save`) and `apps/fgos/src/wiring/unit_run_host/tests/run_unit.rs` (the runner) |
 | End to end | one wiring proof: a write with an existing owner grows it and creates nothing |
 
@@ -259,4 +269,5 @@ Afterwards / side effects: the answer carries the changes found, each check's fi
 - 2026-11-13: the locate step's three verdicts (`owner-found`, `ambiguous`, `none-above-threshold`) are replaced by the writer's decision after reading (`grow`, `ask`, `create`, `no-place`), matching document identity 8.1 and pkm's locate, which give no verdict from a score.
 - 2026-11-27, planning step 2: the pointer line of section 11 item 1 is a context-engine rule unit compiled into the effective set, not an instruction-registry block and not a setup-delivery step (setup was removed in 12f8a187a); the signed decision's wording stays above with this entry as its amendment.
 - 2026-12-27, planning step 2: tickets live in `.fgos-doc/` at the checkout root, ignored through its own `.gitignore`, because it is the one place a worker and a head can both write and the committing host can read; a running plan whose footprint names the exact file counts as the request for that file (the planner's reading, for the owner to confirm); the writer says where it meant to write before it searches, so that "the door changed the place" is measured against that first idea and not against the first search result.
+- 2026-12-29, implementation (core write door plan, phase 14), citing WD-D1 and WD-D3 to WD-D7: the door is on. The pre-commit hook calls `fgos doc check --staged` and no longer loads a script (the script doc-health.mjs is deleted; its rule cases live in the Rust suites), so a commit that adds a file or section with no ticket is refused (WD-D3, WD-D6) and a host that cannot answer refuses it too; the rule is renamed `doc-writer-door` and the old rule stays replaced (WD-D5); a writer may move one section in one commit when the old place links to the new one, and a whole file or another area goes to a request (WD-D7, replacing "a writer never moves" of 2026-11-12); the serving of every agent, not only the retrospective writer, is the aim (WD-D1); checks stay configurable data (WD-D4). The old rule's `valid_to` is the day before the new rule's `valid_from`, because `valid_to` is inclusive and the compiled set must hold one of them.
 - 2026-12-27, implementation (core write door plan, phase 16): the checks of the commit moment that need a ticket run in `fgos doc check`; the commit door names the agent it commits for (`FGOS_COMMIT_FOR`) so a runner started from a shell is still an agent; a person's commit records what an agent's refuses; a merge skips them; the refusal message stands alone in 20 lines.

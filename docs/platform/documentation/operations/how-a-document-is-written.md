@@ -12,7 +12,7 @@ Writer type: Agent draft writer
 Canonical for: The worked procedure and examples of a documentation write
 Use this when: Writing or reviewing any maintained document, or explaining why a write grew one document instead of creating another
 Do not use this for: The rules themselves; each step links the spec that owns its rule
-Last reviewed: 2026-11-13
+Last reviewed: 2026-12-29
 Related:
 - docs/platform/documentation/subcomponents/doc-writer-door/spec.md
 - docs/platform/documentation/subcomponents/document-identity/spec.md
@@ -68,7 +68,7 @@ A purposeful document usually has three to six such statements. Each becomes one
 
 ## 5. Step 3: Locate
 
-One call carries every part (pkm accepts up to 8; more parts take a second call). Optional inputs: a region guess, such as `area=runner`, chosen from the closed list ([identity 7.1](../subcomponents/document-identity/spec.md#71-area-values)), and `top` (default 10).
+One call carries every part (pkm accepts up to 8; more parts take a second call). Say where you meant to write before you read the answer (`--intend <path>[#<section>]`, or `--intend none`); the ticket keeps it, so the door can tell later whether the search changed your mind. Optional inputs: a region guess, such as `area=runner`, chosen from the closed list ([identity 7.1](../subcomponents/document-identity/spec.md#71-area-values)), and `top` (default 10).
 
 For each part, locate returns up to ten documents, ranked by their best-matching section, each with:
 
@@ -92,14 +92,17 @@ For a purposeful document, each checked statement ends in one of these:
 | **grow elsewhere** | it is new, but another area owns its kind of statement (a config key, a rule for every doctor row) | written in the owner; the draft keeps one sentence plus a link at the same place |
 | **ask** | two candidates could own it | ask the owner with the decision-question template |
 
-For a knowledge note the four decisions are `grow`, `ask`, `create` and `no-place` ([write door 6.1](../subcomponents/doc-writer-door/spec.md#61-a-write-step-by-step)):
+For a knowledge note the five decisions are `grow`, `move`, `ask`, `create` and `no-place` ([write door 6.1](../subcomponents/doc-writer-door/spec.md#61-a-write-step-by-step)):
 
 - `grow`: a note carries the claim; add the evidence line (section 10);
+- `move`: one section goes to another place of the same area in this commit; the new place holds the section, the old place keeps its heading with a link to the new one, and no link is left dead. A whole file, or a section into another area, is not a move you make: open the request (`fgos backlog add --input <file>`) as the refusal says;
 - `ask`: two notes fit;
 - `create`: no note carries it; request admission with the locate result and one sentence per candidate on why it does not carry the claim;
 - `no-place`: no value of the closed `area` list fits; never open one yourself; request admission the same way.
 
 A missed lookup is never permission to create ([identity 9](../subcomponents/document-identity/spec.md#9-rules-and-invariants)).
+
+**Save the ticket** before you write a new file or a new section, and for a move: `fgos doc ticket --input <ticket file> --answer <locate answer file>` judges it and saves it in `.fgos-doc/tickets/` of your checkout. The commit refuses an agent's new file or section that no ticket names, or that stands in another place than the ticket says; an edit inside an existing section needs no ticket. A new file also needs a request: an open backlog row, or a running plan whose footprint names the file. With no request at hand, save the ticket with `decision: ask` and report it to your lead; never invent a request. Drafts go to `.fgos-doc/` too, because a head cannot write `.fgos/` in its worktree.
 
 ## 7. Step 5: Place And Name (Only For What Is Created)
 
@@ -133,7 +136,7 @@ When the new document becomes the owner of something an existing document mentio
 
 ## 9. Step 7: Check, Regenerate, Log, Commit
 
-1. Run the check command on the changed paths: `node scripts/doc-health.mjs --repo-root .` ([doc-checks 6.1](../subcomponents/doc-checks/spec.md#61-the-check-command)).
+1. Run the check command before you report done: `fgos doc check` over the changed paths ([doc-checks 6.1](../subcomponents/doc-checks/spec.md#61-the-check-command)); the commit runs the same checks, and its hook refuses the commit when they find something.
 2. Regenerate projections through their own verbs when a decision or a registry entry changed (decision index, document registry).
 3. Log the locate decision per part: the draft, the region, the candidates, the decision. The observer reads this log later ([identity 8.5](../subcomponents/document-identity/spec.md#85-self-improvement)).
 4. Commit by pathspec, the document and every grown owner in one commit.
@@ -215,6 +218,7 @@ Both are `create`, and both go through admission. Part 1 becomes a guide in `doc
 | Piece | Today | Target |
 |---|---|---|
 | Locate | pkm `v0.2.1` outside fgOS; recall on this corpus 91.7% at top 3, 95.8% at top 10 | `fgos doc locate` through a locate port, pkm linked into the host (build step 3) |
+| The door at both ends | `fgos doc locate --intend`, `fgos doc ticket`, and the pre-commit hook calling `fgos doc check --staged` (since 2026-12-29) | unchanged |
 | Locate for the retrospective writer | `fgos doc locate`, with exact `mentions` and `--exact`, through the shared procedure `core/skills/_shared/doc-writer-door.md` | unchanged |
 | Region of user notes | none: 505 of 691 documents are `unplaced` | `area` filled when a note is next edited, checked by doc-checks |
 | Platform paths | written by the writer from the placement rules; `fgos convention classify` and the pre-commit hook check them; `fgos convention path` generates names only for reports, plans and journals | unchanged unless the door needs generation |

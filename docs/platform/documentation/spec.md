@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent, documentation agent
 Purpose: Map the Knowledge and Documentation Engine (horizon H2): which subcomponent owns which part of writing, locating, admitting and checking maintained documentation, how a write flows through them, and in which order they are built
 Design status: Draft. On 2026-11-12 the owner split the area into subcomponents; this spec became the map and its detailed sections moved to the subcomponent specs. Not signed.
-Implementation: doc-checks is built (2026-11-22, see its section 12); build step 1, locate through pkm, is built (landed 2026-11-24, see document identity section 14); build step 2, the core write door with exact mentions in locate, is built (see write-door section 12 and document identity section 14); the other new subcomponents follow their own specs; the registry, Convention placement rules, doc-health and the decision index they extend are implemented
+Implementation: doc-checks is built (2026-11-22, see its section 12); build step 1, locate through pkm, is built (landed 2026-11-24, see document identity section 14); build step 2, the core write door with exact mentions in locate, is built (see write-door section 12 and document identity section 14); the other new subcomponents follow their own specs; the registry, Convention placement rules, `fgos doc check` (which replaced the script doc-health on 2026-12-29) and the decision index they extend are implemented
 Canonical: No (becomes canonical when signed)
 Provenance: First committed 2026-11-06 by the DOCOS lead from the H2 scout report plans/reports/scout-261106-1430-docos-h2-knowledge-documentation-engine-facts.md and the proposal docs/platform/proposals/documentation-system-unification.md; reduced to a map on 2026-11-12
 Writer type: Agent draft writer
@@ -30,9 +30,9 @@ Read with: [proposal](../proposals/documentation-system-unification.md) (objecti
 
 ## 1. Current Summary
 
-H1 is closed: platform documentation lives under `docs/platform/`, Convention blocks wrong placements, and doc-health checks links, the metadata header and dead backticked paths.
+H1 is closed: platform documentation lives under `docs/platform/`, Convention blocks wrong placements, and the documentation check (then the script doc-health, now `fgos doc check`) checks links, the metadata header and dead backticked paths.
 
-H2, the Knowledge and Documentation Engine, makes documentation grow by improving what exists instead of by copies. It is not one big component. It is four subcomponents, each with its own spec, plus one planned, built on the doors that already run (the knowledge registry, Convention, doc-health, `state.decisions`). This spec is their map: who owns what, how a write passes through them, and the build order.
+H2, the Knowledge and Documentation Engine, makes documentation grow by improving what exists instead of by copies. It is not one big component. It is four subcomponents, each with its own spec, plus one planned, built on the doors that already run (the knowledge registry, Convention, `fgos doc check`, `state.decisions`). This spec is their map: who owns what, how a write passes through them, and the build order.
 
 ## 2. The Subcomponents
 
@@ -56,23 +56,25 @@ Owned outside this area and consumed here:
 ## 3. How A Write Flows
 
 ```txt
-request ──► write door ──► locate (document identity) ──► the writer reads the candidates
+request ──► write door ──► locate (document identity) ──► the writer reads the candidates ──► ticket
                               │
-            ┌─────────────────┼──────────────────────┐
-          grow               ask             create / no-place
-            │                 │                       │
-        grow section      ask the person      admission request ──► reviewer (in frame) ─► admit / refuse
-            │                                         │                     │
-            │                                         │               escalate ─► owner batch
-            ▼                                         ▼
-        check command (doc-checks) ◄──────────── create from template
+            ┌────────────┬────┴────────────┬──────────────────┐
+          grow         move              ask           create / no-place
+            │            │                │                   │
+        grow section  move one section  ask the person   admission request ──► reviewer (in frame) ─► admit / refuse
+            │         (link left behind)                      │                     │
+            │            │                                    │               escalate ─► owner batch
+            ▼            ▼                                    ▼
+        check command (doc-checks) ◄──────────────── create from template
+            │
+        commit: the hook calls the check; a new file or section no ticket names is refused
             │
         regenerate surfaces (reading surfaces) ──► report
 
 observer (document identity) ──► proposals ──► admission ──► moves, merges, new sub-areas, register values
 ```
 
-A writer never changes structure to get past a refusal; structure changes come only from the observer, through admission.
+A writer never changes structure to get past a refusal. The one structure change a writer makes is moving one section within an area, leaving a link in the old place (since 2026-12-29); moving a whole file, moving into another area, and every other structure change come from the observer or a request, through admission.
 
 ## 4. Build Order
 
@@ -82,8 +84,8 @@ The `Plan / status` column is the one place H2's progress is read: a step is don
 
 | # | Step | Plan / status |
 |---|---|---|
-| 1 | **Locate through pkm**: link `pkm-core` (search, `WriteGuard` for read-only, unit-level `in_force` with `amended_by`; the pin is `v0.7.1` today, shared with the [context engine](../agent-context-engine/spec.md)) into the `fgos` host behind a locate port, with ONNX Runtime linked statically so a release ships no runtime library of its own, run pkm's index worker as a detached process and fetch its model through `fgos doctor --fix`, the `fgos doc locate` door (translation, top 10, log) and a repair verb for the index (since 2026-12-15 `fgos search-space status\|stop\|reset`, when locate moved onto the search space `doc-locate` of [semantic search](../semantic-search/spec.md), which now holds the pkm pin), doctor rows for the index and the model, and the recall regression set as a repeatable measurement (`fgos doc locate --eval`) | [plans/261122-2217-docos-pkm-locate-door/plan.md](../../../plans/261122-2217-docos-pkm-locate-door/plan.md) — done. Built at `v0.7.0` and landed on main in `efb1f5af3` on 2026-11-24; what was built and the measured recall are in [document identity](subcomponents/document-identity/spec.md) sections 8.2, 14 and 15 |
-| 2 | **A core write door, with the retrospective writer as its first caller** (stop 1 of document identity; item `p-ixrbglli5o`): a general write door in the core finds the unit through `fgos doc locate` and adds the evidence to the unit that already carries the claim; the retrospective writer is the first caller of that door, and an always-loaded pointer line points agents at it. Creating a new file files an admission request, which waits for admission's decision. The cleanup gate accepts the evidence or the admission handoff. Cuts the main source of new documents (owner, 2026-11-24) | [plans/261127-1003-h2-step2-core-write-door/plan.md](../../../plans/261127-1003-h2-step2-core-write-door/plan.md) — built (the door, the writer's slip and the lead's grant); the measurement of its effect is open |
+| 1 | **Locate through pkm**: link `pkm-core` (search, `WriteGuard` for read-only, unit-level `in_force` with `amended_by`; the pin is held by [semantic search](../semantic-search/spec.md#10-the-pin-rule-and-licence-copies), shared with the [context engine](../agent-context-engine/spec.md)) into the `fgos` host behind a locate port, with ONNX Runtime linked statically so a release ships no runtime library of its own, run pkm's index worker as a detached process and fetch its model through `fgos doctor --fix`, the `fgos doc locate` door (translation, top 10, log) and a repair verb for the index (since 2026-12-15 `fgos search-space status\|stop\|reset`, when locate moved onto the search space `doc-locate` of [semantic search](../semantic-search/spec.md), which now holds the pkm pin), doctor rows for the index and the model, and the recall regression set as a repeatable measurement (`fgos doc locate --eval`) | [plans/261122-2217-docos-pkm-locate-door/plan.md](../../../plans/261122-2217-docos-pkm-locate-door/plan.md) — done. Built at `v0.7.0` and landed on main in `efb1f5af3` on 2026-11-24; what was built and the measured recall are in [document identity](subcomponents/document-identity/spec.md) sections 8.2, 14 and 15 |
+| 2 | **A core write door, with the retrospective writer as its first caller** (stop 1 of document identity; item `p-ixrbglli5o`): a general write door in the core finds the unit through `fgos doc locate` and adds the evidence to the unit that already carries the claim; the retrospective writer is the first caller of that door, and an always-loaded pointer line points agents at it. Creating a new file files an admission request, which waits for admission's decision. The cleanup gate accepts the evidence or the admission handoff. Cuts the main source of new documents (owner, 2026-11-24) | [plans/261127-1003-h2-step2-core-write-door/plan.md](../../../plans/261127-1003-h2-step2-core-write-door/plan.md) — built (the door, the writer's slip and the lead's grant); the door is on since 2026-12-29: the pre-commit hook calls `fgos doc check --staged` and refuses a new file or section no ticket names; the measurement of its effect is open (two weeks after the release) |
 | 3 | **doc-checks**: path input, the verb and rule-claim rules, staged reads and the pre-commit gate (item `p-cd2ejz7wa5`); the 6 documents with invalid YAML frontmatter (already quoted in `51f39d252`) | no plan yet |
 | 4 | **Admission**: effect checks at the doors, the reviewer run, the frame and its weekly ceiling, refusal texts | no plan yet |
 | 5 | **Write door, rest of it**: the skill and live templates on the core door that step 2 builds (the pointer line ships with step 2) | no plan yet |
@@ -110,7 +112,7 @@ The proposal's objectives, and the subcomponent that meets each:
 
 ## 6. Area-Wide Rules
 
-1. **Extend, never alongside.** Path and kind stay in Convention, body rules in doc-health, user identity in the registry, decisions in `state.decisions` (L10).
+1. **Extend, never alongside.** Path and kind stay in Convention, body rules in `fgos doc check`, user identity in the registry, decisions in `state.decisions` (L10).
 2. **Owner by content, not by topic.** The owner of a piece of content is found by what it asserts and the question it answers; the audience decides only the surface.
 3. **One source, two surfaces.** Agents and people read different surfaces of the same source; both are generated from it or link to it, and neither is maintained by hand beside it (A6).
 4. **Promise only what is checked.** Each subcomponent states what it proves and declares what it does not.
@@ -140,7 +142,7 @@ D-tsk28x-8 (2026-08-25) set one engine with two tiers, a human tier that accepts
 | `platform-docs` registry profile, typed graph | path identity from Convention | a graph derived, never stored (tsk-1lv ruling) | a check needs identity beyond sections and rule ids |
 | Skill-name check | none | one listing of skill names across core and domains | a dead skill reference is found that review missed |
 | Agent Context Engine (H3, PF-I007) | done elsewhere: the [Agent Context Engine](../agent-context-engine/spec.md) holds every fgOS rule and compiles the effective set, and [Agent Start Context](../agent-start-context/spec.md) selects from it; the documents of this area stay the claim holders | — | — |
-| The pkm pin, shared with the context engine | one tag for `packages/documentation/rust` and `packages/agent-context-engine/rust`, `v0.7.1` today | keep it one pin: a raise moves both crates in one change and reruns both regression sets | either crate needs a tag the other cannot take |
+| The pkm pin, shared with the context engine | one tag for `packages/documentation/rust` and `packages/agent-context-engine/rust`, held by [semantic search section 10](../semantic-search/spec.md#10-the-pin-rule-and-licence-copies) | keep it one pin: a raise moves both crates in one change and reruns both regression sets | either crate needs a tag the other cannot take |
 | Embeddings | moved out of deferred on 2026-11-24: build step 1 searches through pkm's hybrid search (BM25 plus `multilingual-e5-small` embeddings), document identity section 8.2 | — | — |
 | Migration tooling retirement (proposal 9.2 step 5) | done in `159971615` | — | — |
 
@@ -170,3 +172,4 @@ D-tsk28x-8 (2026-08-25) set one engine with two tiers, a human tier that accepts
 - 2026-11-24: step 1 is built and landed on main (`efb1f5af3`) on pkm `v0.7.0`. Its recall gate passes on the pinned 2026-11-12 corpus (document identity, section 15).
 - 2026-11-24, owner: step 2 builds a general write door in the core, not a writer-specific path; the retrospective writer is its first caller, an always-loaded pointer line points agents at the door, and creating a new file files an admission request that waits for admission's decision.
 - 2026-11-27, planning step 2 (source: [plans/261127-1003-h2-step2-core-write-door/plan.md](../../../plans/261127-1003-h2-step2-core-write-door/plan.md)): the core door is a shared procedure on the existing verbs, not a new verb; the writer's decision is recorded on the registry events it already writes, and a claim whose carrier sits outside the registry is recorded as a decision naming that carrier; the pointer line is a context-engine rule unit rather than an instruction-registry block; and rules belong to the context engine while this area keeps claims in documents (6.1).
+- 2026-12-29, implementation (core write door plan, phase 14): the write door is on. The pre-commit hook calls `fgos doc check --staged`, the script doc-health is deleted, a writer may move one section within an area, and the area's pkm pin is named only in semantic search.
