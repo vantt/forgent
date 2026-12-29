@@ -32,6 +32,7 @@ source:
   - p-xtoff5w3za
 created: 2026-12-29
 base: e8a2c9684020e31bd7d6add8b874e0f66b2fd6ba
+host: fg-server-sqs7es
 ---
 
 # On-demand observer
