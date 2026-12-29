@@ -996,6 +996,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgos-machine-link"
+version = "0.2.0"
+dependencies = [
+ "quinn",
+ "ring",
+ "rustls",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "fgos-mailbox"
 version = "0.2.0"
 dependencies = [
@@ -1031,18 +1043,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fgos-message-bus-link"
-version = "0.2.0"
-dependencies = [
- "quinn",
- "ring",
- "rustls",
- "serde_json",
- "thiserror",
- "tokio",
-]
-
-[[package]]
 name = "fgos-message-bus-program"
 version = "0.2.0"
 dependencies = [
@@ -1051,8 +1051,8 @@ dependencies = [
  "fgos-fgosd",
  "fgos-holder-lock",
  "fgos-identity",
+ "fgos-machine-link",
  "fgos-message-bus",
- "fgos-message-bus-link",
  "fgos-process",
  "serde_json",
  "tokio",
