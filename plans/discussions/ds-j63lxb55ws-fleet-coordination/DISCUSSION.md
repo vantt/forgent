@@ -14,7 +14,7 @@ discussion: open
 **Kết quả cần có.** Một bộ phận `fleet-coordination` sở hữu nội dung và luật của những gì các máy của owner báo, hỏi và ra lệnh cho nhau. `message-bus` chỉ chở; bộ phận này quyết định được chở
 cái gì, ai gửi, ai nhận, và cửa nào cho một câu hỏi hay một lệnh từ máy khác đi vào.
 
-**Ràng buộc.** D1 đến D21 ở §4 (D20 thay một phần D13 và thay D14); các điểm owner đã đồng ý ghi ở dòng backlog `p-npjpgarwkb` (§2) không bàn lại.
+**Ràng buộc.** D1 đến D22 ở §4 (D20 thay một phần D13 và thay D14); các điểm owner đã đồng ý ghi ở dòng backlog `p-npjpgarwkb` (§2) không bàn lại.
 
 **Không làm.** Đường nối (`machine-link`, `p-jkyxkkojjl`); ba loại tin, người đăng ký, phát tới nhiều người nhận, trả lời, lỗi từng người nhận (`message-bus`, `p-wwrnes2bub`); kho sự kiện và thư;
 trả lời dài, huỷ được (`p-wwrnes2bub`), và chở hàng lớn.
@@ -30,7 +30,7 @@ trả lời dài, huỷ được (`p-wwrnes2bub`), và chở hàng lớn.
 ## 1. Trạng thái hiện tại
 
 Vòng 4 (2026-12-29). Thiết kế xong. Đã chốt: đợt đầu gồm tin báo, hỏi và lệnh (D11); lệnh chỉ có mở và dừng phiên (D12); chỉ thư ký, giám sát và owner phát lệnh, người dẫn việc chỉ hỏi và cần thêm
-tay thì nhờ giám sát (D20); ca đầu tiên là hỏi máy khác đang chạy bản nào (D16, D17). Vòng 5: owner chốt luật kênh, tên sự kiện mới không cần kênh mới, người nghe tự lọc theo tên (D21).
+tay thì nhờ giám sát (D20); ca đầu tiên là hỏi máy khác đang chạy bản nào (D16, D17). Vòng 5: owner chốt luật kênh, tên sự kiện mới không cần kênh mới, người nghe tự lọc theo tên (D21). Vòng 6: owner chốt bus cung cấp bộ lọc theo tên trên kênh, tên nằm ở phong bì (D22).
 Còn `Approve`, và trước đó owner cho đưa nhánh này lên main.
 
 ## 2. Mục tiêu & đề bài
@@ -79,14 +79,12 @@ Nơi khai người gửi, mức độ nằm đâu, watcher và keeper, dùng l�
 
 ### Yêu cầu gửi người đang làm `p-wwrnes2bub` và `p-jkyxkkojjl`
 
-1. Theo D21: không tạo kênh cho mỗi tên sự kiện. Nhiều tên đi chung một kênh; `message-bus` không đọc nội dung, giao cho mọi người đăng ký của kênh, người nghe tự lọc theo tên trong nội dung (hôm nay là
-   trường `kind`). Danh sách kênh đóng, mỗi kênh ghi lý do tồn tại trong bảng kênh. Người nghe gặp tên mình không quan tâm thì bỏ qua và trả `done`, không trả `refused` (hôm nay bên nhận `status`
-   từ chối `kind` lạ).
-2. `notice` và `status` đang gộp (`merge`): gộp không được làm người nghe có lọc mất một tên. `status` đã gộp theo máy và `kind`; `notice` đang gộp chỉ theo project, nên `main-moved` có thể đè
-   `question-answered`. Gợi ý: khoá gộp gồm cả tên. Gộp cũng phải đúng khi một kênh có nhiều người nghe.
+1. Theo D21, D22: không tạo kênh cho mỗi tên sự kiện; danh sách kênh đóng, mỗi kênh ghi lý do trong bảng kênh. Phong bì thêm trường tên, bus chỉ đọc trường đó, không đọc nội dung. Người nghe khai tên muốn
+   nhận trên kênh, không khai là nhận tất cả; bus lọc trước khi giao. Tin không có tên (máy bản cũ) đi tới mọi người nghe.
+2. Gộp theo project và tên (`notice` đang gộp chỉ theo project; `status` đã theo máy và `kind`, giữ máy trong khoá). Gộp cũng phải đúng khi một kênh có nhiều người nghe.
 3. Kênh `query`, `command`: đúng một người nhận, một lần trả lời, có hạn; `query` trả lời dài và huỷ được; máy bên kia không hiểu kênh thì bên gửi được báo ngay, không im lặng.
 4. Kênh `events` (chép Store) nên được ghi rõ là không phải loại `event`.
-5. Giữ nguyên nội dung `notice`, `status` trên dây, để máy bản cũ vẫn hiểu.
+5. Giữ nội dung `notice`, `status` (kể cả `kind`) trên dây bên cạnh tên ở phong bì, để máy bản cũ vẫn hiểu.
 
 ## 4. Quyết định đã chốt
 
@@ -96,10 +94,10 @@ Các mục dưới do shaper quyết trong khung đã duyệt, có hiệu lực 
 
 | D-ID | Quyết định | Vòng | Nguồn |
 |---|---|---|---|
-| D1 | `fleet-coordination` sở hữu: danh mục đóng các loại sự kiện, câu hỏi, lệnh; phong bì chung và mức độ; luật ai được gửi và cái gì được nhận; cửa nhận hỏi và lệnh; sổ lệnh đã nhận. Không sở hữu: chuyên chở và giao (`message-bus`), đường nối (`machine-link`), khoá và ghim máy (`identity`), ý nghĩa nội dung (bộ phận sinh ra), việc người nghe làm, bảng quyền (`session-host`), Store và thư. Phụ thuộc một chiều vào hợp đồng của `message-bus` | 1 | dòng backlog; F1, F9 |
-| D2 | Người gửi khai ở danh mục của `fleet-coordination` (tên, kênh, bộ phận sinh, mức phát ra, hình nội dung). Người nghe khai ở bảng kênh của `message-bus`. Gửi một loại chưa khai thì bị từ chối ở cửa gửi chung | 1 | F1; `p-wwrnes2bub` |
-| D3 | Mức độ là trường `level` trong phong bì sự kiện, do `fleet-coordination` định nghĩa, `message-bus` không đọc. Vắng là `info`. `warning`, `error` chỉ được khai khi có nơi phát thật; hôm nay chưa có | 1 | dòng backlog; F2, F3 |
-| D4 | `notice` và `status` giữ tên kênh và nội dung trên dây. Chuyển quyền sở hữu danh mục và cửa gửi, không đổi giao thức. `kind: link` là tin của chính bus về đường nối, ở lại `message-bus` | 1 | F2, F3 |
+| D1 | `fleet-coordination` sở hữu: danh mục đóng các loại sự kiện, câu hỏi, lệnh; hình nội dung và mức độ; luật ai được gửi và cái gì được nhận; cửa nhận hỏi và lệnh; sổ lệnh đã nhận. Không sở hữu: chuyên chở và giao (`message-bus`), đường nối (`machine-link`), khoá và ghim máy (`identity`), ý nghĩa nội dung (bộ phận sinh ra), việc người nghe làm, bảng quyền (`session-host`), Store và thư. Phụ thuộc một chiều vào hợp đồng của `message-bus` | 1 | dòng backlog; F1, F9 |
+| D2 | (sửa vòng 6 theo D22) Người gửi khai ở danh mục của `fleet-coordination` (tên, kênh, bộ phận sinh, mức phát ra, hình nội dung). Người nghe khai ở bảng kênh của `message-bus`, kèm các tên muốn nhận trên kênh; không khai tên nào là nhận tất cả. Gửi một loại chưa khai thì bị từ chối ở cửa gửi chung | 1, 6 | F1; `p-wwrnes2bub` |
+| D3 | (sửa vòng 6 theo D22) Tên sự kiện nằm ở phong bì của `message-bus`, là trường duy nhất bus đọc để lọc và gộp. Mức độ `level` là nội dung, do `fleet-coordination` định nghĩa, `message-bus` không đọc. Vắng là `info`. `warning`, `error` chỉ được khai khi có nơi phát thật; hôm nay chưa có | 1, 6 | dòng backlog; owner |
+| D4 | (sửa vòng 6 theo D22) `notice` và `status` giữ tên kênh. Phong bì thêm tên sự kiện; nội dung vẫn mang `kind` như hôm nay chừng nào còn máy bản cũ đọc nó. Chuyển quyền sở hữu danh mục và cửa gửi sang `fleet-coordination`. `kind: link` là tin của chính bus về đường nối, ở lại `message-bus` | 1, 6 | F2, F3 |
 | D5 | Watcher và keeper chỉ là người dùng: watcher đăng ký `notice`, keeper không nhận thẳng từ bus. Dashboard đăng ký như mọi người nghe | 1 | dòng backlog |
 | D6 | Phía gửi dùng bảng quyền sẵn có (dòng cho từng vai). Phía nhận không xét vai (giữ D5 của `ds-tavwapf4xk`), chỉ xét danh sách đóng, kiểm lại từng trường, dựng lệnh từ trường có tên. Không lệnh nào nhận chuỗi tự do hay đường dẫn | 1 | F6, F7 |
 | D7 | Việc lâu trả mã phiếu, hỏi lại bằng một câu hỏi `ticket`; dùng lại cơ chế phiếu của cửa phiên head, không viết cơ chế thứ hai | 1 | F6 |
@@ -116,7 +114,8 @@ Các mục dưới do shaper quyết trong khung đã duyệt, có hiệu lực 
 | D18 | `fleet-coordination` là một component (thư viện và hợp đồng), không phải tiến trình và không nằm trong `fgosd`. Cửa nhận chạy trong chương trình `fgos` của bản đang kích hoạt, mở ra cho mỗi lượt giao rồi thoát | 3 | F13 |
 | D19 | Trả lời phải lấy từ bản ghi và trạng thái thật trên máy lúc hỏi. Nếu không biết được bản của tiến trình đang chạy (khác bản đã cài) thì ghi rõ là bản đã cài | 3 | F15 |
 | D20 | Đợt đầu người dẫn việc chỉ hỏi (chỉ đọc); cần thêm tay ở máy khác thì nhờ giám sát qua cửa nhờ đang có. Được phát lệnh mở, dừng: thư ký, giám sát, owner. Việc người dẫn việc tự mở phiên không xây trong đợt này, nên các lớp chống mở lan ở D14 cũng không xây. Máy nhận vẫn áp luật nhận kế hoạch cho mọi lệnh mở người dẫn việc | 4 | owner, trong chat (§5); thay một phần D13, thay D14 |
-| D21 | Tên sự kiện mới không bao giờ cần kênh mới. Người nghe quan tâm vài loại thì đăng ký kênh rồi tự lọc theo tên trong nội dung. Kênh riêng chỉ mở để thể hiện một ý định giao tiếp riêng (ví dụ riêng tư, nội bộ giữa vài bên) hoặc một luật giao khác; danh sách kênh đóng, mỗi kênh thêm vào phải ghi lý do | 5 | owner, trong chat (§5) |
+| D21 | (sửa vòng 6 theo D22) Tên sự kiện mới không bao giờ cần kênh mới. Người nghe quan tâm vài loại thì đăng ký kênh và khai các tên muốn nhận; bus lọc. Kênh riêng chỉ mở để thể hiện một ý định giao tiếp riêng (ví dụ riêng tư, nội bộ giữa vài bên) hoặc một luật giao khác; danh sách kênh đóng, mỗi kênh thêm vào phải ghi lý do | 5, 6 | owner, trong chat (§5) |
+| D22 | `message-bus` (`p-wwrnes2bub`) cung cấp bộ lọc sự kiện trên kênh cho người nghe. Tên sự kiện ở phong bì; bus chỉ đọc tên, mức độ vẫn là nội dung. Người nghe khai tên trên kênh, không khai là nhận tất cả. Gộp theo project và tên. Tin không có tên đi tới mọi người nghe | 6 | owner, trong chat (§5) |
 
 ## 5. Q&A log
 
@@ -128,6 +127,7 @@ Các mục dưới do shaper quyết trong khung đã duyệt, có hiệu lực 
 - 2026-12-29, vòng 4: owner trả lời `q-k75mrrz22t` trong chat bằng "Chưa cho mở" (người điều phối chuyển): người dẫn việc đợt đầu chỉ hỏi, cần giúp thì nhờ giám sát. Đây không phải một nhãn phương án của câu hỏi, nên store không
   ghi câu trả lời; người điều phối đã huỷ câu hỏi với lý do đó.
 - 2026-12-29, vòng 5, owner trong chat (người điều phối chuyển): "đồng ý, vì nhiều khi các component quan tâm vài loại sự kiện chẳng lẻ tạo N kênh khác nhau, trong khi có filter đầu nhận là tốt, phát sinh kênh riêng là thể hiện ý độ giao tiêp riêng, giao tiếp nội bộ".
+- 2026-12-29, vòng 6, owner trong chat (người điều phối chuyển): "tức là bus nên cung cấp bộ lọc sự kiện (trên kênh) cho người nghe". Người điều phối báo đã chuyển các yêu cầu cho người làm `message-bus`.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -169,8 +169,8 @@ có project chung thì không hỏi được nhau; đó là giới hạn của �
 
 ### Kênh và tên sự kiện
 
-Kênh nói lên ý định giao tiếp và luật giao; tên nói lên chuyện gì. Thêm một tên là thêm một dòng trong danh mục của `fleet-coordination`, không thêm kênh (D21). Người nghe tự lọc theo tên; tên lạ thì
-bỏ qua, không phải lỗi. Bốn kênh đang có ở lại vì luật giao khác nhau: `mail` (gửi đích danh, có "đã nhận"), `notice` (gộp theo project), `status` (chỉ giữ mới nhất theo máy, hạn dài hơn), `events`
+Kênh nói lên ý định giao tiếp và luật giao; tên, ở phong bì, nói lên chuyện gì. Thêm một tên là thêm một dòng trong danh mục của `fleet-coordination`, không thêm kênh (D21). Người nghe khai tên muốn nhận, `message-bus` lọc (D22); không khai là
+nhận tất cả, tin không tên đi tới mọi người nghe. Tên lạ tới người nghe nhận tất cả thì bỏ qua, không phải lỗi. Bốn kênh đang có ở lại vì luật giao khác nhau: `mail` (gửi đích danh, có "đã nhận"), `notice` (gộp theo project), `status` (chỉ giữ mới nhất theo máy, hạn dài hơn), `events`
 (chép Store, nội bộ, có điều nhịp); `query`, `command` là hai kiểu trao đổi khác. Kênh thêm sau phải ghi lý do.
 
 ### Sản xuất và tiêu thụ
@@ -212,7 +212,7 @@ Người dẫn việc tự mở phiên để sau (D20). Khi làm thì phải ch�
 
 ### Người gửi tin
 
-Cửa gửi nhận loại đã khai, gắn `level`, giao cho `message-bus`. Agent bị giam không ghi được hộp đi nên đi qua cửa xin của phiên head.
+Cửa gửi nhận loại đã khai, đặt tên vào phong bì, gắn `level` vào nội dung, giao cho `message-bus`. Agent bị giam không ghi được hộp đi nên đi qua cửa xin của phiên head.
 
 ### Lỗi cần xử lý
 
@@ -231,8 +231,9 @@ Ghi vào Store trước, `message-bus` chỉ báo sớm. Mất tin thì không m
 8. `[core]` Cùng một mã lệnh gửi hai lần chỉ làm một lần; công tắc tắt thì từ chối; mỗi lần nhận hay từ chối có một sự kiện trong sổ.
 9. `[core]` Đúng bảng quyền ở trên: chỉ thư ký, giám sát, owner phát được lệnh; người dẫn việc và mọi vai khác hỏi được nhưng mở, dừng đều bị từ chối; agent không tự khai được vai.
 10. `[core][live-proof: supervisor]` Giữa fg-server và fg-server2 trên bản đã kích hoạt: câu hỏi về bản đang chạy được trả lời dưới 5 giây khi máy kia không có phiên agent nào, và một phiên được mở rồi dừng từ máy kia.
-11. `[core]` Thêm một tên sự kiện vào kênh đang có không đổi bảng kênh; người nghe gặp tên không quan tâm trả `done`; hai tên khác nhau gửi liền nhau đều tới người nghe có lọc; mỗi kênh trong bảng ghi
-    lý do.
+11. `[core]` Thêm một tên sự kiện vào kênh đang có không đổi bảng kênh (trừ khi một người nghe muốn khai thêm tên đó); mỗi kênh trong bảng ghi lý do.
+12. `[core]` Người nghe khai tên chỉ nhận đúng tên đó; không khai thì nhận tất cả; tin không có tên tới mọi người nghe; hai tên khác nhau gửi liền nhau trong một project không đè nhau; bus không đọc nội
+    dung để lọc.
 
 ## 7. Danh mục tác vụ / chuỗi triển khai {#tasks}
 
@@ -240,7 +241,7 @@ Thứ tự ngoài: `p-jkyxkkojjl`, rồi `p-wwrnes2bub`, rồi cả ba phần d�
 
 ### Danh mục và cửa gửi sự kiện {#task-fleet-events}
 
-Mục tiêu: khai bộ phận; danh mục; chuyển `notice`, `status` (D1 tới D5). Tiêu chí 2 tới 5, 11. Lệnh kiểm nháp: `fgos coding verify --base main`.
+Mục tiêu: khai bộ phận; danh mục; chuyển `notice`, `status` (D1 tới D5). Tiêu chí 2 tới 5, 11, 12 (lọc và gộp do `p-wwrnes2bub` cung cấp). Lệnh kiểm nháp: `fgos coding verify --base main`.
 
 ### Cửa hỏi {#task-fleet-query}
 
