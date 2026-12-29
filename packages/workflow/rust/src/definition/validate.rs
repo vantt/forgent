@@ -9,6 +9,7 @@ use fgos_execution::js;
 use serde_json::{Map, Value};
 
 use super::guide::{self, GATE_MODES, RIGOR_ORDER};
+use super::laws::{NEW_UNDER, OWN};
 use super::steps::dependency_order;
 use super::{is_object, is_text, joined, text_of, trimmed, DefinitionError, ErrorClass};
 
@@ -854,7 +855,41 @@ fn normalize_runner(raw: &Value, label: &str) -> R<Value> {
     Ok(Value::Object(out))
 }
 
-/// The declared `input`, `output`, `runner` and `person` of a workflow, in that order, only those present.
+/// A directory a `new:` entry may name: relative, written out, outside `.fgos`.
+fn plain_directory(directory: &str) -> bool {
+    !directory.contains(['\\', '\0', '*', '?', '['])
+        && directory
+            .split('/')
+            .all(|part| !matches!(part, "" | "." | ".." | ".fgos") && part.trim() == part)
+}
+
+/// `land: { scope: [...] }`: what the branch of the workflow's runner may land.
+fn normalize_land(raw: &Value, label: &str) -> R<Value> {
+    let entries = object(raw)
+        .filter(|map| map.keys().all(|key| key == "scope"))
+        .and_then(|map| map.get("scope"))
+        .and_then(Value::as_array)
+        .filter(|list| !list.is_empty());
+    let Some(entries) = entries else {
+        return fail(format!(
+            "{label} must be an object like {{ scope: [own, \"new:<directory>\"] }} with a non-empty list"
+        ));
+    };
+    for entry in entries {
+        let known = entry.as_str().is_some_and(|word| {
+            word == OWN || word.strip_prefix(NEW_UNDER).is_some_and(plain_directory)
+        });
+        if !known {
+            return fail(format!(
+                "{label}.scope entry {} must be \"{OWN}\" or \"{NEW_UNDER}<plain relative directory>\" outside .fgos",
+                js::json(entry)
+            ));
+        }
+    }
+    Ok(serde_json::json!({ "scope": entries }))
+}
+
+/// The declared `input`, `output`, `runner`, `person` and `land` of a workflow, in that order, only those present.
 fn normalize_chaining(raw: &Value, workflow_id: &str) -> R<Vec<(String, Value)>> {
     let label = |key: &str| format!("Workflow \"{workflow_id}\" {key}");
     let mut out = Vec::new();
@@ -879,6 +914,9 @@ fn normalize_chaining(raw: &Value, workflow_id: &str) -> R<Vec<(String, Value)>>
             ));
         };
         out.push(("person".into(), Value::String(person.into())));
+    }
+    if let Some(land) = raw.get("land") {
+        out.push(("land".into(), normalize_land(land, &label("land"))?));
     }
     Ok(out)
 }

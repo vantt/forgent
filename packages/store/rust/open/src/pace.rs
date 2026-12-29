@@ -9,7 +9,9 @@ use crate::{
 use fgos_config::store::StoreConfig;
 use fgos_store_core::{
     declaration::Durable,
+    envelope::Envelope,
     error::Error,
+    ledger::stream_key,
     order::Positions,
     pace::{fetch_due, push_due, Facts, Pace},
     ports::{
@@ -98,7 +100,27 @@ impl OpenStore {
                 }
             }
         }
+        for event in self.window_waiting() {
+            let writer = stream_key(&event);
+            match lacking.last_mut().filter(|l| l.writer == writer) {
+                Some(l) => l.held = event.seq,
+                None => lacking.push(Lacking {
+                    writer,
+                    there: event.seq - 1,
+                    held: event.seq,
+                }),
+            }
+        }
         Ok(lacking)
+    }
+
+    /// The events of the window ledgers that still have to be published, each writer's in order. One ledger that
+    /// cannot be read is left out, so that it holds up no other; its window pass says why.
+    pub(crate) fn window_waiting(&self) -> Vec<Envelope> {
+        self.windows
+            .iter()
+            .flat_map(|(ledger, _)| self.store.window_unpublished(ledger).unwrap_or_default())
+            .collect()
     }
 
     /// The writers of other clones whose events the place lacks for longer than their own clone would take, while

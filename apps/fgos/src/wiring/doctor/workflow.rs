@@ -228,6 +228,7 @@ fn compile_of<'a>(
         root,
         main_root: root,
         payload,
+        source_checkout: fgos_distribution::launcher::source_checkout(root),
         check,
         loosened_by: None,
         approve: &|_, _| Err("the doctor approves nothing".to_string()),

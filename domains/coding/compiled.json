@@ -182,6 +182,15 @@
           "reason": "a bug is planned only once its cause is proven"
         }
       }
+    },
+    "onIntent": {
+      "*": {
+        "item:init": {
+          "discuss": "coding/shape",
+          "investigate": "coding/investigate",
+          "plan": "coding/plan"
+        }
+      }
     }
   },
   "workflows": {
@@ -389,7 +398,7 @@
         {
           "id": "merged",
           "subject": "the merged commit",
-          "evidence": "approve door with mergedSha",
+          "evidence": "the land door's commit",
           "acceptedBy": "approve door"
         }
       ],
@@ -574,7 +583,8 @@
           "id": "merge-at-approve-door",
           "guard": "platform:approve-door",
           "subject": "merged",
-          "reason": "the merge happens at the approve door with merge consent and post-merge verify"
+          "reason": "the land door is the only way onto the target; it runs no check of its own",
+          "so the verify receipt before it proves the tree": null
         }
       ],
       "unenforced": [
@@ -1377,6 +1387,12 @@
         "maxRounds": 1
       },
       "person": "during",
+      "land": {
+        "scope": [
+          "own",
+          "new:plans/discussions"
+        ]
+      },
       "steps": [
         {
           "id": "shape",
@@ -1400,6 +1416,15 @@
               "reason": "consult",
               "skills": [
                 "fgos-coding-investigating"
+              ]
+            },
+            {
+              "id": "judge-ambiguity",
+              "taskSpec": "judge-ambiguity",
+              "role": "researcher",
+              "reason": "consult",
+              "skills": [
+                "fgos-coding-discovering"
               ]
             },
             {
@@ -1501,6 +1526,19 @@
           "unit": {
             "persona": "researcher"
           }
+        },
+        {
+          "id": "judge-ambiguity",
+          "operation": "shape/judge-ambiguity",
+          "entry": [
+            "request-received"
+          ],
+          "produces": [],
+          "effects": "none",
+          "proof": "none",
+          "unit": {
+            "persona": "researcher"
+          }
         }
       ],
       "decisions": [
@@ -1510,7 +1548,8 @@
           "reason": "the owner settles what the machine pass could not",
           "mayInstead": [
             "resolve-question",
-            "answer-question"
+            "answer-question",
+            "judge-ambiguity"
           ],
           "variants": {
             "bug": {
@@ -1518,7 +1557,8 @@
               "reason": "a bug is shaped on a proven cause; a discussion that already carries a rooted report has it",
               "mayInstead": [
                 "resolve-question",
-                "answer-question"
+                "answer-question",
+                "judge-ambiguity"
               ]
             }
           }
@@ -1541,7 +1581,7 @@
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "413365e6ae4d346f55e56d0be1a3025fb4242f8aee33bc6baa322c2220c99feb"
+      "sha256": "52df25a1ff4b8707d32f7e6b81b5eefca2d4fdb120a3faf641a6ce674587e16a"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",
@@ -1569,7 +1609,7 @@
     },
     "shape": {
       "path": "domains/coding/workflows/shape.yaml",
-      "sha256": "9143dab652146fc2b2c3e5ab4a530e6b48c27541975503c173ca6197d3f4bedd"
+      "sha256": "75f5375598d2205a1c2ea96dd19693e59a91cf47eba11ce53392831a7b92347d"
     }
   },
   "loosened": {

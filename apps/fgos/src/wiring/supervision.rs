@@ -5553,6 +5553,7 @@ fn seam_item(
         artifact: artifact.to_owned(),
         status: status.to_owned(),
         ceiling: item.and_then(|i| i.ceiling.clone()),
+        ..Default::default()
     }
 }
 
@@ -8152,7 +8153,7 @@ fn type_into_session(
         }
         let head = tuple.to_record().to_json().to_string();
         let versions = super::mailbox_verbs::version_sources(MAX_VERSION_READ_BYTES);
-        fgos_mailbox::adapters::version::recipient_version(cli, &head, &versions)
+        fgos_mailbox::cli::version::recipient_version(cli, &head, &versions)
     });
     // The CLI version is read from process ancestry and the mailbox's version sources, which exist only on unix.
     #[cfg(not(unix))]
@@ -9706,7 +9707,7 @@ mod tests {
             work_type: String::new(),
             artifact: artifact.into(),
             status: status.into(),
-            ceiling: None,
+            ..Default::default()
         };
         let items = [
             facts("ds-open-y", "discussion", "settled"),

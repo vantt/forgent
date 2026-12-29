@@ -64,6 +64,10 @@ impl LedgerCopy {
             .copied()
             .unwrap_or(0)
     }
+    /// The number up to which the floor counts every event of `writer` and ignores one that still arrives.
+    pub fn dropped(&self, writer: &str) -> u64 {
+        self.floor.as_ref().map_or(0, |floor| floor.dropped(writer))
+    }
     /// The highest number of `writer` held in any way, gaps or not.
     pub fn highest(&self, writer: &str) -> u64 {
         self.events

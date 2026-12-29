@@ -62,6 +62,28 @@ pub(crate) fn seal(
     write(port, repo, tree, parents, seconds, message)
 }
 
+/// A commit that holds a snapshot of a window ledger, on `parent` when the ref already has commits. `seconds` dates it.
+pub(crate) fn snapshot(
+    port: &dyn Publication,
+    repo: &RepoHandle,
+    slug: &str,
+    bytes: &[u8],
+    seconds: u64,
+    parent: Option<Oid>,
+) -> Result<Oid, Error> {
+    let tree = tree(port, repo, &[("snapshot.json", bytes.to_vec())])?;
+    let seconds = i64::try_from(seconds).map_err(|e| invalid(e.to_string()))?;
+    let message = format!("fgos-events snapshot {slug}");
+    write(
+        port,
+        repo,
+        tree,
+        parent.into_iter().collect(),
+        seconds,
+        message,
+    )
+}
+
 /// The `merge` commit that joins the own tip with the tip the far side holds.
 pub(crate) fn merge(
     port: &dyn Publication,

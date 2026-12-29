@@ -735,3 +735,10 @@ sau: ACE lập mục lục task-spec, persona, skill; thêm dữ kiện `lượt
 
 #### 6.10 Đã rút hoặc đã bỏ, đừng làm lại nếu không có số mới
 
+
+### 2026-12-28 tối: soát tài liệu các vai, quan sát lead allocator
+
+- Sửa mâu thuẫn persona, skill supervisor và `coding/deliver` (T8), nhánh `fix/role-doctrine-contradictions`, chưa land.
+- Mở row `p-pqeesr7ufk` (SCHED-CFG). Thêm hai điểm lead rảnh và xoay phiên vào `p-zhrxtog5j2` (T9).
+- Ghi chép quan sát: [observer-261228-1810-lead-allocator-and-doctrine-review.md](observer-261228-1810-lead-allocator-and-doctrine-review.md).
+- Plan thử đã chọn, chờ release mới: đường fast `p-o6lw2ypfia`; cả chuỗi `p-lhy2h66e5n`.

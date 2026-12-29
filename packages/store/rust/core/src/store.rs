@@ -43,8 +43,8 @@ struct Writing {
 }
 
 pub struct Store {
-    ports: Ports,
-    declarations: Declarations,
+    pub(crate) ports: Ports,
+    pub(crate) declarations: Declarations,
     rules: Vec<Box<dyn FoldRule>>,
     writing: Option<Writing>,
 }
@@ -71,7 +71,7 @@ pub struct Accepted {
 }
 
 impl Accepted {
-    fn add(&mut self, taken: Accepted) {
+    pub(crate) fn add(&mut self, taken: Accepted) {
         self.stored += taken.stored;
         self.set_aside.extend(taken.set_aside);
         self.written.extend(taken.written);
@@ -444,7 +444,7 @@ impl Store {
     }
 
     /// The merge rules of `ledger`, and whether every fold of it has one.
-    fn merge_rules(&self, ledger: &LedgerId) -> (Vec<&dyn MergeRule>, bool) {
+    pub(crate) fn merge_rules(&self, ledger: &LedgerId) -> (Vec<&dyn MergeRule>, bool) {
         let folds: Vec<&dyn FoldRule> = self
             .rules
             .iter()
@@ -459,9 +459,16 @@ impl Store {
     /// Replaces the events of `ledger` written before `older_than` (a timestamp) with a floor: the state they leave,
     /// and the number and hash of each. A ledger with a durable place, one kept for ever and one with a fold that
     /// does not merge are left alone, and a consumer keeps what it has not taken. The number of events removed.
+    ///
+    /// A `git-window` ledger is pruned too, although its recorded policy keeps it for ever: only what the last
+    /// [`Store::window_pass`] saw on the far side goes, and only while every declared fold has a merge rule here.
     pub fn prune(&mut self, ledger: &LedgerId, older_than: &str) -> Result<usize, Error> {
+        let window = self.declarations.window(ledger).is_some();
         let policy = self.policy(ledger)?;
-        if !matches!(policy.keep, Keep::Days(_)) || policy.durable != Durable::None {
+        if !window && (!matches!(policy.keep, Keep::Days(_)) || policy.durable != Durable::None) {
+            return Ok(0);
+        }
+        if window && self.window_rules(ledger).is_none() {
             return Ok(0);
         }
         let _guard = self.ports.lock.acquire()?;
@@ -491,7 +498,16 @@ impl Store {
                 *limit = (*limit).min(taken.get(writer).map_or(0, |c| c.upto));
             }
         }
-        let floor = floor::place(&copy, ledger, &upto, &rules)?;
+        if window {
+            let published = self.window_published(ledger)?;
+            for (writer, limit) in &mut upto {
+                *limit = (*limit).min(at(&published, writer));
+            }
+        }
+        let mut floor = floor::place(&copy, ledger, &upto, &rules)?;
+        if window {
+            floor.drop_hashes();
+        }
         let removed = copy
             .events
             .keys()
@@ -723,7 +739,7 @@ impl Store {
     }
 
     /// This clone's copy of one ledger, as the rules of exchange take it.
-    fn copy_of(&self, ledger: &LedgerId) -> Result<LedgerCopy, Error> {
+    pub(crate) fn copy_of(&self, ledger: &LedgerId) -> Result<LedgerCopy, Error> {
         self.copy_with(
             ledger,
             self.ports.local.events(ledger)?,
@@ -1049,8 +1065,10 @@ impl Store {
             .ok_or_else(|| Error::new(ErrorCode::StoreSeqRecoveryConflict, "sequence exhausted"))?;
         let mut seen = applied.clone();
         seen.remove(&own);
-        // A position in another ledger is named only when a durable place that takes this event can have it too.
+        // A position in another ledger is named only when a durable place that takes this event can have it too. A
+        // window ledger's events come and go with its window: it names no other ledger and none names it.
         let durable = self.policy(ledger)?.durable;
+        let windowed = self.declarations.window(ledger).is_some();
         for (writer, number) in read_to.into_iter().flatten() {
             let Some(other) = ledger_of(writer).filter(|name| *name != ledger.as_str()) else {
                 continue;
@@ -1059,6 +1077,9 @@ impl Store {
                 return Err(invalid("invalid cursor position"));
             }
             let other = LedgerId::parse(other)?;
+            if windowed || self.declarations.window(&other).is_some() {
+                continue;
+            }
             if durable == Durable::None || self.policy(&other)?.durable == Durable::Git {
                 let number = (*number).min(at(&self.ports.local.held(&other)?, writer));
                 seen.insert(writer.clone(), number);
@@ -1199,7 +1220,7 @@ impl Store {
         Ok(accepted)
     }
 
-    fn ids_noted(&self, note: &str) -> Result<BTreeSet<String>, Error> {
+    pub(crate) fn ids_noted(&self, note: &str) -> Result<BTreeSet<String>, Error> {
         self.ports.local.note(note)?.map_or_else(
             || Ok(BTreeSet::new()),
             |note| serde_json::from_value(note).map_err(|e| invalid(e.to_string())),

@@ -32,6 +32,8 @@ Any other difference is a regression. A golden regenerated for one of these thre
 
 ## Recaptured
 
+- 2026-12-28: the `lead`, `shaper` and `supervisor` agent files and openings, because their personas now say that a lead and
+  a shaper keep backlog rows through the work-item door and that the supervisor restarts only a gone lead.
 - 2026-12-25: the `researcher` agent file, because `core/agents/researcher.yaml` lists `fgos-coding-investigating` again
   (the `investigate-cause` task-spec requires an agent type that provides it).
 - 2026-12-25: the `lead` agent file and openings, because `core/agents/lead.yaml` gained the small-fix bound.

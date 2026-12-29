@@ -148,7 +148,7 @@ impl Seam<'_> {
             work_type: work_type.unwrap_or_default(),
             artifact: artifact.to_owned(),
             status: input["status"].as_str().unwrap_or_default().to_owned(),
-            ceiling: None,
+            ..ItemFacts::default()
         };
         let mut read = phase_of(&facts, &routes.routes, &routes.catalog);
         if read.phase.as_deref() != Some(key.workflow.as_str()) {

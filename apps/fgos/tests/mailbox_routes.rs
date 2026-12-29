@@ -2,7 +2,7 @@
 //! (served before the composition root, a kind the host does not name refused) and
 //! the `mailbox send|inbox [--claim]` verbs. One wiring proof per path; the
 //! behaviours behind them are owned by the store's tests
-//! (`packages/mailbox/rust/store/tests/`).
+//! (`packages/mailbox/rust/adapters/tests/`).
 #![cfg(unix)]
 
 use std::fs;
@@ -57,7 +57,7 @@ fn facts_here_env() -> (&'static str, &'static Path) {
         fs::write(&path, contract.to_string()).unwrap();
         path
     });
-    (fgos_mailbox::adapters::ADAPTERS_CONTRACT_PATH_ENV, path)
+    (fgos_mailbox::cli::ADAPTERS_CONTRACT_PATH_ENV, path)
 }
 
 /// The writer key the recorded Claude Code payloads name.

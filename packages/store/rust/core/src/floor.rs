@@ -42,6 +42,34 @@ pub struct Floor {
     pub states: Vec<FloorState>,
     /// The highest step counter seen below the floor.
     pub step: u64,
+    /// By writer, the number up to which every event is counted and its hash given up: one that still arrives there
+    /// is ignored. Only a window ledger's floor has any.
+    #[serde(default, skip_serializing_if = "Positions::is_empty")]
+    pub dropped: Positions,
+}
+
+impl Floor {
+    pub fn dropped(&self, writer: &str) -> u64 {
+        self.dropped.get(writer).copied().unwrap_or(0)
+    }
+
+    /// Gives up the hashes of each writer's unbroken run of them, and raises [`Self::dropped`] over it. A number
+    /// covered without a hash was never folded here, so the run ends below it.
+    pub(crate) fn drop_hashes(&mut self) {
+        for (writer, high) in &self.covers {
+            let mut upto = self.dropped(writer);
+            if let Some(hashes) = self.hashes.get_mut(writer) {
+                while upto < *high && hashes.contains_key(&(upto + 1)) {
+                    upto += 1;
+                }
+                hashes.retain(|number, _| *number > upto);
+            }
+            if upto > 0 {
+                self.dropped.insert(writer.clone(), upto);
+            }
+        }
+        self.hashes.retain(|_, hashes| !hashes.is_empty());
+    }
 }
 
 /// Reads the numbers back from the text keys of JSON. Inside a tagged message they arrive as text, which a number
@@ -209,6 +237,7 @@ pub fn place(
         hashes: BTreeMap::new(),
         states: Vec::new(),
         step: 0,
+        dropped: Positions::new(),
     });
     let mut cut = floor.covers.clone();
     for (writer, limit) in upto {
@@ -293,6 +322,7 @@ pub fn merge(
         hashes: BTreeMap::new(),
         states: Vec::new(),
         step: 0,
+        dropped: Positions::new(),
     });
     let mut folded = rows_of(ours, rules)?;
     for (fold, rows) in rows_of(Some(theirs), rules)?.0 {
@@ -325,6 +355,16 @@ pub fn merge(
         }
     }
     floor.step = floor.step.max(theirs.step);
+    for (writer, upto) in &theirs.dropped {
+        let dropped = floor.dropped.entry(writer.clone()).or_default();
+        *dropped = (*dropped).max(*upto);
+    }
+    for (writer, upto) in &floor.dropped {
+        if let Some(hashes) = floor.hashes.get_mut(writer) {
+            hashes.retain(|number, _| number > upto);
+        }
+    }
+    floor.hashes.retain(|_, hashes| !hashes.is_empty());
     floor.states = states_of(folded, rules, ours.or(Some(theirs)), closings);
     withdraw(&mut floor, closings);
     Ok(floor)

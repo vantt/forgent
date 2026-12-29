@@ -13,6 +13,7 @@ use crate::{
         local::{Group, Kept, LocalStorage, StateChange},
         lock::Lock,
         peers::{Message, Peers},
+        window::{WindowName, WindowPlace},
     },
     state::{Direction, FieldValue, Query, Row},
 };
@@ -279,6 +280,7 @@ pub fn local_storage(open: &mut dyn FnMut() -> Box<dyn LocalStorage>) {
         )]),
         states: Vec::new(),
         step: 5,
+        dropped: Positions::new(),
     };
     store
         .commit(Group {
@@ -387,6 +389,58 @@ pub fn durable_place(open: &mut dyn FnMut() -> Box<dyn DurablePlace>, down: &dyn
         here.take(&[batch(&a, vec![own(5)])]).unwrap().held,
         positions(&[(&a, 5)])
     );
+}
+
+/// `open` gives the window place of the machine named, over one far side; `down` cuts and restores that side.
+pub fn window_place(open: &mut dyn FnMut(&str) -> Box<dyn WindowPlace>, down: &dyn Fn(bool)) {
+    let (one, two) = ("1".repeat(32), "2".repeat(32));
+    let (mut here, mut there) = (open(&one), open(&two));
+    assert_eq!(here.machine(), one);
+    let ledger = LedgerId::parse(ONE).unwrap();
+    let own = |seq| event('a', ONE, seq, &[], "windowed");
+    let snapshot = |covers: u64| Floor {
+        ledger: ledger.clone(),
+        covers: positions(&[(&writer('a', ONE), covers)]),
+        hashes: BTreeMap::new(),
+        states: Vec::new(),
+        step: covers,
+        dropped: positions(&[(&writer('a', ONE), covers)]),
+    };
+    let name = WindowName::new(&ledger, 21, &one).unwrap();
+
+    assert!(here.refresh(&ledger).unwrap().refs.is_empty());
+    assert!(
+        here.append(&ledger, 21, None, &[own(1)]).is_err(),
+        "no ref starts without a snapshot"
+    );
+    let first = here
+        .append(&ledger, 21, Some(&snapshot(1)), &[own(2)])
+        .unwrap();
+    assert_eq!(first.name, name);
+    let second = here.append(&ledger, 21, None, &[own(3)]).unwrap();
+    let third = here.append(&ledger, 21, Some(&snapshot(3)), &[]).unwrap();
+    assert!(first.tip != second.tip && second.tip != third.tip);
+
+    let listed = there.refresh(&ledger).unwrap();
+    assert_eq!(listed.refs, std::slice::from_ref(&third));
+    assert_eq!(there.mirrored(&ledger).unwrap().refs, listed.refs);
+    let content = there.read(&third).unwrap();
+    assert_eq!(content.snapshots, [snapshot(1), snapshot(3)]);
+    assert_eq!(content.events, [own(2), own(3)]);
+    let other = LedgerId::parse(TWO).unwrap();
+    assert!(there.refresh(&other).unwrap().refs.is_empty());
+
+    down(true);
+    assert!(there.refresh(&ledger).is_err());
+    assert!(here.append(&ledger, 21, None, &[own(4)]).is_err());
+    assert!(there.delete(&third).is_err());
+    down(false);
+
+    assert!(!there.delete(&second).unwrap(), "the ref has moved");
+    assert!(there.delete(&third).unwrap());
+    assert!(there.delete(&third).unwrap(), "already gone");
+    assert!(there.mirrored(&ledger).unwrap().refs.is_empty());
+    assert!(here.refresh(&ledger).unwrap().refs.is_empty());
 }
 
 /// Two endpoints that start linked; `cut` breaks and restores the link.

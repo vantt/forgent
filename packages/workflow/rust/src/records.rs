@@ -8,7 +8,7 @@ use fgos_execution::case_paths::{is_case_id, runs_root};
 use fgos_execution::js::{locale_compare, truthy};
 use serde_json::{json, Map, Value};
 
-use crate::definition::catalog::{route_for, NO_ROUTE};
+use crate::definition::catalog::{intent_for, route_for, NO_ROUTE};
 use crate::definition::validate::root_stage_position;
 use crate::definition::CatalogEntry;
 use crate::ledger::state::key_of;
@@ -157,10 +157,17 @@ pub fn records_of_case(read: &CaseRead) -> Vec<Value> {
     records
 }
 
+/// What an item is wanted for, as a word of the route table's `onIntent`, and whether the owner said it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Intent {
+    pub word: String,
+    pub by_owner: bool,
+}
+
 /// What the seam reads of one item to choose its next workflow, as plain facts: the crate knows no item record. `item`
 /// is the record's subject (the key the keeper reads), `artifact` and `status` the latest artifact the item reached
 /// and its status, `work_type` the item's work type (empty when none is known), `ceiling` the root stage it may not go
-/// past.
+/// past, `intent` what it is wanted for, `missing_input` why it cannot enter the intent's workflow.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ItemFacts {
     pub item: String,
@@ -168,6 +175,8 @@ pub struct ItemFacts {
     pub artifact: String,
     pub status: String,
     pub ceiling: Option<String>,
+    pub intent: Option<Intent>,
+    pub missing_input: Option<String>,
 }
 
 /// The step of a record that asks the supervisor to choose among the listed routes.
@@ -204,9 +213,58 @@ pub enum Next {
     Nothing,
 }
 
-/// The next-workflow record of one item (DB3, DB5): the route table's row for its work type (else `*`) at its latest
-/// artifact and status, never a guess.
+/// The record workflow `id` makes for the item: by its runner, or the hold that says why nothing starts it.
+fn enter(item: &str, id: &str, catalog: &[CatalogEntry]) -> Next {
+    let judgement = || Next::Record(json!({ "item": item, "step": id }));
+    let Some(entry) = catalog.iter().find(|e| e.id == id) else {
+        return judgement();
+    };
+    // A workflow this binary cannot use has no runner to judge: its item is held by name.
+    if entry.refusal.is_some() {
+        return Next::Record(json!({
+            "item": item, "step": id, "hold": format!("workflow-unreadable:{id}")
+        }));
+    }
+    let runner = &entry.workflow["runner"];
+    let kind = match (runner["kind"].as_str(), runner.get("maxRounds")) {
+        (Some("role"), _) => "role",
+        // A case runner that states a round cap is one the keeper may start for the item.
+        (Some("case"), Some(_)) => "capability",
+        (Some("case"), None) => {
+            // Nothing starts it: the record says why, so the keeper holds it.
+            return Next::Record(json!({
+                "item": item, "step": id, "hold": format!("case-runner:{id}")
+            }));
+        }
+        _ => return judgement(),
+    };
+    let mut needs = Map::new();
+    needs.insert("kind".into(), json!(kind));
+    needs.insert("ref".into(), runner["ref"].clone());
+    if let Some(rounds) = runner.get("maxRounds") {
+        needs.insert("maxRounds".into(), rounds.clone());
+    }
+    Next::Record(json!({ "item": item, "step": id, "needs": needs }))
+}
+
+/// What the seam chose and why. The reason stands beside the record, never in it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choice {
+    pub next: Next,
+    pub reason: Option<String>,
+}
+
+/// The next-workflow record of one item (DB3, DB5): [`choice_of_item`] without its reason.
+pub fn records_of_item(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntry]) -> Next {
+    choice_of_item(facts, routes, catalog).next
+}
+
+/// The one chooser of an item's next workflow, never a guess. In this order: the fences, the owner's intent, the route
+/// table's row for its work type (else `*`) at its latest artifact and status.
 ///
+/// - The owner's intent applies where the table has an `onIntent` row for that state: its word names the workflow. A
+///   workflow past the ceiling is not entered; with `missing_input` the item is left to judgement with that reason; a
+///   row that lacks the word is left to judgement. An intent the owner did not say is ignored.
 /// - A route past the item's ceiling is never entered: no record (the item shows "stopped at ceiling").
 /// - One `should` and no `mayInstead`, to a workflow run by a role: `{ item, step: <workflow>, needs: { kind: role,
 ///   ref: <role>, maxRounds? } }`, `maxRounds` copied from the runner (harvest row 14).
@@ -217,9 +275,52 @@ pub enum Next {
 ///   raises for judgement among the listed routes.
 /// - `none`, or no row while the item is inside a hop: no record. New items an output puts out (`discoveredFrom`)
 ///   are never chained into (DB7): they are items of their own.
-pub fn records_of_item(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntry]) -> Next {
+pub fn choice_of_item(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntry]) -> Choice {
+    let judgement = || Next::Record(json!({ "item": facts.item, "step": NEXT_WORKFLOW }));
+    let owner = facts.intent.as_ref().filter(|intent| intent.by_owner);
+    let words = intent_for(routes, &facts.work_type, &facts.artifact, &facts.status);
+    if let Some((intent, words)) = owner.zip(words) {
+        let because = |next, reason: String| Choice {
+            next,
+            reason: Some(reason),
+        };
+        let word = &intent.word;
+        let Some(id) = words.get(word).and_then(Value::as_str) else {
+            return because(
+                judgement(),
+                format!("no route here for the owner's intent \"{word}\""),
+            );
+        };
+        let past = catalog
+            .iter()
+            .any(|e| e.id == id && past_ceiling(&e.workflow, facts.ceiling.as_deref()));
+        if past {
+            return because(
+                Next::StoppedAtCeiling,
+                format!("the owner's intent \"{word}\" enters {id}, past the ceiling"),
+            );
+        }
+        if let Some(missing) = &facts.missing_input {
+            return because(judgement(), missing.clone());
+        }
+        return because(
+            enter(&facts.item, id, catalog),
+            format!("the owner's intent \"{word}\""),
+        );
+    }
+    let row = route_for(routes, &facts.work_type, &facts.artifact, &facts.status);
+    Choice {
+        next: next_of_row(facts, row, catalog),
+        reason: row
+            .and_then(|row| row["reason"].as_str())
+            .map(str::to_string),
+    }
+}
+
+/// What the route table's row, or its absence, chooses.
+fn next_of_row(facts: &ItemFacts, row: Option<&Value>, catalog: &[CatalogEntry]) -> Next {
     let judgement = |step: &str| Next::Record(json!({ "item": facts.item, "step": step }));
-    let Some(row) = route_for(routes, &facts.work_type, &facts.artifact, &facts.status) else {
+    let Some(row) = row else {
         return if ends_a_hop(catalog, &facts.artifact, &facts.status) {
             judgement(NEXT_WORKFLOW)
         } else {
@@ -263,30 +364,7 @@ pub fn records_of_item(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntr
     if should.len() != 1 || !items(row.get("mayInstead")).is_empty() || open.len() != 1 {
         return judgement(NEXT_WORKFLOW);
     }
-    let id = open[0];
-    let Some(workflow) = workflow(id) else {
-        return judgement(NEXT_WORKFLOW);
-    };
-    let runner = &workflow["runner"];
-    let kind = match (runner["kind"].as_str(), runner.get("maxRounds")) {
-        (Some("role"), _) => "role",
-        // A case runner that states a round cap is one the keeper may start for the item.
-        (Some("case"), Some(_)) => "capability",
-        (Some("case"), None) => {
-            // Nothing starts it: the record says why, so the keeper holds it.
-            return Next::Record(json!({
-                "item": facts.item, "step": id, "hold": format!("case-runner:{id}")
-            }));
-        }
-        _ => return judgement(id),
-    };
-    let mut needs = Map::new();
-    needs.insert("kind".into(), json!(kind));
-    needs.insert("ref".into(), runner["ref"].clone());
-    if let Some(rounds) = runner.get("maxRounds") {
-        needs.insert("maxRounds".into(), rounds.clone());
-    }
-    Next::Record(json!({ "item": facts.item, "step": id, "needs": needs }))
+    enter(&facts.item, open[0], catalog)
 }
 
 /// When a phase needs a person: the `person` key of its workflow.
