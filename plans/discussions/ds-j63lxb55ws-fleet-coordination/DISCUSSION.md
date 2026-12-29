@@ -14,7 +14,7 @@ discussion: open
 **Kết quả cần có.** `message-bus` giữ cấu trúc sự kiện, kênh, giao và lọc, không biết nghĩa của tên nào. Module nào sinh sự kiện hay làm một thao tác thì tự khai tên trong hợp đồng của nó. `fleet-coordination`
 giữ cửa cho câu hỏi và lệnh từ máy khác (quyền, sổ ghi) và sự kiện của riêng nó.
 
-**Ràng buộc.** D1 đến D24 ở §4 (D20 thay một phần D13 và thay D14; D23 sửa D1, D2 và các mục theo sau); các điểm owner đã đồng ý ghi ở dòng backlog `p-npjpgarwkb` (§2) không bàn lại.
+**Ràng buộc.** D1 đến D25 ở §4 (D20 thay một phần D13 và thay D14; D23 sửa D1, D2 và các mục theo sau); các điểm owner đã đồng ý ghi ở dòng backlog `p-npjpgarwkb` (§2) không bàn lại.
 
 **Không làm.** Đường nối (`machine-link`, `p-jkyxkkojjl`); ba loại tin, người đăng ký, phát tới nhiều người nhận, trả lời, lỗi từng người nhận (`message-bus`, `p-wwrnes2bub`); kho sự kiện và thư;
 trả lời dài, huỷ được (`p-wwrnes2bub`), và chở hàng lớn.
@@ -30,7 +30,8 @@ trả lời dài, huỷ được (`p-wwrnes2bub`), và chở hàng lớn.
 ## 1. Trạng thái hiện tại
 
 Vòng 7 (2026-12-29). Owner sửa chỗ đặt quyền sở hữu: sự kiện không do `fleet-coordination` quản; `message-bus` quản cấu trúc, module gửi và nhận tự khai tên (D23). Vẫn giữ: đợt đầu gồm tin báo, hỏi và
-lệnh (D11); lệnh chỉ có mở và dừng phiên (D12); chỉ thư ký, giám sát, owner phát lệnh (D20); ca đầu tiên là hỏi máy khác đang chạy bản nào (D16); bus lọc theo tên (D22). Còn `Approve`, và trước đó
+lệnh (D11); lệnh chỉ có mở và dừng phiên (D12); chỉ thư ký, giám sát, owner phát lệnh (D20); ca đầu tiên là hỏi máy khác đang chạy bản nào (D16); bus lọc theo tên (D22). Vòng 8: hai kênh của `fleet-coordination` đổi tên thành `fleet-query`,
+`fleet-command`; `query`, `command` vẫn là loại tin chuẩn (D25). Còn `Approve`, và trước đó
 owner cho đưa nhánh này lên main.
 
 ## 2. Mục tiêu & đề bài
@@ -64,6 +65,7 @@ kích hoạt bản mới.
 | F14 | Mọi gói qua đường nối đều kèm mã project; hai máy chỉ nối được khi có ít nhất một project chung có bản ghi cầu của nhau | `channels.v1.json` (`peerFrame`); `packages/identity/rust/src/bridge.rs` (`usable_peers`) |
 | F15 | Presence không mang bản (chỉ `freeLeads`, `rooms`, `plannersAndLeads`). `fgos version` cho `packageVersion` (`0.2.0`, không phân biệt được hai lần dựng) và `gitCommit` rỗng ở bản cài. `manifest.json` của bản phát hành có `artifactDigest`, `sourceRevision`, `createdAt`; `fgosd` ghi `digest`, `sourceTime` của file `fgosd` và `message-bus` đã cài; `status.json` của tiến trình đang chạy chỉ có `version` | `packages/identity/rust/src/presence.rs`; `packages/distribution/rust/src/lib.rs`; `~/.local/state/fgos/fgosd/` |
 | F16 | `distribution.build.show` trả bản của một project (`artifact_digest`, `release_version`); đường `remote_invocation.rs` chỉ là một chủ của nó qua gateway | `packages/distribution/rust/src/lib.rs` |
+| F17 | Bước 2 của kế hoạch `261229-0955` đã commit (`2b290ee0a8`, trên nhánh, chưa ở main): bảng kênh khai kênh `query`, `command` với người nhận `fleet-coordination`, và khai `subscribers` ngay trong bảng kênh | `packages/message-bus/contracts/channels.v1.json` của nhánh đó |
 | F9 | Chưa bộ phận nào sở hữu việc này: `authority locate` chỉ trả `message-bus` theo nghĩa gần | `fgos coding authority locate` |
 
 ### Đã chọn, không cần hỏi (ghi ở §4)
@@ -84,7 +86,8 @@ Nơi lọc và lắp ráp khai báo, mức độ nằm đâu, watcher và keeper
 1. Theo D21, D22: không tạo kênh cho mỗi tên sự kiện; danh sách kênh đóng, mỗi kênh ghi lý do trong bảng kênh. Phong bì thêm trường tên, bus chỉ đọc trường đó, không đọc nội dung. Người nghe khai tên muốn
    nhận trên kênh, không khai là nhận tất cả; bus lọc trước khi giao. Tin không có tên (máy bản cũ) đi tới mọi người nghe.
 2. Gộp theo project và tên (`notice` đang gộp chỉ theo project; `status` đã theo máy và `kind`, giữ máy trong khoá). Gộp cũng phải đúng khi một kênh có nhiều người nghe.
-3. Kênh `query`, `command`: đúng một người nhận, một lần trả lời, có hạn; `query` trả lời dài và huỷ được; máy bên kia không hiểu kênh thì bên gửi được báo ngay, không im lặng.
+3. Loại tin `query`, `command`: đúng một người nhận, một lần trả lời, có hạn; `query` trả lời dài và huỷ được; máy bên kia không hiểu kênh thì bên gửi được báo ngay, không im lặng. (D25) Hai kênh đang khai tên `query`, `command` đổi thành
+   `fleet-query`, `fleet-command`, loại tin giữ `query`, `command`, mỗi kênh ghi lý do.
 4. Kênh `events` (chép Store) nên được ghi rõ là không phải loại `event`.
 5. Giữ nội dung `notice`, `status` (kể cả `kind`) trên dây bên cạnh tên ở phong bì, để máy bản cũ vẫn hiểu.
 6. (D23) `message-bus` giữ cấu trúc sự kiện (phong bì, tên, `level`), kênh, giao và lọc; không giữ danh sách tên. Module gửi khai tên mình phát (nghĩa, hình nội dung), module nhận khai tên mình đăng ký,
@@ -99,7 +102,7 @@ Các mục dưới do shaper quyết trong khung đã duyệt, có hiệu lực 
 
 | D-ID | Quyết định | Vòng | Nguồn |
 |---|---|---|---|
-| D1 | (sửa vòng 7 theo D23) `fleet-coordination` sở hữu: cửa cho câu hỏi và lệnh từ máy khác; luật ai được gửi và thao tác nào được nhận từ xa; sổ lệnh đã nhận; sự kiện của riêng nó (đợt đầu chưa có). Không sở hữu: cấu trúc sự kiện, kênh, giao, lọc (`message-bus`); tên và nghĩa của sự kiện hay thao tác (module sinh ra hay làm ra); đường nối (`machine-link`); khoá và ghim máy (`identity`); bảng quyền theo vai (`session-host`); Store và thư | 1, 7 | owner; F1, F9 |
+| D1 | (sửa vòng 7 theo D23) `fleet-coordination` sở hữu: cửa cho câu hỏi và lệnh từ máy khác trên hai kênh `fleet-query`, `fleet-command` của nó, không phải mọi kênh loại `query`, `command` (D25); luật ai được gửi và thao tác nào được nhận từ xa; sổ lệnh đã nhận; sự kiện của riêng nó (đợt đầu chưa có). Không sở hữu: cấu trúc sự kiện, kênh, giao, lọc (`message-bus`); tên và nghĩa của sự kiện hay thao tác (module sinh ra hay làm ra); đường nối (`machine-link`); khoá và ghim máy (`identity`); bảng quyền theo vai (`session-host`); Store và thư | 1, 7 | owner; F1, F9 |
 | D2 | (sửa vòng 7 theo D23) Module sinh khai tên mình phát (nghĩa, hình nội dung, kênh, mức phát ra) trong hợp đồng của nó; module nhận khai tên mình đăng ký trên kênh (không khai tên nào là nhận tất cả) trong hợp đồng của nó. Các khai báo được lắp lại lúc dựng bản: đóng, soát được, không đăng ký lúc chạy. Phát hay đăng ký một tên chưa khai thì bị từ chối (đăng ký: lúc dựng; phát: ở cửa phát của `message-bus`) | 1, 6, 7 | owner; `p-wwrnes2bub` |
 | D3 | (sửa vòng 7 theo D23) Tên sự kiện ở phong bì; bus đọc nó để lọc và gộp. `level` là một thuộc tính của sự kiện, không phải cách phân loại: `message-bus` định nghĩa trường và ba giá trị, không đọc, không xử theo nó. Vắng là `info`. Module sinh chỉ khai `warning`, `error` khi phát thật; hôm nay chưa có | 1, 6, 7 | owner |
 | D4 | (sửa vòng 7 theo D23) `notice`, `status` giữ tên kênh; chúng là cách giao (gộp, hay chỉ giữ mới nhất). Phong bì thêm tên; nội dung vẫn mang `kind` chừng nào còn máy bản cũ đọc. `main-moved` do `land` khai, `question-answered` do `questions`, `presence` do `identity`, `link` là tin của chính `message-bus` | 1, 6, 7 | owner; F2, F3 |
@@ -123,6 +126,7 @@ Các mục dưới do shaper quyết trong khung đã duyệt, có hiệu lực 
 | D22 | `message-bus` (`p-wwrnes2bub`) cung cấp bộ lọc sự kiện trên kênh cho người nghe. Tên sự kiện ở phong bì; bus chỉ đọc tên, mức độ vẫn là nội dung. Người nghe khai tên trên kênh, không khai là nhận tất cả. Gộp theo project và tên. Tin không có tên đi tới mọi người nghe | 6 | owner, trong chat (§5) |
 | D23 | `message-bus` quản cấu trúc sự kiện (phong bì), kênh, giao và lọc, và không biết nghĩa của tên nào. Tên sự kiện di chuyển trên bus do các module gửi và nhận tự khai; `fleet-coordination` chỉ khai sự kiện của mình và giữ cửa hỏi, lệnh từ xa; tên thao tác do module sở hữu khai theo cùng cách. `notice`, `status` là cách giao của kênh; `level` là thuộc tính | 7 | owner, trong chat (§5) |
 | D24 | Thao tác hỏi và lệnh được khai bởi module làm ra nó (bản đang chạy: `distribution`; mở, dừng, liệt kê phiên, xem phiếu: `session-host`; chỗ trống, kế hoạch đang dở: `supervision`); khai thôi chưa đủ để gọi từ xa, phải có trong danh sách của cửa (D6). Bộ lọc và cửa phát là code của `message-bus` chạy trong `fgos` của bản đang kích hoạt, vì tiến trình bus có thể cũ hơn khai báo của project. Tên lạ tới từ máy bản mới không phải lỗi | 7 | shaper |
+| D25 | `query`, `command` là loại tin chuẩn của `message-bus`. `fleet-query`, `fleet-command` là hai kênh thuộc các loại đó do `fleet-coordination` dùng; component khác sau này có thể mở kênh `query`, `command` khác. Kiểm quyền, sổ ghi và công tắc của `fleet-coordination` chỉ phủ hai kênh của nó | 8 | owner, trong chat (§5) |
 
 ## 5. Q&A log
 
@@ -136,6 +140,7 @@ Các mục dưới do shaper quyết trong khung đã duyệt, có hiệu lực 
 - 2026-12-29, vòng 5, owner trong chat (người điều phối chuyển): "đồng ý, vì nhiều khi các component quan tâm vài loại sự kiện chẳng lẻ tạo N kênh khác nhau, trong khi có filter đầu nhận là tốt, phát sinh kênh riêng là thể hiện ý độ giao tiêp riêng, giao tiếp nội bộ".
 - 2026-12-29, vòng 6, owner trong chat (người điều phối chuyển): "tức là bus nên cung cấp bộ lọc sự kiện (trên kênh) cho người nghe". Người điều phối báo đã chuyển các yêu cầu cho người làm `message-bus`.
 - 2026-12-29, vòng 7, owner sửa trong chat (người điều phối chuyển): "đúng tên sự kiện nó thể hiện luôn bản chất của sự kiện đó, chỉ là chi tiết. tuy nhiên lại đang gán sự kiện vào fleet-co quản lý là không đúng, structure chuẩn của sự kiện là bus quản lý, còn các tên sự kiện di chuyển trên bus thì do các module gửi, nhận đăng ký chứ?".
+- 2026-12-29, vòng 8, owner trong chat (người điều phối chuyển): "duyệt đổi tên hai kênh query, command thành fleet-query, fleet-command. nhưng cần làm rõ là chúng ta có message type chuẩn là Query/Command, fleet-query và fleet-command là 1 loại sử dụng bởi fleet-co, sau này component khác có thể sử dụng command/query khác."
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -147,7 +152,7 @@ flowchart LR
   M[module sinh: khai tên mình phát] -->|phát| B[message-bus: phong bì, kênh, lọc, giao] --> B2[message-bus máy kia]
   B2 -->|event, lọc theo tên| N[module nhận: khai tên mình đăng ký]
   U[người hỏi, người ra lệnh] -->|bảng quyền| F1[fleet-coordination: cửa gửi] --> B
-  B2 -->|query, command| F2[fleet-coordination: cửa nhận]
+  B2 -->|fleet-query, fleet-command| F2[fleet-coordination: cửa nhận]
   F2 --> O[thao tác do module sở hữu khai]
   F2 --> S[(Store: sổ lệnh)]
 ```
@@ -186,19 +191,19 @@ Khai báo được lắp lại lúc dựng bản, không đăng ký lúc chạy 
 một tên mà bản cũ chưa khai thì người nghe nhận tất cả bỏ qua, người nghe có khai tên không thấy nó; không phải lỗi. Tin không tên đi tới mọi người nghe.
 
 Bốn kênh đang có ở lại vì cách giao khác nhau: `mail` (gửi đích danh, có "đã nhận"), `notice` (gộp theo project và tên), `status` (chỉ giữ mới nhất theo máy), `events` (chép Store, nội bộ, có điều nhịp);
-`query`, `command` là hai kiểu trao đổi khác.
+`fleet-query`, `fleet-command` thuộc loại `query`, `command`, do `fleet-coordination` dùng (D25).
 
 ### Ai khai gì trong đợt đầu
 
-| Tên | Loại bus | Module khai | Ai đăng ký hay nhận | Trả lời |
+| Tên | Loại tin (kênh) | Module khai | Ai đăng ký hay nhận | Trả lời |
 |---|---|---|---|---|
 | `main-moved` (kênh `notice`) | event | `land` | watcher, dashboard | không |
 | `question-answered` (kênh `notice`) | event | `questions` | watcher, dashboard | không |
 | `presence` (kênh `status`) | event | `identity` | `identity`, dashboard | không |
-| bản đang chạy | query | `distribution` | cửa nhận | một, được dài (D15) |
-| phiên đang có, xem phiếu | query | `session-host` | cửa nhận | một, được dài |
-| chỗ trống, kế hoạch đang dở | query | `supervision` | cửa nhận | một, được dài |
-| mở phiên, dừng phiên | command | `session-host` | cửa nhận | một, kèm phiếu nếu lâu |
+| bản đang chạy | query (`fleet-query`) | `distribution` | cửa nhận | một, được dài (D15) |
+| phiên đang có, xem phiếu | query (`fleet-query`) | `session-host` | cửa nhận | một, được dài |
+| chỗ trống, kế hoạch đang dở | query (`fleet-query`) | `supervision` | cửa nhận | một, được dài |
+| mở phiên, dừng phiên | command (`fleet-command`) | `session-host` | cửa nhận | một, kèm phiếu nếu lâu |
 
 ### Cửa nhận
 
@@ -208,6 +213,15 @@ Câu hỏi là danh sách nêu tên, không phải "mọi lệnh chỉ đọc": 
 
 Danh sách lệnh chỉ có mở và dừng (D12): không có chữ tự do, không gõ vào phiên, không trả lời hay duyệt thay owner, không đổi quyền hay cấu hình, không khoá, không đưa code lên main, không
 kích hoạt bản mới, không chuyển tiếp sang máy thứ ba. Vai và tên theo đúng luật ràng buộc phiên đang có: mở một phiên người dẫn việc hay planner chỉ được cho kế hoạch có thật, chưa xong.
+
+### Kênh hỏi, lệnh của component khác
+
+Cửa này chỉ đứng trước `fleet-query`, `fleet-command`. Một kênh `query` hay `command` của component khác không được nó kiểm quyền, không ghi vào sổ của nó, công tắc của nó không tắt được (D25). Component
+đó phải tự mang: cách nhận người gọi từ xa (ai được gửi, từ vai nào ở máy gửi, thao tác nào trong danh sách đóng, kiểm từng trường, không chuỗi tự do), công tắc tắt và sổ ghi riêng nếu làm thay đổi gì ở
+máy nhận, và dòng bảng quyền cho phía gửi. `message-bus` chỉ chứng minh máy gửi, không cho phép hộ.
+
+Thêm một kênh `command` là đổi bảng kênh đóng: một dòng mới có tên người nhận và lý do (D21), qua code được duyệt. Đó cũng là mở thêm đường cho máy khác tác động vào máy này, nên là một ranh giới tin cậy mới:
+phải hỏi owner khi lập kế hoạch.
 
 ### Người gửi và quyền
 
@@ -252,6 +266,8 @@ Ghi vào Store trước, `message-bus` chỉ báo sớm. Mất tin thì không m
 11. `[core]` Thêm một tên sự kiện chỉ đổi hợp đồng của module sinh (và của người nghe nào muốn khai tên đó), không đổi bảng kênh hay code của `message-bus`, `fleet-coordination`; mỗi kênh trong bảng ghi lý do.
 12. `[core]` Người nghe khai tên chỉ nhận đúng tên đó; không khai thì nhận tất cả; tin không có tên tới mọi người nghe; hai tên khác nhau gửi liền nhau trong một project không đè nhau; bus không đọc nội
     dung để lọc.
+13. `[core]` Cửa, sổ và công tắc của `fleet-coordination` chỉ áp cho `fleet-query`, `fleet-command`; bảng kênh không còn kênh tên `query`, `command`; mỗi kênh loại `command` trong bảng nêu người nhận và lý do, có
+    test canh danh sách kênh loại `command`.
 
 ## 7. Danh mục tác vụ / chuỗi triển khai {#tasks}
 
@@ -264,7 +280,7 @@ dòng đó nhận hay mở phần riêng là việc của planner. Tiêu chí 2 
 
 ### Cửa hỏi {#task-fleet-query}
 
-Mục tiêu: khai component `fleet-coordination`; khai báo thao tác ở các module; cửa nhận, danh sách câu hỏi, lệnh hỏi máy khác, trả lời dài (D6, D8, D15, D24). Cần `query` và trả lời dài của `p-wwrnes2bub`. Tiêu chí 1, 6, 7; câu hỏi về bản đang chạy làm trước. Lệnh kiểm nháp: như trên.
+Mục tiêu: khai component `fleet-coordination`; khai báo thao tác ở các module; cửa nhận, danh sách câu hỏi, lệnh hỏi máy khác, trả lời dài (D6, D8, D15, D24). Cần `query` và trả lời dài của `p-wwrnes2bub`. Tiêu chí 1, 6, 7, 13; câu hỏi về bản đang chạy làm trước. Lệnh kiểm nháp: như trên.
 
 ### Cửa lệnh {#task-fleet-command}
 
