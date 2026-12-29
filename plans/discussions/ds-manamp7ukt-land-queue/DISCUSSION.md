@@ -27,7 +27,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 30 (2026-12-29, khoảng 19:35). Trạng thái discussion: `open`, **chưa chốt theo lời owner**, dù owner đã bấm Approve (`q-xp6qpmus6a`) cho
+Vòng 31 (2026-12-29, khoảng 19:36). Trạng thái discussion: `open`, **chưa chốt theo lời owner**, dù owner đã bấm Approve (`q-xp6qpmus6a`) cho
 bản D2 đến D18. Owner dặn: không đóng phiên shaper; rà việc của fg-server2 thật khắt khe rồi mới chốt.
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
@@ -39,9 +39,14 @@ Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn 
 - Owner muốn trao đổi thường xuyên với phiên đó, có `--wake`. Thư từ fg-server sang fg-server2 bị chặn (`p-xetrmaxtj4`: đẩy nội dung thư vướng thao tác
   git cũ `remote-2411895-1797705916731314810-3`); chiều ngược lại chạy tốt. Owner chọn A: tắt tạm `mailbox.remote.bodyRef`. `config set ... false` bị
   từ chối `comment-would-be-lost`, vì `false` là mặc định nên khoá và ghi chú của nó bị xoá. Shaper đã đưa owner lệnh
-  `fgos config unset mailbox.remote.bodyRef --acknowledge-comment-loss --reason "..."`; chưa biết đã chạy chưa, chưa chắc hết chặn.
+  `fgos config unset mailbox.remote.bodyRef --acknowledge-comment-loss --reason "..."`; owner đã chạy, nhưng chạy luôn cả lệnh bật lại,
+  nên lúc 19:32 khoá vẫn là `true` (file cấu hình ở main checkout đang đổi dòng ghi chú, chưa commit). Shaper đã nhờ owner chạy lại đúng một lệnh `unset`.
+  Kiểm bằng `fgos config show --path mailbox.remote.bodyRef` trước khi gửi. Thư gửi lúc 19:32 hết giờ chờ (`verb-timeout`), hộp thư ghi 0 thư sang máy
+  khác: coi như chưa đi, nhưng kiểm lại trước khi gửi để khỏi trùng.
   Bật lại sau khi đợt này land, ghi chú cũ: "owner 2026-11-08: bật thường trực trên cả ba máy, dọn tay khi tắt; fg-server2, fg-server, design-lap đều
   chạy bản có 2d43cdf23".
+
+- Địa chỉ liên hệ đã đưa owner chuyển cho bên kia: vai trò `head:shaper-ds-manamp7ukt` (tên phiên đổi khi thay phiên). Chưa thử gửi từ fg-server2 bằng tên này.
 
 **Việc kế tiếp của shaper**
 
