@@ -13,6 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use fgos_execution::admission::{unit_run_settle, UnitFacts};
 use fgos_execution::js::{self, truthy};
 use fgos_execution::run_unit_contract::{ErrorTag, RunUnitError};
 use serde_json::{json, Map, Value};
@@ -30,7 +31,7 @@ use crate::ledger::write::append_event;
 use crate::ledger::{self, event_type, payload, LedgerError};
 use crate::lock::AdvanceHold;
 use crate::projection::{guide_of_events, items, read_case_projection};
-use crate::runtime::drain_case_inbox;
+use crate::runtime::{apply_settle, drain_case_inbox, settle_record};
 use crate::start::{open_case_on_ledger, resolve_frame, Opening};
 
 /// How long one progress line of the detached advance's log may be.
@@ -45,6 +46,10 @@ const APPROVAL_REFUSALS: [&str; 4] = [
     "consent-subject-unknown",
     "entry-milestone-stale",
 ];
+
+/// The admission refusals of a resumed unit that no later advance can pass.
+const FINAL_RESUME_REFUSALS: [&str; 3] =
+    ["run-superseded", "case-closed", "authority-context-invalid"];
 
 /// The callbacks a unit run tells its caller: the Unit run it created, and the reservation it was admitted under.
 pub struct UnitRunEvents {
@@ -214,6 +219,8 @@ enum Ended {
     Parked,
     Failed,
     Completed,
+    /// A resumed unit was refused for a reason that can pass: the step stays as it was, for a later advance.
+    Waiting,
 }
 
 fn str_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -720,6 +727,7 @@ fn run_unit_with_recovery<H: ProposerHost>(
     );
     options.insert("overrides".into(), Value::Array(overrides));
     options.insert("accountPin".into(), json!("where-served"));
+    options.insert("playbookStep".into(), json!(true));
     options.insert(
         "caseRef".into(),
         json!({ "caseId": run.case_id(), "activity": step_id, "unitId": unit_id }),
@@ -834,6 +842,16 @@ fn run_unit_with_recovery<H: ProposerHost>(
         a.resume_unit_run_id = None;
         a.unit_run_id = None;
     }
+    abandon_reservations(run, step_id, unit_id).map_err(ledger_failure)?;
+    let replaced = resume.clone().or_else(|| {
+        state
+            .get("steps")
+            .and_then(|s| s.get(step_id))
+            .and_then(|s| s.get("units"))
+            .and_then(|u| u.get(unit_id))
+            .and_then(|u| str_of(u, "unitRunId"))
+            .map(str::to_string)
+    });
     // The recovery checkout is admitted and bound by the run that starts in it.
     run.emit(
         "unit.scheduled",
@@ -842,7 +860,10 @@ fn run_unit_with_recovery<H: ProposerHost>(
             "baseRef": base_ref, "baseSha": base_sha, "recovery": recovery,
         }),
     )
-    .map_err(|e| RunUnitError::config(e.message, Some(e.code), None))?;
+    .map_err(ledger_failure)?;
+    if let Some(replaced) = replaced {
+        options.insert("replacesUnitRunId".into(), json!(replaced));
+    }
     options.insert("cwd".into(), json!(worktree.to_string_lossy()));
     options.insert("worktree".into(), json!(worktree.to_string_lossy()));
     options.insert("branchBase".into(), branch_base(&new_prep));
@@ -870,6 +891,42 @@ fn run_unit_with_recovery<H: ProposerHost>(
     run.host.run_unit(&run.hold, Value::Object(options), retry)
 }
 
+fn ledger_failure(e: LedgerError) -> RunUnitError {
+    RunUnitError::config(e.message, Some(e.code), None)
+}
+
+/// Settle the live reservations a run left behind that the recovery run replaces: its dispatch was spent, and a
+/// reservation still live would be handed to the recovery run as its own.
+fn abandon_reservations<H: ProposerHost>(
+    run: &Run<'_, H>,
+    step_id: &str,
+    unit_id: &str,
+) -> Result<(), LedgerError> {
+    let (read, _) = run.reread()?;
+    for reservation in items(read.projection.get("liveReservations"))
+        .iter()
+        .filter(|r| str_of(r, "activity") == Some(step_id) && str_of(r, "unitId") == Some(unit_id))
+    {
+        let result = unit_run_settle(
+            run.case_id(),
+            str_of(reservation, "unitRunId"),
+            &UnitFacts {
+                outcome: "execution-failure".to_string(),
+                infrastructure: true,
+                out_of_scope: Vec::new(),
+                out_of_scope_on_branch: Vec::new(),
+                evaluations: Vec::new(),
+                started: json!({ "value": true, "reason": Value::Null }),
+                launches: json!({ "ceiling": Value::Null, "used": 0, "ceilingHit": false }),
+                results: Vec::new(),
+            },
+        );
+        let settle = settle_record(reservation, &result, json!([]), json!([]));
+        apply_settle(&run.main_root, &run.hold, &settle, None)?;
+    }
+    Ok(())
+}
+
 fn random_hex() -> String {
     let mut bytes = [0u8; 16];
     if fgos_process::random::fill(&mut bytes).is_err() {
@@ -894,11 +951,10 @@ fn refuse_unit<H: ProposerHost>(
         .refusal
         .clone()
         .unwrap_or_else(|| json!({ "code": error.code, "condition": error.message }));
-    let prep = attempt
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .prep
-        .clone();
+    let (prep, resumed) = {
+        let a = attempt.lock().unwrap_or_else(|p| p.into_inner());
+        (a.prep.clone(), a.resume_unit_run_id.is_some())
+    };
     let mut cleanup_failure: Option<String> = None;
     if prep.created {
         if let Err(e) = run.host.remove_worktree(
@@ -942,6 +998,14 @@ fn refuse_unit<H: ProposerHost>(
         );
         run.park_gate(gated, &asked, str_of(approval, "code"))?;
         return Ok(Ended::Parked);
+    }
+    if resumed && str_of(&refused, "code").is_some_and(|c| !FINAL_RESUME_REFUSALS.contains(&c)) {
+        run.host.log(&format!(
+            "step {step_id} waits: unit {unit_id} could not go on: {}: {}",
+            js::text(refused.get("code")),
+            js::text(refused.get("condition"))
+        ));
+        return Ok(Ended::Waiting);
     }
     let note = cleanup_failure.map_or(String::new(), |e| {
         format!("; its worktree could not be removed: {e}")
@@ -1149,15 +1213,18 @@ pub fn advance_workflow_run<H: ProposerHost>(
                 }
                 break;
             }
+            let mut waiting = false;
             for step in ready {
-                if advance_step(&run, step, &read.state)? == Ended::Failed {
+                let ended = advance_step(&run, step, &read.state)?;
+                waiting = ended == Ended::Waiting;
+                if waiting || ended == Ended::Failed {
                     break;
                 }
             }
             let (next, _) = run.reread()?;
             let progressed = next.events.len() > read.events.len();
             read = next;
-            if !progressed {
+            if waiting || !progressed {
                 break;
             }
         }
