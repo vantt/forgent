@@ -1338,10 +1338,20 @@ fn a_not_ok_line_with_its_block_is_named_whatever_cargo_output_surrounds_it() {
 fn a_failure_part_that_names_no_test_is_seen_in_a_checks_output() {
     let unnamed = |output: &str| has_unnamed_failure(output.as_bytes());
     // Cargo closes a run that went on past a failing target with the number that failed.
-    let failed = "test result: FAILED. 0 passed; 1 failed;\nerror: test failed, to rerun pass `-p x --lib`\n\
+    let failed = "test a ... FAILED\ntest result: FAILED. 0 passed; 1 failed;\nerror: test failed, to rerun pass `-p x --lib`\n\
                   error: 1 target failed:\n    `-p x --lib`\n";
     assert!(!unnamed(failed));
     assert!(!unnamed("not ok 1 - alpha\n  ---\n"));
+    // A result line may count more failures than the output names: one name was lost to interleaved output.
+    let lost = "test a ... FAILED\ntest result: FAILED. 3 passed; 1 failed; 0 ignored;\n\
+                test b ... FAILED\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n\
+                error: test failed, to rerun pass `--lib`\nerror: test failed, to rerun pass `--test t`\n\
+                error: 2 targets failed:\n";
+    assert!(unnamed(lost));
+    assert!(!unnamed(&lost.replace(
+        "test b ... FAILED",
+        "test b ... FAILED\ntest c ... FAILED"
+    )));
     // Without that line cargo stopped at the first failing target, so a later one may hide a new failure.
     let stopped =
         "test result: FAILED. 0 passed; 1 failed;\nerror: test failed, to rerun pass `--lib`\n";
