@@ -2,7 +2,7 @@
 id: p-oly34yhexh
 title: Message bus test worlds left by killed or failed runs pile up in /tmp, 15 GiB on one machine
 status: proposed
-area: verification
+area: message-bus
 workType: bug
 created: 2026-12-29
 createdBy: agent:claude-gmzk@fg-server2
