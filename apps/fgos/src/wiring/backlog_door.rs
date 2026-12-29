@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::origin_ref::OriginRef;
+use super::portfolio::Judged;
 use fgos_supervision::pending::{PendingFile, PendingFileStore};
 use fgos_work_item::model::artifact::{
     check_artifact_status, check_claim_fact_path, kind_of, WritePath,
@@ -31,7 +32,7 @@ use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::stage::{check_ceiling, derive_stage, is_last_stage, StageInput};
 use fgos_work_item::model::transition::{check_status_transition, TransitionCtx};
 use fgos_work_item::model::value::{check_value_facts, ValueFacts};
-use fgos_work_item::model::view::{same_artifact, RecordedDeviation, View};
+use fgos_work_item::model::view::{RecordedDeviation, View};
 use fgos_work_item::model::vocabulary::vocabulary;
 use fgos_work_item::query::{Criterion, Filter, LensFacts, Signal, ValueProjection};
 use fgos_work_item::render::{
@@ -43,34 +44,8 @@ use fgos_work_item::{
 };
 use serde_json::{json, Value};
 
-/// The version a caller reads for `address`: the last write over every form of one artifact (a discussion has a
-/// short and a long address), so a base read under one form is stale once any form is written. A key is unique
-/// within one address only: one that another form recorded too is answered as `<key>@<address>`.
-pub fn version_over(log: &dyn ItemLog, view: &View, address: &str) -> Result<String, Refusal> {
-    let written = |form: &String| {
-        form != address && same_artifact(form, address) && !view.version(form).is_empty()
-    };
-    if !view.artifacts.keys().any(written) {
-        return Ok(view.version(address).to_owned());
-    }
-    let last = log.read_since(0)?.into_iter().rev().find_map(|(_, event)| {
-        let (target, key) = (event.target(), &event.envelope().idempotency_key);
-        (same_artifact(target, address) && view.version(target) == key)
-            .then(|| (target.to_owned(), key.clone()))
-    });
-    let Some((target, key)) = last else {
-        return Ok(String::new());
-    };
-    let reused = view
-        .keys
-        .iter()
-        .any(|(form, keys)| *form != target && same_artifact(form, &target) && keys.contains(&key));
-    Ok(if reused {
-        format!("{key}@{target}")
-    } else {
-        key
-    })
-}
+/// The refusal of a give-back whose claim or status changed since the caller judged it.
+pub const JUDGED_CHANGED: &str = "judged-claim-changed";
 
 /// The relations `link` adds or removes.
 pub const RELATIONS: [&str; 8] = [
@@ -899,21 +874,14 @@ impl Door<'_> {
                 }
             }
         }
-        let mut answer = self.append_all(address, opts, parts)?;
+        let answer = self.append_all(address, opts, parts)?;
         // A release is an event of the address that holds the claim, with that address's own version chain.
         if let Some(release) = released_apart {
             let part = WriteOpts {
                 base: None,
                 key: opts.key.as_ref().map(|k| format!("{k}@release")),
             };
-            let after = self.append_all(&claimed, &part, vec![release])?;
-            // The release is the last write: a caller that goes on from this answer names it.
-            if let (Some(all), Some(more)) = (
-                answer["versions"].as_array_mut(),
-                after["versions"].as_array(),
-            ) {
-                all.extend(more.iter().cloned());
-            }
+            self.append_all(&claimed, &part, vec![release])?;
         }
         Ok(answer)
     }
@@ -1211,6 +1179,27 @@ impl Door<'_> {
         Ok(answer)
     }
 
+    /// Refuses [`JUDGED_CHANGED`] when the claim of `address` (the record's, else origin's) or its status is no
+    /// longer what the caller judged. The caller holds the artifact's effect mutex and has written nothing yet.
+    pub fn check_judged(&self, address: &str, judged: &Judged) -> Result<(), Refusal> {
+        let mut view = self.view()?;
+        let present = match view.claim_of(address) {
+            Some(claim) => Some((claim.id.clone(), claim.epoch)),
+            None => {
+                let held = self.claims.read_holder(address)?;
+                // The record lock was given up for origin: the status is read after it.
+                view = self.view()?;
+                held.map(|held| (Some(held.id).filter(|id| !id.is_empty()), held.epoch))
+            }
+        };
+        let status = view.artifact(address).and_then(|a| a.status.as_deref());
+        if present.as_ref() == Some(&judged.claim) && status == judged.status.as_deref() {
+            Ok(())
+        } else {
+            Err(Refusal::new(JUDGED_CHANGED).with("ref", address))
+        }
+    }
+
     /// `claim --release`: only the holder, only after the claim ref is deleted.
     pub fn release(
         &self,
@@ -1435,7 +1424,7 @@ impl Door<'_> {
             // One discussion, one item: the asked address answers with the claim held under either form.
             out["address"] = json!(id);
             out["claim"] = json!(view.claim_of(id));
-            out["version"] = json!(version_over(self.log, view, id)?);
+            out["version"] = json!(view.version(id));
             // The facts the fold held out as written under an older claim epoch: review entries, not state.
             let held_out: Vec<_> = view
                 .stale_epoch_events

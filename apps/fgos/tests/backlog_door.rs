@@ -4176,71 +4176,72 @@ impl Talk {
     }
 }
 
-// Why no existing test proves it: none writes a status with a claim, or releases on a version read before one.
+// Why no existing test proves it: none writes a status with a claim, or releases a claim judged before the next one.
 #[test]
 fn a_reopening_claim_writes_the_status_first_and_a_stale_release_keeps_the_claim() {
     let talk = Talk::new("reopening-claim");
-    let call = |status: Option<&str>, release: bool, base: Option<String>| {
+    let call = |sub: &str, status: Option<&str>, judged: Option<portfolio::Judged>| {
         talk.call(portfolio::DoorCall {
-            sub: if status == Some("paused") {
-                "set".into()
-            } else {
-                "claim".into()
-            },
+            sub: sub.into(),
             positional: vec![SHORT_TALK.into()],
             holder: Some("planner".into()),
             status: status.map(str::to_owned),
-            release,
-            base,
+            release: judged.is_some(),
+            // Every plain take carries one replay key, so a key never tells two claims apart.
+            key: (sub == "claim" && status.is_none() && judged.is_none()).then(|| "same".into()),
+            claim_base: Some(talk.scene.head()),
+            judged,
             ..Default::default()
         })
     };
-    let paused = call(Some("paused"), false, None).unwrap();
-    let before = paused["versions"][0].as_str().unwrap().to_owned();
+    let judge = || {
+        let shown = talk.show(SHORT_TALK);
+        portfolio::Judged {
+            claim: (
+                shown["claim"]["id"].as_str().map(str::to_owned),
+                shown["claim"]["epoch"].as_u64().unwrap(),
+            ),
+            status: shown["status"].as_str().map(str::to_owned),
+        }
+    };
+    call("set", Some("paused"), None).unwrap();
 
     let other = talk.raw("m2");
     other.create(SHORT_TALK, "planner", "m2", "base").unwrap();
     assert_eq!(
-        call(Some("open"), false, None).unwrap_err(),
+        call("claim", Some("open"), None).unwrap_err(),
         "held-other-machine:m2"
     );
     assert_eq!(talk.show(SHORT_TALK)["status"], "paused");
     other.delete(SHORT_TALK, "planner").unwrap();
 
-    call(Some("open"), false, None).unwrap();
+    call("claim", Some("open"), None).unwrap();
     assert_eq!(talk.show(SHORT_TALK)["status"], "open");
+    talk.release(SHORT_TALK).unwrap();
 
-    let refused = call(None, true, Some(before)).unwrap_err();
-    assert!(refused.contains("stale-base-version"), "{refused}");
+    // The same holder takes the claim again with the same replay key. A key is refused twice on one address, so the
+    // second take goes under the short one, which a claim keeps once two directories name the discussion.
+    call("claim", None, None).unwrap();
+    let before = judge();
+    talk.release(SHORT_TALK).unwrap();
+    fs::create_dir(
+        talk.scene
+            .project
+            .join("plans/discussions/ds-aaaaaaaaaa-other"),
+    )
+    .unwrap();
+    call("claim", None, None).unwrap();
+    let refused = call("claim", None, Some(before)).unwrap_err();
+    assert!(refused.contains("judged-claim-changed"), "{refused}");
+    // The judged claim, under another status than the judged one.
+    let before = judge();
+    call("set", Some("paused"), None).unwrap();
+    let refused = call("claim", None, Some(before)).unwrap_err();
+    assert!(refused.contains("judged-claim-changed"), "{refused}");
     assert_eq!(talk.refs().len(), 1);
     assert_eq!(talk.show(SHORT_TALK)["claim"]["holder"], "planner");
 
-    // A replay key is unique per address only: the same one under the other form does not bring the old base back.
-    talk.release(SHORT_TALK).unwrap();
-    let keyed = |sub: &str, release: bool, key: Option<&str>, base: Option<String>| {
-        talk.call(portfolio::DoorCall {
-            sub: sub.into(),
-            positional: vec![SHORT_TALK.into()],
-            holder: Some("planner".into()),
-            status: (sub == "set").then(|| "paused".into()),
-            claim_base: Some(talk.scene.head()),
-            release,
-            key: key.map(str::to_owned),
-            base,
-            ..Default::default()
-        })
-    };
-    keyed("set", false, Some("same"), None).unwrap();
-    keyed("claim", false, Some("same"), None).unwrap();
-    let refused = keyed("claim", true, None, Some("same".into())).unwrap_err();
-    assert!(refused.contains("stale-base-version"), "{refused}");
-    assert_eq!(talk.refs().len(), 1);
-    // What `show` prints still names the present state.
-    let shown = talk.show(SHORT_TALK)["version"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    keyed("claim", true, None, Some(shown)).unwrap();
+    call("claim", None, Some(judge())).unwrap();
     assert!(talk.refs().is_empty());
 }
 

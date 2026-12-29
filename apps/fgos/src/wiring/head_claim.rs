@@ -8,12 +8,13 @@ use std::path::{Path, PathBuf};
 
 use fgos_git::{Inspect, PathValue, RefValue};
 use fgos_supervision::portfolio::{self, ArtifactRecord};
-use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::view::same_artifact;
+use fgos_work_item::ClaimHolder;
 use serde_json::{json, Value};
 
-use super::backlog_door::{refusal_text, GitClaims};
+use super::backlog_door::{refusal_text, GitClaims, JUDGED_CHANGED};
 use super::backlog_host;
+use super::portfolio::Judged;
 use super::supervision::{machine_id, DoorRecord};
 use fgos_supervision::ledger::WORK_FAILED;
 
@@ -95,23 +96,18 @@ fn release(
     holder: &str,
     recorded: bool,
     reason: &str,
-    seen: Option<&str>,
+    judged: Option<Judged>,
 ) -> Result<(), String> {
-    let mut base = seen.map(str::to_owned);
     if !recorded {
         let call = super::portfolio::DoorCall {
             sub: "claim".to_owned(),
             positional: vec![address.to_owned()],
             holder: Some(holder.to_owned()),
             why: Some("release-unrecorded".to_owned()),
-            base: base.clone(),
+            judged: judged.clone(),
             ..Default::default()
         };
-        let taken = record.call(&call).map_err(DoorRecord::text)?;
-        // The release is then made on the version this very claim left.
-        if let (Some(_), Some(version)) = (seen, taken["versions"][0].as_str()) {
-            base = Some(version.to_owned());
-        }
+        record.call(&call).map_err(DoorRecord::text)?;
     }
     let call = super::portfolio::DoorCall {
         sub: "claim".to_owned(),
@@ -119,7 +115,7 @@ fn release(
         holder: Some(holder.to_owned()),
         release: true,
         reason: Some(reason.to_owned()),
-        base,
+        judged,
         ..Default::default()
     };
     record.call(&call).map(drop).map_err(DoorRecord::text)
@@ -161,11 +157,7 @@ pub(super) fn unrecorded_claims(
     root: &Path,
     recorded: &BTreeSet<String>,
 ) -> Result<Vec<portfolio::HeldClaim>, String> {
-    let refs = origin_refs(&main_of(root), &machine_id()?)?;
-    let found = refs
-        .claims_on_origin(|address| !recorded.iter().any(|known| same_artifact(known, address)))
-        .map_err(|r| refusal_text(&r))?;
-    Ok(found
+    Ok(unrecorded_holders(root, recorded)?
         .into_iter()
         .map(|(address, held)| portfolio::HeldClaim {
             address,
@@ -174,6 +166,16 @@ pub(super) fn unrecorded_claims(
             pin: None,
         })
         .collect())
+}
+
+/// [`unrecorded_claims`] with all each ref says of its claim.
+fn unrecorded_holders(
+    root: &Path,
+    recorded: &BTreeSet<String>,
+) -> Result<Vec<(String, ClaimHolder)>, String> {
+    origin_refs(&main_of(root), &machine_id()?)?
+        .claims_on_origin(|address| !recorded.iter().any(|known| same_artifact(known, address)))
+        .map_err(|r| refusal_text(&r))
 }
 
 /// Gives back every claim this machine holds of work that is over: any holder's once its plan or discussion is done
@@ -189,11 +191,11 @@ pub(super) fn release_ended_claims(
     let main = main_of(root);
     let me = machine_id()?;
     let record = DoorRecord::resolved(&main)?;
-    // Read before anything is judged: a claim is given back only while its address still stands at this version, so
-    // one taken after the judgement, on work opened again, stays.
+    // Read before the holders: a claim taken between the two reads does not match what is judged, so it stays.
     let seen = backlog_host::view(&main, "claim-release").map_err(|e| e.code)?;
     let artifacts = record.artifacts()?;
-    let mut own: BTreeMap<String, (String, bool)> = BTreeMap::new();
+    // By address: the holder, whether the record holds the claim, and its id and epoch.
+    let mut own = BTreeMap::new();
     let recorded: BTreeSet<String> = artifacts
         .iter()
         .filter(|(_, facts)| facts.host.is_some())
@@ -203,12 +205,16 @@ pub(super) fn release_ended_claims(
         if let (Some(holder), Some(true)) =
             (&facts.holder, facts.host.as_ref().map(|host| *host == me))
         {
-            own.insert(address.clone(), (holder.clone(), true));
+            if let Some(claim) = seen.claim_of(address) {
+                let identity = (claim.id.clone(), claim.epoch);
+                own.insert(address.clone(), (holder.clone(), true, identity));
+            }
         }
     }
-    for claim in unrecorded_claims(&main, &recorded)? {
-        if claim.host == me {
-            own.insert(claim.address, (claim.holder, false));
+    for (address, held) in unrecorded_holders(&main, &recorded)? {
+        if held.host == me {
+            let identity = (Some(held.id).filter(|id| !id.is_empty()), held.epoch);
+            own.insert(address, (held.holder, false, identity));
         }
     }
     let plans: Vec<(&[String], &str)> = plans
@@ -216,7 +222,7 @@ pub(super) fn release_ended_claims(
         .map(|(source, status)| (source.as_slice(), status.as_str()))
         .collect();
     let mut failed = Vec::new();
-    for (address, (holder, known)) in own {
+    for (address, (holder, known, claim)) in own {
         let status = portfolio::discussion_status_on_record(&artifacts, &address);
         let closed = portfolio::work_closed(status.as_deref());
         let ended = if closed {
@@ -237,12 +243,10 @@ pub(super) fn release_ended_claims(
             true => WORK_FAILED,
             false => WORK_ENDED,
         };
-        // Over every form of the address: the door judges the form that holds the claim, which may not be this one.
-        let version = backlog_host::version_over(&main, "claim-release", &seen, &address)
-            .map_err(|e| e.code)?;
-        match release(&record, &address, &holder, known, reason, Some(&version)) {
-            // Written since it was judged: the next run judges it again.
-            Err(why) if why != code::STALE_BASE_VERSION => failed.push((address, why)),
+        let judged = Judged { claim, status };
+        match release(&record, &address, &holder, known, reason, Some(judged)) {
+            // Changed since it was judged: the next run judges it again.
+            Err(why) if why != JUDGED_CHANGED => failed.push((address, why)),
             _ => {}
         }
     }
