@@ -1,13 +1,11 @@
 ---
 id: ds-avdi52hegu
 title: "Observer theo yêu cầu: nhìn mọi agent đang chạy, ghi nhận sự việc, không đụng việc của người khác"
-status: open
+status: settled
 domain: coding
 source:
   - p-xtoff5w3za
 created: 2026-12-29
-planner: head:shaper-ds-avdi52hegu
-host: fg-server2-jdp2bv
 ---
 
 discussion: open
