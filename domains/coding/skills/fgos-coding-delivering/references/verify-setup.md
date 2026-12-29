@@ -21,6 +21,8 @@ A check is a `name` and a `run` list of words, started with no shell. The word `
 also gets `FGOS_VERIFY_BASE` (the same commit) and `FGOS_VERIFY_CHANGED_FILES` (a file listing the changed paths, one
 per line): use them to check only what changed, and check everything when the list is empty or unreadable.
 
+A check may also declare `reads`, the path globs of everything it reads. Only `verify.reuse` uses it (below).
+
 ## How `fgos coding test` picks and runs tests
 
 | Key | Default | Change it when |
@@ -32,8 +34,35 @@ per line): use them to check only what changed, and check everything when the li
 ## What a red check means
 
 A red check runs again at the merge base. It is trunk red only when it is red there with the same failing tests. Failing
-test names are read from `cargo test` lines and Node TAP lines only. A red that names none (a compile error, a lint, a
-shell script) cannot be compared and counts against the branch.
+test names are read from `cargo test` lines and Node TAP lines only. A red that names no failing test for all or part of
+its failure (a compile error, a lint, a shell script, a crashed test process, a list of names long enough to have been
+cut) cannot be compared: it is not run again and counts against the branch. A runner of your own says that a part of its
+failure has no name by printing a line starting `check failure without test names:`.
+
+## The run at the merge base
+
+| Key | Default | Change it when |
+|---|---|---|
+| `verify.branchPoint.cacheEnv` | `null`: what the project's languages compile into (Rust: `CARGO_TARGET_DIR`; Node: none) | another tool keeps compiled output in a directory an environment variable names: list the variables. `[]` keeps nothing between runs |
+| `release.buildDirEnv` | `null`: `CARGO_TARGET_DIR` | the variables a gate points at the branch's own compile directories differ; the run at the merge base never takes them |
+| `cleanup.branchPointCacheBudgetGb` | `20`, per variable | the kept directories are too big, or trimmed so often that runs start cold |
+
+One verify at a time uses the kept directories; a second one runs cold. A check that runs a compiled binary it finds
+there without compiling it first may run one made from another tree: compile first, or leave the variable out.
+
+## Keeping a green check after the target moved
+
+`verify.reuse` is `false`. Turned on, a green check of an earlier commit of the branch stands instead of running again
+when the checks, the test policy, the machine and the fgOS release are the same and nothing the check reads changed
+since. It weakens the proof, so turn it on only when you can say what each check reads.
+
+- A check of your own declares `reads: ["src/**", "scripts/lint.sh"]`. Without `reads` it is never reused. List every
+  path it reads, its own script and config included: a path you leave out can break it unseen. A change under `.fgos/`
+  always counts as read.
+- The default `tests` check asks the test selector. A changed file that the selector cannot place (no crate's source, no
+  test, no recorded dependency) runs it, unless the `tests` check in `verify.checks` declares `reads` that leave the
+  file out.
+- A second verify of the same commit replaces the record, so the check after it may run once more.
 
 ## Machine load
 
@@ -59,13 +88,17 @@ verify:
       - [tests]
 ```
 
-A project with shell checks only, and no Cargo:
+A project with shell checks only, and no Cargo, keeping one tool's cache and reusing its lint:
 
 ```yaml
 verify:
+  reuse: true
+  branchPoint:
+    cacheEnv: [TOOL_CACHE]
   checks:
     - name: lint
       run: [./scripts/lint.sh]
+      reads: [scripts/lint.sh, "src/**"]
     - name: tests
       run: [./scripts/test.sh]
   moments:
