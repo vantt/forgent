@@ -19,7 +19,7 @@ kiểm cho nhanh. Gom lô chỉ là việc phụ sau đó.
 Owner đồng ý, chưa thành D-ID: test là một phần của verify; verify là hành động chung cho mọi mảng; bảng thời điểm và mức
 verify (dưới §3) và nó phải cấu hình được; cha đổi khi con đang verify thì chỉ chạy lại phần bị chạm tới.
 Đo được: bộ chọn test hiện có gần như không thu hẹp phần Rust, vì ba lý do ở §3 dòng 20.
-Đang bàn: mốc xanh ghi cho từng kiểm tra hay cho cả nhánh (§3 dòng 23). Chưa đếm: test nào không nhớ kết quả an toàn được.
+Đo được (§3 dòng 26 đến 28): nhớ kết quả bỏ qua được 25 đến 46% lượt file test Rust; lưu bảng ghi không phải chỗ nghẽn. Đang bàn: bước đầu chạy thử chỉ ghi (dòng 29).
 
 ## 2. Mục tiêu & đề bài
 
@@ -59,6 +59,10 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 23 | Mốc xanh là mốc của cái gì | owner đồng ý trọng tâm "nhớ kết quả đã xanh" (vòng 8); chi tiết đang bàn | Đề xuất: mốc riêng cho từng kiểm tra (từng file test), gồm nội dung các file nó dùng, công cụ và cấu hình; không phải một mốc chung cho cả nhánh. Lý do: (1) 99 xanh 1 đỏ thì mốc chung không tiến, mốc riêng giữ được 99; (2) sau khi sync cha, một test có đầu vào giống hệt lần xanh ở con hoặc ở cha thì bỏ qua, chỉ test bị cả hai bên chạm mới chắc chắn phải chạy lại. Hôm nay bằng chứng verify ghi theo cả cây code (`.fgos/runtime/coding/verify/<tree>/`) và chưa có gì đọc lại nó (plan 261226-1243). Chỉ nhận mốc do harness ghi, không nhận lời worker. |
 | 24 | Một mốc xanh ghi những gì | đề xuất, đang bàn | **Để đối chiếu:** (1) kiểm tra nào: tên file test hoặc tên kiểm tra, và lệnh đúng từng chữ; (2) các file nó dùng và dấu nội dung (hash) từng file, gồm chính file test, code nó gọi, dữ liệu nó đọc, và danh sách file của thư mục nó duyệt; (3) môi trường: phiên bản công cụ, hệ điều hành, cấu hình và biến môi trường có ảnh hưởng. **Để tin và tra cứu:** kết quả, số test thật sự chạy (0 thì không tính xanh), có phải chạy lại mới xanh không, thời gian, commit, máy, harness ghi. Chỉ mốc xanh mới cho bỏ qua; đỏ và chập chờn thì luôn chạy lại. Đã có: bằng chứng verify ghi tree, merge base, dấu của danh sách kiểm tra và chính sách test, lệnh, kết quả, thời gian từng kiểm tra; bản đồ `test-deps.json` ghi file mỗi test Node dùng. Còn thiếu: kết quả theo từng file test, hash đầu vào từng test, môi trường, và toàn bộ phần này cho test Rust. |
 | 25 | Bảng ghi có phình không | rõ (đo và ước tính), cách lưu đang bàn | Đo trên fg-server: bản đồ hiện có ghi 507 file test Node, 5,3 MB (nén 0,5 MB); một test dùng 91 file (p50), 1.858 (p90), 23.885 (nhiều nhất); 20.063 trong 40.582 đường dẫn nằm dưới `.fgos`, phần lớn khả năng là rác lúc chạy. Cách lưu đề xuất: danh sách file ghi một lần, dùng chung khi giống nhau; mỗi mốc chỉ giữ một dấu gộp, khoảng 200 byte. Ước tính trần: khoảng 700 file test (175 Node, 527 Rust) nhân 16 lượt một ngày là 2 đến 3 MB một ngày, giữ 14 ngày là 30 đến 45 MB. Chỉ là cache: để trong `.fgos/runtime`, không vào git hay kho sự kiện, tự xoá theo tuổi, mất thì chỉ phải chạy lại. Chưa đo danh sách của test Rust. |
+| 26 | Nhớ kết quả xanh bỏ qua được bao nhiêu test Rust | rõ (mô phỏng trên fg-server, từ 20/12) | Phát lại 82 commit khác nhau, 34.186 lượt file test Rust, khoá theo nội dung crate và các crate nó phụ thuộc. 46% lượt đã từng chạy với đúng đầu vào đó; nếu các test khó theo dõi luôn chạy lại thì còn 25%. Nếu chỉ tính lượt mà cả phần cargo xanh: 19% và 12%, nên phải ghi theo từng test. Giới hạn: giả định lần trước xanh; không tính gói ngoài trong `Cargo.lock`; dùng đồ thị crate hôm nay; đếm theo file, không theo thời gian; không bớt thời gian biên dịch. Lần tính đầu ra 67% là quá lạc quan (gồm chạy lại cùng commit và test không được chọn). |
+| 27 | Theo dõi được test Rust tới đâu | rõ một phần | Quét chữ trong 525 file test: 264 không thấy dấu hiệu gọi chương trình khác, đọc file của checkout hay mở socket, nên đầu vào biên dịch có thể đủ; 261 còn lại cần theo dõi lúc chạy hoặc luôn chạy lại. Quét chữ không thấy được hàm phụ dùng chung. Chưa đo chi phí theo dõi lúc chạy. |
+| 28 | Lưu thế nào để không nghẽn đĩa | đề xuất, đang bàn | Đo trên ổ thật, máy rảnh, file đã nằm sẵn trong bộ nhớ, 31.000 mốc có sẵn, mỗi lượt đọc 700 và ghi 700. SQLite một giao dịch: đọc 3 ms, ghi 9 ms, 3,3 MB. File nối đuôi: đọc hết 8 ms, ghi 22 ms, 0,1 MB. Mỗi mốc một file: đọc 6 ms, ghi 17 ms, nhưng 2,9 giây nếu ép xuống đĩa từng file. Đề xuất: một file SQLite trên máy, gom ghi một lần cuối mỗi lượt; dấu nội dung lấy từ git (`git ls-tree`, 0,02 giây cho 17.806 file), không đọc lại file. Tham khảo: [Bazel](https://bazel.build/remote/caching) tách bảng kết quả khỏi kho nội dung; [Nx](https://nx.dev/docs/concepts/how-caching-works) chỉ dùng hash của đầu vào, không chép đầu vào. |
+| 29 | Bước đầu an toàn | đề xuất, đang bàn | Chạy thử chỉ ghi: vẫn chạy đủ test, ghi mốc và dự đoán test nào đáng lẽ bỏ qua, rồi so với kết quả thật. Bật bỏ qua khi số dự đoán sai chấp nhận được. |
 
 ### Bảng thời điểm và mức verify {#moments}
 
@@ -91,6 +95,7 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 - 2026-12-29, vòng 8: owner đồng ý lấy "nhớ kết quả đã xanh" làm trọng tâm, gom lô thành việc phụ; hỏi có phải chỉ đối chiếu với mốc đã xanh. Ghi dòng 23.
 - 2026-12-29, vòng 8 (tiếp): owner hỏi mốc ghi nhận những gì. Ghi dòng 24.
 - 2026-12-29, vòng 9: owner hỏi bảng ghi có bị to không. Đo, ghi dòng 25.
+- 2026-12-29, vòng 10: owner bảo làm, và nghiên cứu cách tổ chức bảng ghi để ghi nhanh, đọc nhanh. Đo, ghi dòng 26 đến 29.
 
 ### Q1
 
