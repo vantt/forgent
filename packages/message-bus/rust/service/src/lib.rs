@@ -3,6 +3,8 @@
 //! [`outbox::submit`]; nothing here opens a socket. The contract is `packages/message-bus/contracts/channels.v1.json`.
 
 pub mod decide;
+pub mod declare;
 pub mod deliver;
+pub mod fanout;
 pub mod item;
 pub mod outbox;

@@ -17,8 +17,8 @@ Today a channel declares one receiver, so one event cannot reach the watcher and
 
 # Done when
 
-message-bus declares the three types in its contract; an event reaches every subscriber on a machine and one subscriber's failure does not stop the others; a query and a command have exactly one receiver on a machine and one reply; the store and mail items are unchanged; an older machine falls back with nothing lost.
+message-bus declares the types event, query and command in its contract. Events share one channel, `broadcast`; an event carries a name declared by the module that sends it, a subscriber declares the names it wants (none means all), one subscriber's failure does not stop the others, and the newest of each machine, project and name is kept. A query and a command have exactly one receiver and one reply, a query's reply may be long and can be cancelled, on the channels `fleet-query` and `fleet-command`. A hung delivery does not block later ones. The `store-sync` and `mail` channels are unchanged; a machine on an older release is sent no event and loses nothing, because what an event says also travels by git, the Store and mail.
 
 # Notes
 
-Split from p-npjpgarwkb (fleet-coordination), which owns content, level, who may send, permission rules and the record of who asked; none of that is here. message-bus still does not know what a receiver does with an item. Open: whether long, cancellable replies (needed to see logs on another machine) are part of this row. `call` exists for one reply; no query or command channel exists yet.
+Split from p-npjpgarwkb (fleet-coordination), which owns who may send, which operations may be asked from another machine and the record of received commands; none of that is here. message-bus knows the envelope (name, level, time, source, data), channels, delivery and the filter, and no name's meaning. Design: the decision table of discussion ds-j63lxb55ws. Built by plan 261229-0955-machine-link-and-message-types.

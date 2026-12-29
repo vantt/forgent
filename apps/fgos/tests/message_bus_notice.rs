@@ -129,7 +129,7 @@ fn a_land_and_an_answered_question_start_the_other_machines_tick() {
             .b
             .deliveries()
             .iter()
-            .any(|(_, channel, said)| channel == "notice" && said.contains("\"done\""))
+            .any(|(_, channel, said)| channel == "broadcast" && said.contains("\"done\""))
             .then_some(())
     });
     let (id, answered) = answer_a_question(&world.a);
@@ -192,7 +192,7 @@ fn ten_notices_during_a_tick_the_scheduler_started_cause_exactly_one_more() {
     let outbox = Outbox::of_checkout(&world.a.main());
     for _ in 0..10 {
         let body = json!({ "kind": "main-moved" });
-        submit(&lock, &outbox, "notice", None, body, now_ms()).unwrap();
+        submit(&lock, &outbox, "broadcast", None, body, now_ms()).unwrap();
         std::thread::sleep(Duration::from_millis(100));
     }
     std::thread::sleep(Duration::from_secs(2));

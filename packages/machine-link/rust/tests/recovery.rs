@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::{loopback, until, Node};
-use fgos_message_bus_link::{LinkKey, SendError};
+use fgos_machine_link::{LinkKey, SendError};
 use tokio::net::UdpSocket;
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
