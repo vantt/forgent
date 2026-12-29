@@ -570,75 +570,6 @@
     ],
     "store": "none"
   },
-  "events": {
-    "selector": "events",
-    "operation_id": "store.status",
-    "owner_path": "packages/store/rust/open",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "subcommands": true,
-    "subcommand_flags": {
-      "export": [
-        "dir",
-        "json",
-        "help",
-        "out",
-        "stream",
-        "since"
-      ],
-      "declare-lost": [
-        "dir",
-        "json",
-        "help",
-        "clone",
-        "from",
-        "reason"
-      ],
-      "rebuild": [
-        "dir",
-        "json",
-        "help"
-      ],
-      "revert-conversion": [
-        "dir",
-        "json",
-        "help",
-        "release-hold"
-      ],
-      "seal": [
-        "dir",
-        "json",
-        "help",
-        "stream",
-        "history"
-      ],
-      "status": [
-        "dir",
-        "json",
-        "help",
-        "remote"
-      ],
-      "sync": [
-        "dir",
-        "json",
-        "help",
-        "remote",
-        "no-push",
-        "opportunistic"
-      ]
-    },
-    "store": "open",
-    "mutates_store": [
-      "sync",
-      "seal",
-      "declare-lost"
-    ],
-    "store_child": [
-      "seal",
-      "sync --opportunistic=true"
-    ]
-  },
   "friction": {
     "selector": "friction",
     "operation_id": "observe.friction",
@@ -1373,6 +1304,75 @@
       "worktree"
     ],
     "store": "none"
+  },
+  "store": {
+    "selector": "store",
+    "operation_id": "store.status",
+    "owner_path": "packages/store/rust/open",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "export": [
+        "dir",
+        "json",
+        "help",
+        "out",
+        "stream",
+        "since"
+      ],
+      "declare-lost": [
+        "dir",
+        "json",
+        "help",
+        "clone",
+        "from",
+        "reason"
+      ],
+      "rebuild": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "revert-conversion": [
+        "dir",
+        "json",
+        "help",
+        "release-hold"
+      ],
+      "seal": [
+        "dir",
+        "json",
+        "help",
+        "stream",
+        "history"
+      ],
+      "status": [
+        "dir",
+        "json",
+        "help",
+        "remote"
+      ],
+      "sync": [
+        "dir",
+        "json",
+        "help",
+        "remote",
+        "no-push",
+        "opportunistic"
+      ]
+    },
+    "store": "open",
+    "mutates_store": [
+      "sync",
+      "seal",
+      "declare-lost"
+    ],
+    "store_child": [
+      "seal",
+      "sync --opportunistic=true"
+    ]
   },
   "ticket": {
     "selector": "ticket",

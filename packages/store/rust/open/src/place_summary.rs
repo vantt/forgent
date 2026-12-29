@@ -1,4 +1,4 @@
-//! What a full look at the durable place says to `events status`, kept beside the database under the mirror tips it
+//! What a full look at the durable place says to `store status`, kept beside the database under the mirror tips it
 //! was made from. Opening the place reads the whole history of every mirror; while the tips are the same the answer
 //! is the same, so `status` and the doctor row read this file instead. A sync writes it; a reader that finds other
 //! tips, or no file, looks itself and writes nothing.

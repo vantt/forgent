@@ -316,7 +316,7 @@ fn another_copys_missing_event_warns_and_the_queue_still_answers_and_writes() {
     let events = b.events();
     a.store.receive(&events[1..]).unwrap();
     let q = a.queue();
-    assert!(q.warning().unwrap().unwrap().contains("fgos events sync"));
+    assert!(q.warning().unwrap().unwrap().contains("fgos store sync"));
     assert_eq!(
         raise_one(&q, event(A, "2026-11-18T02:00:00.000Z")).unwrap(),
         Raised::New

@@ -1,4 +1,4 @@
-//! The answers of `events status` and of the doctor rows: what git, the database and the sync record say. No
+//! The answers of `store status` and of the doctor rows: what git, the database and the sync record say. No
 //! recovery, no write and no lock, so they run on a read-only mount while others write.
 
 use crate::{
@@ -120,7 +120,7 @@ impl OpenStore {
         order_above(events, &closings, base)
     }
 
-    /// The store's part of `events status` for `remote`.
+    /// The store's part of `store status` for `remote`.
     pub fn status(&self, remote: &str) -> Result<Value, Error> {
         let clone = self.here()?;
         let (driver, repo, machine) = (&clone.driver, &clone.repo, clone.machine.as_str());

@@ -169,7 +169,7 @@ impl SyncRecord {
     }
 }
 
-/// What `events seal` answers.
+/// What `store seal` answers.
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sealed {
@@ -475,7 +475,7 @@ impl OpenStore {
             warn(
                 &mut state.warnings,
                 "store-held: the way back holds this clone, so events of other clones are not taken in; finish \
-                 `fgos events revert-conversion`, or run it with `--release-hold`"
+                 `fgos store revert-conversion`, or run it with `--release-hold`"
                     .into(),
             );
         }

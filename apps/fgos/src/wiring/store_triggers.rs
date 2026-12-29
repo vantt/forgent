@@ -1,5 +1,5 @@
 //! When a command, a worker or a session end calls the store: whether a publish is due. Commits are made by the
-//! publish itself and by `events seal`, never by a trigger. The store answers who holds a copy of its data; this
+//! publish itself and by `store seal`, never by a trigger. The store answers who holds a copy of its data; this
 //! policy decides. A publish runs in the detached child the caller starts.
 
 use super::store_host;

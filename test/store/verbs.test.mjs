@@ -17,7 +17,7 @@ test('status exposes real open counts, receipt, refs and linked/subdir discovery
   assert.ok(unsealed >= 1);
   assert.equal(got.machineId, MACHINE); assert.deepEqual(got.missing, []);
   assert.ok(got.guarantee); assert.equal(got.remoteUrl, path.join(f.temp, 'remote'));
-  // A sync seals every ledger; `events seal --stream` names only the plain ones.
+  // A sync seals every ledger; `store seal --stream` names only the plain ones.
   f.events(['sync', '--no-push']);
   got = f.events(['status']);
   assert.ok(got.refs[ownRef]);
@@ -64,7 +64,7 @@ test('JSONL export writes canonical reader order, cursors and refuses existing o
   const first = lines(out);
   assert.ok(first.length >= 1);
   assert.deepEqual(first.map((e) => e.seq), first.map((_, i) => i + 1));
-  assert.notEqual(f.run(['events', 'export', '--out', out, '--stream', LEDGER]).status, 0);
+  assert.notEqual(f.run(['store', 'export', '--out', out, '--stream', LEDGER]).status, 0);
   const none = path.join(f.temp, 'none'); f.events(['export', '--out', none, '--since', JSON.stringify(result.cursor)]);
   assert.deepEqual(lines(none), []);
   f.write('Which late form do we keep?');

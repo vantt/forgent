@@ -33,11 +33,11 @@ const refuseSeals = (repo) => {
 test('a detached seal or sync child that fails leaves a record and exits non-zero', { skip: macosGap('git-wal') }, (t) => {
   const f = workRepo(t);
   refuseSeals(f.repo);
-  for (const args of [['events', 'seal', '--stream', 'project'], ['events', 'sync', '--opportunistic']]) {
+  for (const args of [['store', 'seal', '--stream', 'project'], ['store', 'sync', '--opportunistic']]) {
     assert.notEqual(f.run([...args, '--dir', f.repo]).status, 0, `${args.join(' ')} fails on a damaged database`);
   }
   const faults = faultRecords(f.dir).filter((record) => record.faultClass === 'store-child');
-  assert.deepEqual(faults.map((record) => record.argv.slice(0, 2)), [['events', 'seal'], ['events', 'sync']]);
+  assert.deepEqual(faults.map((record) => record.argv.slice(0, 2)), [['store', 'seal'], ['store', 'sync']]);
   for (const record of faults) assert.match(record.message, /store-integrity/);
 });
 
@@ -45,7 +45,7 @@ test('the same detached child failing again within the interval leaves no second
   const f = workRepo(t);
   refuseSeals(f.repo);
   for (let run = 0; run < 3; run += 1) {
-    const result = f.run(['events', 'seal', '--stream', 'project', '--dir', f.repo]);
+    const result = f.run(['store', 'seal', '--stream', 'project', '--dir', f.repo]);
     assert.notEqual(result.status, 0, 'every run still fails; only the record is throttled');
   }
   const faults = faultRecords(f.dir).filter((record) => record.faultClass === 'store-child');
