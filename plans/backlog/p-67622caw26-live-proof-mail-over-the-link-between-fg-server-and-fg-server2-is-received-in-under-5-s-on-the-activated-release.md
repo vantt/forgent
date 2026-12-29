@@ -22,3 +22,4 @@ linkReceipts in fgos mailbox status --json on fg-server and fg-server2 show p99 
 
 Needs the release activated on both, fgosd running, and the owner confirming the other machine key.
 Read 2026-12-27 13:02 +07 on fg-server (fgos mailbox status --json, linkReceipts): submitted 10, answered 4, unanswered 6, no median and no p99. Not met: 100 mails are needed. fgosd runs here. fg-server2 is not measured.
+Measured 2026-12-29 09:03 +07 on fg-server2 by head:supervisor-forgent, release c1709303 (fgos mailbox status --json, linkReceipts): submitted 34, answered 22, unanswered 12, median 23128 ms, no p99. Not met, and not only for lack of mails: the median alone is over four times the 5 s limit. The cause is not known; p-5cjrus36wg explains about 5 s of it at sending.
