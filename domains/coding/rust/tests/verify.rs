@@ -550,6 +550,17 @@ fn a_red_check_fails_the_branch_only_when_the_branch_point_does_not_have_it_too(
         "{text}"
     );
 
+    // Only the branch's run carries a line a passing Rust test's child printed: it is no failing name. The fixture
+    // prints no result line, which would end the enclosing section in the log of a verify that runs this test.
+    let echoed = "echo 'not ok 1 - alpha'; test -f b.txt && printf 'running 1 test\\nnot ok 2 - beta\\n'; exit 1";
+    let ladder = Ladder {
+        groups: vec![vec![check("echoed", echoed)]],
+        ..Ladder::default()
+    };
+    let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
+    assert_eq!(verified.evidence["passed"], true);
+    assert_eq!(verified.evidence["checks"][0]["origin"], "inherited");
+
     // b.txt is only on the branch: green at the branch point, a further failing name, and a red naming nothing.
     for (script, origin) in [
         ("test ! -f b.txt", "introduced"),

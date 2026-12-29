@@ -1,0 +1,1 @@
+- Fixed: a check's failing tests no longer include a bare `not ok` line (one with no `---` block after it) that a passing Rust test's child process printed into the output, so a red that only trunk has is answered as trunk red.
