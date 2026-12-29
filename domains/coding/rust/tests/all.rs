@@ -22,8 +22,26 @@ mod authority_model_checks;
 #[path = "authority_verb.rs"]
 mod authority_verb;
 
-#[path = "test_cargo_adapter.rs"]
-mod test_cargo_adapter;
+#[path = "rust_adapter.rs"]
+mod rust_adapter;
+
+#[path = "node_adapter.rs"]
+mod node_adapter;
+
+#[path = "declared_adapter.rs"]
+mod declared_adapter;
+
+#[path = "results.rs"]
+mod results;
+
+#[path = "selection.rs"]
+mod selection;
+
+#[path = "limits.rs"]
+mod limits;
+
+#[path = "sample_projects.rs"]
+mod sample_projects;
 
 #[path = "test_changes_git.rs"]
 mod test_changes_git;

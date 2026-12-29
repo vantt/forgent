@@ -3,7 +3,7 @@
 //! change is never a smaller run; a run that compares a branch's failing tests in a tree without the change selects by
 //! the paths that change names. Also the audit `refresh` writes: what the old map's selection would have skipped.
 
-use super::cargo::{is_rust_source, source_prefixes};
+use super::adapters::rust::{is_rust_source, source_prefixes};
 use super::changes::{collect_changed, collect_range, Change};
 use super::depmap::{self, DepMap};
 use super::select::{audit_selection, defer_heavy, select_affected, DEFER_OVER_SECONDS};

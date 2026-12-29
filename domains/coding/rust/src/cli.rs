@@ -263,7 +263,7 @@ fn test_verb(
         agents: &run::agents_now,
         root: root.to_path_buf(),
         main: main.to_path_buf(),
-        compile_cache: &|| run::compile_cache(root, main),
+        compile_cache: &|| crate::test::adapters::rust::compile_cache(root, main),
         toolchains: &toolchains,
     };
     let caught = || fgos_process::interrupt::catch();
