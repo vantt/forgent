@@ -8,7 +8,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ROUNDS, defaultDataDir, readCargoMetadata, readResultsJsonl } from './common.mjs';
+import {
+  ROUNDS,
+  defaultDataDir,
+  readCargoMetadata,
+  readResultsJsonl,
+  resolveExecutableIfExists,
+  sha256File,
+} from './common.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -143,7 +150,7 @@ function checkOutputs(manifest, outMd, outJson) {
   console.log(`Check passed: ${expectedIds.length} binaries present once each in ${outMd} and ${outJson}.`);
 }
 
-function summarize(manifest, resultsPath, outMd, outJson) {
+function summarize(manifest, resultsPath, outMd, outJson, dataDir = null) {
   if (!fs.existsSync(resultsPath)) {
     throw new Error(`Missing results file: ${resultsPath}`);
   }
@@ -152,26 +159,45 @@ function summarize(manifest, resultsPath, outMd, outJson) {
     console.warn(`warning: ignoring torn last line in ${resultsPath}`);
   }
 
-  // Index latest record per (id, round, binaryHash) and per (id, round)
+  // Index latest record per (id, round, binaryHash) and track observed hashes per id
   const byIdRoundHash = new Map();
-  const byIdRoundLatest = new Map();
+  const latestHashById = new Map();
+  const hashesSeenById = new Map();
   for (const rec of records) {
     byIdRoundHash.set(`${rec.id}\0${rec.round}\0${rec.binaryHash}`, rec);
-    byIdRoundLatest.set(`${rec.id}\0${rec.round}`, rec);
+    latestHashById.set(rec.id, rec.binaryHash);
+    let seen = hashesSeenById.get(rec.id);
+    if (!seen) {
+      seen = new Set();
+      hashesSeenById.set(rec.id, seen);
+    }
+    seen.add(rec.binaryHash);
   }
 
+  const effectiveTargetDir = manifest.targetDir ?? (dataDir ? path.dirname(dataDir) : null);
   const missing = [];
   const roundsById = new Map();
 
   for (const expected of manifest.binaries) {
+    const exe = resolveExecutableIfExists(expected, effectiveTargetDir);
+    let targetHash = null;
+    if (exe) {
+      targetHash = sha256File(exe);
+    } else if (expected.contentHash) {
+      const latestHash = latestHashById.get(expected.id);
+      const seen = hashesSeenById.get(expected.id);
+      if (latestHash && latestHash !== expected.contentHash && seen?.has(expected.contentHash)) {
+        targetHash = latestHash;
+      } else {
+        targetHash = expected.contentHash;
+      }
+    } else {
+      targetHash = latestHashById.get(expected.id) ?? null;
+    }
+
     const rounds = {};
     for (const r of ROUNDS) {
-      let rec;
-      if (expected.contentHash) {
-        rec = byIdRoundHash.get(`${expected.id}\0${r.name}\0${expected.contentHash}`);
-      } else {
-        rec = byIdRoundLatest.get(`${expected.id}\0${r.name}`);
-      }
+      const rec = targetHash ? byIdRoundHash.get(`${expected.id}\0${r.name}\0${targetHash}`) : undefined;
       if (!rec) {
         missing.push(`${expected.id} (${r.name})`);
       } else {
@@ -450,7 +476,7 @@ function summarize(manifest, resultsPath, outMd, outJson) {
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const { binariesPath, resultsPath } = resolvePaths(opts);
+  const { dataDir, binariesPath, resultsPath } = resolvePaths(opts);
 
   if (!fs.existsSync(binariesPath)) {
     throw new Error(`Missing binaries manifest: ${binariesPath}`);
@@ -462,7 +488,7 @@ function main() {
     return;
   }
 
-  summarize(manifest, resultsPath, opts.outMd, opts.outJson);
+  summarize(manifest, resultsPath, opts.outMd, opts.outJson, dataDir);
 }
 
 try {

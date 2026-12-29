@@ -37,6 +37,29 @@ export function defaultDataDir(targetDirectory) {
 }
 
 /**
+ * Resolve a compiled binary path if it exists on disk, or return null.
+ */
+export function resolveExecutableIfExists(bin, targetDir) {
+  if (bin.executable && fs.existsSync(bin.executable)) {
+    return bin.executable;
+  }
+  if (bin.executableRelToTarget && targetDir) {
+    const candidate = path.join(targetDir, bin.executableRelToTarget);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * Resolve a compiled binary path or throw if missing.
+ */
+export function resolveExecutable(bin, targetDir) {
+  const found = resolveExecutableIfExists(bin, targetDir);
+  if (found) return found;
+  throw new Error(`Compiled binary missing for ${bin.id}: ${bin.executable} (run compile.mjs first)`);
+}
+
+/**
  * Compute SHA-256 hex digest of a file.
  */
 export function sha256File(filePath) {
@@ -140,12 +163,13 @@ function readProcStat(pid) {
     const closeParen = raw.lastIndexOf(')');
     if (closeParen === -1) return null;
     const rest = raw.slice(closeParen + 2).trim().split(/\s+/);
-    if (rest.length < 3) return null;
+    if (rest.length < 20) return null;
     const state = rest[0];
     const ppid = Number(rest[1]);
     const pgid = Number(rest[2]);
-    if (!Number.isInteger(ppid) || !Number.isInteger(pgid)) return null;
-    return { state, ppid, pgid };
+    const startTime = rest[19];
+    if (!Number.isInteger(ppid) || !Number.isInteger(pgid) || !startTime) return null;
+    return { state, ppid, pgid, startTime };
   } catch {
     return null;
   }
@@ -176,13 +200,22 @@ function readProcCmdlineHasLogDir(pid, logDir) {
 
 /**
  * Find all live (non-zombie) PIDs provably belonging to this measurement run:
+ * - any direct child of the per-run PR_SET_CHILD_SUBREAPER process (`subreaperPid`)
  * - rootPid itself
- * - processes in the run's process group (pgid === rootPgid)
+ * - processes in the run's process group (pgid === pgid)
  * - processes carrying FGOS_MEASURE_RUN_ID=<runId> in /proc/<pid>/environ
  * - tracer processes whose /proc/<pid>/cmdline references this run's unique logDir
+ * - processes previously proven in `seenPids` with matching kernel startTime
  * - any transitive child (via ppid) of any matched process
  */
-export function discoverRunPids({ rootPid, pgid, runId, logDir }) {
+export function discoverRunPids({
+  subreaperPid = 0,
+  rootPid = 0,
+  pgid = 0,
+  runId,
+  logDir,
+  seenPids = null,
+}) {
   let entries;
   try {
     entries = fs.readdirSync('/proc', { withFileTypes: true });
@@ -197,16 +230,18 @@ export function discoverRunPids({ rootPid, pgid, runId, logDir }) {
   for (const ent of entries) {
     if (!/^\d+$/.test(ent.name)) continue;
     const pid = Number(ent.name);
-    if (pid <= 1 || pid === myPid) continue;
+    if (pid <= 1 || pid === myPid || (subreaperPid > 0 && pid === subreaperPid)) continue;
     const st = readProcStat(pid);
     if (!st || st.state === 'Z' || st.state === 'X') continue;
     procs.set(pid, st);
 
     if (
-      pid === rootPid ||
+      (subreaperPid > 0 && st.ppid === subreaperPid) ||
+      (rootPid > 0 && pid === rootPid) ||
       (pgid > 0 && st.pgid === pgid) ||
-      readProcEnvironHasRunId(pid, runId) ||
-      readProcCmdlineHasLogDir(pid, logDir)
+      (runId && readProcEnvironHasRunId(pid, runId)) ||
+      readProcCmdlineHasLogDir(pid, logDir) ||
+      (seenPids && seenPids.get(pid) === st.startTime)
     ) {
       matched.add(pid);
     }
@@ -221,6 +256,15 @@ export function discoverRunPids({ rootPid, pgid, runId, logDir }) {
       if (!matched.has(pid) && matched.has(st.ppid)) {
         matched.add(pid);
         grew = true;
+      }
+    }
+  }
+
+  if (seenPids) {
+    for (const pid of matched) {
+      const st = procs.get(pid);
+      if (st) {
+        seenPids.set(pid, st.startTime);
       }
     }
   }
@@ -240,12 +284,114 @@ function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function resolvePython3Exe() {
+  const res = spawnSync('which', ['python3'], { encoding: 'utf8' });
+  if (res.status === 0 && res.stdout.trim()) {
+    return res.stdout.trim().split('\n')[0];
+  }
+  if (fs.existsSync('/usr/bin/python3')) {
+    return '/usr/bin/python3';
+  }
+  throw new Error('python3 is required for PR_SET_CHILD_SUBREAPER timeout cleanup');
+}
+
+const PYTHON3_EXE = resolvePython3Exe();
+
+// Per-run subreaper: enables PR_SET_CHILD_SUBREAPER so even double-forked, setsid(),
+// env_clear() descendants reparent to this process instead of PID 1, and stays alive
+// until Node closes stdin after confirming all descendants are dead.
+const SUBREAPER_PY = `
+import ctypes, json, os, signal, sys, time
+libc = ctypes.CDLL("libc.so.6", use_errno=True)
+if libc.prctl(36, 1, 0, 0, 0) != 0:
+    os._exit(126)
+cmd = sys.argv[1]
+args = sys.argv[1:]
+err_r, err_w = os.pipe()
+os.set_inheritable(err_w, False)
+t0 = time.monotonic_ns()
+pid = os.fork()
+if pid == 0:
+    os.close(err_r)
+    try:
+        os.setpgid(0, 0)
+        devnull = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(devnull, 0)
+        if devnull > 2:
+            os.close(devnull)
+        try:
+            os.close(3)
+        except OSError:
+            pass
+        os.execvp(cmd, args)
+    except OSError as e:
+        msg = f"{e.strerror or str(e)}".encode("utf-8", "replace")
+        os.write(err_w, msg)
+        os._exit(127)
+os.close(err_w)
+try:
+    os.setpgid(pid, pid)
+except OSError:
+    pass
+err_data = b""
+while True:
+    chunk = os.read(err_r, 4096)
+    if not chunk:
+        break
+    err_data += chunk
+os.close(err_r)
+def send(obj):
+    os.write(3, (json.dumps(obj) + "\\n").encode("utf-8"))
+if err_data:
+    try:
+        os.waitpid(pid, 0)
+    except OSError:
+        pass
+    send({"spawnError": err_data.decode("utf-8", "replace")})
+    os.close(3)
+    os._exit(0)
+send({"pid": pid})
+exit_code = None
+sig_name = None
+try:
+    _, status = os.waitpid(pid, 0)
+    t1 = time.monotonic_ns()
+    if os.WIFEXITED(status):
+        exit_code = os.WEXITSTATUS(status)
+    elif os.WIFSIGNALED(status):
+        sig_num = os.WTERMSIG(status)
+        try:
+            sig_name = signal.Signals(sig_num).name
+        except ValueError:
+            sig_name = f"SIG{sig_num}"
+except OSError:
+    t1 = time.monotonic_ns()
+send({"exitCode": exit_code, "signal": sig_name, "wallMs": (t1 - t0) / 1e6})
+os.close(3)
+while True:
+    try:
+        if not os.read(0, 1):
+            break
+    except InterruptedError:
+        continue
+    except OSError:
+        break
+while True:
+    try:
+        p, _ = os.waitpid(-1, os.WNOHANG)
+        if p <= 0:
+            break
+    except OSError:
+        break
+`;
+
 /**
- * Spawn a single measurement command in its own process group (`detached: true`)
- * with an async wall-time limit. On timeout:
- * 1) Send SIGTERM to the entire process group and every provably owned process (including those that left the group).
+ * Spawn a single measurement command inside a per-run PR_SET_CHILD_SUBREAPER
+ * supervisor and its own process group with an async wall-time limit. On timeout:
+ * 1) Send SIGTERM to the target process group and every provably owned descendant
+ *    (including orphaned, setsid(), env_clear() processes reparented to the subreaper).
  * 2) Wait up to `graceMs` for clean exit.
- * 3) Send SIGKILL to the process group and all provably owned processes until none remain.
+ * 3) Send SIGKILL to the process group and all remaining owned processes until none remain.
  */
 export async function runWithTimeout({
   cmd,
@@ -267,33 +413,56 @@ export async function runWithTimeout({
     let timedOut = false;
     let settled = false;
     let childExited = false;
+    let targetExited = false;
+    let targetPid = 0;
+    let targetWallMs = null;
     let exitCode = null;
     let exitSignal = null;
     let spawnError = null;
     let closeDrainTimer = null;
     let timeoutTimer = null;
+    let ctrlBuf = '';
 
-    const child = spawn(cmd, args, {
+    const child = spawn(PYTHON3_EXE, ['-E', '-s', '-c', SUBREAPER_PY, cmd, ...args], {
       cwd,
       env,
       detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
     });
 
-    const childPid = child.pid ?? 0;
+    const subreaperPid = child.pid ?? 0;
+
+    const closeSubreaperStdin = () => {
+      try {
+        if (child.stdin && !child.stdin.destroyed) {
+          child.stdin.end();
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    child.stdin?.on('error', () => {
+      // ignore EPIPE if subreaper exited early
+    });
 
     const finish = () => {
       if (settled) return;
       settled = true;
       if (timeoutTimer) clearTimeout(timeoutTimer);
       if (closeDrainTimer) clearTimeout(closeDrainTimer);
+      closeSubreaperStdin();
       try {
         child.stdout?.destroy();
         child.stderr?.destroy();
+        child.stdio?.[3]?.destroy();
       } catch {
         // ignore
       }
-      const wallMs = Number(process.hrtime.bigint() - t0) / 1e6;
+      const wallMs =
+        !timedOut && typeof targetWallMs === 'number'
+          ? targetWallMs
+          : Number(process.hrtime.bigint() - t0) / 1e6;
       resolve({
         timedOut,
         wallMs,
@@ -304,6 +473,40 @@ export async function runWithTimeout({
         spawnError,
       });
     };
+
+    child.stdio?.[3]?.on('data', (chunk) => {
+      ctrlBuf += chunk.toString('utf8');
+      let nl;
+      while ((nl = ctrlBuf.indexOf('\n')) !== -1) {
+        const line = ctrlBuf.slice(0, nl).trim();
+        ctrlBuf = ctrlBuf.slice(nl + 1);
+        if (!line) continue;
+        let msg;
+        try {
+          msg = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (typeof msg.pid === 'number') {
+          targetPid = msg.pid;
+        } else if (typeof msg.spawnError === 'string') {
+          spawnError = new Error(msg.spawnError);
+          targetExited = true;
+          closeSubreaperStdin();
+          if (!timedOut) finish();
+        } else if ('exitCode' in msg) {
+          targetExited = true;
+          exitCode = msg.exitCode;
+          exitSignal = msg.signal ?? null;
+          targetWallMs = typeof msg.wallMs === 'number' ? msg.wallMs : null;
+          if (!timedOut) {
+            closeSubreaperStdin();
+            // Give stdio a brief drain window; do not hang if a non-timed-out background child inherited a pipe.
+            closeDrainTimer = setTimeout(finish, 50);
+          }
+        }
+      }
+    });
 
     child.stdout?.on('data', (chunk) => {
       if (stdoutBytes < maxBufferBytes) {
@@ -329,10 +532,9 @@ export async function runWithTimeout({
 
     child.on('exit', (code, signal) => {
       childExited = true;
-      exitCode = code;
-      exitSignal = signal;
-      if (!timedOut) {
-        // Give stdio a brief drain window; do not hang if a non-timed-out background child inherited a pipe.
+      if (!targetExited && !spawnError && !timedOut) {
+        exitCode = code;
+        exitSignal = signal;
         closeDrainTimer = setTimeout(finish, 50);
       }
     });
@@ -345,49 +547,54 @@ export async function runWithTimeout({
 
     const enforceTimeout = async () => {
       timedOut = true;
-      if (childPid > 0) {
-        const initialPids = discoverRunPids({
-          rootPid: childPid,
-          pgid: childPid,
-          runId,
-          logDir,
-        });
-        tryKill(-childPid, 'SIGTERM');
+      if (subreaperPid > 0) {
+        const seenPids = new Map();
+        const scan = () =>
+          discoverRunPids({
+            subreaperPid,
+            rootPid: targetPid,
+            pgid: targetPid,
+            runId,
+            logDir,
+            seenPids,
+          });
+
+        const initialPids = scan();
+        if (targetPid > 0) tryKill(-targetPid, 'SIGTERM');
         for (const pid of initialPids) {
           tryKill(pid, 'SIGTERM');
         }
 
         const graceDeadline = Date.now() + graceMs;
         while (Date.now() < graceDeadline) {
-          const alive = discoverRunPids({
-            rootPid: childPid,
-            pgid: childPid,
-            runId,
-            logDir,
-          });
-          if (childExited && alive.size === 0) {
+          const alive = scan();
+          if (alive.size === 0 && (targetExited || targetPid === 0)) {
             break;
           }
           await sleepMs(25);
         }
 
         // SIGKILL loop: re-scan in case a process forked during grace.
-        const killDeadline = Date.now() + 1000;
+        const killDeadline = Date.now() + 2000;
         while (Date.now() < killDeadline) {
-          const remaining = discoverRunPids({
-            rootPid: childPid,
-            pgid: childPid,
-            runId,
-            logDir,
-          });
-          if (childExited && remaining.size === 0) {
+          const remaining = scan();
+          if (remaining.size === 0 && (targetExited || targetPid === 0)) {
             break;
           }
-          tryKill(-childPid, 'SIGKILL');
+          if (targetPid > 0) tryKill(-targetPid, 'SIGKILL');
           for (const pid of remaining) {
             tryKill(pid, 'SIGKILL');
           }
           await sleepMs(20);
+        }
+
+        closeSubreaperStdin();
+        const reapDeadline = Date.now() + 200;
+        while (!childExited && Date.now() < reapDeadline) {
+          await sleepMs(10);
+        }
+        if (!childExited) {
+          tryKill(subreaperPid, 'SIGKILL');
         }
       }
       finish();

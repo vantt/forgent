@@ -116,10 +116,14 @@ fn fast_${label}() {
   fs.writeFileSync(path.join(testsDir, 'fast_a.rs'), fastSrc('a'));
   fs.writeFileSync(path.join(testsDir, 'fast_b.rs'), fastSrc('b'));
 
-  // 3. SIGTERM-ignoring test with SIGTERM-ignoring child and setsid grandchild
+  // 3. SIGTERM-ignoring test with SIGTERM-ignoring child, setsid grandchild, and
+  //    an already-orphaned, env_clear(), setsid(), SIGTERM-ignoring descendant
   fs.writeFileSync(
     path.join(testsDir, 'term_ignorer.rs'),
     `use std::ffi::c_int;
+use std::io::Write;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
 const SIGTERM: c_int = 15;
 const SIG_IGN: usize = 1;
 extern "C" {
@@ -128,6 +132,12 @@ extern "C" {
     fn setsid() -> c_int;
     fn getpid() -> c_int;
     fn sleep(secs: u32) -> u32;
+    fn _exit(status: c_int) -> !;
+}
+fn record_pid(label: &str, pid: u32) {
+    let p = std::env::var("FIXTURE_IGN_PIDS").unwrap();
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(p).unwrap();
+    let _ = writeln!(f, "{label}:{pid}");
 }
 #[test]
 fn ignores_sigterm_with_children() {
@@ -139,30 +149,77 @@ fn ignores_sigterm_with_children() {
             signal(SIGTERM, SIG_IGN);
             let pid2 = fork();
             if pid2 == 0 {
-                // Leave process group via setsid and ignore SIGTERM
                 setsid();
                 signal(SIGTERM, SIG_IGN);
-                let p = std::env::var("FIXTURE_IGN_PIDS").unwrap();
-                let mut f = std::fs::OpenOptions::new().create(true).append(true).open(p).unwrap();
-                use std::io::Write;
-                let _ = writeln!(f, "grandchild:{}", getpid());
+                record_pid("grandchild", getpid() as u32);
                 sleep(30);
-                std::process::exit(0);
+                _exit(0);
             }
-            let p = std::env::var("FIXTURE_IGN_PIDS").unwrap();
-            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(p).unwrap();
-            use std::io::Write;
-            let _ = writeln!(f, "child:{}", getpid());
+            // Intermediate child spawns an env_clear + setsid + SIG_IGN descendant and exits immediately
+            let mid = fork();
+            if mid == 0 {
+                let mut cmd = Command::new("sleep");
+                cmd.arg("30")
+                    .env_clear()
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .pre_exec(|| {
+                        setsid();
+                        signal(SIGTERM, SIG_IGN);
+                        Ok(())
+                    });
+                let orphan = cmd.spawn().unwrap();
+                record_pid("orphaned_env_cleared", orphan.id());
+                std::mem::forget(orphan);
+                _exit(0);
+            }
+            record_pid("child", getpid() as u32);
             sleep(30);
-            std::process::exit(0);
+            _exit(0);
         }
-        let p = std::env::var("FIXTURE_IGN_PIDS").unwrap();
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(p).unwrap();
-        use std::io::Write;
-        let _ = writeln!(f, "test:{}", getpid());
-        // Wait long enough for child+grandchild to write their PIDs before sleep
+        record_pid("test", getpid() as u32);
         sleep(30);
     }
+}
+`
+  );
+
+  // 4. Parent test dies on SIGTERM while its env_clear + setsid + SIG_IGN child survives grace
+  fs.writeFileSync(
+    path.join(testsDir, 'parent_dies_orphan.rs'),
+    `use std::ffi::c_int;
+use std::io::Write;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
+const SIGTERM: c_int = 15;
+const SIG_IGN: usize = 1;
+extern "C" {
+    fn signal(sig: c_int, handler: usize) -> usize;
+    fn setsid() -> c_int;
+    fn sleep(secs: u32) -> u32;
+}
+#[test]
+fn parent_dies_leaving_env_cleared_child() {
+    let mut cmd = Command::new("sleep");
+    cmd.arg("30")
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    unsafe {
+        cmd.pre_exec(|| {
+            setsid();
+            signal(SIGTERM, SIG_IGN);
+            Ok(())
+        });
+    }
+    let child = cmd.spawn().unwrap();
+    let p = std::env::var("FIXTURE_IGN_PIDS").unwrap();
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(p).unwrap();
+    let _ = writeln!(f, "env_cleared_child:{}", child.id());
+    std::mem::forget(child);
+    unsafe { sleep(30); }
 }
 `
   );
@@ -191,7 +248,7 @@ function testCargoEnvParity(crateDir, targetDir, tmp) {
   assert.ok(cRes.stdout.includes(expectedDataDir), 'compile.mjs must print data dir path');
 
   const fullManifest = JSON.parse(fs.readFileSync(binariesPath, 'utf8'));
-  assert.equal(fullManifest.binaries.length, 5);
+  assert.equal(fullManifest.binaries.length, 6);
 
   // Run batch on just env_check using a temporary binaries file inside tmp
   const envManifestPath = path.join(tmp, 'env-binaries.json');
@@ -222,7 +279,9 @@ function testCargoEnvParity(crateDir, targetDir, tmp) {
 
 function testF1Timeout(crateDir, targetDir, fullManifest, tmp) {
   const ignBin = fullManifest.binaries.find((b) => b.targetName === 'term_ignorer');
+  const orphanBin = fullManifest.binaries.find((b) => b.targetName === 'parent_dies_orphan');
   assert.ok(ignBin, 'term_ignorer missing from binaries.json');
+  assert.ok(orphanBin, 'parent_dies_orphan missing from binaries.json');
 
   const f1Dir = path.join(tmp, 'f1-test');
   fs.mkdirSync(f1Dir, { recursive: true });
@@ -233,7 +292,7 @@ function testF1Timeout(crateDir, targetDir, fullManifest, tmp) {
 
   fs.writeFileSync(
     ignManifestPath,
-    JSON.stringify({ ...fullManifest, totalBinaries: 1, binaries: [ignBin] }, null, 2)
+    JSON.stringify({ ...fullManifest, totalBinaries: 2, binaries: [ignBin, orphanBin] }, null, 2)
   );
 
   // Start an unrelated process that must NOT be killed by F1 cleanup
@@ -243,20 +302,22 @@ function testF1Timeout(crateDir, targetDir, fullManifest, tmp) {
   try {
     const runLimitMs = 1200;
     const graceMs = 300;
-    // Pre-populate plain-2 and traced-2 so run-batch runs exactly plain-1 (plain) and traced-1 (traced)
+    // Pre-populate plain-2 and traced-2 so run-batch runs plain-1 and traced-1 for both binaries
     fs.writeFileSync(
       ignResultsPath,
-      ['plain-2', 'traced-2']
-        .map((round) =>
-          JSON.stringify({
-            id: ignBin.id,
-            round,
-            binaryHash: ignBin.contentHash,
-            timedOut: false,
-            wallMs: 1,
-            red: false,
-            failedTests: [],
-          })
+      [ignBin, orphanBin]
+        .flatMap((bin) =>
+          ['plain-2', 'traced-2'].map((round) =>
+            JSON.stringify({
+              id: bin.id,
+              round,
+              binaryHash: bin.contentHash,
+              timedOut: false,
+              wallMs: 1,
+              red: false,
+              failedTests: [],
+            })
+          )
         )
         .join('\n') + '\n'
     );
@@ -285,25 +346,33 @@ function testF1Timeout(crateDir, targetDir, fullManifest, tmp) {
     );
     const elapsedMs = Date.now() - t0;
     assert.equal(res.status, 0, `F1 batch run failed:\n${res.stdout}\n${res.stderr}`);
-    // 2 runs (plain-1 + traced-1), each <= limit + grace + overhead; must be way below 30s
-    const maxExpectedMs = 2 * (runLimitMs + graceMs) + 3000;
+    // 4 runs (2 binaries x plain-1 + traced-1), each <= limit + grace + overhead; must be way below 30s
+    const maxExpectedMs = 4 * (runLimitMs + graceMs) + 4000;
     assert.ok(
       elapsedMs <= maxExpectedMs,
       `F1 plain+traced took ${elapsedMs}ms (> ${maxExpectedMs}ms); SIGTERM-ignorer held past budget`
     );
 
     const records = readJsonl(ignResultsPath).filter((r) => r.round === 'plain-1' || r.round === 'traced-1');
-    assert.equal(records.length, 2, 'expected plain-1 and traced-1 records');
+    assert.equal(records.length, 4, 'expected plain-1 and traced-1 records for both F1 binaries');
     for (const rec of records) {
-      assert.equal(rec.timedOut, true, `${rec.round} must record timedOut: true`);
-      assert.equal(rec.red, false, `${rec.round} timed-out run must not be recorded as red`);
-      assert.equal(rec.wallMs, null, `${rec.round} timed-out run must not be recorded as a time`);
-      assert.ok(Array.isArray(rec.loadAvg) && rec.loadAvg.length === 3, `${rec.round} must record loadAvg`);
+      assert.equal(rec.timedOut, true, `${rec.id} ${rec.round} must record timedOut: true`);
+      assert.equal(rec.red, false, `${rec.id} ${rec.round} timed-out run must not be recorded as red`);
+      assert.equal(rec.wallMs, null, `${rec.id} ${rec.round} timed-out run must not be recorded as a time`);
+      assert.ok(Array.isArray(rec.loadAvg) && rec.loadAvg.length === 3, `${rec.id} ${rec.round} must record loadAvg`);
     }
 
-    // Verify all test/child/setsid-grandchild PIDs are dead
+    // Verify all test/child/setsid/orphaned-env-cleared PIDs are dead
     const pidLines = fs.readFileSync(pidsFile, 'utf8').trim().split('\n').filter(Boolean);
-    assert.ok(pidLines.length >= 4, `expected test+child+grandchild pids across plain+traced, got: ${pidLines}`);
+    assert.ok(pidLines.length >= 10, `expected >=10 pids across both F1 tests (plain+traced), got: ${pidLines}`);
+    assert.ok(
+      pidLines.some((l) => l.startsWith('orphaned_env_cleared:')),
+      'missing orphaned_env_cleared PID record'
+    );
+    assert.ok(
+      pidLines.some((l) => l.startsWith('env_cleared_child:')),
+      'missing env_cleared_child PID record'
+    );
     for (const line of pidLines) {
       const pid = Number(line.split(':')[1]);
       assert.ok(!isPidAlive(pid), `F1 left process alive: ${line}`);
@@ -316,7 +385,7 @@ function testF1Timeout(crateDir, targetDir, fullManifest, tmp) {
     assert.ok(isPidAlive(unrelated.pid), 'F1 cleanup killed an unrelated process!');
 
     console.log(
-      `PASS F1 (plain + traced): returned in ${elapsedMs}ms (limit ${runLimitMs}ms + grace ${graceMs}ms x2), ${pidLines.length} test/child/setsid PIDs dead, unrelated PID ${unrelated.pid} alive`
+      `PASS F1 (plain + traced, incl. orphaned env-cleared descendants): returned in ${elapsedMs}ms, ${pidLines.length} PIDs dead, unrelated PID ${unrelated.pid} alive`
     );
   } finally {
     try {
@@ -456,27 +525,20 @@ async function testResumeTornLimitAndRebuild(crateDir, targetDir, fullManifest, 
 
   // 4. Rebuilt binary (changed content hash) is re-measured while unchanged binary is skipped
   fs.appendFileSync(path.join(crateDir, 'tests', 'fast_a.rs'), '\n#[test]\nfn extra_rebuilt_test() { assert_eq!(2 + 2, 4); }\n');
-  const recompileRes = runNode(COMPILE_JS, ['--cwd', crateDir, '--offline'], {
+  const rebuildCargo = spawnSync('cargo', ['test', '--offline', '--no-run', '--test', 'fast_a'], {
     cwd: crateDir,
     env: { ...process.env, CARGO_TARGET_DIR: targetDir },
+    encoding: 'utf8',
   });
-  assert.equal(recompileRes.status, 0, `recompile failed:\n${recompileRes.stderr}`);
-  const updatedManifest = JSON.parse(
-    fs.readFileSync(path.join(targetDir, 'tracing-measure', 'binaries.json'), 'utf8')
-  );
-  const updatedFast = updatedManifest.binaries.filter(
-    (b) => b.targetName === 'fast_a' || b.targetName === 'fast_b'
-  );
-  fs.writeFileSync(
-    manifestPath,
-    JSON.stringify({ ...updatedManifest, totalBinaries: 2, binaries: updatedFast }, null, 2)
-  );
+  assert.equal(rebuildCargo.status, 0, `rebuild fast_a failed:\n${rebuildCargo.stderr}`);
+
+  // Run batch WITHOUT updating manifestPath (binaries.json still holds fast_a's stale contentHash!)
   const rerunRes = runNode(
     BATCH_JS,
     ['--cwd', crateDir, '--binaries', manifestPath, '--results', resultsPath, '--log-dir', logDir],
     {
       cwd: crateDir,
-      env: { ...process.env, CARGO_TARGET_DIR: targetDir },
+      env: { ...process.env, CARGO_TARGET_DIR: targetDir, FIXTURE_SLEEP_MS: '120' },
     }
   );
   assert.equal(rerunRes.status, 0, `rebuild rerun failed:\n${rerunRes.stdout}\n${rerunRes.stderr}`);
@@ -484,6 +546,65 @@ async function testResumeTornLimitAndRebuild(crateDir, targetDir, fullManifest, 
   assert.equal(afterRebuild.length, 12, `expected 8 old + 4 rebuilt fast_a = 12 lines, got ${afterRebuild.length}`);
   assert.match(rerunRes.stdout, /4\/8 measurements already done, 4 remaining/);
   console.log('PASS rebuilt binary re-measured (4/8 skipped, 4 re-measured)');
+
+  // 5. Verify summarize.mjs uses the remeasured new-hash records even when binaries.json still has stale contentHash,
+  //    and refuses if the new-hash measurements are incomplete (never silently falling back to stale-hash records).
+  const rebuildOutMd = path.join(batchDir, 'rebuild-result.md');
+  const rebuildOutJson = path.join(batchDir, 'rebuild-result.json');
+  const partialResultsPath = path.join(batchDir, 'partial-results.jsonl');
+  fs.writeFileSync(
+    partialResultsPath,
+    afterRebuild
+      .slice(0, -1)
+      .map((r) => JSON.stringify(r))
+      .join('\n') + '\n'
+  );
+  const partialSumRes = runNode(SUMMARIZE_JS, [
+    '--binaries',
+    manifestPath,
+    '--results',
+    partialResultsPath,
+    '--out-md',
+    rebuildOutMd,
+    '--out-json',
+    rebuildOutJson,
+  ]);
+  assert.notEqual(
+    partialSumRes.status,
+    0,
+    'summarize.mjs must refuse when rebuilt binary only has partial new-hash measurements (not fall back to stale hash)'
+  );
+  assert.match(partialSumRes.stderr, /fast_a \(traced-2\)/);
+
+  const rebuildSumRes = runNode(SUMMARIZE_JS, [
+    '--binaries',
+    manifestPath,
+    '--results',
+    resultsPath,
+    '--out-md',
+    rebuildOutMd,
+    '--out-json',
+    rebuildOutJson,
+  ]);
+  assert.equal(
+    rebuildSumRes.status,
+    0,
+    `summarize.mjs after rebuild failed:\n${rebuildSumRes.stdout}\n${rebuildSumRes.stderr}`
+  );
+  const rebuildSummary = JSON.parse(fs.readFileSync(rebuildOutJson, 'utf8'));
+  const fastARow = rebuildSummary.rows.find((r) => r.id === fastBins[0].id);
+  const newFastARecords = afterRebuild.slice(8);
+  assert.equal(
+    fastARow.plain1Ms,
+    newFastARecords.find((r) => r.round === 'plain-1').wallMs,
+    'summarize.mjs used stale-hash plain-1 instead of remeasured fast_a'
+  );
+  assert.equal(
+    fastARow.traced2Ms,
+    newFastARecords.find((r) => r.round === 'traced-2').wallMs,
+    'summarize.mjs used stale-hash traced-2 instead of remeasured fast_a'
+  );
+  console.log('PASS summarize uses remeasured hash (and refuses partial) even with stale binaries.json');
 }
 
 function testSummarizeRules(tmp) {
@@ -588,6 +709,21 @@ function testSummarizeRules(tmp) {
     rec('flaky_plain', 'traced-2', { red: false }),
   ];
 
+  // Also append superseded stale-hash records for ok_traced before its current hash,
+  // plus a rebuilt_no_exe binary whose binaries.json still has stale contentHash
+  // while results.jsonl has old-hash then new-hash records (with no executable on disk).
+  const okCurrent = allRecords.splice(0, 4);
+  const okStale = [
+    { ...rec('ok_traced', 'plain-1', { wallMs: 9999 }), binaryHash: 'hash-ok_traced-stale' },
+    { ...rec('ok_traced', 'traced-1', { wallMs: 9999 }), binaryHash: 'hash-ok_traced-stale' },
+    { ...rec('ok_traced', 'plain-2', { wallMs: 9999 }), binaryHash: 'hash-ok_traced-stale' },
+    { ...rec('ok_traced', 'traced-2', { wallMs: 9999 }), binaryHash: 'hash-ok_traced-stale' },
+  ];
+  allRecords.unshift(...okStale, ...okCurrent);
+  // Simulate binaries.json having stale hash for ok_traced when exe is absent on disk
+  binaries[0].contentHash = 'hash-ok_traced-stale';
+  fs.writeFileSync(binariesPath, JSON.stringify({ totalBinaries: binaries.length, binaries }, null, 2));
+
   // Missing measurement refusal test (omit last record)
   fs.writeFileSync(
     resultsPath,
@@ -625,6 +761,11 @@ function testSummarizeRules(tmp) {
 
   const summary = JSON.parse(fs.readFileSync(outJson, 'utf8'));
   assert.equal(summary.totalBinaries, 10);
+  assert.equal(
+    summary.rows.find((r) => r.id === 'pkg::test::ok_traced').plainMeanMs,
+    1000,
+    'synthetic summarize must use newer hash instead of stale contentHash'
+  );
   assert.deepEqual(
     summary.untraced.map((u) => u.targetName),
     ['slow_untraced', 'red_only_traced', 'red_plain_new_traced', 'timeout_only_traced']

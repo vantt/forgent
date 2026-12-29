@@ -22,6 +22,7 @@ import {
   readCargoMetadata,
   readResultsJsonl,
   resolveCargoExe,
+  resolveExecutable,
   runWithTimeout,
   sha256File,
 } from './common.mjs';
@@ -69,15 +70,6 @@ function parseArgs(argv) {
     throw new Error(`--grace-ms must be non-negative, got: ${opts.graceMs}`);
   }
   return opts;
-}
-
-function resolveExecutable(bin, targetDir) {
-  if (fs.existsSync(bin.executable)) return bin.executable;
-  if (bin.executableRelToTarget && targetDir) {
-    const candidate = path.join(targetDir, bin.executableRelToTarget);
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  throw new Error(`Compiled binary missing for ${bin.id}: ${bin.executable} (run compile.mjs first)`);
 }
 
 function sanitizeId(id) {
