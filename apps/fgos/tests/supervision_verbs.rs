@@ -636,13 +636,20 @@ fn a_tick_raises_a_detected_row_once_and_a_second_full_tick_finds_it_a_duplicate
 fn deliver_notice(scene: &Scene) -> Vec<String> {
     let project = scene.project();
     let mut child = scene
-        .command(&["internal", "message-bus", "deliver", "--channel", "notice"])
+        .command(&[
+            "internal",
+            "message-bus",
+            "deliver",
+            "--channel",
+            "broadcast",
+        ])
         .args(["--dir", project.to_str().unwrap()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let item = r#"{"v":1,"id":"n1","channel":"notice","createdAtMs":1,"deadlineMs":2,"body":{}}"#;
+    let item =
+        r#"{"v":1,"id":"n1","channel":"broadcast","createdAtMs":1,"deadlineMs":2,"body":{}}"#;
     writeln!(child.stdin.take().unwrap(), "{item}").unwrap();
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success(), "{}", text(&out));
@@ -669,7 +676,7 @@ fn a_delivered_notice_runs_the_watcher_tick_only_where_the_watcher_is_on_and_sen
     for entry in std::fs::read_dir(outbox).into_iter().flatten() {
         let item = std::fs::read_to_string(entry.unwrap().path()).unwrap();
         let item: Value = serde_json::from_str(&item).unwrap();
-        assert_eq!(item["channel"], "events", "{item}");
+        assert_eq!(item["channel"], "store-sync", "{item}");
     }
 }
 

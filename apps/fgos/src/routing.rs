@@ -58,6 +58,11 @@ pub struct CommandRouteDescriptor {
     /// Which invocations are themselves a seal or publish child of the Store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store_child: Option<Declaration>,
+    /// Which invocations open no store at all, whatever `store` says for the verb (`doc locate`, `check`, `ticket`
+    /// resolve the main checkout themselves): they take no store admission, so they run from a linked worktree
+    /// that carries no `.fgos/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storeless: Option<Declaration>,
     /// The verb judges or forwards the words after its first positional as an argv of its own (`can-i`): flags
     /// count only before that word, so the judged argv keeps its own flags.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -92,7 +97,7 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("mailbox", wiring::mailbox_verbs::AVAILABLE_SUBCOMMANDS),
     ("config", fgos_config::provider::AVAILABLE_SUBCOMMANDS),
     ("gateway", wiring::gateway_control::AVAILABLE_SUBCOMMANDS),
-    ("events", wiring::events::AVAILABLE_SUBCOMMANDS),
+    ("store", wiring::store::AVAILABLE_SUBCOMMANDS),
     ("git", wiring::git_incidents::AVAILABLE_SUBCOMMANDS),
     ("lock", wiring::lock_fence::AVAILABLE_SUBCOMMANDS),
     ("dispatch", wiring::dispatch_subs::AVAILABLE_SUBCOMMANDS),
@@ -1413,7 +1418,7 @@ mod tests {
                 !route.compatibility_tests.is_empty(),
                 "{name} compatibility_tests"
             );
-            for declaration in [&route.mutates_store, &route.store_child] {
+            for declaration in [&route.mutates_store, &route.store_child, &route.storeless] {
                 match declaration {
                     None | Some(Declaration::All(true)) => {}
                     Some(Declaration::Shapes(shapes)) => assert!(
@@ -1437,7 +1442,8 @@ mod tests {
                         && route.accepted_flags.is_none()
                         && route.subcommand_flags.is_none()
                         && route.mutates_store.is_none()
-                        && route.store_child.is_none(),
+                        && route.store_child.is_none()
+                        && route.storeless.is_none(),
                     "{name}: a pack's route declares none of the pack's own surface"
                 );
                 let entry = commands.iter().find(|c| c["name"] == name).unwrap();

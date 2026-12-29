@@ -1370,7 +1370,7 @@ test('no crate the Node addon links, directly or through another crate, is the E
 // The store's kernel stays free of adapters and of every component that uses it: it can be opened anywhere, and a
 // change in a user's meaning never changes it.
 const STORE_CORE = 'packages/store/rust/core';
-const STORE_CORE_BANNED = /^\s*(?:\[(?:[\w.'"()=-]+[.-])?dependencies\.)?(rusqlite|fgos-holder-lock|fgos-message-bus(?:-[\w-]+)?|fgos-git|fgos-config|fgos-identity)\b|package\s*=\s*"(rusqlite|fgos-holder-lock|fgos-message-bus(?:-[\w-]+)?|fgos-git|fgos-config|fgos-identity)"/;
+const STORE_CORE_BANNED = /^\s*(?:\[(?:[\w.'"()=-]+[.-])?dependencies\.)?(rusqlite|fgos-holder-lock|fgos-message-bus(?:-[\w-]+)?|fgos-machine-link|fgos-git|fgos-config|fgos-identity)\b|package\s*=\s*"(rusqlite|fgos-holder-lock|fgos-message-bus(?:-[\w-]+)?|fgos-machine-link|fgos-git|fgos-config|fgos-identity)"/;
 
 export function storeCoreDependencyFailures(manifests) {
   const failures = [];
@@ -1418,7 +1418,7 @@ test('store core dependency check: a banned crate in any dependency table fails,
   const failures = storeCoreDependencyFailures(new Map([
     ['a/Cargo.toml', '[dependencies]\nrusqlite = "0.41"\nfgos-git = { path = "x" }\nfgos-identity.workspace = true\n'],
     ['b/Cargo.toml', '[dev-dependencies.fgos-holder-lock]\npath = "x"\n[dependencies]\nbus = { package = "fgos-message-bus", path = "x" }\n'],
-    ['c/Cargo.toml', '[dependencies]\nfgos-config = { path = "x" }\nfgos-message-bus-link = { path = "x" }\n# rusqlite = "1"\nfgos-canonical-json = { path = "x" }\n'],
+    ['c/Cargo.toml', '[dependencies]\nfgos-config = { path = "x" }\nfgos-machine-link = { path = "x" }\n# rusqlite = "1"\nfgos-canonical-json = { path = "x" }\n'],
   ]));
   assert.equal(failures.length, 7, failures.join('\n'));
   assert.match(failures[0], /^a\/Cargo\.toml:2 brings rusqlite/);
@@ -2314,10 +2314,10 @@ test('the node-file list guard catches an extra tracked file and a listed path t
   assert.deepEqual(checkNodeFileList(['src/tracked.mjs'], trackedSourceFiles(scratch)), { unlisted: [], missing: [] });
 });
 
-// --- message-bus: the link carries bytes and knows no service; `fgos` carries no network code.
+// --- machine-link and message-bus: the link carries bytes and depends on no fgOS crate; `fgos` carries no network code.
 
 const MESSAGE_BUS_DIR = 'packages/message-bus/rust';
-const FGOS_RECEIVERS = ['fgos', 'fgos-mailbox', 'fgos-mailbox-core', 'fgos-supervision', 'fgos-identity'];
+const MACHINE_LINK_DIR = 'packages/machine-link/rust';
 
 /** Package names a manifest depends on, in the tables `sections` accepts. */
 function dependencyNames(toml, sections = () => true) {
@@ -2336,37 +2336,37 @@ function dependencyNames(toml, sections = () => true) {
 export function messageBusLayeringFailures(files) {
   const failures = [];
   for (const [file, text] of files) {
-    if (file === `${MESSAGE_BUS_DIR}/link/Cargo.toml`) {
+    if (file === `${MACHINE_LINK_DIR}/Cargo.toml`) {
       for (const name of dependencyNames(text)) {
-        if (name === 'fgos-message-bus' || FGOS_RECEIVERS.includes(name)) failures.push(`${file} links ${name}: the link knows no service and no receiver`);
+        if (name === 'fgos' || name.startsWith('fgos-')) failures.push(`${file} links ${name}: the link knows no service and no receiver`);
       }
     }
     if (file === 'apps/fgos/Cargo.toml') {
       for (const name of dependencyNames(text, (section) => !section.endsWith('dev-dependencies'))) {
-        if (name === 'fgos-message-bus-link' || name === 'fgos-message-bus-program') failures.push(`${file} links ${name}: fgos carries no network code`);
+        if (name === 'fgos-machine-link' || name === 'fgos-message-bus-program') failures.push(`${file} links ${name}: fgos carries no network code`);
       }
     }
-    if (file.startsWith(`${MESSAGE_BUS_DIR}/`) && /machine-key|signing::KEY_FILE/.test(text)) {
-      failures.push(`${file} names the machine key; message-bus has a key of its own and asks identity to sign it`);
+    if ([MESSAGE_BUS_DIR, MACHINE_LINK_DIR].some((dir) => file.startsWith(`${dir}/`)) && /machine-key|signing::KEY_FILE/.test(text)) {
+      failures.push(`${file} names the machine key; the link has a key of its own and message-bus asks identity to sign it`);
     }
   }
   return failures;
 }
 
-test('message-bus: the link names no service or receiver, fgos links no network part, and no crate names the machine key', () => {
+test('machine-link: the link names no service or receiver, fgos links no network part, and no crate names the machine key', () => {
   const files = new Map([...repoFiles('.rs'), ...repoFiles('/Cargo.toml')]
-    .filter((file) => file.startsWith(`${MESSAGE_BUS_DIR}/`) || file === 'apps/fgos/Cargo.toml')
+    .filter((file) => file.startsWith(`${MESSAGE_BUS_DIR}/`) || file.startsWith(`${MACHINE_LINK_DIR}/`) || file === 'apps/fgos/Cargo.toml')
     .map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
-  for (const file of [`${MESSAGE_BUS_DIR}/link/Cargo.toml`, `${MESSAGE_BUS_DIR}/service/src/outbox.rs`, 'apps/fgos/Cargo.toml']) {
+  for (const file of [`${MACHINE_LINK_DIR}/Cargo.toml`, `${MESSAGE_BUS_DIR}/service/src/outbox.rs`, 'apps/fgos/Cargo.toml']) {
     assert.ok(files.has(file), `${file} is read`);
   }
   assert.deepEqual(messageBusLayeringFailures(files), []);
 });
 
-test('message-bus layering check: a service or receiver in the link, a network part in fgos and the machine key each fail', () => {
+test('machine-link layering check: a service or receiver in the link, a network part in fgos and the machine key each fail', () => {
   const failures = messageBusLayeringFailures(new Map([
-    [`${MESSAGE_BUS_DIR}/link/Cargo.toml`, '[dependencies]\nfgos-message-bus = { path = "../service" }\nbus = { package = "fgos-identity", path = "x" }\n'],
-    ['apps/fgos/Cargo.toml', '[dependencies]\nfgos-message-bus = { path = "x" }\nfgos-message-bus-link = { path = "x" }\n[dev-dependencies]\nfgos-message-bus-program = { path = "x" }\n'],
+    [`${MACHINE_LINK_DIR}/Cargo.toml`, '[dependencies]\nfgos-message-bus = { path = "../service" }\nbus = { package = "fgos-identity", path = "x" }\n'],
+    ['apps/fgos/Cargo.toml', '[dependencies]\nfgos-message-bus = { path = "x" }\nfgos-machine-link = { path = "x" }\n[dev-dependencies]\nfgos-message-bus-program = { path = "x" }\n'],
     [`${MESSAGE_BUS_DIR}/program/src/lib.rs`, 'let key = root.join("identity/machine-key");\n'],
   ]));
   assert.equal(failures.length, 4, failures.join('\n'));

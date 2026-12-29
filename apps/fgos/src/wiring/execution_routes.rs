@@ -766,15 +766,17 @@ mod prepare_confinement_op_tests {
         let ws = fgos_process::path::plain_path(&std::fs::canonicalize(&dir).unwrap())
             .to_string_lossy()
             .into_owned();
+        // The launch's private /tmp lands in this test's own directory, not in the user's cache.
+        let private = format!("{ws}/private-tmp");
         let asked = json!({
             "resolve": {
                 "dispatchId": "d-op",
                 "context": { "cwd": ws, "repoRoot": ws },
                 "grants": [{ "resource": "workspace", "access": "write" }],
-                "backendConfig": {},
+                "backendConfig": { "tempRoot": private },
             },
             "request": { "dispatchId": "d-op", "invocation": { "command": "agent-cli", "args": ["--x"], "env": {} } },
-            "backend": { "config": { "executable": "/opt/bwrap" } },
+            "backend": { "config": { "executable": "/opt/bwrap", "tempRoot": private } },
         });
         let answer = prepare_confinement(&asked).unwrap();
         assert_eq!(answer["invocation"]["command"], "/opt/bwrap");
@@ -788,6 +790,10 @@ mod prepare_confinement_op_tests {
             args.windows(3)
                 .any(|w| w == ["--bind", ws.as_str(), ws.as_str()]),
             "{args:?}"
+        );
+        assert!(
+            args.iter().any(|a| a.starts_with(private.as_str())),
+            "the private /tmp is under this test's directory: {args:?}"
         );
         assert_eq!(args[args.len() - 2], "agent-cli");
         assert!(answer["bwrapPrefix"].is_null(), "no attempt, no prefix");

@@ -117,7 +117,7 @@ impl Lifecycle for StoreLifecycle {
 /// The arguments of the detached publish child after the host's own executable.
 /// `now`: publish without the pace, waiting for another publisher.
 fn sync_child_args(main: &Path, now: bool) -> Vec<OsString> {
-    let mut args: Vec<OsString> = vec!["events".into(), "sync".into()];
+    let mut args: Vec<OsString> = vec!["store".into(), "sync".into()];
     if !now {
         args.push("--opportunistic".into());
     }
@@ -309,7 +309,13 @@ impl<'a> Doors<'a> {
         let dir = self.call.named_dir();
         let verb = self.route.selector.as_str();
         let verb_root = verb_root(verb);
-        let store_mode = StoreMode::parse(self.route.store.as_deref().unwrap_or("none"));
+        // One place decides: an invocation the route declares `storeless` opens no store, so it takes the `none`
+        // mode whatever the verb's `store` value is.
+        let store_mode = if declared(&self.route.storeless, self.call) {
+            StoreMode::None
+        } else {
+            StoreMode::parse(self.route.store.as_deref().unwrap_or("none"))
+        };
         // The verb's declared intent picks the policy, here and nowhere per verb: one that mutates the store it
         // opens is refused by the root door when no project is found, a reader is answered `found: false`.
         let policy = match verb_root.policy {
@@ -814,6 +820,42 @@ mod tests {
     }
 
     #[test]
+    fn doc_locate_check_and_ticket_run_in_a_directory_without_a_store_while_doc_reserve_is_still_refused(
+    ) {
+        // Why no existing test owned it: the store-mode tests above use one `store` value per whole verb; none
+        // declares a sub-command that opens no store, and `doc` is `require` for its writers.
+        let base = scratch();
+        repository(&base, false);
+        let bare = base.join("wt");
+        assert!(!bare.join(".fgos").exists());
+        let route = route(serde_json::json!({
+            "selector": "doc", "subcommands": true, "store": "require",
+            "subcommand_flags": {"locate": ["dir", "json", "help"], "check": ["dir", "json", "help"],
+                "ticket": ["dir", "json", "help"], "reserve": ["dir", "json", "help"]},
+            "mutates_store": ["reserve"], "storeless": ["locate", "check", "ticket"],
+        }));
+        let lifecycle = Recorder::new(true);
+        for sub in ["locate", "check", "ticket"] {
+            let argv: Vec<OsString> = ["doc", sub].iter().map(OsString::from).collect();
+            let call = Call::new(&argv);
+            doors(&route, &call, &argv, &bare, false, &lifecycle)
+                .enter()
+                .unwrap_or_else(|r| panic!("doc {sub} refused: {}", r.message));
+        }
+        let argv: Vec<OsString> = ["doc", "reserve"].iter().map(OsString::from).collect();
+        let call = Call::new(&argv);
+        let refused = doors(&route, &call, &argv, &bare, false, &lifecycle)
+            .enter()
+            .unwrap_err();
+        assert!(
+            refused.message.contains(".fgos/ not found"),
+            "{}",
+            refused.message
+        );
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
     fn a_verb_that_mutates_its_store_is_refused_outside_any_project_while_a_reader_and_a_linked_worktree_are_not(
     ) {
         let base = scratch();
@@ -1119,7 +1161,7 @@ mod tests {
         let base = scratch();
         repository(&base, false);
         let route = route(serde_json::json!({
-            "selector": "events", "store": "open", "store_child": true,
+            "selector": "store", "store": "open", "store_child": true,
             "accepted_flags": ["dir", "json", "help", "opportunistic"],
         }));
         let argv = args(&["--opportunistic"]);
@@ -1159,7 +1201,7 @@ mod tests {
     fn the_publish_child_is_started_with_its_own_arguments() {
         assert_eq!(
             sync_child_args(Path::new("/p"), false),
-            ["events", "sync", "--opportunistic", "--dir", "/p"]
+            ["store", "sync", "--opportunistic", "--dir", "/p"]
         );
     }
 

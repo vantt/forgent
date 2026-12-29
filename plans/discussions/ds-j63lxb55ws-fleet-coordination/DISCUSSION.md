@@ -1,7 +1,7 @@
 ---
 id: ds-j63lxb55ws
 title: "fleet-coordination: cửa hỏi và ra lệnh giữa các máy của owner; sự kiện do ai khai, message-bus giữ cấu trúc nào"
-status: open
+status: settled
 source:
   - p-npjpgarwkb
 created: 2026-12-29
@@ -21,7 +21,16 @@ trả lời dài, huỷ được (`p-wwrnes2bub`), và chở hàng lớn.
 
 **Tiêu chí nghiệm thu.** Ở cuối §6.
 
-**Còn mở.** Không còn câu nào chặn thiết kế. Còn `Approve`, và trước đó owner cho đưa nhánh này lên main.
+**Đã duyệt.** Owner chọn `Approve` ngày 2026-12-29 (`q-s2bwwknloh`): thiết kế D1 đến D27. Câu duyệt cho ghi nhận và lập kế hoạch; không cấp quyền, không land code, không release, không bật công tắc nhận lệnh.
+
+**Còn mở.** Không còn câu hỏi nào.
+
+**Việc theo sau.**
+1. Sửa chữ dòng `p-npjpgarwkb`: `fleet-coordination` không còn sở hữu `notice`, `status` hay mức độ (D23); nó giữ cửa hỏi và lệnh từ máy khác trên `fleet-query`, `fleet-command` (D25).
+2. Sửa chữ dòng `p-wwrnes2bub`: thêm trả lời dài, huỷ được (D15); tên ở phong bì và bộ lọc theo tên, module tự khai tên (D22, D23); kênh `broadcast` và tên `<module>.<việc>` (D26, D27); kênh `fleet-query`,
+   `fleet-command` (D25).
+3. Người làm bước ba loại tin nhận các yêu cầu ở §3, gồm cả hai chỗ code trên nhánh đang lệch: tên kênh `query`, `command`, và người nghe khai trong bảng kênh.
+4. Khi lập kế hoạch: khai component bằng `fgos coding authority declare`, `--approved-by discussion:ds-j63lxb55ws#D1`; một người soát bảo mật độc lập cho phần lệnh.
 
 **Miền.** coding.
 
@@ -29,10 +38,7 @@ trả lời dài, huỷ được (`p-wwrnes2bub`), và chở hàng lớn.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 7 (2026-12-29). Owner sửa chỗ đặt quyền sở hữu: sự kiện không do `fleet-coordination` quản; `message-bus` quản cấu trúc, module gửi và nhận tự khai tên (D23). Vẫn giữ: đợt đầu gồm tin báo, hỏi và
-lệnh (D11); lệnh chỉ có mở và dừng phiên (D12); chỉ thư ký, giám sát, owner phát lệnh (D20); ca đầu tiên là hỏi máy khác đang chạy bản nào (D16); bus lọc theo tên (D22). Vòng 8: hai kênh của `fleet-coordination` đổi tên thành `fleet-query`,
-`fleet-command`; `query`, `command` vẫn là loại tin chuẩn (D25). Vòng 9: `notice` và `status` gộp thành một kênh sự kiện chung, tên kênh `broadcast`, tên sự kiện dạng `<module>.<việc>` (D26, D27). Còn `Approve`, và trước đó
-owner cho đưa nhánh này lên main.
+Đã chốt (2026-12-29): owner `Approve` thiết kế D1 đến D27 (`q-s2bwwknloh`). Bước tiếp theo là lập kế hoạch; chưa có code của `fleet-coordination`. Việc theo sau ở phần Hand-off.
 
 ## 2. Mục tiêu & đề bài
 
@@ -147,6 +153,7 @@ Các mục dưới do shaper quyết trong khung đã duyệt, có hiệu lực 
 - 2026-12-29, vòng 8, owner trong chat (người điều phối chuyển): "duyệt đổi tên hai kênh query, command thành fleet-query, fleet-command. nhưng cần làm rõ là chúng ta có message type chuẩn là Query/Command, fleet-query và fleet-command là 1 loại sử dụng bởi fleet-co, sau này component khác có thể sử dụng command/query khác."
 - 2026-12-29, vòng 9, owner trong chat (người điều phối chuyển): "duyệt, gộp thành một kênh sự kiện chung". Tài liệu đã lên main ở `361b55bd1a`; tên kênh và tên sự kiện đang được xác nhận.
 - 2026-12-29, vòng 10, owner trong chat (người điều phối chuyển): "đồng ý" với tên kênh `broadcast` và bốn tên sự kiện ở D27. Đây không phải duyệt thiết kế.
+- 2026-12-29: owner chọn `Approve` ở `q-s2bwwknloh`. Trạng thái `settled` đã đặt qua cửa (`discussion:ds-j63lxb55ws`); dòng `status:` của file do lần checkpoint sau dựng lại.
 
 ## 6. Thiết kế đã chốt {#design}
 

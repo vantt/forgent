@@ -1,8 +1,8 @@
 //! The open link, with a queue and a task for each peer so that a slow one delays no other.
 
 use crate::Event;
+use fgos_machine_link::{Link, LinkError, LinkKey, Peer, Received};
 use fgos_message_bus::decide::Carried;
-use fgos_message_bus_link::{Link, LinkError, LinkKey, Peer, Received};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -133,7 +133,7 @@ impl Wire {
     }
 
     /// Whether each peer is connected, and why the last dial failed.
-    pub fn states(&self) -> BTreeMap<String, fgos_message_bus_link::PeerState> {
+    pub fn states(&self) -> BTreeMap<String, fgos_machine_link::PeerState> {
         self.link.peers()
     }
 }
@@ -186,7 +186,7 @@ mod tests {
             held: HashMap::new(),
         };
         for _ in 0..2_000 {
-            peer.push("events", 200, b"event".to_vec(), None);
+            peer.push("store-sync", 200, b"event".to_vec(), None);
         }
         peer.push("notice", 200, b"notice".to_vec(), None);
         let held: Vec<Vec<u8>> = std::iter::from_fn(|| waiting.try_recv().ok())

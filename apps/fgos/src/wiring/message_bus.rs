@@ -4,13 +4,15 @@
 //! arriving items to. Items come one per line on standard input and every one is answered with one line; the module
 //! of the channel is the receiver. The contract is `packages/message-bus/contracts/channels.v1.json`.
 
-mod events;
+mod declared;
 mod mail;
 mod notice;
 pub mod send;
 mod status;
+mod store_sync;
 
-use fgos_message_bus::item::{channel, Answer, Item, Refusal};
+use fgos_message_bus::fanout::{fan_out, Subscriber, Take};
+use fgos_message_bus::item::{channel, Answer, Item, Kind, Refusal};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -21,13 +23,15 @@ pub fn internal(args: &[String]) -> i32 {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let (name, dir) = match words[..] {
         ["deliver", "--channel", name, "--dir", dir] => (name, dir),
+        ["events"] => return declared::show(false),
+        ["events", "--json"] => return declared::show(true),
         ["announce", "--dir", dir] => {
             send::announce(Path::new(dir));
             return 0;
         }
         _ => {
             eprintln!(
-                "usage: fgos internal message-bus deliver --channel <name> --dir <project> | announce --dir <project>"
+                "usage: fgos internal message-bus deliver --channel <name> --dir <project> | announce --dir <project> | events [--json]"
             );
             return 2;
         }
@@ -66,13 +70,40 @@ fn deliver(name: &str, dir: &Path, items: &[Item], emit: &mut dyn FnMut(Answer))
         emit(Answer::refusal(&item.id, Refusal::UnknownChannel));
     }
     let answers = match name {
-        "events" => events::deliver(dir, &known),
+        "store-sync" => store_sync::deliver(dir, &known),
         "mail" => mail::deliver(dir, &known),
-        "notice" => return notice::deliver(dir, &known, emit),
-        "status" => status::deliver(&known),
+        _ if channel(name).is_some_and(|row| row.kind == Some(Kind::Event)) => {
+            return publish(name, dir, &known, emit)
+        }
+        // A query or a command has no receiver in this release yet, so the bus answers it `not-ready`.
         _ => Vec::new(),
     };
     answers.into_iter().for_each(emit);
+}
+
+/// Hands an event to every subscriber of its channel that wants its name, as the receivers declare themselves.
+fn publish(name: &str, dir: &Path, items: &[&Item], emit: &mut dyn FnMut(Answer)) {
+    let watcher = |items: &[&Item], emit: &mut dyn FnMut(Answer)| notice::deliver(dir, items, emit);
+    let identity = |items: &[&Item], emit: &mut dyn FnMut(Answer)| {
+        status::deliver(items).into_iter().for_each(emit)
+    };
+    let known: [(&str, &Take<'_>); 2] = [("watcher", &watcher), ("identity", &identity)];
+    let subscribers: Vec<Subscriber<'_>> = declared::declared()
+        .subscriptions
+        .iter()
+        .filter(|wanted| wanted.channel() == name)
+        .filter_map(|wanted| {
+            let &(_, take) = known
+                .iter()
+                .find(|(known, _)| *known == wanted.subscriber)?;
+            Some(Subscriber {
+                name: &wanted.subscriber,
+                names: &wanted.names,
+                take,
+            })
+        })
+        .collect();
+    fan_out(&subscribers, items, emit);
 }
 
 #[cfg(test)]
@@ -89,7 +120,7 @@ mod tests {
         let input = format!(
             "{}\nnot an item\n{}\n",
             line("a", "mail"),
-            line("b", "notice")
+            line("b", "broadcast")
         );
         let batch = items(input.as_bytes());
         let answered = |name: &str| -> Vec<(String, String)> {

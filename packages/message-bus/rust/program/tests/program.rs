@@ -5,9 +5,10 @@
 use fgos_fgosd::files::{Machine, ProjectEntry};
 use fgos_identity::bridge::{self, Endpoint, BRIDGE_PUBLISHED};
 use fgos_identity::{pins, project, signing, EntryLog, RawEvent, Refusal};
+use fgos_machine_link::{Link, LinkKey, Peer as LinkPeer, PublicKey};
+use fgos_message_bus::declare::Declared;
 use fgos_message_bus::item::Refusal as Word;
-use fgos_message_bus::outbox::{submit, submit_routed, Outbox, Route};
-use fgos_message_bus_link::{Link, LinkKey, Peer as LinkPeer, PublicKey};
+use fgos_message_bus::outbox::{cancel, submit, submit_event, submit_routed, Outbox, Route};
 use fgos_message_bus_program::{run, Args, EXIT_LOCK_HELD};
 use fgos_process::test_support::Scratch;
 use serde_json::{json, Value};
@@ -211,7 +212,7 @@ impl Host {
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
             // The bus's own word to the store that a link is up is no item anyone sent.
             .filter(|item| item["channel"] == channel)
-            .filter(|item| channel != "events" || item["body"]["kind"] != "link")
+            .filter(|item| channel != "store-sync" || item["body"]["kind"] != "link")
             .collect()
     }
 
@@ -315,7 +316,7 @@ fn a_machine_paired_with_none_opens_no_port_and_a_second_instance_exits() {
     assert_eq!(sockets(a.bus.as_ref().unwrap()), 0);
     assert!(a.read("endpoint.json").is_null());
     assert!(!a.root.join("home/.fgos/private/message-bus/key").exists());
-    assert_eq!(a.send("notice", None, "x"), Err(Word::NotRunning));
+    assert_eq!(a.send("broadcast", None, "x"), Err(Word::NotRunning));
 
     let second = a.command().output().unwrap();
     assert_eq!(second.status.code(), Some(i32::from(EXIT_LOCK_HELD)));
@@ -358,9 +359,9 @@ fn three_machines_one_off_and_items_reach_usable_peers_only() {
     a.accepting();
 
     let sent = Instant::now();
-    a.send("notice", None, "to both").unwrap();
+    a.send("broadcast", None, "to both").unwrap();
     eventually("both notices", || {
-        b.got("notice", "to both") && c.got("notice", "to both")
+        b.got("broadcast", "to both") && c.got("broadcast", "to both")
     });
     assert!(
         sent.elapsed() < Duration::from_secs(2),
@@ -380,15 +381,15 @@ fn three_machines_one_off_and_items_reach_usable_peers_only() {
     assert!(!c.got("mail", "for b"));
     // Identity is told of the link.
     eventually("the link state", || {
-        a.delivered("status")
+        a.delivered("broadcast")
             .iter()
             .any(|item| item["from"] == "machine-b" && item["body"]["up"] == true)
     });
 
     c.kill();
     let sent = Instant::now();
-    a.send("notice", None, "one is off").unwrap();
-    eventually("the notice", || b.got("notice", "one is off"));
+    a.send("broadcast", None, "one is off").unwrap();
+    eventually("the notice", || b.got("broadcast", "one is off"));
     assert!(
         sent.elapsed() < Duration::from_secs(2),
         "{:?}",
@@ -400,9 +401,9 @@ fn three_machines_one_off_and_items_reach_usable_peers_only() {
     eventually("b to leave", || {
         a.read("status.json")["peers"].get("machine-b").is_none()
     });
-    let _ = a.send("notice", None, "after forget");
+    let _ = a.send("broadcast", None, "after forget");
     std::thread::sleep(Duration::from_secs(1));
-    assert!(!b.got("notice", "after forget"));
+    assert!(!b.got("broadcast", "after forget"));
 }
 
 #[test]
@@ -420,21 +421,27 @@ fn an_events_item_at_its_cap_crosses_the_link_whole() {
     a.accepting();
     assert_eq!(
         a.read("status.json")["peers"]["machine-b"]["channels"],
-        json!(["events", "mail", "notice", "status"])
+        json!([
+            "broadcast",
+            "fleet-command",
+            "fleet-query",
+            "mail",
+            "store-sync"
+        ])
     );
 
     let body = json!("x".repeat(49_152 - 2));
     submit(
         &a.open_lock(),
         &Outbox::of_checkout(&a.project()),
-        "events",
+        "store-sync",
         None,
         body.clone(),
         now_ms(),
     )
     .unwrap();
-    eventually("the events item", || !b.delivered("events").is_empty());
-    assert_eq!(b.delivered("events")[0]["body"], body);
+    eventually("the events item", || !b.delivered("store-sync").is_empty());
+    assert_eq!(b.delivered("store-sync")[0]["body"], body);
 
     // The bus reads which clone a checkout is from what that checkout's sender named.
     b.learns(&a, None, 2);
@@ -448,7 +455,7 @@ fn an_events_item_at_its_cap_crosses_the_link_whole() {
         submit_routed(
             &from.open_lock(),
             &Outbox::of_checkout(&from.project()),
-            "events",
+            "store-sync",
             route,
             json!({ "text": text }),
             now_ms(),
@@ -456,18 +463,18 @@ fn an_events_item_at_its_cap_crosses_the_link_whole() {
         .unwrap();
     };
     send(&b, route(None, Some("clone-b")), "from b");
-    eventually("b's item", || a.got("events", "from b"));
-    assert_eq!(a.delivered("events")[0]["clone"], "clone-b");
+    eventually("b's item", || a.got("store-sync", "from b"));
+    assert_eq!(a.delivered("store-sync")[0]["clone"], "clone-b");
     // The bus reads its projects again within two seconds.
     std::thread::sleep(Duration::from_secs(3));
     send(&a, route(Some("clone-gone"), None), "for another clone");
     send(&a, route(Some("clone-b"), None), "for this clone");
-    eventually("the named item", || b.got("events", "for this clone"));
-    assert!(!b.got("events", "for another clone"));
+    eventually("the named item", || b.got("store-sync", "for this clone"));
+    assert!(!b.got("store-sync", "for another clone"));
 }
 
-/// A machine whose bus speaks the contract before `events`: the link itself, with that hello, confirming every
-/// frame and answering each mail.
+/// A machine whose bus speaks the previous contract, where the store's channel was `events`: the link itself, with
+/// that hello, confirming every frame and answering each mail.
 struct OldPeer {
     runtime: tokio::runtime::Runtime,
     got: std::sync::Arc<Mutex<Vec<Value>>>,
@@ -480,7 +487,8 @@ impl OldPeer {
             .build()
             .unwrap();
         let key = LinkKey::from_pkcs8(&LinkKey::generate().unwrap()).unwrap();
-        let hello = json!({ "v": 1, "version": "0", "channels": ["mail", "notice", "status"] });
+        let hello =
+            json!({ "v": 1, "version": "0", "channels": ["events", "mail", "notice", "status"] });
         let _inside = runtime.enter();
         let (link, mut inbox) = Link::open(
             &key,
@@ -545,7 +553,7 @@ impl OldPeer {
 }
 
 #[test]
-fn a_peer_of_the_previous_contract_exchanges_mail_and_is_sent_no_events() {
+fn a_peer_of_the_previous_contract_exchanges_mail_and_is_sent_no_store_sync() {
     let project = project_file();
     let mut a = Host::new("machine-a", &project);
     let b = Host::new("machine-b", &project);
@@ -557,19 +565,119 @@ fn a_peer_of_the_previous_contract_exchanges_mail_and_is_sent_no_events() {
     a.up(&b);
     a.accepting();
 
-    a.send("events", None, "not for it").unwrap();
+    a.send("store-sync", None, "not for it").unwrap();
+    let asked = a
+        .send("fleet-query", Some("machine-b"), "nor this")
+        .unwrap();
+    eventually("to be told", || {
+        a.delivered("fleet-query")
+            .iter()
+            .any(|item| item["body"]["id"] == asked && item["body"]["answer"] == "unknown-channel")
+    });
     let id = a.send("mail", Some("machine-b"), "for b").unwrap();
     eventually("the answer", || {
         a.delivered("mail")
             .iter()
             .any(|item| item["body"] == json!({ "id": id, "answer": "received" }))
     });
-    assert_eq!((old.got("mail"), old.got("events")), (1, 0));
+    assert_eq!(
+        (
+            old.got("mail"),
+            old.got("store-sync"),
+            old.got("fleet-query")
+        ),
+        (1, 0, 0)
+    );
     assert_eq!(
         a.read("status.json")["peers"]["machine-b"]["channels"],
-        json!(["mail", "notice", "status"])
+        json!(["events", "mail", "notice", "status"])
     );
     old.runtime.shutdown_background();
+}
+
+#[test]
+fn a_query_is_answered_in_parts_over_the_link_and_a_cancel_ends_the_receiver() {
+    let project = project_file();
+    let mut a = Host::new("machine-a", &project);
+    let mut b = Host::new("machine-b", &project);
+    a.confirm(&b);
+    b.confirm(&a);
+    a.start();
+    b.start();
+    a.learns(&b, None, 1);
+    b.learns(&a, None, 1);
+    a.up(&b);
+    a.accepting();
+
+    let replies = |a: &Host, id: &str| -> Vec<(String, Value)> {
+        a.delivered("fleet-query")
+            .iter()
+            .filter(|item| item["body"]["id"] == id)
+            .map(|item| {
+                let body = &item["body"];
+                (
+                    body["answer"].as_str().unwrap_or_default().to_owned(),
+                    body["body"].clone(),
+                )
+            })
+            .collect()
+    };
+    let id = a.send("fleet-query", Some("machine-b"), "three").unwrap();
+    eventually("the whole reply", || replies(&a, &id).len() == 4);
+    assert_eq!(
+        replies(&a, &id),
+        [
+            ("part".to_owned(), json!(0)),
+            ("part".to_owned(), json!(1)),
+            ("part".to_owned(), json!(2)),
+            ("done".to_owned(), Value::Null)
+        ]
+    );
+
+    let id = a.send("fleet-query", Some("machine-b"), "forever").unwrap();
+    eventually("a part of an endless reply", || {
+        !replies(&a, &id).is_empty()
+    });
+    cancel(
+        &a.open_lock(),
+        &Outbox::of_checkout(&a.project()),
+        "fleet-query",
+        &id,
+        now_ms(),
+    )
+    .unwrap();
+    eventually("to hear it is cancelled", || {
+        replies(&a, &id)
+            .last()
+            .is_some_and(|(word, _)| word == "cancelled")
+    });
+    let alive = || std::fs::read_to_string(b.project().join("alive")).unwrap_or_default();
+    eventually("the receiver to end", || {
+        let before = alive();
+        std::thread::sleep(Duration::from_millis(500));
+        before == alive()
+    });
+
+    // A named event is counted by name in the status file, on both sides.
+    let declared = Declared::parse(
+        &[r#"{"events":[{"name":"x.said","channel":"broadcast"}]}"#],
+        &[],
+    )
+    .unwrap();
+    submit_event(
+        &a.open_lock(),
+        &Outbox::of_checkout(&a.project()),
+        &declared,
+        ("x.said", None),
+        Route::default(),
+        json!("named"),
+        now_ms(),
+    )
+    .unwrap();
+    eventually("both to count it", || {
+        a.read("status.json")["events"]["x.said"]["sent"] == 1
+            && b.read("status.json")["events"]["x.said"]["delivered"] == 1
+    });
 }
 
 #[test]
@@ -599,7 +707,7 @@ fn switched_off_while_running_it_stays_up_and_closes_the_link() {
     eventually("the port to be free", || {
         UdpSocket::bind(("127.0.0.1", port)).is_ok()
     });
-    assert_eq!(a.send("notice", None, "x"), Err(Word::NotRunning));
+    assert_eq!(a.send("broadcast", None, "x"), Err(Word::NotRunning));
     assert_eq!(a.bus.as_mut().unwrap().try_wait().unwrap(), None);
 
     std::fs::write(config.join("config.yaml"), "messageBus:\n  enabled: true\n").unwrap();
@@ -627,8 +735,10 @@ fn a_restarted_peer_that_cannot_dial_back_is_reached_again_within_seconds() {
     // Nothing is sent meanwhile: the bus alone has to notice that the connection it holds is dead.
     std::thread::sleep(Duration::from_secs(5));
     let sent = Instant::now();
-    a.send("notice", None, "back").unwrap();
-    eventually("the notice after the restart", || b.got("notice", "back"));
+    a.send("broadcast", None, "back").unwrap();
+    eventually("the notice after the restart", || {
+        b.got("broadcast", "back")
+    });
     assert!(
         sent.elapsed() < Duration::from_secs(2),
         "{:?}",

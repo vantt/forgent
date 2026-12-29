@@ -6,8 +6,6 @@ domain: coding
 source:
   - p-xtoff5w3za
 created: 2026-12-29
-planner: head:planner-ds-avdi52hegu
-host: fg-server2-jdp2bv
 ---
 
 discussion: open

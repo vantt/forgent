@@ -83,7 +83,7 @@ fn convertible(
     }
     if hold::held(&clone.layout)? {
         return Err(refused(
-            "the way back holds this clone; `fgos events revert-conversion --release-hold` allows converting it again",
+            "the way back holds this clone; `fgos store revert-conversion --release-hold` allows converting it again",
         ));
     }
     identity::require(&clone.layout, &record, &clone.machine)?;

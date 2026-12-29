@@ -147,15 +147,9 @@ fn install_release(root: &Path, release: &Path) {
     use sha2::{Digest, Sha256};
     let digest = |bytes: &[u8]| format!("sha256:{:x}", Sha256::digest(bytes));
     fs::create_dir_all(release.join("bin")).unwrap();
-    let real = release.join("bin/fgos-real");
-    if fs::hard_link(env!("CARGO_BIN_EXE_fgos"), &real).is_err() {
-        assert!(Command::new("cp")
-            .arg(env!("CARGO_BIN_EXE_fgos"))
-            .arg(&real)
-            .status()
-            .unwrap()
-            .success());
-    }
+    // A link, never a copy: the temporary directory is often another file system, and a debug `fgos` is hundreds of
+    // megabytes, which a world kept after a failed or killed test would hold on to.
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_fgos"), release.join("bin/fgos-real")).unwrap();
     let launcher = r#"#!/bin/sh
 dir='@ROOT@'
 real="$(dirname "$0")/fgos-real"
@@ -253,7 +247,8 @@ impl World {
         &self.root
     }
 
-    pub fn exchange_records(&self) {
+    /// Waits until both buses have said where they are reached.
+    pub fn exchange_endpoints(&self) {
         for host in [&self.a, &self.b] {
             eventually("an endpoint", Duration::from_secs(20), || {
                 host.state()
@@ -262,9 +257,13 @@ impl World {
                     .then_some(())
             });
         }
+    }
+
+    pub fn exchange_records(&self) {
+        self.exchange_endpoints();
         self.a.ok(&["presence", "heartbeat"]);
         self.b.ok(&["presence", "heartbeat"]);
-        self.a.ok(&["events", "sync"]);
+        self.a.ok(&["store", "sync"]);
         self.a.ok(&["presence", "heartbeat"]);
     }
 }
@@ -301,6 +300,8 @@ pub struct Host {
     pub root: PathBuf,
     pub machine: String,
     release: PathBuf,
+    /// The message-bus program of an installed release, run instead of this build's library.
+    bus_program: Option<PathBuf>,
     bus: Option<Child>,
     publish: Option<SocketAddr>,
     heads: Vec<Child>,
@@ -333,6 +334,7 @@ impl Host {
             root: root.to_owned(),
             machine,
             release,
+            bus_program: None,
             bus: None,
             publish: None,
             heads: Vec::new(),
@@ -559,15 +561,27 @@ impl Host {
         fs::write(dir.join("port"), format!("{port}\n")).unwrap();
     }
 
+    /// Makes this machine run the installed release at `dir`: its `fgos` and its message bus.
+    pub fn install_previous(&mut self, dir: &Path) {
+        assert!(self.bus.is_none());
+        let real = self.fgos();
+        fs::remove_file(&real).unwrap();
+        fs::copy(dir.join("bin/fgos"), &real).unwrap();
+        self.bus_program = Some(dir.join("bin/fgos-message-bus"));
+    }
+
     pub fn start(&mut self) {
         assert!(self.bus.is_none());
-        let mut command = Command::new(std::env::current_exe().unwrap());
+        let here = std::env::current_exe().unwrap();
+        let mut command = Command::new(self.bus_program.as_ref().unwrap_or(&here));
         self.env(&mut command);
-        command
-            .args(["--exact", "bus_child", "--nocapture"])
-            .env(CHILD, &self.root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped());
+        match self.bus_program {
+            Some(_) => command.arg("run"),
+            None => command
+                .args(["--exact", "bus_child", "--nocapture"])
+                .env(CHILD, &self.root),
+        };
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
         if let Some(at) = self.publish {
             command.env(PUBLISH, at.to_string());
         }
@@ -781,7 +795,7 @@ impl Host {
     pub fn ticks_begun(&self) -> Vec<u64> {
         self.deliveries()
             .into_iter()
-            .filter(|(_, channel, said)| channel == "notice" && said.contains("\"began\""))
+            .filter(|(_, channel, said)| channel == "broadcast" && said.contains("\"began\""))
             .map(|(at, _, _)| at)
             .collect()
     }
