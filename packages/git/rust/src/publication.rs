@@ -37,6 +37,8 @@ pub struct HolderAuthority<'a> {
     repo_identity: String,
     reference: RefName,
     writer: String,
+    /// The lock's name and canonical path, which with the writer and the ref make the binding.
+    lock: (String, std::path::PathBuf),
     binding: String,
     not_sync: std::marker::PhantomData<std::cell::Cell<()>>,
 }
@@ -118,14 +120,12 @@ impl<'a> HolderAuthority<'a> {
             return Err(failure("publication-borrow-unavailable"));
         }
         let wal = Wal::open(repo)?;
-        let binding = wal::canonical_digest(&(
-            wal.repository_identity(),
-            handle.name(),
+        let lock = (
+            handle.name().to_owned(),
             fs::canonicalize(resource_path)
                 .map_err(|_| failure("publication-borrow-unavailable"))?,
-            reference.as_str(),
-            writer,
-        ))?;
+        );
+        let binding = binding(wal.repository_identity(), &lock, &reference, writer)?;
         Ok(Self {
             handle,
             families,
@@ -133,6 +133,7 @@ impl<'a> HolderAuthority<'a> {
             repo_identity: wal.repository_identity().into(),
             reference,
             writer: writer.into(),
+            lock,
             binding,
             not_sync: std::marker::PhantomData,
         })
@@ -149,14 +150,30 @@ impl<'a> HolderAuthority<'a> {
         Ok(())
     }
 }
+/// What a record binds: the repository under the name it was recorded with, the lock, the ref and the writer.
+fn binding(
+    repository: &str,
+    (lock, path): &(String, std::path::PathBuf),
+    reference: &RefName,
+    writer: &str,
+) -> wal::WalResult<String> {
+    wal::canonical_digest(&(repository, lock, path, reference.as_str(), writer))
+}
 impl PublicationAuthority for HolderAuthority<'_> {
     fn validate_publication_borrow(&self, i: &Intent) -> wal::WalResult<()> {
         // Wait for unrelated pre-exec children to close their transient
         // copies, without ever signalling a process during admission.
         fgos_holder_lock::validate_quiescent(self.handle)
             .map_err(|_| WalError::PublicationBorrowUnavailable)?;
-        if i.repo_identity != self.repo_identity
-            || i.authority_binding != self.binding
+        let journal = Wal::open_existing(&self.common, wal::OsFileSystem)?;
+        if journal.repository_identity() != self.repo_identity {
+            return Err(WalError::Untrusted);
+        }
+        // A record made before the repository was renamed (a renumbered disk) keeps the earlier name, and is
+        // judged under it.
+        if !journal.accepts(&i.repo_identity)
+            || i.authority_binding
+                != binding(&i.repo_identity, &self.lock, &self.reference, &self.writer)?
             || i.writer_identity != self.writer
             || i.resource_set.first().map(String::as_str) != Some(self.reference.as_str())
         {
@@ -178,11 +195,6 @@ impl PublicationAuthority for HolderAuthority<'_> {
                 return Err(WalError::PublicationBorrowUnavailable)
             }
             _ => (),
-        }
-        if Wal::open_existing(&self.common, wal::OsFileSystem)?.repository_identity()
-            != self.repo_identity
-        {
-            return Err(WalError::Untrusted);
         }
         Ok(())
     }
@@ -294,12 +306,19 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
                 continue;
             }
             let named = |e: OperationError| settled.attach_for(e, blocking);
-            // Objects and the local CAS of a Remote family use Publication while the send uses Remote. That push
-            // cannot constrain a local CAS (the sent commit is immutable), whether it has ended or not. Remote
-            // keeps its own evidence; never try to borrow it under this ref's publication binding.
+            // Objects and the local CAS of a Remote family use Publication while its transfers use Remote, and
+            // earlier releases made them under another lock. A transfer never writes the local ref (a push sends an
+            // immutable commit, a fetch installs mirrors), so one this authority cannot borrow cannot constrain a
+            // local CAS, ended or not. Its evidence stays; never try to borrow it under this binding.
             if self.family()?.remote
-                && chain.intent().authority_binding != self.authority.binding
-                && matches!(chain.intent().kind, wal::OperationKind::RemotePush { .. })
+                && matches!(
+                    chain.intent().kind,
+                    wal::OperationKind::RemotePush { .. } | wal::OperationKind::RemoteFetch { .. }
+                )
+                && self
+                    .authority
+                    .validate_publication_borrow(chain.intent())
+                    .is_err()
             {
                 continue;
             }
