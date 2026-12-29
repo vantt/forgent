@@ -309,7 +309,13 @@ impl<'a> Doors<'a> {
         let dir = self.call.named_dir();
         let verb = self.route.selector.as_str();
         let verb_root = verb_root(verb);
-        let store_mode = StoreMode::parse(self.route.store.as_deref().unwrap_or("none"));
+        // One place decides: an invocation the route declares `storeless` opens no store, so it takes the `none`
+        // mode whatever the verb's `store` value is.
+        let store_mode = if declared(&self.route.storeless, self.call) {
+            StoreMode::None
+        } else {
+            StoreMode::parse(self.route.store.as_deref().unwrap_or("none"))
+        };
         // The verb's declared intent picks the policy, here and nowhere per verb: one that mutates the store it
         // opens is refused by the root door when no project is found, a reader is answered `found: false`.
         let policy = match verb_root.policy {
@@ -810,6 +816,42 @@ mod tests {
         doors.leave(&entered, &finished());
         assert!(lifecycle.calls.borrow().is_empty());
         assert!(records(&base.join("main/.fgos")).is_empty());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn doc_locate_check_and_ticket_run_in_a_directory_without_a_store_while_doc_reserve_is_still_refused(
+    ) {
+        // Why no existing test owned it: the store-mode tests above use one `store` value per whole verb; none
+        // declares a sub-command that opens no store, and `doc` is `require` for its writers.
+        let base = scratch();
+        repository(&base, false);
+        let bare = base.join("wt");
+        assert!(!bare.join(".fgos").exists());
+        let route = route(serde_json::json!({
+            "selector": "doc", "subcommands": true, "store": "require",
+            "subcommand_flags": {"locate": ["dir", "json", "help"], "check": ["dir", "json", "help"],
+                "ticket": ["dir", "json", "help"], "reserve": ["dir", "json", "help"]},
+            "mutates_store": ["reserve"], "storeless": ["locate", "check", "ticket"],
+        }));
+        let lifecycle = Recorder::new(true);
+        for sub in ["locate", "check", "ticket"] {
+            let argv: Vec<OsString> = ["doc", sub].iter().map(OsString::from).collect();
+            let call = Call::new(&argv);
+            doors(&route, &call, &argv, &bare, false, &lifecycle)
+                .enter()
+                .unwrap_or_else(|r| panic!("doc {sub} refused: {}", r.message));
+        }
+        let argv: Vec<OsString> = ["doc", "reserve"].iter().map(OsString::from).collect();
+        let call = Call::new(&argv);
+        let refused = doors(&route, &call, &argv, &bare, false, &lifecycle)
+            .enter()
+            .unwrap_err();
+        assert!(
+            refused.message.contains(".fgos/ not found"),
+            "{}",
+            refused.message
+        );
         std::fs::remove_dir_all(&base).unwrap();
     }
 
