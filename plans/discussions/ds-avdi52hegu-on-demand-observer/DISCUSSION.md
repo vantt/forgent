@@ -20,7 +20,9 @@ cửa đọc; thiếu ba thứ: quyền xem màn hình phiên khác, một lần
 - Owner đã trả lời Q1 (`q-sateqsc5jb`): A, đọc màn hình mọi phiên và transcript của dự án, trong sandbox. Không còn câu hỏi mở.
 - Vòng 3: owner nhấn mạnh không chạy thường trực vì tốn, và kinh nghiệm là nó hay ngủ quên. Đổi thiết kế: keeper giữ giờ và đánh thức, không trông vào agent tự nhớ (mục 3, điểm 6, 7, 8, 11).
 - Vòng 4: owner chốt observer chỉ ghi nhận, không tham gia (D7), và ghi ngay, không mất báo cáo là quan trọng nhất (D8).
-  Còn mở: báo owner bằng đường nào (điểm 18).
+  Báo owner thì báo trên màn hình trước (D9).
+- Vòng 5: owner hỏi lại làm sao giữ observer sống. Trả lời: không giữ phiên sống, giữ việc canh sống ngoài phiên (điểm 6);
+  bản dùng tạm khi chưa xây ở điểm 19.
 - Bước kế: owner soát các điểm chọn tạm 2 tới 11, rồi shaper điền mục 7 và tiêu chí nghiệm thu để xin duyệt.
 - Các điểm khác ở mục 3 shaper đã chọn tạm, có lý do; chưa điểm nào thành quyết định.
 - Domain: coding.
@@ -56,7 +58,8 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 | 15 | Không mất báo cáo | tạm chốt cách làm | Sổ ghi nằm trên đĩa, ngoài phiên, chỉ thêm không sửa, ở thư mục nháp riêng ngoài git (`.fgos/observe/private/<persona>/`, chỗ coach đang dùng). Báo cáo cuối dựng từ sổ và land lên main; phiên chết thì phiên kế dựng tiếp. Việc canh chỉ được xoá sau khi báo cáo đã lên main. Hở: sổ chỉ nằm trên một máy cho tới lúc land |
 | 16 | Dòng backlog có làm lệch việc đang canh không | tạm chốt | Mở dòng giữa chừng có thể khiến phiên khác nhảy vào sửa. Vậy trong lúc canh chỉ ghi sổ và friction; dòng backlog mở lúc viết báo cáo cuối, chỉ nêu vấn đề và bằng chứng |
 | 17 | Thế nào là nghiêm trọng | tạm chốt | Mất hoặc sắp mất dữ liệu; main hỏng; lộ bí mật; nhiều phiên cùng đứng; hoặc việc đang đứng chỉ vì chờ owner. Còn lại nằm trong báo cáo |
-| 18 | Báo owner bằng đường nào | chờ owner (hỏi trong chat, vòng 4) | Đề xuất: kho câu hỏi của owner (`fgos questions`), nơi owner đã xem sẵn và chỉ owner trả lời. Không dùng thư cho thư ký hay supervisor vì hai vai đó có quyền hành động. Chưa kiểm kho này có tự báo ra điện thoại hay không |
+| 18 | Báo trên màn hình bằng gì | tạm chốt | Hai chỗ: thông báo nổi của herdr (`herdr notification show`, có tiêu đề, nội dung, âm thanh; keeper gọi được cả khi observer đã chết) và dòng đầu mỗi lượt của phiên observer, giữ tới khi owner nói đã biết. Mục luôn có trong sổ, nên lỡ thông báo không mất. Mặc định của herdr là tắt thông báo nổi (`ui.toast.delivery = "off"`), nên phải kiểm cấu hình máy trước khi tin |
+| 19 | Dùng tạm khi chưa xây | gợi ý, chưa thử | Phiên mở tay chạy `/loop` có ghi khoảng giờ cố định (ví dụ `/loop 15m`): đồng hồ của Claude Code gọi lại đều, không cần agent nhớ. `/loop` không ghi giờ thì agent tự hẹn lượt sau, quên là ngủ. Phiên chết thì đồng hồ này mất theo |
 
 ## 4. Quyết định đã chốt
 
@@ -70,6 +73,7 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 | D6 | Làm rõ D2: observer chạy trong sandbox, chỉ đọc màn hình mọi phiên và transcript của dự án này; số liệu máy do lệnh chụp phía host đưa vào. Không mở file đăng nhập, dự án khác, hay quyền gõ vào phiên khác. Owner trả lời A cho `q-sateqsc5jb`. |
 | D7 | Thay D4. Observer chỉ ghi nhận, không tham gia giải quyết, vì tham gia làm lệch thứ đang quan sát. Chỉ chuyện nghiêm trọng hoặc đặc biệt mới báo, và báo cho owner, không báo supervisor. (Owner, chat 2026-12-29; phần không gỡ tắc đã giữ từ D4.) |
 | D8 | Ghi vấn đề cùng chi tiết phát sinh ngay lúc phát hiện, và không được đánh mất báo cáo, là yêu cầu quan trọng nhất của vai này. (Owner, chat 2026-12-29.) |
+| D9 | Chuyện nghiêm trọng báo owner trên màn hình trước. (Owner, chat 2026-12-29: "Báo anh thì báo trên màn hình trước".) |
 
 ## 5. Q&A log
 
@@ -79,6 +83,7 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 - 2026-12-29 (vòng 2): owner trả lời A cho Q1 (`q-sateqsc5jb`) trong chat.
 - 2026-12-29 (vòng 3): owner hỏi làm sao để nó sống; không muốn tiến trình mặc định luôn chạy vì tốn, chỉ chạy khi có gì mới cần quan sát, ổn rồi thì thôi; kinh nghiệm thấy nó chuyên ngủ quên. Shaper kiểm `fgos scheduler jobs`: việc `keep` bật, 60 giây một lần.
 - 2026-12-29 (vòng 4): owner: không tham gia giải quyết, chỉ ghi nhận; ghi được vấn đề và chi tiết phát sinh ngay lúc phát hiện và không đánh mất báo cáo là quan trọng; nghiêm trọng và đặc biệt thì báo owner; tham gia sẽ làm lệch vấn đề.
+- 2026-12-29 (vòng 5): owner: báo thì báo trên màn hình trước. Owner hỏi lại: làm sao để giữ observer sống.
 
 ## 6. Thiết kế đã chốt {#design}
 
