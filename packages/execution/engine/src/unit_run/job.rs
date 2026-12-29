@@ -98,8 +98,9 @@ mod build_directory_tests {
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
-    /// A linked worktree holding a program that prints a function only this tree has.
-    fn tree(main: &Path, name: &str) -> PathBuf {
+    /// A linked worktree holding a program that prints a function only this tree has, once the program of the
+    /// `other` tree is running too.
+    fn tree(main: &Path, name: &str, other: &str) -> PathBuf {
         let path = format!("../main-worktrees/{name}");
         run(main, "git", &["worktree", "add", "-q", "-b", name, &path]);
         let tree = main.parent().unwrap().join("main-worktrees").join(name);
@@ -116,7 +117,18 @@ mod build_directory_tests {
         .unwrap();
         std::fs::write(
             tree.join("src/main.rs"),
-            format!("fn main() {{ println!(\"{{}}\", tiny::only_{name}()); }}\n"),
+            format!(
+                "fn main() {{\n\
+                 std::fs::write(\"../{name}.running\", \"\").unwrap();\n\
+                 for _ in 0..1200 {{\n\
+                 if std::path::Path::new(\"../{other}.running\").exists() {{\n\
+                 return println!(\"{{}}\", tiny::only_{name}());\n\
+                 }}\n\
+                 std::thread::sleep(std::time::Duration::from_millis(100));\n\
+                 }}\n\
+                 panic!(\"ran alone\");\n\
+                 }}\n"
+            ),
         )
         .unwrap();
         tree
@@ -159,8 +171,8 @@ mod build_directory_tests {
             ],
         );
         // B is written before A is built, so B's sources are older than everything A leaves in a shared directory.
-        let b = tree(&main, "b");
-        let a = tree(&main, "a");
+        let b = tree(&main, "b", "a");
+        let a = tree(&main, "a", "b");
         run(&a, "cargo", &["build", "-q", "--offline"]);
         let job = |at: &Path| {
             run_job(
@@ -170,7 +182,8 @@ mod build_directory_tests {
         };
         let (of_a, of_b) = std::thread::scope(|scope| {
             let of_a = scope.spawn(|| job(&a));
-            (of_a.join().unwrap(), job(&b))
+            let of_b = job(&b);
+            (of_a.join().unwrap(), of_b)
         });
         for (ran, name) in [(of_a, "a"), (of_b, "b")] {
             assert_eq!(ran["job"]["exitCode"], 0, "{ran}");
