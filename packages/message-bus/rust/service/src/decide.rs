@@ -805,7 +805,8 @@ impl Bus {
             job.item.id == answer.id && job.source == Source::Peer && running.channel.replies()
         }) {
             let (row, machine) = (running.channel, running.jobs[at].machine.clone());
-            if answer.answer != PART {
+            // A final line past the deadline keeps its job, so refusing it below also stops the delivery.
+            if answer.answer != PART && running.jobs[at].item.deadline_ms > now_ms {
                 running.jobs.remove(at);
             }
             let piece = Piece {

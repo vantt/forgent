@@ -1266,5 +1266,11 @@ fn a_delivery_ended_at_the_deadline_is_expired_and_cools_nothing() {
     b.tick(2_000);
     b.ended(second.id, End::Failed, 2_000);
 
-    start(&mut a, &mut b, "s", 2_000);
+    // A final answer past the deadline still stops its delivery, whose failed end then says nothing either.
+    let third = start(&mut a, &mut b, "s", 2_000);
+    let answered = b.answered(third.id, line("s", "done", 1), 3_000);
+    assert!(answered.contains(&Action::Stop(third.id)));
+    b.ended(third.id, End::Failed, 3_000);
+
+    start(&mut a, &mut b, "t", 3_000);
 }
