@@ -1,8 +1,8 @@
 ---
 id: p-t3fma6r6y2
 title: Rename the mailbox's `rust/store` crate folder to `rust/adapters`, with modules named by what they touch (record, cli, hook)
-status: todo
-statusC: in-flight
+status: done
+statusC: done
 area: agent-mailbox
 workType: task
 created: 2026-12-28

@@ -1,7 +1,8 @@
 ---
 id: p-jgskfk2czl
 title: A ledger may keep only a recent window of its history in git
-status: proposed
+status: done
+statusC: done
 area: store
 workType: task
 created: 2026-12-29

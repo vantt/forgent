@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: The Store's commands are `fgos store <verb>` and its link channel is `store-sync`
-status: draft
+status: done
 blockedBy: []
 footprint:
   - plans/261229-0955-fgos-store-verbs/**
