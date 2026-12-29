@@ -14,6 +14,7 @@ footprint:
   - packages/execution/engine/src/unit_run/job.rs
   - packages/execution/engine/tests/unit_run.rs
   - packages/execution/checkout/src/provision.rs
+  - packages/execution/checkout/src/create.rs
   - packages/execution/checkout/tests/checkout.rs
   - apps/fgos/src/wiring/unit_run_host/verify.rs
   - apps/fgos/src/wiring/unit_run_host/tests/mod.rs
@@ -40,6 +41,7 @@ footprint:
   - docs/platform/session-host/spec.md
   - changelog.d/261229-1159-each-worktree-builds-in-its-own-cargo-directory.md
   - plans/261229-1159-each-worktree-builds-in-its-own-cargo-directory/**
+base: 2f5cf3508791528fa58a33d8f5b6f4b1f17de151
 source:
   - p-7uqio5zlge
   - p-7eksvudkbk
@@ -59,7 +61,7 @@ fails on code the branch does not have, or passes although the branch's own code
 
 - a worker, a lead and the host's verify of a unit each build in a directory that belongs to the worktree they check;
 - the pre-land verify of a worktree builds in a second directory of that worktree, which no confined agent can write;
-- release checks keep the directory they have, used by nothing else;
+- release checks keep the directory they have, used by nothing else, which is safe with one gate seat (the default);
 - Rust phases of one plan can run in parallel again.
 
 ## Facts found while planning
@@ -96,14 +98,15 @@ fails on code the branch does not have, or passes although the branch's own code
    in front, so no worktree can name a head's or a gate's directory. One function in Convention answers both names.
 2. **The cage** binds `<name>` read-write and names it in `CARGO_TARGET_DIR`: for the workspace of a write seat, and for
    the one granted worktree of a lead. A head with no worktree grant keeps its own head directory. No cage ever gets a
-   `gate-` directory. The setting `runner.confinement.seatTarget` keeps its name and its meaning (on or off).
+   `gate-` directory, and the door that creates worktrees refuses a path under `targets/`. The setting `runner.confinement.seatTarget` keeps its name and its meaning (on or off).
 3. **The host** sets `<name>`, over any inherited value, for a unit's verify and for a tool job in a linked worktree. An
    operator's own `CARGO_TARGET_DIR` cannot bring the fault back there.
 4. **The line in a new worktree's `.cargo/config.toml` stays** and names `<name>` instead of the shared directory, so a
    cargo run by hand or by an uncaged worker without the variable is right too.
 5. **The ticketed pre-land verify** builds in `gate-<name>`. Release checks and the release's stage keep the shared gate
-   directory: each works in a checkout made at that moment, so every file is newer than any artifact. The verify was the
-   only one there that did not, and it joined with e780058db4.
+   directory: each works in a checkout made after it took the gate seat, so with one seat, the default, every file is newer
+   than any artifact. The verify was the only one there that did not, and it joined with e780058db4. More than one seat
+   (`release.gate.ceiling`) is unsafe today and stays so: `p-bipmnlr7uh`.
 6. **Cleanup.** Both directories go when the worktree is gone (as today), when nothing was built in them for
    `cleanup.ttlDays` days, or when the role that owned the worktree ends. `cleanup.seatTargetBudgetGb` (20) caps each one
    by itself, outside the proportional shrink, so many worktrees never shrink the release checks' budget. The old shared
@@ -138,7 +141,8 @@ impact-analysis: degraded. The tool is present, but its index does not know `sea
 
 1. [core] A write seat and a lead with a worktree get `CARGO_TARGET_DIR` at the directory of their own worktree, bound
    read-write; two worktrees get two directories; no seat, whatever its worktree is called, gets a `gate-` or `head-`
-   directory or an old shared one. Commands: `cargo test -p fgos-convention`,
+   directory or an old shared one, and no worktree can be created under `targets/`. Commands: `cargo test -p fgos-convention`,
+   `cargo test -p fgos-checkout`,
    `cargo test -p fgos-execution-engine --test all confinement_policy`.
 2. [core] With the old shared directory filled first by tree A, the host's verify of a unit and a tool job in tree B
    compile and run only B's crates, also when the caller's environment names the shared directory, and also when A and B
@@ -166,6 +170,7 @@ impact-analysis: degraded. The tool is present, but its index does not know `sea
 
 - A person's or a head's own cargo in one directory for several checkouts: `p-tcoqmfrcsw` and `p-hfsheqt3j7`. That
   includes a lead that runs cargo by hand in a phase worktree; it uses a unit's verify there.
+- Two release gates at once: `p-bipmnlr7uh`.
 - A total budget over all build directories: `p-xoobrrz2f4`.
 - Adopting the compile cache: `p-5bfotvajc3`.
 - Letting read-only checkers build: `p-p3k655czmx`.
@@ -183,13 +188,15 @@ impact-analysis: degraded. The tool is present, but its index does not know `sea
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Each worktree builds in its own directory](phase-01-each-worktree-builds-in-its-own-directory.md) | - | packages/convention/contracts/convention.rules.v1.json, packages/convention/rust/src/rules.rs, packages/convention/rust/src/lib.rs, packages/convention/rust/tests/golden.rs, packages/execution/engine/src/confinement/policy/resolver.rs, packages/execution/engine/tests/confinement_policy.rs, packages/execution/engine/src/unit_run/verify.rs, packages/execution/engine/src/unit_run/job.rs, packages/execution/engine/tests/unit_run.rs, packages/execution/checkout/src/provision.rs, packages/execution/checkout/tests/checkout.rs, apps/fgos/src/wiring/unit_run_host/verify.rs, apps/fgos/src/wiring/unit_run_host/tests/mod.rs, core/config-standard/runner.yaml, core/config-schema/runner.schema.yaml, packages/session-host/contracts/head-permissions.v1.json | 1 | draft |
+| 1 | [Each worktree builds in its own directory](phase-01-each-worktree-builds-in-its-own-directory.md) | - | packages/convention/contracts/convention.rules.v1.json, packages/convention/rust/src/rules.rs, packages/convention/rust/src/lib.rs, packages/convention/rust/tests/golden.rs, packages/execution/engine/src/confinement/policy/resolver.rs, packages/execution/engine/tests/confinement_policy.rs, packages/execution/engine/src/unit_run/verify.rs, packages/execution/engine/src/unit_run/job.rs, packages/execution/engine/tests/unit_run.rs, packages/execution/checkout/src/provision.rs, packages/execution/checkout/src/create.rs, packages/execution/checkout/tests/checkout.rs, apps/fgos/src/wiring/unit_run_host/verify.rs, apps/fgos/src/wiring/unit_run_host/tests/mod.rs, core/config-standard/runner.yaml, core/config-schema/runner.schema.yaml, packages/session-host/contracts/head-permissions.v1.json, apps/fgos/tests/supervision_verbs.rs | 1 | draft |
 | 2 | [Clean up each worktree's directories](phase-02-clean-up-each-worktrees-directories.md) | 1 | packages/distribution/rust/src/targets.rs, packages/distribution/rust/tests/targets.rs, apps/fgos/src/wiring/worktree.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml, packages/host-runtime/contracts/command-manifest.json | 2 | draft |
 | 3 | [The pre-land verify builds in its own directory](phase-03-the-pre-land-verify-builds-in-its-own-directory.md) | 1 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_ticket_verb.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/contracts/head-request.v1.json | 2 | draft |
 | 4 | [Integrate, measure and record](phase-04-integrate-measure-and-record.md) | 2, 3 | docs/platform/agent-confinement/spec.md, docs/platform/packaging-distribution/spec.md, docs/platform/run-supervisor/spec.md, docs/platform/supervision/spec.md, docs/platform/convention/spec.md, docs/platform/session-host/spec.md, changelog.d/261229-1159-each-worktree-builds-in-its-own-cargo-directory.md, plans/261229-1159-each-worktree-builds-in-its-own-cargo-directory/** | 3 | draft |
 
-Until this plan's release is active, the fault it fixes can hit its own two parallel phases. The lead runs their Rust
-builds one after the other, and makes a new worktree at the commit just before the pre-land verify.
+Until this plan's release is active, the fault it fixes can hit its own phases, also when they build one after the other.
+Each phase therefore builds in `target` inside its own worktree, which this repository ignores: the lead names that
+`CARGO_TARGET_DIR` in every worker brief and inside every unit's `--verify` command. For the pre-land verify the lead makes
+a new worktree at the commit just before it.
 
 ## Unattended run
 
@@ -222,9 +229,9 @@ Only the approval question (its id is written here once asked).
 
 ## Reality check
 
-Reader: two fresh agents that did not write the plan, a reality check and a red team, on the draft landed as ea9d12e721; both rechecked the second draft (c423fcc37e), and their points are in the table.
+Reader: two fresh agents that did not write the plan, a reality check and a red team, on the draft landed as ea9d12e721; both rechecked the second draft (c423fcc37e), and the red team read the third (15166dd919); their points are in the table.
 Worst case: many worktrees are active at once, the disk meets its 20 GB floor, and idle worktrees lose their output and build cold again, about 8 minutes each and more with the ONNX tests.
-Not checked: the caged scenes and every test suite (none was run), macOS and Windows, and build figures with the ONNX tests included.
+Not checked: the caged scenes and every test suite (none was run), macOS and Windows, build figures with the ONNX tests included, and the last corrections (the rows marked third draft), which no reader read again.
 
 | finding | disposition |
 |---|---|
@@ -255,6 +262,11 @@ Not checked: the caged scenes and every test suite (none was run), macOS and Win
 | Second draft: a directory waits for the idle age while a worktree with a similar name exists | rejected: true today as well, and it only delays the removal |
 | Second draft: the nightly suite's directory is cut too | accepted: named as a cost in the risk table |
 | Second draft: the measuring steps do not say where they run; a spec is missing; phase 1 is too large | accepted: phase 4 says where, the spec is added, phase 1 is split |
+| Third draft: phase 1 was red by its own design | accepted: it now owns the one expectation it changes |
+| Third draft: building one after the other does not protect the plan's own phases | accepted: each phase builds inside its own worktree until the release is active |
+| Third draft: a lead could create a worktree at a `gate-` path | accepted: refused at the creating door, criterion 1; the verify and the reap refuse a directory that holds `.git` |
+| Third draft: the cleanup wording could remove a live worker's empty directory or unmarked scratch | accepted: phase 2, steps 1, 3 and 4 |
+| Third draft: release checks are safe only with one gate seat | accepted: said in Approach 5; the rest is `p-bipmnlr7uh` |
 | A lead's one variable follows it into other worktrees | deferred: Non-goals, `p-hfsheqt3j7` |
 
 ## Risks and rollback

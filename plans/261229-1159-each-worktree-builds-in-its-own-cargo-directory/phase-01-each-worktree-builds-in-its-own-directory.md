@@ -29,18 +29,19 @@ The footprint of phase 1 in `plan.md`.
    now say. A line an older release wrote, naming the old shared place, is not rewritten: the variable wins over it.
 4. Host: one helper sets `CARGO_TARGET_DIR` after the inherited values for a unit's verify, borrowed or not, and for a tool
    job. In a main checkout nothing is set.
-5. Texts: `seatTarget` in the standard and the schema and the description in `head-permissions.v1.json` say what is now
+5. `create.rs`: creating a worktree under the `targets` directory beside the worktrees is refused by name, for every caller.
+6. Texts: `seatTarget` in the standard and the schema and the description in `head-permissions.v1.json` say what is now
    true.
-6. Tests: extend the owning ones named in the acceptance criteria. New: small trees with real cargo, A filling the old
-   shared directory first, B's own output from B's verify and job, alone and beside A's.
+7. Tests: extend the owning ones named in the acceptance criteria. New: small trees with real cargo, A filling the old
+   shared directory first, B's own output from B's verify and job, alone and beside A's. The caged lead scene of
+   `supervision_verbs.rs` expects the new place: change that one expectation here.
 
 ## Verify
 
 `cargo test -p fgos-convention`, `cargo test -p fgos-execution-engine --test all confinement_policy`,
-`cargo test -p fgos-execution-engine --test unit_run`, `cargo test -p fgos-checkout`, `cargo test -p fgos unit_run_host`,
+`cargo test -p fgos-execution-engine --test unit_run`, `cargo test -p fgos-checkout`, `cargo test -p fgos unit_run_host`, `cargo test -p fgos --test supervision_verbs`,
 then `fgos coding test run --base <plan branch>`. Pass: each command ran the tests of the file it names, all green, no
-new red against the plan branch. The caged lead scene in `supervision_verbs.rs` still expects the old place; phase 2 owns
-that file and changes it, so its red here is expected and named in the report.
+new red against the plan branch. The caged lead scene skips itself inside a cage and runs in the unit's verify on the host.
 
 ## Rollback
 

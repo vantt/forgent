@@ -17,7 +17,8 @@ The footprint of phase 3 in `plan.md`.
 
 1. The caller tells `recipe_command` which build directory the step gets. `run_with_env` gives the release checks' one, as
    today. `run_answering_step` gives the worktree's `gate-` directory: made through no link, below the project's
-   worktrees directory, and marked with `write_cachedir_tag`. If it cannot be made, the ticket fails by name.
+   worktrees directory, and marked with `write_cachedir_tag`. If it cannot be made, or holds `.git`, the ticket
+   fails by name.
 2. The open handle returned is the one of that directory, so a trim reads it as in use while the step runs.
 3. `head-request.v1.json` says which directory each verb uses; its text names the land directory today, which is wrong.
 4. Tests: the existing ticket scene expects the `gate-` place. New, with real cargo and small trees that use a path crate
