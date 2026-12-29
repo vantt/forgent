@@ -6,6 +6,8 @@
 //! The pack's contract with the project's runner is an environment protocol whose names do not change: the runner
 //! gets the chosen files and then the arguments after `--`, names each failing file in `FGOS_TEST_FAILED_FILES_TO`,
 //! records dependencies to `FGOS_TEST_DEP_RECORD_TO` when set, and never queues under `FGOS_FULL_SUITE_QUEUE_HELD=1`.
+//! It exits 1 when failing tests are all that is red: only that status is rerun, so any other red (a guard of the
+//! runner, a signal) stands.
 //! Every child runs with no shell, stdin closed, in its own process group; a SIGINT or SIGTERM the pack receives is
 //! forwarded to the running child's group, the pack waits for it, releases the queue only then, and exits `128+n`.
 
@@ -1070,7 +1072,8 @@ fn run_body(
                 ports,
             );
         }
-        if code != 0 && interrupted().is_none() {
+        // Only status 1 says the named files are the whole red (see the module doc).
+        if code == 1 && interrupted().is_none() {
             rerun = rerun_failed(
                 &read_failed(&failed_log, &ports.root, &shape.ran_files),
                 args,
@@ -1335,7 +1338,7 @@ fn report_unnamed_failure(side: &str) {
     println!("{UNNAMED_FAILURE_LINE} {side}");
 }
 
-/// A red Node run that named at most [`RERUN_LIMIT`] failing files runs those files once more, alone, with the same
+/// A Node run whose tests alone are red (status 1) and that named at most [`RERUN_LIMIT`] failing files runs those files once more, alone, with the same
 /// runner arguments. Green on that second run means flaky, not broken: the run counts as green and the files are
 /// printed and recorded (`flaky`). A red run naming no file, or more than the limit, is not rerun.
 fn rerun_failed(

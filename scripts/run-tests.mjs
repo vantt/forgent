@@ -485,6 +485,17 @@ const STAGING_FAILURE = Symbol('stagingFailure');
  */
 export const UNNAMED_FAILURE_LINE = 'check failure without test names:';
 
+/**
+ * The process exit of a run that something other than a failing test made red. 1 says "tests failed", and only that is
+ * rerun by `fgos coding test`: a rerun of the named files cannot clear a guard.
+ */
+export const GUARD_FAILURE_EXIT = 2;
+
+/** The exit of a run `result`, with the suite report's status after it. */
+export function exitStatus({ status, guardFailed }, reportStatus = 0) {
+  return guardFailed || reportStatus ? GUARD_FAILURE_EXIT : status;
+}
+
 /** A guard of this runner failed the run: no test file stands for that failure. */
 function failByGuard(result) {
   result.status = result.status !== 0 ? result.status : 1;
@@ -1405,16 +1416,16 @@ if (isMainModule(import.meta.url)) {
     process.exit(1);
   }
   if (chosen.length > 0) {
-    const { status, message } = refusedByName(() => withRunRoot(() => runChosenTests(chosen, { forwardedArgs: argv.filter((arg) => !chosen.includes(arg)) }), { log: (msg) => console.error(msg) }));
-    if (message) console.error(message);
-    process.exit(status);
+    const result = refusedByName(() => withRunRoot(() => runChosenTests(chosen, { forwardedArgs: argv.filter((arg) => !chosen.includes(arg)) }), { log: (msg) => console.error(msg) }));
+    if (result.message) console.error(result.message);
+    process.exit(exitStatus(result));
   }
   let weights = {};
   if (shard) {
     const { readSuiteBaseline } = await import('./test-proof-inventory.mjs');
     weights = readSuiteBaseline().fileCpu;
   }
-  const { status, message, files, wallSeconds, cpuSeconds, fileCpu, shard: shardRun, allFiles } = refusedByName(() => withRunRoot(() => runTests({
+  const { status, guardFailed, message, files, wallSeconds, cpuSeconds, fileCpu, shard: shardRun, allFiles } = refusedByName(() => withRunRoot(() => runTests({
     forwardedArgs: argv,
     shard,
     weights,
@@ -1432,5 +1443,5 @@ if (isMainModule(import.meta.url)) {
     for (const line of report.lines) console.error(line);
     reportStatus = report.status;
   }
-  process.exitCode = status || reportStatus;
+  process.exitCode = exitStatus({ status, guardFailed }, reportStatus);
 }
