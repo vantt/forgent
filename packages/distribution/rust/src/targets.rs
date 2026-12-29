@@ -1007,6 +1007,41 @@ fn configured_target_dir(cwd: &Path) -> std::io::Result<Option<PathBuf>> {
     Ok(None)
 }
 
+/// Whether a `cargo` or `rustc` is running with its working directory inside `worktree`: a build that read that
+/// worktree's cargo config. One whose working directory cannot be read counts, and so does a process list this
+/// platform cannot read.
+#[cfg(unix)]
+pub fn build_runs_in(worktree: &Path) -> bool {
+    let Ok(real) = std::fs::canonicalize(worktree) else {
+        return true;
+    };
+    match scan(&ScanFilter {
+        env_keys: Vec::new(),
+        include_self: false,
+    }) {
+        Scan::Views(views) => views.iter().any(|view| builds_in(view, &real)),
+        Scan::Unsupported => true,
+    }
+}
+
+#[cfg(unix)]
+fn builds_in(view: &ProcView, real: &Path) -> bool {
+    let builder = view
+        .exe
+        .as_deref()
+        .and_then(Path::file_name)
+        .is_some_and(|name| {
+            let name = name.to_string_lossy();
+            matches!(name.trim_end_matches(" (deleted)"), "cargo" | "rustc")
+        });
+    builder && view.cwd.as_ref().is_none_or(|cwd| cwd.starts_with(real))
+}
+
+#[cfg(not(unix))]
+pub fn build_runs_in(_worktree: &Path) -> bool {
+    true
+}
+
 /// Without a process list nothing can be judged idle.
 #[cfg(not(unix))]
 pub fn in_use_by_process(_dir: &Path) -> bool {
@@ -1048,6 +1083,18 @@ mod tests {
             env_subset: Default::default(),
             unreadable,
         }
+    }
+
+    /// A build in a worktree is a `cargo` or `rustc` working inside it; one elsewhere, or another program, is not.
+    #[test]
+    fn a_build_runs_in_a_worktree_only_when_a_cargo_or_rustc_works_inside_it() {
+        let tree = Path::new("/nowhere/tree");
+        let inside = Some(tree.join("crate"));
+        assert!(builds_in(&view_of("/usr/bin/cargo", inside.clone()), tree));
+        assert!(builds_in(&view_of("/usr/bin/rustc (deleted)", None), tree));
+        assert!(!builds_in(&view_of("/usr/bin/bash", inside), tree));
+        let elsewhere = Some(PathBuf::from("/nowhere/tree-two"));
+        assert!(!builds_in(&view_of("/usr/bin/cargo", elsewhere), tree));
     }
 
     /// A `cargo` whose binary was replaced while it runs is still a `cargo`.

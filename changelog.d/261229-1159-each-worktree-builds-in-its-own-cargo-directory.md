@@ -1,3 +1,5 @@
 ### Fixed
 
 - A check compiles only the crates of the tree it checks. Cargo judges freshness by file time and names a workspace crate the same in every checkout, so worktrees that shared one build directory could build against each other's code. Writers, leads, unit verifies and tool jobs of a linked worktree now build in `<project>-worktrees/targets/<worktree>`, and a ticketed pre-land verify in `targets/gate-<worktree>`. Worktrees can no longer be created under `targets/`. These directories are reaped when the worktree is gone, when idle for `cleanup.ttlDays`, or when its role ends, and each is capped by `cleanup.seatTargetBudgetGb`; the old shared seat directory is reaped once idle. A first build in a new directory is cold.
+- `fgos worktree targets --repoint` moves worktrees created earlier off the old shared build directory; run it once per project after upgrading.
+- The `cleanup.seatTargetBudgetGb` default rises from 20 to 30, so a full build directory is no longer trimmed every time it is idle.
