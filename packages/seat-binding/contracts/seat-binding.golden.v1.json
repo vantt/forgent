@@ -2871,7 +2871,8 @@
       "expected": {
         "ok": false,
         "refusal": {
-          "reason": "seat-continuity-unavailable"
+          "reason": "seat-continuity-unavailable",
+          "detail": "architecture-advisory / explain/producer: the executor, model and effort this seat kept cannot run now (every usable account of pool \"claude\" is quarantined, failed its probe or failed earlier in this walk)"
         }
       }
     },
@@ -2889,7 +2890,9 @@
       "expected": {
         "ok": false,
         "refusal": {
-          "reason": "seat-continuity-unavailable"
+          "reason": "seat-continuity-unavailable",
+          "config": "modelPolicies.claude.flagship",
+          "detail": "architecture-advisory / explain/producer: the model this seat kept, retired-model of claude, is no longer offered; offered now: opus"
         }
       }
     },
@@ -4352,6 +4355,223 @@
         "refusal": {
           "reason": "invalid-config",
           "config": "personas.miu.pool"
+        }
+      }
+    },
+    {
+      "name": "a seat kept on a plain process binds again in a herdr pane with the same executor and model",
+      "patch": {
+        "launchView": {
+          "executors": {
+            "claude": {
+              "defaultInvocation": "claude-herdr-bwrap"
+            }
+          }
+        },
+        "walk": {
+          "continuity": {
+            "executor": "claude",
+            "model": "opus",
+            "pool": "claude",
+            "invocation": "claude-cli-bwrap"
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "ranked": {
+          "candidates": [
+            {
+              "executor": "claude",
+              "invocation": "claude-herdr-bwrap",
+              "model": "opus",
+              "pool": "claude"
+            }
+          ]
+        }
+      },
+      "executors": [
+        "claude"
+      ]
+    },
+    {
+      "name": "a seat kept in a herdr pane binds again as a plain process with the same executor and model",
+      "patch": {
+        "walk": {
+          "continuity": {
+            "executor": "claude",
+            "model": "opus",
+            "pool": "claude",
+            "invocation": "claude-herdr-bwrap"
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "ranked": {
+          "candidates": [
+            {
+              "executor": "claude",
+              "invocation": "claude-cli-bwrap",
+              "model": "opus",
+              "pool": "claude"
+            }
+          ]
+        }
+      },
+      "executors": [
+        "claude"
+      ]
+    },
+    {
+      "name": "a kept candidate that already failed stays failed when only its unpinned invocation differs",
+      "patch": {
+        "launchView": {
+          "executors": {
+            "claude": {
+              "defaultInvocation": "claude-herdr-bwrap"
+            }
+          }
+        },
+        "walk": {
+          "continuity": {
+            "executor": "claude",
+            "model": "opus",
+            "pool": "claude",
+            "invocation": "claude-cli-bwrap"
+          },
+          "tried": [
+            {
+              "executor": "claude",
+              "invocation": "claude-cli-bwrap",
+              "pool": "claude",
+              "model": "opus"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": false,
+        "refusal": {
+          "reason": "seat-continuity-unavailable",
+          "detail": "architecture-advisory / explain/producer: the executor and model this seat kept, claude opus, already failed for this seat"
+        }
+      }
+    },
+    {
+      "name": "a seat whose kept executor is no longer a candidate is refused naming it",
+      "patch": {
+        "walk": {
+          "continuity": {
+            "executor": "glm",
+            "model": "glm-5",
+            "pool": "z-ai"
+          }
+        }
+      },
+      "expected": {
+        "ok": false,
+        "refusal": {
+          "reason": "seat-continuity-unavailable",
+          "config": "capabilities.\"architecture:*\".prefer",
+          "detail": "architecture-advisory / explain/producer: executor glm, which this seat kept, is no longer a candidate; offered now: claude, gemini, openai, xai"
+        }
+      }
+    },
+    {
+      "name": "a seat whose kept pool changed is refused naming both pools",
+      "patch": {
+        "walk": {
+          "continuity": {
+            "executor": "claude",
+            "model": "opus",
+            "pool": "claude-team",
+            "invocation": "claude-cli-bwrap"
+          }
+        }
+      },
+      "expected": {
+        "ok": false,
+        "refusal": {
+          "reason": "seat-continuity-unavailable",
+          "config": "modelPolicies.claude.flagship",
+          "detail": "architecture-advisory / explain/producer: the account pool this seat kept, claude-team, is no longer the pool of claude; offered now: claude"
+        }
+      }
+    },
+    {
+      "name": "a seat whose kept effort is no longer offered is refused naming both",
+      "patch": {
+        "walk": {
+          "continuity": {
+            "executor": "claude",
+            "model": "opus",
+            "pool": "claude",
+            "invocation": "claude-cli-bwrap",
+            "effort": "max"
+          }
+        }
+      },
+      "expected": {
+        "ok": false,
+        "refusal": {
+          "reason": "seat-continuity-unavailable",
+          "config": "modelPolicies.claude.flagship",
+          "detail": "architecture-advisory / explain/producer: the effort this seat kept, max, is no longer offered for claude opus; offered now: none"
+        }
+      }
+    },
+    {
+      "name": "a seat whose pinned invocation differs from the kept one is refused naming both",
+      "patch": {
+        "ask": {
+          "override": {
+            "executor": "claude",
+            "invocation": "claude-herdr-bwrap"
+          }
+        },
+        "walk": {
+          "continuity": {
+            "executor": "claude",
+            "model": "opus",
+            "pool": "claude",
+            "invocation": "claude-cli-bwrap"
+          }
+        }
+      },
+      "expected": {
+        "ok": false,
+        "refusal": {
+          "reason": "seat-continuity-unavailable",
+          "config": "override",
+          "detail": "architecture-advisory / explain/producer: the invocation this seat kept, claude-cli-bwrap of claude, is not the pinned one; pinned now: claude-herdr-bwrap"
+        }
+      }
+    },
+    {
+      "name": "a kept seat whose CLI is gone is refused with that cause",
+      "patch": {
+        "launchView": {
+          "executors": {
+            "claude": {
+              "missingCli": "claude"
+            }
+          }
+        },
+        "walk": {
+          "continuity": {
+            "executor": "claude",
+            "model": "opus",
+            "pool": "claude",
+            "invocation": "claude-cli-bwrap"
+          }
+        }
+      },
+      "expected": {
+        "ok": false,
+        "refusal": {
+          "reason": "seat-continuity-unavailable",
+          "detail": "architecture-advisory / explain/producer: the executor, model and effort this seat kept cannot run now (executor \"claude\" runs claude, which is not installed on this machine)"
         }
       }
     }
