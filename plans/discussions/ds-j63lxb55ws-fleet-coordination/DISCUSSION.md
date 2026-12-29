@@ -29,13 +29,8 @@ trả lời dài, huỷ được (`p-wwrnes2bub`), và chở hàng lớn.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 2 (2026-12-29). Owner trả lời ba câu: đợt đầu làm cả ba (tin báo, hỏi, lệnh; khác phương án shaper khuyên); lệnh là mở và dừng phiên; được phát lệnh gồm thư ký, giám sát, owner và người dẫn
-việc. Thiết kế đã viết lại theo đó. Còn một câu `q-k75mrrz22t`, rồi `Approve`. Chưa đưa lên main.
-
-Vòng 3 (2026-12-29). Owner nêu ca dùng đầu tiên: hỏi máy khác đang chạy bản nào, tức hỏi máy chứ không hỏi một agent. Đã thêm câu hỏi đó, cách gửi một câu hỏi cấp máy, và nói rõ nơi code chạy (D16 tới D19).
-
-Vòng 4 (2026-12-29). Owner chốt trong chat: đợt đầu người dẫn việc chỉ hỏi (chỉ đọc), cần thêm tay thì nhờ giám sát; không xây việc người dẫn việc tự mở phiên (D20). Thiết kế xong, chờ cho phép đưa lên main rồi
-`Approve`.
+Vòng 4 (2026-12-29). Thiết kế xong. Đã chốt: đợt đầu gồm tin báo, hỏi và lệnh (D11); lệnh chỉ có mở và dừng phiên (D12); chỉ thư ký, giám sát và owner phát lệnh, người dẫn việc chỉ hỏi và cần thêm
+tay thì nhờ giám sát (D20); ca đầu tiên là hỏi máy khác đang chạy bản nào (D16, D17). Còn `Approve`, và trước đó owner cho đưa nhánh này lên main.
 
 ## 2. Mục tiêu & đề bài
 
@@ -183,7 +178,7 @@ chưa làm (D9, D10); với lệnh mở người dẫn việc thì luật nhận
 Câu hỏi là danh sách nêu tên, không phải "mọi lệnh chỉ đọc": các lệnh ở `closedReads`, `cageReads` không bao giờ vào (F7). Câu trả lời của máy kia là dữ liệu không tin cậy: đọc, không thi hành.
 
 Danh sách lệnh chỉ có mở và dừng (D12): không có chữ tự do, không gõ vào phiên, không trả lời hay duyệt thay owner, không đổi quyền hay cấu hình, không khoá, không đưa code lên main, không
-kích hoạt bản mới, không chuyển tiếp sang máy thứ ba. Vai và tên theo đúng luật ràng buộc phiên đang có: người dẫn việc và planner chỉ mở được cho kế hoạch có thật, chưa xong.
+kích hoạt bản mới, không chuyển tiếp sang máy thứ ba. Vai và tên theo đúng luật ràng buộc phiên đang có: mở một phiên người dẫn việc hay planner chỉ được cho kế hoạch có thật, chưa xong.
 
 ### Người gửi và quyền
 
