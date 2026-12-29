@@ -2,7 +2,8 @@
 contract: plan-v1
 title: "fleet-coordination: ask and order another of the owner's machines through one closed door"
 status: draft
-blockedBy: []
+blockedBy:
+  - 261229-0955-machine-link-and-message-types
 footprint:
   - plans/261229-1210-fleet-coordination/**
   - packages/fleet-coordination/**
@@ -29,6 +30,7 @@ footprint:
   - apps/fgos/src/wiring/fleet/**
   - apps/fgos/src/wiring/message_bus.rs
   - apps/fgos/src/wiring/store_host.rs
+  - apps/fgos/src/wiring/kept_rules.rs
   - apps/fgos/src/wiring/supervision.rs
   - apps/fgos/tests/fleet_query.rs
   - apps/fgos/tests/fleet_command.rs
@@ -65,22 +67,17 @@ by this plan; each code phase asks `fgos dispatch decide --for impact-analysis` 
 
 ## Starting condition
 
-This plan builds on `plans/261229-0955-machine-link-and-message-types`, which lives only on branch
-`plan/machine-link-and-message-types` (read at `a0c62f8468`, and again by the second reader at `f434c7964d` with no
-query or command path change; status running, nothing of it on main). `blockedBy` cannot
-name it until its directory is on main; when it lands, the planner adds it to `blockedBy` and re-reads the facts below.
-No phase starts before that land. Nothing enforces this sentence, so the plan stays `draft` (no approval question, no
-`ready`) until that directory is on main and `blockedBy` names it. `plan/fgos-store-verbs`, about to land, touches the
-same routing, contract and channel files (channel `events` becomes `store-sync`): the same re-read covers it.
-
-Read from that branch (source only, no test was run):
+This plan builds on `plans/261229-0955-machine-link-and-message-types` (`blockedBy`), done and on main at `8d6ae5f5ae`
+and released; the link is now the component `machine-link`, and the Store's link channel is `store-sync`
+(`plans/261229-0955-fgos-store-verbs`, done). The facts below were read again from main after that (source only, no
+test was run).
 
 | It provides | It does not provide (this plan builds it) |
 |---|---|
-| channels `fleet-query`, `fleet-command`, type query/command, receiver `fleet-coordination`, body 16384, reply part 32768, window 256, deadline 600 s | any receiver: `deliver` answers both channels `not-ready` |
-| `outbox::submit`, `outbox::cancel`; one delivery per received call; reply lines `part`... then one final; cancel kills the receiver process; `unknown-channel` to an older bus | a sending verb; a waiting caller; a per-call deadline (`submit` always takes the channel's 600 s) |
+| channels `fleet-query`, `fleet-command`, type query/command, receiver `fleet-coordination`, body 16384, reply part 32768, window 256, deadline 600 s | any receiver: `wiring/message_bus.rs` answers neither channel, so the bus says `not-ready` |
+| `outbox::submit`, `outbox::cancel`; one delivery per received call, run until the call's deadline (the new per-channel pass limits are for `broadcast` only); reply lines `part`... then one final; cancel kills the receiver process; `unknown-channel` to an older bus | a sending verb; a waiting caller; a per-call deadline (`submit` always takes the channel's 600 s) |
 | `unreachable` at once with no usable peer in the project, and after 15 s of lost link | at-most-once: the bus forgets taken calls on restart, so the receiver dedups by (machine, call id) |
-| the reply comes back through the same `deliver --channel` door, body `{id, seq, answer, code, body}` | a marker telling a reply from a request: the only difference is the body shape |
+| the reply comes back through the same `deliver --channel` door, body `{id, seq, answer, code, body}`; a refusal stated before the call is taken has no `seq` | a marker telling a reply from a request: the only difference is the body shape |
 | event names declared per producer, the send door refusing an undeclared one, `broadcast`, per-subscriber name filter, nameless to all | a guard that the command channel list is exactly the reviewed one |
 
 So discussion criteria 3, 4, 5, 11, 12 and the channel half of 13 are that plan's criteria 6 to 11. This plan only
@@ -95,7 +92,9 @@ as the build gate.
    judgement of a request and the call record's fold; `apps/fgos/src/wiring/fleet/` holds the effects (D18).
 2. **Reply or request.** A delivered body with an `answer` field is a reply. A request body is `{op, args, requestedBy}`
    with unknown fields refused, so it can never carry one. A reply is kept only when this checkout has a pending call of
-   that id to the machine the item came from, and only with no gap in `seq`: a truncated answer is `incomplete`.
+   that id to the machine the item came from, and only with no gap in `seq`: a truncated answer is `incomplete` (a refusal with no `seq` is a whole final answer). The door
+   answers `done`, or `refused` with its own refusal word in `code`; only a checkout with no readable Store answers
+   `not-ready`.
 3. **A call never runs late, and a machine that is off is told at once (D9).** The bus gets a per-call lifetime, stamps
    each send with the life left, and refuses a call to a peer that is not connected (phase 2). A command lives 30 s,
    `fleet start|stop` returns within 50 s (a forwarded head verb is killed at 60 s), and the sender cancels when it
@@ -123,17 +122,20 @@ as the build gate.
    `x-fgos-scope: global-only`, read from a machine-only snapshot as message-bus reads its own. A project file cannot
    turn it on, and a head's `config patch` is forced `--project-only`.
 8. **Record retention.** Ledger `project:fleet-coordination`: `durable: git-window`, `keep: 30`, `state: mergeable`,
-   fold `fleetCalls` (D10: a snapshot plus recent events).
+   fold `fleetCalls` (D10: a snapshot plus recent events). The fold gives the same state in any event order and its rule
+   is registered in `wiring/kept_rules.rs`. The record reaches git only where the project has the Store's git pace on;
+   it reaches the owner's other machines over `store-sync` as any ledger does.
 9. **Who may send is judged on the sending machine; the receiver judges no role.** Permission rows: `fleet ask` and
    `fleet record` are `allow` on persona `head` (with no row a confined head would run them inside its cage, where the
    outbox is not writable); `fleet start|stop` are `deny` on `head` and `allow` on `supervisor` (the secretary inherits
-   it). Rows bind heads only, so `fleet start|stop` also refuses, itself, unless the caller is a `supervisor` or
+   it). Rows bind heads only, the head role being the one the host sets (`FGOS_HEAD_ROLE`); so `fleet start|stop` also refuses, itself, unless the caller is a `supervisor` or
    `secretary` head, or is the owner: no head role, no agent session id, no agent CLI among its ancestors
    (`agent_in_ancestry`, the check `questions answer` uses) and no agent channel.
 10. **A remote start is never a person's override.** It starts a lead or planner only for a real unfinished plan, a lead
     only for an approved one (status `ready` or `running` at the trunk tip; `session start` itself does not check this).
-    A planner is judged on what `session start` itself would bind (`task_of_head`), and only a plan is accepted, so a
-    name that resolves to a discussion or a backlog row is refused; a shaper has no plan rule.
+    A planner is judged on what `session start` itself would bind (`task_of_head`), and only a plan is accepted: that is
+    a `draft` plan with no discussion of the same name, since a discussion or a backlog row is refused. A shaper has no
+    plan rule.
     A remote lead, planner or shaper start never passes a hold. A remote lead start is admitted only when an automatic
     start of that plan would be admitted on this machine now (its own list, holds, admission), asked of the same
     functions; `free_leads` is a published number, not admission. A fact that cannot be read refuses.
@@ -175,7 +177,7 @@ release, with commands switched off by default.
    declared but unlisted operation is refused; the `command` channels are exactly `fleet-command`, with receiver and
    reason: `cargo test -p fgos-fleet-coordination`.
 6. [core] One command id runs once, also after a redelivery and when a second clone of the project gets it; switch off
-   refuses; every accept or refusal of a command and every refused query is one record event:
+   refuses; every accept or refusal of a command and every refused query is one record event (a checkout with no readable Store records nothing):
    `cargo test -p fgos --test fleet_command`, `cargo test -p fgos --test fleet_query`.
 7. [core] Only supervisor, secretary and the owner may start or stop: lead, planner, shaper, coach, `head` and any other
    agent session are refused, and every one of them may still ask, a confined head through the window; no flag sets the
@@ -219,9 +221,9 @@ claim between machines; a query from a confined dispatched worker (it has no req
 |---|---|---|---|---|---|
 | 1 | [Component, declarations and the pure judgement](phase-01-component.md) | - | docs/platform/fleet-coordination/**, packages/fleet-coordination/**, packages/distribution/contracts/fleet-operations.v1.json, packages/session-host/contracts/fleet-operations.v1.json, packages/supervision/contracts/fleet-operations.v1.json, packages/component-authority/model/**, Cargo.toml, Cargo.lock, test/architecture.test.mjs | 1 | draft |
 | 2 | [A caller bounds a call's lifetime](phase-02-call-lifetime.md) | - | packages/message-bus/rust/service/**, packages/message-bus/contracts/channels.v1.json, docs/platform/message-bus/spec.md | 1 | draft |
-| 3 | [Ask a machine what it runs](phase-03-first-query.md) | 1, 2 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/store_host.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/Cargo.toml, apps/fgos/tests/fleet_query.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs | 2 | draft |
+| 3 | [Ask a machine what it runs](phase-03-first-query.md) | 1, 2 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/store_host.rs, apps/fgos/src/wiring/kept_rules.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/Cargo.toml, apps/fgos/tests/fleet_query.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs | 2 | draft |
 | 4 | [The other listed questions](phase-04-other-queries.md) | 3 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/fleet_query.rs | 3 | draft |
-| 5 | [The command door](phase-05-command-door.md) | 4 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/main.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/tests/fleet_command.rs, packages/config/rust/src/bundle.rs, packages/fleet-coordination/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/config/contracts/fixtures/**, core/config-standard/fleetCoordination.yaml, core/config-schema/fleetCoordination.schema.yaml | 4 | draft |
+| 5 | [The command door](phase-05-command-door.md) | 4 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/main.rs, apps/fgos/Cargo.toml, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/tests/fleet_command.rs, packages/config/rust/src/bundle.rs, packages/fleet-coordination/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/config/contracts/fixtures/**, core/config-standard/fleetCoordination.yaml, core/config-schema/fleetCoordination.schema.yaml | 4 | draft |
 | 6 | [Independent security review of the command door](phase-06-security-review.md) | 5 | plans/261229-1210-fleet-coordination/reports/security-review.md | 5 | draft |
 | 7 | [Review fixes, docs, skills and integration](phase-07-integration.md) | 6 | docs/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, changelog.d/261229-1210-fleet-coordination.md, apps/fgos/**, packages/fleet-coordination/**, plans/261229-1210-fleet-coordination/** | 6 | draft |
 
@@ -230,21 +232,21 @@ Estimated size about 3000 lines with tests, the figure the approval question gav
 
 ## Overlap with other plans
 
-`fgos supervisor footprint` on 2026-12-29:
+Read from the footprints of the `ready` and `running` plans on main (`fgos supervisor footprint` needs this plan on
+the trunk):
 
-- `261226-1826-allocator-ledger-and-board` (running): `apps/fgos/src/wiring/**`, `apps/fgos/src/{routing,cli_projector}.rs`,
-  `apps/fgos/src/main.rs`, `apps/fgos/tests/**`, `apps/fgos/Cargo.toml`, `Cargo.lock`, `head-permissions.v1.json` and its
-  test, both command contracts, the config fixtures, `packages/supervision/**`, `component-authority/model/contracts.yaml`,
-  `core/skills/**`, `docs/platform/**`. Its phase 9 ("machines start only their own list") and hold and release change
-  what "may this machine take a lead" means, and replace the room ledger and plan view phase 4 reads. **Phases 4 and 5
-  start after that plan is done** and call what it leaves (the lead parks both rows, with
-  `lifts: plans/261226-1826-allocator-ledger-and-board`); phases 1 to 3 run beside it and merge main often.
-- `261228-2356-shaper-self-serve-and-intent-router` (running): `apps/fgos/src/wiring/**`, `apps/fgos/tests/**`,
-  `routing.rs`, `cli_projector.rs`, `head-permissions.v1.json` and its test, both command contracts, `core/skills/**`,
-  skill copies, `docs/platform/**`, `packages/session-host/**` rows. No ordering: rows are added, not rewritten;
-  conflicts are met at land.
-- `261229-0955-machine-link-and-message-types`: `message-bus/**`, `wiring/message_bus*`: a real ordering (Starting
-  condition).
+- `261226-1826-allocator-ledger-and-board` (running): `apps/fgos/src/wiring/**`, `apps/fgos/src/{main,routing,cli_projector}.rs`,
+  `apps/fgos/tests/**`, `apps/fgos/Cargo.toml`, `Cargo.lock`, `head-permissions.v1.json` and its test, the config
+  fixtures, `packages/supervision/**`, `component-authority/model/contracts.yaml`, `core/skills/**`. Its phase 9
+  ("machines start only their own list") and hold and release change what "may this machine take a lead" means, and
+  replace the room ledger and plan view phase 4 reads. **Phases 4 and 5 start after that plan is done** and call what it
+  leaves (the lead parks both rows, with `lifts: plans/261226-1826-allocator-ledger-and-board`); phases 1 to 3 run
+  beside it and merge main often.
+- Shared files only, met at land, no ordering: `261228-2356-shaper-self-serve-and-intent-router` (wiring, routing,
+  permissions, skills), `261127-1003-h2-step2-core-write-door` (main, routing, `bundle.rs`, component model,
+  permissions), `261229-1144-on-demand-observer` (permissions, skills, config fixtures),
+  `261229-1159-each-worktree-builds-in-its-own-cargo-directory` and `261229-1246-waiting-head-hears-a-continued-run`
+  (`wiring/supervision.rs`, permissions or skills).
 
 ## Unattended run
 
@@ -283,18 +285,18 @@ reverse path is the branch revert before the land and the switch (off) after it.
 
 Reader: two readers that did not write the plan or its revision,
 `plans/reports/reality-check-261229-1650-fleet-coordination-plan.md` (commit `25da6d8368`) and
-`plans/reports/reality-check-261229-1710-fleet-coordination-plan-second.md` (commit `601da3c557`); the edit answering
-the second has not been read again.
+`plans/reports/reality-check-261229-1710-fleet-coordination-plan-second.md` (commit `601da3c557`). The edit answering
+the second, and the facts after the merge of main, were read again only by the reviser, not by an independent reader.
 Worst case: a forged or replayed item starts or stops heads on a machine; bounded by the confirmed-machine key, the
 closed list, the switch and the record.
 Not checked: phase sizes against one lead (5 looks large), the terminal environment of a `session start` from a bus
-child, the refusal rules of `authority declare`, the message-bus branch's tests, the allocator functions not written yet.
+child, the refusal rules of `authority declare`, the message-bus tests (none was run), the allocator functions not written yet.
 
 | finding | disposition |
 |---|---|
 | first reading: C1 to C5, H1 to H5, S1 to S5, M1 to M5 and the low items | accepted: worked into the choices, criteria and phases; the second reader found them addressed, with the rest listed below |
 | no step records a refused query | accepted: phase 3 registers the ledger and records them |
-| the ticket read does not follow the claim to another clone | accepted: choice 5, phase 5 step 4 and its test |
+| the ticket read does not follow the claim to another clone | accepted: choice 5, phase 5 step 5 and its test |
 | phase 5 cannot route `fleet-command` | accepted: `message_bus.rs` added to phase 5 |
 | the planner start rule cannot be built as written | accepted: judged on `task_of_head`, plan only (choice 10, criterion 8) |
 | criterion 9 promises that a given-up command never runs | accepted: narrowed to before the machine took it |
@@ -303,6 +305,8 @@ child, the refusal rules of `authority declare`, the message-bus branch's tests,
 | claim before a Store check; claim root from a lent environment | accepted: Store first; one state root stated as an assumption |
 | `<machine>` undefined; replies never cleaned | accepted: machine id; phase 3 removes replies older than a day |
 | stale approval reference and bus commit; park step unnamed | accepted: corrected; the lead parks phases 4 and 5 |
+| after the merge: the fold rule needs `wiring/kept_rules.rs`, outside the footprint | accepted: added to phase 3 and the footprint |
+| after the merge: `apps/fgos` builds only declared test targets | accepted: phases 3 and 5 declare theirs in `apps/fgos/Cargo.toml` |
 
 ## Risks and rollback
 

@@ -10,8 +10,9 @@ The footprint of row 3.
 
 ## Steps
 1. Route `deliver` of `fleet-query` to `wiring/fleet`: a body with `answer` is a reply (design choice 2), else a request.
-   Refuse the fleet channels when the process carries a head or session identity.
-   Register the fleet ledger in `store_host.rs` and record every refused query (`query-refused`, D10), each refusal
+   Refuse the fleet channels when the process carries a head or session identity (a test run under an agent scrubs
+   those variables). Answers follow design choice 2: `done`, or `refused` with the word in `code`.
+   Register the fleet ledger in `store_host.rs` and its fold rule in `kept_rules.rs`, and record every refused query (`query-refused`, D10), each refusal
    word with a test; with no readable Store the query is still refused.
 2. Answer `distribution.running-builds` from the real files at question time (D19); where only the installed version is
    known, say installed. Project the declared fields only, never a path.
@@ -27,6 +28,7 @@ The footprint of row 3.
    (`head_request.rs`).
 
 ## Verify
+Declare `fleet_query` as a `[[test]]` target in `apps/fgos/Cargo.toml` (`autotests = false`).
 `cargo test -p fgos --test fleet_query` (two machine homes on one host, the pattern of
 `apps/fgos/tests/message_bus_world`): the cases of criterion 1. `fgos coding test run --base <branch point>`.
 

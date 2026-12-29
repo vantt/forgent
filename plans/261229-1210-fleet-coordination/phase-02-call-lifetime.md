@@ -1,7 +1,7 @@
 # Phase 2: a caller bounds a call's lifetime
 
 ## Inputs
-Plan 0955 on main: `packages/message-bus/rust/service/src/outbox.rs` and `decide.rs`,
+`packages/message-bus/rust/service/src/outbox.rs` and `decide.rs`,
 `packages/message-bus/contracts/channels.v1.json`, message-bus spec section 5.
 
 ## Files

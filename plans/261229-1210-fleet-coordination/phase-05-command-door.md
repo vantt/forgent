@@ -30,11 +30,13 @@ The footprint of row 5.
    on give-up, print the call id and how to read the ticket; done within 50 s, no poll loop. `fgos fleet record`. Make `session-host.ticket` follow the claim to its checkout.
 6. Permission rows (design choice 9) and their tests.
 7. Tests: a remote `start` and a remote `stop` that succeed, a planner name that is a discussion and one that is a row
-   key, the ticket read through the other clone, a clone with no Store then one with it, duplicate id, redelivery after a bus restart, a failed first clone then the second (runs once), switch off,
+   key, the ticket read through the other clone, a clone with no Store then one with it (the sending tests run as a supervisor head, since a verify runs under an
+   agent CLI), duplicate id, redelivery after a bus restart, a failed first clone then the second (runs once), switch off,
    `draft` and `done` plan, a hold, no admission, each refusal recorded, each refused sender (lead head, plain agent
    session, worker; the owner case is a unit test in the crate with an injected process tree), two converted clones writing the ledger alternately, late delivery refused.
 
 ## Verify
+Declare `fleet_command` as a `[[test]]` target in `apps/fgos/Cargo.toml`.
 `cargo test -p fgos --test fleet_command`; `cargo test -p fgos-session-host --test permissions`;
 `cargo test -p fgos-fleet-coordination`; `fgos coding test run --base <branch point>`.
 

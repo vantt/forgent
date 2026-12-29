@@ -1,7 +1,7 @@
 # Phase 1: component, declarations and the pure judgement
 
 ## Inputs
-`plan.md` (design choices); discussion §4 D1, D2, D6, D23, D24 and §6 "Cửa nhận"; plan 0955 on main:
+`plan.md` (design choices); discussion §4 D1, D2, D6, D23, D24 and §6 "Cửa nhận"; main (message-types plan landed):
 `packages/message-bus/contracts/channels.v1.json`, `apps/fgos/src/wiring/message_bus/declared.rs` (declarations built in
 with `include_str!`), `packages/store/contracts/ledger-declaration.schema.v1.json`.
 
@@ -21,7 +21,7 @@ The footprint of row 1.
    directory) and the sender name fits a ticket role; project present; for a command switch on and id new; for a start,
    design choice 10. One refusal word per step.
 4. Record types (`fleet-coordination.command-accepted`, `.command-refused`, `.command-settled`, `.query-refused`), the
-   ledger declaration and the fold `fleetCalls`. Each command record carries: call id, proven sender machine, receiving
+   ledger declaration and the fold `fleetCalls` (same state for the same events in any order). Each command record carries: call id, proven sender machine, receiving
    machine (the ledger merges across machines), `requestedBy`, operation, args, outcome, ticket id.
 5. Guard tests: the list equals the table in `plan.md`; no listed operation maps to a `closedReads` or `cageReads` verb;
    channels of type `command` are exactly `fleet-command`, with `receiver` and `reason`.
