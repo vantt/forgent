@@ -98,6 +98,50 @@ impl RowOpening {
     }
 }
 
+/// The route table of `domain` and the catalog it routes into: the project's definitions over the running payload's.
+pub(super) fn domain_routes(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    domain: &str,
+) -> Result<(serde_json::Value, Vec<CatalogEntry>), String> {
+    let payload = payload_root().unwrap_or_else(|_| root.to_path_buf());
+    let catalog = workflow_catalog(Some(root), &payload, None).map_err(|e| e.message)?;
+    let dir = [root, payload.as_path()]
+        .iter()
+        .map(|r| r.join("domains").join(domain))
+        .find(|d| d.join("registry.yaml").is_file())
+        .ok_or_else(|| format!("{domain}-registry-missing"))?;
+    let routes = route_table(&dir, &catalog).map_err(|e| e.message)?;
+    Ok((routes, catalog))
+}
+
+/// Whether `workflow` is run by the head of `persona` and takes an open discussion.
+fn takes_open_discussion(workflow: &serde_json::Value, persona: &str) -> bool {
+    workflow["runner"]["kind"] == "role"
+        && workflow["runner"]["ref"] == persona
+        && workflow["input"]["artifact"] == "discussion"
+        && workflow["input"]["status"] == "open"
+}
+
+/// Whether the head of `persona` shapes discussions: it runs a workflow of the project that takes an open one. A
+/// payload or catalog that cannot be read answers no.
+// The test crates that mount the backlog door include this file without the heads that ask.
+#[allow(dead_code)]
+pub(super) fn runs_open_discussion(
+    main: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    persona: &str,
+) -> bool {
+    payload_root()
+        .ok()
+        .and_then(|payload| workflow_catalog(Some(main), &payload, None).ok())
+        .is_some_and(|catalog| {
+            catalog
+                .iter()
+                .any(|e| e.refusal.is_none() && takes_open_discussion(&e.workflow, persona))
+        })
+}
+
 /// Whether the head of `persona` opens on a backlog row whose discussion it makes itself: the route table's `onIntent`
 /// sends a bare row (`item:init`) to a workflow `persona` runs, and that workflow takes an open discussion, which the
 /// row does not have yet. With `row`, only the routes of that row's own domain and work type count, looked up as the
@@ -116,14 +160,10 @@ pub(super) fn row_opening(
     let catalog = workflow_catalog(Some(main), &payload, None).ok()?;
     let opens = |id: &str, domain: &str| {
         catalog.iter().any(|entry| {
-            let workflow = &entry.workflow;
             entry.id == id
                 && entry.refusal.is_none()
                 && entry.source.owning_domain.as_deref() == Some(domain)
-                && workflow["runner"]["kind"] == "role"
-                && workflow["runner"]["ref"] == persona
-                && workflow["input"]["artifact"] == "discussion"
-                && workflow["input"]["status"] == "open"
+                && takes_open_discussion(&entry.workflow, persona)
         })
     };
     let routes_of = |domain: &str| {

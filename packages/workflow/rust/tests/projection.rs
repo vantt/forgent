@@ -653,7 +653,7 @@ mod seam {
     }
 
     #[test]
-    fn the_project_records_carry_each_seam_item_after_the_case_records() {
+    fn the_project_records_carry_each_seam_item_with_the_routers_reason_after_the_case_records() {
         use fgos_workflow::records::{workflow_records, Seam};
         let (catalog, routes) = sample();
         let tmp = tempfile::tempdir().unwrap();
@@ -672,8 +672,52 @@ mod seam {
         let answer = workflow_records(tmp.path(), Some(&seam)).unwrap();
         assert_eq!(
             answer,
-            json!({ "records": [{ "item": "x", "step": "sample/deliver", "needs": { "kind": "role", "ref": "lead" } }], "closedItems": [], "stoppedAtCeiling": ["y"] })
+            json!({ "records": [{ "item": "x", "step": "sample/deliver", "needs": { "kind": "role", "ref": "lead" }, "reason": "a ready plan is delivered" }], "closedItems": [], "stoppedAtCeiling": ["y"] })
         );
+    }
+
+    // Why no existing test proves it: the seam tests read what the keeper starts; this is what a head someone starts
+    // directly is told it runs.
+    #[test]
+    fn a_direct_start_is_told_the_workflow_the_owners_intent_or_the_items_state_leads_its_head_to()
+    {
+        use fgos_workflow::records::{workflow_run_by, Intent};
+        let (catalog, routes) = coding();
+        let run_by = |f: &ItemFacts, persona: &str| {
+            workflow_run_by(f, &routes, &catalog, persona).map(str::to_owned)
+        };
+        let row = |word: Option<&str>, by_owner: bool| ItemFacts {
+            item: "p".into(),
+            artifact: "item".into(),
+            status: "init".into(),
+            intent: word.map(|word| Intent {
+                word: word.into(),
+                by_owner,
+            }),
+            ..ItemFacts::default()
+        };
+        assert_eq!(run_by(&row(None, false), "planner"), None);
+        assert_eq!(run_by(&row(None, false), "shaper"), None);
+        assert_eq!(
+            run_by(&row(Some("discuss"), true), "shaper"),
+            Some("coding/shape".to_owned())
+        );
+        assert_eq!(run_by(&row(Some("discuss"), true), "planner"), None);
+        assert_eq!(run_by(&row(Some("discuss"), false), "shaper"), None);
+        assert_eq!(
+            run_by(&row(Some("plan"), true), "planner"),
+            Some("coding/plan".to_owned())
+        );
+        let unready = ItemFacts {
+            missing_input: Some("no heading".into()),
+            ..row(Some("plan"), true)
+        };
+        assert_eq!(run_by(&unready, "planner"), None);
+        let capped = ItemFacts {
+            ceiling: Some("discover".into()),
+            ..row(Some("plan"), true)
+        };
+        assert_eq!(run_by(&capped, "planner"), None);
     }
 
     /// The coding domain's route table and workflows, compiled from their sources into a scratch root.

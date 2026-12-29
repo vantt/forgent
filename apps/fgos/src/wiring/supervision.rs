@@ -5585,7 +5585,8 @@ fn seam_item(
         artifact: artifact.to_owned(),
         status: status.to_owned(),
         ceiling: item.and_then(|i| i.ceiling.clone()),
-        ..Default::default()
+        intent: item.and_then(owner_intent),
+        missing_input: None,
     }
 }
 
@@ -5639,6 +5640,7 @@ pub(crate) fn preparation_pull(
 /// preparation pull (D16) in pull order: each committed item's settled discussion (its planner), open discussion (its
 /// shaper) or the bare item (`item:init`). An item whose ceiling does not reach `plan` is never fed.
 pub(crate) fn seam_items(
+    root: &Path,
     plans: &[Plan],
     work: &fgos_supervision::pull_order::Work,
     pull: &fgos_supervision::pull_order::Pull,
@@ -5655,7 +5657,15 @@ pub(crate) fn seam_items(
     });
     let prepared = pull_order::preparation(plans, work, pull)
         .into_iter()
-        .map(|p| seam_item(&p.key, p.artifact, &p.status, work.view.items.get(&p.item)));
+        .map(|p| {
+            let item = work.view.items.get(&p.item);
+            let mut facts = seam_item(&p.key, p.artifact, &p.status, item);
+            // Only a bare row may lack what its intent's workflow takes.
+            if p.artifact == "item" {
+                fill_intent_input(root, &p.item, &mut facts);
+            }
+            facts
+        });
     ready.chain(prepared).collect()
 }
 
@@ -5664,16 +5674,72 @@ pub(crate) fn domain_routes(
     root: &Path,
     domain: &str,
 ) -> Result<(Value, Vec<fgos_workflow::definition::CatalogEntry>), String> {
-    let payload = crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf());
-    let catalog = fgos_workflow::definition::workflow_catalog(Some(root), &payload, None)
-        .map_err(|e| e.message)?;
-    let dir = [root, payload.as_path()]
-        .iter()
-        .map(|r| r.join("domains").join(domain))
-        .find(|d| d.join("registry.yaml").is_file())
-        .ok_or_else(|| format!("{domain}-registry-missing"))?;
-    let routes = fgos_workflow::definition::route_table(&dir, &catalog).map_err(|e| e.message)?;
-    Ok((routes, catalog))
+    super::workflow_laws::domain_routes(root, crate::active_payload_root, domain)
+}
+
+/// The persona the router names to plan `item` (a backlog row, a discussion or a plan directory): the runner of the
+/// workflow that takes the item's settled discussion. `None` when it names none, or the owner's recorded intent sends
+/// the row another way.
+fn planning_persona(
+    root: &Path,
+    view: &fgos_work_item::model::view::View,
+    routes: &Value,
+    catalog: &[fgos_workflow::definition::CatalogEntry],
+    item: &str,
+) -> Option<String> {
+    let row = view.items.get(item);
+    let persona =
+        |facts: &fgos_workflow::records::ItemFacts| match fgos_workflow::records::records_of_item(
+            facts, routes, catalog,
+        ) {
+            fgos_workflow::records::Next::Record(record) => (record["needs"]["kind"] == "role")
+                .then(|| record["needs"]["ref"].as_str().map(str::to_owned))
+                .flatten(),
+            _ => None,
+        };
+    let mut settled = seam_item(item, "discussion", "settled", row);
+    settled.ceiling = None;
+    let planner = persona(&settled)?;
+    match row.filter(|row| owner_intent(row).is_some_and(|intent| intent.by_owner)) {
+        None => Some(planner),
+        Some(row) => {
+            let mut bare = seam_item(item, "item", "init", Some(row));
+            bare.ceiling = None;
+            fill_intent_input(root, &row.id, &mut bare);
+            (persona(&bare).as_ref() == Some(&planner)).then_some(planner)
+        }
+    }
+}
+
+/// What the owner recorded as the item's intent, as the router reads it.
+pub(crate) fn owner_intent(
+    item: &fgos_work_item::model::item::Item,
+) -> Option<fgos_workflow::records::Intent> {
+    item.intent
+        .as_ref()
+        .map(|intent| fgos_workflow::records::Intent {
+            word: intent.word.clone(),
+            by_owner: intent.by == "owner",
+        })
+}
+
+/// Fills why the bare row `id` cannot enter the workflow its intent leads to; a judgement that cannot be made is one
+/// too, so nothing is entered on doubt.
+pub(crate) fn fill_intent_input(
+    root: &Path,
+    id: &str,
+    facts: &mut fgos_workflow::records::ItemFacts,
+) {
+    let Some(intent) = &facts.intent else {
+        return;
+    };
+    facts.missing_input = super::backlog_host::intent_missing_input(
+        root,
+        crate::active_payload_root,
+        id,
+        &intent.word,
+    )
+    .unwrap_or_else(|refusal| Some(super::backlog_door::refusal_text(&refusal)));
 }
 
 /// `fgos workflow records`: every case's records, then the seam's next-workflow record of each item it is fed. When the
@@ -5688,7 +5754,7 @@ pub(crate) fn project_workflow_records(root: &Path) -> Result<Value, String> {
         let work = work_facts(root, &plans)?;
         let pull = preparation_pull(root, &plans, &work);
         let (routes, catalog) = domain_routes(root, "coding")?;
-        Ok::<_, String>((seam_items(&plans, &work, &pull), routes, catalog))
+        Ok::<_, String>((seam_items(root, &plans, &work, &pull), routes, catalog))
     })();
     match inputs {
         Ok((items, routes, catalog)) => {
@@ -5737,7 +5803,7 @@ fn keeper_workflow_cases(
     if report {
         report_preparation_jumps(root, plans, &work, &pull);
     }
-    let items = seam_items(plans, &work, &pull);
+    let items = seam_items(root, plans, &work, &pull);
     let seam = fgos_workflow::records::Seam {
         items: &items,
         routes: &routes,
@@ -5783,7 +5849,12 @@ fn report_preparation_jumps(
     }
 }
 
-/// The claims that say who already works on the open discussions the seam is fed: origin's, which another machine
+/// Whether a head may already hold what the seam is fed: an open discussion, or a bare row, which a head opens on.
+fn may_be_claimed(facts: &fgos_workflow::records::ItemFacts) -> bool {
+    (facts.artifact == "discussion" && facts.status == "open") || facts.artifact == "item"
+}
+
+/// The claims that say who already works on the open discussions and bare rows the seam is fed: origin's, which another machine
 /// reads before its record does, then the record's. Origin that cannot be read adds none: the start's own claim is
 /// refused then.
 fn open_discussion_claims(
@@ -5793,7 +5864,7 @@ fn open_discussion_claims(
 ) -> Vec<portfolio::HeldClaim> {
     let open: Vec<String> = items
         .iter()
-        .filter(|f| f.artifact == "discussion" && f.status == "open")
+        .filter(|f| may_be_claimed(f))
         .map(|f| format!("discussion:{}", f.item))
         .collect();
     if open.is_empty() {
@@ -5843,9 +5914,7 @@ fn keeper_form(
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        let open = items
-            .iter()
-            .any(|f| f.item == item && f.artifact == "discussion" && f.status == "open");
+        let open = items.iter().any(|f| f.item == item && may_be_claimed(f));
         let address = format!("discussion:{item}");
         let claimed = claims.iter().find(|claim| {
             open && portfolio::claim_persona(&claim.holder) == Some(role.as_str())
@@ -6047,6 +6116,13 @@ impl KeeperSnapshot<'_> {
                 }
             }
         }
+        // Which persona the standing order starts is the router's answer; a router that cannot be read starts none.
+        let router = domain_routes(&self.root, "coding").ok();
+        let view = super::backlog_host::view(&self.root, "standing-order").ok();
+        let persona_of = |item: &str| {
+            let (routes, catalog) = router.as_ref()?;
+            planning_persona(&self.root, view.as_ref()?, routes, catalog, item)
+        };
         let standing = match (&standing_facts, &settled, plans.as_ref()) {
             (Ok(facts), Ok((handle, settled)), Ok(plans)) => Ok(WithoutWaiting {
                 source: standing_order_source::StandingOrders {
@@ -6058,6 +6134,7 @@ impl KeeperSnapshot<'_> {
                     lead_load: facts.lead_load,
                     max_leads: facts.max_leads,
                     project_handle: handle,
+                    persona_of: &persona_of,
                 },
                 waiting: &facts.waiting_planners,
             }),
@@ -7260,6 +7337,7 @@ struct FastLaneDoor<'a> {
     root: &'a Path,
     plan: Plan,
     role: String,
+    persona: String,
     lead_name: String,
     /// The landed commit origin must hold; `None` when a retry resumes a plan an earlier call landed.
     landed: Option<String>,
@@ -7306,7 +7384,7 @@ impl fgos_supervision::fast_lane::PostLand for FastLaneDoor<'_> {
                 root: self.main.clone(),
                 started: &started,
             },
-            "lead",
+            &self.persona,
             &self.lead_name,
         )
     }
@@ -7317,6 +7395,19 @@ impl fgos_supervision::fast_lane::PostLand for FastLaneDoor<'_> {
 
     fn pause(&self, ms: u64) {
         std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+}
+
+/// The persona the router names to run a ready plan of the fast lane.
+fn fast_lane_persona(root: &Path) -> Option<String> {
+    let (routes, catalog) = domain_routes(root, "coding").ok()?;
+    let mut plan = seam_item("fast-lane", "plan", "ready", None);
+    plan.work_type = "fast".to_owned();
+    match fgos_workflow::records::records_of_item(&plan, &routes, &catalog) {
+        fgos_workflow::records::Next::Record(record) if record["needs"]["kind"] == "role" => {
+            record["needs"]["ref"].as_str().map(str::to_owned)
+        }
+        _ => None,
     }
 }
 
@@ -7430,9 +7521,15 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         wake::Portfolio::read_all(&host).map_err(|e| refused("portfolio-unreadable", e))?;
     let project = wake::Project::project(&HostProject { root: main.clone() })
         .ok_or_else(|| refused("project-id-missing", "this project has no id"))?;
+    let persona = fast_lane_persona(&main).ok_or_else(|| {
+        refused(
+            "fast-lane-route-missing",
+            "the router names no head that runs a ready fast plan",
+        )
+    })?;
     let lead_alive = |plan: &Plan| {
         let role = format!(
-            "head:lead-{}",
+            "head:{persona}-{}",
             portfolio::head_name(&project.handle, &plan.dir)
         );
         role_holder(&main, &role).ok().flatten().is_some()
@@ -7484,7 +7581,7 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
             if plans[i].status == "running" {
                 // An earlier call died between the claim and the lead start: give the claim back, then admit as ready.
                 let lead = portfolio::head_name(&project.handle, &plans[i].dir);
-                give_back_fast_lane_claim(&main, &plans[i].dir, &format!("head:lead-{lead}"))
+                give_back_fast_lane_claim(&main, &plans[i].dir, &format!("head:{persona}-{lead}"))
                     .map_err(|e| refused("fast-lane-claim-not-released", e))?;
                 plans[i].status = "ready".to_owned();
             }
@@ -7524,7 +7621,7 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
     .map(|(reason, _)| reason);
     let plan_dir = candidate.dir.clone();
     let lead_name = portfolio::head_name(&project.handle, &plan_dir);
-    let role = format!("head:lead-{lead_name}");
+    let role = format!("head:{persona}-{lead_name}");
 
     let mut answer = json!({ "plan": plan_dir, "row": row_id, "admitted": false });
     let landed = match &resumed {
@@ -7571,6 +7668,7 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         root,
         plan: candidate,
         role: role.clone(),
+        persona,
         lead_name,
         landed,
         record_ready: resumed.is_none(),
@@ -9781,7 +9879,7 @@ mod tests {
             },
             fgos_supervision::pull_order::PLAN,
         );
-        let items = seam_items(&plans, &work, &pull);
+        let items = seam_items(Path::new("/nowhere"), &plans, &work, &pull);
         let seen: Vec<(&str, &str, &str, &str, Option<&str>)> = items
             .iter()
             .map(|f| {
@@ -9801,6 +9899,106 @@ mod tests {
                 ("ds-open-y", "discussion", "settled", "bug", Some("plan")),
             ]
         );
+    }
+
+    // Why no existing test proves it: the route tests use tables of their own words; this is what the shipped table
+    // answers the keeper for each artifact state its seam feeds, when nobody recorded an intent.
+    #[test]
+    fn the_keeper_takes_each_state_of_an_item_to_the_shipped_tables_workflow() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (routes, catalog) = domain_routes(&root, "coding").unwrap();
+        let next = |artifact: &str, status: &str, work_type: &str| {
+            let mut facts = seam_item("k", artifact, status, None);
+            facts.work_type = work_type.to_owned();
+            match fgos_workflow::records::records_of_item(&facts, &routes, &catalog) {
+                fgos_workflow::records::Next::Record(record) => format!(
+                    "{} {}",
+                    record["step"].as_str().unwrap_or_default(),
+                    record["needs"]["ref"].as_str().unwrap_or("-")
+                ),
+                other => format!("{other:?}"),
+            }
+        };
+        for (artifact, status, work_type, expected) in [
+            ("item", "init", "", "coding/discover coding:discover"),
+            (
+                "item",
+                "init",
+                "bug",
+                "coding/investigate coding:investigate",
+            ),
+            ("discussion", "open", "", "coding/shape shaper"),
+            ("discussion", "settled", "", "coding/plan planner"),
+            ("discussion", "paused", "", "next-workflow -"),
+            ("plan", "draft", "", "Nothing"),
+            ("plan", "ready", "", "coding/deliver lead"),
+            ("plan", "ready", "fast", "coding/fix-fast lead"),
+            ("plan", "done", "", "next-workflow -"),
+            ("learning", "recorded", "", "next-workflow -"),
+        ] {
+            assert_eq!(
+                next(artifact, status, work_type),
+                expected,
+                "{artifact}:{status} {work_type}"
+            );
+        }
+    }
+
+    // Why no existing test proves it: the route tests hand the router its facts; this is the seam reading the owner's
+    // recorded intent off the row it was fed, and the keeper's name for the head it starts.
+    #[test]
+    fn a_row_the_owner_wants_discussed_with_a_ceiling_at_plan_is_fed_to_a_shaper_and_no_discovery()
+    {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (routes, catalog) = domain_routes(&root, "coding").unwrap();
+        let row: fgos_work_item::model::item::Item = serde_json::from_value(json!({
+            "id": "p-aaaaaaaaaa", "title": "t", "domain": "coding", "work_type": "feature", "priority": "P2",
+            "area": "work", "status": "todo", "status_category": "todo", "created": "2026-12-01",
+            "ceiling": "plan", "intent": { "word": "discuss", "by": "owner" }, "links": {},
+        }))
+        .unwrap();
+        let items = [seam_item(&row.id, "item", "init", Some(&row))];
+        let record = match fgos_workflow::records::records_of_item(&items[0], &routes, &catalog) {
+            fgos_workflow::records::Next::Record(record) => record,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(record["step"], "coding/shape");
+        let mut answer = json!({ "records": [record] });
+        keeper_form(&mut answer, &items, "proj", &[], "m1");
+        assert_eq!(
+            answer["records"][0]["needs"]["ref"],
+            format!("head:shaper-{}", portfolio::head_name("proj", &row.id))
+        );
+        assert!(discovery_form(&mut answer, &items, &[], &catalog).is_empty());
+    }
+
+    // Why no existing test proves it: the standing order's own tests are told a persona; this is where it comes from.
+    #[test]
+    fn the_standing_order_is_given_the_planning_persona_unless_the_owners_intent_sends_the_row_elsewhere(
+    ) {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (routes, catalog) = domain_routes(&root, "coding").unwrap();
+        let mut view = fgos_work_item::model::view::View::default();
+        for (id, intent) in [
+            ("p-aaaaaaaaaa", None),
+            ("p-bbbbbbbbbb", Some(("discuss", "owner"))),
+            ("p-cccccccccc", Some(("discuss", "agent"))),
+        ] {
+            let intent = intent.map(|(word, by)| json!({ "word": word, "by": by }));
+            let row: fgos_work_item::model::item::Item = serde_json::from_value(json!({
+                "id": id, "title": id, "domain": "coding", "work_type": "feature", "priority": "P2",
+                "area": "work", "status": "todo", "status_category": "todo", "created": "2026-12-01",
+                "intent": intent, "links": {},
+            }))
+            .unwrap();
+            view.items.insert(row.id.clone(), row);
+        }
+        let persona = |item: &str| planning_persona(&root, &view, &routes, &catalog, item);
+        let planner = Some("planner".to_owned());
+        assert_eq!(persona("p-aaaaaaaaaa"), planner);
+        assert_eq!(persona("p-bbbbbbbbbb"), None);
+        assert_eq!(persona("p-cccccccccc"), planner);
+        assert_eq!(persona("ds-dddddddddd-topic"), planner);
     }
 
     // No other test proves the keeper form of a seam record (DB6 cut 1): the planner round keeps the `plan` step of the
@@ -10974,6 +11172,7 @@ mod tests {
             waiting_on: None,
             hold: None,
             outcome: None,
+            reason: None,
         };
         assert_eq!(
             sources::Resolver::actor(&players, &pending_actor),
@@ -11892,6 +12091,7 @@ mod tests {
             waiting_on: None,
             hold: None,
             outcome: None,
+            reason: None,
         };
         assert!(!at_round_cap(&rounds_of(&past), &record, &need));
         let taken = vec![decision(keeper::Action::Start, "actionable"); 3];

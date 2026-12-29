@@ -463,6 +463,49 @@ fn owners_word(caller: &AddCaller) -> bool {
             && std::env::var_os("FGOS_HEAD_ROLE").is_none_or(|role| role.is_empty()))
 }
 
+/// Why row `id` cannot enter the workflow the owner's intent `word` leads to in the row's own domain and work type:
+/// the workflow takes a settled discussion, which a bare row stands in for only with the heading a claim of the row
+/// asks for. `None` when nothing is missing, or no route of that word can be read here (the router then refuses or
+/// judges it). The one judgement for every entry, the door among them.
+pub(super) fn intent_missing_input(
+    main: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    id: &str,
+    word: &str,
+) -> Result<Option<String>, Refusal> {
+    let view = view(main, "intent-input")?;
+    let Some(item) = view.items.get(id) else {
+        return Ok(None);
+    };
+    let domain = match item.domain.as_str() {
+        "" => fgos_work_item::render::DEFAULT_DOMAIN,
+        domain => domain,
+    };
+    let Ok((routes, catalog)) = super::workflow_laws::domain_routes(main, payload_root, domain)
+    else {
+        return Ok(None);
+    };
+    let takes_a_settled_discussion =
+        fgos_workflow::definition::intent_for(&routes, &item.work_type, "item", "init")
+            .and_then(|words| words.get(word))
+            .and_then(Value::as_str)
+            .is_some_and(|id| {
+                catalog.iter().any(|entry| {
+                    entry.id == id
+                        && entry.workflow["runner"]["kind"] == "role"
+                        && entry.workflow["input"]["artifact"] == "discussion"
+                        && entry.workflow["input"]["status"] == "settled"
+                })
+            });
+    if !takes_a_settled_discussion || has_done_when(main, id)? {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "the owner's intent \"{word}\" needs the row's `{}` heading",
+        ROW_INPUT.needs_heading.unwrap_or_default()
+    )))
+}
+
 /// Whether the file of row `id`, landed or still pending, carries the heading a planner's claim of a row needs.
 fn has_done_when(main: &Path, id: &str) -> Result<bool, Refusal> {
     let Some(heading) = ROW_INPUT.needs_heading else {
@@ -1632,8 +1675,13 @@ fn serve_call(
                         hosts: call.hosts.clone(),
                         intent: call.intent.clone(),
                         intent_by_owner: owners_word(caller),
-                        has_done_when: call.intent.as_deref() == Some("plan")
-                            && has_done_when(&main_root(root), first)?,
+                        intent_input_missing: match call.intent.as_deref() {
+                            Some(word) => {
+                                intent_missing_input(&main_root(root), payload_root, first, word)?
+                                    .is_some()
+                            }
+                            None => false,
+                        },
                     },
                     &opts,
                 ),

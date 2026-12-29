@@ -254,6 +254,40 @@ pub struct Choice {
     pub reason: Option<String>,
 }
 
+/// The workflow the head of `persona` runs for the item, for a head someone starts directly. Where the owner's intent
+/// applies to the item's state it is the one that intent names, else the one route of the state's row that `persona`
+/// runs. `None` when that head runs none of them, when an input is missing or the intent's workflow is past the
+/// ceiling: the start then goes on and names no workflow.
+pub fn workflow_run_by<'a>(
+    facts: &ItemFacts,
+    routes: &'a Value,
+    catalog: &'a [CatalogEntry],
+    persona: &str,
+) -> Option<&'a str> {
+    let run_by = |id: &&str| {
+        catalog.iter().any(|entry| {
+            let runner = &entry.workflow["runner"];
+            entry.id == **id && runner["kind"] == "role" && runner["ref"] == persona
+        })
+    };
+    let owner = facts.intent.as_ref().filter(|intent| intent.by_owner);
+    let words = intent_for(routes, &facts.work_type, &facts.artifact, &facts.status);
+    if let Some((intent, words)) = owner.zip(words) {
+        let id = words.get(&intent.word)?.as_str()?;
+        let past = catalog
+            .iter()
+            .any(|e| e.id == id && past_ceiling(&e.workflow, facts.ceiling.as_deref()));
+        return Some(id).filter(|id| !past && facts.missing_input.is_none() && run_by(id));
+    }
+    let row = route_for(routes, &facts.work_type, &facts.artifact, &facts.status)?;
+    let mut mine = items(row.get("should"))
+        .iter()
+        .chain(items(row.get("mayInstead")))
+        .filter_map(Value::as_str)
+        .filter(run_by);
+    mine.next().filter(|_| mine.next().is_none())
+}
+
 /// The next-workflow record of one item (DB3, DB5): [`choice_of_item`] without its reason.
 pub fn records_of_item(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntry]) -> Next {
     choice_of_item(facts, routes, catalog).next
@@ -541,8 +575,14 @@ pub fn workflow_records(main_root: &Path, seam: Option<&Seam>) -> Result<Value, 
         let mut stopped = Vec::new();
         let records = answer["records"].as_array_mut().expect("records is a list");
         for item in seam.items {
-            match records_of_item(item, seam.routes, seam.catalog) {
-                Next::Record(record) => records.push(record),
+            let choice = choice_of_item(item, seam.routes, seam.catalog);
+            match choice.next {
+                Next::Record(mut record) => {
+                    if let Some(reason) = choice.reason {
+                        record["reason"] = Value::String(reason);
+                    }
+                    records.push(record);
+                }
                 Next::StoppedAtCeiling => stopped.push(Value::String(item.item.clone())),
                 Next::Nothing => {}
             }

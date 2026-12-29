@@ -236,6 +236,7 @@ impl HostPorts<'_> {
         let law = super::workflow_laws::land_scope(&main, crate::active_payload_root, persona);
         let mut scope = DiscussionScope {
             branches,
+            by_claim: row.is_some(),
             dirs,
             own: law.own,
             new_under: law.new_under.into_iter().collect(),
@@ -287,9 +288,9 @@ impl HostPorts<'_> {
         let Some(row) = row else {
             return Ok(scope);
         };
-        let names_row = |path: &str| -> Result<bool, Refusal> {
+        let names_row = |at, path: &str| -> Result<bool, Refusal> {
             let file = format!("{path}/DISCUSSION.md");
-            let bytes = blob_bytes(&driver, &repo, &head, &file).map_err(|why| {
+            let bytes = blob_bytes(&driver, &repo, at, &file).map_err(|why| {
                 refusal(
                     "land-branch-unknown",
                     format!("{file} cannot be read: {why}"),
@@ -303,14 +304,20 @@ impl HostPorts<'_> {
                 .contains(&row)
             }))
         };
+        // A first land is judged by what the trunk holds: a claim says who works on a directory, not that anything
+        // of it was published, so a land that died behind its claim changes nothing here.
+        let published = [Some(&tip), origin.as_ref().ok().and_then(Option::as_ref)];
         for dir in &scope.dirs {
-            if names_row(&format!("{DISCUSSION_ROOT}/{dir}"))? {
-                return Ok(scope);
+            let path = format!("{DISCUSSION_ROOT}/{dir}");
+            for at in published.into_iter().flatten() {
+                if held_at(&driver, &repo, at, &path)? && names_row(at, &path)? {
+                    return Ok(scope);
+                }
             }
         }
         let mut naming = Vec::new();
         for child in &children {
-            if !scope.held.contains(child) && names_row(child)? {
+            if !scope.held.contains(child) && names_row(&head, child)? {
                 naming.push(child.clone());
             }
         }
@@ -634,8 +641,13 @@ impl RelayPorts for HostPorts<'_> {
         }
     }
 
+    fn publishes_by_claim(&self) -> bool {
+        opened_row(self.root(), &self.envelope.persona, &self.envelope.name).is_some()
+    }
+
     fn claim_discussion(&self, dir: &str) -> Result<(), Refusal> {
-        super::head_claim::claim_discussion(self.root(), dir, &self.envelope.role).map_err(
+        let (persona, role) = (&self.envelope.persona, &self.envelope.role);
+        super::head_claim::claim_discussion(self.root(), dir, persona, role).map_err(
             |(code, detail)| {
                 refusal(
                     &code,

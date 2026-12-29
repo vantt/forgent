@@ -1177,6 +1177,126 @@ fn a_land_after_a_kill_behind_its_claim_uses_that_claim_and_a_conflicting_trunk_
     let _ = fs::remove_dir_all(&shaper.world.root);
 }
 
+// Why no existing test proves it: the split test lands while its head still holds the claim; a pause or a settle gives
+// the claim back in its own write, and the head's last round lands after it.
+#[test]
+fn the_last_save_of_a_head_on_a_row_after_a_settle_lands_and_holds_the_discussions_claim() {
+    let shaper = Shaper::open(World::with_row("last-save"));
+    let own = |body: &str| (discussion_path(PARENT), discussion_text(ROW, body));
+    shaper.save(&[own("round one")]);
+    shaper.landed();
+    let settled = [
+        "backlog",
+        "set",
+        "discussion:ds-bbbbbbbbbb",
+        "--status",
+        "settled",
+        "--json",
+    ];
+    shaper.world.ok("as-person", &settled);
+    assert_eq!(shaper.world.holder("ds-bbbbbbbbbb"), "");
+    shaper.save(&[own("the settled text")]);
+    shaper.landed();
+    assert_eq!(
+        shaper.on_main(&discussion_path(PARENT)),
+        Some(own("the settled text").1)
+    );
+    assert!(shaper
+        .world
+        .holder("ds-bbbbbbbbbb")
+        .contains(&shaper_role()));
+    let _ = fs::remove_dir_all(&shaper.world.root);
+}
+
+// Why no existing test proves it: a head on a row is judged here after its own claim is gone and another machine's
+// stands in its place.
+#[test]
+fn a_discussion_a_head_released_and_another_clone_took_is_not_published_by_that_head() {
+    let shaper = Shaper::open(World::with_row("taken"));
+    let own = |body: &str| (discussion_path(PARENT), discussion_text(ROW, body));
+    shaper.save(&[own("round one")]);
+    shaper.landed();
+    let paused = [
+        "backlog",
+        "set",
+        "discussion:ds-bbbbbbbbbb",
+        "--status",
+        "paused",
+        "--json",
+    ];
+    shaper.world.ok("shaper", &paused);
+    let second = shaper.world.clone_world("taken-second");
+    let theirs = [
+        "internal",
+        "claim-head",
+        "--discussion",
+        PARENT,
+        "--head",
+        "head:shaper-t-other",
+        "--json",
+    ];
+    second.ok("shaper", &theirs);
+    shaper.save(&[own("after they took it")]);
+    let refused = shaper.land();
+    assert_eq!(refused["code"], "land-branch-not-own", "{refused}");
+    assert_eq!(
+        shaper.on_main(&discussion_path(PARENT)),
+        Some(own("round one").1)
+    );
+    let _ = fs::remove_dir_all(&shaper.world.root);
+    let _ = fs::remove_dir_all(&second.root);
+}
+
+// Why no existing test proves it: the kill test retries with one directory; a claim a dead land left must not stand
+// for a discussion the trunk never got.
+#[test]
+fn a_retry_after_a_land_died_behind_its_claim_still_takes_one_new_discussion_that_names_the_row() {
+    let shaper = Shaper::open(World::with_row("retry"));
+    shaper.save(&[(discussion_path(PARENT), discussion_text(ROW, "round one"))]);
+    let role = shaper_role();
+    let claim = [
+        "internal",
+        "claim-head",
+        "--discussion",
+        PARENT,
+        "--head",
+        &role,
+        "--json",
+    ];
+    shaper.world.ok("shaper", &claim);
+    shaper.save(&[(discussion_path(TWO), discussion_text(ROW, "a second one"))]);
+    let refused = shaper.land();
+    assert_eq!(refused["code"], "land-row-discussion-several", "{refused}");
+    assert_eq!(shaper.on_main(&discussion_path(PARENT)), None);
+    assert_eq!(shaper.on_main(&discussion_path(TWO)), None);
+    let _ = fs::remove_dir_all(&shaper.world.root);
+}
+
+// Why no existing test proves it: the route tests hand the router its facts; this is the keeper reading the owner's
+// recorded intent off the row and naming the head it starts.
+#[test]
+fn the_keeper_takes_a_row_the_owner_wants_discussed_to_a_shaper_and_starts_no_discovery() {
+    let world = World::with_row("intent");
+    world.ok(
+        "as-person",
+        &["backlog", "set", ROW, "--intent", "discuss", "--json"],
+    );
+    world.ok(
+        "as-person",
+        &["backlog", "set", ROW, "--ceiling", "plan", "--json"],
+    );
+    let record = keeper_record(&world, ROW).expect("the row's record");
+    assert_eq!(record["needs"]["kind"], "role", "{record}");
+    let head = record["needs"]["ref"].as_str().unwrap_or_default();
+    assert!(head.starts_with("head:shaper-t-"), "{record}");
+    assert!(
+        record.to_string().contains("intent"),
+        "the record carries the router's reason: {record}"
+    );
+    assert!(!record.to_string().contains("discover"), "{record}");
+    let _ = fs::remove_dir_all(&world.root);
+}
+
 // Why no existing test proves it: the form test hands the keeper a claim; this is a second machine reading it from
 // the one origin its clone shares.
 #[test]

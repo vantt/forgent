@@ -70,6 +70,7 @@ impl RelayPorts for Fake {
                 BranchScope::Discussion(DiscussionScope {
                     branches,
                     dirs,
+                    by_claim: scope["byClaim"].as_bool().unwrap_or(false),
                     first: scope["first"]["row"].as_str().map(|row| FirstLand {
                         row: row.to_owned(),
                         naming: serde_json::from_value(scope["first"]["naming"].clone()).unwrap(),
@@ -92,6 +93,10 @@ impl RelayPorts for Fake {
             Some(code) => Err(Refusal::new(code, "refused by the claim door")),
             None => Ok(()),
         }
+    }
+
+    fn publishes_by_claim(&self) -> bool {
+        self.fixture["byClaim"].as_bool().unwrap_or(false)
     }
 
     fn plan_bound(&self) -> bool {
@@ -365,6 +370,70 @@ fn a_first_land_on_a_row_claims_its_new_discussion_before_the_ticket_and_a_refus
             vec!["claim ds-cccccccccc-one".to_owned()],
             false
         )
+    );
+}
+
+// Why no existing test proves it: the first-land test claims the one directory a first land makes; this is every
+// later publish of such a head, by branch and by listed paths.
+#[test]
+fn a_head_that_owns_by_claim_claims_each_discussion_it_publishes_and_never_every_discussion_at_once(
+) {
+    let contract = contract();
+    let asked = |case: &str, scope: Value, args: Value| {
+        let mut fixture = merged(&contract["fixture"], Some(&json!({ "scope": scope })));
+        fixture["byClaim"] = json!(true);
+        let tickets = fgos_process::test_support::temp_dir().join(format!(
+            "fgos-head-relay-by-claim-{}-{case}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tickets);
+        let fake = Fake {
+            fixture,
+            tickets: tickets.clone(),
+            role: "head:shaper-proj-p-aaaaaaaaaa".into(),
+            persona: "shaper".into(),
+            id: "c1".into(),
+            host: RefCell::default(),
+            stops: RefCell::default(),
+        };
+        let writes = vec!["plans/discussions".to_owned()];
+        let caller = Caller {
+            persona: "shaper",
+            role: &fake.role,
+            writes: &writes,
+            project_root: &tickets,
+            id: "c1",
+        };
+        let answer = relay("land", &args, &caller, &fake);
+        let claims: Vec<String> = fake
+            .host
+            .borrow()
+            .iter()
+            .map(|(argv, _)| argv[0].clone())
+            .collect();
+        let _ = std::fs::remove_dir_all(&tickets);
+        (answer.map(drop).map_err(|r| r.code), claims)
+    };
+    let scope = json!({
+        "byClaim": true,
+        "dirs": ["ds-aaaaaaaaaa-own", "ds-bbbbbbbbbb-untouched"],
+        "newUnder": ["plans/discussions"],
+        "changed": ["plans/discussions/ds-aaaaaaaaaa-own/DISCUSSION.md"],
+    });
+    let branch = json!({ "branch": "discussion/ds-aaaaaaaaaa-own" });
+    assert_eq!(
+        asked("branch", scope, branch),
+        (Ok(()), vec!["claim ds-aaaaaaaaaa-own".to_owned()])
+    );
+    let paths = |path: &str| json!({ "paths": [path], "message": "m" });
+    let one = paths("plans/discussions/ds-aaaaaaaaaa-own/DISCUSSION.md");
+    assert_eq!(
+        asked("paths", json!({}), one),
+        (Ok(()), vec!["claim ds-aaaaaaaaaa-own".to_owned()])
+    );
+    assert_eq!(
+        asked("every", json!({}), paths("plans/discussions")),
+        (Err("land-branch-not-own".to_owned()), Vec::new())
     );
 }
 

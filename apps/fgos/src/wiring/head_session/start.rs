@@ -532,40 +532,45 @@ fn runner_rigor(workflow: &Value) -> Option<String> {
 }
 
 /// The workflow the head of `persona` runs for `task`, and the rigor that workflow declares for the head's own
-/// operations (`runner_rigor`). The workflow is the row of its domain's route table for the
-/// artifact and status of the bound file, when that row names one workflow and `persona` is its runner; a plan's `lane`
-/// is read as its work type, so a lane can have rows of its own. A running plan is still inside the workflow that took
-/// it `ready`. No domain, no readable table or no such row names none: the opening then says nothing about a workflow
-/// and the head's first step finds it.
+/// operations (`runner_rigor`). The router answers it from the artifact and status of the bound file (a plan's `lane`
+/// is read as its work type, so a lane can have rows of its own; a running plan is still inside the workflow that took
+/// it `ready`), and for a bare row from the row's work type and the owner's recorded intent. No domain, no readable
+/// table or no route `persona` runs names none: the opening then says nothing about a workflow and the head's first
+/// step finds it.
 fn workflow_of(root: &Path, persona: &str, task: &Task) -> Option<(String, Option<String>)> {
     let domain = task.domain.as_deref()?;
-    let (artifact, status, lane) = if task.kind == "backlog" {
-        ("item", "init".to_owned(), String::new())
+    let facts = if task.kind == "backlog" {
+        let view = crate::wiring::backlog_host::view(root, "head-workflow").ok();
+        let row = view.as_ref().and_then(|view| view.items.get(&task.dir));
+        let mut facts = fgos_workflow::records::ItemFacts {
+            item: task.dir.clone(),
+            work_type: row.map(|row| row.work_type.clone()).unwrap_or_default(),
+            artifact: "item".to_owned(),
+            status: "init".to_owned(),
+            ceiling: row.and_then(|row| row.ceiling.clone()),
+            intent: row.and_then(supervision::owner_intent),
+            missing_input: None,
+        };
+        supervision::fill_intent_input(root, &task.dir, &mut facts);
+        facts
     } else {
         let text = std::fs::read_to_string(root.join(&task.path)).ok()?;
         let status = head_relay::frontmatter_status(&text);
-        let status = if status == "running" {
-            "ready".to_owned()
-        } else {
-            status
-        };
-        (
-            task.kind,
-            status,
-            head_relay::frontmatter_field(&text, "lane"),
-        )
+        fgos_workflow::records::ItemFacts {
+            item: task.dir.clone(),
+            work_type: head_relay::frontmatter_field(&text, "lane"),
+            artifact: task.kind.to_owned(),
+            status: if status == "running" {
+                "ready".to_owned()
+            } else {
+                status
+            },
+            ..Default::default()
+        }
     };
     let (routes, catalog) = supervision::domain_routes(root, domain).ok()?;
-    let row = fgos_workflow::definition::route_for(&routes, &lane, artifact, &status)?;
-    let id = match row["should"].as_array()?.as_slice() {
-        [one] => one.as_str()?,
-        _ => return None,
-    };
+    let id = fgos_workflow::records::workflow_run_by(&facts, &routes, &catalog, persona)?;
     let workflow = &catalog.iter().find(|entry| entry.id == id)?.workflow;
-    let runner = &workflow["runner"];
-    if runner["kind"] != "role" || runner["ref"] != persona {
-        return None;
-    }
     Some((id.to_owned(), runner_rigor(workflow)))
 }
 
@@ -1631,6 +1636,77 @@ mod tests {
             grant("planner"),
             json!({ "writes": ["plans", "plans/backlog/*"], "mailbox": false, "peers": false })
         );
+    }
+
+    /// A project that holds this repository's coding domain and nothing else.
+    fn coding_project(name: &str) -> PathBuf {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-head-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
+        let domain = root.join("domains/coding");
+        std::fs::create_dir_all(domain.join("workflows")).unwrap();
+        std::fs::copy(source.join("registry.yaml"), domain.join("registry.yaml")).unwrap();
+        std::fs::copy(source.join("compiled.json"), domain.join("compiled.json")).unwrap();
+        for file in std::fs::read_dir(source.join("workflows")).unwrap() {
+            let file = file.unwrap();
+            std::fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
+        }
+        root
+    }
+
+    // Why no existing test proves it: the tests beside it name single bindings; this is every head a direct start can
+    // be against every state its bound artifact can be in, when nobody recorded an intent.
+    #[test]
+    fn a_direct_start_names_the_workflow_of_the_bound_artifacts_state_or_none() {
+        let root = coding_project("start-table");
+        std::fs::create_dir_all(root.join("plans/d")).unwrap();
+        let states = [
+            ("backlog", ""),
+            ("discussion", "status: open"),
+            ("discussion", "status: settled"),
+            ("discussion", "status: paused"),
+            ("plan", "status: draft"),
+            ("plan", "status: ready"),
+            ("plan", "status: running"),
+            ("plan", "status: ready\nlane: fast"),
+            ("plan", "status: done"),
+        ];
+        let named = |persona: &str| -> Vec<Option<String>> {
+            states
+                .iter()
+                .map(|(kind, front)| {
+                    std::fs::write(root.join("plans/d/plan.md"), format!("---\n{front}\n---\n"))
+                        .unwrap();
+                    let task = Task {
+                        kind,
+                        dir: "d".into(),
+                        path: "plans/d/plan.md".into(),
+                        domain: Some("coding".into()),
+                        row: None,
+                    };
+                    workflow_of(&root, persona, &task).map(|(id, _)| id)
+                })
+                .collect()
+        };
+        let at = |found: &[(usize, &str)]| -> Vec<Option<String>> {
+            let mut all = vec![None; states.len()];
+            for (index, id) in found {
+                all[*index] = Some((*id).to_owned());
+            }
+            all
+        };
+        assert_eq!(named("planner"), at(&[(2, "coding/plan")]));
+        assert_eq!(named("shaper"), at(&[(1, "coding/shape")]));
+        assert_eq!(
+            named("lead"),
+            at(&[
+                (5, "coding/deliver"),
+                (6, "coding/deliver"),
+                (7, "coding/fix-fast")
+            ])
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

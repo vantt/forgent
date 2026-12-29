@@ -4705,7 +4705,6 @@ fn an_owners_intent_is_recorded_first_and_raises_the_ceiling_to_its_stage_but_ne
             &SetItem {
                 intent: Some(word.into()),
                 intent_by_owner: true,
-                has_done_when: true,
                 ceiling: ceiling.map(str::to_owned),
                 ..Default::default()
             },
@@ -4763,6 +4762,7 @@ fn an_owners_intent_is_recorded_first_and_raises_the_ceiling_to_its_stage_but_ne
             &SetItem {
                 intent: Some("plan".into()),
                 intent_by_owner: true,
+                intent_input_missing: true,
                 ..Default::default()
             },
             &WriteOpts::default(),

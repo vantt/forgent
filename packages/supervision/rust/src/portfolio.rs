@@ -714,6 +714,17 @@ pub const SHAPER_INPUT: PlannerInput = PlannerInput {
     not_ready: "discussion-not-open",
 };
 
+/// What a head must hold to publish a discussion it shapes: the claim also of one its own work has just settled or
+/// paused, taken without reopening it.
+pub const PUBLISH_INPUT: PlannerInput = PlannerInput {
+    kind: "discussion",
+    ready: &["open", "paused", "settled"],
+    unrecorded_ready: true,
+    reopens: None,
+    needs_heading: None,
+    not_ready: "discussion-not-open",
+};
+
 /// The input of a head that opens on a row whose discussion it makes itself (which heads do is read from the
 /// workflows, never here): a proposed row, which needs no `Done when`.
 pub const UNSHAPED_ROW_INPUT: PlannerInput = PlannerInput {

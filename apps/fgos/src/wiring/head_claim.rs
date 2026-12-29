@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use fgos_git::{Inspect, PathValue, RefValue};
+use fgos_process::facts::{judge_here, Record, Verdict};
 use fgos_supervision::portfolio::{self, ArtifactRecord, PlannerClaim, PlannerInput};
 use fgos_work_item::model::view::same_artifact;
 use fgos_work_item::ClaimHolder;
@@ -159,18 +160,47 @@ pub(super) fn discussion_claims(root: &Path, role: &str) -> Result<DiscussionCla
     Ok(claims)
 }
 
-/// Takes the claim of the unsettled discussion in directory `dir` for the head `role`, before anything of it is
-/// published. `Err` is the refusal's code and detail.
+/// The discussion input of the head of `persona`, read from the workflow it runs: `when_shaping` for one whose
+/// workflow takes an open discussion, else none.
+fn shaping_input(
+    main: &Path,
+    persona: &str,
+    when_shaping: &'static PlannerInput,
+) -> Option<&'static PlannerInput> {
+    super::workflow_laws::runs_open_discussion(main, crate::active_payload_root, persona)
+        .then_some(when_shaping)
+}
+
+/// Takes the claim of the discussion in directory `dir` for the head `role`, before anything of it is published: also
+/// of one its work has just settled or paused. `Err` is the refusal's code and detail.
 #[allow(dead_code)]
-pub(super) fn claim_discussion(root: &Path, dir: &str, role: &str) -> Result<(), (String, String)> {
+pub(super) fn claim_discussion(
+    root: &Path,
+    dir: &str,
+    persona: &str,
+    role: &str,
+) -> Result<(), (String, String)> {
     let main = main_of(root);
     let plain = |code: String| (code, String::new());
     let machine = machine_id().map_err(plain)?;
     let record = DoorRecord::resolved(&main).map_err(plain)?;
+    let Some(input) = shaping_input(&main, persona, &portfolio::PUBLISH_INPUT) else {
+        return Err(plain("discussion-not-shaped-here".to_owned()));
+    };
+    // A start claims by the directory's name, a land by the discussion's id: asked by the name, origin answers for
+    // both, so a claim another holds under either is seen and one this head holds is kept.
+    if let Some(held) =
+        origin_holder(&main, &machine, &format!("discussion:{dir}")).map_err(plain)?
+    {
+        return match not_held_as(&machine, role, &held.host, &held.holder) {
+            Some(code) => Err(plain(code)),
+            None => Ok(()),
+        };
+    }
     let id = portfolio::discussion_id(dir);
     let wanted = Wanted {
         address: format!("discussion:{}", id.as_deref().unwrap_or(dir)),
-        input: &portfolio::SHAPER_INPUT,
+        input,
         base: None,
     };
     claim_all(&record, role, &machine, &[wanted]).map(drop)
@@ -358,6 +388,26 @@ fn row_discussion_statuses(
         .collect())
 }
 
+/// Whether a land of the head `holder` still runs: its ticket is `running` and its runner is not known dead.
+fn publishing(main: &Path, holder: &str) -> bool {
+    use fgos_run_supervisor::head_ticket;
+    let Ok(dir) = head_ticket::ticket_dir(main, holder) else {
+        return false;
+    };
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".json"))
+        .filter_map(|e| head_ticket::read_file(&e.path()))
+        .any(|ticket| {
+            let runner = &ticket["runner"];
+            ticket["verb"] == "land"
+                && ticket["state"] == "running"
+                && !(runner.is_object() && judge_here(&Record::from_json(runner)) == Verdict::Dead)
+        })
+}
+
 /// Gives back every claim this machine holds of work that is over: a shaper's once its discussion is settled or
 /// paused (also when another machine wrote that), a row's held for discussions once every one of them is, a planner's
 /// once every plan naming it left the planner's hands and its head is gone, a discovery's once no process runs it.
@@ -414,6 +464,8 @@ pub(super) fn release_ended_claims(
             })
         };
         match portfolio::still_ended(&record, &artifacts, &ended) {
+            // A claim is held for as long as its holder's land publishes: it is given back on a later pass.
+            Ok(true) if publishing(&main, &holder) => continue,
             Ok(true) => {}
             Ok(false) => continue,
             Err(why) => {
@@ -598,11 +650,13 @@ pub fn claim_head(args: &[String]) -> i32 {
     if dir.is_some() && row.is_some() && !opens_rows {
         return refuse("claim-usage");
     }
+    let shaping =
+        persona.and_then(|persona| shaping_input(&main, persona, &portfolio::SHAPER_INPUT));
     let input_of = |kind: &str| -> Option<&'static PlannerInput> {
         if opens_rows && kind == "backlog" {
             Some(&portfolio::UNSHAPED_ROW_INPUT)
-        } else if opens_rows || persona == Some("shaper") {
-            Some(&portfolio::SHAPER_INPUT).filter(|i| i.kind == kind)
+        } else if let Some(shaping) = shaping {
+            Some(shaping).filter(|i| i.kind == kind)
         } else {
             portfolio::PLANNER_INPUTS.iter().find(|i| i.kind == kind)
         }
@@ -705,6 +759,32 @@ fn backlog_row_path(main: &Path, id: &str) -> Result<String, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Why no existing test proves it: the release tests run with no land; this is what keeps a claim across one.
+    #[test]
+    fn a_heads_claim_is_held_while_its_land_ticket_runs_and_given_back_after_it() {
+        use fgos_run_supervisor::head_ticket;
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-publishing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let role = "head:shaper-t-x";
+        assert!(!publishing(&root, role));
+        let (file, mut ticket) = head_ticket::create(
+            &root,
+            role,
+            "l1",
+            "land",
+            &[],
+            "fgos",
+            "2026-12-29T00:00:00Z",
+        )
+        .unwrap();
+        assert!(publishing(&root, role));
+        ticket["state"] = json!("done");
+        head_ticket::write(&file, &ticket, false).unwrap();
+        assert!(!publishing(&root, role));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     // Why no existing test proves it: which of record and origin makes a row's claim this head's, and where the
     // claim binds it, are one rule over the two facts; no file of any worktree enters it.

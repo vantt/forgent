@@ -110,8 +110,9 @@ pub struct SetItem {
     pub intent: Option<String>,
     /// Whether this caller passes on the owner's own word (a person, or the secretary), resolved by the host.
     pub intent_by_owner: bool,
-    /// Whether the row's file carries `Done when`, read by the host for the intent `plan`.
-    pub has_done_when: bool,
+    /// Whether the workflow the intent word leads to needs a `Done when` the row's file does not carry, judged by the
+    /// host.
+    pub intent_input_missing: bool,
 }
 
 /// Refuses `host-invalid` for a machine id that is not a valid Identity machine id.
@@ -503,7 +504,7 @@ impl Door<'_> {
                     .intents
                     .get(word)
                     .ok_or_else(|| Refusal::new("intent-unknown").with("intent", word.clone()))?;
-                if word == "plan" && !what.has_done_when {
+                if what.intent_input_missing {
                     return Err(Refusal::new("intent-needs-done-when").with("id", id));
                 }
                 // A named ceiling is judged before the word's stage can stand in for it.
