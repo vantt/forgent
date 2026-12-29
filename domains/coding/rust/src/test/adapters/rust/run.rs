@@ -391,20 +391,20 @@ pub fn run_cargo(
         here
     });
     let chosen = if junit.is_some() { settings } else { &plain };
-    let cargo_spec_of = |settings: &TestSettings, args: Vec<String>, stderr_copy: Option<PathBuf>| {
-        side(ports.toolchains, CARGO_SIDE)
-            .expect("a cargo side runs only with a Rust adapter")
-            .child_spec(ChildRequest {
-                settings,
-                args,
-                env: env.clone(),
-                root: &ports.root,
-                stderr_copy,
-            })
-    };
-    let cargo_spec = |args: Vec<String>, stderr_copy: Option<PathBuf>| {
-        cargo_spec_of(chosen, args, stderr_copy)
-    };
+    let cargo_spec_of =
+        |settings: &TestSettings, args: Vec<String>, stderr_copy: Option<PathBuf>| {
+            side(ports.toolchains, CARGO_SIDE)
+                .expect("a cargo side runs only with a Rust adapter")
+                .child_spec(ChildRequest {
+                    settings,
+                    args,
+                    env: env.clone(),
+                    root: &ports.root,
+                    stderr_copy,
+                })
+        };
+    let cargo_spec =
+        |args: Vec<String>, stderr_copy: Option<PathBuf>| cargo_spec_of(chosen, args, stderr_copy);
     let report = junit.map(|runner| junit_path(&ports.root, &runner.report));
     if let Some(path) = &report {
         let _ = std::fs::remove_file(path);

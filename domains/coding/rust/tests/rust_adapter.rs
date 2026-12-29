@@ -6,7 +6,9 @@ use fgos_coding::test::adapters::rust::{
     compile_cache_with, rust_reach, sccache_version, workspace_crates, Affected,
 };
 use fgos_coding::test::plan::PlanOutcome;
-use fgos_coding::test::run::{run, ChildSpec, Hold, PressureSnapshot, RunArgs, RunPorts, Seat, RUN_METRICS_PATH};
+use fgos_coding::test::run::{
+    run, ChildSpec, Hold, PressureSnapshot, RunArgs, RunPorts, Seat, RUN_METRICS_PATH,
+};
 use fgos_coding::test::toolchain::{toolchains, Toolchain};
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
 use serde_json::Value;
