@@ -42,3 +42,24 @@ R5, sửa dòng cũ khi nó đúng là đường dẫn chung cũ.
 ## Phần tốt
 
 Dọn dẹp không theo symlink và không xoá thư mục đang dùng; agent bị nhốt không ghi được thư mục gate; suất gate không đổi giữa chừng; đếm dispatch đúng; không test nào bị nới lỏng.
+
+## Soát lần hai: 0b02fab5cf (19:44, chưa land, đang verify)
+
+Đọc từng bản sửa và test của nó; không chạy bộ test.
+
+| # | Kết quả | Ghi chú |
+|---|---|---|
+| R1 | đạt | Lượt chạy mới mang `replacesUnitRunId`; test đi qua `CasePort` thật và sẽ đỏ nếu bỏ bản sửa. Đã kiểm: chỉ unit hỏng vì hạ tầng mới được mở lại, nên lời báo chưa trả lời không lọt qua. Test dùng ca mất bản ghi, chưa dựng đúng ca lỗi giữa lúc resume |
+| R2 | đạt | Hai test tự build `fgos` |
+| R3 | đạt | So tổng số đỏ với số dòng có tên; test có ca mất tên |
+| R4 | **chưa kín, N1** | Runner bị giết nay bị ghi là lỗi guard, nhưng xem N1 |
+| R5 | một phần, N2 | Dòng cũ chỉ được thay khi cấp phát worktree |
+| job.rs | đạt | Hai chương trình phải thấy nhau cùng chạy |
+| plan 1515 | đạt | có `keepOpen`, bỏ `rerunUnnamed`, trần gate giữ 1; trạng thái vẫn `draft` lúc soát trước, chưa kiểm lại |
+| plan 1159 tiêu chí 6 | chưa đạt | Họ tự ghi còn nợ |
+
+- **N1, xanh giả, có từ trước.** `domains/coding/rust/src/test/run.rs`, sau `rerun_failed`: lượt Node đỏ vì guard (bị giết, thiếu số đếm, file dừng giữa chừng) mà có
+  nêu một file đỏ, thì chỉ file đó chạy lại; file đó xanh thì `code = 0`, cả kiểm tra thành xanh dù các file khác chưa chạy. Sửa nhỏ: có dòng guard thì lượt chạy lại không
+  được xoá đỏ.
+- **N2.** `point_cargo_at_own_target` chỉ chạy khi cấp phát (`create.rs:65`, `work_create.rs:240, 325`), nên 70 worktree đang có trên fg-server vẫn trỏ thư mục chung cho tới khi tạo lại.
+- **N3.** Họ đo build đầy đủ một thư mục là 21 GB, trần mặc định `cleanup.seatTargetBudgetGb` là 20 GB: thư mục build đầy đủ luôn bị cắt khi rảnh, lần sau biên dịch lại một phần.
