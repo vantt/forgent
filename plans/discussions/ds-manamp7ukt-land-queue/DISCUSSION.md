@@ -33,11 +33,10 @@ Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn 
 
 **Đang chờ** (cập nhật 20:15)
 
-- **fg-server2** (`claude-i7q6@fg-server2`): đã đẩy `0b02fab5cf`, sửa cả năm lỗi, đang verify, sẽ báo khi land. [Soát lần hai](review-fg-server2-batch.md): R1, R2, R3 và
-  test `job.rs` đạt, không chặn land. Còn N1 (xanh giả có từ trước: lượt chạy lại xoá đỏ của guard, `run.rs` sau `rerun_failed`), N2 (70 worktree cũ trên fg-server vẫn trỏ thư
-  mục build chung), N3 (build đầy đủ 21 GB, trần 20 GB), plan 1159 còn nợ tiêu chí 6, plan 1515 còn `draft`. Đã nhờ owner dán đoạn này; chưa biết đã dán chưa.
+- **fg-server2** (`claude-i7q6@fg-server2`): `0b02fab5cf` đã verify xanh nhưng chưa land. Theo thư của họ, owner quyết sửa hết N1, N2, N3 ([soát lần hai](review-fg-server2-batch.md)) và lỗi báo
+  chi tiết test Node trong đợt này; ta không làm. Họ verify lại rồi land, dự kiến khoảng 22:00, sẽ báo commit. Plan 1159 còn nợ tiêu chí 6, họ đo sau land.
 - **Thư sang fg-server2**: owner đã tắt `mailbox.remote.bodyRef` (kiểm lại: `false`). Đã gửi thư `ff1cef1b9c1fd672` tới `claude-i7q6@fg-server2`, thay mọi thư trước, xin trả lời trong 2 giờ;
-  đã ghi, chưa có xác nhận bên kia nhận. Ba thư cũ (6ebc1f903801a9ba, 8c6f59056ad2022, 690d26ab612f5c77) quá hạn, coi như không tới. Nhắc owner bật lại khoá sau khi đợt này land;
+  bên kia đã đọc và trả lời hai thư (d00e9dcc10672d21, 6fd8fc32c28de109). Ba thư cũ (6ebc1f903801a9ba, 8c6f59056ad2022, 690d26ab612f5c77) quá hạn, coi như không tới. Nhắc owner bật lại khoá sau khi đợt này land;
   ghi chú cũ của khoá: "owner 2026-11-08: on for all three machines; was off on 2026-12-29 for p-xetrmaxtj4".
 - **Cố vấn Fable**: đã trả lời, xem [bảng xử lý](#advisor).
 - Địa chỉ liên hệ đã đưa cho bên kia: `head:shaper-ds-manamp7ukt`. Chưa thử gửi từ fg-server2 bằng tên này.
@@ -290,7 +289,7 @@ test vừa có thể bị ảnh hưởng, vừa chưa được chứng minh. L�
 | Thay đổi này chạm test nào, kèm lý do | không | chạy tất cả |
 
 Có bộ nối Rust, bộ nối Node, và **bộ nối chung** khai bằng config (lệnh liệt kê, lệnh chạy, nơi để file JUnit) cho ngôn ngữ còn lại. Cargo, `.d`, `Cargo.lock`,
-nextest, sccache chỉ nằm trong bộ nối Rust.
+nextest, sccache chỉ nằm trong bộ nối Rust. Công cụ của ngôn ngữ đã tự nhớ kết quả xanh (như Go) thì dùng của nó, lõi không làm lại.
 
 **Dấu đầu vào.** Đơn vị nhỏ nhất là thứ bộ nối liệt kê được (file test, hoặc kiểm tra). Dấu là hash của: nội dung mọi đầu vào, danh sách tên trong thư mục nó
 duyệt, lệnh, cách chọn nhóm khi biên dịch, phiên bản công cụ và bộ chạy thật sự dùng, bản fgOS, hệ điều hành, biến môi trường có ảnh hưởng, và `{base}` nếu kiểm tra dùng
@@ -343,7 +342,8 @@ Bằng chứng verify ghi rõ test nào đã chạy, bỏ qua vì đã xanh, b�
 3. Lượt chạy toàn bộ hằng ngày không thấy test đỏ nào mà bộ chọn đã nói "không bị ảnh hưởng".
 
 Sau khi bật: luôn chạy lại 5% số test đáng lẽ bỏ qua (config), để vẫn thấy test chập chờn và đoán sai. Lượt hằng ngày so với kho. Một lần trái ngược thì tự về `affected`, ghi lý do,
-và không tự bật lại. Đỏ rồi xanh khi chạy lại vẫn tính là trái ngược, trừ khi test đó đã có tên trong danh sách chập chờn từ trước.
+và không tự bật lại. Báo cáo trước khi bật nêu thêm: phần bỏ qua bớt được bao nhiêu phần trăm **thời gian** sau khi đã chạy song song, và một lượt test (p50) còn dài bao nhiêu. Mốc cố vấn đưa ra để thấy đáng làm: 30% và
+10 phút; dưới mốc thì hỏi owner trước khi bật (đề xuất). Đỏ rồi xanh khi chạy lại vẫn tính là trái ngược, trừ khi test đó đã có tên trong danh sách chập chờn từ trước.
 
 **Cấu hình.** Giữ cấu trúc `verify.checks` và `verify.moments`. Ví dụ minh hoạ, tên khoá do planner đặt:
 
