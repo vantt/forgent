@@ -14,10 +14,12 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 6 (2026-12-29): owner mở rộng đề bài. Không chỉ gom ở main, mà là một chu trình lặp ở mọi tầng: sync cha vào con, giải
-xung đột ở con, verify ở con, ổn mới merge lên cha. Mỗi thời điểm có cơ chế và mức độ verify riêng, cấu hình được.
-Owner đồng ý: test là một phần của verify; verify là hành động chung cho mọi mảng. Chưa thành D-ID, owner dặn khoan chốt.
-Q1 (`q-mdj7rl5apq`) đã rút vì hỏi hẹp hơn đề bài mới. Đang bàn: khung ở §3 dòng 16 đến 20.
+Vòng 7 (2026-12-29). Trọng tâm mới theo owner: cô lập đúng phần mới thay đổi, khoanh vùng ảnh hưởng của riêng phần đó, và
+kiểm cho nhanh. Gom lô chỉ là việc phụ sau đó.
+Owner đồng ý, chưa thành D-ID: test là một phần của verify; verify là hành động chung cho mọi mảng; bảng thời điểm và mức
+verify (dưới §3) và nó phải cấu hình được; cha đổi khi con đang verify thì chỉ chạy lại phần bị chạm tới.
+Đo được: bộ chọn test hiện có gần như không thu hẹp phần Rust, vì ba lý do ở §3 dòng 20.
+Đang bàn: hướng sửa ở §3 dòng 22 (nhớ kết quả đã xanh trước, chia nhỏ hơn crate sau).
 
 ## 2. Mục tiêu & đề bài
 
@@ -49,10 +51,23 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 15 | Verify có là hành động chung cho mọi mảng không | owner đồng ý (vòng 5), chưa thành D-ID | Lõi (chạy danh sách kiểm tra của một thời điểm, so đỏ, ghi bằng chứng) ở lớp chung; mỗi mảng khai các kiểm tra của mình. Phạm vi rộng hơn việc gom lô và sửa D-ADR0104, nên đề nghị tách thành dòng backlog riêng; owner chưa trả lời đề nghị này. |
 | 16 | Một chu trình ở mọi tầng | đề xuất, đang bàn | Phase vào plan đã chạy như vậy theo `fgos-coding-delivering`, "Bringing branches together": từng phase một; sync plan vào phase, giải xung đột ở phase, verify lại khi sync có thay đổi, rồi mới merge lên. Plan vào main: sync main, `fgos coding verify`, `fgos land`. Nhánh gộp chỉ là một nút cha nữa, con của nó là các nhánh plan. |
 | 17 | Lỗi về đúng worker thế nào | đề xuất, đang bàn | Sửa luôn ở nhánh con, không sửa trên nhánh cha hay nhánh gộp. Merge từng con: con vừa sync mà đỏ thì con đó sửa (không nhất thiết là "thủ phạm": có thể do hai con ghép lại). Gộp nhiều con một lúc thì mất tính chất này, nên khi đỏ phải tìm: xung đột thì con vào sau; test đỏ thì đối chiếu file đổi, không rõ thì chia đôi. Con bị loại nhận log, sync cha mới rồi sửa trên nhánh của mình; các con khác đi tiếp. |
-| 18 | Cha đổi khi con đang verify | chưa rõ | Đây là chỗ sinh hàng đợi. Doctrine hiện nay: merge target sau verify thì chạy lại verify. p-ly3lpnt4xk đề nghị chỉ chạy lại phần commit mới chạm tới. |
-| 19 | Mức verify theo thời điểm | đề xuất, đang bàn | Unit: test của chính nó. Phase: test bị ảnh hưởng so với plan. Plan: đủ kiểm tra trên cây đã ghép. Nhánh gộp: chủ yếu tìm lỗi do ghép. Release: toàn bộ. |
-| 20 | Chọn test đang quá thô | rõ (đo trên fg-server, từ 20/12) | 145 lượt chạy test có chọn lọc: 54 lượt (37%) vẫn chọn toàn bộ crate Rust. Tổng thời gian p50 11 phút, p90 40 phút. Chưa biết vì sao chọn hết. Chia nhỏ ở đây có thể lợi hơn gom lô. |
+| 18 | Cha đổi khi con đang verify | owner đồng ý (vòng 7), chưa thành D-ID | Chỉ chạy lại những kiểm tra mà phần mới của cha chạm tới; chấp nhận rủi ro nhỏ là lọt lỗi tới lượt chạy toàn bộ lúc phát hành. Trùng hướng p-ly3lpnt4xk. Doctrine hiện nay là chạy lại hết. |
+| 19 | Mức verify theo thời điểm, cấu hình được | owner đồng ý (vòng 7), chưa thành D-ID | Bảng ở cuối mục này. Hệ thống mới làm được một phần: `verify.moments` nhận tên thời điểm bất kỳ và danh sách kiểm tra của nó, nhưng project này chỉ khai `land`; unit và phase chạy thẳng `coding test run`, release đọc `release.checks`. |
+| 20 | Vì sao bộ chọn test gần như vô dụng (owner nêu; đo trên fg-server, 145 lượt chọn lọc từ 20/12) | rõ | **(a) Rơi về "chạy hết" oan.** 54 lượt chọn cả 56 crate Rust. Dựng lại từ git: 27 lượt chỉ vì `Cargo.lock` đổi liên kết giữa các gói đã có, không thêm hay nâng gói nào; 14 lượt chỉ vì sửa file trong thư mục không có crate (`packages/component-authority`, `domains/council`, `domains/marketing`); 8 lượt có thêm, bớt gói; 5 lượt chưa giải thích được. **(b) Đơn vị chọn quá to.** Chọn theo crate và mọi crate phụ thuộc: sửa `fgos-process` kéo 41/56 crate, `fgos-git` 27. Lượt thu hẹp được vẫn chạy 26 crate (p50). Mô phỏng bỏ hết nguyên nhân (a) trên 47 lượt: vẫn 39/56 crate (p50), nên sửa (a) một mình gần như không đủ. **(c) Luôn tính từ gốc nhánh.** Mỗi lượt so với điểm rẽ nhánh, nên phần đã xanh ở unit, phase lại chạy lại ở tầng trên. Phần Node cũng chọn 74% số file (p50); bản đồ phụ thuộc ghi từ 11/12, chưa làm mới (p-tvljgdrmqy). |
 | 21 | Thực hành bên ngoài | rõ | Linux: nhiều tầng cây của maintainer, linux-next ghép thử trước ([kernel docs](https://docs.kernel.org/process/2.Process.html)). Trunk: lô đỏ thì chia đôi, chỉ loại PR gây lỗi, PR tốt vẫn vào; gợi ý bắt đầu lô 4, chờ 5 phút ([docs](https://docs.trunk.io/merge-queue/optimizations/batching)). GitHub: loại PR khi check đỏ hoặc xung đột, ghi lý do lên PR. Google: trước khi vào chỉ chạy test nhanh, ổn định; sau đó chạy rộng, chia lô để tìm thủ phạm, rollback; bản release chạy lớn nhất ([SWE book ch. 23](https://abseil.io/resources/swe-book/html/ch23.html)). Zuul, Uber: xem nghiên cứu ở dòng 5 (trang Zuul không mở được hôm nay). |
+| 22 | Hướng khoanh vùng | đề xuất, đang bàn | (1) Nhớ kết quả: một kiểm tra đã xanh với đúng những đầu vào nó dùng thì không chạy lại ở tầng trên; đầu vào đổi mới chạy lại. Giải cả (c) và dòng 18. (2) Chia nhỏ hơn crate: theo từng file test, dựa trên bản đồ ghi file nào test thật sự dùng, như phần Node đang làm. (3) Sửa hai chỗ "chạy hết" oan. (4) Lượt chạy toàn bộ lúc phát hành giữ nguyên để bắt phần sót và đo bộ chọn bỏ sót bao nhiêu. Chưa kiểm: test nào đọc file ngoài crate của nó, phụ thuộc máy hay mạng; các test này không nhớ kết quả an toàn được. |
+
+### Bảng thời điểm và mức verify {#moments}
+
+Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời điểm, cùng danh sách kiểm tra và độ rộng, là cấu hình.
+
+| Thời điểm | Trả lời câu hỏi | Mức độ | Đỏ thì ai sửa |
+|---|---|---|---|
+| Xong unit | Phần này chạy đúng không? | Test của chính nó | Worker của unit |
+| Phase vào plan | Có làm hỏng phần liên quan không? | Test bị ảnh hưởng bởi phase | Worker của phase, trên nhánh phase |
+| Plan vào main | Cả plan ghép lại đúng không? | Mọi loại kiểm tra; test bị ảnh hưởng, trừ phần đã xanh mà đầu vào không đổi | Lead của plan, trên nhánh plan |
+| Nhánh gộp | Các plan ghép với nhau có hỏng không? | Tập trung chỗ các plan chạm nhau | Plan gây lỗi, trên nhánh của nó; plan khác đi tiếp |
+| Phát hành | Toàn bộ đúng không? | Toàn bộ | Theo quy tắc trunk đỏ hiện có |
 
 ## 4. Quyết định đã chốt
 
@@ -69,6 +84,7 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 - 2026-12-29, vòng 4: owner đồng ý test là một phần của verify. Còn mở: verify có là hành động chung cho cả mảng không có code không.
 - 2026-12-29, vòng 5: owner đồng ý verify là hành động chung cho mọi mảng; nhờ giải thích Q1.
 - 2026-12-29, vòng 6: owner: nhìn rộng ra cả plan nhiều phase; chu trình sync cha vào con, giải xung đột, verify, merge lên cha; hỏi gộp kiểu gì, worker nhận lỗi của mình thế nào, thế giới làm sao; mỗi thời điểm cần mức verify khác nhau, engine cấu hình càng chi tiết càng tiết kiệm. Rút Q1, ghi §3 dòng 16 đến 21.
+- 2026-12-29, vòng 7: owner đồng ý đánh đổi ở dòng 18; yêu cầu ghi bảng mức verify theo thời điểm, cấu hình được kèm phương pháp kiểm tra; quan trọng nhất là cô lập phần mới đổi và khoanh vùng ảnh hưởng của riêng nó. Nêu thêm: đã xây bộ chọn test mà vẫn vô dụng. Shaper đo và ghi dòng 20, 22.
 
 ### Q1
 
