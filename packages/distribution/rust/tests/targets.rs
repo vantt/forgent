@@ -1,6 +1,7 @@
 use fgos_distribution::targets::{
-    effective_budgets, head_dirs, list, reap, trim_by_filesystem, trim_shared_to_budget_and_floor,
-    trim_to_budget, trim_to_budget_and_floor, KeptCache, Outcome, Reaped, TargetKind, Trim,
+    effective_budgets, head_dirs, kept_caches, list, reap, trim_by_filesystem,
+    trim_shared_to_budget_and_floor, trim_to_budget, trim_to_budget_and_floor, KeptCache, Outcome,
+    Reaped, TargetKind, Trim,
 };
 use fgos_process::facts::{DiskSpace, Volume};
 use std::cell::RefCell;
@@ -923,4 +924,35 @@ fn a_worktrees_own_build_directories_go_when_idle_or_gone_and_keep_what_fgos_did
     assert!(fgos_distribution::targets::remove_marked(&scratch).is_err());
     assert!(scratch.join("notes").is_file());
     assert!(fgos_distribution::targets::lane_dirs(&worktrees).contains(&scratch));
+}
+
+// No other test proves this: the gate-seat and branch-point directories are kept and trimmed like the release target,
+// and one a process uses is kept whole.
+#[test]
+fn gate_seat_and_branch_point_directories_are_listed_kept_and_trimmed_unless_a_process_uses_them() {
+    let root = Scratch::new();
+    let seat = root.0.join(".fgos/runtime/gate-seat/1-CARGO_TARGET_DIR");
+    let cache = root.0.join(".fgos/runtime/branch-point/CARGO_TARGET_DIR");
+    for dir in [&seat, &cache] {
+        std::fs::create_dir_all(dir.join("debug/deps")).unwrap();
+        std::fs::write(dir.join("debug/deps/out"), vec![0u8; 300]).unwrap();
+    }
+    let listed = kept_caches(&root.0, &|dir: &Path| dir == cache);
+    let kinds: Vec<_> = listed.iter().map(|t| (t.kind, t.in_use)).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            (TargetKind::GateSeat, false),
+            (TargetKind::BranchPoint, true)
+        ]
+    );
+    let done = reap(listed, std::time::Duration::ZERO, &|_| Ok(()));
+    assert_eq!(done[0].outcome, Outcome::Kept("gate-seat-target"));
+    assert_eq!(done[1].outcome, Outcome::Kept("branch-point-cache"));
+    let shared = [(seat.as_path(), 0), (cache.as_path(), 0)];
+    let trims = trim_shared_to_budget_and_floor(&shared, None, 0, &|dir: &Path| dir == cache);
+    assert!(matches!(trims[0], Trim::Trimmed { .. }), "{trims:?}");
+    assert!(matches!(trims[1], Trim::InUse { .. }), "{trims:?}");
+    assert!(!seat.join("debug/deps/out").exists());
+    assert!(cache.join("debug/deps/out").exists());
 }

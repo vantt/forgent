@@ -396,7 +396,7 @@ fn trim_json(trim: fgos_distribution::targets::Trim, budget: Option<u64>) -> Val
 /// also loses build outputs of the idle lane, head and worktree builds on it, the longest unbuilt first. Each
 /// worktree's own build directory is then capped at its own budget, outside those budgets, so many worktrees never
 /// shrink the others'. The result carries the land target's state at the top level (what callers already read) plus
-/// `releaseTarget`, `headTargets` and `laneTargets` (one `{dir, ...state}` per directory), `otherTargets` and
+/// `releaseTarget`, `gateSeatTargets`, `branchPointTargets`, `headTargets` and `laneTargets` (one `{dir, ...state}` per directory), `otherTargets` and
 /// `clamped`; `null` when no kept target exists and no filesystem is under the floor.
 pub(crate) fn trim_land_target(main: &Path) -> Value {
     use fgos_distribution::targets::{
@@ -411,6 +411,19 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
         .map(|worktrees| lane_dirs(&worktrees))
         .unwrap_or_default();
     let lane_budget = declared_budget(main, "lane");
+    // The gate-seat and branch-point directories, each under the budget its declaration names.
+    let extra: Vec<(&str, PathBuf, Option<u64>)> = [
+        ("gateSeatTargets", "gate-seat"),
+        ("branchPointTargets", "branch-point"),
+    ]
+    .into_iter()
+    .flat_map(|(field, kind)| {
+        let budget = declared_budget(main, kind);
+        fgos_distribution::targets::kept_dirs(main, kind)
+            .into_iter()
+            .map(move |dir| (field, dir, budget))
+    })
+    .collect();
     let caches: Vec<KeptCache> = ["land", "release"]
         .iter()
         .map(|kind| KeptCache {
@@ -420,6 +433,10 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
         .chain(heads.iter().map(|dir| KeptCache {
             dir: dir.clone(),
             budget: head_budget,
+        }))
+        .chain(extra.iter().map(|(_, dir, budget)| KeptCache {
+            dir: dir.clone(),
+            budget: *budget,
         }))
         .collect();
     if !caches.iter().any(|cache| cache.dir.is_dir())
@@ -471,10 +488,21 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     result["headTargets"] = Value::Array(
         heads
             .iter()
-            .zip(states)
+            .zip(states.by_ref())
             .map(|(dir, state)| at(dir, state))
             .collect(),
     );
+    let extra_states: Vec<Value> = states.collect();
+    for field in ["gateSeatTargets", "branchPointTargets"] {
+        result[field] = Value::Array(
+            extra
+                .iter()
+                .zip(&extra_states)
+                .filter(|((named, _, _), _)| *named == field)
+                .map(|((_, dir, _), state)| at(dir, state.clone()))
+                .collect(),
+        );
+    }
     // `trim_to_budget` never writes the cargo mark, so scratch a person left here is never cut.
     result["laneTargets"] = Value::Array(
         lanes
@@ -640,7 +668,7 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
     let worktrees = worktrees_dir(&main)
         .ok_or_else(|| validation("the project root has no parent directory to hold worktrees"))?;
     let registered = fgos_run_supervisor::head_request::linked_worktree_roots(&main);
-    let targets = fgos_distribution::targets::list(
+    let mut targets = fgos_distribution::targets::list(
         &worktrees,
         &declared_dir(&main, "land"),
         &declared_dir(&main, "release"),
@@ -648,12 +676,18 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
         &registered,
         &fgos_distribution::targets::in_use_by_process,
     );
+    targets.extend(fgos_distribution::targets::kept_caches(
+        &main,
+        &fgos_distribution::targets::in_use_by_process,
+    ));
     let row = |target: &fgos_distribution::targets::Target, outcome: Option<String>| {
         let mut row = json!({
             "dir": target.dir,
             "kind": match target.kind {
                 fgos_distribution::targets::TargetKind::Land => "land",
                 fgos_distribution::targets::TargetKind::Release => "release",
+                fgos_distribution::targets::TargetKind::GateSeat => "gate-seat",
+                fgos_distribution::targets::TargetKind::BranchPoint => "branch-point",
                 fgos_distribution::targets::TargetKind::Seat => "seat",
                 fgos_distribution::targets::TargetKind::Head => "head",
                 fgos_distribution::targets::TargetKind::Build => "build",

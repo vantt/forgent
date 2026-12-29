@@ -8,7 +8,7 @@
 //! own.
 //! A lane is open while a registered worktree carries its name (one name containing the other counts: keeping a
 //! target by mistake costs disk, reaping an open lane's target by mistake costs a rebuild, so doubt keeps it).
-use fgos_convention::{build_directory, packaged_rules};
+use fgos_convention::{build_directory, packaged_rules, CARGO_TARGET_DIR_ENV};
 use fgos_process::facts::Volume;
 #[cfg(unix)]
 use fgos_process::facts::{scan, ProcView, Scan, ScanFilter};
@@ -21,6 +21,10 @@ pub enum TargetKind {
     Land,
     /// The one target every release check shares; kept, trimmed to its own budget.
     Release,
+    /// The directory of a gate seat other than the first one's release target; kept, trimmed to the release budget.
+    GateSeat,
+    /// A persistent directory of the branch-point run; kept, trimmed to its own budget.
+    BranchPoint,
     /// The one target every seat shared before each worktree had its own directory: nothing builds into it any more,
     /// so it is reaped once unused and idle.
     Seat,
@@ -56,8 +60,8 @@ pub struct Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Reaped,
-    /// Kept, with the reason: `land-target`, `release-target`, `checkout`, `head-recent`, `build-recent`, `lane-open`
-    /// or `in-use`.
+    /// Kept, with the reason: `land-target`, `release-target`, `gate-seat-target`, `branch-point-cache`, `checkout`,
+    /// `head-recent`, `build-recent`, `lane-open` or `in-use`.
     Kept(&'static str),
     /// `cargo clean` failed; the text is its error.
     Failed(String),
@@ -237,6 +241,38 @@ pub fn list(
         }
     }
     targets
+}
+
+/// The directories present below the main checkout `checkout` that match the declared build directory of `kind`
+/// (`gate-seat`, `branch-point`).
+pub fn kept_dirs(checkout: &Path, kind: &str) -> Vec<PathBuf> {
+    declared_entries(checkout, kind)
+        .into_iter()
+        .map(|(dir, _)| dir)
+        .collect()
+}
+
+/// The gate-seat and branch-point directories below the main checkout: listed with the shared targets, never reaped
+/// whole, and trimmed to their budgets while no process uses them.
+pub fn kept_caches(checkout: &Path, in_use: &dyn Fn(&Path) -> bool) -> Vec<Target> {
+    [
+        (TargetKind::GateSeat, "gate-seat"),
+        (TargetKind::BranchPoint, "branch-point"),
+    ]
+    .into_iter()
+    .flat_map(|(kind, declared)| {
+        kept_dirs(checkout, declared)
+            .into_iter()
+            .map(move |dir| (kind, dir))
+    })
+    .map(|(kind, dir)| Target {
+        in_use: in_use(&dir),
+        dir,
+        kind,
+        lane: None,
+        lane_open: false,
+    })
+    .collect()
 }
 
 /// A release check's own checkout, which its runner and reaper remove whole.
@@ -435,6 +471,10 @@ pub fn reap(
                 Outcome::Kept("land-target")
             } else if target.kind == TargetKind::Release {
                 Outcome::Kept("release-target")
+            } else if target.kind == TargetKind::GateSeat {
+                Outcome::Kept("gate-seat-target")
+            } else if target.kind == TargetKind::BranchPoint {
+                Outcome::Kept("branch-point-cache")
             } else if std::fs::symlink_metadata(target.dir.join(".git")).is_ok() {
                 Outcome::Kept("checkout")
             } else if target.kind == TargetKind::Lane && target.lane_open {
@@ -894,16 +934,13 @@ pub fn in_use_by_process(dir: &Path) -> bool {
         Err(error) => return error.kind() != std::io::ErrorKind::NotFound,
     };
     match scan(&ScanFilter {
-        env_keys: vec![TARGET_DIR_ENV.to_owned()],
+        env_keys: vec![CARGO_TARGET_DIR_ENV.to_owned()],
         include_self: false,
     }) {
         Scan::Views(views) => views.iter().any(|view| process_uses(view, &real)),
         Scan::Unsupported => true,
     }
 }
-
-#[cfg(unix)]
-const TARGET_DIR_ENV: &str = "CARGO_TARGET_DIR";
 
 /// Whether the process seen as `view` uses the cache whose canonical path is `real`. An executable or environment
 /// that cannot be read says nothing about the process, as in `file_users`; a `cargo` whose target directory cannot
@@ -924,7 +961,7 @@ fn process_uses(view: &ProcView, real: &Path) -> bool {
     {
         return false;
     }
-    let named = match view.env_subset.get(TARGET_DIR_ENV) {
+    let named = match view.env_subset.get(CARGO_TARGET_DIR_ENV) {
         Some(value) if Path::new(value).is_absolute() => PathBuf::from(value),
         // Relative to the working directory of that cargo, never to this process's.
         Some(value) => match &view.cwd {
@@ -988,7 +1025,7 @@ mod tests {
         let cache = Path::new("/nowhere/cargo-target");
         assert!(process_uses(&view, cache), "no variable: config unknown");
         view.env_subset
-            .insert(TARGET_DIR_ENV.to_owned(), "cargo-target".to_owned());
+            .insert(CARGO_TARGET_DIR_ENV.to_owned(), "cargo-target".to_owned());
         assert!(
             process_uses(&view, cache),
             "relative variable: base unknown"

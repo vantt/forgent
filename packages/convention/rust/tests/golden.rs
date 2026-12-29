@@ -551,3 +551,38 @@ fn build_directories_answer_strings_and_refuse_a_path_outside_their_root() {
         );
     }
 }
+
+#[test]
+fn a_gate_seat_and_the_branch_point_have_one_directory_for_each_variable() {
+    use fgos_convention::{branch_point_cache_directory, build_directory, gate_seat_directory};
+    let release = &build_directory("release").path;
+    assert_eq!(
+        gate_seat_directory(0, "CARGO_TARGET_DIR").as_ref(),
+        Some(release),
+        "the first seat keeps the release build"
+    );
+    let mut all = vec![release.clone()];
+    for (seat, env) in [
+        (0, "TOOL_CACHE"),
+        (1, "CARGO_TARGET_DIR"),
+        (1, "TOOL_CACHE"),
+    ] {
+        all.push(gate_seat_directory(seat, env).unwrap());
+    }
+    for env in ["CARGO_TARGET_DIR", "TOOL_CACHE"] {
+        all.push(branch_point_cache_directory(env).unwrap());
+    }
+    let count = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), count, "{all:?}");
+    for bad in ["", "1X", "A/B", "..", "A-B", "A=B"] {
+        assert_eq!(gate_seat_directory(1, bad), None, "{bad}");
+        assert_eq!(branch_point_cache_directory(bad), None, "{bad}");
+    }
+    assert_eq!(build_directory("branch-point-checkout").path, "verify-base");
+    assert_eq!(
+        build_directory("branch-point-cold-checkout").path_for("7"),
+        "verify-base-7"
+    );
+}

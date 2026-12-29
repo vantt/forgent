@@ -72,6 +72,36 @@ pub fn build_directory(kind: &str) -> &'static BuildDirectory {
         .unwrap_or_else(|| panic!("packaged convention rules declare no `{kind}` build directory"))
 }
 
+/// The variable cargo reads its build directory from: the Rust side's one name for it, which the Rust toolchain
+/// adapter and the gate's default environment names both take from here.
+pub const CARGO_TARGET_DIR_ENV: &str = "CARGO_TARGET_DIR";
+
+/// Whether `name` is an environment variable name, and so also safe as part of a directory name.
+fn is_env_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The persistent directory, below the main checkout, that the branch-point run names in the variable `env`.
+/// `None` when `env` is not a variable name.
+pub fn branch_point_cache_directory(env: &str) -> Option<String> {
+    is_env_name(env).then(|| build_directory("branch-point").path_for(env))
+}
+
+/// The directory, below the main checkout, that a step of gate seat `seat` names in the variable `env`. Seat 0 keeps
+/// cargo's build in the `release` directory; every other seat and variable has its own. `None` when `env` is not a
+/// variable name.
+pub fn gate_seat_directory(seat: u64, env: &str) -> Option<String> {
+    if !is_env_name(env) {
+        return None;
+    }
+    if seat == 0 && env == CARGO_TARGET_DIR_ENV {
+        return Some(build_directory("release").path.clone());
+    }
+    Some(build_directory("gate-seat").path_for(&format!("{seat}-{env}")))
+}
+
 /// The two build directories of one worktree, both of the declared `lane` kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorktreeBuildDirectories {

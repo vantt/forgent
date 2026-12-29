@@ -6,8 +6,10 @@ cleanup:
   ttlDays: 7
   # @fgos:doc Size budget in GiB of the shared land build target (.fgos/runtime/land/cargo-target); after a delivered worktree removal and after each land, when the target is over it and no process uses it, the oldest build outputs are removed until it fits; 0 sets no budget. The default holds about one full build. Minimum: 0. Default: 60.
   landTargetBudgetGb: 60
-  # @fgos:doc Size budget in GiB of the shared release-check build target (.fgos/runtime/release/cargo-target); trimmed the same way as the land target; 0 sets no budget. Minimum: 0. Default: 60.
+  # @fgos:doc Size budget in GiB of the shared release-check build target (.fgos/runtime/release/cargo-target), and of each further gate-seat directory (.fgos/runtime/gate-seat); trimmed the same way as the land target; 0 sets no budget. Minimum: 0. Default: 60.
   releaseTargetBudgetGb: 60
+  # @fgos:doc Size budget in GiB of each persistent directory of the pre-land verify's branch-point run (.fgos/runtime/branch-point/<variable>), one budget per directory; an idle directory over it is trimmed the same way as the land target; 0 sets no budget. Minimum: 0. Default: 20.
+  branchPointCacheBudgetGb: 20
   # @fgos:doc Free disk in GiB, judged on each filesystem that holds the project, its worktrees or one of its build directories. On a filesystem under it, idle build caches there are trimmed even when under their budget, the longest unbuilt lane, head and worktree builds first, then the shared targets; a filesystem's budgets plus this floor must fit within its size, and shrink in proportion when they do not; 0 sets no floor. Minimum: 0. Default: 20.
   diskFreeFloorGb: 20
   # @fgos:doc Size budget in GiB of each worktree's own build directory (<worktrees>/targets/<name> and gate-<name>), one budget per directory; an idle directory over it is trimmed the same way as the land target; 0 sets no budget. Minimum: 0. Default: 20.

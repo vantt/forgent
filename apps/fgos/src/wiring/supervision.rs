@@ -3721,15 +3721,20 @@ fn over_budget_caches(main: &Path, trimmed: &Value) -> Vec<OverBudgetCache> {
                 cache,
             )
         });
-    let own = ["headTargets", "laneTargets"]
-        .into_iter()
-        .filter_map(|key| trimmed[key].as_array())
-        .flatten()
-        .filter_map(|cache| {
-            let dir = PathBuf::from(cache["dir"].as_str()?);
-            let name = dir.file_name()?.to_string_lossy().into_owned();
-            listed(name, dir, cache)
-        });
+    let own = [
+        "gateSeatTargets",
+        "branchPointTargets",
+        "headTargets",
+        "laneTargets",
+    ]
+    .into_iter()
+    .filter_map(|key| trimmed[key].as_array())
+    .flatten()
+    .filter_map(|cache| {
+        let dir = PathBuf::from(cache["dir"].as_str()?);
+        let name = dir.file_name()?.to_string_lossy().into_owned();
+        listed(name, dir, cache)
+    });
     shared.chain(own).collect()
 }
 
@@ -3770,13 +3775,19 @@ fn sweep_targets(main: &Path, raise: &dyn keeper::Raise) -> Result<(), String> {
     };
     let any_failed = failed(&trimmed)
         || failed(&trimmed["releaseTarget"])
-        || ["headTargets", "laneTargets", "otherTargets"]
-            .iter()
-            .any(|k| {
-                trimmed[*k]
-                    .as_array()
-                    .is_some_and(|targets| targets.iter().any(failed))
-            });
+        || [
+            "gateSeatTargets",
+            "branchPointTargets",
+            "headTargets",
+            "laneTargets",
+            "otherTargets",
+        ]
+        .iter()
+        .any(|k| {
+            trimmed[*k]
+                .as_array()
+                .is_some_and(|targets| targets.iter().any(failed))
+        });
     if any_failed {
         Err("trim-failed".to_owned())
     } else {

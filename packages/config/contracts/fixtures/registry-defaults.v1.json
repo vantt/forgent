@@ -11,6 +11,7 @@
    "ttlDays": 7,
    "landTargetBudgetGb": 60,
    "releaseTargetBudgetGb": 60,
+   "branchPointCacheBudgetGb": 20,
    "seatTargetBudgetGb": 20,
    "headTargetBudgetGb": 15,
    "diskFreeFloorGb": 20,
