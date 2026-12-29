@@ -3034,6 +3034,37 @@ mod run_loop {
     }
 
     #[test]
+    fn a_resume_handed_the_reservation_its_run_still_holds_does_not_give_the_spent_dispatch_back() {
+        let repo = Repo::new();
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    passed(&[])
+                } else {
+                    producer_writes_only_b(seat)
+                }
+            }),
+        );
+        let mut options = case_options(&host);
+        let first = run_unit(&options, &host).unwrap();
+        // The port answers the id the record names, as it does for a live reservation; the resume is then refused
+        // before it writes anything.
+        let id = first["unitRunId"].as_str().unwrap();
+        let record = repo.main.join(".fgos/assignments").join(id).join("unit.json");
+        let mut unit: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+        unit["sync"] = json!({ "status": "aborted", "ref": "main" });
+        fs::write(&record, unit.to_string()).unwrap();
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = json!(id);
+        run_unit(&options, &host).unwrap_err();
+        let settle = host.port.as_ref().unwrap().settles.lock().unwrap().last().unwrap().clone();
+        assert_ne!(settle["outcome"], "not-started", "{settle:#}");
+    }
+
+    #[test]
     fn a_resume_refuses_an_answer_when_no_wrong_brief_was_claimed() {
         let repo = Repo::new();
         let host = Host::new(
