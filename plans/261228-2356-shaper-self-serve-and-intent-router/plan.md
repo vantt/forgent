@@ -1,9 +1,8 @@
 ---
 contract: plan-v1
 title: "A shaper does its whole job alone, and one router reads what the owner wants"
-status: ready
+status: running
 blockedBy: []
-base: fc736c6aa478b8e430cdb58dfde1eca5e3265d7d
 footprint:
   - plans/261228-2356-shaper-self-serve-and-intent-router/**
   - packages/workflow/rust/**
@@ -51,6 +50,7 @@ footprint:
   - docs/knowledge/how-to-hold-an-open-ended-design-brainstorm-with-fgos-coding/**
   - docs/platform/**
   - changelog.d/261228-2356-shaper-self-serve-and-intent-router.md
+  - packages/host-runtime/contracts/command-routes.json
 source:
   - plans/discussions/ds-67wbywrx4h-split-large-topics/DISCUSSION.md
   - p-oeoxkrbqg6
@@ -58,6 +58,9 @@ source:
   - p-d755jkcoyt
   - p-xhjljneehs
 created: 2026-12-28
+lead: head:lead-forgent-261228-2356-shaper-self
+host: fg-server2-jdp2bv
+base: fc736c6aa478b8e430cdb58dfde1eca5e3265d7d
 ---
 
 # Shaper self-serve and the intent router
@@ -103,8 +106,9 @@ the item's facts and the owner's recorded intent. Who must approve and what a sh
   with `--row`. A shaper on a row takes the same claim, which is the reservation §6.2 asks for.
 - **Prior art of the split.** "Step 4: Decide the split" of the planning skill went away in `b5d13c5ce1`; one pointer to it is
   left in `fgos-coding-shaping` and one in a knowledge document. Nothing of it is brought back.
-- **Neighbour.** `261226-1826-allocator-ledger-and-board` is verified on its branch and waits for a rehearsal the owner opens
-  (`q-4o66uldbsi`). It rewrites the keeper's start path and the standing order. Only phase 7 stands on that code.
+- **Neighbour.** `261226-1826-allocator-ledger-and-board` rewrites the keeper's start path and the standing order on its branch. It went
+  back to `draft` on 2026-12-29 and its rehearsal question `q-4o66uldbsi` is cancelled, so it has no landing date. Phase 7 touches the
+  same code, but every function it changes is on main and it uses nothing of the ledger.
 
 ## Approach
 
@@ -141,7 +145,8 @@ code paths (D12). Shaping under the row's own id instead of a minted one (two ad
 | An older release meets the intent field | medium | phase 2: the event read by the event shape without the field |
 | Discover sends too much to the owner | medium | phase 8 states it; the rate of `unclear` is read after release (Integration) |
 
-**Order.** Phases 1, 2, 4 and 8 start at once. Phase 7 waits for the allocator to be on main; nothing else does.
+**Order.** Phases 1, 2, 4 and 8 start at once. Phase 7 follows phase 6 on the code main then has; no phase waits for the
+allocator (changed 2026-12-29: the wait only spared a merge, and that plan went back to `draft`).
 
 ## Acceptance criteria
 
@@ -182,14 +187,14 @@ Numbered as in §6.6, whose wording governs. The owner marked 1 to 8 core and 9 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Workflow declares approver, land scope and intent routes](phase-01-workflow-laws-and-routes.md) | - | packages/workflow/rust/**, packages/workflow/contracts/**, domains/coding/registry.yaml, domains/coding/workflows/shape.yaml, domains/coding/compiled.json, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/allocator/phases.rs, docs/platform/workflow/spec.md | 1 | draft |
-| 2 | [The owner's intent on an item](phase-02-owner-intent-on-item.md) | - | packages/work-item/rust/**, packages/work-item/contracts/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/cli_projector.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, docs/platform/work-state/spec.md | 1 | draft |
+| 1 | [Workflow declares approver, land scope and intent routes](phase-01-workflow-laws-and-routes.md) | - | packages/workflow/rust/**, packages/workflow/contracts/**, domains/coding/registry.yaml, domains/coding/workflows/shape.yaml, domains/coding/compiled.json, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/allocator/phases.rs, docs/platform/workflow/spec.md | 1 | parked |
+| 2 | [The owner's intent on an item](phase-02-owner-intent-on-item.md) | - | packages/work-item/rust/**, packages/work-item/contracts/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/cli_projector.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, docs/platform/work-state/spec.md, `packages/host-runtime/contracts/command-routes.json` | 1 | parked |
 | 3 | [The two laws are read from the workflow](phase-03-laws-read-from-workflow.md) | 1, 2 | apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/src/wiring/head_relay.rs, apps/fgos/src/wiring/workflow_laws.rs, apps/fgos/src/wiring/mod.rs, packages/run-supervisor/rust/src/head_relay.rs, packages/run-supervisor/rust/tests/head_relay.rs, packages/run-supervisor/contracts/head-request-refusals.v1.json, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_add.rs, apps/fgos/tests/backlog_checkpoint.rs, apps/fgos/tests/session_write_publish.rs, apps/fgos/tests/head_relay.rs, docs/platform/run-supervisor/spec.md | 2 | draft |
-| 4 | [A discussion branch is always usable](phase-04-branch-freshness.md) | - | apps/fgos/src/wiring/branch_refresh.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/src/wiring/head_session/start.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/src/route.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/session-host/contracts/head-session-refusals.v1.json, apps/fgos/tests/session_write_publish.rs, apps/fgos/tests/head_session.rs, docs/platform/session-host/spec.md | 1 | draft |
+| 4 | [A discussion branch is always usable](phase-04-branch-freshness.md) | - | apps/fgos/src/wiring/branch_refresh.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/src/wiring/head_session/start.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/src/route.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/session-host/contracts/head-session-refusals.v1.json, apps/fgos/tests/session_write_publish.rs, apps/fgos/tests/head_session.rs, docs/platform/session-host/spec.md | 1 | parked |
 | 5 | [A shaper opens on a row](phase-05-shaper-on-a-row.md) | 3, 4 | apps/fgos/src/wiring/head_relay.rs, apps/fgos/src/wiring/head_claim.rs, apps/fgos/src/wiring/head_session/**, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/tests/portfolio.rs, apps/fgos/tests/head_relay.rs, apps/fgos/tests/head_session.rs, docs/platform/session-host/spec.md | 3 | draft |
 | 6 | [A shaper lands and splits what it made](phase-06-make-land-and-split.md) | 5 | apps/fgos/src/wiring/**, packages/run-supervisor/rust/src/head_relay.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_relay.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/contracts/head-request-refusals.v1.json, packages/questions/rust/**, packages/supervision/rust/src/pull_order.rs, packages/supervision/rust/tests/pull_order.rs, apps/fgos/tests/**, docs/platform/session-host/spec.md | 4 | draft |
 | 7 | [Every entry asks the router](phase-07-entries-ask-the-router.md) | 6 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/allocator/**, apps/fgos/src/wiring/head_session/start.rs, packages/supervision/rust/src/keeper.rs, packages/supervision/rust/src/sources.rs, packages/supervision/rust/src/standing_order_source.rs, packages/supervision/rust/tests/**, apps/fgos/tests/head_session.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md | 5 | draft |
-| 8 | [Discover knows when it is sure enough](phase-08-discover-doctrine.md) | - | domains/coding/skills/fgos-coding-discovering/**, domains/coding/task-specs/judge-ambiguity.md, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/** | 1 | draft |
+| 8 | [Discover knows when it is sure enough](phase-08-discover-doctrine.md) | - | domains/coding/skills/fgos-coding-discovering/**, domains/coding/task-specs/judge-ambiguity.md, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/** | 1 | done |
 | 9 | [Skills, persona and rules say how](phase-09-skills-and-persona.md) | 6, 8 | core/skills/**, core/agents/shaper.yaml, core/instructions/work-item-door.md, domains/coding/skills/fgos-coding-shaping/**, domains/coding/skills/fgos-coding-planning/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, .fgos/instructions/effective/rules.json, AGENTS.md, packages/agent-context-engine/shipped/core-rules.json, packages/agent-start-context/goldens/**, test/skills/**, docs/knowledge/how-to-hold-an-open-ended-design-brainstorm-with-fgos-coding/** | 5 | draft |
 | 10 | [Integration, land and close](phase-10-integration.md) | 7, 9 | plans/261228-2356-shaper-self-serve-and-intent-router/**, changelog.d/261228-2356-shaper-self-serve-and-intent-router.md | 6 | draft |
 
@@ -270,8 +275,9 @@ commits in one save; whether the working-tree host builds inside a unit's sandbo
   Guards: weakening it needs the owner's answer at compile and again when the law is read, against the shipped form; the compiled file is
   compared with its source; any doubt gives the strict answer; phase review reads each change. A release that ships a weaker form is
   not stopped by these: its own review and land are the guard.
-- **The allocator does not land soon.** Phase 7 parks on `261226-1826-allocator-ledger-and-board`; the rest is built and verified, and
-  the plan lands once phase 7 is done. If that plan is withdrawn, phase 7 runs on the code main then has.
+- **The allocator lands before or after phase 7.** Before: merge main into the plan branch and read the start path again first. After: its
+  lead merges phase 7's change, and the tests of phase 7's step 1 say what must stay. The standing order differs most: main's starts a
+  planner, the allocator branch's starts nothing.
 - **Conflicts with the allocator branch** in `supervision.rs`, `start.rs`, `head_claim.rs` and `backlog_host.rs`. The later lander merges.
 - **Rollback.** Revert the merge commit and activate the previous release. Intent fields already written stay and are
   ignored, but a ceiling they raised stays too: before going back, list the rows with an intent and set their ceilings as the owner

@@ -12,6 +12,9 @@ impl Clock for SystemClock {
     fn timestamp(&self) -> String {
         fgos_identity::text::iso_utc_now()
     }
+    fn day(&self) -> u64 {
+        self.millis() / 86_400_000
+    }
     fn millis(&self) -> u64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)

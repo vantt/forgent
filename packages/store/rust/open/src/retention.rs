@@ -77,8 +77,13 @@ impl OpenStore {
         if !protected && !old_files::live(&layout)? {
             for ledger in ledgers {
                 let policy = self.policy(&ledger)?;
-                let (Keep::Days(days), Durable::None) = (policy.keep, policy.durable) else {
-                    continue;
+                let window = self.windows.iter().find(|(id, _)| *id == ledger);
+                // A window ledger is recorded as kept for ever; its declaration has the days, and the core removes
+                // only what the last window pass saw on the far side.
+                let days = match (window, policy.keep, policy.durable) {
+                    (Some((_, window)), ..) => window.days,
+                    (None, Keep::Days(days), Durable::None) => days,
+                    _ => continue,
                 };
                 let cutoff = now_sec.saturating_sub(u64::from(days) * DAY_SEC);
                 if self

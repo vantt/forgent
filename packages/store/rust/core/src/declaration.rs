@@ -5,6 +5,10 @@
 //!
 //! A document with `types` and no `ledgers` was written before the form had ledgers. It stands for the ledger
 //! `project` and one `project:<domain>` per domain of its types, each with [`LedgerPolicy::TODAY`].
+//!
+//! A `git-window` ledger has the policy of a mergeable ledger kept for ever without a durable place: that is what
+//! the store records, so a program that knows nothing of windows neither pushes nor prunes it. The [`Window`] stands
+//! only in the declaration.
 use crate::{
     error::{invalid, Error, ErrorCode},
     ids::MAX_SAFE_COUNTER,
@@ -26,6 +30,21 @@ pub enum Reach {
 pub enum Durable {
     Git,
     None,
+}
+/// The durable place as a document names it. `git-window` is no [`Durable`]: no store records it.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+enum DeclaredDurable {
+    Git,
+    None,
+    GitWindow,
+}
+/// What git keeps of a `git-window` ledger: at least `days` days of events and under `days` + `period`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    pub days: u32,
+    /// From 1 to `days`.
+    pub period: u32,
 }
 /// How long a ledger's events are kept: the text `forever`, or a number of days.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,11 +165,13 @@ struct LedgerEntry {
     #[serde(default)]
     sync: Option<Reach>,
     #[serde(default)]
-    durable: Option<Durable>,
+    durable: Option<DeclaredDurable>,
     #[serde(default)]
     keep: Option<Keep>,
     #[serde(default)]
     state: Option<Shape>,
+    #[serde(default)]
+    period: Option<u32>,
     #[serde(default)]
     folds: Vec<FoldDeclaration>,
 }
@@ -202,6 +223,7 @@ fn valid_name(name: &str) -> bool {
 struct Declared {
     /// From a document that names its ledgers.
     explicit: Option<LedgerPolicy>,
+    window: Option<Window>,
     /// From a document written before the form had ledgers.
     implied: bool,
     folds: Vec<FoldDeclaration>,
@@ -212,6 +234,33 @@ struct Declared {
 pub struct Override {
     pub durable: Durable,
     pub keep: Keep,
+}
+
+/// The window of an entry, when it declares `git-window`.
+fn window_of(id: &LedgerId, entry: &LedgerEntry) -> Result<Option<Window>, Error> {
+    if entry.durable != Some(DeclaredDurable::GitWindow) {
+        return match entry.period {
+            Some(_) => Err(invalid("only a git-window ledger has a period")),
+            None => Ok(None),
+        };
+    }
+    let Some(Keep::Days(days)) = entry.keep else {
+        return Err(invalid("a git-window ledger is kept a number of days"));
+    };
+    let period = entry.period.unwrap_or(days);
+    if !(1..=days).contains(&period) {
+        return Err(invalid("a period is from 1 to the days kept"));
+    }
+    if entry.state != Some(Shape::Mergeable) {
+        return Err(invalid("a git-window ledger must be mergeable"));
+    }
+    if entry.folds.is_empty() {
+        return Err(invalid("a git-window ledger has a fold"));
+    }
+    if !id.as_str().starts_with("project:") {
+        return Err(invalid("a git-window ledger is a project:<name> ledger"));
+    }
+    Ok(Some(Window { days, period }))
 }
 
 /// Everything declared to one opened store.
@@ -289,18 +338,30 @@ impl Declarations {
             return Err(invalid("only a project ledger can be declared"));
         }
         let today = LedgerPolicy::TODAY;
+        let window = window_of(&id, &entry)?;
         let policy = LedgerPolicy {
             sync: entry.sync.unwrap_or(today.sync),
-            durable: entry.durable.unwrap_or(today.durable),
-            keep: entry.keep.unwrap_or(today.keep),
+            durable: match entry.durable {
+                Some(DeclaredDurable::Git) => Durable::Git,
+                Some(DeclaredDurable::None | DeclaredDurable::GitWindow) => Durable::None,
+                None => today.durable,
+            },
+            keep: match window {
+                Some(_) => Keep::Forever,
+                None => entry.keep.unwrap_or(today.keep),
+            },
             state: entry.state.unwrap_or(today.state),
         };
         policy.check()?;
         let declared = self.ledgers.entry(id).or_default();
-        if declared.explicit.is_some_and(|other| other != policy) {
+        if declared
+            .explicit
+            .is_some_and(|other| (other, declared.window) != (policy, window))
+        {
             return Err(invalid("two declarations of one ledger disagree"));
         }
         declared.explicit = Some(policy);
+        declared.window = window;
         for fold in entry.folds {
             let mut names: Vec<_> = fold.fields.iter().map(|f| f.name.as_str()).collect();
             names.sort_unstable();
@@ -322,6 +383,10 @@ impl Declarations {
 
     /// The project's own durable place and retention for one ledger.
     pub fn override_ledger(&mut self, ledger: LedgerId, to: Override) -> Result<(), Error> {
+        // An older program reads the override too and would prune what it does not know to be a window ledger.
+        if self.window(&ledger).is_some() {
+            return Err(invalid("a window ledger takes no override"));
+        }
         let base = self
             .ledgers
             .get(&ledger)
@@ -364,6 +429,24 @@ impl Declarations {
             .iter()
             .filter(|(id, d)| d.explicit.is_some() || self.overrides.contains_key(id))
             .map(|(id, _)| id)
+    }
+
+    /// The window of a `git-window` ledger this program declares.
+    pub fn window(&self, ledger: &LedgerId) -> Option<Window> {
+        self.ledgers.get(ledger)?.window
+    }
+
+    /// Every `git-window` ledger this program declares.
+    pub fn windows(&self) -> impl Iterator<Item = &LedgerId> {
+        self.ledgers
+            .iter()
+            .filter(|(_, declared)| declared.window.is_some())
+            .map(|(id, _)| id)
+    }
+
+    /// The folds declared for `ledger`.
+    pub fn folds(&self, ledger: &LedgerId) -> &[FoldDeclaration] {
+        self.ledgers.get(ledger).map_or(&[], |d| &d.folds)
     }
 
     pub fn fold(&self, ledger: &LedgerId, name: &str) -> Option<&FoldDeclaration> {

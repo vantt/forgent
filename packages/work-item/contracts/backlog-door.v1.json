@@ -30,6 +30,7 @@
         "--layer-c": { "type": "string", "description": "The layer C status." },
         "--work-type": { "type": "string", "description": "The work type." },
         "--ceiling": { "type": "string", "description": "The ceiling." },
+        "--intent": { "type": "string", "description": "The owner's intent on the row: discuss, investigate or plan; an empty value clears it. Only a person, or the secretary passing on the owner's word. Raises the ceiling to the word's stage when it is lower or absent, never lowers it. Not for a plan or discussion address." },
         "--goal-rank": { "type": "number", "description": "The goal rank." },
         "--goal": { "type": "string", "description": "The goal this row serves, an id of an item of work type goal; an empty value clears it." },
         "--strategic-theme": { "type": "string", "description": "The strategic theme of this goal, an id on the project's strategic theme list; an empty value clears it." },
@@ -52,7 +53,7 @@
       },
       "required": [],
       "answer": { "target": "item id or artifact address", "versions": ["accepted event keys in write order; last is the current version"], "planCheck": "not-shipped, only on a plan set ready under a release that ships no coding pack to check it" },
-      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "not-a-goal", "strategic-theme-unknown", "value-fact-unknown", "value-fact-evidence-required", "value-fact-on-goal", "facet-needs-goal", "lifts-not-checkable", "nothing-to-set", "host-invalid", "host-change-refused", "lock-busy", "plan-contract-failed", "end-state-not-approved"]
+      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "not-a-goal", "strategic-theme-unknown", "value-fact-unknown", "value-fact-evidence-required", "value-fact-on-goal", "facet-needs-goal", "lifts-not-checkable", "nothing-to-set", "host-invalid", "host-change-refused", "lock-busy", "plan-contract-failed", "end-state-not-approved", "intent-owner-only", "intent-unknown", "intent-needs-done-when", "intent-item-only"]
     },
     {
       "verb": "link",

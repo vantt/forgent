@@ -66,6 +66,9 @@ pub struct Reverted {
     pub left_chains: Vec<String>,
     /// Ledgers whose git history has a number declared lost: the older release refuses to read them.
     pub unreadable: Vec<LedgerId>,
+    /// Window ledgers the files do not carry: an older release does not know them. Their events stay in the
+    /// database file, and what was not published yet is published after the next conversion.
+    pub windows_left: Vec<LedgerId>,
 }
 
 fn refused(detail: impl Into<String>) -> Error {
@@ -142,8 +145,13 @@ fn back_to_files(
     done: &mut Reverted,
 ) -> Result<(), OpenError> {
     let layout = &clone.layout;
+    let windowed: BTreeSet<LedgerId> = setup.declarations.windows().cloned().collect();
     let store = open_for_reading(dir, setup)?.ok_or_else(|| refused("not a repository"))?;
-    for ledger in ledgers(&store)? {
+    done.windows_left = ledgers(&store)?
+        .into_iter()
+        .filter(|ledger| windowed.contains(ledger))
+        .collect();
+    for ledger in carried(&store, &windowed)? {
         if store.policy(&ledger)?.durable != Durable::Git {
             return Err(refused(format!(
                 "the ledger {ledger} is not kept in git, so git cannot carry it back"
@@ -170,7 +178,7 @@ fn back_to_files(
     done.pushed = push(&store, &mut place)?;
     // What git holds. It only grows from here.
     let there = place.held()?;
-    require_on_git(&store, &there, &own)?;
+    require_on_git(&store, &there, &own, &windowed)?;
     // Read once here, so that only what was added is read while writers wait.
     let mut refs = EventRefs::default();
     refs.advance(&clone.driver, &clone.repo, &clone.machine)?;
@@ -183,15 +191,16 @@ fn back_to_files(
     if Record::read(layout)?.as_ref() != Some(record) || !hold::held(layout)? {
         return Err(refused("the store changed while it was being pushed").into());
     }
-    require_on_git(&store, &there, &own)?;
+    require_on_git(&store, &there, &own, &windowed)?;
     // No publication runs now: the ref's commit and what is behind it stay as read. A sync may have published more
     // of this clone's events since the push, and the files have to agree with the ref.
     refs.advance(&clone.driver, &clone.repo, &clone.machine)?;
     let tip = local_tip(&clone.driver, &clone.repo, &clone.machine)?;
-    let tails = own_tails(&store, &refs, &there, &own)?;
+    let tails = own_tails(&store, &refs, &there, &own, &windowed)?;
     done.open = tails.values().map(|tail| tail.open.len()).sum();
     done.set_aside = set_aside(&store)?;
     done.unreadable = holed(&store)?;
+    done.unreadable.retain(|ledger| !windowed.contains(ledger));
     write_files(clone, &tails, tip.as_ref().map(|oid| oid.as_str()), on_step)?;
     Record {
         v: 1,
@@ -208,6 +217,13 @@ fn ledgers(store: &OpenStore) -> Result<Vec<LedgerId>, Error> {
         Some(db) => db.ledgers(),
         None => Ok(Vec::new()),
     }
+}
+
+/// The ledgers the files of the older form carry: every one but the window ledgers.
+fn carried(store: &OpenStore, windowed: &BTreeSet<LedgerId>) -> Result<Vec<LedgerId>, Error> {
+    let mut held = ledgers(store)?;
+    held.retain(|ledger| !windowed.contains(ledger));
+    Ok(held)
 }
 
 /// The ledgers that lack a number a declaration waives.
@@ -274,12 +290,17 @@ fn push(store: &OpenStore, place: &mut GitPlace) -> Result<usize, Error> {
 
 /// Every event of another clone has to be in git already: nothing else would carry it to the older release. An own
 /// event above what git holds goes into the open files.
-fn require_on_git(store: &OpenStore, there: &Positions, own: &str) -> Result<(), Error> {
+fn require_on_git(
+    store: &OpenStore,
+    there: &Positions,
+    own: &str,
+    windowed: &BTreeSet<LedgerId>,
+) -> Result<(), Error> {
     let Some(db) = store.local.database()? else {
         return Ok(());
     };
     let own = format!("{own}:");
-    for ledger in db.ledgers()? {
+    for ledger in carried(store, windowed)? {
         let events = db.events(&ledger)?;
         // Read after the events: writers may still be appending here, and the unbroken run only grows.
         let held = db.held(&ledger)?;
@@ -313,12 +334,14 @@ fn own_tails(
     refs: &EventRefs,
     there: &Positions,
     clone_id: &str,
+    windowed: &BTreeSet<LedgerId>,
 ) -> Result<BTreeMap<LedgerId, Tail>, Error> {
     let mut wanted: Vec<LedgerId> = old_files::ledger_dirs(&store.local.layout)?
         .into_iter()
         .map(|(ledger, _)| ledger)
         .collect();
     wanted.extend(ledgers(store)?);
+    wanted.retain(|ledger| !windowed.contains(ledger));
     let mut tails = BTreeMap::new();
     let db = store.local.database()?;
     for ledger in wanted {

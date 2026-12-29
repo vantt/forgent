@@ -28,6 +28,7 @@ use fgos_store_core::{
 };
 use fgos_store_git::{
     descends, legacy::LegacyDoor, local_tip, publication_busy, tips, Closed, Closing, GitPlace,
+    GitWindows,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -195,6 +196,15 @@ struct Pass<'a> {
     request: SyncRequest<'a>,
     paced: Option<Paced>,
     now_sec: u64,
+}
+
+/// What a sync leaves to say beside its record.
+#[derive(Default)]
+struct Left {
+    /// Something of this clone is still to be published.
+    unpublished: bool,
+    /// An event taken from a window ref was stored.
+    window_stored: bool,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -417,17 +427,17 @@ impl OpenStore {
             state.write(&root)?;
         }
         state.warnings.retain(|w| is_shared_machine_ref(w));
-        let mut unpublished = false;
+        let mut left = Left::default();
         let pass = Pass {
             request,
             paced,
             now_sec,
         };
-        let result = self.exchange(pass, &mut state, &mut unpublished);
+        let result = self.exchange(pass, &mut state, &mut left);
         state.time = now_sec;
         state.remote = request.remote.into();
         state.error = result.as_ref().err().map(ToString::to_string);
-        if state.error.is_some() || unpublished {
+        if state.error.is_some() || left.unpublished {
             state.unpublished_since.get_or_insert(state.time);
         } else {
             state.unpublished_since = None;
@@ -442,7 +452,7 @@ impl OpenStore {
             });
         }
         result.map(|()| Synced {
-            mirrors_changed: original != state.tips,
+            mirrors_changed: original != state.tips || left.window_stored,
             warnings: state.warnings,
             busy: false,
         })
@@ -452,7 +462,7 @@ impl OpenStore {
         &mut self,
         pass: Pass<'_>,
         state: &mut SyncRecord,
-        unpublished: &mut bool,
+        left: &mut Left,
     ) -> Result<(), Error> {
         let Pass {
             request,
@@ -537,14 +547,16 @@ impl OpenStore {
         }
         due.retain(|batch| !waiting.contains(&batch.writer));
         place.hold_back(waiting);
+        let spacing = paced.as_ref().filter(|_| request.opportunistic);
         if request.no_push {
-            *unpublished = !due.is_empty();
-            return Ok(());
+            left.unpublished = !due.is_empty();
+            return self.window_turn(clone, remote, false, state, left);
         }
-        if !due.is_empty() {
-            if !self.claim_push(paced.as_ref().filter(|_| request.opportunistic), now_sec)? {
-                *unpublished = true;
-                return Ok(());
+        let claimed = !due.is_empty();
+        if claimed {
+            if !self.claim_push(spacing, now_sec)? {
+                left.unpublished = true;
+                return self.window_turn(clone, remote, false, state, left);
             }
             transfer(&mut state.last_push, remote, || {
                 let current = self.clone_id()?.map(|id| format!("{id}:"));
@@ -573,7 +585,67 @@ impl OpenStore {
             }
         }
         // What the push left on the remote, seen as every other clone sees it.
-        self.take_in(&clone, &mut place, remote, state)
+        self.take_in(&clone, &mut place, remote, state)?;
+        // A window ledger's events wait for the same spacing as the others.
+        let publish =
+            claimed || self.window_waiting().is_empty() || self.claim_push(spacing, now_sec)?;
+        self.window_turn(clone, remote, publish, state, left)
+    }
+
+    /// The window pass of each window ledger, on the remote of this sync. What goes wrong with a ledger's refs is a
+    /// warning of that ledger and stops nothing else. While the way back holds the store nothing is done.
+    fn window_turn(
+        &mut self,
+        clone: Clone,
+        remote: &str,
+        publish: bool,
+        state: &mut SyncRecord,
+        left: &mut Left,
+    ) -> Result<(), Error> {
+        if self.windows.is_empty() {
+            return Ok(());
+        }
+        if self.receiving()? {
+            let mut place = GitWindows::open(
+                clone.driver,
+                clone.repo,
+                &clone.machine,
+                remote,
+                fgos_identity::text::iso_utc_secs,
+            )?;
+            let ledgers: Vec<LedgerId> = self.windows.iter().map(|(id, _)| id.clone()).collect();
+            let mut ids = self.former_ids()?;
+            ids.extend(self.clone_id()?);
+            for ledger in ledgers {
+                // Refused before its first pass: with history on the shared ref it is published, deleted and
+                // pruned as no window ledger.
+                if let Some(why) = self.born_elsewhere(&ledger, remote, &ids)? {
+                    warn(&mut state.warnings, why);
+                    continue;
+                }
+                let passed = self
+                    .store
+                    .window_pass(&ledger, &mut place, publish)
+                    .and_then(|passed| {
+                        self.announce(&passed.taken.written)?;
+                        Ok(passed)
+                    });
+                match passed {
+                    Ok(passed) => {
+                        left.window_stored |= passed.taken.stored > 0;
+                        for warning in passed.warnings {
+                            warn(&mut state.warnings, warning);
+                        }
+                    }
+                    Err(error) => warn(
+                        &mut state.warnings,
+                        format!("{}: {ledger}: {}", error.code.as_str(), error.detail),
+                    ),
+                }
+            }
+        }
+        left.unpublished |= !self.window_waiting().is_empty();
+        Ok(())
     }
 
     /// Fetches, checks each mirror against what was taken in before, and writes what they hold and the store does not.

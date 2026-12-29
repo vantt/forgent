@@ -33,7 +33,15 @@ pub fn ref_lock(
         .common_dir()
         .to_str()
         .ok_or_else(|| failure("repository-path-not-utf8"))?;
-    let params = BTreeMap::from([("common".to_owned(), common.to_owned())]);
+    // `event-seal` lives below the directory of the event log, not below the common directory itself.
+    let events = repo.common_dir().join("fgos/events");
+    let events = events
+        .to_str()
+        .ok_or_else(|| failure("repository-path-not-utf8"))?;
+    let params = BTreeMap::from([
+        ("common".to_owned(), common.to_owned()),
+        ("eventOpenRoot".to_owned(), events.to_owned()),
+    ]);
     let path = fgos_holder_lock::lock_path(family.lock, &params).map_err(failure)?;
     private_parent(&path)?;
     Ok(Resource::new(family.lock, path))
