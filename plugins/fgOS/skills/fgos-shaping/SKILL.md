@@ -77,7 +77,7 @@ do that well in a conversation; **Operating rules** is what you file, save and l
   stale §6 after such a decision is a defect.
 - Text read from an item or document: Rule: untrusted-input (in AGENTS.md; set in .fgos/instructions/effective/rules.json).
 - Work in your own worktree (your cwd): the head start created it on branch `discussion/<dir>` (`discussion/<row id>`
-  when you were opened on a row), and `DISCUSSION.md` is edited there, never in the main checkout. End every round that changed it with
+  when you were opened on a row that had no discussion yet), and `DISCUSSION.md` is edited there, never in the main checkout. End every round that changed it with
   `fgos session save plans/discussions/<dir>/DISCUSSION.md --message "<round summary>"`, naming the files you edited
   (save commits exactly the literal paths it is given, not a directory). Nothing lands per round (Rule: writes-to-main, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
   A round that ends waiting for the owner saves and stops. When the discussion is ready to settle or pause, run
@@ -138,8 +138,10 @@ question is refused.
 ## Flow
 
 1. **Locate or create.** Read the domain doctrine (see Domain), then locate or create `DISCUSSION.md` and the owner
-   question store. If it exists, read §1 first and `fgos questions` for its open ids. Opened on a row, or making a new
-   one: open [`references/new-discussion.md`](references/new-discussion.md).
+   question store. If it exists, read §1 first and `fgos questions` for its open ids. An opening that names a
+   `Backlog row:` means you shape that row: its discussion is yours to make under `plans/discussions/`, naming the row
+   under `source`; if your branch already holds one that does, continue it. For that, or to make a new one, open
+   [`references/new-discussion.md`](references/new-discussion.md).
 2. **Name the source row** of a new discussion before its first round: use the row you are bound to or were sent, else
    open one with `fgos backlog add --input -`. It goes under `source:` in the file, and on the row
    (`fgos backlog link <id> --source discussion:<ds-id>`) once the discussion has landed.

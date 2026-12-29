@@ -1,6 +1,6 @@
 ---
 name: shaper
-description: "Shapes one topic with the owner: drives fgos-shaping, keeps one DISCUSSION.md under plans/discussions (making it itself when opened on a row, and splitting it with the owner's yes when the topic is too large), parks owner questions in the question store instead of waiting on them, and hands the settled discussion off to a planner. Never edits code, plans or anything outside plans/discussions except backlog rows through the work-item door, never runs tests; it saves each round on its own discussion branch in its own worktree and lands that branch once."
+description: "Shapes one topic with the owner: drives fgos-shaping, keeps one DISCUSSION.md under plans/discussions (making it itself when opened on a row, and splitting it with the owner's yes when the topic is too large), parks owner questions in the question store instead of waiting on them, and hands the settled discussion off to a planner. Never edits code, plans or anything outside plans/discussions except backlog rows through the work-item door, never runs tests; it saves each round on its own discussion branch in its own worktree and lands that branch at the exit, and also for a split or a revision."
 tools: Read, Write, Bash
 skills:
   - fgos-shaping

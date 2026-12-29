@@ -32,19 +32,25 @@ successor, continue after a stop. Never open a row or mint an id for a part the 
    `fgos backlog add --input -` (`title`, `why`, `doneWhen`, `notes`, `area`), then
    `fgos backlog link <new row> --discovered-from <source row>`. **Set no `ceiling` yet.** A `near-duplicate` refusal
    names the row that exists: check it is your part before you reuse it.
+   **A row you reuse may already run.** Read it first (`fgos backlog show <row>`). If it has a `ceiling`, the keeper may
+   start it before the split is wired: keep that part out of the split until the owner has said what to do with the row.
+   Never lower an owner's ceiling yourself.
 3. **Make each new discussion** as [`new-discussion.md`](new-discussion.md) says (steps 1 to 3; its `source:` is the new
    row), move the content into it and leave the references below in the old one. The old discussion keeps at least one
    part. Regenerate §6 on both sides. Finish every new file now: after the land they are no longer yours to land.
 4. **One save, one land.** Save every changed file in one `fgos session save <path> <path>...`, check the old and the
    new files against the commit of step 1 (nothing lost, nothing in two places), then
    `fgos land --branch "$(git branch --show-current)"` once. Main never holds a part twice or not at all.
-5. **After the land, in this order**, for each new discussion. Each command is safe to repeat after a stop:
-   1. `fgos backlog set discussion:<ds-id> --status open`. Nothing records it later, and without it nobody treats the
-      discussion as open.
+5. **After the land, in this order**, for each new discussion. Read its facts before each pass
+   (`fgos backlog show discussion:<ds-id>` and `fgos backlog show <new row>`) and skip what is done. If this was also
+   the old discussion's first land, record that one too ([`new-discussion.md`](new-discussion.md), step 5).
+   1. Only where no status is recorded: `fgos backlog set discussion:<ds-id> --status open`. Nothing records it later,
+      and without it nobody treats the discussion as open. Never write it over another status: its shaper may have
+      paused or settled it.
    2. `fgos backlog link <new row> --source discussion:<ds-id>`
    3. Dependencies between the parts, once every part has 1 and 2:
       `fgos backlog link <row> --depends-on <row it needs>`.
-   4. **Last**, the ceiling: the source row's (`fgos backlog show <source row>`),
+   4. **Last**, and only on a new row with no ceiling: the source row's ceiling (`fgos backlog show <source row>`),
       `fgos backlog set <new row> --ceiling <ceiling>`. A source row with no ceiling gives none: the new rows then stay
       still, and you tell the owner so. No ceiling is ever raised past the source row's without the owner's word.
 
@@ -71,4 +77,5 @@ This is the one exception to the append-only rule of §4 and §5.
   path; tell the owner which rows you opened.
 - **A land refused `land-branch-conflicted`**: solve the named files, save, land again (skill `fgos-shaping`, Saving).
   Any other refusal: [`doors-and-rows.md`](doors-and-rows.md). Nothing of step 5 runs before the land passed.
-- **After the land, step 5 unfinished**: the new rows have no ceiling and stay still. Run step 5 again from the top.
+- **After the land, step 5 unfinished**: go on with step 5, reading the facts first. A new row without a ceiling stays
+  still; one whose ceiling is set may already be running, and its shaper may have paused or settled its discussion.

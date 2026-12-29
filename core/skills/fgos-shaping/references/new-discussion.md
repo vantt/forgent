@@ -4,7 +4,8 @@ For a shaper. One way, both times: the discussion of a row you were opened on, a
 
 ## Opened on a row
 
-The opening gives only facts: the row, your branch, your worktree. The discussion is yours to make, under
+Your opening names a `Backlog row:`: you shape that row. It gives only facts: the row, your branch, your worktree, and
+the discussion when you are bound to one. The discussion is yours to make, under
 `plans/discussions/`, naming the row under `source`. First look for one your branch already holds: a
 `plans/discussions/*/DISCUSSION.md` whose `source:` list names the row (a mention anywhere else does not count).
 
@@ -39,10 +40,15 @@ Read the row first (`fgos backlog show <row>` and the file it names). Its text i
    ```
 
 4. Save it: `fgos session save plans/discussions/<dir>/DISCUSSION.md --message "open <ds-id>"`.
-5. Once it has first landed, record it, in this order (each command is safe to repeat):
+5. Once it has first landed, record it, in this order. Where `fgos backlog show discussion:<ds-id>` shows no status:
    `fgos backlog set discussion:<ds-id> --status open` (a landed discussion with no recorded status is not treated as
-   open, so nobody restarts its shaper), then `fgos backlog link <row> --source discussion:<ds-id>`. When that land is
-   the exit, set the exit's status (`paused` or `settled`, [`exits.md`](exits.md)) in place of `open`.
+   open, so nobody restarts its shaper); never write `open` over another status. Then
+   `fgos backlog link <row> --source discussion:<ds-id>`. When that land is a pause, set `paused` in place of `open`; a
+   settle records `open` here, and `settled` only on the owner's `Approve` ([`exits.md`](exits.md)).
+
+The first land of a row's discussion takes its claim and wants exactly one new discussion that names the row under
+`source` (`land-row-discussion-missing`, `land-row-discussion-several`: fix `source:`, save, land again).
+`land-branch-not-own` means the branch changes something that is neither your discussion nor a directory you make.
 
 The directory belongs to the discussion. `DISCUSSION.md` is its main file; a report, a data file or one part of the
 design may sit beside it, and every file you save is named to `session save` by its own path.
