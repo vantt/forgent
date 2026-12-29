@@ -6195,6 +6195,16 @@ fn claim_plan(scene: &Scene, dir: &str) {
     ]);
 }
 
+/// Runs `act` under another machine's id. A claim of a `done` plan stands only as another machine's: a keeper run
+/// gives its own back.
+fn on_another_machine(scene: &Scene, act: impl FnOnce()) {
+    let id_file = scene.root.join("state/machine-id");
+    let mine = fs::read_to_string(&id_file).unwrap();
+    fs::write(&id_file, "fg-other-abc123\n").unwrap();
+    act();
+    fs::write(&id_file, mine).unwrap();
+}
+
 /// A case ledger as `workflow` writes it, one `(type, payload)` per line.
 fn write_case(scene: &Scene, id: &str, events: &[(&str, Value)]) {
     let dir = scene.project().join(".fgos/workflow-runs").join(id);
@@ -6251,7 +6261,7 @@ fn a_keeper_run_closes_the_case_of_a_done_unclaimed_plan_once_and_leaves_every_o
         &scene,
         &[(done, "done"), (claimed, "done"), (running, "running")],
     );
-    claim_plan(&scene, claimed);
+    on_another_machine(&scene, || claim_plan(&scene, claimed));
     let bound = |case: &str, name: String| vec![binding(&scene, case, &name, "bound")];
     // Its attempt has settled: the binding it held is released.
     write_case(
@@ -6460,7 +6470,7 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
             .find(|(subject, _)| subject.ends_with(name))
             .map(|(_, code)| code)
     };
-    claim_plan(&scene, done);
+    on_another_machine(&scene, || claim_plan(&scene, done));
     let report = keep(&scene);
     assert!(worktrees.join(&delivered).is_dir(), "{report}");
     assert_eq!(
@@ -6482,16 +6492,18 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
     let saved = fs::read_to_string(project.join(".fgos/runtime/keeper/cleanup-kept.json")).unwrap();
     assert!(saved.contains(&undelivered), "{saved}");
 
-    scene.data(&[
-        "backlog",
-        "claim",
-        &format!("plan:{done}"),
-        "--release",
-        "--holder",
-        "lead:S6A",
-        "--reason",
-        "closed",
-    ]);
+    on_another_machine(&scene, || {
+        scene.data(&[
+            "backlog",
+            "claim",
+            &format!("plan:{done}"),
+            "--release",
+            "--holder",
+            "lead:S6A",
+            "--reason",
+            "closed",
+        ]);
+    });
     // A file where a plan's pending-widen directory belongs: the portfolio, so the hold list, cannot be read.
     let pending = project.join(".fgos/runtime/pending-widens");
     fs::create_dir_all(&pending).unwrap();

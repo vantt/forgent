@@ -160,7 +160,8 @@ pub(super) fn unrecorded_claims(
         .collect())
 }
 
-/// Gives back every claim this machine holds of work that is over: a shaper's once its discussion is settled or
+/// Gives back every claim this machine holds of work that is over: any holder's once its plan or discussion is done
+/// or withdrawn, a shaper's once its discussion is settled or
 /// paused (also when another machine wrote that), a planner's once every plan naming it left the planner's hands and
 /// its head is gone, a discovery's once no process runs it. `busy` are the items the keeper just started a discovery
 /// of, whose process may not show yet. Answers what failed, by address.
@@ -198,7 +199,10 @@ pub(super) fn release_ended_claims(
     let mut failed = Vec::new();
     for (address, (holder, known)) in own {
         let status = portfolio::discussion_status_on_record(&artifacts, &address);
-        let ended = if let Some(item) = holder.strip_prefix("discover:") {
+        let closed = portfolio::work_closed(status.as_deref());
+        let ended = if closed {
+            true
+        } else if let Some(item) = holder.strip_prefix("discover:") {
             !busy.contains(item) && !super::item_discovery::discovery_running(&main, item)
         } else if portfolio::shaper_claim_ended(&holder, status.as_deref()) {
             true
@@ -210,7 +214,7 @@ pub(super) fn release_ended_claims(
             continue;
         }
         // A discovery still claimed with no process was cut off.
-        let reason = match holder.starts_with("discover:") {
+        let reason = match !closed && holder.starts_with("discover:") {
             true => WORK_FAILED,
             false => WORK_ENDED,
         };

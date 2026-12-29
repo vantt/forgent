@@ -714,6 +714,13 @@ pub fn shaper_claim_ended(holder: &str, status: Option<&str>) -> bool {
     claim_persona(holder) == Some("shaper") && matches!(status, Some("settled" | "paused"))
 }
 
+/// Whether the recorded status of a plan or discussion closes its work: every claim of it has ended, whatever its
+/// holder. The record keeps no order between a claim and a status, so whoever reopens work writes the status first
+/// and claims after.
+pub fn work_closed(status: Option<&str>) -> bool {
+    matches!(status, Some("done" | "withdrawn"))
+}
+
 /// Whether a planner's claim of the discussion or row `address` has ended: some plan names it under `source`, and
 /// every plan that does has left the planner's hands. `plans` is each plan's `source` list and recorded status.
 pub fn planner_claim_ended(address: &str, holder: &str, plans: &[(&[String], &str)]) -> bool {
@@ -817,15 +824,23 @@ pub fn claim_planner_on_record(
     if !ready {
         return Err(input.not_ready.to_owned());
     }
+    // A reopening writes the status before the claim: see [`work_closed`].
+    let reopened = input
+        .reopens
+        .filter(|from| status.as_deref() == Some(*from));
+    if reopened.is_some() {
+        record.set_status(address, "open")?;
+    }
     match record.claim(address, planner, None, "planner-take") {
-        Ok(()) => {
-            if status.is_some() && status.as_deref() == input.reopens {
-                record.set_status(address, "open")?;
-            }
-            Ok(PlannerClaim::Claim)
-        }
+        Ok(()) => Ok(PlannerClaim::Claim),
+        // Another holder took it, so the work is reopened all the same.
         Err(text) if text.starts_with("held-") => Ok(PlannerClaim::Refused(text)),
-        Err(other) => Err(other),
+        Err(other) => {
+            if let Some(from) = reopened {
+                record.set_status(address, from)?;
+            }
+            Err(other)
+        }
     }
 }
 

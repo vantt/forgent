@@ -20,7 +20,8 @@ use super::items::{claim_ref, DEFAULT_DOMAIN};
 use super::ledger::AllocationLedger;
 use super::phases::{self, UNROUTED};
 
-/// The claims of the record on phase addresses, each with its holder.
+/// The claims of the record on phase addresses, each with its holder. A claim of closed work is left out: the machine
+/// that took it may never give it back.
 pub(super) fn claims(view: &View) -> (Vec<Held>, Vec<String>) {
     let mut claims: Vec<Held> = Vec::new();
     let mut holders = Vec::new();
@@ -28,7 +29,9 @@ pub(super) fn claims(view: &View) -> (Vec<Held>, Vec<String>) {
         let Some(claim) = &artifact.claim else {
             continue;
         };
-        if !(address.starts_with("plan:") || address.starts_with("discussion:")) {
+        if !(address.starts_with("plan:") || address.starts_with("discussion:"))
+            || portfolio::work_closed(artifact.status.as_deref())
+        {
             continue;
         }
         let held = claim_ref(claim);

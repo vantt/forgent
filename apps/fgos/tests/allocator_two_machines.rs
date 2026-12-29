@@ -863,3 +863,134 @@ exit 0"##,
         "{ended:?} {report}"
     );
 }
+
+// No proof owns a claim no write ended: its plan is closed by a machine that does not hold it, by a checkpoint, or
+// while the claim is one written before claims carried an epoch.
+#[test]
+fn a_claim_of_closed_work_is_given_back_at_its_machines_next_keeper_run() {
+    let world = World::new("closed");
+    let a = &world.a;
+    for machine in [a, &world.b] {
+        machine.watch();
+        machine.map_events();
+    }
+    let plan = |n: u8| format!("261229-000{n}-door");
+    let address = |n: u8| format!("plan:{}", plan(n));
+    let set = |machine: &Machine, n: u8, status: &str, more: &[&str]| {
+        let address = address(n);
+        let mut args = vec![
+            "backlog",
+            "set",
+            address.as_str(),
+            "--status",
+            status,
+            "--json",
+        ];
+        args.extend(more);
+        data(&machine.run(&args));
+    };
+    let claim = |n: u8| {
+        let address = address(n);
+        data(&a.run(&[
+            "backlog", "claim", &address, "--holder", "lead:S1", "--why", "taken", "--json",
+        ]));
+    };
+    let claimed = |n: u8| {
+        let reference = format!("refs/fgos/claims/plan/{}", plan(n));
+        !git(&world.remote, &["for-each-ref", &reference]).is_empty()
+    };
+    let running = |n: u8| {
+        entries(a).iter().any(|e| {
+            e.phase.artifact == address(n) && e.status == fgos_supervision::ledger::Status::Running
+        })
+    };
+    // 1 is closed on the other machine, 2 by a checkpoint, 3 has a legacy ref; 4 to 6 stay open, 7 is reopened.
+    set(a, 1, "running", &[]);
+    set(a, 4, "running", &[]);
+    set(a, 5, "draft", &[]);
+    set(a, 6, "running", &[]);
+    let parked = format!("{}#phase-1", address(6));
+    data(&a.run(&[
+        "backlog",
+        "set",
+        &parked,
+        "--status",
+        "parked",
+        "--reason",
+        "waits",
+        "--lifts",
+        "p-aaaaaaaaaa",
+        "--json",
+    ]));
+    set(a, 7, "done", &[]);
+    set(a, 7, "draft", &[]);
+    for n in [1, 4, 5, 6, 7] {
+        claim(n);
+    }
+    assert!(running(1), "the claim opens an entry: {:?}", entries(a));
+
+    let dir = a.root.join("plans").join(plan(2));
+    fs::create_dir_all(&dir).unwrap();
+    let path = format!("plans/{}/plan.md", plan(2));
+    let landed = |message: &str| {
+        git(&a.root, &["add", &path]);
+        git(&a.root, &["commit", "-q", "-m", message]);
+        git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
+    };
+    git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    fs::write(
+        a.root.join(&path),
+        "---\ncontract: plan-v1\ntitle: door\nstatus: running\npriority: P2\nfootprint:\n  - src/**\ncreated: 2026-01-01\n---\n\n# Door\n",
+    )
+    .unwrap();
+    landed("a plan");
+    set(a, 2, "running", &[]);
+    claim(2);
+    data(&a.run(&["backlog", "checkpoint", "--json"]));
+    git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    let rendered = fs::read_to_string(a.root.join(&path)).unwrap();
+    fs::write(
+        a.root.join(&path),
+        rendered.replace("status: running", "status: done"),
+    )
+    .unwrap();
+    landed("closed by hand");
+    data(&a.run(&["backlog", "checkpoint", "--json"]));
+    let held = data(&a.run(&["backlog", "show", &address(2), "--json"]));
+    assert_eq!(held["status"], "done", "{held}");
+    assert!(claimed(2), "a checkpoint leaves the claim");
+
+    let tree = git(&a.root, &["hash-object", "-t", "tree", "/dev/null"]);
+    let message = json!({ "holder": "lead:S1", "host": a.id, "base": "old",
+        "at": "2026-01-01T00:00:00Z", "nonce": "x" });
+    let commit = git(&a.root, &["commit-tree", &tree, "-m", &message.to_string()]);
+    let legacy = format!("{commit}:refs/fgos/claims/plan/{}", plan(3));
+    git(&a.root, &["push", "-q", "origin", &legacy]);
+    set(a, 3, "withdrawn", &[]);
+
+    exchange(&world);
+    set(&world.b, 1, "done", &[]);
+    exchange(&world);
+    assert!(claimed(1), "another machine does not give it back");
+    let held = data(&a.run(&["backlog", "show", &address(1), "--json"]));
+    assert_eq!(
+        held["status"], "done",
+        "the close reaches the holder: {held}"
+    );
+
+    let report = a.keep();
+    for n in [1, 2, 3] {
+        assert!(!claimed(n), "plan {n}: {report}");
+        assert!(!running(n), "plan {n}: {:?}", entries(a));
+    }
+    for n in [4, 5, 6, 7] {
+        assert!(claimed(n), "plan {n}: {report}");
+    }
+    let stands = || {
+        let claims = git(&world.remote, &["for-each-ref", "refs/fgos/claims"]);
+        (claims, entries(a))
+    };
+    let before = stands();
+    a.keep();
+    assert_eq!(stands(), before);
+}

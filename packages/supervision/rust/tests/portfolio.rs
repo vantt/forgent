@@ -1416,3 +1416,51 @@ fn a_shaper_claim_ends_with_its_discussion_and_a_planner_claim_with_its_plans() 
         &[(&row, "done")]
     ));
 }
+
+// Why no existing test proves it: a claim of closed work ends whatever its holder, which no holder's rule says.
+#[test]
+fn only_done_and_withdrawn_close_the_work_of_a_claim() {
+    use fgos_supervision::portfolio::work_closed;
+    for status in ["done", "withdrawn"] {
+        assert!(work_closed(Some(status)), "{status}");
+    }
+    for status in [
+        "draft", "open", "ready", "running", "parked", "paused", "settled",
+    ] {
+        assert!(!work_closed(Some(status)), "{status}");
+    }
+    assert!(!work_closed(None));
+}
+
+// Why no existing test proves it: none orders the status against the claim.
+#[test]
+fn a_reopening_writes_the_status_before_the_claim_and_takes_it_back_when_the_claim_fails() {
+    let take = |refusal: Option<&str>| {
+        let mut record = discussion_record("paused");
+        record.refuse_claim = refusal.map(str::to_owned);
+        let answer = claim_planner_on_record(
+            &record,
+            "discussion:ds-aaaaaaaaaa",
+            "head:shaper-d",
+            "m1",
+            &fgos_supervision::portfolio::SHAPER_INPUT,
+        );
+        let written: Vec<String> = record
+            .statuses
+            .borrow()
+            .iter()
+            .map(|(_, status)| status.clone())
+            .collect();
+        (answer, written)
+    };
+    // The claim that failed was asked for after the reopening.
+    let (answer, written) = take(Some("claims-unavailable"));
+    assert_eq!(answer, Err("claims-unavailable".to_owned()));
+    assert_eq!(written, ["open", "paused"]);
+    let (answer, written) = take(Some("held-other-machine:m2"));
+    assert!(matches!(answer, Ok(PlannerClaim::Refused(_))));
+    assert_eq!(written, ["open"]);
+    let (answer, written) = take(None);
+    assert_eq!(answer, Ok(PlannerClaim::Claim));
+    assert_eq!(written, ["open"]);
+}
