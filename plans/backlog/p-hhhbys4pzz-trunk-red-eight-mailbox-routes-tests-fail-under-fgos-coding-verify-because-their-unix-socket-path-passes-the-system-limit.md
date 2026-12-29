@@ -19,3 +19,5 @@ createdBy: supervisor:fgos-uxgx@fg-server2
 # Notes
 
 Owning component: agent-mailbox (the test scene). Likely fix, to be confirmed: a short scene directory name or a short socket path in the test file, not a change to the step TMPDIR, which is already kept short for this reason (step_tmp_parent in packages/run-supervisor/rust/src/head_request.rs). Reported by the lead of plan 261225-1225-mailbox-delivery-latency-and-loss, ticket c-3539-1798199033607, supervision event 1ef570bbf96650cb. The tests were not run again on the branch point; the lead says the plan did not change the failing helper.
+
+State on 2026-12-29: the lead of plan 261229-1325-fast-p-ytwruswjbk (withdrawn) found no change is needed: ffa4dac90e of 2026-12-25 already shortened the scene path. The lead reports 76 tests passing under a 29-character TMPDIR and 1 ignored because it needs a previous release. No verify run proves it yet; ticket c-100240-1798526439884 was still queued. Close it with the plan that lands p-dsitfzygc6. Report: plans/261229-1325-fast-p-ytwruswjbk/reports/lead-261229-1359-fast-lane-escalated.md.
