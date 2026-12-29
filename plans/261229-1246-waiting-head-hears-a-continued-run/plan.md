@@ -8,7 +8,10 @@ footprint:
   - packages/execution/rust/src/record_facts.rs
   - packages/execution/rust/tests/record_facts.rs
   - packages/questions/rust/src/usecase.rs
+  - packages/questions/rust/src/store.rs
+  - packages/questions/contracts/question-event-streams.v1.json
   - packages/questions/rust/tests/store_usecases.rs
+  - packages/questions/rust/tests/ledger_log.rs
   - packages/supervision/rust/src/continued.rs
   - packages/supervision/rust/src/lib.rs
   - packages/supervision/rust/tests/continued.rs
@@ -31,8 +34,8 @@ base: 18055343346e94a8a4c90f23a9b22cec3b3aabb4
 
 # A waiting head hears that its run was continued
 
-Mode: standard. Flags: existing covered behavior (who may close an owner question, when a parked wait is over), more than one component.
-`small` is not honest because an owner question gets a new closer. `impact-analysis: full` by the gate, not used: callers were found with `rg`.
+Mode: high-risk. Flags: existing covered behavior (who may close an owner question, when a wait is over), the fold rule of a stored record, more than one component.
+A smaller lane is not honest: an owner question gets a new closer. `impact-analysis: full` by the gate, not used: callers were
 
 ## Outcome
 
@@ -65,25 +68,31 @@ Incident of 2026-12-29 on fg-server2, read from the question store, the two run 
 and actor, mail the live head with `mailbox send --wake`, close the event; without a live head leave it for the supervisor.
 
 1. *The fact.* `execution` answers, for a unit run directory: the newest generation, when it was acquired, and whether it is over (released, or
-   its holder is dead). A run is *continued and over* when that generation is 2 or later and over. If `settledAt` is not older than the
-   acquisition, the outcome and refusal reasons come from `unit-summary.json`; else the drive ended without a new result, and the text says so.
-2. *Which runs.* The runs whose newest generation was acquired in the last 24 hours. Of the 5526 run directories here 5 were
-   ever continued, so this is a cheap look for `0000000002.json` in each (60 ms from a shell) and almost no mail.
-3. *The question first.* An option names a run when its text holds `--resume` followed by a well-formed unit run id. A question is
-   done when every run some one option names was continued after the question was asked and is over, and no run the
-   question names is being driven now. It is closed as `cancelled`, `by: keeper`, with run, outcome and refusal code as the reason. No answer is
-   written, because the owner recorded none.
-4. *Then the heads.* For each run, the lead of its running plan; also each live head whose question named the run. One event `run-continued` per
-   run, generation and actor. A plan whose lead is not live, or a failed mail, leaves the event to the supervisor. A run with no running plan and no
-   question naming it raises nothing.
-5. *A parked phase.* A phase parked on a question the keeper closed this way counts as lifted. Without this, closing the
-   question would leave the phase parked for good.
+   its holder is dead). A run is *continued with a result* when that generation is 2 or later, is over, and `settledAt` is not older than its
+   acquisition. The outcome and the refusal codes come from `unit-summary.json`. A drive that is over with no newer settlement did nothing: the
+   resume was refused after it took control (for example without the `--reason` a wrong brief needs), was cancelled, or died.
+2. *When it looks.* A run whose newest generation was acquired in the last 24 hours starts the rule. Every other run a question
+   names is read by its id, whatever its age. Of 1481 unit runs here 5 were ever continued, so this costs little and mails almost nothing.
+3. *The question first.* An option asks for a run when its `does` text holds `--resume` and a well-formed unit run id; the other fields only
+   describe. A question is done when every run some one option asks for was continued with a result after the question was asked, and no run it names is
+   being driven now. It is closed as `cancelled`, `by: keeper`, with run, outcome and refusal code as the reason. No answer is written, because the
+   owner recorded none. **After a drive that did nothing the question stays open**, since the command is still needed.
+4. *Then the heads.* Who waits is the lead of the run's running plan, and the head of each question that names the run and is open, defaulted or
+   closed by the keeper, when it was asked on this machine. One event `run-continued`, with the run id as its subject, per run, generation and *intended* role. The
+   supervisor is only the fallback of that same event, so a lead that ends later raises no second one. A plan placed on another machine is skipped.
+   A drive that did nothing is told only when a question names the run; otherwise a head would be told of its own `--abort-sync`.
+5. *Woken, not only mailed.* `mailbox send` succeeds even when it dropped the wake (quota, refused typing). The event is closed only when the
+   answer's `path` says pushed or typed, or when the pane is really working, where the mail is read at the next tool call. Else it stays open for the supervisor.
+6. *One meaning of "over".* A question the keeper closed this way counts as over in both places that read it: a parked phase's `lifts`
+   (`HostLiftFacts`) and a record's wait on a person (`answered`). A question a head cancelled still does not.
+7. *An answer wins.* In the question fold a close by the keeper never beats the owner's answer, whichever comes first. Today a cancel that sorts
+   first drops the answer, and one that sorts later overrides it. A head's own cancel keeps today's rule.
 
-Closing comes before raising: if the process dies between them, the next keeper run still finds the run and raises. If it dies after the raise and
-before the mail, the event is open and the supervisor gets it.
+If the process dies between the close and the raise, the next run finds the run and, through the closed question, its asker. If it dies after the
+raise and before the mail, the event is open and the supervisor gets it. If the close fails, nothing is raised for that run and the next run tries again.
 
 **Prior art.** `git log -S` finds no earlier rule of this kind. Reused: `park::wake_lifted`, `queue.raise` dedupe, `mailbox send --wake` and the
-idle-mail nudge behind it, `apply_due_defaults` (how the keeper writes to the question store), `list_generations` and `inspect_run_control`.
+idle-mail nudge behind it, `apply_due_defaults` (how the keeper writes to the question store; its log opener is tied to `watcher.questionDefaultAfterMinutes`, which this rule must not be), `list_generations` and `inspect_run_control`.
 
 **Rejected.**
 
@@ -96,18 +105,19 @@ idle-mail nudge behind it, `apply_due_defaults` (how the keeper writes to the qu
 
 | Part | Risk | What proves it |
 |---|---|---|
-| A question that still needs the owner is closed | high | unit cases: one of two commands run, a run still being driven, a run continued before the ask, a consent question, malformed ids |
+| A question that still needs the owner is closed | high | unit cases: a resume refused for a missing `--reason`, one cancelled, one that died; one of two commands run; a run still driven; one continued before the ask; the command only in `harm`; a consent question; malformed ids |
+| The owner's answer is lost to the close | high | fold cases in both orders; kept state rebuilt after the rule version changes |
 | A parked phase never lifts, or lifts on any cancelled question | medium | a case each: closed by the keeper, cancelled by a head |
-| The same run wakes a head again and again | medium | two keeper runs, one mail; a third generation, one more |
-| An idle head is not woken | medium | the real-host test with an idle pane |
+| The same run wakes twice | medium | two keeper runs, the lead live and then gone: one event; a third generation, one more |
+| The wake is dropped and nobody knows | high | the real-host test with an idle pane; a case per `path` answer |
 | Every keeper run gets slower | low | the lap `runs-continued` in `keeper run --json`, reported by the lead |
 
 ## Acceptance criteria
 
 1. [core] A run of a running plan that was continued by anyone and is over wakes the plan's live lead once, with the run id, the outcome and the refusal code; with no live lead the event stays for the supervisor. `cargo test -p fgos-supervision continued`.
-2. [core] An open or defaulted question that asked for `fgos run --resume <id>` is closed with the outcome once the runs of one option were continued after the ask and are over; its live asker is told. `cargo test -p fgos-supervision continued` and `cargo test -p fgos-questions`.
-3. [core] An idle head gets the wake: with an idle pane and a running ticket, one keeper run types the wake line; the next one types nothing. `cargo test -p fgos --test supervision_verbs continued`.
-4. [core] A phase parked on a question closed this way is lifted; one parked on a question a head cancelled is not. `cargo test -p fgos --test supervision_verbs continued`.
+2. [core] An open or defaulted question that asked for `fgos run --resume <id>` is closed with the outcome once the runs one option asks for were continued with a result after the ask, and stays open after a resume that did nothing; its live asker is told in both cases; an owner's answer is never lost to the close. `cargo test -p fgos-supervision continued` and `cargo test -p fgos-questions`.
+3. [core] An idle head gets the wake: with an idle pane and a running ticket, one keeper run types the wake line and the next types nothing; a wake that did not reach it leaves the event open. `cargo test -p fgos --test supervision_verbs continued`.
+4. [core] A phase parked on a question closed this way is lifted and a record waiting on it goes on; neither happens when a head cancelled it. `cargo test -p fgos --test supervision_verbs continued`.
 5. [core] Both specs and the supervisor's and lead's skills say so: `docs/platform/supervision/spec.md`, `docs/platform/questions/spec.md`, `core/skills/fgos-supervisor/`, `core/skills/fgos-workflow/references/leading-a-plan.md`.
 
 ## Non-goals
@@ -129,9 +139,9 @@ idle-mail nudge behind it, `apply_due_defaults` (how the keeper writes to the qu
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Tell the waiting head and close the question](phase-01-tell-the-waiting-head.md) | - | `packages/execution/rust/src/record_facts.rs`, `packages/execution/rust/tests/record_facts.rs`, `packages/questions/rust/src/usecase.rs`, `packages/questions/rust/tests/store_usecases.rs`, `packages/supervision/rust/src/continued.rs`, `packages/supervision/rust/src/lib.rs`, `packages/supervision/rust/tests/continued.rs`, `packages/supervision/rust/tests/all.rs`, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/tests/supervision_verbs.rs`, `core/skills/fgos-supervisor/SKILL.md`, `core/skills/fgos-supervisor/references/plans-and-releases.md`, `core/skills/fgos-workflow/references/leading-a-plan.md`, `.agents/skills/**`, `plugins/fgOS/skills/**`, `docs/platform/supervision/spec.md`, `docs/platform/questions/spec.md`, `changelog.d/261229-1246-waiting-head-hears-a-continued-run.md` | 1 | draft |
+| 1 | [Tell the waiting head and close the question](phase-01-tell-the-waiting-head.md) | - | `packages/execution/rust/src/record_facts.rs`, `packages/execution/rust/tests/record_facts.rs`, `packages/questions/rust/src/usecase.rs`, `packages/questions/rust/src/store.rs`, `packages/questions/contracts/question-event-streams.v1.json`, `packages/questions/rust/tests/store_usecases.rs`, `packages/questions/rust/tests/ledger_log.rs`, `packages/supervision/rust/src/continued.rs`, `packages/supervision/rust/src/lib.rs`, `packages/supervision/rust/tests/continued.rs`, `packages/supervision/rust/tests/all.rs`, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/tests/supervision_verbs.rs`, `core/skills/fgos-supervisor/SKILL.md`, `core/skills/fgos-supervisor/references/plans-and-releases.md`, `core/skills/fgos-workflow/references/leading-a-plan.md`, `.agents/skills/**`, `plugins/fgOS/skills/**`, `docs/platform/supervision/spec.md`, `docs/platform/questions/spec.md`, `changelog.d/261229-1246-waiting-head-hears-a-continued-run.md` | 1 | draft |
 
-Estimate: about 250 lines of source and 300 of tests, about one day.
+Estimate: about 350 lines of source and 450 of tests, about one and a half days.
 
 ## Unattended run
 
@@ -149,9 +159,12 @@ Standing rule.
 
 | item | question |
 |---|---|
-| The row says "resumed or settled". The head is told when the continued run is over, not when it starts. | pending |
-| The row says "the question that asked for that command is closed". A question that asks for consent (a `boundary`, a gate, an `approve-end-state`) stays open even when its command was run; its asker is still told. | pending |
-| The row's title says "a command". Only `fgos run --resume <id>` is recognised; another command leaves no record that names it. | pending |
+| The row says "resumed or settled by anyone". The head is told when the continued run ends, not when it starts. A run that somebody else started new and that ends in its first drive tells nobody, and a resume refused before it takes control (another terminal drives it) leaves no record to tell. | pending |
+| The row wants the outcome and the refusal code. A resume that did nothing leaves neither on disk: the message says so, and only a head whose question named the run gets it. | pending |
+| The row says "the question that asked for that command is closed". It stays open after a resume that did nothing, and when it asks for consent (a `boundary`, a gate, an `approve-end-state`). | pending |
+| A question is closed because its command was run, even when the same option also held another decision. The message tells the asker to ask again if so. | pending |
+| With no live lead, or a wake that did not reach it, the supervisor is told instead. An asker on another machine is not mailed. | pending |
+| Only `fgos run --resume <id>` is recognised; another command leaves no record that names it. | pending |
 
 ### Split
 
@@ -164,13 +177,35 @@ One release, one phase: the parts are small and none is useful alone. Nothing ou
 
 ## Reality check
 
-Reader: pending.
-Worst case: pending.
-Not checked: pending.
+Reader: two fresh agents that did not write the plan, a reader and a red team, both on the first draft. The corrections follow their proposals and were not read again.
+Worst case: one option asks for a command and for another decision; somebody runs the command, the question closes, and the asker, told to ask again, does not. In the first draft it was a refused resume that closed the question with nothing done.
+Not checked: no test was run and nothing was reproduced. How often the shared wake quota of senders without a head is used up, a typed wake on a live idle head with a running ticket, and how an older release on the other machine reads the new fold rule.
+
+| finding | disposition |
+|---|---|
+| A resume that was refused or did nothing closes the question; 2 of the 5 continued runs on disk have no newer settlement | accepted: Approach 1 and 3, criterion 2 |
+| An option that only mentions the command closes the question | accepted: only `does` is read; the remaining case is under Beyond the rule |
+| The owner's answer can be lost, and the risk text was wrong | accepted: Approach 7, `store.rs` in the footprint |
+| A recorded mail is not a wake, and the nudge skips a head with a running ticket | accepted: Approach 5 |
+| The event id changes when the lead goes away | accepted: keyed by the intended role |
+| A question or a plan of another machine | accepted: Approach 4. The question is still closed here, because only this machine has the run |
+| After a crash the asker is lost | accepted: askers are read from questions the keeper closed too |
+| A head is told of its own act | accepted: only a question is told of a drive that did nothing. A lead whose own workflow continues a run may get one extra mail |
+| The close depends on the switch for question defaults | accepted: phase step 4 |
+| A second reader of "question over" was missed | accepted: Approach 6 |
+| The 24-hour window hides the other run of a two-command option | accepted: read by id |
+| Count the window from the release | rejected: the longest first drive on disk is 1.95 hours, and a dead driver has no release |
+| Narrowings of the row were not listed | accepted: Beyond the rule |
+| Shared files with other plans | accepted: Risks |
+| 5526 counted all directories, not unit runs | accepted: 1481 |
+| Test helpers, test names and the working directory of the mail | accepted: phase inputs and steps 4 and 6 |
+| The revert leaves phases parked | accepted: Risks |
+| A run that settles is told just before its case is updated | accepted: the text names the summary file, not the case. Plan 261229-1157 reverses that order |
 
 ## Risks and rollback
 
-- An owner answer given on another machine and not yet synced can meet the keeper's close; the question then reads `cancelled` with the answer kept in its record.
+- `supervision.rs`, its tests and the supervision spec are also in `261229-1159` and `261229-1144` (both ready), and the wiring in `261228-2356` (running). None must come first; merge main before the verify.
+- The question fold changes its rule. Until both machines run this release they can show such a question differently for a while; no event is lost.
 - An agent that writes a run id into its own question can only get its own question closed.
 
-Revert the merge commit. Questions already closed stay closed; the events are of kinds and shapes an older release reads.
+Revert the merge commit. Questions already closed stay closed. An older release does not lift a phase parked on one: set those phases ready or park them again.
