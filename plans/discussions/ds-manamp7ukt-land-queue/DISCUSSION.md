@@ -1,7 +1,7 @@
 ---
 id: ds-manamp7ukt
 title: "Verify nhanh: nâng cấp bộ chọn test"
-status: open
+status: settled
 domain: coding
 source:
   - p-ly3lpnt4xk
@@ -10,8 +10,6 @@ source:
   - p-tvljgdrmqy
   - p-cgys5qk6a2
 created: 2026-12-29
-planner: head:shaper-ds-manamp7ukt
-host: fg-server-sqs7es
 ---
 
 discussion: open
