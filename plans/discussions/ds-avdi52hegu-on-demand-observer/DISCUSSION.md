@@ -122,7 +122,7 @@ Chỉ thêm code cho 11 tới 15 khi vài lần canh thật cho thấy chúng g�
 | D14 | Backlog: mở dòng, nối liên kết, sửa lời văn; không đổi trạng thái, không nhận việc. Dòng mở lúc viết báo cáo cuối (điểm 10 từ vòng 1, điểm 16 từ vòng 4). |
 | D15 | Observer thuộc core, không thuộc coding pack: persona ở `core/agents`, skill ở `core/skills`, chạy cho mọi domain. Kiến thức riêng của một nghề (ví dụ verify đỏ có phải do main đã đỏ sẵn) do pack của domain đó đóng góp dạng định nghĩa truy vấn, core không gọi tên domain nào. (Owner nêu, shaper đồng ý, chat 2026-12-29; cùng cách coach đang làm.) |
 | D16 | Observer tự ghi và tự gỡ phiếu canh của nó; không cần lệnh riêng cho owner hay thư ký. Việc mở phiên observer tạo sẵn phiếu, và máy giữ hai chốt ở điểm 23. (Owner đề xuất, shaper đồng ý và thêm chốt, chat 2026-12-29.) (Đã thay bằng D17; phần observer tự bật, tự tắt vẫn giữ.) |
-| D17 | Dùng cơ chế sẵn có và hướng dẫn; chỉ code chỗ bắt buộc. Đồng hồ là đồng hồ của phiên, bật tắt do observer, phiên chết thì supervisor mở lại. Chỉ hàng quyền phải biên dịch. Thay D12, D13, D16. (Owner yêu cầu soát, chat 2026-12-29; duyệt cùng tiêu chí nghiệm thu mới.) |
+| D17 | Dùng cơ chế sẵn có và hướng dẫn; chỉ code chỗ bắt buộc. Đồng hồ là đồng hồ của phiên, bật tắt do observer, phiên chết thì supervisor mở lại. Chỉ hàng quyền phải biên dịch. Thay D12, D13, D16 và phần số liệu máy của D6: tải máy đọc thẳng được, đĩa `/tmp` của máy là điểm mù. (Owner yêu cầu soát, chat 2026-12-29; duyệt cùng tiêu chí nghiệm thu mới.) |
 
 ## 5. Q&A log
 
@@ -190,6 +190,7 @@ watcher, `npm run build:skills`. D1, D3, D7, D8, D9, D10, D11, D14, D15, D17.
 Kiểm nháp: `fgos agents list`, rồi một lần canh thật.
 
 ### Hàng quyền {#task-permission-row}
-Phần code duy nhất: hàng `observer` cùng test, và câu trong spec sandbox rằng grant `project-transcripts` có thêm observer.
+Phần phải biên dịch duy nhất: hàng `observer` cùng test. Không thêm dòng Rust nào ngoài test: quyền đọc transcript và chỗ ghi
+sổ nháp `.fgos/observe/private/observer/` suy ra từ hàng này (`permissions.rs`). Kèm câu trong spec sandbox rằng grant `project-transcripts` có thêm observer.
 D2, D6, D7.
 Kiểm nháp: `cargo test -p fgos-session-host --test permissions`.
