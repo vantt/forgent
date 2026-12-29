@@ -967,6 +967,8 @@ pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
         }
     }
     if !refused.is_empty() {
+        // A refusing check still names what is missing or behind its source.
+        refused.splice(0..0, out.stale);
         refused.push(format!(
             "a change that loosens needs the owner's \"Approve\": ask with `fgos questions ask` (ref the plan) and run `{COMPILE_COMMAND} --loosened-by <question id>`; if this branch is behind main, refresh it first"
         ));
