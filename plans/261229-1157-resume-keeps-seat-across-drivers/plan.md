@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A resumed unit run keeps its seats and its case reservation, whatever terminal resumes it"
-status: ready
+status: done
 blockedBy: []
 footprint:
   - plans/261229-1157-resume-keeps-seat-across-drivers/**

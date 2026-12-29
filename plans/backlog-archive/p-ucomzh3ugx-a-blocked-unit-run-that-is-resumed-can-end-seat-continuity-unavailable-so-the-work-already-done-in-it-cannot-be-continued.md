@@ -1,7 +1,8 @@
 ---
 id: p-ucomzh3ugx
 title: A blocked unit run that is resumed can end seat-continuity-unavailable, so the work already done in it cannot be continued
-status: proposed
+status: done
+statusC: done
 area: run-supervisor
 workType: bug
 ceiling: execute

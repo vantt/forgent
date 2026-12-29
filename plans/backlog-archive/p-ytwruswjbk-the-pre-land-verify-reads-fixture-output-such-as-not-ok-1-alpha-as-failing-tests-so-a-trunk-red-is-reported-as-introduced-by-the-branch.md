@@ -1,7 +1,8 @@
 ---
 id: p-ytwruswjbk
 title: The pre-land verify reads fixture output such as `not ok 1 - alpha` as failing tests, so a trunk red is reported as introduced by the branch
-status: proposed
+status: done
+statusC: done
 area: session-host
 workType: task
 ceiling: execute
