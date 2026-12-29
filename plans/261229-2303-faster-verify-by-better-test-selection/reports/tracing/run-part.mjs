@@ -16,6 +16,7 @@ function parseArgs(argv) {
   const opts = {
     part: null,
     total: null,
+    budgetMs: 30 * 60 * 1000,
     binariesPath: path.join(__dirname, 'binaries.json'),
     outPath: null,
     logRoot: null,
@@ -25,13 +26,14 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--part') opts.part = Number(argv[++i]);
     else if (a === '--total') opts.total = Number(argv[++i]);
+    else if (a === '--budget-ms') opts.budgetMs = Number(argv[++i]);
     else if (a === '--binaries') opts.binariesPath = path.resolve(argv[++i]);
     else if (a === '--out') opts.outPath = path.resolve(argv[++i]);
     else if (a === '--log-dir') opts.logRoot = path.resolve(argv[++i]);
     else if (a === '--clean-logs') opts.cleanLogs = true;
     else if (a === '--help' || a === '-h') {
       console.log(
-        'Usage: run-part.mjs --part <1..N> [--total N] [--binaries binaries.json] [--out part-XX.json] [--log-dir dir] [--clean-logs]'
+        'Usage: run-part.mjs --part <1..N> [--total N] [--budget-ms 1800000] [--binaries binaries.json] [--out part-XX.json] [--log-dir dir] [--clean-logs]'
       );
       process.exit(0);
     } else {
@@ -40,6 +42,9 @@ function parseArgs(argv) {
   }
   if (!Number.isInteger(opts.part) || opts.part < 1) {
     throw new Error(`--part must be a positive integer, got: ${opts.part}`);
+  }
+  if (!Number.isFinite(opts.budgetMs) || opts.budgetMs <= 0) {
+    throw new Error(`--budget-ms must be a positive number, got: ${opts.budgetMs}`);
   }
   return opts;
 }
@@ -160,9 +165,22 @@ function main() {
   const debugDir = path.join(targetDir, 'debug');
 
   const partStart = process.hrtime.bigint();
+  const checkRemainingBudget = (context) => {
+    const elapsedMs = Number(process.hrtime.bigint() - partStart) / 1e6;
+    const remainingMs = opts.budgetMs - elapsedMs;
+    if (remainingMs <= 0) {
+      throw new Error(
+        `[part ${partStr}] exceeded ${opts.budgetMs}ms budget (${elapsedMs.toFixed(0)}ms elapsed) ${context}; split into more parts with --total`
+      );
+    }
+    return remainingMs;
+  };
+
   for (const round of rounds) {
+    checkRemainingBudget(`before round ${round.name}`);
     console.log(`[part ${partStr}] starting round ${round.name} (${selected.length} binaries)`);
     for (const bin of selected) {
+      const remainingMs = checkRemainingBudget(`before ${round.name} ${bin.id}`);
       const exe = resolveExecutable(bin, targetDir, repoRoot);
       const manifestDir = path.join(repoRoot, bin.manifestRelDir);
       const env = { ...process.env };
@@ -193,10 +211,16 @@ function main() {
         env,
         encoding: 'utf8',
         maxBuffer: 64 * 1024 * 1024,
+        timeout: Math.max(1, Math.ceil(remainingMs)),
       });
       const wallMs = Number(process.hrtime.bigint() - t0) / 1e6;
 
       if (run.error) {
+        if (run.error.code === 'ETIMEDOUT') {
+          throw new Error(
+            `[part ${partStr}] exceeded ${opts.budgetMs}ms budget during ${round.name} ${bin.id}; split into more parts with --total`
+          );
+        }
         throw new Error(`Failed to spawn ${cmd} for ${bin.id}: ${run.error.message}`);
       }
 
@@ -228,10 +252,16 @@ function main() {
     }
   }
   const totalWallMs = Number(process.hrtime.bigint() - partStart) / 1e6;
+  if (totalWallMs > opts.budgetMs) {
+    throw new Error(
+      `[part ${partStr}] finished in ${totalWallMs.toFixed(0)}ms, exceeding ${opts.budgetMs}ms budget; split into more parts with --total`
+    );
+  }
 
   const payload = {
     part: opts.part,
     totalParts,
+    budgetMs: opts.budgetMs,
     recordedAt: new Date().toISOString(),
     totalWallMs: Math.round(totalWallMs * 100) / 100,
     binaryCount: selected.length,

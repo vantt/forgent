@@ -8,5 +8,5 @@ writes:
 plan:
   dir: plans/261229-2303-faster-verify-by-better-test-selection
   phase: "3"
-timeoutMs: 2100000
-verify: "node plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/run-part.mjs --part 12 --total 16"
+timeoutMs: 1800000
+verify: "node plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/run-part.mjs --part 12 --total 16 --budget-ms 1800000"
