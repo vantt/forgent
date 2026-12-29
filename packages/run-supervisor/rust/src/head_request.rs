@@ -2258,10 +2258,10 @@ fn forward(cfg: &Arc<Config>, request: &Request) -> Outcome {
         None => (argv.clone(), None),
     };
     let argv = &claim_argv;
-    // A `config patch` runs on a private copy of the bytes the window checked, under the run directory; the name is
-    // unique per request and the copy is removed once the host has answered.
+    // A `config patch` or a knowledge verb runs on private copies of the files the window checked, under the run
+    // directory; the name is unique per request and the copies are removed once the host has answered.
     let stage = cfg.run_dir.join(format!(
-        "config-patch-{}-{}.yaml",
+        "window-file-{}-{}.stage",
         std::process::id(),
         request
             .id
@@ -2275,7 +2275,16 @@ fn forward(cfg: &Arc<Config>, request: &Request) -> Outcome {
             code: refused.code(),
             detail: Some(refused.0),
         },
-        Ok(Planned::Run(words)) => {
+        Ok(Planned::Run(words)) => forward_exec(
+            cfg,
+            request,
+            &words,
+            stdin.as_deref(),
+            checkpoint.as_deref(),
+        ),
+        // `plan` created every copy it lists (create_new succeeded); they go once the host has answered, also on
+        // failure. A path this request did not create is never removed.
+        Ok(Planned::Staged { words, staged }) => {
             let outcome = forward_exec(
                 cfg,
                 request,
@@ -2283,14 +2292,7 @@ fn forward(cfg: &Arc<Config>, request: &Request) -> Outcome {
                 stdin.as_deref(),
                 checkpoint.as_deref(),
             );
-            // `plan` created the copy (create_new succeeded) exactly for the config patch frame it returns with
-            // the stage path as its file; a path this request did not create is never removed.
-            let staged_patch = words.first().map(String::as_str) == Some("config")
-                && words.get(1).map(String::as_str) == Some("patch")
-                && words.get(2).map(std::path::Path::new) == Some(stage.as_path());
-            if staged_patch {
-                let _ = std::fs::remove_file(&stage);
-            }
+            fgos_session_host::forwarder::remove_staged(&staged);
             outcome
         }
         Ok(Planned::Ask(words)) => ask_owner(cfg, request, &words),

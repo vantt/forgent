@@ -4,6 +4,8 @@ title: Opening a discussion puts its scaffold on main after the discussion branc
 status: proposed
 area: session-host
 workType: task
+source:
+  - discussion:ds-67wbywrx4h
 mergedInto: p-d755jkcoyt
 created: 2026-12-26
 createdBy: supervisor:fgos-m5wy@fg-server2

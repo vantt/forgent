@@ -837,15 +837,17 @@
   orchestration-ring: none
   paths:
     - docs/platform/documentation/
+    - packages/documentation/rust/src/doc_checks/
   exceptions: []
   owns:
     - documentation architecture and maintained corpus
+    - doc checks (packages/documentation/rust/src/doc_checks/); fgos doc check sub-verb (wiring apps/fgos/src/wiring/doc_check.rs)
   mustNotOwn:
     - runtime state mutation
     - code execution
   spec: docs/platform/documentation/spec.md
-  status: designed
-  reason: H2 umbrella with live child document-identity; plan plans/261127-1003-h2-step2-core-write-door/plan.md (p-ixrbglli5o) is still a draft, not active.
+  status: live
+  reason: H2 umbrella with live child document-identity; the doc checks (`fgos doc check`) are live code here; the door's other phases are in plans/261127-1003-h2-step2-core-write-door/plan.md (p-ixrbglli5o).
 - id: document-identity
   parent: documentation
   canonical: document-identity
@@ -897,10 +899,11 @@
     - the search engine link, index databases, index lifecycle and the embedding model (semantic-search is the search door)
   spec: docs/platform/documentation/subcomponents/document-identity/spec.md
   status: live
-- id: write-door
+- id: doc-writer-door
   parent: documentation
-  canonical: write-door
+  canonical: doc-writer-door
   aliases:
+    - write-door
     - cửa ghi tài liệu
     - documentation-write-door-skill
     - doc-write-procedure
@@ -910,16 +913,18 @@
   stack: T8-delivery
   orchestration-ring: none
   paths:
-    - docs/platform/documentation/subcomponents/write-door/
+    - docs/platform/documentation/subcomponents/doc-writer-door/
+    - packages/documentation/rust/src/writer_door/
   exceptions: []
   owns:
     - documentation write procedure and template enforcement
+    - the write door's ticket and the checks of its write moment (packages/documentation/rust/src/writer_door/); fgos doc ticket sub-verb (wiring apps/fgos/src/wiring/doc_ticket.rs)
   mustNotOwn:
     - document identity axes
     - admission policy
-  spec: docs/platform/documentation/subcomponents/write-door/spec.md
-  status: designed
-  reason: Core write-door procedure is delivered by plans/261127-1003-h2-step2-core-write-door/plan.md (p-ixrbglli5o).
+  spec: docs/platform/documentation/subcomponents/doc-writer-door/spec.md
+  status: live
+  reason: The core door procedure is delivered (plans/261127-1003-h2-step2-core-write-door/plan.md, p-ixrbglli5o); the component was renamed doc-writer-door in phase 10 and keeps write-door as an alias; phase 13 added the ticket and the checks of the write moment, its first code.
 - id: containment-port
   parent: process
   canonical: containment-port
@@ -1005,9 +1010,9 @@
     - packages/mailbox/
     - docs/platform/agent-mailbox/
   exceptions:
-    - path: packages/mailbox/rust/store/
+    - path: packages/mailbox/rust/adapters/
       hexagon: infra
-      reason: persistence, adapters, hooks, and delivery recording for mailbox mail
+      reason: persistence, adapters, hooks, and delivery recording for mailbox mail; p-3mb6wnhusd removes the model's exceptions
   owns:
     - agent mailbox delivery and head registration
   mustNotOwn:

@@ -4,6 +4,7 @@ title: A backlog write still holds the record lock for more than a second becaus
 status: proposed
 area: work-item
 workType: bug
+notBefore: 2026-12-29T06:28:00Z
 created: 2026-12-25
 createdBy: planner:fgos-mqfh@fg-server2
 ---

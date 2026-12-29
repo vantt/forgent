@@ -232,7 +232,7 @@ mode: explanation
 
 ### 7.5 Handoff
 
-A handoff records that a retrospective item stated a claim no existing unit carries, and that the claim's material went to an admission request item instead of a new document. The request item is a backlog row opened with `fgos backlog add`; a work item an older log added on the project stream (`work.add`) still counts, so recorded handoffs fold as before. It is the completion path [write door §6.4](../../documentation/subcomponents/write-door/spec.md#64-the-retrospective-writer) names. The event is `capture.handoff`, written by `fgos knowledge handoff --capture-id <id> --request <requestId> --claim <text> --material-file <path> --locate-file <path> [--decision create|no-place]`; the material and the locate result come from files, so no drafted text is spliced into a shell command.
+A handoff records that a retrospective item stated a claim no existing unit carries, and that the claim's material went to an admission request item instead of a new document. The request item is a backlog row opened with `fgos backlog add`; a work item an older log added on the project stream (`work.add`) still counts, so recorded handoffs fold as before. It is the completion path [write door §6.4](../../documentation/subcomponents/doc-writer-door/spec.md#64-the-retrospective-writer) names. The event is `capture.handoff`, written by `fgos knowledge handoff --capture-id <id> --request <requestId> --claim <text> --material-file <path> --locate-file <path> [--decision create|no-place]`; the material and the locate result come from files, so no drafted text is spliced into a shell command.
 
 A handoff records:
 

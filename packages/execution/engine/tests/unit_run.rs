@@ -3730,7 +3730,18 @@ mod run_loop {
         }
         let door = GitDoor::new(&git_state).unwrap();
         let faults = AccountsFaultSink::new(locks_dir);
+        struct NoRecords;
+        impl fgos_execution_engine::settlement::RecordSink for NoRecords {
+            fn write(
+                &self,
+                _: &Path,
+                _: fgos_observe::record::types::Record,
+            ) -> Result<(), String> {
+                Ok(())
+            }
+        }
         let ports = StepPorts {
+            records: &NoRecords,
             git: &door,
             faults: &faults,
             friction: &NoFriction,

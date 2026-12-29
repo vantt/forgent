@@ -57,3 +57,15 @@ test('fgos-coding-knowledge grows an existing unit with an evidence line and att
   const committed = execSync(`git show HEAD:${docPath}`, { cwd: tmpDir, encoding: 'utf8' });
   assert.match(committed, /^## Evidence\n\n- 2026-11-13 tsk-skill-flow: /m);
 });
+
+// The host window refuses a named file under `.fgos`, so neither the shared door procedure nor the skill may tell
+// an agent to pass one: every file the procedure names sits in the slip directory.
+test('the doc-writer-door fragment and the knowledge skill name no file under .fgos for a verb to read', () => {
+  const root = path.resolve(import.meta.dirname, '../..');
+  for (const file of ['core/skills/_shared/doc-writer-door.md', 'domains/coding/skills/fgos-coding-knowledge/SKILL.md']) {
+    const text = fs.readFileSync(path.join(root, file), 'utf8');
+    const named = text.match(/--(?:draft|locate|material|input|answer)-?(?:file)?\s+["']?\S*\.fgos\/\S*/g) ?? [];
+    assert.deepEqual(named, [], `${file} passes a file under .fgos`);
+    assert.doesNotMatch(text, /`\.fgos\/runtime\/tmp\/<id>-/, `${file} writes a draft under .fgos`);
+  }
+});

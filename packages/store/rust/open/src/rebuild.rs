@@ -4,7 +4,7 @@
 
 use crate::{
     door::{clone_of, OpenError, Setup, Writer},
-    durable::{git_place, note, take_all, value, Pulled},
+    durable::{configured_remote, git_place, note, take_all, value, Pulled},
     files::{io_error, Layout, Record, DATABASE_FORM},
     hold,
     host::{self, Host},
@@ -14,14 +14,18 @@ use crate::{
     runtime::{new_clone_id, SystemClock, SystemRandom},
 };
 use fgos_store_core::{
+    envelope::Envelope,
     error::{invalid, Error, ErrorCode},
+    floor::Floor,
+    ledger::LedgerId,
     ports::{
         local::{Group, LocalStorage},
         lock::{Lock, LockGuard},
+        window::{Listing, Unusable, WindowContent, WindowName, WindowPlace, WindowRef},
     },
     store::{Ports, Store, FORMER_IDS},
 };
-use fgos_store_git::local_events;
+use fgos_store_git::{local_events, tips, GitWindows, WINDOW_REF_PREFIX};
 use fgos_store_sqlite::SqliteStorage;
 use std::{
     collections::BTreeSet,
@@ -43,6 +47,8 @@ impl Lock for Alone {
 pub struct Rebuilt {
     pub clone_id: String,
     pub pulled: Pulled,
+    /// Window refs that could not be used, and what was left undone.
+    pub warnings: Vec<String>,
     /// The files of the old store, moved aside.
     pub aside: Vec<PathBuf>,
 }
@@ -119,8 +125,8 @@ pub fn rebuild(dir: &Path, setup: Setup, writer: Writer) -> Result<Option<Rebuil
     let fresh = layout.root.join(format!("rebuild-{clone_id}.db"));
     let former = former_ids(&layout, &record);
     let built = build(&fresh, &clone_id, &former, dir, setup, writer);
-    let pulled = match built {
-        Ok(pulled) => pulled,
+    let (pulled, warnings) = match built {
+        Ok(built) => built,
         Err(error) => {
             remove_built(&fresh);
             return Err(error.into());
@@ -137,6 +143,7 @@ pub fn rebuild(dir: &Path, setup: Setup, writer: Writer) -> Result<Option<Rebuil
     Ok(Some(Rebuilt {
         clone_id,
         pulled,
+        warnings,
         aside,
     }))
 }
@@ -163,7 +170,8 @@ fn build(
     dir: &Path,
     setup: Setup,
     writer: Writer,
-) -> Result<Pulled, Error> {
+) -> Result<(Pulled, Vec<String>), Error> {
+    let windowed: Vec<LedgerId> = setup.declarations.windows().cloned().collect();
     let mut local = SqliteStorage::open(fresh, &Alone, refill())?;
     local.commit(Group {
         clone_id: Some(clone_id.to_owned()),
@@ -189,7 +197,103 @@ fn build(
     let clone = clone_of(dir, setup_state.as_deref())?
         .ok_or_else(|| Error::new(ErrorCode::StoreNoRepository, "not a repository"))?;
     let sealed = local_events(&clone.driver, &clone.repo, &clone.machine)?;
-    take_all(&mut store, &mut place, sealed)
+    let mut pulled = take_all(&mut store, &mut place, sealed)?;
+    let mut warnings = Vec::new();
+    if windowed.is_empty() {
+        return Ok((pulled, warnings));
+    }
+    let remote = configured_remote(&clone.layout)?;
+    let local_refs = tips(&clone.driver, &clone.repo, WINDOW_REF_PREFIX)?;
+    let open = || -> Result<GitWindows, Error> {
+        let clone = clone_of(dir, setup_state.as_deref())?
+            .ok_or_else(|| Error::new(ErrorCode::StoreNoRepository, "not a repository"))?;
+        GitWindows::open(
+            clone.driver,
+            clone.repo,
+            &clone.machine,
+            &remote,
+            fgos_identity::text::iso_utc_secs,
+        )
+    };
+    let mut own = OwnRefs {
+        place: open()?,
+        refs: local_refs,
+    };
+    let mut far = open()?;
+    for ledger in &windowed {
+        // This clone's own refs first: what was never pushed is only there, and a look at the far side drops the
+        // local ref of one that is gone from it. The pass over the far side then notes what is published.
+        let places: [&mut dyn WindowPlace; 2] = [&mut own, &mut far];
+        for place in places {
+            let passed = store.window_pass(ledger, place, false)?;
+            pulled.stored += passed.taken.stored;
+            pulled.set_aside.extend(passed.taken.set_aside);
+            warnings.extend(passed.warnings);
+        }
+    }
+    warnings.sort();
+    warnings.dedup();
+    Ok((pulled, warnings))
+}
+
+/// The window refs this clone holds locally, pushed or not, read as a window place. Nothing is written through it.
+struct OwnRefs {
+    place: GitWindows,
+    /// Full ref name to tip.
+    refs: std::collections::BTreeMap<String, String>,
+}
+
+impl WindowPlace for OwnRefs {
+    fn machine(&self) -> &str {
+        self.place.machine()
+    }
+
+    fn refresh(&mut self, ledger: &LedgerId) -> Result<Listing, Error> {
+        self.mirrored(ledger)
+    }
+
+    fn mirrored(&self, ledger: &LedgerId) -> Result<Listing, Error> {
+        let slug = WindowName::new(ledger, 0, self.machine())?.slug;
+        let mut listing = Listing::default();
+        for (full, tip) in &self.refs {
+            match full
+                .strip_prefix(WINDOW_REF_PREFIX)
+                .and_then(WindowName::parse)
+            {
+                Some(name) if name.slug == slug && name.machine == self.machine() => {
+                    listing.refs.push(WindowRef {
+                        name,
+                        tip: tip.clone(),
+                    })
+                }
+                Some(_) => (),
+                None => listing.refused.push(Unusable {
+                    reference: full.clone(),
+                    code: ErrorCode::StoreRefTampered,
+                    detail: "not a window ref name".into(),
+                }),
+            }
+        }
+        Ok(listing)
+    }
+
+    fn read(&self, reference: &WindowRef) -> Result<WindowContent, Error> {
+        self.place.read(reference)
+    }
+
+    fn append(
+        &mut self,
+        _: &LedgerId,
+        _: u64,
+        _: Option<&Floor>,
+        _: &[Envelope],
+    ) -> Result<WindowRef, Error> {
+        Err(invalid("the local window refs are only read"))
+    }
+
+    fn delete(&mut self, _: &WindowRef) -> Result<bool, Error> {
+        Err(invalid("the local window refs are only read"))
+    }
 }
 
 fn remove_built(fresh: &Path) {

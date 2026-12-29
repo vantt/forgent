@@ -56,6 +56,9 @@ pub fn events(
             continue;
         }
         let writer = stream_key(event);
+        if event.seq <= copy.dropped(&writer) {
+            continue;
+        }
         let own = ids.writer(context.ledger).as_ref() == Some(&writer);
         match copy.hash_at(&writer, event.seq) {
             Some(_) if copy.holds(&writer, event.seq, &event.h) => (),
@@ -103,6 +106,8 @@ pub fn floor(
             })
             .map(|(number, _)| *number)
             .next()
+            // Numbers given up without a hash above everything written here were used by another copy too.
+            .or_else(|| (theirs.dropped(&own) > high).then_some(high + 1))
             .map(|number| Shown {
                 number,
                 highest: theirs.covers.get(&own).copied().unwrap_or(0).max(number),
@@ -123,6 +128,7 @@ pub fn floor(
         .iter()
         .filter(|((writer, number), event)| {
             *number <= merged.covers.get(writer).copied().unwrap_or(0)
+                && *number > merged.dropped(writer)
                 && !closings.retired(copy, &event.h)
                 && !merged
                     .hashes
@@ -242,7 +248,10 @@ fn pending<'a>(
     writer: &'a str,
 ) -> impl Iterator<Item = &'a Envelope> {
     copy.set_aside.values().filter(move |e| {
-        stream_key(e) == writer && !closings.withdrawn(&e.h) && !copy.holds(writer, e.seq, &e.h)
+        stream_key(e) == writer
+            && e.seq > copy.dropped(writer)
+            && !closings.withdrawn(&e.h)
+            && !copy.holds(writer, e.seq, &e.h)
     })
 }
 
@@ -269,6 +278,7 @@ fn settle(
             .find(|e| {
                 let writer = stream_key(e);
                 own.as_ref() != Some(&writer)
+                    && e.seq > copy.dropped(&writer)
                     && !closings.retired(copy, &e.h)
                     && copy.hash_at(&writer, e.seq).is_none()
             })

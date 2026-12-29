@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "One allocator per project gives every phase of every item to a machine, from one ledger and one board"
-status: running
+status: draft
 blockedBy: []
 lead: head:lead-forgent-261226-1826-alloca-7d03b
 host: fg-server2-jdp2bv
@@ -157,7 +157,7 @@ starts each other part right after the point that settles it:
 
 **Chosen.** A pure core in `packages/supervision/rust/src/allocator/`: one snapshot in, decisions out. Seven ports in its own
 words, one adapter each in `apps/fgos/src/wiring/allocator/`. The ledger is a fold of `supervision.ledger-*` events in a
-ledger of its own, `project:allocation`, kept on git with its whole history for now; pruning to 7 days comes later and is the Store's work (owner, 2026-12-28). The keeper's run gains one step: refresh the seat, and if this machine holds it, run the core and
+ledger of its own, `project:allocation`, a window ledger: git keeps its events of the last 7 days at least, then only the state (owner, 2026-12-28, evening; `../261228-2010-store-window-ledger/design.md`, Owner answers). The keeper's run gains one step: refresh the seat, and if this machine holds it, run the core and
 append what changed. Then admission and the keeper start only what this machine's list names. Honours D3, D9, D13 to D23.
 
 Who writes what:
@@ -275,7 +275,7 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 | 14 | [Trying a policy: replay and shadow](phase-14-replay-and-shadow.md) | 13 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/distribution/contracts/doctor-registry.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | draft |
 | 15 | [Specs, skills and changelog](phase-15-specs-and-skills.md) | 14 | docs/platform/**, docs/decisions/index.md, core/skills/**, domains/coding/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, test/skills/fgos-supervisor-idle-lead.test.mjs, changelog.d/261226-1826-allocator-ledger-and-board.md | draft |
 | 16 | [Integration](phase-16-integration.md) | 15 | plans/261226-1826-allocator-ledger-and-board/**, packages/supervision/**, apps/fgos/src/wiring/**, apps/fgos/tests/**, docs/platform/supervision/spec.md | parked |
-| 17 | [Rehearse, land, close](phase-17-rehearse-and-land.md) | 16 | plans/261226-1826-allocator-ledger-and-board/** | draft |
+| 17 | [Rehearse, land, close](phase-17-rehearse-and-land.md) | 16 | plans/261226-1826-allocator-ledger-and-board/** | ready |
 
 Each phase names one capability in its file. Phases 8 to 14 are serial on purpose: they share the keeper's wiring and the
 verb contracts.
@@ -319,7 +319,7 @@ Standing rule.
 | Criterion 17, narrower: the pre-land verify gets no queue, because two at once finish sooner than two in a row; an item queued at the release gate or a land gives up its lead slot but keeps its session | q-dkut2zvzed |
 | Criterion 30, narrower: a `pause` lets a running discovery finish, since it is one short run with no session to stop | q-dkut2zvzed |
 | While one machine still runs the older release, the new one starts no discovery and no shaping | q-dkut2zvzed |
-| The ledger stays on git and keeps its whole history for now (owner, 2026-12-28, replacing the earlier choice to leave git). When the two machines cannot reach each other directly but still reach origin, the other machine keeps getting its list and does not sit idle. The owner still wants it pruned to 7 days, later: the Store works on its speed first, and a ledger that grows is the Store's problem, not the allocator's. Nothing in this plan builds the pruning or waits for it (`p-afz72h3hic`) | q-qbz6gixpgl, the owner's word to the lead 2026-12-28 |
+| The ledger is a window ledger from its first event: git holds a recent window of 7 days, ended ids older than the window are forgotten, and the allocator lands only after the store has the class (on main since 16c8697cf9). This replaces the whole-history form approved in `q-qbz6gixpgl`: the owner chose it later the same day, recorded in `../261228-2010-store-window-ledger/design.md`, "Owner answers", decisions 1, 3, 4 and 5. The class is set at birth, so a land as `git, forever` could never be undone | q-qbz6gixpgl, then the owner's answers in that design, 2026-12-28 |
 | If the Store plan stops, this plan goes on over the present store with no new question | q-dkut2zvzed |
 | Stages 1 to 3 of the rehearsal run in a session the owner opens outside a head's cage; stage 3 activates a release built from the plan branch on one real machine before the land, restarts the idle heads of that machine, and switches releases off meanwhile | q-qbz6gixpgl |
 
@@ -336,6 +336,9 @@ allocator on a copy, two hosts with stubs, one machine with a tiny plan, both ma
 owner chose on 2026-12-27: the Store is released first, and the allocator stays on its branch, synced with main, until stages 0
 to 3 have passed. Stage 4 begins with the land. The limits of stages 3 and 4 are with the owner as `q-yfevwdafb2`; without a yes,
 stage 3 waits for a free lead slot. The model tier stays as configured.
+
+**2026-12-29:** phase 16 has a second round, the ledger as a window ledger (its file). Stage 0 runs again after it, and stage 1 is asked
+again with the new commit; `q-4o66uldbsi` named an older build and was withdrawn.
 
 What is left is phase 16 (code and proof) and phase 17 (rehearsal, land, close). Two things in it came from main after the branch was built:
 
@@ -401,7 +404,13 @@ converted store (stage 1 tries it), and the scratch recipes.
 | Phase 16 waits for the owner while holding a slot | accepted: phase 17, parked between stages |
 | Five files of the branch and `packages/supervision/**` were outside the footprint | accepted: added |
 | Criterion 7 is proven by review; tests return early in a cage; doctor reports drift in stage 3 | accepted: phase 16 and stage 3 say so |
-| "Owner 2026-12-28", the ledger stays on git, has no question id | accepted: confirmed in the approval question |
+| "Owner 2026-12-28", the ledger stays on git, has no question id | accepted: confirmed in the approval question; replaced the same evening, see Beyond the rule |
+| 2026-12-29, lead: `kept.rs` says the allocation fold is mergeable, but its `merge` knows no allocation key, so another clone's rows would be dropped as soon as a snapshot is merged | accepted: phase 16, round 2 |
+| 2026-12-29, plan check unit-run-1798482612808-756012a0: forgetting by a time horizon is not associative and loses a hold written while away; the `entries.rs` id repeats; store spec and changelog were not in the phase's files | accepted: phase 16, round 2 rewritten; a forgotten record is known by its event number. The plan stayed `running`, since only the text the lead added that day was wrong and nothing was built from it |
+| 2026-12-29, plan check unit-run-1798482976881-3f2dc857: with event numbers an open record can still outlive its forgotten end | accepted: phase 16, round 2 rewritten; no record absorbs another any more, and forgetting is an event |
+| 2026-12-29, plan check unit-run-1798501705680-d16dd137: letting entries go by age stops the allocator after one fast clock, loses a pause and depends on order | accepted: the rule is dropped. Forgetting is an event the seat writes, naming the records; checked with a model before the plan check |
+| 2026-12-29, plan check unit-run-1798503699980-8ecd7000: a copied disk gives two events one number, so a forgetting by number removes the wrong record; reopening a done plan could lose its claim | accepted: events name themselves by line and count, the model has copied disks; only a claim older than the closing status is given back |
+| 2026-12-29, the owner asked whether closing work always ends its claim: two ways leave one behind, and 34 old ones stand on origin | accepted: phase 16, round 2, step 8; the keeper gives back every claim of closed work |
 
 ## Risks and rollback
 
@@ -411,8 +420,8 @@ converted store (stage 1 tries it), and the scratch recipes.
 - **The list is up to a few minutes old.** Each machine lists slightly more than it has room for, and checks its own room again.
 - **The branch waits while main moves.** Each merge can bring a rule that acts on heads and does not know a pause, as the idle-lead
   mail did. After each merge the lead reads what main changed in the keeper's tending rules (`tend_on_keep`) before it verifies.
-- **The ledger grows for now.** The owner wants it pruned to 7 days later on, as the Store's work (2026-12-28); this plan builds no
-  pruning and does not wait for it.
+- **The ledger forgets.** Three rules by which each clone judged age for itself were refuted. Now the seat writes down what is
+  forgotten, record by record, and nothing open ever is. Phase 16, round 2, proves it.
 - **Rollback, in this order.** Release every hold and resume every paused plan (the older release knows neither), revert the merge
   commit, activate the previous release on each machine with `fgctl upgrade --from <its path>` (`fgctl repair` refuses a converted store). The seat ref and the `supervision.ledger-*` events stay and nothing
   reads them; claims keep their form.

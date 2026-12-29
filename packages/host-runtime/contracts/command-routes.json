@@ -445,6 +445,14 @@
     ],
     "subcommands": true,
     "subcommand_flags": {
+      "check": [
+        "dir",
+        "json",
+        "help",
+        "all",
+        "staged",
+        "diff"
+      ],
       "locate": [
         "dir",
         "json",
@@ -454,6 +462,7 @@
         "exact",
         "area",
         "question",
+        "intend",
         "eval"
       ],
       "promote": [
@@ -505,6 +514,13 @@
         "topic-id",
         "doc-id",
         "superseded-by"
+      ],
+      "ticket": [
+        "dir",
+        "json",
+        "help",
+        "input",
+        "answer"
       ]
     },
     "store": "require",

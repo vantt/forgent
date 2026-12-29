@@ -1826,6 +1826,11 @@ mod end_to_end {
             serde_json::from_str(&std::fs::read_to_string(run_dir.join("envelope.json")).unwrap())
                 .unwrap();
         assert_eq!(envelope["launch"]["command"], json!(ports.agent));
+        // The agent is told where its outbox is, so a call that cannot write the stores leaves its records there.
+        assert_eq!(
+            envelope["launch"]["env"]["FGOS_ATTEMPT_OUTBOX"], envelope["launch"]["outboxDir"],
+            "the agent's environment names the outbox the supervisor watches"
+        );
         assert_eq!(
             envelope["lanes"],
             json!({

@@ -216,7 +216,10 @@ fn save_in(
     message: &str,
     writer: &str,
 ) -> Result<String, PublishRefusal> {
-    let driver = GitDriver::new(state).map_err(|e| refusal("save-git-unavailable", e.cause))?;
+    // `session save` commits a head's edits: an agent's commit, named by the writer id the save already carries.
+    let driver = GitDriver::new(state)
+        .map(|driver| driver.with_commit_for(writer))
+        .map_err(|e| refusal("save-git-unavailable", e.cause))?;
     let repo = match driver
         .resolve_repo(checkout, checkout)
         .map_err(|e| refusal("save-git-unavailable", e.cause))?
@@ -842,6 +845,69 @@ mod tests {
             .expect_err("nothing left to commit");
         assert_eq!(again.code, "save-nothing-to-commit");
         assert_eq!(git(&work, &["rev-parse", "head/x"]), oid);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Why no existing test proves it: the hook of a commit can tell an agent's from a person's only when the commit
+    // door names the agent, and `session save` is one of the two routes that must (the runner is the other).
+    #[cfg(unix)]
+    #[test]
+    fn save_names_the_writer_it_commits_for_to_the_commit_hook() {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-save-for-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (main, work, state) = (root.join("main"), root.join("work"), root.join("state"));
+        std::fs::create_dir_all(&main).unwrap();
+        fgos_holder_lock::state_root::create_state_root(&state).unwrap();
+        let fence = main.join(".fgos/locks/activation.lock");
+        std::fs::create_dir_all(&fence).unwrap();
+        std::fs::write(
+            fence.join("TOMBSTONE"),
+            r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
+        )
+        .unwrap();
+        git(&main, &["init", "-q", "-b", "main"]);
+        git(&main, &["config", "user.name", "t"]);
+        git(&main, &["config", "user.email", "t@example.test"]);
+        std::fs::write(main.join("a.md"), "a\n").unwrap();
+        git(&main, &["add", "."]);
+        git(&main, &["commit", "-q", "-m", "base"]);
+        let log = root.join("hook-for.log");
+        std::fs::create_dir(main.join("hooks")).unwrap();
+        fgos_process::test_support::install_script(
+            &main.join("hooks/pre-commit"),
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"${{FGOS_COMMIT_FOR-unset}}\" >> '{}'\n",
+                log.display()
+            )
+            .as_bytes(),
+        );
+        git(&main, &["config", "core.hooksPath", "hooks"]);
+        git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "head/x",
+                work.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(work.join("a.md"), "a edited\n").unwrap();
+        save_in(
+            &state,
+            &work,
+            &["a.md".to_owned()],
+            "docs: save a",
+            "head:x",
+        )
+        .expect("saved");
+        let logged = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            logged.lines().count() >= 1 && logged.lines().all(|line| line == "head:x"),
+            "the hook of the save names the writer it commits for: {logged:?}"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

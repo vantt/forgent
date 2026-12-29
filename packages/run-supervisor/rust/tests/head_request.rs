@@ -571,6 +571,63 @@ fn a_forwarded_requests_stdin_reaches_the_host_childs_stdin_and_the_table_still_
     assert_eq!(verdict["data"]["decision"], "allow", "{verdict}");
 }
 
+// No existing test proves the window's private copies are removed after the host answers; a handoff has two of them.
+#[test]
+fn a_handoffs_private_file_copies_reach_the_host_and_are_gone_after_it_answers_or_fails() {
+    for (name, ending) in [
+        ("ok", "echo '{\"data\":{\"ok\":true}}'"),
+        ("fail", "exit 3"),
+    ] {
+        let served = serve_config(
+            &format!("handoff-copies-{name}"),
+            &format!(
+                "echo \"$@\" > \"$OUT/argv\"; for a in \"$@\"; do case \"$a\" in */window-file-*) cat \"$a\" >> \"$OUT/seen\";; esac; done; {ending}"
+            ),
+            Ok(true),
+            Identity::default(),
+            &[],
+            Duration::from_secs(5),
+            |mut cfg| {
+                cfg.persona = "lead".into();
+                cfg.role = "head:lead-x".into();
+                cfg
+            },
+        );
+        fs::write(served.dir.join("locate.json"), "LOCATE").unwrap();
+        fs::write(served.dir.join("material.md"), "MATERIAL").unwrap();
+        let reply = ask_argv(
+            &served.socket,
+            &[
+                "knowledge",
+                "handoff",
+                "--capture-id",
+                "c",
+                "--request",
+                "r",
+                "--locate-file",
+                "locate.json",
+                "--material-file",
+                "material.md",
+            ],
+        );
+        assert_eq!(
+            reply["result"],
+            if name == "ok" { "done" } else { "refused" },
+            "{reply}"
+        );
+        assert_eq!(
+            fs::read_to_string(served.dir.join("seen")).unwrap(),
+            "LOCATEMATERIAL"
+        );
+        let left: Vec<_> = fs::read_dir(&served.dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("window-file-"))
+            .collect();
+        assert!(left.is_empty(), "{name}: {left:?}");
+    }
+}
+
 #[test]
 fn a_forwarded_requests_stdin_over_the_cap_or_not_a_string_is_refused_and_nothing_runs() {
     let served = serve_stdin_host("forward-stdin-over");

@@ -22,7 +22,9 @@ opens outside a head's cage (`plan.md`, Host steps).
 1. The Store release is active on both machines and its checklist (`../261226-1756-store-fast-front/release-rehearsal.md`)
    has passed. On fg-server2 the active release is 6001416818 (2026-12-28), which holds the Store and phases 1 to 7. fg-server was
    not read. Stage 1 can run before this holds; stages 2 and 3 cannot.
-2. Stage 0 has passed on the plan branch merged with main, with phase 16's own fix and tests in it.
+2. Stage 0 has passed on the plan branch merged with main, with both rounds of phase 16 in it. The commit under test must contain the
+   source commit of the release now active (`sourceRevision` in its `manifest.json`): stage 1 upgrades from that release, and an
+   older build would be a step back.
 3. The allocator step of a keeper run is at most 15 s (phase 8's target). The last measure was 14 to 37 s
    (`reports/phase-08-261227-0830-verify-and-snapshot-time.md`, on the plan branch); `87d89bf18a` then changed the slow read and no
    new measure is recorded. Stage 1 takes it.
@@ -103,6 +105,8 @@ The owner's limits now are `maxLeads: 1`, `maxDiscoveries: 0`, `fastLaneLeads: 0
 nothing new. Run once as is, then in both copies set the same higher limits (`fgos config set supervisor.maxLeads 6 --reason
 rehearsal`, `supervisor.maxDiscoveries 2`, `supervisor.fastLaneLeads 1`) and run again.
 
+- The ledger is a window ledger: `box new fgos events status --json` names its refs, and `git -C "$S/new" for-each-ref refs/fgos/events`
+  gains no allocation event.
 - Measured: what `old` tries to start (`records`, `plans`, `started.log`) against what `new` lists (board rows with a machine)
   and tries to start; every difference with the board's `heldBy`; the allocator step's time; rows the board lacks.
 - Claims in a copy belong to the real machines, so running work shows as claimed elsewhere in both. Compare unclaimed work only.
