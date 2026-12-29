@@ -10,6 +10,8 @@ source:
   - p-tvljgdrmqy
   - p-cgys5qk6a2
 created: 2026-12-29
+planner: head:planner-ds-manamp7ukt
+host: fg-server-sqs7es
 ---
 
 discussion: open

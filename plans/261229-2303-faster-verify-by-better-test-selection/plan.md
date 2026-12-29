@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Each verify runs only the tests its change can affect, side by side, with a result per test"
-status: draft
+status: ready
 blockedBy: []
 host: fg-server-sqs7es
 footprint:
