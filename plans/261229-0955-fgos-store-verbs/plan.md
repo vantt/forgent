@@ -82,7 +82,6 @@ footprint:
   - test/store/verbs.test.mjs
   - test/util/host-bin.test.mjs
   - changelog.d/261229-0955-fgos-store-verbs.md
-base: 7d1ac39126303867a7d3d238ef81aec663d352e2
 source:
   - p-ox2elvs6kl
 created: 2026-12-29

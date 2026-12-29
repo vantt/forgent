@@ -2,8 +2,6 @@
 contract: plan-v1
 title: "Leftover code chores of the Store work"
 status: running
-base: 7d1ac39126303867a7d3d238ef81aec663d352e2
-lead: lead:store-leftover-chores
 blockedBy: []
 source:
   - p-7exrmgg4yg
