@@ -1,7 +1,7 @@
 ---
 id: ds-manamp7ukt
 title: "Verify nhanh: nâng cấp bộ chọn test"
-status: settled
+status: open
 domain: coding
 source:
   - p-ly3lpnt4xk
@@ -10,6 +10,8 @@ source:
   - p-tvljgdrmqy
   - p-cgys5qk6a2
 created: 2026-12-29
+planner: head:shaper-ds-manamp7ukt
+host: fg-server-sqs7es
 ---
 
 discussion: open
@@ -27,7 +29,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 27 (2026-12-29). Đã chốt D2 đến D18; thiết kế và danh sách việc viết lại theo kết quả soát bộ chọn. Chờ owner duyệt lần cuối (Q2).
+Vòng 27 (2026-12-29). Đã chốt D2 đến D18; thiết kế và danh sách việc viết lại theo kết quả soát bộ chọn. Owner đã duyệt rồi bảo khoan chốt: đang [đối chiếu với việc của fg-server2](#peer), rà xong mới chốt.
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
 ## 2. Mục tiêu & đề bài
@@ -85,6 +87,24 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 40 | Đây là bộ chọn, không phải bộ nhớ | owner nêu (vòng 19), shaper đồng ý; cách ghi đang bàn | Chức năng là chọn test nào phải chạy; mốc xanh chỉ là dữ liệu bộ chọn đọc. Nên mở rộng bộ chọn đang có (`domains/coding/rust/src/test/select.rs`), không lập khái niệm riêng: bỏ cả `memory` và `resultCache`. Thêm một giá trị cho `scope`: `unproven`, tức test bị ảnh hưởng trừ đi test đã xanh với đúng đầu vào hiện tại; kho trống thì bằng `affected`. Mốc xanh luôn được ghi, không cần công tắc. Trong 7 ngày đo, các thời điểm vẫn dùng `affected`, bộ chọn chỉ báo `unproven` sẽ bỏ những gì. |
 | 41 | Tên các thời điểm | rõ, D15 | `land` hôm nay là: verify một nhánh đã xong, ngay trước khi đưa nó vào main. Tên trùng với hành động land. Đề xuất đặt theo thời điểm thật: `after-unit`, `after-phase`, `before-land`, `before-release`. Lưu ý: `docWriterDoor.moments` cũng đặt tên theo hành động (`write`, `commit`). Đổi tên thì phải sửa mặc định `--moment`, gói mặc định, tài liệu và cấu hình project đã khai `land`; chưa kiểm các project khác. |
 | 42 | Tên thú vị hơn | đã bỏ (vòng 23): owner thấy khó hiểu | Owner hiểu bộ tên ở dòng 41 nhưng thấy đọc chưa đã. Ba bộ đưa ra: lò rèn `spark`, `weld`, `temper`, `hallmark` (đề xuất, hợp tên Forgent); dòng nước `spring`, `stream`, `river`, `sea`; phóng tên lửa `bench`, `stack`, `countdown`, `liftoff`. |
+
+### Đối chiếu với việc fg-server2 đang làm (vòng 28) {#peer}
+
+Nhánh `batch/verify-land-unblock` ở `234f3b2143`, chưa land; mục này sẽ sửa lại theo bản đã land. Soát lỗi độc lập đang chạy.
+
+| # | Điểm | Trạng thái | Ghi chú |
+|---|---|---|---|
+| P1 | Thước đo: bin cung cấp công cụ, config quyết định cách triển khai, doctrine chứa hướng dẫn | owner nêu (vòng 28) | Mọi phần của thiết kế, và của việc bên kia, xét theo thước này. |
+| P2 | Kết quả test đi theo chuẩn JUnit | owner nêu (vòng 28), shaper đồng ý; chi tiết đề xuất | Bộ nối mỗi ngôn ngữ giao file JUnit; lớp chung chỉ đọc file đó, không dò chữ trong log. Node 24 có sẵn `--test-reporter=junit` (thử thật: có đường dẫn file, `skipped`; file hỏng lúc nạp thành một testcase mang tên file). nextest có JUnit, test chập chờn là `flakyFailure`, suite là tên binary ([tài liệu](https://nexte.st/docs/machine-readable/junit/)). `cargo test` không có tuỳ chọn JUnit trong trợ giúp của nó: cần nextest hoặc bộ nối tự chuyển. JUnit không có đặc tả chính thức, nên bên đọc phải bỏ qua phần lạ. Không chứa: đầu vào của test, lỗi biên dịch, doctest; các phần này bộ nối ghi riêng. |
+| P3 | Bộ đọc JUnit hiện có còn thiếu | rõ (đọc code) | `domains/coding/rust/src/test/junit.rs` chỉ lấy số lượng và tên test đỏ; bỏ suite, file, thời gian, `flakyFailure`. |
+| P4 | Lớp chung biết chữ của Cargo | cần chỉnh, việc của ta | `failing_tests` và `has_unnamed_failure` ở `packages/session-host/rust/src/release.rs`; câu `check failure without test names:` viết cứng ở cả Rust và `scripts/run-tests.mjs`. P2 thay cho cả hai. |
+| P5 | Mặc định `CARGO_TARGET_DIR` ở hai nơi | cần chỉnh, việc của ta | `fgos_convention::build_dir_env_names` và `cache_env` của bộ nối Rust. |
+| P6 | Tiêu chí 9 của ta | sẽ thu nhỏ | Họ đã thu hẹp lượt chạy lại và giữ thư viện đã biên dịch. Còn: chỉ chạy ngôn ngữ có test đỏ; test chập chờn không làm đổ lỗi oan. |
+| P7 | Dòng `p-ly3lpnt4xk` | chờ họ | Plan 261229-1515 cần `keepOpen`, nếu không dòng này bị đóng khi plan xong. |
+| P8 | Bên kia nhận cả năm lỗi R1 đến R5 của [bản soát](review-fg-server2-batch.md) và nói đã sửa | chờ kiểm | Các commit dcd9813c99, 7e83a3ab50, 6d826e0b6f, 0dfa89a905, e40bb71fa1 chưa đẩy lên; soát lại khi có. Họ dự kiến land 21:00 đến 21:30. |
+| P9 | Bài học từ phase 7 (nhớ kết quả, đã gỡ) | đưa vào thiết kế | (a) Tính lại lựa chọn ở HEAD mới, gồm test main vừa thêm và crate phụ thuộc; đường dẫn không xếp được thì chạy. (b) Kiểm tra có dùng `{base}`: kết quả xanh với base hẹp không dùng được cho base rộng, nên `{base}` là một đầu vào của dấu. (c) Dấu gồm môi trường và bản fgOS, không đòi project phải có `rustc` hay `node`; chỉ lấy từ lượt chạy thật, không lấy từ lượt đã được bỏ qua. (d) Kho kết quả chỉ ghi thêm: verify lại cùng commit không được ghi đè. |
+| P10 | Điều phải giữ khi chuyển sang JUnit | đưa vào thiết kế | Lỗi biên dịch, binary chết vì tín hiệu, guard của `run-tests`, runner chết hoặc thiếu file báo cáo: không có XML nên luôn là đỏ chưa đủ tên, không bao giờ là đỏ sẵn của main. Số đỏ lớn hơn số tên, hoặc danh sách bị cắt: cũng vậy. Kiểm tra không phải bộ chạy test: mặc định như vậy, và cần đường báo cáo thay cho dòng chữ trong log. Tên test phải kèm bộ công cụ, crate hoặc file. Lượt ở điểm rẽ nhánh không dùng thư mục build của nhánh. |
+| P11 | Khi nào dựng | đưa vào thiết kế | Trên main sau khi đợt của họ land, vì `release.rs` đổi nhiều. |
 
 ### Soát bộ chọn hiện tại so với yêu cầu mới (vòng 24) {#audit}
 
@@ -187,6 +207,8 @@ Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra 
 - 2026-12-29, vòng 25: owner đồng ý thứ tự mới, và nhấn bộ chọn phải trả lời cùng lúc hai câu "có thể bị ảnh hưởng" và "chưa được chứng minh". Ghi D16, D17, viết lại §6, §7. Hỏi lại Q2.
 - 2026-12-29, vòng 26: owner hỏi lưu bằng gì, có phải SQLite luôn không. Có: một file SQLite cho cả danh sách đầu vào và kết quả, thay `test-deps.json`; ghi vào §6. Bản này chưa lên main: land bị từ chối `land-base-overlap` vì checkpoint đã thêm hai dòng vào cùng file.
 - 2026-12-29, vòng 27: owner hỏi biên dịch có nằm trong đợt này không; đồng ý đổi sccache thành bắt buộc. Ghi D18, sửa tiêu chí 14, thêm một việc ở §7.
+- 2026-12-29, vòng 28: owner duyệt (`q-xp6qpmus6a`) rồi bảo khoan chốt: rà việc fg-server2 đang làm trước, và rà rất khắt khe. Nêu thước đo bin, config, doctrine; kết quả test theo chuẩn JUnit. Đưa discussion về `open`. Ghi mục Đối chiếu.
+- 2026-12-29, vòng 29: trao đổi trực tiếp với phiên fg-server2 qua mailbox. Họ nhận năm lỗi, nêu bài học phase 7 và điều phải giữ khi chuyển sang JUnit. Ghi P8 đến P11; §6 viết lại sau khi họ land.
 
 ### Q1
 

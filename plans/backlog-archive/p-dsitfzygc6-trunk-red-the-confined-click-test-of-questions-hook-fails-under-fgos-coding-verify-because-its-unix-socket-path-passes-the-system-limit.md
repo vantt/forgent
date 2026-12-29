@@ -1,7 +1,8 @@
 ---
 id: p-dsitfzygc6
 title: "Trunk red: the confined click test of questions_hook fails under fgos coding verify because its Unix socket path passes the system limit"
-status: proposed
+status: done
+statusC: done
 area: questions
 workType: bug
 created: 2026-12-28

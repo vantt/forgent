@@ -9,7 +9,7 @@ use std::time::Duration;
 pub use connect::{Link, LinkError, Peer, PeerState, Received, SendError};
 pub use keys::{KeyError, LinkKey, PublicKey};
 
-/// The frame limits of `message-bus/channels.v1`.
+/// The frame limits of `machine-link/link.v1`.
 pub const MAX_FRAME_BYTES: usize = 65536;
 pub const MAX_HELLO_BYTES: usize = 4096;
 pub const MAX_STREAMS_PER_CONNECTION: u32 = 64;
@@ -35,7 +35,7 @@ mod tests {
     #[test]
     fn frame_limits_are_the_contract_ones() {
         let contract: serde_json::Value =
-            serde_json::from_str(include_str!("../../../contracts/channels.v1.json")).unwrap();
+            serde_json::from_str(include_str!("../../contracts/link.v1.json")).unwrap();
         let frame = &contract["frame"];
         assert_eq!(
             frame["alpn"].as_str().unwrap().as_bytes(),
