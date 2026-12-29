@@ -11,3 +11,7 @@ Capability: `code:implement`, run by the lead. Criterion 8.
 4. Only then set in `.fgos/config.yaml`: `release.gate.ceiling: 2`, `release.gate.memoryPercent: 40`, and
    `verify.reuse: true` if D1 was approved. Add the new keys to `references/verify-setup.md`, the specs and `changelog.d/`.
 5. Measure the next red run and the next two overlapping verifies from their evidence and tickets; write `reports/`.
+
+## Corrections from the reality check (binding, override the steps above)
+
+- Raise the gate ceiling only when no attempt of an older release is still alive.

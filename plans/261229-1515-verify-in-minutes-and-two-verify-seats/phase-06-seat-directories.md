@@ -21,3 +21,7 @@ commits, two directories; the same worktree twice, refusal. One real-cargo case 
 ## Verify
 
 `cargo test -p fgos-run-supervisor`
+
+## Corrections from the reality check (binding, override the steps above)
+
+- Take environment names from the same source as phase 5.

@@ -17,3 +17,7 @@ Extend the owning proofs in `packages/convention/rust/tests/golden.rs` and `pack
 ## Verify
 
 `cargo test -p fgos-convention && cargo test -p fgos-distribution --test all targets`
+
+## Corrections from the reality check (binding, override the steps above)
+
+- Declare the branch-point checkout path in Convention (no literal `<project>-worktrees/verify-base`), and one gate-seat directory per environment name.

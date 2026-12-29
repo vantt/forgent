@@ -22,3 +22,10 @@ external dependency; see it fail without the change. Non-Cargo fixture: a shell 
 ## Verify
 
 `cargo test -p fgos-coding`
+
+## Corrections from the reality check (binding, override the steps above)
+
+- Always override every name in `cacheEnv` for the branch-point run, with a private cold directory when not warm (off, busy, unwritable). The run must never inherit the branch build directory. This replaces "`[]` none".
+- One source for the Cargo default name: the Rust adapter; phase 6 reads the same one.
+- Document next to `cacheEnv` that a check running a cached binary without building it is not protected.
+- Read the fixed checkout HEAD before removing a stale one.

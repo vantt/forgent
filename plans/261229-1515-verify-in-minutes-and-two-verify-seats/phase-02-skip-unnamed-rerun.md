@@ -26,3 +26,8 @@ commit that the label changed and the verdict did not.
 ## Verify
 
 `cargo test -p fgos-session-host && cargo test -p fgos-coding`
+
+## Corrections from the reality check (binding, override the steps above)
+
+- [core] A check with any failing part that names no test (a compile error or a crashed test binary after another runner named failures) is `incomplete`, never `inherited`. Today `mark_origins` answers `inherited` when node fails like trunk and cargo then fails to compile: a false green. Prove it with a two-runner fixture.
+- Do not add `rerunUnnamed` or `verify.branchPoint.rerunUnnamed`: an unnamed red fails either way.

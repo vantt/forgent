@@ -25,3 +25,8 @@ shell-only fixture with `reads`.
 ## Verify
 
 `cargo test -p fgos-coding`
+
+## Corrections from the reality check (binding, override the steps above)
+
+- Recompute the selection at the new HEAD, including tests the delta added and dependents of changed crates; an unmapped path means run.
+- Reuse also needs the same environment fingerprint and release, and only from a check that really ran, never from a reused entry. The fingerprint must not require `rustc` or `node` in a project without them.
