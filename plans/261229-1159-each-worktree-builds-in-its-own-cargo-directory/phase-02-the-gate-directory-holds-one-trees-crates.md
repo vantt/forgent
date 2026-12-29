@@ -6,7 +6,8 @@ Capability: `code:implement`. Implements Approach 5 and criterion 4.
 
 - `plan.md` (Facts, Approach 5).
 - `packages/run-supervisor/rust/src/head_request.rs`: `recipe_command` (it sets `CARGO_TARGET_DIR` and returns the open
-  handle of the directory), its callers `run_answering_step` and `run_with_env`.
+  handle of the directory), its callers `run_answering_step` and `run_with_env`,
+  and `run_side_by_side`.
 - `packages/run-supervisor/rust/tests/head_ticket_verb.rs` and `head_request.rs`
   (`release_checks_carry_the_dedicated_release_cargo_target_never_the_land_target`).
 
@@ -17,24 +18,27 @@ The footprint of phase 2 in `plan.md`.
 ## Steps
 
 1. New module `head_request/build_tree.rs` with one function: given the directory, the tree, the step's environment and
-   the log, it answers the locked handle or a named error.
-2. Take an exclusive lock on the open directory handle, the one the caller already keeps until the child ends. A
-   wait writes one line to the log.
-3. The record is one file in the directory holding the canonical path of the tree. Same path: done. The path is enough,
-   because a worktree made again at the same path has files newer than any artifact.
-4. Otherwise remove the record first. A directory with no build output needs no clear. For each profile directory that
-   holds a `.fingerprint`, run `cargo clean --workspace --profile <name>` in the tree with this target directory
-   (`debug` is `dev`), bounded in time. If any fails, or an output sits under a target triple, run `cargo clean` on the
-   whole directory. Then write the record. A tree with no `Cargo.toml` at its root skips the workspace clear and takes
-   the whole one.
+   the log, it answers a guard (the shared lock and the open directory handle the trim reads as in use) or a named error.
+2. Lock file and record lie beside the directory, never in it. Same tree: take the shared lock, read the record, go on.
+   Another tree: exclusive lock, clear, write the record, then the shared lock, and read the record again; if a third tree
+   came in between, start over. The wait is bounded, writes one line to the log, and ends in `build-directory-busy` with
+   the holder's process.
+3. The record holds the canonical path, device and inode of the tree. It is removed before a clear and written after it,
+   so a crash in between leads to another clear.
+4. The clear: mark the directory with `write_cachedir_tag`; `cargo metadata --locked --offline` lists the crates whose
+   `source` is null; `cargo clean --locked -p <each>` for every profile directory that holds output (`debug` is `dev`), the
+   directory named by the variable. If any of it fails, or output lies under a target triple, or the tree has no root
+   `Cargo.toml`, clear the whole directory, then make it again and open the handle on the new one. An empty directory
+   needs no clear.
 5. If the whole clear fails, answer `build-directory-not-cleared` with cargo's last line. The step does not run, and the
-   ticket is `failed` with that code.
-6. `recipe_command` calls it whenever it is given a directory, so release checks, stage and a ticketed verify share one
-   rule. The trim still reads the open handle as in use.
-7. Tests with real cargo and two small trees: A fills the directory and B is older, B's step runs B's code; a second
-   step for B compiles nothing; a record without a finished clear is cleared again; two steps at once run one after the
-   other; a directory that cannot be cleared gives the named refusal and the step leaves no trace. See the first one red
-   before the change. The scenes with a shell host and no Cargo project stay green.
+   ticket is `failed` with that code. Name both codes in `head-request.v1.json`, and correct its text about the directory.
+6. `recipe_command` calls it whenever it is given a directory. The lock's descriptor is passed on to the step's processes,
+   through `systemd-run --scope` too, so it is held until the last of them ends.
+7. Tests with real cargo and small trees, each with a path crate outside the workspace: A fills the directory and B is
+   older, B's step runs B's code; a second step for B compiles nothing; an unfinished clear is repeated; two trees wait for
+   each other, also after a whole clear; two checks of one tree overlap; a killed supervisor whose child lives keeps
+   another tree out; an untagged directory is cleared; a stale `Cargo.lock` is not rewritten; both refusals leave no trace
+   of the step. See the first one red before the change. The scenes with a shell host and no Cargo project stay green.
 
 ## Verify
 
@@ -43,4 +47,4 @@ against the plan branch.
 
 ## Rollback
 
-Revert the phase commits. The record file is ignored by the older code and goes with the next clear.
+Revert the phase commits. The two files beside the directory are ignored by the older code.
