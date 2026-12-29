@@ -1,8 +1,9 @@
 ---
 contract: plan-v1
 title: "Each verify runs only the tests its change can affect, side by side, with a result per test"
-status: ready
+status: running
 blockedBy: []
+lead: head:lead-forgent-261229-2303-faster-81801
 host: fg-server-sqs7es
 footprint:
   - domains/coding/**
@@ -47,7 +48,7 @@ footprint:
   - docs/reading-map.md
   - changelog.d/261229-2303-faster-verify-by-better-test-selection.md
   - plans/261229-2303-faster-verify-by-better-test-selection/**
-base: 4a6bb03a1e571325307e81fd66c12ec898372da4
+base: 7c5c260236834ba2ceec0553b1891c70ce88eeaa
 source:
   - plans/discussions/ds-manamp7ukt-land-queue/DISCUSSION.md
   - p-ly3lpnt4xk
