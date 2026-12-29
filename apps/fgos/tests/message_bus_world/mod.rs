@@ -781,7 +781,7 @@ impl Host {
     pub fn ticks_begun(&self) -> Vec<u64> {
         self.deliveries()
             .into_iter()
-            .filter(|(_, channel, said)| channel == "notice" && said.contains("\"began\""))
+            .filter(|(_, channel, said)| channel == "broadcast" && said.contains("\"began\""))
             .map(|(at, _, _)| at)
             .collect()
     }

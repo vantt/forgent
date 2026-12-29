@@ -22,15 +22,16 @@
       "peerQueue": 200
     },
     {
-      "name": "notice",
-      "reason": "events that wake the receiver: one run per project directory, held until it begins",
+      "name": "broadcast",
+      "reason": "the common channel of events: one run per project directory, the latest of each machine, project and name kept while it runs",
       "flow": "coalesced",
+      "tells": "link-state",
       "type": "event",
       "service": "cast",
       "delivery": "merge",
       "mergeKey": "source machine, project directory and name",
-      "maxBytes": 1024,
-      "deadlineMs": 30000,
+      "maxBytes": 4096,
+      "deadlineMs": 60000,
       "outboxCap": 500,
       "peerQueue": 200
     },
@@ -65,20 +66,6 @@
       "peerQueue": 32
     },
     {
-      "name": "status",
-      "reason": "events that say how things are: only the latest per machine, project and name is kept",
-      "runs": 1,
-      "tells": "link-state",
-      "type": "event",
-      "service": "cast",
-      "delivery": "merge",
-      "mergeKey": "source machine, project and name",
-      "maxBytes": 4096,
-      "deadlineMs": 60000,
-      "outboxCap": 500,
-      "peerQueue": 200
-    },
-    {
       "name": "events",
       "reason": "Store replication: paced, catching up behind new events, never merged",
       "flow": "paced",
@@ -93,8 +80,8 @@
     }
   ],
   "declarations": {
-    "events": "packages/<component>/contracts/bus-events.v1.json of each producer: { events: [ { name, channel, meaning, data } ] }; name is <producer>.<fact>",
-    "subscriptions": "packages/<component>/contracts/bus-subscriptions.v1.json of each receiver: { subscriptions: [ { subscriber, channel, names } ] }; no names means every name",
+    "events": "packages/<component>/contracts/bus-events.v1.json of each producer: { events: [ { name, channel?, meaning, data } ] }; name is <producer>.<fact>; no channel means the first row of type event, the common one",
+    "subscriptions": "packages/<component>/contracts/bus-subscriptions.v1.json of each receiver: { subscriptions: [ { subscriber, channel?, names } ] }; no names means every name",
     "assembly": "the program that sends or delivers (fgos) builds them in with include_str; the bus keeps no name list. The send door refuses a name no producer declares; a name this release does not know, from a newer machine, is filtered, not an error",
     "filtering": "in the delivery door of the receiving project's activated release, not in the long-running bus, which may be older than the project's declarations; an item nobody wants is answered done with code filtered"
   },
@@ -161,7 +148,7 @@
     }
   },
   "linkStatus": {
-    "description": "A status item the bus tells Identity itself, when a link comes up or is lost and again each minute; from is the machine of the link.",
+    "description": "An event, message-bus.link, the bus tells the receiving machine's subscribers itself, when a link comes up or is lost and again each minute; from is the machine of the link.",
     "body": { "kind": "link", "up": "required boolean" }
   },
   "deliver": {

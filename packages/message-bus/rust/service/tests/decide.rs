@@ -233,7 +233,7 @@ fn a_peer_reaches_only_shared_projects_and_known_channels() {
     let refused = arrive(&mut bus, "mail", "m", "q", 0);
     assert!(runs(&refused).is_empty());
     assert_eq!(told(&refused), [pair("m", "not-ready")]);
-    assert!(runs(&arrive(&mut bus, "notice", "n", "q", 0)).is_empty());
+    assert!(runs(&arrive(&mut bus, "broadcast", "n", "q", 0)).is_empty());
 
     let unknown = arrive(&mut bus, "video", "v", "p", 0);
     assert!(runs(&unknown).is_empty());
@@ -273,9 +273,9 @@ fn a_slow_delivery_and_waiting_notices_hold_up_no_other_channel() {
     let entries = [("/a", "a"), ("/b", "b"), ("/c", "c"), ("/d", "d")];
     let mut bus = bus(&entries);
     for (_, id) in entries {
-        let run = one_run(&arrive(&mut bus, "notice", id, id, 0));
+        let run = one_run(&arrive(&mut bus, "broadcast", id, id, 0));
         say(&mut bus, &run, id, "began", 1);
-        assert!(runs(&arrive(&mut bus, "notice", "again", id, 2)).is_empty());
+        assert!(runs(&arrive(&mut bus, "broadcast", "again", id, 2)).is_empty());
     }
     // The first mail takes five seconds; the others pass it.
     let slow = one_run(&arrive(&mut bus, "mail", "slow", "a", 10));
@@ -283,10 +283,6 @@ fn a_slow_delivery_and_waiting_notices_hold_up_no_other_channel() {
     assert_eq!(
         told(&say(&mut bus, &quick, "quick", "received", 30)),
         [pair("quick", "received")]
-    );
-    assert_eq!(
-        one_run(&arrive(&mut bus, "status", "s", "a", 40)).channel,
-        "status"
     );
     assert_eq!(
         told(&say(&mut bus, &slow, "slow", "received", 5_010)),
@@ -297,16 +293,23 @@ fn a_slow_delivery_and_waiting_notices_hold_up_no_other_channel() {
 #[test]
 fn many_notices_make_one_run_before_it_began_and_one_more_after() {
     let mut bus = bus(&[("/one", "p")]);
-    let first = one_run(&arrive(&mut bus, "notice", "n0", "p", 0));
+    let first = one_run(&arrive(&mut bus, "broadcast", "n0", "p", 0));
     for n in 1..10 {
-        assert!(runs(&arrive(&mut bus, "notice", &format!("n{n}"), "p", n)).is_empty());
+        assert!(runs(&arrive(&mut bus, "broadcast", &format!("n{n}"), "p", n)).is_empty());
     }
     assert!(runs(&bus.ended(first.id, End::Done, 100)).is_empty());
 
-    let second = one_run(&arrive(&mut bus, "notice", "m0", "p", 200));
+    let second = one_run(&arrive(&mut bus, "broadcast", "m0", "p", 200));
     say(&mut bus, &second, "m0", "began", 201);
     for n in 1..11 {
-        assert!(runs(&arrive(&mut bus, "notice", &format!("m{n}"), "p", 201 + n)).is_empty());
+        assert!(runs(&arrive(
+            &mut bus,
+            "broadcast",
+            &format!("m{n}"),
+            "p",
+            201 + n
+        ))
+        .is_empty());
     }
     say(&mut bus, &second, "m0", "done", 90_000);
     let third = one_run(&bus.ended(second.id, End::Done, 90_000));
@@ -318,11 +321,13 @@ fn many_notices_make_one_run_before_it_began_and_one_more_after() {
 fn after_three_runs_in_half_a_minute_notices_start_five_seconds_apart() {
     let mut bus = bus(&[("/one", "p")]);
     for at in [0, 100, 200] {
-        let run = one_run(&arrive(&mut bus, "notice", &format!("n{at}"), "p", at));
+        let run = one_run(&arrive(&mut bus, "broadcast", &format!("n{at}"), "p", at));
         bus.ended(run.id, End::Done, at + 1);
     }
-    assert!(runs(&arrive(&mut bus, "notice", "fourth", "p", 300)).is_empty());
-    assert!(runs(&bus.tick(5_199)).iter().all(|r| r.channel != "notice"));
+    assert!(runs(&arrive(&mut bus, "broadcast", "fourth", "p", 300)).is_empty());
+    assert!(runs(&bus.tick(5_199))
+        .iter()
+        .all(|r| r.channel != "broadcast"));
     let due = runs(&bus.tick(5_200));
     assert!(due.iter().any(|r| r.items[0].id == "fourth"), "{due:?}");
 }
@@ -330,7 +335,7 @@ fn after_three_runs_in_half_a_minute_notices_start_five_seconds_apart() {
 #[test]
 fn mail_tries_each_clone_and_a_notice_goes_to_every_one() {
     let mut bus = bus(&[("/one", "p"), ("/two", "p")]);
-    let notices = runs(&arrive(&mut bus, "notice", "n", "p", 0));
+    let notices = runs(&arrive(&mut bus, "broadcast", "n", "p", 0));
     let dirs: Vec<&Path> = notices.iter().map(|r| r.project.dir.as_path()).collect();
     assert_eq!(dirs, [Path::new("/one"), Path::new("/two")]);
 
@@ -393,7 +398,7 @@ fn a_peer_over_its_rate_is_answered_queue_full() {
 fn link_states_are_told_at_start_each_minute_and_on_change_the_latest_winning() {
     let mut bus = bus(&[("/one", "p")]);
     let start = one_run(&bus.tick(0));
-    assert_eq!(start.channel, "status");
+    assert_eq!(start.channel, "broadcast");
     assert_eq!(start.items[0].body, json!({ "kind": "link", "up": false }));
     assert_eq!(start.items[0].from.as_deref(), Some("b"));
 
@@ -441,21 +446,27 @@ fn the_store_of_each_shared_project_is_told_to_compare_when_the_link_is_up_and_e
 }
 
 #[test]
-fn a_waiting_status_of_a_machine_is_replaced_by_its_newer_one() {
+fn a_waiting_event_of_a_machine_and_name_is_replaced_by_its_newer_one() {
     let mut bus = bus(&[("/one", "p")]);
-    let first = one_run(&arrive(&mut bus, "status", "s1", "p", 0));
+    let said = |id: &str| Frame::Item {
+        project: "p".to_owned(),
+        item: Item {
+            body: json!(id),
+            ..item("broadcast", id, 0)
+        },
+    };
+    let first = one_run(&bus.receive("b", said("s1"), 0));
     for id in ["s2", "s3"] {
-        assert!(runs(&arrive(&mut bus, "status", id, "p", 1)).is_empty());
+        assert!(runs(&bus.receive("b", said(id), 1)).is_empty());
     }
     let next = one_run(&bus.ended(first.id, End::Done, 2));
-    let ids: Vec<&str> = next.items.iter().map(|item| item.id.as_str()).collect();
-    assert_eq!(ids, ["s3"]);
+    assert_eq!(delivered_ids(&next), ["s3"]);
 }
 
 /// A bus whose peer `b` lists `events` in its hello.
 fn event_bus(entries: &[(&str, &str)]) -> Bus {
     let mut bus = bus(entries);
-    bus.hello("b", listed(&["mail", "notice", "status", "events"]), 0);
+    bus.hello("b", listed(&["mail", "broadcast", "events"]), 0);
     bus
 }
 
@@ -594,8 +605,8 @@ fn items_catching_up_never_fill_the_room_of_new_ones_or_of_other_channels() {
     assert!(told(&mail).is_empty());
     assert_eq!(one_run(&mail).channel, "mail");
     assert_eq!(
-        one_run(&arrive(&mut bus, "notice", "n", "a", 0)).channel,
-        "notice"
+        one_run(&arrive(&mut bus, "broadcast", "n", "a", 0)).channel,
+        "broadcast"
     );
     assert_eq!(
         one_run(&hand_in(&mut bus, event("e", false, 0), "b", 0))
@@ -727,10 +738,10 @@ fn an_answer_says_which_clone_gave_it() {
 #[test]
 fn a_peer_that_does_not_list_events_is_sent_none() {
     let mut bus = bus(&[("/a", "a")]);
-    bus.hello("b", listed(&["mail", "notice", "status"]), 0);
+    bus.hello("b", listed(&["mail", "broadcast"]), 0);
     assert!(sent_items(&bus.offer(Path::new("/a"), event("e1", false, 0), 0)).is_empty());
     assert_eq!(
-        sent_items(&bus.offer(Path::new("/a"), item("notice", "n", 0), 0)),
+        sent_items(&bus.offer(Path::new("/a"), item("broadcast", "n", 0), 0)),
         ["n"]
     );
     assert_eq!(
@@ -994,31 +1005,30 @@ fn delivered_ids(run: &Run) -> Vec<&str> {
 #[test]
 fn waiting_events_merge_by_machine_project_and_name_and_no_name_overwrites_another() {
     let mut bus = bus(&[("/one", "p")]);
-    let first = one_run(&bus.receive("b", named("notice", "n0", "x.start", "p"), 0));
+    let first = one_run(&bus.receive("b", named("broadcast", "n0", "x.start", "p"), 0));
     for (id, name) in [("n1", "x.moved"), ("n2", "x.answered"), ("n3", "x.moved")] {
-        assert!(runs(&bus.receive("b", named("notice", id, name, "p"), 1)).is_empty());
+        assert!(runs(&bus.receive("b", named("broadcast", id, name, "p"), 1)).is_empty());
     }
     let next = one_run(&bus.ended(first.id, End::Done, 2));
     assert_eq!(delivered_ids(&next), ["n2", "n3"]);
 
-    // Status: one run is busy, so the rest wait, one for each project and name.
+    // Each project waits apart, so the same name of two projects is two events.
     let mut bus = self::bus(&[("/one", "p"), ("/two", "q")]);
-    let busy = one_run(&bus.receive("b", named("status", "s0", "x.first", "p"), 0));
+    let busy = [("s0", "p"), ("t0", "q")].map(|(id, project)| {
+        one_run(&bus.receive("b", named("broadcast", id, "x.first", project), 0))
+    });
     for (id, name, project) in [
         ("s1", "x.load", "p"),
         ("s2", "x.load", "q"),
         ("s3", "x.health", "p"),
         ("s4", "x.load", "p"),
     ] {
-        bus.receive("b", named("status", id, name, project), 1);
+        bus.receive("b", named("broadcast", id, name, project), 1);
     }
     let mut seen = Vec::new();
-    let mut run = one_run(&bus.ended(busy.id, End::Done, 2));
-    loop {
-        seen.extend(delivered_ids(&run).into_iter().map(str::to_owned));
-        match runs(&bus.ended(run.id, End::Done, 3)).pop() {
-            Some(next) => run = next,
-            None => break,
+    for run in busy {
+        for next in runs(&bus.ended(run.id, End::Done, 2)) {
+            seen.extend(delivered_ids(&next).into_iter().map(str::to_owned));
         }
     }
     seen.sort();
@@ -1030,10 +1040,10 @@ fn what_happens_to_each_name_is_counted() {
     let mut bus = bus(&[("/one", "p")]);
     let offered = Item {
         name: Some("x.said".to_owned()),
-        ..item("notice", "o", 0)
+        ..item("broadcast", "o", 0)
     };
     bus.offer(Path::new("/one"), offered, 0);
-    let run = one_run(&bus.receive("b", named("notice", "n", "x.heard", "p"), 1));
+    let run = one_run(&bus.receive("b", named("broadcast", "n", "x.heard", "p"), 1));
     let filtered = Answer {
         id: "n".to_owned(),
         answer: "done".to_owned(),
@@ -1041,7 +1051,7 @@ fn what_happens_to_each_name_is_counted() {
     };
     bus.answered(run.id, filtered, 2);
     bus.ended(run.id, End::Done, 3);
-    let run = one_run(&bus.receive("b", named("notice", "m", "x.heard", "p"), 4));
+    let run = one_run(&bus.receive("b", named("broadcast", "m", "x.heard", "p"), 4));
     bus.ended(run.id, End::Failed, 5);
     let counts = bus.counts();
     assert_eq!((counts["x.said"].sent, counts["x.said"].delivered), (1, 0));
@@ -1090,4 +1100,29 @@ fn any_query_channel_of_the_table_behaves_as_one_whatever_its_name() {
         heard(&a.receive("b", reply[0].clone(), 2)),
         [("done".to_owned(), Some(7))]
     );
+}
+
+#[test]
+fn an_older_machine_is_sent_no_event_and_still_gets_what_carries_the_facts() {
+    let mut bus = bus(&[("/a", "a")]);
+    let old = ["mail", "notice", "status", "events"];
+    bus.hello("b", listed(&old), 0);
+    // An event only hastens: what it says travels in the Store's events and in mail, which the old machine still takes.
+    let moved = Item {
+        name: Some("land.main-moved".to_owned()),
+        ..item("broadcast", "n", 0)
+    };
+    assert!(sent_items(&bus.offer(Path::new("/a"), moved, 0)).is_empty());
+    assert_eq!(
+        sent_items(&bus.offer(Path::new("/a"), event("e1", false, 0), 0)),
+        ["e1"]
+    );
+    assert_eq!(
+        sent_items(&bus.offer(Path::new("/a"), item("mail", "m", 0), 0)),
+        ["m"]
+    );
+    // What the old machine says on the channels this release no longer has is answered, never run.
+    let actions = arrive(&mut bus, "notice", "old", "a", 1);
+    assert!(runs(&actions).is_empty());
+    assert_eq!(told(&actions), [pair("old", "unknown-channel")]);
 }

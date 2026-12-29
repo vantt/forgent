@@ -316,7 +316,7 @@ fn a_machine_paired_with_none_opens_no_port_and_a_second_instance_exits() {
     assert_eq!(sockets(a.bus.as_ref().unwrap()), 0);
     assert!(a.read("endpoint.json").is_null());
     assert!(!a.root.join("home/.fgos/private/message-bus/key").exists());
-    assert_eq!(a.send("notice", None, "x"), Err(Word::NotRunning));
+    assert_eq!(a.send("broadcast", None, "x"), Err(Word::NotRunning));
 
     let second = a.command().output().unwrap();
     assert_eq!(second.status.code(), Some(i32::from(EXIT_LOCK_HELD)));
@@ -359,9 +359,9 @@ fn three_machines_one_off_and_items_reach_usable_peers_only() {
     a.accepting();
 
     let sent = Instant::now();
-    a.send("notice", None, "to both").unwrap();
+    a.send("broadcast", None, "to both").unwrap();
     eventually("both notices", || {
-        b.got("notice", "to both") && c.got("notice", "to both")
+        b.got("broadcast", "to both") && c.got("broadcast", "to both")
     });
     assert!(
         sent.elapsed() < Duration::from_secs(2),
@@ -381,15 +381,15 @@ fn three_machines_one_off_and_items_reach_usable_peers_only() {
     assert!(!c.got("mail", "for b"));
     // Identity is told of the link.
     eventually("the link state", || {
-        a.delivered("status")
+        a.delivered("broadcast")
             .iter()
             .any(|item| item["from"] == "machine-b" && item["body"]["up"] == true)
     });
 
     c.kill();
     let sent = Instant::now();
-    a.send("notice", None, "one is off").unwrap();
-    eventually("the notice", || b.got("notice", "one is off"));
+    a.send("broadcast", None, "one is off").unwrap();
+    eventually("the notice", || b.got("broadcast", "one is off"));
     assert!(
         sent.elapsed() < Duration::from_secs(2),
         "{:?}",
@@ -401,9 +401,9 @@ fn three_machines_one_off_and_items_reach_usable_peers_only() {
     eventually("b to leave", || {
         a.read("status.json")["peers"].get("machine-b").is_none()
     });
-    let _ = a.send("notice", None, "after forget");
+    let _ = a.send("broadcast", None, "after forget");
     std::thread::sleep(Duration::from_secs(1));
-    assert!(!b.got("notice", "after forget"));
+    assert!(!b.got("broadcast", "after forget"));
 }
 
 #[test]
@@ -422,12 +422,11 @@ fn an_events_item_at_its_cap_crosses_the_link_whole() {
     assert_eq!(
         a.read("status.json")["peers"]["machine-b"]["channels"],
         json!([
+            "broadcast",
             "events",
             "fleet-command",
             "fleet-query",
-            "mail",
-            "notice",
-            "status"
+            "mail"
         ])
     );
 
@@ -656,7 +655,7 @@ fn a_query_is_answered_in_parts_over_the_link_and_a_cancel_ends_the_receiver() {
 
     // A named event is counted by name in the status file, on both sides.
     let declared = Declared::parse(
-        &[r#"{"events":[{"name":"x.said","channel":"notice"}]}"#],
+        &[r#"{"events":[{"name":"x.said","channel":"broadcast"}]}"#],
         &[],
     )
     .unwrap();
@@ -703,7 +702,7 @@ fn switched_off_while_running_it_stays_up_and_closes_the_link() {
     eventually("the port to be free", || {
         UdpSocket::bind(("127.0.0.1", port)).is_ok()
     });
-    assert_eq!(a.send("notice", None, "x"), Err(Word::NotRunning));
+    assert_eq!(a.send("broadcast", None, "x"), Err(Word::NotRunning));
     assert_eq!(a.bus.as_mut().unwrap().try_wait().unwrap(), None);
 
     std::fs::write(config.join("config.yaml"), "messageBus:\n  enabled: true\n").unwrap();
@@ -731,8 +730,10 @@ fn a_restarted_peer_that_cannot_dial_back_is_reached_again_within_seconds() {
     // Nothing is sent meanwhile: the bus alone has to notice that the connection it holds is dead.
     std::thread::sleep(Duration::from_secs(5));
     let sent = Instant::now();
-    a.send("notice", None, "back").unwrap();
-    eventually("the notice after the restart", || b.got("notice", "back"));
+    a.send("broadcast", None, "back").unwrap();
+    eventually("the notice after the restart", || {
+        b.got("broadcast", "back")
+    });
     assert!(
         sent.elapsed() < Duration::from_secs(2),
         "{:?}",

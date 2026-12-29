@@ -2,8 +2,9 @@
 //! started. The caller performs every [`Action`] and reports back what happened; the link to other machines is the
 //! [`Action::Send`] port, and this crate has no network code.
 
+use crate::declare::LINK_EVENT;
 use crate::item::{
-    channels, Answer, Channel, Delivery, Flow, Item, Refusal, Reply, Service, Tells,
+    channels, Answer, Channel, Delivery, Flow, Item, Kind, Refusal, Reply, Service, Tells,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -508,6 +509,14 @@ impl Bus {
                     .map_or(!row.replies(), |to| *to == peer.machine)
             })
             .filter(|peer| peer.projects.contains(&project))
+            // An event is not sent to a bus that says it has no such channel: it would only refuse it.
+            .filter(|peer| {
+                row.kind != Some(Kind::Event)
+                    || self
+                        .carries
+                        .get(&peer.machine)
+                        .is_none_or(|channels| channels.contains(&row.name))
+            })
             .map(|peer| peer.machine.clone())
             .collect();
         let call = row.service == Service::Call;
@@ -1047,23 +1056,8 @@ impl Bus {
             dirs,
         };
         if row.flow == Flow::Coalesced {
-            let same = |held: &Job| held.machine == machine && held.item.name == item.name;
             for dir in dirs {
-                let notice = self.notices.entry(dir.clone()).or_default();
-                // A receiver that has not begun will see what this notice is about, if its batch has the name.
-                let covered = match notice.running {
-                    Some((run, false)) => self
-                        .running
-                        .get(&run)
-                        .is_some_and(|running| running.jobs.iter().any(same)),
-                    _ => false,
-                };
-                if !covered {
-                    notice.waiting.retain(|held| !same(held));
-                    notice
-                        .waiting
-                        .push(job(item.clone(), VecDeque::from([dir])));
-                }
+                self.hold(job(item.clone(), VecDeque::from([dir])));
             }
             return;
         }
@@ -1229,7 +1223,7 @@ impl Bus {
         self.sequence += 1;
         let job = Job {
             item: Item {
-                name: Some("message-bus.link".to_owned()),
+                name: Some(LINK_EVENT.to_owned()),
                 level: None,
                 v: 1,
                 id: format!("link-{now_ms:x}-{:x}", self.sequence),
@@ -1249,12 +1243,16 @@ impl Bus {
             project: project.id.clone(),
             dirs: VecDeque::from([project.dir.clone()]),
         };
-        self.queue.retain(|old| {
-            old.source != Source::Link
-                || old.machine != machine
-                || old.item.channel != job.item.channel
-        });
-        self.queue.push_back(job);
+        if row.flow == Flow::Coalesced {
+            self.hold(job);
+        } else {
+            self.queue.retain(|old| {
+                old.source != Source::Link
+                    || old.machine != machine
+                    || old.item.channel != job.item.channel
+            });
+            self.queue.push_back(job);
+        }
     }
 
     /// What one delivered item leads to: a peer's call gets its answer, or its next clone.
@@ -1703,6 +1701,27 @@ impl Bus {
                 self.turn = Some(key.clone());
                 sent = true;
             }
+        }
+    }
+
+    /// Keeps the latest of each machine and name for a directory of a coalesced channel. A job saying exactly what a
+    /// delivery not yet begun holds adds nothing: that receiver will see it.
+    fn hold(&mut self, job: Job) {
+        let dir = job.dir().to_owned();
+        let same = |held: &Job| held.machine == job.machine && held.item.name == job.item.name;
+        let notice = self.notices.entry(dir).or_default();
+        let covered = match notice.running {
+            Some((run, false)) => self.running.get(&run).is_some_and(|running| {
+                running
+                    .jobs
+                    .iter()
+                    .any(|held| same(held) && held.item.body == job.item.body)
+            }),
+            _ => false,
+        };
+        notice.waiting.retain(|held| !same(held));
+        if !covered {
+            notice.waiting.push(job);
         }
     }
 

@@ -11,6 +11,11 @@ macro_rules! contract {
     };
 }
 
+/// The names this program sends; each producer's contract declares it.
+pub(super) const MAIN_MOVED: &str = "land.main-moved";
+pub(super) const QUESTION_ANSWERED: &str = "questions.answered";
+pub(super) const PRESENCE: &str = "identity.presence";
+
 pub(super) fn declared() -> &'static Declared {
     static DECLARED: OnceLock<Declared> = OnceLock::new();
     DECLARED.get_or_init(|| {
@@ -54,7 +59,7 @@ fn map(declared: &Declared, counts: &Value) -> Value {
                 .subscriptions
                 .iter()
                 .filter(|wanted| match event {
-                    Some(event) if wanted.names.is_empty() => wanted.channel == event.channel,
+                    Some(event) if wanted.names.is_empty() => wanted.channel() == event.channel(),
                     _ => wanted.names.iter().any(|held| held == name),
                 })
                 .map(|wanted| wanted.subscriber.as_str())
@@ -66,7 +71,7 @@ fn map(declared: &Declared, counts: &Value) -> Value {
             };
             json!({
                 "name": name,
-                "channel": event.map(|event| event.channel.as_str()),
+                "channel": event.map(|event| event.channel()),
                 // A name is `<producer>.<fact>`.
                 "producer": event.and_then(|_| name.split_once('.')).map(|(by, _)| by),
                 "subscribers": subscribers,
@@ -128,13 +133,21 @@ mod tests {
                 .collect()
         };
         assert!(flags(declared()).iter().all(|(_, flag)| flag.is_null()));
+        for name in [
+            MAIN_MOVED,
+            QUESTION_ANSWERED,
+            PRESENCE,
+            fgos_message_bus::declare::LINK_EVENT,
+        ] {
+            assert!(declared().event(name).is_some(), "{name}");
+        }
         for event in &declared().events {
-            let row = fgos_message_bus::item::channel(&event.channel).expect("a declared channel");
+            let row = fgos_message_bus::item::channel(event.channel()).expect("a declared channel");
             assert!(event.name.contains('.') && row.kind.is_some());
         }
         let loose = Declared::parse(
-            &[r#"{"events":[{"name":"a.unheard","channel":"status"}]}"#],
-            &[r#"{"subscriptions":[{"subscriber":"s","channel":"notice","names":["b.unsaid"]}]}"#],
+            &[r#"{"events":[{"name":"a.unheard"}]}"#],
+            &[r#"{"subscriptions":[{"subscriber":"s","names":["b.unsaid"]}]}"#],
         )
         .unwrap();
         assert_eq!(

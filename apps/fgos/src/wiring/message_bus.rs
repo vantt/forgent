@@ -12,7 +12,7 @@ pub mod send;
 mod status;
 
 use fgos_message_bus::fanout::{fan_out, Subscriber, Take};
-use fgos_message_bus::item::{channel, Answer, Item, Refusal};
+use fgos_message_bus::item::{channel, Answer, Item, Kind, Refusal};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -72,7 +72,9 @@ fn deliver(name: &str, dir: &Path, items: &[Item], emit: &mut dyn FnMut(Answer))
     let answers = match name {
         "events" => events::deliver(dir, &known),
         "mail" => mail::deliver(dir, &known),
-        "notice" | "status" => return publish(name, dir, &known, emit),
+        _ if channel(name).is_some_and(|row| row.kind == Some(Kind::Event)) => {
+            return publish(name, dir, &known, emit)
+        }
         // A query or a command has no receiver in this release yet, so the bus answers it `not-ready`.
         _ => Vec::new(),
     };
@@ -89,7 +91,7 @@ fn publish(name: &str, dir: &Path, items: &[&Item], emit: &mut dyn FnMut(Answer)
     let subscribers: Vec<Subscriber<'_>> = declared::declared()
         .subscriptions
         .iter()
-        .filter(|wanted| wanted.channel == name)
+        .filter(|wanted| wanted.channel() == name)
         .filter_map(|wanted| {
             let &(_, take) = known
                 .iter()
@@ -118,7 +120,7 @@ mod tests {
         let input = format!(
             "{}\nnot an item\n{}\n",
             line("a", "mail"),
-            line("b", "notice")
+            line("b", "broadcast")
         );
         let batch = items(input.as_bytes());
         let answered = |name: &str| -> Vec<(String, String)> {

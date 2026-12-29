@@ -6,7 +6,7 @@ use fgos_message_bus::item::{Answer, Item};
 #[test]
 fn every_subscriber_takes_an_event_though_one_before_it_fails_and_each_item_is_answered_once() {
     let item: Item = serde_json::from_str(
-        r#"{"v":1,"id":"n","channel":"notice","createdAtMs":1,"deadlineMs":2,"body":{}}"#,
+        r#"{"v":1,"id":"n","channel":"broadcast","createdAtMs":1,"deadlineMs":2,"body":{}}"#,
     )
     .unwrap();
     let say = |items: &[&Item], emit: &mut dyn FnMut(Answer), word: &str| {
@@ -57,7 +57,7 @@ fn every_subscriber_takes_an_event_though_one_before_it_fails_and_each_item_is_a
 fn a_subscriber_gets_the_names_it_declared_and_nameless_items_and_what_nobody_wants_is_filtered() {
     let item = |id: &str, name: Option<&str>| -> Item {
         let mut item: Item = serde_json::from_str(
-            r#"{"v":1,"id":"n","channel":"notice","createdAtMs":1,"deadlineMs":2,"body":{}}"#,
+            r#"{"v":1,"id":"n","channel":"broadcast","createdAtMs":1,"deadlineMs":2,"body":{}}"#,
         )
         .unwrap();
         item.id = id.to_owned();

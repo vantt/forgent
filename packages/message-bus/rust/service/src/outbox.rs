@@ -215,7 +215,7 @@ pub fn submit_event(
     send(
         open_lock,
         outbox,
-        &event.channel,
+        event.channel(),
         (Some(name), level),
         route,
         body,

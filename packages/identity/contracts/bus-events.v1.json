@@ -1,6 +1,6 @@
 {
   "contract": { "id": "identity/bus-events", "version": 1 },
   "events": [
-    { "name": "identity.presence", "channel": "status", "meaning": "how a machine says it is", "data": "{ kind: presence, run, handle, seq?, freeLeads? }" }
+    { "name": "identity.presence", "meaning": "how a machine says it is", "data": "{ kind: presence, run, handle, seq?, freeLeads? }" }
   ]
 }

@@ -62,8 +62,8 @@ pub fn notify(main: &Path, kind: &str) {
 /// The declared name of a notice; `kind` is what an older machine reads in the body.
 fn notice_name(kind: &str) -> &'static str {
     match kind {
-        "main-moved" => "land.main-moved",
-        "question-answered" => "questions.answered",
+        "main-moved" => super::declared::MAIN_MOVED,
+        "question-answered" => super::declared::QUESTION_ANSWERED,
         _ => "",
     }
 }
@@ -156,7 +156,12 @@ fn beat(home: &Path, state: &Path, main: &Path) -> Result<(), String> {
         now().as_secs(),
         &|push| sync_events(&main, &remote, !push, false).map(|_| ()),
     );
-    submit(home, &main, "identity.presence", status_body(state, &main)?);
+    submit(
+        home,
+        &main,
+        super::declared::PRESENCE,
+        status_body(state, &main)?,
+    );
     Ok(())
 }
 

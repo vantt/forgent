@@ -125,8 +125,7 @@ The list is closed and each channel states its reason. A new event name never ne
 | Channel | Service | Receiver | Why it is a channel of its own |
 |---|---|---|---|
 | `mail` | call, one item each | agent-mailbox: same checks as git mail, records it, answers "received" | guaranteed, acknowledged carriage with slots of its own |
-| `notice` | cast, merged per machine, project and name | events: fetches events and runs one tick | events that wake the receiver |
-| `status` | cast, merged per machine, project and name | events: replaces that machine's entry in the register | events that say how things are |
+| `broadcast` | cast, merged per machine, project and name | the common channel of events: every subscriber that wants the name (watcher: fetches events and runs one tick; identity: replaces the machine's entry in the register) | every event shares one delivery rule; one run per project directory, held until it begins |
 | `events` | cast, each | store: stores events another clone wrote and compares numbers | Store replication, paced; not the type `event` |
 | `fleet-query` | call | fleet-coordination (not built: answered `not-ready`) | questions about another machine, with their own permissions and record |
 | `fleet-command` | call | fleet-coordination (not built: answered `not-ready`) | requests to act, apart so neither holds up the other, with their own switch |
@@ -154,8 +153,14 @@ to filter and merge, and knows no name's meaning. It keeps no list of names.
 - The filter runs in the delivery door of the receiving project's activated release, not in the long-running bus,
   which may be an older build than the project's declarations. An item nobody wants is answered `done` with code
   `filtered`, which is how the bus counts it.
-- An item without a name (an older sender, or an older bus that drops the field) goes to every subscriber. The data
-  of `notice` and `status` items is unchanged, so an older receiver understands them.
+- An item without a name (an older bus process drops the field) goes to every subscriber.
+- One channel carries all events, so a delivery has no time limit (a subscriber's tick may be long), and an event that
+  arrives while a delivery of its directory runs waits for it to end.
+
+A machine that runs an older release has no `broadcast` channel: it is not sent events, and what it sends on the two
+channels it used (`notice`, `status`) is answered `unknown-channel`. Until both are upgraded, a moved trunk and an
+answered question reach the other machine at git's pace and by the Store's events (the `events` channel is unchanged),
+and the bus tells no presence; nothing is lost.
 
 Today's names: `land.main-moved`, `questions.answered`, `identity.presence`, `message-bus.link`.
 

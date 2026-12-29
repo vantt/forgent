@@ -62,7 +62,7 @@ mod tests {
         let item = |body: serde_json::Value| Item {
             v: 1,
             id: "s".into(),
-            channel: "status".into(),
+            channel: "broadcast".into(),
             to: None,
             from: Some("other-abcdef".into()),
             clone: None,

@@ -24,6 +24,8 @@ footprint:
   - apps/fgos/src/wiring/message_bus/**
   - changelog.d/261229-0955-message-types.md
   - apps/fgos/contracts/bus-subscriptions.v1.json
+  - apps/fgos/tests/message_bus_notice.rs
+  - apps/fgos/tests/message_bus_world/mod.rs
   - packages/land/contracts/bus-events.v1.json
   - packages/questions/contracts/bus-events.v1.json
   - packages/identity/contracts/bus-events.v1.json
@@ -54,7 +56,8 @@ name filter for events (phase 2, row `p-wwrnes2bub`).
 7. [core] A query and a command have one receiver and one reply in parts, which can be cancelled, survives a short link
    loss, ends on a long one, and is answered at once for an older machine: `cargo test -p fgos-message-bus --test decide`,
    `cargo test -p fgos-message-bus-program --test program`.
-8. [core] The data of `notice` and `status` items on the wire and the `mail` and `events` channels are unchanged.
+8. [core] Events share the one channel `broadcast`; the `mail` and `events` channels are unchanged, and a machine on an
+   older release is sent no event and still gets mail and Store events: `cargo test -p fgos-message-bus --test decide`.
 9. [core] A subscriber gets the event names it declared and nameless items; queued events merge by machine, project and
    name: `cargo test -p fgos-message-bus --test fanout`, `--test decide`.
 10. [core] An undeclared name is refused at the send door: `cargo test -p fgos-message-bus --test outbox`.

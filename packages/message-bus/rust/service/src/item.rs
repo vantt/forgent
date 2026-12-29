@@ -119,6 +119,15 @@ pub fn channels() -> &'static [Channel] {
     })
 }
 
+/// The common channel of events: the first row of that type. An event declared without a channel goes on it, so its
+/// name is written in the channel table and nowhere else.
+pub fn events_channel() -> &'static Channel {
+    channels()
+        .iter()
+        .find(|row| row.kind == Some(Kind::Event))
+        .expect("the channel table has a channel of events")
+}
+
 /// The row of `name`, if the table has one.
 pub fn channel(name: &str) -> Option<&'static Channel> {
     channels().iter().find(|row| row.name == name)

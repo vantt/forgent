@@ -2,7 +2,7 @@
 //! input, its answer lines reported as they come, because a merged receiver says `began` while it still works.
 
 use crate::decide::{End, Run};
-use crate::item::{channel, Reply};
+use crate::item::{channel, Flow, Reply};
 use fgos_holder_lock::state_root::state_root_from;
 use fgos_host_runtime::activation::activated_host_bin;
 use fgos_process::spawn::{run_stoppable_lines, Outcome};
@@ -101,7 +101,7 @@ impl Deliverer {
 
 /// A `notice` delivery runs the watcher and has no limit; a query or a command has until its deadline.
 fn limit_of(run: &Run) -> Option<Duration> {
-    if run.channel == "notice" {
+    if channel(&run.channel).is_some_and(|row| row.flow == Flow::Coalesced) {
         return None;
     }
     let deadline = channel(&run.channel)

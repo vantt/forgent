@@ -103,7 +103,10 @@ fn a_sender_is_refused_by_the_contract_s_words() {
         submit(&checkout.lock(), &outbox, channel, None, body, 1).unwrap_err()
     };
     assert_eq!(send("video", json!({})), Refusal::UnknownChannel);
-    assert_eq!(send("notice", json!("x".repeat(2000))), Refusal::TooLarge);
+    assert_eq!(
+        send("broadcast", json!("x".repeat(5000))),
+        Refusal::TooLarge
+    );
 
     let contract: Value =
         serde_json::from_str(include_str!("../../../contracts/channels.v1.json")).unwrap();
@@ -122,10 +125,9 @@ fn a_sender_is_refused_by_the_contract_s_words() {
         names,
         [
             "mail",
-            "notice",
+            "broadcast",
             "fleet-query",
             "fleet-command",
-            "status",
             "events"
         ]
     );
@@ -136,9 +138,9 @@ fn items_are_listed_oldest_first_and_expire_at_their_deadline() {
     let checkout = Checkout::new("order");
     let outbox = checkout.outbox();
     for (channel, id, at) in [
-        ("notice", "late", 3000),
+        ("broadcast", "late", 3000),
         ("mail", "early", 40),
-        ("status", "mid", 500),
+        ("broadcast", "mid", 500),
     ] {
         outbox.write(&item(channel, id, at)).unwrap();
     }
@@ -166,14 +168,14 @@ fn cap(name: &str) -> u64 {
 fn a_full_channel_drops_its_own_oldest_cast_and_never_a_call() {
     let checkout = Checkout::new("cap");
     let outbox = checkout.outbox();
-    outbox.write(&item("status", "other", 0)).unwrap();
-    for at in 1..=cap("notice") + 1 {
+    outbox.write(&item("events", "other", 0)).unwrap();
+    for at in 1..=cap("broadcast") + 1 {
         outbox
-            .write(&item("notice", &format!("cast-{at}"), at))
+            .write(&item("broadcast", &format!("cast-{at}"), at))
             .unwrap();
     }
     let held = ids(&outbox);
-    assert_eq!(held.len() as u64, cap("notice") + 1);
+    assert_eq!(held.len() as u64, cap("broadcast") + 1);
     assert_eq!((held[0].as_str(), held[1].as_str()), ("other", "cast-2"));
 
     for at in 0..cap("mail") {
@@ -185,7 +187,7 @@ fn a_full_channel_drops_its_own_oldest_cast_and_never_a_call() {
         outbox.write(&item("mail", "one-more", 9001)),
         Err(Refusal::QueueFull)
     );
-    outbox.write(&item("notice", "beside", 9002)).unwrap();
+    outbox.write(&item("broadcast", "beside", 9002)).unwrap();
     assert_eq!(outbox.list().len() as u64, cap("mail") + 1);
 }
 
@@ -193,7 +195,7 @@ fn a_full_channel_drops_its_own_oldest_cast_and_never_a_call() {
 fn catching_up_pushes_no_notice_out_of_the_outbox() {
     let checkout = Checkout::new("catch-up");
     let outbox = checkout.outbox();
-    outbox.write(&item("notice", "kept", 0)).unwrap();
+    outbox.write(&item("broadcast", "kept", 0)).unwrap();
     for at in 1..=cap("events") + 10 {
         outbox
             .write(&item("events", &format!("e-{at}"), at))
@@ -246,7 +248,7 @@ fn an_event_goes_on_its_declared_channel_and_an_undeclared_name_is_refused() {
         0,
     );
     let declared = Declared::parse(
-        &[r#"{"events":[{"name":"land.main-moved","channel":"notice"}]}"#],
+        &[r#"{"events":[{"name":"land.main-moved","channel":"broadcast"}]}"#],
         &[],
     )
     .unwrap();
@@ -271,7 +273,7 @@ fn an_event_goes_on_its_declared_channel_and_an_undeclared_name_is_refused() {
             written.name.as_deref(),
             written.level.as_deref()
         ),
-        ("notice", Some("land.main-moved"), Some("warn"))
+        ("broadcast", Some("land.main-moved"), Some("warn"))
     );
 }
 
@@ -279,10 +281,10 @@ fn an_event_goes_on_its_declared_channel_and_an_undeclared_name_is_refused() {
 fn a_full_merged_channel_gives_up_the_older_item_of_the_same_name_first() {
     let checkout = Checkout::new("merged");
     let outbox = checkout.outbox();
-    let cap = channel("notice").unwrap().outbox_cap;
+    let cap = channel("broadcast").unwrap().outbox_cap;
     let named = |id: usize, name: &str| Item {
         name: Some(name.to_owned()),
-        ..item("notice", &format!("{id:04}"), id as u64)
+        ..item("broadcast", &format!("{id:04}"), id as u64)
     };
     outbox.write(&named(0, "rare")).unwrap();
     for id in 1..=cap {

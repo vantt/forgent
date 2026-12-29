@@ -1,22 +1,44 @@
 //! Event names and subscriptions, as their producers and receivers declare them. The bus keeps no list of its own:
 //! whoever builds a program hands the declarations in.
 
+use crate::item::events_channel;
 use serde::Deserialize;
+
+/// The one event the bus itself produces; `contracts/bus-events.v1.json` declares it.
+pub const LINK_EVENT: &str = "message-bus.link";
 
 /// One event name a producer declares.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Event {
     pub name: String,
-    pub channel: String,
+    /// Absent: the common channel of events.
+    pub channel: Option<String>,
+}
+
+impl Event {
+    pub fn channel(&self) -> &str {
+        common(&self.channel)
+    }
 }
 
 /// What one receiver wants of one channel. No names means every name.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Subscription {
     pub subscriber: String,
-    pub channel: String,
+    /// Absent: the common channel of events.
+    pub channel: Option<String>,
     #[serde(default)]
     pub names: Vec<String>,
+}
+
+impl Subscription {
+    pub fn channel(&self) -> &str {
+        common(&self.channel)
+    }
+}
+
+fn common(channel: &Option<String>) -> &str {
+    channel.as_deref().unwrap_or(&events_channel().name)
 }
 
 #[derive(Debug, Default)]

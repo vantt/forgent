@@ -98,7 +98,7 @@ fn the_active_release_gets_the_items_and_answers_while_it_works() {
     let go = scene.root.join("project/go");
     let mut words = Vec::new();
     let end = Deliverer::default().deliver_within(
-        &scene.run("notice"),
+        &scene.run("broadcast"),
         Some(Duration::from_secs(30)),
         |line| {
             std::fs::write(&go, "").unwrap();
@@ -113,7 +113,7 @@ fn the_active_release_gets_the_items_and_answers_while_it_works() {
     assert_eq!(
         scene.seen("argv"),
         format!(
-            "internal message-bus deliver --channel notice --dir {} entry\n",
+            "internal message-bus deliver --channel broadcast --dir {} entry\n",
             dir.display()
         )
     );
@@ -184,7 +184,7 @@ fn a_stopped_delivery_ends_its_child_and_is_no_failure() {
     let stop = AtomicBool::new(false);
     let started = Instant::now();
     let mut bodies = Vec::new();
-    let end = Deliverer::default().deliver(&scene.run("notice"), &stop, |line| {
+    let end = Deliverer::default().deliver(&scene.run("broadcast"), &stop, |line| {
         bodies.push(line.body);
         stop.store(true, Ordering::Relaxed);
     });
