@@ -1385,7 +1385,8 @@ fn domain_of(text: &str) -> Option<String> {
 
 /// The task of a head (`None` for a persona that owns none). A lead's plan is read at the trunk tip; a planner's
 /// input is its discussion, else its backlog row (`<handle>-p-<id>`), else a draft plan it is shaping; a shaper's is
-/// its discussion. A refusal carries the code the Node `taskOfHead` used.
+/// its discussion, or for one named after a row what `shaper_row_task` answers. A refusal carries the code the Node
+/// `taskOfHead` used.
 pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Task>, Refusal> {
     let plan_task = |(dir, text): (String, String)| Task {
         kind: "plan",
@@ -1407,19 +1408,14 @@ pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Tas
             if persona == "planner" && is_row_key(key) {
                 return backlog_row_task(root, key).map(Some);
             }
+            if persona == "shaper" && is_row_key(key) {
+                return shaper_row_task(root, name, key).map(Some);
+            }
             match discussion_of_head(root, persona, name, "") {
                 Ok(dir) => {
                     let path = format!("{DISCUSSION_ROOT}/{dir}/DISCUSSION.md");
-                    let domain = std::fs::read_to_string(root.join(&path))
-                        .ok()
-                        .as_deref()
-                        .and_then(domain_of);
-                    Ok(Some(Task {
-                        kind: "discussion",
-                        dir,
-                        path,
-                        domain,
-                    }))
+                    let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+                    Ok(Some(discussion_task(dir, &text)))
                 }
                 Err(e) if persona == "planner" && e.code == "discussion-not-found" => {
                     match plan_text_of_head(root, persona, name) {
@@ -1435,6 +1431,133 @@ pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Tas
             }
         }
         _ => Ok(None),
+    }
+}
+
+fn discussion_task(dir: String, text: &str) -> Task {
+    Task {
+        kind: "discussion",
+        path: format!("{DISCUSSION_ROOT}/{dir}/DISCUSSION.md"),
+        domain: domain_of(text),
+        dir,
+    }
+}
+
+/// The backlog row a shaper head is named after (`<handle>-p-<id>`), `None` for any other head.
+pub(super) fn row_of_shaper(root: &Path, persona: &str, name: &str) -> Option<String> {
+    let prefix = handle_prefix(root).map(|(_, p)| p);
+    let key = prefix
+        .as_deref()
+        .and_then(|p| name.strip_prefix(&format!("{p}-")))
+        .unwrap_or(name);
+    (persona == "shaper" && is_row_key(key)).then(|| key.to_owned())
+}
+
+/// The discussions that name `row` under `source`, with their text: those of the project checkout, then those only
+/// `origin` holds.
+fn discussions_naming(
+    root: &Path,
+    row: &str,
+    origin: Vec<(String, String)>,
+) -> std::collections::BTreeMap<String, String> {
+    let local = std::fs::read_dir(root.join(DISCUSSION_ROOT))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let text = std::fs::read_to_string(entry.path().join("DISCUSSION.md")).ok()?;
+            Some((entry.file_name().to_string_lossy().into_owned(), text))
+        });
+    let mut named = std::collections::BTreeMap::new();
+    for (dir, text) in local.chain(origin) {
+        if super::supervision::sources_of_text(&text, &dir)
+            .iter()
+            .any(|source| source == row)
+        {
+            named.entry(dir).or_insert(text);
+        }
+    }
+    named
+}
+
+/// The task of a shaper named after backlog row `row`. The claim is asked before the discussions: a role that holds
+/// the row's claim works on the row, whatever names it by now, so a rotation, wake or restart keeps the row's
+/// worktree. A row another holds is refused. A row nobody holds goes to the discussion that names it: the one this
+/// role claimed, else the one open or paused (two are `task-ambiguous`), else a settled one, which the claim refuses.
+/// It stays the row while its worktree holds work the trunk lacks and no discussion of it is settled.
+fn shaper_row_task(root: &Path, name: &str, row: &str) -> Result<Task, Refusal> {
+    use super::head_claim::RowClaim;
+    let role = format!("head:shaper-{name}");
+    let unreadable = |why: String| {
+        refusal(
+            "claim-unreadable",
+            format!("who holds row {row} could not be read ({why})"),
+        )
+    };
+    match super::head_claim::row_claim(root, row, &role).map_err(unreadable)? {
+        RowClaim::Ours => return backlog_row_task(root, row),
+        RowClaim::Held(code) => {
+            let message = format!("{role} was not started: row {row} is held ({code})");
+            return Err(refusal(&code, message));
+        }
+        RowClaim::Free => {}
+    }
+    // Read after the claim: a discovery that lands and releases between the two is then seen.
+    let origin = super::head_claim::origin_discussions(root).map_err(|why| {
+        refusal(
+            "discussion-origin-unreadable",
+            format!("origin's discussions could not be read ({why})"),
+        )
+    })?;
+    let mut named = discussions_naming(root, row, origin);
+    let view =
+        super::backlog_host::view(root, "head-task").map_err(|r| unreadable(r.code.to_string()))?;
+    let machine = super::supervision::machine_id().map_err(unreadable)?;
+    let (mut own, mut open, mut settled) = (Vec::new(), Vec::new(), Vec::new());
+    for dir in named.keys() {
+        let short = portfolio::discussion_id(dir).map(|id| format!("discussion:{id}"));
+        let long = format!("discussion:{dir}");
+        let addresses = || short.iter().chain([&long]);
+        if addresses()
+            .filter_map(|address| view.claim_of(address))
+            .any(|claim| claim.host == machine && claim.holder == role)
+        {
+            own.push(dir.clone());
+        }
+        match addresses().find_map(|address| view.artifacts.get(address)?.status.as_deref()) {
+            Some("settled") => settled.push(dir.clone()),
+            None | Some("open" | "paused") => open.push(dir.clone()),
+            Some(_) => {}
+        };
+    }
+    let worktree = super::head_session::start::head_worktree_of(root, row);
+    if own.is_empty() && settled.is_empty() && worktree.is_dir() {
+        let (dirty, ahead) = worktree_work(root, &worktree).map_err(unreadable)?;
+        if dirty || ahead {
+            return backlog_row_task(root, row);
+        }
+    }
+    let chosen = [own, open, settled]
+        .into_iter()
+        .find(|group| !group.is_empty())
+        .unwrap_or_default();
+    match chosen.as_slice() {
+        [] => backlog_row_task(root, row),
+        [dir] => {
+            let text = named.remove(dir).unwrap_or_default();
+            Ok(discussion_task(dir.clone(), &text))
+        }
+        many => Err(refusal(
+            "task-ambiguous",
+            format!(
+                "{} discussions name row {row}: {}",
+                many.len(),
+                many.iter()
+                    .map(|dir| format!("{DISCUSSION_ROOT}/{dir}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )),
     }
 }
 
@@ -1571,17 +1694,6 @@ pub fn resolve_discussion(
         .filter(|k| !k.is_empty())
         .unwrap_or(name);
     let branch_dir = branch.strip_prefix("discussion/");
-    let is_row = name_key.len() == 12
-        && name_key.starts_with("p-")
-        && name_key[2..]
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || ('2'..='7').contains(&c));
-    if branch_dir.is_none() && is_row && persona != "planner" {
-        return Err(refusal(
-            "row-not-shapeable",
-            format!("{name_key} is a backlog row; a shaper needs a discussion"),
-        ));
-    }
     let ambiguous = |key: &str, hits: &[&String]| {
         refusal(
             "task-ambiguous",
@@ -1672,6 +1784,29 @@ fn discussion_of_head(
             dirs
         }
     };
+    // A shaper named after a row has no name of a discussion: its own is one that names the row.
+    if let Some(row) = row_of_shaper(root, persona, name) {
+        let branch_dir = branch.strip_prefix("discussion/");
+        let own: Vec<String> = discussions_naming(root, &row, Vec::new())
+            .into_keys()
+            .filter(|dir| branch_dir.is_none_or(|wanted| wanted == dir) && dirs.contains(dir))
+            .collect();
+        return match own.as_slice() {
+            [one] => Ok(one.clone()),
+            [] => Err(refusal(
+                "discussion-not-found",
+                format!("no discussion this head can read names row {row}"),
+            )),
+            many => Err(refusal(
+                "task-ambiguous",
+                format!(
+                    "{} discussions name row {row}: {}",
+                    many.len(),
+                    many.join(", ")
+                ),
+            )),
+        };
+    }
     resolve_discussion(prefix.as_deref(), persona, name, branch, &dirs)
 }
 
@@ -1699,11 +1834,13 @@ impl fgos_run_supervisor::head_request::SessionPorts for HostPorts<'_> {
             .map_err(|r| refusal(&r.code, r.message))
     }
     fn claims_item(&self, persona: &str, name: &str) -> bool {
-        persona == "planner"
-            && task_of_head(self.root(), persona, name)
-                .ok()
-                .flatten()
-                .is_some_and(|t| t.kind == "discussion" || t.kind == "backlog")
+        // A shaper on a row claims a row too; its task is not resolved here, which would read origin.
+        row_of_shaper(self.root(), persona, name).is_some()
+            || (persona == "planner"
+                && task_of_head(self.root(), persona, name)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|t| t.kind == "discussion" || t.kind == "backlog"))
     }
     fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal> {
         RelayPorts::start_ticket(self, verb, argv)
@@ -2510,8 +2647,6 @@ mod tests {
             &dirs,
         );
         assert_eq!(missing.unwrap_err().code, "discussion-not-found");
-        let row = resolve_discussion(Some("proj"), "shaper", "proj-p-abcdefghij", "task/x", &dirs);
-        assert_eq!(row.unwrap_err().code, "row-not-shapeable");
         assert_eq!(
             resolve_discussion(None, "lead", "x", "b", &dirs)
                 .unwrap_err()

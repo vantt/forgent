@@ -53,18 +53,9 @@ pub(super) fn discovery_hold(root: &Path, item: &str) -> Option<String> {
     let me = machine_id().ok()?;
     let address = discovery_address(item);
     let holder = portfolio::discovery_holder(item);
-    let refusal = |host: &str, held: &str| {
-        if host != me {
-            Some(fgos_work_item::held_other_machine_text(host))
-        } else if held != holder {
-            Some(fgos_work_item::held_claimed_text(held))
-        } else {
-            None
-        }
-    };
     let view = backlog_host::view(&main, "discovery-hold").ok()?;
     if let Some(claim) = view.claim_of(&address) {
-        return refusal(&claim.host, &claim.holder);
+        return not_held_as(&me, &holder, &claim.host, &claim.holder);
     }
     if let Some(pin) = backlog_host::Pins::read(&main)
         .of(&view, &address)
@@ -74,7 +65,59 @@ pub(super) fn discovery_hold(root: &Path, item: &str) -> Option<String> {
     }
     use fgos_work_item::ClaimRef;
     let held = origin_refs(&main, &me).ok()?.read_holder(&address).ok()??;
-    refusal(&held.host, &held.holder)
+    not_held_as(&me, &holder, &held.host, &held.holder)
+}
+
+/// The refusal for `holder` on machine `me` of a claim `held` on `host`; `None` when that claim is its own.
+fn not_held_as(me: &str, holder: &str, host: &str, held: &str) -> Option<String> {
+    if host != me {
+        Some(fgos_work_item::held_other_machine_text(host))
+    } else if held != holder {
+        Some(fgos_work_item::held_claimed_text(held))
+    } else {
+        None
+    }
+}
+
+/// Who holds the claim of a backlog row, as one head asks it.
+pub(super) enum RowClaim {
+    Free,
+    Ours,
+    /// Another holds it, by the record, the pin or origin: the door's refusal text.
+    Held(String),
+}
+
+/// The claim of `row` as `role` sees it, read only, from the record and from origin. Either one naming another holder
+/// is a refusal, and either one that cannot be read is an `Err`: doubt about the holder never reads as free.
+pub(super) fn row_claim(root: &Path, row: &str, role: &str) -> Result<RowClaim, String> {
+    use fgos_work_item::ClaimRef;
+    let main = main_of(root);
+    let me = machine_id()?;
+    let address = discovery_address(row);
+    let view = backlog_host::view(&main, "row-claim").map_err(|e| e.code)?;
+    let recorded = view
+        .claim_of(&address)
+        .map(|claim| (claim.host.clone(), claim.holder.clone()));
+    if recorded.is_none() {
+        let pins = backlog_host::Pins::read(&main);
+        if let Some(pin) = pins.of(&view, &address).filter(|pin| *pin != me) {
+            return Ok(RowClaim::Held(fgos_work_item::held_other_machine_text(
+                &pin,
+            )));
+        }
+    }
+    let on_origin = origin_refs(&main, &me)?
+        .read_holder(&address)
+        .map_err(|r| refusal_text(&r))?
+        .map(|held| (held.host, held.holder));
+    let mut ours = false;
+    for (host, held) in recorded.iter().chain(&on_origin) {
+        if let Some(why) = not_held_as(&me, role, host, held) {
+            return Ok(RowClaim::Held(why));
+        }
+        ours = true;
+    }
+    Ok(if ours { RowClaim::Ours } else { RowClaim::Free })
 }
 
 /// Gives back the claim of `address` this machine holds as `holder`: adopted into the record first when only origin
@@ -141,8 +184,9 @@ pub(super) fn unrecorded_claims(
 }
 
 /// Gives back every claim this machine holds of work that is over: a shaper's once its discussion is settled or
-/// paused (also when another machine wrote that), a planner's once every plan naming it left the planner's hands and
-/// its head is gone, a discovery's once no process runs it. `busy` are the items the keeper just started a discovery
+/// paused (also when another machine wrote that), a shaper's of a row once every discussion it claimed is, a
+/// planner's once every plan naming it left the planner's hands and its head is gone, a discovery's once no process
+/// runs it. `busy` are the items the keeper just started a discovery
 /// of, whose process may not show yet. Answers what failed, by address.
 pub(super) fn release_ended_claims(
     root: &Path,
@@ -175,11 +219,22 @@ pub(super) fn release_ended_claims(
         .iter()
         .map(|(source, status)| (source.as_slice(), status.as_str()))
         .collect();
+    let writer = fgos_identity::resolve::resolve_current().id.to_string();
     let mut failed = Vec::new();
     for (address, (holder, known)) in own {
         let status = portfolio::discussion_status_on_record(&artifacts, &address);
+        let shapers_row = portfolio::claim_persona(&holder) == Some("shaper")
+            && address.strip_prefix("discussion:").is_some_and(is_row_id);
         let ended = if let Some(item) = holder.strip_prefix("discover:") {
             !busy.contains(item) && !super::item_discovery::discovery_running(&main, item)
+        } else if shapers_row {
+            // A row has no status of its own: the discussions its shaper claimed for it say when it is over.
+            let claimed: Vec<Option<String>> =
+                backlog_host::discussions_claimed_since(&main, &address, &holder, &writer)?
+                    .iter()
+                    .map(|claimed| portfolio::discussion_status_on_record(&artifacts, claimed))
+                    .collect();
+            portfolio::shaper_row_claim_ended(&holder, &claimed)
         } else if portfolio::shaper_claim_ended(&holder, status.as_deref()) {
             true
         } else {
@@ -203,6 +258,19 @@ pub(super) fn origin_discussion_naming(
     item: &str,
     except: Option<&str>,
 ) -> Result<Option<String>, String> {
+    Ok(origin_discussions(root)?
+        .into_iter()
+        .find(|(dir, text)| {
+            Some(dir.as_str()) != except
+                && super::supervision::sources_of_text(text, dir)
+                    .iter()
+                    .any(|source| source == item)
+        })
+        .map(|(dir, _)| dir))
+}
+
+/// Every `plans/discussions/<dir>/DISCUSSION.md` at origin's trunk tip, fetched now: `(dir, text)`.
+pub(super) fn origin_discussions(root: &Path) -> Result<Vec<(String, String)>, String> {
     let main = main_of(root);
     let writer = fgos_identity::resolve::resolve_current().id.to_string();
     let tracking = super::branch_refresh::fetch_trunk(&main, &writer, None)?;
@@ -229,6 +297,7 @@ pub(super) fn origin_discussion_naming(
             _ => break,
         }
     }
+    let mut found = Vec::new();
     for chunk in paths.chunks(100) {
         let reads = driver
             .read_paths_at(&repo, &tip, chunk, 1024 * 1024)
@@ -241,23 +310,17 @@ pub(super) fn origin_discussion_naming(
             let PathValue::Blob(bytes) = read.value else {
                 return Err(format!("{path} cannot be read at origin's trunk"));
             };
-            if Some(dir) != except
-                && super::supervision::sources_of_text(&String::from_utf8_lossy(&bytes), &path)
-                    .iter()
-                    .any(|source| source == item)
-            {
-                return Ok(Some(dir.to_owned()));
-            }
+            found.push((dir.to_owned(), String::from_utf8_lossy(&bytes).into_owned()));
         }
     }
-    Ok(None)
+    Ok(found)
 }
 
 /// `fgos internal claim-head (--discussion <dir> | --row <id>) --head <head role> [--wait-ms <n>] --json`: takes the
 /// claim of a planner or shaper head through the work-item door (the record's claim fact plus its claim ref; no file
 /// is written and nothing is committed). `--discussion` takes a settled discussion for a planner, an unsettled one for
-/// a shaper; `--row` takes a proposed backlog row with its `Done when` heading, read after catching up with origin's
-/// backlog rows. Prints one JSON line: `{"claim":"claimed"|"ours"}` (exit 0) or `{"code":"<refusal>"}` (exit 1). A
+/// a shaper; `--row` takes a proposed backlog row, for a planner one with its `Done when` heading, read after
+/// catching up with origin's backlog rows. Prints one JSON line: `{"claim":"claimed"|"ours"}` (exit 0) or `{"code":"<refusal>"}` (exit 1). A
 /// claim held by another machine answers `held-other-machine:<host>`.
 pub fn claim_head(args: &[String]) -> i32 {
     let say = |value: Value, code: i32| {
@@ -299,12 +362,12 @@ pub fn claim_head(args: &[String]) -> i32 {
         }
         _ => return refuse("claim-usage"),
     };
-    let input = if portfolio::claim_persona(&head) == Some("shaper") {
-        Some(&portfolio::SHAPER_INPUT).filter(|i| i.kind == kind)
+    let inputs = if portfolio::claim_persona(&head) == Some("shaper") {
+        &portfolio::SHAPER_INPUTS
     } else {
-        portfolio::PLANNER_INPUTS.iter().find(|i| i.kind == kind)
+        &portfolio::PLANNER_INPUTS
     };
-    let Some(input) = input else {
+    let Some(input) = inputs.iter().find(|i| i.kind == kind) else {
         return refuse("claim-usage");
     };
     let main = match std::env::current_dir()
@@ -369,7 +432,7 @@ pub fn claim_head(args: &[String]) -> i32 {
 }
 
 /// A backlog row id: `p-` and ten base32 characters.
-fn is_row_id(id: &str) -> bool {
+pub(super) fn is_row_id(id: &str) -> bool {
     id.strip_prefix("p-").is_some_and(|rest| {
         rest.len() == 10 && rest.bytes().all(|b| matches!(b, b'a'..=b'z' | b'2'..=b'7'))
     })

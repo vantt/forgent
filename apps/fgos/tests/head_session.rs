@@ -508,3 +508,289 @@ fn a_heads_write_and_save_go_to_its_socket_print_the_commit_and_a_write_not_publ
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+const ROW: &str = "p-aaaaaaaaaa";
+
+/// A project with a bare origin and one proposed row `ROW` that has no `Done when` and no discussion, landed and in
+/// the record. Its HOME holds no runner config, so a start ends at the launch with everything before it done.
+struct RowWorld {
+    root: PathBuf,
+    project: PathBuf,
+    state: PathBuf,
+}
+
+impl RowWorld {
+    fn new(tag: &str) -> Self {
+        let root = scratch(tag);
+        let (project, state) = discussion_project(&root, false);
+        fs::remove_dir_all(project.join("plans")).unwrap();
+        fs::create_dir_all(root.join("home")).unwrap();
+        fgos_identity::machine::mint_here(&state).unwrap();
+        fgos_identity::signing::mint_key(&state).unwrap();
+        hold_repository(&project);
+        let world = Self {
+            root,
+            project,
+            state,
+        };
+        let row = format!("plans/backlog/{ROW}-a-row.md");
+        fs::create_dir_all(world.project.join("plans/backlog")).unwrap();
+        fs::write(
+            world.project.join(&row),
+            format!("---\nid: {ROW}\ntitle: A row\nstatus: proposed\narea: platform\ncreated: 2026-11-20\n---\n\n# Why\n\nbecause\n"),
+        )
+        .unwrap();
+        world.publish("a row");
+        world.ok("as-person", &["backlog", "import", &row, "--json"]);
+        world
+    }
+
+    /// A world whose trunk holds the discussions `dirs`, each naming the row.
+    fn named(tag: &str, dirs: &[&str]) -> Self {
+        let world = Self::new(tag);
+        for dir in dirs {
+            world.discussion(dir);
+        }
+        world
+    }
+
+    /// Commits the plan files of the checkout and lands them on origin.
+    fn publish(&self, message: &str) {
+        git(&self.project, &["add", "plans"]);
+        git(&self.project, &["commit", "-qm", message]);
+        git(&self.project, &["push", "-q", "origin", "main"]);
+    }
+
+    /// Lands discussion `dir` that names `ROW`.
+    fn discussion(&self, dir: &str) {
+        let file = self
+            .project
+            .join(format!("plans/discussions/{dir}/DISCUSSION.md"));
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(
+            file,
+            format!("---\nstatus: open\nsource:\n  - {ROW}\n---\n\n# Topic\n"),
+        )
+        .unwrap();
+        self.publish("a discussion of the row");
+    }
+
+    /// Makes the session `writer` hold `role`, as a launched head's session does.
+    fn hold(&self, writer: &str, role: &str) {
+        let pid = std::process::id();
+        let start_time = fgos_process::facts::identity_of(fgos_process::ProcId(pid))
+            .unwrap()
+            .start_time;
+        fgos_identity::directory::register_writer(
+            &self.state,
+            None,
+            &fgos_identity::WriterKey {
+                source: "FGOS_SESSION_ID",
+                value: writer,
+            },
+            &fgos_identity::HeadRef { pid, start_time },
+            &[role.to_owned()],
+            false,
+            None,
+        )
+        .unwrap();
+    }
+
+    /// The manifest of the release the verbs run under: this checkout's payload.
+    fn manifest(&self) -> PathBuf {
+        use sha2::{Digest, Sha256};
+        let path = self.root.join("manifest.json");
+        if !path.exists() {
+            let mut manifest = json!({
+                "schemaVersion": 2,
+                "entries": { "fgos": "target/debug/fgos" },
+                "components": { "payload": { "root": ".", "digest": format!("sha256:{:x}", Sha256::digest(b"[]")) } },
+                "target": { "os": "linux", "arch": "x64" },
+                "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
+                "files": [],
+            });
+            let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
+            manifest["artifactDigest"] =
+                json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
+            fs::write(&path, manifest.to_string()).unwrap();
+        }
+        path
+    }
+
+    fn run(&self, writer: &str, args: &[&str]) -> Output {
+        let home = self.root.join("home");
+        let release = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let manifest = self.manifest();
+        fgos_with(
+            &self.project,
+            &self.state,
+            args,
+            &[
+                ("HOME", home.to_str().unwrap()),
+                ("FGOS_STATE_ROOT", self.state.to_str().unwrap()),
+                ("FGOS_ACTIVE_RELEASE_PATH", release.to_str().unwrap()),
+                ("FGOS_ACTIVE_MANIFEST_PATH", manifest.to_str().unwrap()),
+                ("FGOS_SESSION_ID", writer),
+                ("FGOS_HEAD_ROLE", ""),
+                ("HERDR_SOCKET_PATH", "/nonexistent"),
+            ],
+            None,
+        )
+    }
+
+    fn ok(&self, writer: &str, args: &[&str]) -> Value {
+        let out = self.run(writer, args);
+        assert!(out.status.success(), "{args:?}: {}", said(&out));
+        serde_json::from_slice(&out.stdout).unwrap_or(Value::Null)
+    }
+
+    /// `session start shaper` on the row, asked by `writer`.
+    fn start(&self, writer: &str) -> String {
+        let name = format!("t-{ROW}");
+        said(&self.run(writer, &["session", "start", "shaper", "--name", &name]))
+    }
+
+    fn tree(&self, dir: &str) -> PathBuf {
+        self.root.join("project-worktrees").join(dir)
+    }
+
+    /// What origin's claim ref of `address` says, empty when there is none.
+    fn holder(&self, address: &str) -> String {
+        git(
+            &self.root.join("origin.git"),
+            &[
+                "for-each-ref",
+                "--format=%(contents)",
+                &format!("refs/fgos/claims/discussion/{address}"),
+            ],
+        )
+    }
+
+    fn intent(&self) -> Value {
+        let shown = self.ok("as-person", &["backlog", "show", ROW, "--json"]);
+        shown.get("data").unwrap_or(&shown)["intent"].clone()
+    }
+}
+
+fn said(out: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+}
+
+/// What an initialised repository holds before its first append.
+fn hold_repository(root: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let store = root.join(".git/fgos");
+    let locks = store.join("events/locks");
+    fs::create_dir_all(&locks).unwrap();
+    for private in [store.clone(), store.join("events"), locks] {
+        fs::set_permissions(private, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let fence = root.join(".fgos/locks/activation.lock");
+    fs::create_dir_all(&fence).unwrap();
+    fs::write(
+        fence.join("TOMBSTONE"),
+        r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
+    )
+    .unwrap();
+}
+
+// Why no existing test proves it: a shaper was refused on a row, and only the start records what the owner asked.
+#[test]
+fn a_shaper_opens_on_a_row_and_only_a_caller_that_speaks_for_the_owner_records_discuss() {
+    for (persona, recorded) in [("supervisor", false), ("secretary", true)] {
+        let world = RowWorld::new(&format!("row-{persona}"));
+        world.hold("asker", &format!("head:{persona}-miu"));
+        let said = world.start("asker");
+        let tree = world.tree(ROW);
+        assert!(tree.is_dir(), "{persona}: {said}");
+        assert_eq!(
+            git(&tree, &["branch", "--show-current"]),
+            format!("discussion/{ROW}"),
+            "{said}"
+        );
+        assert!(tree.join("plans/discussions").is_dir(), "{said}");
+        assert!(
+            world.holder(ROW).contains(&format!("head:shaper-t-{ROW}")),
+            "{said}"
+        );
+        assert_eq!(
+            world.intent()["word"] == "discuss",
+            recorded,
+            "{persona}: {said}"
+        );
+        let _ = fs::remove_dir_all(&world.root);
+    }
+}
+
+// Why no existing test proves it: the binding is the claim's, which only a row's shaper has. A rotation and a wake
+// resolve the task as this restart does.
+#[test]
+fn a_restart_of_a_rows_shaper_keeps_its_worktree_and_unlanded_round_after_a_discussion_reaches_main(
+) {
+    let world = RowWorld::new("row-restart");
+    let first = world.start("asker");
+    let tree = world.tree(ROW);
+    assert!(tree.is_dir(), "{first}");
+    let round = tree.join("plans/discussions/ds-bbbbbbbbbb-own/DISCUSSION.md");
+    fs::create_dir_all(round.parent().unwrap()).unwrap();
+    fs::write(&round, "round one\n").unwrap();
+    git(&tree, &["add", "plans"]);
+    git(&tree, &["commit", "-qm", "round one"]);
+    world.discussion("ds-cccccccccc-landed");
+
+    let again = world.start("asker");
+    assert!(!world.tree("ds-cccccccccc-landed").exists(), "{again}");
+    assert_eq!(
+        git(&tree, &["branch", "--show-current"]),
+        format!("discussion/{ROW}"),
+        "{again}"
+    );
+    assert_eq!(
+        fs::read_to_string(&round).unwrap(),
+        "round one\n",
+        "{again}"
+    );
+    let _ = fs::remove_dir_all(&world.root);
+}
+
+// Why no existing test proves it: which discussion a row nobody holds goes to is new.
+#[test]
+fn a_row_nobody_holds_goes_to_the_discussion_that_names_it_and_two_or_a_settled_one_are_refused() {
+    let world = RowWorld::named("row-open", &["ds-cccccccccc-one"]);
+    let said = world.start("asker");
+    assert!(world.tree("ds-cccccccccc-one").is_dir(), "{said}");
+    assert!(!world.tree(ROW).exists(), "{said}");
+    assert!(
+        world.holder("ds-cccccccccc-one").contains("head:shaper-"),
+        "{said}"
+    );
+    assert_eq!(world.holder(ROW), "", "{said}");
+    let _ = fs::remove_dir_all(&world.root);
+
+    let world = RowWorld::named("row-two", &["ds-cccccccccc-one", "ds-dddddddddd-two"]);
+    let said = world.start("asker");
+    assert!(said.contains("task-ambiguous"), "{said}");
+    assert!(!world.tree(ROW).exists(), "{said}");
+    let _ = fs::remove_dir_all(&world.root);
+
+    let world = RowWorld::named("row-settled", &["ds-cccccccccc-one"]);
+    world.ok(
+        "as-person",
+        &[
+            "backlog",
+            "set",
+            "discussion:ds-cccccccccc",
+            "--status",
+            "settled",
+            "--json",
+        ],
+    );
+    let said = world.start("asker");
+    assert!(said.contains("discussion-not-open"), "{said}");
+    assert!(!world.tree(ROW).exists(), "{said}");
+    let _ = fs::remove_dir_all(&world.root);
+}

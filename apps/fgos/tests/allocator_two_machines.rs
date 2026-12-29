@@ -615,6 +615,59 @@ fn a_shaper_claim_excludes_the_other_machine_until_its_discussion_is_paused() {
     );
 }
 
+// Why no existing test proves it: a shaper's claim of a row is the reservation against discovery, and it ends on the
+// discussions that shaper claimed, not on a status of its own.
+#[test]
+fn a_shapers_row_claim_keeps_discovery_off_it_until_the_discussion_that_shaper_claimed_is_paused() {
+    let world = World::new("shaper-row");
+    let claim_row = |machine: &Machine| {
+        let out = machine.run(&[
+            "internal",
+            "claim-head",
+            "--row",
+            &world.item,
+            "--head",
+            "head:shaper-door",
+            "--json",
+        ]);
+        serde_json::from_slice::<Value>(&out.stdout).unwrap_or_else(|_| panic!("{}", said(&out)))
+    };
+    assert_eq!(claim_row(&world.a)["claim"], "claimed");
+    assert_eq!(claim_row(&world.a)["claim"], "ours");
+    assert_eq!(
+        claim_row(&world.b)["code"],
+        format!("held-other-machine:{}", world.a.id)
+    );
+    let out = world.a.discover(&world.item);
+    assert!(!out.status.success(), "{}", said(&out));
+    assert!(
+        said(&out).contains("held-claimed:head:shaper-door"),
+        "{}",
+        said(&out)
+    );
+    world.b_is_refused();
+
+    let dir = "ds-aaaaaaaaaa-door";
+    assert_eq!(
+        world.a.claim_head(dir, "head:shaper-door")["claim"],
+        "claimed"
+    );
+    let report = world.a.keep();
+    assert!(world.claim_ref(&world.item).is_some(), "open: {report}");
+    data(&world.a.run(&[
+        "backlog",
+        "set",
+        &format!("discussion:{dir}"),
+        "--status",
+        "paused",
+        "--json",
+    ]));
+    assert_eq!(world.claim_ref(dir), None, "the write gives it back");
+    let report = world.a.keep();
+    assert_eq!(world.claim_ref(&world.item), None, "{report}");
+    assert_eq!(world.a.started(), 0, "{report}");
+}
+
 #[test]
 fn a_heartbeat_publishes_what_the_machine_can_take_for_the_other_to_read() {
     let world = World::new("rooms");

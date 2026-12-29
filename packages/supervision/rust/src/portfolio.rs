@@ -698,16 +698,27 @@ pub const ROW_INPUT: PlannerInput = PlannerInput {
 
 pub const PLANNER_INPUTS: [PlannerInput; 2] = [DISCUSSION_INPUT, ROW_INPUT];
 
-/// A shaper's one input: a discussion that is not settled. A paused one is resumed by the start, so its claim is not
-/// one that a paused discussion gives back.
-pub const SHAPER_INPUT: PlannerInput = PlannerInput {
-    kind: "discussion",
-    ready: &["open", "paused"],
-    unrecorded_ready: true,
-    reopens: Some("paused"),
-    needs_heading: None,
-    not_ready: "discussion-not-open",
-};
+/// A shaper's inputs: a discussion that is not settled, or a proposed backlog row, which needs no `Done when`: its
+/// discussion is the head's to make. A paused discussion is resumed by the start, so its claim is not one that a
+/// paused discussion gives back.
+pub const SHAPER_INPUTS: [PlannerInput; 2] = [
+    PlannerInput {
+        kind: "discussion",
+        ready: &["open", "paused"],
+        unrecorded_ready: true,
+        reopens: Some("paused"),
+        needs_heading: None,
+        not_ready: "discussion-not-open",
+    },
+    PlannerInput {
+        kind: "backlog",
+        ready: &["proposed"],
+        unrecorded_ready: false,
+        reopens: None,
+        needs_heading: None,
+        not_ready: "row-not-ready",
+    },
+];
 
 /// The role a discovery of row `id` holds the row's claim under: the start that claims and the run it starts name the
 /// same one, so the run adopts the claim.
@@ -723,6 +734,15 @@ pub fn claim_persona(holder: &str) -> Option<&str> {
 /// Whether a discussion's recorded status gives back a shaper's claim of it.
 pub fn shaper_claim_ended(holder: &str, status: Option<&str>) -> bool {
     claim_persona(holder) == Some("shaper") && matches!(status, Some("settled" | "paused"))
+}
+
+/// Whether a shaper's claim of a backlog row has ended: the holder claimed a discussion for it, and every discussion
+/// it holds is settled or paused. `claimed` is the recorded status of each discussion the holder claims.
+pub fn shaper_row_claim_ended(holder: &str, claimed: &[Option<String>]) -> bool {
+    !claimed.is_empty()
+        && claimed
+            .iter()
+            .all(|status| shaper_claim_ended(holder, status.as_deref()))
 }
 
 /// Whether a planner's claim of the discussion or row `address` has ended: some plan names it under `source`, and

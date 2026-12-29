@@ -7,8 +7,9 @@ use std::collections::BTreeMap;
 use fgos_supervision::portfolio::{
     admission_hold, admission_verdict, body_has_heading, claim_planner_on_record, collisions,
     head_name, name_tag, plan_on_record, plan_overlaps, planner_claim_ended, read_plan,
-    shaper_claim_ended, supervisor_name, widened_text, widened_text_on_record, ArtifactFacts,
-    ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT, SHAPER_INPUT,
+    shaper_claim_ended, shaper_row_claim_ended, supervisor_name, widened_text,
+    widened_text_on_record, ArtifactFacts, ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT,
+    ROW_INPUT, SHAPER_INPUTS,
 };
 use fgos_supervision::portfolio_verdict::{evaluate_units, plan_policy, units_of_phases};
 
@@ -1355,7 +1356,7 @@ fn a_shaper_claims_an_unsettled_discussion_and_a_paused_one_is_open_again_once_c
             "discussion:ds-aaaaaaaaaa",
             "head:shaper-d",
             "m1",
-            &SHAPER_INPUT,
+            &SHAPER_INPUTS[0],
         )
     };
     for (status, reopened) in [("open", false), ("paused", true)] {
@@ -1368,6 +1369,56 @@ fn a_shaper_claims_an_unsettled_discussion_and_a_paused_one_is_open_again_once_c
         take(&discussion_record("settled")),
         Err("discussion-not-open".to_owned())
     );
+}
+
+// Why no existing test proves it: a shaper's second input is a row, which carries no `Done when` and has no discussion.
+#[test]
+fn a_shaper_claims_a_proposed_row_that_has_no_done_when_and_no_discussion() {
+    let claim = |status: &str| {
+        let mut record = Record::default();
+        record
+            .rows
+            .insert("p-aaaaaaaaaa".to_owned(), status.to_owned());
+        claim_planner_on_record(
+            &record,
+            "discussion:p-aaaaaaaaaa",
+            "head:shaper-d",
+            "m1",
+            &SHAPER_INPUTS[1],
+        )
+    };
+    assert_eq!(SHAPER_INPUTS[1].needs_heading, None);
+    assert_eq!(claim("proposed"), Ok(PlannerClaim::Claim));
+    assert_eq!(claim("done"), Err("row-not-ready".to_owned()));
+}
+
+// Why no existing test proves it: a row's claim ends on other claims' statuses, never on its own.
+#[test]
+fn a_shapers_row_claim_ends_only_once_every_discussion_it_claimed_is_settled_or_paused() {
+    let claimed = |statuses: &[Option<&str>]| -> Vec<Option<String>> {
+        statuses
+            .iter()
+            .map(|status| status.map(str::to_owned))
+            .collect()
+    };
+    for (statuses, ended) in [
+        (&[][..], false),
+        (&[Some("open")][..], false),
+        (&[None][..], false),
+        (&[Some("settled"), Some("open")][..], false),
+        (&[Some("settled")][..], true),
+        (&[Some("paused"), Some("settled")][..], true),
+    ] {
+        assert_eq!(
+            shaper_row_claim_ended("head:shaper-d", &claimed(statuses)),
+            ended,
+            "{statuses:?}"
+        );
+    }
+    assert!(!shaper_row_claim_ended(
+        "head:planner-d",
+        &claimed(&[Some("settled")])
+    ));
 }
 
 // Why no existing test proves it: which recorded facts end a claim is new, and each persona ends on its own.

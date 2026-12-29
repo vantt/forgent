@@ -672,6 +672,34 @@ fn approval_questions<'a>(fold: &'a Fold, address: &str, names: &[String]) -> Ve
     found
 }
 
+/// The discussions `holder` claimed since it last claimed `row`, released ones included: the door gives a discussion's
+/// claim back in the same write that ends it, so only the record's events still say whose it was.
+pub(super) fn discussions_claimed_since(
+    main: &Path,
+    row: &str,
+    holder: &str,
+    writer: &str,
+) -> Result<Vec<String>, String> {
+    let events = StoreItemLog::open_if_present(main, writer)
+        .and_then(|log| log.map_or_else(|| Ok(Vec::new()), |log| log.read_since(0)))
+        .map_err(|why| format!("{row}: {}", refusal_text(&why)))?;
+    let mut claimed = None::<std::collections::BTreeSet<String>>;
+    for (_, event) in events {
+        let Event::ArtifactClaimSet(claim) = event else {
+            continue;
+        };
+        if claim.holder != holder || !claim.artifact.starts_with("discussion:") {
+            continue;
+        }
+        if claim.artifact == row {
+            claimed = Some(Default::default());
+        } else if let Some(claimed) = &mut claimed {
+            claimed.insert(claim.artifact);
+        }
+    }
+    Ok(claimed.unwrap_or_default().into_iter().collect())
+}
+
 /// When `address` was last reopened, read from the record.
 fn reopened_at(main: &Path, address: &str, writer: &str) -> Result<Option<i64>, String> {
     let events = StoreItemLog::open_if_present(main, writer)
