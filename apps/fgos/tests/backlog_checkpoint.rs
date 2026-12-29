@@ -48,6 +48,8 @@ mod session_write_publish;
 mod strategic_themes;
 #[path = "../src/wiring/value_signals.rs"]
 mod value_signals;
+#[path = "../src/wiring/workflow_laws.rs"]
+mod workflow_laws;
 
 use std::fs;
 use std::path::Path;

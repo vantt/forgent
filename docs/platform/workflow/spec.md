@@ -638,6 +638,16 @@ có ô riêng thì lấy ô `*`. `onIntent` không được dùng làm tên work
   `own` là thư mục head được gắn; `new:` cho tạo thư mục mới ngay dưới thư mục nêu. Không khai là `own`. Từ khác,
   đường dẫn tuyệt đối, `..`, danh sách rỗng và `.fgos` bị từ chối khi nạp.
 
+Host đọc hai luật này ở checkout chính, không bao giờ ở nhánh đang land (`apps/fgos/src/wiring/workflow_laws.rs`).
+Mọi unit phải qua `verified_unit`; không qua được, hoặc không đọc được bản phát hành, thì mọi head cần owner (kể cả
+secretary và supervisor) và nhánh discussion chỉ land thư mục của nó. Caller không phải head (keeper) không bị ảnh
+hưởng.
+
+- *Head được land nhánh* khi dòng quyền của persona khai worktree. Gắn plan: footprint của plan. Gắn discussion: thư
+  mục của nó (`own`), cộng mỗi thư mục con trực tiếp của một `new:` mà nhánh đổi và cả merge base lẫn đỉnh trunk chưa
+  có gì ở đó; thư mục khác dưới `new:` bị từ chối `land-branch-not-own`. Một `new:` nằm ngoài `writes` của head bị từ
+  chối `land-scope-over-ceiling`, kể cả khi nhánh không dùng.
+
 `compile::verified_unit` trả lời file đã biên dịch của một unit có đúng là kết quả của nguồn hay không, không ghi gì.
 
 **Seam** (DB4, `records::records_of_item`): với một item (workType, artifact:status, ceiling, ý định, đầu vào còn
@@ -657,7 +667,7 @@ chưa plan nào gọi tên.
 
 **`workflow start <workflow> --item <item>`** (workflow chạy bằng case có `maxRounds`, nhận `item:init`;
 `coding/discover`, `coding/investigate`): host dẫn case của item tới cuối trong một
-tiến trình. Caller là planner, shaper hoặc head không xác định được persona thì bị từ chối trước khi ghi gì
+tiến trình. Caller cần owner theo luật workflow (`needs_owner`, trên) thì bị từ chối trước khi ghi gì
 (`end-state-not-approved`: đặt discussion `settled` cần owner duyệt); keeper chạy ngoài head thì được. `--worktree` bị từ
 chối, `--frame` bị từ chối trên case chạy tiếp. Mỗi item chỉ một start cùng lúc (khoá riêng của item cùng khoá `advance`
 của case là bản ghi "đang chạy"; đang có tiến trình giữ thì `discovery-running`). Item đã có discussion thì trả lời bằng

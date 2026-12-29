@@ -2,9 +2,10 @@
 //! `ticket`, `worktree create`, `workflow start`, `workflow gate`, `metrics record`, `supervisor done`,
 //! `session finish` and `session hold`. The supervisor already decided the persona may ask for the verb; here each verb re-checks its arguments, because
 //! they come from the sandbox, and turns them into the host argv it runs (a long verb as a ticket). Every refusal code is one vector of
-//! `head-request-refusals.v1.json`. What the rules need of the world (the caller's plan, its discussion, the
-//! secretary's run ceilings, a host verb, a ticket) is a port the host fills (`apps/fgos`, `internal head-relay`).
+//! `head-request-refusals.v1.json`. What the rules need of the world (the caller's plan, what its branch may land,
+//! the secretary's run ceilings, a host verb, a ticket) is a port the host fills (`apps/fgos`, `internal head-relay`).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use fgos_host_runtime::cli_args::reads_as_flag;
@@ -106,6 +107,32 @@ pub enum PlanFileLand<'a> {
     Branch { branch: &'a str },
 }
 
+/// What a head's branch may land, as the host reads it: the binding from the head's permission row, the scope from the
+/// workflows of the main checkout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BranchScope {
+    /// The row declares no worktree, so the head lands no branch.
+    NoBranch,
+    /// Bound to a plan: the branch lands inside the plan's footprint.
+    Plan,
+    /// Bound to a discussion.
+    Discussion(DiscussionScope),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DiscussionScope {
+    /// The directory name of the head's discussion.
+    pub dir: String,
+    /// The branch may change that directory.
+    pub own: bool,
+    /// The project-relative directories under which the branch may make new directories.
+    pub new_under: Vec<String>,
+    /// The paths the branch changes since its merge base with the target, a rename as both its paths.
+    pub changed: Vec<String>,
+    /// The directories directly under a `new_under` that the merge base or the target's present tip already holds.
+    pub held: BTreeSet<String>,
+}
+
 /// What a head that asks to finish still has to do, as the host reads it.
 pub struct FinishFacts {
     /// What the head worked on (`plan:<dir>`, `discussion:<id>`) and the state the record holds it in.
@@ -119,9 +146,10 @@ pub struct FinishFacts {
 pub trait RelayPorts {
     /// The caller's plan: `plan-not-found` or `plan-ambiguous` when its name resolves to none or several.
     fn plan_of_caller(&self) -> Result<CallerPlan, Refusal>;
-    /// The discussion directory of the calling shaper, read at the tip of `branch`; `land-branch-not-own` when that
-    /// branch holds another head's discussion.
-    fn discussion_of_caller(&self, branch: &str) -> Result<String, Refusal>;
+    /// What the caller's `branch` may land; `land-branch-not-own` when that branch holds another head's discussion.
+    fn land_scope(&self, branch: &str) -> Result<BranchScope, Refusal>;
+    /// Whether the caller's permission row binds it to a plan.
+    fn plan_bound(&self) -> bool;
     fn secretary_ceilings(&self) -> Result<Ceilings, Refusal>;
     /// Whether `dir` is a linked worktree of the caller's project (absolute, not the project checkout).
     fn linked_worktree(&self, dir: &str) -> bool;
@@ -349,6 +377,83 @@ fn footprint_of(ports: &dyn RelayPorts, what: &str) -> Result<Vec<String>, Refus
     Ok(plan.footprint)
 }
 
+/// The footprint of a discussion branch: the head's own directory, and each directory directly under a `new_under`
+/// that the branch makes. Any other directory under a `new_under` is refused by name; a change outside them is left
+/// to the land's own footprint check.
+fn discussion_footprint(
+    branch: &str,
+    scope: &DiscussionScope,
+    writes: &[String],
+) -> Result<Vec<String>, Refusal> {
+    let own_branch = format!("discussion/{}", scope.dir);
+    if branch != own_branch {
+        return Err(Refusal::new(
+            "land-branch-not-own",
+            format!(
+                "branch {} is not this head's own discussion branch ({own_branch})",
+                quoted(branch)
+            ),
+        ));
+    }
+    if let Some(entry) = scope.new_under.iter().find(|d| !in_grant(d, writes)) {
+        return Err(Refusal::new(
+            "land-scope-over-ceiling",
+            format!(
+                "the workflow lets this branch make directories under {}, outside the paths this role may write",
+                quoted(entry)
+            ),
+        ));
+    }
+    let own = format!("plans/discussions/{}", scope.dir);
+    let under = |path: &str, dir: &str| {
+        path.strip_prefix(dir)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .map(str::to_owned)
+    };
+    let not_own = |what: &str| {
+        Refusal::new(
+            "land-branch-not-own",
+            format!(
+                "the branch changes {}, which is neither its own discussion nor a directory it makes",
+                quoted(what)
+            ),
+        )
+    };
+    let mut footprint = BTreeSet::new();
+    if scope.own {
+        footprint.insert(own.clone());
+    }
+    for path in &scope.changed {
+        if scope.own && under(path, &own).is_some() {
+            continue;
+        }
+        let Some((parent, rest)) = scope
+            .new_under
+            .iter()
+            .filter_map(|parent| Some((parent, under(path, parent)?)))
+            .max_by_key(|(parent, _)| parent.len())
+        else {
+            continue;
+        };
+        // A file directly under the parent makes no directory; a name the footprint would read as a list or a
+        // pattern would widen it.
+        let child = rest
+            .split_once('/')
+            .map(|(child, _)| child)
+            .ok_or_else(|| not_own(path))?;
+        let dir = format!("{parent}/{child}");
+        if child.contains([',', '*', '?', '[', ']', '{', '}', '\\']) || scope.held.contains(&dir) {
+            return Err(not_own(&dir));
+        }
+        footprint.insert(dir);
+    }
+    // An empty footprint would hold the land to nothing.
+    if footprint.is_empty() {
+        return Err(not_own(&own));
+    }
+    Ok(footprint.into_iter().collect())
+}
+
 fn land(
     args: &Map<String, Value>,
     caller: &Caller,
@@ -382,33 +487,22 @@ fn land(
         no_dash("paths", Some(p))?;
     }
     let mut argv: Vec<String> = vec!["land".into(), "--json".into()];
-    let (lead, shaper) = (caller.persona == "lead", caller.persona == "shaper");
     if let Some(branch) = branch {
         let branch = branch
             .as_str()
             .filter(|b| is_ref(b))
             .ok_or_else(|| bad_args("branch must be a branch name"))?;
-        if !lead && !shaper {
-            return Err(Refusal::new(
-                "land-branch-lead-only",
-                "only a lead lands a branch",
-            ));
-        }
-        let footprint = if shaper {
-            let dir = ports.discussion_of_caller(branch)?;
-            let own = format!("discussion/{dir}");
-            if branch != own {
+        let footprint = match ports.land_scope(branch)? {
+            BranchScope::NoBranch => {
                 return Err(Refusal::new(
-                    "land-branch-not-own",
-                    format!(
-                        "branch {} is not this shaper's own discussion branch ({own})",
-                        quoted(branch)
-                    ),
-                ));
+                    "land-branch-lead-only",
+                    "this head lands no branch: its permission row declares no worktree",
+                ))
             }
-            format!("plans/discussions/{dir}")
-        } else {
-            footprint_of(ports, "a branch")?.join(",")
+            BranchScope::Plan => footprint_of(ports, "a branch")?.join(","),
+            BranchScope::Discussion(scope) => {
+                discussion_footprint(branch, &scope, caller.writes)?.join(",")
+            }
         };
         ports.plan_file_change(&PlanFileLand::Branch { branch })?;
         argv.extend([
@@ -436,7 +530,7 @@ fn land(
         // The plan-file guards run here, before any ticket: land itself reads no plan file.
         ports.plan_file_change(&PlanFileLand::Paths {
             paths: &paths,
-            footprint: lead,
+            footprint: ports.plan_bound(),
         })?;
         argv.extend([
             "--paths".into(),

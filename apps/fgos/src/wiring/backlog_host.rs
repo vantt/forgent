@@ -399,8 +399,8 @@ const NAMED_ERRORS: usize = 5;
 pub(super) const APPROVAL_STAGE: &str = "approve-end-state";
 const APPROVE: &str = "Approve";
 
-/// Whether `status` on `address` is an end state only the owner's approval opens for a planner or a shaper: a plan
-/// going `ready`, a discussion going `settled`. A phase address is not one.
+/// Whether `status` on `address` is an end state only the owner's approval opens for a head [`needs_owner`] answers
+/// for: a plan going `ready`, a discussion going `settled`. A phase address is not one.
 pub fn needs_approval(address: &str, status: &str) -> bool {
     !address.contains('#')
         && ((address.starts_with("plan:") && status == "ready")
@@ -439,12 +439,19 @@ fn resolved_address(root: &Path, caller: &AddCaller, address: &str) -> String {
     }
 }
 
-/// Whether this caller must hold the owner's approval: a planner or a shaper, and a call a head made whose persona
-/// did not resolve (the host runs a head's call with `FGOS_HEAD_ROLE` set), which could be either.
-pub(crate) fn needs_owner(caller: &AddCaller) -> bool {
-    matches!(caller.persona.as_str(), "planner" | "shaper")
-        || (caller.persona == "agent"
-            && std::env::var_os("FGOS_HEAD_ROLE").is_some_and(|role| !role.is_empty()))
+/// Whether this caller must hold the owner's approval. A head asks the workflows of the main checkout of `root`
+/// (`workflow_laws::needs_owner`); a head call whose persona did not resolve (the host runs a head's call with
+/// `FGOS_HEAD_ROLE` set) could be any head, so it always does. A caller that is no head never does.
+pub(crate) fn needs_owner(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    caller: &AddCaller,
+) -> bool {
+    match caller.persona.as_str() {
+        "agent" => std::env::var_os("FGOS_HEAD_ROLE").is_some_and(|role| !role.is_empty()),
+        "reader" => false,
+        persona => super::workflow_laws::needs_owner(&main_root(root), payload_root, persona),
+    }
 }
 
 /// Whether this call carries the owner's own word: a person at a terminal (no agent process, no head behind the
@@ -757,13 +764,14 @@ fn fast_plan(main: &Path, dir: &str) -> bool {
 }
 
 /// The checks a `set` into an end state passes before the write lock opens, so a refused one writes nothing. First
-/// the owner's approval (`end-state-not-approved`, for a planner or a shaper; for a plan that is not `lane: fast`
-/// the approval states the run frame). Then, for `set plan:<dir> --status
+/// the owner's approval (`end-state-not-approved`, for a head [`needs_owner`] answers for; for a plan that is not
+/// `lane: fast` the approval states the run frame). Then, for `set plan:<dir> --status
 /// ready`, the coding pack judges the main checkout's plan as `ready` (the record holds the status, so its file may
 /// still say `draft`): a plan that fails, or a pack that cannot answer, is refused `plan-contract-failed`. Any other
 /// call, a phase address (`plan:<dir>#phase-<id>`) included, asks nothing (`None`).
 fn check_ready(
     root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
     call: &DoorCall,
     caller: &AddCaller,
 ) -> Result<Option<PlanCheck>, AddRefusal> {
@@ -777,7 +785,7 @@ fn check_ready(
         return Ok(None);
     }
     let main = main_root(root);
-    if needs_owner(caller) {
+    if needs_owner(&main, payload_root, caller) {
         let frame = first
             .strip_prefix("plan:")
             .is_some_and(|dir| !fast_plan(&main, dir));
@@ -1479,7 +1487,7 @@ fn serve_call(
         }
     }
     let write = !matches!(call.sub.as_str(), "show" | "query");
-    let checked = check_ready(root, call, caller)?;
+    let checked = check_ready(root, payload_root, call, caller)?;
     let mut answer = with_door(
         root,
         payload_root,

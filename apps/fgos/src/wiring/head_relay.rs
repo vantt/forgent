@@ -15,6 +15,7 @@
 //! plan directory prefix, or the exact tagged name of a long directory; `portfolio::head_name` writes it), its
 //! footprint from the host's `supervisor footprint`, which joins the pending widens.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -23,8 +24,8 @@ use std::time::Duration;
 use fgos_git::{GitDriver, Inspect, PathValue, RefName, RefValue, RepoHandle, TrunkFact};
 use fgos_process::spawn::{run_bounded_command, Outcome as BoundedOutcome};
 use fgos_run_supervisor::head_relay::{
-    relay, Caller, CallerPlan, Ceilings, FinishFacts, FrameApproval, FrameCeiling, PlanFileLand,
-    Refusal, RelayPorts,
+    relay, BranchScope, Caller, CallerPlan, Ceilings, DiscussionScope, FinishFacts, FrameApproval,
+    FrameCeiling, PlanFileLand, Refusal, RelayPorts,
 };
 use fgos_run_supervisor::head_request_names::{HEAD_TICKET_ENV, HEAD_TICKET_PROGRESS_ENV};
 use fgos_run_supervisor::head_ticket;
@@ -176,6 +177,72 @@ impl HostPorts<'_> {
         super::backlog_host::view(self.root(), "head-relay").map_err(|r| r.code.to_string())
     }
 
+    /// The discussion directory of the calling head, read at the tip of `branch` when that is a discussion branch.
+    fn discussion_dir(&self, branch: &str) -> Result<String, Refusal> {
+        discussion_of_head(
+            self.root(),
+            &self.envelope.persona,
+            &self.envelope.name,
+            branch,
+        )
+    }
+
+    /// The linked worktree the caller's permission row declares.
+    fn declared_worktree(&self) -> Option<fgos_session_host::permissions::CageWorktree> {
+        // The cage of a lead is asked with a plan directory; only its worktree is read here.
+        fgos_session_host::permissions::head_cage(&self.envelope.persona, Some("plan"))
+            .ok()?
+            .worktree
+    }
+
+    /// The scope of a discussion branch: the workflows of the main checkout, and what `branch` changes against the
+    /// trunk.
+    fn discussion_scope(&self, branch: &str) -> Result<DiscussionScope, Refusal> {
+        let dir = self.discussion_dir(branch)?;
+        let main = fgos_git::main_checkout_root(self.root())
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| self.root().to_path_buf());
+        let law = super::workflow_laws::land_scope(
+            &main,
+            crate::active_payload_root,
+            &self.envelope.persona,
+        );
+        let mut scope = DiscussionScope {
+            dir,
+            own: law.own,
+            new_under: law.new_under.into_iter().collect(),
+            ..Default::default()
+        };
+        // With no directory to make, the land's own footprint check judges the branch.
+        if scope.new_under.is_empty() || branch != format!("discussion/{}", scope.dir) {
+            return Ok(scope);
+        }
+        let (driver, repo) = open_repo(&main)?;
+        let tip = trunk_tip(&driver, &repo)?;
+        let head = branch_head(&driver, &repo, branch)?;
+        let base = merge_base(&driver, &repo, &tip, &head, branch)?;
+        scope.changed = changed_between(&driver, &repo, &base, &head)?;
+        let children: BTreeSet<String> = scope
+            .changed
+            .iter()
+            .flat_map(|path| {
+                scope.new_under.iter().filter_map(move |parent| {
+                    let rest = path.strip_prefix(parent.as_str())?.strip_prefix('/')?;
+                    Some(format!("{parent}/{}", rest.split_once('/')?.0))
+                })
+            })
+            .collect();
+        for child in children {
+            for at in [&base, &tip] {
+                if held_at(&driver, &repo, at, &child)? {
+                    scope.held.insert(child.clone());
+                }
+            }
+        }
+        Ok(scope)
+    }
+
     /// A shaper's discussion: its address, its recorded status, and which open questions it may leave behind.
     fn shaper_artifact(&self, outstanding: &mut Vec<String>) -> (String, String, OpenAllowed) {
         let unknown = || {
@@ -185,7 +252,7 @@ impl HostPorts<'_> {
                 OpenAllowed::None,
             )
         };
-        let dir = match self.discussion_of_caller("") {
+        let dir = match self.discussion_dir("") {
             Ok(dir) => dir,
             Err(r) => {
                 outstanding.push(format!("its discussion cannot be read ({})", r.code));
@@ -482,13 +549,19 @@ impl RelayPorts for HostPorts<'_> {
         }
     }
 
-    fn discussion_of_caller(&self, branch: &str) -> Result<String, Refusal> {
-        discussion_of_head(
-            self.root(),
-            &self.envelope.persona,
-            &self.envelope.name,
-            branch,
-        )
+    fn land_scope(&self, branch: &str) -> Result<BranchScope, Refusal> {
+        match self.declared_worktree() {
+            None => Ok(BranchScope::NoBranch),
+            Some(worktree) if worktree.branch.starts_with("discussion/") => {
+                self.discussion_scope(branch).map(BranchScope::Discussion)
+            }
+            Some(_) => Ok(BranchScope::Plan),
+        }
+    }
+
+    fn plan_bound(&self) -> bool {
+        self.declared_worktree()
+            .is_some_and(|worktree| !worktree.branch.starts_with("discussion/"))
     }
 
     fn secretary_ceilings(&self) -> Result<Ceilings, Refusal> {
@@ -713,23 +786,8 @@ pub(super) fn plan_file_change_at(
                 lane: true,
                 ..PlanRules::default()
             };
-            let head = tip_of(driver, repo, &format!("refs/heads/{branch}")).ok_or_else(|| {
-                refusal(
-                    "land-branch-unknown",
-                    format!("branch {branch} is not a local branch of this project"),
-                )
-            })?;
-            let base = driver
-                .compare_commits(repo, &tip, &head)
-                .ok()
-                .and_then(|facts| facts["mergeBase"].as_str().map(str::to_owned))
-                .and_then(|base| fgos_git::Oid::parse(&base, repo.object_format()).ok())
-                .ok_or_else(|| {
-                    refusal(
-                        "land-branch-unknown",
-                        format!("branch {branch} shares no history with the trunk"),
-                    )
-                })?;
+            let head = branch_head(driver, repo, branch)?;
+            let base = merge_base(driver, repo, &tip, &head, branch)?;
             for file in changed_between(driver, repo, &base, &head)?
                 .into_iter()
                 .filter(|path| plan_guard::model_for(models, path).is_some())
@@ -742,6 +800,63 @@ pub(super) fn plan_file_change_at(
         }
     }
     Ok(())
+}
+
+fn branch_head(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    branch: &str,
+) -> Result<fgos_git::Oid, Refusal> {
+    tip_of(driver, repo, &format!("refs/heads/{branch}")).ok_or_else(|| {
+        refusal(
+            "land-branch-unknown",
+            format!("branch {branch} is not a local branch of this project"),
+        )
+    })
+}
+
+fn merge_base(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    tip: &fgos_git::Oid,
+    head: &fgos_git::Oid,
+    branch: &str,
+) -> Result<fgos_git::Oid, Refusal> {
+    driver
+        .compare_commits(repo, tip, head)
+        .ok()
+        .and_then(|facts| facts["mergeBase"].as_str().map(str::to_owned))
+        .and_then(|base| fgos_git::Oid::parse(&base, repo.object_format()).ok())
+        .ok_or_else(|| {
+            refusal(
+                "land-branch-unknown",
+                format!("branch {branch} shares no history with the trunk"),
+            )
+        })
+}
+
+/// Whether `revision` has anything at `path`; a path that cannot be read is a refusal, never an absent one.
+fn held_at(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    revision: &fgos_git::Oid,
+    path: &str,
+) -> Result<bool, Refusal> {
+    let unreadable = |why: String| {
+        refusal(
+            "land-branch-unknown",
+            format!("{path} cannot be read: {why}"),
+        )
+    };
+    let read = driver
+        .read_paths_at(repo, revision, &[path.as_bytes().to_vec()], MAX_PLAN_BYTES)
+        .map_err(|e| unreadable(e.cause))?;
+    match read.into_iter().next().map(|r| r.value) {
+        Some(PathValue::Absent) => Ok(false),
+        Some(PathValue::Error(e)) => Err(unreadable(e.cause)),
+        Some(_) => Ok(true),
+        None => Err(unreadable("no answer".into())),
+    }
 }
 
 /// The plan files among the main checkout's changes (staged, unstaged and untracked, deletions included) that the

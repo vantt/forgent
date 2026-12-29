@@ -592,3 +592,186 @@ fn a_hold_is_written_on_the_callers_own_lineage_and_a_persona_that_talks_with_no
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The words after `--footprint` of a land ticket's argv.
+#[cfg(unix)]
+fn footprint_of(ticket: &Value) -> &str {
+    let argv = ticket["argv"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no ticket argv in {ticket}"));
+    let at = argv.iter().position(|a| a == "--footprint").unwrap();
+    argv[at + 1].as_str().unwrap()
+}
+
+fn head_of(at: &Path) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(at)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+fn write_at(at: &Path, path: &str, text: &str) {
+    let file = at.join(path);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text).unwrap();
+}
+
+// The vectors own the footprint rules over facts they state; this is the one proof that the host reads those facts
+// from the workflows of the main checkout and from git, and that the land takes the directories they resolve to.
+#[cfg(unix)]
+#[test]
+fn a_discussion_branch_lands_what_the_main_checkouts_workflow_allows_and_the_target_does_not_hold()
+{
+    let root = scratch("land-scope");
+    let (project, state) = finishing_project(&root);
+    let release = crate::pack_release::Scene::with_pack(true, crate::pack_release::OWN_CODING_PACK);
+    let mut vars = vec![("FGOS_STATE_ROOT", state.clone())];
+    vars.extend(release.release_vars());
+    let shipped = include_str!("../../../domains/coding/workflows/shape.yaml");
+    let declared = "land: { scope: [own, \"new:plans/discussions\"] }";
+    assert!(shipped.contains(declared));
+    let scope = |words: &str| {
+        let text = shipped.replace(declared, &format!("land: {{ scope: [{words}] }}"));
+        write_at(&project, "domains/coding/workflows/shape.yaml", &text);
+        fgos_workflow::definition::compile::compile_fixture(&project).unwrap();
+    };
+    scope("own, \"new:plans/discussions\"");
+    write_at(
+        &project,
+        "plans/discussions/ds-bbbbbbbbbb-other/DISCUSSION.md",
+        "# Other\n",
+    );
+    write_at(
+        &project,
+        "plans/261216-0000-own/plan.md",
+        "---\ntitle: demo\nstatus: running\nfootprint:\n  - src/**\n---\n\n## Phases\n\n\
+         | id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n\
+         | 1 | one | - | src/** | 1 | running |\n",
+    );
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-qm", "workflows"]);
+
+    let own = "plans/discussions/ds-abcdefghij-topic";
+    let branch = "discussion/ds-abcdefghij-topic";
+    let worktree = root.join("own");
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            branch,
+            worktree.to_str().unwrap(),
+        ],
+    );
+    let commit = |paths: &[&str]| {
+        for path in paths {
+            write_at(&worktree, path, "# Shaped\n");
+        }
+        git(&worktree, &["add", "-A"]);
+        git(&worktree, &["commit", "-qm", "shape"]);
+    };
+    commit(&[
+        &format!("{own}/DISCUSSION.md"),
+        "plans/discussions/ds-cccccccccc-one/DISCUSSION.md",
+        "plans/discussions/ds-dddddddddd-two/DISCUSSION.md",
+    ]);
+    let all =
+        format!("{own},plans/discussions/ds-cccccccccc-one,plans/discussions/ds-dddddddddd-two");
+
+    let shaper = head_attempt(&root, &project, &worktree, "shaper", "topic");
+    let asked = std::cell::Cell::new(0);
+    // The relay's refusal, or the settled ticket of a started land.
+    let land = |run_dir: &Path| {
+        asked.set(asked.get() + 1);
+        let id = format!("l{}", asked.get());
+        let request = json!({"id": id, "verb": "land", "args": {"branch": branch}});
+        let (out, line) = relay_from(run_dir, &project, &request, &vars);
+        if line["result"] != "done" {
+            assert!(line["code"].is_string(), "{line} {out:?}");
+            return line;
+        }
+        let run = run_dir.file_name().unwrap().to_string_lossy().into_owned();
+        let folder = run.strip_prefix("run-").unwrap();
+        let file = project.join(format!(".fgos/runtime/head-tickets/{folder}/{id}.json"));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(90);
+        loop {
+            let ticket: Value = fs::read_to_string(&file)
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default();
+            if ticket["state"].is_string() && ticket["state"] != "running" {
+                return ticket;
+            }
+            assert!(std::time::Instant::now() < until, "still running: {ticket}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+
+    // A planner's row declares no worktree.
+    let planner = head_attempt(&root, &project, &project, "planner", "topic");
+    assert_eq!(land(&planner)["code"], "land-branch-lead-only");
+
+    // A scope over what the role writes refuses, though the branch makes nothing there.
+    scope("own, \"new:docs\"");
+    assert_eq!(land(&shaper)["code"], "land-scope-over-ceiling");
+
+    // The same binary, another `land`; and an unverified compiled file gives the head's own directory only.
+    scope("own");
+    assert_eq!(footprint_of(&land(&shaper)), own);
+    scope("own, \"new:plans/discussions\"");
+    let compiled = project.join("domains/coding/compiled.json");
+    let good = fs::read_to_string(&compiled).unwrap();
+    fs::write(
+        &compiled,
+        good.replace("new:plans/discussions", "new:plans"),
+    )
+    .unwrap();
+    assert_eq!(footprint_of(&land(&shaper)), own);
+    fs::write(&compiled, &good).unwrap();
+
+    // A branch that also edits a discussion the target holds.
+    let shaped = head_of(&worktree);
+    commit(&["plans/discussions/ds-bbbbbbbbbb-other/DISCUSSION.md"]);
+    let refused = land(&shaper);
+    assert_eq!(refused["code"], "land-branch-not-own", "{refused}");
+    assert!(
+        refused.to_string().contains("ds-bbbbbbbbbb-other"),
+        "{refused}"
+    );
+    git(&worktree, &["reset", "-q", "--hard", &shaped]);
+
+    // A directory made on the target after the branch was cut.
+    let before = head_of(&project);
+    write_at(
+        &project,
+        "plans/discussions/ds-cccccccccc-one/NOTES.md",
+        "# Theirs\n",
+    );
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-qm", "theirs"]);
+    let refused = land(&shaper);
+    assert_eq!(refused["code"], "land-branch-not-own", "{refused}");
+    assert!(
+        refused.to_string().contains("ds-cccccccccc-one"),
+        "{refused}"
+    );
+    git(&project, &["reset", "-q", "--keep", &before]);
+
+    // A lead lands its plan's footprint, as before.
+    let lead = head_attempt(&root, &project, &project, "lead", "t-261216");
+    assert_eq!(footprint_of(&land(&lead)), "src/**");
+
+    let landed = land(&shaper);
+    assert_eq!(footprint_of(&landed), all);
+    assert_eq!(landed["state"], "done", "{landed}");
+    for dir in ["ds-cccccccccc-one", "ds-dddddddddd-two"] {
+        let landed = format!("main:plans/discussions/{dir}/DISCUSSION.md");
+        git(&project, &["cat-file", "-e", &landed]);
+    }
+    let _ = fs::remove_dir_all(&root);
+}
