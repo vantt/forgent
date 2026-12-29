@@ -4,7 +4,7 @@
 
 use fgos_config::machine;
 use fgos_identity::bridge::Endpoint;
-use fgos_message_bus_link::LinkKey;
+use fgos_machine_link::LinkKey;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
