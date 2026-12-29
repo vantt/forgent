@@ -13,7 +13,7 @@ none of it and is not given the authors' conclusions.
 2. Injection: every field on its way into argv, paths, ticket and reply file names and call ids used as names; the
    handling of a hostile reply.
 3. Replay and concurrency: redelivery, restart, the same id twice at once, late delivery, cancel half way, a crash
-   between record and act.
+   between claim, record and act; two clones.
 4. Switch and roles: every way to turn the switch on or to claim a role (`config patch`, project layer, environment).
 5. Disclosure: paths, secrets or private text in any answer or record.
 6. Abuse by a confirmed machine: queue, ticket and record growth.

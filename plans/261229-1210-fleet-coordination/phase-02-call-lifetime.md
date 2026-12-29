@@ -9,10 +9,12 @@ The footprint of row 2.
 
 ## Steps
 1. An optional lifetime on the sender door (`Route`), never over the channel's `deadlineMs`; absent keeps today's.
-2. Prove in `decide` tests: an unconfirmed call past its lifetime ends `unreachable` and is not sent again; a cancelled
-   unconfirmed call is not delivered later.
-3. Find, and prove in a test, what a caller gets for a pinned machine that was never linked, and how soon. D9 asks for
-   an answer at once; if the bus waits until the deadline, answer `unreachable` at once here.
+2. A late run: the receiver gives an arriving call `deadline - created` of life, so a frame resent near the sender's
+   deadline gets a full lifetime again. Stamp `created` with the send instant on every call frame, first send and
+   resend. Test: a late resend and a call queued behind four running ones expire with the sender, not a lifetime later.
+3. A machine that is off: a `query` or `command` call to a peer that is not connected now (lost, or never connected
+   since the bus started) ends `unreachable` at once. Today only a peer whose link was lost is timed out; another waits
+   the whole deadline. Test it. Already true and only kept: past the deadline an unconfirmed call is not sent again.
 4. Contract and spec text.
 
 ## Verify

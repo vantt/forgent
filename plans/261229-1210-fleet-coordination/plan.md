@@ -12,7 +12,6 @@ footprint:
   - packages/message-bus/rust/service/**
   - packages/message-bus/contracts/channels.v1.json
   - packages/component-authority/model/**
-  - packages/holder-lock/contracts/lock-registry.v1.json
   - packages/session-host/contracts/head-permissions.v1.json
   - packages/session-host/rust/tests/permissions.rs
   - packages/host-runtime/contracts/command-manifest.json
@@ -21,7 +20,9 @@ footprint:
   - packages/config/contracts/fixtures/repo-differences.v1.json
   - core/config-standard/fleetCoordination.yaml
   - core/config-schema/fleetCoordination.schema.yaml
+  - packages/config/rust/src/bundle.rs
   - apps/fgos/Cargo.toml
+  - apps/fgos/src/main.rs
   - apps/fgos/src/routing.rs
   - apps/fgos/src/cli_projector.rs
   - apps/fgos/src/wiring/mod.rs
@@ -67,7 +68,9 @@ by this plan; each code phase asks `fgos dispatch decide --for impact-analysis` 
 This plan builds on `plans/261229-0955-machine-link-and-message-types`, which lives only on branch
 `plan/machine-link-and-message-types` (read at `a0c62f8468`, status running, nothing of it on main). `blockedBy` cannot
 name it until its directory is on main; when it lands, the planner adds it to `blockedBy` and re-reads the facts below.
-No phase starts before that land.
+No phase starts before that land. Nothing enforces this sentence, so the plan stays `draft` (no approval question, no
+`ready`) until that directory is on main and `blockedBy` names it. `plan/fgos-store-verbs`, about to land, touches the
+same routing, contract and channel files (channel `events` becomes `store-sync`): the same re-read covers it.
 
 Read from that branch (source only, no test was run):
 
@@ -91,26 +94,45 @@ as the build gate.
    judgement of a request and the call record's fold; `apps/fgos/src/wiring/fleet/` holds the effects (D18).
 2. **Reply or request.** A delivered body with an `answer` field is a reply. A request body is `{op, args, requestedBy}`
    with unknown fields refused, so it can never carry one. A reply is kept only when this checkout has a pending call of
-   that id to the machine the item came from.
-3. **A call never runs late (D9).** The bus gets a per-call lifetime (phase 2), 60 s for a command, and the sender
-   cancels when it stops waiting.
-4. **Commands always go detached.** The door records the call, writes a ticket, starts `fgos internal fleet run` and
-   replies with the ticket id, so a cancel or a lost link that kills the delivery cannot kill the act half way. The
+   that id to the machine the item came from, and only with no gap in `seq`: a truncated answer is `incomplete`.
+3. **A call never runs late, and a machine that is off is told at once (D9).** The bus gets a per-call lifetime, stamps
+   each send with the life left, and refuses a call to a peer that is not connected (phase 2). A command lives 30 s,
+   `fleet start|stop` returns within 50 s (a forwarded head verb is killed at 60 s), and the sender cancels when it
+   stops waiting.
+4. **The target project carries the call.** `--target-project <id>` (default: the current one) names a project shared
+   with the machine; the call goes through that project's outbox, so its activated release, `fgosd` environment and
+   Store serve it. A command never moves to another project. Only the machine-wide query picks any shared project (D17).
+   (`--project` is a flag every head is refused.)
+5. **Commands always go detached.** The door records the call, writes a ticket, starts `fgos internal fleet run` and
+   replies, so a cancel or a lost link that kills the delivery cannot kill the act half way. The ticket id is the call
+   id, so the sender has it even with no reply and reads it later with `session-host.ticket`. The
    ticket file format and `create`/`read`/`settle` of `fgos_run_supervisor::head_ticket` are reused (D7) under the role
    `head:fleet-<machine>`, which `ticket_dir` already accepts and no persona can claim. The `head-ticket` runner itself
    is not used: it admits argv by persona row and wakes a head, and a remote caller has neither.
-5. **At most once.** Under a lock `fleet-command`: read the record for (machine, call id); accepted with no outcome and
-   no live runner is `unknown`; an absent id is appended `command-accepted` before anything runs (D9, D10).
-6. **The switch is the machine's own.** `fleetCoordination.commands.enabled`, default false, read from the machine's
-   configuration layer only, because project configuration is tracked in git and would turn other machines on. It is
-   added to `protectedConfigPaths`, so no head can set it with `config patch`.
-7. **Record retention.** Ledger `project:fleet-coordination`: `durable: git-window`, `keep: 30`, `state: mergeable`,
+6. **At most once per machine.** Two clones of a project have two Stores, and the bus gives a failed call to the next
+   one. So before anything runs, the door creates one claim file per (sender machine, call id) under the machine state
+   root, exclusively (`head_ticket::write` with `exclusive`), naming the checkout that took it; then appends
+   `command-accepted` there, then acts (D9, D10). A second delivery reads the claim and answers that ticket; no outcome
+   and no live runner is `unknown`. Claims older than a day are removed: no call lives that long.
+7. **The switch is the machine's own.** `fleetCoordination.commands.enabled`, default false, schema
+   `x-fgos-scope: global-only`, read from a machine-only snapshot as message-bus reads its own. A project file cannot
+   turn it on, and a head's `config patch` is forced `--project-only`.
+8. **Record retention.** Ledger `project:fleet-coordination`: `durable: git-window`, `keep: 30`, `state: mergeable`,
    fold `fleetCalls` (D10: a snapshot plus recent events).
-8. **Sender roles are permission rows only.** `fleet ask` and `fleet record` are read verbs, so every head may run them;
-   `fleet start` and `fleet stop` get `deny` on persona `head` and `allow` on `supervisor` (the secretary inherits it).
-   The receiving side judges no role.
+9. **Who may send is judged on the sending machine; the receiver judges no role.** Permission rows: `fleet ask` and
+   `fleet record` are `allow` on persona `head` (with no row a confined head would run them inside its cage, where the
+   outbox is not writable); `fleet start|stop` are `deny` on `head` and `allow` on `supervisor` (the secretary inherits
+   it). Rows bind heads only, so `fleet start|stop` also refuses, itself, unless the caller is a `supervisor` or
+   `secretary` head, or is the owner: no head role, no agent session id, no agent CLI among its ancestors
+   (`agent_in_ancestry`, the check `questions answer` uses) and no agent channel.
+10. **A remote start is never a person's override.** It starts a lead or planner only for a real unfinished plan, a lead
+    only for an approved one (status `ready` or `running` at the trunk tip; `session start` itself does not check this).
+    A remote lead, planner or shaper start never passes a hold. A remote lead start is admitted only when an automatic
+    start of that plan would be admitted on this machine now (its own list, holds, admission), asked of the same
+    functions; `free_leads` is a published number, not admission. A fact that cannot be read refuses.
 
-Verbs: `fgos fleet ask <machine> <query>`, `fgos fleet start|stop <machine> --persona <p> --name <n> [--project <id>]`,
+Verbs: `fgos fleet ask <machine> <query> [--arg <field>=<value>]... [--target-project <id>]`,
+`fgos fleet start|stop <machine> --persona <p> --name <n> [--target-project <id>]`,
 `fgos fleet record`; detached runner `fgos internal fleet run`.
 
 Operations (D24), each declared by its owner and listed again in the door's allow list:
@@ -131,8 +153,8 @@ release, with commands switched off by default.
 ## Acceptance criteria
 
 1. [core] A query for `distribution.running-builds` is answered by a receiving project with no agent session: `fgosd`
-   and `message-bus` installed versions, and each project's `artifactDigest`, `sourceRevision` and activation instant; no
-   path; unreadable is `unknown`; an older shared project is skipped for the next one, and none left says `not-supported`
+   and `message-bus` installed version and state, and each project's id, name, `artifactDigest`, `sourceRevision` and
+   activation instant; no path; unreadable is `unknown`; an older shared project is skipped for the next one, and none left says `not-supported`
    (D16, D17, D19): `cargo test -p fgos --test fleet_query`.
 2. [core] `fleet-coordination` is declared with D1/D23 ownership and `message-bus` depends on no producer or receiver:
    `fgos coding authority check --diff main`.
@@ -143,14 +165,17 @@ release, with commands switched off by default.
 5. [core] The remote list holds exactly the operations of the table above, none in `closedReads` or `cageReads`; a
    declared but unlisted operation is refused; the `command` channels are exactly `fleet-command`, with receiver and
    reason: `cargo test -p fgos-fleet-coordination`.
-6. [core] One command id runs once, also after a redelivery; switch off refuses; every accept or refusal of a command and
-   every refused query is one record event: `cargo test -p fgos --test fleet_command`.
-7. [core] Only supervisor, secretary and the owner may start or stop; lead, planner, shaper, coach and `head` are denied;
-   no flag sets the asker's role: `cargo test -p fgos-session-host --test permissions`.
-8. [core] A remote lead start is refused when lead admission says no room or cannot be read, by the same function
-   admission uses: `cargo test -p fgos --test fleet_command`.
-9. [core] A command not delivered within its lifetime, or given up on, does not run later:
-   `cargo test -p fgos-message-bus --test decide`, `cargo test -p fgos --test fleet_command`.
+6. [core] One command id runs once, also after a redelivery and when a second clone of the project gets it; switch off
+   refuses; every accept or refusal of a command and every refused query is one record event:
+   `cargo test -p fgos --test fleet_command`.
+7. [core] Only supervisor, secretary and the owner may start or stop: lead, planner, shaper, coach, `head` and any other
+   agent session are refused, and every one of them may still ask, a confined head through the window; no flag sets the
+   asker's role: `cargo test -p fgos-session-host --test permissions`, `cargo test -p fgos --test fleet_command`.
+8. [core] A remote start is refused for a `draft` or `done` plan (lead), under a hold, and, for a lead, when an automatic
+   start would not be admitted or that cannot be read, by the same functions: `cargo test -p fgos --test fleet_command`.
+9. [core] A machine that is not connected is reported `unreachable` at once; a command not delivered within its lifetime,
+   resent late or given up on does not run later: `cargo test -p fgos-message-bus --test decide`,
+   `cargo test -p fgos --test fleet_command`.
 10. [core] An independent reader reviewed the command door and every finding has a disposition:
     `plans/261229-1210-fleet-coordination/reports/security-review.md`.
 11. [core][live-proof: supervisor] Between fg-server and fg-server2 on the activated release, the build question is
@@ -180,11 +205,11 @@ claim between machines; a query from a confined dispatched worker (it has no req
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Component, declarations and the pure judgement](phase-01-component.md) | - | packages/fleet-coordination/**, packages/distribution/contracts/fleet-operations.v1.json, packages/session-host/contracts/fleet-operations.v1.json, packages/supervision/contracts/fleet-operations.v1.json, packages/component-authority/model/**, Cargo.toml, Cargo.lock, test/architecture.test.mjs | 1 | draft |
+| 1 | [Component, declarations and the pure judgement](phase-01-component.md) | - | docs/platform/fleet-coordination/**, packages/fleet-coordination/**, packages/distribution/contracts/fleet-operations.v1.json, packages/session-host/contracts/fleet-operations.v1.json, packages/supervision/contracts/fleet-operations.v1.json, packages/component-authority/model/**, Cargo.toml, Cargo.lock, test/architecture.test.mjs | 1 | draft |
 | 2 | [A caller bounds a call's lifetime](phase-02-call-lifetime.md) | - | packages/message-bus/rust/service/**, packages/message-bus/contracts/channels.v1.json, docs/platform/message-bus/spec.md | 1 | draft |
-| 3 | [Ask a machine what it runs](phase-03-first-query.md) | 1, 2 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/Cargo.toml, apps/fgos/tests/fleet_query.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json | 2 | draft |
+| 3 | [Ask a machine what it runs](phase-03-first-query.md) | 1, 2 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/Cargo.toml, apps/fgos/tests/fleet_query.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs | 2 | draft |
 | 4 | [The other listed questions](phase-04-other-queries.md) | 3 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/fleet_query.rs | 3 | draft |
-| 5 | [The command door](phase-05-command-door.md) | 4 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/store_host.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/tests/fleet_command.rs, packages/fleet-coordination/**, packages/holder-lock/contracts/lock-registry.v1.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/config/contracts/fixtures/**, core/config-standard/fleetCoordination.yaml, core/config-schema/fleetCoordination.schema.yaml | 4 | draft |
+| 5 | [The command door](phase-05-command-door.md) | 4 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/store_host.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/main.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/tests/fleet_command.rs, packages/config/rust/src/bundle.rs, packages/fleet-coordination/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/config/contracts/fixtures/**, core/config-standard/fleetCoordination.yaml, core/config-schema/fleetCoordination.schema.yaml | 4 | draft |
 | 6 | [Independent security review of the command door](phase-06-security-review.md) | 5 | plans/261229-1210-fleet-coordination/reports/security-review.md | 5 | draft |
 | 7 | [Review fixes, docs, skills and integration](phase-07-integration.md) | 6 | docs/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, changelog.d/261229-1210-fleet-coordination.md, apps/fgos/**, packages/fleet-coordination/**, plans/261229-1210-fleet-coordination/** | 6 | draft |
 
@@ -196,12 +221,12 @@ Estimated size about 3000 lines with tests, the figure the approval question gav
 `fgos supervisor footprint` on 2026-12-29:
 
 - `261226-1826-allocator-ledger-and-board` (running): `apps/fgos/src/wiring/**`, `apps/fgos/src/{routing,cli_projector}.rs`,
-  `apps/fgos/Cargo.toml`, `Cargo.lock`, `head-permissions.v1.json` and its test, both command contracts, the config
-  fixtures, `lock-registry.v1.json`, `packages/supervision/**`, `component-authority/model/contracts.yaml`,
+  `apps/fgos/src/main.rs`, `apps/fgos/tests/**`, `apps/fgos/Cargo.toml`, `Cargo.lock`, `head-permissions.v1.json` and its
+  test, both command contracts, the config fixtures, `packages/supervision/**`, `component-authority/model/contracts.yaml`,
   `core/skills/**`, `docs/platform/**`. Its phase 9 ("machines start only their own list") and hold and release change
-  what "may this machine take a lead" means. **Phase 5 starts after that plan is done** (parked with
-  `lifts: plans/261226-1826-allocator-ledger-and-board`) and calls the admission it leaves; phases 1 to 4 run beside it
-  and merge main often.
+  what "may this machine take a lead" means, and replace the room ledger and plan view phase 4 reads. **Phases 4 and 5
+  start after that plan is done** (parked with `lifts: plans/261226-1826-allocator-ledger-and-board`) and call what it
+  leaves; phases 1 to 3 run beside it and merge main often.
 - `261228-2356-shaper-self-serve-and-intent-router` (running): `apps/fgos/src/wiring/**`, `apps/fgos/tests/**`,
   `routing.rs`, `cli_projector.rs`, `head-permissions.v1.json` and its test, both command contracts, `core/skills/**`,
   skill copies, `docs/platform/**`, `packages/session-host/**` rows. No ordering: rows are added, not rewritten;
@@ -229,8 +254,7 @@ Standing rule.
 | item | question |
 |---|---|
 | new component `fleet-coordination` | `q-s2bwwknloh` |
-| new trust boundary: a confirmed machine starts and stops heads here (switch off by default), with new permission rows | `q-s2bwwknloh` |
-| new `protectedConfigPaths` key for the switch | in the plan approval question, not asked yet |
+| new trust boundary: a confirmed machine starts and stops heads here (switch off by default), with new permission rows (that answer grants no permission) | in the plan approval question, not asked yet |
 
 ### Split
 
@@ -239,18 +263,19 @@ reverse path is the branch revert before the land and the switch (off) after it.
 
 ## Owner questions
 
-- The plan approval (`approve-end-state`), not asked yet: the plan, the `protectedConfigPaths` key, and the run frame
+- The plan approval (`approve-end-state`), not asked yet: the plan, the trust boundary with its permission rows, and the run frame
   `Run frame: dispatches=28, mutatingDispatches=12, rigorFloor=standard`.
 - Turning the switch on, on each machine, stays the owner's own act at the live proof.
 
 ## Reality check
 
-Reader: not read yet; a reader that did not write the plan is required before `ready`.
+Reader of the first draft (commit `25da6d8368`): not ready,
+`plans/reports/reality-check-261229-1650-fleet-coordination-plan.md`; its findings are worked into this draft, and the
+draft has not been read again. A second read is required before `ready`.
 Worst case: a forged or replayed item starts or stops heads on a machine; bounded by the confirmed-machine key, the
 closed list, the switch and the record.
-Not checked: everything, until the reader has run.
-
-None.
+Not checked by that reader: phase sizes against one lead (5 looks large), the terminal environment of a `session start`
+from a bus child, the refusal rules of `authority declare`.
 
 ## Risks and rollback
 
@@ -261,6 +286,7 @@ None.
 | the bus-spawned process lacks the terminal environment a head start needs | phase 5 proves it with the project environment `fgosd` lends; a refusal is recorded, nothing half started |
 | a project on an older release receives the reply and drops it | the sender offers a call only from a project whose activation is the running release |
 | the record ledger is wrong when two clones write alternately | phase 5 tests with two converted clones |
+| an unconfined local agent forges the head role environment, or detaches from its ancestors, to send as another role | the sender check guards against mistakes, not a hostile local process, which the design trusts; in the security review |
 
 Rollback: revert the plan branch before the land. After a land and release, the switch off closes the command path on
 that machine; a revert removes the verbs and the channels answer `not-ready` again.

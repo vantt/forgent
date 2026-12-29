@@ -13,13 +13,15 @@ The footprint of row 3.
    Refuse the fleet channels when the process carries a head or session identity.
 2. Answer `distribution.running-builds` from the real files at question time (D19); where only the installed version is
    known, say installed. Project the declared fields only, never a path.
-3. `fgos fleet ask <machine> <query>`: pick a project shared with the machine (current one first; only projects whose
-   activation is the running release), submit, wait on `<main>/.fgos/runtime/fleet/replies/<id>/`, default 30 s, at most
-   50 s from a head, cancel on give-up. On `unknown-channel` or `not-ready` try the next shared project, then answer
-   `not-supported` (D17). Only queries retry.
-4. Manifest and route rows, `effect: read`. Print remote text marked as untrusted data.
-5. Find what the run supervisor's forwarded verb carries of the asker's role and send it as `requestedBy`. If it carries
-   none, stop and report: the footprint must widen to the forward door.
+3. `fgos fleet ask <machine> <query>` with `--arg` and `--target-project` (design choice 4): pick a project shared with
+   the machine (only projects whose activation is the running release), submit, wait on `<main>/.fgos/runtime/fleet/replies/<id>/`, default 30 s, at most
+   50 s from a head, cancel on give-up. Check the reply's `seq` has no gap, else `incomplete`, with a test (a failed reply
+   delivery is not retried and the next parts are dropped). For the machine-wide query only, on `unknown-channel` or
+   `not-ready` try the next shared project, then answer `not-supported` (D17).
+4. Manifest and route rows, `effect: read`, and the `allow` row for `fleet ask` on persona `head`, with a test that the
+   table routes it to the host and a wiring test that a confined head's `fleet ask` goes through the window. Print remote text marked as untrusted data.
+5. Send the asker's role as `requestedBy`: the forwarder sets the head role environment on the host verb
+   (`head_request.rs`).
 
 ## Verify
 `cargo test -p fgos --test fleet_query` (two machine homes on one host, the pattern of
