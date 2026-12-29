@@ -95,7 +95,7 @@ follows its row (type, flow, runs, what it is told about links), never its name.
 either. `fleet-query` and `fleet-command` are simply the two channels `fleet-coordination` uses. How a channel behaves
 follows its row (type, flow, runs, what it is told about links), never its name.
 
-A channel without a type (`mail`, `events`) carries another component's own goods. The `events` channel copies the
+A channel without a type (`mail`, `store-sync`) carries another component's own goods. The `store-sync` channel copies the
 Store's events between machines; it is not the type `event`.
 
 The reply to a query or a command names one machine and may be long: any number of parts and then one final answer,
@@ -126,16 +126,16 @@ The list is closed and each channel states its reason. A new event name never ne
 |---|---|---|---|
 | `mail` | call, one item each | agent-mailbox: same checks as git mail, records it, answers "received" | guaranteed, acknowledged carriage with slots of its own |
 | `broadcast` | cast, merged per machine, project and name | the common channel of events: every subscriber that wants the name (watcher: fetches events and runs one tick; identity: replaces the machine's entry in the register) | every event shares one delivery rule; one run per project directory, held until it begins |
-| `events` | cast, each | store: stores events another clone wrote and compares numbers | Store replication, paced; not the type `event` |
+| `store-sync` | cast, each | store: stores events another clone wrote and compares numbers | Store replication, paced; not the type `event` |
 | `fleet-query` | call | fleet-coordination (not built: answered `not-ready`) | questions about another machine, with their own permissions and record |
 | `fleet-command` | call | fleet-coordination (not built: answered `not-ready`) | requests to act, apart so neither holds up the other, with their own switch |
 
-When the link to a peer that takes `events` comes up, and again each minute, the bus itself hands the store of every
+When the link to a peer that takes `store-sync` comes up, and again each minute, the bus itself hands the store of every
 project shared with that peer the item `{ kind: link, up: true }`, which asks it to compare numbers.
 
 The receiver or subscriber of a channel is a component, never an agent or a person.
 
-The `events` channel carries every event of every ledger the Store shares with peers, not only mail or work: questions
+The `store-sync` channel carries every event of every ledger the Store shares with peers, not only mail or work: questions
 and owner answers, approvals, supervision and the rest travel with it. It reaches only confirmed machines that have the
 project (section 8). A machine that was off is served by any machine that holds the events. Its limits and the order of
 projects and catch-up traffic are in the contract.
@@ -160,7 +160,7 @@ to filter and merge, and knows no name's meaning. It keeps no list of names.
 
 A machine that runs an older release has no `broadcast` channel: it is not sent events, and what it sends on the two
 channels it used (`notice`, `status`) is answered `unknown-channel`. Until both are upgraded, a moved trunk and an
-answered question reach the other machine at git's pace and by the Store's events (the `events` channel is unchanged),
+answered question reach the other machine at git's pace and by the Store's events (the `store-sync` channel is unchanged),
 and the bus tells no presence; nothing is lost.
 
 Today's names: `land.main-moved`, `questions.answered`, `identity.presence`, `message-bus.link`.

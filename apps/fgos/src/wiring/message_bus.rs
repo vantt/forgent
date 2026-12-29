@@ -5,11 +5,11 @@
 //! of the channel is the receiver. The contract is `packages/message-bus/contracts/channels.v1.json`.
 
 mod declared;
-mod events;
 mod mail;
 mod notice;
 pub mod send;
 mod status;
+mod store_sync;
 
 use fgos_message_bus::fanout::{fan_out, Subscriber, Take};
 use fgos_message_bus::item::{channel, Answer, Item, Kind, Refusal};
@@ -70,7 +70,7 @@ fn deliver(name: &str, dir: &Path, items: &[Item], emit: &mut dyn FnMut(Answer))
         emit(Answer::refusal(&item.id, Refusal::UnknownChannel));
     }
     let answers = match name {
-        "events" => events::deliver(dir, &known),
+        "store-sync" => store_sync::deliver(dir, &known),
         "mail" => mail::deliver(dir, &known),
         _ if channel(name).is_some_and(|row| row.kind == Some(Kind::Event)) => {
             return publish(name, dir, &known, emit)

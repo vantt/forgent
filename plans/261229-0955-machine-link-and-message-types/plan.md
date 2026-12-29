@@ -58,7 +58,7 @@ name filter for events (phase 2, row `p-wwrnes2bub`).
 7. [core] A query and a command have one receiver and one reply in parts, which can be cancelled, survives a short link
    loss, ends on a long one, and is answered at once for an older machine: `cargo test -p fgos-message-bus --test decide`,
    `cargo test -p fgos-message-bus-program --test program`.
-8. [core] Events share the one channel `broadcast`; the `mail` and `events` channels are unchanged, and a machine on an
+8. [core] Events share the one channel `broadcast`; the `mail` and `store-sync` channels are unchanged, and a machine on an
    older release is sent no event and still gets mail and Store events: `cargo test -p fgos-message-bus --test decide`.
 9. [core] A subscriber gets the event names it declared and nameless items; queued events merge by machine, project and
    name: `cargo test -p fgos-message-bus --test fanout`, `--test decide`.
@@ -67,7 +67,7 @@ name filter for events (phase 2, row `p-wwrnes2bub`).
 
 # Non-goals
 
-Two protocols on one listener; resumable streams; a receiver of queries or commands (`fleet-coordination`); a rename of the `events` channel.
+Two protocols on one listener; resumable streams; a receiver of queries or commands (`fleet-coordination`); the `store-sync` rename (another plan, on main).
 
 # Authority map
 

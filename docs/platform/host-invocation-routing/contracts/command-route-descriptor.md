@@ -42,6 +42,7 @@ Minimum fields:
 | `store` | Required on every route: what the verb needs of the project store, `none`, `open`, `read` or `require` (one registry value, read by the Node shell and the host). |
 | `mutates_store` | Optional: `true` for the whole verb, or the invocation shapes (`next`, `recover --action`) that write the store. |
 | `store_child` | Optional: `true` or the invocation shapes (`seal`, `sync --opportunistic=true`) that are the Store's own child process and so never start the lifecycle trigger. |
+| `storeless` | Optional: `true` or the invocation shapes (`locate`, `check`) that open no store whatever `store` says for the verb, so they take no store admission and run from a linked worktree without `.fgos/` (`doc locate`, `check`, `ticket`). |
 | `retired_flags` | Optional: flags the verb no longer takes; its handler refuses each with its own migration hint instead of the generic unknown-flag text. |
 
 ## 2. Rules

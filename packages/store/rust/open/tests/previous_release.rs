@@ -1,7 +1,10 @@
 //! The previous release's real program against a converted clone, against one taken back, and against what a
 //! window ledger would leave it: refs of a family it does not know and a ledger it does not declare. Needs an
 //! installed release, so it is ignored by default:
-//! `FGOS_PREVIOUS_RELEASE=<release dir> cargo test -p fgos-store-open --test previous_release -- --ignored`.
+//! `FGOS_PREVIOUS_RELEASE=<release dir> FGOS_PRE_DATABASE_RELEASE=<release dir> cargo test -p fgos-store-open
+//! --test previous_release -- --ignored`. `FGOS_PREVIOUS_RELEASE` is the release a rollback returns to today, which
+//! reads the database. `FGOS_PRE_DATABASE_RELEASE` is a release whose manifest does not declare `store-database`;
+//! the two tests of what such a release does with a converted clone and with one taken back need it.
 //! It copies nothing out of that directory and runs only in scratch repositories with their own home and state.
 //!
 //! What the previous release does with a window ledger's traces:
@@ -62,6 +65,21 @@ fn release() -> PathBuf {
     PathBuf::from(
         std::env::var_os("FGOS_PREVIOUS_RELEASE").expect("FGOS_PREVIOUS_RELEASE names the release"),
     )
+}
+
+/// The directory of a release that cannot read the database.
+fn pre_database_release() -> PathBuf {
+    let release = PathBuf::from(
+        std::env::var_os("FGOS_PRE_DATABASE_RELEASE")
+            .expect("FGOS_PRE_DATABASE_RELEASE names a release from before the database"),
+    );
+    let manifest = fs::read_to_string(release.join("manifest.json")).unwrap();
+    assert!(
+        !manifest.contains("store-database"),
+        "FGOS_PRE_DATABASE_RELEASE reads the database: {}",
+        release.display()
+    );
+    release
 }
 
 /// The home of the world of a clone: the account home its release finds, so the machine's bus, its lock and every
@@ -235,11 +253,9 @@ fn record(dir: &Path) -> Record {
 }
 
 #[test]
-#[ignore = "needs FGOS_PREVIOUS_RELEASE, the directory of the previous release"]
+#[ignore = "needs FGOS_PRE_DATABASE_RELEASE, a release from before the database"]
 fn the_previous_release_is_refused_after_conversion_and_works_again_after_the_way_back() {
-    let release = PathBuf::from(
-        std::env::var_os("FGOS_PREVIOUS_RELEASE").expect("FGOS_PREVIOUS_RELEASE names the release"),
-    );
+    let release = pre_database_release();
     let world = World::new();
     let dir = world.clone("a", "machine-a");
     git(&dir, &["commit", "-q", "--allow-empty", "-m", "base"]);
@@ -346,12 +362,10 @@ fn the_previous_release_is_refused_after_conversion_and_works_again_after_the_wa
 /// active machine, and two once the line is published, which is why the line waits.
 #[cfg(unix)]
 #[test]
-#[ignore = "needs FGOS_PREVIOUS_RELEASE, the directory of the previous release"]
+#[ignore = "needs FGOS_PRE_DATABASE_RELEASE, a release from before the database"]
 fn the_previous_release_reads_a_rewritten_event_once_while_it_is_active_and_twice_if_published() {
     use std::os::unix::fs::PermissionsExt;
-    let release = PathBuf::from(
-        std::env::var_os("FGOS_PREVIOUS_RELEASE").expect("FGOS_PREVIOUS_RELEASE names the release"),
-    );
+    let release = pre_database_release();
     let world = World::new();
     let older_dir = world.clone("b", "machine-b");
     git(&older_dir, &["commit", "-q", "--allow-empty", "-m", "base"]);

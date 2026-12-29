@@ -362,7 +362,7 @@ pub struct Bus {
     down: BTreeMap<String, u64>,
     /// Runs to stop, handed out with the next actions.
     stops: Vec<u64>,
-    /// Waiting `mail`, `status` and `events`.
+    /// Waiting `mail`, `status` and `store-sync`.
     queue: VecDeque<Job>,
     notices: BTreeMap<PathBuf, Notice>,
     running: BTreeMap<u64, Running>,
@@ -1203,7 +1203,7 @@ impl Bus {
     }
 
     /// Tells the store of every project shared with `machine` that the link is up, so it compares numbers: when the
-    /// link comes up and at each report. Only for a peer that takes `events`.
+    /// link comes up and at each report. Only for a peer that takes `store-sync`.
     fn compare(&mut self, machine: &str, now_ms: u64) {
         let (Some(peer), Some(row)) = (self.peers.get(machine), self.telling(Tells::LinkUp)) else {
             return;

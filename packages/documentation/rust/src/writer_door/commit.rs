@@ -642,7 +642,7 @@ fn place_label(path: &str, section: &[String]) -> String {
     }
 }
 
-fn find_heading<'a>(headings: &'a [Heading], title: &str) -> Option<usize> {
+fn find_heading(headings: &[Heading], title: &str) -> Option<usize> {
     let (anchor, slug) = (heading_anchor(title), github_slug(title));
     headings
         .iter()
@@ -675,7 +675,7 @@ fn place_text(tree: &dyn DocTree, place: &Place) -> Option<String> {
 
 /// Whether the commit changes the target of a ticket: the file is new or differs, or its section is new or differs.
 fn target_changed(scene: &CommitScene<'_>, target: &Place) -> bool {
-    scene.paths.iter().any(|p| *p == target.path)
+    scene.paths.contains(&target.path)
         && place_text(scene.after, target) != place_text(scene.head, target)
 }
 

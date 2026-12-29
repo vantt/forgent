@@ -425,7 +425,7 @@ fn the_store_of_each_shared_project_is_told_to_compare_when_the_link_is_up_and_e
     let events = |actions: &[Action]| -> Vec<Run> {
         runs(actions)
             .into_iter()
-            .filter(|run| run.channel == "events")
+            .filter(|run| run.channel == "store-sync")
             .collect()
     };
     assert!(
@@ -463,10 +463,10 @@ fn a_waiting_event_of_a_machine_and_name_is_replaced_by_its_newer_one() {
     assert_eq!(delivered_ids(&next), ["s3"]);
 }
 
-/// A bus whose peer `b` lists `events` in its hello.
+/// A bus whose peer `b` lists `store-sync` in its hello.
 fn event_bus(entries: &[(&str, &str)]) -> Bus {
     let mut bus = bus(entries);
-    bus.hello("b", listed(&["mail", "broadcast", "events"]), 0);
+    bus.hello("b", listed(&["mail", "broadcast", "store-sync"]), 0);
     bus
 }
 
@@ -478,7 +478,7 @@ fn event(id: &str, catch_up: bool, at: u64) -> Item {
     Item {
         catch_up,
         deadline_ms: at + 60_000,
-        ..item("events", id, at)
+        ..item("store-sync", id, at)
     }
 }
 
@@ -556,8 +556,8 @@ fn projects_take_turns_on_one_link_and_events_never_overfill_its_queue() {
             bus.offer(Path::new(name), event(&format!("{name}-{n}"), true, 0), 0);
         }
     }
-    let first = sent_items(&bus.hello("b", listed(&["events"]), 0));
-    assert_eq!(first.len(), channel("events").unwrap().peer_queue);
+    let first = sent_items(&bus.hello("b", listed(&["store-sync"]), 0));
+    assert_eq!(first.len(), channel("store-sync").unwrap().peer_queue);
     let heads: Vec<&str> = first[..8].iter().map(|id| &id[..3]).collect();
     assert_eq!(heads, names, "one of each in turn");
     assert_eq!(first[8], "/p0-1");
@@ -570,7 +570,7 @@ fn in_one_project_new_events_go_before_those_catching_up() {
         bus.offer(Path::new("/a"), event(id, catch_up, 0), 0);
     }
     assert_eq!(
-        sent_items(&bus.hello("b", listed(&["events"]), 0)),
+        sent_items(&bus.hello("b", listed(&["store-sync"]), 0)),
         ["new", "old1", "old2"]
     );
 
@@ -585,7 +585,7 @@ fn in_one_project_new_events_go_before_those_catching_up() {
 #[test]
 fn items_catching_up_never_fill_the_room_of_new_ones_or_of_other_channels() {
     let mut bus = event_bus(&[("/a", "a")]);
-    let cap = channel("events").unwrap().peer_queue;
+    let cap = channel("store-sync").unwrap().peer_queue;
     let running = one_run(&hand_in(&mut bus, event("run", true, 0), "a", 0));
     for n in 0..2_000 {
         hand_in(&mut bus, event(&format!("c{n}"), true, 0), "a", n * 50);
@@ -636,7 +636,7 @@ fn events_have_a_delivery_of_their_own_for_each_directory() {
         ));
     }
     let first = one_run(&hand_in(&mut bus, event("e0", false, 0), "p0", 0));
-    assert_eq!(first.channel, "events");
+    assert_eq!(first.channel, "store-sync");
     assert!(runs(&hand_in(&mut bus, event("e1", false, 0), "p0", 0)).is_empty());
     assert_eq!(
         one_run(&hand_in(&mut bus, event("e2", false, 0), "p1", 0))
@@ -749,7 +749,7 @@ fn a_peer_that_does_not_list_events_is_sent_none() {
         ["m"]
     );
     assert_eq!(
-        sent_items(&bus.hello("b", listed(&["events"]), 1)),
+        sent_items(&bus.hello("b", listed(&["store-sync"]), 1)),
         ["e1"],
         "a newer bus takes what still waits"
     );
@@ -769,7 +769,7 @@ fn a_frame_without_a_clone_is_still_read_and_the_largest_events_item_fits_one() 
         (None, None, false)
     );
 
-    let row = channel("events").unwrap();
+    let row = channel("store-sync").unwrap();
     let id = "f".repeat(64);
     let frame = Frame::Item {
         project: id.clone(),
@@ -791,7 +791,7 @@ fn events_of_a_project_the_peer_does_not_have_are_never_sent_to_it() {
         vec![project("/a", "a"), project("/b", "b")],
         vec![peer("b", &["a"])],
     );
-    bus.hello("b", listed(&["events"]), 0);
+    bus.hello("b", listed(&["store-sync"]), 0);
     let unshared = bus.offer(Path::new("/b"), event("of-b", false, 0), 0);
     assert!(sent_items(&unshared).is_empty());
     assert!(
@@ -946,7 +946,7 @@ fn a_link_lost_briefly_loses_nothing_and_lost_for_long_ends_both_sides() {
 #[test]
 fn a_machine_whose_bus_has_no_such_channel_is_not_sent_the_call_and_the_caller_hears_at_once() {
     let (mut a, _) = pair_of_buses();
-    let old = ["mail", "notice", "status", "events"];
+    let old = ["mail", "notice", "status", "store-sync"];
     a.hello("b", old.iter().map(|name| (*name).to_owned()).collect(), 0);
     let actions = a.offer(Path::new("/a"), asked("q"), 1);
     assert!(sent_items(&actions).is_empty());
@@ -1105,7 +1105,7 @@ fn any_query_channel_of_the_table_behaves_as_one_whatever_its_name() {
 #[test]
 fn an_older_machine_is_sent_no_event_and_still_gets_what_carries_the_facts() {
     let mut bus = bus(&[("/a", "a")]);
-    let old = ["mail", "notice", "status", "events"];
+    let old = ["mail", "notice", "status", "store-sync"];
     bus.hello("b", listed(&old), 0);
     // An event only hastens: what it says travels in the Store's events and in mail, which the old machine still takes.
     let moved = Item {

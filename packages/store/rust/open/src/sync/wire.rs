@@ -1,4 +1,4 @@
-//! What an `events` item carries: the messages of the rules of exchange, and pieces of one that is too long.
+//! What a `store-sync` item carries: the messages of the rules of exchange, and pieces of one that is too long.
 
 use super::parts::Part;
 use fgos_store_core::ports::peers::Message;

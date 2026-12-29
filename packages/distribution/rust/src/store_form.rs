@@ -48,7 +48,7 @@ fn reads_database(manifest: &ReleaseManifest) -> bool {
 }
 
 const WAY_BACK: &str =
-    "run `fgos events revert-conversion` first, which takes the store back to the form of files";
+    "run `fgos store revert-conversion` first, which takes the store back to the form of files";
 
 /// Whether this clone has a store that `manifest`'s release could not read. The release says what it reads itself, in
 /// the manifest its digest covers; its version or its age says nothing.
