@@ -1,8 +1,7 @@
 ---
 contract: plan-v1
 title: Split machine-link out of message-bus, then give message-bus its message types
-status: running
-lead: lead:claude-nq7s
+status: draft
 blockedBy: []
 footprint:
   - packages/machine-link/**
@@ -33,10 +32,14 @@ footprint:
   - packages/identity/contracts/bus-events.v1.json
   - packages/identity/contracts/bus-subscriptions.v1.json
   - plans/261229-0955-machine-link-and-message-types/**
-base: 7d1ac39126303867a7d3d238ef81aec663d352e2
+  - plans/reports/live-proof-261229-1335-store-link-delay-fg-server2.md
+  - plans/discussions/ds-j63lxb55ws-fleet-coordination/**
+  - plans/backlog/p-wwrnes2bub-*.md
+  - plans/backlog/p-wkfhqrhxk5-*.md
 source:
   - p-jkyxkkojjl
   - p-wwrnes2bub
+  - p-wkfhqrhxk5
 created: 2026-12-29
 ---
 
@@ -73,8 +76,8 @@ Two protocols on one listener; resumable streams; a receiver of queries or comma
 
 | New thing | Model row | Note |
 |---|---|---|
-| component machine-link | declare: component machine-link | at: packages/machine-link/rust/src/lib.rs; stack=T0-native, hexagon=infra, orchestration-ring=none |
-| contract machine-link/link.v1 | declare: contract machine-link/link.v1 | |
+| component machine-link | machine-link | at: packages/machine-link/rust/src/lib.rs; stack=T0-native, hexagon=infra, orchestration-ring=none |
+| contract machine-link/link.v1 | machine-link/link.v1 | |
 
 # Phases
 

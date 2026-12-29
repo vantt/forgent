@@ -581,7 +581,11 @@ fn a_peer_of_the_previous_contract_exchanges_mail_and_is_sent_no_store_sync() {
             .any(|item| item["body"] == json!({ "id": id, "answer": "received" }))
     });
     assert_eq!(
-        (old.got("mail"), old.got("store-sync"), old.got("fleet-query")),
+        (
+            old.got("mail"),
+            old.got("store-sync"),
+            old.got("fleet-query")
+        ),
         (1, 0, 0)
     );
     assert_eq!(
