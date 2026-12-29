@@ -100,7 +100,12 @@ pub enum WorktreeRequest {
     },
     /// The cargo target directories of the project's lanes; `reap` removes those of closed lanes. It rides the
     /// removal operation: reaping is a removal, and the listing is the same door's read of what a removal covers.
-    Targets { cwd: PathBuf, reap: bool },
+    /// `repoint` moves worktrees still naming the old shared build directory onto their own.
+    Targets {
+        cwd: PathBuf,
+        reap: bool,
+        repoint: bool,
+    },
 }
 
 impl WorktreeRequest {
@@ -221,16 +226,26 @@ pub fn project_worktree_request(args: &[OsString]) -> Result<WorktreeRequest, Ca
         }
         Some("targets") => {
             if positional.len() != 1 {
-                return Err(validation("usage: fgos worktree targets [--reap] [--json]"));
+                return Err(validation(
+                    "usage: fgos worktree targets [--reap | --repoint] [--json]",
+                ));
             }
             let reap = call
                 .switch("reap")
                 .map_err(CategorisedRefusal::unexpected)?;
-            Ok(WorktreeRequest::Targets { cwd, reap })
+            let repoint = call
+                .switch("repoint")
+                .map_err(CategorisedRefusal::unexpected)?;
+            if reap && repoint {
+                return Err(validation(
+                    "worktree targets takes --reap or --repoint, not both",
+                ));
+            }
+            Ok(WorktreeRequest::Targets { cwd, reap, repoint })
         }
         Some(other) => Err(validation(format!("unknown worktree sub-verb: {other}"))),
         None => Err(validation(
-            "worktree requires a sub-verb: create <path> | remove <path> --delivered-to <ref> [--discard-ignored] [--delete-branch] | remove --branch <name> --delivered-to <ref> | targets [--reap]",
+            "worktree requires a sub-verb: create <path> | remove <path> --delivered-to <ref> [--discard-ignored] [--delete-branch] | remove --branch <name> --delivered-to <ref> | targets [--reap | --repoint]",
         )),
     }
 }
@@ -662,6 +677,32 @@ pub(crate) fn free_role_builds(main: &Path, head: Option<&str>, worktrees: &[Pat
     }
 }
 
+/// Points every linked worktree that still names the old shared build directory at its own, except one a build is
+/// running in. A second run finds nothing left to change; a project without such a line is untouched.
+fn run_repoint(cwd: &Path) -> Result<Value, CategorisedRefusal> {
+    let context = Context::of(cwd, None)?;
+    let (mut repointed, mut busy, mut kept) = (Vec::new(), Vec::new(), Vec::new());
+    for worktree in fgos_run_supervisor::head_request::linked_worktree_roots(&context.repo_root) {
+        if !fgos_checkout::has_shared_cargo_line(&worktree, &context.repo_root) {
+            continue;
+        }
+        if fgos_distribution::targets::build_runs_in(&worktree) {
+            busy.push(json!(worktree));
+            continue;
+        }
+        match fgos_checkout::repoint_shared_cargo_line(
+            &worktree,
+            &context.repo_root,
+            &context.state_root,
+        ) {
+            Ok(true) => repointed.push(json!(worktree)),
+            Ok(false) => kept.push(json!({"worktree": worktree, "why": "no own build directory"})),
+            Err(error) => kept.push(json!({"worktree": worktree, "why": error.message})),
+        }
+    }
+    Ok(json!({"repointed": repointed, "busy": busy, "kept": kept}))
+}
+
 /// Lists the cargo targets, and with `reap` removes the closed lanes' unused ones through `cargo clean`.
 fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
     let main = Context::of(cwd, None)?.repo_root;
@@ -802,7 +843,10 @@ pub fn run(request: &WorktreeRequest) -> Result<Value, CategorisedRefusal> {
                 Ok(deleted)
             }
         },
-        WorktreeRequest::Targets { cwd, reap } => run_targets(cwd, *reap),
+        WorktreeRequest::Targets { cwd, reap, repoint } => match repoint {
+            true => run_repoint(cwd),
+            false => run_targets(cwd, *reap),
+        },
         WorktreeRequest::Resync {
             cwd,
             dir,
