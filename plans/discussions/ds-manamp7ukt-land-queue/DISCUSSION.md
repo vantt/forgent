@@ -19,7 +19,7 @@ kiểm cho nhanh. Gom lô chỉ là việc phụ sau đó.
 Owner đồng ý, chưa thành D-ID: test là một phần của verify; verify là hành động chung cho mọi mảng; bảng thời điểm và mức
 verify (dưới §3) và nó phải cấu hình được; cha đổi khi con đang verify thì chỉ chạy lại phần bị chạm tới.
 Đo được: bộ chọn test hiện có gần như không thu hẹp phần Rust, vì ba lý do ở §3 dòng 20.
-Đo được (§3 dòng 26 đến 28): nhớ kết quả bỏ qua được 25 đến 46% lượt file test Rust; lưu bảng ghi không phải chỗ nghẽn. Đang bàn: bước đầu chạy thử chỉ ghi (dòng 29).
+Đo được (§3 dòng 26 đến 28): nhớ kết quả bỏ qua được 25 đến 46% lượt file test Rust; lưu bảng ghi không phải chỗ nghẽn. Owner đồng ý bước đầu là chạy thử chỉ ghi (dòng 29). Nhiều lượt cùng ghi: đã đo, không nghẽn (dòng 30).
 
 ## 2. Mục tiêu & đề bài
 
@@ -62,7 +62,8 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 26 | Nhớ kết quả xanh bỏ qua được bao nhiêu test Rust | rõ (mô phỏng trên fg-server, từ 20/12) | Phát lại 82 commit khác nhau, 34.186 lượt file test Rust, khoá theo nội dung crate và các crate nó phụ thuộc. 46% lượt đã từng chạy với đúng đầu vào đó; nếu các test khó theo dõi luôn chạy lại thì còn 25%. Nếu chỉ tính lượt mà cả phần cargo xanh: 19% và 12%, nên phải ghi theo từng test. Giới hạn: giả định lần trước xanh; không tính gói ngoài trong `Cargo.lock`; dùng đồ thị crate hôm nay; đếm theo file, không theo thời gian; không bớt thời gian biên dịch. Lần tính đầu ra 67% là quá lạc quan (gồm chạy lại cùng commit và test không được chọn). |
 | 27 | Theo dõi được test Rust tới đâu | rõ một phần | Quét chữ trong 525 file test: 264 không thấy dấu hiệu gọi chương trình khác, đọc file của checkout hay mở socket, nên đầu vào biên dịch có thể đủ; 261 còn lại cần theo dõi lúc chạy hoặc luôn chạy lại. Quét chữ không thấy được hàm phụ dùng chung. Chưa đo chi phí theo dõi lúc chạy. |
 | 28 | Lưu thế nào để không nghẽn đĩa | đề xuất, đang bàn | Đo trên ổ thật, máy rảnh, file đã nằm sẵn trong bộ nhớ, 31.000 mốc có sẵn, mỗi lượt đọc 700 và ghi 700. SQLite một giao dịch: đọc 3 ms, ghi 9 ms, 3,3 MB. File nối đuôi: đọc hết 8 ms, ghi 22 ms, 0,1 MB. Mỗi mốc một file: đọc 6 ms, ghi 17 ms, nhưng 2,9 giây nếu ép xuống đĩa từng file. Đề xuất: một file SQLite trên máy, gom ghi một lần cuối mỗi lượt; dấu nội dung lấy từ git (`git ls-tree`, 0,02 giây cho 17.806 file), không đọc lại file. Tham khảo: [Bazel](https://bazel.build/remote/caching) tách bảng kết quả khỏi kho nội dung; [Nx](https://nx.dev/docs/concepts/how-caching-works) chỉ dùng hash của đầu vào, không chép đầu vào. |
-| 29 | Bước đầu an toàn | đề xuất, đang bàn | Chạy thử chỉ ghi: vẫn chạy đủ test, ghi mốc và dự đoán test nào đáng lẽ bỏ qua, rồi so với kết quả thật. Bật bỏ qua khi số dự đoán sai chấp nhận được. |
+| 29 | Bước đầu an toàn | owner đồng ý đo trước (vòng 11), chưa thành D-ID | Chạy thử chỉ ghi: vẫn chạy đủ test, ghi mốc và dự đoán test nào đáng lẽ bỏ qua, rồi so với kết quả thật. Bật bỏ qua khi số dự đoán sai chấp nhận được. |
+| 30 | Nhiều agent cùng test, cùng ghi | rõ (đo), cách làm đề xuất | Đo trên ổ thật, SQLite chế độ WAL, mỗi lượt ghi 700 mốc trong một giao dịch: 5 lượt ghi cùng lúc chờ nhiều nhất 0,1 giây; 20 lượt chờ nhiều nhất 1,3 giây, không lỗi, không mất dòng; 20 lượt ghi trùng khoá chỉ thành 700 dòng; lượt đọc cùng lúc chậm nhất 7 ms; tiến trình bị giết giữa chừng không để lại dòng dở, file còn nguyên vẹn. Cách làm: chạy test không giữ khoá, chỉ khoá lúc ghi cuối lượt; ghi không được thì bỏ mốc, không làm test đỏ. Harness ghi, không phải agent: agent bị nhốt không ghi được vào main checkout, và không được tự khai xanh; đường ghi từ trong sandbox ra chưa thiết kế. Mỗi máy một file. |
 
 ### Bảng thời điểm và mức verify {#moments}
 
@@ -96,6 +97,7 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 - 2026-12-29, vòng 8 (tiếp): owner hỏi mốc ghi nhận những gì. Ghi dòng 24.
 - 2026-12-29, vòng 9: owner hỏi bảng ghi có bị to không. Đo, ghi dòng 25.
 - 2026-12-29, vòng 10: owner bảo làm, và nghiên cứu cách tổ chức bảng ghi để ghi nhanh, đọc nhanh. Đo, ghi dòng 26 đến 29.
+- 2026-12-29, vòng 11: owner đồng ý đo trước, chưa bỏ qua test nào; hỏi nhiều agent cùng ghi một file thì sao. Đo, ghi dòng 30.
 
 ### Q1
 
