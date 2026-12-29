@@ -798,6 +798,9 @@ fn a_discussion_branch_lands_what_the_main_checkouts_workflow_allows_and_the_tar
     );
     // The remote's trunk without that commit again: the lands below run against it.
     git(&project, &["push", "-qf", "origin", "main"]);
+    // A land needs the remote's default branch, as a clone records it. Recorded only now: before, the refusal above
+    // is judged with the main checkout's own trunk as the trunk, behind what origin holds.
+    git(&project, &["remote", "set-head", "origin", "main"]);
 
     // A lead lands its plan's footprint, as before.
     let lead = head_attempt(&root, &project, &project, "lead", "t-261216");
@@ -912,6 +915,12 @@ impl Shaper {
         );
         let answer = self.world.ok("shaper", argv);
         answer.get("data").cloned().unwrap_or(answer)
+    }
+
+    /// What origin's claims of `PARENT` say under either address form, empty when there is none. A claim taken once
+    /// the main checkout holds the directory stands under the directory's name, one taken before under the id.
+    fn parent_claim(&self) -> String {
+        self.world.holder("ds-bbbbbbbbbb") + &self.world.holder(PARENT)
     }
 
     /// What main holds at `path`, `None` when it holds nothing there.
@@ -1225,17 +1234,14 @@ fn the_last_save_of_a_head_on_a_row_after_a_settle_lands_and_holds_the_discussio
         "--json",
     ];
     shaper.world.ok("as-person", &settled);
-    assert_eq!(shaper.world.holder("ds-bbbbbbbbbb"), "");
+    assert_eq!(shaper.parent_claim(), "");
     shaper.save(&[own("the settled text")]);
     assert_eq!(shaper.landed()["claims"], json!([PARENT]));
     assert_eq!(
         shaper.on_main(&discussion_path(PARENT)),
         Some(own("the settled text").1)
     );
-    assert!(shaper
-        .world
-        .holder("ds-bbbbbbbbbb")
-        .contains(&shaper_role()));
+    assert!(shaper.parent_claim().contains(&shaper_role()));
     let _ = fs::remove_dir_all(&shaper.world.root);
 }
 
@@ -1407,7 +1413,7 @@ fn a_lands_runner_takes_the_given_back_claim_again_and_publishes_nothing_when_an
         "--json",
     ];
     shaper.world.ok("shaper", &give_back);
-    assert_eq!(shaper.world.holder("ds-bbbbbbbbbb"), "");
+    assert_eq!(shaper.parent_claim(), "");
     shaper.save(&[own("round two")]);
     let ticket = shaper.run_land_ticket("r1");
     assert_eq!(ticket["state"], "done", "{ticket}");
@@ -1415,10 +1421,7 @@ fn a_lands_runner_takes_the_given_back_claim_again_and_publishes_nothing_when_an
         shaper.on_main(&discussion_path(PARENT)),
         Some(own("round two").1)
     );
-    assert!(shaper
-        .world
-        .holder("ds-bbbbbbbbbb")
-        .contains(&shaper_role()));
+    assert!(shaper.parent_claim().contains(&shaper_role()));
 
     shaper.world.ok("shaper", &give_back);
     let second = shaper.world.clone_world("runner-second");
@@ -1442,6 +1445,58 @@ fn a_lands_runner_takes_the_given_back_claim_again_and_publishes_nothing_when_an
     );
     let _ = fs::remove_dir_all(&shaper.world.root);
     let _ = fs::remove_dir_all(&second.root);
+}
+
+// Why no existing test proves it: the land tests run a real land, which needs a session outside any seat, and none
+// states the refs a land can leave: the local trunk ahead of the tracking ref. Only the refs are judged here, so it
+// holds whether or not the land itself may run.
+#[test]
+fn a_heads_next_land_is_not_refused_for_what_it_landed_while_the_tracking_ref_is_behind_the_local_trunk(
+) {
+    let shaper = Shaper::open(World::with_row("behind"));
+    let own = |body: &str| (discussion_path(PARENT), discussion_text(ROW, body));
+    let role = shaper_role();
+    let claim = [
+        "internal",
+        "claim-head",
+        "--discussion",
+        PARENT,
+        "--head",
+        &role,
+        "--json",
+    ];
+    shaper.world.ok("shaper", &claim);
+    shaper.save(&[
+        own("round one"),
+        (
+            discussion_path(TWO),
+            discussion_text("p-bbbbbbbbbb", "a part"),
+        ),
+    ]);
+    // What a land of round one leaves: local main and origin hold it, the tracking ref does not yet.
+    let project = &shaper.world.project;
+    let before = head_of(project);
+    let branch = format!("discussion/{ROW}");
+    run_git(
+        project,
+        &["merge", "-q", "--no-ff", "-m", "landed", &branch],
+    );
+    run_git(project, &["push", "-q", "origin", "main"]);
+    run_git(
+        project,
+        &["update-ref", "refs/remotes/origin/main", &before],
+    );
+
+    shaper.save(&[own("round two")]);
+    let ticket = shaper.land();
+    assert_eq!(
+        footprint_of(&ticket),
+        format!("plans/discussions/{PARENT}"),
+        "{ticket}"
+    );
+    assert_eq!(ticket["newDirs"], json!([]), "{ticket}");
+    assert_ne!(ticket["code"], "land-branch-not-own", "{ticket}");
+    let _ = fs::remove_dir_all(&shaper.world.root);
 }
 
 // Why no existing test proves it: every other claim test has the coding domain alone; the claim door asks only the

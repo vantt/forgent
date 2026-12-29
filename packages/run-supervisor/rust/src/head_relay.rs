@@ -136,8 +136,9 @@ pub struct DiscussionScope {
     pub new_under: Vec<String>,
     /// The paths the branch changes since its merge base with the target, a rename as both its paths.
     pub changed: Vec<String>,
-    /// The directories directly under a `new_under` that are not the branch's to make: the merge base, the target's
-    /// present tip or its last fetched origin tip already holds them, or another holds their discussion's claim.
+    /// The directories directly under a `new_under` that are not the branch's to make: the merge base or a tip of the
+    /// target known without a fetch (the local branch, the tracking ref) holds them, or another holds their
+    /// discussion's claim.
     pub held: BTreeSet<String>,
 }
 
@@ -427,31 +428,6 @@ fn discussion_footprint(
             ),
         ));
     }
-    if let Some(first) = &scope.first {
-        match first.naming.as_slice() {
-            [_] => {}
-            [] => {
-                return Err(Refusal::new(
-                    "land-row-discussion-missing",
-                    format!(
-                        "the branch makes no new discussion that names row {} under source",
-                        first.row
-                    ),
-                ))
-            }
-            many => {
-                return Err(Refusal::new(
-                    "land-row-discussion-several",
-                    format!(
-                        "the branch makes {} new discussions that name row {} under source, and only one may: {}",
-                        many.len(),
-                        first.row,
-                        many.join(", ")
-                    ),
-                ))
-            }
-        }
-    }
     let own: Vec<String> = scope
         .dirs
         .iter()
@@ -498,6 +474,32 @@ fn discussion_footprint(
             return Err(not_own(&dir));
         }
         footprint.insert(dir);
+    }
+    // Judged after the changed paths: a directory another holds is the cause to name, not the missing first land.
+    if let Some(first) = &scope.first {
+        match first.naming.as_slice() {
+            [_] => {}
+            [] => {
+                return Err(Refusal::new(
+                    "land-row-discussion-missing",
+                    format!(
+                        "the branch makes no new discussion that names row {} under source",
+                        first.row
+                    ),
+                ))
+            }
+            many => {
+                return Err(Refusal::new(
+                    "land-row-discussion-several",
+                    format!(
+                        "the branch makes {} new discussions that name row {} under source, and only one may: {}",
+                        many.len(),
+                        first.row,
+                        many.join(", ")
+                    ),
+                ))
+            }
+        }
     }
     // An empty footprint would hold the land to nothing.
     if footprint.is_empty() {

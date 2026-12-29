@@ -253,9 +253,9 @@ impl HostPorts<'_> {
             return Ok(scope);
         }
         let (driver, repo) = open_repo(&main)?;
-        let tip = trunk_tip(&driver, &repo)?;
+        let trunk = known_trunk(&driver, &repo)?;
         let head = branch_head(&driver, &repo, branch)?;
-        let base = merge_base(&driver, &repo, &tip, &head, branch)?;
+        let base = merge_base(&driver, &repo, &trunk[0], &head, branch)?;
         scope.changed = changed_between(&driver, &repo, &base, &head)?;
         let children: BTreeSet<String> = scope
             .changed
@@ -267,21 +267,17 @@ impl HostPorts<'_> {
                 })
             })
             .collect();
-        let origin = origin_trunk_tip(&driver, &repo);
         if claims.is_none() && !children.is_empty() {
             claims = Some(claimed()?);
         }
         let dir_name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
         for child in &children {
-            let on_origin = match &origin {
-                Ok(None) => false,
-                Ok(Some(at)) => held_at(&driver, &repo, at, child).unwrap_or(true),
-                Err(()) => true,
-            };
+            let mut on_trunk = false;
+            for at in std::iter::once(&base).chain(&trunk) {
+                on_trunk = on_trunk || held_at(&driver, &repo, at, child)?;
+            }
             // A directory another head made but did not land yet is its own too: its claim says so.
-            if on_origin
-                || held_at(&driver, &repo, &base, child)?
-                || held_at(&driver, &repo, &tip, child)?
+            if on_trunk
                 || claims
                     .as_ref()
                     .is_some_and(|claims| claims.held_by_another(&dir_name(child)))
@@ -313,10 +309,9 @@ impl HostPorts<'_> {
         };
         // A first land is judged by what the trunk holds: a claim says who works on a directory, not that anything
         // of it was published, so a land that died behind its claim changes nothing here.
-        let published = [Some(&tip), origin.as_ref().ok().and_then(Option::as_ref)];
         for dir in &scope.dirs {
             let path = format!("{DISCUSSION_ROOT}/{dir}");
-            for at in published.into_iter().flatten() {
+            for at in &trunk {
                 if held_at(&driver, &repo, at, &path)? && names_row(at, &path)? {
                     return Ok(scope);
                 }
@@ -1213,26 +1208,47 @@ fn trunk_tip(driver: &GitDriver, repo: &RepoHandle) -> Result<fgos_git::Oid, Ref
     }
 }
 
-/// The last fetched tip of the trunk on origin, without a fetch: `None` when the clone holds no such ref, `Err` when
-/// it cannot be told.
-fn origin_trunk_tip(driver: &GitDriver, repo: &RepoHandle) -> Result<Option<fgos_git::Oid>, ()> {
-    let Ok(TrunkFact::Known { trunk, .. }) = driver.resolve_trunk(repo, None) else {
-        return Err(());
+/// Every tip of the trunk this clone knows without a fetch: the trunk's own ref, its local branch and its tracking
+/// ref on origin. A land moves the local branch and can leave the tracking ref behind, so neither alone says what the
+/// trunk holds. The first is the newest: a tip that contains the trunk's own ref, else that ref. `Err` when a tip
+/// cannot be told.
+fn known_trunk(driver: &GitDriver, repo: &RepoHandle) -> Result<Vec<fgos_git::Oid>, Refusal> {
+    let unknown = || {
+        refusal(
+            "plan-not-found",
+            "the trunk of this project cannot be read, so nothing is judged against it",
+        )
     };
+    let Ok(TrunkFact::Known { trunk, .. }) = driver.resolve_trunk(repo, None) else {
+        return Err(unknown());
+    };
+    let mut tips = vec![trunk_tip(driver, repo)?];
     let name = trunk.as_str();
+    // Another remote's ref has no local or origin form to read beside it.
     let Some(branch) = name
         .strip_prefix("refs/heads/")
         .or_else(|| name.strip_prefix("refs/remotes/origin/"))
     else {
-        // The trunk is another remote's ref, so the trunk tip the caller reads is already a fetched one.
-        return Ok(None);
+        return Ok(tips);
     };
-    let tracking = RefName::parse(&format!("refs/remotes/origin/{branch}")).map_err(drop)?;
-    match driver.resolve_ref(repo, &tracking) {
-        Ok(RefValue::Absent) => Ok(None),
-        Ok(RefValue::Direct(oid)) => Ok(Some(oid)),
-        _ => Err(()),
+    for other in [
+        format!("refs/heads/{branch}"),
+        format!("refs/remotes/origin/{branch}"),
+    ] {
+        let other = RefName::parse(&other).map_err(|_| unknown())?;
+        match driver.resolve_ref(repo, &other) {
+            Ok(RefValue::Absent) => {}
+            Ok(RefValue::Direct(oid)) if tips.contains(&oid) => {}
+            Ok(RefValue::Direct(oid)) => {
+                let contains = driver
+                    .compare_commits(repo, &tips[0], &oid)
+                    .is_ok_and(|facts| facts["mergeBase"].as_str() == Some(tips[0].as_str()));
+                tips.insert(if contains { 0 } else { tips.len() }, oid);
+            }
+            _ => return Err(unknown()),
+        }
     }
+    Ok(tips)
 }
 
 /// The paths under `prefix` at `tip`, every page.
@@ -2227,8 +2243,8 @@ fn land_refresh(root: &Path, folder: &str, argv: &[String]) -> Option<(String, S
 }
 
 /// The relay admitted the ticket's new directories without a fetch; the refresh may have brought a newer trunk. A
-/// `Some((code, message))` when the local trunk or the fetched origin now holds one of them, or cannot be read: the
-/// land does not run.
+/// `Some((code, message))` when a tip of the trunk now known holds one of them, or cannot be read: the land does not
+/// run.
 fn new_dir_taken(root: &Path, ticket: &Value) -> Option<(String, String)> {
     let dirs: Vec<String> = serde_json::from_value(ticket["newDirs"].clone()).unwrap_or_default();
     if dirs.is_empty() {
@@ -2238,21 +2254,16 @@ fn new_dir_taken(root: &Path, ticket: &Value) -> Option<(String, String)> {
         .ok()
         .flatten()
         .unwrap_or_else(|| root.to_path_buf());
-    let taken = match open_repo(&main) {
+    let trunk = open_repo(&main).and_then(|(driver, repo)| {
+        let tips = known_trunk(&driver, &repo)?;
+        Ok((driver, repo, tips))
+    });
+    let taken = match &trunk {
         Err(_) => dirs.first(),
-        Ok((driver, repo)) => {
-            let tips = [
-                trunk_tip(&driver, &repo).map(Some).map_err(drop),
-                origin_trunk_tip(&driver, &repo),
-            ];
-            dirs.iter().find(|dir| {
-                tips.iter().any(|tip| match tip {
-                    Ok(None) => false,
-                    Ok(Some(at)) => held_at(&driver, &repo, at, dir).unwrap_or(true),
-                    Err(()) => true,
-                })
-            })
-        }
+        Ok((driver, repo, tips)) => dirs.iter().find(|dir| {
+            tips.iter()
+                .any(|at| held_at(driver, repo, at, dir).unwrap_or(true))
+        }),
     }?;
     Some((
         "land-branch-not-own".to_owned(),

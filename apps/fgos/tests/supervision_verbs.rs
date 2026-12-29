@@ -1497,6 +1497,16 @@ fn give_coding_routes(scene: &Scene) {
     }
 }
 
+/// [`give_coding_routes`] as a commit of the scene's trunk, so the main checkout stays clean.
+fn commit_coding_routes(scene: &Scene) {
+    give_coding_routes(scene);
+    git(&scene.project(), &["add", "-f", "domains/coding"]);
+    git(
+        &scene.project(),
+        &["commit", "-q", "-m", "the coding route table"],
+    );
+}
+
 fn add_backlog_row_text(scene: &Scene, title: &str, why: &str, done_when: &str) -> String {
     let domain = scene.project().join("domains/coding");
     fs::create_dir_all(&domain).unwrap();
@@ -1575,6 +1585,7 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
         "--status",
         "running",
     ]);
+    commit_coding_routes(&scene);
     let first = add_backlog_row(&scene, "Fix one hunk");
     let second = add_backlog_row(&scene, "Fix another hunk");
     git(&scene.project(), &["push", "-q", "origin", "main"]);
@@ -1703,6 +1714,7 @@ fn fast_lane_refuses_a_live_proof_row_and_a_too_big_or_guarded_row_before_any_pl
     let scene = Scene::new("fast-lane-intake", WATCHER_CONFIG);
     release(&scene.root, STUB_CODING);
     let _heads = scene.serve_heads();
+    commit_coding_routes(&scene);
     let live = add_backlog_row_text(
         &scene,
         "Prove it live",
@@ -1774,6 +1786,7 @@ fn two_concurrent_fast_lane_calls_for_one_row_leave_one_plan_and_refuse_the_seco
     let heads = scene.serve_heads();
     // A repeated call resumes a running plan whose lead is gone, so the lead must stay.
     heads.keep_briefed_heads_running();
+    commit_coding_routes(&scene);
     let row = add_backlog_row(&scene, "Fix one hunk");
     git(&scene.project(), &["push", "-q", "origin", "main"]);
     let args = ["supervisor", "fast-lane", row.as_str(), "--json"];
@@ -5028,6 +5041,7 @@ fn a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_star
         "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
     )
     .unwrap();
+    give_coding_routes(&scene);
     git(&project, &["add", "-f", "."]);
     git(
         &project,
@@ -5418,6 +5432,7 @@ fn a_refused_fast_lane_lead_start_leaves_the_plan_ready_in_the_record_with_no_le
     );
     let scene = Scene::new("fast-lane-refused", &config);
     // No `serve_heads`: the lead persona is not there, so the start is refused after the claim.
+    commit_coding_routes(&scene);
     let row = add_backlog_row(&scene, "Fix one hunk");
     git(&scene.project(), &["push", "-q", "origin", "main"]);
     let held = scene.data(&["supervisor", "fast-lane", &row, "--json"]);
