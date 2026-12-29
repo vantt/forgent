@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The pre-land verify stops naming a bare `not ok` line that a passing Rust test's child printed as a failing test"
-status: ready
+status: done
 blockedBy: []
 source:
   - p-ytwruswjbk
@@ -12,8 +12,6 @@ footprint:
   - changelog.d/261229-1405-verify-ignores-echoed-tap-lines.md
   - plans/261229-1405-verify-ignores-echoed-tap-lines/**
 created: 2026-12-29
-lead: lead
-host: fg-server2-jdp2bv
 ---
 
 # The pre-land verify stops naming an echoed `not ok` line as a failing test

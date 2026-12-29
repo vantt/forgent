@@ -1,7 +1,8 @@
 ---
 id: p-7eksvudkbk
 title: Parallel worker runs share one Cargo target, so a run can fail to build on another worktree's code
-status: proposed
+status: done
+statusC: done
 area: run-supervisor
 workType: task
 ceiling: execute

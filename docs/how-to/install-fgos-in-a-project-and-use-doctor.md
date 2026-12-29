@@ -588,6 +588,20 @@ runs the release the project's activation names from the machine release store).
 written; it does not make the project's own configuration, hooks and paths the
 ones in force, so a run started that way can silently mix two trees.
 
+### 5.5. Documentation checks in your own hook or CI
+
+fgOS does not install a git hook in your project. If you want a commit that
+adds a documentation file or section to be checked, call the host verb from
+your own hook or CI: `fgos doc check --staged` in a pre-commit hook (it reads
+the staged text, prints its findings and exits 1 on a new one), or
+`fgos doc check --diff <base>` in CI. In a project that is not fgOS it runs the
+links rule over `docs/` and, for an agent's commit, the checks that need a
+ticket: an agent saves its ticket with `fgos doc ticket` before it writes a
+new file or section (see the shared procedure `core/skills/_shared/doc-writer-door.md`).
+Removing that call turns the door off in your project; nothing else enforces
+it there. Make the hook refuse the commit when the call fails or the host does not know the verb,
+so a documentation change is never committed unchecked.
+
 ## 6. Troubleshooting a run
 
 ### 6.1. Start, then watch

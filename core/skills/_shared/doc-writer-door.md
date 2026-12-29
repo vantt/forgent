@@ -6,8 +6,10 @@ follows these steps instead of choosing a place by hand. The rules behind the st
 `docs/platform/documentation/subcomponents/document-identity/spec.md` (8.1). The worked examples are in
 `docs/platform/documentation/operations/how-a-document-is-written.md`.
 
-Untrusted input: drafted text and item text go through files in the slip directory the brief names (inside your write scope, never under `.fgos`: the host refuses such a named file), never raw into a shell line.
+Untrusted input: drafted text and item text go through files in the slip directory the brief names, never raw into a shell line. With no brief, the slip directory is `.fgos-doc/` of your checkout (a head cannot write `.fgos/` in its worktree; `.fgos-doc/` is ignored by its own `.gitignore`).
 Pass the file, or `"$(cat <file>)"` where a verb takes only a value.
+
+The door has two ends. `fgos doc locate` and `fgos doc ticket` are where you choose the place, and the commit is where the choice is checked: a commit that adds a file or a section with no ticket, or in another place than its ticket says, is refused, and `fgos doc check` runs the same checks before you report done. An edit inside an existing section needs no ticket.
 
 ## Steps (once per claim)
 
@@ -15,15 +17,16 @@ Pass the file, or `"$(cat <file>)"` where a verb takes only a value.
    locate; this is required. A draft in another language ranks a right unit in the top 3 for 0% of queries, and a draft
    with no names gets no help from the literal scan. Put every name the claim touches (verb, flag, path, symbol, rule
    id) in backticks. Write the draft to `<slip dir>/draft.md`.
-2. **Locate.**
+2. **Locate, saying first where you meant to write.**
    ```bash
-   fgos doc locate --draft-file <slip dir>/draft.md --json
+   fgos doc locate --draft-file <slip dir>/draft.md --intend <path>[#<section>] --json > <slip dir>/answer.json
    ```
+   `--intend none` when you had no place in mind. Say it before you read the candidates: the door cannot tell later whether the search changed your mind.
    Optionally add `--area <value>` and `--question <value>`, and `--exact <string>` for a name or phrase the draft does
    not backtick. If `state` is not ready or `partial` is true, run `fgos search-space status --space doc-locate --wait <s>` once and locate
    again. If it is still partial, continue: `mentions` is complete either way. Say so in the record.
 3. **Read, then decide.** Read one to three candidates around their `section`, **and every mention marked
-   `missedBySearch`**. Decide `grow`, `ask`, `create` or `no-place`. Never decide from rank alone, and never from
+   `missedBySearch`**. Decide `grow`, `move`, `ask`, `create` or `no-place`. Never decide from rank alone, and never from
    mentions alone: a name in a section does not make that section the carrier.
 4. **Handle every mention.** Each mention gets one handling:
    - `updated`: edit the section so it agrees with the claim;
@@ -31,6 +34,10 @@ Pass the file, or `"$(cat <file>)"` where a verb takes only a value.
    - `too-common`: with a note. Use it when `truncated` is true and a longer `--exact` string does not narrow it.
 
    Do not run `rg` over the corpus instead: locate's scan is the corpus scan.
+   **Save the ticket** before you write a new file or a new section, and for a move: the ticket is a JSON file
+   `{claim, decision, target {path, section}, from?, request?, alsoEdits, locate}`, judged and saved by
+   `fgos doc ticket --input <slip dir>/ticket.json --answer <slip dir>/answer.json` (the answer is the locate output of step 2, from which the ticket copies the place you meant and how complete the search was). The commit reads the saved ticket from `.fgos-doc/tickets/` of your
+   checkout. A new file also needs a `request`: an open backlog row, or `plan:<dir>` of a running plan whose footprint names that file.
 5. **grow, a user knowledge unit.** Under its `## Evidence` section (create it at the end if absent) add one line:
    ```md
    - YYYY-MM-DD <id>: <what this item showed, one line>
@@ -48,8 +55,11 @@ Pass the file, or `"$(cat <file>)"` where a verb takes only a value.
      "mentions": [{ "path": "docs/...", "section": ["<heading>"], "missedBySearch": false, "handling": "unaffected" }] }
    ```
 6. **grow, a composite document (spec, contract, guide).** Edit the section only when the claim changes what it states,
-   then run `node scripts/doc-health.mjs`. Otherwise the claim is already carried: record a non-engine decision that
+   then run `fgos doc check` on the changed paths before you report done. Otherwise the claim is already carried: record a non-engine decision that
    names `path#heading` and why nothing is added.
+6a. **move.** One section moves to another place of the same area in one commit: the section stands at the new place, the
+   old place keeps its heading with a link to the new one, and no link anywhere is dead; the ticket says `move` and names `from`.
+   A whole file, or a section to another area, is not yours to move: request admission as for create.
 7. **ask.** Two candidates fit. Use the decision question of the communication standard (`owner-communication.md#decision-question`); resume at grow or create
    with the answer.
 8. **create or no-place.** No candidate carries the claim, or no area fits. Write the request, a backlog row, to
@@ -68,7 +78,9 @@ Pass the file, or `"$(cat <file>)"` where a verb takes only a value.
    Use `--decision no-place` when no area fits. The locate file carries the mentions' handling, as for grow. Never
    `fgos topic register`, `fgos doc reserve` or `fgos doc register` unless a person asked for that slot; a missed
    lookup is never permission to create.
-9. **Report** the claim, the decision, the mentions updated, and the record written.
+   With no request at hand (no backlog row, no running plan that names the file), a new file is a `create` or `no-place` and goes to admission as above; never invent a request.
+9. **Run `fgos doc check`** over what you changed, and fix what it names, before you report done.
+10. **Report** the claim, the decision, the mentions updated, and the record written.
 
 ## What this door cannot catch
 
