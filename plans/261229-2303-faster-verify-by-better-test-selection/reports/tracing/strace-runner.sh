@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Cargo target runner wrapper that traces test processes with strace.
 # - Writes one log per process named by binary and pid under FGOS_STRACE_LOG_DIR.
 # - Runs the binary plain when FGOS_STRACE_PLAIN=1 or when already traced (TracerPid != 0).
@@ -87,10 +87,32 @@ detach_strace() {
   fi
 }
 
+child_alive() {
+  [ -n "$1" ] || return 1
+  stat_line=""
+  if ! IFS= read -r stat_line 2>/dev/null < "/proc/$1/stat"; then
+    return 1
+  fi
+  rest=${stat_line##*") "}
+  case "$rest" in
+    Z*|X*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
 on_signal() {
   sig=$1
   if [ -n "$child" ]; then
     kill -"$sig" "$child" 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 150 ]; do
+      child_alive "$child" || break
+      sleep 0.01
+      i=$((i + 1))
+    done
+    if child_alive "$child"; then
+      kill -KILL "$child" 2>/dev/null || true
+    fi
     wait "$child" 2>/dev/null || true
   fi
   detach_strace

@@ -1,30 +1,40 @@
 #!/usr/bin/env node
 /**
- * Aggregate all part-XX.json measurement files and binaries.json into reports/tracing/result.md
- * and compute the verify.tests.rust.untraced list using Step 4's exact rule:
- *   red only when traced, OR traced wall time > plain * 1.20 AND (traced - plain) > 5000ms.
+ * Aggregate `<dataDir>/binaries.json` and `<dataDir>/results.jsonl` into
+ * `reports/tracing/result.md` and `reports/tracing/result.json`.
+ * Refuses, naming what is missing, while any measurement is absent.
+ * Supports `--check` to verify every binary in binaries.json appears once in result.md.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ROUNDS, defaultDataDir, readCargoMetadata, readResultsJsonl } from './common.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 function parseArgs(argv) {
   const opts = {
-    binariesPath: path.join(__dirname, 'binaries.json'),
-    runsDir: path.join(__dirname, 'runs'),
+    cwd: process.cwd(),
+    dataDir: null,
+    binariesPath: null,
+    resultsPath: null,
     outMd: path.join(__dirname, 'result.md'),
     outJson: path.join(__dirname, 'result.json'),
+    check: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
-    if (a === '--binaries') opts.binariesPath = path.resolve(argv[++i]);
-    else if (a === '--runs-dir') opts.runsDir = path.resolve(argv[++i]);
+    if (a === '--cwd') opts.cwd = path.resolve(argv[++i]);
+    else if (a === '--data-dir') opts.dataDir = path.resolve(argv[++i]);
+    else if (a === '--binaries') opts.binariesPath = path.resolve(argv[++i]);
+    else if (a === '--results') opts.resultsPath = path.resolve(argv[++i]);
     else if (a === '--out-md') opts.outMd = path.resolve(argv[++i]);
     else if (a === '--out-json') opts.outJson = path.resolve(argv[++i]);
+    else if (a === '--check') opts.check = true;
     else if (a === '--help' || a === '-h') {
-      console.log('Usage: summarize.mjs [--binaries binaries.json] [--runs-dir runs] [--out-md result.md]');
+      console.log(
+        'Usage: summarize.mjs [--cwd dir] [--data-dir dir] [--binaries binaries.json] [--results results.jsonl] [--out-md result.md] [--out-json result.json] [--check]'
+      );
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${a}`);
@@ -41,140 +51,312 @@ function formatSec(ms) {
   return (ms / 1000).toFixed(2);
 }
 
+function formatRunPair(r1, r2) {
+  const fmt = (r) => (r.timedOut ? 'timeout' : formatSec(r.wallMs));
+  return `${fmt(r1)} / ${fmt(r2)}`;
+}
+
 function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
-function main() {
-  const opts = parseArgs(process.argv.slice(2));
-  if (!fs.existsSync(opts.binariesPath)) {
-    throw new Error(`Missing ${opts.binariesPath}`);
-  }
-  const manifest = JSON.parse(fs.readFileSync(opts.binariesPath, 'utf8'));
-  const byId = new Map();
+function sameSortedSet(a, b) {
+  const sa = [...new Set(a)].sort();
+  const sb = [...new Set(b)].sort();
+  if (sa.length !== sb.length) return false;
+  return sa.every((v, i) => v === sb[i]);
+}
 
-  for (let p = 1; p <= manifest.totalParts; p += 1) {
-    const file = path.join(opts.runsDir, `part-${String(p).padStart(2, '0')}.json`);
-    if (!fs.existsSync(file)) {
-      throw new Error(`Missing part result file: ${file}`);
-    }
-    const partData = JSON.parse(fs.readFileSync(file, 'utf8'));
-    for (const bin of partData.binaries) {
-      if (byId.has(bin.id)) {
-        throw new Error(`Duplicate binary measurement: ${bin.id}`);
-      }
-      byId.set(bin.id, bin);
-    }
+function resolvePaths(opts) {
+  let dataDir = opts.dataDir;
+  if (!dataDir && (!opts.binariesPath || (!opts.check && !opts.resultsPath))) {
+    const metadata = readCargoMetadata(opts.cwd);
+    dataDir = defaultDataDir(metadata.target_directory);
   }
+  return {
+    dataDir,
+    binariesPath: opts.binariesPath ?? path.join(dataDir, 'binaries.json'),
+    resultsPath: opts.resultsPath ?? (dataDir ? path.join(dataDir, 'results.jsonl') : null),
+  };
+}
+
+function checkOutputs(manifest, outMd, outJson) {
+  if (!fs.existsSync(outMd)) {
+    throw new Error(`Missing output markdown: ${outMd}`);
+  }
+  if (!fs.existsSync(outJson)) {
+    throw new Error(`Missing output JSON: ${outJson}`);
+  }
+
+  const md = fs.readFileSync(outMd, 'utf8');
+  const lines = md.split('\n');
+  const tableHeaderIdx = lines.findIndex((l) => l.trim() === '## Per-binary measurements');
+  if (tableHeaderIdx === -1) {
+    throw new Error(`Missing '## Per-binary measurements' section in ${outMd}`);
+  }
+
+  const counts = new Map();
+  for (let i = tableHeaderIdx + 1; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (line.startsWith('## ')) break;
+    if (!line.startsWith('| `')) continue;
+    const cols = line
+      .split('|')
+      .slice(1, -1)
+      .map((c) => c.trim());
+    if (cols.length < 9) {
+      throw new Error(`Malformed table row in ${outMd}: ${line}`);
+    }
+    const idMatch = cols[0].match(/^`(.+)`$/);
+    if (!idMatch) {
+      throw new Error(`Invalid binary cell in ${outMd}: ${cols[0]}`);
+    }
+    const id = idMatch[1];
+    if (!cols[1] || !cols[2] || !cols[8]) {
+      throw new Error(`Missing time or decision in ${outMd} for ${id}`);
+    }
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+
+  const expectedIds = manifest.binaries.map((b) => b.id);
+  const missing = expectedIds.filter((id) => (counts.get(id) ?? 0) === 0);
+  const duplicated = [...counts.entries()].filter(([, n]) => n > 1).map(([id, n]) => `${id} (${n}x)`);
+  const extra = [...counts.keys()].filter((id) => !expectedIds.includes(id));
+
+  if (missing.length > 0 || duplicated.length > 0 || extra.length > 0) {
+    const parts = [];
+    if (missing.length > 0) parts.push(`missing(${missing.length}): ${missing.slice(0, 10).join(', ')}`);
+    if (duplicated.length > 0) parts.push(`duplicate(${duplicated.length}): ${duplicated.slice(0, 10).join(', ')}`);
+    if (extra.length > 0) parts.push(`unexpected(${extra.length}): ${extra.slice(0, 10).join(', ')}`);
+    throw new Error(`result.md check failed: ${parts.join('; ')}`);
+  }
+
+  const jsonData = JSON.parse(fs.readFileSync(outJson, 'utf8'));
+  if (!Array.isArray(jsonData.rows) || jsonData.rows.length !== expectedIds.length) {
+    throw new Error(
+      `result.json row count mismatch: expected ${expectedIds.length}, got ${jsonData.rows?.length}`
+    );
+  }
+
+  console.log(`Check passed: ${expectedIds.length} binaries present once each in ${outMd} and ${outJson}.`);
+}
+
+function summarize(manifest, resultsPath, outMd, outJson) {
+  if (!fs.existsSync(resultsPath)) {
+    throw new Error(`Missing results file: ${resultsPath}`);
+  }
+  const { records, hadTornLastLine } = readResultsJsonl(resultsPath, { repairTornLastLine: false });
+  if (hadTornLastLine) {
+    console.warn(`warning: ignoring torn last line in ${resultsPath}`);
+  }
+
+  // Index latest record per (id, round, binaryHash) and per (id, round)
+  const byIdRoundHash = new Map();
+  const byIdRoundLatest = new Map();
+  for (const rec of records) {
+    byIdRoundHash.set(`${rec.id}\0${rec.round}\0${rec.binaryHash}`, rec);
+    byIdRoundLatest.set(`${rec.id}\0${rec.round}`, rec);
+  }
+
+  const missing = [];
+  const roundsById = new Map();
 
   for (const expected of manifest.binaries) {
-    if (!byId.has(expected.id)) {
-      throw new Error(`Missing measurement for binary: ${expected.id}`);
+    const rounds = {};
+    for (const r of ROUNDS) {
+      let rec;
+      if (expected.contentHash) {
+        rec = byIdRoundHash.get(`${expected.id}\0${r.name}\0${expected.contentHash}`);
+      } else {
+        rec = byIdRoundLatest.get(`${expected.id}\0${r.name}`);
+      }
+      if (!rec) {
+        missing.push(`${expected.id} (${r.name})`);
+      } else {
+        rounds[r.name] = rec;
+      }
     }
+    roundsById.set(expected.id, rounds);
+  }
+
+  if (missing.length > 0) {
+    const preview = missing.slice(0, 20).join(', ');
+    const more = missing.length > 20 ? ` ... and ${missing.length - 20} more` : '';
+    throw new Error(
+      `Refusing to summarize: ${missing.length} measurement(s) missing: ${preview}${more}`
+    );
   }
 
   const rows = [];
   const untraced = [];
   const trunkRed = [];
+  const plainDisagreements = [];
 
   for (const expected of manifest.binaries) {
-    const rec = byId.get(expected.id);
-    const p1 = rec.rounds['plain-1'];
-    const p2 = rec.rounds['plain-2'];
-    const t1 = rec.rounds['traced-1'];
-    const t2 = rec.rounds['traced-2'];
-    if (!p1 || !p2 || !t1 || !t2) {
-      throw new Error(`Incomplete rounds for ${expected.id}`);
+    const rounds = roundsById.get(expected.id);
+    const p1 = rounds['plain-1'];
+    const p2 = rounds['plain-2'];
+    const t1 = rounds['traced-1'];
+    const t2 = rounds['traced-2'];
+
+    const plainTimedOut = Boolean(p1.timedOut || p2.timedOut);
+    const tracedTimedOut = Boolean(t1.timedOut || t2.timedOut);
+    const timedOutOnlyTraced = !plainTimedOut && tracedTimedOut;
+
+    const plainMeanMs =
+      !p1.timedOut && !p2.timedOut && typeof p1.wallMs === 'number' && typeof p2.wallMs === 'number'
+        ? avg(p1.wallMs, p2.wallMs)
+        : null;
+    const tracedMeanMs =
+      !t1.timedOut && !t2.timedOut && typeof t1.wallMs === 'number' && typeof t2.wallMs === 'number'
+        ? avg(t1.wallMs, t2.wallMs)
+        : null;
+
+    const deltaMs = plainMeanMs !== null && tracedMeanMs !== null ? tracedMeanMs - plainMeanMs : null;
+    const ratio =
+      plainMeanMs !== null && tracedMeanMs !== null && plainMeanMs > 0 ? tracedMeanMs / plainMeanMs : null;
+    const pct = ratio !== null ? (ratio - 1) * 100 : null;
+
+    const plainFailures = [...new Set([...(p1.failedTests ?? []), ...(p2.failedTests ?? [])])];
+    const tracedFailures = [...new Set([...(t1.failedTests ?? []), ...(t2.failedTests ?? [])])];
+    const newTracedFailures = tracedFailures.filter((t) => !plainFailures.includes(t));
+
+    const plainRed = Boolean(p1.red || p2.red);
+    const tracedRed = Boolean(t1.red || t2.red);
+
+    const plainDisagree =
+      Boolean(p1.red) !== Boolean(p2.red) ||
+      Boolean(p1.timedOut) !== Boolean(p2.timedOut) ||
+      !sameSortedSet(p1.failedTests ?? [], p2.failedTests ?? []);
+
+    if (plainDisagree) {
+      plainDisagreements.push({
+        id: expected.id,
+        plain1: {
+          red: Boolean(p1.red),
+          timedOut: Boolean(p1.timedOut),
+          failedTests: p1.failedTests ?? [],
+        },
+        plain2: {
+          red: Boolean(p2.red),
+          timedOut: Boolean(p2.timedOut),
+          failedTests: p2.failedTests ?? [],
+        },
+      });
     }
 
-    const plainMs = avg(p1.wallMs, p2.wallMs);
-    const tracedMs = avg(t1.wallMs, t2.wallMs);
-    const deltaMs = tracedMs - plainMs;
-    const ratio = plainMs > 0 ? tracedMs / plainMs : 1;
-    const pct = (ratio - 1) * 100;
-
-    const plainRed = p1.red || p2.red;
-    const tracedRed = t1.red || t2.red;
-    const plainFailures = [...new Set([...p1.failedTests, ...p2.failedTests])];
-    const tracedFailures = [...new Set([...t1.failedTests, ...t2.failedTests])];
-    const newTracedFailures = tracedFailures.filter((t) => !plainFailures.includes(t));
-    const redOnlyTraced = !plainRed && tracedRed;
-    const redBoth = plainRed && tracedRed;
-
-    const slowRule = tracedMs > plainMs * 1.2 && deltaMs > 5000;
+    const wholeRedOnlyTraced = !plainRed && tracedRed;
+    const newTestFailureInRedBinary = plainRed && newTracedFailures.length > 0;
+    const redOnlyTraced = wholeRedOnlyTraced || newTestFailureInRedBinary || timedOutOnlyTraced;
+    const slowRule =
+      plainMeanMs !== null && tracedMeanMs !== null && tracedMeanMs > plainMeanMs * 1.2 && deltaMs > 5000;
 
     let decision = 'traced';
-    if (redOnlyTraced) {
+    let untracedReason = null;
+    if (wholeRedOnlyTraced) {
       decision = 'untraced (new-red)';
-      untraced.push({ id: expected.id, targetName: expected.targetName, package: expected.package, reason: 'new-red' });
+      untracedReason = 'new-red';
+    } else if (newTestFailureInRedBinary) {
+      decision = 'untraced (new-traced-failure)';
+      untracedReason = 'new-traced-failure';
+    } else if (timedOutOnlyTraced) {
+      decision = 'untraced (traced-timeout)';
+      untracedReason = 'traced-timeout';
     } else if (slowRule) {
       decision = 'untraced (slow)';
-      untraced.push({ id: expected.id, targetName: expected.targetName, package: expected.package, reason: 'slow' });
+      untracedReason = 'slow';
     }
 
+    if (untracedReason) {
+      untraced.push({
+        id: expected.id,
+        targetName: expected.targetName,
+        package: expected.package,
+        reason: untracedReason,
+      });
+    }
+
+    const redBoth = plainRed && tracedRed;
     if (redBoth) {
       trunkRed.push({
         id: expected.id,
         plainFailures,
         tracedFailures,
+        plainDisagree,
       });
     }
 
-    const avgLogBytes = avg(t1.logBytes, t2.logBytes);
-    const avgLogFiles = avg(t1.logFiles, t2.logFiles);
+    const avgLogBytes = avg(t1.logBytes ?? 0, t2.logBytes ?? 0);
+    const avgLogFiles = avg(t1.logFiles ?? 0, t2.logFiles ?? 0);
+    const scanOwn = Boolean(expected.sourceScan?.markedOwn);
+    const scanWithLinked = Boolean(expected.sourceScan?.markedWithLinked);
+    const scanCategories = Object.entries(expected.sourceScan?.withLinked ?? {})
+      .filter(([, v]) => v)
+      .map(([k]) => k);
 
     rows.push({
       id: expected.id,
       package: expected.package,
       targetName: expected.targetName,
       targetKind: expected.targetKind,
-      plain1Ms: p1.wallMs,
-      plain2Ms: p2.wallMs,
-      traced1Ms: t1.wallMs,
-      traced2Ms: t2.wallMs,
-      plainMeanMs: plainMs,
-      tracedMeanMs: tracedMs,
+      plain1Ms: p1.timedOut ? null : p1.wallMs,
+      plain2Ms: p2.timedOut ? null : p2.wallMs,
+      traced1Ms: t1.timedOut ? null : t1.wallMs,
+      traced2Ms: t2.timedOut ? null : t2.wallMs,
+      plain1TimedOut: Boolean(p1.timedOut),
+      plain2TimedOut: Boolean(p2.timedOut),
+      traced1TimedOut: Boolean(t1.timedOut),
+      traced2TimedOut: Boolean(t2.timedOut),
+      plainMeanMs,
+      tracedMeanMs,
       deltaMs,
       pct,
       plainRed,
       tracedRed,
+      plainDisagree,
       redOnlyTraced,
+      timedOutOnlyTraced,
       redBoth,
       plainFailures,
+      tracedFailures,
       newTracedFailures,
       avgLogBytes,
       avgLogFiles,
-      scanOwn: expected.sourceScan.markedOwn,
-      scanWithLinked: expected.sourceScan.markedWithLinked,
-      scanCategories: Object.entries(expected.sourceScan.withLinked)
-        .filter(([, v]) => v)
-        .map(([k]) => k),
+      scanOwn,
+      scanWithLinked,
+      scanCategories,
       decision,
+      plainDisplay: formatRunPair(p1, p2),
+      tracedDisplay: formatRunPair(t1, t2),
     });
   }
 
-  const totalPlainMs = rows.reduce((s, r) => s + r.plainMeanMs, 0);
-  const totalTracedMs = rows.reduce((s, r) => s + r.tracedMeanMs, 0);
+  const timedRows = rows.filter((r) => r.plainMeanMs !== null && r.tracedMeanMs !== null);
+  const totalPlainMs = timedRows.reduce((s, r) => s + r.plainMeanMs, 0);
+  const totalTracedMs = timedRows.reduce((s, r) => s + r.tracedMeanMs, 0);
   const totalLogBytes = rows.reduce((s, r) => s + r.avgLogBytes, 0);
   const ownMarkedCount = rows.filter((r) => r.scanOwn).length;
   const linkedMarkedCount = rows.filter((r) => r.scanWithLinked).length;
+  const totalPct = totalPlainMs > 0 ? (((totalTracedMs / totalPlainMs) - 1) * 100).toFixed(1) : '0.0';
 
   const lines = [];
   lines.push('# Phase 3: Rust tracing measurement result');
   lines.push('');
   lines.push(`Measured at: ${new Date().toISOString()}`);
-  lines.push(`Binaries measured: ${rows.length} (twice plain, twice traced, alternating)`);
-  lines.push(`Total plain wall (mean per binary sum): ${formatSec(totalPlainMs)} s`);
-  lines.push(`Total traced wall (mean per binary sum): ${formatSec(totalTracedMs)} s (${(((totalTracedMs / totalPlainMs) - 1) * 100).toFixed(1)}%)`);
+  lines.push(`Binaries measured: ${rows.length} (plain-1, traced-1, plain-2, traced-2 per binary)`);
+  lines.push(`Total plain wall (mean per non-timed-out binary sum): ${formatSec(totalPlainMs)} s`);
+  lines.push(`Total traced wall (mean per non-timed-out binary sum): ${formatSec(totalTracedMs)} s (${totalPct}%)`);
   lines.push(`Mean strace log total per full run: ${formatBytes(totalLogBytes)}`);
   lines.push(`Source scan marked: ${ownMarkedCount} own-crate, ${linkedMarkedCount} including linked crates`);
   lines.push('');
 
   lines.push('## `verify.tests.rust.untraced` candidates');
   lines.push('');
-  lines.push('Rule: red only when traced, or traced mean > 20% and > 5s slower than plain mean.');
+  lines.push(
+    'Rule: red only when traced (including a traced-only test failure in an already-red plain binary, or a run that timed out only when traced), or traced mean > 20% and > 5s slower than plain mean.'
+  );
   lines.push('');
   if (untraced.length === 0) {
     lines.push('- (none)');
@@ -185,13 +367,31 @@ function main() {
   }
   lines.push('');
 
+  lines.push('## Plain runs that disagree (flaky)');
+  lines.push('');
+  if (plainDisagreements.length === 0) {
+    lines.push('- (none)');
+  } else {
+    for (const d of plainDisagreements) {
+      const fmtSide = (s) =>
+        s.timedOut
+          ? 'timeout'
+          : s.red
+            ? `red (${s.failedTests.join(', ') || 'non-zero exit'})`
+            : 'green';
+      lines.push(`- \`${d.id}\`: plain-1=${fmtSide(d.plain1)}, plain-2=${fmtSide(d.plain2)}`);
+    }
+  }
+  lines.push('');
+
   lines.push('## Trunk reds (red in both plain and traced)');
   lines.push('');
   if (trunkRed.length === 0) {
     lines.push('- (none)');
   } else {
     for (const t of trunkRed) {
-      lines.push(`- \`${t.id}\`: ${t.plainFailures.join(', ') || '(non-zero exit without named test)'}`);
+      const note = t.plainDisagree ? ' [plain runs disagreed]' : '';
+      lines.push(`- \`${t.id}\`: ${t.plainFailures.join(', ') || '(non-zero exit without named test)'}${note}`);
     }
   }
   lines.push('');
@@ -201,20 +401,34 @@ function main() {
   lines.push('| binary | plain 1/2 (s) | traced 1/2 (s) | delta | log size (files) | source scan | plain red | new traced red | decision |');
   lines.push('|---|---|---|---|---|---|---|---|---|');
   for (const r of rows) {
-    const pStr = `${formatSec(r.plain1Ms)} / ${formatSec(r.plain2Ms)}`;
-    const tStr = `${formatSec(r.traced1Ms)} / ${formatSec(r.traced2Ms)}`;
-    const dStr = `${r.deltaMs >= 0 ? '+' : ''}${formatSec(r.deltaMs)}s (${r.pct >= 0 ? '+' : ''}${r.pct.toFixed(1)}%)`;
+    const dStr =
+      r.deltaMs !== null && r.pct !== null
+        ? `${r.deltaMs >= 0 ? '+' : ''}${formatSec(r.deltaMs)}s (${r.pct >= 0 ? '+' : ''}${r.pct.toFixed(1)}%)`
+        : r.timedOutOnlyTraced
+          ? 'traced-timeout'
+          : 'timeout';
     const lStr = `${formatBytes(r.avgLogBytes)} (${r.avgLogFiles.toFixed(0)})`;
     const sStr = r.scanWithLinked ? `${r.scanCategories.join(',')}${r.scanOwn ? ' (own)' : ' (linked)'}` : 'clean';
-    const prStr = r.plainRed ? (r.plainFailures.join(', ') || 'red') : '-';
-    const ntrStr = r.redOnlyTraced ? (r.newTracedFailures.join(', ') || 'red') : '-';
-    lines.push(`| \`${r.id}\` | ${pStr} | ${tStr} | ${dStr} | ${lStr} | ${sStr} | ${prStr} | ${ntrStr} | ${r.decision} |`);
+    const prStr = r.plainTimedOut
+      ? 'timeout'
+      : r.plainRed
+        ? r.plainFailures.join(', ') || 'red'
+        : '-';
+    let ntrStr = '-';
+    if (r.timedOutOnlyTraced) {
+      ntrStr = r.newTracedFailures.length > 0 ? `timeout; ${r.newTracedFailures.join(', ')}` : 'timeout';
+    } else if (r.redOnlyTraced) {
+      ntrStr = r.newTracedFailures.join(', ') || 'red';
+    }
+    lines.push(`| \`${r.id}\` | ${r.plainDisplay} | ${r.tracedDisplay} | ${dStr} | ${lStr} | ${sStr} | ${prStr} | ${ntrStr} | ${r.decision} |`);
   }
   lines.push('');
 
-  fs.writeFileSync(opts.outMd, lines.join('\n'));
+  fs.mkdirSync(path.dirname(outMd), { recursive: true });
+  fs.mkdirSync(path.dirname(outJson), { recursive: true });
+  fs.writeFileSync(outMd, lines.join('\n'));
   fs.writeFileSync(
-    opts.outJson,
+    outJson,
     JSON.stringify(
       {
         generatedAt: new Date().toISOString(),
@@ -223,6 +437,7 @@ function main() {
         totalTracedMs,
         totalLogBytes,
         untraced,
+        plainDisagreements,
         trunkRed,
         rows,
       },
@@ -230,7 +445,29 @@ function main() {
       2
     ) + '\n'
   );
-  console.log(`Wrote ${opts.outMd} and ${opts.outJson} (${rows.length} binaries, ${untraced.length} untraced)`);
+  console.log(`Wrote ${outMd} and ${outJson} (${rows.length} binaries, ${untraced.length} untraced, ${plainDisagreements.length} flaky plain)`);
 }
 
-main();
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const { binariesPath, resultsPath } = resolvePaths(opts);
+
+  if (!fs.existsSync(binariesPath)) {
+    throw new Error(`Missing binaries manifest: ${binariesPath}`);
+  }
+  const manifest = JSON.parse(fs.readFileSync(binariesPath, 'utf8'));
+
+  if (opts.check) {
+    checkOutputs(manifest, opts.outMd, opts.outJson);
+    return;
+  }
+
+  summarize(manifest, resultsPath, opts.outMd, opts.outJson);
+}
+
+try {
+  main();
+} catch (err) {
+  console.error(err?.message || String(err));
+  process.exit(1);
+}

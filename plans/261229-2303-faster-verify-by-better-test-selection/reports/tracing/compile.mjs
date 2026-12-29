@@ -1,43 +1,40 @@
 #!/usr/bin/env node
 /**
  * Compile all Rust workspace test binaries (`cargo test --workspace --no-run --message-format=json`),
- * partition them into balanced parts for Step 2 of Phase 3, and run the source scan
- * marking binaries that start programs, read files, or open sockets.
+ * compute each binary's SHA-256 content hash, collect Cargo package environment metadata,
+ * and run the source scan marking binaries that start programs, read files, or open sockets.
+ * Writes `binaries.json` inside `<cargo_target_directory>/tracing-measure/` (outside git).
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+import { defaultDataDir, readCargoMetadata, sha256File } from './common.mjs';
 
 function parseArgs(argv) {
-  const opts = { parts: 16, out: path.join(__dirname, 'binaries.json') };
+  const opts = {
+    cwd: process.cwd(),
+    dataDir: null,
+    out: null,
+    offline: false,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
-    if (a === '--parts') {
-      opts.parts = Number(argv[++i]);
+    if (a === '--cwd') {
+      opts.cwd = path.resolve(argv[++i]);
+    } else if (a === '--data-dir') {
+      opts.dataDir = path.resolve(argv[++i]);
     } else if (a === '--out') {
       opts.out = path.resolve(argv[++i]);
+    } else if (a === '--offline') {
+      opts.offline = true;
     } else if (a === '--help' || a === '-h') {
-      console.log('Usage: compile.mjs [--parts 16] [--out path/to/binaries.json]');
+      console.log('Usage: compile.mjs [--cwd dir] [--data-dir dir] [--out path/to/binaries.json] [--offline]');
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${a}`);
     }
   }
-  if (!Number.isInteger(opts.parts) || opts.parts < 1) {
-    throw new Error(`Invalid --parts: ${opts.parts}`);
-  }
   return opts;
-}
-
-function repoRootFromCwd() {
-  const res = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
-  if (res.status === 0 && res.stdout.trim()) {
-    return res.stdout.trim();
-  }
-  return process.cwd();
 }
 
 const SCAN_RULES = {
@@ -116,24 +113,14 @@ function mergeHits(a, b) {
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const repoRoot = repoRootFromCwd();
+  const metadata = readCargoMetadata(opts.cwd);
+  const workspaceRoot = metadata.workspace_root;
+  const targetDir = metadata.target_directory;
+  const dataDir = opts.dataDir ?? defaultDataDir(targetDir);
+  const outPath = opts.out ?? path.join(dataDir, 'binaries.json');
 
-  if (!process.env.CARGO_TARGET_DIR) {
-    console.warn('warning: CARGO_TARGET_DIR is unset; Cargo will use .cargo/config.toml target-dir');
-  } else {
-    console.log(`CARGO_TARGET_DIR=${process.env.CARGO_TARGET_DIR}`);
-  }
+  console.log(`Tracing data dir: ${dataDir}`);
 
-  const metaRes = spawnSync(
-    'cargo',
-    ['metadata', '--no-deps', '--format-version', '1', '--offline'],
-    { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
-  );
-  if (metaRes.status !== 0) {
-    console.error(metaRes.stderr);
-    process.exit(metaRes.status ?? 1);
-  }
-  const metadata = JSON.parse(metaRes.stdout);
   const wsMembers = new Set(metadata.workspace_members);
   const packagesById = new Map();
   const packagesByName = new Map();
@@ -146,10 +133,19 @@ function main() {
       version: pkg.version,
       manifestPath: pkg.manifest_path,
       manifestDir,
-      relDir: path.relative(repoRoot, manifestDir).split(path.sep).join('/'),
+      relDir: path.relative(workspaceRoot, manifestDir).split(path.sep).join('/'),
+      authors: Array.isArray(pkg.authors) ? pkg.authors.join(':') : '',
+      description: pkg.description ?? '',
+      homepage: pkg.homepage ?? '',
+      license: pkg.license ?? '',
+      licenseFile: pkg.license_file ?? '',
+      readme: pkg.readme ?? '',
+      repository: pkg.repository ?? '',
+      rustVersion: pkg.rust_version ?? '',
       deps: [],
       devDeps: [],
       targets: pkg.targets,
+      binExes: {},
     };
     packagesById.set(pkg.id, info);
     packagesByName.set(pkg.name, info);
@@ -198,24 +194,22 @@ function main() {
 
   console.log('Compiling all workspace test binaries...');
   const startedAt = Date.now();
-  const buildRes = spawnSync(
-    'cargo',
-    ['test', '--workspace', '--no-run', '--message-format=json'],
-    {
-      cwd: repoRoot,
-      encoding: 'utf8',
-      maxBuffer: 256 * 1024 * 1024,
-      stdio: ['ignore', 'pipe', 'inherit'],
-    }
-  );
+  const cargoArgs = ['test', '--workspace', '--no-run', '--message-format=json'];
+  if (opts.offline) cargoArgs.push('--offline');
+  const buildRes = spawnSync('cargo', cargoArgs, {
+    cwd: workspaceRoot,
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
   const compileMs = Date.now() - startedAt;
   if (buildRes.status !== 0) {
-    console.error(`cargo test --workspace --no-run failed with status ${buildRes.status}`);
+    console.error(`cargo ${cargoArgs.join(' ')} failed with status ${buildRes.status}`);
     process.exit(buildRes.status ?? 1);
   }
 
   const seen = new Set();
-  const binaries = [];
+  const rawBinaries = [];
   for (const line of buildRes.stdout.split('\n')) {
     if (!line.startsWith('{')) continue;
     let msg;
@@ -225,11 +219,23 @@ function main() {
       continue;
     }
     if (msg.reason !== 'compiler-artifact') continue;
-    if (!msg.profile || msg.profile.test !== true) continue;
-    if (!msg.executable) continue;
-
     const pkg = packagesById.get(msg.package_id);
     if (!pkg) continue;
+
+    // Record compiled non-test bin executables for CARGO_BIN_EXE_<name>
+    if ((!msg.profile || msg.profile.test !== true) && Array.isArray(msg.target?.kind) && msg.target.kind.includes('bin') && msg.executable) {
+      const binName = msg.target?.name;
+      if (binName) {
+        pkg.binExes[binName] = {
+          executable: msg.executable,
+          relToTarget: path.relative(targetDir, msg.executable).split(path.sep).join('/'),
+        };
+      }
+      continue;
+    }
+
+    if (!msg.profile || msg.profile.test !== true) continue;
+    if (!msg.executable) continue;
 
     const targetKind = Array.isArray(msg.target?.kind) ? msg.target.kind.join(',') : 'unknown';
     const targetName = msg.target?.name ?? path.basename(msg.executable);
@@ -240,14 +246,12 @@ function main() {
     const srcPath = msg.target?.src_path ?? '';
     let ownScan = { process: false, fs: false, net: false };
     if (targetKind === 'test' && srcPath) {
-      // Integration test: scan its entry file and support/ if present, plus crate src/
       ownScan = mergeHits(scanFileOrDir(srcPath), crateSrcScan.get(pkg.name) ?? ownScan);
       const supportDir = path.join(path.dirname(srcPath), 'support');
       if (fs.existsSync(supportDir)) {
         ownScan = mergeHits(ownScan, scanFileOrDir(supportDir));
       }
     } else {
-      // Unit tests inside lib/bin: scan crate src/
       ownScan = crateSrcScan.get(pkg.name) ?? ownScan;
     }
 
@@ -258,47 +262,69 @@ function main() {
       if (depScan) linkedScan = mergeHits(linkedScan, depScan);
     }
 
-    binaries.push({
+    rawBinaries.push({
       id,
-      package: pkg.name,
-      version: pkg.version,
-      manifestRelDir: pkg.relDir,
+      pkg,
       targetName,
       targetKind,
-      srcRelPath: srcPath ? path.relative(repoRoot, srcPath).split(path.sep).join('/') : null,
+      srcRelPath: srcPath ? path.relative(workspaceRoot, srcPath).split(path.sep).join('/') : null,
       executable: msg.executable,
-      executableRelToTarget: process.env.CARGO_TARGET_DIR
-        ? path.relative(process.env.CARGO_TARGET_DIR, msg.executable).split(path.sep).join('/')
-        : null,
-      sourceScan: {
-        own: ownScan,
-        withLinked: linkedScan,
-        markedOwn: ownScan.process || ownScan.fs || ownScan.net,
-        markedWithLinked: linkedScan.process || linkedScan.fs || linkedScan.net,
-      },
-      part: 0,
+      executableRelToTarget: path.relative(targetDir, msg.executable).split(path.sep).join('/'),
+      ownScan,
+      linkedScan,
     });
   }
 
+  const binaries = rawBinaries.map((entry) => {
+    const { pkg } = entry;
+    return {
+      id: entry.id,
+      package: pkg.name,
+      version: pkg.version,
+      manifestRelDir: pkg.relDir,
+      targetName: entry.targetName,
+      targetKind: entry.targetKind,
+      srcRelPath: entry.srcRelPath,
+      executable: entry.executable,
+      executableRelToTarget: entry.executableRelToTarget,
+      contentHash: sha256File(entry.executable),
+      pkgEnv: {
+        manifestPath: pkg.manifestPath,
+        authors: pkg.authors,
+        description: pkg.description,
+        homepage: pkg.homepage,
+        license: pkg.license,
+        licenseFile: pkg.licenseFile,
+        readme: pkg.readme,
+        repository: pkg.repository,
+        rustVersion: pkg.rustVersion,
+        binExes: pkg.binExes,
+      },
+      sourceScan: {
+        own: entry.ownScan,
+        withLinked: entry.linkedScan,
+        markedOwn: entry.ownScan.process || entry.ownScan.fs || entry.ownScan.net,
+        markedWithLinked: entry.linkedScan.process || entry.linkedScan.fs || entry.linkedScan.net,
+      },
+    };
+  });
+
   binaries.sort((a, b) => a.id.localeCompare(b.id));
-  for (let i = 0; i < binaries.length; i += 1) {
-    binaries[i].part = (i % opts.parts) + 1;
-  }
 
   const out = {
     generatedAt: new Date().toISOString(),
-    repoRoot,
-    targetDir: process.env.CARGO_TARGET_DIR ?? metadata.target_directory,
+    workspaceRoot,
+    targetDir,
+    dataDir,
     compileMs,
-    totalParts: opts.parts,
     totalBinaries: binaries.length,
     binaries,
   };
 
-  fs.mkdirSync(path.dirname(opts.out), { recursive: true });
-  fs.writeFileSync(opts.out, JSON.stringify(out, null, 2) + '\n');
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(out, null, 2) + '\n');
   console.log(
-    `Compiled ${binaries.length} test binaries in ${(compileMs / 1000).toFixed(1)}s; wrote ${opts.out}`
+    `Compiled ${binaries.length} test binaries in ${(compileMs / 1000).toFixed(1)}s; wrote ${outPath}`
   );
 }
 
