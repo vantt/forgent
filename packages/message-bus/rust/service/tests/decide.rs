@@ -807,6 +807,8 @@ fn pair_of_buses() -> (Bus, Bus) {
     let (mut a, mut b) = (Bus::new(), Bus::new());
     a.set_world(vec![project("/a", "p")], vec![peer("b", &["p"])]);
     b.set_world(vec![project("/b", "p")], vec![peer("a", &["p"])]);
+    a.link("b", true, 0);
+    b.link("a", true, 0);
     (a, b)
 }
 
@@ -1089,6 +1091,7 @@ fn any_query_channel_of_the_table_behaves_as_one_whatever_its_name() {
     let (mut a, mut b) = (Bus::with_channels(table), Bus::with_channels(table));
     a.set_world(vec![project("/a", "p")], vec![peer("b", &["p"])]);
     b.set_world(vec![project("/b", "p")], vec![peer("a", &["p"])]);
+    a.link("b", true, 0);
     let asked = Item {
         channel: "other-query".to_owned(),
         ..asked("q")
@@ -1162,4 +1165,58 @@ fn a_hung_receiver_does_not_block_the_next_delivery_and_loses_no_event() {
     assert_eq!(sent(&one_run(&beside)), ["c"]);
     let late = bus.tick(began_at + row.begun_limit_ms);
     assert!(stops(&late).contains(&next.id));
+}
+
+#[test]
+fn a_call_to_a_machine_that_is_not_connected_is_unreachable_at_once() {
+    let mut never = Bus::new();
+    never.set_world(vec![project("/a", "p")], vec![peer("b", &["p"])]);
+    let (mut lost, _) = pair_of_buses();
+    lost.link("b", false, 1);
+    for (mut bus, channel) in [(never, "fleet-query"), (lost, "fleet-command")] {
+        let call = Item {
+            channel: channel.to_owned(),
+            ..asked("q")
+        };
+        let actions = bus.offer(Path::new("/a"), call, 2);
+        assert!(sent_items(&actions).is_empty());
+        assert_eq!(heard(&actions), [told_of("unreachable")]);
+    }
+}
+
+#[test]
+fn a_late_resend_and_a_queued_call_expire_with_the_sender() {
+    let (mut a, mut b) = pair_of_buses();
+    let call = |id: &str| Item {
+        channel: "fleet-command".to_owned(),
+        deadline_ms: 30_000,
+        ..asked(id)
+    };
+    // Four calls take every slot of the receiver.
+    let busy: Vec<Run> = ["1", "2", "3", "4"]
+        .iter()
+        .map(|id| {
+            let sent = frames(&a.offer(Path::new("/a"), call(id), 0));
+            a.confirmed("b", &sent[0].carried());
+            one_run(&b.receive("a", sent[0].clone(), 0))
+        })
+        .collect();
+    // The first frame of the fifth is lost; the resend arrives near the sender's deadline.
+    a.offer(Path::new("/a"), call("late"), 0);
+    let again = frames(&a.tick(28_000));
+    let resent = again
+        .iter()
+        .find(|frame| matches!(frame, Frame::Item { .. }))
+        .unwrap();
+    // The receiver's clock is its own.
+    assert!(runs(&b.receive("a", resent.clone(), 100_000)).is_empty());
+    let freed = b.ended(busy[0].id, End::Done, 102_000);
+    assert!(
+        runs(&freed).is_empty(),
+        "a call past its deadline is not started"
+    );
+    assert!(frames(&b.tick(102_000)).iter().any(|frame| matches!(
+        frame,
+        Frame::Reply { id, answer, .. } if id == "late" && answer == "expired"
+    )));
 }

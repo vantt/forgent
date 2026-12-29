@@ -107,6 +107,15 @@ impl Frame {
     }
 }
 
+/// A call frame says when it was sent: the receiver, whose clock differs, gives the item `deadline - created` of
+/// life, which is then what is left of it and not a whole lifetime again.
+fn stamped(item: &Item, now_ms: u64) -> Item {
+    Item {
+        created_at_ms: now_ms,
+        ..item.clone()
+    }
+}
+
 /// What has happened to one event name since the bus started.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -556,8 +565,16 @@ impl Bus {
                 .carries
                 .get(&machine)
                 .is_some_and(|channels| !channels.contains(&row.name));
-            if row.replies() && older {
-                let answer = Answer::refusal(&item.id, Refusal::UnknownChannel);
+            // A query or a command is never held for a machine that is not connected: it would act late.
+            let refusal = if !row.replies() {
+                None
+            } else if older {
+                Some(Refusal::UnknownChannel)
+            } else {
+                (!self.up.contains(&machine)).then_some(Refusal::Unreachable)
+            };
+            if let Some(refusal) = refusal {
+                let answer = Answer::refusal(&item.id, refusal);
                 self.give_back(
                     row,
                     &machine,
@@ -597,11 +614,16 @@ impl Bus {
                     },
                 );
             }
+            let item = if call {
+                stamped(&item, now_ms)
+            } else {
+                item.clone()
+            };
             actions.push(Action::Send {
                 machine,
                 frame: Frame::Item {
                     project: project.clone(),
-                    item: item.clone(),
+                    item,
                 },
             });
         }
@@ -974,7 +996,7 @@ impl Bus {
                     machine: machine.clone(),
                     frame: Frame::Item {
                         project: sent.project.clone(),
-                        item: item.clone(),
+                        item: stamped(item, now_ms),
                     },
                 });
             }
@@ -1391,7 +1413,7 @@ impl Bus {
                 self.start(row, dir, batch, actions);
             }
         }
-        self.pump_calls(actions);
+        self.pump_calls(now_ms, actions);
         actions.extend(self.stops.drain(..).map(Action::Stop));
         self.pump_events(actions);
         self.release(now_ms, actions);
@@ -1436,7 +1458,7 @@ impl Bus {
 
     /// Queries and commands: each one a peer sent gets a delivery of its own, so cancelling it ends nothing
     /// else; the replies for one directory go in order, one delivery at a time.
-    fn pump_calls(&mut self, actions: &mut Vec<Action>) {
+    fn pump_calls(&mut self, now_ms: u64, actions: &mut Vec<Action>) {
         for row in self.table().iter().filter(|row| row.replies()) {
             loop {
                 let serving = self
@@ -1456,7 +1478,8 @@ impl Bus {
                     job.item.channel == row.name
                         && match job.source {
                             Source::Answer => !busy.contains(job.dir()),
-                            _ => serving < row.runs,
+                            // One past its deadline waits for the next tick to be answered `expired`.
+                            _ => serving < row.runs && job.item.deadline_ms > now_ms,
                         }
                 }) else {
                     break;
