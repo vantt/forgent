@@ -14,21 +14,23 @@ The footprint of row 1 of the phase table. No Rust source outside tests changes;
 
 ## Steps
 
-1. Add persona `observer` after `coach`: `inherits: head`, `writes: ["plans/reports", "plans/backlog/*"]`, `mailbox: true`,
+1. Add persona `observer` after `coach`: `inherits: head`, `writes: ["plans/reports"]`, `mailbox: false`,
    `peers: false`, `transcripts: true`. Rows:
 
    | prefix | decision | other fields |
    |---|---|---|
    | `session read` | allow | `read: true`, `targetAt: 2`, `limits: {"--lines": 1000}`, as the supervisor's |
-   | `session write` | allow | `policy: native` |
+   | `ticket` | allow | `policy: node`, as the planner's: its own land tickets |
    | `land` | allow | `policy: node`, `refuseFlags` as the coach's |
    | `session type` | deny | |
+   | `session write` | deny | it could carry a status change (`plan.md`, Facts) |
    | `mailbox send` | deny | |
    | `backlog set`, `backlog import`, `backlog claim` | deny | |
 
    `friction show` stays closed: D6 opens screens and transcripts only.
 2. Tests in `permissions.rs`: one new case for the observer (each row above, the cage, `backlog add`, `backlog link`, `friction record` and
-   `mailbox inbox` still allowed, `can_i` refusing `land --branch`). Change `only_the_coachs_cage...` to say that exactly the coach and the
+   `mailbox inbox` still allowed, `can_i` refusing `land --branch`). It also asks the table for every `fgos` command that phase 2 steps 2 and 3 name; none may
+   answer `ask` or `deny`. `mailbox: false` is asserted. Change `only_the_coachs_cage...` to say that exactly the coach and the
    observer read transcripts, each with drafts under its own name. Add `observer` to the persona lists that name every persona
    (cage entries exist, `session hold`, no `session finish`, no board log).
 3. `packages/mailbox/rust/core/tests/wake.rs`: a sender with no head, a new key each time, sends 60 wakes 900 s apart, each delivered

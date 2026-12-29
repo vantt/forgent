@@ -6,6 +6,6 @@
       switchKey: watcher.enabled
       leavesProcessesRunning: true
     - name: observer-clock
-      argv: [fgos, mailbox, send, --to, "head:observer-watch", --wake, "Time to look: run your observer turn."]
+      argv: [fgos, mailbox, send, --to, "head:observer-forgent", --wake, "Time to look: run your observer turn."]
       intervalSec: 900
       switchKey: watcher.enabled
