@@ -636,13 +636,20 @@ fn a_tick_raises_a_detected_row_once_and_a_second_full_tick_finds_it_a_duplicate
 fn deliver_notice(scene: &Scene) -> Vec<String> {
     let project = scene.project();
     let mut child = scene
-        .command(&["internal", "message-bus", "deliver", "--channel", "broadcast"])
+        .command(&[
+            "internal",
+            "message-bus",
+            "deliver",
+            "--channel",
+            "broadcast",
+        ])
         .args(["--dir", project.to_str().unwrap()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let item = r#"{"v":1,"id":"n1","channel":"broadcast","createdAtMs":1,"deadlineMs":2,"body":{}}"#;
+    let item =
+        r#"{"v":1,"id":"n1","channel":"broadcast","createdAtMs":1,"deadlineMs":2,"body":{}}"#;
     writeln!(child.stdin.take().unwrap(), "{item}").unwrap();
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success(), "{}", text(&out));
