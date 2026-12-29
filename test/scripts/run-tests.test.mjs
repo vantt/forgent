@@ -1409,6 +1409,23 @@ test('a path a test process was allowed to change in .fgos does not fail the run
   fs.rmSync(base, { recursive: true, force: true });
 });
 
+test('a runner that dies by a signal or leaves no case counts fails as a guard, naming no failing test', () => {
+  const base = tempBase();
+  fs.mkdirSync(path.join(base, '.fgos'), { recursive: true });
+  const dies = [
+    ['killed by a signal', () => ({ status: null, signal: 'SIGKILL' })],
+    ['no case counts, red', (_exec, _argv, { env }) => { fs.rmSync(env.FGOS_TEST_CASE_COUNT_LOG, { force: true }); return { status: 1 }; }],
+    ['no case counts, green', (_exec, _argv, { env }) => { fs.rmSync(env.FGOS_TEST_CASE_COUNT_LOG, { force: true }); return { status: 0 }; }],
+  ];
+  for (const [how, spawn] of dies) {
+    const logs = [];
+    const result = runSelectedTests(['a.test.mjs'], { cwd: base, spawn, log: (msg) => logs.push(msg) });
+    assert.equal(result.status, 1, how);
+    assert.ok(logs.includes('check failure without test names: run-tests guard'), `${how}: ${logs.join('\n')}`);
+  }
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
 test('a run whose test processes never load the .fgos write witness fails closed and names the witness', () => {
   const base = tempBase();
   fs.mkdirSync(path.join(base, '.fgos'), { recursive: true });

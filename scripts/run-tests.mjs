@@ -1005,6 +1005,8 @@ export function runSelectedTests(files, {
   let witness = null;
   let spawned = false;
   let spawnFailed = false;
+  let killedBy = null;
+  let noCaseCounts = false;
   let gitSpawns = [];
   try {
     if (supervisor?.failure()) {
@@ -1023,6 +1025,7 @@ export function runSelectedTests(files, {
       const cpuAfter = waitedCpuSeconds();
       spawned = true;
       spawnFailed = Boolean(spawnResult.error);
+      killedBy = spawnResult.signal ?? null;
       result = {
         status: spawnResult.status ?? 1, files: relFiles, runTemp, wallSeconds: (Date.now() - started) / 1000,
         cpuSeconds: cpuBefore === null || cpuAfter === null ? null : cpuAfter - cpuBefore,
@@ -1052,6 +1055,8 @@ export function runSelectedTests(files, {
     // Read after the strays are stopped (a late write by a witnessed stray counts) and before the log's dir goes.
     if (spawned) witness = readFgosWriteWitness(witnessLog);
     if (spawned && !spawnFailed) vanished = vanishedCases(relFiles, cwd, caseCountLog, forwardedArgs);
+    // A forwarded reporter replaces the one that writes the counts.
+    noCaseCounts = spawned && !forwardedArgs.some((arg) => arg.startsWith('--test-reporter')) && !fs.existsSync(caseCountLog);
     if (spawned && !spawnFailed) reportTestsRun(caseCountLog, env[VERIFY_REPORT_ENV]);
     if (fixtureRoot) {
       try {
@@ -1084,6 +1089,11 @@ export function runSelectedTests(files, {
       log(`  ${file}: timed out after ${Math.round(elapsedMs / 1000)}s (limit ${Math.round(limitMs / 1000)}s)`);
       for (const line of refused) log(`    the kill was refused, ${line}`);
     }
+    failByGuard(result);
+  }
+
+  if (killedBy || noCaseCounts) {
+    log(`run-tests: ERROR: the test runner ${killedBy ? `was killed by ${killedBy}` : 'left no case counts'}, so it did not finish its report`);
     failByGuard(result);
   }
 
