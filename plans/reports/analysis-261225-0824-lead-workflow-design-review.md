@@ -858,3 +858,5 @@ Thói quen của agent:
 Observer theo yêu cầu: row `p-xtoff5w3za`, discussion `ds-avdi52hegu` (mở ngày 29/12, owner đã chốt chỉ chạy khi được gọi).
 
 Đo verify (29/12 13:20, từ ticket từ 27/12): 19 lượt, 14,1 giờ, 11 đỏ; khoảng 5,4 giờ (38%) chỉ có ở lượt đỏ, nhiều khả năng là chạy lại ở điểm rẽ nhánh. Đỏ lặp lại: `alpha`/`beta` không phải test (`p-ytwruswjbk`), test click hỏng vì đường dẫn socket (`p-dsitfzygc6`, `p-hhhbys4pzz`), một test theo giờ. Cửa land không tốn (68 lần, 0,4 giờ). Release chưa đo. Số đo ghi ở `p-ly3lpnt4xk`.
+
+Land queue: row `p-cafuievjnm`, discussion `ds-manamp7ukt` (mở ngày 29/12, làm sau khi hết đỏ giả và mỗi worktree có thư mục build riêng).
