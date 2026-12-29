@@ -796,7 +796,8 @@ fn a_discussion_branch_lands_what_the_main_checkouts_workflow_allows_and_the_tar
         refused.to_string().contains("ds-dddddddddd-two"),
         "{refused}"
     );
-    git(&project, &["remote", "remove", "origin"]);
+    // The remote's trunk without that commit again: the lands below run against it.
+    git(&project, &["push", "-qf", "origin", "main"]);
 
     // A lead lands its plan's footprint, as before.
     let lead = head_attempt(&root, &project, &project, "lead", "t-261216");
@@ -1036,6 +1037,34 @@ fn a_shaper_on_a_row_splits_its_discussion_into_three_by_one_land_and_the_keeper
     let _ = fs::remove_dir_all(&shaper.world.root);
 }
 
+// Why no existing test proves it: the scope tests give the relay a trunk already fetched here; this is a directory
+// another clone published that only the runner's own fetch brings.
+#[test]
+fn a_new_directory_another_clone_published_before_the_lands_fetch_is_not_landed_over() {
+    let shaper = Shaper::open(World::with_row("unfetched"));
+    let second = shaper.world.clone_world("unfetched-second");
+    write_at(
+        &second.project,
+        &format!("plans/discussions/{TWO}/NOTES.md"),
+        "# Theirs\n",
+    );
+    second.publish("theirs");
+    shaper.save(&[(discussion_path(TWO), discussion_text(ROW, "mine"))]);
+    let main = head_of(&shaper.world.project);
+    let ticket = shaper.land();
+    assert_eq!(ticket["state"], "failed", "{ticket}");
+    let said = ticket.to_string();
+    assert!(said.contains("land-branch-not-own"), "{said}");
+    assert!(said.contains(TWO), "{said}");
+    assert_eq!(head_of(&shaper.world.project), main);
+    assert_eq!(
+        head_of(&shaper.world.root.join("origin.git")),
+        head_of(&second.project)
+    );
+    let _ = fs::remove_dir_all(&shaper.world.root);
+    let _ = fs::remove_dir_all(&second.root);
+}
+
 // Why no existing test proves it: what a head on a row owns is read from claims; a directory naming the row is not.
 #[test]
 fn two_lands_from_a_head_on_a_row_take_its_claimed_discussion_and_never_another_that_names_the_row()
@@ -1129,7 +1158,9 @@ fn a_finish_of_a_head_on_a_row_judges_the_discussion_it_claimed_also_after_the_c
     assert_eq!(shaper.world.holder("ds-bbbbbbbbbb"), "");
     let after = finish();
     assert!(!after.contains("discussion-not-found"), "{after}");
-    assert!(!after.contains("discussion:ds-bbbbbbbbbb is"), "{after}");
+    let finished =
+        format!("FINISHED {role}: discussion:ds-bbbbbbbbbb is paused, nothing outstanding");
+    assert!(after.contains(&finished), "{after}");
     let _ = fs::remove_dir_all(&shaper.world.root);
 }
 
@@ -1418,13 +1449,40 @@ fn a_lands_runner_takes_the_given_back_claim_again_and_publishes_nothing_when_an
 #[test]
 fn another_domains_planner_that_takes_open_discussions_leaves_a_coding_planners_claim_as_it_was() {
     let world = World::with_row("domains");
+    let payload = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let second = world.project.join("domains/second");
+    fs::create_dir_all(second.join("task-specs")).unwrap();
+    for entry in fs::read_dir(payload.join("domains/coding/task-specs")).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_file() {
+            fs::copy(
+                entry.path(),
+                second.join("task-specs").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+    }
     let review = include_str!("../../../domains/coding/workflows/shape.yaml")
         .replace("id: coding/shape", "id: second/review")
         .replace("ref: shaper", "ref: planner");
-    write_at(
-        &world.project,
-        "domains/second/workflows/review.yaml",
-        &review,
+    write_at(&second, "workflows/review.yaml", &review);
+    // Its own registry: the coding one's roles, and a route table that names its own workflow.
+    let (roles, _) = include_str!("../../../domains/coding/registry.yaml")
+        .split_once("workflowFor:")
+        .unwrap();
+    let registry = format!(
+        "{}workflowFor:\n  \"*\":\n    \"discussion:open\": {{ should: second/review, reason: r }}\n",
+        roles.replace("defaultWorkflow: discover", "defaultWorkflow: review")
+    );
+    write_at(&second, "registry.yaml", &registry);
+    fgos_workflow::definition::compile::compile_fixture(&world.project).unwrap();
+    let catalog =
+        fgos_workflow::definition::workflow_catalog(Some(&world.project), &payload, None).unwrap();
+    let held = catalog.iter().find(|entry| entry.id == "second/review");
+    assert!(
+        held.is_some_and(|entry| entry.refusal.is_none()),
+        "{:?}",
+        held.map(|entry| &entry.refusal)
     );
     world.discussion(PARENT);
     let settled = [
