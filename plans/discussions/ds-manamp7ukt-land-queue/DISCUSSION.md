@@ -1,21 +1,33 @@
 ---
 id: ds-manamp7ukt
-title: "Land queue: các nhánh chờ land được gom lại verify một lần rồi land khi xanh"
+title: "Verify nhanh: nâng cấp bộ chọn test"
 status: open
 domain: coding
 source:
-  - p-cafuievjnm
+  - p-ly3lpnt4xk
+  - p-wml7z4k6zz
+  - p-4kherrsc7g
+  - p-tvljgdrmqy
 created: 2026-12-29
 ---
 
 discussion: open
 
-# Land queue
+# Verify nhanh: nâng cấp bộ chọn test
+
+## Hand-off
+
+- **Kết quả:** mỗi thời điểm verify chỉ chạy những test thật sự cần; mọi project tự cấu hình được. Thiết kế: [§6](#design). Việc theo thứ tự: [§7](#tasks).
+- **Ràng buộc:** D2 đến D13 ở §4. Giữ cấu trúc `verify.checks` và `verify.moments`. Không bật `unproven` trước khi xong 7 ngày đo và p-7uqio5zlge.
+- **Không làm:** danh sách "Không làm" ở §6; gom nhánh (p-cafuievjnm) để riêng, sau plan này.
+- **Tiêu chí nghiệm thu:** 11 tiêu chí ở §6.
+- **Còn mở, giao planner:** đoạn "Còn mở" ở §6. Không câu hỏi nào của owner còn treo ngoài câu duyệt (Q2).
+- **Domain:** coding. **Nguồn:** p-ly3lpnt4xk, p-wml7z4k6zz, p-4kherrsc7g, p-tvljgdrmqy.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 15 (2026-12-29). Đã chốt D2 đến D10 (§4). Thiết kế nháp, tiêu chí nghiệm thu và danh sách việc ở §6, §7.
-Đang chờ owner: cách chia ba lớp cấu hình project, máy, harness (§3 dòng 37). Sau đó là câu xin duyệt cuối.
+Vòng 20 (2026-12-29). Owner thấy đã rõ; đã chốt D2 đến D13. Chờ owner duyệt lần cuối (Q2) để chuyển sang lập kế hoạch.
+Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
 ## 2. Mục tiêu & đề bài
 
@@ -97,6 +109,9 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 | D8 | Thứ tự năm việc ở §7; gom nhánh làm sau cùng và chỉ khi còn xếp hàng. (vòng 8 đến 14) |
 | D9 | Bổ sung D8: làm nextest trước tiên (p-4kherrsc7g); nhớ kết quả biên dịch (sccache) chọn được theo thời điểm, đi cùng việc mỗi worktree một thư mục build. (owner đồng ý, vòng 15) |
 | D10 | Chi tiết verify và test đến từ cấu hình của từng project, không viết cứng theo project này. (owner nêu vòng 13, nhắc lại vòng 15) |
+| D11 | Đây là nâng cấp bộ chọn test đang có, không phải tool hay kho nhớ riêng. Độ rộng là `scope`: `own`, `affected`, `unproven`, `all`; mốc xanh là dữ liệu bộ chọn đọc và luôn được ghi. (vòng 16 đến 20) |
+| D12 | Giữ cấu trúc `verify.checks` và `verify.moments`, giữ tên thời điểm `land`. `scope` là tham số lệnh của kiểm tra. (vòng 17 đến 20) |
+| D13 | Ba lớp cấu hình: project đặt cách verify, máy giữ trần tài nguyên, harness giữ D7 và mặc định; project chỉ xin trong trần. (vòng 15 đến 20) |
 
 ## 5. Q&A log
 
@@ -121,14 +136,19 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 - 2026-12-29, vòng 17: owner nhắc cấu trúc cấu hình đã có checks và moments. Bỏ dạng mới trong nháp, giữ cấu trúc cũ; sửa §6, dòng 39.
 - 2026-12-29, vòng 18: owner thấy tên memory chưa ổn. Đề xuất `resultCache`, ghi dòng 40.
 - 2026-12-29, vòng 19: owner: chức năng của nó đúng nhất là bộ chọn. Bỏ khái niệm riêng, thành giá trị `unproven` của `scope`; sửa §6, dòng 40.
+- 2026-12-29, vòng 20: owner đồng ý tên mới, giữ `land`, máy giữ trần; nói thảo luận đã rõ. Ghi D11 đến D13, đổi nguồn, thêm điều kiện an toàn và tiêu chí 11. Hỏi Q2.
 
 ### Q1
 
 Gom lô bằng quy trình trên công cụ đã có, hay xây hàng đợi trong code? Câu hỏi: `q-mdj7rl5apq`, đã rút ở vòng 6. Khuyến nghị lúc hỏi: quy trình.
 
+### Q2
+
+Duyệt thiết kế và tiêu chí nghiệm thu để chuyển sang lập kế hoạch.
+
 ## 6. Thiết kế đã chốt {#design}
 
-**Bản nháp theo D2 đến D10. Ba lớp cấu hình và tiêu chí nghiệm thu đang chờ owner; chưa duyệt lần cuối.**
+Theo D2 đến D13. Chờ owner duyệt lần cuối (Q2).
 
 **Ý chính.** Verify là một hành động, chạy ở nhiều thời điểm với mức độ khác nhau. Mỗi thời điểm chỉ chạy những kiểm tra mà
 đầu vào đã đổi kể từ lần xanh gần nhất. Lỗi luôn được sửa trên nhánh con gây ra nó.
@@ -161,7 +181,7 @@ làm sau và chỉ khi verify đã nhanh mà vẫn còn hàng chờ.
 
 Mặc định: `affected`, chưa bỏ qua test đã xanh; thời điểm phát hành chạy toàn bộ. Tên khoá cấu hình do planner đặt. `verify.moments` giữ nguyên dạng hôm nay.
 
-**Ba lớp cấu hình** (đề xuất, §3 dòng 37)
+**Ba lớp cấu hình** (D13)
 
 | Ai đặt | Đặt gì |
 |---|---|
@@ -187,7 +207,7 @@ verify:
     release: [[authority, fmt], [tests-all]]
 ```
 
-**Tiêu chí nghiệm thu (nháp)**
+**Tiêu chí nghiệm thu**
 
 1. [core] Hai project có cấu hình khác nhau chạy cùng một bản fgOS và mỗi project theo đúng thời điểm, kiểm tra, độ rộng của nó; có test chứng minh.
 2. [core] Project không khai gì vẫn verify được bằng mặc định theo ngôn ngữ.
@@ -199,6 +219,10 @@ verify:
 8. [core] Có số đo trước và sau của nextest trên cùng bộ test; chọn bật hay không theo số đó.
 9. [debt-ok] Theo dõi được đầu vào của nhóm test Rust khó theo dõi; chưa được thì chúng luôn chạy.
 10. [debt-ok] sccache bật, tắt theo thời điểm.
+11. [core] `Cargo.lock` chỉ đổi liên kết, hoặc file ngoài crate đổi, không còn làm chạy cả workspace; thêm hay nâng gói ngoài thì vẫn chạy hết.
+
+**Điều kiện an toàn.** Khi hai worktree còn dùng chung thư mục build, một test có thể xanh trên code của nhánh khác, và mốc xanh đó
+sẽ sai. Vì vậy chỉ bật `unproven` sau khi p-7uqio5zlge xong; mốc ghi trước đó phải bỏ.
 
 **Không làm:** bộ nối Go, Python khi chưa có project cần; dùng chung mốc xanh giữa các máy; tự động revert; gom nhánh ở đợt này.
 
@@ -207,11 +231,11 @@ thời gian, commit, máy. Dấu nội dung lấy từ git. Lưu một file SQLi
 ghi không được thì bỏ mốc, không làm test đỏ. Mất file thì chỉ chạy lại.
 
 **Còn mở, planner hoặc vòng sau giải:** cách theo dõi file của 261 file test Rust khó theo dõi và chi phí của nó; đường ghi mốc từ
-trong sandbox; biên dịch (§3 dòng 33 đến 35); ngưỡng đoán sai cho phép bật bỏ qua (đề xuất: 0 trong 7 ngày).
+trong sandbox; biên dịch (§3 dòng 33 đến 35).
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Nháp, theo thứ tự làm. Việc 1 và 2 độc lập với nhau.
+Theo thứ tự làm. Việc 1 và 2 độc lập với nhau.
 
 ### 0. Chạy nhiều file test cùng lúc {#task-nextest}
 p-4kherrsc7g. Đo nextest bằng cấu hình trên cùng bộ test; độc lập với các việc sau.
@@ -229,7 +253,7 @@ Unit, phase, plan, phát hành dùng chung một hành động verify, mức đ�
 Sửa D-ADR0104. Cần kiểm ai còn dùng `fgos release check`.
 
 ### 4. Bật bỏ qua test đã xanh {#task-green-skip}
-Sau việc 1, khi số đoán sai đạt ngưỡng. Lượt phát hành vẫn chạy toàn bộ.
+Đổi thời điểm sang `unproven`. Sau việc 1 khi đoán sai bằng 0, và sau p-7uqio5zlge. Lượt phát hành vẫn chạy toàn bộ.
 
 ### 5. Gom nhánh {#task-batch}
 p-cafuievjnm. Chỉ làm nếu sau việc 1 đến 4 vẫn còn hàng chờ.
