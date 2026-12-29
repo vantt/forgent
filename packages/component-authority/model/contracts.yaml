@@ -2066,7 +2066,7 @@
   canonical: message-bus/channels.v1
   aliases:
     - message-bus-channels
-  meaning: The channel table, the item file, the answer, the hello, the frame limits and the refusal words of message-bus.
+  meaning: The channel table, the item file, the answer, the hello and the refusal words of message-bus.
   provider: message-bus
   consumers:
     - host-surface
@@ -2085,3 +2085,80 @@
   evidence: []
   status: live
   reason: The form of a declaration is defined by the store kernel that loads it; the file sits with the other store contracts in packages/store/contracts/.
+- id: machine-link/link.v1
+  canonical: machine-link/link.v1
+  aliases:
+    - machine-link-limits
+  meaning: The protocol name and the frame limits of the link between two machines.
+  provider: machine-link
+  consumers:
+    - message-bus
+  path: packages/machine-link/contracts/link.v1.json
+  evidence: []
+  status: live
+- id: message-bus/bus-events.v1
+  canonical: message-bus/bus-events.v1
+  aliases:
+    - message-bus-bus-events
+  meaning: The event names message-bus produces.
+  provider: message-bus
+  consumers:
+    - host-surface
+  path: packages/message-bus/contracts/bus-events.v1.json
+  evidence: []
+  status: live
+- id: land/bus-events.v1
+  canonical: land/bus-events.v1
+  aliases:
+    - land-bus-events
+  meaning: The event names land produces on the message bus.
+  provider: land
+  consumers:
+    - host-surface
+  path: packages/land/contracts/bus-events.v1.json
+  evidence: []
+  status: live
+- id: questions/bus-events.v1
+  canonical: questions/bus-events.v1
+  aliases:
+    - questions-bus-events
+  meaning: The event names questions produces on the message bus.
+  provider: questions
+  consumers:
+    - host-surface
+  path: packages/questions/contracts/bus-events.v1.json
+  evidence: []
+  status: live
+- id: identity/bus-events.v1
+  canonical: identity/bus-events.v1
+  aliases:
+    - identity-bus-events
+  meaning: The event names identity produces on the message bus.
+  provider: identity
+  consumers:
+    - host-surface
+  path: packages/identity/contracts/bus-events.v1.json
+  evidence: []
+  status: live
+- id: identity/bus-subscriptions.v1
+  canonical: identity/bus-subscriptions.v1
+  aliases:
+    - identity-bus-subscriptions
+  meaning: The event names identity takes from the message bus.
+  provider: identity
+  consumers:
+    - host-surface
+  path: packages/identity/contracts/bus-subscriptions.v1.json
+  evidence: []
+  status: live
+- id: fgos/bus-subscriptions.v1
+  canonical: fgos/bus-subscriptions.v1
+  aliases:
+    - fgos-bus-subscriptions
+  meaning: The event names the fgos program receivers take from the message bus.
+  provider: host-surface
+  consumers:
+    - host-surface
+  path: apps/fgos/contracts/bus-subscriptions.v1.json
+  evidence: []
+  status: live

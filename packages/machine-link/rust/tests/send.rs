@@ -5,7 +5,7 @@ mod common;
 use std::time::Duration;
 
 use common::{until, Node};
-use fgos_message_bus_link::{SendError, MAX_FRAME_BYTES};
+use fgos_machine_link::{SendError, MAX_FRAME_BYTES};
 
 const SOON: Duration = Duration::from_secs(5);
 

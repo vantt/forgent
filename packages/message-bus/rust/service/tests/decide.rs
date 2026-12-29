@@ -3,7 +3,7 @@
 use fgos_message_bus::decide::{
     Action, Bus, Carried, End, Frame, Peer, Project, Run, EVENT_WINDOW, PEER_QUEUE,
 };
-use fgos_message_bus::item::{channel, Answer, Item};
+use fgos_message_bus::item::{channel, Answer, Item, Reply};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -36,6 +36,8 @@ fn bus(entries: &[(&str, &str)]) -> Bus {
 
 fn item(channel: &str, id: &str, at: u64) -> Item {
     Item {
+        name: None,
+        level: None,
         v: 1,
         id: id.to_owned(),
         channel: channel.to_owned(),
@@ -44,6 +46,7 @@ fn item(channel: &str, id: &str, at: u64) -> Item {
         clone: None,
         to_clone: None,
         catch_up: false,
+        cancels: None,
         created_at_ms: at,
         deadline_ms: at + 30_000,
         body: json!({}),
@@ -63,7 +66,7 @@ fn runs(actions: &[Action]) -> Vec<Run> {
         .iter()
         .filter_map(|action| match action {
             Action::Start(run) => Some(run.clone()),
-            Action::Send { .. } => None,
+            Action::Send { .. } | Action::Stop(_) => None,
         })
         .collect()
 }
@@ -230,7 +233,7 @@ fn a_peer_reaches_only_shared_projects_and_known_channels() {
     let refused = arrive(&mut bus, "mail", "m", "q", 0);
     assert!(runs(&refused).is_empty());
     assert_eq!(told(&refused), [pair("m", "not-ready")]);
-    assert!(runs(&arrive(&mut bus, "notice", "n", "q", 0)).is_empty());
+    assert!(runs(&arrive(&mut bus, "broadcast", "n", "q", 0)).is_empty());
 
     let unknown = arrive(&mut bus, "video", "v", "p", 0);
     assert!(runs(&unknown).is_empty());
@@ -270,9 +273,9 @@ fn a_slow_delivery_and_waiting_notices_hold_up_no_other_channel() {
     let entries = [("/a", "a"), ("/b", "b"), ("/c", "c"), ("/d", "d")];
     let mut bus = bus(&entries);
     for (_, id) in entries {
-        let run = one_run(&arrive(&mut bus, "notice", id, id, 0));
+        let run = one_run(&arrive(&mut bus, "broadcast", id, id, 0));
         say(&mut bus, &run, id, "began", 1);
-        assert!(runs(&arrive(&mut bus, "notice", "again", id, 2)).is_empty());
+        assert!(runs(&arrive(&mut bus, "broadcast", "again", id, 2)).is_empty());
     }
     // The first mail takes five seconds; the others pass it.
     let slow = one_run(&arrive(&mut bus, "mail", "slow", "a", 10));
@@ -280,10 +283,6 @@ fn a_slow_delivery_and_waiting_notices_hold_up_no_other_channel() {
     assert_eq!(
         told(&say(&mut bus, &quick, "quick", "received", 30)),
         [pair("quick", "received")]
-    );
-    assert_eq!(
-        one_run(&arrive(&mut bus, "status", "s", "a", 40)).channel,
-        "status"
     );
     assert_eq!(
         told(&say(&mut bus, &slow, "slow", "received", 5_010)),
@@ -294,16 +293,23 @@ fn a_slow_delivery_and_waiting_notices_hold_up_no_other_channel() {
 #[test]
 fn many_notices_make_one_run_before_it_began_and_one_more_after() {
     let mut bus = bus(&[("/one", "p")]);
-    let first = one_run(&arrive(&mut bus, "notice", "n0", "p", 0));
+    let first = one_run(&arrive(&mut bus, "broadcast", "n0", "p", 0));
     for n in 1..10 {
-        assert!(runs(&arrive(&mut bus, "notice", &format!("n{n}"), "p", n)).is_empty());
+        assert!(runs(&arrive(&mut bus, "broadcast", &format!("n{n}"), "p", n)).is_empty());
     }
     assert!(runs(&bus.ended(first.id, End::Done, 100)).is_empty());
 
-    let second = one_run(&arrive(&mut bus, "notice", "m0", "p", 200));
+    let second = one_run(&arrive(&mut bus, "broadcast", "m0", "p", 200));
     say(&mut bus, &second, "m0", "began", 201);
     for n in 1..11 {
-        assert!(runs(&arrive(&mut bus, "notice", &format!("m{n}"), "p", 201 + n)).is_empty());
+        assert!(runs(&arrive(
+            &mut bus,
+            "broadcast",
+            &format!("m{n}"),
+            "p",
+            201 + n
+        ))
+        .is_empty());
     }
     say(&mut bus, &second, "m0", "done", 90_000);
     let third = one_run(&bus.ended(second.id, End::Done, 90_000));
@@ -315,11 +321,13 @@ fn many_notices_make_one_run_before_it_began_and_one_more_after() {
 fn after_three_runs_in_half_a_minute_notices_start_five_seconds_apart() {
     let mut bus = bus(&[("/one", "p")]);
     for at in [0, 100, 200] {
-        let run = one_run(&arrive(&mut bus, "notice", &format!("n{at}"), "p", at));
+        let run = one_run(&arrive(&mut bus, "broadcast", &format!("n{at}"), "p", at));
         bus.ended(run.id, End::Done, at + 1);
     }
-    assert!(runs(&arrive(&mut bus, "notice", "fourth", "p", 300)).is_empty());
-    assert!(runs(&bus.tick(5_199)).iter().all(|r| r.channel != "notice"));
+    assert!(runs(&arrive(&mut bus, "broadcast", "fourth", "p", 300)).is_empty());
+    assert!(runs(&bus.tick(5_199))
+        .iter()
+        .all(|r| r.channel != "broadcast"));
     let due = runs(&bus.tick(5_200));
     assert!(due.iter().any(|r| r.items[0].id == "fourth"), "{due:?}");
 }
@@ -327,7 +335,7 @@ fn after_three_runs_in_half_a_minute_notices_start_five_seconds_apart() {
 #[test]
 fn mail_tries_each_clone_and_a_notice_goes_to_every_one() {
     let mut bus = bus(&[("/one", "p"), ("/two", "p")]);
-    let notices = runs(&arrive(&mut bus, "notice", "n", "p", 0));
+    let notices = runs(&arrive(&mut bus, "broadcast", "n", "p", 0));
     let dirs: Vec<&Path> = notices.iter().map(|r| r.project.dir.as_path()).collect();
     assert_eq!(dirs, [Path::new("/one"), Path::new("/two")]);
 
@@ -390,7 +398,7 @@ fn a_peer_over_its_rate_is_answered_queue_full() {
 fn link_states_are_told_at_start_each_minute_and_on_change_the_latest_winning() {
     let mut bus = bus(&[("/one", "p")]);
     let start = one_run(&bus.tick(0));
-    assert_eq!(start.channel, "status");
+    assert_eq!(start.channel, "broadcast");
     assert_eq!(start.items[0].body, json!({ "kind": "link", "up": false }));
     assert_eq!(start.items[0].from.as_deref(), Some("b"));
 
@@ -438,21 +446,27 @@ fn the_store_of_each_shared_project_is_told_to_compare_when_the_link_is_up_and_e
 }
 
 #[test]
-fn a_waiting_status_of_a_machine_is_replaced_by_its_newer_one() {
+fn a_waiting_event_of_a_machine_and_name_is_replaced_by_its_newer_one() {
     let mut bus = bus(&[("/one", "p")]);
-    let first = one_run(&arrive(&mut bus, "status", "s1", "p", 0));
+    let said = |id: &str| Frame::Item {
+        project: "p".to_owned(),
+        item: Item {
+            body: json!(id),
+            ..item("broadcast", id, 0)
+        },
+    };
+    let first = one_run(&bus.receive("b", said("s1"), 0));
     for id in ["s2", "s3"] {
-        assert!(runs(&arrive(&mut bus, "status", id, "p", 1)).is_empty());
+        assert!(runs(&bus.receive("b", said(id), 1)).is_empty());
     }
     let next = one_run(&bus.ended(first.id, End::Done, 2));
-    let ids: Vec<&str> = next.items.iter().map(|item| item.id.as_str()).collect();
-    assert_eq!(ids, ["s3"]);
+    assert_eq!(delivered_ids(&next), ["s3"]);
 }
 
 /// A bus whose peer `b` lists `store-sync` in its hello.
 fn event_bus(entries: &[(&str, &str)]) -> Bus {
     let mut bus = bus(entries);
-    bus.hello("b", listed(&["mail", "notice", "status", "store-sync"]), 0);
+    bus.hello("b", listed(&["mail", "broadcast", "store-sync"]), 0);
     bus
 }
 
@@ -591,8 +605,8 @@ fn items_catching_up_never_fill_the_room_of_new_ones_or_of_other_channels() {
     assert!(told(&mail).is_empty());
     assert_eq!(one_run(&mail).channel, "mail");
     assert_eq!(
-        one_run(&arrive(&mut bus, "notice", "n", "a", 0)).channel,
-        "notice"
+        one_run(&arrive(&mut bus, "broadcast", "n", "a", 0)).channel,
+        "broadcast"
     );
     assert_eq!(
         one_run(&hand_in(&mut bus, event("e", false, 0), "b", 0))
@@ -724,10 +738,10 @@ fn an_answer_says_which_clone_gave_it() {
 #[test]
 fn a_peer_that_does_not_list_events_is_sent_none() {
     let mut bus = bus(&[("/a", "a")]);
-    bus.hello("b", listed(&["mail", "notice", "status"]), 0);
+    bus.hello("b", listed(&["mail", "broadcast"]), 0);
     assert!(sent_items(&bus.offer(Path::new("/a"), event("e1", false, 0), 0)).is_empty());
     assert_eq!(
-        sent_items(&bus.offer(Path::new("/a"), item("notice", "n", 0), 0)),
+        sent_items(&bus.offer(Path::new("/a"), item("broadcast", "n", 0), 0)),
         ["n"]
     );
     assert_eq!(
@@ -786,4 +800,366 @@ fn events_of_a_project_the_peer_does_not_have_are_never_sent_to_it() {
     );
     let shared = bus.offer(Path::new("/a"), event("of-a", false, 1_000), 1_000);
     assert_eq!(sent_items(&shared), ["of-a"]);
+}
+
+/// Two machines `a` and `b` that share project `p`, and the frames between them.
+fn pair_of_buses() -> (Bus, Bus) {
+    let (mut a, mut b) = (Bus::new(), Bus::new());
+    a.set_world(vec![project("/a", "p")], vec![peer("b", &["p"])]);
+    b.set_world(vec![project("/b", "p")], vec![peer("a", &["p"])]);
+    (a, b)
+}
+
+fn frames(actions: &[Action]) -> Vec<Frame> {
+    actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::Send { frame, .. } => Some(frame.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn asked(id: &str) -> Item {
+    Item {
+        to: Some("b".to_owned()),
+        deadline_ms: 600_000,
+        ..item("fleet-query", id, 0)
+    }
+}
+
+/// `a` asks, `b` starts its receiver.
+fn serving(a: &mut Bus, b: &mut Bus, id: &str) -> Run {
+    let sent = frames(&a.offer(Path::new("/a"), asked(id), 0));
+    let run = one_run(&b.receive("a", sent[0].clone(), 0));
+    a.confirmed("b", &sent[0].carried());
+    run
+}
+
+fn line(id: &str, word: &str, body: u32) -> Reply {
+    Reply {
+        answer: Answer {
+            id: id.to_owned(),
+            answer: word.to_owned(),
+            code: None,
+        },
+        body: Some(json!(body)),
+    }
+}
+
+/// `(answer, body)` of the reply items handed to the caller's component.
+fn heard(actions: &[Action]) -> Vec<(String, Option<u64>)> {
+    runs(actions)
+        .iter()
+        .flat_map(|run| &run.items)
+        .filter_map(|item| {
+            Some((
+                item.body["answer"].as_str()?.to_owned(),
+                item.body["body"].as_u64(),
+            ))
+        })
+        .collect()
+}
+
+fn told_of(word: &str) -> (String, Option<u64>) {
+    (word.to_owned(), None)
+}
+
+#[test]
+fn the_parts_of_a_reply_reach_the_caller_in_order_and_once_though_frames_are_lost_and_late() {
+    let (mut a, mut b) = pair_of_buses();
+    let run = serving(&mut a, &mut b, "q");
+    let first = frames(&b.answered(run.id, line("q", "part", 1), 1));
+    let second = frames(&b.answered(run.id, line("q", "part", 2), 2));
+    let last = frames(&b.answered(run.id, line("q", "done", 3), 3));
+    assert!(runs(&a.receive("b", last[0].clone(), 4)).is_empty());
+    assert!(runs(&a.receive("b", second[0].clone(), 5)).is_empty());
+    // The first was lost; it is sent again until confirmed.
+    let again = frames(&b.tick(3_000));
+    assert!(again.contains(&first[0]), "{again:?}");
+    let delivered = a.receive("b", first[0].clone(), 3_001);
+    let run = one_run(&delivered);
+    assert_eq!(
+        heard(&delivered),
+        [
+            ("part".to_owned(), Some(1)),
+            ("part".to_owned(), Some(2)),
+            ("done".to_owned(), Some(3))
+        ]
+    );
+    assert_eq!(run.items[0].body["id"], "q");
+    a.ended(run.id, End::Done, 3_002);
+    assert!(runs(&a.receive("b", first[0].clone(), 3_003)).is_empty());
+}
+
+#[test]
+fn a_cancelled_call_is_answered_cancelled_its_receiver_stopped_and_never_served_again() {
+    let (mut a, mut b) = pair_of_buses();
+    let call = frames(&a.offer(Path::new("/a"), asked("q"), 0));
+    let run = one_run(&b.receive("a", call[0].clone(), 0));
+    let cancel = Item {
+        cancels: Some("q".to_owned()),
+        ..asked("cancel-q")
+    };
+    let mut actions = a.offer(Path::new("/a"), cancel, 1);
+    assert_eq!(heard(&actions), [told_of("cancelled")]);
+    actions.extend(a.tick(2));
+    let told = frames(&actions);
+    let stopped = b.receive("a", told[0].clone(), 3);
+    assert!(stopped.contains(&Action::Stop(run.id)), "{stopped:?}");
+    assert!(frames(&b.answered(run.id, line("q", "part", 1), 4)).is_empty());
+    b.ended(run.id, End::Done, 5);
+    assert!(runs(&b.receive("a", call[0].clone(), 6)).is_empty());
+}
+
+#[test]
+fn a_link_lost_briefly_loses_nothing_and_lost_for_long_ends_both_sides() {
+    let (mut a, mut b) = pair_of_buses();
+    let run = serving(&mut a, &mut b, "q");
+    for bus in [(&mut a, "b"), (&mut b, "a")] {
+        bus.0.link(bus.1, true, 0);
+        bus.0.link(bus.1, false, 1_000);
+    }
+    let part = frames(&b.answered(run.id, line("q", "part", 1), 2_000));
+    assert!(heard(&a.tick(10_000))
+        .iter()
+        .all(|(word, _)| word != "unreachable"));
+    a.link("b", true, 11_000);
+    b.link("a", true, 11_000);
+    let delivered = a.receive("b", part[0].clone(), 11_001);
+    assert_eq!(heard(&delivered), [("part".to_owned(), Some(1))]);
+    for run in runs(&delivered) {
+        a.ended(run.id, End::Done, 11_002);
+    }
+
+    a.link("b", false, 20_000);
+    b.link("a", false, 20_000);
+    let gone = a.tick(35_000);
+    assert!(
+        heard(&gone).contains(&told_of("unreachable")),
+        "{:?}",
+        heard(&gone)
+    );
+    assert!(b.tick(35_000).contains(&Action::Stop(run.id)));
+}
+
+#[test]
+fn a_machine_whose_bus_has_no_such_channel_is_not_sent_the_call_and_the_caller_hears_at_once() {
+    let (mut a, _) = pair_of_buses();
+    let old = ["mail", "notice", "status", "store-sync"];
+    a.hello("b", old.iter().map(|name| (*name).to_owned()).collect(), 0);
+    let actions = a.offer(Path::new("/a"), asked("q"), 1);
+    assert!(sent_items(&actions).is_empty());
+    assert_eq!(heard(&actions), [told_of("unknown-channel")]);
+}
+
+#[test]
+fn a_reply_over_its_limits_or_past_its_deadline_ends_the_call() {
+    let (mut a, mut b) = pair_of_buses();
+    let run = serving(&mut a, &mut b, "q");
+    let long = Reply {
+        body: Some(json!("x".repeat(40_000))),
+        ..line("q", "part", 0)
+    };
+    let actions = b.answered(run.id, long, 1);
+    assert!(actions.contains(&Action::Stop(run.id)));
+    assert!(
+        matches!(&frames(&actions)[..], [Frame::Reply { answer, .. }] if answer == "too-large")
+    );
+
+    let run = serving(&mut a, &mut b, "r");
+    for part in 0..256 {
+        b.answered(run.id, line("r", "part", part), 2);
+    }
+    let over = b.answered(run.id, line("r", "part", 256), 2);
+    assert!(matches!(&frames(&over)[..], [Frame::Reply { answer, .. }] if answer == "queue-full"));
+
+    serving(&mut a, &mut b, "s");
+    assert!(heard(&a.tick(600_000)).contains(&told_of("expired")));
+}
+
+#[test]
+fn a_reply_nobody_waits_for_is_answered_with_a_cancel() {
+    let (mut a, mut b) = pair_of_buses();
+    let run = serving(&mut a, &mut b, "q");
+    let part = frames(&b.answered(run.id, line("q", "part", 1), 1));
+    let (mut restarted, _) = pair_of_buses();
+    let actions = restarted.receive("b", part[0].clone(), 2);
+    assert!(matches!(&frames(&actions)[..], [Frame::Cancel { id, .. }] if id == "q"));
+}
+
+fn named(channel: &str, id: &str, name: &str, project: &str) -> Frame {
+    Frame::Item {
+        project: project.to_owned(),
+        item: Item {
+            name: Some(name.to_owned()),
+            ..item(channel, id, 0)
+        },
+    }
+}
+
+fn delivered_ids(run: &Run) -> Vec<&str> {
+    run.items.iter().map(|item| item.id.as_str()).collect()
+}
+
+#[test]
+fn waiting_events_merge_by_machine_project_and_name_and_no_name_overwrites_another() {
+    let mut bus = bus(&[("/one", "p")]);
+    let first = one_run(&bus.receive("b", named("broadcast", "n0", "x.start", "p"), 0));
+    for (id, name) in [("n1", "x.moved"), ("n2", "x.answered"), ("n3", "x.moved")] {
+        assert!(runs(&bus.receive("b", named("broadcast", id, name, "p"), 1)).is_empty());
+    }
+    let next = one_run(&bus.ended(first.id, End::Done, 2));
+    assert_eq!(delivered_ids(&next), ["n2", "n3"]);
+
+    // Each project waits apart, so the same name of two projects is two events.
+    let mut bus = self::bus(&[("/one", "p"), ("/two", "q")]);
+    let busy = [("s0", "p"), ("t0", "q")].map(|(id, project)| {
+        one_run(&bus.receive("b", named("broadcast", id, "x.first", project), 0))
+    });
+    for (id, name, project) in [
+        ("s1", "x.load", "p"),
+        ("s2", "x.load", "q"),
+        ("s3", "x.health", "p"),
+        ("s4", "x.load", "p"),
+    ] {
+        bus.receive("b", named("broadcast", id, name, project), 1);
+    }
+    let mut seen = Vec::new();
+    for run in busy {
+        for next in runs(&bus.ended(run.id, End::Done, 2)) {
+            seen.extend(delivered_ids(&next).into_iter().map(str::to_owned));
+        }
+    }
+    seen.sort();
+    assert_eq!(seen, ["s2", "s3", "s4"]);
+}
+
+#[test]
+fn what_happens_to_each_name_is_counted() {
+    let mut bus = bus(&[("/one", "p")]);
+    let offered = Item {
+        name: Some("x.said".to_owned()),
+        ..item("broadcast", "o", 0)
+    };
+    bus.offer(Path::new("/one"), offered, 0);
+    let run = one_run(&bus.receive("b", named("broadcast", "n", "x.heard", "p"), 1));
+    let filtered = Answer {
+        id: "n".to_owned(),
+        answer: "done".to_owned(),
+        code: Some("filtered".to_owned()),
+    };
+    bus.answered(run.id, filtered, 2);
+    bus.ended(run.id, End::Done, 3);
+    let run = one_run(&bus.receive("b", named("broadcast", "m", "x.heard", "p"), 4));
+    bus.ended(run.id, End::Failed, 5);
+    let counts = bus.counts();
+    assert_eq!((counts["x.said"].sent, counts["x.said"].delivered), (1, 0));
+    let heard = counts["x.heard"];
+    assert_eq!(
+        (heard.filtered, heard.failed, heard.delivered, heard.last_ms),
+        (1, 1, 0, 5)
+    );
+}
+
+#[test]
+fn a_call_not_yet_confirmed_reaches_the_receiver_again_with_its_id_after_its_bus_restarts() {
+    let (mut a, mut b) = pair_of_buses();
+    let call = frames(&a.offer(Path::new("/a"), asked("q"), 0));
+    let first = one_run(&b.receive("a", call[0].clone(), 0));
+    // The confirmation is lost and the bus of `b` restarts, so it remembers nothing.
+    let (_, mut restarted) = pair_of_buses();
+    let again = frames(&a.tick(2_000));
+    let resent = again
+        .iter()
+        .find(|frame| matches!(frame, Frame::Item { .. }))
+        .unwrap();
+    let second = one_run(&restarted.receive("a", resent.clone(), 2_000));
+    assert_eq!(delivered_ids(&second), delivered_ids(&first));
+    assert_eq!(second.items[0].body, first.items[0].body);
+}
+
+#[test]
+fn any_query_channel_of_the_table_behaves_as_one_whatever_its_name() {
+    let mut table: Vec<_> = fgos_message_bus::item::channels().to_vec();
+    let mut other = channel("fleet-query").unwrap().clone();
+    other.name = "other-query".to_owned();
+    table.push(other);
+    let table: &'static [_] = table.leak();
+    let (mut a, mut b) = (Bus::with_channels(table), Bus::with_channels(table));
+    a.set_world(vec![project("/a", "p")], vec![peer("b", &["p"])]);
+    b.set_world(vec![project("/b", "p")], vec![peer("a", &["p"])]);
+    let asked = Item {
+        channel: "other-query".to_owned(),
+        ..asked("q")
+    };
+    let call = frames(&a.offer(Path::new("/a"), asked, 0));
+    let run = one_run(&b.receive("a", call[0].clone(), 0));
+    let reply = frames(&b.answered(run.id, line("q", "done", 7), 1));
+    assert_eq!(
+        heard(&a.receive("b", reply[0].clone(), 2)),
+        [("done".to_owned(), Some(7))]
+    );
+}
+
+#[test]
+fn an_older_machine_is_sent_no_event_and_still_gets_what_carries_the_facts() {
+    let mut bus = bus(&[("/a", "a")]);
+    let old = ["mail", "notice", "status", "store-sync"];
+    bus.hello("b", listed(&old), 0);
+    // An event only hastens: what it says travels in the Store's events and in mail, which the old machine still takes.
+    let moved = Item {
+        name: Some("land.main-moved".to_owned()),
+        ..item("broadcast", "n", 0)
+    };
+    assert!(sent_items(&bus.offer(Path::new("/a"), moved, 0)).is_empty());
+    assert_eq!(
+        sent_items(&bus.offer(Path::new("/a"), event("e1", false, 0), 0)),
+        ["e1"]
+    );
+    assert_eq!(
+        sent_items(&bus.offer(Path::new("/a"), item("mail", "m", 0), 0)),
+        ["m"]
+    );
+    // What the old machine says on the channels this release no longer has is answered, never run.
+    let actions = arrive(&mut bus, "notice", "old", "a", 1);
+    assert!(runs(&actions).is_empty());
+    assert_eq!(told(&actions), [pair("old", "unknown-channel")]);
+}
+
+#[test]
+fn a_hung_receiver_does_not_block_the_next_delivery_and_loses_no_event() {
+    let row = channel("broadcast").unwrap();
+    let mut bus = bus(&[("/one", "p")]);
+    let stops = |actions: &[Action]| -> Vec<u64> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Stop(run) => Some(*run),
+                _ => None,
+            })
+            .collect()
+    };
+    // Never says `began`: stopped at the limit, not done, and run again with what arrived meanwhile.
+    let hung = one_run(&bus.receive("b", named("broadcast", "a", "x.load", "p"), 0));
+    bus.receive("b", named("broadcast", "b", "x.moved", "p"), 1);
+    assert_eq!(stops(&bus.tick(row.limit_ms)), [hung.id]);
+    let next = one_run(&bus.ended(hung.id, End::Done, row.limit_ms + 1));
+    // The bus's own link report shares the channel.
+    let sent = |run: &Run| {
+        let mut ids: Vec<String> = delivered_ids(run).into_iter().map(str::to_owned).collect();
+        ids.retain(|id| !id.starts_with("link-"));
+        ids
+    };
+    assert_eq!(sent(&next), ["b", "a"]);
+
+    // Said `began` and hangs: the next pass starts beside it after the limit, and it is stopped at the long one.
+    let began_at = row.limit_ms + 1;
+    say(&mut bus, &next, "b", "began", began_at);
+    assert!(runs(&bus.receive("b", named("broadcast", "c", "x.other", "p"), began_at)).is_empty());
+    let beside = bus.tick(began_at + row.limit_ms);
+    assert!(stops(&beside).is_empty());
+    assert_eq!(sent(&one_run(&beside)), ["c"]);
+    let late = bus.tick(began_at + row.begun_limit_ms);
+    assert!(stops(&late).contains(&next.id));
 }

@@ -1,7 +1,8 @@
 ---
 id: p-hhhbys4pzz
 title: "Trunk red: eight mailbox_routes tests fail under fgos coding verify because their Unix socket path passes the system limit"
-status: proposed
+status: done
+statusC: done
 area: agent-mailbox
 workType: bug
 created: 2026-12-25

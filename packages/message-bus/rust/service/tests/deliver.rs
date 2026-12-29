@@ -3,9 +3,10 @@
 
 use fgos_message_bus::decide::{End, Project, Run};
 use fgos_message_bus::deliver::Deliverer;
-use fgos_message_bus::item::{Answer, Item};
+use fgos_message_bus::item::Item;
 use fgos_process::test_support::{install_script, retry_on_busy, Scratch};
 use serde_json::json;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 struct Scene {
@@ -53,6 +54,8 @@ impl Scene {
                 clone: None,
             },
             items: vec![Item {
+                name: None,
+                level: None,
                 v: 1,
                 id: "m".to_owned(),
                 channel: channel.to_owned(),
@@ -61,6 +64,7 @@ impl Scene {
                 clone: None,
                 to_clone: None,
                 catch_up: false,
+                cancels: None,
                 created_at_ms: 0,
                 deadline_ms: 1,
                 body: json!({}),
@@ -76,8 +80,9 @@ impl Scene {
 fn deliver(deliverer: &Deliverer, run: &Run, limit: Option<Duration>) -> (End, Vec<String>) {
     let mut words = Vec::new();
     // A script just written may still be open in a child another test is starting.
-    let end = retry_on_busy(|| Ok(deliverer.deliver_within(run, limit, |a| words.push(a.answer))))
-        .unwrap();
+    let end =
+        retry_on_busy(|| Ok(deliverer.deliver_within(run, limit, |a| words.push(a.answer.answer))))
+            .unwrap();
     (end, words)
 }
 
@@ -93,11 +98,11 @@ fn the_active_release_gets_the_items_and_answers_while_it_works() {
     let go = scene.root.join("project/go");
     let mut words = Vec::new();
     let end = Deliverer::default().deliver_within(
-        &scene.run("notice"),
+        &scene.run("broadcast"),
         Some(Duration::from_secs(30)),
-        |answer: Answer| {
+        |line| {
             std::fs::write(&go, "").unwrap();
-            words.push(answer.answer);
+            words.push(line.answer.answer);
         },
     );
     assert_eq!(
@@ -108,7 +113,7 @@ fn the_active_release_gets_the_items_and_answers_while_it_works() {
     assert_eq!(
         scene.seen("argv"),
         format!(
-            "internal message-bus deliver --channel notice --dir {} entry\n",
+            "internal message-bus deliver --channel broadcast --dir {} entry\n",
             dir.display()
         )
     );
@@ -167,4 +172,22 @@ fn a_delivery_over_its_time_is_ended() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!running(), "the delivery's own child outlived it");
+}
+
+#[test]
+fn a_stopped_delivery_ends_its_child_and_is_no_failure() {
+    let scene = Scene::new();
+    scene.activate(
+        'c',
+        "cat > input\necho '{\"id\":\"m\",\"answer\":\"part\",\"body\":1}'\nsleep 30",
+    );
+    let stop = AtomicBool::new(false);
+    let started = Instant::now();
+    let mut bodies = Vec::new();
+    let end = Deliverer::default().deliver(&scene.run("broadcast"), &stop, |line| {
+        bodies.push(line.body);
+        stop.store(true, Ordering::Relaxed);
+    });
+    assert_eq!((end, bodies), (End::Done, vec![Some(json!(1))]));
+    assert!(started.elapsed() < Duration::from_secs(10));
 }
