@@ -31,7 +31,7 @@ export function removeTree(dir) {
 
 /**
  * Removes a state home (or a root holding one) that an `fgctl init`, upgrade or repair ran against. Its runtime tail
- * hands the store publish to a detached `fgos events sync` child that outlives the command and keeps writing
+ * hands the store publish to a detached `fgos store sync` child that outlives the command and keeps writing
  * into the state home, so the removal first waits for that child, through the process door's bounded wait.
  */
 export function removeStateHome(dir) {
@@ -199,11 +199,16 @@ export function runFgctlRaw(args, { cwd, stateHome, env = {} } = {}) {
     ...env,
   };
   pinGlobalConfig(runEnv.HOME);
-  return spawnSync(FGCTL_BIN, args, {
+  const res = spawnSync(FGCTL_BIN, args, {
     cwd,
     env: runEnv,
     encoding: 'utf8',
   });
+  // A run that never started or was killed has no status and often no output; say which, or the red names no cause.
+  if (res.status === null) {
+    throw new Error(`fgctl ${args.join(' ')} gave no exit status: ${res.error?.message ?? `signal ${res.signal}`}\n${res.stderr ?? ''}`);
+  }
+  return res;
 }
 
 export function runFgctl(args, opts = {}) {

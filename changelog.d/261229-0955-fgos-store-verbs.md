@@ -1,0 +1,2 @@
+- Changed: every `fgos events <verb>` is `fgos store <verb>` (`sync`, `status`, `seal`, `export`, `declare-lost`, `revert-conversion`, `rebuild`), and the message-bus channel `events` is `store-sync`. A project's own scripts, allowlists (`Bash(fgos events:*)`) and notes that name the old form must be changed. While one machine runs this release and another an older one, the two exchange the store through git only; nothing is lost, and the link carries it again once both run this release.
+- Removed: `fgos events`.

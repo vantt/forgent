@@ -399,9 +399,11 @@ fn private_copies() -> usize {
         .count()
 }
 
+#[cfg(unix)]
 /// Gives a directory a mode for the test and puts the old one back when dropped, so the temporary tree can go.
 struct Mode(std::path::PathBuf, std::fs::Permissions);
 
+#[cfg(unix)]
 impl Mode {
     fn set(path: std::path::PathBuf, mode: u32) -> Mode {
         use std::os::unix::fs::PermissionsExt;
@@ -411,6 +413,7 @@ impl Mode {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Mode {
     fn drop(&mut self) {
         let _ = fs::set_permissions(&self.0, self.1.clone());
@@ -459,6 +462,7 @@ fn a_reader_answers_from_a_ready_index_it_never_writes_and_leaves_no_private_cop
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_space_directory_that_cannot_be_written_is_read_as_it_is_and_starts_no_worker() {
     let _turn = COPY_COUNT.lock().unwrap_or_else(|e| e.into_inner());
@@ -502,6 +506,8 @@ fn a_reader_with_no_index_or_another_declaration_or_a_busy_graph_says_so_and_wri
         Unreadable::NotBuilt
     );
     assert!(!root.join(".fgos").exists(), "nothing was created");
+    // Windows has no directory mode that refuses a new entry.
+    #[cfg(unix)]
     {
         let _locked = Mode::set(root.clone(), 0o500);
         assert_eq!(why(open(&space(DOC_LOCATE), &given)), Unreadable::NotBuilt);

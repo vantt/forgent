@@ -169,13 +169,13 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::gateway_control::START_DESCRIPTOR,
     wiring::gateway_control::STOP_DESCRIPTOR,
     wiring::gateway_control::STATUS_DESCRIPTOR,
-    wiring::events::SYNC_DESCRIPTOR,
-    wiring::events::STATUS_DESCRIPTOR,
-    wiring::events::SEAL_DESCRIPTOR,
-    wiring::events::EXPORT_DESCRIPTOR,
-    wiring::events::REVERT_DESCRIPTOR,
-    wiring::events::DECLARE_LOST_DESCRIPTOR,
-    wiring::events::REBUILD_DESCRIPTOR,
+    wiring::store::SYNC_DESCRIPTOR,
+    wiring::store::STATUS_DESCRIPTOR,
+    wiring::store::SEAL_DESCRIPTOR,
+    wiring::store::EXPORT_DESCRIPTOR,
+    wiring::store::REVERT_DESCRIPTOR,
+    wiring::store::DECLARE_LOST_DESCRIPTOR,
+    wiring::store::REBUILD_DESCRIPTOR,
     wiring::questions::READ_DESCRIPTOR,
     wiring::questions::WRITE_DESCRIPTOR,
     wiring::git_incidents::STATUS_DESCRIPTOR,
@@ -667,15 +667,15 @@ fn main() {
         ));
     }
     for descriptor in [
-        wiring::events::SYNC_DESCRIPTOR,
-        wiring::events::STATUS_DESCRIPTOR,
-        wiring::events::SEAL_DESCRIPTOR,
-        wiring::events::EXPORT_DESCRIPTOR,
-        wiring::events::REVERT_DESCRIPTOR,
-        wiring::events::DECLARE_LOST_DESCRIPTOR,
-        wiring::events::REBUILD_DESCRIPTOR,
+        wiring::store::SYNC_DESCRIPTOR,
+        wiring::store::STATUS_DESCRIPTOR,
+        wiring::store::SEAL_DESCRIPTOR,
+        wiring::store::EXPORT_DESCRIPTOR,
+        wiring::store::REVERT_DESCRIPTOR,
+        wiring::store::DECLARE_LOST_DESCRIPTOR,
+        wiring::store::REBUILD_DESCRIPTOR,
     ] {
-        service.register_provider(Arc::new(wiring::events::EventsProvider::for_descriptor(
+        service.register_provider(Arc::new(wiring::store::StoreProvider::for_descriptor(
             descriptor,
         )));
     }

@@ -422,8 +422,8 @@ fn a_takeover_ends_the_gone_machines_entry_as_machine_lost_and_opens_one() {
     // The entry of `a` reaches `b` as any event does.
     world.a.map_events();
     world.b.map_events();
-    data(&world.a.run(&["events", "sync", "--json"]));
-    data(&world.b.run(&["events", "sync", "--json"]));
+    data(&world.a.run(&["store", "sync", "--json"]));
+    data(&world.b.run(&["store", "sync", "--json"]));
     let take = || {
         world.b.run(&[
             "backlog",
@@ -536,7 +536,7 @@ fn two_clones_meet_through_window_refs_and_a_snapshot_and_no_event_ref_holds_an_
     let row = data(&a.run(&["backlog", "set", &world.item, "--ceiling", "plan", "--json"]));
     assert!(row.is_object(), "{row}");
     a.keep();
-    data(&a.run(&["events", "sync", "--json"]));
+    data(&a.run(&["store", "sync", "--json"]));
 
     // The period of `a`'s ref is long over: the next pass puts its state in a snapshot and deletes it.
     let published = refs(&world.remote, "refs/fgos/window/");
@@ -548,7 +548,7 @@ fn two_clones_meet_through_window_refs_and_a_snapshot_and_no_event_ref_holds_an_
     let old = format!("{slug}.{}.{machine}", end.parse::<u64>().unwrap() - 70);
     git(&world.remote, &["update-ref", &old, first]);
     git(&world.remote, &["update-ref", "-d", first]);
-    data(&a.run(&["events", "sync", "--json"]));
+    data(&a.run(&["store", "sync", "--json"]));
     let left = refs(&world.remote, "refs/fgos/window/");
     assert_eq!(
         left,
@@ -556,7 +556,7 @@ fn two_clones_meet_through_window_refs_and_a_snapshot_and_no_event_ref_holds_an_
         "a fresh ref, the old gone"
     );
 
-    data(&b.run(&["events", "sync", "--json"]));
+    data(&b.run(&["store", "sync", "--json"]));
     assert!(ledger(b).is_empty(), "`b` got a snapshot and no event");
     assert!(kept(a).iter().any(|(key, _)| key.starts_with("record/")));
     assert_eq!(kept(b), kept(a));
@@ -572,10 +572,10 @@ fn two_clones_meet_through_window_refs_and_a_snapshot_and_no_event_ref_holds_an_
     }
 }
 
-/// Writes the record of one machine to the other, as the events sync of either does.
+/// Writes the record of one machine to the other, as the store sync of either does.
 fn exchange(world: &World) {
     for machine in [&world.a, &world.b, &world.a] {
-        data(&machine.run(&["events", "sync", "--json"]));
+        data(&machine.run(&["store", "sync", "--json"]));
     }
 }
 

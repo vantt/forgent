@@ -20,7 +20,7 @@ opens outside a head's cage (`plan.md`, Host steps).
 ## Before any live stage
 
 1. The Store release is active on both machines and its checklist (`../261226-1756-store-fast-front/release-rehearsal.md`)
-   has passed. On fg-server2 the active release is 6001416818 (2026-12-28), which holds the Store and phases 1 to 7. fg-server was
+   has passed. On fg-server2 the active release is 0ae9924f8b (2026-12-29), which holds the Store and phases 1 to 7. fg-server was
    not read. Stage 1 can run before this holds; stages 2 and 3 cannot.
 2. Stage 0 has passed on the plan branch merged with main, with both rounds of phase 16 in it. The commit under test must contain the
    source commit of the release now active (`sourceRevision` in its `manifest.json`): stage 1 upgrades from that release, and an
@@ -77,17 +77,17 @@ cp -a "$(python3 -c 'import json;print(json.load(open("/home/vantt/projects/forg
 for c in old new; do box $c git config user.name rehearsal; box $c git config user.email r@local
   box $c fgctl init --from "$S/prev"; box $c fgos doctor --fix; done
 box new fgctl upgrade --from "$S/rel"; box new fgctl upgrade --from "$S/rel"     # twice when the copy converts the Store
-box new fgos events status --json
+box new fgos store status --json
 ```
 
-A copy may answer no item until its store holds the activation fence and `fgos events sync` has run (seen on 2026-12-27; the test
+A copy may answer no item until its store holds the activation fence and `fgos store sync` has run (seen on 2026-12-27; the test
 fixture `hold_repository` shows what is needed). Check first whether `fgctl init` gives it. If a hook refuses a command that writes
 in the copy's Git directory, stop the stage and report it.
 
-Then try the way back in `new`: `box new fgctl upgrade --from "$S/prev"`, `box new fgos events status --json`, and forward again. It
+Then try the way back in `new`: `box new fgctl upgrade --from "$S/prev"`, `box new fgos store status --json`, and forward again. It
 must leave the store as it was. If it is refused, stage 3 does not start.
 
-`events status` must show `missing: 0` and `deferred: 0` in `new`. A copy without every ref under `refs/fgos/` once had 2,312
+`store status` must show `missing: 0` and `deferred: 0` in `new`. A copy without every ref under `refs/fgos/` once had 2,312
 missing positions, and the allocator then refuses with `store-incomplete-history`. A scratch copy that answers `unknown-item`
 for a backlog row is incomplete in the same way; fix the copy, do not import rows into it.
 
@@ -105,7 +105,7 @@ The owner's limits now are `maxLeads: 1`, `maxDiscoveries: 0`, `fastLaneLeads: 0
 nothing new. Run once as is, then in both copies set the same higher limits (`fgos config set supervisor.maxLeads 6 --reason
 rehearsal`, `supervisor.maxDiscoveries 2`, `supervisor.fastLaneLeads 1`) and run again.
 
-- The ledger is a window ledger: `box new fgos events status --json` names its refs, and `git -C "$S/new" for-each-ref refs/fgos/events`
+- The ledger is a window ledger: `box new fgos store status --json` names its refs, and `git -C "$S/new" for-each-ref refs/fgos/events`
   gains no allocation event.
 - Measured: what `old` tries to start (`records`, `plans`, `started.log`) against what `new` lists (board rows with a machine)
   and tries to start; every difference with the board's `heldBy`; the allocator step's time; rows the board lacks.
@@ -155,7 +155,7 @@ Conditions:
 - While B runs an older release, A assigns no discovery and no shaping (`older-machine`). This stage tests plans and planners.
 
 ```bash
-fgos supervisor plans --json > before.json ; fgos events status ; fgos session list
+fgos supervisor plans --json > before.json ; fgos store status ; fgos session list
 tar -C <main checkout> -czf <backup> .fgos        # and a copy of the clone's git directory
 fgctl upgrade --from <staged dir>
 fgos doctor --json                                 # active-release-matches-checkout reports drift: expected here
@@ -214,7 +214,7 @@ Back to the previous release, in order:
 1. `fgos supervisor release-hold --all`; end waits (`fgos supervisor wait <item> --end`); wake paused heads (`fgos session start`).
 2. Release any discovery claim left: `fgos backlog claim discussion:<id> --release --reason "<why>"`.
 3. On each upgraded machine `fgctl upgrade --from <the release path written down before>`. Not `fgctl repair`: it refuses a
-   converted store. Never follow its hint to run `fgos events revert-conversion` on a real machine.
+   converted store. Never follow its hint to run `fgos store revert-conversion` on a real machine.
    Then put `supervisor.maxLeads` and `release.apply` back and land the config.
 4. If landed: revert the merge commit on main before anyone requests a release.
 

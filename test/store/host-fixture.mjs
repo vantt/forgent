@@ -25,7 +25,7 @@ export const MACHINE = 'phase-seven';
 
 export function fixture(t, { remote = false } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-store-verbs-'));
-  // A verb that finds a publish due starts a detached `events sync` child whose working directory is the repository;
+  // A verb that finds a publish due starts a detached `store sync` child whose working directory is the repository;
   // Windows cannot remove a directory a process runs in, so the child ends first.
   t.after(() => {
     waitForSealChildrenOf(temp);
@@ -79,7 +79,7 @@ export function fixture(t, { remote = false } = {}) {
       },
     }),
   });
-  /** The `data` of `fgos events <args>`. */
-  const events = (args, options) => JSON.parse(ok(['events', ...args, '--json'], options)).data;
+  /** The `data` of `fgos store <args>`. */
+  const events = (args, options) => JSON.parse(ok(['store', ...args, '--json'], options)).data;
   return { temp, repo, stateRoot, git, run, write, events };
 }

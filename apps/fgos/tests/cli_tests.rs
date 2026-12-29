@@ -2481,7 +2481,7 @@ fn a_native_verb_under_home_with_no_project_is_refused_instead_of_using_the_glob
     let _ = fs::remove_dir_all(&sandbox);
 }
 
-// `events` runs in the host: a status of a fresh repository answers from the Store crate with no Node child
+// `store` runs in the host: a status of a fresh repository answers from the Store crate with no Node child
 // (the `node` wrapper on PATH is never started), and a seal of a malformed stream is refused with the validation exit.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
@@ -2489,7 +2489,7 @@ fn events_status_runs_in_the_host_and_starts_no_node() {
     use std::os::unix::fs::PermissionsExt;
     let (spy_dir, spy_log, path) = node_spy_dir("fgos_test_events_spy");
     let repo = spy_dir.join("repo");
-    // A project: `events seal` writes, so the root door refuses it where no project is found.
+    // A project: `store seal` writes, so the root door refuses it where no project is found.
     fs::create_dir_all(repo.join(".fgos")).unwrap();
     let state = spy_dir.join("state");
     fs::create_dir_all(&state).unwrap();
@@ -2513,7 +2513,7 @@ fn events_status_runs_in_the_host_and_starts_no_node() {
         command.env("HOME", &spy_dir);
         command.output().expect("failed to execute fgos")
     };
-    let status = run(&["events", "status"]);
+    let status = run(&["store", "status"]);
     assert_eq!(
         status.status.code(),
         Some(0),
@@ -2523,10 +2523,10 @@ fn events_status_runs_in_the_host_and_starts_no_node() {
     let answer: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
     assert_eq!(answer["data"]["remote"], "origin");
     assert_eq!(answer["data"]["machineId"], "testbox");
-    let refused = run(&["events", "seal", "--stream", "Bad_1"]);
+    let refused = run(&["store", "seal", "--stream", "Bad_1"]);
     assert_eq!(refused.status.code(), Some(4));
     assert!(String::from_utf8_lossy(&refused.stderr)
-        .contains("fgos: events seal requires --stream <name>"));
+        .contains("fgos: store seal requires --stream <name>"));
     let spied = fs::read_to_string(&spy_log).unwrap_or_default();
     assert_eq!(
         spied.lines().filter(|l| l.starts_with("SPY_PID:")).count(),

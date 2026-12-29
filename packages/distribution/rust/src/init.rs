@@ -935,7 +935,7 @@ fn finish_activation(lock: ActivationLockGuard, activated: Activated<'_>) -> Res
     let why = match failure {
         ConvertFailure::Held(why) => return Err(InitError::Custom(format!(
             "the release is active and the store was not converted, so store commands refuse until it is: {why}\n\
-             Run `fgos events revert-conversion --release-hold`, then activate this release again with \
+             Run `fgos store revert-conversion --release-hold`, then activate this release again with \
              `fgctl upgrade --from <release>`."
         ))),
         ConvertFailure::Failed(why) => why,

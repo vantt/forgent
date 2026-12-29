@@ -289,7 +289,7 @@ CLAIM
         fs::write(&path, yaml(&config)).unwrap();
     }
 
-    /// Records the mappings an events sync fetches by, as setup does.
+    /// Records the mappings a store sync fetches by, as setup does.
     pub fn map_events(&self) {
         use fgos_git::{RepositoryConfig, ResolveRepo};
         let driver = fgos_git::GitDriver::new(&self.state).unwrap();
