@@ -1144,7 +1144,7 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     assert_eq!(report.to_value()["noNewRed"], false);
 
     // With no name at all there is nothing to compare: nothing runs at the branch point, and the red is never the
-    // trunk's. A list that reached the cap may be cut short, so the branch point runs everything.
+    // trunk's.
     let mut fixture = CheckFixture::with(three());
     fixture.base = Some(BASE);
     fixture.failing = vec!["check one"];
@@ -1156,19 +1156,26 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     assert!(report.note.unwrap().contains("names no failing test"));
     assert!(!fixture.events.borrow().contains(&format!("make {BASE}")));
 
+    // A list that reached the cap, or holds a name that may be cut, is not known to be the whole failure: a new
+    // failure could hide behind it, so such a red is never the trunk's and nothing runs at the branch point.
     let many: &'static str = (0..20)
         .map(|i| format!("not ok {i} - case {i}\n"))
         .collect::<String>()
         .leak();
-    let mut fixture = CheckFixture::with(three());
-    fixture.base = Some(BASE);
-    fixture.failing = vec!["check one"];
-    fixture.writes = vec![("check one", many)];
-    fixture.base_failing = vec!["check one"];
-    fixture.base_writes = vec![("check one", many)];
-    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
-    assert_eq!(origins(&report), [Some(Origin::Inherited), None, None]);
-    assert!(fixture.narrowed.borrow().is_empty());
+    let cut: &'static str = format!("not ok 1 - {}\n", "n".repeat(200)).leak();
+    for names in [many, cut] {
+        let mut fixture = CheckFixture::with(three());
+        fixture.base = Some(BASE);
+        fixture.failing = vec!["check one"];
+        fixture.writes = vec![("check one", names)];
+        fixture.base_failing = vec!["check one"];
+        fixture.base_writes = vec![("check one", names)];
+        let report =
+            run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+        assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
+        assert!(!report.no_new_red);
+        assert!(at_base(&fixture).is_empty());
+    }
 
     // Environment: a check that cannot run on the tip is not rerun, and it is never no-new-red.
     let mut fixture = CheckFixture::with(three());

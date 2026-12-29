@@ -1140,9 +1140,16 @@ pub struct CheckResult {
 }
 
 impl CheckResult {
-    /// Whether [`CheckResult::failing`] stands for all of a red check's failure.
+    /// Whether [`CheckResult::failing`] stands for all of a red check's failure. A list that reached
+    /// [`MAX_FAILING_TESTS`], or holds a name that may be cut, may hide a failure, so it does not.
     pub fn names_whole_failure(&self) -> bool {
-        !self.failing.is_empty() && !self.unnamed
+        !self.failing.is_empty()
+            && !self.unnamed
+            && self.failing.len() < MAX_FAILING_TESTS
+            && self
+                .failing
+                .iter()
+                .all(|name| name.chars().count() < MAX_TEST_NAME_CHARS)
     }
 }
 
@@ -1385,7 +1392,7 @@ fn run_listed(
 /// A check that could not run is `environment`. The
 /// others are judged at the branch point: a tip that is its own branch point inherits its red; a recorded green run
 /// of the branch point for the same checks and environment makes each red `introduced`; otherwise only the red
-/// checks run once more, narrowed to their failing tests (see `names_to_rerun`), in a check checkout of the branch point removed on every path. With no branch point, or
+/// checks run once more, narrowed to their failing tests, in a check checkout of the branch point removed on every path. With no branch point, or
 /// with the tip's checkout kept where the branch point's would go, every red check is `incomplete`. Returns a note
 /// naming why the branch point was not measured, or a checkout that was not removed.
 pub fn mark_origins(
@@ -1472,10 +1479,7 @@ pub fn mark_origins(
     };
     let guard = CheckoutGuard::new(ports, checkout.clone(), &base, false);
     let argvs: Vec<Vec<String>> = red.iter().map(|&i| checks[i].argv.clone()).collect();
-    let only: Vec<Vec<String>> = red
-        .iter()
-        .map(|&i| names_to_rerun(&checks[i].failing))
-        .collect();
+    let only: Vec<Vec<String>> = red.iter().map(|&i| checks[i].failing.clone()).collect();
     let at_base = run_listed(ports, &argvs, guard.path(), parallel, &only);
     let removal_err = guard.finish();
     for (&i, at_base) in red.iter().zip(at_base) {
@@ -1504,18 +1508,4 @@ pub fn mark_origins(
         }))
         .collect();
     (!notes.is_empty()).then(|| notes.join("; "))
-}
-
-/// The names the branch point's run is narrowed to: all of a red check's failing names, or none (a full run) when
-/// the list is not known to be whole, having reached [`MAX_FAILING_TESTS`] or holding a name that may be cut.
-fn names_to_rerun(failing: &[String]) -> Vec<String> {
-    let whole = failing.len() < MAX_FAILING_TESTS
-        && failing
-            .iter()
-            .all(|name| name.chars().count() < MAX_TEST_NAME_CHARS);
-    if whole {
-        failing.to_vec()
-    } else {
-        Vec::new()
-    }
 }
