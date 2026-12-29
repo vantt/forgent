@@ -14,9 +14,8 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 14 (2026-12-29). Đã chốt D2 đến D8 (§4): một verify nhiều thời điểm, nhớ kết quả xanh, đo trước rồi mới bỏ qua.
-Đang bàn: giảm thời gian biên dịch và chạy test (§3 dòng 33 đến 35). Phát hiện chính: trên fg-server phần tốn nhất là chạy
-từng file test lần lượt, không phải biên dịch. Còn thiếu trước khi xin duyệt: tiêu chí nghiệm thu.
+Vòng 15 (2026-12-29). Đã chốt D2 đến D10 (§4). Thiết kế nháp, tiêu chí nghiệm thu và danh sách việc ở §6, §7.
+Đang chờ owner: cách chia ba lớp cấu hình project, máy, harness (§3 dòng 37). Sau đó là câu xin duyệt cuối.
 
 ## 2. Mục tiêu & đề bài
 
@@ -66,6 +65,9 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 33 | Biên dịch hay chạy test tốn hơn | rõ trên fg-server; fg-server2 chưa tách được | 12 log verify và release gần đây trên fg-server: bước biên dịch dài nhất mỗi log 1 đến 9 phút, còn tổng thời gian các file test 26 đến 41 phút (có thể gồm lượt chạy lại). 105 lượt cargo dài hơn 5 phút dùng 1,5 trong 24 lõi (p50). Một log release: 228 file chạy test, tổng 33 phút, file lâu nhất 143 giây, 14 file lâu nhất chiếm 58%. Nguyên nhân: `cargo test` chạy lần lượt từng file. Con số 25 phút biên dịch trong 76 phút là của một lượt trên fg-server2. Lần đo 18/12 thấy ngược lại (chạy test chỉ 100 đến 200 giây); chưa rõ vì sao khác. |
 | 34 | Chạy nhiều file test cùng lúc (nextest) | đề xuất, đã mở `p-4kherrsc7g` | Code đã nhận nextest qua cấu hình (`1a1f98fdb0`), project chưa bật; bản bàn giao 28/12 đã đề xuất nhưng chưa ai làm. Tính lý thuyết từ 33 phút trên: 4 file cùng lúc khoảng 8 phút, 8 file khoảng 4 phút, nếu không tranh máy. nextest tự công bố nhanh 1,4 đến 3,4 lần ([số đo của họ](https://nexte.st/docs/benchmarks/)). Rủi ro: test dùng chung trạng thái hoặc có hạn giờ cứng sẽ đỏ. |
 | 35 | Giảm biên dịch | đang bàn | (a) Bộ nhớ biên dịch sccache đã có, đang tắt: thư mục mới giảm 45% CPU và thời gian; nhưng sửa rồi biên dịch lại tốn thêm 77% CPU. Hợp với verify trên thư mục mới, không hợp với worker đang sửa. Hiện chỉ là một công tắc cho cả máy, chưa chọn được theo thời điểm; p-5bfotvajc3 đo cách chỉ nhớ thư viện ngoài. (b) Mỗi worktree một thư mục build (p-7uqio5zlge) tránh nhặt nhầm, nhưng thư mục mới phải biên dịch từ đầu: 3 đến 8 phút, 14 GB mỗi thư mục (đo ở plan 261229-1159, máy tải cao). Vì vậy (a) nên đi cùng (b). (c) Mốc xanh tính từ mã nguồn, nên file test nào đã xanh hết thì không cần biên dịch file đó. Sửa ý ở vòng 13 rằng bộ nhớ không giảm biên dịch. |
+| 36 | Con số còn viết cứng | rõ (đọc code) | Trong `domains/coding/rust/src/test/`: 3 suất biên dịch, chờ suất 600 giây, "lượt nặng" từ 100 file Node hoặc 6 crate, chạy lại tối đa 10 file đỏ, hoãn test Node nặng từ 20 giây CPU, bộ nhớ sccache 10 GB. Chỉ có bộ nối Rust và Node. `failing_tests` (`packages/session-host/rust/src/release.rs`) chỉ hiểu dạng in của Node và cargo. `verify.compileCache` chỉ đặt được ở cấp máy, không theo project hay thời điểm. |
+| 37 | Ba lớp cấu hình | đề xuất, đang bàn | Dùng cơ chế có sẵn (`docs/platform/config/spec.md`): chuẩn, rồi máy, rồi project đè lên. **Project** quyết định cách verify của nó. **Máy** quyết định trần tài nguyên, vì nhiều project dùng chung máy và file project ai land được cũng sửa được (spec mục 3); project chỉ được xin ít hơn trần. **Harness** giữ D7. Project không khai gì vẫn chạy được bằng mặc định theo ngôn ngữ. |
+| 38 | Ngôn ngữ chưa có bộ nối | đề xuất, đang bàn | Một bộ nối chung, khai bằng cấu hình: file nào là test, lệnh chạy, báo cáo JUnit nằm đâu. Đủ để chạy đúng và ghi kết quả; chưa theo dõi đầu vào nên không bỏ qua test nào, trừ khi project khai rõ đầu vào. Làm khi có project thật cần. |
 
 ### Bảng thời điểm và mức verify {#moments}
 
@@ -91,6 +93,8 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 | D6 | Đo trước: chỉ ghi, chưa bỏ qua test nào; bật bỏ qua khi 7 ngày đo không có lần đoán sai. (vòng 10 đến 14) |
 | D7 | Bốn điều không cấu hình được: đỏ, chập chờn hoặc 0 test không thành mốc xanh; chỉ hệ thống ghi mốc; nhánh không tự đổi luật verify của mình; không chắc đầu vào thì chạy. (vòng 13, 14) |
 | D8 | Thứ tự năm việc ở §7; gom nhánh làm sau cùng và chỉ khi còn xếp hàng. (vòng 8 đến 14) |
+| D9 | Bổ sung D8: làm nextest trước tiên (p-4kherrsc7g); nhớ kết quả biên dịch (sccache) chọn được theo thời điểm, đi cùng việc mỗi worktree một thư mục build. (owner đồng ý, vòng 15) |
+| D10 | Chi tiết verify và test đến từ cấu hình của từng project, không viết cứng theo project này. (owner nêu vòng 13, nhắc lại vòng 15) |
 
 ## 5. Q&A log
 
@@ -110,6 +114,7 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 - 2026-12-29, vòng 12: owner hỏi có phải làm một tool harness cho mọi test, và có xung đột với nextest, Go, Python, Node không. Ghi dòng 31.
 - 2026-12-29, vòng 13: owner: bộ nối do harness làm, mọi chi tiết phải cấu hình được bởi project. Viết bản nháp §6, §7.
 - 2026-12-29, vòng 14: owner đồng ý bốn điều không cấu hình và thứ tự năm việc; ghi D2 đến D8. Bàn biên dịch: đo, ghi dòng 33 đến 35.
+- 2026-12-29, vòng 15: owner đồng ý thêm nextest và sccache theo thời điểm; yêu cầu các project tự cấu hình thay vì viết cứng. Ghi D9, D10, dòng 36 đến 38, tiêu chí nghiệm thu nháp.
 
 ### Q1
 
@@ -117,7 +122,7 @@ Gom lô bằng quy trình trên công cụ đã có, hay xây hàng đợi trong
 
 ## 6. Thiết kế đã chốt {#design}
 
-**Bản nháp theo D2 đến D8. Phần biên dịch đang bàn; owner chưa duyệt lần cuối.**
+**Bản nháp theo D2 đến D10. Ba lớp cấu hình và tiêu chí nghiệm thu đang chờ owner; chưa duyệt lần cuối.**
 
 **Ý chính.** Verify là một hành động, chạy ở nhiều thời điểm với mức độ khác nhau. Mỗi thời điểm chỉ chạy những kiểm tra mà
 đầu vào đã đổi kể từ lần xanh gần nhất. Lỗi luôn được sửa trên nhánh con gây ra nó.
@@ -151,6 +156,44 @@ làm sau và chỉ khi verify đã nhanh mà vẫn còn hàng chờ.
 Mặc định: bộ nhớ tắt; thời điểm phát hành chạy toàn bộ. Tên khoá cấu hình do planner đặt. `verify.moments` hiện chỉ nhận danh sách
 nhóm kiểm tra, chưa có độ rộng và mức dùng bộ nhớ.
 
+**Ba lớp cấu hình** (đề xuất, §3 dòng 37)
+
+| Ai đặt | Đặt gì |
+|---|---|
+| Project | Thời điểm; kiểm tra, độ rộng của từng thời điểm; bộ chạy test; test luôn chạy; mức dùng bộ nhớ; số test chạy cùng lúc; ngưỡng hoãn test nặng, số lần chạy lại; có dùng bộ nhớ biên dịch không |
+| Máy | Trần số test và số lượt biên dịch cùng lúc; có cho dùng sccache không, tối đa bao nhiêu GB |
+| Harness | D7 và giá trị mặc định theo ngôn ngữ |
+
+Mỗi mục của project có một giá trị chung, và từng thời điểm được đè lên. Ví dụ minh hoạ, tên khoá do planner đặt:
+
+```yaml
+verify:
+  tests:
+    rust: { run: [cargo, nextest, run], results: junit, parallel: 4 }
+    alwaysRun: ["apps/*/tests/live_*.rs"]
+  memory: record            # off | record | skip
+  moments:
+    unit:    { checks: [[tests]], breadth: own, compileCache: off }
+    phase:   { checks: [[tests]], breadth: affected }
+    plan:    { checks: [[plan-contract, authority, fmt, citations], [tests]], breadth: affected, compileCache: on }
+    release: { checks: [[tests]], breadth: all, memory: record }
+```
+
+**Tiêu chí nghiệm thu (nháp)**
+
+1. [core] Hai project có cấu hình khác nhau chạy cùng một bản fgOS và mỗi project theo đúng thời điểm, kiểm tra, độ rộng của nó; có test chứng minh.
+2. [core] Project không khai gì vẫn verify được bằng mặc định theo ngôn ngữ.
+3. [core] Các con số ở §3 dòng 36 đọc từ cấu hình, mặc định bằng giá trị hôm nay; project không vượt được trần của máy.
+4. [core] Unit, phase, plan, phát hành đi qua một hành động verify; đường cũ thừa đã bỏ.
+5. [core] Chế độ chỉ ghi không đổi kết quả verify; nhiều lượt ghi cùng lúc không mất mốc; ghi hỏng không làm test đỏ.
+6. [core] Bốn điều ở D7 có test chứng minh.
+7. [core][live-proof: supervisor] Sau 7 ngày chỉ ghi có báo cáo số lần đoán sai và số giờ tiết kiệm; chỉ bật bỏ qua khi đoán sai bằng 0.
+8. [core] Có số đo trước và sau của nextest trên cùng bộ test; chọn bật hay không theo số đó.
+9. [debt-ok] Theo dõi được đầu vào của nhóm test Rust khó theo dõi; chưa được thì chúng luôn chạy.
+10. [debt-ok] sccache bật, tắt theo thời điểm.
+
+**Không làm:** bộ nối Go, Python khi chưa có project cần; dùng chung mốc xanh giữa các máy; tự động revert; gom nhánh ở đợt này.
+
 **Mốc xanh.** Ghi cho từng file test (hoặc từng kiểm tra): lệnh, dấu nội dung các file nó dùng, môi trường; kèm kết quả, số test,
 thời gian, commit, máy. Dấu nội dung lấy từ git. Lưu một file SQLite mỗi máy dưới `.fgos/runtime`, ghi gộp một lần cuối mỗi lượt;
 ghi không được thì bỏ mốc, không làm test đỏ. Mất file thì chỉ chạy lại.
@@ -162,6 +205,9 @@ trong sandbox; biên dịch (§3 dòng 33 đến 35); ngưỡng đoán sai cho p
 
 Nháp, theo thứ tự làm. Việc 1 và 2 độc lập với nhau.
 
+### 0. Chạy nhiều file test cùng lúc {#task-nextest}
+p-4kherrsc7g. Đo nextest bằng cấu hình trên cùng bộ test; độc lập với các việc sau.
+
 ### 1. Ghi mốc xanh, chưa bỏ qua gì {#task-green-record}
 Verify chạy ngoài sandbox ghi mốc cho Rust và Node, và báo test nào đáng lẽ bỏ qua, đúng hay sai, tiết kiệm bao nhiêu phút.
 Xong khi: sau 7 ngày có số đoán sai và số giờ tiết kiệm; kết quả verify không đổi so với khi tắt. Verify nháp: test của crate `fgos-coding`.
@@ -171,6 +217,7 @@ Dòng `p-wml7z4k6zz`; kèm làm mới bản đồ phụ thuộc Node (p-tvljgdrm
 
 ### 3. Mọi thời điểm đi qua một verify {#task-one-verify}
 Unit, phase, plan, phát hành dùng chung một hành động verify, mức độ đọc từ cấu hình; lõi chuyển về lớp chung; bỏ đường cũ thừa.
+Đưa các con số viết cứng (§3 dòng 36) ra cấu hình ba lớp; sccache chọn theo thời điểm, đi cùng p-7uqio5zlge.
 Sửa D-ADR0104. Cần kiểm ai còn dùng `fgos release check`.
 
 ### 4. Bật bỏ qua test đã xanh {#task-green-skip}
