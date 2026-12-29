@@ -2,6 +2,7 @@
 contract: plan-v1
 title: Split machine-link out of message-bus, then give message-bus its message types
 status: running
+lead: lead:claude-nq7s
 blockedBy: []
 footprint:
   - packages/machine-link/**
