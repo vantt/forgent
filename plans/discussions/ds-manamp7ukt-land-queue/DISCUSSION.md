@@ -18,8 +18,8 @@ discussion: open
 
 ## Hand-off
 
-- **Kết quả:** mỗi thời điểm verify chỉ chạy test vừa có thể bị ảnh hưởng, vừa chưa được chứng minh; mọi project tự cấu hình được. Thiết kế: [§6](#design). Việc theo thứ tự: [§7](#tasks). Soát bộ chọn hiện tại: [§3](#audit).
-- **Ràng buộc:** D2 đến D20 ở §4 và "Bật `unproven` an toàn" ở §6.
+- **Kết quả:** mỗi thời điểm verify chỉ chạy test có thể bị ảnh hưởng, chạy song song, có kết quả từng test; mọi project tự cấu hình được. Bỏ qua test đã chứng minh để sau, quyết bằng số đo (D21). Thiết kế: [§6](#design). Việc theo thứ tự: [§7](#tasks). Soát bộ chọn hiện tại: [§3](#audit).
+- **Ràng buộc:** D2 đến D21 ở §4.
 - **Không làm:** danh sách "Không làm" ở §6.
 - **Tiêu chí nghiệm thu:** 17 tiêu chí ở §6.
 - **Còn mở, giao planner:** đoạn "Còn mở" ở §6. Owner cần duyệt lại bản mới sau khi so với bản fg-server2 land.
@@ -27,7 +27,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 35 (2026-12-29, buổi tối). Trạng thái discussion: `open`, **chưa chốt theo lời owner**, dù owner đã bấm Approve (`q-xp6qpmus6a`) cho
+Vòng 36 (2026-12-29, buổi tối). Trạng thái discussion: `open`, **chưa chốt theo lời owner**, dù owner đã bấm Approve (`q-xp6qpmus6a`) cho
 bản D2 đến D18. Owner dặn: không đóng phiên shaper; rà việc của fg-server2 thật khắt khe rồi mới chốt.
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
@@ -213,6 +213,7 @@ Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra 
 | D18 | sccache bật, tắt theo từng kiểm tra là bắt buộc trong đợt này, không còn được phép nợ. Bật cho verify trên thư mục build mới, tắt cho worker đang sửa code. (owner, vòng 27) |
 | D19 | Vẫn làm phần bỏ qua test đã chứng minh trong đợt này, giữ thứ tự D17, có vá các lỗ hổng cố vấn nêu. Shaper đã khuyên hoãn. (owner chọn B ở Q3, vòng 35) |
 | D20 | Thiết kế dùng cho mọi project, không chỉ project Rust. (owner, vòng 33) Cách bật `unproven` ở §6 thay mốc "7 ngày không đoán sai" của D6; phần này là đề xuất, chờ duyệt cùng §6. |
+| D21 | Thay D19 và phần thứ tự của D17: hoãn phần bỏ qua test đã chứng minh. Làm trước: bộ chọn, kết quả từng test, bộ nối chung, một verify, chạy song song; đo lại rồi owner mới quyết có xây phần bỏ qua không. (owner đổi sang A sau khi shaper giải thích, vòng 36) |
 
 ## 5. Q&A log
 
@@ -252,6 +253,7 @@ Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra 
 - 2026-12-29, vòng 33: owner nhắc thiết kế không chỉ cho project Rust. Ghi P12. Lượt cố vấn trước mất kết quả khi đổi phiên; đã nhờ lại, kèm ràng buộc này.
 - 2026-12-29, vòng 34: cố vấn trả lời; kiểm trong code, ghi bảng xử lý. Hỏi owner Q3 trong chat.
 - 2026-12-29, vòng 35: owner chọn B. Ghi D19, D20; viết lại §6 và §7.
+- 2026-12-29, vòng 36: owner chưa rõ "bỏ qua" nghĩa là gì; sau khi giải thích, owner chọn A. Ghi D21, sửa §6 và §7: phần bỏ qua ra khỏi đợt này.
 
 ### Q1
 
@@ -263,14 +265,15 @@ Duyệt thiết kế và tiêu chí nghiệm thu để chuyển sang lập kế 
 
 ### Q3
 
-Hoãn việc bỏ qua test đã chứng minh, làm chạy song song trước rồi đo lại? Sẽ thay phần thứ tự của D17 và cách bật ở D6. Hỏi trong chat, vòng 34. Khuyến nghị: hoãn (A). **Owner chọn B: vẫn làm trong đợt này, có vá.**
+Hoãn việc bỏ qua test đã chứng minh, làm chạy song song trước rồi đo lại? Sẽ thay phần thứ tự của D17 và cách bật ở D6. Hỏi trong chat, vòng 34. Khuyến nghị: hoãn (A). Owner chọn B ở vòng 35, rồi **đổi sang A ở vòng 36** khi đã rõ nghĩa của "bỏ qua".
 
 ## 6. Thiết kế {#design}
 
-Bản viết lại ở vòng 35, theo D2 đến D20, [P1 đến P12](#peer) và [F1 đến F12](#advisor). **Nháp, chờ owner duyệt lại**; còn phải so với bản fg-server2 land.
+Bản viết lại ở vòng 35, sửa ở vòng 36, theo D2 đến D21, [P1 đến P12](#peer) và [F1 đến F12](#advisor). **Nháp, chờ owner duyệt lại**; còn phải so với bản fg-server2 land.
 
-**Ý chính.** Verify là một hành động, chạy ở nhiều thời điểm với mức độ khác nhau. Ở mỗi thời điểm, bộ chọn test trả lời hai câu cho từng test, rồi chỉ chạy
-test vừa có thể bị ảnh hưởng, vừa chưa được chứng minh. Lỗi sửa trên nhánh con gây ra nó. Dùng được cho mọi project, không riêng project Rust.
+**Ý chính.** Verify là một hành động, chạy ở nhiều thời điểm với mức độ khác nhau. Bộ chọn test trả lời hai câu cho từng test: có thể bị ảnh hưởng không, đã được
+chứng minh chưa. **Đợt này chỉ câu thứ nhất quyết định test nào chạy; câu thứ hai được ghi và báo, chưa bớt test nào (D21).** Test chạy song song. Lỗi sửa trên nhánh con
+gây ra nó. Dùng được cho mọi project, không riêng project Rust.
 
 **Ranh giới (P1, P12).**
 
@@ -298,6 +301,8 @@ nó. File đã commit lấy hash từ git; file đang sửa hoặc chưa theo d�
 **Mỗi kết quả giữ danh sách đầu vào của chính lượt đó (F1).** Muốn bỏ qua một test thì phải có một lượt xanh mà mọi đầu vào của lượt đó còn y nguyên bây giờ. Danh sách
 của nhánh khác không bao giờ thay danh sách này.
 
+Khi phần bỏ qua được bật (chưa làm trong đợt này), hai câu kết hợp như sau; đợt này ô "bỏ qua" ở hàng đầu vẫn chạy:
+
 | | Đã xanh với dấu này | Chưa xanh với dấu này |
 |---|---|---|
 | **Dấu khác điểm rẽ nhánh** (có thể bị ảnh hưởng) | bỏ qua | **chạy** |
@@ -310,10 +315,8 @@ flowchart LR
   S[Sync cha vào con] --> D[Tính dấu từng test]
   D --> A{Khác điểm rẽ nhánh?}
   A -- không --> K[Không chạy]
-  A -- có --> P{Đã xanh với dấu này?}
-  P -- có --> K
-  P -- chưa --> R[Bộ nối chạy test, ra JUnit]
-  R --> W[Ghi kết quả từng test]
+  A -- có --> R[Bộ nối chạy test song song, ra JUnit]
+  R --> W[Ghi kết quả từng test, và test nào đáng lẽ bỏ qua được]
   W -- đỏ --> F[Con tự sửa trên nhánh của mình]
   F --> S
   W -- xanh --> U[Merge lên cha]
@@ -332,18 +335,20 @@ flowchart LR
 `test-deps.json`, bỏ file cũ trong cùng đợt. Chỉ harness ghi, gộp một lần cuối mỗi lượt. Ghi không được thì bỏ, không làm test đỏ; mất hoặc hỏng file thì chạy lại.
 Bằng chứng verify ghi rõ test nào đã chạy, bỏ qua vì đã xanh, bị hoãn, chập chờn, thiếu.
 
-**Độ rộng (`--scope`).** `own`: test đã đổi, và test cùng gói với file đã đổi; bộ nối không biết gói thì bằng `affected`. `affected`: câu thứ nhất. `unproven`: cả hai câu.
-`all`: toàn bộ. Kho trống thì `unproven` bằng `affected`.
+**Độ rộng (`--scope`).** `own`: test đã đổi, và test cùng gói với file đã đổi; bộ nối không biết gói thì bằng `affected`. `affected`: câu thứ nhất. `all`: toàn bộ. `unproven` (cả hai câu)
+chưa có trong đợt này.
 
-**Bật `unproven` an toàn (D20, thay cách đo ở D6).** Bật riêng cho từng bộ nối, khi đủ cả ba:
+**Quyết phần bỏ qua sau (D21).** Khi các việc khác đã xong và test đã chạy song song, báo cáo cho owner: phần bỏ qua bớt được bao nhiêu phần trăm **thời gian**, và một lượt test
+(p50) còn dài bao nhiêu. Mốc gợi ý để đáng xây: từ 30% và trên 10 phút. Owner quyết.
+
+Nếu xây, thì bật theo cách sau (thay cách đo ở D6; đề xuất, duyệt lại lúc đó). Bật riêng cho từng bộ nối, khi đủ cả ba:
 
 1. Danh sách đầu vào đã đủ (p-cgys5qk6a2), và mỗi worktree một thư mục build (p-7uqio5zlge); kết quả ghi trước đó bỏ.
 2. Đo ít nhất 7 ngày **và** ít nhất 1.000 lần chạy lại test có dấu đã xanh, không lần nào đỏ. 0 trên 1.000 nghĩa là tỉ lệ sai nhiều khả năng dưới 0,3%. Con số là config.
 3. Lượt chạy toàn bộ hằng ngày không thấy test đỏ nào mà bộ chọn đã nói "không bị ảnh hưởng".
 
 Sau khi bật: luôn chạy lại 5% số test đáng lẽ bỏ qua (config), để vẫn thấy test chập chờn và đoán sai. Lượt hằng ngày so với kho. Một lần trái ngược thì tự về `affected`, ghi lý do,
-và không tự bật lại. Báo cáo trước khi bật nêu thêm: phần bỏ qua bớt được bao nhiêu phần trăm **thời gian** sau khi đã chạy song song, và một lượt test (p50) còn dài bao nhiêu. Mốc cố vấn đưa ra để thấy đáng làm: 30% và
-10 phút; dưới mốc thì hỏi owner trước khi bật (đề xuất). Đỏ rồi xanh khi chạy lại vẫn tính là trái ngược, trừ khi test đó đã có tên trong danh sách chập chờn từ trước.
+và không tự bật lại. Đỏ rồi xanh khi chạy lại vẫn tính là trái ngược, trừ khi test đó đã có tên trong danh sách chập chờn từ trước.
 
 **Cấu hình.** Giữ cấu trúc `verify.checks` và `verify.moments`. Ví dụ minh hoạ, tên khoá do planner đặt:
 
@@ -352,12 +357,11 @@ verify:
   checks:
     - { name: tests-own,      run: [fgos, coding, test, run, --scope, own,      --base, "{base}"] }
     - { name: tests-affected, run: [fgos, coding, test, run, --scope, affected, --base, "{base}"] }
-    - { name: tests-unproven, run: [fgos, coding, test, run, --scope, unproven, --base, "{base}"] }
     - { name: tests-all,      run: [fgos, coding, test, run, --scope, all] }
   moments:
     after-unit:     [[tests-own]]
-    after-phase:    [[tests-affected]]      # tests-unproven khi đủ điều kiện bật
-    before-land:    [[plan-contract, authority, fmt, citations], [tests-affected]]   # như trên
+    after-phase:    [[tests-affected]]
+    before-land:    [[plan-contract, authority, fmt, citations], [tests-affected]]
     before-release: [[authority, fmt], [tests-all]]
   tests:
     go:                                     # ví dụ bộ nối chung
@@ -367,12 +371,12 @@ verify:
 
 | Ai đặt | Đặt gì |
 |---|---|
-| Project (đọc từ main checkout) | Thời điểm, kiểm tra, độ rộng; bộ chạy test và nơi để báo cáo; test luôn chạy; đầu vào khai thêm; số test cùng lúc; hoãn test nặng; số lần chạy lại; ngưỡng bật `unproven`; dùng sccache hay không |
+| Project (đọc từ main checkout) | Thời điểm, kiểm tra, độ rộng; bộ chạy test và nơi để báo cáo; test luôn chạy; đầu vào khai thêm; số test cùng lúc; hoãn test nặng; số lần chạy lại; dùng sccache hay không |
 | Máy | Trần số test và lượt biên dịch cùng lúc; có cho dùng sccache, tối đa bao nhiêu GB; giữ kết quả bao nhiêu ngày |
 | Harness, không cấu hình được | D7; mặc định theo ngôn ngữ |
 
 **Rủi ro còn lại (F12).** Bỏ qua test làm mất dịp lộ test chập chờn (đỡ bằng phần 5%). Một kho cho khoảng 90 worktree, và đường ghi từ sandbox chưa thiết kế.
-Khi test đã chạy song song, phần bỏ qua có thể chỉ bớt thêm 1 đến 4 phút trên Rust (phép tính, F5): owner biết và chọn vẫn làm (D19).
+Hai rủi ro đầu chủ yếu thuộc phần bỏ qua, nay đã hoãn. Chạy song song có thể làm đỏ test dùng chung trạng thái hoặc có hạn giờ cứng.
 
 **Tiêu chí nghiệm thu**
 
@@ -382,43 +386,43 @@ Khi test đã chạy song song, phần bỏ qua có thể chỉ bớt thêm 1 đ
 4. [core] Kết quả đọc từ JUnit, theo năm loại; ca thiếu file, file cụt, thiếu test, trùng tên, mã thoát trái với file đều không thành xanh.
 5. [core] Bằng chứng verify nêu số và tên test bị bỏ qua, bị hoãn, chập chờn, thiếu.
 6. [core] Bốn điều ở D7 có test chứng minh. Khi tiến trình ghi bị giết, 20 lượt cùng ghi, hoặc file kho hỏng, kết quả verify giống hệt khi kho trống.
-7. [core] Ca hai nhánh ở F1 có test: danh sách do nhánh B ghi không làm nhánh A bỏ qua test.
-8. [core][live-proof: supervisor] Báo cáo nêu số lần chạy lại, số lần trái ngược và số phút tiết kiệm; `unproven` chỉ bật khi đủ ba điều kiện.
-9. [core] Có test chứng minh: thiếu điều kiện thì không bật được; một lần trái ngược thì tự về `affected`.
+7. [core] Ca hai nhánh ở F1 có test: danh sách do nhánh B ghi không thay danh sách của lượt xanh ở nhánh A.
+8. [core] Mỗi lượt ghi test nào đáng lẽ bỏ qua được và thời gian của nó, nhưng vẫn chạy đủ test bị ảnh hưởng.
+9. [core][live-proof: supervisor] Sau khi chạy song song đã bật, có báo cáo cho owner: phần trăm thời gian bớt được, p50 thời gian test, số lần chạy lại và số lần trái ngược.
 10. [core] Unit, phase, nhánh, phát hành đi qua một hành động verify với tên thời điểm ở D15; đường cũ thừa đã bỏ.
 11. [core] Chạy lại ở điểm rẽ nhánh chỉ chạy ngôn ngữ có test đỏ và dùng lại kết quả đã có; test chập chờn không làm đổ lỗi oan; guard đỏ không bị lượt chạy lại xoá.
 12. [core] Ba project mẫu chạy cùng một bản fgOS: hai project cấu hình khác nhau, và một project không có Rust lẫn Node, chỉ dùng bộ nối chung, có kết quả từng test. Project không vượt trần của máy; con số ở §3 dòng 36 đọc từ config.
 13. [core] Lõi không nhắc tên ngôn ngữ hay công cụ của ngôn ngữ; có kiểm tra tự động giữ điều này.
 14. [core] Danh sách đầu vào do harness ghi mỗi lượt test chạy, không cần ai chạy `refresh`.
-15. [core] Bộ nối Rust: có số đo nextest trước và sau trên cùng bộ test. Bật khi thời gian chạy test giảm ít nhất 30% và không có test đỏ mới.
+15. [core] Số test cùng lúc là config của mọi bộ nối. Bộ nối Rust: có số đo nextest trước và sau trên cùng bộ test, bật khi thời gian chạy test giảm ít nhất 30% và không có test đỏ mới.
 16. [core] Bộ nối Rust: sccache bật, tắt theo từng kiểm tra; worker đang sửa code không bị bật theo; máy không có sccache thì vẫn chạy và báo lý do; có số đo trên thư mục build mới.
 17. [debt-ok] Theo dõi được file đọc lúc chạy của nhóm test Rust khó theo dõi; chưa được thì chúng luôn chạy khi có thay đổi.
 
-**Không làm:** làm bản thân việc biên dịch nhanh hơn (chia crate, liên kết), đo lại sau khi bộ chọn mới chạy; bộ nối riêng cho Go, Python khi chưa có project cần (đã có bộ nối chung); dùng chung kết quả giữa các máy; tự động revert; gom nhánh (p-cafuievjnm).
+**Không làm:** bỏ qua test đã chứng minh (D21, quyết sau bằng số đo); làm bản thân việc biên dịch nhanh hơn (chia crate, liên kết), đo lại sau khi bộ chọn mới chạy; bộ nối riêng cho Go, Python khi chưa có project cần (đã có bộ nối chung); dùng chung kết quả giữa các máy; tự động revert; gom nhánh (p-cafuievjnm).
 
 **Còn mở, giao planner:** cách theo dõi file đọc lúc chạy của Rust và chi phí; đường ghi kết quả từ trong sandbox; thu hẹp nhóm test Node dính
 `fgos` (A5) và test liệt kê thư mục (A6); ai còn dùng `fgos release check`; project khác có khai thời điểm `land` hoặc đọc `FGOS_VERIFY_SCOPE` không.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Bắt đầu sau khi đợt của fg-server2 lên main (P11). Thứ tự giữ theo D17.
+Bắt đầu sau khi đợt của fg-server2 lên main (P11). Thứ tự theo D21.
 
 ### 1. Hợp đồng bộ nối và đủ danh sách đầu vào {#task-inputs}
 Tách phần Rust, Node khỏi lõi theo hợp đồng ở §6. Bộ nối Rust dùng file `.d` của cargo, bộ nối Node dùng bộ ghi sẵn có; sửa chọn sót và chạy hết oan; tự làm mới. Tiêu chí 1, 2, 3, 13, 14, 17.
 Nguồn: p-cgys5qk6a2, p-wml7z4k6zz, p-tvljgdrmqy.
 
 ### 2. Kết quả từng test, bộ nối chung, bắt đầu đo {#task-results}
-Đọc JUnit, năm loại kết quả, kho kết quả giữ danh sách của từng lượt, bằng chứng verify, bộ nối chung. Vá N1 nếu fg-server2 chưa vá. Chưa bỏ qua gì. Tiêu chí 4, 5, 6, 7. Sau việc 1.
+Đọc JUnit, năm loại kết quả, kho kết quả giữ danh sách của từng lượt, bằng chứng verify, bộ nối chung. Vá N1 nếu fg-server2 chưa vá. Ghi test nào đáng lẽ bỏ qua được, nhưng vẫn chạy đủ. Tiêu chí 4, 5, 6, 7, 8, 9. Sau việc 1.
 
-### 3. Bật bỏ qua test đã chứng minh {#task-unproven}
-Điều kiện bật, 5% luôn chạy lại, tự tắt. Đổi `after-phase` và `before-land` sang `tests-unproven` khi đủ điều kiện. Tiêu chí 8, 9. Nguồn: p-ly3lpnt4xk.
+### 3. Chạy test song song {#task-nextest}
+Số test cùng lúc khai trong config, trong trần của máy. Bộ nối Rust: nextest (p-4kherrsc7g), sửa hai lỗi ở A11 trước rồi đo. Tiêu chí 15.
 
 ### 4. Một verify cho mọi thời điểm {#task-one-verify}
-Đổi tên thời điểm, đưa con số viết cứng ra config, chạy lại khi đỏ thu hẹp. Sửa D-ADR0104. Tiêu chí 10, 11, 12. Làm được trong lúc việc 3 đang chờ số đo.
+Đổi tên thời điểm, đưa con số viết cứng ra config, chạy lại khi đỏ thu hẹp. Sửa D-ADR0104. Tiêu chí 10, 11, 12.
 
 ### Song song: sccache theo từng kiểm tra {#task-compile-cache}
 Trong bộ nối Rust. Hôm nay `verify.compileCache` là một công tắc cho cả máy. Cho mỗi kiểm tra tự chọn, trong trần của máy. Làm trước hoặc cùng lúc với việc mỗi
 worktree một thư mục build (p-7uqio5zlge). Cần cài sccache trên máy. Tiêu chí 16.
 
-### Song song: nextest {#task-nextest}
-Trong bộ nối Rust. p-4kherrsc7g. Sửa hai lỗi ở A11 trước rồi đo. Tiêu chí 15.
+### Sau đợt này: bỏ qua test đã chứng minh {#task-unproven}
+Không nằm trong plan của đợt này. Báo cáo ở tiêu chí 9 đưa owner quyết. Dòng p-ly3lpnt4xk giữ mở cho việc này.
