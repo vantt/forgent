@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{loopback, until, Node, SEVERAL_DIALS};
-use fgos_message_bus_link::{LinkKey, SendError};
+use fgos_machine_link::{LinkKey, SendError};
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::AlwaysResolvesClientRawPublicKeys;

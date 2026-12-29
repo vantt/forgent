@@ -1,11 +1,11 @@
 [package]
-name = "fgos-message-bus-link"
+name = "fgos-machine-link"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
-# Connects machines and carries bytes. It knows no service, channel meaning or fgOS receiver; the architecture test
-# holds that line. `quinn` takes only its tokio runtime and the `ring` provider.
+# The machine-link component: connects machines and carries bytes. It depends on no fgOS crate and knows no service,
+# channel or receiver; the architecture test holds that line. `quinn` takes only its tokio runtime and the `ring` provider.
 [dependencies]
 quinn = { version = "=0.11.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }

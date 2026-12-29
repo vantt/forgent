@@ -1,0 +1,6 @@
+{
+  "contract": { "id": "land/bus-events", "version": 1 },
+  "events": [
+    { "name": "land.main-moved", "meaning": "a land moved trunk", "data": "{ kind: main-moved }" }
+  ]
+}

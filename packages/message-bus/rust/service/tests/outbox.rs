@@ -1,8 +1,9 @@
 //! The sender's door and the outbox behind it, on a temporary checkout.
 
 use fgos_holder_lock::port::{acquire, Acquire, Mode, Resource, Wait};
+use fgos_message_bus::declare::Declared;
 use fgos_message_bus::item::{channel, channels, Item, Refusal};
-use fgos_message_bus::outbox::{submit, submit_routed, Outbox, Route};
+use fgos_message_bus::outbox::{submit, submit_event, submit_routed, Outbox, Route};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -35,6 +36,8 @@ impl Drop for Checkout {
 
 fn item(channel: &str, id: &str, created_at_ms: u64) -> Item {
     Item {
+        name: None,
+        level: None,
         v: 1,
         id: id.to_owned(),
         channel: channel.to_owned(),
@@ -43,6 +46,7 @@ fn item(channel: &str, id: &str, created_at_ms: u64) -> Item {
         clone: None,
         to_clone: None,
         catch_up: false,
+        cancels: None,
         created_at_ms,
         deadline_ms: created_at_ms + 1000,
         body: json!({}),
@@ -99,7 +103,10 @@ fn a_sender_is_refused_by_the_contract_s_words() {
         submit(&checkout.lock(), &outbox, channel, None, body, 1).unwrap_err()
     };
     assert_eq!(send("video", json!({})), Refusal::UnknownChannel);
-    assert_eq!(send("notice", json!("x".repeat(2000))), Refusal::TooLarge);
+    assert_eq!(
+        send("broadcast", json!("x".repeat(5000))),
+        Refusal::TooLarge
+    );
 
     let contract: Value =
         serde_json::from_str(include_str!("../../../contracts/channels.v1.json")).unwrap();
@@ -114,7 +121,16 @@ fn a_sender_is_refused_by_the_contract_s_words() {
     spoken.sort_unstable();
     assert_eq!(spoken, declared);
     let names: Vec<&str> = channels().iter().map(|row| row.name.as_str()).collect();
-    assert_eq!(names, ["mail", "notice", "status", "store-sync"]);
+    assert_eq!(
+        names,
+        [
+            "mail",
+            "broadcast",
+            "fleet-query",
+            "fleet-command",
+            "store-sync"
+        ]
+    );
 }
 
 #[test]
@@ -122,9 +138,9 @@ fn items_are_listed_oldest_first_and_expire_at_their_deadline() {
     let checkout = Checkout::new("order");
     let outbox = checkout.outbox();
     for (channel, id, at) in [
-        ("notice", "late", 3000),
+        ("broadcast", "late", 3000),
         ("mail", "early", 40),
-        ("status", "mid", 500),
+        ("broadcast", "mid", 500),
     ] {
         outbox.write(&item(channel, id, at)).unwrap();
     }
@@ -152,14 +168,14 @@ fn cap(name: &str) -> u64 {
 fn a_full_channel_drops_its_own_oldest_cast_and_never_a_call() {
     let checkout = Checkout::new("cap");
     let outbox = checkout.outbox();
-    outbox.write(&item("status", "other", 0)).unwrap();
-    for at in 1..=cap("notice") + 1 {
+    outbox.write(&item("store-sync", "other", 0)).unwrap();
+    for at in 1..=cap("broadcast") + 1 {
         outbox
-            .write(&item("notice", &format!("cast-{at}"), at))
+            .write(&item("broadcast", &format!("cast-{at}"), at))
             .unwrap();
     }
     let held = ids(&outbox);
-    assert_eq!(held.len() as u64, cap("notice") + 1);
+    assert_eq!(held.len() as u64, cap("broadcast") + 1);
     assert_eq!((held[0].as_str(), held[1].as_str()), ("other", "cast-2"));
 
     for at in 0..cap("mail") {
@@ -171,7 +187,7 @@ fn a_full_channel_drops_its_own_oldest_cast_and_never_a_call() {
         outbox.write(&item("mail", "one-more", 9001)),
         Err(Refusal::QueueFull)
     );
-    outbox.write(&item("notice", "beside", 9002)).unwrap();
+    outbox.write(&item("broadcast", "beside", 9002)).unwrap();
     assert_eq!(outbox.list().len() as u64, cap("mail") + 1);
 }
 
@@ -179,7 +195,7 @@ fn a_full_channel_drops_its_own_oldest_cast_and_never_a_call() {
 fn catching_up_pushes_no_notice_out_of_the_outbox() {
     let checkout = Checkout::new("catch-up");
     let outbox = checkout.outbox();
-    outbox.write(&item("notice", "kept", 0)).unwrap();
+    outbox.write(&item("broadcast", "kept", 0)).unwrap();
     for at in 1..=cap("store-sync") + 10 {
         outbox
             .write(&item("store-sync", &format!("e-{at}"), at))
@@ -219,4 +235,61 @@ fn a_sender_that_names_its_clone_leaves_it_for_the_bus_to_route_by() {
         ),
         (Some("mine"), Some("theirs"), true)
     );
+}
+
+#[test]
+fn an_event_goes_on_its_declared_channel_and_an_undeclared_name_is_refused() {
+    let checkout = Checkout::new("declared");
+    let outbox = checkout.outbox();
+    let _bus = acquire(
+        &Resource::new("message-bus-open", checkout.lock()),
+        Mode::Ex,
+        Wait::Try,
+        0,
+    );
+    let declared = Declared::parse(
+        &[r#"{"events":[{"name":"land.main-moved","channel":"broadcast"}]}"#],
+        &[],
+    )
+    .unwrap();
+    let send = |name: &str| {
+        submit_event(
+            &checkout.lock(),
+            &outbox,
+            &declared,
+            (name, Some("warn")),
+            Route::default(),
+            json!({}),
+            5,
+        )
+    };
+    assert_eq!(send("land.unsaid").unwrap_err(), Refusal::UndeclaredName);
+    assert!(outbox.list().is_empty());
+    send("land.main-moved").unwrap();
+    let written = outbox.take(&outbox.list()[0]).unwrap();
+    assert_eq!(
+        (
+            written.channel.as_str(),
+            written.name.as_deref(),
+            written.level.as_deref()
+        ),
+        ("broadcast", Some("land.main-moved"), Some("warn"))
+    );
+}
+
+#[test]
+fn a_full_merged_channel_gives_up_the_older_item_of_the_same_name_first() {
+    let checkout = Checkout::new("merged");
+    let outbox = checkout.outbox();
+    let cap = channel("broadcast").unwrap().outbox_cap;
+    let named = |id: usize, name: &str| Item {
+        name: Some(name.to_owned()),
+        ..item("broadcast", &format!("{id:04}"), id as u64)
+    };
+    outbox.write(&named(0, "rare")).unwrap();
+    for id in 1..=cap {
+        outbox.write(&named(id, "often")).unwrap();
+    }
+    let held = ids(&outbox);
+    assert_eq!((held.len(), held[0].as_str()), (cap, "0000"));
 }
