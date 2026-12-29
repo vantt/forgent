@@ -1287,15 +1287,13 @@ fn a_not_ok_line_printed_inside_a_cargo_test_binary_is_not_a_failing_name_and_a_
         "running 2 tests\nnot ok 1 - alpha\nrunning 1 test\nnot ok 1 - alpha\ntest result: ok.\n";
     assert!(names(nested).is_empty());
 
-    // A whole node run inside a cargo test that expects it to fail.
-    let node_child = "running 1 test\nTAP version 13\nnot ok 1 - alpha\n  ---\n1..1\n\
-        test x::expects_a_failure ... ok\ntest result: ok. 1 passed; 0 failed;\n";
-    assert!(names(node_child).is_empty());
-
     // A node test's child prints cargo's first line: the failures after it are node's own.
     let cargo_child =
         "TAP version 13\nnot ok 1 - known\n  ---\nrunning 1 test\nnot ok 2 - new\n  ---\n1..2\n";
     assert_eq!(names(cargo_child), vec!["known", "new"]);
+    // The same child ends well while node goes on: its result line takes no name back.
+    let child_ends = format!("{cargo_child}test x::y ... ok\ntest result: ok.\n");
+    assert_eq!(names(&child_ends), vec!["known", "new"]);
     let then_cargo = format!("{cargo_child}running 1 test\ntest x::y ... ok\ntest result: ok.\n");
     assert_eq!(names(&then_cargo), vec!["known", "new"]);
 

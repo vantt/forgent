@@ -978,14 +978,13 @@ const MAX_TEST_NAME_CHARS: usize = 200;
 /// `not ok` line the runner marks `# TODO` or `# SKIP` is not a failure. Read line by line; an unreadable line
 /// ends the read.
 ///
-/// A child process of a cargo test prints past cargo's capture, so after a `running <n> tests` line a `not ok` line
-/// may be such an echo. One without the `---` block node writes under every result is an echo. One with it is an
-/// echo only when the binary goes on to print its `test result:` line; without that line the binary died, or a node
-/// test printed the `running` line, and the name is kept: a name too many costs a look, a name too few hides a red.
+/// A child process of a cargo test prints past cargo's capture, so between a `running <n> tests` line and the
+/// `test result:` line a `not ok` line may be such an echo. There it counts only with the `---` block node writes
+/// under every result. A failing node run a cargo test starts on purpose therefore still counts: a name too many
+/// costs a look, a name too few hides a red.
 pub fn failing_tests(output: impl std::io::BufRead) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    // `Some` inside a cargo test binary's output: the names to keep unless its `test result:` line comes.
-    let mut undecided: Option<Vec<String>> = None;
+    let mut in_cargo_binary = false;
     let mut lines = output
         .split(b'\n')
         .map_while(Result::ok)
@@ -993,15 +992,13 @@ pub fn failing_tests(output: impl std::io::BufRead) -> Vec<String> {
         .peekable();
     while let Some(line) = lines.next() {
         if starts_cargo_binary(&line) {
-            names.extend(undecided.replace(Vec::new()).unwrap_or_default());
+            in_cargo_binary = true;
         } else if line.starts_with("test result:") {
-            undecided = None;
+            in_cargo_binary = false;
         }
         if let Some(name) = failed_node_test(&line) {
-            match &mut undecided {
-                None => names.push(name),
-                Some(kept) if lines.peek().is_some_and(|next| next == "---") => kept.push(name),
-                Some(_) => {}
+            if !in_cargo_binary || lines.peek().is_some_and(|next| next == "---") {
+                names.push(name);
             }
         } else if let Some(name) = line
             .strip_prefix("test ")
@@ -1010,7 +1007,6 @@ pub fn failing_tests(output: impl std::io::BufRead) -> Vec<String> {
             names.push(name.to_owned());
         }
     }
-    names.extend(undecided.unwrap_or_default());
     let mut seen: Vec<String> = Vec::new();
     for name in names {
         let name: String = name.trim().chars().take(MAX_TEST_NAME_CHARS).collect();
