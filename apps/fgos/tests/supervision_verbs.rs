@@ -1176,6 +1176,50 @@ fn a_keeper_run_below_the_disk_floor_names_a_release_cache_kept_over_budget_once
     );
 }
 
+// The wiring of the per-worktree rules to the verb: the cap of those directories stays outside the other budgets, and a
+// project with no Cargo manifest, where cargo cannot clean, still gets a gone worktree's directory back.
+#[test]
+fn worktree_directories_never_shrink_the_other_budgets_and_a_gone_one_goes_without_a_cargo_project()
+{
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: worktree_directories_never_shrink_the_other_budgets: running under the fgOS gate");
+        return;
+    }
+    // A budget no disk holds: counted with the others, it would shrink them.
+    let config = format!("{WATCHER_CONFIG}cleanup:\n  seatTargetBudgetGb: 1000000000\n");
+    let scene = Scene::new("lane-budget", &config);
+    let project = scene.project();
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../project-worktrees/open",
+        ],
+    );
+    let targets = scene.root.join("project-worktrees/targets");
+    let mark = "Signature: 8a477f597d28d172789f06886806bc55\n";
+    for name in (0..30)
+        .map(|i| format!("open-{i}"))
+        .chain(["gone".to_owned()])
+    {
+        fs::create_dir_all(targets.join(&name).join("debug")).unwrap();
+        fs::write(targets.join(&name).join("CACHEDIR.TAG"), mark).unwrap();
+    }
+    let answer = scene.data(&["worktree", "targets", "--reap", "--json"]);
+    assert!(!targets.join("gone").exists(), "{answer}");
+    assert!(targets.join("open-0").exists(), "{answer}");
+    let trimmed = &answer["landTarget"];
+    assert_eq!(trimmed["clamped"], false, "{answer}");
+    assert_eq!(
+        trimmed["laneTargets"].as_array().map(Vec::len),
+        Some(30),
+        "{answer}"
+    );
+}
+
 /// A release-check checkout of `id` next to the project, detached at the trunk tip, and the settled `failed`
 /// ticket that names it (no `result.tip`, as a check that never ran leaves it).
 fn settled_check_checkout(scene: &Scene, id: &str) -> PathBuf {

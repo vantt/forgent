@@ -3688,7 +3688,7 @@ fn reap_failure(errors: &[String]) -> Result<(), String> {
 
 /// A kept cache the trim left over its configured budget.
 struct OverBudgetCache {
-    /// `land`, `release`, `seat`, or the head directory's name.
+    /// `land`, `release`, or the head's or worktree's directory name.
     name: String,
     path: PathBuf,
     left: u64,
@@ -3712,29 +3712,25 @@ fn over_budget_caches(main: &Path, trimmed: &Value) -> Vec<OverBudgetCache> {
             state: cache["state"].as_str()?.to_owned(),
         })
     };
-    let shared = [
-        ("land", trimmed),
-        ("release", &trimmed["releaseTarget"]),
-        ("seat", &trimmed["seatTarget"]),
-    ]
-    .into_iter()
-    .filter_map(|(name, cache)| {
-        listed(
-            name.to_owned(),
-            super::worktree::declared_dir(main, name),
-            cache,
-        )
-    });
-    let heads = trimmed["headTargets"]
-        .as_array()
+    let shared = [("land", trimmed), ("release", &trimmed["releaseTarget"])]
         .into_iter()
+        .filter_map(|(name, cache)| {
+            listed(
+                name.to_owned(),
+                super::worktree::declared_dir(main, name),
+                cache,
+            )
+        });
+    let own = ["headTargets", "laneTargets"]
+        .into_iter()
+        .filter_map(|key| trimmed[key].as_array())
         .flatten()
         .filter_map(|cache| {
             let dir = PathBuf::from(cache["dir"].as_str()?);
             let name = dir.file_name()?.to_string_lossy().into_owned();
             listed(name, dir, cache)
         });
-    shared.chain(heads).collect()
+    shared.chain(own).collect()
 }
 
 /// One `disk-sweep` event per cache left over its budget. The code carries the machine and the UTC day, so a cache
@@ -3773,14 +3769,14 @@ fn sweep_targets(main: &Path, raise: &dyn keeper::Raise) -> Result<(), String> {
             .is_some_and(|s| s.starts_with("failed"))
     };
     let any_failed = failed(&trimmed)
-        || ["releaseTarget", "seatTarget"]
+        || failed(&trimmed["releaseTarget"])
+        || ["headTargets", "laneTargets", "otherTargets"]
             .iter()
-            .any(|k| failed(&trimmed[*k]))
-        || ["headTargets", "otherTargets"].iter().any(|k| {
-            trimmed[*k]
-                .as_array()
-                .is_some_and(|targets| targets.iter().any(failed))
-        });
+            .any(|k| {
+                trimmed[*k]
+                    .as_array()
+                    .is_some_and(|targets| targets.iter().any(failed))
+            });
     if any_failed {
         Err("trim-failed".to_owned())
     } else {
@@ -9857,9 +9853,9 @@ mod tests {
             "state": "absent",
             "releaseTarget": {"state": "kept: no CACHEDIR.TAG", "bytes": 3u64 << 30,
                 "overBudget": true, "budget": 1u64 << 30},
-            "seatTarget": {"state": "kept: in-use", "bytes": 22u64 << 30,
-                "overBudget": true, "budget": 20u64 << 30},
             "headTargets": [],
+            "laneTargets": [{"dir": "/wt/targets/d-plan", "state": "kept: in-use", "bytes": 22u64 << 30,
+                "overBudget": true, "budget": 20u64 << 30}],
         })
     }
 
@@ -9877,9 +9873,9 @@ mod tests {
             )
         );
         assert!(
-            reasons[1].contains("over-budget-kept-seat-")
+            reasons[1].contains("over-budget-kept-d-plan-")
                 && reasons[1]
-                    .contains("seat/cargo-target holds 22.0 GiB, budget 20.0 GiB, kept: in-use"),
+                    .contains("/wt/targets/d-plan holds 22.0 GiB, budget 20.0 GiB, kept: in-use"),
             "{reasons:?}"
         );
         let land_and_head = json!({
