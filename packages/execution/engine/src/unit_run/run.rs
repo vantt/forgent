@@ -50,8 +50,8 @@ use super::provider_limit::{
 use super::record::publish_unit_record;
 use super::run_unit_contract::{ok_result, RunUnitError};
 use super::start::{
-    admit_fresh_unit, left_by_dead_controller, load_resumed_unit, random_hex, truthy,
-    writes_worktree, HeldCase, RunScope, StartBase, Started,
+    admit_fresh_unit, admit_resumed_unit, left_by_dead_controller, load_resumed_unit, random_hex,
+    truthy, writes_worktree, HeldCase, RunScope, StartBase, Started,
 };
 use super::sync::{
     effective_write_scope, owes_sync_only_pass, refused_sync_outcome, sync_brief, sync_only_pass,
@@ -331,13 +331,14 @@ pub fn run_unit<H: UnitRunHost + Sync>(options: &Value, host: &H) -> Res<Value> 
         }
     }
     drop(scope.custody.take());
+    // After custody is released: the worktree is quiet, so the port may release the binding it took for this run.
+    // Before control is released: a resume must never be handed a reservation that is about to end.
+    let cancelled = matches!(&outcome, Err(e) if e.error_class == RUN_CANCELLED);
+    settle_admission(host, &mut scope, outcome.as_ref().ok(), cancelled);
     if let Some(mut control) = scope.control.take() {
         // A seat that cannot be released is taken over as a dead holder.
         let _ = control.release();
     }
-    // After custody is released: the worktree is quiet, so the port may release the binding it took for this run.
-    let cancelled = matches!(&outcome, Err(e) if e.error_class == RUN_CANCELLED);
-    settle_admission(host, &mut scope, outcome.as_ref().ok(), cancelled);
     outcome.map(|mut result| {
         // What settles after the result is built (the case reservation) reaches the caller too.
         if let Some(object) = result.as_object_mut() {
@@ -603,16 +604,13 @@ fn run_unit_body<H: UnitRunHost + Sync>(
     }
     let mut started = started;
     if resuming {
-        let answered = answer_wrong_briefs(
+        answer_wrong_briefs(
             &mut started.unit_record,
             text(options.get("briefAnswer")),
             &started.unit_run_id,
-        );
-        if answered.is_err() {
-            // Nothing ran: the case keeps the settle that waits for the answer.
-            scope.admission = None;
-        }
-        answered?;
+        )?;
+        // Asked once the answer is accepted and the worktree's custody is held, before the first write.
+        admit_resumed_unit(host, &base, scope, &mut started)?;
     }
     // The custody of a writing run is held here, outside the run's shared state, so seats that run together
     // borrow it while the record is locked by one of them at a time.
@@ -630,7 +628,6 @@ fn abort_open_sync<H: UnitRunHost>(
     scope: &mut RunScope,
     started: Started,
 ) -> Res<Value> {
-    scope.admission = None;
     let id = started.unit_run_id;
     let mut record = started.unit_record;
     let refused = |why: &str| {
@@ -911,7 +908,12 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             record.shift_remove("settlement");
             record.insert("execution".into(), json!({ "status": "running" }));
         }
-        ctx.persist(scope)
+        ctx.persist(scope)?;
+        // The run has written its record: from here a failure spent the dispatch.
+        if let Some(held) = scope.admission.as_mut() {
+            held.started = true;
+        }
+        Ok(())
     }
 
     fn persist(&self, scope: &mut RunScope) -> Res<()> {

@@ -264,30 +264,253 @@ fn a_writing_unit_is_admitted_once_binds_its_worktree_and_its_settle_releases_it
     ));
 }
 
+/// The proposal of one Unit run, by its Unit run id.
+fn run_proposal(activity: &str, unit: &str, run: &str, writes: &[&str], worktree: &Path) -> Value {
+    let mut p = proposal("wf-c", activity, unit, writes, worktree);
+    p["unitRunId"] = json!(run);
+    p
+}
+
+fn admitted(port: &CasePort<Machine>, proposal: &Value) -> String {
+    match port.admit(proposal).unwrap() {
+        Admission::Admitted { reservation_id, .. } => reservation_id,
+        other => panic!("admitted expected, got {other:?}"),
+    }
+}
+
+fn settle_as(port: &CasePort<Machine>, reservation: &str, run: &str, outcome: &str) {
+    let mut settle = json!({ "caseId": "wf-c", "outcome": outcome, "unitRunId": run, "results": [], "evaluations": [] });
+    if outcome == "blocked" {
+        settle["wrongBrief"] = json!(true);
+    }
+    port.settle(reservation, &settle).unwrap();
+}
+
+fn projected(root: &Path, key: &str) -> Value {
+    fgos_workflow::projection::read_case_projection(root, "wf-c", true)
+        .unwrap()
+        .projection[key]
+        .clone()
+}
+
+fn reservation_of(root: &Path, id: &str) -> Value {
+    projected(root, "reservations")
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["reservationId"] == id)
+        .unwrap()
+        .clone()
+}
+
+fn ledger_text(root: &Path) -> String {
+    std::fs::read_to_string(root.join(".fgos/workflow-runs/wf-c/events.jsonl")).unwrap()
+}
+
 #[test]
-fn an_unanswered_wrong_brief_holds_its_activity_until_the_answered_run_settles() {
+fn a_run_that_asks_again_after_its_settle_holds_a_new_reservation_and_pays_one_dispatch_in_all() {
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
     let worktree = tempfile::tempdir().unwrap();
     write_case(root, "wf-c", "guide");
     let port = CasePort::new(root, Machine::default());
-    let first = admit_reservation(&port, "wf-c", "look", "u1", worktree.path());
-    let mut settle = json!({ "caseId": "wf-c", "outcome": "blocked", "unitRunId": "ur-1", "results": [],
-        "evaluations": [], "wrongBrief": true });
-    port.settle(&first, &settle).unwrap();
-    let next = proposal("wf-c", "look", "u2", &[], worktree.path());
+    let ask = run_proposal("build", "u1", "ur-1", &["src/a"], worktree.path());
+    let first = admitted(&port, &ask);
+    settle_as(&port, &first, "ur-1", "blocked");
+    let spent = projected(root, "frameRemaining");
+
+    let second = admitted(&port, &ask);
+    assert_ne!(second, first);
     assert_eq!(
-        refused_code(port.admit(&next).unwrap()),
+        port.recheck_effect(&second, "wf-c", &[]).unwrap(),
+        Recheck::Ok
+    );
+    assert_eq!(projected(root, "frameRemaining"), spent);
+    // The route was judged and recorded when the run was first admitted.
+    assert_eq!(
+        types(root, "wf-c").iter().filter(|t| *t == "route").count(),
+        1
+    );
+    assert_eq!(reservation_of(root, &second)["unitId"], "u1");
+    // Once the run has written its record, a reservation left live by a controller that died is handed back to it.
+    write_unit_plan(root, "ur-1", "p", worktree.path());
+    assert_eq!(admitted(&port, &ask), second);
+
+    settle_as(&port, &second, "ur-1", "pass");
+    assert_eq!(projected(root, "frameRemaining"), spent);
+    assert_eq!(reservation_of(root, &second)["outcome"], "pass");
+    assert_eq!(reservation_of(root, &first).get("wrongBrief"), None);
+}
+
+#[test]
+fn a_reservation_given_back_as_not_started_costs_the_run_nothing_and_answers_no_brief() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let ask = run_proposal("look", "u1", "ur-1", &[], worktree.path());
+    let first = admitted(&port, &ask);
+    settle_as(&port, &first, "ur-1", "blocked");
+    let spent = projected(root, "frameRemaining");
+    let second = admitted(&port, &ask);
+    settle_as(&port, &second, "ur-1", "not-started");
+    assert_eq!(projected(root, "frameRemaining"), spent);
+    assert_eq!(reservation_of(root, &first)["wrongBrief"], true);
+    let other = run_proposal("look", "u2", "ur-2", &[], worktree.path());
+    assert_eq!(
+        refused_code(port.admit(&other).unwrap()),
         "wrong-brief-unanswered"
     );
-    // The answered resume hands the same reservation back.
-    settle["outcome"] = json!("pass");
-    settle.as_object_mut().unwrap().remove("wrongBrief");
-    port.settle(&first, &settle).unwrap();
-    assert!(matches!(
-        port.admit(&next).unwrap(),
-        Admission::Admitted { .. }
-    ));
+    // A run whose only reservation was given back has spent nothing, so asking again costs its dispatch.
+    let answered = admitted(&port, &ask);
+    settle_as(&port, &answered, "ur-1", "pass");
+    let fresh = run_proposal("look", "u3", "ur-3", &[], worktree.path());
+    let third = admitted(&port, &fresh);
+    settle_as(&port, &third, "ur-3", "not-started");
+    let fourth = admitted(&port, &fresh);
+    assert_eq!(reservation_of(root, &fourth)["counters"]["dispatches"], 1);
+}
+
+#[test]
+fn blocked_units_of_one_activity_are_each_resumed_and_a_resume_takes_no_sibling_s_reservation() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let one = run_proposal("look", "u1", "ur-1", &[], worktree.path());
+    let two = run_proposal("look", "u1", "ur-2", &[], worktree.path());
+    let first = admitted(&port, &one);
+    settle_as(&port, &first, "ur-1", "blocked");
+    // Before the second run is admitted, the first one's claim holds the activity.
+    assert_eq!(
+        refused_code(port.admit(&two).unwrap()),
+        "wrong-brief-unanswered"
+    );
+    let resumed = admitted(&port, &one);
+    settle_as(&port, &resumed, "ur-1", "blocked");
+    let resumed_again = admitted(&port, &one);
+    // A live sibling with the same unit id is not handed to the run that asks again.
+    settle_as(&port, &resumed_again, "ur-1", "pass");
+    let sibling = admitted(&port, &two);
+    let back = admitted(&port, &one);
+    assert_ne!(back, sibling);
+
+    settle_as(&port, &sibling, "ur-2", "blocked");
+    settle_as(&port, &back, "ur-1", "blocked");
+    admitted(&port, &two);
+    admitted(&port, &one);
+}
+
+#[test]
+fn a_resume_is_refused_while_another_run_holds_its_paths_and_after_a_later_run_delivered_them() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let (worktree, other_tree) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_case(root, "wf-c", "guide");
+    let ledger = root.join(".fgos/workflow-runs/wf-c/events.jsonl");
+    let wide = ledger_text(root).replace("\"mutatingDispatches\":2", "\"mutatingDispatches\":4");
+    std::fs::write(ledger, wide).unwrap();
+    let port = CasePort::new(root, Machine::default());
+    let mine = run_proposal("build", "u1", "ur-1", &["src/a"], worktree.path());
+    let first = admitted(&port, &mine);
+    settle_as(&port, &first, "ur-1", "execution-failure");
+
+    let other = run_proposal("build", "u2", "ur-2", &["src/a"], other_tree.path());
+    let second = admitted(&port, &other);
+    write_unit_plan(root, "ur-2", "p", other_tree.path());
+    let before = ledger_text(root);
+    assert_eq!(refused_code(port.admit(&mine).unwrap()), "writes-overlap");
+    assert_eq!(ledger_text(root), before);
+
+    // A later run that failed, and a gate run, delivered nothing.
+    settle_as(&port, &second, "ur-2", "execution-failure");
+    let gate = run_proposal("build", "g", "gate-run-1", &["src/a"], other_tree.path());
+    let gated = admitted(&port, &gate);
+    settle_as(&port, &gated, "gate-run-1", "pass");
+    let resumed = admitted(&port, &mine);
+    settle_as(&port, &resumed, "ur-1", "execution-failure");
+
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let first = admitted(&port, &mine);
+    settle_as(&port, &first, "ur-1", "execution-failure");
+    let second = admitted(&port, &other);
+    settle_as(&port, &second, "ur-2", "pass");
+    let before = ledger_text(root);
+    assert_eq!(refused_code(port.admit(&mine).unwrap()), "run-superseded");
+    assert_eq!(ledger_text(root), before);
+}
+
+#[test]
+fn a_writer_that_died_before_its_record_is_given_back_and_its_next_resume_is_admitted() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let ask = run_proposal("build", "u1", "ur-1", &["src/a"], worktree.path());
+    let first = admitted(&port, &ask);
+    settle_as(&port, &first, "ur-1", "blocked");
+    let spent = projected(root, "frameRemaining");
+    let died = admitted(&port, &ask);
+    let next = admitted(&port, &ask);
+    assert_ne!(next, died);
+    assert_eq!(reservation_of(root, &died)["outcome"], "not-started");
+    assert_eq!(reservation_of(root, &first)["wrongBrief"], true);
+    assert_eq!(projected(root, "frameRemaining"), spent);
+    assert_eq!(
+        port.recheck_effect(&next, "wf-c", &[]).unwrap(),
+        Recheck::Ok
+    );
+}
+
+#[test]
+fn a_resume_folds_the_pending_settle_of_the_run_first_and_a_closed_case_admits_none() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let ask = run_proposal("look", "u1", "ur-1", &[], worktree.path());
+    let first = admitted(&port, &ask);
+    let pending = json!({ "reservationId": first, "activity": "look", "unitId": "u1", "unitRunId": "ur-1", "outcome": "blocked", "receipts": [], "achieved": [] });
+    fgos_workflow::runtime::write_settle_pending(root, "wf-c", &pending).unwrap();
+    assert_ne!(admitted(&port, &ask), first);
+
+    let text = ledger_text(root);
+    let seq = text.lines().count() + 1;
+    std::fs::write(
+        root.join(".fgos/workflow-runs/wf-c/events.jsonl"),
+        format!("{text}{{\"seq\":{seq},\"ts\":\"2026-01-02T00:00:00.000Z\",\"type\":\"case.closed\",\"payload\":{{\"reason\":\"done\"}}}}\n"),
+    )
+    .unwrap();
+    assert_eq!(
+        refused_code(port.admit(&ask).unwrap()),
+        "authority-context-invalid"
+    );
+}
+
+#[test]
+fn a_recovery_run_is_not_held_back_by_the_claim_of_the_run_it_replaces_and_clears_it() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let first = admitted(
+        &port,
+        &run_proposal("look", "u1", "ur-1", &[], worktree.path()),
+    );
+    settle_as(&port, &first, "ur-1", "blocked");
+    let mut recovery = run_proposal("look", "u1", "ur-2", &[], worktree.path());
+    recovery["replaces"] = json!("ur-1");
+    let second = admitted(&port, &recovery);
+    settle_as(&port, &second, "ur-2", "pass");
+    assert_eq!(reservation_of(root, &first).get("wrongBrief"), None);
 }
 
 #[test]

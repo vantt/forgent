@@ -361,6 +361,134 @@ fn a_wrong_brief_parks_its_step_and_the_lead_s_answer_resumes_the_same_unit_run(
     assert_eq!(ran[1]["briefAnswer"], json!("use b.txt"));
 }
 
+/// A playbook run parked on a wrong brief of unit `a`, answered, and ready to resume Unit run `ur-a`.
+fn answered_wrong_brief<H: ProposerHost>(
+    root: &Path,
+    id: &str,
+    hold: Arc<fgos_workflow::lock::AdvanceHold>,
+    host: &H,
+) {
+    let dir = root.join(".fgos/assignments/ur-a");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("unit.json"),
+        json!({ "worktree": root }).to_string(),
+    )
+    .unwrap();
+    let state = advance_workflow_run(host, hold, root, root).unwrap();
+    let events = read_events(root, id, false).unwrap();
+    let answer = fgos_workflow::runtime::GateAnswer {
+        step_id: "s",
+        answer: "use b.txt",
+        approved: false,
+        grant: None,
+        question: state["questions"][0]["question"].clone(),
+        subject_digest: None,
+        mode: "input",
+    };
+    fgos_workflow::runtime::record_gate_answer_round(root, id, &events, &answer, &Consent).unwrap();
+}
+
+fn blocked_on_a_wrong_brief() -> Result<Value, RunUnitError> {
+    Ok(
+        json!({ "unitRunId": "ur-a", "outcome": "blocked", "results": [],
+        "wrongBrief": [{ "problem": "no such file", "evidence": ["ls"] }] }),
+    )
+}
+
+fn refused_resume(code: &str) -> Result<Value, RunUnitError> {
+    Err(RunUnitError::admission_refused(
+        &fgos_execution::admission::Refusal {
+            code: code.into(),
+            condition: "as the port said".into(),
+            violations: None,
+            answer: None,
+        },
+    ))
+}
+
+#[test]
+fn a_resumed_unit_refused_for_a_passing_reason_leaves_its_step_for_a_later_advance() {
+    let wf = definition(
+        json!({ "id": "t/wait", "steps": [{ "id": "s", "dependsOn": [], "units": [unit("a")] }] }),
+    );
+    let (root, hold) = recorded(&wf, "wf-run-wait");
+    let host = Fake::new(vec![
+        ("a", blocked_on_a_wrong_brief()),
+        ("a", refused_resume("writes-overlap")),
+        ("a", passed("ur-a")),
+    ]);
+    answered_wrong_brief(root.path(), "wf-run-wait", hold, &host);
+    let advance = || {
+        let hold = Arc::new(acquire_advance(root.path(), "wf-run-wait", None).unwrap());
+        advance_workflow_run(&host, hold, root.path(), root.path()).unwrap()
+    };
+    let state = advance();
+    assert_eq!(state["status"], json!("running"), "{state:#}");
+    assert!(!types(root.path(), "wf-run-wait").contains(&"step.fail".to_string()));
+    let state = advance();
+    assert_eq!(state["status"], json!("completed"), "{state:#}");
+    let ran = host.ran.borrow();
+    assert_eq!(ran.last().unwrap()["resumeUnitRunId"], json!("ur-a"));
+    assert_eq!(ran.last().unwrap()["briefAnswer"], json!("use b.txt"));
+}
+
+#[test]
+fn a_resumed_unit_a_later_run_has_passed_by_fails_its_step() {
+    let wf = definition(
+        json!({ "id": "t/late", "steps": [{ "id": "s", "dependsOn": [], "units": [unit("a")] }] }),
+    );
+    let (root, hold) = recorded(&wf, "wf-run-late");
+    let host = Fake::new(vec![
+        ("a", blocked_on_a_wrong_brief()),
+        ("a", refused_resume("run-superseded")),
+    ]);
+    answered_wrong_brief(root.path(), "wf-run-late", hold, &host);
+    let hold = Arc::new(acquire_advance(root.path(), "wf-run-late", None).unwrap());
+    let state = advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
+    assert_eq!(state["status"], json!("failed"), "{state:#}");
+}
+
+#[test]
+fn a_recovery_run_settles_the_abandoned_reservation_and_names_the_run_it_replaces() {
+    let wf = definition(
+        json!({ "id": "t/recover", "steps": [{ "id": "s", "dependsOn": [], "units": [
+        { "id": "a", "template": { "capability": "docs:write", "objective": "do a", "writes": ["src/a"] } }
+    ] }] }),
+    );
+    let (root, hold) = recorded(&wf, "wf-run-recover");
+    let host = WithWorktrees(Fake::new(vec![
+        ("a", blocked_on_a_wrong_brief()),
+        (
+            "a",
+            Err(RunUnitError::other(
+                "custody-predecessor-unknown",
+                "unknown",
+            )),
+        ),
+        ("a", passed("ur-b")),
+    ]));
+    answered_wrong_brief(root.path(), "wf-run-recover", hold, &host);
+    let hold = Arc::new(acquire_advance(root.path(), "wf-run-recover", None).unwrap());
+    fgos_workflow::ledger::write::append_event(
+        root.path(),
+        &hold,
+        "reservation",
+        json!({ "reservationId": "rsv-dead", "activity": "s", "unitId": "a", "unitRunId": "ur-a", "writes": ["src/a"] }),
+    )
+    .unwrap();
+    let state = advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
+    assert_eq!(state["status"], json!("completed"), "{state:#}");
+    let events = read_events(root.path(), "wf-run-recover", false).unwrap();
+    let settled = events.iter().find(|e| event_type(e) == "settle").unwrap();
+    assert_eq!(payload(settled)["reservationId"], json!("rsv-dead"));
+    assert_eq!(payload(settled)["outcome"], json!("execution-failure"));
+    assert_eq!(
+        host.0.ran.borrow().last().unwrap()["replacesUnitRunId"],
+        json!("ur-a")
+    );
+}
+
 #[test]
 fn a_human_gate_parks_and_the_steps_after_it_wait() {
     let wf = definition(json!({ "id": "t/gate", "steps": [

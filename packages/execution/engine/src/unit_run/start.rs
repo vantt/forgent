@@ -448,6 +448,139 @@ fn instructions_of<H: UnitRunHost>(
     Ok(out)
 }
 
+/// What a run asks its case before it may write: the same proposal for a fresh start and for a resume.
+struct CaseAsk<'a> {
+    unit_run_id: &'a str,
+    case_ref: Map<String, Value>,
+    unit: &'a Value,
+    worktree: &'a Path,
+    writing: bool,
+    pattern: Option<&'a Value>,
+    seat_launches: Option<&'a Value>,
+    runner: &'a Value,
+    reason: Value,
+    /// The dead run this one recovers from, whose claim of a wrong brief does not hold it back.
+    replaces: Option<&'a Value>,
+}
+
+/// Ask the case port to admit a run. A yes is held in `scope` as not yet started, and answers the seat ceiling.
+fn ask_admission<H: UnitRunHost, A: CaseAdmission>(
+    host: &H,
+    port: &A,
+    scope: &mut RunScope,
+    ask: CaseAsk<'_>,
+) -> Result<Option<u64>, RunUnitError> {
+    let activity = ask.case_ref.get("activity").cloned();
+    let mut case_ref = ask.case_ref;
+    if truthy(&ask.reason) {
+        case_ref.insert("reason".into(), ask.reason.clone());
+    }
+    // The rigor the seats will bind at (the unit's own or its capability's, the stronger).
+    let rigor = fgos_execution::bind::effective_rigor(ask.unit, ask.runner)
+        .map_err(|e| pre_admission(e.to_string(), None))?;
+    let mut proposal = json!({
+        "unitRunId": ask.unit_run_id,
+        "caseRef": case_ref,
+        "activity": activity,
+        "writes": writes_of(ask.unit),
+        "worktree": realpath(ask.worktree),
+        "readOnly": !ask.writing,
+        "pattern": ask.pattern,
+        "seatLaunches": ask.seat_launches,
+        "blind": ask.unit.get("blind") == Some(&json!(true)),
+        "handoffRefs": ask.unit.get("inputs"),
+        "reason": ask.reason,
+    });
+    if let Some(p) = proposal.as_object_mut() {
+        if let Some(rigor) = rigor {
+            // Before `reason`, where Node's object literal names it; an unknown rigor is left out, as undefined is.
+            let reason = p.shift_remove("reason").unwrap_or(Value::Null);
+            p.insert("rigor".into(), json!(rigor));
+            p.insert("reason".into(), reason);
+        }
+        if let Some(replaced) = ask.replaces {
+            p.insert("replaces".into(), replaced.clone());
+        }
+    }
+    match port
+        .admit(&proposal)
+        .map_err(|e| RunUnitError::other("case-admission-port-failed", e.to_string()))?
+    {
+        Admission::Refused(refusal) => Err(RunUnitError::admission_refused(&refusal)),
+        Admission::Admitted {
+            reservation_id,
+            case_id,
+            seat_launch_ceiling,
+        } => {
+            host.on_case_admitted(&case_id, &reservation_id);
+            scope.admission = Some(HeldCase {
+                case_id,
+                reservation_id,
+                unit_run_id: ask.unit_run_id.to_string(),
+                started: false,
+                settled: false,
+            });
+            Ok(seat_launch_ceiling)
+        }
+    }
+}
+
+/// A resumed run of a case asks for a reservation again: the settle of its last round ended the one it had. A refusal
+/// leaves the case and the record as they are. The new reservation id goes into the record's workflow link; the
+/// recorded seat ceiling and launches stand.
+pub fn admit_resumed_unit<H: UnitRunHost>(
+    host: &H,
+    base: &StartBase<'_>,
+    scope: &mut RunScope,
+    started: &mut Started,
+) -> Result<(), RunUnitError> {
+    let link = normalize_workflow_link(started.unit_record.get("workflow"))
+        .ok()
+        .flatten()
+        .filter(|l| l.reservation_id.is_some());
+    let (Some(link), Some(port)) = (link, host.admission()) else {
+        return Ok(());
+    };
+    let mut case_ref = Map::new();
+    case_ref.insert("caseId".into(), json!(link.case_id));
+    case_ref.insert("activity".into(), json!(link.activity));
+    if let Some(unit_id) = base
+        .case_ref
+        .as_ref()
+        .filter(|c| c.get("caseId") == case_ref.get("caseId"))
+        .and_then(|c| opt(c, "unitId"))
+    {
+        case_ref.insert("unitId".into(), unit_id.clone());
+    }
+    let record = &started.unit_record;
+    let worktree = PathBuf::from(
+        record
+            .get("worktree")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    );
+    let ask = CaseAsk {
+        unit_run_id: &started.unit_run_id,
+        case_ref,
+        unit: &started.unit,
+        worktree: &worktree,
+        writing: writes_worktree(&started.unit, record.get("sync")),
+        pattern: record.get("pattern"),
+        seat_launches: record.pointer("/collaboration/effective/launchBound"),
+        runner: started
+            .runner_config_for_loop
+            .as_ref()
+            .unwrap_or(&Value::Null),
+        reason: opt(base.options, "reason").cloned().unwrap_or(Value::Null),
+        replaces: None,
+    };
+    ask_admission(host, port, scope, ask)?;
+    if let Some(held) = &scope.admission {
+        started.unit_record["workflow"]["reservationId"] = json!(held.reservation_id);
+    }
+    Ok(())
+}
+
 /// A new unit run: checked, admitted and in custody before its directory and first `unit.json` exist.
 pub fn admit_fresh_unit<H: UnitRunHost>(
     host: &H,
@@ -593,53 +726,19 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
     }
     let mut admitted_ceiling: Option<Value> = None;
     if let (Some(case_ref), Some(port)) = (&base.case_ref, port) {
-        let mut proposal_ref = case_ref.as_object().cloned().unwrap_or_default();
-        if truthy(&reason) {
-            proposal_ref.insert("reason".into(), reason.clone());
-        }
-        // The rigor the seats will bind at (the unit's own or its capability's, the stronger).
-        let rigor = fgos_execution::bind::effective_rigor(&unit, &config_snapshot_runner)
-            .map_err(|e| pre_admission(e.to_string(), None))?;
-        let mut proposal = json!({
-            "unitRunId": unit_run_id,
-            "caseRef": proposal_ref,
-            "activity": case_ref.get("activity"),
-            "writes": writes_of(&unit),
-            "worktree": realpath(&base.worktree),
-            "readOnly": !writing,
-            "pattern": collaboration.pointer("/pin/pattern/name"),
-            "seatLaunches": collaboration.get("launchBound"),
-            "blind": unit.get("blind") == Some(&json!(true)),
-            "handoffRefs": unit.get("inputs"),
-            "reason": reason,
-        });
-        if let (Some(rigor), Some(p)) = (rigor, proposal.as_object_mut()) {
-            // Before `reason`, where Node's object literal names it; an unknown rigor is left out, as undefined is.
-            let reason = p.shift_remove("reason").unwrap_or(Value::Null);
-            p.insert("rigor".into(), json!(rigor));
-            p.insert("reason".into(), reason);
-        }
-        match port
-            .admit(&proposal)
-            .map_err(|e| RunUnitError::other("case-admission-port-failed", e.to_string()))?
-        {
-            Admission::Refused(refusal) => return Err(RunUnitError::admission_refused(&refusal)),
-            Admission::Admitted {
-                reservation_id,
-                case_id,
-                seat_launch_ceiling,
-            } => {
-                admitted_ceiling = seat_launch_ceiling.map(|c| json!(c));
-                host.on_case_admitted(&case_id, &reservation_id);
-                scope.admission = Some(HeldCase {
-                    case_id,
-                    reservation_id,
-                    unit_run_id: unit_run_id.clone(),
-                    started: false,
-                    settled: false,
-                });
-            }
-        }
+        let ask = CaseAsk {
+            unit_run_id: &unit_run_id,
+            case_ref: case_ref.as_object().cloned().unwrap_or_default(),
+            unit: &unit,
+            worktree: &base.worktree,
+            writing,
+            pattern: collaboration.pointer("/pin/pattern/name"),
+            seat_launches: collaboration.get("launchBound"),
+            runner: &config_snapshot_runner,
+            reason: reason.clone(),
+            replaces: opt(options, "replacesUnitRunId"),
+        };
+        admitted_ceiling = ask_admission(host, port, scope, ask)?.map(|c| json!(c));
     }
     let unit_dir = base.assignments_dir.join(&unit_run_id);
     let persona_pin = match unit.get("persona").and_then(Value::as_str) {
@@ -956,17 +1055,6 @@ pub fn load_resumed_unit<H: UnitRunHost>(
         };
         if link.is_none() {
             require_free_worktree(port, &base.worktree)?;
-        }
-    }
-    if let (Some(_), Some(link)) = (port, &link) {
-        if let Some(reservation) = &link.reservation_id {
-            scope.admission = Some(HeldCase {
-                case_id: link.case_id.clone(),
-                reservation_id: reservation.clone(),
-                unit_run_id: unit_run_id.clone(),
-                started: true,
-                settled: false,
-            });
         }
     }
     if !record.get("resolvedInputs").is_some_and(Value::is_array) {
