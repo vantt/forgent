@@ -123,16 +123,16 @@ Standing rule. The worktree of the withdrawn plan is not this plan's to remove.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Narrows the row's first "Done when" sentence: a passing test that starts a whole failing node run (lines with a `---` block) still gives a false red. Seen 0 times in 1,832 logs. | pending |
-| Same sentence: a bare echo that follows a nested binary's own `test result:` line, before the outer binary ends, still gives a false red. Seen 0 times. | pending |
-| Same sentence: a raw `not ok` line of a passing node test's child still gives a false red where node runs without isolation. Does not occur in this repository. | pending |
+| Narrows the row's first "Done when" sentence: a passing test that starts a whole failing node run (lines with a `---` block) still gives a false red. Seen 0 times in 1,832 logs. | q-lsdmjlyrak |
+| Same sentence: a bare echo that follows a nested binary's own `test result:` line, before the outer binary ends, still gives a false red. Seen 0 times. | q-lsdmjlyrak |
+| Same sentence: a raw `not ok` line of a passing node test's child still gives a false red where node runs without isolation. Does not occur in this repository. | q-lsdmjlyrak |
 
 ### Split
 One step: one function with its tests, reversible by one revert.
 
 ## Owner questions
 
-The approval question of this plan; its id is added when it is answered.
+- `q-lsdmjlyrak` (answered `Approve`, 2026-12-29): approve the plan, its three remaining false-red cases and its run frame.
 
 ## Reality check
 
