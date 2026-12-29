@@ -26,6 +26,8 @@ footprint:
   - apps/fgos/contracts/bus-subscriptions.v1.json
   - apps/fgos/tests/message_bus_notice.rs
   - apps/fgos/tests/message_bus_world/mod.rs
+  - apps/fgos/tests/supervision_verbs.rs
+  - docs/platform/supervision/spec.md
   - packages/land/contracts/bus-events.v1.json
   - packages/questions/contracts/bus-events.v1.json
   - packages/identity/contracts/bus-events.v1.json
