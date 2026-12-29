@@ -17,7 +17,7 @@ discussion: open
 Vòng 1 (2026-12-29, shaper). Đã khảo sát những gì đang có. Kết luận: không cần dựng hệ thống mới. Phần lớn dữ liệu đã có
 cửa đọc; thiếu ba thứ: quyền xem màn hình phiên khác, một lần nhìn gom đủ mọi nguồn, và chế độ chờ. Thiết kế tạm ở mục 6.
 
-- Còn chờ owner: Q1 (quyền đọc của observer), chặn phần quyền và sandbox.
+- Còn chờ owner: Q1, mã `q-sateqsc5jb` (quyền đọc của observer), chặn phần quyền và sandbox.
 - Các điểm khác ở mục 3 shaper đã chọn tạm, có lý do; chưa điểm nào thành quyết định.
 - Domain: coding.
 
@@ -35,7 +35,7 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 
 | # | Điểm | Trạng thái | Hiện nghĩ gì, dựa vào đâu |
 |---|---|---|---|
-| 1 | Quyền đọc: màn hình phiên khác, transcript | chờ owner, Q1 | Bảng quyền (`packages/session-host/contracts/head-permissions.v1.json`) chỉ cho supervisor và thư ký `session read`; transcript chỉ mở cho coach (owner chọn A ở `q-njdhpfyb64`). Cả hai là ranh giới tin cậy nên không tự quyết |
+| 1 | Quyền đọc: màn hình phiên khác, transcript | chờ owner, Q1 `q-sateqsc5jb` | Bảng quyền (`packages/session-host/contracts/head-permissions.v1.json`) chỉ cho supervisor và thư ký `session read`; transcript chỉ mở cho coach (owner chọn A ở `q-njdhpfyb64`). Cả hai là ranh giới tin cậy nên không tự quyết |
 | 2 | Lời riêng của owner trong báo cáo | tạm chốt | Theo luật có sẵn của coach (CA-D4, `ds-abplbwphmm`): file git theo dõi chỉ ghi mã, chữ ký lỗi, đường dẫn và số dòng; nguyên văn nằm ở thư mục nháp riêng không vào git; chi tiết friction riêng tư dùng `--private-detail` |
 | 3 | Số liệu máy (đĩa `/tmp`, tải) | tạm chốt | Trong sandbox `/tmp` là bản riêng (đo: 44 % của ổ gốc, không phải `/tmp` của máy) và chỉ thấy 7 mục tiến trình. Tải máy thì đọc được. Vậy lệnh chụp phải chạy phía host và trả số về, không nới sandbox |
 | 4 | Persona mới hay chế độ của coach | tạm chốt: persona mới | Coach chạy một lượt rồi dừng, watcher tự gọi, tối đa 3 vấn đề. Observer chỉ chạy khi được gọi, ngồi lâu, ghi mọi việc. Gộp thì một vai có hai luật dừng ngược nhau. Phase thêm coach là 15 file, 540 dòng (`f271452d2b`), nhiều file là bản sinh |
