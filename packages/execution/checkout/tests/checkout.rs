@@ -197,6 +197,42 @@ fn a_tracked_cargo_config_gains_the_own_directory_and_stays_clean() {
     assert_eq!(git(path, &["status", "--porcelain"]), "");
 }
 
+// The case above adds a line to a file that names no directory; only this one meets a file that already names one.
+#[test]
+fn a_cargo_line_naming_the_old_shared_directory_is_replaced_and_any_other_is_kept() {
+    let f = Fixture::new();
+    let shared = fs::canonicalize(&f.repo)
+        .unwrap()
+        .join(&fgos_convention::build_directory("seat").path)
+        .to_string_lossy()
+        .into_owned();
+    fs::create_dir_all(f.repo.join(".cargo")).unwrap();
+    for (name, named) in [
+        ("old-shared", shared.clone()),
+        ("below-old-shared", format!("{shared}/mine")),
+    ] {
+        fs::write(
+            f.repo.join(".cargo/config.toml"),
+            format!("[build]\ntarget-dir = \"{named}\"\njobs = 2\n"),
+        )
+        .unwrap();
+        git(&f.repo, &["add", "."]);
+        git(&f.repo, &["commit", "-qm", name]);
+        let created = create(&f.request(name, Provision::Full)).unwrap();
+        let path = &created.handle.path;
+        let kept = if named == shared {
+            own_target(&f, path)
+        } else {
+            named
+        };
+        assert_eq!(build_target_of(path), kept, "{name}");
+        assert!(fs::read_to_string(path.join(".cargo/config.toml"))
+            .unwrap()
+            .contains("jobs = 2"));
+        assert_eq!(git(path, &["status", "--porcelain"]), "", "{name}");
+    }
+}
+
 #[test]
 fn no_door_creates_a_worktree_where_build_directories_live() {
     let f = Fixture::new();

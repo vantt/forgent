@@ -29,12 +29,14 @@ let exitHookInstalled = false;
 
 function removeCreated() {
   if (process.env.FGOS_KEEP_TEST_FIXTURES) return;
-  for (const dir of created) {
+  // A project fixture owns its sibling worktrees directory too: a confined writer in one of its linked
+  // worktrees gets a build directory there.
+  for (const dir of [...created].flatMap((made) => [made, `${made}-worktrees`])) {
     try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch { /* best effort at exit */ }
   }
 }
 
-/** Like `fs.mkdtempSync(path.join(FIXTURE_ROOT, prefix))`, removed automatically at process exit. */
+/** Like `fs.mkdtempSync(path.join(FIXTURE_ROOT, prefix))`, removed with its `-worktrees` sibling at process exit. */
 export function makeFixtureDir(prefix) {
   const dir = fs.mkdtempSync(path.join(FIXTURE_ROOT, prefix));
   created.add(dir);

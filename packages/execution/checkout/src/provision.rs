@@ -392,7 +392,7 @@ fn is_tracked(driver: &GitDriver, repo: &RepoHandle, rel: &str) -> Result<bool> 
 ///
 /// The carrier is the worktree's own `.cargo/config.toml` `[build] target-dir`: cargo reads it for every build
 /// started there, with no environment to hand on. A target the file already names is kept (the land door likewise
-/// keeps a caller's own). The checkout stays clean: a file the repository tracks is marked skip-worktree, and a
+/// keeps a caller's own), except the directory all worktrees shared, which is replaced. The checkout stays clean: a file the repository tracks is marked skip-worktree, and a
 /// file of our own is git-excluded and recorded as placed, so remove takes it back with the rest of provisioning.
 fn point_cargo_at_own_target(
     driver: &GitDriver,
@@ -423,7 +423,29 @@ fn point_cargo_at_own_target(
     let config = worktree.join(CARGO_CONFIG);
     let tracked = is_tracked(driver, &repo, CARGO_CONFIG)?;
     let existing = fs::read_to_string(&config).ok();
+    // The one line an earlier release wrote: it named the directory all worktrees shared.
+    let shared = fgos_convention::build_directory("seat").path.as_str();
+    let shared = [
+        repo_root.join(shared),
+        Path::new(&record::realpath_or_self(repo_root)).join(shared),
+    ];
+    let names_shared = |l: &str| {
+        l.split_once('=')
+            .filter(|(key, _)| key.trim() == "target-dir")
+            .and_then(|(_, value)| serde_json::from_str::<String>(value.trim()).ok())
+            .is_some_and(|value| shared.iter().any(|dir| dir.to_string_lossy() == value))
+    };
     let text = match existing.as_deref() {
+        Some(t) if t.lines().any(names_shared) => t
+            .split_inclusive('\n')
+            .map(|l| {
+                if names_shared(l) {
+                    format!("{line}\n")
+                } else {
+                    l.to_owned()
+                }
+            })
+            .collect(),
         Some(t) if t.contains("target-dir") => return Ok(()),
         Some(t) if t.lines().any(|l| l.trim() == "[build]") => {
             let mut out = String::new();
