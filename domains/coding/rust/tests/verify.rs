@@ -5,6 +5,7 @@
 
 use fgos_coding::branch_point::BuildEnv;
 use fgos_coding::checks::{ladder, Ladder, Moments};
+use fgos_coding::reuse::{Delta, ReusePorts, Selected, Selector};
 use fgos_coding::settings::{Moment, VerifyCheck};
 use fgos_coding::test::run::ChildSpec;
 use fgos_coding::verify::{render_text, verify, Verified, VerifyInput, VerifyPorts, EVIDENCE_DIR};
@@ -54,6 +55,7 @@ fn check(name: &str, script: &str) -> VerifyCheck {
     VerifyCheck {
         name: name.into(),
         run: vec!["sh".into(), "-c".into(), script.into(), "check".into()],
+        reads: Vec::new(),
     }
 }
 
@@ -97,7 +99,21 @@ fn run_with_env(
     nested: bool,
     build_env: &BuildEnv,
 ) -> Result<Verified, String> {
-    let now = || "2026-12-17T00:00:00.000Z".to_owned();
+    run_reusing(repo, base, ladder, nested, build_env, None)
+}
+
+fn run_reusing(
+    repo: &Path,
+    base: &str,
+    ladder: &Ladder,
+    nested: bool,
+    build_env: &BuildEnv,
+    reuse: Option<&ReusePorts<'_>>,
+) -> Result<Verified, String> {
+    // Each run is later than the one before, as on a real clock.
+    static TICK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let tick = TICK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let now = || format!("2026-12-17T00:00:00.{tick:03}Z");
     let checkout = |path: &Path, tip: &str| {
         git(
             repo,
@@ -121,6 +137,7 @@ fn run_with_env(
             ladder,
             tests_digest: "tests-digest",
             build_env,
+            reuse,
         },
         &VerifyPorts {
             spawn: &spawn_captured,
@@ -252,6 +269,7 @@ fn the_base_word_is_replaced_by_the_merge_base_sha() {
             "check".into(),
             "{base}".into(),
         ],
+        reads: Vec::new(),
     }];
     let verified = run(&repo, "main", &checks, false).unwrap();
     let merge_base = git(&repo, &["rev-parse", "main"]);
@@ -309,6 +327,7 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
             ladder: &defaults,
             tests_digest: "t",
             build_env: &BuildEnv::default(),
+            reuse: None,
         },
         &VerifyPorts {
             spawn: &spawn,
@@ -873,4 +892,206 @@ fn a_later_warm_run_keeps_the_dependencies_and_builds_the_projects_own_crate_aga
     let again = verify();
     assert_eq!(again.evidence["branchPoint"]["warm"], true);
     assert_eq!((compiled("dep"), compiled("own")), (1, 2));
+}
+
+/// A shell check named `name` that appends its name to `log`, is red while the file beside `log` exists, and reads
+/// `reads`.
+fn reading(name: &str, log: &Path, reads: &[&str]) -> VerifyCheck {
+    let script = format!(
+        "echo {name} >> {}; test ! -f {}",
+        log.display(),
+        log.with_extension("red").display()
+    );
+    VerifyCheck {
+        reads: reads.iter().map(|r| (*r).to_owned()).collect(),
+        ..check(name, &script)
+    }
+}
+
+fn commit(repo: &Path, path: &str) {
+    let file = repo.join(path);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let held = fs::read_to_string(&file).unwrap_or_default();
+    fs::write(file, held + "x\n").unwrap();
+    git(repo, &["add", "-A"]);
+    git(repo, &["commit", "-q", "-m", path]);
+}
+
+/// Verifies with reuse on, for a project whose selector is never asked.
+fn reused_by(environment: &str, repo: &Path, checks: &[VerifyCheck]) -> Verified {
+    let ladder = Ladder {
+        groups: checks.iter().map(|c| vec![c.clone()]).collect(),
+        ..Ladder::default()
+    };
+    let ports = ReusePorts {
+        environment: environment.to_owned(),
+        release: "release".to_owned(),
+        branch: &|_| None,
+        delta: &|_| None,
+    };
+    run_reusing(repo, "main", &ladder, false, &BuildEnv::default(), Some(&ports)).unwrap()
+}
+
+fn reused(verified: &Verified) -> Vec<bool> {
+    let checks = verified.evidence["checks"].as_array().unwrap();
+    checks.iter().map(|c| c.get("reused").is_some()).collect()
+}
+
+/// Owns when an earlier green of a declared check still stands.
+#[test]
+fn a_green_check_is_reused_only_while_nothing_it_reads_changed_under_the_same_machine() {
+    let (_scratch, repo, log) = repo();
+    // A project with no toolchain needs no compiler to tell its machine apart.
+    let system = fgos_coding::reuse::environment_fingerprint(&repo, &[]).unwrap();
+    assert!(system.starts_with(std::env::consts::OS) && !system.contains('|'));
+    let checks = [reading("src", &log, &["src/**"]), reading("all", &log, &[])];
+    let ran = || fs::read_to_string(&log).unwrap_or_default();
+    assert_eq!(reused(&reused_by("m", &repo, &checks)), [false, false]);
+
+    commit(&repo, "docs/a.md");
+    fs::write(&log, "").unwrap();
+    let moved = reused_by("m", &repo, &checks);
+    assert_eq!(reused(&moved), [true, false]);
+    assert_eq!(ran(), "all\n");
+    assert_eq!(moved.evidence["passed"], true);
+    assert!(render_text(&moved).contains("src: exit 0 (0 s) -- reused: green in "));
+    // The source is the run that really ran, never a reused entry written after it.
+    commit(&repo, "docs/b.md");
+    let again = reused_by("m", &repo, &checks);
+    assert_eq!(
+        again.evidence["checks"][0]["reused"],
+        moved.evidence["checks"][0]["reused"]
+    );
+    // Off: without the ports everything runs.
+    assert_eq!(reused(&run(&repo, "main", &checks, false).unwrap()), [false, false]);
+
+    // Another machine, a touched read path, and the project's own `.fgos`.
+    assert_eq!(reused(&reused_by("other", &repo, &checks)), [false, false]);
+    for path in ["src/lib.rs", ".fgos/config.yaml"] {
+        commit(&repo, path);
+        assert_eq!(reused(&reused_by("m", &repo, &checks)), [false, false], "{path}");
+    }
+
+    // History that is not this one's: the earlier heads are no ancestors.
+    git(&repo, &["reset", "-q", "--hard", "main"]);
+    commit(&repo, "b.txt");
+    assert_eq!(reused(&reused_by("m", &repo, &checks)), [false, false]);
+}
+
+#[test]
+fn an_earlier_red_is_never_reused_nor_is_an_older_green_behind_it() {
+    let (_scratch, repo, log) = repo();
+    let checks = [reading("src", &log, &["src/**"])];
+    reused_by("m", &repo, &checks);
+    // Red for a reason outside what it reads: the newest real run of it is red.
+    fs::write(log.with_extension("red"), "").unwrap();
+    commit(&repo, "src/lib.rs");
+    assert_eq!(reused(&reused_by("m", &repo, &checks)), [false]);
+    fs::remove_file(log.with_extension("red")).unwrap();
+    // What the first, green run read is back; the red run after it is still the newest.
+    git(&repo, &["rm", "-q", "src/lib.rs"]);
+    git(&repo, &["commit", "-q", "-m", "back"]);
+    assert_eq!(reused(&reused_by("m", &repo, &checks)), [false]);
+}
+
+/// Owns when the pack's `tests` check stands, asked of its real selector over a Node dependency map.
+#[test]
+fn the_tests_check_is_reused_only_when_the_change_since_selects_none_of_what_the_branch_selects() {
+    let (scratch, repo, _) = repo();
+    // The map lives in the main checkout's runtime.
+    let main = scratch.join("main");
+    fs::create_dir_all(main.join(".fgos/runtime")).unwrap();
+    let map = serde_json::json!({
+        "version": 1,
+        "paths": ["b.txt", "other.txt"],
+        "tests": {"test/b.test.mjs": [0], "test/o.test.mjs": [1]},
+    });
+    fs::write(main.join(".fgos/runtime/test-deps.json"), map.to_string()).unwrap();
+    let toolchains = fgos_coding::test::toolchain::toolchains(&["node".to_owned()]);
+    let graph = |_: &Path| Ok(Vec::new());
+    let selector = Selector {
+        root: &repo,
+        main: &main,
+        all_tests: vec!["test/b.test.mjs".to_owned(), "test/o.test.mjs".to_owned()],
+        weights: Default::default(),
+        graph: &graph,
+        toolchains: &toolchains,
+    };
+    let branch = |base: &str| selector.branch(base);
+    let delta = |changes: &[fgos_coding::test::changes::Change]| selector.delta(changes);
+    assert_eq!(
+        branch("main"),
+        Some(Selected {
+            tests: vec!["test/b.test.mjs".to_owned()],
+            crates: Vec::new()
+        })
+    );
+    assert_eq!(
+        delta(&[fgos_coding::test::changes::Change::new("new.md", "A", "committed")]),
+        Some(Delta {
+            selected: Selected::default(),
+            unplaced: vec!["new.md".to_owned()]
+        })
+    );
+    let ports = ReusePorts {
+        environment: "m".to_owned(),
+        release: "r".to_owned(),
+        branch: &branch,
+        delta: &delta,
+    };
+    let clock = std::cell::Cell::new(0);
+    let verify_tests = |reads: &[&str]| {
+        let ladder = Ladder {
+            groups: vec![vec![VerifyCheck {
+                name: "tests".to_owned(),
+                run: ["fgos", "coding", "test", "run", "--base", "{base}"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                reads: reads.iter().map(|r| (*r).to_owned()).collect(),
+            }]],
+            ..Ladder::default()
+        };
+        let spawn = |_: &ChildSpec| 0;
+        let now = || {
+            clock.set(clock.get() + 1);
+            format!("2026-12-17T00:00:{:02}.000Z", clock.get())
+        };
+        let verified = verify(
+            &VerifyInput {
+                root: &repo,
+                main: &repo,
+                base: "main",
+                moment: "land",
+                ladder: &ladder,
+                tests_digest: "t",
+                build_env: &BuildEnv::default(),
+                reuse: Some(&ports),
+            },
+            &VerifyPorts {
+                spawn: &spawn,
+                now: &now,
+                nested: false,
+                checks_to_stderr: false,
+                checkout: &|_, _| Err("every check is green".to_owned()),
+                remove_checkout: &|_, _| Ok(()),
+            },
+        )
+        .unwrap();
+        reused(&verified)[0]
+    };
+    // A path nothing places: it runs, unless the project says the tests do not read it.
+    for (reads, stands) in [
+        (&[][..], false),
+        (&["b.txt", "other.txt", "test/**"][..], true),
+    ] {
+        assert!(!verify_tests(reads), "a first run of this policy");
+        commit(&repo, "notes/plan.md");
+        assert_eq!(verify_tests(reads), stands, "{reads:?}");
+        // A path the selector places, of a test the branch does not select yet: it selects it now.
+        commit(&repo, "other.txt");
+        assert!(!verify_tests(reads), "{reads:?}");
+        // The change since selects a test the branch selects.
+        commit(&repo, "b.txt");
+        assert!(!verify_tests(reads), "{reads:?}");
+    }
 }

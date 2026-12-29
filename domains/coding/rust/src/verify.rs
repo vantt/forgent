@@ -16,7 +16,8 @@
 //! harness, which alone judges them.
 
 use crate::branch_point::{BuildEnv, Place};
-use crate::checks::Ladder;
+use crate::checks::{is_pack_tests, Ladder};
+use crate::reuse::{standing, Policy, ReusePorts};
 use crate::settings::checks_digest;
 use crate::test::changes::{collect_range, commit_and_tree, head_and_merge_base, status_clean};
 use crate::test::run::{interrupted, ChildSpec, Refusal};
@@ -70,6 +71,8 @@ pub struct VerifyInput<'a> {
     pub tests_digest: &'a str,
     /// The build variables the branch-point run overrides.
     pub build_env: &'a BuildEnv,
+    /// What reusing an earlier green check reads; `None` runs every check.
+    pub reuse: Option<&'a ReusePorts<'a>>,
 }
 
 /// A recorded verify: its evidence and where it was written.
@@ -344,6 +347,15 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
     let mut not_started: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut passed = true;
+    let checks_digest = checks_digest(&input.ladder.groups);
+    let evidence_dir = input.main.join(EVIDENCE_DIR);
+    let policy = Policy {
+        moment: input.moment,
+        checks_digest: &checks_digest,
+        tests_digest: input.tests_digest,
+        merge_base: &merge_base,
+        head: &head,
+    };
     // The time the comparisons with the branch point took, and the red checks they did not run again there.
     let mut branch_point: Option<(f64, Vec<String>)> = None;
     for group in &input.ladder.groups {
@@ -366,6 +378,29 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
                     }
                 })
                 .collect();
+            let tests = input.reuse.is_some() && is_pack_tests(check);
+            let earlier = input.reuse.and_then(|reuse| {
+                standing(&evidence_dir, input.root, &policy, reuse, check, tests)
+            });
+            if let Some(earlier) = earlier {
+                ran.push(json!({"name": check.name, "argv": argv, "exit": 0, "seconds": 0,
+                    "reused": earlier}));
+                results.push(CheckResult {
+                    argv,
+                    exit: Some(0),
+                    error: None,
+                    log: None,
+                    failing: Vec::new(),
+                    unnamed: false,
+                    origin: None,
+                });
+                continue;
+            }
+            // Read before the run: the tree is clean, so the run selects the same.
+            let selection = input
+                .reuse
+                .filter(|_| tests)
+                .and_then(|reuse| (reuse.branch)(&merge_base));
             let from = std::fs::metadata(&tip_log).map_or(0, |meta| meta.len());
             let started = Instant::now();
             let exit = spawn_logged(
@@ -383,7 +418,12 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
                 &tip_log,
             );
             let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
-            ran.push(json!({"name": check.name, "argv": argv, "exit": exit, "seconds": seconds}));
+            let mut entry =
+                json!({"name": check.name, "argv": argv, "exit": exit, "seconds": seconds});
+            if let Some(selection) = selection {
+                entry["selection"] = selection.to_json();
+            }
+            ran.push(entry);
             let output = || {
                 use std::io::{Seek, SeekFrom};
                 std::fs::File::open(&tip_log)
@@ -461,7 +501,6 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
             },
         ));
     }
-    let checks_digest = checks_digest(&input.ladder.groups);
     let mut evidence = json!({
         "v": 1,
         "tree": tree,
@@ -475,13 +514,17 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
         "passed": passed,
         "checks": ran,
     });
+    if let Some(reuse) = input.reuse {
+        evidence["environment"] = json!(reuse.environment);
+        evidence["release"] = json!(reuse.release);
+    }
     if let Some((seconds, skipped)) = branch_point {
         let seconds = (seconds * 1000.0).round() / 1000.0;
         let warm = point.warm.get() == Some(true);
         evidence["branchPoint"] = json!({"seconds": seconds, "skipped": skipped, "warm": warm});
         notes.extend(point.notes.take());
     }
-    let dir = input.main.join(EVIDENCE_DIR).join(&tree);
+    let dir = evidence_dir.join(&tree);
     let name = format!("{merge_base}-{}.json", &checks_digest[..12]);
     std::fs::create_dir_all(&dir).map_err(|e| {
         refusal(
@@ -523,6 +566,9 @@ pub fn render_text(verified: &Verified) -> String {
             "{name}: exit {} ({} s)",
             check["exit"], check["seconds"]
         ));
+        if let Some(earlier) = check["reused"].as_str() {
+            out.push_str(&format!(" -- reused: green in {earlier}"));
+        }
         match origin_of(check) {
             Some("inherited") => {
                 trunk_red.push(name);

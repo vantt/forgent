@@ -319,6 +319,10 @@ impl Toolchain for RustToolchain {
         ID
     }
 
+    fn compiler(&self) -> Option<&'static str> {
+        Some("rustc")
+    }
+
     fn cache_env(&self) -> &'static [&'static str] {
         &[fgos_convention::CARGO_TARGET_DIR_ENV]
     }

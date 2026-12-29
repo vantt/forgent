@@ -416,6 +416,35 @@ fn verify_verb(
         || fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
     let _caught = fgos_process::interrupt::catch();
     let build_env = branch_point_env(root)?;
+    // Off, or a machine or release that cannot be told apart: every check runs.
+    let mut identity = None;
+    let (toolchains, all_tests) = if crate::settings::reuse(root).map_err(settings_refusal)? {
+        let (toolchains, all_tests) =
+            crate::reuse::project_tests(root, &settings).map_err(settings_refusal)?;
+        identity = crate::reuse::environment_fingerprint(root, &toolchains)
+            .zip(crate::reuse::release_identity());
+        (toolchains, all_tests)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let graph = |root: &std::path::Path| crate::test::toolchain::workspace_crates(root);
+    let selector = crate::reuse::Selector {
+        root,
+        main,
+        all_tests,
+        // Unreadable weights refuse the tests check itself; here they only defer nothing.
+        weights: crate::settings::weights(main, &settings).unwrap_or_default(),
+        graph: &graph,
+        toolchains: &toolchains,
+    };
+    let branch = |base: &str| selector.branch(base);
+    let delta = |changes: &[crate::test::changes::Change]| selector.delta(changes);
+    let reuse = identity.map(|(environment, release)| crate::reuse::ReusePorts {
+        environment,
+        release,
+        branch: &branch,
+        delta: &delta,
+    });
     let checkout = |path: &std::path::Path, tip: &str| {
         fgos_session_host::check_checkout::make_check_checkout(
             &|words| host_call(main, words),
@@ -439,6 +468,7 @@ fn verify_verb(
             ladder: &ladder,
             tests_digest: &tests_digest,
             build_env: &build_env,
+            reuse: reuse.as_ref(),
         },
         &VerifyPorts {
             spawn: &crate::test::run::spawn_child,

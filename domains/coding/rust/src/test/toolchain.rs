@@ -67,6 +67,11 @@ pub trait Toolchain {
         &[]
     }
 
+    /// The program whose `--version` says what compiles or runs this language; none by default.
+    fn compiler(&self) -> Option<&'static str> {
+        None
+    }
+
     /// An advisory line when the project at `root` has no lint baseline for this language: none yet.
     fn lint_proposal(&self, _root: &Path) -> Option<String> {
         None
