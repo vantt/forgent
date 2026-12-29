@@ -15,7 +15,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const CHANNEL: &str = "events";
+const CHANNEL: &str = "store-sync";
 /// Room an item needs around the events it carries.
 const AROUND: usize = 1024;
 

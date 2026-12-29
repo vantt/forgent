@@ -32,14 +32,14 @@ use std::{
 
 /// Where a damaged or missing database can be filled from, for its error.
 pub(crate) fn refill() -> Vec<String> {
-    vec!["refs/fgos/events/* of this clone and of its remote (store.remote), by `fgos events rebuild`".to_owned()]
+    vec!["refs/fgos/events/* of this clone and of its remote (store.remote), by `fgos store rebuild`".to_owned()]
 }
 
 pub(crate) fn needs_rebuild() -> Error {
     Error::new(
         ErrorCode::StoreIntegrity,
         format!(
-            "store.json names a database that is not there, which is never read as empty; `fgos events rebuild` fills a new one from {}",
+            "store.json names a database that is not there, which is never read as empty; `fgos store rebuild` fills a new one from {}",
             refill().join(", ")
         ),
     )

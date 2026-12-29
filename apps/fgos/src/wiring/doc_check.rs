@@ -635,14 +635,13 @@ impl HostCommitWorld {
         let dir = std::env::temp_dir()
             .join("fgos-work")
             .join(format!("doc-check-{}", std::process::id()));
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&dir)
-                .map_err(|e| format!("could not make {}: {e}", dir.display()))?;
-        }
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+            .create(&dir)
+            .map_err(|e| format!("could not make {}: {e}", dir.display()))?;
         self.scratch = Some(dir.clone());
         Ok(dir)
     }

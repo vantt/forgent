@@ -135,7 +135,7 @@ measurement (Observe); session identity or roles (Identity).
 - **Per-machine view** `.fgos/cache/questions.json` holds the fold after a successful write verb (`ask`, `answer`,
   `ack`, `cancel`). Only the write completion refreshes it; a refresh failure is a warning because the event is already
   durable. Read verbs (`list`, `show`) fold the stream without writing any file or warning about an unwritable cache.
-  Once another machine's events have arrived (over the link or by `fgos events sync`), reads and the receipt hook see them directly through the crate's fold; no local
+  Once another machine's events have arrived (over the link or by `fgos store sync`), reads and the receipt hook see them directly through the crate's fold; no local
   write or cache refresh is needed. The view has no causal watermark, so its file timestamp cannot certify freshness.
 - **Linux only.** The Store runs on Linux only (`docs/platform/store/spec.md`, section 22). On every other
   platform each `fgos questions` verb refuses with `store-unsupported-platform`. This is an owner question, not a
