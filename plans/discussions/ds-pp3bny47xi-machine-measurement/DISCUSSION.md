@@ -1,12 +1,10 @@
 ---
 id: ds-pp3bny47xi
 title: "Một phép đo tài nguyên máy: dung lượng theo filesystem, cổng mở phiên và keeper cùng đọc, cảnh báo trước khi đầy"
-status: open
+status: settled
 source:
   - p-7un4dbrpoo
 created: 2026-12-29
-planner: head:shaper-machine-measurement
-host: fg-server2-jdp2bv
 ---
 
 discussion: open
