@@ -233,11 +233,18 @@ impl HostPorts<'_> {
                 })
             })
             .collect();
+        let origin = origin_trunk_tip(&driver, &repo);
         for child in children {
-            for at in [&base, &tip] {
-                if held_at(&driver, &repo, at, &child)? {
-                    scope.held.insert(child.clone());
-                }
+            let on_origin = match &origin {
+                Ok(None) => false,
+                Ok(Some(at)) => held_at(&driver, &repo, at, &child).unwrap_or(true),
+                Err(()) => true,
+            };
+            if on_origin
+                || held_at(&driver, &repo, &base, &child)?
+                || held_at(&driver, &repo, &tip, &child)?
+            {
+                scope.held.insert(child);
             }
         }
         Ok(scope)
@@ -1096,6 +1103,28 @@ fn trunk_tip(driver: &GitDriver, repo: &RepoHandle) -> Result<fgos_git::Oid, Ref
             _ => Err(unknown()),
         },
         _ => Err(unknown()),
+    }
+}
+
+/// The last fetched tip of the trunk on origin, without a fetch: `None` when the clone holds no such ref, `Err` when
+/// it cannot be told.
+fn origin_trunk_tip(driver: &GitDriver, repo: &RepoHandle) -> Result<Option<fgos_git::Oid>, ()> {
+    let Ok(TrunkFact::Known { trunk, .. }) = driver.resolve_trunk(repo, None) else {
+        return Err(());
+    };
+    let name = trunk.as_str();
+    let Some(branch) = name
+        .strip_prefix("refs/heads/")
+        .or_else(|| name.strip_prefix("refs/remotes/origin/"))
+    else {
+        // The trunk is another remote's ref, so the trunk tip the caller reads is already a fetched one.
+        return Ok(None);
+    };
+    let tracking = RefName::parse(&format!("refs/remotes/origin/{branch}")).map_err(drop)?;
+    match driver.resolve_ref(repo, &tracking) {
+        Ok(RefValue::Absent) => Ok(None),
+        Ok(RefValue::Direct(oid)) => Ok(Some(oid)),
+        _ => Err(()),
     }
 }
 

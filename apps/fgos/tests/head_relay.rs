@@ -762,6 +762,30 @@ fn a_discussion_branch_lands_what_the_main_checkouts_workflow_allows_and_the_tar
     );
     git(&project, &["reset", "-q", "--keep", &before]);
 
+    // A directory origin already holds, fetched into a main checkout whose own trunk is behind.
+    let origin = root.join("origin.git");
+    git(&root, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+    git(
+        &project,
+        &["remote", "add", "origin", origin.to_str().unwrap()],
+    );
+    write_at(
+        &project,
+        "plans/discussions/ds-dddddddddd-two/NOTES.md",
+        "# Theirs\n",
+    );
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-qm", "theirs on origin"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    git(&project, &["reset", "-q", "--keep", &before]);
+    let refused = land(&shaper);
+    assert_eq!(refused["code"], "land-branch-not-own", "{refused}");
+    assert!(
+        refused.to_string().contains("ds-dddddddddd-two"),
+        "{refused}"
+    );
+    git(&project, &["remote", "remove", "origin"]);
+
     // A lead lands its plan's footprint, as before.
     let lead = head_attempt(&root, &project, &project, "lead", "t-261216");
     assert_eq!(footprint_of(&land(&lead)), "src/**");

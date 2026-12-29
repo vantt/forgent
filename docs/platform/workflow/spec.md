@@ -644,8 +644,8 @@ secretary và supervisor) và nhánh discussion chỉ land thư mục của nó.
 hưởng.
 
 - *Head được land nhánh* khi dòng quyền của persona khai worktree. Gắn plan: footprint của plan. Gắn discussion: thư
-  mục của nó (`own`), cộng mỗi thư mục con trực tiếp của một `new:` mà nhánh đổi và cả merge base lẫn đỉnh trunk chưa
-  có gì ở đó; thư mục khác dưới `new:` bị từ chối `land-branch-not-own`. Một `new:` nằm ngoài `writes` của head bị từ
+  mục của nó (`own`), cộng mỗi thư mục con trực tiếp của một `new:` mà nhánh đổi và merge base, đỉnh trunk lẫn đỉnh trunk
+  của origin ở lần fetch cuối (nếu có; không fetch thêm, không đọc được thì coi là đã có) đều chưa có gì ở đó; thư mục khác dưới `new:` bị từ chối `land-branch-not-own`. Một `new:` nằm ngoài `writes` của head bị từ
   chối `land-scope-over-ceiling`, kể cả khi nhánh không dùng.
 
 `compile::verified_unit` trả lời file đã biên dịch của một unit có đúng là kết quả của nguồn hay không, không ghi gì.

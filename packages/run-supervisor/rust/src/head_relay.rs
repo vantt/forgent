@@ -129,7 +129,8 @@ pub struct DiscussionScope {
     pub new_under: Vec<String>,
     /// The paths the branch changes since its merge base with the target, a rename as both its paths.
     pub changed: Vec<String>,
-    /// The directories directly under a `new_under` that the merge base or the target's present tip already holds.
+    /// The directories directly under a `new_under` that the merge base, the target's present tip or its last fetched
+    /// origin tip already holds.
     pub held: BTreeSet<String>,
 }
 
