@@ -3985,6 +3985,29 @@ fn a_catch_up_land_reaches_the_host_verb_for_the_supervisor_alone_and_carries_it
     }
 }
 
+/// The built `fgos` host. A run of the tests of selected packages builds no binary of another package, so
+/// the test builds it itself.
+fn built_host() -> &'static Path {
+    static HOST: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    HOST.get_or_init(|| {
+        let out = std::process::Command::new(env!("CARGO"))
+            .args(["build", "--locked", "-p", "fgos", "--bin", "fgos"])
+            .arg("--message-format=json")
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .stderr(std::process::Stdio::inherit())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "fgos does not build");
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|message| message["target"]["name"] == "fgos")
+            .find_map(|message| message["executable"].as_str().map(PathBuf::from))
+            .expect("no binary fgos")
+    })
+}
+
 // The ticket-read proof above uses a script host; this one runs the real `fgos git status <ticket>` through the
 // socket against a release ticket stored under the head's own linked worktree (not the shared project root), for
 // the two personas that may read it, and shows the read changes nothing.
@@ -3995,17 +4018,7 @@ fn a_real_git_status_ticket_read_answers_record_journal_log_tail_and_processes_a
         eprintln!("skip: running under the fgOS gate");
         return;
     }
-    let host = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("fgos");
-    assert!(
-        host.is_file(),
-        "build the host first: cargo build -p fgos --bin fgos"
-    );
+    let host = built_host();
     for (persona, role) in [
         ("lead", "head:lead-ticket-proof"),
         ("supervisor", "head:supervisor-ticket-proof"),
@@ -4131,18 +4144,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
         eprintln!("skip: a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_untouched: running under the fgOS gate");
         return;
     }
-    // Like the suite's harness artifacts, the host is built before the tests, never inside one.
-    let host = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("fgos");
-    assert!(
-        host.is_file(),
-        "build the host first: cargo build -p fgos --bin fgos"
-    );
+    let host = built_host();
     // The last case is a head whose recorded root is the linked worktree itself: the verb still runs in the project.
     for (nested, from_worktree) in [(false, false), (true, false), (false, true)] {
         let served = serve(
