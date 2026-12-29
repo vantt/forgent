@@ -21,3 +21,5 @@ Criterion 8 of plans/261226-1756-store-fast-front is a live proof the plan does 
 # Notes
 
 Follow-up of plans/261226-1756-store-fast-front; see its reports/closing.md.
+
+Reading on fg-server, 2026-12-29 06:31 UTC, `fgos events status --json`: linkDelay count 100, p50Ms 985, p95Ms 3888, within the bound; steadyLinkHours of the fg-server2 clone 28. The count is the reading window as the verb reports it. Still missing: the reading on fg-server2 at least 24 hours after its activation. The next supervisor wake on fg-server2 takes it and writes it here.
