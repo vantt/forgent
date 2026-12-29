@@ -1,7 +1,8 @@
 ---
 id: p-jkyxkkojjl
 title: Split the link out of message-bus into its own component `machine-link`
-status: proposed
+status: todo
+statusC: in-flight
 area: machine-link
 workType: task
 created: 2026-12-28
