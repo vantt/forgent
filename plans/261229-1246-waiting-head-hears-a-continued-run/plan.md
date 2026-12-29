@@ -72,10 +72,10 @@ wrote that neither had started. A person's session told it at about 09:55, and t
 | Close the question, set the phase ready, ask again | skill | depends on the situation |
 
 1. *One more form in `--lifts`.* `unit-run-<digits>-<hex>` joins `q-`, plan and row ids in `lift_conditions`, the one grammar the door and the keeper share.
-2. *When it is over.* Nobody drives the run, and it was settled or taken up again (its newest generation) after the park. That covers a result, and a resume that was
+2. *When it is over.* Nobody drives the run, and it was settled, taken up again or released (its newest generation) after the park. That covers a result, and a resume that was
    refused after it took control, was cancelled or died: code reports what the record says and does not judge whether it was enough. A run whose directory is not on
    this machine (mistyped, pruned, run elsewhere) ends the wait with the fact "no record here"; an unreadable one does not. The instant of the park is the `at` of the
-   event that parked the phase, read from the record as `reopened_at` in `backlog_host.rs` does, only when a `lifts` names a run. A record's version is a free-text key, so it is not used.
+   event that parked the phase, read from the record as `reopened_at` in `backlog_host.rs` does, only when a `lifts` names a run. A record's version is a free-text key, so it is not used. With no readable instant the wait goes on.
 3. *What the message says.* Only facts: the address, what `lifts` named, and per run the id, outcome or "continued, no result", refusal codes and the summary file. The advice in
    today's text ("then set the phase ready or park it again") moves to the skill. Only ids and lowercase slugs are copied, since a worker can author the summary.
    The event id gets the park instant when a run is named, so parking again on the same run wakes again.
@@ -84,9 +84,10 @@ wrote that neither had started. A person's session told it at about 09:55, and t
    has to be woken, do not set its phase yourself. This holds for every parked wait.
 5. *Guidance.* When you need somebody to continue a run:
    - park the phase with `--lifts <unitRunId>`, then ask, with the exact command (`--reason` included) in the option. The other phases go on;
-   - after parking, read the run's `unit-summary.json` once: a result newer than the one you acted on is what you wait for, so do not wait;
+   - after parking, read the run's `unit-summary.json` once: a result newer than the one you acted on is what you wait for, so do not wait. No such file means that
+     somebody took the run up: see whether it is still driven;
    - name the run, not the question. Give the question a `default` and a `deadline`: a resume refused before it takes control leaves no record;
-   - when woken, read the result and decide. Then close the question: `ack` it if it was answered, else `fgos questions cancel <id> --reason "<outcome>"`.
+   - when woken, read the result and decide; if you still wait for the run, park the phase again, or the next resume is silent. Otherwise close the question: `ack` it if it was answered, else `fgos questions cancel <id> --reason "<outcome>"`.
      A question another head asked is refused `not-asker`; name it in a `coordination-help`.
    The supervisor closes such a question, its own included, in the drain step it already runs on every wake.
 
@@ -115,7 +116,7 @@ others, an id whose end the machine can judge. Reused: `lift_conditions`, `wake_
 ## Acceptance criteria
 
 1. [core] `fgos backlog set plan:<dir>#phase-<id> --status parked --lifts <unitRunId>` is recorded, alone or joined with other ids; a malformed run id is refused `lifts-not-checkable`. `cargo test -p fgos-work-item` and `cargo test -p fgos --test all backlog_door_schema`.
-2. [core] The wait is over once nobody drives the run and it was settled or taken up again after the park, whoever did it, also when the resume was cancelled or died; a run with no record here ends it with that fact. `cargo test -p fgos-execution record_facts` and `cargo test -p fgos-supervision park`.
+2. [core] The wait is over once nobody drives the run and it was settled, taken up again or released after the park, whoever did it, also when the resume was cancelled or died; a run with no record here ends it with that fact. `cargo test -p fgos-execution record_facts` and `cargo test -p fgos-supervision park`.
 3. [core] The plan's live lead is woken once with the run, its outcome and the refusal code, also when idle with a running ticket; a wake that did not reach it leaves the event for the supervisor. `cargo test -p fgos --test supervision_verbs parked_on_a_run`.
 4. [core] The skills say when to declare the wait and that the head closes the question with the outcome (the supervisor when it asked it), no text about `lifts` contradicts the new form, and both specs name the new form: `leading-a-plan.md`, `plan-contract.md`, the supervisor's skill and pages, the secretary's skill, `docs/platform/work-state/spec.md`, `docs/platform/supervision/spec.md`.
 
@@ -131,7 +132,7 @@ others, an id whose end the machine can judge. Reused: `lift_conditions`, `wake_
 | New thing | Model row | Note |
 |---|---|---|
 | A run id as a `lifts` condition | work-item | the existing grammar in `lifts.rs` |
-| Read whether a run has a result later than an instant | execution-core | beside `unit_controller_held` in `record_facts.rs` |
+| Read whether a run was settled, taken up or released after an instant | execution-core | beside `unit_controller_held` in `record_facts.rs` |
 | The run's facts in the wake, and when a wake counts | supervision | the existing `park.rs` |
 
 ## Phases
@@ -161,7 +162,7 @@ Standing rule.
 | The row wants the head woken whenever a run it waits on is continued. Only a head that declared the wait is woken. | pending |
 | The row wants the question closed with the outcome. The head does it, guided by its skill; no code does. | pending |
 | The row says "resumed or settled". The wake comes when the continued run has stopped, not when it starts. A resume refused before it takes control leaves no record, so nobody is told. | pending |
-| A head that parks after the run already stopped is not woken; its skill tells it to read the run first. | pending |
+| A head that parks after the run already stopped is not woken; its skill tells it to read the run. Nor is one whose run was taken up before the park and whose process was then killed. | pending |
 | A question that another head asked stays open until the supervisor's next wake closes it. | pending |
 | The wait belongs to a phase of a running plan. A head with no plan (a shaper, the supervisor) cannot declare one. | pending |
 
@@ -175,8 +176,8 @@ One release, one phase: the parts are small and none is useful alone. Nothing ou
 
 ## Reality check
 
-Reader: two fresh agents that did not write the plan, a reader and a red team, on the first draft of this design. The corrections follow their proposals and were not read again. (The red team had also broken the design the owner dropped.)
-Worst case: the head forgets to declare the wait, or parks after the run stopped without reading it. Nothing wakes it, as in the incident, until its question defaults or a person notices.
+Reader: two fresh agents that did not write the plan, a reader and a red team, on the first draft of this design; the reader also read the corrected plan and found nothing that blocks approval. Its last six remarks were taken in and not read again. (The red team had also broken the design the owner dropped.)
+Worst case: the head forgets to declare the wait, or parks after the run stopped without reading it, or a resume taken up before the park is killed. Nothing wakes it, as in the incident, until its question defaults or a person notices.
 Not checked: no test was run and nothing was reproduced; a typed wake on a live idle head; how often a lead holds unread wakes; that `fgos coding verify` is allowed to a real lead session (`domains/coding/pack.yaml` says so).
 
 | finding | disposition |
@@ -194,6 +195,8 @@ Not checked: no test was run and nothing was reproduced; a typed wake on a live 
 | The parking text contradicts the new guidance in several places | accepted: phase step 6 names them |
 | Narrowings of the row were not all listed | accepted: Beyond the rule |
 | `261228-2356` holds more shared files than named | accepted: Risks |
+| A run taken up before the park and cancelled after it never ends the wait | accepted: a release counts too; a killed one is under Beyond the rule |
+| A head that keeps waiting is not woken again; the read after the park misses a missing summary; no rule for an unreadable instant | accepted: Approach 2 and 5 |
 | Who is told is a decision in code | rejected: it is delivery along the plan's recorded lead, it exists today, and the plan's table names it |
 
 ## Risks and rollback
