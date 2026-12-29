@@ -68,6 +68,7 @@ fn against_itself(root: &Root, loosened_by: Option<&str>, check: bool) -> Result
         root: root.path(),
         main_root: root.path(),
         payload: None,
+        source_checkout: false,
         check,
         loosened_by,
         approve: &|question, _| match question {
@@ -274,6 +275,7 @@ fn a_change_that_loosens_is_refused_without_an_approved_question_and_is_recorded
             root: root.path(),
             main_root: main.path(),
             payload: None,
+            source_checkout: false,
             check: false,
             loosened_by: None,
             approve: &|_, _| Err("asked again".into()),
@@ -362,6 +364,7 @@ fn every_form_that_takes_an_approval_from_the_shipped_one_is_asked_about_and_an_
                 root: project.path(),
                 main_root: project.path(),
                 payload: Some(&payload),
+                source_checkout: false,
                 check,
                 loosened_by,
                 approve: &|_, _| Ok(()),
@@ -427,6 +430,7 @@ fn removing_an_override_puts_the_shipped_form_back_in_force_and_drops_its_approv
             root: project.path(),
             main_root,
             payload: Some(&payload),
+            source_checkout: false,
             check,
             loosened_by,
             approve: &|_, _| Ok(()),
@@ -468,12 +472,74 @@ fn removing_an_override_puts_the_shipped_form_back_in_force_and_drops_its_approv
 }
 
 #[test]
+fn in_the_source_checkout_deleting_a_workflow_is_a_loosening_the_owner_approves_once() {
+    // No other owner of this: elsewhere the payload is what a deletion falls back to; here it is made from the sources.
+    let held = bound("writer", "owner", "done") + "must:\n" + ROW;
+    let release = Root::new();
+    release.write(ONE, &held);
+    compile_fixture(release.path()).unwrap();
+    let payload: PathBuf = release.path().into();
+
+    let project = Root::new();
+    project.write(ONE, &held).write(TWO, "steps:\n  - id: s\n");
+    compile_fixture(project.path()).unwrap();
+    // The main checkout still holds the workflow, so every later compile measures the deletion again.
+    let main = Root::new();
+    main.write(FILE, &project.read(FILE));
+    let ask = |loosened_by: Option<&str>, check: bool| {
+        compile(&Compile {
+            root: project.path(),
+            main_root: main.path(),
+            payload: Some(&payload),
+            source_checkout: true,
+            check,
+            loosened_by,
+            approve: &|_, _| Ok(()),
+            resolves: &|_| Ok(()),
+            only: None,
+        })
+        .map_err(|problems| problems.join("\n"))
+    };
+    let old = project.read(FILE);
+    fs::remove_file(project.path().join(ONE)).unwrap();
+    for check in [false, true] {
+        let refused = ask(None, check).unwrap_err();
+        for named in [
+            "persona \"writer\" no longer needs the owner",
+            "must row \"row\" is removed",
+        ] {
+            assert!(refused.contains(named), "check {check}: {refused}");
+        }
+    }
+    assert_eq!(project.read(FILE), old);
+
+    ask(Some("q-yes"), false).unwrap();
+    let records = project.compiled()["loosened"]["demo/one"].clone();
+    assert!(ask(None, true).unwrap().stale.is_empty());
+    ask(None, false).unwrap();
+    assert_eq!(project.compiled()["loosened"]["demo/one"], records);
+    let unit = source_units(project.path()).remove(0);
+    assert!(verified_unit(project.path(), Some(&payload), true, &unit));
+
+    // A route to the deleted workflow is not saved by the payload that still ships it.
+    project.write(
+        "domains/demo/registry.yaml",
+        "workflowFor:\n  \"*\":\n    \"item:init\": { should: demo/one, reason: r }\n",
+    );
+    let refused = ask(None, true).unwrap_err();
+    assert!(
+        refused.contains("registry.yaml") && refused.contains("demo/one"),
+        "{refused}"
+    );
+}
+
+#[test]
 fn a_compiled_file_is_verified_only_while_it_is_what_its_source_gives() {
     let root = Root::new();
     root.write(ONE, &bound("writer", "owner", "done"));
     compile_fixture(root.path()).unwrap();
     let unit = source_units(root.path()).remove(0);
-    let verified = || verified_unit(root.path(), None, &unit);
+    let verified = || verified_unit(root.path(), None, false, &unit);
     assert!(verified());
     let good = root.read(FILE);
 
@@ -508,6 +574,7 @@ fn the_first_compile_of_a_project_reports_loosenings_against_the_release_and_ref
         root: project.path(),
         main_root: project.path(),
         payload: Some(&payload),
+        source_checkout: false,
         check: false,
         loosened_by: None,
         approve: &|_, _| Err("never asked".into()),
@@ -529,6 +596,7 @@ fn the_sample_fixture_is_compiled_from_its_sources() {
         root: &root,
         main_root: &root,
         payload: None,
+        source_checkout: false,
         check: true,
         loosened_by: None,
         approve: &|_, _| Ok(()),

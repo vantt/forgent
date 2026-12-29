@@ -509,10 +509,7 @@ fn drafts(
         });
     }
     // Route tables, against this root's definitions and, for a domain's routes, the ones the payload ships.
-    let shipped: Vec<(String, Option<String>)> = payload
-        .filter(|p| resolve(p) != resolve(root))
-        .map(shipped_ids)
-        .unwrap_or_default();
+    let shipped: Vec<(String, Option<String>)> = payload.map(shipped_ids).unwrap_or_default();
     for (domain, rel, registry) in &registries {
         let domain = domain.clone().unwrap_or_default();
         let declared = |route: &str| {
@@ -752,6 +749,8 @@ pub struct Compile<'a> {
     /// The main checkout of `root`'s repository (`root` itself outside a linked worktree).
     pub main_root: &'a Path,
     pub payload: Option<&'a Path>,
+    /// Whether `root` is the fgOS source checkout, which the next payload is made from: the host answers it.
+    pub source_checkout: bool,
     /// Judge only: write nothing and name each file that is missing or behind its source.
     pub check: bool,
     /// The owner question that allows the loosenings of this compile.
@@ -842,7 +841,12 @@ fn changes(old: &BTreeMap<String, Value>, new: &BTreeMap<String, Value>, out: &m
 /// Checks every source under the root and writes each unit's compiled file, only when all pass: a failure names
 /// every bad file, or every loosening with no approval, and writes nothing.
 pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
-    let drafts = drafts(ask.root, ask.payload, ask.resolves)?;
+    // The payload whose definitions stay in force where the sources have none. A root that is its own payload has
+    // none, nor has the source checkout: its sources are what the next payload is made from.
+    let beneath = ask
+        .payload
+        .filter(|p| !ask.source_checkout && resolve(p) != resolve(ask.root));
+    let drafts = drafts(ask.root, beneath, ask.resolves)?;
     let mut out = Compiled::default();
     let mut refused = Vec::new();
     let mut writes: Vec<(PathBuf, String, Option<String>)> = Vec::new();
@@ -867,12 +871,8 @@ pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
             .map(|d| form_of(d, unit.domain.as_deref()))
             .unwrap_or_default();
         let taken = taken_from(&shipped_form, &form);
-        // The form in force: the shipped definitions, each replaced by the project's where it has one. A root that
-        // is its own payload ships nothing beside its sources.
-        let mut effective = match ask.payload {
-            Some(payload) if resolve(payload) != resolve(ask.root) => shipped_form,
-            _ => BTreeMap::new(),
-        };
+        // The form in force: the definitions beneath, each replaced by the project's where it has one.
+        let mut effective = beneath.map(|_| shipped_form).unwrap_or_default();
         effective.extend(form.clone());
         let mut records = carried(&current, &effective, &taken);
         let existing = fs::read_to_string(&path).ok();
@@ -988,12 +988,18 @@ pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
 /// Whether the compiled file of `unit` under `root` is what its source gives: the check mode of [`compile`] for one
 /// unit, in memory, writing nothing. A source that does not compile, or a file edited by hand or behind its source,
 /// answers `false`.
-pub fn verified_unit(root: &Path, payload: Option<&Path>, unit: &Unit) -> bool {
+pub fn verified_unit(
+    root: &Path,
+    payload: Option<&Path>,
+    source_checkout: bool,
+    unit: &Unit,
+) -> bool {
     let only = BTreeSet::from([unit.rel()]);
     compile(&Compile {
         root,
         main_root: root,
         payload,
+        source_checkout,
         check: true,
         loosened_by: None,
         approve: &|_, _| Err("a check approves nothing".into()),
@@ -1019,6 +1025,7 @@ pub fn compile_fixture(root: &Path) -> Result<Compiled, Vec<String>> {
         root,
         main_root: Path::new(""),
         payload: None,
+        source_checkout: false,
         check: false,
         loosened_by: None,
         approve: &|_, _| Ok(()),
