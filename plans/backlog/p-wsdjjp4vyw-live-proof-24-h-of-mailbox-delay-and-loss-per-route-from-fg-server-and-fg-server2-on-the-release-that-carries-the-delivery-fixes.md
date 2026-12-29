@@ -4,8 +4,10 @@ title: "Live proof: 24 h of mailbox delay and loss per route from fg-server and 
 status: proposed
 area: agent-mailbox
 workType: task
+dependsOn:
+  - p-xetrmaxtj4
 discoveredFrom: p-whvn2fgyep
-notBefore: 2026-12-29T13:00:00Z
+notBefore: 2026-12-31T13:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-25
 createdBy: lead:fgos-pmkl@fg-server2
