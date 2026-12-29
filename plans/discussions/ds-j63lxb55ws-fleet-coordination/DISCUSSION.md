@@ -196,7 +196,7 @@ có project chung thì không hỏi được nhau; đó là giới hạn của �
 Khai báo được lắp lại lúc dựng bản, không đăng ký lúc chạy (D2). Tên có dạng `<module sinh>.<việc>` (D27). Thêm một tên là thêm một dòng trong hợp đồng của module sinh, không thêm kênh. `message-bus` không phụ thuộc module nào. Máy bản mới gửi
 một tên mà bản cũ chưa khai thì người nghe nhận tất cả bỏ qua, người nghe có khai tên không thấy nó; không phải lỗi. Tin không tên đi tới mọi người nghe.
 
-Kênh trong đợt đầu: `broadcast`, kênh sự kiện chung ( giữ mới nhất theo máy gửi, project và tên; D26), `mail` (gửi đích danh, có "đã nhận"), `events` (chép Store, nội bộ, có điều nhịp;
+Kênh trong đợt đầu: `broadcast`, kênh sự kiện chung (giữ mới nhất theo máy gửi, project và tên; D26), `mail` (gửi đích danh, có "đã nhận"), `events` (chép Store, nội bộ, có điều nhịp;
 không phải kênh sự kiện này), `fleet-query`, `fleet-command` (loại `query`, `command`, do `fleet-coordination` dùng; D25). Máy bản cũ không hiểu kênh chung: trong lúc nâng cấp hai bên đi theo git, không
 mất gì.
 
