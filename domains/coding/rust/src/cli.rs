@@ -382,6 +382,21 @@ fn host_call(main: &std::path::Path, words: &[&str]) -> Result<(), String> {
     .to_owned())
 }
 
+/// The build variables the branch-point run of the project at `root` overrides.
+fn branch_point_env(root: &std::path::Path) -> Result<crate::branch_point::BuildEnv, Failure> {
+    let languages = crate::test::toolchain::project_languages(root).map_err(settings_refusal)?;
+    let toolchain: Vec<&str> = crate::test::toolchain::toolchains(&languages)
+        .iter()
+        .flat_map(|t| t.cache_env().iter().copied())
+        .collect();
+    crate::branch_point::BuildEnv::new(
+        crate::settings::branch_point_cache_env(root).map_err(settings_refusal)?,
+        &toolchain,
+        crate::settings::gate_build_env(root).map_err(settings_refusal)?,
+    )
+    .map_err(|why| settings_refusal(format!("verify.branchPoint.cacheEnv: {why}")))
+}
+
 fn verify_verb(
     call: &Call,
     root: &std::path::Path,
@@ -400,22 +415,13 @@ fn verify_verb(
     let now =
         || fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
     let _caught = fgos_process::interrupt::catch();
-    // Beside the project, never inside it; the name says whose it is.
-    let checkout = |tip: &str| {
-        let name = main
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("project");
-        let parent = main.parent().ok_or("the project root has no parent")?;
-        let path = parent
-            .join(format!("{name}-worktrees"))
-            .join(format!("verify-base-{}", std::process::id()));
+    let build_env = branch_point_env(root)?;
+    let checkout = |path: &std::path::Path, tip: &str| {
         fgos_session_host::check_checkout::make_check_checkout(
             &|words| host_call(main, words),
-            &path,
+            path,
             tip,
-        )?;
-        Ok(path)
+        )
     };
     let remove_checkout = |path: &std::path::Path, tip: &str| {
         fgos_session_host::check_checkout::remove_check_checkout(
@@ -432,6 +438,7 @@ fn verify_verb(
             moment,
             ladder: &ladder,
             tests_digest: &tests_digest,
+            build_env: &build_env,
         },
         &VerifyPorts {
             spawn: &crate::test::run::spawn_child,

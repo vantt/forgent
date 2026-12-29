@@ -3,6 +3,7 @@
 //! changes, an unresolvable base, no checks and a nested call are refused by code.
 #![cfg(unix)]
 
+use fgos_coding::branch_point::BuildEnv;
 use fgos_coding::checks::{ladder, Ladder, Moments};
 use fgos_coding::settings::{Moment, VerifyCheck};
 use fgos_coding::test::run::ChildSpec;
@@ -86,14 +87,23 @@ fn spawn_captured(spec: &ChildSpec) -> i32 {
 }
 
 fn run_ladder(repo: &Path, base: &str, ladder: &Ladder, nested: bool) -> Result<Verified, String> {
+    run_with_env(repo, base, ladder, nested, &BuildEnv::default())
+}
+
+fn run_with_env(
+    repo: &Path,
+    base: &str,
+    ladder: &Ladder,
+    nested: bool,
+    build_env: &BuildEnv,
+) -> Result<Verified, String> {
     let now = || "2026-12-17T00:00:00.000Z".to_owned();
-    let checkout = |tip: &str| {
-        let path = repo.parent().unwrap().join("branch-point");
+    let checkout = |path: &Path, tip: &str| {
         git(
             repo,
             &["worktree", "add", "--detach", path.to_str().unwrap(), tip],
         );
-        Ok(path)
+        Ok(())
     };
     let remove_checkout = |path: &Path, _tip: &str| {
         git(
@@ -110,6 +120,7 @@ fn run_ladder(repo: &Path, base: &str, ladder: &Ladder, nested: bool) -> Result<
             moment: "land",
             ladder,
             tests_digest: "tests-digest",
+            build_env,
         },
         &VerifyPorts {
             spawn: &spawn_captured,
@@ -297,13 +308,14 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
             moment: "land",
             ladder: &defaults,
             tests_digest: "t",
+            build_env: &BuildEnv::default(),
         },
         &VerifyPorts {
             spawn: &spawn,
             now: &now,
             nested: false,
             checks_to_stderr: false,
-            checkout: &|_| Err("every check is green".to_owned()),
+            checkout: &|_, _| Err("every check is green".to_owned()),
             remove_checkout: &|_, _| Ok(()),
         },
     )
@@ -696,4 +708,169 @@ fn a_named_moment_runs_exactly_its_own_groups_and_has_no_pack_order() {
     };
     let refused = ladder(&repo, declared, bare).unwrap_err();
     assert!(refused.starts_with("verify.moments.quick: "), "{refused}");
+}
+
+/// A red check, red on both sides, that appends to `log` where its two build variables point and what
+/// `$TOOL_CACHE` holds before it writes there.
+fn cache_probe(log: &Path) -> Ladder {
+    let script = format!(
+        "printf 'not ok 1 - alpha\\n'; test -f b.txt || {{ echo \"$TOOL_CACHE\" \"$CARGO_TARGET_DIR\" \
+         \"$(cat \"$TOOL_CACHE/kept\" 2>/dev/null)\" >> {}; echo seen > \"$TOOL_CACHE/kept\"; }}; exit 1",
+        log.display()
+    );
+    Ladder {
+        groups: vec![vec![check("probe", &script)]],
+        ..Ladder::default()
+    }
+}
+
+/// The last line of the probe, and whether the evidence calls the run warm.
+fn probed(repo: &Path, log: &Path, build_env: &BuildEnv) -> (Vec<String>, bool, Vec<String>) {
+    let verified = run_with_env(repo, "main", &cache_probe(log), false, build_env).unwrap();
+    assert_eq!(verified.evidence["checks"][0]["origin"], "inherited");
+    let text = fs::read_to_string(log).unwrap();
+    let line = text.lines().last().unwrap().split(' ');
+    (
+        line.map(str::to_owned).collect(),
+        verified.evidence["branchPoint"]["warm"] == true,
+        verified.notes,
+    )
+}
+
+fn tool_cache() -> BuildEnv {
+    let gate = vec!["CARGO_TARGET_DIR".to_owned()];
+    BuildEnv::new(Some(vec!["TOOL_CACHE".to_owned()]), &[], gate).unwrap()
+}
+
+/// Owns where the branch-point run builds: warm in the persistent directory, cold when it cannot be, never in the
+/// directory the branch builds in.
+#[test]
+fn the_branch_point_run_keeps_its_declared_directories_and_is_cold_when_it_cannot() {
+    let (scratch, repo, log) = repo();
+    let persistent = repo.join(".fgos/runtime/branch-point/TOOL_CACHE");
+    let fixed = scratch.join("repo-worktrees/verify-base");
+    let inside = |dir: &str| Path::new(dir).starts_with(scratch.join("repo-worktrees"));
+
+    let (first, warm, _) = probed(&repo, &log, &tool_cache());
+    assert!(warm);
+    assert_eq!(Path::new(&first[0]), persistent);
+    // A variable a gate points at the branch's directory is overridden though the project names no cache for it.
+    assert!(inside(&first[1]), "{first:?}");
+    assert_eq!(first[2], "");
+    assert!(!fixed.exists());
+
+    // A run that died left a checkout at the fixed path: it is replaced, and the directory is the same one.
+    git(
+        &repo,
+        &["worktree", "add", "--detach", fixed.to_str().unwrap(), "HEAD"],
+    );
+    let (second, warm, _) = probed(&repo, &log, &tool_cache());
+    assert!(warm);
+    assert_eq!(second[2], "seen");
+    assert!(!fixed.exists());
+
+    // Held by another verify: cold, with a directory of its own inside its own checkout.
+    let lock = fgos_holder_lock::Resource::new(
+        "branch-point",
+        repo.join(".fgos/runtime/branch-point/.lock"),
+    );
+    let held = fgos_holder_lock::acquire(
+        &lock,
+        fgos_holder_lock::Mode::Ex,
+        fgos_holder_lock::Wait::Try,
+        fgos_holder_lock::DEFAULT_KILL_WAIT_MS,
+    );
+    assert!(matches!(held, fgos_holder_lock::Acquire::Acquired(_)));
+    let (busy, warm, notes) = probed(&repo, &log, &tool_cache());
+    assert!(!warm);
+    assert!(inside(&busy[0]) && busy[2].is_empty(), "{busy:?}");
+    assert!(notes.iter().any(|n| n.contains("cold")), "{notes:?}");
+    drop(held);
+
+    // A directory that cannot be used: cold too.
+    fs::remove_dir_all(&persistent).unwrap();
+    fs::write(&persistent, "").unwrap();
+    let (unusable, warm, _) = probed(&repo, &log, &tool_cache());
+    assert!(!warm && inside(&unusable[0]), "{unusable:?}");
+}
+
+#[test]
+fn with_the_warm_directories_off_the_branch_point_run_still_gets_cold_ones_of_its_own() {
+    let (scratch, repo, log) = repo();
+    let gate = vec!["TOOL_CACHE".to_owned()];
+    let off = BuildEnv::new(Some(Vec::new()), &["CARGO_TARGET_DIR"], gate).unwrap();
+    let (seen, warm, notes) = probed(&repo, &log, &off);
+    assert!(!warm && notes.is_empty(), "{notes:?}");
+    for dir in &seen[..2] {
+        assert!(
+            Path::new(dir).starts_with(scratch.join("repo-worktrees")),
+            "{seen:?}"
+        );
+    }
+    assert!(!repo.join(".fgos/runtime/branch-point").exists());
+    // Unnamed, the toolchains' variables are the cache; a name that is none is refused.
+    let unnamed = BuildEnv::new(None, &["CARGO_TARGET_DIR"], Vec::new()).unwrap();
+    assert_eq!(unnamed.warm, ["CARGO_TARGET_DIR"]);
+    assert!(unnamed.cold.is_empty());
+    assert!(BuildEnv::new(Some(vec!["a/b".to_owned()]), &[], Vec::new()).is_err());
+}
+
+#[test]
+fn a_later_warm_run_keeps_the_dependencies_and_builds_the_projects_own_crate_again() {
+    let (scratch, repo, _) = repo();
+    let manifest = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n{more}")
+    };
+    let dep = scratch.join("dep");
+    fs::create_dir_all(dep.join("src")).unwrap();
+    fs::write(dep.join("Cargo.toml"), manifest("dep", "[workspace]\n")).unwrap();
+    fs::write(dep.join("src/lib.rs"), "pub fn one() {}\n").unwrap();
+    // The project's own crate, on the trunk, depending on one that no checkout rewrites.
+    git(&repo, &["checkout", "-q", "main"]);
+    fs::create_dir_all(repo.join("src")).unwrap();
+    let uses = format!(
+        "[dependencies]\ndep = {{ path = \"{}\" }}\n[workspace]\n",
+        dep.display()
+    );
+    fs::write(repo.join("Cargo.toml"), manifest("own", &uses)).unwrap();
+    fs::write(repo.join("src/lib.rs"), "pub fn two() { dep::one() }\n").unwrap();
+    let cargo = env!("CARGO");
+    let locked = Command::new(cargo)
+        .args(["generate-lockfile", "--offline", "-q"])
+        .current_dir(&repo)
+        .status()
+        .unwrap();
+    assert!(locked.success());
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "crate"]);
+    git(&repo, &["checkout", "-q", "work"]);
+    git(&repo, &["merge", "-q", "--no-edit", "main"]);
+
+    let log = scratch.join("build.log");
+    let script = format!(
+        "printf 'not ok 1 - alpha\\n'; test -f b.txt || {cargo} build --offline --color never 2>> {}; exit 1",
+        log.display()
+    );
+    let ladder = Ladder {
+        groups: vec![vec![check("build", &script)]],
+        ..Ladder::default()
+    };
+    let build_env = BuildEnv::new(None, &["CARGO_TARGET_DIR"], Vec::new()).unwrap();
+    let compiled = |name: &str| {
+        let text = fs::read_to_string(&log).unwrap();
+        text.matches(&format!("Compiling {name} ")).count()
+    };
+    let verify = || run_with_env(&repo, "main", &ladder, false, &build_env).unwrap();
+    verify();
+    assert_eq!((compiled("dep"), compiled("own")), (1, 1));
+    // Another merge base.
+    git(&repo, &["checkout", "-q", "main"]);
+    fs::write(repo.join("trunk.txt"), "t\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "trunk moves"]);
+    git(&repo, &["checkout", "-q", "work"]);
+    git(&repo, &["merge", "-q", "--no-edit", "main"]);
+    let again = verify();
+    assert_eq!(again.evidence["branchPoint"]["warm"], true);
+    assert_eq!((compiled("dep"), compiled("own")), (1, 2));
 }

@@ -2824,7 +2824,7 @@ impl HostRelease {
                 None => seat_build_dirs(
                     &self.cfg.cwd,
                     self.seat.load(Ordering::Relaxed),
-                    &build_dir_env(&release),
+                    &fgos_convention::build_dir_env_names(&release["buildDirEnv"]),
                 )?,
             };
             cmd.envs(
@@ -2920,18 +2920,6 @@ fn gate_memory_percent(gate: &Value) -> Option<u64> {
     gate["memoryPercent"]
         .as_u64()
         .filter(|percent| (1..=100).contains(percent))
-}
-
-/// The variables a gate step points at its own build directories: `release.buildDirEnv`, unset meaning
-/// cargo's.
-fn build_dir_env(release: &Value) -> Vec<String> {
-    match release["buildDirEnv"].as_array() {
-        Some(names) => names
-            .iter()
-            .filter_map(|name| name.as_str().map(String::from))
-            .collect(),
-        None => vec![fgos_convention::CARGO_TARGET_DIR_ENV.to_string()],
-    }
 }
 
 /// The directory of gate seat `seat` for each variable of `names`, below the main checkout of `project`.
@@ -3427,7 +3415,7 @@ impl HostRelease {
             .into_owned();
         let env = [("TMPDIR".to_string(), tmp.to_string_lossy().into_owned())];
         let from = std::fs::metadata(&self.log_file).map_or(0, |meta| meta.len());
-        let names = build_dir_env(&self.release_config());
+        let names = fgos_convention::build_dir_env_names(&self.release_config()["buildDirEnv"]);
         let build = match gate_build_dirs(&self.cfg.cwd, worktree, &names) {
             Ok(build) => build,
             Err(e) => {

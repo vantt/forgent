@@ -76,6 +76,18 @@ pub fn build_directory(kind: &str) -> &'static BuildDirectory {
 /// adapter and the gate's default environment names both take from here.
 pub const CARGO_TARGET_DIR_ENV: &str = "CARGO_TARGET_DIR";
 
+/// The variables a gate step points at its own build directories, from the value of `release.buildDirEnv`: unset
+/// (anything but a list) means cargo's.
+pub fn build_dir_env_names(configured: &serde_json::Value) -> Vec<String> {
+    match configured.as_array() {
+        Some(names) => names
+            .iter()
+            .filter_map(|name| name.as_str().map(String::from))
+            .collect(),
+        None => vec![CARGO_TARGET_DIR_ENV.to_string()],
+    }
+}
+
 /// Whether `name` is an environment variable name, and so also safe as part of a directory name.
 fn is_env_name(name: &str) -> bool {
     !name.is_empty()

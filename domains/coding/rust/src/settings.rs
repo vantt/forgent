@@ -143,6 +143,26 @@ pub fn test_settings(root: &Path) -> Result<TestSettings, String> {
     Ok(settings)
 }
 
+/// `verify.branchPoint.cacheEnv`; `None` when the project writes none.
+pub fn branch_point_cache_env(root: &Path) -> Result<Option<Vec<String>>, String> {
+    let path = "verify.branchPoint.cacheEnv";
+    effective(root, path)?
+        .filter(|value| !value.is_null())
+        .map(|value| {
+            value
+                .as_array()
+                .and_then(|list| list.iter().map(|w| w.as_str().map(str::to_owned)).collect())
+                .ok_or_else(|| format!("{path}: not a list of variable names"))
+        })
+        .transpose()
+}
+
+/// The variables a gate step points at the branch's build directories (`release.buildDirEnv`).
+pub fn gate_build_env(root: &Path) -> Result<Vec<String>, String> {
+    let value = effective(root, "release.buildDirEnv")?.unwrap_or(Value::Null);
+    Ok(fgos_convention::build_dir_env_names(&value))
+}
+
 /// `verify.checks` of the project at `root`, in declared order.
 pub fn verify_checks(root: &Path) -> Result<Vec<VerifyCheck>, String> {
     let Some(checks) = effective(root, "verify.checks")? else {
@@ -311,16 +331,21 @@ mod tests {
         let root = project("# @fgos:v1\n");
         assert_eq!(test_settings(&root).unwrap(), TestSettings::default());
         assert!(verify_checks(&root).unwrap().is_empty());
+        assert_eq!(branch_point_cache_env(&root).unwrap(), None);
         let _ = std::fs::remove_dir_all(&root);
 
         let root = project(
-            "# @fgos:v1\nverify:\n  checks:\n    - name: fmt\n      run: [cargo, fmt, --check]\n  tests:\n    node:\n      run: [node, run.mjs]\n      weights: w.json\n    rust:\n      artifacts: {fgos: fgos}\n",
+            "# @fgos:v1\nverify:\n  branchPoint:\n    cacheEnv: [TOOL_CACHE]\n  checks:\n    - name: fmt\n      run: [cargo, fmt, --check]\n  tests:\n    node:\n      run: [node, run.mjs]\n      weights: w.json\n    rust:\n      artifacts: {fgos: fgos}\n",
         );
         std::fs::write(
             root.join("w.json"),
             r#"{"fileCpu": {"test/a.test.mjs": 30.5}}"#,
         )
         .unwrap();
+        assert_eq!(
+            branch_point_cache_env(&root).unwrap(),
+            Some(vec!["TOOL_CACHE".to_owned()])
+        );
         let settings = test_settings(&root).unwrap();
         assert_eq!(
             settings.node_run,
