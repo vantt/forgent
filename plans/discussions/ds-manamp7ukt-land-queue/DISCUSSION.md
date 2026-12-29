@@ -42,6 +42,7 @@ lượt đỏ, có lượt 40 đến 110 phút; cửa land chỉ 0,4 giờ cho 6
 | 12 | Hành động và thời điểm bị trộn (owner nêu, 2026-12-29) | đang bàn, chưa chốt | `verify` và `land` là hai hành động; "trước khi land", "trước release", "xong một unit" là thời điểm của cùng hành động `verify`, khác nhau ở mức độ. Code mới tách một nửa: `fgos coding verify --moment <tên>` và `verify.moments` có từ D-ADR0104, nhưng chỉ có một thời điểm, đặt tên là `land` (trùng tên hành động), còn release giữ danh sách riêng (`release.checks`, `fgos release check`) và unit chạy `fgos coding test run`. D-ADR0104 cố ý chưa đưa release và CI vào moments. Hệ quả ở đây: thứ cần gom là `verify`, không phải `land`. |
 | 13 | Test khác gì verify | owner đồng ý (vòng 4), chưa thành D-ID | Test là một loại kiểm tra nằm trong verify, không phải hành động ngang hàng: `verify.moments.land` chạy plan-contract, authority, fmt, citations rồi mới tới `tests`, và `tests` gọi `fgos coding test run`. Ngoài chạy test, verify còn so đỏ với điểm rẽ nhánh và ghi bằng chứng theo tree. Unit thì chạy thẳng lệnh verify của nó, thường là `coding test run`. |
 | 14 | `release check` chung hay riêng coding | rõ (đọc code) | Là verb chung, ở lớp nền (`packages/session-host/rust/src/release.rs`); công thức `release.checks` là dữ liệu của project. Nhưng có chỗ biết coding: `failing_tests` đọc dạng in của node và cargo, và `recipe_command` đặt `CARGO_TARGET_DIR`. `coding verify` gọi ngược phần so sánh (`mark_origins`) của file này. `release check` chỉ cấp cho lead, không còn là bước bắt buộc từ D-ADR0104; phát hành thật là `release run`, tự chạy `release.checks`. |
+| 15 | Verify có là hành động chung cho mọi mảng không | owner đồng ý (vòng 5), chưa thành D-ID | Lõi (chạy danh sách kiểm tra của một thời điểm, so đỏ, ghi bằng chứng) ở lớp chung; mỗi mảng khai các kiểm tra của mình. Phạm vi rộng hơn việc gom lô và sửa D-ADR0104, nên đề nghị tách thành dòng backlog riêng; owner chưa trả lời đề nghị này. |
 
 ## 4. Quyết định đã chốt
 
@@ -56,6 +57,7 @@ lượt đỏ, có lượt 40 đến 110 phút; cửa land chỉ 0,4 giờ cho 6
 - 2026-12-29, vòng 2: owner hỏi verify khác gì land, và nêu rằng cửa này nhập nhằng giữa hành động và thời điểm: khác thời điểm vẫn có thể là cùng một hành động, chỉ khác mức độ. Ghi thành §3 dòng 12.
 - 2026-12-29, vòng 3: owner xác nhận cách hiểu ở §3 dòng 12 nhưng bảo khoan chốt; hỏi verify và test có cùng bản chất không, và release check là verb chung hay riêng coding. Ghi §3 dòng 13, 14. Sửa §3 dòng 1: release nhường verify, không phải ngược lại.
 - 2026-12-29, vòng 4: owner đồng ý test là một phần của verify. Còn mở: verify có là hành động chung cho cả mảng không có code không.
+- 2026-12-29, vòng 5: owner đồng ý verify là hành động chung cho mọi mảng; nhờ giải thích Q1.
 
 ### Q1
 
