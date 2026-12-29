@@ -293,7 +293,7 @@ const IDENT_PREFIX: &str = "ident:";
 /// Starts the one detached `hook mailbox-sync` child when mail may cross
 /// machines and the last child that took mail started longer ago than the
 /// interval (or for another remote, or never). The due test reads only the
-/// child's own stamp, with no Git process, so a plain `fgos events sync`, which
+/// child's own stamp, with no Git process, so a plain `fgos store sync`, which
 /// fetches but takes no mail, cannot postpone the child; a rare second child
 /// finds the seal lock busy and ends. A call that cannot start the child loses nothing: the next call
 /// tries again. Nothing is printed.

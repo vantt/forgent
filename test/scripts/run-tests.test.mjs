@@ -1054,13 +1054,13 @@ test('a test process waits at exit for a detached seal child that names its priv
   const base = tempBase();
   const fixture = fs.mkdtempSync(path.join(base, 'fixture-'));
   const marker = (name) => path.join(base, name);
-  // The parent ends at once; each child is a real process whose command line names a directory and ` events seal `,
+  // The parent ends at once; each child is a real process whose command line names a directory and ` store seal `,
   // and which writes its marker only after the parent's exit hook has had to wait for it (the watched one outlives the other, so it cannot be covered by waiting for the first).
   const script = `import { PROCESS_TEMP_ROOT, watchSealChildrenOf } from ${JSON.stringify(helper)};
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 watchSealChildrenOf(${JSON.stringify(fixture)});
-const child = (named, file, ms) => spawn(process.execPath, ['-e', 'setTimeout(() => require("node:fs").writeFileSync(process.argv[1], "done"), ' + ms + ')', file, 'events', 'seal', path.join(named, 'repo')], { detached: true, stdio: 'ignore' }).unref();
+const child = (named, file, ms) => spawn(process.execPath, ['-e', 'setTimeout(() => require("node:fs").writeFileSync(process.argv[1], "done"), ' + ms + ')', file, 'store', 'seal', path.join(named, 'repo')], { detached: true, stdio: 'ignore' }).unref();
 child(PROCESS_TEMP_ROOT, ${JSON.stringify(marker('own'))}, 100);
 child(${JSON.stringify(fixture)}, ${JSON.stringify(marker('watched'))}, 1200);`;
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: { ...process.env, TMPDIR: base, FGOS_KEEP_TEST_FIXTURES: '' } });

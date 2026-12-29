@@ -126,7 +126,7 @@ that holds no state (`packages/store/rust/open/tests/previous_release.rs`).
 The class is set when the ledger is born: a ledger declared with a window that already has history on the shared event
 ref is refused by name, because that history can never be removed from git. Every sync checks before the ledger's pass
 and runs none for a refused one, so it is never published to a window ref, deleted or pruned; the warning and
-`events status` name it.
+`store status` name it.
 
 Declared today, all `peers`, `git`, `forever`:
 
@@ -176,7 +176,7 @@ The store of a clone lives in the git common directory, shared by every linked w
 | `store.json` | the record: form `v` 2 (database) or 1 (files of older releases), clone id, machine id, common directory and its identity |
 | `locks/` | the store's locks, closed to other users |
 | `sync.json` | what the last sync did |
-| `place-summary.json` | what the last sync saw on git, so `events status` need not walk history while the mirrors are unchanged |
+| `place-summary.json` | what the last sync saw on git, so `store status` need not walk history while the mirrors are unchanged |
 | `mirrors-<remote>.checkpoint`, `own-<machine>.checkpoint` | what was verified on git before, so a process reads only what is new (section 11); a cache |
 | `hold.json` | present while the way back holds the clone |
 
@@ -248,7 +248,7 @@ merge to the higher `dropped`.
 
 ## 10. Exchange between machines over the link
 
-While the message bus of the machine accepts items, the events of ledgers with `sync: peers` travel on its `events`
+While the message bus of the machine accepts items, the events of ledgers with `sync: peers` travel on its `store-sync`
 channel (`packages/message-bus/contracts/channels.v1.json`). Nothing remembers a message: what is lost, repeated or
 reordered is asked for again when numbers are next compared.
 
@@ -267,7 +267,7 @@ reordered is asked for again when numbers are next compared.
   in git that was never heard counts as not reachable.
 
 What the link measures of each peer, including the delay from a write here to that machine's confirmation, is kept
-beside the database and shown by `events status` (`linkDelay`). The coding pack's binary writes over the same link.
+beside the database and shown by `store status` (`linkDelay`). The coding pack's binary writes over the same link.
 
 ## 11. Git: the durable place
 
@@ -278,7 +278,7 @@ by a batch marker, with `seal.json`; its author and committer are `fgOS Event St
 over 8 MiB is split over several commits; a push rejected because another clone moved the ref is joined by a two-parent
 `merge` commit, never forced. Refs move through the Git component's Publication port under the publication lock
 `event-seal`, never under the store's lock. No write and no trigger makes a commit: a publish makes them when it
-pushes, and `events seal` on request.
+pushes, and `store seal` on request.
 
 - **Reading a ref** verifies every commit of it: its `seal.json` in canonical form, the sealing machine and scope
   against the way the commit was reached, the segment digest and batch marker, every event's hash, identity and range,
@@ -292,7 +292,7 @@ pushes, and `events seal` on request.
   clone, and the history is then read and verified whole. A mirror that is refused is forgotten and read whole again
   next time. When a ref is found to disagree
   with what another one holds, every ref is read again without the files, so the one refused is decided by the order
-  they are listed in, as without a checkpoint. A call that only looks (`events status`) writes none. A later change of the verification rules raises the
+  they are listed in, as without a checkpoint. A call that only looks (`store status`) writes none. A later change of the verification rules raises the
   form version. Damage to a git object below a written-down tip is met when the object is next read, not by every
   process. Proof: `packages/store/rust/git/tests/checkpoint.rs`.
 - **Seal** closes what this clone's own ref lacks of the git-durable ledgers into commits, with no contact.
@@ -313,7 +313,7 @@ pushes, and `events seal` on request.
   happens only when git lacks something: at that interval while another machine confirmed it holds the data, at
   `sync.linkDownIntervalSec` while some clone is not reachable, at `sync.aloneIntervalSec` while the data is on one
   disk, and at once when a writer closes with no copy. The timed fetch stops while every known clone is reachable
-  (`packages/store/rust/core/src/pace.rs`). `events sync` by hand pushes at once.
+  (`packages/store/rust/core/src/pace.rs`). `store sync` by hand pushes at once.
 
 ### Window ledgers: refs of their own
 
@@ -324,7 +324,7 @@ the end day in the name stays right when a later declaration changes the window 
 its machine. It is one line of commits: the first, without a parent, holds a snapshot (`snapshot.json`); the others are
 further snapshots or `seal` commits as above. Nothing on it is rewritten. A snapshot is at most 32 MiB.
 
-`events sync` runs one pass for each declared window ledger after the event refs, on the same remote and pinned URL,
+`store sync` runs one pass for each declared window ledger after the event refs, on the same remote and pinned URL,
 with no lock of the store held during a git call. A failure is a warning in the sync record for that ledger and does not
 stop the other ledgers. Without a remote, with `--no-push` or while the way back holds the clone, a pass takes in at most
 and never deletes. The pace and the count of what waits to be published include window events. A type's `sealOnWrite` starts nothing: no
@@ -368,13 +368,13 @@ come and go with their window, and a release without them would wait for a cause
 **Older releases.** The previous release fetches and pushes no window ref and its recorded policy for the ledger gives
 it nothing to push or prune; unfinished journal records of window refs block none of its writes, syncs or lands. Over
 the link it takes and stores events of a ledger it does not declare, puts none of them on its event ref, and keeps
-exchanging the ledgers it knows. Its `events status` lists window refs among the `refs/fgos/` refs
+exchanging the ledgers it knows. Its `store status` lists window refs among the `refs/fgos/` refs
 (`packages/store/rust/open/tests/previous_release.rs`).
 
 ## 12. Clone ids, copies and forks
 
 A number held with another hash is never overwritten: the arriving event is set aside, kept beside its ledger, shown by
-`events status` and passed on, so that it reaches the clone that answers for that id.
+`store status` and passed on, so that it reaches the clone that answers for that id.
 
 A clone that is shown something under its own id that it did not write (a copy, a restored disk) closes that id: it
 mints a new one, writes again under it everything it holds from the place the two copies part, and writes a
@@ -384,7 +384,7 @@ counts once, as the event it first was. A rebuild records the old id among the i
 
 A release older than closings reads a rewritten event and the one it replaces as two events. So the rewritten line stays
 off git while the replaced one is there and some machine with an event in the last 30 days was never heard over the
-link; `events sync` warns and names the machines. A restored clone's own unpushed commits do not block it, and a clone
+link; `store sync` warns and names the machines. A restored clone's own unpushed commits do not block it, and a clone
 that wrote past the origin sees the fork through git too.
 
 ## 13. Floors and retention
@@ -422,7 +422,7 @@ release converts, and a store that is not converted refuses `store-not-converted
   overwritten. Measured on a copy of this repository's 66,231 events: 20 s in all, writers stopped 0.06 s.
 - **The old files** are deleted by the daily retention run 30 days after the conversion, once the database holds every
   one of them byte for byte; what a conversion or the way back moved aside goes under the same rule.
-- **Way back.** `fgos events revert-conversion` pushes what git lacks, writes the files an older release reads and sets
+- **Way back.** `fgos store revert-conversion` pushes what git lacks, writes the files an older release reads and sets
   `v` 1. It is refused while a ledger is not on git or origin does not answer. A window
   ledger does not refuse it: the run skips window ledgers and its answer says so, and the older release does not get
   their state. It leaves a hold marker so the clone is
@@ -433,7 +433,7 @@ release converts, and a store that is not converted refuses `store-not-converted
 
 - **Damaged kept state** is folded again by the read that meets it. Nothing to do.
 - **Damaged or missing database** (`store.json` present): the verbs that read or write it refuse (`store-integrity`),
-  naming the durable place to fill it from. `fgos events rebuild` builds a new database from the event refs under a
+  naming the durable place to fill it from. `fgos store rebuild` builds a new database from the event refs under a
   new clone id, takes in what was sealed and never pushed, keeps the old files aside and records the old id as left. It
   changes nothing of a whole store. Events that were only in the lost file are gone with it. For a window ledger it
   takes in the window refs as a pass does, events first and then the snapshots, this clone's own local refs before the
@@ -458,18 +458,18 @@ write under them.
 
 | Verb | What |
 |---|---|
-| `fgos events status [--remote <name>]` | refs, ledgers, last fetch and push, set aside, deferred and missing events, other clones and when each was last seen, skipped mirrors, declared lost writers, `linkDelay`, `switchConditions`, whether the way back holds the clone, and per window ledger its days, period, refs as last mirrored (each marked when past the window), unpublished count, any ref that cannot be read and so is never deleted, with the reason, and why the ledger is refused, if it is. Writes nothing and runs on a read-only mount |
-| `fgos events sync [--no-push] [--opportunistic] [--remote <name>]` | section 11 |
-| `fgos events seal --stream <ledger>` | closes one ledger into commits, for example `project:questions` |
-| `fgos events export --out <dir> (--stream <ledger> \| --since <cursor>)` | writes `events.jsonl`, the history before the store first; one of the two bounds is required. It writes what the database holds and names the ledgers whose events below a floor are gone |
-| `fgos events declare-lost <clone-id> --from <number> --reason <text>` | says a writer's missing numbers will never come, so what waits for them is applied; for the owner's terminal and the supervisor |
-| `fgos events rebuild` | section 15 |
-| `fgos events revert-conversion [--release-hold]` | section 14 |
+| `fgos store status [--remote <name>]` | refs, ledgers, last fetch and push, set aside, deferred and missing events, other clones and when each was last seen, skipped mirrors, declared lost writers, `linkDelay`, `switchConditions`, whether the way back holds the clone, and per window ledger its days, period, refs as last mirrored (each marked when past the window), unpublished count, any ref that cannot be read and so is never deleted, with the reason, and why the ledger is refused, if it is. Writes nothing and runs on a read-only mount |
+| `fgos store sync [--no-push] [--opportunistic] [--remote <name>]` | section 11 |
+| `fgos store seal --stream <ledger>` | closes one ledger into commits, for example `project:questions` |
+| `fgos store export --out <dir> (--stream <ledger> \| --since <cursor>)` | writes `events.jsonl`, the history before the store first; one of the two bounds is required. It writes what the database holds and names the ledgers whose events below a floor are gone |
+| `fgos store declare-lost <clone-id> --from <number> --reason <text>` | says a writer's missing numbers will never come, so what waits for them is applied; for the owner's terminal and the supervisor |
+| `fgos store rebuild` | section 15 |
+| `fgos store revert-conversion [--release-hold]` | section 14 |
 
 **Triggers** (`apps/fgos/src/wiring/store_triggers.rs`, run by the host around a command; a trigger never fails its
 caller):
 
-- at the end of a command, a publish child (`events sync --opportunistic`) starts when a publish is due (section 11):
+- at the end of a command, a publish child (`store sync --opportunistic`) starts when a publish is due (section 11):
   with the pace off, when the last attempt is older than `store.sync.intervalSec`, capped at
   `store.sync.linkDownIntervalSec` while some clone is not reachable over the link. A dispatched worker never publishes,
   and no second publisher starts while one runs;
@@ -502,7 +502,7 @@ SIGKILL tests do not prove power-loss safety.
 - A secret that reached a pushed event cannot be erased: no tombstone exists, and a rewritten history is refused. Revoke
   it at its issuer.
 - Not built: a ledger put back on git after it was pruned does not start a new ledger with its state; a bound on what
-  `events export` holds in memory; a verb that approves a changed remote URL.
+  `store export` holds in memory; a verb that approves a changed remote URL.
 - A machine of the new release that is never linked counts as older, so a restored clone's rewritten line waits for it.
   A git-only clone never gets the other version of a forked number that only link peers hold. The way back pushes
   rewritten events whatever the other machines run.
@@ -580,7 +580,7 @@ It supersedes:
   missed only from git, and a machine does hand on what it holds.
 
 Why: a command waited on git for state that only the running system needs; one day made 597 commits and reads folded
-whole ledgers. Kept: git's format and refs, the event format, `fgos events`, and the commit author of published events.
+whole ledgers. Kept: git's format and refs, the event format, the `events` verbs, and the commit author of published events.
 Rejected: a second machine-level or cluster-level store, and a ledger that decides which machine holds work. The
 component was renamed from Event Store to Store the same day (owner).
 
@@ -622,3 +622,9 @@ removed in b6927cce91.
   gave the root disk another device number and every store was refused; the store now uses the Git component's identity.
 - **2026-12-25, porting reads retired** (owner): the distill skill left the repository and no workspace held a porting
   log.
+- **2026-12-29, the commands and the channel are named after the store** (owner, 2026-12-28; backlog row
+  `p-ox2elvs6kl`). the `events` verbs are `fgos store <verb>` and the old form is removed; the message-bus channel
+  `events` is `store-sync`. It replaces "keep the `events` verb name" of discussion `ds-oeexio66vo` section 6.12 and
+  of the entry above. Ref names, event types and the JSONL format keep their names. Machines on releases of both
+  names carry nothing of the store over the link between them and exchange through git until both run the new one
+  (`apps/fgos/tests/store_link.rs`, `packages/message-bus/rust/program/tests/program.rs`).

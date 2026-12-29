@@ -16,7 +16,7 @@ import { processesInside } from '../../scripts/lib/native-door.mjs';
 const PRIVATE_ROOT_PREFIX = 'fgos-tp-';
 const SEAL_CHILD_WAIT_MS = 20000;
 
-// A CLI Work command hands its seal to a short detached `fgos events seal` child (and a due publish to an `fgos events sync` child) and exits, so a test that drove one
+// A CLI Work command hands its seal to a short detached `fgos store seal` child (and a due publish to an `fgos store sync` child) and exits, so a test that drove one
 // can end before the child does. Before the root is removed this process waits, through the process door (identity,
 // never a bare pid), for the seal children of its own root to finish. Test code only: the product has no such wait.
 let processDoor = null;
@@ -39,7 +39,7 @@ function sealChildrenOf(root) {
   const byState = new Set(processesInside(root, { envKeys: STATE_ENV_KEYS, views }));
   return views.filter((view) => {
     const args = Array.isArray(view.cmdline) ? view.cmdline.join(' ') : String(view.cmdline ?? '');
-    return view.pid !== process.pid && (args.includes(root + path.sep) || byState.has(view)) && / events (?:seal|sync) /.test(` ${args} `);
+    return view.pid !== process.pid && (args.includes(root + path.sep) || byState.has(view)) && / store (?:seal|sync) /.test(` ${args} `);
   });
 }
 

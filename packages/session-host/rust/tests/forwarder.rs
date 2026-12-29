@@ -123,7 +123,7 @@ fn only_the_supervisor_may_declare_a_writer_lost() {
     use fgos_session_host::forwarder::can_i;
     use fgos_session_host::permissions::Decision;
     let argv = json!([
-        "events",
+        "store",
         "declare-lost",
         "c1",
         "--from",

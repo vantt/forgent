@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 /// `mail` deliveries running at once. Every channel has slots of its own.
 pub const MAIL_RUNS: usize = 4;
 /// The channel that carries store events: paced by the sender, with a delivery slot per project directory.
-const EVENTS: &str = "events";
+const EVENTS: &str = "store-sync";
 /// Event items of one machine and project the peer has not confirmed, at most.
 pub const EVENT_WINDOW: usize = 32;
 /// Items one delivery process takes at most.
@@ -274,7 +274,7 @@ pub struct Bus {
     sent: BTreeMap<(String, String), Sent>,
     /// At most [`PEER_QUEUE`] of one peer and project; one over it is sent once.
     replies: BTreeMap<(String, String), Reply>,
-    /// Waiting `mail`, `status` and `events`.
+    /// Waiting `mail`, `status` and `store-sync`.
     queue: VecDeque<Job>,
     notices: BTreeMap<PathBuf, Notice>,
     running: BTreeMap<u64, Running>,
@@ -808,7 +808,7 @@ impl Bus {
     }
 
     /// Tells the store of every project shared with `machine` that the link is up, so it compares numbers: when the
-    /// link comes up and at each report. Only for a peer that takes `events`.
+    /// link comes up and at each report. Only for a peer that takes `store-sync`.
     fn compare(&mut self, machine: &str, now_ms: u64) {
         let (Some(peer), Some(row)) = (self.peers.get(machine), channel(EVENTS)) else {
             return;

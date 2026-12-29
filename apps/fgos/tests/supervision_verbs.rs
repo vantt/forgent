@@ -669,7 +669,7 @@ fn a_delivered_notice_runs_the_watcher_tick_only_where_the_watcher_is_on_and_sen
     for entry in std::fs::read_dir(outbox).into_iter().flatten() {
         let item = std::fs::read_to_string(entry.unwrap().path()).unwrap();
         let item: Value = serde_json::from_str(&item).unwrap();
-        assert_eq!(item["channel"], "events", "{item}");
+        assert_eq!(item["channel"], "store-sync", "{item}");
     }
 }
 
