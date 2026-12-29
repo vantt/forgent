@@ -2015,27 +2015,44 @@ fn a_release_check_below_the_disk_floor_is_refused_capacity_held_and_makes_no_ch
 }
 
 #[test]
-fn two_gates_at_ceiling_two_both_run() {
-    let (served, worktree) = serve_lead("gate-two", &gate_recipe(2, "ran"));
-    let root = served.dir.join("gate-state");
-    let mut holder = hold_gate_seat(&root, 0);
-    check_request(
-        &served.socket,
-        "gt1",
-        &json!({"worktree": worktree.to_string_lossy()}),
-    );
-    let settled = settled_ticket(
-        &served
-            .dir
-            .join(".fgos/runtime/head-tickets/lead-x/gt1.json"),
-    );
-    assert_eq!(
-        settled["state"], "done",
-        "the second seat was free: {settled}"
-    );
-    assert!(served.dir.join("ran").exists());
+fn two_gates_at_ceiling_two_both_run_each_in_its_seats_own_build_directories() {
+    let recipe = json!({
+        "reversible": false,
+        "gate": {"ceiling": 2, "waitSec": 1, "buildDirEnv": ["CARGO_TARGET_DIR", "TOOL_CACHE"]},
+        "checks": [["sh", "-c", "printf '%s\\n%s' \"$CARGO_TARGET_DIR\" \"$TOOL_CACHE\" > \"$OUT/dirs\""]],
+        "apply": ["touch", "applied"]
+    });
+    let (served, worktree) = serve_lead("gate-two", &recipe);
+    let root = fs::canonicalize(&served.dir).unwrap();
+    let built = |id: &str| {
+        check_request(
+            &served.socket,
+            id,
+            &json!({"worktree": worktree.to_string_lossy(), "noReuse": true}),
+        );
+        let settled = settled_ticket(
+            &served
+                .dir
+                .join(format!(".fgos/runtime/head-tickets/lead-x/{id}.json")),
+        );
+        assert_eq!(settled["state"], "done", "{settled}");
+        let dirs = fs::read_to_string(served.dir.join("dirs")).unwrap();
+        dirs.lines().map(PathBuf::from).collect::<Vec<_>>()
+    };
+    let of_seat = |seat: u64| {
+        ["CARGO_TARGET_DIR", "TOOL_CACHE"]
+            .map(|env| root.join(fgos_convention::gate_seat_directory(seat, env).unwrap()))
+            .to_vec()
+    };
+    let mut holder = hold_gate_seat(&served.dir.join("gate-state"), 0);
+    assert_eq!(built("gt1"), of_seat(1), "the second seat was free");
     let _ = holder.kill();
     let _ = holder.wait();
+    assert_eq!(built("gt2"), of_seat(0));
+    assert_eq!(
+        of_seat(0)[0],
+        root.join(&fgos_convention::build_directory("release").path)
+    );
     let _ = fs::remove_dir_all(&worktree);
 }
 
@@ -4660,6 +4677,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "verb-failed",
             "verb-not-granted",
             "verb-timeout",
+            "verify-worktree-busy",
             "write-base-stale",
             "write-branch-ahead",
             "write-catch-up-refused",

@@ -362,10 +362,19 @@ fn the_step_holds_the_gate_seat_and_its_private_tmpdir_is_gone_afterwards() {
         fs::metadata(&tmp).unwrap().permissions().mode() & 0o777,
         0o700
     );
+    // One worktree has one verify at a time: its build directory is its own.
+    let second = served.ask("again", &["demo", "verify", "--worktree", &worktree]);
+    assert_eq!(second["code"], "verify-worktree-busy", "{second}");
+    assert!(
+        second.to_string().contains("ticket held of head:lead-x"),
+        "{second}"
+    );
+    assert!(!served.ticket_file("lead-x", "again").exists());
     fs::write(served.dir.join("go"), "").unwrap();
     let done = settled(&served.ticket_file("lead-x", "held"));
     assert_eq!(done["state"], "done", "{done}");
     assert!(!tmp.exists(), "the step's TMPDIR stayed");
+    assert_eq!(served.verify("after")["state"], "done");
 }
 
 #[test]

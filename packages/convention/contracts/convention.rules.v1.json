@@ -351,7 +351,11 @@
     {"kind":"lane","root":"worktrees","path":"targets/{lane}","properties":{"budgetKey":"cleanup.seatTargetBudgetGb"}},
     {"kind":"lane-suffixed","root":"worktrees","path":"{lane}-target"},
     {"kind":"git-addon","root":"worktree","path":".fgos/runtime/git-addon"},
-    {"kind":"dev-host","root":"worktree","path":".fgos/runtime/dev-host"}
+    {"kind":"dev-host","root":"worktree","path":".fgos/runtime/dev-host"},
+    {"kind":"branch-point","root":"checkout","path":".fgos/runtime/branch-point/{env}","properties":{"budgetKey":"cleanup.branchPointCacheBudgetGb"}},
+    {"kind":"branch-point-checkout","root":"worktrees","path":"verify-base"},
+    {"kind":"branch-point-cold-checkout","root":"worktrees","path":"verify-base-{pid}"},
+    {"kind":"gate-seat","root":"checkout","path":".fgos/runtime/gate-seat/{seat}","properties":{"budgetKey":"cleanup.releaseTargetBudgetGb"}}
   ],
   "definitionFiles": [
     {
