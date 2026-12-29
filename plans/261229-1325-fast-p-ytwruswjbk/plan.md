@@ -8,6 +8,8 @@ base: a44d1393b745c0c6e2455bceeb1b5794b95cab12
 host: fg-server2-jdp2bv
 source:
   - p-ytwruswjbk
+  - p-dsitfzygc6
+  - p-hhhbys4pzz
 footprint:
   - plans/261229-1325-fast-p-ytwruswjbk/**
 created: 2026-12-29
@@ -22,11 +24,14 @@ On 2026-12-26 `fgos coding verify` of plan 261226-1418-fast-p-fxdafj2z5u (ticket
 ## Acceptance criteria
 
 1. [core] A verify whose only real failures also fail at the branch point answers trunk red even when a passing test prints a `not ok N - name` line in its output. A failing node test is still named. The owning test of failing_tests covers both cases.
-2. [core] the pre-land verification of the domain doctrine passes on the branch before its land
+2. [core] `fgos coding verify --worktree` on a change that selects `apps/fgos/tests/questions_hook.rs` and
+   `apps/fgos/tests/mailbox_routes.rs` passes their socket tests, with no test skipped and the step TMPDIR unchanged
+   (`p-dsitfzygc6`, `p-hhhbys4pzz`: the socket paths pass the system limit).
+3. [core] the pre-land verification of the domain doctrine passes on the branch before its land
 
 ## Non-goals
 
-- Any change outside the concrete files widened for `p-ytwruswjbk` (at most 6 files, none on a guarded path).
+- Any change outside the concrete files widened for the three source rows (at most 6 files, none on a guarded path).
 - Any new component, door, contract, config key, or owner decision.
 
 ## Authority map
@@ -34,6 +39,7 @@ On 2026-12-26 `fgos coding verify` of plan 261226-1418-fast-p-fxdafj2z5u (ticket
 | New thing | Model row | Note |
 |---|---|---|
 | fix for p-ytwruswjbk | `session-host` | fast lane: modifies existing code in area `session-host` |
+| shorter socket paths in two test files | `questions`, `agent-mailbox` | test files only; added by the owner's request (chat, 2026-12-29) |
 
 ## Phases
 
