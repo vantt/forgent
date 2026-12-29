@@ -360,14 +360,27 @@ check exists it is named, otherwise the reviewer checks it.
 
 #### Documentation Write Door
 
+- id: `doc-writer-door`
+- source: `core/instructions/doc-writer-door.md`
+
+# Documentation Write Door
+
+**Documentation write door.** Before writing, changing, moving or retiring maintained documentation, follow the
+documentation write door: find the unit that already carries your claim with `fgos doc locate --intend`, read it, save a
+ticket with `fgos doc ticket`, write, and run `fgos doc check` before you report done; a commit that adds a file or a
+section with no ticket, or in another place than its ticket says, is refused. Grow the unit that carries the claim,
+move a section by leaving a link in its old place, and request admission instead of creating a document. The steps are
+the shared `doc-writer-door.md` fragment of the core skills.
+
+#### Documentation Write Door
+
 - id: `documentation-door`
 - source: `core/instructions/documentation-door.md`
 
 # Documentation Write Door
 
-**Documentation write door.** Before writing, changing or retiring maintained documentation, follow the
-documentation write door: find the unit that already carries your claim with `fgos doc locate`, grow it, and request
-admission instead of creating a document. The steps are the shared `doc-writer-door.md` fragment of the core skills.
+Replaced on 2026-12-29 by the rule `doc-writer-door`, which keeps the same door and adds the ticket and the commit
+check. This text stays only so the label that names the old id still resolves.
 
 #### Id Minting
 

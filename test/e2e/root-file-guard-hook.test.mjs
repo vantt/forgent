@@ -43,8 +43,7 @@ function fixture(t, { marker = true } = {}) {
   const hookDestination = path.join(host, '.githooks/pre-commit');
   fs.mkdirSync(path.dirname(hookDestination), { recursive: true });
   fs.copyFileSync(path.join(sourceRoot, '.githooks/pre-commit'), hookDestination);
-  // The hook's one static import resolves through a symlink to this checkout's host locator; the
-  // optional checker beside it (doc-health) is left out on purpose (a copied hook without it must pass).
+  // The hook's one static import resolves through a symlink to this checkout's host locator.
   fs.mkdirSync(path.join(host, 'scripts', 'lib'), { recursive: true });
   fs.symlinkSync(path.join(sourceRoot, 'scripts', 'lib', 'host-bin.mjs'), path.join(host, 'scripts', 'lib', 'host-bin.mjs'));
   fs.chmodSync(path.join(host, '.githooks/pre-commit'), 0o755);
@@ -222,90 +221,52 @@ test('merge commits skip only root guarding and continue to reject staged fgOS d
   assert.equal(f.git(['rev-list', '--parents', '-1', 'HEAD']).split(' ').length, 3);
 });
 
-test('Documentation hook warns on a non-blocking placement verdict and asks placement once for the scoped staged paths that exist', { skip: windowsGap('script-executable') }, (t) => {
-  const f = fixture(t);
-  f.git(['config', '--unset', 'core.hooksPath']);
-  f.put('plans/reports/old.md', '# old report\n');
-  f.git(['add', 'plans/reports/old.md']);
-  f.git(['commit', '-qm', 'seed report']);
-  f.git(['config', 'core.hooksPath', path.join(sourceRoot, '.githooks')]);
-
-  f.git(['mv', 'plans/reports/old.md', 'plans/reports/-đổi-tên.md']);
-  f.put('plans/journals/tạp chí.md', '# journal\n');
-  f.put('plans/example/reports/nested-bad.md', '# nested\n');
-  f.put('plans/reports/not-markdown.txt', 'not Markdown\n');
-  f.git(['add', 'plans/reports/-đổi-tên.md', 'plans/journals/tạp chí.md', 'plans/example/reports/nested-bad.md', 'plans/reports/not-markdown.txt']);
-
-  const argsLog = path.join(f.temp, 'host-args.jsonl');
-  const host = path.join(f.temp, 'fake-host.mjs');
+// The documentation gate hands the whole judgment to the host verb `fgos doc check --staged --json`: this file proves
+// the wiring (one call, its findings and warnings printed, a host that cannot answer refuses) with stand-in hosts, and
+// the refusal itself, the ticket included, through the built host. The rules are owned by the Rust suites
+// (`packages/documentation/rust/tests/`, `apps/fgos/tests/doc_check.rs`).
+function docHost(f, name, answer, { exit = 0 } = {}) {
+  const log = path.join(f.temp, `${name}.jsonl`);
+  const host = path.join(f.temp, `${name}.mjs`);
   fs.writeFileSync(host, `#!/usr/bin/env node
 import fs from 'node:fs';
-fs.appendFileSync(process.env.ARGS_LOG, JSON.stringify(process.argv.slice(2)) + '\\n');
-const separator = process.argv.indexOf('--');
-const paths = separator === -1 ? [] : process.argv.slice(separator + 1);
-const violations = paths.map((path) => ({ path, code: 'pattern-mismatch', message: 'bad fixture name' }));
-process.stdout.write(JSON.stringify({ contract: 'fgos.v1', data: { checked: paths.length, violations } }));
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');
+process.stdout.write(JSON.stringify({ contract: 'fgos.v1', data: ${JSON.stringify(answer)} }));
+process.exit(${exit});
 `, { mode: 0o755 });
+  return { host, calls: () => fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) };
+}
 
-  const result = f.commit(f.repo, { FGOS_HOST_BIN: host, ARGS_LOG: argsLog });
-  passed(result);
-  assert.match(result.stderr, /warning: plans\/reports\/-đổi-tên\.md:1: convention-pattern-mismatch/);
-  assert.match(result.stderr, /warning: plans\/journals\/tạp chí\.md:1: convention-pattern-mismatch/);
-  const calls = fs.readFileSync(argsLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-  assert.equal(calls.length, 1, 'placement is one host call for every staged path');
-  assert.deepEqual(calls[0].slice(calls[0].indexOf('--') + 1), [
-    'plans/journals/tạp chí.md',
-    'plans/reports/-đổi-tên.md',
-  ]);
-});
-
-// Wiring only: the rules are owned by test/scripts/doc-health.test.mjs; this proves the hook hands
-// doc-health the index, so the commit is judged on what it records and not on the working tree.
-test('Documentation hook judges staged content: a modified document is checked, a staged deletion breaks its links and an unstaged fix does not count', { skip: windowsGap('script-executable') }, (t) => {
+test('Documentation hook asks the host once with the staged scope, prints its warnings, and a finding or a failed commit moment refuses the commit', { skip: windowsGap('script-executable') }, (t) => {
   const f = fixture(t);
-  f.git(['config', '--unset', 'core.hooksPath']);
-  f.put('docs/platform/governance.md', 'Required baseline:\n```txt\nDocument type:\n```\n');
-  f.put('docs/platform/a.md', '# A\n\nNo links yet.\n');
-  f.put('docs/platform/b.md', '# B\n');
-  f.git(['add', 'docs']);
-  f.git(['commit', '-qm', 'seed docs']);
   f.git(['config', 'core.hooksPath', path.join(sourceRoot, '.githooks')]);
-  const host = path.join(f.temp, 'docs-host.mjs');
-  fs.writeFileSync(host, `#!/usr/bin/env node
-const args = process.argv.slice(2);
-const paths = args.slice(args.indexOf('--') + 1);
-const data = args[1] === 'classify'
-  ? { classifications: paths.map((path) => ({ path, kind: 'spec', cardinality: 'collection', scope: [], canonical: true, metadataExempt: true, generated: false })) }
-  : { checked: paths.length, violations: [] };
-process.stdout.write(JSON.stringify({ contract: 'fgos.v1', data }));
-`, { mode: 0o755 });
-  const hostEnv = { FGOS_HOST_BIN: host };
+  f.put('plans/reports/-đổi-tên.md', '# report\n');
+  f.put('plans/reports/not-markdown.txt', 'not Markdown\n');
+  f.git(['add', 'plans/reports']);
 
-  f.put('docs/platform/a.md', '# A\n\n[b](b.md)\n');
-  f.git(['add', 'docs/platform/a.md']);
-  f.git(['rm', '-q', '--cached', 'docs/platform/b.md']);
-  const deleted = f.commit(f.repo, hostEnv);
-  refused(deleted, 'docs/platform/a.md');
-  assert.match(deleted.stderr, /unresolved-link: link target does not resolve: b\.md/);
-
-  f.put('docs/platform/a.md', '# A\n\nFixed on disk only.\n');
-  refused(f.commit(f.repo, hostEnv), 'docs/platform/a.md');
-
-  f.git(['add', 'docs/platform/a.md']);
-  passed(f.commit(f.repo, hostEnv));
-  assert.equal(f.git(['ls-tree', '--name-only', 'HEAD', 'docs/platform/b.md']), '');
-});
-
-test('Documentation hook pass-skips a missing checker in a copied hook fixture', (t) => {
-  const f = fixture(t);
-  f.put('plans/reports/bad.md', '# bad report\n');
-  f.git(['add', 'plans/reports/bad.md']);
-  const result = f.commit();
+  const clean = docHost(f, 'clean', { findings: [], warnings: [{ path: 'plans/reports/-đổi-tên.md', line: 1, type: 'convention-pattern-mismatch', message: 'bad fixture name' }], commit: { passed: true, groups: [] } });
+  const result = f.commit(f.repo, { FGOS_HOST_BIN: clean.host });
   passed(result);
-  assert.match(result.stderr, /warning: documentation check skipped \(client-load-error\)/);
+  assert.match(result.stderr, /warning: plans\/reports\/-đổi-tên\.md:1: convention-pattern-mismatch: bad fixture name/);
+  assert.deepEqual(clean.calls(), [['doc', 'check', '--staged', '--json']], 'one host call for every staged document');
+
+  f.put('plans/reports/more.md', '# more\n');
+  f.git(['add', 'plans/reports/more.md']);
+  const finding = docHost(f, 'finding', { findings: [{ path: 'plans/reports/more.md', line: 3, type: 'unresolved-link', message: 'link target does not resolve: gone.md' }], warnings: [], commit: { passed: true, groups: [] } }, { exit: 1 });
+  const refusedFinding = f.commit(f.repo, { FGOS_HOST_BIN: finding.host });
+  refused(refusedFinding, 'plans/reports/more.md');
+  assert.match(refusedFinding.stderr, /error: plans\/reports\/more\.md:3: unresolved-link: link target does not resolve: gone\.md/);
+  assert.match(refusedFinding.stderr, /the documentation check found 1 finding\(s\)/);
+
+  const moment = docHost(f, 'moment', { findings: [], warnings: [], commit: { passed: false, groups: [[{ name: 'target-matches', passed: false, findings: ['plans/reports/more.md is a new file and no ticket names it'] }]] } }, { exit: 1 });
+  const refusedMoment = f.commit(f.repo, { FGOS_HOST_BIN: moment.host });
+  refused(refusedMoment, 'plans/reports/more.md');
+  assert.match(refusedMoment.stderr, /error: target-matches: plans\/reports\/more\.md is a new file and no ticket names it/);
+  assert.equal(f.git(['log', '-1', '--format=%s']), 'guard scenario', 'only the clean commit landed');
+  assert.equal(f.git(['rev-list', '--count', 'HEAD']), '2');
 });
 
-test('Documentation hook refuses the commit when the host of an activated workspace cannot answer', { skip: windowsGap('script-executable') }, (t) => {
+test('Documentation hook refuses the commit, and names the fix, when the host of an activated workspace does not know the verb or cannot answer', { skip: windowsGap('script-executable') }, (t) => {
   const f = fixture(t);
   f.git(['config', 'core.hooksPath', path.join(sourceRoot, '.githooks')]);
   f.put('plans/reports/bad.md', '# bad report\n');
@@ -313,30 +274,75 @@ test('Documentation hook refuses the commit when the host of an activated worksp
   const host = path.join(f.temp, 'old-host');
   fs.writeFileSync(
     host,
-    "#!/bin/sh\necho 'fgos: unknown verb \"convention\". Usage: fgos <command> [args...]' >&2\nexit 4\n",
+    "#!/bin/sh\necho 'fgos: unknown verb \"doc\". Usage: fgos <command> [args...]' >&2\nexit 4\n",
     { mode: 0o755 },
   );
   const result = f.commit(f.repo, { FGOS_HOST_BIN: host });
   assert.equal(result.error, undefined);
   assert.notEqual(result.status, 0, result.stderr);
-  assert.match(result.stderr, /the staged documentation could not be checked \(host-version-mismatch/);
+  assert.match(result.stderr, /the staged documentation could not be checked \(fgos: unknown verb "doc"/);
+  assert.match(result.stderr, /activate one that has it/);
   assert.equal(f.git(['log', '-1', '--format=%s']), 'fixture baseline');
 });
 
-// Wiring only: the native rule cases are owned by Convention's Rust golden suite.
-test('Documentation hook refuses a native block-posture placement finding', { skip: windowsGap('script-executable') }, (t) => {
+// The door through the real hook and the built host: an agent's commit (the host reads the committer from
+// FGOS_COMMIT_FOR), a project that is not fgOS, so the links rule and the commit moment's ticket checks are the ones that run.
+const GUIDE = '# Guide\n\nIntro.\n\n## Rules\n\nThe rules are short.\n\n## Reclaim\n\nOne claim lives here.\n';
+function doorFixture(t) {
   const f = fixture(t);
   f.git(['config', 'core.hooksPath', path.join(sourceRoot, '.githooks')]);
-  f.put('docs/misplaced.md', '# Misplaced\n');
-  f.git(['add', 'docs/misplaced.md']);
-  const host = path.join(f.temp, 'blocking-host.mjs');
-  fs.writeFileSync(host, `#!/usr/bin/env node
-const paths = process.argv.slice(process.argv.indexOf('--') + 1);
-const violations = paths.map(path => ({path, code:'forbidden-placement', message:'native fixture refusal', posture:'block'}));
-process.stdout.write(JSON.stringify({contract:'fgos.v1', data:{checked:paths.length, violations}}));
-`, { mode: 0o755 });
-  const result = f.commit(f.repo, { FGOS_HOST_BIN: host });
-  refused(result, 'docs/misplaced.md');
-  assert.match(result.stderr, /error: docs\/misplaced\.md:1: convention-forbidden-placement: native fixture refusal/);
-  assert.match(result.stderr, /the documentation check found 1 finding\(s\)/);
+  f.git(['config', '--unset', 'core.hooksPath']);
+  f.put('docs/guide.md', GUIDE);
+  f.put('docs/other.md', '# Other\n\nIntro.\n');
+  f.git(['add', 'docs']);
+  f.git(['commit', '-qm', 'seed docs']);
+  f.git(['config', 'core.hooksPath', path.join(sourceRoot, '.githooks')]);
+  const home = path.join(f.temp, 'home');
+  fs.mkdirSync(home);
+  const agent = { HOME: home, FGOS_COMMIT_FOR: 'worker-1' };
+  const ticket = (decision, target, extra = {}) => f.put('.fgos-doc/tickets/t-0123456789ab.json', `${JSON.stringify({ v: 1, id: 't-0123456789ab', decision, target, alsoEdits: [], ...extra })}\n`);
+  const stage = (file, text) => { f.put(file, text); f.git(['add', file]); };
+  // The checks that search start the index worker of the project's search space; each test stops it, and waits for it, before its fixture goes.
+  const stopSearch = () => spawnSync(builtHost, ['search-space', 'stop', '--space', 'doc-locate'], { cwd: f.repo, env: { ...env, ...agent }, stdio: 'ignore', timeout: 30_000 });
+  return { f, agent, ticket, stage, stopSearch, commit: () => f.commit(f.repo, agent) };
+}
+
+test('Documentation hook with the built host: a new section with no ticket is refused and the same section with its ticket passes', { skip: windowsGap('script-executable') }, (t) => {
+  const d = doorFixture(t);
+  d.stage('docs/guide.md', `${GUIDE}\n## Fresh\n\nA claim nobody located.\n`);
+  const refusal = d.commit();
+  refused(refusal, 'docs/guide.md');
+  assert.match(refusal.stderr, /is a new section of docs\/guide\.md/);
+  d.ticket('grow', { path: 'docs/guide.md', section: ['Fresh'] });
+  passed(d.commit());
+  assert.match(d.f.git(['show', 'HEAD:docs/guide.md']), /## Fresh/);
+  d.stopSearch();
+});
+
+test('Documentation hook with the built host: an edit inside a section passes: a short one unrecorded, one of 40 words or more recorded', { skip: windowsGap('script-executable') }, (t) => {
+  const d = doorFixture(t);
+  d.stage('docs/guide.md', GUIDE.replace('The rules are short.', 'The rules are short, said better.'));
+  passed(d.commit());
+  const longEdit = Array.from({ length: 45 }, (_, i) => `longword${i}`).join(' ');
+  d.stage('docs/guide.md', GUIDE.replace('The rules are short.', `The rules are short, said better. ${longEdit}`));
+  passed(d.commit());
+  const recorded = JSON.parse(execFileSync(builtHost, ['metrics', 'query', '--kind', 'fgos.doc.write-check', '--json'], {
+    cwd: d.f.repo, env: { ...env, ...d.agent }, encoding: 'utf8',
+  })).data;
+  assert.equal(recorded.rows[0].count, 1, 'only the grown place of 40 words or more is a judged change');
+  d.stopSearch();
+});
+
+test('Documentation hook with the built host: a section moved without its link in the old place is refused and with the link passes', { skip: windowsGap('script-executable') }, (t) => {
+  const d = doorFixture(t);
+  const withLink = (link) => GUIDE.replace('One claim lives here.', link);
+  const without = withLink('Gone.');
+  d.stage('docs/guide.md', without);
+  d.stage('docs/other.md', '# Other\n\nIntro.\n\n## Reclaim\n\nOne claim lives here.\n');
+  d.ticket('move', { path: 'docs/other.md', section: ['Reclaim'] }, { from: { path: 'docs/guide.md', section: ['Reclaim'] } });
+  const refusal = d.commit();
+  refused(refusal, 'docs/guide.md');
+  d.stage('docs/guide.md', withLink('Moved to [other](other.md#reclaim).'));
+  passed(d.commit());
+  d.stopSearch();
 });
