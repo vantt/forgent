@@ -827,16 +827,16 @@ riêng `/tmp/p04-target` (build nguội), trên máy tải khoảng 30. Nên s�
 
 Chặn hoặc làm đứng việc:
 
-1. Một lượt chạy bị chặn, mở lại thì `seat-continuity-unavailable`: model chỗ ngồi giữ không còn (hai lượt ngày 29/12). Nguyên nhân chưa rõ. Chưa có row.
+1. Một lượt chạy bị chặn, mở lại thì `seat-continuity-unavailable`: model chỗ ngồi giữ không còn (hai lượt ngày 29/12). Nguyên nhân chưa rõ. Row `p-ucomzh3ugx`.
 2. Phiên bị giới hạn không gửi được `fgos run --resume --reason`, phải nhờ owner dán lệnh (`p-uakc3mczcz`).
-3. Người chạy lệnh giúp xong không có gì báo lại lead; lead ngồi chờ tiếp. Chưa có row.
+3. Người chạy lệnh giúp xong không có gì báo lại lead; lead ngồi chờ tiếp. Row `p-izxxegvpuq`.
 4. `/tmp` hết hạn mức 01:12 tới 06:50, không báo trước, lỗi che mất nguyên nhân (`p-54ilseqmjr`; 14 GB là rác test hộp thư, test không dọn phần sót của lượt đã chết).
 5. Thư gửi `lead:SUPERVISOR` nằm chưa đọc nhiều giờ. Chưa có row.
 
 Verify và môi trường seat:
 
 6. Máy không kham nổi nhiều plan cùng verify: tải 30 tới 35, một lượt chờ 48 phút.
-7. Verify phase 1 đỏ sau 54 phút, lead cho là dùng nhầm thư viện của nhánh khác. Chưa kiểm; nếu đúng là nặng. Chưa có row.
+7. Verify phase 1 đỏ nhầm sau 54 phút (ticket `c-34227-1798508642751`): target Cargo release dùng chung giữ crate của nhánh phase 2; không test nào của phase 1 chạy. Đã kiểm trên log. Row `p-7uqio5zlge`, seat có cùng lỗi ở `p-7eksvudkbk`.
 8. Seat thiếu `ORT_LIB_LOCATION`, mò cách vá rồi bị cắt ở 35 phút. Chưa có row.
 9. Worktree do phiên head tạo: test instruction projection đỏ (`p-dhkx4z27le`, đã sửa); `build:skills` còn hỏng (`p-vgwtkzgdbn`).
 10. Một test hook câu hỏi đỏ vì đường dẫn socket quá dài (`p-hhhbys4pzz`, chưa ghi test này vào row).
