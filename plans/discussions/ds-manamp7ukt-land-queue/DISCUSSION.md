@@ -69,6 +69,7 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 37 | Ba lớp cấu hình | đề xuất, đang bàn | Dùng cơ chế có sẵn (`docs/platform/config/spec.md`): chuẩn, rồi máy, rồi project đè lên. **Project** quyết định cách verify của nó. **Máy** quyết định trần tài nguyên, vì nhiều project dùng chung máy và file project ai land được cũng sửa được (spec mục 3); project chỉ được xin ít hơn trần. **Harness** giữ D7. Project không khai gì vẫn chạy được bằng mặc định theo ngôn ngữ. |
 | 38 | Ngôn ngữ chưa có bộ nối | đề xuất, đang bàn | Một bộ nối chung, khai bằng cấu hình: file nào là test, lệnh chạy, báo cáo JUnit nằm đâu. Đủ để chạy đúng và ghi kết quả; chưa theo dõi đầu vào nên không bỏ qua test nào, trừ khi project khai rõ đầu vào. Làm khi có project thật cần. |
 | 39 | Tên độ rộng: `scope`, và đặt ở đâu | owner gợi ý tên (vòng 16) và nhắc cấu trúc cũ (vòng 17) | `own`, `affected`, `all`, là cờ của lệnh test trong `verify.checks`, không phải khoá của `verify.moments`. Bản nháp vòng 15 đã đổi `moments` từ danh sách nhóm sang bảng khoá mà không nêu ra; đã bỏ, vì cấu trúc cũ đủ dùng và `docWriterDoor` dùng chung bộ đọc (`packages/config/rust/src/ladder.rs`). Vướng một chỗ: biến `FGOS_VERIFY_SCOPE` (có từ 26/12, giá trị `unit`, `branch`) thật ra nói thời điểm. Khi làm việc 3, đổi nó thành tên theo thời điểm và chuyển hết chỗ dùng: `verify_contract.rs`, `cli.rs`, `verify.rs`, `unit_run_host/verify.rs`. Chưa kiểm project ngoài repo này có đọc biến đó không. |
+| 40 | Tên cho việc nhớ kết quả xanh | đề xuất, chờ owner | Owner thấy `memory` chưa ổn (vòng 18): dễ nhầm với RAM, mà `release.gate.memoryPercent` đang dùng đúng nghĩa đó. Đề xuất `resultCache`, cùng kiểu với `compileCache` đang có. Giá trị: `off`, `record` (chỉ ghi), `use` (bỏ qua test đã xanh). |
 
 ### Bảng thời điểm và mức verify {#moments}
 
@@ -118,6 +119,7 @@ Owner đồng ý ở vòng 7. Tên thời điểm là tên tạm. Mỗi thời �
 - 2026-12-29, vòng 15: owner đồng ý thêm nextest và sccache theo thời điểm; yêu cầu các project tự cấu hình thay vì viết cứng. Ghi D9, D10, dòng 36 đến 38, tiêu chí nghiệm thu nháp.
 - 2026-12-29, vòng 16: owner hỏi có nên dùng scope thay breadth. Đổi, ghi dòng 39.
 - 2026-12-29, vòng 17: owner nhắc cấu trúc cấu hình đã có checks và moments. Bỏ dạng mới trong nháp, giữ cấu trúc cũ; sửa §6, dòng 39.
+- 2026-12-29, vòng 18: owner thấy tên memory chưa ổn. Đề xuất `resultCache`, ghi dòng 40.
 
 ### Q1
 
@@ -153,21 +155,21 @@ làm sau và chỉ khi verify đã nhanh mà vẫn còn hàng chờ.
 |---|---|---|
 | Lõi verify chung: chạy theo thời điểm, so đỏ với điểm rẽ nhánh, ghi bằng chứng | Có những thời điểm nào; mỗi thời điểm chạy kiểm tra nào, theo thứ tự nào, rộng tới đâu | Đỏ, chập chờn hoặc chạy 0 test không bao giờ thành mốc xanh |
 | Bộ nối từng ngôn ngữ: tìm test, chạy đúng test được chọn, đọc kết quả. Rust và Node trước | Lệnh chạy test, dạng báo cáo, file nào là test | Chỉ harness ghi mốc; agent không tự khai xanh |
-| Bộ nhớ mốc xanh: tính dấu, tra, ghi, dọn | Mức dùng bộ nhớ (tắt, chỉ ghi, bỏ qua test đã xanh) theo project và theo thời điểm; giữ bao nhiêu ngày | Nhánh không tự đổi luật verify của chính nó |
+| Kho kết quả xanh: tính dấu, tra, ghi, dọn | Mức dùng kho kết quả (`resultCache`: `off`, `record`, `use`) theo project và theo thời điểm; giữ bao nhiêu ngày | Nhánh không tự đổi luật verify của chính nó |
 | Theo dõi file mỗi test dùng | Test luôn phải chạy; file đầu vào khai thêm; file bỏ khỏi theo dõi; công cụ và biến môi trường tính vào dấu | Không chắc đầu vào thì chạy, không đoán |
 
-Mặc định: bộ nhớ tắt; thời điểm phát hành chạy toàn bộ. Tên khoá cấu hình do planner đặt. `verify.moments` giữ nguyên dạng hôm nay.
+Mặc định: `resultCache: off`; thời điểm phát hành chạy toàn bộ. Tên khoá cấu hình do planner đặt. `verify.moments` giữ nguyên dạng hôm nay.
 
 **Ba lớp cấu hình** (đề xuất, §3 dòng 37)
 
 | Ai đặt | Đặt gì |
 |---|---|
-| Project | Thời điểm; kiểm tra, độ rộng của từng thời điểm; bộ chạy test; test luôn chạy; mức dùng bộ nhớ; số test chạy cùng lúc; ngưỡng hoãn test nặng, số lần chạy lại; có dùng bộ nhớ biên dịch không |
+| Project | Thời điểm; kiểm tra, độ rộng của từng thời điểm; bộ chạy test; test luôn chạy; mức dùng kho kết quả; số test chạy cùng lúc; ngưỡng hoãn test nặng, số lần chạy lại; có dùng bộ nhớ biên dịch không |
 | Máy | Trần số test và số lượt biên dịch cùng lúc; có cho dùng sccache không, tối đa bao nhiêu GB |
 | Harness | D7 và giá trị mặc định theo ngôn ngữ |
 
 **Giữ nguyên cấu trúc `verify.checks` và `verify.moments` đang có** (owner nhắc, vòng 17): `checks` khai từng kiểm tra có tên và lệnh
-của nó; `moments` chỉ xếp các tên đó theo nhóm. Độ rộng, bộ nhớ mốc xanh và bộ nhớ biên dịch là tham số trong lệnh của kiểm tra,
+của nó; `moments` chỉ xếp các tên đó theo nhóm. Độ rộng, kho kết quả xanh và bộ nhớ biên dịch là tham số trong lệnh của kiểm tra,
 nên không thêm khoá nào vào `moments`. Ví dụ minh hoạ, tên cờ do planner đặt:
 
 ```yaml
