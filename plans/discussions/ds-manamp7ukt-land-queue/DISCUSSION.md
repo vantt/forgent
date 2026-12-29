@@ -27,8 +27,32 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 27 (2026-12-29). Đã chốt D2 đến D18; thiết kế và danh sách việc viết lại theo kết quả soát bộ chọn. Owner đã duyệt rồi bảo khoan chốt: đang [đối chiếu với việc của fg-server2](#peer), rà xong mới chốt.
+Vòng 30 (2026-12-29, khoảng 19:35). Trạng thái discussion: `open`, **chưa chốt theo lời owner**, dù owner đã bấm Approve (`q-xp6qpmus6a`) cho
+bản D2 đến D18. Owner dặn: không đóng phiên shaper; rà việc của fg-server2 thật khắt khe rồi mới chốt.
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
+
+**Đang chờ**
+
+- fg-server2 (`claude-i7q6@fg-server2`, phiên `fg-server2-jdp2bv/50bc59e6-4de9-410a-97d9-4ae79690a5af`) sửa năm lỗi R1 đến R5 của
+  [bản soát](review-fg-server2-batch.md), rồi land `batch/verify-land-unblock` khoảng 21:00 đến 21:30. Họ hứa gửi thư khi đẩy bản mới và khi land.
+  Bản đã soát: `234f3b2143`. Các commit sửa: dcd9813c99, 7e83a3ab50, 6d826e0b6f, 0dfa89a905, e40bb71fa1 (lúc 19:22 chưa thấy trên origin).
+- Owner muốn trao đổi thường xuyên với phiên đó, có `--wake`. Thư từ fg-server sang fg-server2 bị chặn (`p-xetrmaxtj4`: đẩy nội dung thư vướng thao tác
+  git cũ `remote-2411895-1797705916731314810-3`); chiều ngược lại chạy tốt. Owner chọn A: tắt tạm `mailbox.remote.bodyRef`. `config set ... false` bị
+  từ chối `comment-would-be-lost`, vì `false` là mặc định nên khoá và ghi chú của nó bị xoá. Shaper đã đưa owner lệnh
+  `fgos config unset mailbox.remote.bodyRef --acknowledge-comment-loss --reason "..."`; chưa biết đã chạy chưa, chưa chắc hết chặn.
+  Bật lại sau khi đợt này land, ghi chú cũ: "owner 2026-11-08: bật thường trực trên cả ba máy, dọn tay khi tắt; fg-server2, fg-server, design-lap đều
+  chạy bản có 2d43cdf23".
+
+**Việc kế tiếp của shaper**
+
+1. Khi gửi được thư: gửi một thư thử, có `--wake`, tối đa 2.048 byte. Nội dung còn nợ họ: nhận mọi góp ý ở P9 đến P11; nhắc plan 1159 đo nốt tiêu chí
+   6 và sửa test ở `job.rs:173`; plan 1515 thêm `keepOpen: [p-ly3lpnt4xk]` và bỏ `rerunUnnamed`; giữ `release.gate.ceiling: 1`.
+2. Khi họ đẩy hoặc land: so với `234f3b2143`, kiểm từng lỗi R1 đến R5: test nào đỏ khi bỏ bản sửa, bản sửa có gây lỗi mới không. Rồi trả lời owner:
+   ảnh hưởng gì tới thiết kế, và họ làm đã ổn chưa.
+3. Viết lại §6 và §7 theo P1 đến P11 ([đối chiếu](#peer)), thu nhỏ tiêu chí 9, sửa Hand-off; lưu, land, rồi xin owner duyệt lại bằng câu hỏi mới có
+   hộp chọn (lời shaper ghi hộ không được tính), rồi mới đặt `settled`.
+
+Phiên này không merge main vào nhánh được: khi land bị `land-base-overlap` thì nhờ supervisor chạy `fgos run --sync origin/main`.
 
 ## 2. Mục tiêu & đề bài
 
@@ -207,6 +231,7 @@ Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra 
 - 2026-12-29, vòng 27: owner hỏi biên dịch có nằm trong đợt này không; đồng ý đổi sccache thành bắt buộc. Ghi D18, sửa tiêu chí 14, thêm một việc ở §7.
 - 2026-12-29, vòng 28: owner duyệt (`q-xp6qpmus6a`) rồi bảo khoan chốt: rà việc fg-server2 đang làm trước, và rà rất khắt khe. Nêu thước đo bin, config, doctrine; kết quả test theo chuẩn JUnit. Đưa discussion về `open`. Ghi mục Đối chiếu.
 - 2026-12-29, vòng 29: trao đổi trực tiếp với phiên fg-server2 qua mailbox. Họ nhận năm lỗi, nêu bài học phase 7 và điều phải giữ khi chuyển sang JUnit. Ghi P8 đến P11; §6 viết lại sau khi họ land.
+- 2026-12-29, vòng 30: owner báo p-dsitfzygc6 và p-hhhbys4pzz đã đóng, p-ytwruswjbk còn mở (ba cách vá đều bị review chặn; thuộc plan 1405): thêm lý do cho P2. Owner chọn tắt tạm `mailbox.remote.bodyRef` để hai phiên trao đổi được.
 
 ### Q1
 
