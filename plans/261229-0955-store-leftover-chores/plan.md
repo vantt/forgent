@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Leftover code chores of the Store work"
-status: running
+status: draft
 blockedBy: []
 source:
   - p-7exrmgg4yg
