@@ -121,17 +121,29 @@ pub enum BranchScope {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DiscussionScope {
-    /// The directory name of the head's discussion.
-    pub dir: String,
-    /// The branch may change that directory.
+    /// The branches that are the head's own.
+    pub branches: Vec<String>,
+    /// The directory names of the head's own discussions.
+    pub dirs: Vec<String>,
+    /// Set for a head on a backlog row none of whose own discussions names that row on the branch: its first land.
+    pub first: Option<FirstLand>,
+    /// The branch may change its own directories.
     pub own: bool,
     /// The project-relative directories under which the branch may make new directories.
     pub new_under: Vec<String>,
     /// The paths the branch changes since its merge base with the target, a rename as both its paths.
     pub changed: Vec<String>,
-    /// The directories directly under a `new_under` that the merge base, the target's present tip or its last fetched
-    /// origin tip already holds.
+    /// The directories directly under a `new_under` that are not the branch's to make: the merge base, the target's
+    /// present tip or its last fetched origin tip already holds them, or another holds their discussion's claim.
     pub held: BTreeSet<String>,
+}
+
+/// What the first land of a head on a row must publish: exactly one new discussion that names the row.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FirstLand {
+    pub row: String,
+    /// The new directories (project-relative) whose discussion names the row under `source`.
+    pub naming: Vec<String>,
 }
 
 /// What a head that asks to finish still has to do, as the host reads it.
@@ -149,6 +161,9 @@ pub trait RelayPorts {
     fn plan_of_caller(&self) -> Result<CallerPlan, Refusal>;
     /// What the caller's `branch` may land; `land-branch-not-own` when that branch holds another head's discussion.
     fn land_scope(&self, branch: &str) -> Result<BranchScope, Refusal>;
+    /// Takes for the caller the claim of the discussion in directory `dir`, before anything of it is published; a
+    /// claim it already holds is kept. `Err` is the claim door's refusal.
+    fn claim_discussion(&self, dir: &str) -> Result<(), Refusal>;
     /// Whether the caller's permission row binds it to a plan.
     fn plan_bound(&self) -> bool;
     fn secretary_ceilings(&self) -> Result<Ceilings, Refusal>;
@@ -386,13 +401,13 @@ fn discussion_footprint(
     scope: &DiscussionScope,
     writes: &[String],
 ) -> Result<Vec<String>, Refusal> {
-    let own_branch = format!("discussion/{}", scope.dir);
-    if branch != own_branch {
+    if !scope.branches.iter().any(|own| own == branch) {
         return Err(Refusal::new(
             "land-branch-not-own",
             format!(
-                "branch {} is not this head's own discussion branch ({own_branch})",
-                quoted(branch)
+                "branch {} is not this head's own discussion branch ({})",
+                quoted(branch),
+                scope.branches.join(", ")
             ),
         ));
     }
@@ -405,7 +420,36 @@ fn discussion_footprint(
             ),
         ));
     }
-    let own = format!("plans/discussions/{}", scope.dir);
+    if let Some(first) = &scope.first {
+        match first.naming.as_slice() {
+            [_] => {}
+            [] => {
+                return Err(Refusal::new(
+                    "land-row-discussion-missing",
+                    format!(
+                        "the branch makes no new discussion that names row {} under source",
+                        first.row
+                    ),
+                ))
+            }
+            many => {
+                return Err(Refusal::new(
+                    "land-row-discussion-several",
+                    format!(
+                        "the branch makes {} new discussions that name row {} under source, and only one may: {}",
+                        many.len(),
+                        first.row,
+                        many.join(", ")
+                    ),
+                ))
+            }
+        }
+    }
+    let own: Vec<String> = scope
+        .dirs
+        .iter()
+        .map(|dir| format!("plans/discussions/{dir}"))
+        .collect();
     let under = |path: &str, dir: &str| {
         path.strip_prefix(dir)
             .and_then(|rest| rest.strip_prefix('/'))
@@ -422,10 +466,10 @@ fn discussion_footprint(
     };
     let mut footprint = BTreeSet::new();
     if scope.own {
-        footprint.insert(own.clone());
+        footprint.extend(own.iter().cloned());
     }
     for path in &scope.changed {
-        if scope.own && under(path, &own).is_some() {
+        if scope.own && own.iter().any(|dir| under(path, dir).is_some()) {
             continue;
         }
         let Some((parent, rest)) = scope
@@ -450,7 +494,7 @@ fn discussion_footprint(
     }
     // An empty footprint would hold the land to nothing.
     if footprint.is_empty() {
-        return Err(not_own(&own));
+        return Err(not_own(own.first().map_or(branch, String::as_str)));
     }
     Ok(footprint.into_iter().collect())
 }
@@ -493,6 +537,7 @@ fn land(
             .as_str()
             .filter(|b| is_ref(b))
             .ok_or_else(|| bad_args("branch must be a branch name"))?;
+        let mut claim = None;
         let footprint = match ports.land_scope(branch)? {
             BranchScope::NoBranch => {
                 return Err(Refusal::new(
@@ -502,10 +547,18 @@ fn land(
             }
             BranchScope::Plan => footprint_of(ports, "a branch")?.join(","),
             BranchScope::Discussion(scope) => {
-                discussion_footprint(branch, &scope, caller.writes)?.join(",")
+                let footprint = discussion_footprint(branch, &scope, caller.writes)?.join(",");
+                claim = scope
+                    .first
+                    .and_then(|first| first.naming.into_iter().next());
+                footprint
             }
         };
         ports.plan_file_change(&PlanFileLand::Branch { branch })?;
+        // Every refusal of the arguments and the branch is behind: the claim comes before anything is published.
+        if let Some(dir) = claim {
+            ports.claim_discussion(dir.rsplit('/').next().unwrap_or(&dir))?;
+        }
         argv.extend([
             "--branch".into(),
             branch.into(),

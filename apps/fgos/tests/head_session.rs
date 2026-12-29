@@ -110,7 +110,7 @@ fn project(root: &Path) -> (PathBuf, PathBuf) {
 
 const DISCUSSION: &str = "plans/discussions/ds-aaaaaaaaaa-topic/DISCUSSION.md";
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -518,18 +518,18 @@ fn a_heads_write_and_save_go_to_its_socket_print_the_commit_and_a_write_not_publ
     let _ = fs::remove_dir_all(&root);
 }
 
-const ROW: &str = "p-aaaaaaaaaa";
+pub(crate) const ROW: &str = "p-aaaaaaaaaa";
 
 /// [`discussion_project`] on a machine that can claim: its own id, signing key and private store directories. Its
 /// HOME holds no runner config, so a start ends at the launch with everything before it done.
-struct World {
-    root: PathBuf,
-    project: PathBuf,
-    state: PathBuf,
+pub(crate) struct World {
+    pub(crate) root: PathBuf,
+    pub(crate) project: PathBuf,
+    pub(crate) state: PathBuf,
 }
 
 impl World {
-    fn new(tag: &str, published: bool) -> Self {
+    pub(crate) fn new(tag: &str, published: bool) -> Self {
         let root = scratch(tag);
         let (project, state) = discussion_project(&root, published);
         fs::create_dir_all(root.join("home")).unwrap();
@@ -544,7 +544,7 @@ impl World {
     }
 
     /// A world with one proposed row `ROW` that has no `Done when` and no discussion, landed and in the record.
-    fn with_row(tag: &str) -> Self {
+    pub(crate) fn with_row(tag: &str) -> Self {
         let world = Self::new(tag, false);
         fs::remove_dir_all(world.project.join("plans")).unwrap();
         let row = format!("plans/backlog/{ROW}-a-row.md");
@@ -559,6 +559,32 @@ impl World {
         world
     }
 
+    /// A second machine on the same origin: its own clone, identity and private store.
+    pub(crate) fn clone_world(&self, tag: &str) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let root = scratch(tag);
+        let (project, state) = (root.join("project"), root.join("state"));
+        fs::create_dir_all(&state).unwrap();
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::create_dir_all(root.join("home")).unwrap();
+        let origin = self.root.join("origin.git").display().to_string();
+        git(&root, &["clone", "-q", &origin, "project"]);
+        git(&project, &["config", "user.name", "Fixture"]);
+        git(
+            &project,
+            &["config", "user.email", "fixture@example.invalid"],
+        );
+        fs::set_permissions(project.join(".git"), fs::Permissions::from_mode(0o700)).unwrap();
+        fgos_identity::machine::mint_here(&state).unwrap();
+        fgos_identity::signing::mint_key(&state).unwrap();
+        hold_repository(&project);
+        Self {
+            root,
+            project,
+            state,
+        }
+    }
+
     /// A world whose trunk holds the discussions `dirs`, each naming the row.
     fn named(tag: &str, dirs: &[&str]) -> Self {
         let world = Self::with_row(tag);
@@ -569,14 +595,14 @@ impl World {
     }
 
     /// Commits the plan files of the checkout and lands them on origin.
-    fn publish(&self, message: &str) {
+    pub(crate) fn publish(&self, message: &str) {
         git(&self.project, &["add", "plans"]);
         git(&self.project, &["commit", "-qm", message]);
         git(&self.project, &["push", "-q", "origin", "main"]);
     }
 
     /// Lands discussion `dir` that names `ROW`.
-    fn discussion(&self, dir: &str) {
+    pub(crate) fn discussion(&self, dir: &str) {
         let file = self
             .project
             .join(format!("plans/discussions/{dir}/DISCUSSION.md"));
@@ -590,7 +616,7 @@ impl World {
     }
 
     /// Makes the session `writer` hold `role`, as a launched head's session does.
-    fn hold(&self, writer: &str, role: &str) {
+    pub(crate) fn hold(&self, writer: &str, role: &str) {
         let pid = std::process::id();
         let start_time = fgos_process::facts::identity_of(fgos_process::ProcId(pid))
             .unwrap()
@@ -631,28 +657,32 @@ impl World {
         path
     }
 
-    fn run(&self, writer: &str, args: &[&str]) -> Output {
-        let home = self.root.join("home");
-        let release = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let manifest = self.manifest();
-        fgos_with(
-            &self.project,
-            &self.state,
-            args,
-            &[
-                ("HOME", home.to_str().unwrap()),
-                ("FGOS_STATE_ROOT", self.state.to_str().unwrap()),
-                ("FGOS_ACTIVE_RELEASE_PATH", release.to_str().unwrap()),
-                ("FGOS_ACTIVE_MANIFEST_PATH", manifest.to_str().unwrap()),
-                ("FGOS_SESSION_ID", writer),
-                ("FGOS_HEAD_ROLE", ""),
-                ("HERDR_SOCKET_PATH", "/nonexistent"),
-            ],
-            None,
-        )
+    /// The variables a host process of the session `writer` runs under in this world.
+    pub(crate) fn vars(&self, writer: &str) -> Vec<(&'static str, PathBuf)> {
+        vec![
+            ("HOME", self.root.join("home")),
+            ("FGOS_STATE_ROOT", self.state.clone()),
+            (
+                "FGOS_ACTIVE_RELEASE_PATH",
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            ),
+            ("FGOS_ACTIVE_MANIFEST_PATH", self.manifest()),
+            ("FGOS_SESSION_ID", PathBuf::from(writer)),
+            ("FGOS_HEAD_ROLE", PathBuf::new()),
+            ("HERDR_SOCKET_PATH", PathBuf::from("/nonexistent")),
+        ]
     }
 
-    fn ok(&self, writer: &str, args: &[&str]) -> Value {
+    pub(crate) fn run(&self, writer: &str, args: &[&str]) -> Output {
+        let vars = self.vars(writer);
+        let vars: Vec<(&str, &str)> = vars
+            .iter()
+            .map(|(key, value)| (*key, value.to_str().unwrap()))
+            .collect();
+        fgos_with(&self.project, &self.state, args, &vars, None)
+    }
+
+    pub(crate) fn ok(&self, writer: &str, args: &[&str]) -> Value {
         let out = self.run(writer, args);
         assert!(out.status.success(), "{args:?}: {}", said(&out));
         serde_json::from_slice(&out.stdout).unwrap_or(Value::Null)
@@ -663,16 +693,39 @@ impl World {
         said(&self.run(writer, &["session", "start", "shaper", "--name", name]))
     }
 
-    fn start_on_row(&self, writer: &str) -> String {
+    /// What a start of the head `role` on the row leaves, without the start itself: the row's claim on origin and the
+    /// head's worktree on the row's branch.
+    pub(crate) fn open_row(&self, role: &str) -> PathBuf {
+        let claim = [
+            "internal",
+            "claim-head",
+            "--row",
+            ROW,
+            "--head",
+            role,
+            "--json",
+        ];
+        self.ok("asker", &claim);
+        let tree = self.tree(ROW);
+        let branch = format!("discussion/{ROW}");
+        let at = tree.display().to_string();
+        git(
+            &self.project,
+            &["worktree", "add", "-q", "-b", &branch, &at],
+        );
+        tree
+    }
+
+    pub(crate) fn start_on_row(&self, writer: &str) -> String {
         self.start(writer, &format!("t-{ROW}"))
     }
 
-    fn tree(&self, dir: &str) -> PathBuf {
+    pub(crate) fn tree(&self, dir: &str) -> PathBuf {
         self.root.join("project-worktrees").join(dir)
     }
 
     /// What origin's claim ref of `address` says, empty when there is none.
-    fn holder(&self, address: &str) -> String {
+    pub(crate) fn holder(&self, address: &str) -> String {
         git(
             &self.root.join("origin.git"),
             &[
@@ -785,6 +838,118 @@ fn a_restart_of_a_rows_shaper_keeps_its_worktree_and_unlanded_round_after_a_disc
         "round one\n",
         "{again}"
     );
+    let _ = fs::remove_dir_all(&world.root);
+}
+
+// Why no existing test proves it: the vectors drive a rotation and a wake over faked ports; this is the one wiring
+// proof that the host's own ports resolve them on a real worktree.
+#[test]
+fn a_rotation_and_a_wake_of_a_rows_shaper_keep_its_worktree_branch_and_saved_round() {
+    for wake in [false, true] {
+        let tag = if wake { "row-wake" } else { "row-rotate" };
+        let world = World::with_row(tag);
+        let name = format!("t-{ROW}");
+        let tree = world.open_row(&format!("head:shaper-{name}"));
+        let round = tree.join("plans/discussions/ds-bbbbbbbbbb-own/DISCUSSION.md");
+        fs::create_dir_all(round.parent().unwrap()).unwrap();
+        fs::write(&round, "round one\n").unwrap();
+        git(&tree, &["add", "plans"]);
+        git(&tree, &["commit", "-qm", "round one"]);
+        // What main gains is brought into the worktree the successor takes: it shows which one that was.
+        world.discussion("ds-cccccccccc-landed");
+
+        let lineage = world
+            .project
+            .join(format!(".fgos/runtime/session-rotation/shaper-{name}"));
+        fs::create_dir_all(&lineage).unwrap();
+        let mut record = json!({
+            "role": format!("head:shaper-{name}"), "persona": "shaper", "gen": 1,
+            "placement": { "host": "terminal", "key": "k1" }, "runDir": world.root.join("old-run"),
+        });
+        if wake {
+            record["retiredReason"] = json!("sleep");
+        }
+        fs::write(lineage.join("placement.json"), record.to_string()).unwrap();
+        let said = if wake {
+            world.start_on_row("asker")
+        } else {
+            world.hold("old-head", &format!("head:shaper-{name}"));
+            let request = world.root.join("rotate.json");
+            let asked = json!({ "persona": "shaper", "name": name, "reason": "manual", "projectRoot": world.project });
+            fs::write(&request, asked.to_string()).unwrap();
+            let request = request.display().to_string();
+            said(&world.run(
+                "asker",
+                &["internal", "session-rotate", "--request", &request],
+            ))
+        };
+
+        assert!(
+            tree.join("plans/discussions/ds-cccccccccc-landed/DISCUSSION.md")
+                .is_file(),
+            "{tag}: {said}"
+        );
+        assert_eq!(
+            git(&tree, &["branch", "--show-current"]),
+            format!("discussion/{ROW}"),
+            "{tag}: {said}"
+        );
+        assert_eq!(
+            fs::read_to_string(&round).unwrap(),
+            "round one\n",
+            "{tag}: {said}"
+        );
+        assert!(
+            !world.tree("ds-cccccccccc-landed").exists(),
+            "{tag}: {said}"
+        );
+        let _ = fs::remove_dir_all(&world.root);
+    }
+}
+
+// Why no existing test proves it: the one above the router keeps every work type on the same words.
+#[test]
+fn a_rows_own_work_type_decides_whether_a_shaper_opens_on_it_and_no_word_is_recorded_when_not() {
+    let world = World::with_row("row-type");
+    let registry = include_str!("../../../domains/coding/registry.yaml");
+    let every = "onIntent:\n  \"*\":\n";
+    assert!(registry.contains(every));
+    // The imported row is a `feature`: its own entry sends the owner's intent elsewhere than `*` does.
+    let own = "onIntent:\n  feature:\n    \"item:init\":\n      investigate: coding/investigate\n  \"*\":\n";
+    let domain = world.project.join("domains/coding");
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
+    for sub in ["workflows", "task-specs"] {
+        fs::create_dir_all(domain.join(sub)).unwrap();
+        for entry in fs::read_dir(shipped.join(sub)).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_file() {
+                fs::copy(entry.path(), domain.join(sub).join(entry.file_name())).unwrap();
+            }
+        }
+    }
+    fs::write(domain.join("registry.yaml"), registry.replace(every, own)).unwrap();
+    fgos_workflow::definition::compile::compile_fixture(&world.project).unwrap();
+    let claim = |world: &World| {
+        said(&world.run(
+            "asker",
+            &[
+                "internal",
+                "claim-head",
+                "--row",
+                ROW,
+                "--head",
+                "head:shaper-t",
+                "--json",
+            ],
+        ))
+    };
+    let refused = claim(&world);
+    assert!(refused.contains("claim-usage"), "{refused}");
+    assert_eq!(world.holder(ROW), "", "{refused}");
+    // The same row once it takes the words of every work type: the head opens on it.
+    fs::remove_dir_all(&domain).unwrap();
+    let taken = claim(&world);
+    assert!(world.holder(ROW).contains("head:shaper-t"), "{taken}");
     let _ = fs::remove_dir_all(&world.root);
 }
 

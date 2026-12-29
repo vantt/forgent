@@ -1021,13 +1021,13 @@ fn make_link(_target: &Path, _link: &Path) -> std::io::Result<()> {
 
 /// The OS string of a path git printed as raw bytes.
 #[cfg(unix)]
-fn os_string_of(bytes: Vec<u8>) -> std::ffi::OsString {
+pub(crate) fn os_string_of(bytes: Vec<u8>) -> std::ffi::OsString {
     std::os::unix::ffi::OsStringExt::from_vec(bytes)
 }
 
 /// The OS string of a path git printed as raw bytes; a path off Windows' UTF-8 view is read lossily.
 #[cfg(not(unix))]
-fn os_string_of(bytes: Vec<u8>) -> std::ffi::OsString {
+pub(crate) fn os_string_of(bytes: Vec<u8>) -> std::ffi::OsString {
     String::from_utf8_lossy(&bytes).into_owned().into()
 }
 
@@ -1079,7 +1079,7 @@ impl StartPorts for HostStart<'_> {
         let Some(row) = head_relay::opened_row(self.root, persona, name) else {
             return Ok(());
         };
-        let Some(word) = head_relay::row_opening(self.root, persona)
+        let Some(word) = head_relay::row_opening(self.root, persona, &row)
             .and_then(|opening| opening.word().map(str::to_owned))
         else {
             return Ok(());

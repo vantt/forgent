@@ -1963,6 +1963,12 @@ impl fgos_supervision::portfolio::ArtifactRecord for AdmissionRecord {
             .push(format!("set {address} {status}"));
         Ok(())
     }
+    fn release(&self, address: &str, holder: &str, _: &str) -> Result<(), String> {
+        self.log
+            .borrow_mut()
+            .push(format!("release {address} {holder}"));
+        Ok(())
+    }
 }
 
 fn plan_file_says_draft() -> Plan {

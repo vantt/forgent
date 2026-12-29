@@ -92,6 +92,90 @@ fn not_held_as(me: &str, holder: &str, host: &str, held: &str) -> Option<String>
     }
 }
 
+/// The discussions of the project as `role`'s claims say: its own, and those another holds now.
+#[derive(Debug, Clone, Default)]
+pub(super) struct DiscussionClaims {
+    own: Vec<String>,
+    others: Vec<String>,
+}
+
+// The test crates that mount the backlog door include this file without the heads that ask.
+#[allow(dead_code)]
+impl DiscussionClaims {
+    fn names(addresses: &[String], dir: &str) -> bool {
+        let address = format!("discussion:{dir}");
+        addresses.iter().any(|held| same_artifact(held, &address))
+    }
+
+    /// Whether the discussion directory `dir` is the role's own: it holds the claim, or held it last and nobody holds
+    /// it now.
+    pub(super) fn owns(&self, dir: &str) -> bool {
+        Self::names(&self.own, dir)
+    }
+
+    pub(super) fn held_by_another(&self, dir: &str) -> bool {
+        Self::names(&self.others, dir)
+    }
+}
+
+/// What the claims of origin and the record say about the discussions of `role`. A directory is never a head's own
+/// for naming its row. `Err` when either cannot be read: doubt never reads as own, nor as free.
+pub(super) fn discussion_claims(root: &Path, role: &str) -> Result<DiscussionClaims, String> {
+    let main = main_of(root);
+    let me = machine_id()?;
+    let writer = fgos_identity::resolve::resolve_current().id.to_string();
+    let discussion = |address: &str| {
+        address
+            .strip_prefix("discussion:")
+            .is_some_and(|name| !is_row_id(name))
+    };
+    let mut claims = DiscussionClaims::default();
+    let has_origin = fgos_git::GitDriver::open_at(&main)
+        .ok()
+        .flatten()
+        .is_some_and(|(driver, repo)| Inspect::remote_url(&driver, &repo, "origin").is_ok());
+    if has_origin {
+        let held = origin_refs(&main, &me)?
+            .claims_on_origin(discussion)
+            .map_err(|r| refusal_text(&r))?;
+        for (address, held) in held {
+            if held.host == me && held.holder == role {
+                claims.own.push(address);
+            } else {
+                claims.others.push(address);
+            }
+        }
+    }
+    for address in backlog_host::discussions_last_claimed_by(&main, role, &me, &writer)? {
+        if discussion(&address)
+            && !claims
+                .others
+                .iter()
+                .any(|held| same_artifact(held, &address))
+        {
+            claims.own.push(address);
+        }
+    }
+    Ok(claims)
+}
+
+/// Takes the claim of the unsettled discussion in directory `dir` for the head `role`, before anything of it is
+/// published. `Err` is the refusal's code and detail.
+#[allow(dead_code)]
+pub(super) fn claim_discussion(root: &Path, dir: &str, role: &str) -> Result<(), (String, String)> {
+    let main = main_of(root);
+    let plain = |code: String| (code, String::new());
+    let machine = machine_id().map_err(plain)?;
+    let record = DoorRecord::resolved(&main).map_err(plain)?;
+    let id = portfolio::discussion_id(dir);
+    let wanted = Wanted {
+        address: format!("discussion:{}", id.as_deref().unwrap_or(dir)),
+        input: &portfolio::SHAPER_INPUT,
+        base: None,
+    };
+    claim_all(&record, role, &machine, &[wanted]).map(drop)
+}
+
 /// Who holds the claim of a backlog row, as one head asks it. `base` is what the claim says the holder's work stands
 /// on: the discussion it was bound to when it took the row, `None` for the bare row.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,15 +268,7 @@ fn release(
     if !recorded {
         record.claim(address, holder, None, "release-unrecorded")?;
     }
-    let call = super::portfolio::DoorCall {
-        sub: "claim".to_owned(),
-        positional: vec![address.to_owned()],
-        holder: Some(holder.to_owned()),
-        release: true,
-        reason: Some(reason.to_owned()),
-        ..Default::default()
-    };
-    record.call(&call).map(drop).map_err(DoorRecord::text)
+    record.release(address, holder, reason)
 }
 
 /// Gives back the discovery claim of `item` this machine holds, as every end of a discovery does.
@@ -244,10 +320,11 @@ pub(super) fn unrecorded_claims(
         .collect())
 }
 
-/// Whether a head of the persona `holder` names opens on rows, as the workflows of the project say.
+/// Whether a head of the persona `holder` names opens on rows, as the workflows of the project say. Asked of no one
+/// row: a claim taken stays judged by its discussions also after its row is retyped.
 fn holds_rows_for_discussions(main: &Path, holder: &str) -> bool {
     portfolio::claim_persona(holder).is_some_and(|persona| {
-        super::workflow_laws::row_opening(main, crate::active_payload_root, persona).is_some()
+        super::workflow_laws::row_opening(main, crate::active_payload_root, persona, None).is_some()
     })
 }
 
@@ -319,27 +396,30 @@ pub(super) fn release_ended_claims(
         .collect();
     let mut failed = Vec::new();
     for (address, (holder, known)) in own {
-        let status = portfolio::discussion_status_on_record(&artifacts, &address);
         let of_a_row = address.strip_prefix("discussion:").is_some_and(is_row_id);
-        let ended = if let Some(item) = holder.strip_prefix("discover:") {
-            !busy.contains(item) && !super::item_discovery::discovery_running(&main, item)
-        } else if of_a_row && holds_rows_for_discussions(&main, &holder) {
-            // A row has no status of its own: its discussions say when it is over.
-            match row_discussion_statuses(&main, &me, &address, &holder, &artifacts) {
-                Ok(statuses) => portfolio::row_claim_ended(&statuses),
-                Err(why) => {
-                    failed.push((address, why));
-                    continue;
-                }
-            }
-        } else if portfolio::shaper_claim_ended(&holder, status.as_deref()) {
-            true
-        } else {
-            portfolio::planner_claim_ended(&address, &holder, &plans)
-                && matches!(super::head_session::identity_holder(&holder), Ok(None))
+        let ended = |artifacts: &BTreeMap<String, portfolio::ArtifactFacts>| {
+            let status = portfolio::discussion_status_on_record(artifacts, &address);
+            Ok(if let Some(item) = holder.strip_prefix("discover:") {
+                !busy.contains(item) && !super::item_discovery::discovery_running(&main, item)
+            } else if of_a_row && holds_rows_for_discussions(&main, &holder) {
+                // A row has no status of its own: its discussions say when it is over.
+                portfolio::row_claim_ended(&row_discussion_statuses(
+                    &main, &me, &address, &holder, artifacts,
+                )?)
+            } else if portfolio::shaper_claim_ended(&holder, status.as_deref()) {
+                true
+            } else {
+                portfolio::planner_claim_ended(&address, &holder, &plans)
+                    && matches!(super::head_session::identity_holder(&holder), Ok(None))
+            })
         };
-        if !ended {
-            continue;
+        match portfolio::still_ended(&record, &artifacts, &ended) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(why) => {
+                failed.push((address, why));
+                continue;
+            }
         }
         if let Err(why) = release(&record, &address, &holder, known, "work-ended") {
             failed.push((address, why));
@@ -507,7 +587,13 @@ pub fn claim_head(args: &[String]) -> i32 {
     };
     let persona = portfolio::claim_persona(&head);
     let opens_rows = persona.is_some_and(|persona| {
-        super::workflow_laws::row_opening(&main, crate::active_payload_root, persona).is_some()
+        super::workflow_laws::row_opening(
+            &main,
+            crate::active_payload_root,
+            persona,
+            row.as_deref(),
+        )
+        .is_some()
     });
     if dir.is_some() && row.is_some() && !opens_rows {
         return refuse("claim-usage");

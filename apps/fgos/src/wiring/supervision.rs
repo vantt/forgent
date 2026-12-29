@@ -1794,6 +1794,18 @@ impl portfolio::ArtifactRecord for DoorRecord {
         })
     }
 
+    fn release(&self, address: &str, holder: &str, why: &str) -> Result<(), String> {
+        let call = super::portfolio::DoorCall {
+            sub: "claim".to_owned(),
+            positional: vec![address.to_owned()],
+            holder: Some(holder.to_owned()),
+            release: true,
+            reason: Some(why.to_owned()),
+            ..Default::default()
+        };
+        self.call(&call).map(drop).map_err(Self::text)
+    }
+
     fn holder_on_origin(&self, address: &str) -> Result<Option<(String, String)>, String> {
         let machine = machine_id()?;
         Ok(
@@ -5733,7 +5745,10 @@ fn keeper_workflow_cases(
     };
     let mut answer = fgos_workflow::records::workflow_records(root, Some(&seam))
         .map_err(|e| sources::SourceError(e.0))?;
-    keeper_form(&mut answer, &items, handle);
+    let claims = open_discussion_claims(root, &items, &work.view);
+    // A machine id that cannot be read makes every claim another's: nothing is started on a claimed discussion.
+    let machine = machine_id().unwrap_or_default();
+    keeper_form(&mut answer, &items, handle, &claims, &machine);
     *seamed.borrow_mut() = discovery_form(&mut answer, &items, item_cases, &catalog);
     serde_json::from_value::<sources::WorkflowCases>(answer)
         .map_err(|e| sources::SourceError(e.to_string()))
@@ -5768,9 +5783,56 @@ fn report_preparation_jumps(
     }
 }
 
+/// The claims that say who already works on the open discussions the seam is fed: origin's, which another machine
+/// reads before its record does, then the record's. Origin that cannot be read adds none: the start's own claim is
+/// refused then.
+fn open_discussion_claims(
+    root: &Path,
+    items: &[fgos_workflow::records::ItemFacts],
+    view: &fgos_work_item::model::view::View,
+) -> Vec<portfolio::HeldClaim> {
+    let open: Vec<String> = items
+        .iter()
+        .filter(|f| f.artifact == "discussion" && f.status == "open")
+        .map(|f| format!("discussion:{}", f.item))
+        .collect();
+    if open.is_empty() {
+        return Vec::new();
+    }
+    let mut claims =
+        super::head_claim::unrecorded_claims(root, &BTreeSet::new()).unwrap_or_default();
+    claims.extend(open.into_iter().filter_map(|address| {
+        let short = address
+            .strip_prefix("discussion:")
+            .and_then(portfolio::discussion_id)
+            .map(|id| format!("discussion:{id}"));
+        let claim = short
+            .as_deref()
+            .into_iter()
+            .chain([address.as_str()])
+            .find_map(|a| view.claim_of(a))?;
+        Some(portfolio::HeldClaim {
+            holder: claim.holder.clone(),
+            host: claim.host.clone(),
+            address,
+            pin: None,
+            prefer: None,
+        })
+    }));
+    claims
+}
+
 /// Names each seam role record as this project's head for its item and keys it by [`seam_step`]; a lead record waits
-/// for admission. Case records pass unchanged.
-fn keeper_form(answer: &mut Value, items: &[fgos_workflow::records::ItemFacts], handle: &str) {
+/// for admission. An open discussion that a head of the record's persona already claims names that head instead, so the
+/// same lineage is started again with its branch; claimed on another machine, the record is held. Case records pass
+/// unchanged.
+fn keeper_form(
+    answer: &mut Value,
+    items: &[fgos_workflow::records::ItemFacts],
+    handle: &str,
+    claims: &[portfolio::HeldClaim],
+    machine: &str,
+) {
     let seamed: Vec<&str> = items.iter().map(|f| f.item.as_str()).collect();
     for record in answer["records"].as_array_mut().into_iter().flatten() {
         let item = record["item"].as_str().unwrap_or_default().to_owned();
@@ -5781,11 +5843,34 @@ fn keeper_form(answer: &mut Value, items: &[fgos_workflow::records::ItemFacts], 
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        record["needs"]["ref"] = json!(format!(
-            "head:{role}-{}",
-            portfolio::head_name(handle, &item)
-        ));
+        let open = items
+            .iter()
+            .any(|f| f.item == item && f.artifact == "discussion" && f.status == "open");
+        let address = format!("discussion:{item}");
+        let claimed = claims.iter().find(|claim| {
+            open && portfolio::claim_persona(&claim.holder) == Some(role.as_str())
+                && fgos_work_item::model::view::same_artifact(&claim.address, &address)
+        });
         record["step"] = json!(seam_step(&role));
+        match claimed {
+            Some(claim) if claim.host != machine => {
+                if let Some(fields) = record.as_object_mut() {
+                    fields.remove("needs");
+                    fields.insert(
+                        "hold".into(),
+                        json!(fgos_work_item::held_other_machine_text(&claim.host)),
+                    );
+                }
+                continue;
+            }
+            Some(claim) => record["needs"]["ref"] = json!(claim.holder),
+            None => {
+                record["needs"]["ref"] = json!(format!(
+                    "head:{role}-{}",
+                    portfolio::head_name(handle, &item)
+                ));
+            }
+        }
         if role == "lead" {
             record["waitingOn"] = json!({ "kind": "event", "ref": "admission" });
         }
@@ -9738,7 +9823,7 @@ mod tests {
             {"item": "261217-0100-ready", "step": "coding/deliver", "needs": {"kind": "role", "ref": "lead"}},
             {"item": "case-x", "step": "left", "needs": {"kind": "role", "ref": "planner"}}
         ], "closedItems": [], "stoppedAtCeiling": []});
-        keeper_form(&mut answer, &items, "proj");
+        keeper_form(&mut answer, &items, "proj", &[], "m1");
         let cases: sources::WorkflowCases = serde_json::from_value(answer).unwrap();
         let planner = &cases.records[0];
         assert_eq!(planner.step, "plan");
@@ -9760,6 +9845,46 @@ mod tests {
         assert_eq!(
             cases.records[2].needs.as_ref().unwrap().reference,
             "planner"
+        );
+    }
+
+    // No other test proves it: who a claimed open discussion is started as, and that another machine starts nobody, is
+    // judged from the claim alone.
+    #[test]
+    fn a_claimed_open_discussion_is_started_as_its_holder_and_held_on_another_machine() {
+        let items = [fgos_workflow::records::ItemFacts {
+            item: "ds-aaaaaaaaaa-topic".into(),
+            artifact: "discussion".into(),
+            status: "open".into(),
+            ..Default::default()
+        }];
+        let form = |holder: &str, host: &str| {
+            let mut answer = json!({"records": [
+                {"item": "ds-aaaaaaaaaa-topic", "step": "coding/shape",
+                 "needs": {"kind": "role", "ref": "shaper"}},
+            ]});
+            let claims = [portfolio::HeldClaim {
+                address: "discussion:ds-aaaaaaaaaa".into(),
+                holder: holder.into(),
+                host: host.into(),
+                pin: None,
+                prefer: None,
+            }];
+            keeper_form(&mut answer, &items, "proj", &claims, "m1");
+            answer["records"][0].clone()
+        };
+        let row_head = "head:shaper-proj-p-aaaaaaaaaa";
+        assert_eq!(form(row_head, "m1")["needs"]["ref"], row_head);
+        let elsewhere = form(row_head, "m2");
+        assert!(elsewhere["needs"].is_null(), "{elsewhere}");
+        assert_eq!(elsewhere["hold"], "held-other-machine:m2");
+        // A claim of another persona does not name the head of this one.
+        assert_eq!(
+            form("head:planner-proj-x", "m1")["needs"]["ref"],
+            format!(
+                "head:shaper-{}",
+                portfolio::head_name("proj", "ds-aaaaaaaaaa-topic")
+            )
         );
     }
 

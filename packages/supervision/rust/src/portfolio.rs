@@ -604,6 +604,8 @@ pub trait ArtifactRecord {
     ) -> Result<(), String>;
     /// `set <address> --status <status>`.
     fn set_status(&self, address: &str, status: &str) -> Result<(), String>;
+    /// `claim <address> --holder <holder> --release --reason <why>`.
+    fn release(&self, address: &str, holder: &str, why: &str) -> Result<(), String>;
     /// `(host, holder)` of the claim ref origin holds of `address`, `None` when it holds none. `Err` when origin
     /// cannot be read.
     fn holder_on_origin(&self, address: &str) -> Result<Option<(String, String)>, String>;
@@ -748,6 +750,16 @@ pub fn row_claim_ended(statuses: &[Option<String>]) -> bool {
             .all(|status| matches!(status.as_deref(), Some("settled" | "paused")))
 }
 
+/// Whether a claim a pass judges ended still is when it comes to release it: `ended` is asked of `read`, the record as
+/// the pass read it at its start, and then of the record as it is now. A discussion reopened meanwhile keeps its claim.
+pub fn still_ended(
+    record: &dyn ArtifactRecord,
+    read: &std::collections::BTreeMap<String, ArtifactFacts>,
+    ended: &dyn Fn(&std::collections::BTreeMap<String, ArtifactFacts>) -> Result<bool, String>,
+) -> Result<bool, String> {
+    Ok(ended(read)? && ended(&record.artifacts()?)?)
+}
+
 /// Whether a planner's claim of the discussion or row `address` has ended: some plan names it under `source`, and
 /// every plan that does has left the planner's hands. `plans` is each plan's `source` list and recorded status.
 pub fn planner_claim_ended(address: &str, holder: &str, plans: &[(&[String], &str)]) -> bool {
@@ -819,7 +831,9 @@ pub fn claim_planner_on_record(
     claim_head_on_record(record, address, planner, machine, input, None)
 }
 
-/// [`claim_planner_on_record`] for any head, recording `base` as what the holder's work stands on.
+/// [`claim_planner_on_record`] for any head, recording `base` as what the holder's work stands on. An input that
+/// reopens its status does so on every take, one the head already holds included, so a start cut off between the claim
+/// and the reopening finishes it; a reopening that fails gives back the claim taken for it.
 pub fn claim_head_on_record(
     record: &dyn ArtifactRecord,
     address: &str,
@@ -866,7 +880,13 @@ pub fn claim_head_on_record(
                     &held,
                 )))
             }
-            Some(_) => return Ok(PlannerClaim::Ours),
+            Some(_) => {
+                let status = discussion_status_on_record(&artifacts, address);
+                if status.is_some() && status.as_deref() == input.reopens {
+                    record.set_status(address, "open")?;
+                }
+                return Ok(PlannerClaim::Ours);
+            }
             None => {}
         }
     }
@@ -885,7 +905,11 @@ pub fn claim_head_on_record(
     match record.claim(address, planner, base, "planner-take") {
         Ok(()) => {
             if status.is_some() && status.as_deref() == input.reopens {
-                record.set_status(address, "open")?;
+                if let Err(why) = record.set_status(address, "open") {
+                    // A release that fails too leaves a claim the next start of this head adopts and reopens.
+                    let _ = record.release(address, planner, "start-refused");
+                    return Err(why);
+                }
             }
             Ok(PlannerClaim::Claim)
         }

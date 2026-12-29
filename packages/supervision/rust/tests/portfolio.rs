@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use fgos_supervision::portfolio::{
     admission_hold, admission_verdict, body_has_heading, claim_planner_on_record, collisions,
     head_name, name_tag, plan_on_record, plan_overlaps, planner_claim_ended, read_plan,
-    row_claim_ended, shaper_claim_ended, supervisor_name, widened_text, widened_text_on_record,
-    ArtifactFacts, ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT, SHAPER_INPUT,
-    UNSHAPED_ROW_INPUT,
+    row_claim_ended, shaper_claim_ended, still_ended, supervisor_name, widened_text,
+    widened_text_on_record, ArtifactFacts, ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT,
+    ROW_INPUT, SHAPER_INPUT, UNSHAPED_ROW_INPUT,
 };
 use fgos_supervision::portfolio_verdict::{evaluate_units, plan_policy, units_of_phases};
 
@@ -23,6 +23,8 @@ struct Record {
     statuses: RefCell<Vec<(String, String)>>,
     /// What origin's claim ref says where it differs from the record; `None` for an origin that agrees with it.
     origin: Option<Option<(String, String)>>,
+    refuse_status: bool,
+    releases: RefCell<Vec<(String, String)>>,
 }
 
 impl ArtifactRecord for Record {
@@ -52,7 +54,16 @@ impl ArtifactRecord for Record {
             .push((address.to_owned(), holder.to_owned()));
         Ok(())
     }
+    fn release(&self, address: &str, holder: &str, _: &str) -> Result<(), String> {
+        self.releases
+            .borrow_mut()
+            .push((address.to_owned(), holder.to_owned()));
+        Ok(())
+    }
     fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
+        if self.refuse_status {
+            return Err("store-busy".to_owned());
+        }
         self.statuses
             .borrow_mut()
             .push((address.to_owned(), status.to_owned()));
@@ -1382,6 +1393,63 @@ fn a_shaper_claims_an_unsettled_discussion_and_a_paused_one_is_open_again_once_c
         take(&discussion_record("settled")),
         Err("discussion-not-open".to_owned())
     );
+}
+
+// Why no existing test proves it: the test above reopens with a write that succeeds; a write that fails, or a death
+// before it, leaves the claim and the paused status apart.
+#[test]
+fn a_reopening_that_fails_gives_the_claim_back_and_a_restart_that_holds_it_reopens() {
+    let take = |record: &Record| {
+        claim_planner_on_record(
+            record,
+            "discussion:ds-aaaaaaaaaa",
+            "head:shaper-d",
+            "m1",
+            &SHAPER_INPUT,
+        )
+    };
+    let mut record = discussion_record("paused");
+    record.refuse_status = true;
+    assert_eq!(take(&record), Err("store-busy".to_owned()));
+    assert_eq!(
+        *record.releases.borrow(),
+        [(
+            "discussion:ds-aaaaaaaaaa".to_owned(),
+            "head:shaper-d".to_owned()
+        )]
+    );
+
+    let mut record = discussion_record("paused");
+    let facts = record
+        .artifacts
+        .get_mut("discussion:ds-aaaaaaaaaa")
+        .unwrap();
+    facts.host = Some("m1".to_owned());
+    facts.holder = Some("head:shaper-d".to_owned());
+    assert_eq!(take(&record), Ok(PlannerClaim::Ours));
+    assert_eq!(
+        *record.statuses.borrow(),
+        [("discussion:ds-aaaaaaaaaa".to_owned(), "open".to_owned())]
+    );
+    assert!(record.claims.borrow().is_empty());
+}
+
+// Why no existing test proves it: the release rules are asked of given statuses; this is when they are read.
+#[test]
+fn a_claim_judged_ended_is_kept_when_the_record_no_longer_says_so_right_before_its_release() {
+    let row_over = |artifacts: &BTreeMap<String, ArtifactFacts>| {
+        Ok(row_claim_ended(&[artifacts
+            .get("discussion:ds-aaaaaaaaaa")
+            .and_then(|facts| facts.status.clone())]))
+    };
+    let read = discussion_record("paused").artifacts;
+    for (now, ended) in [("paused", true), ("open", false)] {
+        assert_eq!(
+            still_ended(&discussion_record(now), &read, &row_over),
+            Ok(ended),
+            "{now}"
+        );
+    }
 }
 
 // Why no existing test proves it: this row input asks for no `Done when` and no discussion.

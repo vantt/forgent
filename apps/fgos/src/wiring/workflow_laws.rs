@@ -10,7 +10,9 @@ use fgos_workflow::definition::compile::{
     read_compiled, source_units, verified_unit, CompiledFile,
 };
 use fgos_workflow::definition::laws::{self, LandScope};
-use fgos_workflow::definition::{route_table, workflow_catalog, CatalogEntry, ON_INTENT};
+use fgos_workflow::definition::{
+    intent_for, route_table, workflow_catalog, CatalogEntry, ON_INTENT,
+};
 
 /// Whether every unit of `main` has the compiled file its source gives.
 fn verified(main: &Path, payload: Option<&Path>) -> bool {
@@ -98,12 +100,14 @@ impl RowOpening {
 
 /// Whether the head of `persona` opens on a backlog row whose discussion it makes itself: the route table's `onIntent`
 /// sends a bare row (`item:init`) to a workflow `persona` runs, and that workflow takes an open discussion, which the
-/// row does not have yet. Any doubt answers `None`.
+/// row does not have yet. With `row`, only the routes of that row's own domain and work type count, looked up as the
+/// router looks them up; without it, those of any domain and work type. Any doubt answers `None`.
 #[allow(dead_code)]
 pub(super) fn row_opening(
     main: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
     persona: &str,
+    row: Option<&str>,
 ) -> Option<RowOpening> {
     let payload = payload_root().ok()?;
     if !verified(main, Some(&payload)) {
@@ -122,28 +126,49 @@ pub(super) fn row_opening(
                 && workflow["input"]["status"] == "open"
         })
     };
-    let domains: BTreeSet<&str> = catalog
-        .iter()
-        .filter_map(|entry| entry.source.owning_domain.as_deref())
-        .collect();
-    let mut words = BTreeSet::new();
-    for domain in domains {
-        let Some(dir) = [main, payload.as_path()]
+    let routes_of = |domain: &str| {
+        let dir = [main, payload.as_path()]
             .iter()
             .map(|root| root.join("domains").join(domain))
-            .find(|dir| dir.join("registry.yaml").is_file())
-        else {
-            continue;
-        };
-        let routes = route_table(&dir, &catalog).ok()?;
-        for rows in routes[ON_INTENT]
-            .as_object()
-            .into_iter()
-            .flat_map(|types| types.values())
-        {
-            for (word, id) in rows["item:init"].as_object().into_iter().flatten() {
-                if id.as_str().is_some_and(|id| opens(id, domain)) {
-                    words.insert(word.clone());
+            .find(|dir| dir.join("registry.yaml").is_file())?;
+        route_table(&dir, &catalog).ok()
+    };
+    let mut words = BTreeSet::new();
+    let mut take = |domain: &str, rows: &serde_json::Value| {
+        for (word, id) in rows.as_object().into_iter().flatten() {
+            if id.as_str().is_some_and(|id| opens(id, domain)) {
+                words.insert(word.clone());
+            }
+        }
+    };
+    match row {
+        Some(row) => {
+            let view = super::backlog_host::view(main, "row-opening").ok()?;
+            let item = view.items.get(row)?;
+            let domain = match item.domain.as_str() {
+                "" => fgos_work_item::render::DEFAULT_DOMAIN,
+                domain => domain,
+            };
+            let routes = routes_of(domain)?;
+            if let Some(rows) = intent_for(&routes, &item.work_type, "item", "init") {
+                take(domain, rows);
+            }
+        }
+        None => {
+            let domains: BTreeSet<&str> = catalog
+                .iter()
+                .filter_map(|entry| entry.source.owning_domain.as_deref())
+                .collect();
+            for domain in domains {
+                let Some(routes) = routes_of(domain) else {
+                    continue;
+                };
+                for rows in routes[ON_INTENT]
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|types| types.values())
+                {
+                    take(domain, &rows["item:init"]);
                 }
             }
         }

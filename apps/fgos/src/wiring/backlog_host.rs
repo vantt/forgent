@@ -718,6 +718,35 @@ pub(super) fn discussions_claimed_since(
     Ok(claimed.into_iter().collect())
 }
 
+/// The discussions whose latest claim in the record is `holder`'s on `machine`, released ones included: the door gives
+/// a claim back in the same write that settles or pauses a discussion, so only the record's events still say whose it
+/// was.
+// The test crates that mount the backlog door include this file without the heads that ask.
+#[allow(dead_code)]
+pub(super) fn discussions_last_claimed_by(
+    main: &Path,
+    holder: &str,
+    machine: &str,
+    writer: &str,
+) -> Result<Vec<String>, String> {
+    let events = StoreItemLog::open_if_present(main, writer)
+        .and_then(|log| log.map_or_else(|| Ok(Vec::new()), |log| log.read_since(0)))
+        .map_err(|why| format!("{holder}: {}", refusal_text(&why)))?;
+    let mut last = std::collections::BTreeMap::<String, bool>::new();
+    for (_, event) in events {
+        if let Event::ArtifactClaimSet(claim) = event {
+            if claim.artifact.starts_with("discussion:") {
+                let mine = claim.holder == holder && claim.host == machine;
+                last.insert(claim.artifact, mine);
+            }
+        }
+    }
+    Ok(last
+        .into_iter()
+        .filter_map(|(address, mine)| mine.then_some(address))
+        .collect())
+}
+
 /// When `address` was last reopened, read from the record.
 fn reopened_at(main: &Path, address: &str, writer: &str) -> Result<Option<i64>, String> {
     let events = StoreItemLog::open_if_present(main, writer)
