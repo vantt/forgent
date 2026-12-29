@@ -159,6 +159,79 @@ fn an_unknown_flag_is_a_usage_refusal_and_runner_args_pass_after_double_dash() {
     );
 }
 
+/// The comparison of a branch's failing tests runs them in a tree that does not differ from the base: the branch's
+/// changed paths choose what it tests there, not the whole workspace, and a crate only the branch has reaches no cargo.
+#[test]
+fn test_run_without_a_diff_selects_by_the_named_paths_of_the_compared_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = Scratch::new("fgos-coding-verbs-");
+    let root = base.join("project");
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write(".gitignore", ".fgos/runtime/\ntarget/\nCargo.lock\n");
+    write(".fgos/config.yaml", "startContext:\n  languages: [rust]\n");
+    write(
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\n",
+    );
+    for name in ["one", "two"] {
+        write(
+            &format!("crates/{name}/Cargo.toml"),
+            &format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n"),
+        );
+        write(&format!("crates/{name}/src/lib.rs"), "\n");
+    }
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    write(
+        ".fgos/runtime/test-deps.json",
+        r#"{"version":1,"paths":[],"tests":{}}"#,
+    );
+    // A `cargo` that reads the graph for real and records what a test run was given.
+    let seen = base.join("cargo-args");
+    let bin = base.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let stub = format!(
+        "#!/bin/sh\n[ \"$1\" = metadata ] && exec '{}' \"$@\"\necho \"$@\" > '{}'\n",
+        env!("CARGO"),
+        seen.display()
+    );
+    fs::write(bin.join("cargo"), stub).unwrap();
+    fs::set_permissions(bin.join("cargo"), fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let list = base.join("changed-files");
+    fs::write(&list, "crates/one/src/lib.rs\ncrates/fresh/src/lib.rs\n").unwrap();
+    let run = |names: Option<&str>| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_fgos-coding"));
+        child
+            .args(["test", "run"])
+            .env_remove("FGOS_CONFINED")
+            .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+            .env_remove("FGOS_TEST_ONLY_NAMES")
+            .env("FGOS_VERIFY_CHANGED_FILES", &list)
+            .env("FGOS_FULL_SUITE_QUEUE", "off")
+            .env("FGOS_STATE_HOME", root.with_extension("state"))
+            .env("PATH", &path)
+            .current_dir(&root);
+        if let Some(names) = names {
+            child.env("FGOS_TEST_ONLY_NAMES", names);
+        }
+        let output = child.output().unwrap();
+        assert!(output.status.success(), "{}", said(&output));
+        fs::read_to_string(&seen).unwrap()
+    };
+    assert_eq!(
+        run(Some(r#"["breaks"]"#)),
+        "test --no-fail-fast -p one -- --exact breaks\n"
+    );
+    // No names to narrow to: the trunk tip itself, so the whole suite.
+    assert_eq!(run(None), "test --no-fail-fast --workspace\n");
+}
+
 #[test]
 fn verify_exits_one_on_a_failing_check_and_zero_on_a_passing_one() {
     let (_passing_scratch, passing) = project("[{name: ok, run: [echo, noise-from-a-check]}]");
