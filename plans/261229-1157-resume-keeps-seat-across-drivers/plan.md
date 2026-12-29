@@ -154,8 +154,8 @@ legality replay (`legality.rs`) compares executor, pool, tier, effort and postur
 ## Non-goals
 
 - Letting a head send `fgos run --resume` through its request socket (`p-uakc3mczcz`), and telling a head that a command it waited
-  for has run (`p-izxxegvpuq`). Another agent's mail said the owner wants the three rows in one plan. That was not confirmed here, so
-  the approval question offers it as an option. They touch other components (session host, supervision) and may widen a permission.
+  for has run (`p-izxxegvpuq`). The owner chose to keep them
+  apart (`q-2xzfcmlqhx`). `p-uakc3mczcz` also touches the release of dead reservations, so it is best done after this plan.
 - Continuing the two incident units; their plan has moved on.
 
 ## Authority map
@@ -192,11 +192,11 @@ Standing rule.
 
 | item | question |
 |---|---|
-| The row lets a seat move to a declared fallback model when the kept one is gone. This plan refuses clearly instead, as the seat binding spec decides. | asked with the approval |
-| The row wants the same executors. The executor, model and effort are the same; the way the CLI is launched may change between a herdr pane and a plain process. | asked with the approval |
-| The row wants both causes measured. For the first run, that the resume was inside herdr is inferred. | asked with the approval |
-| The row speaks of resuming any blocked unit. A closed case, a superseded run and an outside `fgos run --resume` of a playbook unit are refused, and a playbook step whose kept seat is gone ends, so a new case is needed. | asked with the approval |
-| The row wants the refusal before the answer is used. This plan lets it come after, and makes the answer reusable. | asked with the approval |
+| The row lets a seat move to a declared fallback model when the kept one is gone. This plan refuses clearly instead, as the seat binding spec decides. | q-2xzfcmlqhx |
+| The row wants the same executors. The executor, model and effort are the same; the way the CLI is launched may change between a herdr pane and a plain process. | q-2xzfcmlqhx |
+| The row wants both causes measured. For the first run, that the resume was inside herdr is inferred. | q-2xzfcmlqhx |
+| The row speaks of resuming any blocked unit. A closed case, a superseded run and an outside `fgos run --resume` of a playbook unit are refused, and a playbook step whose kept seat is gone ends, so a new case is needed. | q-2xzfcmlqhx |
+| The row wants the refusal before the answer is used. This plan lets it come after, and makes the answer reusable. | q-2xzfcmlqhx |
 
 ### Split
 
@@ -204,7 +204,8 @@ One release; two independent phases side by side, then one that joins them. Noth
 
 ## Owner questions
 
-The approval question; its id is added when it is asked.
+- `q-2xzfcmlqhx`: "Duyệt: sửa để lượt chạy bị chặn, khi chạy tiếp từ terminal khác, giữ được agent cũ và lưu được việc đã làm?" Answered
+  2026-12-29: Approve. It covers the five items under Beyond the rule and keeps `p-uakc3mczcz` and `p-izxxegvpuq` out of this plan.
 
 ## Reality check
 
