@@ -8,6 +8,7 @@ source:
   - p-wml7z4k6zz
   - p-4kherrsc7g
   - p-tvljgdrmqy
+  - p-cgys5qk6a2
 created: 2026-12-29
 ---
 
@@ -22,11 +23,12 @@ discussion: open
 - **Không làm:** danh sách "Không làm" ở §6; gom nhánh (p-cafuievjnm) để riêng, sau plan này.
 - **Tiêu chí nghiệm thu:** 11 tiêu chí ở §6.
 - **Còn mở, giao planner:** đoạn "Còn mở" ở §6. Không câu hỏi nào của owner còn treo ngoài câu duyệt (Q2).
-- **Domain:** coding. **Nguồn:** p-ly3lpnt4xk, p-wml7z4k6zz, p-4kherrsc7g, p-tvljgdrmqy.
+- **Domain:** coding. **Nguồn:** p-ly3lpnt4xk, p-wml7z4k6zz, p-4kherrsc7g, p-tvljgdrmqy, p-cgys5qk6a2.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 23 (2026-12-29). Đã chốt D2 đến D15. Chờ owner duyệt lần cuối (Q2) để chuyển sang lập kế hoạch.
+Vòng 24 (2026-12-29). Đã chốt D2 đến D15; owner chưa duyệt, yêu cầu soát bộ chọn hiện tại. Đã soát: [13 chỗ chệch](#audit), nặng nhất là chọn sót test Rust.
+Chờ owner: thứ tự việc mới, đưa "danh sách đầu vào đủ" lên trước kho kết quả. §6 và §7 sẽ viết lại sau khi thống nhất.
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
 ## 2. Mục tiêu & đề bài
@@ -84,6 +86,41 @@ ra nó, và gom khi có nhiều con cùng chờ một cha.
 | 40 | Đây là bộ chọn, không phải bộ nhớ | owner nêu (vòng 19), shaper đồng ý; cách ghi đang bàn | Chức năng là chọn test nào phải chạy; mốc xanh chỉ là dữ liệu bộ chọn đọc. Nên mở rộng bộ chọn đang có (`domains/coding/rust/src/test/select.rs`), không lập khái niệm riêng: bỏ cả `memory` và `resultCache`. Thêm một giá trị cho `scope`: `unproven`, tức test bị ảnh hưởng trừ đi test đã xanh với đúng đầu vào hiện tại; kho trống thì bằng `affected`. Mốc xanh luôn được ghi, không cần công tắc. Trong 7 ngày đo, các thời điểm vẫn dùng `affected`, bộ chọn chỉ báo `unproven` sẽ bỏ những gì. |
 | 41 | Tên các thời điểm | rõ, D15 | `land` hôm nay là: verify một nhánh đã xong, ngay trước khi đưa nó vào main. Tên trùng với hành động land. Đề xuất đặt theo thời điểm thật: `after-unit`, `after-phase`, `before-land`, `before-release`. Lưu ý: `docWriterDoor.moments` cũng đặt tên theo hành động (`write`, `commit`). Đổi tên thì phải sửa mặc định `--moment`, gói mặc định, tài liệu và cấu hình project đã khai `land`; chưa kiểm các project khác. |
 | 42 | Tên thú vị hơn | đã bỏ (vòng 23): owner thấy khó hiểu | Owner hiểu bộ tên ở dòng 41 nhưng thấy đọc chưa đã. Ba bộ đưa ra: lò rèn `spark`, `weld`, `temper`, `hallmark` (đề xuất, hợp tên Forgent); dòng nước `spring`, `stream`, `river`, `sea`; phóng tên lửa `bench`, `stack`, `countdown`, `liftoff`. |
+
+### Soát bộ chọn hiện tại so với yêu cầu mới (vòng 24) {#audit}
+
+Đọc hết `domains/coding/rust/src/test/`, bộ ghi phụ thuộc Node (`scripts/lib/test-dep-recorder.mjs`), phần so đỏ của verify; đo trên fg-server từ 20/12.
+
+**Đã có, dùng lại được:** bản đồ test Node dùng file nào, do máy ghi; đồ thị crate; cargo tự ghi file được nhúng lúc biên dịch (file `.d`, đã
+kiểm với `core/observe`); bộ đọc JUnit; lý do chọn từng test Node; phép soát bỏ sót (`audit`); `release check` đã có mốc xanh theo
+commit, bộ kiểm tra và môi trường (`CheckKey`, `recorded_green`), nhưng `coding verify` không dùng.
+
+| # | Chệch | Bằng chứng | Hậu quả |
+|---|---|---|---|
+| A1 | **Chọn sót test Rust** | Chỉ coi `apps/`, `domains/`, `packages/` là nguồn Rust. Quét đường dẫn viết sẵn: 31 cặp nhúng file và 32 cặp đọc file nằm ngoài tầm nhìn, mỗi loại ở 10 crate. Đọc code, chưa thấy đỏ thật nào do nó | Verify xanh mà test liên quan chưa chạy. Dòng `p-cgys5qk6a2` |
+| A2 | Không có kết quả | Bản đồ chỉ ghi tên file, không ghi nội dung và xanh hay đỏ | Không biết cái gì đã được chứng minh |
+| A3 | So từ gốc nhánh | `collect_changed` luôn lấy merge base | Tầng trên chạy lại phần tầng dưới đã xanh |
+| A4 | Rust chọn theo crate | §3 dòng 20; hai lần chạy hết oan | Chạy thừa |
+| A5 | Node: 68% test đang có dính `fgos` | `fgos` phụ thuộc gần hết crate, nên sửa crate nào cũng chọn các test này | 74% test bị chọn (p50) |
+| A6 | Thư mục được liệt kê tính cả cây con | `select_affected` so tiền tố; 33 test liệt kê `apps/fgos/` | Chạy thừa |
+| A7 | Bản đồ cũ, không ai làm mới | Ghi một lần, 11/12; verify không ghi thêm; 21 trong 172 test chưa có, luôn chạy; phép soát mới chạy một lần | Chọn theo dữ liệu cũ, có thể thừa lẫn thiếu |
+| A8 | Test nặng bị hoãn | 137 trong 145 lượt hoãn, 24 test (p50); verify vẫn báo đạt, bằng chứng không ghi test nào bị hoãn | Lỗi chỉ lộ ở lượt chạy toàn bộ |
+| A9 | Chập chờn tính là xanh | 38 trong 196 lượt có file Node đỏ rồi xanh | Trái D7 nếu ghi thành mốc xanh |
+| A10 | Chạy lại ở điểm rẽ nhánh gần như chạy hết | Không có thay đổi nên lập kế hoạch toàn bộ; chỉ lọc theo tên test, cargo vẫn `--workspace`; test đỏ của Node cũng làm cargo chạy | Góp phần vào 21 đến 54 phút mỗi lượt đỏ (chưa đo riêng) |
+| A11 | nextest chưa sẵn sàng như tưởng | Khi bật, doctest luôn chạy cả workspace; nơi tìm báo cáo chỉ xét `CARGO_TARGET_DIR`, không xét `target-dir` trong `.cargo/config.toml` | Thử có thể đỏ oan hoặc chậm thêm |
+| A12 | Cổng ngôn ngữ chưa thật sự chung | `Reached`, `PlanOutcome`, `run_body`, `--only` đều ghi cứng Rust và Node | Thêm ngôn ngữ phải sửa lõi, không chỉ viết bộ nối |
+| A13 | Không ghi lý do chạy hết phía Rust | `rust_why` chỉ in ra, không vào file số đo | Phải dựng lại từ git mới biết |
+
+Chạy lại đúng commit đã xanh chỉ tốn 3,6 trong 49,4 giờ cargo và 0,8 trong 14 giờ Node: nhớ theo commit gần như không lợi, phải nhớ theo đầu vào.
+
+**Kết luận.** Chọn trước mà không có kết quả chỉ trả lời "cái gì có thể hỏng", không trả lời "cái gì chưa được chứng minh". Kết hợp hai bên
+bằng một dấu đầu vào cho mỗi test, tính từ danh sách file nó dùng:
+
+- dấu khác với điểm rẽ nhánh: test bị ảnh hưởng (`affected`);
+- dấu đó chưa có kết quả xanh: chưa được chứng minh (`unproven`).
+
+Một danh sách đầu vào phục vụ cả hai, nên phải **đủ trước đã**: thiếu file thì bộ chọn bỏ sót và kho kết quả báo xanh sai.
+Kết quả đỏ, chập chờn, bị hoãn được ghi đúng tên, không bao giờ thành xanh.
 
 ### Bảng thời điểm và mức verify {#moments}
 
@@ -144,6 +181,7 @@ Owner đồng ý ở vòng 7. Mỗi thời điểm, cùng danh sách kiểm tra 
 - 2026-12-29, vòng 21: owner: tên các thời điểm chưa chốt, hỏi `land` là gì. Rút câu duyệt `q-25chrktb3k`, ghi D14, dòng 41.
 - 2026-12-29, vòng 22: owner muốn tên thú vị hơn. Đưa ba bộ, ghi dòng 42.
 - 2026-12-29, vòng 23: owner thấy các bộ tên ví von khó hiểu. Dùng bộ tên dễ hiểu, ghi D15; hỏi lại Q2.
+- 2026-12-29, vòng 24: owner chọn "Chưa duyệt, sửa thêm" (`q-flllmhgjq3`): soát kỹ bộ chọn hiện tại so với yêu cầu mới; chọn trước mà thiếu resultCache là chưa đủ. Ghi mục Soát bộ chọn. Đề xuất đổi thứ tự việc, chờ owner.
 
 ### Q1
 
