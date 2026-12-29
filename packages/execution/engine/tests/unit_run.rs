@@ -1672,6 +1672,9 @@ mod run_loop {
         settles: Mutex<Vec<Value>>,
         /// Runs when the run rechecks its effect: after settlement judged the round, before the commit.
         at_recheck: Option<Box<dyn Fn() + Send + Sync>>,
+        /// Set once the run lets its unit control go, and what each settle saw of it.
+        released: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        released_at_settle: Mutex<Vec<bool>>,
     }
 
     impl Port {
@@ -1682,6 +1685,8 @@ mod run_loop {
                 recheck: Recheck::Ok,
                 settles: Mutex::default(),
                 at_recheck: None,
+                released: Default::default(),
+                released_at_settle: Mutex::default(),
             }
         }
     }
@@ -1711,6 +1716,8 @@ mod run_loop {
         }
         fn settle(&self, _: &str, settle: &Value) -> Result<(), Self::Error> {
             self.settles.lock().unwrap().push(settle.clone());
+            let released = self.released.load(Ordering::Relaxed);
+            self.released_at_settle.lock().unwrap().push(released);
             Ok(())
         }
         fn activity_unit_of(
@@ -1730,9 +1737,10 @@ mod run_loop {
         }
     }
 
-    struct NoControl;
-    impl UnitControl for NoControl {
+    struct Control(std::sync::Arc<std::sync::atomic::AtomicBool>);
+    impl UnitControl for Control {
         fn release(&mut self) -> Result<(), String> {
+            self.0.store(true, Ordering::Relaxed);
             Ok(())
         }
     }
@@ -1748,6 +1756,7 @@ mod run_loop {
     /// The machine around the run: a repository, a port, an effective loop and the agent each seat stands for.
     struct Host<'a, A: CaseAdmission> {
         repo: &'a Repo,
+        control_released: std::sync::Arc<std::sync::atomic::AtomicBool>,
         port: Option<A>,
         effective: Value,
         cfg: Value,
@@ -1796,6 +1805,7 @@ mod run_loop {
                 bound_runners: Mutex::default(),
                 account_read: None,
                 bind_fn: None,
+                control_released: Default::default(),
                 receipts: false,
                 commit_faults: Mutex::default(),
                 commit_calls: Mutex::default(),
@@ -1938,7 +1948,7 @@ mod run_loop {
             _: &Path,
             _: &str,
         ) -> Result<Box<dyn UnitControl>, ControlHeld> {
-            Ok(Box::new(NoControl))
+            Ok(Box::new(Control(self.control_released.clone())))
         }
         fn is_seat_record(&self, _: &Value) -> bool {
             true
@@ -3068,6 +3078,38 @@ mod run_loop {
             .unwrap()
             .clone();
         assert_ne!(settle["outcome"], "not-started", "{settle:#}");
+    }
+
+    #[test]
+    fn a_case_run_settles_its_reservation_while_it_still_holds_its_control() {
+        let repo = Repo::new();
+        let port = admitted_port();
+        let released = port.released.clone();
+        let mut host = Host::new(
+            &repo,
+            Some(port),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    passed(&[])
+                } else {
+                    producer_writes_only_b(seat)
+                }
+            }),
+        );
+        host.control_released = released.clone();
+        run_unit(&case_options(&host), &host).unwrap();
+        assert!(released.load(Ordering::Relaxed));
+        assert_eq!(
+            *host
+                .port
+                .as_ref()
+                .unwrap()
+                .released_at_settle
+                .lock()
+                .unwrap(),
+            [false]
+        );
     }
 
     #[test]
