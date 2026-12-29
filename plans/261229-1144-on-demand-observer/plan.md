@@ -205,7 +205,7 @@ One plan branch and one land; the config row stands apart and is harmless alone.
 ## Owner questions
 
 - `q-sateqsc5jb`: what may the observer read beyond what every session reads? Answered A on 2026-12-29 (D6).
-- `q-5ilo3ezstr`: approve this plan, with the items of Beyond the rule and the two config commands? Open since 2026-12-29.
+- `q-5ilo3ezstr`: approve this plan, with the items of Beyond the rule and the two config commands? Answered `Approve` by the owner on 2026-12-29.
 
 ## Reality check
 
