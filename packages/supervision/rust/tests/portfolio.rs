@@ -39,6 +39,10 @@ impl ArtifactRecord for Record {
             .push((address.to_owned(), holder.to_owned()));
         Ok(())
     }
+    fn claim_reopening(&self, address: &str, holder: &str, why: &str) -> Result<(), String> {
+        self.claim(address, holder, None, why)?;
+        self.set_status(address, "open")
+    }
     fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
         self.statuses
             .borrow_mut()
@@ -1432,9 +1436,9 @@ fn only_done_and_withdrawn_close_the_work_of_a_claim() {
     assert!(!work_closed(None));
 }
 
-// Why no existing test proves it: none orders the status against the claim.
+// Why no existing test proves it: none has a reopening whose claim fails.
 #[test]
-fn a_reopening_writes_the_status_before_the_claim_and_takes_it_back_when_the_claim_fails() {
+fn a_reopening_start_whose_claim_fails_writes_no_status() {
     let take = |refusal: Option<&str>| {
         let mut record = discussion_record("paused");
         record.refuse_claim = refusal.map(str::to_owned);
@@ -1453,13 +1457,12 @@ fn a_reopening_writes_the_status_before_the_claim_and_takes_it_back_when_the_cla
             .collect();
         (answer, written)
     };
-    // The claim that failed was asked for after the reopening.
     let (answer, written) = take(Some("claims-unavailable"));
     assert_eq!(answer, Err("claims-unavailable".to_owned()));
-    assert_eq!(written, ["open", "paused"]);
+    assert!(written.is_empty(), "{written:?}");
     let (answer, written) = take(Some("held-other-machine:m2"));
     assert!(matches!(answer, Ok(PlannerClaim::Refused(_))));
-    assert_eq!(written, ["open"]);
+    assert!(written.is_empty(), "{written:?}");
     let (answer, written) = take(None);
     assert_eq!(answer, Ok(PlannerClaim::Claim));
     assert_eq!(written, ["open"]);

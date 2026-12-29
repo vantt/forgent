@@ -2001,6 +2001,18 @@ impl portfolio::ArtifactRecord for DoorRecord {
         self.call(&call).map(|_| ()).map_err(Self::text)
     }
 
+    fn claim_reopening(&self, address: &str, holder: &str, why: &str) -> Result<(), String> {
+        let call = super::portfolio::DoorCall {
+            sub: "claim".to_owned(),
+            positional: vec![address.to_owned()],
+            holder: Some(holder.to_owned()),
+            status: Some("open".to_owned()),
+            why: Some(why.to_owned()),
+            ..Default::default()
+        };
+        self.call(&call).map(|_| ()).map_err(Self::text)
+    }
+
     fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
         let call = super::portfolio::DoorCall {
             sub: "set".to_owned(),

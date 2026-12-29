@@ -892,6 +892,31 @@ impl Door<'_> {
         deviation: Option<Deviation>,
         opts: &WriteOpts,
     ) -> Result<Value, Refusal> {
+        self.take(address, holder, base, None, deviation, opts)
+    }
+
+    /// [`Door::claim`] that records `status` before the claim, once the ref is this holder's. One record lock covers
+    /// both, so no other write of this machine stands between them, and a refused ref writes neither.
+    pub fn claim_reopening(
+        &self,
+        address: &str,
+        holder: &str,
+        status: &str,
+        deviation: Option<Deviation>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        self.take(address, holder, None, Some(status), deviation, opts)
+    }
+
+    fn take(
+        &self,
+        address: &str,
+        holder: &str,
+        base: Option<&str>,
+        reopen: Option<&str>,
+        deviation: Option<Deviation>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
         if !matches!(kind_of(address), Some(k) if k != fgos_work_item::model::artifact::ArtifactKind::Phase)
         {
             return Err(Refusal::new(code::UNKNOWN_ITEM).with("id", address));
@@ -909,6 +934,12 @@ impl Door<'_> {
         {
             return Err(Refusal::new("held-other-machine").with("host", pin));
         }
+        let record = |held: ClaimHolder, deviation: Option<Deviation>| {
+            if let Some(status) = reopen {
+                self.set_artifact(address, status, None, None, &WriteOpts::default())?;
+            }
+            self.record_claim(address, held, deviation, opts)
+        };
         let held = match self
             .claims
             .create(address, holder, &who.machine, base.unwrap_or(""))
@@ -923,7 +954,7 @@ impl Door<'_> {
                             && held.holder == holder
                             && view.claim_of(address).is_none() =>
                     {
-                        self.record_claim(address, held, deviation, opts)
+                        record(held, deviation)
                     }
                     Some(held) => Err(refuse_held(&held, &who.machine)),
                     None => Err(lost),
@@ -931,7 +962,7 @@ impl Door<'_> {
             }
             Err(other) => return Err(other),
         };
-        self.record_claim(address, held, deviation, opts)
+        record(held, deviation)
     }
 
     /// The deviation a take of `address` records, or the refusal that asks for its reason (VO-D5). The advice is the

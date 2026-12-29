@@ -600,6 +600,9 @@ pub trait ArtifactRecord {
         base: Option<&str>,
         why: &str,
     ) -> Result<(), String>;
+    /// [`ArtifactRecord::claim`] that takes a paused discussion up again: once the claim ref is this holder's, and in
+    /// the same write, `open` is recorded before the claim. A refused claim records neither.
+    fn claim_reopening(&self, address: &str, holder: &str, why: &str) -> Result<(), String>;
     /// `set <address> --status <status>`.
     fn set_status(&self, address: &str, status: &str) -> Result<(), String>;
 }
@@ -661,7 +664,7 @@ pub struct PlannerInput {
     pub ready: &'static [&'static str],
     /// Whether an artifact the record holds no status of is ready too.
     pub unrecorded_ready: bool,
-    /// The status a start takes the artifact out of: the claim is followed by `open`.
+    /// The status a start takes the artifact out of: its claim records `open` first.
     pub reopens: Option<&'static str>,
     pub needs_heading: Option<&'static str>,
     pub not_ready: &'static str,
@@ -824,23 +827,17 @@ pub fn claim_planner_on_record(
     if !ready {
         return Err(input.not_ready.to_owned());
     }
-    // A reopening writes the status before the claim: see [`work_closed`].
-    let reopened = input
-        .reopens
-        .filter(|from| status.as_deref() == Some(*from));
-    if reopened.is_some() {
-        record.set_status(address, "open")?;
-    }
-    match record.claim(address, planner, None, "planner-take") {
+    // A reopening writes the status before the claim (see [`work_closed`]), and in one write with it: taken back in a
+    // second write, it could pause the discussion another start had claimed in between.
+    let taken = if input.reopens.is_some() && status.as_deref() == input.reopens {
+        record.claim_reopening(address, planner, "planner-take")
+    } else {
+        record.claim(address, planner, None, "planner-take")
+    };
+    match taken {
         Ok(()) => Ok(PlannerClaim::Claim),
-        // Another holder took it, so the work is reopened all the same.
         Err(text) if text.starts_with("held-") => Ok(PlannerClaim::Refused(text)),
-        Err(other) => {
-            if let Some(from) = reopened {
-                record.set_status(address, from)?;
-            }
-            Err(other)
-        }
+        Err(other) => Err(other),
     }
 }
 

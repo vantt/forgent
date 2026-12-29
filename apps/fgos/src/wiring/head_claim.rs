@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use fgos_git::{Inspect, PathValue, RefValue};
 use fgos_supervision::portfolio::{self, ArtifactRecord};
+use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::view::same_artifact;
 use serde_json::{json, Value};
 
@@ -94,9 +95,23 @@ fn release(
     holder: &str,
     recorded: bool,
     reason: &str,
+    seen: Option<&str>,
 ) -> Result<(), String> {
+    let mut base = seen.map(str::to_owned);
     if !recorded {
-        record.claim(address, holder, None, "release-unrecorded")?;
+        let call = super::portfolio::DoorCall {
+            sub: "claim".to_owned(),
+            positional: vec![address.to_owned()],
+            holder: Some(holder.to_owned()),
+            why: Some("release-unrecorded".to_owned()),
+            base: base.clone(),
+            ..Default::default()
+        };
+        let taken = record.call(&call).map_err(DoorRecord::text)?;
+        // The release is then made on the version this very claim left.
+        if let (Some(_), Some(version)) = (seen, taken["versions"][0].as_str()) {
+            base = Some(version.to_owned());
+        }
     }
     let call = super::portfolio::DoorCall {
         sub: "claim".to_owned(),
@@ -104,6 +119,7 @@ fn release(
         holder: Some(holder.to_owned()),
         release: true,
         reason: Some(reason.to_owned()),
+        base,
         ..Default::default()
     };
     record.call(&call).map(drop).map_err(DoorRecord::text)
@@ -136,7 +152,7 @@ pub(super) fn release_discovery(root: &Path, item: &str, failed: bool) -> Result
     };
     let reason = if failed { WORK_FAILED } else { WORK_ENDED };
     let record = DoorRecord::resolved(&main)?;
-    release(&record, &address, &holder, recorded, reason)
+    release(&record, &address, &holder, recorded, reason, None)
 }
 
 /// The claims origin holds that the record names no claim of, under any form of the address: a write was cut off
@@ -173,6 +189,9 @@ pub(super) fn release_ended_claims(
     let main = main_of(root);
     let me = machine_id()?;
     let record = DoorRecord::resolved(&main)?;
+    // Read before anything is judged: a claim is given back only while its address still stands at this version, so
+    // one taken after the judgement, on work opened again, stays.
+    let seen = backlog_host::view(&main, "claim-release").map_err(|e| e.code)?;
     let artifacts = record.artifacts()?;
     let mut own: BTreeMap<String, (String, bool)> = BTreeMap::new();
     let recorded: BTreeSet<String> = artifacts
@@ -218,8 +237,11 @@ pub(super) fn release_ended_claims(
             true => WORK_FAILED,
             false => WORK_ENDED,
         };
-        if let Err(why) = release(&record, &address, &holder, known, reason) {
-            failed.push((address, why));
+        let version = Some(seen.version(&address));
+        match release(&record, &address, &holder, known, reason, version) {
+            // Written since it was judged: the next run judges it again.
+            Err(why) if why != code::STALE_BASE_VERSION => failed.push((address, why)),
+            _ => {}
         }
     }
     Ok(failed)

@@ -4176,6 +4176,46 @@ impl Talk {
     }
 }
 
+// Why no existing test proves it: none writes a status with a claim, or releases on a version read before one.
+#[test]
+fn a_reopening_claim_writes_the_status_first_and_a_stale_release_keeps_the_claim() {
+    let talk = Talk::new("reopening-claim");
+    let call = |status: Option<&str>, release: bool, base: Option<String>| {
+        talk.call(portfolio::DoorCall {
+            sub: if status == Some("paused") {
+                "set".into()
+            } else {
+                "claim".into()
+            },
+            positional: vec![SHORT_TALK.into()],
+            holder: Some("planner".into()),
+            status: status.map(str::to_owned),
+            release,
+            base,
+            ..Default::default()
+        })
+    };
+    let paused = call(Some("paused"), false, None).unwrap();
+    let before = paused["versions"][0].as_str().unwrap().to_owned();
+
+    let other = talk.raw("m2");
+    other.create(SHORT_TALK, "planner", "m2", "base").unwrap();
+    assert_eq!(
+        call(Some("open"), false, None).unwrap_err(),
+        "held-other-machine:m2"
+    );
+    assert_eq!(talk.show(SHORT_TALK)["status"], "paused");
+    other.delete(SHORT_TALK, "planner").unwrap();
+
+    call(Some("open"), false, None).unwrap();
+    assert_eq!(talk.show(SHORT_TALK)["status"], "open");
+
+    let refused = call(None, true, Some(before)).unwrap_err();
+    assert!(refused.contains("stale-base-version"), "{refused}");
+    assert_eq!(talk.refs().len(), 1);
+    assert_eq!(talk.show(SHORT_TALK)["claim"]["holder"], "planner");
+}
+
 #[test]
 fn an_earlier_releases_planner_claim_excludes_a_claim_under_the_short_address() {
     let talk = Talk::new("old-claims-first");

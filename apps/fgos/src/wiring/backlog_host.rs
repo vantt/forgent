@@ -1690,7 +1690,19 @@ fn serve_call(
                             Refusal::new("held-other-machine").with("host", pin)
                         })?;
                         let deviation = claim_deviation(root, door, first, call.why.as_deref())?;
-                        door.claim(first, holder, call.claim_base.as_deref(), deviation, &opts)
+                        // Only a start that reopens a paused discussion names a status on a claim.
+                        match call.status.as_deref() {
+                            Some(status) => {
+                                door.claim_reopening(first, holder, status, deviation, &opts)
+                            }
+                            None => door.claim(
+                                first,
+                                holder,
+                                call.claim_base.as_deref(),
+                                deviation,
+                                &opts,
+                            ),
+                        }
                     }
                 }
                 "show" => {

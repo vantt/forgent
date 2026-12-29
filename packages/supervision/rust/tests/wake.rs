@@ -1935,6 +1935,9 @@ impl fgos_supervision::portfolio::ArtifactRecord for AdmissionRecord {
         ));
         self.claim_answer.map_err(str::to_owned)
     }
+    fn claim_reopening(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        unreachable!("admission reopens nothing")
+    }
     fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
         self.log
             .borrow_mut()
