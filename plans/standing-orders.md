@@ -4,14 +4,6 @@ Read by the secretary and the supervisor before ordering plans, discussions and 
 
 The strategic themes that rank every goal (the six themes and their order) are not orders: they live in `plans/strategic-themes.md` (`docs/platform/project-direction/spec.md`). This file keeps only operating orders.
 
-## 2026-12-29 23:1x: run 261229-2303-faster-verify-by-better-test-selection on fg-server as soon as it is ready
-
-Owner order, in chat to the secretary. Owner's words: "canh khi plan plans/261229-2303-faster-verify-by-better-test-selection xong thì bật làm ở máy fg-server luôn".
-
-**Order.** When the plan is finished and `ready`, start its execution on fg-server (`host: fg-server-sqs7es`) without asking again. The secretary watches it. This does not stand in for the plan approval question, if the plan raises one.
-
-**Done with this entry.** Delete it once the plan is `running` on fg-server.
-
 ## 2026-12-24 15:34: p-mvzxcjqlj2 is delivered with priority
 
 Owner order, given in chat to a plain Claude Code session and recorded by it at the owner's order.
