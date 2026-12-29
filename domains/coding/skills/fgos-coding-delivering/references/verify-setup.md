@@ -37,7 +37,8 @@ A red check runs again at the merge base. It is trunk red only when it is red th
 test names are read from `cargo test` lines and Node TAP lines only. A red that names no failing test for all or part of
 its failure (a compile error, a lint, a shell script, a crashed test process, a list of names long enough to have been
 cut) cannot be compared: it is not run again and counts against the branch. A runner of your own says that a part of its
-failure has no name by printing a line starting `check failure without test names:`.
+failure has no name by printing a line starting `check failure without test names:`. A check of your own that runs
+`cargo test` passes `--no-fail-fast`: without it cargo stops at the first failing target, so its red never compares.
 
 ## The run at the merge base
 

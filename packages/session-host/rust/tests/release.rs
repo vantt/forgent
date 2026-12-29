@@ -1337,9 +1337,22 @@ fn a_not_ok_line_with_its_block_is_named_whatever_cargo_output_surrounds_it() {
 #[test]
 fn a_failure_part_that_names_no_test_is_seen_in_a_checks_output() {
     let unnamed = |output: &str| has_unnamed_failure(output.as_bytes());
-    let failed = "test result: FAILED. 0 passed; 1 failed;\nerror: test failed, to rerun pass `-p x --lib`\n";
+    // Cargo closes a run that went on past a failing target with the number that failed.
+    let failed = "test result: FAILED. 0 passed; 1 failed;\nerror: test failed, to rerun pass `-p x --lib`\n\
+                  error: 1 target failed:\n    `-p x --lib`\n";
     assert!(!unnamed(failed));
     assert!(!unnamed("not ok 1 - alpha\n  ---\n"));
+    // Without that line cargo stopped at the first failing target, so a later one may hide a new failure.
+    let stopped =
+        "test result: FAILED. 0 passed; 1 failed;\nerror: test failed, to rerun pass `--lib`\n";
+    assert!(unnamed(stopped));
+    assert!(unnamed(
+        "test result: FAILED.\nerror: doctest failed, to rerun pass `--doc`\n"
+    ));
+    assert!(unnamed(&format!("{failed}{stopped}")));
+    let both = "test result: FAILED.\nerror: test failed, to rerun pass `--lib`\n\
+                test result: FAILED.\nerror: doctest failed, to rerun pass `--doc`\nerror: 2 targets failed:\n";
+    assert!(!unnamed(both));
     for output in [
         "error: could not compile `x` (lib test) due to 1 previous error\n",
         "error: failed to run custom build command for `x v0.1.0`\n",

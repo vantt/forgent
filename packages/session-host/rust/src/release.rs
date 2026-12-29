@@ -1033,10 +1033,12 @@ pub const UNNAMED_FAILURE_LINE: &str = "check failure without test names:";
 
 /// Whether a red check's output says that some part of the failure names no test, so that [`failing_tests`] is not
 /// the whole of it: a [`UNNAMED_FAILURE_LINE`], a cargo compile, build-script or manifest error, a process cargo reports as killed by a
-/// signal, or more failed cargo targets than failed `test result:` lines. A line a test merely echoed counts too: this errs
+/// signal, more failed cargo targets than failed `test result:` lines, or a failed target that no closing
+/// `N target(s) failed` line counts: cargo stopped there (it runs without `--no-fail-fast`), so later targets did not
+/// run. A line a test merely echoed counts too: this errs
 /// towards a false red.
 pub fn has_unnamed_failure(output: impl std::io::BufRead) -> bool {
-    let (mut failed_targets, mut failed_results) = (0usize, 0usize);
+    let (mut failed_targets, mut failed_results, mut closed_targets) = (0usize, 0usize, 0usize);
     for line in output.split(b'\n').map_while(Result::ok) {
         let line = String::from_utf8_lossy(&line);
         let line = line.trim();
@@ -1061,9 +1063,14 @@ pub fn has_unnamed_failure(output: impl std::io::BufRead) -> bool {
             failed_targets += 1;
         } else if line.starts_with("test result: FAILED") {
             failed_results += 1;
+        } else if let Some(count) = line.strip_prefix("error: ").and_then(|rest| {
+            rest.strip_suffix(" target failed:")
+                .or_else(|| rest.strip_suffix(" targets failed:"))
+        }) {
+            closed_targets += count.parse::<usize>().unwrap_or(0);
         }
     }
-    failed_targets > failed_results
+    failed_targets > failed_results || failed_targets > closed_targets
 }
 
 /// Whether `line` is the `running <n> test(s)` line a cargo test binary starts its output with.
