@@ -6,6 +6,8 @@ area: supervision
 workType: task
 source:
   - discussion:ds-pp3bny47xi
+dependsOn:
+  - p-7uqio5zlge
 goal: p-o63guh5vrp
 ceiling: execute
 created: 2026-12-29

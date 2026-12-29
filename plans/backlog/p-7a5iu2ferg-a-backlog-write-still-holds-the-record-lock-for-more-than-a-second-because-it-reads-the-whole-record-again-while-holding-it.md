@@ -31,3 +31,5 @@ Item 4 was found by reading Door::release: claims.delete answers claim-not-held 
 p-ln6kvsltgm (two adds at once refused lock-busy) can probably be closed by the plan that delivers this row: its test passed 20 of 20 runs on main on 2026-12-25 at load about 37.
 
 The owner chose on 2026-12-25 to open this row instead of accepting the present hold times.
+
+Measured on fg-server, 2026-12-29 06:31 UTC, over the 24 hours before it (.fgos/locks/work-item-record.lock.holds.jsonl): 75 holds, median 146 ms, none over 10 s, one over 1 s (fgos backlog checkpoint, 1767 ms, at 06:01 UTC). Criterion 3 is not met on this machine, by that one hold. The window spans several activated releases, not one. In the whole file since 2026-12-24: 743 holds, 106 over 1 s, 15 over 10 s, the last of those on 2026-12-27. The cause of the holds over 10 s is still not named. fg-server2 was not read.

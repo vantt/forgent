@@ -2,7 +2,7 @@
 id: p-ytwruswjbk
 title: The pre-land verify reads fixture output such as `not ok 1 - alpha` as failing tests, so a trunk red is reported as introduced by the branch
 status: proposed
-area: verification
+area: session-host
 workType: task
 created: 2026-12-26
 createdBy: supervisor:fgos-w537@fg-server2
