@@ -31,17 +31,17 @@ Vòng 36 (2026-12-29, buổi tối). Trạng thái discussion: `open`, **chưa c
 bản D2 đến D18. Owner dặn: không đóng phiên shaper; rà việc của fg-server2 thật khắt khe rồi mới chốt.
 Discussion mở với tên "Land queue"; trọng tâm chuyển sang bộ chọn test từ vòng 7.
 
-**Đang chờ** (cập nhật 21:05)
+**Đang chờ** (cập nhật 21:20)
 
 - **fg-server2** (`claude-i7q6@fg-server2`): bản mới `511cc0c06f` đã sửa đúng N1, N2, N3 và lỗi mất tên test Node ([soát lần ba](review-fg-server2-batch.md)); còn N4 nhỏ, không chặn.
-  Chưa land, dự kiến khoảng 22:00. Sau khi bản mới được kích hoạt, cần chạy một lần `fgos worktree targets --repoint` trên fg-server. Plan 1159 còn nợ tiêu chí 6, họ đo sau land.
+  Chưa land, họ báo dự kiến khoảng 22:15 (thư b42153e445a155ff): verify lộ một đỏ thật do bản sửa N2 (hạn mức đếm của test một cửa), đang sửa; N4 cũng sửa trong đợt này. Sau khi bản mới được kích hoạt, cần chạy một lần `fgos worktree targets --repoint` trên fg-server. Plan 1159 còn nợ tiêu chí 6, họ đo sau land.
 - **Thư sang fg-server2**: owner đã tắt `mailbox.remote.bodyRef` (kiểm lại: `false`). Đã gửi thư `ff1cef1b9c1fd672` tới `claude-i7q6@fg-server2`, thay mọi thư trước, xin trả lời trong 2 giờ;
   bên kia đã đọc và trả lời hai thư (d00e9dcc10672d21, 6fd8fc32c28de109). Ba thư cũ (6ebc1f903801a9ba, 8c6f59056ad2022, 690d26ab612f5c77) quá hạn, coi như không tới. Nhắc owner bật lại khoá sau khi đợt này land;
   ghi chú cũ của khoá: "owner 2026-11-08: on for all three machines; was off on 2026-12-29 for p-xetrmaxtj4".
 - **Trao đổi định kỳ với fg-server2** (owner dặn, vòng 36): lịch khoảng 30 phút một lần, chỉ sống trong phiên shaper hiện tại; phiên thay thì **đặt lại** (CronCreate `13,43 * * * *`). Có bản mới
   hoặc đã land thì soát và gửi kết quả; không có gì mới thì không gửi thư; quá giờ họ hẹn 45 phút mới hỏi thăm, một lần. Dừng khi họ đã land và không còn việc chung.
 - **Cố vấn Fable**: đã trả lời, xem [bảng xử lý](#advisor).
-- Địa chỉ liên hệ đã đưa cho bên kia: `head:shaper-ds-manamp7ukt`. Chưa thử gửi từ fg-server2 bằng tên này.
+- Địa chỉ liên hệ đã đưa cho bên kia: `head:shaper-ds-manamp7ukt`. Chiều gửi về đã thông (thư b42153e445a155ff). Thư cần bên kia làm gì thì gửi kèm `--wake`; thiếu nó, phiên đang rảnh không tự đọc và owner phải gõ giúp.
 
 **Việc kế tiếp của shaper**
 
