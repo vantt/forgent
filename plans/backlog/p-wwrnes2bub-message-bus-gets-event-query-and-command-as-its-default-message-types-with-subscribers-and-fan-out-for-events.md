@@ -21,4 +21,4 @@ message-bus declares the types event, query and command in its contract. Events 
 
 # Notes
 
-Split from p-npjpgarwkb (fleet-coordination), which owns who may send, which operations may be asked from another machine and the record of received commands; none of that is here. message-bus knows the envelope (name, level, time, source, data), channels, delivery and the filter, and no name's meaning. Design: discussion ds-j63lxb55ws, decisions D21 to D27. Built by plan 261229-0955-machine-link-and-message-types.
+Split from p-npjpgarwkb (fleet-coordination), which owns who may send, which operations may be asked from another machine and the record of received commands; none of that is here. message-bus knows the envelope (name, level, time, source, data), channels, delivery and the filter, and no name's meaning. Design: the decision table of discussion ds-j63lxb55ws. Built by plan 261229-0955-machine-link-and-message-types.
