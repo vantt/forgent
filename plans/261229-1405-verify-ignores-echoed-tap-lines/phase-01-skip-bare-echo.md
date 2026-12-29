@@ -19,15 +19,18 @@ Capability: `code:implement`
 
 ## Steps
 
-1. Write the failing test first, beside the two owning tests, with `not_ok` in its name. Cases:
+1. Write the failing test first, beside the two owning tests, with `not_ok` in its name. Write each block line as node does,
+   indented (`  ---`). Cases:
    - bare `alpha` and `beta` between `running 2 tests` and `test result:` give no name, while a node failure with a
      `---` block before and after that section, and a `test x::z ... FAILED` inside it, are named;
    - two `running` lines in a row with bare echoes after each (as in ticket c-58185-1798273409543) give no name;
    - F1: node failure, `running 1 test`, node failure with block, no `test result:`: both named;
    - F3: known failure with block, `running 1 test`, new failure with block, `test result: ok.`: both named;
    - a binary that died (`running 1 test`, no result), then a node failure with block: named;
+   - `running 1 test` inside the text of a node failure's block, then a node failure with block: both named;
    - a bare `not ok` with no cargo output at all: named, as today;
-   - F2, the accepted limit: `running 1 test`, a node failure with block, `test result: ok.`: named. Say in the test why.
+   - F2, the accepted limit: `running 1 test`, a node failure with block, `test result: ok.`: named. Say in the test why;
+   - the other accepted limit: `running 5 tests`, `running 1 test`, `test result: ok.`, bare `alpha`: named.
 2. Run it and see the bare-echo cases red.
 3. Change `failing_tests`: the flag and the one-line lookahead of the plan's Approach. Keep reading line by line, the
    `# TODO`/`# SKIP` rule, the order, the deduplication and the cap. State the rule and which way it errs in the doc
@@ -37,8 +40,9 @@ Capability: `code:implement`
    bare `beta` outside cargo output is `introduced`. The fixture must not print `test result:`: its output reaches the
    log of the real verify that runs this test, where that line would end the enclosing section.
 5. Add the changelog fragment, one `- Fixed:` bullet, after checking that no fragment on main already announces it.
-6. Replay the new function over `.fgos/runtime/**/*.log` of the main checkout with a throwaway program outside the
-   repository, and put the dropped names and counts in the closing report.
+6. The lead, not a worker: replay the new function over `.fgos/runtime/**/*.log` of the main checkout with a throwaway program outside the
+   repository, and put the dropped names and counts in the closing report. If the
+   lead cannot read the logs or build it, record criterion 4 as named debt.
 
 ## Verify
 
@@ -47,6 +51,10 @@ cargo test -p fgos-session-host --test release
 cargo test -p fgos-coding --test verify
 fgos coding test run --base 261229-1405-verify-ignores-echoed-tap-lines/plan
 ```
+
+The third command may build `apps/fgos`, which a confined seat may fail to link (`p-3p4v2masrz`). Set `ORT_LIB_PATH` to
+the one directory under `~/.cache/ort.pyke.io/dfbin/x86_64-unknown-linux-gnu/`. If it still cannot link, say so in the
+report: the pre-land verify runs the same affected tests on the host.
 
 Pass: all green, and with step 3 undone the new cases of steps 1 and 4 are red. A reviewer that did not write the change
 is asked for one input that makes a real failure disappear.

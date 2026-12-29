@@ -24,14 +24,14 @@ left a way to hide a real failure.
 ## Outcome
 
 A check that is red only because of trunk is answered as trunk red, also when a passing Rust test's child process printed
-a line such as `not ok 1 - alpha` into the check's log. No node failure that carries its `---` block is ever dropped, so
-the change cannot make a new red look like trunk red through a node test's name. What is left errs towards a false red,
-which costs a look.
+a line such as `not ok 1 - alpha` into the check's log. A node failure whose `---` block
+follows on the next line is never dropped. What is left errs towards a false red, which costs a look, except in the one
+rare case the Risks table and the Reality check name: a real failure line separated from its block.
 
 ## Acceptance criteria
 
-1. [core] `failing_tests` does not name a `not ok N - name` line that stands inside a cargo test binary's output and is
-   not followed by a `---` line; it still names a failing node test, before, after and inside such output. The owning
+1. [core] `failing_tests` does not name a `not ok N - name` line that stands between a `running <n> test(s)` line and the
+   next `test result:` line and whose next line, trimmed, is not `---`; it still names a failing node test, before, after and inside such output. The owning
    test covers both: `cargo test -p fgos-session-host --test release not_ok`.
 2. [core] `failing_tests` names a node failure with its `---` block in each shape that broke an earlier attempt: a node
    test's child printed `running 1 test` first; that child's `test result:` line came after the failure; a cargo binary
@@ -46,8 +46,8 @@ which costs a look.
 
 - A whole node run (with `---` blocks) that a passing Rust test starts and expects to fail: its names stay counted, a
   false red. See Beyond the rule.
-- A raw `not ok` line printed by a child of a node test outside any cargo output. `scripts/run-tests.mjs` runs node
-  isolated, which prefixes such output with `#`, so it does not occur here.
+- A raw `not ok` line printed by a child of a passing node test: still counted. `scripts/run-tests.mjs` runs node
+  isolated, which prefixes such output with `#`, so it does not occur here. See Beyond the rule.
 - The socket-path reds `p-dsitfzygc6` and `p-hhhbys4pzz`: the lead of the withdrawn fast plan lands them.
 - The 600 s hang of `test/plugins/terminal-skill-attach.test.mjs` that the row's notes mention.
 - The `test <name> ... FAILED` lines, the cap on names, and `mark_origins`.
@@ -56,7 +56,7 @@ which costs a look.
 
 `failing_tests` (`packages/session-host/rust/src/release.rs`) keeps one flag: inside cargo output, set by a
 `running <n> test(s)` line and cleared by a `test result:` line. A `not ok` line is skipped only when the flag is set
-**and** the next line is not `---`. Everything else in the function stays as it is, read line by line.
+**and** the next line, trimmed (node indents it), is not `---`. Everything else in the function stays as it is, read line by line.
 
 Why it is enough. The branch-point rerun is narrowed to the failing names, so the passing test that echoes does not run
 there and its echo is missing, which is what turned the red into `introduced`. Dropping the echo on the branch side
@@ -67,7 +67,7 @@ Evidence, measured on 2026-12-29 over 1,832 logs under `.fgos/runtime` on fg-ser
 | `not ok` line | followed by `---` | bare |
 |---|---|---|
 | inside cargo output | 0 | 115 (92 `alpha`, 23 `beta`, all echoes) |
-| outside | 3,081 | 1 (a real failure whose line was cut by another writer; still counted) |
+| outside | 3,081 (1 excused by `# TODO`/`# SKIP`) | 1 (a real failure whose line was cut by another writer; still counted) |
 
 Rejected:
 
@@ -87,7 +87,7 @@ art: `failing_tests` came with f0a0bc4195 and had no notion of whose line it rea
 | Risk | Level | What proves it |
 |---|---|---|
 | A real node failure is dropped | medium | criterion 2; the survey row "inside, with block" |
-| A bare real failure inside cargo output is dropped (a torn line there, or a runner that prints no block) | low | 0 seen in the survey; if it was the only name, the red names nothing and still counts against the branch |
+| A real failure inside cargo output loses its name because another writer put a line between it and its `---` (node writes the two separately), the line was cut, or its runner prints no block. If it was the only name, the red names nothing and counts against the branch; if a known trunk failure is named too, the new one is hidden and the check answers `inherited` | low | 0 of 3,081 real failures in the survey stood inside cargo output. `fgos coding verify` runs its checks one after another, so node and cargo checks do not share the log at once; `release.parallelChecks: true` (default false, not set here) lets them |
 | The new verify fixture's own echo pollutes the log of a real verify | low | phase step 4 forbids it to print `test result:` |
 
 Impact-analysis: full posture by `fgos dispatch decide`, but the GitNexus tool is not exposed in this session, so the
@@ -124,6 +124,8 @@ Standing rule. The worktree of the withdrawn plan is not this plan's to remove.
 | item | question |
 |---|---|
 | Narrows the row's first "Done when" sentence: a passing test that starts a whole failing node run (lines with a `---` block) still gives a false red. Seen 0 times in 1,832 logs. | pending |
+| Same sentence: a bare echo that follows a nested binary's own `test result:` line, before the outer binary ends, still gives a false red. Seen 0 times. | pending |
+| Same sentence: a raw `not ok` line of a passing node test's child still gives a false red where node runs without isolation. Does not occur in this repository. | pending |
 
 ### Split
 One step: one function with its tests, reversible by one revert.
@@ -134,7 +136,20 @@ The approval question of this plan; its id is added when it is answered.
 
 ## Reality check
 
-Pending.
+Reader: a fresh agent started by the planner on 2026-12-29; it did not write the plan and got only the plan directory.
+Worst case: a new real failure stands inside cargo output, separated from its `---` line, while a known trunk failure is named in the same check. The new name is dropped and the check answers trunk red, so a branch could land with it; the release's own full run still sees the failure. Built by hand, found in none of 1,832 logs.
+Not checked: no cargo test was run and the Rust change does not exist yet; the split write was not seen in a real log; the test selector was not run to confirm which packages the phase's verify builds.
+
+| finding | disposition |
+|---|---|
+| F1: the worst case was understated: a real failure split from its block is hidden when a known failure is also named, and `release.parallelChecks` makes that likelier | accepted: Outcome, Risks and the worst case above now say so |
+| F2: a child's `running 1 test` in a node error text sets the flag inside a pure node run; only a cut line is lost | accepted: covered by the same risk row, and phase step 1 has the case |
+| F3: a dead cargo binary leaves the flag set, so a later runner that prints no block loses names | accepted: named in the same risk row; node is not affected |
+| F4: node indents the `---` line, so the comparison must trim | accepted: Approach, criterion 1 and the fixtures of phase step 1 say so |
+| F5: criterion 1 promised more than the Approach does after a nested `test result:` | accepted: criterion 1 reworded; the limit is under Beyond the rule |
+| F6: the raw line of a node test's child narrows the row too | accepted: added to Beyond the rule |
+| F7: the phase's affected-test command may not link `apps/fgos` in a confined seat (`p-3p4v2masrz`) | accepted: the phase names the workaround and what to do when it fails |
+| F8: phase step 6 named no executor | accepted: the lead does it; without access it becomes named debt (criterion 4 is debt-ok) |
 
 ## Risks and rollback
 
