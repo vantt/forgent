@@ -55,6 +55,9 @@ source:
   - plans/discussions/ds-j63lxb55ws-fleet-coordination/DISCUSSION.md
   - p-npjpgarwkb
 created: 2026-12-29
+lead: lead
+host: fg-server2-jdp2bv
+base: 40f19ce9af2417a5d68ea7878a1ed7f6bea2b044
 ---
 
 # fleet-coordination
