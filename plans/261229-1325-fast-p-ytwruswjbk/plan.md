@@ -4,15 +4,21 @@ title: "The pre-land verify reads fixture output such as `not ok 1 - alpha` as f
 lane: fast
 status: running
 blockedBy: []
-lead: head:lead-forgent-261229-1325-fast-p-ytwr
-host: fg-server2-jdp2bv
 source:
   - p-ytwruswjbk
   - p-dsitfzygc6
   - p-hhhbys4pzz
+keepOpen:
+  - p-ytwruswjbk
 footprint:
   - plans/261229-1325-fast-p-ytwruswjbk/**
+  - packages/session-host/rust/src/release.rs
+  - packages/session-host/rust/tests/release.rs
+  - apps/fgos/tests/questions_hook.rs
+  - changelog.d/261229-1335-verify-ignores-echoed-tap-lines.md
 created: 2026-12-29
+lead: head:lead-forgent-261229-1325-fast-p-ytwr
+host: fg-server2-jdp2bv
 ---
 
 # The pre-land verify reads fixture output such as `not ok 1 - alpha` as failing tests, so a trunk red is reported as introduced by the branch
@@ -45,7 +51,7 @@ On 2026-12-26 `fgos coding verify` of plan 261226-1418-fast-p-fxdafj2z5u (ticket
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-ytwruswjbk](phase-01-fast-lane.md) | - | `plans/261229-1325-fast-p-ytwruswjbk/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-ytwruswjbk](phase-01-fast-lane.md) | - | `plans/261229-1325-fast-p-ytwruswjbk/**`, `packages/session-host/rust/src/release.rs`, `packages/session-host/rust/tests/release.rs`, `apps/fgos/tests/questions_hook.rs`, `changelog.d/261229-1335-verify-ignores-echoed-tap-lines.md` | 1 | running |
 
 ## Unattended run
 
