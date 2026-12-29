@@ -1,7 +1,7 @@
 ---
 id: ds-manamp7ukt
 title: "Verify nhanh: nâng cấp bộ chọn test"
-status: settled
+status: open
 domain: coding
 source:
   - p-ly3lpnt4xk
