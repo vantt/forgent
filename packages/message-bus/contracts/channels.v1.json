@@ -1,6 +1,12 @@
 {
   "contract": { "id": "message-bus/channels", "version": 1 },
   "description": "What message-bus carries between two machines of one owner and hands to the receiving fgos: the channels, the item, the answer, the hello and the refusal words. Implemented by packages/message-bus/rust. The link under it and its frame limits are machine-link's (machine-link/link.v1).",
+  "types": {
+    "event": "something is so: it reaches every subscriber of its channel on the receiving machine, and one subscriber's failure does not stop the others; nobody answers it",
+    "query": "a question that changes nothing: exactly one receiver on the receiving machine and one reply, which may be many parts",
+    "command": "a request to act: exactly one receiver on the receiving machine and one reply, which may be many parts",
+    "untyped": "a channel with no type (mail, events) carries another component's own goods; the events channel copies Store events and is not the type event"
+  },
   "channels": [
     {
       "name": "mail",
@@ -14,23 +20,51 @@
     },
     {
       "name": "notice",
+      "type": "event",
       "service": "cast",
       "delivery": "merge",
       "mergeKey": "project directory",
       "maxBytes": 1024,
       "deadlineMs": 30000,
-      "receiver": "watcher",
+      "subscribers": ["watcher"],
       "outboxCap": 500,
       "peerQueue": 200
     },
     {
+      "name": "query",
+      "type": "query",
+      "service": "call",
+      "delivery": "each",
+      "maxBytes": 16384,
+      "replyMaxBytes": 32768,
+      "replyWindow": 256,
+      "deadlineMs": 600000,
+      "receiver": "fleet-coordination",
+      "outboxCap": 500,
+      "peerQueue": 32
+    },
+    {
+      "name": "command",
+      "type": "command",
+      "service": "call",
+      "delivery": "each",
+      "maxBytes": 16384,
+      "replyMaxBytes": 32768,
+      "replyWindow": 256,
+      "deadlineMs": 600000,
+      "receiver": "fleet-coordination",
+      "outboxCap": 500,
+      "peerQueue": 32
+    },
+    {
       "name": "status",
+      "type": "event",
       "service": "cast",
       "delivery": "merge",
       "mergeKey": "source machine and kind",
       "maxBytes": 4096,
       "deadlineMs": 60000,
-      "receiver": "identity",
+      "subscribers": ["identity"],
       "outboxCap": 500,
       "peerQueue": 200
     },
@@ -65,6 +99,7 @@
       "channel": "required string, a channel name",
       "to": "optional string, the destination machine; absent means every usable peer",
       "from": "optional string, the source machine; the receiving message-bus sets it from the peer's proved key and overwrites what the peer sent",
+      "cancels": "optional string, on a query or command channel: the id of an earlier call of this checkout to cancel; the item carries nothing else",
       "createdAtMs": "required number, wall clock of the sender in milliseconds",
       "deadlineMs": "required number, the instant after which the item is dropped as expired",
       "body": "required JSON value only the sender and the receiver read; its serialised length is what maxBytes caps",
@@ -78,6 +113,20 @@
     "description": "What one link frame carries between two buses, as one JSON object: an item, or the answer to a call item. Either is sent again every 2 s until the peer's program confirms it: an item until its deadline, an answer for 60 s. The project id is the same for every clone of the project on every machine. An empty frame carries nothing: it is sent to a peer that has had nothing for 2 s, so a lost connection is noticed, and a receiver ignores it.",
     "item": { "frame": "item", "project": "required string, the project id", "item": "required object, an item as item declares it" },
     "answer": { "frame": "answer", "project": "required string, the project id", "clone": "optional string, the clone id of the answering clone", "answer": "required object, an answer as answer declares it" }
+  },
+  "replies": {
+    "description": "The reply to a query or a command: any number of parts, then exactly one final answer. The receiver writes one line for each on its standard output; the bus numbers them in the order it reads them.",
+    "line": { "id": "required string, the id of the call", "answer": "required string: part, or the final word of answers or of refusals", "code": "optional string", "body": "optional JSON value, at most the channel's replyMaxBytes" },
+    "atTheCaller": "items of the same channel in the directory the call was offered from, in order and each once, from the answering machine, with body { id: the call id, seq, answer, code, body }; the final one is the item whose answer is not part. A refusal the other bus states before it takes the call has no seq.",
+    "frames": {
+      "reply": { "frame": "reply", "project": "required string", "id": "required string, the call id", "seq": "required number from 0", "answer": "required string", "code": "optional string", "body": "optional JSON value" },
+      "cancel": { "frame": "cancel", "project": "required string", "id": "required string, the call id" }
+    },
+    "sending": "each frame is sent again every 2 s until confirmed, the answering side until 60 s past the call's deadline; more than replyWindow parts unconfirmed ends the reply queue-full",
+    "cancel": "the caller writes an item with cancels; its bus answers the call cancelled at once and tells the other bus, which stops the receiver's process and sends nothing more",
+    "linkLoss": "a link lost for under 15 s loses nothing; lost for longer, the caller is answered unreachable and the answering bus stops the receiver",
+    "deadline": "a call not finished by its deadline is answered expired and stopped",
+    "olderMachine": "a machine whose hello does not list the channel is not sent the call: the caller is answered unknown-channel"
   },
   "answerItem": {
     "description": "What the sending component of a call item receives on the same channel, delivered in the project directory the call was offered from.",
@@ -118,7 +167,8 @@
     "expired": "the deadline passed before delivery",
     "queue-full": "the outbox or the peer's queue is full",
     "not-ready": "the receiving side cannot take the item now; nothing was recorded",
-    "unreachable": "the peer did not confirm receipt in time"
+    "unreachable": "the peer did not confirm receipt in time, or the link was lost during a reply",
+    "cancelled": "the caller cancelled the call"
   },
   "hello": {
     "description": "The first message each way after the handshake; the link carries it without reading it.",

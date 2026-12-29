@@ -43,6 +43,7 @@ fn item(channel: &str, id: &str, created_at_ms: u64) -> Item {
         clone: None,
         to_clone: None,
         catch_up: false,
+        cancels: None,
         created_at_ms,
         deadline_ms: created_at_ms + 1000,
         body: json!({}),
@@ -114,7 +115,10 @@ fn a_sender_is_refused_by_the_contract_s_words() {
     spoken.sort_unstable();
     assert_eq!(spoken, declared);
     let names: Vec<&str> = channels().iter().map(|row| row.name.as_str()).collect();
-    assert_eq!(names, ["mail", "notice", "status", "events"]);
+    assert_eq!(
+        names,
+        ["mail", "notice", "query", "command", "status", "events"]
+    );
 }
 
 #[test]

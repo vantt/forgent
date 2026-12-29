@@ -15,11 +15,13 @@ footprint:
   - docs/platform/governance.md
   - docs/platform/system-overview/spec.md
   - docs/reading-map.md
+  - packages/process/rust/src/spawn.rs
   - test/architecture.test.mjs
   - Cargo.toml
   - Cargo.lock
   - apps/fgos/src/wiring/message_bus.rs
   - apps/fgos/src/wiring/message_bus/**
+  - changelog.d/261229-0955-message-types.md
   - plans/261229-0955-machine-link-and-message-types/**
 base: 7d1ac39126303867a7d3d238ef81aec663d352e2
 source:
@@ -42,9 +44,15 @@ The link between the owner's machines is the component `machine-link`, and `mess
 4. [core] `machine link` and `machine bridge` are no other names of message-bus: `fgos coding authority model`.
 5. [core] Behaviour is unchanged and fgosd keeps one process: `cargo test -p fgos-message-bus-program`.
 
+6. [core] An event reaches every subscriber and one failure does not stop the others: `cargo test -p fgos-message-bus --test fanout`.
+7. [core] A query and a command have one receiver and one reply in parts, which can be cancelled, survives a short link
+   loss, ends on a long one, and is answered at once for an older machine: `cargo test -p fgos-message-bus --test decide`,
+   `cargo test -p fgos-message-bus-program --test program`.
+8. [core] The `notice` and `status` items on the wire and the `mail` and `events` channels are unchanged.
+
 # Non-goals
 
-Two protocols on one listener; resumable streams; a rename of the `events` channel.
+Two protocols on one listener; resumable streams; a receiver of queries or commands (`fleet-coordination`); a rename of the `events` channel.
 
 # Authority map
 

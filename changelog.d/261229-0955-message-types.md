@@ -1,0 +1,1 @@
+- Added: the link between the owner's machines knows three types of exchange. An event reaches every subscriber; a query and a command have one receiver and one reply, which may arrive in parts and can be cancelled. No command of `fgos` sends a query or a command yet, and notices and machine status are unchanged on the wire.

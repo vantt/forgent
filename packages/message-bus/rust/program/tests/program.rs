@@ -7,7 +7,7 @@ use fgos_identity::bridge::{self, Endpoint, BRIDGE_PUBLISHED};
 use fgos_identity::{pins, project, signing, EntryLog, RawEvent, Refusal};
 use fgos_machine_link::{Link, LinkKey, Peer as LinkPeer, PublicKey};
 use fgos_message_bus::item::Refusal as Word;
-use fgos_message_bus::outbox::{submit, submit_routed, Outbox, Route};
+use fgos_message_bus::outbox::{cancel, submit, submit_routed, Outbox, Route};
 use fgos_message_bus_program::{run, Args, EXIT_LOCK_HELD};
 use fgos_process::test_support::Scratch;
 use serde_json::{json, Value};
@@ -420,7 +420,7 @@ fn an_events_item_at_its_cap_crosses_the_link_whole() {
     a.accepting();
     assert_eq!(
         a.read("status.json")["peers"]["machine-b"]["channels"],
-        json!(["events", "mail", "notice", "status"])
+        json!(["command", "events", "mail", "notice", "query", "status"])
     );
 
     let body = json!("x".repeat(49_152 - 2));
@@ -558,18 +558,91 @@ fn a_peer_of_the_previous_contract_exchanges_mail_and_is_sent_no_events() {
     a.accepting();
 
     a.send("events", None, "not for it").unwrap();
+    let asked = a.send("query", Some("machine-b"), "nor this").unwrap();
+    eventually("to be told", || {
+        a.delivered("query")
+            .iter()
+            .any(|item| item["body"]["id"] == asked && item["body"]["answer"] == "unknown-channel")
+    });
     let id = a.send("mail", Some("machine-b"), "for b").unwrap();
     eventually("the answer", || {
         a.delivered("mail")
             .iter()
             .any(|item| item["body"] == json!({ "id": id, "answer": "received" }))
     });
-    assert_eq!((old.got("mail"), old.got("events")), (1, 0));
+    assert_eq!(
+        (old.got("mail"), old.got("events"), old.got("query")),
+        (1, 0, 0)
+    );
     assert_eq!(
         a.read("status.json")["peers"]["machine-b"]["channels"],
         json!(["mail", "notice", "status"])
     );
     old.runtime.shutdown_background();
+}
+
+#[test]
+fn a_query_is_answered_in_parts_over_the_link_and_a_cancel_ends_the_receiver() {
+    let project = project_file();
+    let mut a = Host::new("machine-a", &project);
+    let mut b = Host::new("machine-b", &project);
+    a.confirm(&b);
+    b.confirm(&a);
+    a.start();
+    b.start();
+    a.learns(&b, None, 1);
+    b.learns(&a, None, 1);
+    a.up(&b);
+    a.accepting();
+
+    let replies = |a: &Host, id: &str| -> Vec<(String, Value)> {
+        a.delivered("query")
+            .iter()
+            .filter(|item| item["body"]["id"] == id)
+            .map(|item| {
+                let body = &item["body"];
+                (
+                    body["answer"].as_str().unwrap_or_default().to_owned(),
+                    body["body"].clone(),
+                )
+            })
+            .collect()
+    };
+    let id = a.send("query", Some("machine-b"), "three").unwrap();
+    eventually("the whole reply", || replies(&a, &id).len() == 4);
+    assert_eq!(
+        replies(&a, &id),
+        [
+            ("part".to_owned(), json!(0)),
+            ("part".to_owned(), json!(1)),
+            ("part".to_owned(), json!(2)),
+            ("done".to_owned(), Value::Null)
+        ]
+    );
+
+    let id = a.send("query", Some("machine-b"), "forever").unwrap();
+    eventually("a part of an endless reply", || {
+        !replies(&a, &id).is_empty()
+    });
+    cancel(
+        &a.open_lock(),
+        &Outbox::of_checkout(&a.project()),
+        "query",
+        &id,
+        now_ms(),
+    )
+    .unwrap();
+    eventually("to hear it is cancelled", || {
+        replies(&a, &id)
+            .last()
+            .is_some_and(|(word, _)| word == "cancelled")
+    });
+    let alive = || std::fs::read_to_string(b.project().join("alive")).unwrap_or_default();
+    eventually("the receiver to end", || {
+        let before = alive();
+        std::thread::sleep(Duration::from_millis(500));
+        before == alive()
+    });
 }
 
 #[test]

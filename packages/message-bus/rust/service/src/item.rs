@@ -32,11 +32,28 @@ pub enum Delivery {
     Merge,
 }
 
+/// What kind of exchange a channel carries. A channel without one carries a component's own goods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Reaches every subscriber; nobody answers.
+    Event,
+    /// Changes nothing; one receiver, one reply.
+    Query,
+    /// Asks to act; one receiver, one reply.
+    Command,
+}
+
 /// One row of the channel table.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Channel {
     pub name: String,
+    #[serde(rename = "type")]
+    pub kind: Option<Kind>,
+    /// Who takes an `event` on the receiving machine.
+    #[serde(default)]
+    pub subscribers: Vec<String>,
     pub service: Service,
     pub delivery: Delivery,
     /// Cap on the serialised body.
@@ -47,6 +64,19 @@ pub struct Channel {
     pub outbox_cap: usize,
     /// Items of this channel that may wait for, or be on the way to, one peer.
     pub peer_queue: usize,
+    /// Cap on the serialised body of one part or final answer of a reply.
+    #[serde(default)]
+    pub reply_max_bytes: usize,
+    /// Parts of one reply that may be unconfirmed.
+    #[serde(default)]
+    pub reply_window: usize,
+}
+
+impl Channel {
+    /// Whether the channel's reply is the receiver's own: parts, a final answer, and the caller may cancel.
+    pub fn replies(&self) -> bool {
+        matches!(self.kind, Some(Kind::Query | Kind::Command))
+    }
 }
 
 /// The channel table of the contract.
@@ -89,6 +119,9 @@ pub struct Item {
     /// Waits for the new items of its project.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub catch_up: bool,
+    /// The id of an earlier call of this checkout to cancel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancels: Option<String>,
     pub created_at_ms: u64,
     pub deadline_ms: u64,
     pub body: Value,
@@ -104,10 +137,11 @@ pub enum Refusal {
     QueueFull,
     NotReady,
     Unreachable,
+    Cancelled,
 }
 
 impl Refusal {
-    pub const ALL: [Refusal; 7] = [
+    pub const ALL: [Refusal; 8] = [
         Self::NotRunning,
         Self::UnknownChannel,
         Self::TooLarge,
@@ -115,6 +149,7 @@ impl Refusal {
         Self::QueueFull,
         Self::NotReady,
         Self::Unreachable,
+        Self::Cancelled,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -126,6 +161,7 @@ impl Refusal {
             Self::QueueFull => "queue-full",
             Self::NotReady => "not-ready",
             Self::Unreachable => "unreachable",
+            Self::Cancelled => "cancelled",
         }
     }
 }
@@ -137,6 +173,21 @@ pub struct Answer {
     pub answer: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+}
+
+/// One line of a receiver: its answer, and what a reply carries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reply {
+    #[serde(flatten)]
+    pub answer: Answer,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<Value>,
+}
+
+impl From<Answer> for Reply {
+    fn from(answer: Answer) -> Self {
+        Self { answer, body: None }
+    }
 }
 
 impl Answer {

@@ -2,9 +2,9 @@
 //! started. The caller performs every [`Action`] and reports back what happened; the link to other machines is the
 //! [`Action::Send`] port, and this crate has no network code.
 
-use crate::item::{channel, Answer, Channel, Delivery, Item, Refusal, Service};
+use crate::item::{channel, channels, Answer, Channel, Delivery, Item, Refusal, Reply, Service};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
@@ -34,6 +34,12 @@ pub const NOTICE_SPACING_MS: u64 = 5_000;
 /// How long past its deadline a confirmed call still takes its answer, and so how long an unconfirmed answer is
 /// sent again.
 const ANSWER_GRACE_MS: u64 = 60_000;
+/// Queries, and apart from them commands, being served at once.
+pub const CALL_RUNS: usize = 4;
+/// A link lost this long ends the replies under way over it.
+pub const LINK_LOST_MS: u64 = 15_000;
+/// The answer word of a reply line that is not the last.
+const PART: &str = "part";
 
 /// One project of this machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +72,19 @@ pub enum Frame {
         clone: Option<String>,
         answer: Answer,
     },
+    /// One part, or the final answer, of the reply to a query or a command.
+    Reply {
+        project: String,
+        id: String,
+        seq: u32,
+        answer: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<Value>,
+    },
+    /// The caller no longer wants the reply to this call.
+    Cancel { project: String, id: String },
 }
 
 /// What the peer's program confirmed it has: the item or the answer of this id.
@@ -73,6 +92,8 @@ pub enum Frame {
 pub enum Carried {
     Item(String),
     Answer(String),
+    Reply(String, u32),
+    Cancel(String),
 }
 
 impl Frame {
@@ -81,6 +102,8 @@ impl Frame {
         match self {
             Frame::Item { item, .. } => Carried::Item(item.id.clone()),
             Frame::Answer { answer, .. } => Carried::Answer(answer.id.clone()),
+            Frame::Reply { id, seq, .. } => Carried::Reply(id.clone(), *seq),
+            Frame::Cancel { id, .. } => Carried::Cancel(id.clone()),
         }
     }
 }
@@ -111,6 +134,8 @@ pub enum Action {
     Send { machine: String, frame: Frame },
     /// Run a delivery; report every answer line with [`Bus::answered`] and its end with [`Bus::ended`].
     Start(Run),
+    /// End the delivery of this run now: nobody wants its reply.
+    Stop(u64),
 }
 
 /// Where a queued item came from.
@@ -154,11 +179,43 @@ struct Sent {
     /// Kept until the peer confirms receipt.
     unconfirmed: Option<(Item, u64)>,
     deadline_ms: u64,
+    /// The reply's next part for the caller, and those that came before their turn.
+    next: u32,
+    held: BTreeMap<u32, Piece>,
+}
+
+/// One line of a reply.
+#[derive(Debug)]
+struct Piece {
+    answer: String,
+    code: Option<String>,
+    body: Option<Value>,
+}
+
+impl Piece {
+    fn word(refusal: Refusal) -> Self {
+        Self {
+            answer: refusal.as_str().to_owned(),
+            code: None,
+            body: None,
+        }
+    }
+}
+
+/// A query or command of a peer, from its arrival until no resend of it can come.
+#[derive(Debug)]
+struct Serving {
+    project: String,
+    next: u32,
+    /// Parts the peer has not confirmed, and when each goes again.
+    unconfirmed: BTreeMap<u32, (Frame, u64)>,
+    done: bool,
+    until_ms: u64,
 }
 
 /// An answer to a peer that the peer has not confirmed.
 #[derive(Debug)]
-struct Reply {
+struct Unconfirmed {
     frame: Frame,
     at_ms: u64,
     until_ms: u64,
@@ -273,7 +330,14 @@ pub struct Bus {
     up: BTreeSet<String>,
     sent: BTreeMap<(String, String), Sent>,
     /// At most [`PEER_QUEUE`] of one peer and project; one over it is sent once.
-    replies: BTreeMap<(String, String), Reply>,
+    replies: BTreeMap<(String, String), Unconfirmed>,
+    serving: BTreeMap<(String, String), Serving>,
+    /// Cancels the peer has not confirmed: the project, when it goes again and until when.
+    cancelling: BTreeMap<(String, String), (String, u64, u64)>,
+    /// Since when each link that is down has been so.
+    down: BTreeMap<String, u64>,
+    /// Runs to stop, handed out with the next actions.
+    stops: Vec<u64>,
     /// Waiting `mail`, `status` and `events`.
     queue: VecDeque<Job>,
     notices: BTreeMap<PathBuf, Notice>,
@@ -313,22 +377,62 @@ impl Bus {
                 .get(machine)
                 .is_some_and(|peer| peer.projects.contains(project))
         });
-        self.sent
+        let gone: Vec<(String, String)> = self
+            .sent
+            .keys()
+            .chain(self.serving.keys())
+            .filter(|(machine, _)| !peers.contains_key(machine))
+            .cloned()
+            .collect();
+        let orphaned: Vec<_> = gone
+            .iter()
+            .filter_map(|key| Some((key.clone(), self.sent.remove(key)?)))
+            .collect();
+        for key in &gone {
+            self.serving.remove(key);
+            self.stop_call(&key.0, &key.1);
+        }
+        let peers = &self.peers;
+        self.cancelling
             .retain(|(machine, _), _| peers.contains_key(machine));
+        self.down.retain(|machine, _| peers.contains_key(machine));
         self.replies
             .retain(|(machine, _), _| peers.contains_key(machine));
-        self.queue.retain(|job| peers.contains_key(&job.machine));
+        // A reply already queued for a caller here is still owed to it though its machine is gone.
+        self.queue.retain(|job| {
+            peers.contains_key(&job.machine)
+                || job.source == Source::Answer
+                    && channel(&job.item.channel).is_some_and(Channel::replies)
+        });
         for notice in self.notices.values_mut() {
             notice.waiting = notice
                 .waiting
                 .take()
                 .filter(|job| peers.contains_key(&job.machine));
         }
+        // A caller of a gone machine is told. No clock comes with the world, so the call's deadline stamps the item.
+        for ((machine, id), mut sent) in orphaned {
+            if sent.channel.replies() {
+                let at = sent.deadline_ms;
+                self.hand_reply(
+                    &machine,
+                    &id,
+                    &mut sent,
+                    Piece::word(Refusal::Unreachable),
+                    at,
+                );
+            }
+        }
     }
 
     /// An item taken from the outbox of the project at `dir`.
     pub fn offer(&mut self, dir: &Path, item: Item, now_ms: u64) -> Vec<Action> {
         let mut actions = Vec::new();
+        if let Some(call) = &item.cancels {
+            self.cancel(dir, call, now_ms);
+            self.pump(now_ms, &mut actions);
+            return actions;
+        }
         let project = self.projects.iter().find(|project| project.dir == dir);
         let (Some(row), Some(project)) = (
             channel(&item.channel),
@@ -339,7 +443,12 @@ impl Bus {
         let targets: Vec<String> = self
             .peers
             .values()
-            .filter(|peer| item.to.as_ref().is_none_or(|to| *to == peer.machine))
+            // A query or a command names the one machine that answers it.
+            .filter(|peer| {
+                item.to
+                    .as_ref()
+                    .map_or(!row.replies(), |to| *to == peer.machine)
+            })
             .filter(|peer| peer.projects.contains(&project))
             .map(|peer| peer.machine.clone())
             .collect();
@@ -371,6 +480,22 @@ impl Bus {
             return actions;
         }
         for machine in targets {
+            let older = self
+                .carries
+                .get(&machine)
+                .is_some_and(|channels| !channels.contains(&row.name));
+            if row.replies() && older {
+                let answer = Answer::refusal(&item.id, Refusal::UnknownChannel);
+                self.give_back(
+                    row,
+                    &machine,
+                    project.clone(),
+                    dir.to_owned(),
+                    answer,
+                    now_ms,
+                );
+                continue;
+            }
             if call {
                 let waited = self.sent.iter().filter(|((to, _), sent)| {
                     *to == machine && sent.project == project && sent.channel.name == row.name
@@ -395,6 +520,8 @@ impl Bus {
                         channel: row,
                         unconfirmed: Some((item.clone(), now_ms + RESEND_MS)),
                         deadline_ms: item.deadline_ms,
+                        next: 0,
+                        held: BTreeMap::new(),
                     },
                 );
             }
@@ -426,6 +553,14 @@ impl Bus {
             Carried::Answer(id) => {
                 self.replies.remove(&(machine.to_owned(), id.clone()));
             }
+            Carried::Reply(id, seq) => {
+                if let Some(serving) = self.serving.get_mut(&(machine.to_owned(), id.clone())) {
+                    serving.unconfirmed.remove(seq);
+                }
+            }
+            Carried::Cancel(id) => {
+                self.cancelling.remove(&(machine.to_owned(), id.clone()));
+            }
         }
     }
 
@@ -452,7 +587,7 @@ impl Bus {
             answer,
         };
         if room {
-            let reply = Reply {
+            let reply = Unconfirmed {
                 frame: frame.clone(),
                 at_ms: now_ms + RESEND_MS,
                 until_ms: now_ms + ANSWER_GRACE_MS,
@@ -488,6 +623,36 @@ impl Bus {
                     }
                 }
             }
+            Frame::Reply {
+                project,
+                id,
+                seq,
+                answer,
+                code,
+                body,
+            } => {
+                let piece = Piece { answer, code, body };
+                self.collect(machine, project, id, seq, piece, now_ms, &mut actions);
+            }
+            Frame::Cancel { project, id } => {
+                let key = (machine.to_owned(), id.clone());
+                // A peer cannot grow this map with cancels of calls it never made.
+                let held = self.serving.keys().filter(|(of, _)| of == machine).count();
+                if held >= PEER_QUEUE && !self.serving.contains_key(&key) {
+                    return actions;
+                }
+                // A cancel that overtook its call leaves a finished record, so the call is not served.
+                let serving = self.serving.entry(key).or_insert_with(|| Serving {
+                    project,
+                    next: 0,
+                    unconfirmed: BTreeMap::new(),
+                    done: true,
+                    until_ms: now_ms + ANSWER_GRACE_MS,
+                });
+                serving.done = true;
+                serving.unconfirmed.clear();
+                self.stop_call(machine, &id);
+            }
         }
         self.pump(now_ms, &mut actions);
         actions
@@ -515,13 +680,19 @@ impl Bus {
         if changed {
             self.report(machine, now_ms);
             self.compare(machine, now_ms);
+            if up {
+                self.down.remove(machine);
+            } else {
+                self.down.insert(machine.to_owned(), now_ms);
+            }
             self.pump(now_ms, &mut actions);
         }
         actions
     }
 
     /// One answer line of a running delivery.
-    pub fn answered(&mut self, run: u64, answer: Answer, now_ms: u64) -> Vec<Action> {
+    pub fn answered(&mut self, run: u64, line: impl Into<Reply>, now_ms: u64) -> Vec<Action> {
+        let Reply { answer, body } = line.into();
         let mut actions = Vec::new();
         let Some(running) = self.running.get_mut(&run) else {
             return actions;
@@ -532,6 +703,20 @@ impl Bus {
                     notice.running = Some((run, true));
                 }
             }
+        } else if let Some(at) = running.jobs.iter().position(|job| {
+            job.item.id == answer.id && job.source == Source::Peer && running.channel.replies()
+        }) {
+            let (row, machine) = (running.channel, running.jobs[at].machine.clone());
+            if answer.answer != PART {
+                running.jobs.remove(at);
+            }
+            let piece = Piece {
+                answer: answer.answer,
+                code: answer.code,
+                body,
+            };
+            self.say(row, &machine, &answer.id, piece, now_ms, &mut actions);
+            self.pump(now_ms, &mut actions);
         } else if let Some(at) = running.jobs.iter().position(|job| job.item.id == answer.id) {
             let job = running.jobs.remove(at);
             self.settle(job, answer, now_ms, &mut actions);
@@ -580,6 +765,80 @@ impl Bus {
             }
         }
         let mut unreachable = Vec::new();
+        let lost: BTreeSet<String> = self
+            .down
+            .iter()
+            .filter(|(_, since)| now_ms >= **since + LINK_LOST_MS)
+            .map(|(machine, _)| machine.clone())
+            .collect();
+        let mut ended = Vec::new();
+        for (key, sent) in &self.sent {
+            if !sent.channel.replies() {
+                continue;
+            }
+            if lost.contains(&key.0) {
+                ended.push((key.clone(), Refusal::Unreachable));
+            } else if now_ms >= sent.deadline_ms {
+                let word = if sent.unconfirmed.is_some() {
+                    Refusal::Unreachable
+                } else {
+                    Refusal::Expired
+                };
+                ended.push((key.clone(), word));
+            }
+        }
+        for ((machine, id), word) in ended {
+            let Some(mut sent) = self.sent.remove(&(machine.clone(), id.clone())) else {
+                continue;
+            };
+            self.tell_cancel(&machine, &id, sent.project.clone(), now_ms, &mut actions);
+            self.hand_reply(&machine, &id, &mut sent, Piece::word(word), now_ms);
+        }
+        let cut: Vec<(String, String)> = self
+            .serving
+            .iter()
+            .filter(|((machine, _), serving)| !serving.done && lost.contains(machine))
+            .map(|(key, _)| key.clone())
+            .collect();
+        for (machine, id) in cut {
+            self.stop_call(&machine, &id);
+            self.finish(
+                &machine,
+                &id,
+                Piece::word(Refusal::Unreachable),
+                &mut actions,
+                now_ms,
+            );
+        }
+        for ((machine, _), serving) in &mut self.serving {
+            for (frame, at) in serving.unconfirmed.values_mut() {
+                if now_ms >= *at {
+                    *at = now_ms + RESEND_MS;
+                    actions.push(Action::Send {
+                        machine: machine.clone(),
+                        frame: frame.clone(),
+                    });
+                }
+            }
+        }
+        self.serving.retain(|_, serving| now_ms < serving.until_ms);
+        self.cancelling
+            .retain(|(machine, id), (project, at, until)| {
+                if now_ms >= *until {
+                    return false;
+                }
+                if now_ms >= *at {
+                    *at = now_ms + RESEND_MS;
+                    actions.push(Action::Send {
+                        machine: machine.clone(),
+                        frame: Frame::Cancel {
+                            project: project.clone(),
+                            id: id.clone(),
+                        },
+                    });
+                }
+                true
+            });
         self.sent.retain(|(machine, id), sent| {
             let Some((item, at)) = &mut sent.unconfirmed else {
                 return now_ms < sent.deadline_ms + ANSWER_GRACE_MS;
@@ -650,6 +909,13 @@ impl Bus {
     ) {
         item.from = Some(machine.to_owned());
         let row = channel(&item.channel);
+        // A call already taken, answered or cancelled is never served twice.
+        if self
+            .serving
+            .contains_key(&(machine.to_owned(), item.id.clone()))
+        {
+            return;
+        }
         let shared = self.peers[machine].projects.contains(&project);
         // Each project and channel has its own allowance, so one catching up takes no other's. What names no
         // shared project or known channel counts together, so a peer cannot grow this map.
@@ -773,6 +1039,17 @@ impl Bus {
             refuse(self, Refusal::QueueFull, &item.id, actions);
             return;
         }
+        if row.replies() {
+            let serving = Serving {
+                project: project.clone(),
+                next: 0,
+                unconfirmed: BTreeMap::new(),
+                done: false,
+                until_ms: item.deadline_ms + ANSWER_GRACE_MS,
+            };
+            self.serving
+                .insert((machine.to_owned(), item.id.clone()), serving);
+        }
         self.queue.push_back(job(item, dirs));
     }
 
@@ -796,6 +1073,7 @@ impl Bus {
                 clone: None,
                 to_clone: None,
                 catch_up: false,
+                cancels: None,
                 created_at_ms: now_ms,
                 deadline_ms: now_ms + row.deadline_ms,
                 body: json!(answer),
@@ -841,6 +1119,7 @@ impl Bus {
                     clone: None,
                     to_clone: None,
                     catch_up: false,
+                    cancels: None,
                     created_at_ms: now_ms,
                     deadline_ms: now_ms + row.deadline_ms,
                     body: json!({ "kind": "link", "up": true }),
@@ -879,6 +1158,7 @@ impl Bus {
                 clone: None,
                 to_clone: None,
                 catch_up: false,
+                cancels: None,
                 created_at_ms: now_ms,
                 deadline_ms: now_ms + row.deadline_ms,
                 body: json!({ "kind": "link", "up": self.up.contains(machine) }),
@@ -902,9 +1182,24 @@ impl Bus {
         if job.source != Source::Peer || !call {
             return;
         }
-        if answer.answer == Refusal::NotReady.as_str() && job.dirs.len() > 1 {
+        let replies = channel(&job.item.channel).filter(|row| row.replies());
+        // Once a part of a reply has gone, no other clone may start the reply again.
+        let begun = self
+            .serving
+            .get(&(job.machine.clone(), job.item.id.clone()))
+            .is_some_and(|serving| serving.next > 0);
+        if answer.answer == Refusal::NotReady.as_str() && job.dirs.len() > 1 && !begun {
             job.dirs.pop_front();
             self.queue.push_back(job);
+            return;
+        }
+        if replies.is_some() {
+            let piece = Piece {
+                answer: answer.answer,
+                code: answer.code,
+                body: None,
+            };
+            self.finish(&job.machine, &job.item.id, piece, actions, now_ms);
             return;
         }
         let clone = self
@@ -951,6 +1246,8 @@ impl Bus {
                 self.start(row, dir, batch, actions);
             }
         }
+        self.pump_calls(actions);
+        actions.extend(self.stops.drain(..).map(Action::Stop));
         self.pump_events(actions);
         self.release(now_ms, actions);
         let Some(row) = channel("notice") else { return };
@@ -987,6 +1284,232 @@ impl Bus {
                 notice.running = Some((run, false));
             }
         }
+    }
+
+    /// Queries and commands: each one a peer sent gets a delivery of its own, so cancelling it ends nothing
+    /// else; the replies for one directory go in order, one delivery at a time.
+    fn pump_calls(&mut self, actions: &mut Vec<Action>) {
+        for row in channels().iter().filter(|row| row.replies()) {
+            loop {
+                let serving = self
+                    .running
+                    .values()
+                    .filter(|running| running.channel.name == row.name)
+                    .filter(|running| running.jobs.iter().all(|job| job.source == Source::Peer))
+                    .count();
+                let busy: BTreeSet<&Path> = self
+                    .running
+                    .values()
+                    .filter(|running| running.channel.name == row.name)
+                    .filter(|running| running.jobs.iter().any(|job| job.source == Source::Answer))
+                    .map(|running| running.dir.as_path())
+                    .collect();
+                let Some(first) = self.queue.iter().position(|job| {
+                    job.item.channel == row.name
+                        && match job.source {
+                            Source::Answer => !busy.contains(job.dir()),
+                            _ => serving < CALL_RUNS,
+                        }
+                }) else {
+                    break;
+                };
+                let (dir, source) = (self.queue[first].dir().to_owned(), self.queue[first].source);
+                let mut batch = Vec::new();
+                let mut at = first;
+                while at < self.queue.len() && batch.len() < BATCH {
+                    let job = &self.queue[at];
+                    let fits = job.item.channel == row.name
+                        && job.source == source
+                        && job.dir() == dir
+                        && (source == Source::Answer || batch.is_empty());
+                    match fits.then(|| self.queue.remove(at)).flatten() {
+                        Some(job) => batch.push(job),
+                        None => at += 1,
+                    }
+                }
+                self.start(row, dir, batch, actions);
+            }
+        }
+    }
+
+    /// One line a receiver wrote for the call of `machine`.
+    fn say(
+        &mut self,
+        row: &'static Channel,
+        machine: &str,
+        id: &str,
+        piece: Piece,
+        now_ms: u64,
+        actions: &mut Vec<Action>,
+    ) {
+        let too_large = piece.body.as_ref().is_some_and(|body| {
+            serde_json::to_vec(body).map_or(true, |bytes| bytes.len() > row.reply_max_bytes)
+        });
+        let key = (machine.to_owned(), id.to_owned());
+        let Some(serving) = self.serving.get_mut(&key).filter(|serving| !serving.done) else {
+            return;
+        };
+        let part = piece.answer == PART;
+        let refusal = if too_large {
+            Some(Refusal::TooLarge)
+        } else if part && serving.unconfirmed.len() >= row.reply_window {
+            Some(Refusal::QueueFull)
+        } else {
+            None
+        };
+        if let Some(refusal) = refusal {
+            self.stop_call(machine, id);
+            self.finish(machine, id, Piece::word(refusal), actions, now_ms);
+        } else if part {
+            send_piece(serving, machine, id, piece, now_ms, actions);
+        } else {
+            self.finish(machine, id, piece, actions, now_ms);
+        }
+    }
+
+    /// Sends the final answer of a reply, once.
+    fn finish(
+        &mut self,
+        machine: &str,
+        id: &str,
+        piece: Piece,
+        actions: &mut Vec<Action>,
+        now_ms: u64,
+    ) {
+        let key = (machine.to_owned(), id.to_owned());
+        if let Some(serving) = self.serving.get_mut(&key).filter(|serving| !serving.done) {
+            serving.done = true;
+            serving.until_ms = serving.until_ms.max(now_ms + ANSWER_GRACE_MS);
+            send_piece(serving, machine, id, piece, now_ms, actions);
+        }
+    }
+
+    /// Drops the waiting job of a peer's call, or has its delivery stopped.
+    fn stop_call(&mut self, machine: &str, id: &str) {
+        self.queue.retain(|job| !job.is_from_peer(machine, id));
+        for (run, running) in &mut self.running {
+            if running.channel.replies()
+                && running.jobs.iter().any(|job| job.is_from_peer(machine, id))
+            {
+                running.jobs.clear();
+                self.stops.push(*run);
+            }
+        }
+    }
+
+    /// A part of the reply to a call of this machine: handed on in order, each once.
+    #[allow(clippy::too_many_arguments)]
+    fn collect(
+        &mut self,
+        machine: &str,
+        project: String,
+        id: String,
+        seq: u32,
+        piece: Piece,
+        now_ms: u64,
+        actions: &mut Vec<Action>,
+    ) {
+        let key = (machine.to_owned(), id.clone());
+        let Some(mut sent) = self.sent.remove(&key) else {
+            // Nobody here waits for it: a call of before a restart, or one already over.
+            if piece.answer == PART {
+                self.tell_cancel(machine, &id, project, now_ms, actions);
+            }
+            return;
+        };
+        sent.unconfirmed = None;
+        if seq >= sent.next && sent.held.len() <= sent.channel.reply_window {
+            sent.held.insert(seq, piece);
+        }
+        while let Some(piece) = sent.held.remove(&sent.next) {
+            let last = piece.answer != PART;
+            self.hand_reply(machine, &id, &mut sent, piece, now_ms);
+            if last {
+                return;
+            }
+        }
+        self.sent.insert(key, sent);
+    }
+
+    /// Queues one part or final answer for the component that sent the call.
+    fn hand_reply(&mut self, machine: &str, id: &str, sent: &mut Sent, piece: Piece, now_ms: u64) {
+        let seq = sent.next;
+        sent.next += 1;
+        let answer = Answer {
+            id: format!("{id}-{seq}"),
+            answer: piece.answer.clone(),
+            code: piece.code.clone(),
+        };
+        self.give_back(
+            sent.channel,
+            machine,
+            sent.project.clone(),
+            sent.origin.clone(),
+            answer,
+            now_ms,
+        );
+        if let Some(job) = self.queue.back_mut() {
+            job.item.body = json!({
+                "id": id,
+                "seq": seq,
+                "answer": piece.answer,
+                "code": piece.code,
+                "body": piece.body,
+            });
+        }
+    }
+
+    /// Cancels the call `id` offered from `dir`, if it still waits.
+    fn cancel(&mut self, dir: &Path, id: &str, now_ms: u64) {
+        let targets: Vec<(String, String)> = self
+            .sent
+            .iter()
+            .filter(|((_, call), sent)| call == id && sent.origin == dir)
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in targets {
+            let Some(mut sent) = self.sent.remove(&key) else {
+                continue;
+            };
+            // The frame itself goes with the next tick's actions.
+            self.cancelling.insert(
+                key.clone(),
+                (sent.project.clone(), now_ms, now_ms + ANSWER_GRACE_MS),
+            );
+            self.hand_reply(
+                &key.0,
+                id,
+                &mut sent,
+                Piece::word(Refusal::Cancelled),
+                now_ms,
+            );
+        }
+    }
+
+    /// Tells `machine` to stop replying, again until it confirms.
+    fn tell_cancel(
+        &mut self,
+        machine: &str,
+        id: &str,
+        project: String,
+        now_ms: u64,
+        actions: &mut Vec<Action>,
+    ) {
+        self.cancelling.insert(
+            (machine.to_owned(), id.to_owned()),
+            (
+                project.clone(),
+                now_ms + RESEND_MS,
+                now_ms + ANSWER_GRACE_MS,
+            ),
+        );
+        actions.push(Action::Send {
+            machine: machine.to_owned(),
+            frame: Frame::Cancel {
+                project,
+                id: id.to_owned(),
+            },
+        });
     }
 
     /// One delivery of events at a time for each directory, new items before those catching up.
@@ -1119,4 +1642,31 @@ impl Bus {
             .get(&(dir.to_owned(), row.name.as_str()))
             .is_some_and(|until| *until > now_ms)
     }
+}
+
+/// Numbers `piece`, keeps it until the peer confirms it and sends it.
+fn send_piece(
+    serving: &mut Serving,
+    machine: &str,
+    id: &str,
+    piece: Piece,
+    now_ms: u64,
+    actions: &mut Vec<Action>,
+) {
+    let frame = Frame::Reply {
+        project: serving.project.clone(),
+        id: id.to_owned(),
+        seq: serving.next,
+        answer: piece.answer,
+        code: piece.code,
+        body: piece.body,
+    };
+    serving
+        .unconfirmed
+        .insert(serving.next, (frame.clone(), now_ms + RESEND_MS));
+    serving.next += 1;
+    actions.push(Action::Send {
+        machine: machine.to_owned(),
+        frame,
+    });
 }

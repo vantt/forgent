@@ -66,6 +66,7 @@ mod tests {
             clone: None,
             to_clone: None,
             catch_up: false,
+            cancels: None,
             created_at_ms: 7,
             deadline_ms: 8,
             body,

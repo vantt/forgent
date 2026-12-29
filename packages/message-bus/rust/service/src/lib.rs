@@ -4,5 +4,6 @@
 
 pub mod decide;
 pub mod deliver;
+pub mod fanout;
 pub mod item;
 pub mod outbox;

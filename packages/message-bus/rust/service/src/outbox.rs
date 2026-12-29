@@ -207,9 +207,42 @@ pub fn submit_routed(
         clone: route.clone.map(str::to_owned),
         to_clone: route.to_clone.map(str::to_owned),
         catch_up: route.catch_up,
+        cancels: None,
         created_at_ms: now_ms,
         deadline_ms: now_ms.saturating_add(row.deadline_ms),
         body,
     })?;
     Ok(id)
+}
+
+/// Cancels the query or command `call_id` that this checkout offered on `channel_name`: its bus answers the call
+/// `cancelled` and tells the other one. A call already answered is left as it is.
+pub fn cancel(
+    open_lock: &Path,
+    outbox: &Outbox,
+    channel_name: &str,
+    call_id: &str,
+    now_ms: u64,
+) -> Result<(), Refusal> {
+    let row = channel(channel_name)
+        .filter(|row| row.replies())
+        .ok_or(Refusal::UnknownChannel)?;
+    let lock = Resource::new("message-bus-open", open_lock);
+    if !matches!(probe(&lock), Ok(Probe::Held)) {
+        return Err(Refusal::NotRunning);
+    }
+    outbox.write(&Item {
+        v: 1,
+        id: format!("cancel-{call_id}"),
+        channel: row.name.clone(),
+        to: None,
+        from: None,
+        clone: None,
+        to_clone: None,
+        catch_up: false,
+        cancels: Some(call_id.to_owned()),
+        created_at_ms: now_ms,
+        deadline_ms: now_ms.saturating_add(row.deadline_ms),
+        body: Value::Null,
+    })
 }

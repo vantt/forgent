@@ -76,8 +76,27 @@ The link names neither the services nor any fgOS receiver, and `fgos` links only
 | Service | Promise | Level |
 |---|---|---|
 | cast | to every usable machine or one named, fast, may be lost | 1 |
-| call | to one machine, with an answer; unreachable is said at once | 1 (mail's "received") |
+| call | to one machine, with an answer; unreachable is said at once | 1 (mail's "received", queries and commands) |
 | bulk | large, resumed after a break, gives way to the others | 4, not built |
+
+What an exchange is, is the channel's type:
+
+| Type | Promise |
+|---|---|
+| `event` | it reaches every subscriber of its channel on a machine; one subscriber's failure does not stop the others; nobody answers it |
+| `query` | changes nothing; exactly one receiver on a machine and one reply |
+| `command` | asks to act; exactly one receiver on a machine and one reply |
+
+A channel without a type (`mail`, `events`) carries another component's own goods. The `events` channel copies the
+Store's events between machines; it is not the type `event`.
+
+The reply to a query or a command names one machine and may be long: any number of parts and then one final answer,
+handed to the caller's directory in order and each once. The caller may cancel it, which stops the receiver there. A
+link lost for under 15 s loses nothing; lost for longer, the caller is answered `unreachable` and the other side stops.
+A call not finished by its deadline ends `expired`. A part over its size, or more than 256 parts the caller's machine
+has not confirmed, ends the reply (`too-large`, `queue-full`): a receiver paces itself. A machine whose bus does not
+know the channel is not sent the call, and the caller is answered `unknown-channel` at once. As with every call, nothing
+outlives a restart of the bus that holds it.
 
 A call and its answer are each sent again every 2 s until the other machine's bus confirms it has them: the call until
 its deadline, the answer for 60 s. Neither outlives a restart of the bus that holds it.
@@ -90,15 +109,17 @@ durable place (`docs/platform/store/spec.md`, sections 10 and 11), and the mailb
 | Channel | Service | Receiver | What it does |
 |---|---|---|---|
 | `mail` | call, one item each | agent-mailbox | same checks as git mail, records it, answers "received" |
-| `notice` | cast, merged per project directory | watcher | fetches events and runs one tick |
-| `status` | cast, merged per machine and kind | identity | replaces that machine's entry in the register |
+| `notice` | cast, merged per project directory | event: watcher | fetches events and runs one tick |
+| `query` | call | fleet-coordination (not built: answered `not-ready`) | a question; the reply may be many parts |
+| `command` | call | fleet-coordination (not built: answered `not-ready`) | a request to act; the reply may be many parts |
+| `status` | cast, merged per machine and kind | event: identity | replaces that machine's entry in the register |
 | `events` | cast, each | store | stores events another clone wrote and compares numbers with it |
 
 When the link to a peer that takes `events` comes up, and again each minute, the bus itself hands the store of every
 project shared with that peer the item `{ kind: link, up: true }`, which asks it to compare numbers.
 
-The receiver of a channel is the component that owns that kind of goods, never an agent or a person. A new channel is
-a new row of the contract.
+The receiver or subscriber of a channel is the component that owns that kind of goods, never an agent or a person. A
+new channel, and a new subscriber of an event channel, is a change of its row of the contract.
 
 The `events` channel carries every event of every ledger the Store shares with peers, not only mail or work: questions
 and owner answers, approvals, supervision and the rest travel with it. It reaches only confirmed machines that have the
@@ -113,7 +134,8 @@ read-only. `submit` looks at the lock `message-bus-open` first: free means `not-
 never waits, and a refusal changes nothing for the caller, because what it sends also travels its usual way.
 
 The receiving process hands items to `fgos internal message-bus deliver --channel <name> --dir <project>`, run from
-the project's active release: one item per line on standard input, one answer per line on standard output.
+the project's active release: one item per line on standard input, one answer per line on standard output. The receiver
+of a query or a command writes a line for each part and one for the final answer, and has until the call's deadline.
 
 ## 8. Trust
 
@@ -159,6 +181,10 @@ The doctor row `message-bus` warns, and has no fix, when another machine is conf
 is not running, finds no Tailscale, or has never reached a confirmed machine. With no confirmed other machine it passes.
 
 ## Lịch sử quyết định
+
+**Owner, 2026-12-28 and 2026-12-29 (backlog row `p-wwrnes2bub`).** `message-bus` has three types of exchange, `event`,
+`query` and `command`, and long, cancellable replies are part of them, including link loss and an older machine. Who
+may send, what a command does and the record of who asked stay outside (`fleet-coordination`).
 
 **Owner, 2026-12-28 (backlog row `p-jkyxkkojjl`).** The link is a component of its own, `machine-link`, and
 `message-bus` is the protocol on top. This replaces "one component with a link crate" below; the one process stays.

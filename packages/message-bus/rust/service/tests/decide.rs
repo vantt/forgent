@@ -3,7 +3,7 @@
 use fgos_message_bus::decide::{
     Action, Bus, Carried, End, Frame, Peer, Project, Run, EVENT_WINDOW, PEER_QUEUE,
 };
-use fgos_message_bus::item::{channel, Answer, Item};
+use fgos_message_bus::item::{channel, Answer, Item, Reply};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -44,6 +44,7 @@ fn item(channel: &str, id: &str, at: u64) -> Item {
         clone: None,
         to_clone: None,
         catch_up: false,
+        cancels: None,
         created_at_ms: at,
         deadline_ms: at + 30_000,
         body: json!({}),
@@ -63,7 +64,7 @@ fn runs(actions: &[Action]) -> Vec<Run> {
         .iter()
         .filter_map(|action| match action {
             Action::Start(run) => Some(run.clone()),
-            Action::Send { .. } => None,
+            Action::Send { .. } | Action::Stop(_) => None,
         })
         .collect()
 }
@@ -786,4 +787,190 @@ fn events_of_a_project_the_peer_does_not_have_are_never_sent_to_it() {
     );
     let shared = bus.offer(Path::new("/a"), event("of-a", false, 1_000), 1_000);
     assert_eq!(sent_items(&shared), ["of-a"]);
+}
+
+/// Two machines `a` and `b` that share project `p`, and the frames between them.
+fn pair_of_buses() -> (Bus, Bus) {
+    let (mut a, mut b) = (Bus::new(), Bus::new());
+    a.set_world(vec![project("/a", "p")], vec![peer("b", &["p"])]);
+    b.set_world(vec![project("/b", "p")], vec![peer("a", &["p"])]);
+    (a, b)
+}
+
+fn frames(actions: &[Action]) -> Vec<Frame> {
+    actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::Send { frame, .. } => Some(frame.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn asked(id: &str) -> Item {
+    Item {
+        to: Some("b".to_owned()),
+        deadline_ms: 600_000,
+        ..item("query", id, 0)
+    }
+}
+
+/// `a` asks, `b` starts its receiver.
+fn serving(a: &mut Bus, b: &mut Bus, id: &str) -> Run {
+    let sent = frames(&a.offer(Path::new("/a"), asked(id), 0));
+    let run = one_run(&b.receive("a", sent[0].clone(), 0));
+    a.confirmed("b", &sent[0].carried());
+    run
+}
+
+fn line(id: &str, word: &str, body: u32) -> Reply {
+    Reply {
+        answer: Answer {
+            id: id.to_owned(),
+            answer: word.to_owned(),
+            code: None,
+        },
+        body: Some(json!(body)),
+    }
+}
+
+/// `(answer, body)` of the reply items handed to the caller's component.
+fn heard(actions: &[Action]) -> Vec<(String, Option<u64>)> {
+    runs(actions)
+        .iter()
+        .flat_map(|run| &run.items)
+        .filter_map(|item| {
+            Some((
+                item.body["answer"].as_str()?.to_owned(),
+                item.body["body"].as_u64(),
+            ))
+        })
+        .collect()
+}
+
+fn told_of(word: &str) -> (String, Option<u64>) {
+    (word.to_owned(), None)
+}
+
+#[test]
+fn the_parts_of_a_reply_reach_the_caller_in_order_and_once_though_frames_are_lost_and_late() {
+    let (mut a, mut b) = pair_of_buses();
+    let run = serving(&mut a, &mut b, "q");
+    let first = frames(&b.answered(run.id, line("q", "part", 1), 1));
+    let second = frames(&b.answered(run.id, line("q", "part", 2), 2));
+    let last = frames(&b.answered(run.id, line("q", "done", 3), 3));
+    assert!(runs(&a.receive("b", last[0].clone(), 4)).is_empty());
+    assert!(runs(&a.receive("b", second[0].clone(), 5)).is_empty());
+    // The first was lost; it is sent again until confirmed.
+    let again = frames(&b.tick(3_000));
+    assert!(again.contains(&first[0]), "{again:?}");
+    let delivered = a.receive("b", first[0].clone(), 3_001);
+    let run = one_run(&delivered);
+    assert_eq!(
+        heard(&delivered),
+        [
+            ("part".to_owned(), Some(1)),
+            ("part".to_owned(), Some(2)),
+            ("done".to_owned(), Some(3))
+        ]
+    );
+    assert_eq!(run.items[0].body["id"], "q");
+    a.ended(run.id, End::Done, 3_002);
+    assert!(runs(&a.receive("b", first[0].clone(), 3_003)).is_empty());
+}
+
+#[test]
+fn a_cancelled_call_is_answered_cancelled_its_receiver_stopped_and_never_served_again() {
+    let (mut a, mut b) = pair_of_buses();
+    let call = frames(&a.offer(Path::new("/a"), asked("q"), 0));
+    let run = one_run(&b.receive("a", call[0].clone(), 0));
+    let cancel = Item {
+        cancels: Some("q".to_owned()),
+        ..asked("cancel-q")
+    };
+    let mut actions = a.offer(Path::new("/a"), cancel, 1);
+    assert_eq!(heard(&actions), [told_of("cancelled")]);
+    actions.extend(a.tick(2));
+    let told = frames(&actions);
+    let stopped = b.receive("a", told[0].clone(), 3);
+    assert!(stopped.contains(&Action::Stop(run.id)), "{stopped:?}");
+    assert!(frames(&b.answered(run.id, line("q", "part", 1), 4)).is_empty());
+    b.ended(run.id, End::Done, 5);
+    assert!(runs(&b.receive("a", call[0].clone(), 6)).is_empty());
+}
+
+#[test]
+fn a_link_lost_briefly_loses_nothing_and_lost_for_long_ends_both_sides() {
+    let (mut a, mut b) = pair_of_buses();
+    let run = serving(&mut a, &mut b, "q");
+    for bus in [(&mut a, "b"), (&mut b, "a")] {
+        bus.0.link(bus.1, true, 0);
+        bus.0.link(bus.1, false, 1_000);
+    }
+    let part = frames(&b.answered(run.id, line("q", "part", 1), 2_000));
+    assert!(heard(&a.tick(10_000))
+        .iter()
+        .all(|(word, _)| word != "unreachable"));
+    a.link("b", true, 11_000);
+    b.link("a", true, 11_000);
+    let delivered = a.receive("b", part[0].clone(), 11_001);
+    assert_eq!(heard(&delivered), [("part".to_owned(), Some(1))]);
+    for run in runs(&delivered) {
+        a.ended(run.id, End::Done, 11_002);
+    }
+
+    a.link("b", false, 20_000);
+    b.link("a", false, 20_000);
+    let gone = a.tick(35_000);
+    assert!(
+        heard(&gone).contains(&told_of("unreachable")),
+        "{:?}",
+        heard(&gone)
+    );
+    assert!(b.tick(35_000).contains(&Action::Stop(run.id)));
+}
+
+#[test]
+fn a_machine_whose_bus_has_no_such_channel_is_not_sent_the_call_and_the_caller_hears_at_once() {
+    let (mut a, _) = pair_of_buses();
+    let old = ["mail", "notice", "status", "events"];
+    a.hello("b", old.iter().map(|name| (*name).to_owned()).collect(), 0);
+    let actions = a.offer(Path::new("/a"), asked("q"), 1);
+    assert!(sent_items(&actions).is_empty());
+    assert_eq!(heard(&actions), [told_of("unknown-channel")]);
+}
+
+#[test]
+fn a_reply_over_its_limits_or_past_its_deadline_ends_the_call() {
+    let (mut a, mut b) = pair_of_buses();
+    let run = serving(&mut a, &mut b, "q");
+    let long = Reply {
+        body: Some(json!("x".repeat(40_000))),
+        ..line("q", "part", 0)
+    };
+    let actions = b.answered(run.id, long, 1);
+    assert!(actions.contains(&Action::Stop(run.id)));
+    assert!(
+        matches!(&frames(&actions)[..], [Frame::Reply { answer, .. }] if answer == "too-large")
+    );
+
+    let run = serving(&mut a, &mut b, "r");
+    for part in 0..256 {
+        b.answered(run.id, line("r", "part", part), 2);
+    }
+    let over = b.answered(run.id, line("r", "part", 256), 2);
+    assert!(matches!(&frames(&over)[..], [Frame::Reply { answer, .. }] if answer == "queue-full"));
+
+    serving(&mut a, &mut b, "s");
+    assert!(heard(&a.tick(600_000)).contains(&told_of("expired")));
+}
+
+#[test]
+fn a_reply_nobody_waits_for_is_answered_with_a_cancel() {
+    let (mut a, mut b) = pair_of_buses();
+    let run = serving(&mut a, &mut b, "q");
+    let part = frames(&b.answered(run.id, line("q", "part", 1), 1));
+    let (mut restarted, _) = pair_of_buses();
+    let actions = restarted.receive("b", part[0].clone(), 2);
+    assert!(matches!(&frames(&actions)[..], [Frame::Cancel { id, .. }] if id == "q"));
 }

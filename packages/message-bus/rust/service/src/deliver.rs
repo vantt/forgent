@@ -2,16 +2,17 @@
 //! input, its answer lines reported as they come, because a merged receiver says `began` while it still works.
 
 use crate::decide::{End, Run};
-use crate::item::Answer;
+use crate::item::{channel, Reply};
 use fgos_holder_lock::state_root::state_root_from;
 use fgos_host_runtime::activation::activated_host_bin;
-use fgos_process::spawn::{run_bounded_lines, Outcome};
+use fgos_process::spawn::{run_stoppable_lines, Outcome};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// How long a delivery may take. A `notice` delivery runs the watcher and has no limit.
 pub const LIMIT: Duration = Duration::from_secs(20);
@@ -28,10 +29,9 @@ pub struct Deliverer {
 
 impl Deliverer {
     /// Delivers `run` and returns how it ended; blocks for as long as the child runs. `on_answer` gets every
-    /// answer line as the child writes it.
-    pub fn deliver(&self, run: &Run, on_answer: impl FnMut(Answer)) -> End {
-        let limit = (run.channel != "notice").then_some(LIMIT);
-        self.deliver_within(run, limit, on_answer)
+    /// answer line as the child writes it. Setting `stop` ends the child at once.
+    pub fn deliver(&self, run: &Run, stop: &AtomicBool, on_answer: impl FnMut(Reply)) -> End {
+        self.run_child(run, limit_of(run), stop, on_answer)
     }
 
     /// [`Deliverer::deliver`] with the time limit named.
@@ -39,7 +39,17 @@ impl Deliverer {
         &self,
         run: &Run,
         limit: Option<Duration>,
-        mut on_answer: impl FnMut(Answer),
+        on_answer: impl FnMut(Reply),
+    ) -> End {
+        self.run_child(run, limit, &AtomicBool::new(false), on_answer)
+    }
+
+    fn run_child(
+        &self,
+        run: &Run,
+        limit: Option<Duration>,
+        stop: &AtomicBool,
+        mut on_answer: impl FnMut(Reply),
     ) -> End {
         let mut env: BTreeMap<String, String> = std::env::vars_os()
             .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
@@ -64,13 +74,18 @@ impl Deliverer {
             }
         }
         let mut mismatch = false;
-        let outcome = run_bounded_lines(command(&bin, run, &env), Some(&input), limit, |line| {
-            if let Ok(answer) = serde_json::from_slice::<Answer>(line) {
+        let command = command(&bin, run, &env);
+        let outcome = run_stoppable_lines(command, Some(&input), limit, stop, |line| {
+            if let Ok(answer) = serde_json::from_slice::<Reply>(line) {
                 on_answer(answer);
             } else {
                 mismatch |= says_mismatch(line);
             }
         });
+        // A stopped child did nothing wrong, so its directory is not left alone for it.
+        if stop.load(Ordering::Relaxed) {
+            return End::Done;
+        }
         match outcome {
             Ok(Outcome::Exited(out)) if out.status.success() => End::Done,
             Ok(Outcome::Exited(out)) if mismatch && out.status.code() == Some(EXIT_MISMATCH) => {
@@ -82,6 +97,23 @@ impl Deliverer {
             _ => End::Failed,
         }
     }
+}
+
+/// A `notice` delivery runs the watcher and has no limit; a query or a command has until its deadline.
+fn limit_of(run: &Run) -> Option<Duration> {
+    if run.channel == "notice" {
+        return None;
+    }
+    let deadline = channel(&run.channel)
+        .filter(|row| row.replies())
+        .and_then(|_| run.items.iter().map(|item| item.deadline_ms).max());
+    let Some(deadline) = deadline else {
+        return Some(LIMIT);
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    Some(Duration::from_millis(deadline.saturating_sub(now)).max(LIMIT))
 }
 
 fn command(bin: &Path, run: &Run, env: &BTreeMap<String, String>) -> Command {

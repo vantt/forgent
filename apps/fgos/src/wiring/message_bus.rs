@@ -10,6 +10,7 @@ mod notice;
 pub mod send;
 mod status;
 
+use fgos_message_bus::fanout::{fan_out, Subscriber, Take};
 use fgos_message_bus::item::{channel, Answer, Item, Refusal};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
@@ -68,11 +69,27 @@ fn deliver(name: &str, dir: &Path, items: &[Item], emit: &mut dyn FnMut(Answer))
     let answers = match name {
         "events" => events::deliver(dir, &known),
         "mail" => mail::deliver(dir, &known),
-        "notice" => return notice::deliver(dir, &known, emit),
-        "status" => status::deliver(&known),
+        "notice" | "status" => return publish(name, dir, &known, emit),
+        // A query or a command has no receiver in this release yet, so the bus answers it `not-ready`.
         _ => Vec::new(),
     };
     answers.into_iter().for_each(emit);
+}
+
+/// Hands an event to every subscriber the channel table names for its channel.
+fn publish(name: &str, dir: &Path, items: &[&Item], emit: &mut dyn FnMut(Answer)) {
+    let watcher = |items: &[&Item], emit: &mut dyn FnMut(Answer)| notice::deliver(dir, items, emit);
+    let identity = |items: &[&Item], emit: &mut dyn FnMut(Answer)| {
+        status::deliver(items).into_iter().for_each(emit)
+    };
+    let known: [(&str, &Take<'_>); 2] = [("watcher", &watcher), ("identity", &identity)];
+    let subscribers: Vec<Subscriber<'_>> = channel(name)
+        .into_iter()
+        .flat_map(|row| &row.subscribers)
+        .filter_map(|wanted| known.iter().find(|(name, _)| name == wanted))
+        .map(|&(name, take)| Subscriber { name, take })
+        .collect();
+    fan_out(&subscribers, items, emit);
 }
 
 #[cfg(test)]
