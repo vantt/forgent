@@ -854,3 +854,5 @@ Thói quen của agent:
 16. Lead đặt plan `done` trước khi xác nhận đã land.
 17. `fgos plan-branch-push` từ chối vì tưởng nhánh là main; rào chặn xoá không cho dọn clone nháp; hook chặn lệnh chỉ nhắc chữ `.git` hay dấu in đậm; hook linter chèn sau mỗi lượt trong phiên head.
 18. Phiên quan sát (chính tôi) chỉ nhìn đuôi màn hình ở vài thời điểm nên sót seat timeout, sót hai giờ không canh, và báo sai là lead không mở câu hỏi.
+
+Observer theo yêu cầu: row `p-xtoff5w3za`, discussion `ds-avdi52hegu` (mở ngày 29/12, owner đã chốt chỉ chạy khi được gọi).
