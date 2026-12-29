@@ -59,7 +59,11 @@ Single one-phase fast-lane plan; the lead widens the footprint to the small file
 
 ## Owner questions
 
-None.
+- `q-nigrypkwu6`, answered by the owner on 2026-12-29: open one fast-lane slot for this plan. Set `supervisor.fastLaneLeads` from 0 to 1, and back to 0 when this plan is done; the supervisor that closes this plan does that reset. The answer does not allow changing `supervisor.maxLeads`, opening any other fast-lane work, or deleting anything in /tmp by hand.
+
+## Note for the lead
+
+The branch `plan/store-leftover-chores` also edits `apps/fgos/tests/message_bus_world/mod.rs`: it links the built `fgos` into a test world instead of copying it, which makes a leftover world smaller but removes none. Read that change before editing the same file.
 
 ## Risks and rollback
 
