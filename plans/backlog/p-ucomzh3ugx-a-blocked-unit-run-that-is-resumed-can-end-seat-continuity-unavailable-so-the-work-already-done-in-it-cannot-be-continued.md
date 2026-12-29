@@ -4,6 +4,7 @@ title: A blocked unit run that is resumed can end seat-continuity-unavailable, s
 status: proposed
 area: run-supervisor
 workType: bug
+ceiling: execute
 created: 2026-12-29
 createdBy: agent:claude-o66y@fg-server2
 ---
