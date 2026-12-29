@@ -1,0 +1,1 @@
+- Fixed: `fgos mailbox send` to another machine is no longer refused for good (`publication-borrow-unavailable`) by a mail-body record an earlier release left behind, including one made before the repository's disk was renumbered.

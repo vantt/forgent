@@ -6,6 +6,8 @@ source:
   - p-oqs75qwyco
 created: 2026-12-24
 case: wf-run-1798144983534-3d820b6b
+planner: head:shaper-ds-4aq4mke22c
+host: fg-server-sqs7es
 ---
 
 # Discovery: A peers-granted head keeps its pid namespace (agent confinement, priority medium)
@@ -14,29 +16,17 @@ discussion: open
 
 ## Hand-off
 
-**Kết quả cần có.** Hai agent thư ký (secretary) và giám sát (supervisor) chạy trong vùng cách ly như mọi agent khác: chỉ thấy tiến trình của chính mình, không đụng được phiên Claude nào khác trên máy. Chúng nhắn các agent khác bằng mailbox (hộp thư của fgOS). Quyền `peers`, và phần mã chỉ phục vụ quyền đó, bị xoá.
+**Kết quả: không làm gì.** Owner chọn "Để nguyên" (q-auhe37r4wg, 2026-12-29): secretary và supervisor giữ quyền `peers`, không đổi mã, đóng p-oqs75qwyco. Không có việc nào để lập kế hoạch.
 
-Kết quả này **thay** điều kiện hoàn thành gốc của p-oqs75qwyco: bỏ yêu cầu "ListAgents thấy peer và SendMessage tới nơi hai chiều", giữ yêu cầu "có pid namespace riêng, không gửi tín hiệu được cho tiến trình của máy, không ghi được đăng ký, khoá, socket của phiên khác".
+**Rủi ro owner chấp nhận.** Hai agent này dừng được mọi tiến trình cùng user trên máy, và xoá hoặc sửa được đăng ký, khoá, socket của phiên Claude khác (§3 dòng 1, 5).
 
-**Ràng buộc.** Chủ sở hữu: `agent-confinement` (vùng cách ly), `session-host` (bảng quyền), `agent-mailbox` (kênh nhắn). Chỉ gỡ, không thêm verb, kênh hay quyền mới. Gỡ hết trong một đợt, không để lại đường cũ (L10). Chỉ xoá phần chỉ phục vụ quyền `peers`; chế độ chạy không có pid namespace còn ai dùng thì giữ.
+**Nếu mở lại.** Mở discussion mới và dẫn discussion này; số đo ở §3, các đường đã cân nhắc ở §3 dòng 10-11 và §6.
 
-**Không làm.** Verb để supervisor trả lời peer nào còn sống, hay công bố đăng ký và socket thay cho agent. Tăng tốc mailbox. Đổi cách các phiên Claude do người mở nhắn nhau.
-
-**Tiêu chí nghiệm thu.**
-
-1. [core] Không vai agent nào còn quyền `peers`; mọi agent khởi động bằng `fgos session start` có pid namespace riêng.
-2. [core] Có test chứng minh: từ trong vùng cách ly của secretary và supervisor không thấy và không gửi tín hiệu được cho tiến trình bên ngoài, và không thấy đăng ký, khoá, socket phiên của máy. Mở rộng test đang sở hữu hành vi này, không thêm bộ test mới.
-3. [core] Resource `peer-sessions` và các nhánh mã, contract, test chỉ phục vụ nó đã được xoá.
-4. [core] Đặc tả và hướng dẫn của secretary, supervisor chỉ còn nói mailbox (và gõ vào pane, riêng supervisor, cho phiên bị kẹt).
-5. [core][live-proof: head:supervisor] Sau khi bản mới được kích hoạt: secretary và supervisor khởi động thật, gửi mail cho nhau hai chiều có đánh thức, và các lệnh thường ngày của chúng (`session read`, `session stop`, `supervisor queue`) vẫn chạy.
-
-**Điểm còn mở, không chặn.** Có việc nào khác của hai agent này ngầm dựa vào việc thấy tiến trình của máy hay không: planner rà khi lần dấu mã; tiêu chí 5 kiểm lại khi chạy thật.
-
-**Nguồn.** p-oqs75qwyco, ds-4aq4mke22c. Bản song sinh của cùng việc: ds-kbwo4uvgiy (chưa ai nhận), discussion này thay nó.
+**Nguồn.** p-oqs75qwyco, ds-4aq4mke22c. Bản song sinh của cùng việc: ds-kbwo4uvgiy, đóng theo.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25, shaper). Discovery đề nghị một thí nghiệm hai agent chạy thật. Đo trên máy fg-server cho thấy câu hỏi đứng trước đó đã có câu trả lời: quyền `peers` hiện không cho một đường nhắn nào hoạt động, trong khi lỗ hổng vẫn mở. Đề xuất: gỡ quyền thay vì xây cách giữ nó. Đang chờ owner duyệt.
+Đã xong (2026-12-29). Shaper đề xuất gỡ quyền `peers`; owner không chọn, mà chọn giữ nguyên và chấp nhận rủi ro (D4). Không còn điểm mở.
 
 ## 2. Mục tiêu & đề bài
 
@@ -44,46 +34,46 @@ Quyền `peers` cho secretary và supervisor nhìn cả bảng tiến trình c�
 
 ## 3. Vấn đề rõ / chưa rõ
 
-Đo ngày 2026-12-25 trên fg-server, Claude Code 2.1.354. fg-server2 chưa đo.
+Đo lại ngày 2026-12-29 trên fg-server, Claude Code 2.1.358. fg-server2 chưa đo.
 
 | # | Điểm | Trạng thái | Căn cứ |
 |---|---|---|---|
-| 1 | Lỗ hổng đang mở: hai agent đang sống đều chạy trong pid namespace của máy (`pid:[4026531836]`) | rõ, đo được | `~/.claude/sessions/*.json` |
-| 2 | Không ai nhắn được cho chúng bằng SendMessage: bản đăng ký của cả hai không có địa chỉ socket (`messagingSocketPath` trống) | rõ, đo được | như trên |
-| 3 | Cả 209 lần khởi động hai agent này còn lưu trên đĩa, từ 2026-11-27, đều gắn `/tmp/cc-socks`; không phiên nào đang nghe ở đó. Socket đang nghe nằm ở `/run/user/1000/cc-socks` (3) và `/tmp/cc-socks-0` (14) | rõ, đo được | `launcher.sh` của từng lần chạy; `ss -xl` |
-| 4 | Vì sao trống: thư mục socket bị khoá chỉ-đọc ở cuối lệnh dựng vùng cách ly (`--remount-ro /tmp/cc-socks` sau `--bind`) | suy luận, chưa chứng minh; không cần nếu gỡ quyền | `launcher.sh` |
-| 5 | Chiều gửi đi: danh sách phiên chung chỉ có chính hai agent này, đều không có socket, nên hiện không có ai để gửi | rõ tại lúc đo; các lúc khác chưa biết | `~/.claude/sessions` |
-| 6 | Hai agent có từng dùng SendMessage gần đây không | chưa đo được: không tìm thấy bản ghi hội thoại của chúng ở chỗ shaper đọc được | |
-| 7 | Mailbox đang chạy: 351 mail đã giao trên máy này; từ lúc ghi tới lúc giao, một nửa dưới 2 phút, 5% lâu hơn 1 giờ (gồm cả mail không yêu cầu đánh thức) | rõ, đo được | `fgos mailbox status` |
+| 1 | Lỗ hổng đang mở: cả hai agent chạy trong pid namespace của máy (`pid:[4026531836]`) | rõ, đo được | `agent-binding.json` của `head-secretary-miu-27` và `head-supervisor-forgent-395` |
+| 2 | SendMessage tới chúng hoạt động. Socket của secretary (`/run/user/1000/cc-socks/1428881.sock`) đang nghe; 21:07 ngày 2026-12-29 supervisor nhận một tin của secretary và gửi trả một tin, báo thành công. Thay kết luận "không ai nhắn được" của vòng 1 | rõ, đo được | `ss -xl`; bản ghi hội thoại của `head-supervisor-forgent-393` |
+| 3 | Nơi gắn socket đã đổi: các lần khởi động còn lưu từ 2026-11-27 gắn `/tmp/cc-socks` (không phiên nào nghe lúc đo vòng 1); từ 12:03 ngày 2026-12-26 mọi lần gắn `/run/user/1000/cc-socks`, đúng chỗ các phiên đang nghe | rõ, đo được | `launcher.sh` của từng lần chạy |
+| 4 | Vì sao đổi: commit b09424b0c8 (2026-12-26 00:00) đưa đúng thư mục runtime và vị trí socket của máy cho resolver | suy luận từ nội dung và thời điểm commit, chưa chứng minh. Giả thuyết `--remount-ro` của vòng 1 bỏ | `git show b09424b0c8` |
+| 5 | Vì đường gắn nay đúng chỗ, hai agent cũng ghi được vào thư mục socket đang dùng thật của các phiên khác | suy luận từ lệnh gắn đọc-ghi; không thử ghi | `launcher.sh` (`--bind`) |
+| 6 | SendMessage hầu như không được dùng: 3 lần gửi trong 808 bản ghi hội thoại của hai agent từ 2026-11-27 (2 lần ngày 2026-11-28, 1 lần ngày 2026-12-29), nhận 1 tin. Cùng các bản ghi đó có khoảng 686 lệnh gửi mailbox. Phiên secretary đang sống chưa có bản ghi nên không tính | rõ, đo được | bản ghi hội thoại dưới `.fgos/assignments/head-{secretary,supervisor}*/` |
+| 7 | Mailbox đang chạy. 45 mail gần nhất còn trong số liệu: từ lúc ghi tới lúc giao, một nửa dưới 11 giây, 5% lâu hơn 31 phút | rõ, đo được | `fgos mailbox status` |
 | 8 | Mailbox đã là kênh chính thức giữa các agent; SendMessage bị loại khỏi thang kênh vì không có bản ghi hay báo cáo giao | rõ | `plans/discussions/ds-h3fvnp6qbt-head-communication-and-requests/DISCUSSION.md` §3 dòng 4 |
-| 9 | SP-D6 (2026-11-19) cho phép ba cách tới một phiên: mailbox, SendMessage, gõ vào pane | sẽ bị thu lại còn hai nếu owner duyệt | `plans/discussions/ds-nmk2mz6vkk-secretary-supervisor-powers/DISCUSSION.md` §4 |
-| 10 | Giữ SendMessage thì phải công bố đăng ký thay cho agent, dựa vào định dạng tệp không tài liệu của Claude Code, và cần thí nghiệm có tài khoản thật. Hành vi đó đã đổi giữa các bản: dự đoán từ 2.1.337 trái với đo thật ở 2.1.340 | rõ | hai báo cáo spike dẫn ở phần cuối |
+| 9 | SP-D6 (2026-11-19) cho phép ba cách tới một phiên: mailbox, SendMessage, gõ vào pane | rõ; giữ nguyên theo D4 | `plans/discussions/ds-nmk2mz6vkk-secretary-supervisor-powers/DISCUSSION.md` §4 |
+| 10 | Giữ SendMessage mà bịt hẳn lỗ hổng thì phải công bố đăng ký thay cho agent, dựa vào định dạng tệp không tài liệu của Claude Code, và cần thí nghiệm có tài khoản thật. Hành vi đó đã đổi giữa các bản: dự đoán từ 2.1.337 trái với đo thật ở 2.1.340 | rõ | hai báo cáo spike dẫn ở phần cuối |
+| 11 | Có đường nửa chừng: chỉ thêm `--unshare-pid`, giữ hai thư mục chung. Bịt được phần gửi tín hiệu; SendMessage đã chạy hai chiều kiểu này ở 2.1.340 (dựng tay). Không bịt phần ghi đăng ký, khoá, socket của phiên khác, và hai agent dễ trùng tên tệp vì cùng có pid nhỏ trong namespace riêng | đo ở 2.1.340, chưa thử với agent do fgOS khởi động | `plans/261208-1813-confinement-live-after-rc/reports/two-peer-spike.md`; `plans/261124-1853-confinement-to-rust/reports/cage-pid-namespace-spike.md` |
 
 ## 4. Quyết định đã chốt
 
-Có hiệu lực khi owner duyệt.
+D1-D3 là đề xuất của shaper, owner không duyệt nên **không có hiệu lực**. Quyết định có hiệu lực là D4.
 
 | ID | Quyết định | Vì sao |
 |---|---|---|
-| D1 | Gỡ quyền `peers` khỏi secretary và supervisor, xoá resource `peer-sessions`; hai agent có pid namespace riêng | §3 dòng 1-5 |
-| D2 | Mailbox là kênh nhắn duy nhất của hai agent này; gõ vào pane giữ nguyên cho supervisor với phiên bị kẹt. Thu hẹp SP-D6, thay hai quyết định ngày 2026-11-18 và 2026-11-19 về quyền này | §3 dòng 7-9 |
-| D3 | Không xây verb trả lời peer còn sống và không công bố đăng ký thay agent | §3 dòng 10 |
+| D1 | Gỡ quyền `peers` khỏi secretary và supervisor, xoá resource `peer-sessions`; hai agent có pid namespace riêng | §3 dòng 1, 5, 6: lỗ hổng mở để giữ một đường nhắn gần như không dùng |
+| D2 | Mailbox là kênh nhắn duy nhất của hai agent này; gõ vào pane giữ nguyên cho supervisor với phiên bị kẹt. Thu hẹp SP-D6, thay hai quyết định ngày 2026-11-18 và 2026-11-19 về quyền này | §3 dòng 6-9 |
+| D3 | Không xây verb trả lời peer còn sống và không công bố đăng ký thay agent | §3 dòng 6, 10, 11 |
+| D4 | Giữ nguyên quyền `peers` của secretary và supervisor, đóng p-oqs75qwyco, chấp nhận rủi ro. Thay D1-D3; SP-D6 và hai quyết định ngày 2026-11-18, 2026-11-19 giữ nguyên hiệu lực | Owner chọn "Để nguyên" ở q-auhe37r4wg; owner không nêu lý do |
 
 ## 5. Q&A log
 
 - 2026-12-25, vòng 1: shaper đo và đề xuất D1-D3, rồi xin owner duyệt trong một câu hỏi (kho câu hỏi giữ mã và câu trả lời).
+- 2026-12-29, vòng 2: supervisor báo (theo yêu cầu của secretary) rằng tiền đề của câu hỏi đã sai. Shaper đo lại, xác nhận SendMessage nay hoạt động hai chiều, sửa §3 và lý do của D1-D3, giữ đề xuất gỡ, thêm đường nửa chừng (§3 dòng 11) vào các lựa chọn, và hỏi lại owner thay cho q-ta6d2k6hsn.
+- 2026-12-29: owner chọn D "Để nguyên" (q-auhe37r4wg), không theo đề xuất của shaper.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Gỡ, không xây. Bảng quyền bỏ `peers`; bước dựng quyền không còn thêm `peer-sessions`; resolver bỏ hai chỗ gắn thư mục phiên; driver bwrap luôn thêm `--unshare-pid --as-pid-1`; run supervisor bỏ nhánh riêng cho agent không có pid namespace nếu không còn ai dùng. Khi đó secretary và supervisor đi đúng đường khởi động mà shaper, planner và lead đang đi. Mail vào và ra qua cổng yêu cầu của agent như hiện nay.
+Không đổi gì. Phương án gỡ đã cân nhắc và không được chọn: bỏ `peers` khỏi bảng quyền, xoá resource `peer-sessions`, để hai agent khởi động như shaper, planner và lead, chỉ nhắn bằng mailbox. Điểm chạm mã của phương án đó còn trong lịch sử git của tệp này (bản 51858b49b7, §7).
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-### Gỡ quyền `peers` {#task-remove-peers-grant}
-
-- Mục tiêu: toàn bộ §6, một việc, một đợt. Quyết định: D1, D2, D3.
-- Điểm chạm đã thấy: `packages/session-host/contracts/head-permissions.v1.json`, `packages/session-host/rust/src/permissions.rs`, `packages/execution/engine/src/transport_round/session_attempt.rs`, `packages/execution/engine/src/confinement/policy/resolver.rs`, `packages/execution/engine/src/confinement/driver/bwrap.rs`, `packages/run-supervisor/rust/src/controller/launch.rs`, `apps/fgos/src/wiring/head_session/start.rs`, `apps/fgos/src/wiring/unit_run_host/session_attempt.rs`, các contract và golden đi kèm, `core/skills/fgos-secretary/SKILL.md`, `core/skills/fgos-supervisor/references/answers-and-help.md`, `docs/platform/agent-confinement/spec.md` §9.1, `docs/platform/run-supervisor/spec.md`.
-- Kiểm (nháp): `fgos coding test run --base <branch point>`, rồi `fgos release check --worktree <path>`.
+Không có.
 
 ## Dữ liệu discovery để lại
 

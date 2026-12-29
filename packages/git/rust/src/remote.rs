@@ -1184,9 +1184,8 @@ impl GitDriver {
         ) {
             return Err(failure("not-remote-transfer-operation"));
         }
-        if chain.intent().writer_identity != writer
-            || chain.intent().repo_identity != wal.repository_identity()
-        {
+        // `inspect` already refused a record of another repository; one of an earlier name is this one's.
+        if chain.intent().writer_identity != writer {
             return Err(failure("remote-authority-mismatch"));
         }
         if let Some(o) = chain.outcome() {

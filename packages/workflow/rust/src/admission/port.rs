@@ -28,7 +28,7 @@ use fgos_execution::{case_paths, js, outcome, seat_resolver};
 use serde_json::{json, Map, Value};
 
 use super::consent::ConsentPort;
-use super::rules::{admit_proposal, recheck_reservation, Verdict};
+use super::rules::{admit_proposal, recheck_reservation, reservations_of_run, Verdict};
 use crate::bindings::{
     bind_worktree, bindings_dir, ensure_bindings_sentinel, read_binding, BindingRead, Bound,
     SENTINEL_NAME,
@@ -795,8 +795,10 @@ impl<H: AdmissionHost> CasePort<H> {
         }
     }
 
-    /// The admission itself, under the case's `advance`: the inbox and the crash leftovers first, then either the live
-    /// reservation of the same Unit asked again (its controller died before its run existed) or a new one. A writing
+    /// The admission itself, under the case's `advance`: the inbox and the crash leftovers first, then either a live
+    /// reservation asked again or a new one. A run that asks again (its Unit run id is on an earlier reservation) is
+    /// handed only its own live reservation; a fresh run takes over the one of the same Unit whose controller died
+    /// before its run existed. A writing
     /// Unit's worktree is bound before anything is appended, so a refusal leaves nothing behind.
     fn admit_under_hold(
         &self,
@@ -810,14 +812,23 @@ impl<H: AdmissionHost> CasePort<H> {
         let projection = read_case_projection(root, id, true)?.projection;
         let case_ref = &proposal["caseRef"];
         let unit_id = case_ref.get("unitId").filter(|v| !v.is_null());
-        let live = unit_id.and_then(|unit| {
-            items(projection.get("liveReservations"))
-                .iter()
-                .find(|r| {
-                    r.get("activity") == proposal.get("activity") && r.get("unitId") == Some(unit)
-                })
-                .cloned()
-        });
+        let asks_again = !reservations_of_run(
+            &projection,
+            proposal.get("activity"),
+            proposal.get("unitRunId"),
+        )
+        .is_empty();
+        let live = items(projection.get("liveReservations"))
+            .iter()
+            .find(|r| {
+                r.get("activity") == proposal.get("activity")
+                    && if asks_again {
+                        r.get("unitRunId") == proposal.get("unitRunId")
+                    } else {
+                        unit_id.is_some_and(|unit| r.get("unitId") == Some(unit))
+                    }
+            })
+            .cloned();
         let worktree = js::text(proposal.get("worktree"));
         let target = writing.then(|| read_binding(root, Path::new(&worktree), Some(id)));
         if let Some(t) = target.as_ref().filter(|t| t.answer == "binding-unsettled") {
@@ -844,6 +855,7 @@ impl<H: AdmissionHost> CasePort<H> {
                 "pattern",
                 "seatLaunches",
                 "unitRunId",
+                "replaces",
             ] {
                 put(key, proposal.get(key));
             }

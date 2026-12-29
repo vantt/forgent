@@ -430,7 +430,15 @@ fn move_ref(
         &ExpectedTip::Oid(next),
         &operation,
     )
-    .map_err(|e| format!("mail body ref update: {e:?}"))?;
+    .map_err(|e| {
+        // A refusal that names another operation is a record in the way; say how to finish it.
+        let clear = if e.operation_id.as_deref().is_some_and(|id| id != operation) {
+            "; run `fgos internal git drain-ref-chains`, which finishes the record or says why it stays"
+        } else {
+            ""
+        };
+        format!("mail body ref update: {e:?}{clear}")
+    })?;
     // Compacted at once: a finished record kept under this lock would stop a release that binds another.
     port.release_pin_and_compact(repo, &operation)
         .map(|_| ())
@@ -1107,6 +1115,43 @@ mod tests {
             "the send waited for the seal"
         );
         let _ = release(held);
+
+        // A record of another writer in the way of the ref: the refused send names the command that finishes it.
+        let lock = fgos_git::ref_lock(&repo, FAMILIES, &reference).unwrap();
+        let mut handle = match acquire(&lock, Mode::Ex, Wait::Try, 2_000) {
+            Acquire::Acquired(handle) => handle,
+            other => panic!("{other:?}"),
+        };
+        {
+            let authority = HolderAuthority::new(
+                &repo,
+                &mut handle,
+                &lock.path,
+                FAMILIES,
+                reference.clone(),
+                "another-writer",
+            )
+            .unwrap();
+            let tip = driver
+                .resolve_commit_ref(&repo, reference.as_str())
+                .unwrap()
+                .unwrap();
+            PublicationPort::new(&driver, authority)
+                .compare_and_swap(
+                    &repo,
+                    &reference,
+                    &ExpectedTip::Oid(tip.clone()),
+                    &ExpectedTip::Oid(tip),
+                    "in-the-way",
+                )
+                .unwrap();
+        }
+        let _ = release(handle);
+        let refused = publish(&owner, "origin", &machine, "third body").unwrap_err();
+        assert!(
+            refused.contains("in-the-way") && refused.contains("drain-ref-chains"),
+            "{refused}"
+        );
         let _ = std::fs::remove_dir_all(&t);
     }
 

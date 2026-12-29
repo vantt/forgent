@@ -1,7 +1,9 @@
 //! `fgos coding test plan`: what a change selects and why. A base that does not resolve, no change at all (the trunk
 //! tip itself, which a release check runs) or a missing map runs the whole suite and workspace: an unexplained
-//! change is never a smaller run. Also the audit `refresh` writes: what the old map's selection would have skipped.
+//! change is never a smaller run; a run that compares a branch's failing tests in a tree without the change selects by
+//! the paths that change names. Also the audit `refresh` writes: what the old map's selection would have skipped.
 
+use super::cargo::{is_rust_source, source_prefixes};
 use super::changes::{collect_changed, collect_range, Change};
 use super::depmap::{self, DepMap};
 use super::select::{audit_selection, defer_heavy, select_affected, DEFER_OVER_SECONDS};
@@ -27,6 +29,9 @@ pub struct PlanInput<'a> {
     pub graph: Graph<'a>,
     /// The adapters of the project's languages.
     pub toolchains: &'a [Box<dyn Toolchain>],
+    /// The paths of the change whose failing tests this run compares, when the caller names them: they select the
+    /// tests where the checkout itself does not differ from the base.
+    pub named_paths: Option<Vec<String>>,
 }
 
 /// A plan: the whole suite with its reason, or the selection.
@@ -147,14 +152,63 @@ pub fn select_for(
     }
 }
 
+/// Whether `path` can select anything in this tree. A file below a directory the checkout does not have (its first two
+/// segments) belongs to something only the other side of the comparison has, such as a new crate.
+fn in_this_tree(root: &Path, path: &str) -> bool {
+    let mut parts = path.split('/');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(first), Some(second), Some(_)) => root.join(first).join(second).is_dir(),
+        _ => true,
+    }
+}
+
+/// A dropped path that the change's own side could give to no crate: under a crate prefix, with no `Cargo.toml` of the
+/// change in its package (its first two segments). There it widens to the whole workspace, so dropping it here would
+/// run less than was run there.
+fn widens_where_dropped(input: &PlanInput<'_>, named: &[String]) -> Option<String> {
+    if !input.root.join("Cargo.toml").is_file() {
+        return None;
+    }
+    // An unreadable graph already reads as the whole workspace.
+    let prefixes = source_prefixes(&(input.graph)(input.root).ok()?);
+    let has_manifest = |path: &str| {
+        let package: Vec<&str> = path.split('/').take(2).collect();
+        let package = format!("{}/", package.join("/"));
+        named
+            .iter()
+            .any(|n| n.starts_with(&package) && n.ends_with("/Cargo.toml"))
+    };
+    named
+        .iter()
+        .find(|path| {
+            !in_this_tree(input.root, path)
+                && is_rust_source(path, &prefixes)
+                && !has_manifest(path)
+        })
+        .cloned()
+}
+
 /// The plan of the change in `input.root` against `input.base`.
 pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
     let all_tests = input.all_tests.clone();
-    let collected = match collect_changed(input.root, input.base) {
-        Ok(collected) => collected,
+    let mut changes = match collect_changed(input.root, input.base) {
+        Ok(collected) => collected.changes,
         Err(why) => return PlanOutcome::full(why, all_tests),
     };
-    if collected.changes.is_empty() {
+    let named = input.named_paths.as_deref().unwrap_or_default();
+    if changes.is_empty() && !named.is_empty() {
+        if let Some(path) = widens_where_dropped(input, named) {
+            return PlanOutcome::full(
+                format!("{path} is in no crate and not in this tree, so the whole suite"),
+                all_tests,
+            );
+        }
+        changes = named
+            .iter()
+            .filter(|path| in_this_tree(input.root, path))
+            .map(|path| Change::new(path, "M", "named"))
+            .collect();
+    } else if changes.is_empty() {
         return PlanOutcome::full(
             format!(
                 "no change against {}: the trunk tip itself, so the whole suite",
@@ -170,7 +224,7 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
     let reach = select_for(
         input.root,
         &map,
-        &collected.changes,
+        &changes,
         &all_tests,
         input.graph,
         input.toolchains,
