@@ -2018,7 +2018,8 @@ fn a_release_check_below_the_disk_floor_is_refused_capacity_held_and_makes_no_ch
 fn two_gates_at_ceiling_two_both_run_each_in_its_seats_own_build_directories() {
     let recipe = json!({
         "reversible": false,
-        "gate": {"ceiling": 2, "waitSec": 1, "buildDirEnv": ["CARGO_TARGET_DIR", "TOOL_CACHE"]},
+        "gate": {"ceiling": 2, "waitSec": 1},
+        "buildDirEnv": ["CARGO_TARGET_DIR", "TOOL_CACHE"],
         "checks": [["sh", "-c", "printf '%s\\n%s' \"$CARGO_TARGET_DIR\" \"$TOOL_CACHE\" > \"$OUT/dirs\""]],
         "apply": ["touch", "applied"]
     });
@@ -2052,6 +2053,36 @@ fn two_gates_at_ceiling_two_both_run_each_in_its_seats_own_build_directories() {
     assert_eq!(
         of_seat(0)[0],
         root.join(&fgos_convention::build_directory("release").path)
+    );
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_project_with_only_a_shell_names_its_own_build_directory_variable() {
+    let recipe = json!({
+        "reversible": false,
+        "buildDirEnv": ["SHELL_CACHE"],
+        "checks": [["sh", "-c", "printf '%s|%s' \"$SHELL_CACHE\" \"$CARGO_TARGET_DIR\" > \"$OUT/dirs\""]],
+        "apply": ["touch", "applied"]
+    });
+    let (served, worktree) = serve_lead("gate-shell-only", &recipe);
+    check_request(
+        &served.socket,
+        "sh1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/sh1.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    let expected = fs::canonicalize(&served.dir)
+        .unwrap()
+        .join(fgos_convention::gate_seat_directory(0, "SHELL_CACHE").unwrap());
+    assert_eq!(
+        fs::read_to_string(served.dir.join("dirs")).unwrap(),
+        format!("{}|", expected.display())
     );
     let _ = fs::remove_dir_all(&worktree);
 }

@@ -2749,7 +2749,7 @@ impl HostRelease {
     /// With `dir` (a check's checkout) the argv runs there, with no inherited `FGOS_*` variable (a check that needs
     /// one sets it itself, so it never reads this machine's live state or reaches the supervisor), with `TMPDIR`
     /// at `<dir>/.fgos/runtime/tmp` (an ignored disk directory made here, so no check fills the shared `/tmp`), and
-    /// with each variable of `release.gate.buildDirEnv` at the directory `build` names for it, else at the gate seat's
+    /// with each variable of `release.buildDirEnv` at the directory `build` names for it, else at the gate seat's
     /// own directory under the main checkout (seat 0 keeps cargo's build in the `release` one), which one gate uses
     /// at a time (never the land door's shared target, whose builds would rewrite the rlibs a check's doc-tests
     /// read; safe because each release check builds a checkout newer than every artifact there). An inherited cargo
@@ -2807,10 +2807,10 @@ impl HostRelease {
         };
         let mut argv = vec![program];
         argv.extend(args.iter().cloned());
-        let gate = self.gate_config();
+        let release = self.release_config();
         let argv = gate_step_argv(
             scope.as_ref().map(|(systemd_run, _)| systemd_run.as_path()),
-            gate_memory_percent(&gate),
+            gate_memory_percent(&release["gate"]),
             &self.request.id,
             GATE_STEP_COUNTER.fetch_add(1, Ordering::Relaxed),
             argv,
@@ -2824,7 +2824,7 @@ impl HostRelease {
                 None => seat_build_dirs(
                     &self.cfg.cwd,
                     self.seat.load(Ordering::Relaxed),
-                    &build_dir_env(&gate),
+                    &build_dir_env(&release),
                 )?,
             };
             cmd.envs(
@@ -2922,10 +2922,10 @@ fn gate_memory_percent(gate: &Value) -> Option<u64> {
         .filter(|percent| (1..=100).contains(percent))
 }
 
-/// The variables a gate step points at its own build directories: `release.gate.buildDirEnv`, unset meaning
+/// The variables a gate step points at its own build directories: `release.buildDirEnv`, unset meaning
 /// cargo's.
-fn build_dir_env(gate: &Value) -> Vec<String> {
-    match gate["buildDirEnv"].as_array() {
+fn build_dir_env(release: &Value) -> Vec<String> {
+    match release["buildDirEnv"].as_array() {
         Some(names) => names
             .iter()
             .filter_map(|name| name.as_str().map(String::from))
@@ -2957,7 +2957,7 @@ fn seat_build_dirs(
 fn not_a_variable(name: &str) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
-        format!("release.gate.buildDirEnv: `{name}` is not a variable name"),
+        format!("release.buildDirEnv: `{name}` is not a variable name"),
     )
 }
 
@@ -3257,18 +3257,18 @@ fn gate_busy_message(
 }
 
 impl HostRelease {
-    /// `release.gate` out of `fgos config show --path release`, which carries the standard's defaults; null when
-    /// the config cannot be read.
-    fn gate_config(&self) -> Value {
+    /// `release` out of `fgos config show --path release`, which carries the standard's defaults; null when the
+    /// config cannot be read.
+    fn release_config(&self) -> Value {
         self.host_json(&["config", "show", "--path", "release", "--json"])
-            .map_or(Value::Null, |mut answer| answer["value"]["gate"].take())
+            .map_or(Value::Null, |mut answer| answer["value"].take())
     }
 
     /// `release.gate.ceiling` and `release.gate.waitSec` (a ceiling below 1 reads as 1). An unset `waitSec` is
     /// `None`: the gate waits in line however long the pool stays full, and an unreadable or invalid `waitSec` (a
     /// string, a negative number, a config path that cannot be read) reads as unset too.
     fn gate_settings(&self) -> (u64, Option<u64>) {
-        let gate = self.gate_config();
+        let gate = self.release_config()["gate"].take();
         (
             gate["ceiling"]
                 .as_u64()
@@ -3427,7 +3427,7 @@ impl HostRelease {
             .into_owned();
         let env = [("TMPDIR".to_string(), tmp.to_string_lossy().into_owned())];
         let from = std::fs::metadata(&self.log_file).map_or(0, |meta| meta.len());
-        let names = build_dir_env(&self.gate_config());
+        let names = build_dir_env(&self.release_config());
         let build = match gate_build_dirs(&self.cfg.cwd, worktree, &names) {
             Ok(build) => build,
             Err(e) => {
