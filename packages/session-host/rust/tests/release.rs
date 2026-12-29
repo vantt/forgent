@@ -1335,6 +1335,43 @@ fn a_not_ok_line_with_its_block_is_named_whatever_cargo_output_surrounds_it() {
 }
 
 #[test]
+fn a_not_ok_line_lost_from_its_block_leaves_the_red_partly_unnamed_by_nodes_own_count() {
+    let unnamed = |output: &str| has_unnamed_failure(output.as_bytes());
+    // Node writes the line and its block apart, so a cargo test sharing the stream can print between them.
+    let split = format!(
+        "{}running 1 test\nnot ok 2 - new\nchild progress\n  ---\n  type: 'test'\n  ...\n\
+         test result: ok.\n# fail 2\n# cancelled 0\n",
+        node_failure("known")
+    );
+    assert_eq!(failing_tests(split.as_bytes()), ["known"]);
+    assert!(unnamed(&split));
+    // Node counts neither a suite nor a TODO, counts a cancelled test apart, and each run closes with its own count.
+    let block = |line: &str, kind: &str| format!("{line}\n  ---\n  type: '{kind}'\n  ...\n");
+    let run = [
+        block("    not ok 1 - in suite", "test"),
+        block("not ok 1 - suite", "suite"),
+        block("    not ok 1 - same name", "test"),
+        block("not ok 2 - same name", "test"),
+        block("not ok 3 - timed out", "test"),
+        block("not ok 4 - later # TODO", "test"),
+        block("ok 5 - passing suite", "suite"),
+        "# # fail 9\n# fail 3\n# cancelled 1\n".to_owned(),
+    ]
+    .concat();
+    assert!(!unnamed(&run));
+    assert!(!unnamed(&run.repeat(2)));
+    // A suite's line never stands in for a lost test.
+    assert!(unnamed(&run.replace("# fail 3", "# fail 4")));
+    // A bare echo is neither a failure node counted nor a stand-in for one.
+    let echoed = "running 1 test\nnot ok 1 - alpha\nnot ok 2 - beta\ntest result: ok.\n";
+    assert!(!unnamed(&format!("{run}{echoed}")));
+    assert!(unnamed(&format!(
+        "{echoed}{}",
+        run.replace("# fail 3", "# fail 4")
+    )));
+}
+
+#[test]
 fn a_failure_part_that_names_no_test_is_seen_in_a_checks_output() {
     let unnamed = |output: &str| has_unnamed_failure(output.as_bytes());
     // Cargo closes a run that went on past a failing target with the number that failed.

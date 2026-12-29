@@ -57,7 +57,7 @@ rare case the Risks table and the Reality check name: a real failure line separa
 
 `failing_tests` (`packages/session-host/rust/src/release.rs`) keeps one flag: inside cargo output, set by a
 `running <n> test(s)` line and cleared by a `test result:` line. A `not ok` line is skipped only when the flag is set
-**and** the next line, trimmed (node indents it), is not `---`. Everything else in the function stays as it is, read line by line.
+**and** the next line, trimmed (node indents it), is not `---`. The names are read line by line, and `has_unnamed_failure` shares that reading to count them against node's summaries (see the risks).
 
 Why it is enough. The branch-point rerun is narrowed to the failing names, so the passing test that echoes does not run
 there and its echo is missing, which is what turned the red into `introduced`. Dropping the echo on the branch side
@@ -88,7 +88,7 @@ art: `failing_tests` came with f0a0bc4195 and had no notion of whose line it rea
 | Risk | Level | What proves it |
 |---|---|---|
 | A real node failure is dropped | medium | criterion 2; the survey row "inside, with block" |
-| A real failure inside cargo output loses its name because another writer put a line between it and its `---` (node writes the two separately), the line was cut, or its runner prints no block. If it was the only name, the red names nothing and counts against the branch; if a known trunk failure is named too, the new one is hidden and the check answers `inherited` | low | 0 of 3,081 real failures in the survey stood inside cargo output. `fgos coding verify` runs its checks one after another, so node and cargo checks do not share the log at once; `release.parallelChecks: true` (default false, not set here) lets them |
+| A real failure inside cargo output loses its name because another writer put a line between it and its `---` (node writes the two separately), the line was cut, or its runner prints no block. Reproduced with real node and cargo output writing one log: 3 of 11 failures lost. The name is still lost, but under node it can no longer read as trunk red: `has_unnamed_failure` answers true when node's `# fail` and `# cancelled` summaries count more failures than were named (all runs in the log together, suites not counted), so the red is incomplete and counts against the branch. Still open: a runner that prints no such summary; a surplus of named lines (a child run's blocks echoed without its summary) that offsets the lost one | low | the owning test `a_not_ok_line_lost_from_its_block_...`; a replay of 205 kept logs with a red node summary on fg-server2 flags only the recorded interleaved log by this rule |
 | The new verify fixture's own echo pollutes the log of a real verify | low | phase step 4 forbids it to print `test result:` |
 
 Impact-analysis: full posture by `fgos dispatch decide`, but the GitNexus tool is not exposed in this session, so the
