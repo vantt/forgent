@@ -173,7 +173,7 @@
       "v3Path": "<fgosDir>/locks/work-item-effect--<key>.lock",
       "owner": "work-item",
       "recordHolds": true,
-      "note": "one work-item verb whose slow part runs outside work-item-record: key `add` (the near-duplicate search) or a plan or discussion address (its claim-ref publication) (apps/fgos/src/wiring/backlog_host.rs); claim CAS still excludes other machines"
+      "note": "one work-item verb whose slow part runs outside work-item-record: key `add` (the near-duplicate search) or a plan or discussion address (its claim-ref publication, and a status write while it is claimed) (apps/fgos/src/wiring/backlog_host.rs); claim CAS still excludes other machines"
     },
     {
       "name": "work-item-record",

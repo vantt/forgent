@@ -4243,6 +4243,32 @@ fn a_reopening_claim_writes_the_status_first_and_a_stale_release_keeps_the_claim
 
     call("claim", None, Some(judge())).unwrap();
     assert!(talk.refs().is_empty());
+
+    // A status written while a release deletes the ref waits for that release. Origin holds the delete open here.
+    talk.claim(SHORT_TALK).unwrap();
+    git(
+        &talk.scene.remote,
+        &["config", "core.filesRefLockTimeout", "60000"],
+    );
+    // Two directories name the discussion by now, so the claim is under the short address.
+    let lock = talk.scene.remote.join(format!("{SHORT_REF}.lock"));
+    fs::write(&lock, "").unwrap();
+    let (held, during) = std::thread::scope(|scope| {
+        let pause = || std::thread::sleep(std::time::Duration::from_secs(3));
+        let release = scope.spawn(|| talk.release(SHORT_TALK));
+        pause();
+        let reopen = scope.spawn(|| talk.status(SHORT_TALK, "open"));
+        pause();
+        let held = !release.is_finished();
+        let during = talk.show(SHORT_TALK)["status"].clone();
+        fs::remove_file(&lock).unwrap();
+        release.join().unwrap().unwrap();
+        reopen.join().unwrap();
+        (held, during)
+    });
+    assert!(held, "the delete was not held open");
+    assert_eq!(during, "paused");
+    assert_eq!(talk.show(SHORT_TALK)["status"], "open");
 }
 
 #[test]

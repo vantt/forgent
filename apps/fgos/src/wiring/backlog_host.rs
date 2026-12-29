@@ -1387,17 +1387,23 @@ pub fn run_call_with_state_root(
     serve_call(root, payload_root, call, caller, state, file)
 }
 
-/// A plan set `ready`, `done` or `withdrawn`, or a discussion set `settled` or `paused`, may end its claim, so only
-/// an artifact the record shows claimed, under any form of its address, opens the claim refs; one with no claim (or
-/// a record that cannot be read) needs none.
-fn may_end_claim(root: &Path, caller: &AddCaller, call: &DoorCall, first: &str) -> bool {
-    call.sub == "set"
-        && (first.starts_with("plan:") || first.starts_with("discussion:"))
-        && matches!(
-            call.status.as_deref(),
-            Some("ready" | "done" | "withdrawn" | "settled" | "paused")
-        )
-        && view(root, &caller.writer).is_ok_and(|v| v.claim_of(first).is_some())
+/// The form of a plan or discussion that holds its claim, for a status write of it. Such a write takes the mutex a
+/// release of that claim holds, so the status never moves between the release's check and its delete of the ref; it
+/// may also end the claim. One with no claim (or a record that cannot be read) needs none.
+fn claimed_status_write(
+    root: &Path,
+    caller: &AddCaller,
+    call: &DoorCall,
+    first: &str,
+) -> Option<String> {
+    let writes = call.sub == "set"
+        && call.status.is_some()
+        && (first.starts_with("plan:") || first.starts_with("discussion:"));
+    if !writes {
+        return None;
+    }
+    let view = view(root, &caller.writer).ok()?;
+    view.claim_address(first).map(str::to_owned)
 }
 
 /// The pin in force of an address: its own, else that of the row it names, else that of a row its source names.
@@ -1552,7 +1558,11 @@ fn serve_call(
     }
     let write = !matches!(call.sub.as_str(), "show" | "query");
     let checked = check_ready(root, call, caller)?;
-    let claims = call.sub == "claim" || may_end_claim(root, caller, call, first);
+    // The address whose mutex and claim refs this call takes.
+    let claimed = claimed_status_write(root, caller, call, first);
+    let claims = claimed
+        .as_deref()
+        .or((call.sub == "claim").then_some(first));
     // Resolved before the door opens, so an unknown machine writes nothing.
     let hosts = resolve_hosts(root, state, &call.hosts).map_err(|refusal| AddRefusal {
         code: refusal.code.clone(),
@@ -1580,7 +1590,7 @@ fn serve_call(
         payload_root,
         caller,
         write,
-        claims.then_some((state, first)),
+        claims.map(|address| (state, address)),
         |door, record| {
             match call.sub.as_str() {
                 "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
@@ -1769,7 +1779,14 @@ fn serve_call(
             }
         },
     )?;
-    if let Some(after) = AFTER_CLAIM.get().filter(|_| claims) {
+    // A claim verb, or a status that may have ended the claim.
+    let served = call.sub == "claim"
+        || claimed.is_some()
+            && matches!(
+                call.status.as_deref(),
+                Some("ready" | "done" | "withdrawn" | "settled" | "paused")
+            );
+    if let Some(after) = AFTER_CLAIM.get().filter(|_| served) {
         let released = call
             .release
             .then(|| call.reason.as_deref().unwrap_or_default());
