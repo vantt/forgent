@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "fleet-coordination: ask and order another of the owner's machines through one closed door"
-status: draft
+status: ready
 blockedBy:
   - 261229-0955-machine-link-and-message-types
 footprint:
