@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: The Store's commands are `fgos store <verb>` and its link channel is `store-sync`
-status: running
+status: draft
 blockedBy: []
 footprint:
   - plans/261229-0955-fgos-store-verbs/**
@@ -119,7 +119,7 @@ The component name Store, ref names, event types, the JSONL format and history f
 
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
-| 1 | [Rename and prove](phase-01-rename.md) | - | apps/**, packages/**, core/**, docs/**, test/**, changelog.d/261229-0955-fgos-store-verbs.md | running |
+| 1 | [Rename and prove](phase-01-rename.md) | - | apps/**, packages/**, core/**, docs/**, test/**, changelog.d/261229-0955-fgos-store-verbs.md | draft |
 
 ## Unattended run
 
