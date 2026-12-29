@@ -204,7 +204,8 @@ fn test_run_without_a_diff_selects_by_the_named_paths_of_the_compared_change() {
     fs::set_permissions(bin.join("cargo"), fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let list = base.join("changed-files");
-    fs::write(&list, "crates/one/src/lib.rs\ncrates/fresh/src/lib.rs\n").unwrap();
+    let new_crate = "crates/one/src/lib.rs\ncrates/fresh/Cargo.toml\ncrates/fresh/src/lib.rs\n";
+    fs::write(&list, new_crate).unwrap();
     let run = |names: Option<&str>| {
         let mut child = Command::new(env!("CARGO_BIN_EXE_fgos-coding"));
         child
@@ -227,6 +228,13 @@ fn test_run_without_a_diff_selects_by_the_named_paths_of_the_compared_change() {
     assert_eq!(
         run(Some(r#"["breaks"]"#)),
         "test --no-fail-fast -p one -- --exact breaks\n"
+    );
+    // A new directory under the crates that holds no crate: the branch ran the whole workspace for it, so this does.
+    let crateless = "crates/one/src/lib.rs\ncrates/new-js/src/a.mjs\n";
+    fs::write(&list, crateless).unwrap();
+    assert_eq!(
+        run(Some(r#"["breaks"]"#)),
+        "test --no-fail-fast --workspace -- --exact breaks\n"
     );
     // No names to narrow to: the trunk tip itself, so the whole suite.
     assert_eq!(run(None), "test --no-fail-fast --workspace\n");

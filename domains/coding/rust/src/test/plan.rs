@@ -3,6 +3,7 @@
 //! change is never a smaller run; a run that compares a branch's failing tests in a tree without the change selects by
 //! the paths that change names. Also the audit `refresh` writes: what the old map's selection would have skipped.
 
+use super::cargo::{is_rust_source, source_prefixes};
 use super::changes::{collect_changed, collect_range, Change};
 use super::depmap::{self, DepMap};
 use super::select::{audit_selection, defer_heavy, select_affected, DEFER_OVER_SECONDS};
@@ -161,6 +162,32 @@ fn in_this_tree(root: &Path, path: &str) -> bool {
     }
 }
 
+/// A dropped path that the change's own side could give to no crate: under a crate prefix, with no `Cargo.toml` of the
+/// change in its package (its first two segments). There it widens to the whole workspace, so dropping it here would
+/// run less than was run there.
+fn widens_where_dropped(input: &PlanInput<'_>, named: &[String]) -> Option<String> {
+    if !input.root.join("Cargo.toml").is_file() {
+        return None;
+    }
+    // An unreadable graph already reads as the whole workspace.
+    let prefixes = source_prefixes(&(input.graph)(input.root).ok()?);
+    let has_manifest = |path: &str| {
+        let package: Vec<&str> = path.split('/').take(2).collect();
+        let package = format!("{}/", package.join("/"));
+        named
+            .iter()
+            .any(|n| n.starts_with(&package) && n.ends_with("/Cargo.toml"))
+    };
+    named
+        .iter()
+        .find(|path| {
+            !in_this_tree(input.root, path)
+                && is_rust_source(path, &prefixes)
+                && !has_manifest(path)
+        })
+        .cloned()
+}
+
 /// The plan of the change in `input.root` against `input.base`.
 pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
     let all_tests = input.all_tests.clone();
@@ -170,6 +197,12 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
     };
     let named = input.named_paths.as_deref().unwrap_or_default();
     if changes.is_empty() && !named.is_empty() {
+        if let Some(path) = widens_where_dropped(input, named) {
+            return PlanOutcome::full(
+                format!("{path} is in no crate and not in this tree, so the whole suite"),
+                all_tests,
+            );
+        }
         changes = named
             .iter()
             .filter(|path| in_this_tree(input.root, path))
