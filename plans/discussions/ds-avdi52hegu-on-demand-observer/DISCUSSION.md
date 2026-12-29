@@ -10,6 +10,35 @@ created: 2026-12-29
 
 discussion: open
 
+## Hand-off
+
+**Kết quả.** Owner gọi observer khi có thứ cần quan sát. Nó ghi lại vấn đề đúng lúc phát sinh, đưa ra một báo cáo gọn dễ
+dùng, không đụng vào việc đang canh, không ngủ quên trong hạn, và tự biến mất khi xong.
+
+**Ràng buộc.** Chỉ chạy khi được gọi (D1). Trong sandbox, quyền đọc theo D6. Chỉ ghi nhận (D7). Keeper giữ giờ (D13).
+Dùng lại cửa có sẵn (D12). Không lời riêng của owner trong file git theo dõi.
+
+**Không làm.** Không sửa, không gỡ tắc, không gõ vào phiên khác, không đề nghị cách sửa. Không chạy thường trực. Không
+xem dự án khác. Không báo ra điện thoại ở đợt này. Không sửa các vấn đề đêm 28 và 29/12.
+
+**Tiêu chí nghiệm thu**
+
+1. [core] Không có việc canh thì không có phiên observer nào, và keeper không gọi model cho nó.
+2. [core] Observer kết thúc lượt mà không hẹn gì vẫn được gọi dậy khi có chuyện mới, và chậm nhất sau nhịp tự soát.
+3. [core] Phiên observer bị tắt giữa hạn thì được mở lại, đọc tiếp sổ cũ, không mất mục nào.
+4. [core] Gọi hai lần không dậy thì màn hình owner có báo động, dù observer đã chết.
+5. [core] Chuyện mới được cất kèm giờ, trạng thái và phần cuối màn hình trước khi model thức.
+6. [core] Quyền từ chối observer gõ vào phiên khác, đổi trạng thái backlog, nhận việc và ghi ngoài chỗ của nó.
+7. [core] Báo cáo theo khuôn mục 6: vấn đề trùng được gộp, điều đã kiểm tách khỏi điều đoán, có bằng chứng.
+8. [core] Việc canh chỉ bị xoá sau khi báo cáo đã lên main.
+9. [core] Một lần nhìn có đủ lượt chạy, phiên, ticket, câu hỏi mở, thư chưa đọc và số liệu máy, đọc được từ sandbox.
+10. [core][live-proof: supervisor] Trên bản đã kích hoạt, một lần canh thật đi hết từ giao việc tới báo cáo, trong đó phiên
+    bị tắt một lần.
+11. [debt-ok] Báo cáo ghi số token và số lượt thức của lần canh.
+
+**Còn mở, không chặn.** Màn hình worker có đọc được bằng `session read` không (điểm 13); máy owner đã bật thông báo nổi của
+herdr chưa (điểm 18). Domain: coding. Nguồn: `p-xtoff5w3za`.
+
 # Observer theo yêu cầu
 
 ## 1. Trạng thái hiện tại
@@ -23,7 +52,7 @@ cửa đọc; thiếu ba thứ: quyền xem màn hình phiên khác, một lần
   Báo owner thì báo trên màn hình trước (D9).
 - Vòng 5: owner hỏi lại làm sao giữ observer sống. Trả lời: không giữ phiên sống, giữ việc canh sống ngoài phiên (điểm 6);
   bản dùng tạm khi chưa xây ở điểm 19.
-- Bước kế: owner soát các điểm chọn tạm 2 tới 11, rồi shaper điền mục 7 và tiêu chí nghiệm thu để xin duyệt.
+- Vòng 6: owner yêu cầu báo cáo chỉnh chu, không ghi lộn xộn (D10). Shaper viết tiêu chí nghiệm thu, xin owner duyệt.
 - Các điểm khác ở mục 3 shaper đã chọn tạm, có lý do; chưa điểm nào thành quyết định.
 - Domain: coding.
 
@@ -55,11 +84,12 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 | 12 | `session list` và `supervisor plans` bị từ chối `reply-too-large` từ trong sandbox | rõ, việc của dòng khác | Gặp lại hôm nay (82.202 và 75.745 byte, trần 60.000). Đã có `p-ygiuqi3y2e` và `p-3zmm5jihmg`. Lệnh chụp phải tự giữ câu trả lời dưới trần |
 | 13 | Màn hình của worker (không phải phiên head) | chưa kiểm | `session read` nhận vai, handle hoặc slot key; chưa thử với worker. Đường khác đã đọc được: `stdout.log`, `result.json`, `supervisor.log` trong `.fgos/assignments` |
 | 14 | Ghi ngay lúc phát hiện | tạm chốt cách làm | Hai lớp. Lớp máy: lúc keeper thấy chuyện mới, nó cất luôn sự kiện, giờ, trạng thái liên quan và phần cuối màn hình, trước khi model kịp thức. Lớp observer: thêm mục vào sổ ghi ngay khi thấy, trước khi tìm hiểu tiếp; mỗi mục có giờ, đối tượng, điều thấy tận mắt, bằng chứng, điều chỉ đoán |
-| 15 | Không mất báo cáo | tạm chốt cách làm | Sổ ghi nằm trên đĩa, ngoài phiên, chỉ thêm không sửa, ở thư mục nháp riêng ngoài git (`.fgos/observe/private/<persona>/`, chỗ coach đang dùng). Báo cáo cuối dựng từ sổ và land lên main; phiên chết thì phiên kế dựng tiếp. Việc canh chỉ được xoá sau khi báo cáo đã lên main. Hở: sổ chỉ nằm trên một máy cho tới lúc land |
+| 15 | Không mất báo cáo | rõ (D8, D10) | Sổ ghi nằm trên đĩa, ngoài phiên, chỉ thêm không sửa, ở thư mục nháp riêng ngoài git (`.fgos/observe/private/<persona>/`, chỗ coach đang dùng). Báo cáo dựng từ sổ, land một lần lúc kết thúc; phiên chết thì phiên kế dựng tiếp. Việc canh chỉ được xoá sau khi báo cáo đã lên main. Hở: sổ chỉ nằm trên một máy cho tới lúc land |
 | 16 | Dòng backlog có làm lệch việc đang canh không | tạm chốt | Mở dòng giữa chừng có thể khiến phiên khác nhảy vào sửa. Vậy trong lúc canh chỉ ghi sổ và friction; dòng backlog mở lúc viết báo cáo cuối, chỉ nêu vấn đề và bằng chứng |
 | 17 | Thế nào là nghiêm trọng | tạm chốt | Mất hoặc sắp mất dữ liệu; main hỏng; lộ bí mật; nhiều phiên cùng đứng; hoặc việc đang đứng chỉ vì chờ owner. Còn lại nằm trong báo cáo |
 | 18 | Báo trên màn hình bằng gì | tạm chốt | Hai chỗ: thông báo nổi của herdr (`herdr notification show`, có tiêu đề, nội dung, âm thanh; keeper gọi được cả khi observer đã chết) và dòng đầu mỗi lượt của phiên observer, giữ tới khi owner nói đã biết. Mục luôn có trong sổ, nên lỡ thông báo không mất. Mặc định của herdr là tắt thông báo nổi (`ui.toast.delivery = "off"`), nên phải kiểm cấu hình máy trước khi tin |
 | 19 | Dùng tạm khi chưa xây | gợi ý, chưa thử | Phiên mở tay chạy `/loop` có ghi khoảng giờ cố định (ví dụ `/loop 15m`): đồng hồ của Claude Code gọi lại đều, không cần agent nhớ. `/loop` không ghi giờ thì agent tự hẹn lượt sau, quên là ngủ. Phiên chết thì đồng hồ này mất theo |
+| 20 | Báo cáo trông thế nào | rõ, D10; mẫu ở mục 6 | Hai file: sổ thô để không mất, báo cáo để dùng. Vấn đề rõ tới đâu thì chuyển vào báo cáo tới đó, ngay trong lúc canh; điều chưa rõ nằm riêng một mục |
 
 ## 4. Quyết định đã chốt
 
@@ -74,6 +104,11 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 | D7 | Thay D4. Observer chỉ ghi nhận, không tham gia giải quyết, vì tham gia làm lệch thứ đang quan sát. Chỉ chuyện nghiêm trọng hoặc đặc biệt mới báo, và báo cho owner, không báo supervisor. (Owner, chat 2026-12-29; phần không gỡ tắc đã giữ từ D4.) |
 | D8 | Ghi vấn đề cùng chi tiết phát sinh ngay lúc phát hiện, và không được đánh mất báo cáo, là yêu cầu quan trọng nhất của vai này. (Owner, chat 2026-12-29.) |
 | D9 | Chuyện nghiêm trọng báo owner trên màn hình trước. (Owner, chat 2026-12-29: "Báo anh thì báo trên màn hình trước".) |
+| D10 | Khi vấn đề và chi tiết đã rõ thì phải viết vào báo cáo chỉnh chu, có thứ tự, dễ dùng. Sổ thô không thay được báo cáo. (Owner, chat 2026-12-29.) |
+| D11 | Persona mới, không gộp vào coach; model mức `standard`, đổi bằng cấu hình (điểm 4, 9; giữ nguyên từ vòng 1). |
+| D12 | Mở rộng cái nhìn `dispatch inspect --attention` sẵn có thay vì dựng cái nhìn thứ hai; số liệu máy do phía host đưa vào (điểm 3, 5; giữ từ vòng 1). |
+| D13 | Việc canh là một bản ghi ngoài phiên; keeper giữ giờ, gọi dậy và mở lại phiên (điểm 6, 7; giữ từ vòng 3). |
+| D14 | Backlog: mở dòng, nối liên kết, sửa lời văn; không đổi trạng thái, không nhận việc. Dòng mở lúc viết báo cáo cuối (điểm 10 từ vòng 1, điểm 16 từ vòng 4). |
 
 ## 5. Q&A log
 
@@ -84,10 +119,11 @@ thấy ở cuối plans/reports/analysis-261225-0824-lead-workflow-design-review
 - 2026-12-29 (vòng 3): owner hỏi làm sao để nó sống; không muốn tiến trình mặc định luôn chạy vì tốn, chỉ chạy khi có gì mới cần quan sát, ổn rồi thì thôi; kinh nghiệm thấy nó chuyên ngủ quên. Shaper kiểm `fgos scheduler jobs`: việc `keep` bật, 60 giây một lần.
 - 2026-12-29 (vòng 4): owner: không tham gia giải quyết, chỉ ghi nhận; ghi được vấn đề và chi tiết phát sinh ngay lúc phát hiện và không đánh mất báo cáo là quan trọng; nghiêm trọng và đặc biệt thì báo owner; tham gia sẽ làm lệch vấn đề.
 - 2026-12-29 (vòng 5): owner: báo thì báo trên màn hình trước. Owner hỏi lại: làm sao để giữ observer sống.
+- 2026-12-29 (vòng 6): owner: không để mất chi tiết, nhưng khi vấn đề đã rõ thì phải ghi vào báo cáo chỉnh chu; ghi tùm lum là khó dùng.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Bản tạm sau vòng 4. Quyền đọc đã chốt (D6); các phần còn lại dựa trên điểm chọn tạm ở mục 3.
+Bản sau vòng 6, chờ owner duyệt. Các con số (60 phút, 4 giờ, 2 giờ) là giá trị ban đầu, để trong cấu hình.
 
 Owner (hoặc thư ký thay owner) giao một việc canh: canh gì, tới khi nào. Việc đó là một bản ghi nằm ngoài phiên. Keeper
 (việc định kỳ mỗi phút, không dùng model) so toàn cảnh với lần trước; có chuyện mới hoặc tới lượt soát thì gọi observer
@@ -96,7 +132,19 @@ dậy, phiên chết thì mở lại. Observer thức, xem tận nơi (màn hìn
 owner; không tham gia giải quyết. Hết hạn, xong việc hoặc yên lâu thì nó báo cáo và biến mất.
 
 Nó không gõ vào phiên khác, không nhắn cho agent đang được canh và không đề nghị ai sửa trong lúc canh (D7). Mỗi vấn đề
-vào sổ ghi trên đĩa ngay lúc thấy (D8), báo cáo cuối dựng từ sổ.
+vào sổ ghi trên đĩa ngay lúc thấy (D8).
+
+**Sổ và báo cáo (D8, D10).** Sổ thô chỉ thêm, theo giờ, để không mất gì. Báo cáo là bản để dùng: khi một vấn đề đã rõ,
+observer viết nó vào báo cáo ngay trong lúc canh; nhiều lần gặp cùng một vấn đề gộp thành một mục. Báo cáo gồm:
+
+1. Kết luận trong ba dòng: canh gì, từ giờ nào tới giờ nào, điều đáng biết nhất.
+2. Bảng vấn đề, nặng trước: tên bằng lời thường, ảnh hưởng, số lần gặp, đã rõ nguyên nhân chưa, dòng backlog.
+3. Mỗi vấn đề một mục cùng khuôn: chuyện gì xảy ra; phát sinh lúc nào, trong hoàn cảnh nào; ảnh hưởng (phút mất, việc
+   đứng); bằng chứng (đường dẫn, mã); nguyên nhân, ghi rõ đã kiểm hay chỉ đoán.
+4. Điều chưa rõ, để riêng.
+5. Khoảng thời gian không canh được, nếu có.
+
+Báo cáo không đề nghị cách sửa và không chép lời riêng của owner.
 
 ```mermaid
 flowchart LR
@@ -116,4 +164,22 @@ canh cùng luật gọi dậy của keeper.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có; điền khi owner soát xong các điểm chọn tạm ở mục 3.
+Một plan, bốn mảnh. Planner quyết thứ tự và footprint. Vùng `packages/supervision`, `head-permissions.v1.json` và
+`apps/fgos/src/wiring` đang nằm trong footprint của plan đang chạy `261226-1826-allocator-ledger-and-board`: phải xếp sau
+hoặc thoả thuận.
+
+### Việc canh và luật gọi dậy {#task-watch-and-wake}
+Bản ghi việc canh; keeper cất bằng chứng, gọi dậy, mở lại phiên, báo động màn hình, kết thúc. D3, D8, D9, D13.
+Kiểm nháp: `cargo test -p fgos-supervision`.
+
+### Cái nhìn toàn cảnh {#task-one-view}
+Thêm phiên, ticket, câu hỏi mở, thư chưa đọc và số liệu máy vào `--attention`; câu trả lời dưới trần 60.000 byte. D12.
+Kiểm nháp: `fgos dispatch inspect --attention --since <giờ>` từ trong sandbox của observer.
+
+### Persona, quyền và sandbox {#task-persona-and-grant}
+Persona, hàng quyền, dùng lại grant `project-transcripts`, spec và doctor. D2, D6, D7, D11, D14.
+Kiểm nháp: `cargo test -p fgos-session-host --test permissions`.
+
+### Skill, sổ và báo cáo {#task-skill-and-report}
+Quy trình một lượt thức, khuôn sổ và báo cáo, thế nào là nghiêm trọng. D7, D8, D10.
+Kiểm nháp: một lần canh thật, đọc báo cáo.
