@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "An on-demand observer watches running agents, records what goes wrong and never touches their work"
-status: draft
+status: ready
 blockedBy: []
 footprint:
   - plans/261229-1144-on-demand-observer/**

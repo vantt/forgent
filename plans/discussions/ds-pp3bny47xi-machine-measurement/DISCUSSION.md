@@ -5,6 +5,8 @@ status: open
 source:
   - p-7un4dbrpoo
 created: 2026-12-29
+planner: head:shaper-machine-measurement
+host: fg-server2-jdp2bv
 ---
 
 ## 1. Trạng thái hiện tại
