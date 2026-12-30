@@ -1803,6 +1803,81 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
   });
 }
 
+test('a real run writes JUnit with the test file as the suite, a parent red after a green child, a failing suite hook and a file that stopped as a whole, and a failing todo names nothing', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-junit-'));
+  try {
+    write(root, 'helpers/defines.mjs', "import { test } from 'node:test';\nexport const define = () => test('from a helper', () => {});\n");
+    write(root, 'a.test.mjs', [
+      "import { test, describe, it, after } from 'node:test';",
+      "import { define } from './helpers/defines.mjs';",
+      'define();',
+      "test('parent <&\">', async (t) => { await t.test('child', () => {}); throw new Error('after the child'); });",
+      "describe('suite', () => { after(() => { throw new Error('hook'); }); it('ok', () => {}); it.skip('off', () => {}); it.todo('later', () => { throw new Error('todo'); }); });",
+      '',
+    ].join('\n'));
+    write(root, 'stops.test.mjs', "import { test } from 'node:test';\ntest('never reported', () => { process.exit(1); });\n");
+    write(root, 'empty.test.mjs', "import 'node:test';\n");
+    const junit = path.join(root, 'junit.xml');
+    const failed = path.join(root, 'failed.txt');
+    const { status } = runTestsRaw({ root, cwd: root, stdio: 'ignore', log: () => {}, env: { ...process.env, FGOS_TEST_JUNIT_TO: junit, FGOS_TEST_FAILED_FILES_TO: failed } });
+    assert.notEqual(status, 0);
+    const xml = fs.readFileSync(junit, 'utf8');
+    const cases = {};
+    for (const [, file, name, rest] of xml.matchAll(/<testcase classname="([^"]*)" name="([^"]*)"(\/>|><\w+\/>)/g)) {
+      (cases[file] ??= {})[name] = rest === '/>' ? 'passed' : /<(\w+)/.exec(rest)[1];
+    }
+    assert.deepEqual(cases, {
+      'a.test.mjs': {
+        'from a helper': 'passed',
+        'parent &lt;&amp;&quot;&gt; child': 'passed',
+        'parent &lt;&amp;&quot;&gt;': 'failure',
+        'suite ok': 'passed',
+        'suite off': 'skipped',
+        'suite later': 'skipped',
+        suite: 'failure',
+      },
+      'empty.test.mjs': { 'empty.test.mjs': 'skipped' },
+      'stops.test.mjs': { 'stops.test.mjs': 'failure' },
+    });
+    assert.ok(xml.trimEnd().endsWith('</testsuites>'));
+    assert.deepEqual([...new Set(fs.readFileSync(failed, 'utf8').trim().split('\n'))].sort(), [path.join(root, 'a.test.mjs'), path.join(root, 'stops.test.mjs')]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a run asked for JUnit that leaves none is a guard red, a stale file is removed first, and no test process is handed the path', () => {
+  const base = tempBase();
+  fs.mkdirSync(path.join(base, '.fgos'), { recursive: true });
+  const junit = write(base, 'junit.xml', '<testsuites></testsuites>\n');
+  let childEnv;
+  const logs = [];
+  const result = runSelectedTests(['a.test.mjs'], { cwd: base, env: { ...process.env, FGOS_TEST_JUNIT_TO: junit }, log: (msg) => logs.push(msg), spawn: (_exec, _argv, { env }) => { childEnv = env; return { status: 0 }; } });
+  assert.equal(fs.existsSync(junit), false);
+  assert.equal(exitStatus(result), GUARD_FAILURE_EXIT);
+  assert.ok(logs.some((line) => line.includes('wrote no JUnit file')), logs.join('\n'));
+  assert.equal(childEnv.FGOS_TEST_JUNIT_TO, undefined, 'a run started by a test never writes over this run\'s report');
+  assert.equal(buildTestEnv(childEnv).FGOS_RUNNER_JUNIT, undefined);
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('on a terminal the reporter still prints each case and counts it', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-tty-'));
+  try {
+    const counts = path.join(root, 'counts.json');
+    const script = `process.stdout.isTTY = true;
+const { default: reporter } = await import(${JSON.stringify(pathToFileURL(path.join(REPO_ROOT, 'scripts/run-tests.mjs')).href)});
+async function* events() { yield { type: 'test:pass', data: { name: 'seen case', nesting: 0, file: '/x.test.mjs', testNumber: 1, details: { duration_ms: 1, type: 'test' } } }; }
+for await (const chunk of reporter(events())) process.stdout.write(chunk);`;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: { PATH: process.env.PATH, FGOS_TEST_CASE_COUNT_LOG: counts }, timeout: 30_000 });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /seen case/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(counts, 'utf8')), { '/x.test.mjs': 1 });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a full run names the test files that failed through the reporter, and a passing file is not named', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-failed-files-'));
   try {

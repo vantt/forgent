@@ -119,3 +119,53 @@ test('the recorder writes the repository files a test process loads, reads, list
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a listing is recorded apart from a directory whose content a child is handed, a git child lists its working directory, and the checkout root is its own entry', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'test-dep-recorder-dirs-')));
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'test-dep-recorder-outside-')));
+  try {
+    for (const name of ['listed', 'handed', 'flagged', 'copied', 'sub', 'moved', 'shelled']) fs.mkdirSync(path.join(dir, name));
+    const noop = JSON.stringify(process.execPath);
+    const files = {
+      // Only names: a listing of a directory and of the root.
+      'names.test.mjs': ["import fs from 'node:fs';", "fs.readdirSync('listed');", "fs.readdirSync('.');"],
+      // Content: a directory handed as an argument, as a flag's value, or copied; a bare word is no directory.
+      'content.test.mjs': ["import fs from 'node:fs';", "import { spawnSync } from 'node:child_process';",
+        `spawnSync(${noop}, ['-e', '0', ${JSON.stringify(path.join(dir, 'handed'))}, '--from=./flagged', 'sub']);`,
+        `fs.cpSync('copied', ${JSON.stringify(path.join(outside, 'copy'))}, { recursive: true });`],
+      'root.test.mjs': ["import { spawnSync } from 'node:child_process';", `spawnSync(${noop}, ['-e', '0', ${JSON.stringify(dir)}]);`],
+      'git.test.mjs': ["import { spawnSync, execSync } from 'node:child_process';", "spawnSync('git', ['ls-files'], { cwd: 'sub' });",
+        "spawnSync('git', ['-C', 'moved', 'status']);", "try { execSync('git status', { cwd: 'shelled', stdio: 'ignore' }); } catch {}",
+        `spawnSync('git', ['status'], { cwd: ${JSON.stringify(outside)} });`,
+        // What names no file below the checkout: another repository's `.`, the version, the user's own config.
+        `spawnSync('git', ['-C', ${JSON.stringify(outside)}, 'add', '.']);`, "spawnSync('git', ['--version']);",
+        "spawnSync('git', ['config', '--global', '--get', 'user.name']);"],
+      'gitroot.test.mjs': ["import { spawnSync } from 'node:child_process';", "spawnSync('git', ['ls-files']);"],
+    };
+    const log = path.join(outside, 'deps.jsonl');
+    for (const [name, lines] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), `${lines.join('\n')}\n`);
+      const run = spawnSync(process.execPath, [`--import=${pathToFileURL(RECORDER).href}`, path.join(dir, name)], {
+        cwd: dir, encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '', FGOS_TEST_DEP_OWNER: '', FGOS_TEST_DEP_LOG: log, FGOS_TEST_DEP_ROOT: dir },
+      });
+      assert.equal(run.status, 0, `${name}: ${run.stderr}`);
+    }
+    const of = {};
+    for (const { owner, deps, trees = [] } of readRecords(log)) {
+      of[owner] ??= { deps: new Set(), trees: new Set() };
+      deps.filter((d) => d.endsWith('/')).forEach((d) => of[owner].deps.add(d));
+      trees.forEach((t) => of[owner].trees.add(t));
+    }
+    const got = Object.fromEntries(Object.entries(of).map(([owner, v]) => [owner, { dirs: [...v.deps].sort(), trees: [...v.trees].sort() }]));
+    assert.deepEqual(got, {
+      'names.test.mjs': { dirs: ['./', 'listed/'], trees: [] },
+      'content.test.mjs': { dirs: ['copied/', 'flagged/', 'handed/'], trees: ['copied', 'flagged', 'handed'] },
+      'root.test.mjs': { dirs: ['**/'], trees: ['.'] },
+      'git.test.mjs': { dirs: ['moved/', 'shelled/', 'sub/'], trees: [] },
+      'gitroot.test.mjs': { dirs: ['./'], trees: [] },
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
