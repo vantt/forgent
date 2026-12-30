@@ -144,7 +144,7 @@
         { "prefix": "ticket", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node", "refuseFlags": ["--branch", "--squash", "--target", "--footprint"] },
         { "prefix": "session type", "decision": "deny" },
-        { "prefix": "session write", "decision": "deny" },
+        { "prefix": "session write", "decision": "deny", "policy": "native" },
         { "prefix": "mailbox send", "decision": "deny" },
         { "prefix": "backlog set", "decision": "deny" },
         { "prefix": "backlog import", "decision": "deny" },
