@@ -5,12 +5,13 @@ use crate::support::{
     adapters, args, both, full_plan, light_plan, no_pressure, settings, strings, temp,
 };
 use fgos_coding::settings::TestSettings;
-use fgos_coding::test::adapter::{Adapters, Inputs};
+use fgos_coding::test::adapter::{Adapters, Inputs, RunOutcome, RunRequest};
 use fgos_coding::test::adapters::rust::{
     compile_cache_with, rust_reach, rust_reach_from, sccache_version, strace_usable,
     workspace_crates, Crate,
 };
 use fgos_coding::test::changes::{collect_changed, Change};
+use fgos_coding::test::outcome::Status;
 use fgos_coding::test::run::{run, ChildSpec, Hold, RunPorts, Seat, RUN_METRICS_PATH};
 use fgos_coding::test::select::select_affected;
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
@@ -1019,6 +1020,81 @@ fn runtime_reads_of_a_binary_that_aborts_only_under_the_trace_leave_it_green_on_
     let (status, recorded) = run_real(&root, &settings, &[]);
     assert_eq!(status, 0);
     assert_eq!(known(&recorded, &id, &settings), None);
+    // No test is named for the death, yet the binary's green result must not read as proof.
+    let outcome = outcome_of(&root, &settings);
+    assert_eq!(outcome.status, 0);
+    assert!(
+        outcome
+            .results
+            .iter()
+            .any(|r| r.test.suite == id && r.status == Status::Flaky),
+        "{:?}",
+        outcome.results
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// What the Rust adapter itself answers for a run of every crate of `root`.
+fn outcome_of(root: &Path, settings: &TestSettings) -> RunOutcome {
+    let recorded = adapters(&["rust"]);
+    recorded[0]
+        .run(&RunRequest {
+            root,
+            main: root,
+            settings,
+            units: None,
+            listed: &[],
+            only_tests: &[],
+            rest: &[],
+            record: false,
+            queued: false,
+            rerun_limit: 1,
+            spawn: &quiet_child,
+            pressure: &no_pressure,
+            compile_cache: &|| None,
+        })
+        .unwrap_or_else(|refusal| panic!("{}", refusal.detail))
+}
+
+#[test]
+fn runtime_reads_of_git_are_known_only_for_a_listing_below_a_directory() {
+    let (root, id) = fixture("git");
+    member(&root, "crates/g", &id, "");
+    write(&root, "data/one.txt", "x\n");
+    write(&root, "docs/x.txt", "x\n");
+    let commands: [(&str, &[&str]); 5] = [
+        ("listing", &["-C", "data", "ls-files"]),
+        ("show", &["show", "HEAD:docs/x.txt"]),
+        (
+            "tree",
+            &["-C", "data", "ls-tree", "-r", "--full-tree", "HEAD"],
+        ),
+        ("diff", &["diff", "-C", "HEAD"]),
+        ("log", &["-C", "data", "log", "--oneline"]),
+    ];
+    for (name, args) in commands {
+        write(
+            &root,
+            &format!("crates/g/tests/{name}.rs"),
+            &format!(
+                "#[test]\nfn asks() {{\n    let root = concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../..\");\n    \
+                 let git = std::process::Command::new(\"git\").args({args:?}).current_dir(root).output();\n    \
+                 assert!(git.unwrap().status.success());\n}}\n"
+            ),
+        );
+    }
+    commit(&root);
+    let settings = TestSettings::default();
+    let (status, recorded) = run_real(&root, &settings, &[]);
+    assert_eq!(status, 0);
+    for (name, _) in commands {
+        let list = known(&recorded, &format!("{id}::{name}"), &settings);
+        let listing = name == "listing" && traces();
+        assert_eq!(list.is_some(), listing, "{name}: {list:?}");
+        if let Some(list) = list {
+            assert!(list.contains(&"data/".to_owned()), "{list:?}");
+        }
+    }
     let _ = fs::remove_dir_all(&root);
 }
 

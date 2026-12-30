@@ -131,6 +131,39 @@ fn resolved(path: &Path) -> PathBuf {
     }
 }
 
+/// Where the system and the Rust toolchain install their programs.
+fn installed() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let toolchain = [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")];
+    [
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib64",
+        "/opt",
+        "/nix/store",
+        "/snap",
+    ]
+    .map(PathBuf::from)
+    .into_iter()
+    .chain(toolchain.iter().filter_map(|(variable, below)| {
+        std::env::var_os(variable)
+            .map(PathBuf::from)
+            .or_else(|| Some(home.as_ref()?.join(below)))
+    }))
+    .map(|dir| resolved(&dir))
+    .collect()
+}
+
+/// A script says what it does in the trace of its interpreter.
+fn is_script(path: &Path) -> bool {
+    use std::io::Read;
+    let mut start = [0u8; 2];
+    std::fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut start).is_ok())
+        && &start == b"#!"
+}
+
 struct Tree<'a> {
     root: &'a Path,
     target: &'a Path,
@@ -438,14 +471,29 @@ impl Build {
                     .collect();
                 let tests: Vec<PathBuf> =
                     self.tests.iter().map(|t| resolved(&t.executable)).collect();
-                if let Some(stranger) = ran.iter().find(|p| {
-                    p.starts_with(&target)
-                        && !programs.iter().any(|(_, built, _)| is(p, built))
-                        && !tests.contains(p)
-                }) {
+                let installed = installed();
+                // A program may be a copy of, or a link to, anything: it must be one of this build, or installed.
+                let accounted = |started: &PathBuf| {
+                    let p = resolved(started);
+                    started == Path::new("/proc/self/exe")
+                        || programs.iter().any(|(_, built, _)| is(&p, built))
+                        || tests.contains(&p)
+                        || (!p.starts_with(&target) && installed.iter().any(|d| p.starts_with(d)))
+                        || is_script(&p)
+                };
+                if let Some(stranger) = seen.started.iter().find(|p| !accounted(p)) {
                     return Err(format!(
-                        "it starts {}, which this build does not have",
+                        "it starts {}, which cannot be traced to this build",
                         stranger.display()
+                    ));
+                }
+                let beyond = seen
+                    .git_beyond
+                    .iter()
+                    .find(|(dir, _)| resolved(dir).starts_with(root));
+                if let Some((_, command)) = beyond {
+                    return Err(format!(
+                        "it runs git {command}, which sees more than a directory of the checkout"
                     ));
                 }
                 let mut started = BTreeSet::new();
@@ -610,6 +658,32 @@ mod tests {
             let (root, dir) = checkout("stranger");
             let got = record(&root, &dir, started(dir.join("built/debug/other")));
             assert!(got.is_err(), "{got:?}");
+        }
+
+        #[test]
+        fn a_started_program_that_this_build_cannot_account_for_is_unknown() {
+            let (root, dir) = checkout("copies");
+            std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
+            std::fs::copy(dir.join("built/debug/tool"), dir.join("elsewhere/tool")).unwrap();
+            std::fs::hard_link(dir.join("built/debug/tool"), dir.join("elsewhere/linked")).unwrap();
+            std::fs::write(dir.join("elsewhere/script"), "#!/bin/sh\n").unwrap();
+            // A link the test made and removed again, a copy and a hard link away from the build.
+            for gone in [
+                root.join("made-and-removed"),
+                dir.join("elsewhere/tool"),
+                dir.join("elsewhere/linked"),
+            ] {
+                let got = record(&root, &dir, started(gone.clone()));
+                assert!(got.is_err(), "{}: {got:?}", gone.display());
+            }
+            for known in [
+                PathBuf::from("/usr/bin/git"),
+                PathBuf::from("/proc/self/exe"),
+                dir.join("elsewhere/script"),
+            ] {
+                let got = record(&root, &dir, started(known.clone()));
+                assert!(got.is_ok(), "{}: {got:?}", known.display());
+            }
         }
 
         #[test]

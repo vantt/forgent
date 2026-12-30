@@ -880,6 +880,15 @@ pub(super) fn run_cargo(
                     // Under a trace the plain second run decides: what the traced one died of is gone.
                     if tracer.is_some() && first == CARGO_TEST_RED {
                         stays.retain(|s| s.unit.as_ref().is_some_and(|u| !passed.contains(u)));
+                        // A target no test of which is named still must not read as proof.
+                        for suite in &passed {
+                            if !results
+                                .iter()
+                                .any(|r| r.status == Status::Flaky && r.test.suite == *suite)
+                            {
+                                results.push(result(suite, "(the test binary)", Status::Flaky));
+                            }
+                        }
                     }
                     if stays.is_empty() {
                         code = 0;

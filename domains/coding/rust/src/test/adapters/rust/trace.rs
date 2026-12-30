@@ -44,6 +44,8 @@ pub(super) struct Observed {
     pub paths: BTreeSet<PathBuf>,
     /// Absolute directories whose names were listed; `git` run in a directory lists everything below it.
     pub listed: BTreeSet<PathBuf>,
+    /// Where a `git` command other than `ls-files` worked, and the command: it may read any of its repository.
+    pub git_beyond: BTreeSet<(PathBuf, String)>,
     /// Programs started.
     pub started: BTreeSet<PathBuf>,
     /// Why the above is not everything.
@@ -419,8 +421,9 @@ fn opened(line: &str) -> Option<PathBuf> {
         .then(|| PathBuf::from(unescaped(inside)))
 }
 
-/// What a `git` started in `cwd` with the command line `argv` can see: everything below where it works (its `-C`
-/// arguments applied in turn), and below every path argument that leaves that directory.
+/// What a `git` started in `cwd` with the command line `argv` can see. Its options before the command say where it
+/// works; `ls-files` sees what is below that directory, any other command more than that; and every path argument
+/// that leaves the directory is seen too.
 fn read_git(argv: &str, cwd: &Path, observed: &mut Observed) {
     let mut rest = argv.strip_prefix(", [").unwrap_or_default();
     let mut words = Vec::new();
@@ -434,8 +437,8 @@ fn read_git(argv: &str, cwd: &Path, observed: &mut Observed) {
         observed.unknown = Some("the trace cut a git command line".to_owned());
     }
     let mut dir = cwd.to_path_buf();
-    let mut outside = Vec::new();
     let mut words = words.iter().skip(1);
+    let mut command = None;
     while let Some(word) = words.next() {
         let text = word.to_string_lossy();
         if text == "-C" {
@@ -444,22 +447,37 @@ fn read_git(argv: &str, cwd: &Path, observed: &mut Observed) {
             }
         } else if text == "-c" {
             words.next();
-        } else if text.starts_with("--git-dir")
-            || text.starts_with("--work-tree")
-            || text.starts_with(':')
+        } else if ["--git-dir", "--work-tree", "--namespace"]
+            .iter()
+            .any(|option| text.starts_with(option))
         {
+            observed.unknown = Some(format!("git {text} may read from anywhere"));
+        } else if !text.starts_with('-') {
+            command = Some(text.into_owned());
+            break;
+        }
+    }
+    for word in words {
+        let text = word.to_string_lossy();
+        if text.starts_with(':') {
             observed.unknown = Some(format!("git {text} may read from anywhere"));
         } else if !text.starts_with('-')
             && (word.is_absolute() || word.components().any(|c| c == Component::ParentDir))
         {
-            outside.push(joined(&dir, word));
+            let path = joined(&dir, word);
+            // The trailing separator says "everything below".
+            observed.listed.insert(path.join(""));
+            observed.paths.insert(path);
         }
     }
-    // The trailing separator says "everything below".
-    observed.listed.insert(dir.join(""));
-    for path in outside {
-        observed.listed.insert(path.join(""));
-        observed.paths.insert(path);
+    match command {
+        Some(command) if command == "ls-files" => {
+            observed.listed.insert(dir.join(""));
+        }
+        Some(command) => {
+            observed.git_beyond.insert((dir, command));
+        }
+        None => {}
     }
 }
 
@@ -623,5 +641,36 @@ mod tests {
         ]);
         assert_eq!(got.listed, paths(&["/w/café"]));
         assert_eq!(got.paths, paths(&["/w/pkg/link.txt", "/w/data/reél.txt"]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_binary_whose_interrupt_signals_cannot_be_restored_runs_without_a_trace() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-old-env-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        // An `env` that does not know the option.
+        let env = dir.join("bin/env");
+        std::fs::write(&env, "#!/bin/sh\nexit 125\n").unwrap();
+        std::fs::set_permissions(&env, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.join("runner.sh"), SCRIPT).unwrap();
+        let path = format!(
+            "{}:{}",
+            dir.join("bin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let status = Command::new("bash")
+            .arg(dir.join("runner.sh"))
+            .args(["/bin/sh", "-c", "exit 7"])
+            .envs([("PATH", path.as_str()), (PLAIN_ENV, "0")])
+            .env("FGOS_STRACE_LOG_DIR", dir.join("logs"))
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(7));
+        assert_eq!(std::fs::read_dir(dir.join("logs")).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

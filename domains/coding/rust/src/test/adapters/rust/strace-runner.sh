@@ -45,6 +45,11 @@ if [ "${FGOS_STRACE_PLAIN:-0}" = "1" ]; then
 elif listed_untraced; then
   mode=untraced
 fi
+# A background job starts with SIGINT and SIGQUIT ignored, and the test would inherit that. Where `env` cannot
+# restore them the binary runs plain, and its reads are unknown.
+if [ "$mode" = "traced" ] && ! env --default-signal=INT,QUIT true 2>/dev/null; then
+  exec "$@"
+fi
 printf '%s\n%s\n%s\n' "$mode" "$1" "$PWD" > "$prefix.meta"
 [ "$mode" = "traced" ] || exec "$@"
 
@@ -97,13 +102,9 @@ on_signal() {
 trap 'on_signal INT' INT
 trap 'on_signal TERM' TERM
 
-# A background job starts with SIGINT and SIGQUIT ignored, and the test would inherit that.
-defaults=()
-env --default-signal=INT,QUIT true 2>/dev/null && defaults=(env --default-signal=INT,QUIT)
-
 # -D runs strace as a detached grandchild, so `wait` returns when the test binary exits; -I 1 lets a signal end it.
 # -s keeps every word of a command line whole.
-${defaults[@]+"${defaults[@]}"} strace -D -I 1 -f --seccomp-bpf -y -s 65536 -e trace=%file,%process,getdents64 -ff -o "$prefix" "$@" &
+env --default-signal=INT,QUIT strace -D -I 1 -f --seccomp-bpf -y -s 65536 -e trace=%file,%process,getdents64 -ff -o "$prefix" "$@" &
 child=$!
 
 rc=0

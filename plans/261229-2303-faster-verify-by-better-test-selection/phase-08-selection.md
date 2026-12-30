@@ -24,6 +24,7 @@ As in the phase table.
    a changed path that is in one to the reach as a change of that crate, so artifacts and the tests that use them
    (Node tests with `rust:<crate>`) are reached for a file outside every crate. It sits here because reach runs before
    anything is built and `.d` files may only be read from the run's own build: it needs the store of phase 7.
+   Named test: a file outside every crate, embedded in a binary that a Node test starts, chooses that Node test.
 2. No change against the base runs everything. Name the test after the two callers that count on it: the release checks and
    `scripts/nightly-full-suite.mjs`, both with `--base HEAD`.
 3. Second question: a test could have been skipped when a green run's inputs are all unchanged and that fingerprint was never
