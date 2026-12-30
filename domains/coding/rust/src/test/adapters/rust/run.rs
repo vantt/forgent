@@ -407,10 +407,11 @@ fn is_nextest(run: &[String]) -> bool {
         .and_then(|stem| stem.to_str())
     {
         Some("cargo-nextest") => true,
+        // Cargo takes a toolchain and options, some with a value, before the subcommand.
         Some("cargo") => args
             .iter()
-            .find(|a| !a.starts_with('+'))
-            .is_some_and(|a| a == "nextest"),
+            .take_while(|a| *a != "--")
+            .any(|a| a == "nextest"),
         _ => false,
     }
 }
@@ -691,5 +692,15 @@ mod tests {
         assert_eq!(libtest_failures(stdout, &targets[..1]), None);
         assert_eq!(binary_id("-p one --bin x"), "one::bin/x");
         assert_eq!(binary_id("-p one --doc"), "one::doc");
+    }
+
+    #[test]
+    fn nextest_is_recognised_behind_cargo_options_and_not_after_a_double_dash() {
+        let is = |run: &str| is_nextest(&run.split(' ').map(str::to_owned).collect::<Vec<_>>());
+        assert!(is("/opt/cargo --offline --color never nextest run"));
+        assert!(is("cargo +stable nextest run"));
+        assert!(is("cargo-nextest nextest run"));
+        assert!(!is("cargo test -- nextest"));
+        assert!(!is("./run-tests nextest"));
     }
 }
