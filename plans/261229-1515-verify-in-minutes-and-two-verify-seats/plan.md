@@ -39,6 +39,9 @@ source:
 keepOpen:
   - p-ly3lpnt4xk
 created: 2026-12-29
+lead: lead
+host: fg-server2-jdp2bv
+base: 1eb778fae872dfed068e84511af37e084dd26444
 ---
 
 # A red pre-land verify reruns only what it must, and two verifies can run at once
