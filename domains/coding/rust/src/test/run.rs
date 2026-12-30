@@ -930,9 +930,15 @@ fn run_body(
         None => println!("coding test: the number of tests that ran is not known"),
     }
     let mut answers = Vec::new();
-    // Kept once, after the last child. Two results of one name cannot be told apart, and an interrupted run may
-    // have left anything out: neither is kept.
-    if by.is_some() && !outcomes.is_empty() && interrupted().is_none() {
+    // Kept once, after the last child. Two results of one name cannot be told apart, so nothing is kept of their
+    // unit; an interrupted run may have left anything out, so nothing is kept of it.
+    let mut seen = std::collections::BTreeSet::new();
+    let ambiguous: std::collections::BTreeSet<(String, String)> = results
+        .iter()
+        .filter(|r| !seen.insert(&r.test))
+        .map(|r| (r.test.adapter.clone(), r.test.suite.clone()))
+        .collect();
+    if !outcomes.is_empty() && interrupted().is_none() {
         answers = keep::keep(&keep::Ran {
             root: &ports.root,
             main: &ports.main,
@@ -941,6 +947,7 @@ fn run_body(
             outcomes: &outcomes,
             asked: &asked,
             missing: &missing,
+            ambiguous: &ambiguous,
             interrupted: interrupted().is_some(),
             filtered: !args.only_tests.is_empty() || !args.rest.is_empty(),
             before,

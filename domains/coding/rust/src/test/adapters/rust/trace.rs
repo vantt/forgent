@@ -146,6 +146,29 @@ impl Tracer {
         &self.variables
     }
 
+    /// The addition to [`Self::variables`] that keeps what each binary prints.
+    pub(super) fn capturing() -> (String, String) {
+        ("FGOS_STRACE_CAPTURE".to_owned(), "1".to_owned())
+    }
+
+    /// What each binary printed so far, by the file name of its executable.
+    pub(super) fn printed(&self) -> BTreeMap<String, String> {
+        let out = self.logs.join("out");
+        let mut printed: BTreeMap<String, String> = BTreeMap::new();
+        for name in log_names(&out) {
+            // `<executable>.<pid>.<random>`
+            let Some(executable) = name.rsplitn(3, '.').nth(2) else {
+                continue;
+            };
+            let bytes = std::fs::read(out.join(&name)).unwrap_or_default();
+            printed
+                .entry(executable.to_owned())
+                .or_default()
+                .push_str(&String::from_utf8_lossy(&bytes));
+        }
+        printed
+    }
+
     /// The addition to [`Self::variables`] that runs the binaries plain: the second run of a red one.
     pub(super) fn plain() -> (String, String) {
         (PLAIN_ENV.to_owned(), "1".to_owned())

@@ -581,7 +581,14 @@ fn result_store_the_trace_runner_hashes_a_binary_once_a_run() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/test/adapters/rust/strace-runner.sh");
     // nextest starts a binary once for every test in it.
     for _ in 0..3 {
-        let status = std::process::Command::new("bash")
+        let mut command = std::process::Command::new("bash");
+        // What a traced run of this suite tells its own binaries is not what this one is told.
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("FGOS_STRACE_") {
+                command.env_remove(name);
+            }
+        }
+        let status = command
             .arg(&script)
             .arg("/bin/true")
             .envs([
@@ -978,6 +985,7 @@ fn uses() {
             digest: None,
             complete: true,
             surroundings: None,
+            run: 1,
         }],
     )]);
     let choice = Choice {
@@ -1958,4 +1966,53 @@ fn outcomes_an_ignored_test_the_runner_is_told_to_run_must_answer_before_a_red_i
     assert_ne!(listed_red("ignored-run", lib, runner, &[]), 0);
     let runner = &["cargo", "nextest", "run"];
     assert_eq!(listed_red("ignored-left", lib, runner, &[]), 0);
+}
+
+#[test]
+fn a_binary_that_starts_itself_keeps_its_lists_and_those_of_the_others() {
+    let (root, id) = fixture("selfstart");
+    member(&root, "crates/own", &id, "");
+    // The child prints its own summary inside the parent's output, and a test of the parent ends while it runs.
+    let starts_itself = r#"use std::process::Command;
+
+#[test]
+fn starts_itself() {
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["child", "--exact", "--nocapture"])
+        .env("FX_CHILD", "1")
+        .status()
+        .unwrap();
+    assert!(!status.success(), "the child fails on purpose");
+}
+
+#[test]
+fn child() {
+    if std::env::var_os("FX_CHILD").is_some() {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        panic!("on purpose");
+    }
+}
+
+#[test]
+fn ends_meanwhile() {
+    std::thread::sleep(std::time::Duration::from_millis(100));
+}
+"#;
+    write(&root, "crates/own/tests/all.rs", starts_itself);
+    write(
+        &root,
+        "crates/own/tests/other.rs",
+        "#[test]\nfn other() {}\n",
+    );
+    write(&root, "crates/own/src/lib.rs", "#[test]\nfn adds() {}\n");
+    let settings = TestSettings::default();
+    let (status, recorded) = run_real(&root, &settings, &[]);
+    // Without a trace the output of the binaries is one stream; it is never a red of its own.
+    assert_eq!(status, 0);
+    if traces() {
+        for unit in [id.clone(), format!("{id}::all"), format!("{id}::other")] {
+            assert!(known(&recorded, &unit, &settings).is_some(), "{unit}");
+        }
+    }
+    let _ = fs::remove_dir_all(&root);
 }

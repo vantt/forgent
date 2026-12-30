@@ -1,9 +1,10 @@
-//! `cargo test`'s own output as a JUnit report per test binary: cargo announces each binary on stderr, libtest
-//! prints its tests and a summary on stdout, in the same order. A summary its lines do not add up to, or a binary
+//! `cargo test`'s own output as a JUnit report per test binary: cargo announces each binary on stderr, and libtest
+//! prints its tests and a summary on stdout. Where the runner keeps each binary's output apart, each is read alone
+//! (`captured`); else the one stream is paired with the announcements in order. A summary its lines do not add up to, or a binary
 //! without one, is a failure without a name.
 
 use crate::test::outcome::Status;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// What one announced binary printed.
@@ -15,6 +16,8 @@ pub(super) struct Suite {
     pub broken: Option<&'static str>,
     /// What the summary says the binary took.
     pub millis: Option<u64>,
+    /// Which lines are its own cannot be told: nothing is known of it by name, and its exit alone says its colour.
+    pub dropped: bool,
 }
 
 /// The line without the colour codes cargo writes when told to.
@@ -33,6 +36,127 @@ fn plain(line: &str) -> String {
         }
     }
     out
+}
+
+/// The number of `running N tests`.
+fn starting(line: &str) -> Option<usize> {
+    line.strip_prefix("running ")
+        .and_then(|rest| {
+            rest.strip_suffix(" tests")
+                .or_else(|| rest.strip_suffix(" test"))
+        })
+        .and_then(|n| n.parse().ok())
+}
+
+/// The names the last `failures:` list above the summary at `end` holds.
+fn failures_listed<'a>(lines: &[&'a str], end: usize) -> BTreeSet<&'a str> {
+    let mut names = BTreeSet::new();
+    for line in lines[..end].iter().rev() {
+        if let Some(name) = line.strip_prefix("    ") {
+            names.insert(name.trim_end());
+        } else if *line == "failures:" {
+            break;
+        } else if !line.is_empty() {
+            names.clear();
+        }
+    }
+    names
+}
+
+/// The suite of the binary `id` from everything it alone printed. A child of its own that it started prints tests
+/// and a summary inside that, so the first `running` line and the last summary are its own, and a test is failed
+/// when its own list of failures says so.
+pub(super) fn captured(id: String, printed: &str) -> Suite {
+    let lines: Vec<&str> = printed.lines().collect();
+    let none = |id, broken, dropped| Suite {
+        id,
+        cases: Vec::new(),
+        broken,
+        millis: None,
+        dropped,
+    };
+    let started = lines.iter().find_map(|line| starting(line));
+    let ended = lines.iter().rposition(|l| l.starts_with("test result:"));
+    let (Some(started), Some(end)) = (started, ended) else {
+        return none(id, Some(NO_SUMMARY), false);
+    };
+    let summary = lines[end];
+    let [passed, failed, ignored, measured] =
+        [" passed", " failed", " ignored", " measured"].map(|what| count(summary, what));
+    // The last summary is a child's: the binary ended without its own.
+    if passed + failed + ignored + measured != started {
+        return none(id, Some(NO_SUMMARY), false);
+    }
+    let mut seen: BTreeMap<&str, Vec<Status>> = BTreeMap::new();
+    // One open name for each summary still to come.
+    let mut open: Vec<Option<&str>> = Vec::new();
+    for line in &lines[..end] {
+        if starting(line).is_some() {
+            open.push(None);
+        } else if line.starts_with("test result:") {
+            open.pop();
+        } else if *line == "failures:" && open.len() <= 1 {
+            break;
+        } else if let Some((name, tail)) = line
+            .strip_prefix("test ")
+            .and_then(|rest| rest.split_once(" ... "))
+        {
+            match verdict(tail.trim_end()) {
+                Some(status) => seen.entry(name).or_default().push(status),
+                None => {
+                    if let Some(last) = open.last_mut() {
+                        *last = Some(name);
+                    }
+                }
+            }
+        } else if let Some(last) = open.last_mut().filter(|name| name.is_some()) {
+            let status = ["ok", "FAILED"]
+                .iter()
+                .find(|word| line.ends_with(**word))
+                .and_then(|word| verdict(word));
+            if let (Some(status), Some(name)) = (status, *last) {
+                seen.entry(name).or_default().push(status);
+                *last = None;
+            }
+        }
+    }
+    let listed = match failed {
+        0 => BTreeSet::new(),
+        _ => failures_listed(&lines, end),
+    };
+    let is_listed = |name: &str| listed.contains(name.trim_end_matches(" - should panic"));
+    let mut cases: Vec<(String, Status)> = seen
+        .iter()
+        .filter_map(|(name, said)| {
+            let status = if is_listed(name) {
+                Status::Failed
+            } else if said.contains(&Status::Skipped) {
+                Status::Skipped
+            } else if said.contains(&Status::Passed) {
+                Status::Passed
+            } else {
+                return None;
+            };
+            Some(((*name).to_owned(), status))
+        })
+        .collect();
+    let of = |status| cases.iter().filter(|(_, s)| *s == status).count();
+    let dropped = of(Status::Passed) != passed
+        || of(Status::Failed) != failed
+        || of(Status::Skipped) != ignored;
+    if dropped {
+        cases = listed
+            .iter()
+            .map(|name| ((*name).to_owned(), Status::Failed))
+            .collect();
+    }
+    Suite {
+        id,
+        cases,
+        broken: None,
+        millis: finished_in(summary),
+        dropped,
+    }
 }
 
 /// The ids of the binaries cargo announced, in order. `id_of` answers by the executable's file name: `Some(None)`
@@ -147,12 +271,7 @@ const NO_SUMMARY: &str = "the binary printed no summary";
 
 /// Whether `line` is libtest's `running N tests`.
 fn starts_a_binary(line: &str) -> bool {
-    line.strip_prefix("running ")
-        .and_then(|rest| {
-            rest.strip_suffix(" tests")
-                .or_else(|| rest.strip_suffix(" test"))
-        })
-        .is_some_and(|n| n.parse::<u64>().is_ok())
+    starting(line).is_some()
 }
 
 /// Each announced binary with its block, in order.
@@ -166,12 +285,14 @@ pub(super) fn suites(announced: Vec<String>, stdout: &str) -> Vec<Suite> {
                 cases,
                 broken,
                 millis,
+                dropped: false,
             },
             None => Suite {
                 id,
                 cases: Vec::new(),
                 broken: Some(NO_SUMMARY),
                 millis: None,
+                dropped: false,
             },
         })
         .collect();
@@ -181,6 +302,7 @@ pub(super) fn suites(announced: Vec<String>, stdout: &str) -> Vec<Suite> {
             cases: Vec::new(),
             broken: Some("there are more summaries than binaries"),
             millis: None,
+            dropped: false,
         });
     }
     out
@@ -218,6 +340,34 @@ pub(super) fn junit(suites: &[Suite]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_child_of_a_binary_printing_inside_its_output_makes_no_second_result() {
+        let printed = "\nrunning 3 tests\ntest first ... ok\n\nrunning 1 test\ntest slow ... ok\n\
+                       test child ... FAILED\n\nfailures:\n    child\n\n\
+                       test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out;\n\n\
+                       test child ... ok\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured;\n";
+        let suite = captured("one".to_owned(), printed);
+        let passed = |n: &str| (n.to_owned(), Status::Passed);
+        assert_eq!(
+            suite.cases,
+            [passed("child"), passed("first"), passed("slow")]
+        );
+        assert_eq!((suite.broken, suite.dropped), (None, false));
+
+        // It ended without its summary: the last one is a child's.
+        let cut = "running 3 tests\ntest a ... ok\nrunning 1 test\ntest b ... ok\n\
+                   test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out;\n";
+        assert_eq!(captured("one".to_owned(), cut).broken, Some(NO_SUMMARY));
+
+        // A child that ran another program's tests: whose line is whose cannot be told.
+        let foreign = "running 1 test\nrunning 1 test\ntest other ... ok\n\
+                       test result: ok. 1 passed; 0 failed; 0 ignored;\ntest a ... ok\n\
+                       test result: ok. 1 passed; 0 failed; 0 ignored;\n";
+        let suite = captured("one".to_owned(), foreign);
+        assert_eq!((suite.broken, suite.dropped), (None, true));
+        assert!(suite.cases.is_empty());
+    }
 
     #[test]
     fn cargo_output_reads_into_one_suite_per_binary_and_a_count_that_does_not_add_up_is_broken() {

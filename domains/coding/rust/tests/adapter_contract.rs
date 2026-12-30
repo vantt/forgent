@@ -231,12 +231,19 @@ fn every_adapter_runs_the_units_the_plan_chose_for_it() {
 fn two_results_with_one_identity_end_the_run_red_with_or_without_a_report() {
     let twice = || Fake {
         name: "twice",
-        results: vec![("s", "t", Status::Passed), ("s", "t", Status::Passed)],
+        results: vec![
+            ("s", "t", Status::Failed),
+            ("s", "t", Status::Failed),
+            ("u", "v", Status::Failed),
+        ],
         ..Fake::default()
     };
     let root = temp("contract-twice");
     let adapters: Adapters = vec![Box::new(twice())];
     assert_eq!(run_of(&root, &full_plan(0), &args(&[]), &adapters), Ok(1));
+    // Only the suite named twice is dropped from what is kept.
+    let owners = fgos_coding::test::store::red_owners(&root).unwrap();
+    assert_eq!(owners.keys().collect::<Vec<_>>(), ["v"], "{owners:?}");
     let _ = fs::remove_dir_all(&root);
     let line = line_of(twice(), 1);
     assert_eq!(line["namesAreWholeFailure"], false);

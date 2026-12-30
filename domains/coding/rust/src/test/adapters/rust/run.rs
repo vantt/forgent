@@ -551,6 +551,7 @@ fn libtest_suites(
     build: &Build,
     stderr: &str,
     stdout: &str,
+    apart: &BTreeMap<String, String>,
 ) -> Vec<libtest::Suite> {
     let silent = own_harness(root, crates);
     let skipped = std::cell::Cell::new(false);
@@ -571,12 +572,59 @@ fn libtest_suites(
     if announced.is_empty() {
         return Vec::new();
     }
+    if !apart.is_empty() {
+        return suites_apart(announced, build, apart, stdout);
+    }
+    let summaries = stdout
+        .lines()
+        .filter(|l| l.starts_with("test result:"))
+        .count();
+    let binaries = announced.len();
     let suites = libtest::suites(announced, stdout);
+    // Binaries that start binaries print summaries of their own into the one stream: nothing is told by name.
+    if summaries > binaries && suites.iter().any(|s| s.broken.is_some()) {
+        eprintln!("coding test: more test summaries than binaries -- no results by binary.");
+        return Vec::new();
+    }
     if skipped.get() && suites.iter().any(|s| s.broken.is_some()) {
         eprintln!("coding test: a target with its own harness printed test lines -- no results by binary.");
         return Vec::new();
     }
     suites
+}
+
+/// Each announced binary from what it alone printed; the doctests, which no runner wraps, from the end of the one
+/// stream they print into after all binaries.
+fn suites_apart(
+    announced: Vec<String>,
+    build: &Build,
+    apart: &BTreeMap<String, String>,
+    stdout: &str,
+) -> Vec<libtest::Suite> {
+    let (docs, binaries): (Vec<String>, Vec<String>) =
+        announced.into_iter().partition(|id| id.ends_with("::doc"));
+    let printed = |id: &str| {
+        build
+            .tests
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| apart.get(t.executable.file_name()?.to_str()?))
+    };
+    let mut out: Vec<libtest::Suite> = binaries
+        .into_iter()
+        .map(|id| {
+            let printed = printed(&id).map_or("", String::as_str);
+            libtest::captured(id, printed)
+        })
+        .collect();
+    let blocks: Vec<&str> = stdout.split_inclusive('\n').collect();
+    let starts: Vec<usize> = (0..blocks.len())
+        .filter(|at| blocks[*at].starts_with("running "))
+        .collect();
+    if let Some(at) = starts.iter().rev().nth(docs.len().wrapping_sub(1)) {
+        out.extend(libtest::suites(docs, &blocks[*at..].concat()));
+    }
+    out
 }
 
 /// Runs the cargo/JUnit child, traced where it can be, reruns any named failures once without the trace, runs the
@@ -656,11 +704,15 @@ pub(super) fn run_cargo(
     }
     let cargo_args = all_args.as_slice();
     let chosen = if junit.is_some() { &everything } else { &plain };
-    let run_env: Vec<(String, String)> = env
+    let mut run_env: Vec<(String, String)> = env
         .iter()
         .chain(tracer.iter().flat_map(Tracer::variables))
         .cloned()
         .collect();
+    // Without a report of its own, each binary's output is what names its results.
+    if junit.is_none() && tracer.is_some() {
+        run_env.push(Tracer::capturing());
+    }
     let store = junit.and_then(|r| nextest_store(request.root, &scratch, &r.run, &r.report));
     let (report, store_args) = match store {
         Some((path, args)) => (Some(path), args),
@@ -734,6 +786,8 @@ pub(super) fn run_cargo(
     let mut stays: Vec<UnnamedFailure> = Vec::new();
     // The units red under the trace and green on the plain second run.
     let mut broken_by_trace: BTreeSet<String> = BTreeSet::new();
+    // The units whose output cannot be told apart.
+    let mut mixed: BTreeSet<String> = BTreeSet::new();
     let failed = if let Some(path) = &report {
         let _ = std::fs::remove_file(&cargo_stderr);
         let _ = std::fs::remove_file(&cargo_stdout);
@@ -889,8 +943,11 @@ pub(super) fn run_cargo(
         } else if code != 0 && !crates.is_empty() && interrupted().is_none() {
             built_nothing = build_of_run().is_none();
         }
+        let apart = tracer.as_ref().map(Tracer::printed).unwrap_or_default();
         let suites = match (&build, interrupted()) {
-            (Some(build), None) => libtest_suites(request.root, crates, build, &said, &printed),
+            (Some(build), None) => {
+                libtest_suites(request.root, crates, build, &said, &printed, &apart)
+            }
             _ => Vec::new(),
         };
         if !suites.is_empty() {
@@ -900,7 +957,22 @@ pub(super) fn run_cargo(
                 .then_some(path);
         }
         if code != 0 {
-            match libtest_failures(&printed, &targets, sole) {
+            let named = match apart.is_empty() || suites.is_empty() {
+                true => libtest_failures(&printed, &targets, sole),
+                false => Some(
+                    suites
+                        .iter()
+                        .flat_map(|suite| {
+                            suite
+                                .cases
+                                .iter()
+                                .filter(|(_, status)| *status == Status::Failed)
+                                .map(|(name, _)| (suite.id.clone(), name.clone()))
+                        })
+                        .collect(),
+                ),
+            };
+            match named {
                 Some(named) => {
                     results.extend(
                         named
@@ -936,6 +1008,13 @@ pub(super) fn run_cargo(
         );
         // What passed or was ignored, by name; the failed ones are above.
         for suite in &suites {
+            if suite.dropped {
+                eprintln!(
+                    "coding test: {}: its output cannot be told apart -- nothing is kept of it.",
+                    suite.id
+                );
+                mixed.insert(suite.id.clone());
+            }
             if let Some(why) = suite.broken {
                 eprintln!("coding test: {}: {why} -- this proves nothing.", suite.id);
                 stays.push(unnamed(Some(&suite.id), why));
@@ -1035,6 +1114,8 @@ pub(super) fn run_cargo(
             "the run was filtered"
         } else if nameless || red.contains(id) {
             "its run was not green"
+        } else if mixed.contains(id) {
+            "its output cannot be told apart"
         } else if left_out.as_ref().is_none_or(|out| out.contains(id)) {
             "a filter of the runner may have left tests out"
         } else {

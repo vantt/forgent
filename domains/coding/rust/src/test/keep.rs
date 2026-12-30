@@ -32,6 +32,8 @@ pub(crate) struct Ran<'a> {
     pub asked: &'a [Asked],
     /// The listed tests no result answers.
     pub missing: &'a [TestIdentity],
+    /// The units, as `(adapter, unit)`, two of whose results had one name.
+    pub ambiguous: &'a BTreeSet<(String, String)>,
     /// A signal ended the run: its reds are no word about any test.
     pub interrupted: bool,
     /// The caller narrowed the run by name or by runner arguments.
@@ -157,6 +159,15 @@ fn answer(main: &Path, unit: &UnitRow) -> Answer {
         rerun: seen,
         contradiction: (red_now && green) || (unit.status == Some(UnitStatus::Passed) && red),
         millis: unit.millis.unwrap_or(0),
+    }
+}
+
+impl Ran<'_> {
+    /// Whether nothing is kept of `unit`.
+    fn drops(&self, adapter: &str, unit: &str) -> bool {
+        self.ambiguous
+            .iter()
+            .any(|(a, u)| a == adapter && u == unit)
     }
 }
 
@@ -295,6 +306,9 @@ pub(crate) fn keep(ran: &Ran<'_>) -> Vec<Answer> {
             }
         };
         for unit in units {
+            if ran.drops(name, unit) {
+                continue;
+            }
             let record = tests.clone().find(|r| r.unit == unit);
             let answered = results.get(unit).map_or(&[][..], Vec::as_slice);
             let missing = ran
@@ -365,7 +379,13 @@ pub(crate) fn keep(ran: &Ran<'_>) -> Vec<Answer> {
             });
             row.reds.extend(red_as_of(checked, run_to));
         }
-        row.tests.extend(outcome.results.iter().cloned());
+        row.tests.extend(
+            outcome
+                .results
+                .iter()
+                .filter(|r| !ran.drops(name, &r.test.suite))
+                .cloned(),
+        );
         row.untraced.extend(outcome.run_untraced.iter().cloned());
     }
     let days = machine_settings(ran.main)
