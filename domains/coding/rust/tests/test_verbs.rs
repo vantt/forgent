@@ -53,8 +53,14 @@ fn on_a_branch(root: &Path) {
 }
 
 fn coding(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
-        .args(args)
+    coding_command(root).args(args).output().unwrap()
+}
+
+/// `fgos-coding` in `root`, cut off from what the run that runs this test set for itself: a release run exports its
+/// base commit, which a fixture repository does not have.
+fn coding_command(root: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fgos-coding"));
+    command
         .env_remove("FGOS_CONFINED")
         .env_remove("FGOS_HEAD_REQUEST_SOCKET")
         .env_remove("FGOS_RELEASE_BASE")
@@ -62,9 +68,8 @@ fn coding(root: &Path, args: &[&str]) -> Output {
         .env_remove("FGOS_TEST_ONLY_NAMES")
         .env("FGOS_FULL_SUITE_QUEUE", "off")
         .env("FGOS_STATE_HOME", root.with_extension("state"))
-        .current_dir(root)
-        .output()
-        .unwrap()
+        .current_dir(root);
+    command
 }
 
 fn said(output: &Output) -> String {
@@ -207,17 +212,11 @@ fn test_run_without_a_diff_selects_by_the_named_paths_of_the_compared_change() {
     let new_crate = "crates/one/src/lib.rs\ncrates/fresh/Cargo.toml\ncrates/fresh/src/lib.rs\n";
     fs::write(&list, new_crate).unwrap();
     let run = |names: Option<&str>| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_fgos-coding"));
+        let mut child = coding_command(&root);
         child
             .args(["test", "run"])
-            .env_remove("FGOS_CONFINED")
-            .env_remove("FGOS_HEAD_REQUEST_SOCKET")
-            .env_remove("FGOS_TEST_ONLY_NAMES")
             .env("FGOS_VERIFY_CHANGED_FILES", &list)
-            .env("FGOS_FULL_SUITE_QUEUE", "off")
-            .env("FGOS_STATE_HOME", root.with_extension("state"))
-            .env("PATH", &path)
-            .current_dir(&root);
+            .env("PATH", &path);
         if let Some(names) = names {
             child.env("FGOS_TEST_ONLY_NAMES", names);
         }
