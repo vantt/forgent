@@ -51,6 +51,15 @@ pub trait LockDriver: Sync {
     fn description_path(&self, file: &File) -> io::Result<PathBuf>;
     /// Who holds a lock on `file`.
     fn holders(&self, file: &File) -> HoldersList;
+
+    /// [`Self::holders`] of the file at each of `paths`, one answer per path in
+    /// order. No file stays open across the call, so any number can be asked.
+    fn holders_many(&self, paths: &[&Path]) -> Vec<io::Result<HoldersList>> {
+        paths
+            .iter()
+            .map(|path| File::open(path).map(|file| self.holders(&file)))
+            .collect()
+    }
     /// Shape the borrowing child's request before spawn (own process group,
     /// so what it leaves behind can be ended).
     #[cfg(unix)]

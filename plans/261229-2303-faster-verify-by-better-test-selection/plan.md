@@ -1,8 +1,9 @@
 ---
 contract: plan-v1
 title: "Each verify runs only the tests its change can affect, side by side, with a result per test"
-status: ready
+status: running
 blockedBy: []
+lead: head:lead-forgent-261229-2303-faster-81801
 host: fg-server-sqs7es
 footprint:
   - domains/coding/**
@@ -47,7 +48,7 @@ footprint:
   - docs/reading-map.md
   - changelog.d/261229-2303-faster-verify-by-better-test-selection.md
   - plans/261229-2303-faster-verify-by-better-test-selection/**
-base: 4a6bb03a1e571325307e81fd66c12ec898372da4
+base: 7c5c260236834ba2ceec0553b1891c70ce88eeaa
 source:
   - plans/discussions/ds-manamp7ukt-land-queue/DISCUSSION.md
   - p-ly3lpnt4xk
@@ -222,9 +223,9 @@ that need the activated release.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Split code and tests by language](phase-01-split-by-language.md) | - | domains/coding/rust/**, scripts/lib/git-one-door-declarations.v1.json | 1 | draft |
-| 2 | [Contracts and configuration keys](phase-02-contracts.md) | 1 | domains/coding/**, core/config-schema/verify.schema.yaml, core/config-standard/verify.yaml, packages/host-runtime/rust/**, packages/execution/engine/src/unit_run/verify.rs, packages/component-authority/model/**, scripts/lib/git-one-door-declarations.v1.json, test/architecture.test.mjs, Cargo.lock | 2 | draft |
-| 3 | [Measure tracing](phase-03-measure-tracing.md) | - | plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/** | 1 | draft |
+| 1 | [Split code and tests by language](phase-01-split-by-language.md) | - | domains/coding/rust/**, scripts/lib/git-one-door-declarations.v1.json | 1 | done |
+| 2 | [Contracts and configuration keys](phase-02-contracts.md) | 1 | domains/coding/**, core/config-schema/verify.schema.yaml, core/config-standard/verify.yaml, packages/host-runtime/rust/**, packages/execution/engine/src/unit_run/verify.rs, packages/component-authority/model/**, scripts/lib/git-one-door-declarations.v1.json, test/architecture.test.mjs, Cargo.lock | 2 | running |
+| 3 | [Measure tracing](phase-03-measure-tracing.md) | - | plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/** | 1 | running |
 | 4 | [Rust adapter: complete inputs](phase-04-rust-adapter.md) | 2, 3 | domains/coding/rust/src/test/adapters/rust/**, domains/coding/rust/tests/rust_adapter.rs, packages/distribution/contracts/doctor-registry.v1.json, apps/fgos/src/wiring/doctor/packaging.rs, apps/fgos/src/wiring/doctor/mod.rs, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md | 3 | draft |
 | 5 | [Node adapter: inputs and JUnit](phase-05-node-adapter.md) | 2 | domains/coding/rust/src/test/adapters/node/**, domains/coding/rust/tests/node_adapter.rs, scripts/run-tests.mjs, scripts/lib/test-dep-recorder.mjs, test/scripts/run-tests.test.mjs, test/scripts/test-dep-recorder.test.mjs, plans/261229-2303-faster-verify-by-better-test-selection/reports/node-recording.md | 3 | draft |
 | 6 | [Adapter declared in configuration](phase-06-declared-adapter.md) | 2 | domains/coding/rust/src/test/adapters/declared.rs, domains/coding/rust/tests/declared_adapter.rs, domains/coding/rust/tests/fixtures/declared/** | 3 | draft |

@@ -19,3 +19,4 @@ When free disk is below the floor, a keeper pass trims the idle caches before it
 # Notes
 
 The release cache held 43 GB and the seat cache 28 GB. The cache directories also show a change at 07:41 that took free space back to about 20 GiB for a short time; its cause was not established. Code: trim_land_target in apps/fgos/src/wiring/worktree.rs, tend_disk in apps/fgos/src/wiring/supervision.rs. Friction: rnd:0d46d6560810737b56058d65f8c8fddf.
+2026-12-30, fg-server, seen again and worse: free disk reached 0 at about 08:30 (+07), which killed a ticket runner, refused two releases (held-low-disk) and left torn lines in local journals. The keeper pass that started at 08:37 had freed about 16 GiB only by 08:46 (13 to 30 GiB free). In that window the incremental directory of the release cache went away while release run keeper-release-1798594406774 was live; that the keeper removed it is inferred from the times, not read from a log (related: p-2iiybjxz35).

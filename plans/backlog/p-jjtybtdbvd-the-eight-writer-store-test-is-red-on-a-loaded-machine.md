@@ -19,3 +19,5 @@ The test's pass or fail does not depend on how loaded the machine is, and the wr
 # Notes
 
 Run alone on fg-server2 it passed twice and failed three times.
+
+2026-12-30: it also failed on fg-server, in the daily full run of trunk at ee4a14a0b0, twice: the longest write took 3551 ms in the full run and 1320 ms when its target was rerun alone. So the daily run on fg-server can stay red on this test after p-5bxagyhnws is fixed. Log on fg-server: .fgos/runtime/scheduler/nightly-full-suite.log lines 42710 and 45223.

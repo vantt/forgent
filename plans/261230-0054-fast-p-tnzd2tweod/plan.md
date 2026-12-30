@@ -2,14 +2,16 @@
 contract: plan-v1
 title: "fgos coding plan check cannot read a question state from inside a confined head, so no plan with an owner question can pass --as ready there"
 lane: fast
-status: ready
+status: done
 blockedBy: []
-base: 50fc6f5a871963fbd4fbbce084fcd04c2b780531
-host: fg-server2-jdp2bv
 source:
   - p-tnzd2tweod
 footprint:
   - plans/261230-0054-fast-p-tnzd2tweod/**
+  - domains/coding/rust/src/host.rs
+  - domains/coding/rust/src/plan/port.rs
+  - domains/coding/rust/tests/authority_verb.rs
+  - changelog.d/261230-1034-plan-check-reads-answers-inside-a-head.md
 created: 2026-12-30
 ---
 
@@ -39,7 +41,7 @@ domains/coding/rust/src/host.rs reads data.question from fgos questions show --j
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-tnzd2tweod](phase-01-fast-lane.md) | - | `plans/261230-0054-fast-p-tnzd2tweod/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-tnzd2tweod](phase-01-fast-lane.md) | - | `plans/261230-0054-fast-p-tnzd2tweod/**`, `domains/coding/rust/src/host.rs`, `domains/coding/rust/src/plan/port.rs`, `domains/coding/rust/tests/authority_verb.rs`, `changelog.d/261230-1034-plan-check-reads-answers-inside-a-head.md` | 1 | done |
 
 ## Unattended run
 
