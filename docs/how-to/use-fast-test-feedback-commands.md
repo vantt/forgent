@@ -231,3 +231,8 @@ and `verify-nested` (a check started verify again).
 
 - 2026-12-30 261229-1159-each-worktree-builds-in-its-own-cargo-directory: with one shared build directory, tree B after tree A compiled 0 crates and took A's artifacts as its own.
 - 2026-12-30 261229-1159-each-worktree-builds-in-its-own-cargo-directory: per-worktree directories cost a cold build of 304 crates (220 to 305 s) and 20 to 22 GB each; warm builds unchanged.
+
+Evidence for how failing names are read:
+
+- 2026-12-29 261229-1405-verify-ignores-echoed-tap-lines: inside cargo output a `not ok` line without a `---` block is a test child's echo, not a failing name; naming it turned trunk red into new red.
+- 2026-12-29 261229-1405-verify-ignores-echoed-tap-lines: another log writer can split a node `not ok` from its `---`; node's `# fail`/`# cancelled` counts above the named failures make the red not compared.
