@@ -300,8 +300,13 @@ mod tests {
                 since: None,
             },
         );
-        assert!(reached.units.is_empty());
-        assert_eq!(reached.files, ["**/", "./"]);
+        assert_eq!(
+            reached,
+            Reached {
+                files: vec!["**/".to_owned(), "./".to_owned()],
+                ..Reached::default()
+            }
+        );
     }
 
     #[test]
