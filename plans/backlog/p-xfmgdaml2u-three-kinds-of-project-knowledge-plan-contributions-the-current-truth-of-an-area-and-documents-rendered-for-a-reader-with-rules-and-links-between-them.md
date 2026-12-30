@@ -13,11 +13,11 @@ createdBy: shaper:fgos-7osv@fg-server
 
 # Why
 
-Area specs mix three things: what each plan changed, what is true now, and narrative for human readers. On 2026-12-30 there were 61 area and subcomponent specs, 17 over 60 KB and the largest 491 KB. The planning, implementing and delivering skills name no step that updates the area spec when a plan finishes, and no store records which contribution a statement came from or which statements a reader document was based on. The owner settled the three kinds in ds-tdrfqhgen4 (KD-D1 to KD-D4) and agreed on 2026-12-30 to split this model from the small attest fix.
+Area specs mix three things: what each plan changed, what is true now, and narrative for human readers. On 2026-12-30 there were 61 area and subcomponent specs, 17 over 60 KB and the largest 491 KB. The planning, implementing and delivering skills name no step that updates the area spec when a plan finishes, and no store records which contribution a statement came from or which statements a reader document was based on. The owner settled the three kinds in ds-tdrfqhgen4 and agreed on 2026-12-30 to split this model from the small attest fix.
 
 # Done when
 
-The owner has approved a settled discussion that states: the three kinds and where each lives; the rules from contribution to current truth, starting from KD-D4 (a plan updates the area spec before it closes); the rules from those two to reader documents; what records the links between them and whether the knowledge registry widens to hold them; and how the existing large area specs are separated.
+The owner has approved a settled discussion that states: the three kinds and where each lives; the rules from contribution to current truth, starting from the settled rule that a plan updates the area spec before it closes; the rules from those two to reader documents; what records the links between them and whether the knowledge registry widens to hold them; and how the existing large area specs are separated.
 
 # Notes
 
