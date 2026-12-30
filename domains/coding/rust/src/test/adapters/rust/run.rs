@@ -397,20 +397,18 @@ const CARGO_TEST_RED: i32 = 101;
 /// The exit code of nextest when a test is red.
 const NEXTEST_RED: i32 = 100;
 
-/// Whether the declared JUnit runner is `cargo nextest`: any cargo command line with the word `nextest`. Cargo's own
-/// options are not parsed, so another command that carries the word is judged by nextest's stricter rule: that can
-/// keep a red after a green rerun, never clear one.
-fn is_nextest(run: &[String]) -> bool {
-    let Some((program, args)) = run.split_first() else {
+/// Whether the declared JUnit runner may be nextest: any runner behind cargo, since an alias hides the subcommand.
+/// Another one is then judged by nextest's stricter rule: that can keep a red after a green rerun, never clear one.
+fn may_be_nextest(run: &[String]) -> bool {
+    let Some(program) = run.first() else {
         return false;
     };
     match Path::new(program)
         .file_stem()
         .and_then(|stem| stem.to_str())
     {
-        Some("cargo-nextest") => true,
-        Some("cargo") => args.iter().any(|a| a == "nextest"),
-        _ => false,
+        Some(stem) => stem == "cargo" || stem.starts_with("cargo-"),
+        None => false,
     }
 }
 
@@ -521,7 +519,8 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
                 None,
                 "the runner is red and its report names no test",
             ));
-        } else if code != 0 && !a_red_test_explains(junit.is_some_and(|r| is_nextest(&r.run)), code)
+        } else if code != 0
+            && !a_red_test_explains(junit.is_some_and(|r| may_be_nextest(&r.run)), code)
         {
             stays.push(unnamed(
                 None,
@@ -693,13 +692,13 @@ mod tests {
     }
 
     #[test]
-    fn any_cargo_command_line_with_the_word_nextest_is_judged_as_nextest() {
-        let is = |run: &str| is_nextest(&run.split(' ').map(str::to_owned).collect::<Vec<_>>());
+    fn any_runner_behind_cargo_is_judged_as_nextest() {
+        let is = |run: &str| may_be_nextest(&run.split(' ').map(str::to_owned).collect::<Vec<_>>());
         assert!(is("/opt/cargo --offline --color never nextest run"));
         assert!(is("cargo +stable nextest run"));
         assert!(is("/opt/cargo -- nextest run"));
         assert!(is("cargo-nextest nextest run"));
-        assert!(!is("cargo test --workspace"));
+        assert!(is("cargo an-alias run"));
         assert!(!is("./run-tests nextest"));
     }
 }
