@@ -6,6 +6,7 @@ area: documentation
 workType: task
 source:
   - discussion:ds-tdrfqhgen4
+ceiling: execute
 created: 2026-12-30
 createdBy: agent:claude-33tl@fg-server
 ---
