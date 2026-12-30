@@ -22,17 +22,26 @@ on this load the cost of recording cannot be told apart from noise. The record f
 
 These runs used the recorder before its last change, which only notes less for `git` children.
 
+The record has changed since these runs: it notes less for `git` version and config children, and more elsewhere (a
+start line for each process, and the content of the checkout for `git` verbs that read it). The cost was not measured
+again.
+
 ## How often a test is reached by a root listing
 
-From the map a full Node run wrote at the recorder's final form (174 test files with a list, 176 run):
+From the records of one full Node run at the recorder's final form (176 test files):
 
 | Entry | Tests | A change that now reaches them |
 |---|---|---|
 | `./` (lists the checkout root) | 23 (13%) | a file or directory added, removed or renamed at the root |
-| `**/` (handed the whole checkout) | 24 (14%) | any change |
+| `**/` (handed the whole checkout, or `git` reading it) | 25 (14%) | any change |
 
-The 24 are mostly the `test/rust-host` release-tree tests and the whole-repository checks. They are selected by
-every change under the new map; before, they were selected only by the files they loaded.
+The `**/` ones are mostly the `test/rust-host` release-tree tests and the whole-repository checks. They are selected
+by every change under the new map; before, they were selected only by the files they loaded.
 
 Before the recorder ignored `git --version` and `git config --global|--system`, every one of the 40 sampled files
 listed the root, because each asks for the user's name and email.
+
+## How often a list is not whole
+
+13 of the 176 files (7%): 10 start a process that never writes its record (killed, or still running), 4 start a Node
+child without the recorder, one of them both. Such a file answers no input list and its map entry only grows.
