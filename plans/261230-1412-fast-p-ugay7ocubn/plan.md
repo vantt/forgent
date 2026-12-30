@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "the pre-commit documentation hook refuses a commit for a check whose onFail is record"
 lane: fast
-status: ready
+status: done
 blockedBy: []
 base: 439067e8d86391129b7f815cf7547162ee2c520c
 host: fg-server-sqs7es

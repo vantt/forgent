@@ -1,0 +1,1 @@
+A `--resume` of a blocked Unit run does not still hold what its blocked round released: the settle ended the case reservation and unbound the worktree, so a resume must go through `admit` for a new reservation before its first write, else a full producer round ends in `reservation-not-live` with no commit; fixing only the visible seat refusal would have hidden this second fault.

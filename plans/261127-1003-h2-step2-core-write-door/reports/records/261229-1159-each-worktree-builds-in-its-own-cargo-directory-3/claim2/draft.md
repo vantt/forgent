@@ -1,0 +1,1 @@
+A build directory of its own costs each worktree one cold build (about 4 to 5 minutes for the workspace at load 30 to 67) and 20 to 22 GB of disk, once for its workers and again for its ticketed `fgos coding verify`; warm builds with `cargo` take the same time as in a shared directory.

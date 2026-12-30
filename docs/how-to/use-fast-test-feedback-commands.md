@@ -202,6 +202,16 @@ not run, and when a written moment leaves out a default check. In this
 repository the first group is the plan contract, authority diff, format check
 and citation drift, and the second `fgos coding test run`.
 
+**Build directories.** Never point one `CARGO_TARGET_DIR` at two checkouts:
+cargo judges freshness by file time and names a workspace crate the same in every
+checkout, so a check can compile against the other tree's crate, and fail on code
+its branch does not have or pass although its own code is wrong. fgOS gives a
+linked worktree `<project>-worktrees/targets/<name>`, and its ticketed
+`fgos coding verify` `targets/gate-<name>`; a value you export yourself in a
+shell is not covered. The price is one cold build per directory (about 4 to 5
+minutes for the whole workspace at load 30 to 67, measured 2026-12-29) and 20 to
+22 GB of disk each; warm builds take the same time as in a shared directory.
+
 ```sh
 fgos coding verify --base origin/main
 fgos coding verify --base origin/main --json
@@ -216,6 +226,11 @@ or each red one is trunk red, and 1 otherwise, and refuses with exit 2 by code:
 `verify-checks-undeclared`, `verify-base-unresolvable`, `verify-tree-dirty`
 (commit first), `verify-tree-changed` (a check changed the tree; no evidence),
 and `verify-nested` (a check started verify again).
+
+## Evidence
+
+- 2026-12-30 261229-1159-each-worktree-builds-in-its-own-cargo-directory: with one shared build directory, tree B after tree A compiled 0 crates and took A's artifacts as its own.
+- 2026-12-30 261229-1159-each-worktree-builds-in-its-own-cargo-directory: per-worktree directories cost a cold build of 304 crates (220 to 305 s) and 20 to 22 GB each; warm builds unchanged.
 
 Evidence for how failing names are read:
 

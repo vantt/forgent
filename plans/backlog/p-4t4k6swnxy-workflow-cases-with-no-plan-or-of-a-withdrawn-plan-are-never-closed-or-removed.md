@@ -22,3 +22,5 @@ The keeper ends, with no person or agent asked: a case whose plans are all withd
 # Notes
 
 Extend the `cases` step of plan 261223-0703 (apps/fgos/src/wiring/supervision/tidy.rs, phase 3) and the existing prune; add no second mechanism. Start after that plan is done. A closed case cannot be reopened. Unreadable on fg-server: wf-run-1792588557887-a8496d01 (host-output-unreadable). Marked running since 2026-12-11: wf-run-1796963209918-302bc807; whether anything still runs was not checked. fg-server2 was not counted.
+
+A third kind, seen on fg-server2 on 2026-12-30: the case of a done, unclaimed plan stays open when one of its worktrees was not named `<plan dir>-plan` or `<plan dir>-pNN`. `judge` in tidy.rs answers `binding-unmatched` for it at every run. Example: wf-run-1798479079664-5f9a16ce of plan 261228-2356-shaper-self-serve-and-intent-router, bound to a worktree ending in `-close`; the seven other cases of that plan were closed. The lead cannot end it either: `workflow close` has no row in the head permission table, so the call would ask the owner. The case has no live reservation and no open gate.
