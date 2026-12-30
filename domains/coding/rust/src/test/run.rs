@@ -163,7 +163,7 @@ pub struct RunPorts<'a> {
     pub root: PathBuf,
     /// The main checkout: its `.fgos/runtime` holds the map, the metrics and the scratch files.
     pub main: PathBuf,
-    /// The opt-in local compile cache, asked once right before the cargo child starts ([`compile_cache`](super::adapters::rust::compile_cache)).
+    /// The opt-in local compile cache, asked once right before the cargo child starts (`adapters::rust::compile_cache`).
     pub compile_cache: &'a dyn Fn() -> Option<CompileCache>,
     /// The adapters of the project's languages.
     pub toolchains: &'a [Box<dyn Toolchain>],

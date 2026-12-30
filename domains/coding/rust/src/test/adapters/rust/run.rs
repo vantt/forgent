@@ -87,7 +87,7 @@ pub(crate) fn compile_cache(root: &Path, main: &Path) -> Option<CompileCache> {
         .ok()
 }
 
-/// [`compile_cache`] once the switch is on and `sccache` found: checks the version, makes the user-only cache
+/// `compile_cache` once the switch is on and `sccache` found: checks the version, makes the user-only cache
 /// directory `dir`, starts the server unless one runs (with no `SCCACHE_BASEDIRS` of its own, so each build's own
 /// checkout is the base it strips) and asks it for its statistics, each call bounded by [`SCCACHE_PROBE`].
 pub fn compile_cache_with(
