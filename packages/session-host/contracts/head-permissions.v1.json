@@ -133,6 +133,24 @@
         { "prefix": "backlog claim", "decision": "deny" }
       ]
     },
+    "observer": {
+      "inherits": "head",
+      "writes": ["plans/reports"],
+      "mailbox": false,
+      "peers": false,
+      "transcripts": true,
+      "rules": [
+        { "prefix": "session read", "decision": "allow", "read": true, "targetAt": 2, "limits": { "--lines": 1000 } },
+        { "prefix": "ticket", "decision": "allow", "policy": "node" },
+        { "prefix": "land", "decision": "allow", "policy": "node", "refuseFlags": ["--branch", "--squash", "--target", "--footprint"] },
+        { "prefix": "session type", "decision": "deny" },
+        { "prefix": "session write", "decision": "deny" },
+        { "prefix": "mailbox send", "decision": "deny" },
+        { "prefix": "backlog set", "decision": "deny" },
+        { "prefix": "backlog import", "decision": "deny" },
+        { "prefix": "backlog claim", "decision": "deny" }
+      ]
+    },
     "supervisor": {
       "inherits": "head",
       "writes": ["plans", "plans/backlog/*", "plans/261017-1313-fgos-platform-program-board/log.md"],
