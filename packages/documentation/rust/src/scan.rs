@@ -6,7 +6,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::port::{LocateError, Mention, MentionAt, MentionScanner, MENTION_SECTIONS_MAX};
+use crate::port::{
+    LocateError, Mention, MentionAt, MentionScanner, Registration, MENTION_SECTIONS_MAX,
+};
 use crate::profile::is_excluded_folder;
 
 /// Scans the Markdown files under `docs_root` for literal terms.
@@ -146,6 +148,7 @@ fn scan_file(path: &str, text: &str, found: &mut [Mention]) {
                     section: headings.iter().map(|(_, t)| t.clone()).collect(),
                     line: index + 1,
                     missed_by_search: false,
+                    registration: Registration::Unknown,
                 });
             } else {
                 mention.truncated = true;
