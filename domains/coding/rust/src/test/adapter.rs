@@ -67,6 +67,8 @@ pub struct ReachRequest<'a> {
     pub paths: &'a [String],
     /// The commit the recorded dependencies were taken at, when there is one.
     pub since: Option<&'a str>,
+    /// The commit the change is compared with, when there is one.
+    pub base: Option<&'a str>,
 }
 
 /// A local compile cache a run may build through: the environment its children get and the cache's version.
@@ -298,6 +300,7 @@ mod tests {
                 root: Path::new("."),
                 paths: &["README.md".to_owned()],
                 since: None,
+                base: None,
             },
         );
         assert_eq!(

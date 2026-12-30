@@ -5,16 +5,21 @@ use crate::support::{
     adapters, args, both, full_plan, light_plan, no_pressure, settings, strings, temp,
 };
 use fgos_coding::settings::TestSettings;
+use fgos_coding::test::adapter::{Adapters, Inputs, RunOutcome, RunRequest};
 use fgos_coding::test::adapters::rust::{
-    compile_cache_with, rust_reach, sccache_version, workspace_crates,
+    compile_cache_with, rust_reach, rust_reach_from, sccache_version, strace_usable,
+    workspace_crates, Crate,
 };
+use fgos_coding::test::changes::{collect_changed, Change};
+use fgos_coding::test::outcome::Status;
 use fgos_coding::test::run::{run, ChildSpec, Hold, RunPorts, Seat, RUN_METRICS_PATH};
+use fgos_coding::test::select::select_affected;
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn write(root: &Path, path: &str, text: &str) {
     let file = root.join(path);
@@ -560,4 +565,664 @@ fn a_flaky_junit_run_still_says_whether_its_red_doctests_are_named() {
     let (status, line) = of("test result: FAILED. 0 passed; 1 failed;\n");
     assert_eq!(status, 101);
     assert_eq!(line["namesAreWholeFailure"], false, "{line}");
+}
+
+fn git(root: &Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(root)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+fn commit(root: &Path) {
+    git(root, &["init", "-q", "-b", "main"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "base"]);
+}
+
+/// A workspace whose package names no other test or run shares, since they may share a build directory.
+fn fixture(label: &str) -> (PathBuf, String) {
+    let root = temp(label);
+    let id = format!("fx-{label}-{}", std::process::id());
+    write(
+        &root,
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\n",
+    );
+    write(&root, ".gitignore", "target\n.fgos\n");
+    (root, id)
+}
+
+/// A real child whose output reaches only the files the run asked for: the fixtures' own cargo reds, printed into
+/// this suite's output, would read as reds of the run that tests this crate.
+fn quiet_child(spec: &ChildSpec) -> i32 {
+    let ChildSpec {
+        program,
+        args,
+        env: variables,
+        cwd,
+        stdout_copy,
+        stderr_copy,
+        ..
+    } = spec;
+    let mut command = std::process::Command::new(program);
+    command.args(args).current_dir(cwd);
+    for (key, value) in variables {
+        command.env(key, value);
+    }
+    let out = command.output().unwrap();
+    for (copy, bytes) in [(stdout_copy, &out.stdout), (stderr_copy, &out.stderr)] {
+        if let Some(path) = copy {
+            fs::write(path, bytes).unwrap();
+        }
+    }
+    out.status.code().unwrap_or(1)
+}
+
+/// Runs every crate of the fixture through the pack's own run with real children; answers the exit and the adapters
+/// that recorded.
+fn run_real(root: &Path, settings: &TestSettings, only: &[&str]) -> (i32, Adapters) {
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let recorded = adapters(&["rust"]);
+    let ports = RunPorts {
+        spawn: &quiet_child,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.to_path_buf(),
+        main: root.to_path_buf(),
+        compile_cache: &|| None,
+        adapters: &recorded,
+    };
+    let mut asked = args(false, &[]);
+    asked.only_tests = strings(only);
+    let status = run(&full_plan(0), &asked, settings, &ports).unwrap();
+    (status, recorded)
+}
+
+fn known(adapters: &Adapters, unit: &str, settings: &TestSettings) -> Option<Vec<String>> {
+    match adapters[0].inputs(Path::new("."), unit, settings) {
+        Inputs::Known(list) => Some(list),
+        Inputs::Unknown => None,
+    }
+}
+
+fn traced_already() -> bool {
+    fs::read_to_string("/proc/self/status").is_ok_and(|status| {
+        status
+            .lines()
+            .filter_map(|l| l.strip_prefix("TracerPid:"))
+            .any(|pid| pid.trim() != "0")
+    })
+}
+
+/// Says, in the test's own output, which of the two rules it proves here.
+fn traces() -> bool {
+    match strace_usable() {
+        Ok(()) => true,
+        Err(why) => {
+            eprintln!("this test needs strace ({why}); it proves the rule without a trace");
+            false
+        }
+    }
+}
+
+#[test]
+fn select_inputs_a_change_of_what_a_test_embeds_reads_lists_or_starts_chooses_it() {
+    let (root, id) = fixture("inputs");
+    member(&root, "crates/lib", &format!("{id}-lib"), "");
+    write(
+        &root,
+        "crates/lib/src/lib.rs",
+        "pub const EMBEDDED: &str = include_str!(\"../../../shared/embedded.txt\");\n",
+    );
+    write(
+        &root,
+        "crates/lib/build.rs",
+        "fn main() { println!(\"cargo:rerun-if-changed=../../shared/build-input.txt\"); }\n",
+    );
+    member(&root, "crates/tool", &format!("{id}-tool"), "");
+    write(
+        &root,
+        "crates/tool/src/main.rs",
+        "fn main() { print!(\"{}\", include_str!(\"../../../shared/in-binary.txt\")); }\n",
+    );
+    // An integration test of its own makes cargo build the program the other crate starts.
+    write(
+        &root,
+        "crates/tool/tests/smoke.rs",
+        "#[test]\nfn built() {}\n",
+    );
+    member(
+        &root,
+        "crates/user",
+        &format!("{id}-user"),
+        &format!("[dev-dependencies]\n{id}-lib = {{ path = \"../lib\" }}\n"),
+    );
+    let user = r#"use std::path::Path;
+use std::process::Command;
+
+#[test]
+fn uses() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(!LIB::EMBEDDED.is_empty());
+    std::fs::read_to_string(root.join("data/read.txt")).unwrap();
+    assert!(std::fs::read_dir(root.join("data/listed")).unwrap().count() > 0);
+    assert!(!root.join("data/absent.txt").exists());
+    let built = std::env::current_exe().unwrap();
+    let tool = built.parent().unwrap().parent().unwrap().join("TOOL");
+    assert!(Command::new(tool).output().unwrap().status.success());
+    let git = Command::new("git").arg("ls-files").current_dir(root.join("tracked")).output();
+    assert!(git.unwrap().status.success());
+}
+"#
+    .replace("LIB", &format!("{id}-lib").replace('-', "_"))
+    .replace("TOOL", &format!("{id}-tool"));
+    write(&root, "crates/user/tests/all.rs", &user);
+    for file in [
+        "shared/embedded.txt",
+        "shared/build-input.txt",
+        "shared/in-binary.txt",
+        "data/read.txt",
+        "data/listed/one.txt",
+        "tracked/one.txt",
+        "docs/unlisted.txt",
+    ] {
+        write(&root, file, "x\n");
+    }
+    commit(&root);
+
+    let settings = TestSettings::default();
+    let (status, recorded) = run_real(&root, &settings, &[]);
+    assert_eq!(status, 0);
+    let unit = format!("{id}-user::all");
+    if !traces() {
+        assert_eq!(known(&recorded, &unit, &settings), None);
+        return;
+    }
+    let list = known(&recorded, &unit, &settings).expect("a traced green binary has a list");
+    for name in ["lib", "tool", "user"] {
+        assert!(list.contains(&format!("rust:{id}-{name}")), "{list:?}");
+    }
+    let tests = vec![unit.clone()];
+    let map = BTreeMap::from([(unit.clone(), list)]);
+    let chooses = |changes: &[Change]| {
+        select_affected(&map, changes, &tests, Some(&[]))
+            .selected
+            .contains(&unit)
+    };
+    for changed in [
+        "shared/embedded.txt",
+        "shared/build-input.txt",
+        "shared/in-binary.txt",
+        "data/read.txt",
+        "data/absent.txt",
+        "data/listed/two.txt",
+        "crates/tool/src/main.rs",
+    ] {
+        assert!(
+            chooses(&[Change::new(changed, "M", "committed")]),
+            "{changed}"
+        );
+    }
+    assert!(!chooses(&[Change::new(
+        "docs/unlisted.txt",
+        "M",
+        "committed"
+    )]));
+
+    // Neither edit is committed: the change is read from the working tree.
+    write(&root, "data/read.txt", "edited\n");
+    assert!(chooses(&collect_changed(&root, "main").unwrap().changes));
+    git(&root, &["checkout", "-q", "data/read.txt"]);
+    write(&root, "tracked/new.txt", "x\n");
+    assert!(chooses(&collect_changed(&root, "main").unwrap().changes));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn records_inputs_of_every_green_unfiltered_run_without_being_asked() {
+    let (root, id) = fixture("records");
+    member(&root, "crates/pure", &id, "");
+    write(&root, "crates/pure/src/lib.rs", "#[test]\nfn adds() {}\n");
+    let settings = TestSettings::default();
+
+    // Not a recording run: the lists are taken all the same.
+    let (status, recorded) = run_real(&root, &settings, &[]);
+    assert_eq!(status, 0);
+    let list = known(&recorded, &id, &settings).expect("a list without a recording run");
+    assert!(
+        list.contains(&"crates/pure/src/lib.rs".to_owned()),
+        "{list:?}"
+    );
+    assert!(list.contains(&format!("rust:{id}")), "{list:?}");
+
+    // A run narrowed to some tests is not a list of all the binary reads.
+    let (_, filtered) = run_real(&root, &settings, &["adds"]);
+    assert_eq!(known(&filtered, &id, &settings), None);
+
+    // Declared globs make a binary known whatever the run saw.
+    let mut declared = settings.clone();
+    declared
+        .adapters
+        .get_mut("rust")
+        .unwrap()
+        .inputs
+        .insert("*".to_owned(), strings(&["data/**"]));
+    assert_eq!(
+        known(&filtered, &id, &declared),
+        Some(strings(&["data/**"]))
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn runtime_reads_of_a_binary_that_traces_itself_are_unknown_and_it_stays_green() {
+    let (root, id) = fixture("traceme");
+    member(&root, "crates/own", &id, "");
+    // In a child of its own: a traced thread of the test process would wait for cargo to reap it.
+    let traceme = r#"extern "C" {
+    fn fork() -> i32;
+    fn ptrace(request: i32, pid: i32, addr: usize, data: usize) -> i64;
+    fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
+    fn _exit(status: i32) -> !;
+}
+
+#[test]
+fn traces_itself() {
+    let mut status = 0;
+    unsafe {
+        let child = fork();
+        if child == 0 {
+            _exit(i32::from(ptrace(0, 0, 0, 0) != 0));
+        }
+        assert_eq!(waitpid(child, &mut status, 0), child);
+    }
+    assert_eq!(status, 0);
+}
+"#;
+    write(&root, "crates/own/tests/all.rs", traceme);
+    write(&root, "crates/own/src/lib.rs", "#[test]\nfn adds() {}\n");
+    let settings = TestSettings::default();
+    let (status, recorded) = run_real(&root, &settings, &[]);
+    // Under an outer trace the call fails whatever this run does.
+    assert_eq!(status == 0, !traced_already());
+    // Red under the trace and green without it, or never traced and calling a foreign function: unknown either way.
+    assert_eq!(known(&recorded, &format!("{id}::all"), &settings), None);
+    assert!(known(&recorded, &id, &settings).is_some());
+
+    let mut listed = settings.clone();
+    listed.rust_untraced = vec![format!("{id}::lib::{}", id.replace('-', "_"))];
+    let (_, recorded) = run_real(&root, &listed, &[]);
+    assert_eq!(known(&recorded, &id, &listed).is_some(), !traces());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn runtime_reads_of_a_binary_red_with_and_without_the_trace_are_an_ordinary_red() {
+    let (root, id) = fixture("alwaysred");
+    member(&root, "crates/red", &id, "");
+    write(
+        &root,
+        "crates/red/src/lib.rs",
+        "#[test]\nfn fails() {\n    panic!();\n}\n",
+    );
+    let settings = TestSettings::default();
+    // With the trace where there is one, then without: a project with its own runner is never traced.
+    for untraceable in [false, true] {
+        if untraceable {
+            own_runner(&root);
+        }
+        let (status, recorded) = run_real(&root, &settings, &[]);
+        assert_eq!(status, 101);
+        assert_eq!(known(&recorded, &id, &settings), None, "{untraceable}");
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A project with its own Cargo runner is never traced, so it gets the rule that holds without a trace.
+#[test]
+fn runtime_reads_without_a_trace_are_unknown_where_a_linked_crate_may_read_a_file() {
+    let (root, id) = fixture("untraceable");
+    write(
+        &root,
+        ".cargo/config.toml",
+        "[target.'cfg(unix)']\nrunner = \"env\"\n",
+    );
+    member(&root, "crates/reader", &format!("{id}-reader"), "");
+    write(
+        &root,
+        "crates/reader/src/lib.rs",
+        "pub fn read(path: &str) -> bool {\n    std::fs::read(path).is_ok()\n}\n",
+    );
+    member(
+        &root,
+        "crates/user",
+        &format!("{id}-user"),
+        &format!("[dependencies]\n{id}-reader = {{ path = \"../reader\" }}\n"),
+    );
+    write(
+        &root,
+        "crates/user/tests/all.rs",
+        "#[test]\nfn nothing() {}\n",
+    );
+    member(&root, "crates/pure", &format!("{id}-pure"), "");
+    write(&root, "crates/pure/src/lib.rs", "#[test]\nfn adds() {}\n");
+    let settings = TestSettings::default();
+    let (status, recorded) = run_real(&root, &settings, &[]);
+    assert_eq!(status, 0);
+    assert_eq!(
+        known(&recorded, &format!("{id}-user::all"), &settings),
+        None
+    );
+    assert!(known(&recorded, &format!("{id}-pure"), &settings).is_some());
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn locked(packages: &[(&str, &str, &[&str])]) -> String {
+    let mut out = String::new();
+    for (name, version, deps) in packages {
+        out.push_str(&format!(
+            "\n[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n"
+        ));
+        if !deps.is_empty() {
+            out.push_str("dependencies = [\n");
+            for dep in *deps {
+                out.push_str(&format!(" \"{dep}\",\n"));
+            }
+            out.push_str("]\n");
+        }
+    }
+    out
+}
+
+#[test]
+fn rust_adapter_a_lock_that_only_relinks_or_a_file_of_no_crate_leaves_the_rest_of_the_workspace() {
+    let krate = |name: &str, deps: &[&str]| Crate {
+        name: name.to_owned(),
+        dir: format!("crates/{name}"),
+        deps: strings(deps),
+        dev_deps: Vec::new(),
+        lib: true,
+    };
+    let graph = |_: &Path| {
+        Ok(vec![
+            krate("base", &[]),
+            krate("middle", &["base"]),
+            krate("top", &["middle"]),
+            krate("apart", &[]),
+        ])
+    };
+    let root = temp("lock");
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let packages: [(&str, &str, &[&str]); 5] = [
+        ("apart", "0.1.0", &[]),
+        ("base", "0.1.0", &[]),
+        ("external", "1.0.0", &[]),
+        ("middle", "0.1.0", &["base"]),
+        ("top", "0.1.0", &["middle"]),
+    ];
+    let before = locked(&packages);
+    write(&root, "Cargo.lock", &before);
+    commit(&root);
+    let reach = |paths: &[&str], base| rust_reach_from(&strings(paths), &root, &graph, base);
+    let tests = |paths: &[&str]| reach(paths, Some("main")).crates.map(|c| c.tests);
+
+    // `middle` links one more package the lock already had.
+    let mut relinked = packages;
+    relinked[3].2 = &["base", "external"];
+    write(&root, "Cargo.lock", &locked(&relinked));
+    assert_eq!(tests(&["Cargo.lock"]), Some(strings(&["middle", "top"])));
+    assert_eq!(reach(&["Cargo.lock"], None).crates, None);
+
+    let added = format!("{before}{}", locked(&[("more", "1.0.0", &[])]));
+    for after in [before.replace("1.0.0", "1.1.0"), added] {
+        write(&root, "Cargo.lock", &after);
+        assert_eq!(tests(&["Cargo.lock"]), None, "{after}");
+    }
+    write(&root, "Cargo.lock", &before);
+    // A lock named as changed that this tree reads as before is another side's change.
+    assert_eq!(tests(&["Cargo.lock"]), None);
+
+    assert_eq!(tests(&["crates/README.md"]), Some(Vec::new()));
+    assert_eq!(tests(&["crates/nobody/data.json"]), Some(Vec::new()));
+    assert_eq!(tests(&["Cargo.toml"]), None);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Keeps every later run of `root` from being traced.
+fn own_runner(root: &Path) {
+    write(
+        root,
+        ".cargo/config.toml",
+        "[target.'cfg(unix)']\nrunner = \"env\"\n",
+    );
+}
+
+#[test]
+fn runtime_reads_of_a_binary_that_aborts_only_under_the_trace_leave_it_green_on_the_second_run() {
+    if !traces() {
+        return;
+    }
+    let (root, id) = fixture("abort");
+    member(&root, "crates/shy", &id, "");
+    write(
+        &root,
+        "crates/shy/src/lib.rs",
+        "#[test]\nfn shy() {\n    let status = std::fs::read_to_string(\"/proc/self/status\").unwrap();\n    \
+         if !status.contains(\"TracerPid:\\t0\") {\n        std::process::abort();\n    }\n}\n",
+    );
+    let settings = TestSettings::default();
+    let (status, recorded) = run_real(&root, &settings, &[]);
+    assert_eq!(status, 0);
+    assert_eq!(known(&recorded, &id, &settings), None);
+    // No test is named for the death, yet the binary's green result must not read as proof.
+    let outcome = outcome_of(&root, &settings);
+    assert_eq!(outcome.status, 0);
+    assert!(
+        outcome
+            .results
+            .iter()
+            .any(|r| r.test.suite == id && r.status == Status::Flaky),
+        "{:?}",
+        outcome.results
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// What the Rust adapter itself answers for a run of every crate of `root`.
+fn outcome_of(root: &Path, settings: &TestSettings) -> RunOutcome {
+    let recorded = adapters(&["rust"]);
+    recorded[0]
+        .run(&RunRequest {
+            root,
+            main: root,
+            settings,
+            units: None,
+            listed: &[],
+            only_tests: &[],
+            rest: &[],
+            record: false,
+            queued: false,
+            rerun_limit: 1,
+            spawn: &quiet_child,
+            pressure: &no_pressure,
+            compile_cache: &|| None,
+        })
+        .unwrap_or_else(|refusal| panic!("{}", refusal.detail))
+}
+
+#[test]
+fn runtime_reads_of_git_are_known_only_for_a_listing_below_a_directory() {
+    let (root, id) = fixture("git");
+    member(&root, "crates/g", &id, "");
+    write(&root, "data/one.txt", "x\n");
+    write(&root, "docs/x.txt", "x\n");
+    let commands: [(&str, &[&str]); 5] = [
+        ("listing", &["-C", "data", "ls-files"]),
+        ("show", &["show", "HEAD:docs/x.txt"]),
+        (
+            "tree",
+            &["-C", "data", "ls-tree", "-r", "--full-tree", "HEAD"],
+        ),
+        ("diff", &["diff", "-C", "HEAD"]),
+        ("log", &["-C", "data", "log", "--oneline"]),
+    ];
+    for (name, args) in commands {
+        write(
+            &root,
+            &format!("crates/g/tests/{name}.rs"),
+            &format!(
+                "#[test]\nfn asks() {{\n    let root = concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../..\");\n    \
+                 let git = std::process::Command::new(\"git\").args({args:?}).current_dir(root).output();\n    \
+                 assert!(git.unwrap().status.success());\n}}\n"
+            ),
+        );
+    }
+    commit(&root);
+    let settings = TestSettings::default();
+    let (status, recorded) = run_real(&root, &settings, &[]);
+    assert_eq!(status, 0);
+    for (name, _) in commands {
+        let list = known(&recorded, &format!("{id}::{name}"), &settings);
+        let listing = name == "listing" && traces();
+        assert_eq!(list.is_some(), listing, "{name}: {list:?}");
+        if let Some(list) = list {
+            assert!(list.contains(&"data/".to_owned()), "{list:?}");
+        }
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn runtime_reads_are_traced_with_the_interrupt_signals_left_as_they_were() {
+    let (root, id) = fixture("signals");
+    member(&root, "crates/sig", &id, "");
+    write(
+        &root,
+        "crates/sig/src/lib.rs",
+        "#[test]\nfn interruptible() {\n    let status = std::fs::read_to_string(\"/proc/self/status\").unwrap();\n    \
+         let ignored = status.lines().find_map(|l| l.strip_prefix(\"SigIgn:\")).unwrap();\n    \
+         // SIGINT is 2 and SIGQUIT is 3.\n    \
+         assert_eq!(u64::from_str_radix(ignored.trim(), 16).unwrap() & 0b110, 0);\n}\n",
+    );
+    if traces() {
+        let settings = TestSettings::default();
+        let (status, recorded) = run_real(&root, &settings, &[]);
+        assert_eq!(status, 0);
+        // A binary red under the trace and green on the plain second run would have no list.
+        assert!(known(&recorded, &id, &settings).is_some());
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn rust_adapter_a_test_target_with_its_own_harness_leaves_a_green_run_green() {
+    let (root, id) = fixture("harness");
+    member(&root, "crates/own", &id, "");
+    write(
+        &root,
+        "crates/own/Cargo.toml",
+        &format!(
+            "[package]\nname = \"{id}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+             [[test]]\nname = \"own\"\nharness = false\n"
+        ),
+    );
+    write(&root, "crates/own/src/lib.rs", "#[test]\nfn adds() {}\n");
+    write(
+        &root,
+        "crates/own/tests/own.rs",
+        "fn main() {\n    println!(\"test result: ok. 1 passed; 0 failed; 0 ignored;\");\n}\n",
+    );
+    let (status, _) = run_real(&root, &TestSettings::default(), &[]);
+    assert_eq!(status, 0);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn records_inputs_of_each_crate_from_what_was_compiled_into_it() {
+    let (root, id) = fixture("compiled");
+    member(&root, "crates/lib", &id, "");
+    write(
+        &root,
+        "crates/lib/src/lib.rs",
+        "pub const EMBEDDED: &str = include_str!(\"../../../shared/embedded.txt\");\n\
+         #[test]\nfn fails() {\n    panic!();\n}\n",
+    );
+    write(&root, "shared/embedded.txt", "x\n");
+    let settings = TestSettings::default();
+    // What a crate embeds is known from the build alone, so a red run does not lose it.
+    let (status, recorded) = run_real(&root, &settings, &[]);
+    assert_eq!(status, 101);
+    let list = known(&recorded, &format!("rust:{id}"), &settings).expect("compile inputs");
+    assert!(list.contains(&"shared/embedded.txt".to_owned()), "{list:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn rust_adapter_a_run_removes_the_reports_that_ended_runs_left() {
+    let (root, id) = fixture("leftovers");
+    member(&root, "crates/pure", &id, "");
+    write(&root, "crates/pure/src/lib.rs", "#[test]\nfn adds() {}\n");
+    // No process has this id: it is over the largest one Linux gives.
+    let left = [
+        ".fgos/runtime/tmp/cargo-junit-4999999.xml",
+        ".fgos/runtime/tmp/nextest-4999999/store.toml",
+    ];
+    let kept = format!(".fgos/runtime/tmp/cargo-junit-{}.xml", std::process::id());
+    for file in left {
+        write(&root, file, "x");
+    }
+    // Two days old: a fresh one may belong to a run in another process namespace.
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 60 * 60);
+    for path in [left[0], left[1], ".fgos/runtime/tmp/nextest-4999999"] {
+        fs::File::open(root.join(path))
+            .unwrap()
+            .set_modified(then)
+            .unwrap();
+    }
+    let (status, _) = run_real(&root, &TestSettings::default(), &[]);
+    assert_eq!(status, 0);
+    assert!(!root.join(left[0]).exists());
+    assert!(!root.join(".fgos/runtime/tmp/nextest-4999999").exists());
+    assert!(
+        root.join(kept).exists(),
+        "the report of this run is for its caller"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn rust_adapter_a_lock_that_relinks_the_root_package_reaches_it() {
+    let graph = |_: &Path| {
+        Ok(vec![Crate {
+            name: "solo".to_owned(),
+            dir: String::new(),
+            deps: Vec::new(),
+            dev_deps: Vec::new(),
+            lib: true,
+        }])
+    };
+    let root = temp("rootlock");
+    write(&root, "Cargo.toml", "[package]\n");
+    let packages: [(&str, &str, &[&str]); 2] = [("external", "1.0.0", &[]), ("solo", "0.1.0", &[])];
+    write(&root, "Cargo.lock", &locked(&packages));
+    commit(&root);
+    let mut relinked = packages;
+    relinked[1].2 = &["external"];
+    write(&root, "Cargo.lock", &locked(&relinked));
+    let reach = rust_reach_from(&strings(&["Cargo.lock"]), &root, &graph, Some("main"));
+    let reached = reach.crates.map(|c| c.tests);
+    assert!(
+        reached
+            .as_ref()
+            .is_none_or(|tests| tests.contains(&"solo".to_owned())),
+        "{reached:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
 }

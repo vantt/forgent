@@ -144,6 +144,7 @@ pub fn select_for(
     changes: &[Change],
     all_tests: &[String],
     adapters: &[Box<dyn Adapter>],
+    base: Option<&str>,
 ) -> Reach {
     let mut seen = std::collections::HashSet::new();
     let paths: Vec<String> = changes
@@ -157,6 +158,7 @@ pub fn select_for(
             root,
             paths: &paths,
             since: map.sha.as_deref(),
+            base,
         },
     );
     // With no adapter answering by unit there is no workspace: no unit is reached.
@@ -205,8 +207,8 @@ fn in_this_tree(root: &Path, path: &str) -> bool {
 /// The plan of the change in `input.root` against `input.base`.
 pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
     let all_tests = input.all_tests.clone();
-    let mut changes = match collect_changed(input.root, input.base) {
-        Ok(collected) => collected.changes,
+    let (merge_base, mut changes) = match collect_changed(input.root, input.base) {
+        Ok(collected) => (collected.merge_base, collected.changes),
         Err(why) => return PlanOutcome::full(why, all_tests),
     };
     let named = input.named_paths.as_deref().unwrap_or_default();
@@ -241,7 +243,14 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
         Ok(map) => map,
         Err(why) => return PlanOutcome::full(why, all_tests),
     };
-    let reach = select_for(input.root, &map, &changes, &all_tests, input.adapters);
+    let reach = select_for(
+        input.root,
+        &map,
+        &changes,
+        &all_tests,
+        input.adapters,
+        Some(&merge_base),
+    );
     let selection = reach.selection;
     let (run, deferred) = defer_heavy(
         &selection.selected,
@@ -365,7 +374,14 @@ pub fn audit(
         Ok(changes) => changes,
         Err(why) => return skipped(line, why),
     };
-    let reach = select_for(checkout.root, old, &changes, all_tests, checkout.adapters);
+    let reach = select_for(
+        checkout.root,
+        old,
+        &changes,
+        all_tests,
+        checkout.adapters,
+        Some(from),
+    );
     let rust_crates = reach.crates.as_ref().map(|c| c.artifacts.clone());
     let result = audit_selection(
         &old.tests,

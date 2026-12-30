@@ -5,20 +5,27 @@
 //! is a source prefix, plus the workspace files of [`RUST_SOURCE_FILES`]. A top-level directory that holds no crate is
 //! never Rust source.
 
+mod inputs;
+mod libtest;
+mod lock;
 pub(crate) mod run;
+mod trace;
 
 pub(crate) use run::{compile_cache, require_artifacts};
 pub use run::{compile_cache_with, sccache_version};
+pub use trace::strace_usable;
 
 use crate::settings::TestSettings;
 pub use crate::test::adapter::AffectedUnits as Affected;
 pub use crate::test::adapter::CompileCache;
 use crate::test::adapter::{
-    Adapter, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit,
+    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit,
 };
+use crate::test::changes::text_at_revision;
 use crate::test::run::{ChildSpec, Refusal};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -29,6 +36,9 @@ pub(crate) const RUST_SOURCE_FILES: [&str; 4] = [
     "rust-toolchain.toml",
     "rust-toolchain",
 ];
+
+/// The one workspace file a change is compared inside of.
+const LOCK_FILE: &str = "Cargo.lock";
 
 /// A crate's own test, bench and example sources: built only into that crate's test targets, never into an artifact.
 const CRATE_TEST_DIRS: [&str; 3] = ["tests/", "benches/", "examples/"];
@@ -41,6 +51,8 @@ pub struct Crate {
     pub dir: String,
     pub deps: Vec<String>,
     pub dev_deps: Vec<String>,
+    /// The crate has a library, so it can hold doctests.
+    pub lib: bool,
 }
 
 /// The crate directories a change touches: `source` the crates whose artifact changes, `test_only` the crates
@@ -122,6 +134,13 @@ pub(crate) fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>
                     .map(|c| c.as_os_str().to_string_lossy())
                     .collect::<Vec<_>>()
                     .join("/"),
+                lib: package["targets"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|t| t["kind"].as_array().into_iter().flatten())
+                    .filter_map(Value::as_str)
+                    .any(|kind| kind.ends_with("lib") || kind == "proc-macro"),
                 deps: named(package, false),
                 dev_deps: named(package, true),
             })
@@ -146,8 +165,9 @@ pub(crate) fn is_rust_source(path: &str, prefixes: &[String]) -> bool {
 
 /// The crate directories `paths` touch, or `None` for "the whole workspace". A file inside a package directory (the
 /// first two segments) but outside any crate belongs to every crate of that package; a path under a package root
-/// that `is_other_workspace` names (a Cargo workspace of its own) reaches nothing; any other Rust path no crate owns,
-/// and a workspace file, widen to the whole workspace.
+/// that `is_other_workspace` names (a Cargo workspace of its own), or under a directory with no crate, reaches no
+/// crate here: only the input lists of the tests can say who uses it. A workspace file widens to the whole
+/// workspace.
 pub(crate) fn changed_crate_dirs(
     paths: &[String],
     crate_dirs: &[String],
@@ -188,9 +208,6 @@ pub(crate) fn changed_crate_dirs(
             .collect();
         if members.is_empty() && is_other_workspace(&package_root) {
             continue;
-        }
-        if members.is_empty() {
-            return None;
         }
         for dir in members {
             add(&mut source, dir);
@@ -246,35 +263,71 @@ pub fn rust_reach(
     root: &Path,
     graph: &dyn Fn(&Path) -> Result<Vec<Crate>, String>,
 ) -> RustReach {
+    rust_reach_from(paths, root, graph, None)
+}
+
+/// [`rust_reach`] of a change from the commit `base`, whose `Cargo.lock` says what a changed lock reaches.
+pub fn rust_reach_from(
+    paths: &[String],
+    root: &Path,
+    graph: &dyn Fn(&Path) -> Result<Vec<Crate>, String>,
+    base: Option<&str>,
+) -> RustReach {
     let none = |why: &str| RustReach {
         crates: Some(Affected::default()),
         why: why.to_owned(),
     };
+    let all = |why: String| RustReach { crates: None, why };
     if !root.join("Cargo.toml").is_file() {
         return none("no Rust workspace");
     }
     let crates = match graph(root) {
         Ok(crates) => crates,
         Err(error) => {
-            return RustReach {
-                crates: None,
-                why: format!(
-                    "crate graph unreadable ({})",
-                    error.lines().next().unwrap_or_default()
-                ),
-            }
+            return all(format!(
+                "crate graph unreadable ({})",
+                error.lines().next().unwrap_or_default()
+            ))
         }
     };
     let prefixes = source_prefixes(&crates);
     if !paths.iter().any(|p| is_rust_source(p, &prefixes)) {
         return none("no Rust source changed");
     }
-    let other = |dir: &str| root.join(dir).join("Cargo.lock").exists();
-    match affected_crates(paths, &crates, &prefixes, &other) {
-        None => RustReach {
-            crates: None,
-            why: "a workspace manifest or an unowned Rust path changed".to_owned(),
-        },
+    let mut paths = paths.to_vec();
+    if paths.iter().any(|p| p == LOCK_FILE) {
+        let now = std::fs::read_to_string(root.join(LOCK_FILE)).ok();
+        let before = base.and_then(|base| text_at_revision(root, base)(LOCK_FILE).ok().flatten());
+        let (Some(before), Some(now)) = (before, now) else {
+            return all("Cargo.lock changed, and there is nothing to compare it with".to_owned());
+        };
+        // A lock named as changed that reads as before belongs to a change this tree does not have.
+        if before == now {
+            return all(
+                "Cargo.lock is named as changed and this tree does not show how".to_owned(),
+            );
+        }
+        let Some(relinked) = lock::relinked(&before, &now) else {
+            return all("Cargo.lock changed the set of packages".to_owned());
+        };
+        // The root package has no directory of its own to name: all of it is the workspace.
+        if crates
+            .iter()
+            .any(|c| c.dir.is_empty() && relinked.contains(&c.name))
+        {
+            return all("Cargo.lock changed the links of the root package".to_owned());
+        }
+        paths.retain(|p| p != LOCK_FILE);
+        paths.extend(
+            crates
+                .iter()
+                .filter(|c| relinked.contains(&c.name))
+                .map(|c| format!("{}/Cargo.toml", c.dir)),
+        );
+    }
+    let other = |dir: &str| root.join(dir).join(LOCK_FILE).exists();
+    match affected_crates(&paths, &crates, &prefixes, &other) {
+        None => all("a workspace manifest changed".to_owned()),
         Some(affected) => RustReach {
             why: format!(
                 "{} crate(s) rebuilt, {} with tests to run",
@@ -312,12 +365,15 @@ pub(crate) fn cargo_tests_ran(stdout: &str) -> Option<u64> {
 pub(crate) struct RustAdapter {
     /// The crate graph reader, `cargo metadata` outside tests.
     graph: fn(&Path) -> Result<Vec<Crate>, String>,
+    /// What this adapter's runs recorded, by test binary.
+    recorded: RefCell<BTreeMap<String, inputs::Recorded>>,
 }
 
 impl Default for RustAdapter {
     fn default() -> Self {
         RustAdapter {
             graph: workspace_crates,
+            recorded: RefCell::default(),
         }
     }
 }
@@ -384,14 +440,41 @@ impl Adapter for RustAdapter {
     }
 
     fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal> {
-        Ok(run::run_cargo(
-            request,
-            &cargo_args(request.units, request.only_tests),
-        ))
+        let crates = match has_workspace(request.root) {
+            true => (self.graph)(request.root).unwrap_or_default(),
+            false => Vec::new(),
+        };
+        let args = cargo_args(request.units, request.only_tests);
+        let (outcome, recorded) = run::run_cargo(request, &args, &crates);
+        self.recorded.borrow_mut().extend(recorded);
+        Ok(outcome)
+    }
+
+    /// The recorded list of the binary `unit` and the globs declared for it, its crate or `*`; declared globs alone
+    /// make a binary known.
+    fn inputs(&self, _root: &Path, unit: &str, settings: &TestSettings) -> Inputs {
+        let package = unit.split("::").next().unwrap_or(unit);
+        let keys = BTreeSet::from([unit, package, "*"]);
+        // Globs are declared for tests; a crate's compile inputs are only ever what was compiled.
+        let mut known: BTreeSet<String> = settings
+            .adapters
+            .get(ID)
+            .filter(|_| !unit.starts_with("rust:"))
+            .into_iter()
+            .flat_map(|a| keys.iter().filter_map(|key| a.inputs.get(*key)))
+            .flatten()
+            .cloned()
+            .collect();
+        match self.recorded.borrow().get(unit) {
+            Some(Ok(list)) => known.extend(list.iter().cloned()),
+            _ if known.is_empty() => return Inputs::Unknown,
+            _ => {}
+        }
+        Inputs::Known(known.into_iter().collect())
     }
 
     fn reach(&self, request: &ReachRequest<'_>) -> Reach {
-        let reach = rust_reach(request.paths, request.root, &self.graph);
+        let reach = rust_reach_from(request.paths, request.root, &self.graph, request.base);
         Reach::Units {
             units: reach.crates,
             why: reach.why,
@@ -406,9 +489,9 @@ impl Adapter for RustAdapter {
         Ok(())
     }
 
-    /// A dropped path under a crate prefix that the change's own side could give to no crate, with no `Cargo.toml`
-    /// of the change in its package (its first two segments): there it widens to the whole workspace, so dropping it
-    /// here would run less than was run there.
+    /// A dropped path under a crate prefix, with no `Cargo.toml` of the change in its package (its first two
+    /// segments): this tree has neither the file nor a list naming it, so nothing here can say who uses it and the
+    /// whole workspace runs.
     fn unplaced(&self, root: &Path, named: &[String], absent: &[String]) -> Option<String> {
         if !has_workspace(root) {
             return None;
@@ -472,6 +555,7 @@ mod tests {
             dir: dir.into(),
             deps: deps.iter().map(|s| s.to_string()).collect(),
             dev_deps: dev.iter().map(|s| s.to_string()).collect(),
+            lib: true,
         }
     }
 
@@ -560,7 +644,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(contract.artifacts, ["addon", "git", "host", "pack"]);
-        // A package root that is a workspace of its own reaches nothing; unnamed, it widens to everything.
+        // A package root that is a workspace of its own, or one with no crate, reaches no crate here.
         let other = |dir: &str| dir == "apps/gateway";
         let gateway = affected_crates(
             &paths(&["apps/gateway/src/a.rs"]),
@@ -576,9 +660,9 @@ mod tests {
                 &prefixes,
                 &never
             ),
-            None
+            Some(Affected::default())
         );
-        // A workspace file widens to the whole workspace.
+        // A workspace file widens to the whole workspace; `rust_reach_from` looks inside a changed lock first.
         for file in RUST_SOURCE_FILES {
             assert_eq!(
                 affected_crates(&paths(&[file]), &crates, &prefixes, &never),
