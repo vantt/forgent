@@ -14,6 +14,8 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
+Vòng 5 (2026-12-30): owner diễn đạt lại mô hình ba loại, khớp với đề xuất; còn chờ owner xác nhận hai điểm làm rõ ở mục 5.
+
 Vòng 4 (2026-12-30): owner nêu hai dạng spec; shaper đề xuất tách ba loại tài liệu và chưa mở rộng sổ, chờ ý kiến owner.
 
 Vòng 3 (2026-12-30): đã quét lại vision và mã theo yêu cầu của owner, kết quả ở mục 3; vẫn chưa chốt gì.
@@ -64,6 +66,7 @@ Bị loại:
 - 2026-12-30, vòng 2, owner (tóm ý): agent ghi tài liệu liên tục nên dễ trùng, manh mún, rải rác; vì vậy cần một nơi quản lý chung biết đang có tài liệu nào, viết gì, nằm ở đâu, để khi thêm hay sửa thì biết chỗ hoặc xin chỗ phù hợp. Ngoài ra, từ một nguồn tri thức gốc có thể có nhiều loại tài liệu cho người dùng và mục tiêu khác nhau. Owner cần hiểu mục đích gốc và bối cảnh trước, chưa chốt gì.
 - 2026-12-30, vòng 3, owner (tóm ý): những gì đã nói là trí nhớ, cần quét lại xem vision có đúng không và mã đã làm tới đâu; owner chưa hiểu vì sao locate tìm ra cả hai loại trang rồi có lỗi, và lỗi đó nghĩa là gì. Shaper quét và sửa lại điều mình nói ở vòng 2 (hai dòng "quét vòng 3" ở mục 3). Chưa chốt gì.
 - 2026-12-30, vòng 4, owner (tóm ý): hỏi đã đến lúc mở rộng sổ chưa, và spec là render hay mảnh tri thức gốc. Owner nêu hai dạng spec: spec của plan/item là một mảnh nhỏ, cần chính xác, ngắn gọn cho agent; spec của một mảng cần tích lũy có khi cả tháng, có cấu trúc, cách tiếp cận và xen kể chuyện cho người đọc. Shaper đề xuất ba loại và chưa mở rộng sổ (mục 3).
+- 2026-12-30, vòng 5, owner (tóm ý, dạng câu hỏi xác nhận): mảnh 1 phát sinh liên tục và có thể mâu thuẫn theo thời gian; mảnh 2 hợp nhất mọi mảnh 1 có liên quan; mảnh 3 là render lại có mục đích riêng cho người đọc. Shaper: đúng, kèm hai điểm làm rõ. Mảnh 2 phải phân xử mâu thuẫn và khớp với thực tế (mã), không chỉ gộp. Mảnh 3 lấy sự thật từ 2, lấy câu chuyện và lý do từ 1. Hệ quả đang xét: thứ sổ nên ghi là hai mối nối 1 -> 2 và 2 -> 3; attest bị từ chối ở phase 6 chính là mối nối 1 -> 2. Chưa mint D-ID.
 
 ## 6. Thiết kế đã chốt {#design}
 
