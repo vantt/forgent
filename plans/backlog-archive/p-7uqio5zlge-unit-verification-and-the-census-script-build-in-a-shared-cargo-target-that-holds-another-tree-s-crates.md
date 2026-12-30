@@ -1,7 +1,8 @@
 ---
 id: p-7uqio5zlge
 title: Unit verification and the census script build in a shared Cargo target that holds another tree's crates
-status: proposed
+status: done
+statusC: done
 area: execution
 workType: bug
 source:

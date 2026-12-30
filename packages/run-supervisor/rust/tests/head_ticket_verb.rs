@@ -68,6 +68,9 @@ demo)
   cat "$OUT"/.fgos/runtime/head-tickets/lead-old/*.json > "$OUT/seen-old" 2>/dev/null
   echo "noise from a check" >&2
   case "$(cat "$OUT/mode" 2>/dev/null)" in
+  cargo) cargo build --offline 2> "$OUT/cargo-log" || exit 2
+    ran=$(cargo run -q --offline) || exit 2
+    printf '{"contract":"fgos.v1","data":{"passed":true,"ran":"%s"}}\n' "$ran"; exit 0;;
   red) printf '{\n "contract": "fgos.v1",\n "data": {"passed": false}\n}\n'; exit 1;;
   refused) echo "fgos: error: verify-tree-dirty: the worktree is not its HEAD" >&2; exit 2;;
   hold) while [ ! -e "$OUT/go" ]; do sleep 0.05; done;;
@@ -80,6 +83,10 @@ esac
 fn tmp_parent() -> PathBuf {
     // SAFETY: getuid has no failure mode.
     PathBuf::from(format!("/var/tmp/fgos-v-{}", unsafe { libc::getuid() }))
+}
+
+fn worktrees_of(project: &Path) -> PathBuf {
+    PathBuf::from(format!("{}-worktrees", project.display()))
 }
 
 struct Served {
@@ -99,6 +106,7 @@ impl Drop for Served {
             let _ = pump.join();
         }
         let _ = fs::remove_dir_all(&self.worktree);
+        let _ = fs::remove_dir_all(worktrees_of(&self.dir));
         let _ = fs::remove_dir_all(&self.dir);
     }
 }
@@ -225,13 +233,12 @@ fn serve(name: &str, persona: &str) -> Served {
         cwd: dir.clone(),
         worktree: None,
         project_root: dir.clone(),
-        env: BTreeMap::from([
-            ("OUT".to_string(), dir.to_string_lossy().into_owned()),
-            (
-                "PATH".to_string(),
-                std::env::var("PATH").unwrap_or_default(),
-            ),
-        ]),
+        // The toolchain's own places, so a step that builds with cargo finds it.
+        env: ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME"]
+            .into_iter()
+            .filter_map(|name| Some((name.to_string(), std::env::var(name).ok()?)))
+            .chain([("OUT".to_string(), dir.to_string_lossy().into_owned())])
+            .collect(),
         lock_root: dir.join("gate-state/locks"),
         persona: persona.to_string(),
         role: format!("head:{persona}-x"),
@@ -301,12 +308,7 @@ fn a_lead_gets_a_ticket_at_once_and_the_verbs_own_answer_settles_it() {
             == "mailbox send --wake --to head:lead-x -- ticket ok1 (demo verify) done; read it with fgos ticket wait ok1"
     });
     assert_eq!(Path::new(&served.said("cwd")), served.worktree);
-    assert_eq!(
-        Path::new(&served.said("target")),
-        served
-            .dir
-            .join(&fgos_convention::build_directory("release").path)
-    );
+    assert_eq!(Path::new(&served.said("target")), build_dirs(&served).gate);
     // The worktree is only read: nothing made in it, and its tip is where it was.
     assert!(!served.worktree.join(".fgos").exists());
     assert_eq!(git(&served.worktree, &["status", "--porcelain"]), "");
@@ -360,10 +362,19 @@ fn the_step_holds_the_gate_seat_and_its_private_tmpdir_is_gone_afterwards() {
         fs::metadata(&tmp).unwrap().permissions().mode() & 0o777,
         0o700
     );
+    // One worktree has one verify at a time: its build directory is its own.
+    let second = served.ask("again", &["demo", "verify", "--worktree", &worktree]);
+    assert_eq!(second["code"], "verify-worktree-busy", "{second}");
+    assert!(
+        second.to_string().contains("ticket held of head:lead-x"),
+        "{second}"
+    );
+    assert!(!served.ticket_file("lead-x", "again").exists());
     fs::write(served.dir.join("go"), "").unwrap();
     let done = settled(&served.ticket_file("lead-x", "held"));
     assert_eq!(done["state"], "done", "{done}");
     assert!(!tmp.exists(), "the step's TMPDIR stayed");
+    assert_eq!(served.verify("after")["state"], "done");
 }
 
 #[test]
@@ -619,4 +630,86 @@ fn settling_removes_a_tmpdir_only_when_it_is_a_real_directory_under_the_fixed_pa
     let report = reap_release_checkouts(&served.dir, &[], &|_, _| panic!("no checkout to remove"));
     assert!(report.settled_tickets.contains(&file), "{report:?}");
     assert_settled_and_stopped(&file, &tmp, step);
+}
+
+fn build_dirs(served: &Served) -> fgos_convention::WorktreeBuildDirectories {
+    fgos_convention::worktree_build_directories(&worktrees_of(&served.dir), &served.worktree)
+        .unwrap()
+}
+
+/// A tiny cargo project at `tree` whose program prints a function only `name` has, through a path crate that is not
+/// a member of its workspace.
+fn cargo_tree(tree: &Path, name: &str) {
+    let manifest = |package: &str| {
+        format!("[package]\nname = \"{package}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n")
+    };
+    fs::create_dir_all(tree.join("src")).unwrap();
+    fs::create_dir_all(tree.join("dep/src")).unwrap();
+    fs::write(
+        tree.join("Cargo.toml"),
+        format!(
+            "{}[workspace]\nexclude = [\"dep\"]\n[dependencies]\ndep = {{ path = \"dep\" }}\n",
+            manifest("tiny")
+        ),
+    )
+    .unwrap();
+    fs::write(tree.join("dep/Cargo.toml"), manifest("dep")).unwrap();
+    fs::write(
+        tree.join("dep/src/lib.rs"),
+        format!("pub fn dep_{name}() -> &'static str {{ \"{name}\" }}\n"),
+    )
+    .unwrap();
+    fs::write(
+        tree.join("src/lib.rs"),
+        format!("pub fn only_{name}() -> &'static str {{ \"{name}\" }}\n"),
+    )
+    .unwrap();
+    fs::write(
+        tree.join("src/main.rs"),
+        format!("fn main() {{ print!(\"{{}}-{{}}\", tiny::only_{name}(), dep::dep_{name}()); }}\n"),
+    )
+    .unwrap();
+}
+
+// No other test proves this: only a real cargo shows that the verify of one worktree cannot take another tree's crates
+// for its own.
+#[test]
+fn a_ticketed_verify_runs_its_own_worktrees_code_whatever_another_tree_built() {
+    let served = serve("own-build", "lead");
+    let other = served.dir.join("other-tree");
+    // The worktree is written before the other tree is built, so its sources are older than every artifact of it.
+    cargo_tree(&served.worktree, "b");
+    cargo_tree(&other, "a");
+    for target in [
+        served
+            .dir
+            .join(&fgos_convention::build_directory("release").path),
+        build_dirs(&served).workers,
+    ] {
+        let built = Command::new("cargo")
+            .args(["build", "-q", "--offline"])
+            .env("CARGO_TARGET_DIR", &target)
+            .current_dir(&other)
+            .status()
+            .unwrap();
+        assert!(built.success());
+    }
+    fs::write(served.dir.join("mode"), "cargo").unwrap();
+    let first = served.verify("own1");
+    assert_eq!(first["result"]["ran"], "b-b", "{first}");
+    let second = served.verify("own2");
+    assert_eq!(second["result"]["ran"], "b-b", "{second}");
+    assert!(
+        !served.said("cargo-log").contains("Compiling"),
+        "{}",
+        served.said("cargo-log")
+    );
+    // A gate directory that is a checkout is never built into.
+    fs::create_dir_all(build_dirs(&served).gate.join(".git")).unwrap();
+    let refused = served.verify("own3");
+    assert_eq!(refused["state"], "failed", "{refused}");
+    assert!(
+        refused.to_string().contains("build-directory-unusable"),
+        "{refused}"
+    );
 }

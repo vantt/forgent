@@ -924,7 +924,7 @@
     - admission policy
   spec: docs/platform/documentation/subcomponents/doc-writer-door/spec.md
   status: live
-  reason: The core door procedure is delivered (plans/261127-1003-h2-step2-core-write-door/plan.md, p-ixrbglli5o); the component was renamed doc-writer-door in phase 10 and keeps write-door as an alias; phase 13 added the ticket and the checks of the write moment, its first code.
+  reason: The core door procedure is delivered (plans/261127-1003-h2-step2-core-write-door/plan.md, p-ixrbglli5o); the component was renamed doc-writer-door in phase 10 and keeps write-door as an alias; phase 13 added the ticket and the checks of the write moment, its first code; phase 14 turned the door on, so the pre-commit hook calls fgos doc check --staged and the script doc-health is deleted.
 - id: containment-port
   parent: process
   canonical: containment-port

@@ -202,7 +202,7 @@ Last reviewed:
 Related:
 ```
 
-`scripts/doc-health.mjs` enforces the baseline: every platform doc that
+`fgos doc check` enforces the baseline: every platform doc that
 `fgos convention classify` does not mark `metadataExempt` carries all fields in
 this block, as a fenced `txt` block directly under the H1.
 
@@ -429,7 +429,7 @@ Use links to preserve the reading graph.
 - Decision links to affected docs, evidence, and supersession.
 - Verification links to the claim it proves and any known limitations.
 - A backticked repo-root path in a current-state doc names a file that exists.
-  When the file is gone, say so and pin the commit that removed it; doc-health
+  When the file is gone, say so and pin the commit that removed it; `fgos doc check`
   fails on any other dead path (history, decision and verification docs record
   past state and are exempt).
 

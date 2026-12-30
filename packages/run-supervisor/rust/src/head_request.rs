@@ -19,7 +19,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -2611,6 +2611,8 @@ struct HostRelease {
     log_file: PathBuf,
     /// The trunk tip the run read last: the commit a failed unattended run remembers.
     tried: Mutex<Option<String>>,
+    /// The number of the gate seat this run holds (0 until it takes one); its steps build in that seat's directories.
+    seat: AtomicU64,
 }
 
 /// Login-home variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`) read from
@@ -2747,11 +2749,14 @@ impl HostRelease {
     /// With `dir` (a check's checkout) the argv runs there, with no inherited `FGOS_*` variable (a check that needs
     /// one sets it itself, so it never reads this machine's live state or reaches the supervisor), with `TMPDIR`
     /// at `<dir>/.fgos/runtime/tmp` (an ignored disk directory made here, so no check fills the shared `/tmp`), and
-    /// with `CARGO_TARGET_DIR` at the `release` build directory of the main checkout, one fixed target that only
-    /// release checks use (never the land door's shared target, whose builds would rewrite the rlibs a check's
-    /// doc-tests read). Without `dir` the argv runs from the project root with the inherited environment.
-    /// That target directory is made here and returned open as the third element: the caller keeps it until the
-    /// child exits, because the shared-target trim reads an open handle on the directory as "in use", and cargo
+    /// with each variable of `release.buildDirEnv` at the directory `build` names for it, else at the gate seat's
+    /// own directory under the main checkout (seat 0 keeps cargo's build in the `release` one), which one gate uses
+    /// at a time (never the land door's shared target, whose builds would rewrite the rlibs a check's doc-tests
+    /// read; safe because each release check builds a checkout newer than every artifact there). An inherited cargo
+    /// build directory is never passed on. Without `dir` the argv runs from the project root with the inherited
+    /// environment.
+    /// Those directories are made here and returned open as the third element: the caller keeps them until the
+    /// child exits, because the shared-target trim reads an open handle on a directory as "in use", and cargo
     /// holds no `.cargo-lock` while the test binaries run, so without it the trim deletes the binaries a waiting
     /// step is about to execute.
     /// `extra_env` is set last, over every variable above (the stage directory, the apply's source). A `TMPDIR` in it
@@ -2762,9 +2767,10 @@ impl HostRelease {
         program: &str,
         args: &[String],
         dir: Option<&Path>,
+        build: Option<&[(String, PathBuf)]>,
         extra_env: &[(String, String)],
         keep_stdout: bool,
-    ) -> io::Result<(Command, std::fs::File, Option<std::fs::File>)> {
+    ) -> io::Result<(Command, std::fs::File, Vec<std::fs::File>)> {
         use std::os::fd::AsRawFd;
         let tmp = match dir {
             Some(dir) if !extra_env.iter().any(|(key, _)| key == "TMPDIR") => {
@@ -2801,31 +2807,38 @@ impl HostRelease {
         };
         let mut argv = vec![program];
         argv.extend(args.iter().cloned());
+        let release = self.release_config();
         let argv = gate_step_argv(
             scope.as_ref().map(|(systemd_run, _)| systemd_run.as_path()),
-            self.gate_memory_percent(),
+            gate_memory_percent(&release["gate"]),
             &self.request.id,
             GATE_STEP_COUNTER.fetch_add(1, Ordering::Relaxed),
             argv,
         );
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).env_clear();
-        let mut target_handle = None;
+        let mut target_handles = Vec::new();
         if dir.is_some() {
-            let main = fgos_git::main_checkout_root(&self.cfg.cwd)
-                .ok()
-                .flatten()
-                .unwrap_or_else(|| self.cfg.cwd.clone());
-            let cargo_target = main.join(&fgos_convention::build_directory("release").path);
-            std::fs::create_dir_all(&cargo_target)?;
-            target_handle = Some(std::fs::File::open(&cargo_target)?);
+            let builds = match build {
+                Some(build) => build.to_vec(),
+                None => seat_build_dirs(
+                    &self.cfg.cwd,
+                    self.seat.load(Ordering::Relaxed),
+                    &fgos_convention::build_dir_env_names(&release["buildDirEnv"]),
+                )?,
+            };
             cmd.envs(
                 self.cfg
                     .env
                     .iter()
                     .filter(|(key, _)| !key.starts_with("FGOS_")),
             )
-            .env("CARGO_TARGET_DIR", cargo_target);
+            .env_remove(fgos_convention::CARGO_TARGET_DIR_ENV);
+            for (name, directory) in builds {
+                std::fs::create_dir_all(&directory)?;
+                target_handles.push(std::fs::File::open(&directory)?);
+                cmd.env(name, directory);
+            }
             if let Some(tmp) = &tmp {
                 cmd.env("TMPDIR", tmp);
             }
@@ -2874,7 +2887,7 @@ impl HostRelease {
                 Ok(())
             });
         }
-        Ok((cmd, log, target_handle))
+        Ok((cmd, log, target_handles))
     }
 
     fn question(
@@ -2899,6 +2912,41 @@ impl HostRelease {
             Outcome::Done(_) => String::new(),
         })
     }
+}
+
+/// `release.gate.memoryPercent` (1 to 100); `None` (the gate step runs without `MemoryMax`) when it is absent or out
+/// of range.
+fn gate_memory_percent(gate: &Value) -> Option<u64> {
+    gate["memoryPercent"]
+        .as_u64()
+        .filter(|percent| (1..=100).contains(percent))
+}
+
+/// The directory of gate seat `seat` for each variable of `names`, below the main checkout of `project`.
+fn seat_build_dirs(
+    project: &Path,
+    seat: u64,
+    names: &[String],
+) -> io::Result<Vec<(String, PathBuf)>> {
+    let main = fgos_git::main_checkout_root(project)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| project.to_path_buf());
+    names
+        .iter()
+        .map(|name| {
+            fgos_convention::gate_seat_directory(seat, name)
+                .map(|below| (name.clone(), main.join(below)))
+                .ok_or_else(|| not_a_variable(name))
+        })
+        .collect()
+}
+
+fn not_a_variable(name: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("release.buildDirEnv: `{name}` is not a variable name"),
+    )
 }
 
 /// The release gate pool: how many gates the machine runs at once. How long one waits for a seat is
@@ -3197,15 +3245,18 @@ fn gate_busy_message(
 }
 
 impl HostRelease {
-    /// `release.gate.ceiling` and `release.gate.waitSec` out of `fgos config show --path release`, the standard's
-    /// defaults when the answer carries none (a ceiling below 1 reads as 1). An unset `waitSec` is `None`: the
-    /// gate waits in line however long the pool stays full, and an unreadable or invalid `waitSec` (a string, a
-    /// negative number, a config path that cannot be read) reads as unset too.
+    /// `release` out of `fgos config show --path release`, which carries the standard's defaults; null when the
+    /// config cannot be read.
+    fn release_config(&self) -> Value {
+        self.host_json(&["config", "show", "--path", "release", "--json"])
+            .map_or(Value::Null, |mut answer| answer["value"].take())
+    }
+
+    /// `release.gate.ceiling` and `release.gate.waitSec` (a ceiling below 1 reads as 1). An unset `waitSec` is
+    /// `None`: the gate waits in line however long the pool stays full, and an unreadable or invalid `waitSec` (a
+    /// string, a negative number, a config path that cannot be read) reads as unset too.
     fn gate_settings(&self) -> (u64, Option<u64>) {
-        let answer = self
-            .host_json(&["config", "show", "--path", "release", "--json"])
-            .unwrap_or(Value::Null);
-        let gate = &answer["value"]["gate"];
+        let gate = self.release_config()["gate"].take();
         (
             gate["ceiling"]
                 .as_u64()
@@ -3213,17 +3264,6 @@ impl HostRelease {
                 .max(1),
             gate["waitSec"].as_u64(),
         )
-    }
-
-    /// `release.gate.memoryPercent` (1 to 100) out of config show, which carries the standard's default; `None`
-    /// (the gate step runs without `MemoryMax`) when the config cannot be read or the value is out of range.
-    fn gate_memory_percent(&self) -> Option<u64> {
-        let answer = self
-            .host_json(&["config", "show", "--path", "release", "--json"])
-            .unwrap_or(Value::Null);
-        answer["value"]["gate"]["memoryPercent"]
-            .as_u64()
-            .filter(|percent| (1..=100).contains(percent))
     }
 
     /// One seat of the machine's gate pool, held by the returned guard until it drops. With
@@ -3349,6 +3389,7 @@ impl HostRelease {
         };
         let holder_file = match &lane {
             crate::lanes::Lane::Held { k, .. } => {
+                self.seat.store(*k, Ordering::Relaxed);
                 write_gate_holder(&self.cfg.lock_root, *k, &self.cfg.role, &self.request.id)
             }
             crate::lanes::Lane::None => None,
@@ -3359,8 +3400,9 @@ impl HostRelease {
         })
     }
 
-    /// The one step of a ticketed pack verb: `<host> <words>` in `worktree` as a check runs (same environment and
-    /// shared build directory), with `tmp` as its `TMPDIR` and its stdout kept as the answer. Exit 0 or 1 with one
+    /// The one step of a ticketed pack verb: `<host> <words>` in `worktree` as a check runs (same environment), but
+    /// building in the worktree's own `gate-` directory: the worktree is older than what another tree left in the
+    /// seat's one, so cargo would take that for its own. With `tmp` as its `TMPDIR` and its stdout kept as the answer. Exit 0 or 1 with one
     /// JSON envelope is an answer, whatever it says; anything else is the refusal the host printed, read from the
     /// step's stdout and its own part of the log.
     fn run_answering_step(&self, words: &[String], worktree: &Path, tmp: &Path) -> Settlement {
@@ -3373,8 +3415,18 @@ impl HostRelease {
             .into_owned();
         let env = [("TMPDIR".to_string(), tmp.to_string_lossy().into_owned())];
         let from = std::fs::metadata(&self.log_file).map_or(0, |meta| meta.len());
+        let names = fgos_convention::build_dir_env_names(&self.release_config()["buildDirEnv"]);
+        let build = match gate_build_dirs(&self.cfg.cwd, worktree, &names) {
+            Ok(build) => build,
+            Err(e) => {
+                return failed(
+                    "verb-failed",
+                    format!("build-directory-unusable: the verify was not run: {e}"),
+                )
+            }
+        };
         let (command, _log, _target) =
-            match self.recipe_command(&host, words, Some(worktree), &env, true) {
+            match self.recipe_command(&host, words, Some(worktree), Some(&build), &env, true) {
                 Ok(built) => built,
                 Err(e) => {
                     return failed("verb-failed", format!("the run log is not writable: {e}"))
@@ -4184,6 +4236,7 @@ fn settle_dead_tickets(cfg: &Arc<Config>, request: &Request) {
             },
             log_file: cfg.run_dir.join("request-result-reap.log"),
             tried: Mutex::new(None),
+            seat: AtomicU64::new(0),
         };
         let mut linked = linked_worktree_roots(&cfg.cwd);
         for root in roots.into_iter().filter(|r| *r != cfg.cwd) {
@@ -4696,7 +4749,7 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
             return Err("an empty argv".to_string());
         };
         let (command, _log, _target) = self
-            .recipe_command(program, args, dir, env, false)
+            .recipe_command(program, args, dir, None, env, false)
             .map_err(|e| format!("the run log is not writable: {e}"))?;
         match run_bounded_command(command, None, RELEASE_STEP_TIMEOUT, |_| ()) {
             Ok(BoundedOutcome::Exited(output)) => Ok(output.status.code().unwrap_or(-1)),
@@ -5008,6 +5061,7 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
         },
         log_file: dir.join(format!("{}.log", request.id)),
         tried: Mutex::new(None),
+        seat: AtomicU64::new(0),
     };
     let log = cfg.clone();
     let id = request.id.clone();
@@ -5402,6 +5456,138 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
     )
 }
 
+/// The directory of each variable of `names` for the pre-land verify of `worktree`: cargo's is the worktree's
+/// `gate-` one (see [`gate_build_dir`]), every other variable has its own directory inside that one.
+fn gate_build_dirs(
+    project: &Path,
+    worktree: &Path,
+    names: &[String],
+) -> io::Result<Vec<(String, PathBuf)>> {
+    if let Some(bad) = names
+        .iter()
+        .find(|name| fgos_convention::gate_seat_directory(0, name).is_none())
+    {
+        return Err(not_a_variable(bad));
+    }
+    let gate = gate_build_dir(project, worktree)?;
+    Ok(names
+        .iter()
+        .map(|name| match name.as_str() {
+            fgos_convention::CARGO_TARGET_DIR_ENV => (name.clone(), gate.clone()),
+            _ => (name.clone(), gate.join(name)),
+        })
+        .collect())
+}
+
+/// The one ticketed verb that may run for a worktree at a time, held by the running ticket until it ends: two would
+/// share the worktree's `gate-` directories.
+struct VerifyLock {
+    holder: Option<PathBuf>,
+    _handle: fgos_holder_lock::Handle,
+}
+
+impl Drop for VerifyLock {
+    fn drop(&mut self) {
+        if let Some(holder) = self.holder.take() {
+            let _ = std::fs::remove_file(holder);
+        }
+    }
+}
+
+impl VerifyLock {
+    /// The lock of `worktree`, or who holds it. It lies beside the release lock and not in the build directory,
+    /// which a clean removes.
+    fn take(
+        project: &Path,
+        worktree: &Path,
+        role: &str,
+        ticket: &str,
+    ) -> io::Result<Result<VerifyLock, String>> {
+        use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
+        let main = fgos_git::main_checkout_root(project)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| project.to_path_buf());
+        let main = std::fs::canonicalize(main)?;
+        let tree = std::fs::canonicalize(worktree)?;
+        let name = fgos_git::root_dir("worktrees", &main)
+            .and_then(|worktrees| fgos_convention::worktree_build_directories(&worktrees, &tree))
+            .and_then(|directories| {
+                directories
+                    .gate
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            })
+            .ok_or_else(|| io::Error::other("the worktree has no build directory"))?;
+        let dir = main.join(".fgos/runtime/release/verify");
+        std::fs::create_dir_all(&dir)?;
+        let resource = Resource::new("worktree-verify", dir.join(format!("{name}.lock")));
+        let holder = dir.join(format!("{name}.holder.json"));
+        match acquire(&resource, Mode::Ex, Wait::Try, DEFAULT_KILL_WAIT_MS) {
+            Acquire::Acquired(handle) => Ok(Ok(VerifyLock {
+                holder: write_gate_record(holder, &gate_record(role, ticket)),
+                _handle: handle,
+            })),
+            Acquire::Held { .. } | Acquire::Timeout { .. } => {
+                let record: Value = std::fs::read_to_string(holder)
+                    .ok()
+                    .and_then(|text| serde_json::from_str(&text).ok())
+                    .unwrap_or(Value::Null);
+                let said = |key: &str| record[key].as_str().unwrap_or("unknown").to_string();
+                Ok(Err(format!(
+                    "{} is already being verified: ticket {} of {}, since {}",
+                    tree.display(),
+                    said("ticket"),
+                    said("role"),
+                    said("since")
+                )))
+            }
+            Acquire::Unavailable { detail, .. } => Err(io::Error::other(detail)),
+        }
+    }
+}
+
+/// The directory the pre-land verify of `worktree` builds cargo's output in: the worktree's `gate-` one, below the
+/// project's worktrees directory, made through no link and marked as a cargo directory. No confined agent is given
+/// it. A directory that holds `.git` is a checkout, never a build directory.
+fn gate_build_dir(project: &Path, worktree: &Path) -> io::Result<PathBuf> {
+    let unusable = |what: String| io::Error::new(io::ErrorKind::InvalidInput, what);
+    let main = fgos_git::main_checkout_root(project)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| project.to_path_buf());
+    let main = std::fs::canonicalize(main)?;
+    let tree = std::fs::canonicalize(worktree)?;
+    let dir = fgos_git::root_dir("worktrees", &main)
+        .and_then(|worktrees| fgos_convention::worktree_build_directories(&worktrees, &tree))
+        .map(|directories| directories.gate)
+        .ok_or_else(|| unusable(format!("{} has no build directory", tree.display())))?;
+    let parent = main.parent().unwrap_or(&main);
+    let mut at = parent.to_path_buf();
+    for part in dir
+        .strip_prefix(parent)
+        .map_err(|e| unusable(e.to_string()))?
+    {
+        at.push(part);
+        match std::fs::create_dir(&at) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        if !std::fs::symlink_metadata(&at)?.is_dir() {
+            return Err(unusable(format!(
+                "{} is not a real directory",
+                at.display()
+            )));
+        }
+    }
+    if std::fs::symlink_metadata(at.join(".git")).is_ok() {
+        return Err(unusable(format!("{} holds a checkout", at.display())));
+    }
+    fgos_git::write_cachedir_tag(&at)?;
+    let _ = std::fs::File::open(&at).and_then(|d| d.set_modified(std::time::SystemTime::now()));
+    Ok(at)
+}
+
 /// A domain pack's ticket row (`Planned::Ticket`): `<host> <words>` in the named linked worktree, unconfined, holding
 /// a seat of the gate pool as a check does. Answers at once with a ticket whose verb is `verb`, the row's prefix; the
 /// detached thread settles it with the verb's own answer. The ticket names the step's `TMPDIR`, so that whoever
@@ -5413,6 +5599,25 @@ fn ticketed_run(
     words: Vec<String>,
     worktree: &str,
 ) -> Outcome {
+    // A path that is no linked worktree takes no lock: `worktree_ticket` refuses it.
+    let lock = match registered_linked_worktree(&cfg.cwd, worktree)
+        .map(|tree| VerifyLock::take(&cfg.cwd, &tree, &cfg.role, &request.id))
+    {
+        Some(Ok(Ok(lock))) => Some(lock),
+        Some(Ok(Err(holder))) => {
+            return Outcome::Refused {
+                code: "verify-worktree-busy",
+                detail: Some(holder),
+            }
+        }
+        Some(Err(e)) => {
+            return Outcome::Refused {
+                code: "verb-failed",
+                detail: Some(format!("the worktree's verify lock is not writable: {e}")),
+            }
+        }
+        None => None,
+    };
     let tmp = match StepTmp::make() {
         Ok(tmp) => tmp,
         Err(e) => {
@@ -5430,6 +5635,8 @@ fn ticketed_run(
         verb,
         fields,
         move |ports, worktree, ticket_file, running_ticket| {
+            // Both are released before the ticket settles, so a reader of a settled ticket may ask again.
+            let _lock = lock;
             let tmp = tmp;
             let gate = ports.take_gate(GateCaller::Check, ticket_file, running_ticket)?;
             ports.reap_leftovers();
@@ -5514,6 +5721,7 @@ fn worktree_ticket(
         },
         log_file: dir.join(format!("{}.log", request.id)),
         tried: Mutex::new(None),
+        seat: AtomicU64::new(0),
     };
     let log = cfg.clone();
     let id = request.id.clone();

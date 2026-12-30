@@ -737,6 +737,7 @@ version = "0.2.0"
 dependencies = [
  "fgos-canonical-json",
  "fgos-config",
+ "fgos-convention",
  "fgos-durable-file",
  "fgos-fgosd",
  "fgos-git",

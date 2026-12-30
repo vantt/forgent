@@ -58,7 +58,7 @@ The CLI presenter owns the public `fgos.v1` envelope. The component returns type
 - Stateful id or sequence allocation, including decision ids.
 - Plan-directory creation or naming behavior of external `ak plan create`; Convention checks compatible output but does not replace that tool.
 - AgentKit/ClaudeKit `## Naming` prompt blocks or any external kit implementation.
-- Document body, frontmatter, metadata, links, anchors, duplicate prose, or cross-file graph health; the documentation plan's Node `doc-health` module owns those body/graph concerns.
+- Document body, frontmatter, metadata, links, anchors, duplicate prose, or cross-file graph health; the documentation check (`fgos doc check`) owns those body/graph concerns.
 - Project-overlay discovery or loading while Q13 remains open.
 
 No source trait or `apps/fgos/src/wiring/` module is required: Convention reads no work-state, run-result, or other component state.
@@ -129,6 +129,10 @@ The overlay's location and filename are intentionally undecided (Q13). Plan B mu
 - `properties`: a map of strings that Convention stores and returns and never reads or branches on. A consumer gives a property its meaning (`budgetKey` names the config key of the cache's size budget).
 
 The section holds no size, no free space and no list of directories that exist: those are asked of the operating system by the component that owns the data. A value that must differ per project is configuration, not convention. Directories an agent invents are not declared. Rust callers use `build_directory` and `packaged_rules().build_directories`; the loader refuses a malformed entry with `invalid-rule`. The one exception to the one-door rule of section 7 is the scripts that build the host (`buildDirectoryPath` in `scripts/lib/git-addon-stage.mjs`): they run before a host exists and read this section of the contract file.
+
+The `lane` kind is a worktree's build directories: `worktree_build_directories` answers the two names (`<name>` and `gate-<name>`) of a checkout under the project's worktrees directory, putting a digest of the path in front for a checkout outside it or one named like a `head-` or `gate-` directory. The `seat` kind remains only so cleanup can find the shared directory it replaced.
+
+The `branch-point` kind is the persistent directory, one per environment variable name, that the run of a verify at the merge base names; `branch-point-checkout` and `branch-point-cold-checkout` are the fixed checkout path of that run and the one of a run that cannot use it. The `gate-seat` kind is the directory, one per seat and variable, of a gate seat other than the first one's cargo directory, which stays the `release` one (`gate_seat_directory`). A name that is no environment variable name has no directory.
 
 ## 4. Operations
 
@@ -321,6 +325,10 @@ Review deterministic id formatting only after evidence of drift between owners o
 
 ## 13. Decision history
 
+### 2026-12-29 — A worktree's build directories are named by Convention
+
+One function names them so the cage, the provisioning step, the host, the verify and cleanup cannot drift apart; the shared `seat` directory lost its budget and is nothing anything builds in.
+
 ### 2026-10-06 — One Rust authority for executable conventions
 
 Convention is a platform-core component with versioned rule data and golden cases. Native Rust is the only implementation; language-specific callers use the CLI/host boundary.
@@ -408,4 +416,4 @@ post-implementation full-suite runs; no Convention path appears in its stack.
 
 ## Documentation body validation
 
-Convention owns path naming and placement. The doc-health body checker, `scripts/doc-health.mjs`, owns body health in three rules, all strict. Links: `--repo-root <tree>` checks every local link and anchor in platform Markdown, including Related and clickable historical-source references, with no status or history exemptions; code spans and fences remain literal; it reuses `list-doc-anchors.mjs`. Metadata: every platform Markdown file that `fgos convention classify` does not report as `metadataExempt` carries the governance baseline header directly under its H1 with every field. Dead references: in a document that classify reports as `canonical`, outside the kinds `history`, `decision` and `verification` that record past state, every backticked repo-root path exists at HEAD unless the same line pins a commit sha; fenced blocks, patterns and `<placeholders>` are not references. doc-health asks the native host for the classifications it needs in one call, so path kind and exemption stay in this one rule file. It also runs the verb reference and rule-claim owner rules, takes a list of paths and runs Convention check on them ([doc-checks](../documentation/subcomponents/doc-checks/spec.md)). Its enforcing doors are the live repository self-check in `test/scripts/doc-health.test.mjs`, run by the normal test suite, and the pre-commit documentation gate, which runs it on the staged content of the staged documents. The synthetic cases in that file own the rules; the live case and one hook case are the wiring proofs. This checker adds no configuration key, environment variable, external tool or new doctor registry id.
+Convention owns path naming and placement. The documentation check, `fgos doc check` (the Rust host verb; the Node script doc-health.mjs was deleted in the plan `plans/261127-1003-h2-step2-core-write-door/plan.md`, phase 14), owns body health in three rules, all strict. Links: checks every local link and anchor in platform Markdown, including Related and clickable historical-source references, with no status or history exemptions; code spans and fences remain literal. Metadata: every platform Markdown file that `fgos convention classify` does not report as `metadataExempt` carries the governance baseline header directly under its H1 with every field. Dead references: in a document that classify reports as `canonical`, outside the kinds `history`, `decision` and `verification` that record past state, every backticked repo-root path exists at HEAD unless the same line pins a commit sha; fenced blocks, patterns and `<placeholders>` are not references. The check asks Convention for the classifications it needs, so path kind and exemption stay in this one rule file. It also runs the verb reference and rule-claim owner rules, takes a list of paths and runs Convention check on them ([doc-checks](../documentation/subcomponents/doc-checks/spec.md)). Its enforcing doors are the live repository self-check in `test/scripts/doc-health.test.mjs`, run by the normal test suite, and the pre-commit documentation gate, which calls `fgos doc check --staged` for the staged documents. The Rust suites of the documentation crate own the rules; the live case and the hook cases are the wiring proofs. This checker adds no configuration key, environment variable, external tool or new doctor registry id.

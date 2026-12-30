@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 use super::consent::{workflow_step_subject, ConsentPort, ConsentRefusal};
 use crate::definition::guide::RIGOR_ORDER;
 use crate::projection::items;
+use crate::runtime::GATE_RUN_PREFIX;
 
 /// The door's refusal names admission passes through; every other door answer reads as a missing approval.
 const DOOR_CONSENT_CODES: [&str; 2] = ["consent-stale", "consent-subject-unknown"];
@@ -213,7 +214,53 @@ struct Ctx<'a> {
     writing: bool,
     binding_answers: &'a Value,
     route: Route,
+    again: Option<AskedAgain>,
     consent: &'a dyn ConsentPort,
+}
+
+/// A run that asks again: an earlier reservation of this case and activity carries its Unit run id.
+struct AskedAgain {
+    /// An earlier reservation of the run spent its dispatch, so this one costs nothing.
+    spent: bool,
+    unit_id: Option<Value>,
+}
+
+/// The reservations of `projection` made for the Unit run `unit_run_id` in `activity`, oldest first.
+pub(crate) fn reservations_of_run<'a>(
+    projection: &'a Value,
+    activity: Option<&Value>,
+    unit_run_id: Option<&Value>,
+) -> Vec<&'a Value> {
+    let Some(run) = unit_run_id.filter(|id| id.as_str().is_some_and(|id| !id.is_empty())) else {
+        return Vec::new();
+    };
+    items(projection.get("reservations"))
+        .iter()
+        .filter(|r| r.get("activity") == activity && r.get("unitRunId") == Some(run))
+        .collect()
+}
+
+/// A reservation given back (refunded, or its run never started) spent nothing.
+fn spent_dispatch(reservation: &Value) -> bool {
+    !matches!(
+        str_of(reservation, "outcome"),
+        Some("refunded" | "not-started")
+    ) && !is_zero(reservation.pointer("/counters/dispatches"))
+}
+
+fn asked_again(projection: &Value, proposal: &Value) -> Option<AskedAgain> {
+    let earlier = reservations_of_run(
+        projection,
+        proposal.get("activity"),
+        proposal.get("unitRunId"),
+    );
+    (!earlier.is_empty()).then(|| AskedAgain {
+        spent: earlier.iter().any(|r| spent_dispatch(r)),
+        unit_id: earlier
+            .iter()
+            .find_map(|r| r.get("unitId").filter(|v| !v.is_null()))
+            .cloned(),
+    })
 }
 
 impl Ctx<'_> {
@@ -238,10 +285,18 @@ impl Ctx<'_> {
 
 /// A run of this activity left a worker's claim that the brief is wrong: the lead answers it before another run.
 fn guard_wrong_brief(ctx: &Ctx<'_>) -> Vec<Value> {
+    // A run that asks again goes on with its own answer, and must not be locked out by another blocked unit of the
+    // activity, which is answered and resumed on its own.
+    if ctx.again.is_some() {
+        return Vec::new();
+    }
+    let replaced = ctx.proposal.get("replaces").filter(|v| v.is_string());
     items(ctx.projection.get("reservations"))
         .iter()
         .filter(|r| {
-            str_of(r, "activity") == Some(&ctx.activity_id) && r.get("wrongBrief") == Some(&json!(true))
+            str_of(r, "activity") == Some(&ctx.activity_id)
+                && r.get("wrongBrief") == Some(&json!(true))
+                && (replaced.is_none() || r.get("unitRunId") != replaced)
         })
         .map(|r| {
             let run = js::text(r.get("unitRunId"));
@@ -495,6 +550,43 @@ fn guard_write_scope(ctx: &Ctx<'_>) -> Result<Vec<Value>, ScopeError> {
     Ok(out)
 }
 
+/// A run that asks again may not go on once a later run has delivered work on the same paths: its brief and its
+/// recorded work are older than the branch now. A gate run delivers nothing.
+fn guard_superseded(ctx: &Ctx<'_>) -> Result<Vec<Value>, ScopeError> {
+    let mut out = Vec::new();
+    let run = ctx.proposal.get("unitRunId");
+    let all = items(ctx.projection.get("reservations"));
+    let Some(first) = all
+        .iter()
+        .position(|r| ctx.again.is_some() && ctx.writing && r.get("unitRunId") == run)
+    else {
+        return Ok(out);
+    };
+    for later in &all[first + 1..] {
+        let id = str_of(later, "unitRunId").unwrap_or_default();
+        let theirs = strings(later.get("writes"));
+        if later.get("unitRunId") == run
+            || id.starts_with(GATE_RUN_PREFIX)
+            || !matches!(str_of(later, "outcome"), Some("pass" | "findings"))
+            || theirs.is_empty()
+            || !fgos_write_scope::scopes_overlap(&ctx.writes, &theirs)?
+        {
+            continue;
+        }
+        out.push(violation(
+            "run-superseded",
+            "write-scope-isolation",
+            format!(
+                "unit run {id} ran later on the same paths and ended {}; this run is older than what is on them now, so start the work again as a new run",
+                str_of(later, "outcome").unwrap_or_default()
+            ),
+            None,
+        ));
+        break;
+    }
+    Ok(out)
+}
+
 /// Guard 4, binding: a writing dispatch runs in a worktree that is this case's (unbound or already bound to it).
 fn guard_binding(ctx: &Ctx<'_>) -> Vec<Value> {
     if !ctx.writing {
@@ -545,13 +637,15 @@ fn guard_frame(ctx: &Ctx<'_>) -> Vec<Value> {
     };
     let null = Value::Null;
     let left = ctx.projection.get("frameRemaining").unwrap_or(&null);
-    if is_zero(left.get("dispatches")) {
+    // A run whose dispatch is already paid asks for no other one; its launches and rigor are still judged.
+    let paid = ctx.again.as_ref().is_some_and(|a| a.spent);
+    if !paid && is_zero(left.get("dispatches")) {
         add(
             "frame-exhausted",
             "the approved frame has no dispatch left".into(),
         );
     }
-    if ctx.writing {
+    if ctx.writing && !paid {
         if is_null(left.get("dispatches")) || is_null(left.get("mutatingDispatches")) {
             add("frame-remaining-unknown", "what is left of the frame is not known (a count was left to the approver), so a writing dispatch is not admitted".into());
         } else if is_zero(left.get("mutatingDispatches")) {
@@ -602,7 +696,8 @@ fn guard_frame(ctx: &Ctx<'_>) -> Vec<Value> {
 /// Guard 6, route: listed routes are named as such; the way outside the list needs a reason and is refused where the
 /// point lists routes only. Every guard above still applies to it.
 fn guard_route(ctx: &Ctx<'_>) -> Vec<Value> {
-    if ctx.route.kind != "unlisted" {
+    // The route of a run that asks again was judged and recorded when it was first admitted.
+    if ctx.again.is_some() || ctx.route.kind != "unlisted" {
         return Vec::new();
     }
     let mut out = Vec::new();
@@ -738,12 +833,14 @@ pub fn admit_proposal(
         writes,
         binding_answers,
         route: route_kind_of(projection, activity, proposal),
+        again: asked_again(projection, proposal),
         consent,
     };
     let mut violations = guard_entry(&ctx);
     violations.extend(guard_wrong_brief(&ctx));
     violations.extend(guard_must_rows(&ctx));
     violations.extend(guard_write_scope(&ctx)?);
+    violations.extend(guard_superseded(&ctx)?);
     violations.extend(guard_binding(&ctx));
     violations.extend(guard_frame(&ctx));
     violations.extend(guard_route(&ctx));
@@ -768,19 +865,30 @@ pub fn admit_proposal(
         Value::Null
     };
     let or_null = |v: Option<&Value>| v.cloned().unwrap_or(Value::Null);
-    let unit_id = proposal.get("unitId").filter(|v| !v.is_null()).cloned();
-    let reservation = json!({
+    let unit_id = proposal
+        .get("unitId")
+        .filter(|v| !v.is_null())
+        .cloned()
+        .or_else(|| ctx.again.as_ref().and_then(|a| a.unit_id.clone()));
+    let spent = ctx.again.as_ref().is_some_and(|a| a.spent);
+    let mut reservation = json!({
         "reservationId": reservation_id,
         "activity": ctx.activity_id,
         "unitId": or_null(unit_id.as_ref()),
         "writes": ctx.writes,
         "worktree": or_null(proposal.get("worktree").filter(|v| !v.is_null())),
-        "counters": { "dispatches": 1, "mutatingDispatches": if ctx.writing { 1 } else { 0 } },
+        "counters": {
+            "dispatches": if spent { 0 } else { 1 },
+            "mutatingDispatches": if ctx.writing && !spent { 1 } else { 0 },
+        },
         "seatLaunchCeiling": ceiling,
         "blind": proposal.get("blind") == Some(&Value::Bool(true)),
         "unitRunId": or_null(proposal.get("unitRunId").filter(|v| !v.is_null())),
         "createdAt": now,
     });
+    if let Some(replaced) = proposal.get("replaces").filter(|v| v.is_string()) {
+        reservation["replaces"] = replaced.clone();
+    }
     let mut route = Map::new();
     route.insert(
         "decisionPoint".into(),
@@ -804,11 +912,13 @@ pub fn admit_proposal(
         ),
     );
     route.insert("reservationId".into(), json!(reservation_id));
+    let mut events = Vec::new();
+    if ctx.again.is_none() {
+        events.push(json!({ "type": "route", "payload": Value::Object(route) }));
+    }
+    events.push(json!({ "type": "reservation", "payload": reservation }));
     Ok(Verdict::Admitted {
-        events: vec![
-            json!({ "type": "route", "payload": Value::Object(route) }),
-            json!({ "type": "reservation", "payload": reservation }),
-        ],
+        events,
         reservation,
     })
 }

@@ -1162,6 +1162,33 @@ fn a_conductor_case_opens_with_no_process_binds_its_worktree_and_unbinds_it_on_c
     );
 }
 
+// The retrospective is open to a request, not to a done plan: the real `coding/retro` definition (read from the
+// compiled file of the coding domain) reaches `compound-learn` at intake, with the one milestone every case starts with.
+#[test]
+fn a_case_opened_with_a_request_accepts_the_retrospectives_compound_learn() {
+    let compiled: Value = serde_json::from_str(
+        &fs::read_to_string(repo_root().join("domains/coding/compiled.json")).unwrap(),
+    )
+    .unwrap();
+    let mut retro = compiled["workflows"]["retro"].clone();
+    assert_eq!(
+        retro["activities"][0]["entry"],
+        serde_json::json!(["request-received"]),
+        "{retro}"
+    );
+    retro["id"] = serde_json::json!("retro-fixture");
+    let p = Project::new("wf_retro_request");
+    p.workflow("retro-fixture", retro);
+    let state = p.fgos(&["workflow", "start", "retro-fixture"]).data();
+    let case = &state["case"];
+    assert_eq!(case["milestones"]["request-received"]["state"], "achieved");
+    assert_eq!(
+        case["eligible"],
+        serde_json::json!(["compound-learn"]),
+        "{case}"
+    );
+}
+
 // The wiring of a plan-scoped check: `start --plan` records the plan and the main commit on `case.opened`, and a later
 // start of the same plan takes the passed check over with no `--inherit`, until main changes a file the plan names.
 #[test]
