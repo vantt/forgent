@@ -120,6 +120,17 @@ fn linked_from(output: &Path) -> Option<PathBuf> {
     })
 }
 
+/// `path` with the links of its existing part followed.
+fn resolved(path: &Path) -> PathBuf {
+    if let Ok(real) = std::fs::canonicalize(path) {
+        return real;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => resolved(parent).join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
 struct Tree<'a> {
     root: &'a Path,
     target: &'a Path,
@@ -141,6 +152,22 @@ impl Tree<'_> {
             || text.starts_with(".fgos/runtime")
             || text.starts_with(".fgos/logs");
         (!output && !text.is_empty()).then_some(text)
+    }
+
+    /// The entries of a path a test named: itself and, through a link, what it leads to. A path that is not there
+    /// may be awaited as a file or as a directory.
+    fn named(&self, path: &Path) -> Vec<String> {
+        let real = resolved(path);
+        let mut out = Vec::new();
+        for path in [path, real.as_path()] {
+            if let Some(entry) = self.entry(path) {
+                if !path.exists() {
+                    out.push(format!("{entry}/"));
+                }
+                out.push(entry);
+            }
+        }
+        out
     }
 
     /// The sources the `.d` files of an artifact name; they must name its own root source, else they belong to
@@ -327,6 +354,32 @@ impl Build {
             .collect()
     }
 
+    /// The files compiled into each crate's library, build script and programs, by `rust:<crate>`: a change of one
+    /// of them is a change of that crate, whatever directory it lies in.
+    pub(super) fn compiled(&self) -> BTreeMap<String, Recorded> {
+        let mut by_crate = self.library.clone();
+        for (owner, _, program) in &self.programs {
+            by_crate.entry(owner.clone()).or_default().add(program);
+        }
+        // A library no other target links is built only as its own test.
+        for binary in self.tests.iter().filter(|t| t.id == t.package) {
+            by_crate
+                .entry(binary.package.clone())
+                .or_default()
+                .add(&binary.sources);
+        }
+        by_crate
+            .into_iter()
+            .map(|(name, sources)| {
+                let recorded = match sources.broken {
+                    Some(why) => Err(why),
+                    None => Ok(sources.files.into_iter().collect()),
+                };
+                (format!("rust:{name}"), recorded)
+            })
+            .collect()
+    }
+
     fn inputs_of(
         &self,
         root: &Path,
@@ -355,26 +408,50 @@ impl Build {
                 }
             }
             Some(observed) => {
+                // Both sides by their real names: a target directory may be reached through a link.
+                let executable = resolved(&binary.executable);
                 let seen = observed
-                    .get(&binary.executable)
+                    .iter()
+                    .find(|(path, _)| resolved(path) == executable)
+                    .map(|(_, seen)| seen)
                     .ok_or("it did not run under the trace")?;
                 if let Some(why) = &seen.unknown {
                     return Err(why.clone());
                 }
+                let target = resolved(&self.target);
                 let tree = Tree {
                     root,
-                    target: &self.target,
+                    target: &target,
                 };
+                let paths: BTreeSet<PathBuf> = seen.paths.iter().map(|p| resolved(p)).collect();
+                let ran: Vec<PathBuf> = seen.started.iter().map(|p| resolved(p)).collect();
+                // Also a copy of a program in another directory of the checkout or the build.
+                let is = |p: &Path, built: &Path| {
+                    p == built
+                        || (p.file_name() == built.file_name()
+                            && (p.starts_with(root) || p.starts_with(&target)))
+                };
+                let programs: Vec<(&String, PathBuf, &Sources)> = self
+                    .programs
+                    .iter()
+                    .map(|(owner, built, program)| (owner, resolved(built), program))
+                    .collect();
+                let tests: Vec<PathBuf> =
+                    self.tests.iter().map(|t| resolved(&t.executable)).collect();
+                if let Some(stranger) = ran.iter().find(|p| {
+                    p.starts_with(&target)
+                        && !programs.iter().any(|(_, built, _)| is(p, built))
+                        && !tests.contains(p)
+                }) {
+                    return Err(format!(
+                        "it starts {}, which this build does not have",
+                        stranger.display()
+                    ));
+                }
                 let mut started = BTreeSet::new();
-                for (owner, executable, program) in &self.programs {
-                    // Also a copy of the program in another directory of the checkout or the build.
-                    let ran = seen.started.iter().any(|p| {
-                        p == executable
-                            || (p.file_name() == executable.file_name()
-                                && (p.starts_with(root) || p.starts_with(&self.target)))
-                    });
-                    if ran || seen.paths.contains(executable) {
-                        started.insert(owner.clone());
+                for (owner, built, program) in &programs {
+                    if ran.iter().any(|p| is(p, built)) || paths.contains(built) {
+                        started.insert((*owner).clone());
                         sources.add(program);
                     }
                 }
@@ -385,12 +462,13 @@ impl Build {
                     }
                 }
                 linked.extend(started);
-                entries.extend(seen.paths.iter().filter_map(|p| tree.entry(p)));
+                entries.extend(seen.paths.iter().flat_map(|p| tree.named(p)));
                 for dir in &seen.listed {
+                    let dir = resolved(dir);
                     if dir.components().eq(root.components()) {
                         return Err("it lists the whole checkout".to_owned());
                     }
-                    entries.extend(tree.entry(dir).map(|d| format!("{d}/")));
+                    entries.extend(tree.entry(&dir).map(|d| format!("{d}/")));
                 }
             }
         }
@@ -422,7 +500,7 @@ fn close(crates: &[Crate], names: &mut BTreeSet<String>) {
 
 /// Whether a Rust source may start a program, read a file at run time or open a socket; unreadable says yes.
 fn shows_a_sign(file: &Path) -> bool {
-    const SIGNS: [&str; 24] = [
+    const SIGNS: [&str; 25] = [
         "Command::new",
         "process::",
         "CARGO_BIN_EXE_",
@@ -435,6 +513,7 @@ fn shows_a_sign(file: &Path) -> bool {
         "canonicalize",
         "metadata(",
         ".exists()",
+        "try_exists",
         ".is_file()",
         ".is_dir()",
         "walkdir",
@@ -462,5 +541,107 @@ mod tests {
     fn a_dependency_file_names_its_paths_with_escaped_spaces_and_no_comment() {
         let text = "/t/a.d: src/lib.rs src/with\\ space.rs\n\nsrc/lib.rs:\n# env-dep:X=a: b\n";
         assert_eq!(dep_paths(text), ["src/lib.rs", "src/with space.rs"]);
+    }
+
+    #[cfg(unix)]
+    mod recorded {
+        use super::*;
+        use std::os::unix::fs::symlink;
+
+        /// A checkout holding `data/real.txt`, its target directory `target` a link out of the project.
+        fn checkout(label: &str) -> (PathBuf, PathBuf) {
+            let dir = fgos_process::test_support::temp_dir().join(format!(
+                "fgos-coding-inputs-unit-{label}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("root/data")).unwrap();
+            std::fs::create_dir_all(dir.join("built/debug/deps")).unwrap();
+            std::fs::write(dir.join("root/data/real.txt"), "x").unwrap();
+            std::fs::write(dir.join("built/debug/deps/all-1"), "bin").unwrap();
+            std::fs::write(dir.join("built/debug/tool"), "tool").unwrap();
+            symlink(dir.join("built"), dir.join("target-link")).unwrap();
+            let dir = std::fs::canonicalize(&dir).unwrap();
+            (dir.join("root"), dir)
+        }
+
+        /// The record of one binary that did what `seen` says, its build spelled through the linked target.
+        fn record(root: &Path, dir: &Path, seen: Observed) -> Recorded {
+            let target = dir.join("target-link");
+            let build = Build {
+                tests: vec![TestBinary {
+                    id: "a::all".to_owned(),
+                    package: "a".to_owned(),
+                    executable: target.join("debug/deps/all-1"),
+                    sources: Sources::default(),
+                }],
+                library: BTreeMap::new(),
+                programs: vec![(
+                    "tool".to_owned(),
+                    target.join("debug/tool"),
+                    Sources::default(),
+                )],
+                target,
+            };
+            let observed = BTreeMap::from([(dir.join("built/debug/deps/all-1"), seen)]);
+            build
+                .record(root, &[], Some(&observed))
+                .remove("a::all")
+                .unwrap()
+        }
+
+        fn started(path: PathBuf) -> Observed {
+            Observed {
+                started: BTreeSet::from([path.clone()]),
+                paths: BTreeSet::from([path]),
+                ..Observed::default()
+            }
+        }
+
+        #[test]
+        fn a_linked_target_directory_names_the_same_binaries_and_programs() {
+            let (root, dir) = checkout("target");
+            let list = record(&root, &dir, started(dir.join("built/debug/tool"))).unwrap();
+            assert!(list.contains(&"rust:tool".to_owned()), "{list:?}");
+        }
+
+        #[test]
+        fn a_started_program_of_the_target_that_this_build_does_not_have_is_unknown() {
+            let (root, dir) = checkout("stranger");
+            let got = record(&root, &dir, started(dir.join("built/debug/other")));
+            assert!(got.is_err(), "{got:?}");
+        }
+
+        #[test]
+        fn a_read_through_a_link_and_a_probed_missing_path_are_recorded_as_both() {
+            let (root, dir) = checkout("link");
+            symlink(root.join("data/real.txt"), root.join("data/link.txt")).unwrap();
+            let seen = Observed {
+                paths: BTreeSet::from([root.join("data/link.txt"), root.join("data/absent")]),
+                ..Observed::default()
+            };
+            let list = record(&root, &dir, seen).unwrap();
+            for entry in [
+                "data/link.txt",
+                "data/real.txt",
+                "data/absent",
+                "data/absent/",
+            ] {
+                assert!(list.contains(&entry.to_owned()), "{entry}: {list:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_source_that_asks_whether_a_file_is_there_shows_a_sign() {
+        let file = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-sign-{}.rs", std::process::id()));
+        std::fs::write(
+            &file,
+            "fn f(p: &std::path::Path) { let _ = p.try_exists(); }",
+        )
+        .unwrap();
+        assert!(shows_a_sign(&file));
+        let _ = std::fs::remove_file(&file);
     }
 }

@@ -97,8 +97,13 @@ on_signal() {
 trap 'on_signal INT' INT
 trap 'on_signal TERM' TERM
 
+# A background job starts with SIGINT and SIGQUIT ignored, and the test would inherit that.
+defaults=()
+env --default-signal=INT,QUIT true 2>/dev/null && defaults=(env --default-signal=INT,QUIT)
+
 # -D runs strace as a detached grandchild, so `wait` returns when the test binary exits; -I 1 lets a signal end it.
-strace -D -I 1 -f --seccomp-bpf -y -e trace=%file,%process,getdents64 -ff -o "$prefix" "$@" &
+# -s keeps every word of a command line whole.
+${defaults[@]+"${defaults[@]}"} strace -D -I 1 -f --seccomp-bpf -y -s 65536 -e trace=%file,%process,getdents64 -ff -o "$prefix" "$@" &
 child=$!
 
 rc=0

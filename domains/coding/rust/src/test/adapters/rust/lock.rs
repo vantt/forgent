@@ -22,7 +22,10 @@ fn packages(text: &str) -> BTreeMap<Id, Package> {
     for block in text.split("[[package]]").skip(1) {
         let (mut id, mut package, mut in_deps) = (Id::default(), Package::default(), false);
         for line in block.lines().map(str::trim) {
-            if in_deps {
+            // A later table (`[[patch.unused]]`, `[metadata]`) is no part of the package.
+            if line.starts_with('[') {
+                break;
+            } else if in_deps {
                 match line.strip_prefix('"') {
                     Some(dep) => package
                         .deps
@@ -93,4 +96,16 @@ pub(super) fn relinked(old: &str, new: &str) -> Option<BTreeSet<String>> {
             .map(|id| id.0.clone())
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unused_patch_after_the_last_package_is_no_part_of_it() {
+        let lock = "[[package]]\nname = \"a\"\nversion = \"1.0.0\"\n";
+        let patched = format!("{lock}\n[[patch.unused]]\nname = \"b\"\nversion = \"2.0.0\"\n");
+        assert_eq!(relinked(lock, &patched), Some(BTreeSet::new()));
+    }
 }

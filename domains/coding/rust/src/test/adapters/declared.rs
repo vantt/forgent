@@ -483,6 +483,7 @@ mod tests {
         let reach = adapter.reach(&ReachRequest {
             root: &dir,
             paths: &[path.to_owned()],
+            base: None,
             since: None,
         });
         let Reach::Units { units, .. } = reach else {

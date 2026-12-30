@@ -871,9 +871,15 @@ fn runtime_reads_of_a_binary_red_with_and_without_the_trace_are_an_ordinary_red(
         "#[test]\nfn fails() {\n    panic!();\n}\n",
     );
     let settings = TestSettings::default();
-    let (status, recorded) = run_real(&root, &settings, &[]);
-    assert_eq!(status, 101);
-    assert_eq!(known(&recorded, &id, &settings), None);
+    // With the trace where there is one, then without: a project with its own runner is never traced.
+    for untraceable in [false, true] {
+        if untraceable {
+            own_runner(&root);
+        }
+        let (status, recorded) = run_real(&root, &settings, &[]);
+        assert_eq!(status, 101);
+        assert_eq!(known(&recorded, &id, &settings), None, "{untraceable}");
+    }
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -984,5 +990,163 @@ fn rust_adapter_a_lock_that_only_relinks_or_a_file_of_no_crate_leaves_the_rest_o
     assert_eq!(tests(&["crates/README.md"]), Some(Vec::new()));
     assert_eq!(tests(&["crates/nobody/data.json"]), Some(Vec::new()));
     assert_eq!(tests(&["Cargo.toml"]), None);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Keeps every later run of `root` from being traced.
+fn own_runner(root: &Path) {
+    write(
+        root,
+        ".cargo/config.toml",
+        "[target.'cfg(unix)']\nrunner = \"env\"\n",
+    );
+}
+
+#[test]
+fn runtime_reads_of_a_binary_that_aborts_only_under_the_trace_leave_it_green_on_the_second_run() {
+    if !traces() {
+        return;
+    }
+    let (root, id) = fixture("abort");
+    member(&root, "crates/shy", &id, "");
+    write(
+        &root,
+        "crates/shy/src/lib.rs",
+        "#[test]\nfn shy() {\n    let status = std::fs::read_to_string(\"/proc/self/status\").unwrap();\n    \
+         if !status.contains(\"TracerPid:\\t0\") {\n        std::process::abort();\n    }\n}\n",
+    );
+    let settings = TestSettings::default();
+    let (status, recorded) = run_real(&root, &settings, &[]);
+    assert_eq!(status, 0);
+    assert_eq!(known(&recorded, &id, &settings), None);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn runtime_reads_are_traced_with_the_interrupt_signals_left_as_they_were() {
+    let (root, id) = fixture("signals");
+    member(&root, "crates/sig", &id, "");
+    write(
+        &root,
+        "crates/sig/src/lib.rs",
+        "#[test]\nfn interruptible() {\n    let status = std::fs::read_to_string(\"/proc/self/status\").unwrap();\n    \
+         let ignored = status.lines().find_map(|l| l.strip_prefix(\"SigIgn:\")).unwrap();\n    \
+         // SIGINT is 2 and SIGQUIT is 3.\n    \
+         assert_eq!(u64::from_str_radix(ignored.trim(), 16).unwrap() & 0b110, 0);\n}\n",
+    );
+    if traces() {
+        let settings = TestSettings::default();
+        let (status, recorded) = run_real(&root, &settings, &[]);
+        assert_eq!(status, 0);
+        // A binary red under the trace and green on the plain second run would have no list.
+        assert!(known(&recorded, &id, &settings).is_some());
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn rust_adapter_a_test_target_with_its_own_harness_leaves_a_green_run_green() {
+    let (root, id) = fixture("harness");
+    member(&root, "crates/own", &id, "");
+    write(
+        &root,
+        "crates/own/Cargo.toml",
+        &format!(
+            "[package]\nname = \"{id}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+             [[test]]\nname = \"own\"\nharness = false\n"
+        ),
+    );
+    write(&root, "crates/own/src/lib.rs", "#[test]\nfn adds() {}\n");
+    write(
+        &root,
+        "crates/own/tests/own.rs",
+        "fn main() {\n    println!(\"test result: ok. 1 passed; 0 failed; 0 ignored;\");\n}\n",
+    );
+    let (status, _) = run_real(&root, &TestSettings::default(), &[]);
+    assert_eq!(status, 0);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn records_inputs_of_each_crate_from_what_was_compiled_into_it() {
+    let (root, id) = fixture("compiled");
+    member(&root, "crates/lib", &id, "");
+    write(
+        &root,
+        "crates/lib/src/lib.rs",
+        "pub const EMBEDDED: &str = include_str!(\"../../../shared/embedded.txt\");\n\
+         #[test]\nfn fails() {\n    panic!();\n}\n",
+    );
+    write(&root, "shared/embedded.txt", "x\n");
+    let settings = TestSettings::default();
+    // What a crate embeds is known from the build alone, so a red run does not lose it.
+    let (status, recorded) = run_real(&root, &settings, &[]);
+    assert_eq!(status, 101);
+    let list = known(&recorded, &format!("rust:{id}"), &settings).expect("compile inputs");
+    assert!(list.contains(&"shared/embedded.txt".to_owned()), "{list:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn rust_adapter_a_run_removes_the_reports_that_ended_runs_left() {
+    let (root, id) = fixture("leftovers");
+    member(&root, "crates/pure", &id, "");
+    write(&root, "crates/pure/src/lib.rs", "#[test]\nfn adds() {}\n");
+    // No process has this id: it is over the largest one Linux gives.
+    let left = [
+        ".fgos/runtime/tmp/cargo-junit-4999999.xml",
+        ".fgos/runtime/tmp/nextest-4999999/store.toml",
+    ];
+    let kept = format!(".fgos/runtime/tmp/cargo-junit-{}.xml", std::process::id());
+    for file in left {
+        write(&root, file, "x");
+    }
+    // Two days old: a fresh one may belong to a run in another process namespace.
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 60 * 60);
+    for path in [left[0], left[1], ".fgos/runtime/tmp/nextest-4999999"] {
+        fs::File::open(root.join(path))
+            .unwrap()
+            .set_modified(then)
+            .unwrap();
+    }
+    let (status, _) = run_real(&root, &TestSettings::default(), &[]);
+    assert_eq!(status, 0);
+    assert!(!root.join(left[0]).exists());
+    assert!(!root.join(".fgos/runtime/tmp/nextest-4999999").exists());
+    assert!(
+        root.join(kept).exists(),
+        "the report of this run is for its caller"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn rust_adapter_a_lock_that_relinks_the_root_package_reaches_it() {
+    let graph = |_: &Path| {
+        Ok(vec![Crate {
+            name: "solo".to_owned(),
+            dir: String::new(),
+            deps: Vec::new(),
+            dev_deps: Vec::new(),
+            lib: true,
+        }])
+    };
+    let root = temp("rootlock");
+    write(&root, "Cargo.toml", "[package]\n");
+    let packages: [(&str, &str, &[&str]); 2] = [("external", "1.0.0", &[]), ("solo", "0.1.0", &[])];
+    write(&root, "Cargo.lock", &locked(&packages));
+    commit(&root);
+    let mut relinked = packages;
+    relinked[1].2 = &["external"];
+    write(&root, "Cargo.lock", &locked(&relinked));
+    let reach = rust_reach_from(&strings(&["Cargo.lock"]), &root, &graph, Some("main"));
+    let reached = reach.crates.map(|c| c.tests);
+    assert!(
+        reached
+            .as_ref()
+            .is_none_or(|tests| tests.contains(&"solo".to_owned())),
+        "{reached:?}"
+    );
     let _ = fs::remove_dir_all(&root);
 }

@@ -3,7 +3,6 @@
 //! about (also ones that do not exist), listed and started. A lost or cut log makes the binary's reads unknown.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::BufRead;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -176,85 +175,139 @@ fn read_logs(logs: &Path) -> BTreeMap<PathBuf, Observed> {
             observed.unknown = Some("a trace was cut".to_owned());
         }
         let per_process = format!("{prefix}.");
-        let mut traced = 0;
-        for name in &names {
-            let Some(pid) = name.strip_prefix(&per_process) else {
-                continue;
-            };
-            if pid.parse::<u32>().is_err() {
-                continue;
-            }
-            traced += 1;
-            if !read_log(&logs.join(name), Path::new(cwd), observed) {
-                observed.unknown = Some("a trace was cut".to_owned());
-            }
-        }
-        if traced == 0 {
+        let processes: BTreeMap<u32, PathBuf> = names
+            .iter()
+            .filter_map(|name| {
+                let pid = name.strip_prefix(&per_process)?.parse().ok()?;
+                Some((pid, logs.join(name)))
+            })
+            .collect();
+        if processes.is_empty() {
             observed.unknown = Some("a trace was lost".to_owned());
+            continue;
         }
+        read_processes(&processes, Path::new(cwd), observed);
     }
     out
 }
 
-/// Adds one process's log to `observed`; false when the log does not reach the process's end.
-fn read_log(path: &Path, cwd: &Path, observed: &mut Observed) -> bool {
-    let Ok(file) = std::fs::File::open(path) else {
-        return false;
-    };
-    let mut cwd = cwd.to_path_buf();
-    let mut ended = false;
-    let mut reader = std::io::BufReader::new(file);
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        match reader.read_until(b'\n', &mut line) {
-            Ok(0) => return ended,
-            Ok(_) => {}
-            Err(_) => return false,
-        }
-        let text = String::from_utf8_lossy(&line);
-        if text.starts_with("+++ exited") || text.starts_with("+++ killed") {
-            ended = true;
-        }
-        read_line(text.trim_end(), &mut cwd, observed);
+/// The process a `clone` or `fork` line of a log made.
+fn born(line: &str) -> Option<u32> {
+    let call = line.split_once('(')?.0;
+    matches!(call, "clone" | "clone3" | "fork" | "vfork")
+        .then(|| {
+            line.rsplit_once(" = ")?
+                .1
+                .split(['<', ' '])
+                .next()?
+                .parse()
+                .ok()
+        })
+        .flatten()
+}
+
+/// Adds the logs of the processes of one binary, started in `cwd`, to `observed`: each process begins where its
+/// parent stood when it made it.
+fn read_processes(processes: &BTreeMap<u32, PathBuf>, cwd: &Path, observed: &mut Observed) {
+    let texts: BTreeMap<u32, String> = processes
+        .iter()
+        .map(|(pid, path)| {
+            let bytes = std::fs::read(path).unwrap_or_default();
+            (*pid, String::from_utf8_lossy(&bytes).into_owned())
+        })
+        .collect();
+    let children: BTreeSet<u32> = texts
+        .values()
+        .flat_map(|text| text.lines().filter_map(born))
+        .collect();
+    let mut waiting: Vec<(u32, PathBuf)> = texts
+        .keys()
+        .filter(|pid| !children.contains(pid))
+        .map(|pid| (*pid, cwd.to_path_buf()))
+        .collect();
+    // Only the binary itself has no parent in these logs.
+    if waiting.len() != 1 {
+        observed.unknown = Some("a process has no known parent".to_owned());
     }
+    let mut threads = BTreeSet::new();
+    let mut read = BTreeSet::new();
+    while let Some((pid, mut cwd)) = waiting.pop() {
+        let Some(text) = texts.get(&pid).filter(|_| read.insert(pid)) else {
+            continue;
+        };
+        let mut ended = false;
+        for line in text.lines() {
+            ended |= line.starts_with("+++ exited") || line.starts_with("+++ killed");
+            if let Some(child) = born(line) {
+                if line.contains("CLONE_FS") {
+                    threads.extend([pid, child]);
+                }
+                waiting.push((child, cwd.clone()));
+                continue;
+            }
+            let moves = line.starts_with("chdir(") || line.starts_with("fchdir(");
+            if moves && line.ends_with("= 0") && threads.contains(&pid) {
+                observed.unknown = Some("a thread changed the directory of its process".to_owned());
+            }
+            read_line(line.trim_end(), &mut cwd, observed);
+        }
+        if !ended {
+            observed.unknown = Some("a trace was cut".to_owned());
+        }
+    }
+    if read.len() != texts.len() {
+        observed.unknown = Some("a process has no known parent".to_owned());
+    }
+}
+
+/// `text` without strace's escapes.
+fn unescaped(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] != b'\\' || at + 1 == bytes.len() {
+            out.push(bytes[at]);
+            at += 1;
+            continue;
+        }
+        at += 1;
+        let digits = bytes[at..]
+            .iter()
+            .take(3)
+            .take_while(|b| (b'0'..=b'7').contains(b))
+            .count();
+        if digits > 0 {
+            let value = bytes[at..at + digits]
+                .iter()
+                .fold(0u32, |v, b| v * 8 + u32::from(b - b'0'));
+            out.push(value as u8);
+            at += digits;
+            continue;
+        }
+        out.push(match bytes[at] {
+            b'n' => b'\n',
+            b't' => b'\t',
+            b'r' => b'\r',
+            other => other,
+        });
+        at += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The text of the quoted string `rest` starts with, and what follows it.
 fn quoted(rest: &str) -> Option<(PathBuf, &str)> {
-    let bytes = rest.strip_prefix('"')?.as_bytes();
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at < bytes.len() {
-        match bytes[at] {
-            b'"' => {
-                let path = PathBuf::from(String::from_utf8_lossy(&out).into_owned());
-                return Some((path, &rest[at + 2..]));
+    let inside = rest.strip_prefix('"')?;
+    let mut escaped = false;
+    for (at, byte) in inside.bytes().enumerate() {
+        match byte {
+            b'"' if !escaped => {
+                return Some((PathBuf::from(unescaped(&inside[..at])), &inside[at + 1..]));
             }
-            b'\\' => {
-                at += 1;
-                let next = *bytes.get(at)?;
-                if (b'0'..=b'7').contains(&next) {
-                    let mut value = 0u32;
-                    let mut digits = 0;
-                    while digits < 3 && bytes.get(at).is_some_and(|b| (b'0'..=b'7').contains(b)) {
-                        value = value * 8 + u32::from(bytes[at] - b'0');
-                        at += 1;
-                        digits += 1;
-                    }
-                    out.push(value as u8);
-                    continue;
-                }
-                out.push(match next {
-                    b'n' => b'\n',
-                    b't' => b'\t',
-                    b'r' => b'\r',
-                    other => other,
-                });
-            }
-            other => out.push(other),
+            b'\\' => escaped = !escaped,
+            _ => escaped = false,
         }
-        at += 1;
     }
     None
 }
@@ -273,7 +326,10 @@ fn descriptor(args: &str) -> Option<(PathBuf, &str)> {
         .iter()
         .filter_map(|end| inside.find(end))
         .min()?;
-    Some((PathBuf::from(&inside[..close]), &inside[close + 1..]))
+    Some((
+        PathBuf::from(unescaped(&inside[..close])),
+        &inside[close + 1..],
+    ))
 }
 
 /// `path` under `base`, with `.` and `..` resolved by their text.
@@ -323,6 +379,10 @@ fn read_line(line: &str, cwd: &mut PathBuf, observed: &mut Observed) {
                 && (flags.contains("O_TRUNC") || flags.contains("O_EXCL"));
             if !path.as_os_str().is_empty() && !made {
                 observed.paths.insert(joined(&dir, &path));
+                // The file an opened path led to, links followed.
+                if call.starts_with("open") {
+                    observed.paths.extend(opened(line));
+                }
             }
         }
         "open" | "stat" | "lstat" | "access" | "readlink" | "statfs" | "chdir" | "execve"
@@ -340,8 +400,7 @@ fn read_line(line: &str, cwd: &mut PathBuf, observed: &mut Observed) {
             }
             if call == "execve" && !line.contains("= -1 ") {
                 if path.file_name().is_some_and(|name| name == "git") {
-                    // The trailing separator says "everything below", which is what git can see from there.
-                    observed.listed.insert(git_directory(rest, cwd).join(""));
+                    read_git(rest, cwd, observed);
                 }
                 observed.started.insert(path.clone());
             }
@@ -351,19 +410,57 @@ fn read_line(line: &str, cwd: &mut PathBuf, observed: &mut Observed) {
     }
 }
 
-/// Where a `git` started in `cwd` works: its `-C` arguments, applied in turn.
-fn git_directory(argv: &str, cwd: &Path) -> PathBuf {
-    let mut dir = cwd.to_path_buf();
+/// The file the descriptor a successful `open` answered names.
+fn opened(line: &str) -> Option<PathBuf> {
+    let answer = line.rsplit_once(" = ")?.1;
+    let inside = answer.split_once('<')?.1.strip_suffix('>')?;
+    inside
+        .starts_with('/')
+        .then(|| PathBuf::from(unescaped(inside)))
+}
+
+/// What a `git` started in `cwd` with the command line `argv` can see: everything below where it works (its `-C`
+/// arguments applied in turn), and below every path argument that leaves that directory.
+fn read_git(argv: &str, cwd: &Path, observed: &mut Observed) {
     let mut rest = argv.strip_prefix(", [").unwrap_or_default();
-    let mut takes_dir = false;
+    let mut words = Vec::new();
+    let mut cut = false;
     while let Some((word, after)) = quoted(rest) {
-        if takes_dir {
-            dir = joined(&dir, &word);
-        }
-        takes_dir = word.as_os_str() == "-C";
-        rest = after.strip_prefix(", ").unwrap_or_default();
+        cut |= after.starts_with("...");
+        words.push(word);
+        rest = after.strip_prefix(", ").unwrap_or(after);
     }
-    dir
+    if cut || rest.starts_with("...") {
+        observed.unknown = Some("the trace cut a git command line".to_owned());
+    }
+    let mut dir = cwd.to_path_buf();
+    let mut outside = Vec::new();
+    let mut words = words.iter().skip(1);
+    while let Some(word) = words.next() {
+        let text = word.to_string_lossy();
+        if text == "-C" {
+            if let Some(next) = words.next() {
+                dir = joined(&dir, next);
+            }
+        } else if text == "-c" {
+            words.next();
+        } else if text.starts_with("--git-dir")
+            || text.starts_with("--work-tree")
+            || text.starts_with(':')
+        {
+            observed.unknown = Some(format!("git {text} may read from anywhere"));
+        } else if !text.starts_with('-')
+            && (word.is_absolute() || word.components().any(|c| c == Component::ParentDir))
+        {
+            outside.push(joined(&dir, word));
+        }
+    }
+    // The trailing separator says "everything below".
+    observed.listed.insert(dir.join(""));
+    for path in outside {
+        observed.listed.insert(path.join(""));
+        observed.paths.insert(path);
+    }
 }
 
 #[cfg(test)]
@@ -434,5 +531,97 @@ mod tests {
         assert_eq!(why("lost").as_deref(), Some("a trace was lost"));
         assert_eq!(why("open").as_deref(), Some("a trace was cut"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The logs of one traced binary started in `/w/pkg`, one per process.
+    fn logged(label: &str, processes: &[(u32, &[&str])]) -> Observed {
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-trace-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+        file("b.meta", "traced\n/t/b\n/w/pkg\n".to_owned());
+        file("b.done", "0\n".to_owned());
+        for (pid, lines) in processes {
+            let text = format!("{}\n+++ exited with 0 +++\n", lines.join("\n"));
+            file(&format!("b.{pid}"), text);
+        }
+        let mut got = read_logs(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        got.remove(Path::new("/t/b")).unwrap()
+    }
+
+    #[test]
+    fn a_git_argument_cut_by_the_trace_leaves_the_binary_unknown() {
+        for argv in [
+            r#"["git", "-C", "a-directory-with-a-long-name-th"..., "ls-files"]"#,
+            r#"["git", "ls-files", ...]"#,
+        ] {
+            let got = read(&[&format!(
+                r#"execve("/usr/bin/git", {argv}, 0x7 /* 9 vars */) = 0"#
+            )]);
+            assert!(got.unknown.is_some(), "{argv}");
+        }
+    }
+
+    #[test]
+    fn a_git_path_argument_outside_its_directory_is_listed_too() {
+        let got = read(&[
+            r#"execve("/usr/bin/git", ["git", "ls-files", "../../docs"], 0x7 /* 9 vars */) = 0"#,
+        ]);
+        assert!(got.listed.contains(Path::new("/docs")), "{:?}", got.listed);
+        let got = read(&[
+            r#"execve("/usr/bin/git", ["git", "ls-files", ":/docs"], 0x7 /* 9 vars */) = 0"#,
+        ]);
+        assert!(got.unknown.is_some());
+    }
+
+    #[test]
+    fn a_forked_process_starts_in_the_directory_its_parent_was_in() {
+        let child: &[&str] = &[
+            r#"execve("/usr/bin/git", ["git", "ls-files"], 0x7 /* 9 vars */) = 0"#,
+            r#"access("rel", F_OK) = 0"#,
+        ];
+        // The child's log sorts before its parent's.
+        let got = logged(
+            "fork",
+            &[
+                (20, &[r#"chdir("/w/sub") = 0"#, "vfork() = 10"]),
+                (10, child),
+            ],
+        );
+        assert_eq!(got.unknown, None);
+        assert!(got.listed.contains(Path::new("/w/sub")), "{:?}", got.listed);
+        assert!(
+            got.paths.contains(Path::new("/w/sub/rel")),
+            "{:?}",
+            got.paths
+        );
+
+        let orphan = logged("orphan", &[(20, &[]), (10, child)]);
+        assert!(
+            orphan.unknown.is_some(),
+            "no parent names the second process"
+        );
+
+        let thread = "clone3({flags=CLONE_VM|CLONE_FS|CLONE_THREAD, exit_signal=0}, 88) = 21";
+        let shared = logged(
+            "shared",
+            &[(20, &[thread]), (21, &[r#"chdir("/w/sub") = 0"#])],
+        );
+        assert!(
+            shared.unknown.is_some(),
+            "a thread moved the directory of all"
+        );
+    }
+
+    #[test]
+    fn a_descriptor_path_is_decoded_and_a_file_opened_through_a_link_is_named_as_it_resolves() {
+        let got = read(&[
+            r#"getdents64(3</w/caf\303\251>, 0x1 /* 2 entries */, 32768) = 48"#,
+            r#"openat(AT_FDCWD</w/pkg>, "link.txt", O_RDONLY) = 3</w/data/re\303\251l.txt>"#,
+        ]);
+        assert_eq!(got.listed, paths(&["/w/café"]));
+        assert_eq!(got.paths, paths(&["/w/pkg/link.txt", "/w/data/reél.txt"]));
     }
 }

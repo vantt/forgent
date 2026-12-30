@@ -899,7 +899,6 @@ mod tests {
         assert!(passed && named.starts_with("sccache 0.21.0 at "), "{named}");
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_strace_row_warns_only_on_linux_without_strace() {
         let empty: Vec<(String, String)> = vec![("PATH".to_owned(), String::new())];
@@ -910,6 +909,7 @@ mod tests {
         assert!(passed && !elsewhere.starts_with("warning:"), "{elsewhere}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_test_runner_row_warns_only_for_a_declared_cargo_plugin_that_is_missing() {
         let fixture = crate::wiring::doctor::testkit::Fixture::new("test-runner-row");

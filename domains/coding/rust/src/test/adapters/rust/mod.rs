@@ -310,6 +310,13 @@ pub fn rust_reach_from(
         let Some(relinked) = lock::relinked(&before, &now) else {
             return all("Cargo.lock changed the set of packages".to_owned());
         };
+        // The root package has no directory of its own to name: all of it is the workspace.
+        if crates
+            .iter()
+            .any(|c| c.dir.is_empty() && relinked.contains(&c.name))
+        {
+            return all("Cargo.lock changed the links of the root package".to_owned());
+        }
         paths.retain(|p| p != LOCK_FILE);
         paths.extend(
             crates
@@ -448,9 +455,11 @@ impl Adapter for RustAdapter {
     fn inputs(&self, _root: &Path, unit: &str, settings: &TestSettings) -> Inputs {
         let package = unit.split("::").next().unwrap_or(unit);
         let keys = BTreeSet::from([unit, package, "*"]);
+        // Globs are declared for tests; a crate's compile inputs are only ever what was compiled.
         let mut known: BTreeSet<String> = settings
             .adapters
             .get(ID)
+            .filter(|_| !unit.starts_with("rust:"))
             .into_iter()
             .flat_map(|a| keys.iter().filter_map(|key| a.inputs.get(*key)))
             .flatten()

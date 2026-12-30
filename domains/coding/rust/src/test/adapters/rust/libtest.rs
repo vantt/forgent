@@ -85,6 +85,7 @@ fn blocks(stdout: &str) -> Vec<Block> {
     let mut cases: Vec<(String, Status)> = Vec::new();
     let mut open: Option<String> = None;
     let mut in_failures = false;
+    let mut running = false;
     for line in stdout.lines() {
         if let Some(summary) = line.strip_prefix("test result:") {
             let of = |status| cases.iter().filter(|(_, s)| *s == status).count();
@@ -95,7 +96,14 @@ fn blocks(stdout: &str) -> Vec<Block> {
                 && names.len() == cases.len();
             let broken = (!adds_up).then_some("the test lines do not add up to the summary");
             out.push((std::mem::take(&mut cases), broken));
-            (open, in_failures) = (None, false);
+            (open, in_failures, running) = (None, false, false);
+        } else if !in_failures && starts_a_binary(line) {
+            // The one before ended without its summary; its tests are not this one's.
+            if running {
+                out.push((std::mem::take(&mut cases), Some(NO_SUMMARY)));
+                open = None;
+            }
+            running = true;
         } else if line == "failures:" {
             // Captured output of the failed tests follows; it is not libtest's own.
             in_failures = true;
@@ -120,7 +128,22 @@ fn blocks(stdout: &str) -> Vec<Block> {
             }
         }
     }
+    if running {
+        out.push((cases, Some(NO_SUMMARY)));
+    }
     out
+}
+
+const NO_SUMMARY: &str = "the binary printed no summary";
+
+/// Whether `line` is libtest's `running N tests`.
+fn starts_a_binary(line: &str) -> bool {
+    line.strip_prefix("running ")
+        .and_then(|rest| {
+            rest.strip_suffix(" tests")
+                .or_else(|| rest.strip_suffix(" test"))
+        })
+        .is_some_and(|n| n.parse::<u64>().is_ok())
 }
 
 /// Each announced binary with its block, in order.
@@ -133,7 +156,7 @@ pub(super) fn suites(announced: Vec<String>, stdout: &str) -> Vec<Suite> {
             None => Suite {
                 id,
                 cases: Vec::new(),
-                broken: Some("the binary printed no summary"),
+                broken: Some(NO_SUMMARY),
             },
         })
         .collect();
@@ -212,5 +235,19 @@ mod tests {
         assert_eq!((read.ran, read.failed), (4, vec!["d".to_owned()]));
         let short = suites(vec!["x".to_owned()], "");
         assert_eq!(short[0].broken, Some("the binary printed no summary"));
+    }
+
+    #[test]
+    fn a_binary_that_died_keeps_its_slot_and_the_next_one_its_tests() {
+        let stdout = "\nrunning 2 tests\ntest a ... ok\n\nrunning 1 test\ntest b ... ok\n\
+                      test result: ok. 1 passed; 0 failed; 0 ignored;\n";
+        let got = suites(vec!["dead".to_owned(), "alive".to_owned()], stdout);
+        assert_eq!(got.len(), 2);
+        assert_eq!(
+            (got[0].id.as_str(), got[0].broken.is_some()),
+            ("dead", true)
+        );
+        assert_eq!(got[1].cases, [("b".to_owned(), Status::Passed)]);
+        assert_eq!(got[1].broken, None);
     }
 }

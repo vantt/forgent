@@ -18,6 +18,12 @@ As in the phase table.
    a later run of another branch never makes it out of date. Test the case of a file that
    another machine added to a directory the test reads whole. Print and record each reason, also
    "nothing lists this path".
+   Phase 4 step 2 (a changed compiled file counts as a change of its crate) is finished here. A Rust run already
+   answers `inputs("rust:<crate>")` with the files compiled into that crate's library, build script and programs, and
+   each test binary's list holds those of the crates it links. Keep the `rust:<crate>` lists in the store, and give
+   a changed path that is in one to the reach as a change of that crate, so artifacts and the tests that use them
+   (Node tests with `rust:<crate>`) are reached for a file outside every crate. It sits here because reach runs before
+   anything is built and `.d` files may only be read from the run's own build: it needs the store of phase 7.
 2. No change against the base runs everything. Name the test after the two callers that count on it: the release checks and
    `scripts/nightly-full-suite.mjs`, both with `--base HEAD`.
 3. Second question: a test could have been skipped when a green run's inputs are all unchanged and that fingerprint was never
