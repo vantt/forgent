@@ -1,0 +1,12 @@
+{
+  "request": "Phase 3 of plans/261229-2303-faster-verify-by-better-test-selection: measure what tracing file reads of the Rust test binaries costs and breaks, before the Rust adapter depends on it.",
+  "slices": [
+    {
+      "id": "tracing-wrapper",
+      "objective": "Do step 1 of plans/261229-2303-faster-verify-by-better-test-selection/phase-03-measure-tracing.md and prepare step 2: write the strace wrapper for Cargo's target runner and the scripts and unit files that later runs use to compile the test binaries and to run the whole Rust set in parts, each under 30 minutes, twice plain and twice traced in turns, recording per binary the wall time, red tests and log size. Prove the wrapper on small cases only: a test that reads a file, one that lists a directory, one that itself traces, and one that leaves a process behind. Do not run the whole Rust set in this unit and do not invent numbers; the measuring runs are separate units. Write only under the phase's reports/tracing directory.",
+      "writes": ["plans/261229-2303-faster-verify-by-better-test-selection/reports"],
+      "verify": "bash plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/check-wrapper.sh",
+      "inputs": ["plans/261229-2303-faster-verify-by-better-test-selection/phase-03-measure-tracing.md", "plans/261229-2303-faster-verify-by-better-test-selection/plan.md"]
+    }
+  ]
+}
