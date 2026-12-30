@@ -3,7 +3,7 @@ contract: plan-v1
 title: "Each verify runs only the tests its change can affect, side by side, with a result per test"
 status: running
 blockedBy: []
-lead: head:lead-forgent-261229-2303-faster-81801
+lead: owner-session-d907eb42
 host: fg-server2-jdp2bv
 footprint:
   - domains/coding/**
@@ -48,7 +48,7 @@ footprint:
   - docs/reading-map.md
   - changelog.d/261229-2303-faster-verify-by-better-test-selection.md
   - plans/261229-2303-faster-verify-by-better-test-selection/**
-base: 7c5c260236834ba2ceec0553b1891c70ce88eeaa
+base: 914dae3872
 source:
   - plans/discussions/ds-manamp7ukt-land-queue/DISCUSSION.md
   - p-ly3lpnt4xk
@@ -224,17 +224,17 @@ that need the activated release.
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Split code and tests by language](phase-01-split-by-language.md) | - | domains/coding/rust/**, scripts/lib/git-one-door-declarations.v1.json | 1 | done |
-| 2 | [Contracts and configuration keys](phase-02-contracts.md) | 1 | domains/coding/**, core/config-schema/verify.schema.yaml, core/config-standard/verify.yaml, packages/host-runtime/rust/**, packages/execution/engine/src/unit_run/verify.rs, packages/component-authority/model/**, scripts/lib/git-one-door-declarations.v1.json, test/architecture.test.mjs, Cargo.lock | 2 | ready |
-| 3 | [Measure tracing](phase-03-measure-tracing.md) | - | plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/** | 1 | ready |
-| 4 | [Rust adapter: complete inputs](phase-04-rust-adapter.md) | 2, 3 | domains/coding/rust/src/test/adapters/rust/**, domains/coding/rust/tests/rust_adapter.rs, packages/distribution/contracts/doctor-registry.v1.json, apps/fgos/src/wiring/doctor/packaging.rs, apps/fgos/src/wiring/doctor/mod.rs, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md | 3 | draft |
-| 5 | [Node adapter: inputs and JUnit](phase-05-node-adapter.md) | 2 | domains/coding/rust/src/test/adapters/node/**, domains/coding/rust/tests/node_adapter.rs, scripts/run-tests.mjs, scripts/lib/test-dep-recorder.mjs, test/scripts/run-tests.test.mjs, test/scripts/test-dep-recorder.test.mjs, plans/261229-2303-faster-verify-by-better-test-selection/reports/node-recording.md | 3 | draft |
-| 6 | [Adapter declared in configuration](phase-06-declared-adapter.md) | 2 | domains/coding/rust/src/test/adapters/declared.rs, domains/coding/rust/tests/declared_adapter.rs, domains/coding/rust/tests/fixtures/declared/** | 3 | draft |
-| 7 | [Outcomes, fingerprint and result store](phase-07-results.md) | 4, 5, 6 | domains/coding/rust/** | 4 | draft |
-| 8 | [Selection, reasons and the end of the old map](phase-08-selection.md) | 7 | domains/coding/rust/**, domains/coding/pack.yaml, packages/holder-lock/contracts/lock-registry.v1.json, scripts/lib/git-one-door-declarations.v1.json | 5 | draft |
-| 9 | [Machine limits and sccache per check](phase-09-limits.md) | 8 | domains/coding/rust/**, packages/holder-lock/contracts/lock-registry.v1.json, scripts/lib/full-suite-queue.mjs, scripts/run-tests.mjs, test/scripts/full-suite-queue.test.mjs, test/scripts/run-tests.test.mjs, packages/distribution/contracts/doctor-registry.v1.json, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md, apps/fgos/src/wiring/doctor/packaging.rs | 6 | draft |
-| 10 | [One verify for every moment](phase-10-one-verify.md) | 9 | domains/coding/**, packages/host-runtime/**, packages/session-host/rust/src/release.rs, packages/session-host/rust/tests/**, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/**, apps/fgos/src/wiring/unit_run_host/verify.rs, scripts/run-tests.mjs, test/scripts/run-tests.test.mjs | 7 | draft |
-| 11 | [Tests that hold side by side](phase-11-side-by-side.md) | 1 | .config/nextest.toml, apps/**/tests/**, packages/**/tests/**, plans/261229-2303-faster-verify-by-better-test-selection/reports/** | 4 | draft |
-| 12 | [Integrate, document, hand over the follow-up](phase-12-integrate.md) | 10, 11 | domains/coding/**, core/instructions/**, core/skills/_shared/coding-worker-contract.md, AGENTS.md, .fgos/instructions/effective/rules.json, packages/agent-context-engine/shipped/core-rules.json, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/**, changelog.d/261229-2303-faster-verify-by-better-test-selection.md, plans/261229-2303-faster-verify-by-better-test-selection/** | 8 | draft |
+| 2 | [Contracts and configuration keys](phase-02-contracts.md) | 1 | domains/coding/**, core/config-schema/verify.schema.yaml, core/config-standard/verify.yaml, packages/host-runtime/rust/**, packages/execution/engine/src/unit_run/verify.rs, packages/component-authority/model/**, scripts/lib/git-one-door-declarations.v1.json, test/architecture.test.mjs, Cargo.lock | 2 | parked |
+| 3 | [Measure tracing](phase-03-measure-tracing.md) | - | plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/** | 1 | parked |
+| 4 | [Rust adapter: complete inputs](phase-04-rust-adapter.md) | 2, 3 | domains/coding/rust/src/test/adapters/rust/**, domains/coding/rust/tests/rust_adapter.rs, packages/distribution/contracts/doctor-registry.v1.json, apps/fgos/src/wiring/doctor/packaging.rs, apps/fgos/src/wiring/doctor/mod.rs, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md | 3 | parked |
+| 5 | [Node adapter: inputs and JUnit](phase-05-node-adapter.md) | 2 | domains/coding/rust/src/test/adapters/node/**, domains/coding/rust/tests/node_adapter.rs, scripts/run-tests.mjs, scripts/lib/test-dep-recorder.mjs, test/scripts/run-tests.test.mjs, test/scripts/test-dep-recorder.test.mjs, plans/261229-2303-faster-verify-by-better-test-selection/reports/node-recording.md | 3 | parked |
+| 6 | [Adapter declared in configuration](phase-06-declared-adapter.md) | 2 | domains/coding/rust/src/test/adapters/declared.rs, domains/coding/rust/tests/declared_adapter.rs, domains/coding/rust/tests/fixtures/declared/** | 3 | parked |
+| 7 | [Outcomes, fingerprint and result store](phase-07-results.md) | 4, 5, 6 | domains/coding/rust/** | 4 | parked |
+| 8 | [Selection, reasons and the end of the old map](phase-08-selection.md) | 7 | domains/coding/rust/**, domains/coding/pack.yaml, packages/holder-lock/contracts/lock-registry.v1.json, scripts/lib/git-one-door-declarations.v1.json | 5 | parked |
+| 9 | [Machine limits and sccache per check](phase-09-limits.md) | 8 | domains/coding/rust/**, packages/holder-lock/contracts/lock-registry.v1.json, scripts/lib/full-suite-queue.mjs, scripts/run-tests.mjs, test/scripts/full-suite-queue.test.mjs, test/scripts/run-tests.test.mjs, packages/distribution/contracts/doctor-registry.v1.json, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md, apps/fgos/src/wiring/doctor/packaging.rs | 6 | parked |
+| 10 | [One verify for every moment](phase-10-one-verify.md) | 9 | domains/coding/**, packages/host-runtime/**, packages/session-host/rust/src/release.rs, packages/session-host/rust/tests/**, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/**, apps/fgos/src/wiring/unit_run_host/verify.rs, scripts/run-tests.mjs, test/scripts/run-tests.test.mjs | 7 | parked |
+| 11 | [Tests that hold side by side](phase-11-side-by-side.md) | 1 | .config/nextest.toml, apps/**/tests/**, packages/**/tests/**, plans/261229-2303-faster-verify-by-better-test-selection/reports/** | 4 | parked |
+| 12 | [Integrate, document, hand over the follow-up](phase-12-integrate.md) | 10, 11 | domains/coding/**, core/instructions/**, core/skills/_shared/coding-worker-contract.md, AGENTS.md, .fgos/instructions/effective/rules.json, packages/agent-context-engine/shipped/core-rules.json, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/**, changelog.d/261229-2303-faster-verify-by-better-test-selection.md, plans/261229-2303-faster-verify-by-better-test-selection/** | 8 | parked |
 
 **What a phase runs.** Plain `fgos` is the active release, so a phase proves its own code with `cargo test` and with
 `npm run fgos:dev -- coding test ...`, and proves it broke nothing with the active `fgos coding test run --base <plan
