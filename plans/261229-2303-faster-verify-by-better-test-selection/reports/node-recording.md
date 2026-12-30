@@ -45,3 +45,4 @@ listed the root, because each asks for the user's name and email.
 
 13 of the 176 files (7%): 10 start a process that never writes its record (killed, or still running), 4 start a Node
 child without the recorder, one of them both. Such a file answers no input list and its map entry only grows.
+Counted before the recorder also marked a Node child started with no argument, so the share is a lower bound.
