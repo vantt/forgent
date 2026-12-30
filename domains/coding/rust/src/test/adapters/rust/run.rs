@@ -2,8 +2,8 @@
 //! libtest result reading, and reruns of failed tests or targets.
 
 use super::inputs::{Build, Recorded};
-use super::trace::Tracer;
 use super::{cargo_tests_ran, child_spec, libtest, Crate, ID as CARGO_SIDE};
+use super::{libtest_name, trace::Tracer};
 use crate::settings::{compile_cache_named, TestSettings};
 use crate::test::adapter::{
     said_by, CompileCache, ListedTest, RunIdentity, RunOutcome, RunRequest, Unit, UnnamedFailure,
@@ -787,10 +787,13 @@ pub(super) fn run_cargo(
         }
         // The run is known to have run everything only when the build's own list was taken and each test of it
         // answered: a runner that stops early leaves tests unrun, and a green second run of the named ones says
-        // nothing of them.
+        // nothing of them. A run narrowed by name answers for the tests of those names.
+        let asked: BTreeSet<String> = request.only_tests.iter().map(|n| libtest_name(n)).collect();
         let whole = listed.as_ref().is_some_and(|units| {
             units.iter().all(|unit| {
-                let tests = unit.tests.iter().flatten().filter(|test| !test.ignored);
+                let tests = unit.tests.iter().flatten().filter(|test| {
+                    !test.ignored && (asked.is_empty() || asked.contains(&test.name))
+                });
                 tests.into_iter().all(|test| {
                     results
                         .iter()
@@ -1188,15 +1191,15 @@ fn nextest_list(
             for (id, suite) in suites {
                 let mut tests = Vec::new();
                 for (name, case) in suite["testcases"].as_object()? {
-                    let ignored = case["ignored"] == true;
-                    let left_out = !ignored && case["filter-match"]["status"] != "matches";
-                    if left_out {
+                    // What is not to be run is the list's answer: an ignored test may be asked for.
+                    let unrun = case["filter-match"]["status"] != "matches";
+                    if unrun && case["ignored"] != true {
                         filtered.insert(id.clone());
                     }
                     tests.push(ListedTest {
                         classname: String::new(),
                         name: name.clone(),
-                        ignored: ignored || left_out,
+                        ignored: unrun,
                     });
                 }
                 units.push(Unit {

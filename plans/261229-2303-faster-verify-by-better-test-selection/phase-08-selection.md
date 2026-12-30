@@ -50,7 +50,10 @@ prove that nothing changed:
 - files outside the project: only traced Rust binaries are checked for them, not Node or declared tests;
 - a binary that aborts only under the trace: without strace the same abort is a plain red, so the verdict depends on
   the machine;
-- a change made under a run is seen on disk inside the project (and in installed Node modules), not outside it.
+- a change made under a run is seen on disk inside the project (and in installed Node modules), not outside it;
+- outside the project, even for a traced Rust binary: a file that appears later on the program or library search path
+  where the run found none, a path under `/tmp` that was not there, the content of the exempt `/etc` files, and whether
+  an outside directory exists; a path through `/proc/<pid>/cwd` or `/proc/self/fd`.
 
 ## Verification
 
