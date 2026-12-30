@@ -1,7 +1,8 @@
 ---
 id: p-5bxagyhnws
 title: a replaced rule file in core/instructions breaks the shipped-set tests on the first rebuild after its valid_to day
-status: proposed
+status: done
+statusC: done
 area: agent-context-engine
 workType: task
 created: 2026-12-29
@@ -19,3 +20,5 @@ Both tests accept a core/instructions file whose lifecycle is replaced and whose
 # Notes
 
 Found by the phase 14 agent on 2026-12-29. Both tests are outside the phase 14 footprint. Must land before 2026-12-30 builds, or the first rebuild after that day turns red.
+
+Trunk is red on this since 2026-12-30 with no rebuild needed. The daily full run on fg-server2 at ee4a14a0b0 failed three tests, each again when rerun alone: the_shipped_set_is_the_core_rule_units_of_this_tree (core-rules.json is stale), and in test/setup/instruction-projections.test.mjs "this repository's tracked instruction projections are current" and "in a linked worktree the staged projection files equal a fresh render, not the unchanging working-tree copy" (AGENTS.md managed instruction block stale). The likely cause of the two Node reds is the same expired documentation-door file, not confirmed by a render. So the fix also has to commit the output of `npm run build:skills` (core-rules.json, the AGENTS.md block and the compiled rule set), and both Node tests have to pass. Log on fg-server2: .fgos/runtime/scheduler/nightly-full-suite.log.

@@ -10,7 +10,7 @@ dependsOn:
 discoveredFrom: p-yncm5wec4t
 goal: p-xhbbdcvpct
 ceiling: execute
-notBefore: 2026-12-30T02:00:00Z
+notBefore: 2027-01-02T02:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-16
 createdBy: lead:fgos-hxkd@fg-server2
@@ -28,3 +28,4 @@ On the activated release, with runner.confinement.regenerateChain and planFootpr
 
 Owner: supervisor. Needs the row about the Outside tools section fixed first.
 2026-12-28, head:supervisor-forgent on fg-server2: not measured. p-aho4qjp3fl is done, and regenerateChain and planFootprintWrites are true in .fgos/config.yaml. The proof needs a linked worktree, which the supervisor's grant does not allow it to create, so it was asked of lead:SUPERVISOR on fg-server2 (mail 60bbc43d607b34e8); no result yet.
+2026-12-30 09:05 +07, head:supervisor-forgent on fg-server2: not measured. The mails to lead:SUPERVISOR are not read (p-llnyu7m4o7; the pane now answers as another session, p-dt57cqoozc). Asked instead of the lead of plan 261226-1826-allocator-ledger-and-board (mail ebe0171fee7fea5b): run the chain in one confined unit when it next brings main into its branch, and note the run id.

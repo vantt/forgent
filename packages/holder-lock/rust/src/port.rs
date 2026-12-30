@@ -1815,6 +1815,12 @@ pub fn holders(resource: &Resource) -> io::Result<HoldersList> {
     Ok(driver::current().holders(&file))
 }
 
+/// [`holders`] of many lock files with one look at the process table, one answer per resource in order.
+pub fn holders_many(resources: &[Resource]) -> Vec<io::Result<HoldersList>> {
+    let paths: Vec<&Path> = resources.iter().map(|r| r.path.as_path()).collect();
+    driver::current().holders_many(&paths)
+}
+
 /// What the driver guarantees for lock files in `dir`.
 pub fn guarantee(dir: &Path) -> Guarantee {
     driver::current().guarantee(dir)
