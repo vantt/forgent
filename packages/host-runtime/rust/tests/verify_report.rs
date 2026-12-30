@@ -36,6 +36,7 @@ fn line_with_every_list(tests_run: u64) -> CheckReport {
             missing: vec![test_named("gone")],
         },
         names_are_whole_failure: true,
+        missing_judged: true,
     }
 }
 
@@ -86,10 +87,17 @@ fn several_runners_add_up_and_the_names_are_whole_only_when_every_line_says_so()
     );
     assert_eq!(sum.names.missing, [test_named("gone")]);
     assert!(sum.names_are_whole_failure);
+    assert!(sum.missing_judged);
+    let mut unjudged = line_with_every_list(0);
+    unjudged.missing_judged = false;
+    append_check_report(&path, &unjudged).unwrap();
+    let sum = reported(&path);
+    assert!(sum.names_are_whole_failure && !sum.missing_judged);
     append_tests_run(&path, 1).unwrap();
     let sum = reported(&path);
     assert_eq!(sum.tests_run, 8);
     assert!(!sum.names_are_whole_failure);
+    assert!(!sum.missing_judged);
 }
 
 #[test]
@@ -104,6 +112,7 @@ fn a_test_named_twice_in_one_list_or_an_unreadable_line_is_never_read_as_a_count
         "{\"testsRun\":2,\"failing\":[{\"name\":\"only\"}]}",
         "{\"testsRun\":2,\"failing\":\"red\"}",
         "{\"testsRun\":2,\"namesAreWholeFailure\":\"yes\"}",
+        "{\"testsRun\":2,\"missingJudged\":\"yes\"}",
     ] {
         let path = report_path("bad");
         std::fs::write(&path, format!("{{\"testsRun\":9}}\n{bad}\n")).unwrap();
@@ -120,6 +129,8 @@ fn the_installed_release_reads_the_count_of_a_line_that_carries_names() {
     let path = report_path("installed-release");
     append_check_report(&path, &line_with_every_list(3)).unwrap();
     append_tests_run(&path, 2).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"missingJudged\":true"), "{text}");
     assert_eq!(
         release_report_reader::read_report(&path),
         release_report_reader::Report::Ran(5)

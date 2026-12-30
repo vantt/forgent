@@ -405,6 +405,8 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
 /// What a fake cargo or JUnit runner does on its first call and on the doctests.
 struct Red {
     junit: bool,
+    /// The declared JUnit runner is `cargo nextest`, not another program.
+    nextest: bool,
     first: i32,
     cargo_said: String,
     doctest: (i32, &'static str),
@@ -417,7 +419,11 @@ fn line_of_red(red: Red) -> (i32, Value) {
     let junit = root.join("junit.xml");
     let settings = TestSettings {
         rust_junit: red.junit.then(|| fgos_coding::settings::JunitRunner {
-            run: strings(&["fake-runner", "run"]),
+            run: if red.nextest {
+                strings(&["cargo-nextest", "nextest", "run"])
+            } else {
+                strings(&["fake-runner", "run"])
+            },
             report: junit.display().to_string(),
         }),
         ..TestSettings::default()
@@ -478,6 +484,7 @@ fn a_killed_child_or_an_unexplained_exit_stays_red_after_a_green_rerun_of_the_na
     let of = |junit, first, cargo_said: &str| {
         line_of_red(Red {
             junit,
+            nextest: false,
             first,
             cargo_said: cargo_said.to_owned(),
             doctest: quiet,
@@ -493,7 +500,45 @@ fn a_killed_child_or_an_unexplained_exit_stays_red_after_a_green_rerun_of_the_na
         assert_eq!(line["namesAreWholeFailure"], false, "{line}");
     }
     // The same run with an exit the named test explains is flaky, and green.
-    assert_eq!(of(false, 101, target).0, 0);
+    let (status, line) = of(false, 101, target);
+    assert_eq!(status, 0);
+    // Libtest names no passing test, so what is missing is not known.
+    assert_eq!(line["missingJudged"], false, "{line}");
+}
+
+#[test]
+fn a_named_red_explains_any_exit_up_to_125_of_a_junit_runner_and_only_100_of_nextest() {
+    let of = |nextest, first| {
+        line_of_red(Red {
+            junit: true,
+            nextest,
+            first,
+            cargo_said: String::new(),
+            doctest: (0, "test result: ok. 1 passed;\n"),
+        })
+        .0
+    };
+    assert_eq!(of(false, 1), 0);
+    assert_eq!(of(false, 125), 0);
+    assert_eq!(of(false, 126), 126);
+    assert_eq!(of(false, 137), 137);
+    assert_eq!(of(true, 100), 0);
+    assert_eq!(of(true, 101), 101);
+}
+
+#[test]
+fn red_doctests_do_not_replace_the_exit_code_of_a_runner_that_is_already_red() {
+    let (status, _) = line_of_red(Red {
+        junit: true,
+        nextest: false,
+        first: 137,
+        cargo_said: String::new(),
+        doctest: (
+            101,
+            "test src/lib.rs - a (line 1) ... FAILED\ntest result: FAILED. 0 passed; 1 failed;\n",
+        ),
+    });
+    assert_eq!(status, 137);
 }
 
 #[test]
@@ -501,6 +546,7 @@ fn a_flaky_junit_run_still_says_whether_its_red_doctests_are_named() {
     let of = |printed| {
         line_of_red(Red {
             junit: true,
+            nextest: false,
             first: 100,
             cargo_said: String::new(),
             doctest: (101, printed),

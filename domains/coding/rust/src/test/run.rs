@@ -515,7 +515,10 @@ struct Job {
     units: Option<Vec<String>>,
     /// Every unit the adapter listed.
     listed: Vec<Unit>,
+    /// The adapter said what it lists.
+    known: bool,
     builds: bool,
+    reports_every_unit: bool,
 }
 
 impl Job {
@@ -570,39 +573,39 @@ fn jobs(
         } else {
             plan.more_units.get(name).map(|(units, _)| units.as_ref())
         };
-        let units = match listed {
-            _ if everything || matches!(answer, Some(None)) => None,
-            Some(listed) => {
-                // Every chosen unit but those another adapter listed, then those the adapter's own answer adds.
-                let others_own = |unit: &String| {
-                    !own(listed, unit) && plan.listed.values().any(|units| own(units, unit))
-                };
-                let mut chosen: Vec<String> = plan
-                    .run
-                    .iter()
-                    .filter(|unit| !others_own(unit))
-                    .cloned()
-                    .collect();
-                for unit in answer.flatten().into_iter().flat_map(|a| &a.tests) {
-                    if !chosen.contains(unit) {
-                        chosen.push(unit.clone());
-                    }
-                }
-                if chosen.is_empty() {
-                    continue;
-                }
-                Some(chosen)
+        let units = if everything || matches!(answer, Some(None)) {
+            None
+        } else if let Some(reached) = answer.flatten() {
+            // Exactly the units it answered: the old map adds none of its list.
+            if reached.tests.is_empty() {
+                continue;
             }
-            None => match answer.flatten() {
-                Some(reached) if reached.tests.is_empty() => continue,
-                reached => reached.map(|r| r.tests.clone()),
-            },
+            Some(reached.tests.clone())
+        } else if let Some(listed) = listed {
+            // With no answer by unit the old map chooses: every chosen unit but those another adapter listed.
+            let others_own = |unit: &String| {
+                !own(listed, unit) && plan.listed.values().any(|units| own(units, unit))
+            };
+            let chosen: Vec<String> = plan
+                .run
+                .iter()
+                .filter(|unit| !others_own(unit))
+                .cloned()
+                .collect();
+            if chosen.is_empty() {
+                continue;
+            }
+            Some(chosen)
+        } else {
+            None
         };
         out.push(Job {
             adapter: name.to_owned(),
             units,
             listed: listed.clone().unwrap_or_default(),
+            known: listed.is_some(),
             builds: adapter.builds(),
+            reports_every_unit: adapter.reports_every_unit(),
         });
     }
     out
@@ -718,46 +721,53 @@ pub fn run(
     Ok(interrupted().unwrap_or(status))
 }
 
-/// The listed tests of one job that its outcome does not answer, and whether that could be judged. A run that
-/// cannot name everything it ran calls nothing missing.
+/// The listed tests of one job that its outcome does not answer, and whether that was compared with a full list. A
+/// run that cannot name everything it ran calls nothing missing.
 fn unanswered(job: &Job, outcome: &RunOutcome, args: &RunArgs) -> (Vec<TestIdentity>, bool) {
-    let asked = job.asked();
     // The caller's runner arguments may leave tests out.
     if outcome.partial || !args.rest.is_empty() {
-        return (Vec::new(), asked.iter().all(|u| u.tests.is_none()));
+        return (Vec::new(), false);
     }
     let Ok(results) = outcome::by_identity(&outcome.results) else {
         return (Vec::new(), false);
     };
+    let asked = job.asked();
+    // A unit without test names is judged by its results, and a narrowing by name may leave it none.
+    let by_unit = job.reports_every_unit && args.only_tests.is_empty();
+    let judged = job.known && asked.iter().all(|u| u.tests.is_some() || by_unit);
     let mut missing = outcome::missing(&job.adapter, &asked, &results);
     if !args.only_tests.is_empty() {
         missing.retain(|t| args.only_tests.contains(&t.name));
     }
-    (missing, true)
+    (missing, judged)
 }
 
-/// The count and names of a run for the verify report. The names are the whole failure when the run is green, or
-/// when every red is a named test, and nothing kept the missing ones from being judged. `by` is `None` when two
-/// results share an identity.
+/// The count and names of a run for the verify report. The names are the whole failure when every red adapter named
+/// a failing test and nothing else of it is red; a green run has no red. `by` is `None` when two results share an
+/// identity.
 fn check_report(
     count: u64,
-    status: i32,
     outcomes: &[(String, RunOutcome)],
     by: Option<&BTreeMap<TestIdentity, outcome::Status>>,
     missing: Vec<TestIdentity>,
     judged: bool,
 ) -> CheckReport {
     let mut names = by.map_or_else(TestNames::default, outcome::names);
-    let whole = by.is_some()
-        && judged
-        && outcomes.iter().all(|(_, o)| o.unnamed.is_empty())
-        && (status == 0 || !names.failing.is_empty())
-        && interrupted().is_none();
+    let named = |o: &RunOutcome| {
+        o.unnamed.is_empty()
+            && (o.status == 0
+                || o.results
+                    .iter()
+                    .any(|r| r.status == outcome::Status::Failed))
+    };
+    let whole = by.is_some() && outcomes.iter().all(|(_, o)| named(o)) && interrupted().is_none();
     names.missing = missing;
     CheckReport {
         tests_run: count,
         names,
         names_are_whole_failure: whole,
+        // An interrupted run may have left a job out.
+        missing_judged: judged && by.is_some() && interrupted().is_none(),
     }
 }
 
@@ -857,7 +867,7 @@ fn run_body(
         None => println!("coding test: the number of tests that ran is not known"),
     }
     if let (Some(report), Some(count)) = (&args.report, tests_run) {
-        let line = check_report(count, status, &outcomes, by.as_ref(), missing, judged);
+        let line = check_report(count, &outcomes, by.as_ref(), missing, judged);
         if let Err(error) = append_check_report(report, &line) {
             eprintln!(
                 "coding test: test count not reported: {}: {error}",

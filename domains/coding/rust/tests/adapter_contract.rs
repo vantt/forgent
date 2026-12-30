@@ -28,6 +28,8 @@ struct Fake {
     reach: Reach,
     results: Vec<(&'static str, &'static str, Status)>,
     partial: bool,
+    every_unit: bool,
+    status: i32,
     asked: Asked,
 }
 
@@ -45,6 +47,7 @@ impl Adapter for Fake {
             .borrow_mut()
             .push(request.units.map(<[String]>::to_vec));
         Ok(RunOutcome {
+            status: self.status,
             counts: vec![Some(1)],
             results: self
                 .results
@@ -58,6 +61,10 @@ impl Adapter for Fake {
 
     fn reach(&self, _request: &ReachRequest<'_>) -> Reach {
         self.reach.clone()
+    }
+
+    fn reports_every_unit(&self) -> bool {
+        self.every_unit
     }
 }
 
@@ -100,9 +107,12 @@ fn run_of(
 
 /// The report line of a run of one fake over everything it lists.
 fn line_of(fake: Fake, expected: i32) -> Value {
+    line_with(fake, args(false, &[]), expected)
+}
+
+fn line_with(fake: Fake, mut asked: RunArgs, expected: i32) -> Value {
     let root = temp("contract-line");
     let report = root.join("report");
-    let mut asked = args(false, &[]);
     asked.report = Some(report.clone());
     let adapters: Adapters = vec![Box::new(fake)];
     assert_eq!(
@@ -205,7 +215,16 @@ fn every_adapter_that_answers_by_unit_runs_the_units_it_answered() {
         why: "asked".to_owned(),
     };
     let (first, second, third) = (Asked::default(), Asked::default(), Asked::default());
+    let fourth = Asked::default();
     let adapters: Adapters = vec![
+        // Neither of its units is in the map, so the old map's choice holds both.
+        Box::new(Fake {
+            name: "fourth",
+            units: Some(vec![unit("new-one", None), unit("new-two", None)]),
+            reach: answer("new-one"),
+            asked: fourth.clone(),
+            ..Fake::default()
+        }),
         Box::new(Fake {
             name: "first",
             reach: answer("a"),
@@ -227,11 +246,13 @@ fn every_adapter_that_answers_by_unit_runs_the_units_it_answered() {
         }),
     ];
     let plan = plan_of(&root, &adapters);
+    assert_eq!(plan.run, strings(&["new-one", "new-two"]));
     assert!(render_text(&plan).contains("second: b (asked)"));
     assert_eq!(run_of(&root, &plan, &args(false, &[]), &adapters), Ok(0));
     assert_eq!(*first.borrow(), [Some(strings(&["a"]))]);
     assert_eq!(*second.borrow(), [Some(strings(&["b"]))]);
     assert_eq!(*third.borrow(), [Some(strings(&["listed-unit"]))]);
+    assert_eq!(*fourth.borrow(), [Some(strings(&["new-one"]))]);
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -251,6 +272,7 @@ fn two_results_with_one_identity_end_the_run_red_with_or_without_a_report() {
     let _ = fs::remove_dir_all(&root);
     let line = line_of(twice(), 1);
     assert_eq!(line["namesAreWholeFailure"], false);
+    assert_eq!(line["missingJudged"], false);
     assert_eq!(line["failing"], json!([]));
 }
 
@@ -284,8 +306,62 @@ fn the_report_line_names_the_listed_tests_that_gave_no_result_and_the_skipped_on
         json!([of("named", "gone"), of("silent", "")])
     );
     assert_eq!(line["skipped"], json!([of("named", "skip")]));
-    // A runner that cannot name everything it ran calls nothing missing and claims no whole list.
+    // The unit listed without names is not judged for an adapter that does not report every unit.
+    assert_eq!(line["missingJudged"], false, "{line}");
+    let every = Fake {
+        every_unit: true,
+        ..fake(false)
+    };
+    assert_eq!(line_of(every, 0)["missingJudged"], true);
+    // A runner that cannot name everything it ran calls nothing missing and does not know what is; its green run
+    // still has no red without a name.
     let line = line_of(fake(true), 0);
     assert_eq!(line["missing"], json!([]));
-    assert_eq!(line["namesAreWholeFailure"], false);
+    assert_eq!(line["missingJudged"], false, "{line}");
+    assert_eq!(line["namesAreWholeFailure"], true, "{line}");
+}
+
+#[test]
+fn missing_is_judged_only_against_a_full_list_that_no_runner_argument_narrows() {
+    let fake = |units| Fake {
+        name: "x",
+        units,
+        every_unit: true,
+        results: vec![("named", "ran", Status::Passed)],
+        ..Fake::default()
+    };
+    let full = || Some(vec![unit("named", Some(&[("ran", false)]))]);
+    let line = line_of(fake(full()), 0);
+    assert_eq!(line["missingJudged"], true, "{line}");
+    assert_eq!(line["missing"], json!([]));
+    for (units, rest) in [(None, &[][..]), (full(), &["--skip"][..])] {
+        let line = line_with(fake(units), args(false, rest), 0);
+        assert_eq!(line["missing"], json!([]));
+        assert_eq!(line["missingJudged"], false, "{line}");
+        assert_eq!(line["namesAreWholeFailure"], true, "{line}");
+    }
+}
+
+#[test]
+fn a_red_adapter_that_names_no_failing_test_is_not_covered_by_the_names_of_another() {
+    let root = temp("contract-two-reds");
+    let report = root.join("report");
+    let mut asked = args(false, &[]);
+    asked.report = Some(report.clone());
+    let red = |name, results| {
+        Box::new(Fake {
+            name,
+            results,
+            status: 1,
+            ..Fake::default()
+        })
+    };
+    let adapters: Adapters = vec![
+        red("named", vec![("s", "t", Status::Failed)]),
+        red("nameless", Vec::new()),
+    ];
+    assert_eq!(run_of(&root, &full_plan(0), &asked, &adapters), Ok(1));
+    let line: Value = serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(line["namesAreWholeFailure"], false, "{line}");
+    let _ = fs::remove_dir_all(&root);
 }

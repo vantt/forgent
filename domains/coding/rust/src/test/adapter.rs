@@ -179,6 +179,12 @@ pub trait Adapter {
         None
     }
 
+    /// Whether a run that is not partial has a result from every unit it ran, so a unit listed without test names can
+    /// be judged by its results.
+    fn reports_every_unit(&self) -> bool {
+        false
+    }
+
     /// Whether its runs build before they test, so they take a build seat.
     fn builds(&self) -> bool {
         false

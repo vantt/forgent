@@ -397,6 +397,34 @@ const CARGO_TEST_RED: i32 = 101;
 /// The exit code of nextest when a test is red.
 const NEXTEST_RED: i32 = 100;
 
+/// Whether the declared JUnit runner is `cargo nextest`.
+fn is_nextest(run: &[String]) -> bool {
+    let Some((program, args)) = run.split_first() else {
+        return false;
+    };
+    match Path::new(program)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+    {
+        Some("cargo-nextest") => true,
+        Some("cargo") => args
+            .iter()
+            .find(|a| !a.starts_with('+'))
+            .is_some_and(|a| a == "nextest"),
+        _ => false,
+    }
+}
+
+/// Whether a named red test explains this exit of a JUnit runner. Nextest says it with one code; another runner is
+/// whatever the project configures, so only an end by signal or a code of 126 or more is never a red test.
+fn a_red_test_explains(nextest: bool, code: i32) -> bool {
+    if nextest {
+        code == NEXTEST_RED
+    } else {
+        (1..=125).contains(&code)
+    }
+}
+
 /// Whether cargo says a failed target's process ended other than by a red test: killed, or with another exit.
 fn a_target_died(stderr: &str) -> bool {
     stderr.lines().any(|l| {
@@ -494,7 +522,8 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
                 None,
                 "the runner is red and its report names no test",
             ));
-        } else if ![0, NEXTEST_RED, CARGO_TEST_RED].contains(&code) {
+        } else if code != 0 && !a_red_test_explains(junit.is_some_and(|r| is_nextest(&r.run)), code)
+        {
             stays.push(unnamed(
                 None,
                 &format!("the runner exited {code}, which no red test explains"),
@@ -534,7 +563,10 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
             let _ = std::fs::remove_file(&doc_stdout);
             let _ = std::fs::remove_file(&cargo_stderr);
             if status != 0 && !said.contains("no library targets") {
-                code = status;
+                // A runner that is already red keeps its own code.
+                if code == 0 {
+                    code = status;
+                }
                 if status != CARGO_TEST_RED || a_target_died(&said) {
                     stays.push(unnamed(
                         None,

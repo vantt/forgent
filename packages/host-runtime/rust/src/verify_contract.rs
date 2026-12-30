@@ -4,7 +4,7 @@
 //! the report. A reported total of zero is never green.
 //!
 //! A line may name tests beside its count ([`CheckReport`]):
-//! `{"testsRun":<n>,"failing":[..],"flaky":[..],"deferred":[..],"skipped":[..],"missing":[..],"namesAreWholeFailure":<bool>}`,
+//! `{"testsRun":<n>,"failing":[..],"flaky":[..],"deferred":[..],"skipped":[..],"missing":[..],"namesAreWholeFailure":<bool>,"missingJudged":<bool>}`,
 //! each list holding [`TestIdentity`] objects. A line that holds only `testsRun` names nothing.
 
 use serde::{Deserialize, Serialize};
@@ -80,10 +80,14 @@ pub struct CheckReport {
     pub tests_run: u64,
     #[serde(flatten)]
     pub names: TestNames,
-    /// Whether the names are the whole failure: nothing failed that `failing` and `missing` do not name. False when
-    /// a line does not say.
+    /// Whether the names are the whole failure: the run is green, or every red of it has a name. It says nothing about
+    /// `missing`. False when a line does not say.
     #[serde(default)]
     pub names_are_whole_failure: bool,
+    /// Whether what is missing is known: the run compared its results with a full list of tests. While false, an
+    /// empty `missing` does not say that nothing is missing. False when a line does not say.
+    #[serde(default)]
+    pub missing_judged: bool,
 }
 
 /// What a report says, names included.
@@ -91,7 +95,7 @@ pub struct CheckReport {
 pub enum CheckRead {
     /// The command wrote no line.
     Unreported,
-    /// Its lines added up: counts summed, lists joined with each identity once, and the names the whole failure only
+    /// Its lines added up: counts summed, lists joined with each identity once, and each of the two flags true only
     /// when every line says so.
     Reported(CheckReport),
     /// A line that cannot be read, or that names one test twice in one list. Never green.
@@ -159,6 +163,7 @@ pub fn read_check_report(path: &Path) -> CheckRead {
         };
         sum.tests_run = sum.tests_run.saturating_add(report.tests_run);
         sum.names_are_whole_failure &= report.names_are_whole_failure;
+        sum.missing_judged &= report.missing_judged;
         for (into, from) in sum
             .names
             .lists_mut()

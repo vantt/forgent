@@ -122,6 +122,7 @@ fn a_red_known_only_by_its_file_names_no_test_and_says_so_on_the_report_line() {
         serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
     assert_eq!(line["failing"], serde_json::json!([]));
     assert_eq!(line["namesAreWholeFailure"], false);
+    assert_eq!(line["missingJudged"], false);
     let _ = fs::remove_dir_all(&root);
 }
 
