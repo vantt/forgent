@@ -1,7 +1,7 @@
 //! Shared test fixtures for `test_run`, `rust_adapter`, and `node_adapter`.
 
 use fgos_coding::settings::TestSettings;
-use fgos_coding::test::adapter::{registry, Adapters, AffectedUnits};
+use fgos_coding::test::adapter::{registry, Adapters, AffectedUnits, Unit};
 use fgos_coding::test::plan::PlanOutcome;
 use fgos_coding::test::run::{PressureSnapshot, RunArgs};
 use std::collections::BTreeMap;
@@ -51,7 +51,17 @@ pub fn full_plan(tests: usize) -> PlanOutcome {
         full: true,
         why: Some("no change against main: the trunk tip itself, so the whole suite".into()),
         units_of: None,
-        listed: BTreeMap::from([("node".to_owned(), all.clone())]),
+        more_units: BTreeMap::new(),
+        unknown: vec![],
+        listed: BTreeMap::from([(
+            "node".to_owned(),
+            all.iter()
+                .map(|name| Unit {
+                    name: name.clone(),
+                    tests: None,
+                })
+                .collect(),
+        )]),
         all_tests: all,
         paths: vec![],
         map_sha: None,

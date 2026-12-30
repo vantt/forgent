@@ -252,7 +252,7 @@ fn test_verb(
             listed.insert(one.name().to_owned(), units);
         }
     }
-    let all_tests: Vec<String> = listed.values().flatten().cloned().collect();
+    let all_tests: Vec<String> = listed.values().flatten().map(|u| u.name.clone()).collect();
     // The runner's arguments are the tokens after `--`, passed unchanged; nothing else is positional.
     let before = call.flags().positional.len().saturating_sub(1);
     if before > 0 {

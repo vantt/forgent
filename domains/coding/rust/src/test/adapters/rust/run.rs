@@ -392,6 +392,19 @@ fn unnamed(unit: Option<&str>, why: &str) -> UnnamedFailure {
     }
 }
 
+/// The exit code of `cargo test` when a test is red.
+const CARGO_TEST_RED: i32 = 101;
+/// The exit code of nextest when a test is red.
+const NEXTEST_RED: i32 = 100;
+
+/// Whether cargo says a failed target's process ended other than by a red test: killed, or with another exit.
+fn a_target_died(stderr: &str) -> bool {
+    stderr.lines().any(|l| {
+        l.trim_start()
+            .starts_with("process didn't exit successfully: ")
+    })
+}
+
 /// Runs the cargo/JUnit child, reruns any named failures once, runs workspace doctests when using an external
 /// JUnit runner, and reports an unnamed failure when red without names.
 pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunOutcome {
@@ -452,6 +465,8 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
     let mut rerun = None;
     let mut results: Vec<TestResult> = Vec::new();
     let mut without_name: Vec<UnnamedFailure> = Vec::new();
+    // The reds without a name that no green rerun clears: a killed child, an exit no named failure explains.
+    let mut stays: Vec<UnnamedFailure> = Vec::new();
     let failed = if let Some(path) = &report {
         let _ = std::fs::remove_file(&cargo_stderr);
         let _ = std::fs::remove_file(&cargo_stdout);
@@ -479,6 +494,11 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
                 None,
                 "the runner is red and its report names no test",
             ));
+        } else if ![0, NEXTEST_RED, CARGO_TEST_RED].contains(&code) {
+            stays.push(unnamed(
+                None,
+                &format!("the runner exited {code}, which no red test explains"),
+            ));
         }
         if code != 0 && interrupted().is_none() {
             rerun = rerun_failed_names(&failed, cargo_args, request.rerun_limit, &|args| {
@@ -488,7 +508,9 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
                 status
             });
             if rerun.as_ref().is_some_and(|r| r["status"] == 0) {
-                code = 0;
+                if stays.is_empty() {
+                    code = 0;
+                }
                 for result in &mut results {
                     if result.status == Status::Failed {
                         result.status = Status::Flaky;
@@ -513,6 +535,12 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
             let _ = std::fs::remove_file(&cargo_stderr);
             if status != 0 && !said.contains("no library targets") {
                 code = status;
+                if status != CARGO_TEST_RED || a_target_died(&said) {
+                    stays.push(unnamed(
+                        None,
+                        &format!("the doctests ended {status}, which no red test explains"),
+                    ));
+                }
                 match libtest_failures(&printed, &failed_cargo_targets(&said)) {
                     Some(named) if !named.is_empty() => results.extend(
                         named
@@ -525,8 +553,14 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
         }
         failed
     } else {
-        let targets =
-            failed_cargo_targets(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
+        let said = std::fs::read_to_string(&cargo_stderr).unwrap_or_default();
+        let targets = failed_cargo_targets(&said);
+        if code != 0 && (code != CARGO_TEST_RED || a_target_died(&said)) {
+            stays.push(unnamed(
+                None,
+                &format!("cargo exited {code}: a child was killed or ended without a red test"),
+            ));
+        }
         let _ = std::fs::remove_file(&cargo_stderr);
         let printed = std::fs::read_to_string(&cargo_stdout).unwrap_or_default();
         counts.push(cargo_tests_ran(&printed));
@@ -543,7 +577,7 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
                     for target in &targets {
                         let suite = binary_id(target);
                         if !named.iter().any(|(s, _)| *s == suite) {
-                            without_name.push(unnamed(Some(&suite), "red without a test name"));
+                            stays.push(unnamed(Some(&suite), "red without a test name"));
                         }
                     }
                 }
@@ -569,16 +603,19 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
                         result.status = Status::Flaky;
                     }
                 }
-                without_name.retain(|f| !f.unit.as_ref().is_some_and(|u| passed.contains(u)));
                 if again["status"] == 0 {
-                    code = 0;
                     without_name.clear();
+                    if stays.is_empty() {
+                        code = 0;
+                    }
                 }
             }
         }
         targets
     };
-    if code != 0 && failed.is_empty() {
+    without_name.extend(stays);
+    let named = results.iter().any(|r| r.status == Status::Failed);
+    if code != 0 && (!without_name.is_empty() || !named) {
         report_unnamed_failure(CARGO_SIDE);
         if without_name.is_empty() {
             without_name.push(unnamed(None, "red without a test name"));
@@ -590,6 +627,8 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
         counts,
         results,
         unnamed: without_name,
+        // Passing doctests and, under libtest, every passing test are not named.
+        partial: true,
         seconds,
         cpu_seconds,
         pressure: Some(pressure),

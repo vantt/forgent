@@ -130,6 +130,9 @@ pub struct RunOutcome {
     pub counts: Vec<Option<u64>>,
     /// The results the run can name.
     pub results: Vec<TestResult>,
+    /// `results` are not the full list of what ran (the runner names only its failures, say): no test is then
+    /// called missing.
+    pub partial: bool,
     /// Every failure that belongs to no test.
     pub unnamed: Vec<UnnamedFailure>,
     pub seconds: f64,
@@ -225,16 +228,15 @@ pub fn names(adapters: &[Box<dyn Adapter>]) -> Vec<&str> {
     adapters.iter().map(|a| a.name()).collect()
 }
 
-/// The names of the units `adapter` lists, `None` when it does not say.
+/// The units `adapter` lists, `None` when it does not say.
 pub fn listed_units(
     adapter: &dyn Adapter,
     root: &Path,
     settings: &TestSettings,
-) -> Result<Option<Vec<String>>, String> {
-    let units = adapter
+) -> Result<Option<Vec<Unit>>, String> {
+    adapter
         .list(root, settings)
-        .map_err(|why| format!("adapter {}: {why}", adapter.name()))?;
-    Ok(units.map(|units| units.into_iter().map(|u| u.name).collect()))
+        .map_err(|why| format!("adapter {}: {why}", adapter.name()))
 }
 
 /// What a change reaches through every adapter.
@@ -242,19 +244,20 @@ pub fn listed_units(
 pub struct Reached {
     /// The files reached through the changed ones.
     pub files: Vec<String>,
-    /// The first adapter that answers by unit, with its units (`None`: all) and why.
-    pub units: Option<(String, Option<AffectedUnits>, String)>,
+    /// Each adapter that answers by unit, in adapter order, with its units (`None`: all) and why.
+    pub units: Vec<(String, Option<AffectedUnits>, String)>,
+    /// The adapters that do not know what the change reaches: every unit of theirs runs.
+    pub unknown: Vec<String>,
 }
 
 pub fn reach(adapters: &[Box<dyn Adapter>], request: &ReachRequest<'_>) -> Reached {
     let mut out = Reached::default();
     for adapter in adapters {
         match adapter.reach(request) {
-            Reach::Unknown => {}
+            Reach::Unknown => out.unknown.push(adapter.name().to_owned()),
             Reach::Files(files) => out.files.extend(files),
             Reach::Units { units, why } => {
-                out.units
-                    .get_or_insert((adapter.name().to_owned(), units, why));
+                out.units.push((adapter.name().to_owned(), units, why));
             }
         }
     }

@@ -11,7 +11,7 @@
 //! Every child runs with no shell, stdin closed, in its own process group; a SIGINT or SIGTERM the pack receives is
 //! forwarded to the running child's group, the pack waits for it, releases the queue only then, and exits `128+n`.
 
-use super::adapter::{self, Adapter, CompileCache, ReadyRequest, RunOutcome, RunRequest};
+use super::adapter::{self, Adapter, CompileCache, ReadyRequest, RunOutcome, RunRequest, Unit};
 use super::adapters::node::{
     read_failed, require_runner, runner_spec, DEP_RECORD_ENV, FAILED_FILES_ENV, ID as NODE_SIDE,
 };
@@ -22,13 +22,16 @@ use super::outcome;
 use super::plan::{audit, render_audit, render_text, Checkout, PlanOutcome};
 use super::select::{read_json_lines, summarize_runs};
 use crate::settings::TestSettings;
-use fgos_host_runtime::verify_contract::{append_check_report, CheckReport, TestNames};
+use fgos_host_runtime::verify_contract::{
+    append_check_report, CheckReport, TestIdentity, TestNames,
+};
 use fgos_process::facts::{MachinePressure, PressureReading};
 use fgos_run_supervisor::machine_capacity::{
     drop_run, seats_held, RunAgents, RunPressure, RunRecord,
 };
 use fgos_session_host::release::UNNAMED_FAILURE_LINE;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
@@ -184,7 +187,7 @@ pub struct Refusal {
 
 /// A project whose adapters give nothing to run is told so: it is never a green run of nothing. An adapter that
 /// does not say what it holds is something to run.
-fn require_tests(listed: &[Option<Vec<String>>], root: &Path) -> Result<(), Refusal> {
+fn require_tests(listed: &[Option<Vec<Unit>>], root: &Path) -> Result<(), Refusal> {
     if listed
         .iter()
         .all(|units| units.as_ref().is_some_and(Vec::is_empty))
@@ -511,7 +514,7 @@ struct Job {
     /// The units chosen; `None` is all of them.
     units: Option<Vec<String>>,
     /// Every unit the adapter listed.
-    listed: Vec<String>,
+    listed: Vec<Unit>,
     builds: bool,
 }
 
@@ -523,6 +526,23 @@ impl Job {
             None => (!self.listed.is_empty()).then_some(self.listed.len()),
         }
     }
+
+    /// The units the job was to run, each with the tests it listed, where it did.
+    fn asked(&self) -> Vec<Unit> {
+        match &self.units {
+            None => self.listed.clone(),
+            Some(units) => units
+                .iter()
+                .map(|name| {
+                    let listed = self.listed.iter().find(|u| u.name == *name);
+                    listed.cloned().unwrap_or_else(|| Unit {
+                        name: name.clone(),
+                        tests: None,
+                    })
+                })
+                .collect(),
+        }
+    }
 }
 
 /// What a plan runs, read once so the queue rule and the run cannot disagree. An adapter is off when `--only` names
@@ -532,41 +552,50 @@ fn jobs(
     plan: &PlanOutcome,
     args: &RunArgs,
     adapters: &[Box<dyn Adapter>],
-    listed: &[Option<Vec<String>>],
+    listed: &[Option<Vec<Unit>>],
 ) -> Vec<Job> {
+    let own = |units: &[Unit], unit: &String| units.iter().any(|u| u.name == *unit);
     let mut out = Vec::new();
     for (adapter, listed) in adapters.iter().zip(listed) {
         let name = adapter.name();
-        if args.only.as_deref().is_some_and(|only| only != name) {
+        if args.only.as_deref().is_some_and(|only| only != name)
+            || listed.as_ref().is_some_and(Vec::is_empty)
+        {
             continue;
         }
+        let everything = plan.full || plan.unknown.iter().any(|n| n == name);
+        // What the adapter itself answered by unit: `Some(None)` is all of them.
+        let answer = if plan.units_of.as_deref() == Some(name) {
+            Some(plan.crates.as_ref())
+        } else {
+            plan.more_units.get(name).map(|(units, _)| units.as_ref())
+        };
         let units = match listed {
-            Some(listed) if listed.is_empty() => continue,
-            Some(_) if plan.full => None,
+            _ if everything || matches!(answer, Some(None)) => None,
             Some(listed) => {
-                // Every chosen unit but those another adapter listed.
+                // Every chosen unit but those another adapter listed, then those the adapter's own answer adds.
                 let others_own = |unit: &String| {
-                    !listed.contains(unit) && plan.listed.values().any(|units| units.contains(unit))
+                    !own(listed, unit) && plan.listed.values().any(|units| own(units, unit))
                 };
-                let chosen: Vec<String> = plan
+                let mut chosen: Vec<String> = plan
                     .run
                     .iter()
                     .filter(|unit| !others_own(unit))
                     .cloned()
                     .collect();
+                for unit in answer.flatten().into_iter().flat_map(|a| &a.tests) {
+                    if !chosen.contains(unit) {
+                        chosen.push(unit.clone());
+                    }
+                }
                 if chosen.is_empty() {
                     continue;
                 }
                 Some(chosen)
             }
-            None => match &plan.crates {
-                Some(crates) if !plan.full && plan.units_of.as_deref() == Some(name) => {
-                    if crates.tests.is_empty() {
-                        continue;
-                    }
-                    Some(crates.tests.clone())
-                }
-                _ => None,
+            None => match answer.flatten() {
+                Some(reached) if reached.tests.is_empty() => continue,
+                reached => reached.map(|r| r.tests.clone()),
             },
         };
         out.push(Job {
@@ -650,10 +679,11 @@ pub fn run(
         })?;
     require_tests(&listed, &ports.root)?;
     for (adapter, listed) in ports.adapters.iter().zip(&listed) {
+        let names: Vec<String> = listed.iter().flatten().map(|u| u.name.clone()).collect();
         adapter.ready(&ReadyRequest {
             root: &ports.root,
             settings,
-            listed: listed.as_deref().unwrap_or_default(),
+            listed: &names,
             record: args.record,
             selected: args
                 .only
@@ -688,24 +718,42 @@ pub fn run(
     Ok(interrupted().unwrap_or(status))
 }
 
-/// The count and names of a run for the verify report. The names are the whole failure when the run is green, or
-/// when every red is a named test.
-fn check_report(count: u64, status: i32, outcomes: &[(String, RunOutcome)]) -> CheckReport {
-    let results: Vec<_> = outcomes
-        .iter()
-        .flat_map(|(_, o)| o.results.iter().cloned())
-        .collect();
-    let (names, unique) = match outcome::by_identity(&results) {
-        Ok(by) => (outcome::names(&by), true),
-        Err(why) => {
-            eprintln!("coding test: {why} -- no name is reported.");
-            (TestNames::default(), false)
-        }
+/// The listed tests of one job that its outcome does not answer, and whether that could be judged. A run that
+/// cannot name everything it ran calls nothing missing.
+fn unanswered(job: &Job, outcome: &RunOutcome, args: &RunArgs) -> (Vec<TestIdentity>, bool) {
+    let asked = job.asked();
+    // The caller's runner arguments may leave tests out.
+    if outcome.partial || !args.rest.is_empty() {
+        return (Vec::new(), asked.iter().all(|u| u.tests.is_none()));
+    }
+    let Ok(results) = outcome::by_identity(&outcome.results) else {
+        return (Vec::new(), false);
     };
-    let whole = unique
+    let mut missing = outcome::missing(&job.adapter, &asked, &results);
+    if !args.only_tests.is_empty() {
+        missing.retain(|t| args.only_tests.contains(&t.name));
+    }
+    (missing, true)
+}
+
+/// The count and names of a run for the verify report. The names are the whole failure when the run is green, or
+/// when every red is a named test, and nothing kept the missing ones from being judged. `by` is `None` when two
+/// results share an identity.
+fn check_report(
+    count: u64,
+    status: i32,
+    outcomes: &[(String, RunOutcome)],
+    by: Option<&BTreeMap<TestIdentity, outcome::Status>>,
+    missing: Vec<TestIdentity>,
+    judged: bool,
+) -> CheckReport {
+    let mut names = by.map_or_else(TestNames::default, outcome::names);
+    let whole = by.is_some()
+        && judged
         && outcomes.iter().all(|(_, o)| o.unnamed.is_empty())
         && (status == 0 || !names.failing.is_empty())
         && interrupted().is_none();
+    names.missing = missing;
     CheckReport {
         tests_run: count,
         names,
@@ -730,6 +778,8 @@ fn run_body(
     // What needs no build runs first, so no build seat is held over it.
     jobs.sort_by_key(|job| job.builds);
     let mut outcomes: Vec<(String, RunOutcome)> = Vec::new();
+    let mut missing: Vec<TestIdentity> = Vec::new();
+    let mut judged = true;
     let mut seat: Option<Hold> = None;
     let mut build_wait = None;
     for job in &jobs {
@@ -753,6 +803,7 @@ fn run_body(
                 continue;
             }
         }
+        let names: Vec<String> = job.listed.iter().map(|u| u.name.clone()).collect();
         let outcome = adapter::named(ports.adapters, &job.adapter)
             .expect("a job is made from an adapter")
             .run(&RunRequest {
@@ -760,7 +811,7 @@ fn run_body(
                 main: &ports.main,
                 settings,
                 units: job.units.as_deref(),
-                listed: &job.listed,
+                listed: &names,
                 only_tests: &args.only_tests,
                 rest: &args.rest,
                 record: args.record,
@@ -773,9 +824,28 @@ fn run_body(
         if status == 0 {
             status = outcome.status;
         }
+        let (gone, could) = unanswered(job, &outcome, args);
+        missing.extend(gone);
+        judged &= could;
         outcomes.push((job.adapter.clone(), outcome));
     }
     drop(seat);
+    // Two results with one identity are an error of the run: it ends red, whether or not anybody reads a report.
+    let results: Vec<_> = outcomes
+        .iter()
+        .flat_map(|(_, o)| o.results.iter().cloned())
+        .collect();
+    let by = match outcome::by_identity(&results) {
+        Ok(by) => Some(by),
+        Err(why) => {
+            eprintln!("coding test: {why} -- the run is red and no name is reported.");
+            report_unnamed_failure("results");
+            if status == 0 {
+                status = 1;
+            }
+            None
+        }
+    };
     let counts: Vec<Option<u64>> = outcomes
         .iter()
         .flat_map(|(_, o)| o.counts.iter().copied())
@@ -787,7 +857,8 @@ fn run_body(
         None => println!("coding test: the number of tests that ran is not known"),
     }
     if let (Some(report), Some(count)) = (&args.report, tests_run) {
-        if let Err(error) = append_check_report(report, &check_report(count, status, &outcomes)) {
+        let line = check_report(count, status, &outcomes, by.as_ref(), missing, judged);
+        if let Err(error) = append_check_report(report, &line) {
             eprintln!(
                 "coding test: test count not reported: {}: {error}",
                 report.display()

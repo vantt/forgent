@@ -229,6 +229,8 @@ pub(super) fn run_node(request: &RunRequest<'_>, args: Vec<String>) -> RunOutcom
         status: code,
         counts: vec![count],
         unnamed,
+        // The failed-files list names files, never what ran.
+        partial: true,
         seconds,
         rerun,
         ..RunOutcome::default()

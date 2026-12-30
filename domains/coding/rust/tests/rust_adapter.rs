@@ -1,5 +1,5 @@
 //! The Rust adapter: workspace crate graph over `cargo metadata --offline`, red cargo runs, compile cache,
-//! JUnit runner and artifact-table checks.
+//! JUnit runner, artifact-table checks and the reds no named test explains.
 
 use crate::support::{
     adapters, args, both, full_plan, light_plan, no_pressure, settings, strings, temp,
@@ -400,4 +400,118 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
         ]
     );
     let _ = fs::remove_dir_all(&root);
+}
+
+/// What a fake cargo or JUnit runner does on its first call and on the doctests.
+struct Red {
+    junit: bool,
+    first: i32,
+    cargo_said: String,
+    doctest: (i32, &'static str),
+}
+
+/// The exit and the report line of one red run through the Rust adapter whose rerun of `m::t` is green.
+fn line_of_red(red: Red) -> (i32, Value) {
+    let root = temp("cargo-unexplained");
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let junit = root.join("junit.xml");
+    let settings = TestSettings {
+        rust_junit: red.junit.then(|| fgos_coding::settings::JunitRunner {
+            run: strings(&["fake-runner", "run"]),
+            report: junit.display().to_string(),
+        }),
+        ..TestSettings::default()
+    };
+    let calls = RefCell::new(0);
+    let spawn = |spec: &ChildSpec| {
+        if spec.args.iter().any(|a| a == "--doc") {
+            let (status, printed) = red.doctest;
+            fs::write(spec.stdout_copy.as_ref().unwrap(), printed).unwrap();
+            if status != 0 {
+                let said = "error: test failed, to rerun pass `-p one --doc`";
+                fs::write(spec.stderr_copy.as_ref().unwrap(), said).unwrap();
+            }
+            return status;
+        }
+        *calls.borrow_mut() += 1;
+        let again = *calls.borrow() > 1;
+        if red.junit {
+            let failure = if again { "" } else { "<failure/>" };
+            let case = format!("<testcase name=\"m::t\">{failure}</testcase>");
+            fs::write(&junit, format!("<testsuite>{case}</testsuite>")).unwrap();
+        } else if !again {
+            fs::write(spec.stderr_copy.as_ref().unwrap(), &red.cargo_said).unwrap();
+            let printed = "test m::t ... FAILED\ntest result: FAILED. 0 passed; 1 failed;\n";
+            fs::write(spec.stdout_copy.as_ref().unwrap(), printed).unwrap();
+        }
+        if again {
+            0
+        } else {
+            red.first
+        }
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        adapters: &adapters(&["rust"]),
+    };
+    let report = root.join("report");
+    let mut asked = args(false, &[]);
+    asked.report = Some(report.clone());
+    let status = run(&full_plan(0), &asked, &settings, &ports).unwrap();
+    let line = serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    let _ = fs::remove_dir_all(&root);
+    (status, line)
+}
+
+#[test]
+fn a_killed_child_or_an_unexplained_exit_stays_red_after_a_green_rerun_of_the_named_failures() {
+    let target = "error: test failed, to rerun pass `-p one --lib`\n";
+    let died = format!("{target}  process didn't exit successfully: `x` (signal: 6, SIGABRT)\n");
+    let quiet = (0, "test result: ok. 1 passed;\n");
+    let of = |junit, first, cargo_said: &str| {
+        line_of_red(Red {
+            junit,
+            first,
+            cargo_said: cargo_said.to_owned(),
+            doctest: quiet,
+        })
+    };
+    for (junit, first, said) in [
+        (false, 137, target),
+        (false, 101, died.as_str()),
+        (true, 137, ""),
+    ] {
+        let (status, line) = of(junit, first, said);
+        assert_eq!(status, first, "junit {junit}");
+        assert_eq!(line["namesAreWholeFailure"], false, "{line}");
+    }
+    // The same run with an exit the named test explains is flaky, and green.
+    assert_eq!(of(false, 101, target).0, 0);
+}
+
+#[test]
+fn a_flaky_junit_run_still_says_whether_its_red_doctests_are_named() {
+    let of = |printed| {
+        line_of_red(Red {
+            junit: true,
+            first: 100,
+            cargo_said: String::new(),
+            doctest: (101, printed),
+        })
+    };
+    let (status, line) =
+        of("test src/lib.rs - a (line 1) ... FAILED\ntest result: FAILED. 0 passed; 1 failed;\n");
+    assert_eq!(status, 101);
+    assert_eq!(line["namesAreWholeFailure"], true, "{line}");
+    assert_eq!(line["failing"][0]["suite"], "one::doc");
+    let (status, line) = of("test result: FAILED. 0 passed; 1 failed;\n");
+    assert_eq!(status, 101);
+    assert_eq!(line["namesAreWholeFailure"], false, "{line}");
 }

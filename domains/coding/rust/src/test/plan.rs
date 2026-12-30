@@ -3,7 +3,7 @@
 //! change is never a smaller run; a run that compares a branch's failing tests in a tree without the change selects by
 //! the paths that change names. Also the audit `refresh` writes: what the old map's selection would have skipped.
 
-use super::adapter::{self, Adapter, AffectedUnits, ReachRequest};
+use super::adapter::{self, Adapter, AffectedUnits, ReachRequest, Unit};
 use super::changes::{collect_changed, collect_range, Change};
 use super::depmap::{self, DepMap};
 use super::select::{audit_selection, defer_heavy, select_affected, DEFER_OVER_SECONDS};
@@ -49,9 +49,16 @@ pub struct PlanOutcome {
     /// The adapter whose units `crates` are; `None` when no adapter answered by unit.
     pub units_of: Option<String>,
     pub rust_why: String,
+    /// The answers by unit of the adapters after `units_of`, each under its adapter.
+    pub more_units: MoreUnits,
+    /// The adapters that do not know what the change reaches: every unit of theirs runs.
+    pub unknown: Vec<String>,
     /// The units `all_tests` came from, by the adapter that listed them.
-    pub listed: BTreeMap<String, Vec<String>>,
+    pub listed: BTreeMap<String, Vec<Unit>>,
 }
+
+/// Adapter name to the units it reaches (`None`: all of them) and why.
+pub type MoreUnits = BTreeMap<String, (Option<AffectedUnits>, String)>;
 
 impl PlanOutcome {
     fn full(why: String, all_tests: Vec<String>) -> Self {
@@ -71,6 +78,8 @@ impl PlanOutcome {
             crates: None,
             units_of: None,
             rust_why: String::new(),
+            more_units: BTreeMap::new(),
+            unknown: Vec::new(),
             listed: BTreeMap::new(),
         }
     }
@@ -85,7 +94,7 @@ impl PlanOutcome {
             .iter()
             .map(|t| (t.clone(), json!(self.reasons[t])))
             .collect();
-        json!({
+        let mut out = json!({
             "full": false,
             "allTests": self.all_tests,
             "paths": self.paths,
@@ -99,7 +108,20 @@ impl PlanOutcome {
             "deferred": self.deferred,
             "crates": self.crates,
             "rustWhy": self.rust_why,
-        })
+        });
+        // Written only where there is something to say, so the answer of the built-in adapters keeps its keys.
+        if !self.more_units.is_empty() {
+            out["moreUnits"] = self
+                .more_units
+                .iter()
+                .map(|(name, (units, why))| (name.clone(), json!({"units": units, "why": why})))
+                .collect::<serde_json::Map<_, _>>()
+                .into();
+        }
+        if !self.unknown.is_empty() {
+            out["unknownReach"] = json!(self.unknown);
+        }
+        out
     }
 }
 
@@ -110,6 +132,8 @@ pub struct Reach {
     pub crates: Option<AffectedUnits>,
     pub units_of: Option<String>,
     pub rust_why: String,
+    pub more_units: MoreUnits,
+    pub unknown: Vec<String>,
     pub changes: Vec<Change>,
     pub selection: super::select::Selection,
 }
@@ -136,7 +160,8 @@ pub fn select_for(
         },
     );
     // With no adapter answering by unit there is no workspace: no unit is reached.
-    let (units_of, crates, why) = match reached.units {
+    let mut answers = reached.units.into_iter();
+    let (units_of, crates, why) = match answers.next() {
         Some((name, units, why)) => (Some(name), units, why),
         None => (
             None,
@@ -158,6 +183,10 @@ pub fn select_for(
         crates,
         units_of,
         rust_why: why,
+        more_units: answers
+            .map(|(name, units, why)| (name, (units, why)))
+            .collect(),
+        unknown: reached.unknown,
         changes: with_reached,
         selection,
     }
@@ -236,6 +265,8 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
         crates: reach.crates,
         units_of: reach.units_of,
         rust_why: reach.rust_why,
+        more_units: reach.more_units,
+        unknown: reach.unknown,
         listed: BTreeMap::new(),
     }
 }
@@ -281,6 +312,19 @@ pub fn render_text(plan: &PlanOutcome) -> String {
         Some(c) => format!("cargo test -p {}", c.tests.join(" -p ")),
     };
     out.push_str(&format!("rust: {rust} ({})\n", plan.rust_why));
+    for (name, (units, why)) in &plan.more_units {
+        let units = match units {
+            None => "every unit".to_owned(),
+            Some(c) if c.tests.is_empty() => "none".to_owned(),
+            Some(c) => c.tests.join(", "),
+        };
+        out.push_str(&format!("{name}: {units} ({why})\n"));
+    }
+    for name in &plan.unknown {
+        out.push_str(&format!(
+            "{name}: every unit (what the change reaches is unknown)\n"
+        ));
+    }
     out
 }
 

@@ -85,7 +85,7 @@ pub fn missing(
     out
 }
 
-/// The failing and flaky names of `results`, as the check report lists them.
+/// The failing, flaky and skipped names of `results`, as the check report lists them.
 pub fn names(results: &BTreeMap<TestIdentity, Status>) -> TestNames {
     let of = |status| {
         results
@@ -97,6 +97,7 @@ pub fn names(results: &BTreeMap<TestIdentity, Status>) -> TestNames {
     TestNames {
         failing: of(Status::Failed),
         flaky: of(Status::Flaky),
+        skipped: of(Status::Skipped),
         ..TestNames::default()
     }
 }

@@ -33,6 +33,9 @@ mod node_adapter;
 #[path = "declared_adapter.rs"]
 mod declared_adapter;
 
+#[path = "adapter_contract.rs"]
+mod adapter_contract;
+
 #[path = "results.rs"]
 mod results;
 
