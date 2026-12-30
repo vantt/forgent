@@ -14,6 +14,8 @@ into the ledger or cannot judge without.
 | machine load | `/proc/loadavg` |
 | what an agent actually did | this project's transcripts, bound read-only in your sandbox |
 
+- `--since` takes `YYYY-MM-DD` or RFC 3339 (`2026-12-30T07:00:00Z`). Write the time of each ledger line in that RFC 3339
+  form, so it can be passed back as it stands.
 - `fgos session read` answers for any session of the machine. Before you read one, find it in this project's head
   records.
 - Transcripts cover Claude Code only. A session of another CLI is seen by its screen and its run records.

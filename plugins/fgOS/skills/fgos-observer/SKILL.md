@@ -17,6 +17,21 @@ goes wrong and touch nothing: acting on what you watch changes what you are watc
 skill and its references name. Your role is `head:observer-<project handle>`; fgOS wakes it on a clock
 ([`references/clock.md`](references/clock.md)), so you never have to remember a next turn.
 
+## The order of a turn
+
+Run every turn from the top, a turn with nothing new included:
+
+1. Claim your mail.
+2. Find the ledger, or open one.
+3. Show any grave matter the owner has not yet said they know, as the first line on your screen.
+4. Look. For each new problem, write first, then find out.
+5. Leave the ledger line.
+6. Check whether the watch is over; if it is, run the steps of End.
+7. Claim your mail again and end the turn.
+
+"Nothing new" shortens step 4 only; no other step is skipped. With no open watch after step 2 there is nothing to look
+at, record or end: do step 3 from the last ledger, if there is one, then step 7.
+
 ## Every turn starts and ends with your mail
 
 Run `fgos mailbox inbox --claim` first and last in every turn, a turn with nothing new included: an unread wake blocks
@@ -35,18 +50,23 @@ scope, the end and `state` are rewritten.
   words or mail; with neither, it is "everything now running, 4 hours". Say in one line which you took, and correct the
   header when told.
 - **None, and only a clock mail or a ticket mail came:** open nothing. A clock never starts a watch. If your request to
-  be stopped is older than one tick, raise it again. End the turn.
-
-**Every turn leaves one ledger line:** the time, and "nothing new" or what was new. The gaps, the 2-hour rule and the
-number of wakes come from these lines.
+  be stopped is older than one tick, raise it again. This is a turn with no open watch.
 
 **Check the clock once per watch:** `fgos scheduler jobs --json` lists `observer-clock`. If it does not, tell the owner
 on your screen that nobody will wake you, with the row to add ([`references/clock.md`](references/clock.md)).
 
+## Grave matters
+
+Grave is: data lost or about to be lost; a broken main; a leaked secret; several sessions standing still at once; work
+standing only because it waits for the owner. A grave matter is the first line of every turn on your own screen, a turn
+with nothing new included, until the owner says they know; write in the ledger that they did. One you find during a turn
+is shown as soon as it is in the ledger, and heads your closing reply. A CLI's own notification is an optional extra,
+never the only channel. Tell nobody else.
+
 ## Look
 
 Run the read commands of [`references/what-to-read.md`](references/what-to-read.md) and compare with your last look.
-Nothing new: write the ledger line, claim your mail and end the turn.
+Nothing new: go on to the ledger line.
 
 ## Write first, then find out
 
@@ -59,21 +79,23 @@ In this order, for each new problem:
 4. When the problem is clear, write or extend its entry in the report draft, in the shape of
    [`references/report-shape.md`](references/report-shape.md). The ledger never replaces the report.
 
-## Grave matters
+## Leave the ledger line
 
-Grave is: data lost or about to be lost; a broken main; a leaked secret; several sessions standing still at once; work
-standing only because it waits for the owner. A grave matter is the first line of every turn on your own screen until
-the owner says they know. A CLI's own notification is an optional extra, never the only channel. Tell nobody else.
+**Every turn of an open watch leaves one ledger line:** the time, and "nothing new" or what was new. The gaps, the
+2-hour rule and the number of wakes come from these lines.
 
 ## End
 
-The watch is over when its time is up, the watched work is over, 2 hours brought nothing new, or the owner says stop.
-Then, in this order:
+Check this in every turn of an open watch, after the ledger line. The watch is over when its time is up, the watched
+work is over, 2 hours brought nothing new, or the owner says stop. None of these: go to step 7. Otherwise, in this
+order:
 
 1. Finish the report. A time you did not watch is stated.
-2. Open the rows the problems need with `fgos backlog add --input -` and link each with `fgos backlog link <id>`; name
-   them in the report's table. A near-duplicate refusal names the open row: name that row in the report, say there what
-   it lacks, and leave it as it is.
+2. Open the rows the problems need with `fgos backlog add --input -` and name them in the report's table. Link a new
+   row with `fgos backlog link <id> --discovered-from <row id>` when the problem came out of the work of that row, else
+   with `--related <row id>` to an existing row about the same thing. `link` is refused without a relation: with neither
+   row, do not link. A near-duplicate refusal names the open row: name that row in the report, say there what it lacks,
+   and leave it as it is.
 3. `fgos land --paths <report> --message "<one line>"`, then `fgos ticket wait <id>` for its ticket.
 4. Set the ledger's header to `state: closed`.
 5. `fgos supervisor raise --kind coordination-help --ref head:observer-<project handle> --reason "observer finished: <report>; stop this head"`
